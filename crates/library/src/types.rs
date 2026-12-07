@@ -80,7 +80,7 @@ pub enum AudioFormat {
 pub struct ScanBatch {
     /// Folder being scanned.
     pub folder: LibraryFolderId,
-    /// New entries.
+    /// New entries in parent-first order, using ids local to this scan.
     pub entries: Vec<LibraryEntry>,
 }
 

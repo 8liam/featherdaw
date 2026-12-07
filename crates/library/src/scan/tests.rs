@@ -61,6 +61,16 @@ fn scan_filters_and_prunes() {
 }
 
 #[test]
+fn scan_prunes_a_root_with_no_audio() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("notes.txt"), []).unwrap();
+    let mut batches = Vec::new();
+    let summary = scan_folder(&folder(dir.path()), &mut |batch| batches.push(batch)).unwrap();
+    assert_eq!(summary, ScanSummary::default());
+    assert!(batches.is_empty());
+}
+
+#[test]
 fn sorts_and_flattens_expanded_folders() {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir(dir.path().join("Z Kits")).unwrap();
@@ -168,15 +178,22 @@ fn scan_large() {
     let start = Instant::now();
     let mut first = None;
     let mut entries = 0;
+    let mut index = LibraryIndex::default();
+    let mut max_merge = Duration::ZERO;
     let summary = scan_folder(&root, &mut |batch| {
         first.get_or_insert_with(|| start.elapsed());
         assert!(batch.entries.len() <= SCAN_BATCH_SIZE);
         entries += batch.entries.len();
+        let merge = Instant::now();
+        index.apply_batch(batch);
+        max_merge = max_merge.max(merge.elapsed());
     })
     .unwrap();
     let elapsed = start.elapsed();
     let first = first.unwrap();
-    eprintln!("50,000-file scan: first batch {first:?}, full scan {elapsed:?}");
+    eprintln!(
+        "50,000-file scan: first batch {first:?}, scan and index {elapsed:?}, slowest batch merge {max_merge:?}"
+    );
     assert_eq!(summary.files, 50_000);
     assert_eq!(entries, 50_101);
     assert!(first < Duration::from_millis(200), "{first:?}");

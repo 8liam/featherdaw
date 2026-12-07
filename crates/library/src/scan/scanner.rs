@@ -50,15 +50,11 @@ impl LibraryFolder {
             return Err(LibraryError::NotDirectory(self.path.clone()));
         }
 
-        let mut summary = ScanSummary {
-            folders: 1,
-            ..ScanSummary::default()
-        };
+        let mut summary = ScanSummary::default();
         let mut batch = Vec::with_capacity(SCAN_BATCH_SIZE);
-        batch.push(self.root_entry());
         // WalkDir is depth-first. Keep directories pending until a descendant
         // contains audio, so empty branches never enter the UI index.
-        let mut parents = vec![(EntryId(0), None)];
+        let mut parents = vec![(EntryId(0), Some(self.root_entry()))];
         let mut next_id = 1;
         let walker = WalkDir::new(&self.path).follow_links(false).min_depth(1);
         for item in walker.into_iter().filter_entry(visible) {
