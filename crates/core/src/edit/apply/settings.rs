@@ -1,0 +1,89 @@
+//! Mixer, tempo, sample pool and panel layout edits.
+
+use crate::edit::types::{Edit, MixerTrackField};
+use crate::error::EditError;
+use crate::ids::{MixerTrackIndex, SampleId};
+use crate::project::{PanelLayout, Project, SampleRef};
+use crate::time::{Bpm, TimeSignature};
+
+pub(super) fn set_mixer_track(
+    project: &mut Project,
+    index: MixerTrackIndex,
+    field: MixerTrackField,
+) -> Result<Edit, EditError> {
+    if let MixerTrackField::RouteTo(target) = field
+        && project.mixer_track(target).is_none()
+    {
+        return Err(EditError::MixerTrackOutOfRange(target));
+    }
+    let track = project
+        .mixer
+        .tracks
+        .get_mut(usize::from(index.0))
+        .ok_or(EditError::MixerTrackOutOfRange(index))?;
+    let previous = match field {
+        MixerTrackField::Name(value) => {
+            MixerTrackField::Name(std::mem::replace(&mut track.name, value))
+        }
+        MixerTrackField::Color(value) => {
+            MixerTrackField::Color(std::mem::replace(&mut track.color, value))
+        }
+        MixerTrackField::Volume(value) => {
+            MixerTrackField::Volume(std::mem::replace(&mut track.volume, value))
+        }
+        MixerTrackField::Pan(value) => {
+            MixerTrackField::Pan(std::mem::replace(&mut track.pan, value))
+        }
+        MixerTrackField::Muted(value) => {
+            MixerTrackField::Muted(std::mem::replace(&mut track.muted, value))
+        }
+        MixerTrackField::Solo(value) => {
+            MixerTrackField::Solo(std::mem::replace(&mut track.solo, value))
+        }
+        MixerTrackField::RouteTo(value) => {
+            MixerTrackField::RouteTo(std::mem::replace(&mut track.route_to, value))
+        }
+    };
+    Ok(Edit::SetMixerTrack {
+        index,
+        field: previous,
+    })
+}
+
+pub(super) fn set_tempo(project: &mut Project, tempo: Bpm) -> Edit {
+    Edit::SetTempo {
+        tempo: std::mem::replace(&mut project.tempo, tempo),
+    }
+}
+
+pub(super) fn set_time_signature(project: &mut Project, signature: TimeSignature) -> Edit {
+    Edit::SetTimeSignature {
+        signature: std::mem::replace(&mut project.time_signature, signature),
+    }
+}
+
+pub(super) fn add_sample(project: &mut Project, sample: SampleRef) -> Result<Edit, EditError> {
+    let id = sample.id;
+    if project.sample(id).is_some() {
+        return Err(EditError::DuplicateId(id.0));
+    }
+    let index = project.samples.partition_point(|other| other.id < id);
+    project.samples.insert(index, sample);
+    Ok(Edit::RemoveSample { id })
+}
+
+pub(super) fn remove_sample(project: &mut Project, id: SampleId) -> Result<Edit, EditError> {
+    let index = project
+        .samples
+        .iter()
+        .position(|sample| sample.id == id)
+        .ok_or(EditError::SampleNotFound(id))?;
+    let sample = project.samples.remove(index);
+    Ok(Edit::AddSample { sample })
+}
+
+pub(super) fn set_panel_layout(project: &mut Project, layout: PanelLayout) -> Edit {
+    Edit::SetPanelLayout {
+        layout: std::mem::replace(&mut project.panels, layout),
+    }
+}

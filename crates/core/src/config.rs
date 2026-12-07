@@ -1,0 +1,132 @@
+//! Limits, defaults and default names shared by every crate.
+
+use crate::color::Rgb;
+use crate::project::{PanelGeometry, PanelKind};
+
+/// Ticks per quarter note (FL's default timebase).
+pub const PPQ: u32 = 96;
+/// Step sequencer steps in one beat.
+pub const STEPS_PER_BEAT: u32 = 4;
+/// Steps shown for a new pattern.
+pub const DEFAULT_PATTERN_STEPS: u32 = 16;
+/// Quarter notes in a whole note, used to size beats from a time signature.
+pub const QUARTERS_PER_WHOLE: u32 = 4;
+/// Most channels in the channel rack.
+pub const MAX_CHANNELS: usize = 128;
+/// Master plus the inserts.
+pub const MAX_MIXER_TRACKS: usize = 33;
+/// Most sampler voices sounding at once.
+pub const MAX_VOICES: usize = 128;
+/// Slowest tempo (FL range).
+pub const TEMPO_MIN: f64 = 10.0;
+/// Fastest tempo (FL range).
+pub const TEMPO_MAX: f64 = 522.0;
+/// Tempo of a new project.
+pub const DEFAULT_TEMPO: f64 = 130.0;
+/// Beats per bar of a new project.
+pub const DEFAULT_NUMERATOR: u8 = 4;
+/// Beat unit of a new project.
+pub const DEFAULT_DENOMINATOR: u8 = 4;
+/// Loudest linear gain of a channel (about +2 dB).
+pub const CHANNEL_VOLUME_MAX: f32 = 1.25;
+/// Linear gain of a new channel.
+pub const DEFAULT_CHANNEL_VOLUME: f32 = 1.0;
+/// Linear gain of a new mixer track.
+pub const DEFAULT_MIXER_VOLUME: f32 = 1.0;
+/// MIDI key at which a sample plays at its own pitch.
+pub const DEFAULT_ROOT_KEY: u8 = 60;
+/// Version written into project files.
+pub const PROJECT_FORMAT_VERSION: u32 = 1;
+/// Playlist tracks in a new project.
+pub const DEFAULT_PLAYLIST_TRACKS: usize = 16;
+
+/// Channel names of FL's default template.
+pub const DEFAULT_CHANNEL_NAMES: [&str; 4] = ["Kick", "Clap", "Hat", "Snare"];
+/// Name of a new project.
+pub const DEFAULT_PROJECT_NAME: &str = "Untitled";
+/// Prefix of numbered pattern names.
+pub const PATTERN_NAME_PREFIX: &str = "Pattern";
+/// Prefix of numbered playlist track names.
+pub const PLAYLIST_TRACK_NAME_PREFIX: &str = "Track";
+/// Name of mixer track zero.
+pub const MASTER_TRACK_NAME: &str = "Master";
+/// Prefix of numbered insert names.
+pub const INSERT_NAME_PREFIX: &str = "Insert";
+
+/// Color of a new channel.
+pub const DEFAULT_CHANNEL_COLOR: Rgb = Rgb(0x5f686d);
+/// Color of a new pattern.
+pub const DEFAULT_PATTERN_COLOR: Rgb = Rgb(0x6a9c7a);
+/// Color of a new playlist track.
+pub const DEFAULT_PLAYLIST_TRACK_COLOR: Rgb = Rgb(0x485056);
+/// Color of a new mixer track.
+pub const DEFAULT_MIXER_TRACK_COLOR: Rgb = Rgb(0x485056);
+
+/// Floating panel geometry of a new project, in pixels.
+pub const DEFAULT_PANELS: [PanelGeometry; 5] = [
+    panel(PanelKind::Playlist, [0.0, 0.0, 1180.0, 820.0], true),
+    panel(PanelKind::ChannelRack, [80.0, 120.0, 640.0, 320.0], true),
+    panel(PanelKind::PianoRoll, [200.0, 160.0, 800.0, 480.0], false),
+    panel(PanelKind::Mixer, [60.0, 420.0, 960.0, 360.0], false),
+    panel(PanelKind::Browser, [0.0, 0.0, 260.0, 820.0], true),
+];
+
+const fn panel(kind: PanelKind, rect: [f32; 4], visible: bool) -> PanelGeometry {
+    let [x, y, width, height] = rect;
+    PanelGeometry {
+        kind,
+        x,
+        y,
+        width,
+        height,
+        visible,
+    }
+}
+
+/// Undo labels, one per edit variant.
+pub mod labels {
+    /// Add a channel.
+    pub const ADD_CHANNEL: &str = "Add channel";
+    /// Delete a channel.
+    pub const REMOVE_CHANNEL: &str = "Delete channel";
+    /// Reorder a channel.
+    pub const MOVE_CHANNEL: &str = "Move channel";
+    /// Change a channel setting.
+    pub const SET_CHANNEL: &str = "Change channel";
+    /// Add a pattern.
+    pub const ADD_PATTERN: &str = "Add pattern";
+    /// Delete a pattern.
+    pub const REMOVE_PATTERN: &str = "Delete pattern";
+    /// Change a pattern setting.
+    pub const SET_PATTERN: &str = "Change pattern";
+    /// Add notes.
+    pub const ADD_NOTES: &str = "Add notes";
+    /// Delete notes.
+    pub const REMOVE_NOTES: &str = "Delete notes";
+    /// Edit notes.
+    pub const REPLACE_NOTES: &str = "Edit notes";
+    /// Add a playlist track.
+    pub const ADD_PLAYLIST_TRACK: &str = "Add track";
+    /// Delete a playlist track.
+    pub const REMOVE_PLAYLIST_TRACK: &str = "Delete track";
+    /// Change a playlist track setting.
+    pub const SET_PLAYLIST_TRACK: &str = "Change track";
+    /// Add clips.
+    pub const ADD_CLIPS: &str = "Add clips";
+    /// Delete clips.
+    pub const REMOVE_CLIPS: &str = "Delete clips";
+    /// Edit clips.
+    pub const REPLACE_CLIPS: &str = "Edit clips";
+    /// Change a mixer setting.
+    pub const SET_MIXER_TRACK: &str = "Change mixer";
+    /// Change the tempo.
+    pub const SET_TEMPO: &str = "Change tempo";
+    /// Change the time signature.
+    pub const SET_TIME_SIGNATURE: &str = "Change time signature";
+    /// Add a sample to the project.
+    pub const ADD_SAMPLE: &str = "Add sample";
+    /// Remove a sample from the project.
+    pub const REMOVE_SAMPLE: &str = "Remove sample";
+    /// Move or resize a panel.
+    pub const SET_PANEL_LAYOUT: &str = "Change panel layout";
+}

@@ -1,0 +1,287 @@
+//! Project model types.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::color::Rgb;
+use crate::ids::{
+    ChannelId, ClipId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, SampleId,
+};
+use crate::time::{Bpm, Tick, TimeSignature};
+
+/// Everything that is saved in a project file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Project {
+    /// Version of the file layout.
+    pub format_version: u32,
+    /// Name, author and creation time.
+    pub meta: ProjectMeta,
+    /// Song tempo.
+    pub tempo: Bpm,
+    /// Song time signature.
+    pub time_signature: TimeSignature,
+    /// Channels in channel rack order.
+    pub channels: Vec<Channel>,
+    /// Patterns in selector order.
+    pub patterns: Vec<Pattern>,
+    /// The song arrangement.
+    pub playlist: Playlist,
+    /// Mixer tracks.
+    pub mixer: Mixer,
+    /// Sample pool (paths, not audio), sorted by id.
+    pub samples: Vec<SampleRef>,
+    /// Floating panel geometry.
+    pub panels: PanelLayout,
+    pub(super) next_id: u64,
+}
+
+/// Descriptive data about a project.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectMeta {
+    /// Project name.
+    pub name: String,
+    /// Author name.
+    pub author: String,
+    /// Creation time in seconds since the Unix epoch.
+    pub created_unix_secs: u64,
+}
+
+/// A sound source in the channel rack.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Channel {
+    /// Stable id.
+    pub id: ChannelId,
+    /// Display name.
+    pub name: String,
+    /// Display color.
+    pub color: Rgb,
+    /// What the channel plays.
+    pub kind: ChannelKind,
+    /// Linear gain, 0.0 to `CHANNEL_VOLUME_MAX`.
+    pub volume: f32,
+    /// Stereo position, -1.0 to 1.0.
+    pub pan: f32,
+    /// Whether the channel is silenced.
+    pub muted: bool,
+    /// Mixer track the channel feeds.
+    pub mixer_track: MixerTrackIndex,
+}
+
+/// What a channel plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChannelKind {
+    /// One-shot sampler.
+    Sampler {
+        /// Loaded sample, if any.
+        sample: Option<SampleId>,
+        /// MIDI key that plays the sample unpitched.
+        root_key: u8,
+    },
+    /// Source of audio clips in the playlist.
+    AudioClip {
+        /// The audio shown and played by its clips.
+        sample: SampleId,
+    },
+}
+
+/// Notes for several channels that loop or get arranged together.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Pattern {
+    /// Stable id.
+    pub id: PatternId,
+    /// Display name.
+    pub name: String,
+    /// Display color.
+    pub color: Rgb,
+    /// How long the pattern is.
+    pub length: PatternLength,
+    /// One lane per channel that has notes, sorted by channel id.
+    pub lanes: Vec<PatternLane>,
+}
+
+/// How long a pattern is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PatternLength {
+    /// Taken from the content.
+    #[default]
+    Auto,
+    /// A fixed number of steps.
+    Steps(u32),
+}
+
+/// The notes of one channel within a pattern.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PatternLane {
+    /// Channel that plays the notes.
+    pub channel: ChannelId,
+    /// Sorted by start, then id.
+    pub notes: Vec<Note>,
+}
+
+/// One note. A step in the step sequencer is a note one step long.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Note {
+    /// Stable id.
+    pub id: NoteId,
+    /// Position inside the pattern.
+    pub start: Tick,
+    /// Duration.
+    pub length: Tick,
+    /// MIDI key.
+    pub key: u8,
+    /// 0.0 to 1.0.
+    pub velocity: f32,
+    /// -1.0 to 1.0.
+    pub pan: f32,
+    /// Whether the note is silenced.
+    pub muted: bool,
+}
+
+/// The song arrangement.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Playlist {
+    /// Tracks from top to bottom.
+    pub tracks: Vec<PlaylistTrack>,
+    /// Sorted by start, then id.
+    pub clips: Vec<Clip>,
+}
+
+/// A row in the playlist.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlaylistTrack {
+    /// Stable id.
+    pub id: PlaylistTrackId,
+    /// Display name.
+    pub name: String,
+    /// Display color.
+    pub color: Rgb,
+    /// Whether the track's clips are silenced.
+    pub muted: bool,
+    /// Row height.
+    pub height: TrackHeight,
+}
+
+/// Playlist row height. Pixel values live in the UI theme.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TrackHeight {
+    /// Compact row.
+    Small,
+    /// Default row.
+    #[default]
+    Normal,
+    /// Tall row.
+    Large,
+}
+
+/// A block placed on a playlist track.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Clip {
+    /// Stable id.
+    pub id: ClipId,
+    /// Row the clip sits on.
+    pub track: PlaylistTrackId,
+    /// Position in the song.
+    pub start: Tick,
+    /// Duration.
+    pub length: Tick,
+    /// What the clip plays.
+    pub source: ClipSource,
+    /// Whether the clip is silenced.
+    pub muted: bool,
+}
+
+/// What a clip plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ClipSource {
+    /// A window into a pattern.
+    Pattern {
+        /// Source pattern.
+        pattern: PatternId,
+        /// Ticks skipped at the start of the pattern.
+        offset: Tick,
+    },
+    /// A window into an audio channel's sample.
+    Audio {
+        /// Audio clip channel.
+        channel: ChannelId,
+        /// Frames skipped at the start of the sample.
+        offset_frames: u64,
+    },
+}
+
+/// The mixer. Index 0 is master.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Mixer {
+    /// Master followed by the inserts.
+    pub tracks: Vec<MixerTrack>,
+}
+
+/// One mixer strip.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MixerTrack {
+    /// Display name.
+    pub name: String,
+    /// Display color.
+    pub color: Rgb,
+    /// Linear gain.
+    pub volume: f32,
+    /// -1.0 to 1.0.
+    pub pan: f32,
+    /// Whether the track is silenced.
+    pub muted: bool,
+    /// Whether the track is soloed.
+    pub solo: bool,
+    /// Track this one sends its output to.
+    pub route_to: MixerTrackIndex,
+}
+
+/// A sample used by the project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SampleRef {
+    /// Stable id.
+    pub id: SampleId,
+    /// Absolute path.
+    pub path: PathBuf,
+    /// Path relative to the project file's folder.
+    pub relative_path: Option<PathBuf>,
+}
+
+/// A window area whose geometry is saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PanelKind {
+    /// Song arrangement.
+    Playlist,
+    /// Channel rack and step sequencer.
+    ChannelRack,
+    /// Note editor.
+    PianoRoll,
+    /// Mixer.
+    Mixer,
+    /// Sample browser.
+    Browser,
+}
+
+/// Position, size and visibility of one panel, in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct PanelGeometry {
+    /// Which panel.
+    pub kind: PanelKind,
+    /// Left edge.
+    pub x: f32,
+    /// Top edge.
+    pub y: f32,
+    /// Width.
+    pub width: f32,
+    /// Height.
+    pub height: f32,
+    /// Whether the panel is shown.
+    pub visible: bool,
+}
+
+/// Geometry of all panels.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PanelLayout {
+    /// One entry per panel.
+    pub panels: Vec<PanelGeometry>,
+}

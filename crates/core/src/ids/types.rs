@@ -1,0 +1,50 @@
+//! Identifier newtypes. Values come from `Project::allocate_id`.
+
+use serde::{Deserialize, Serialize};
+
+/// Identifies a channel in the channel rack.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
+pub struct ChannelId(pub u32);
+
+/// Identifies a pattern.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
+pub struct PatternId(pub u32);
+
+/// Identifies a playlist track.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
+pub struct PlaylistTrackId(pub u32);
+
+/// Identifies a playlist clip.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
+pub struct ClipId(pub u64);
+
+/// Identifies a note.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
+pub struct NoteId(pub u64);
+
+/// Identifies a sample in the project pool.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
+pub struct SampleId(pub u64);
+
+/// Position of a mixer track: 0 is master, then the inserts.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
+pub struct MixerTrackIndex(pub u16);
+
+impl MixerTrackIndex {
+    /// The master track.
+    pub const MASTER: Self = Self(0);
+}

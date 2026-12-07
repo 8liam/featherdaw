@@ -1,0 +1,321 @@
+//! Types shared between the UI thread and the audio thread.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+
+use crate::config::{MAX_CHANNELS, MAX_MIXER_TRACKS};
+use crate::error::EngineSendError;
+use crate::ids::SampleId;
+use crate::time::{Bpm, PlayMode, Tick};
+
+/// Decoded audio at the engine rate, planar.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SampleBuffer {
+    /// Frames per second.
+    pub sample_rate: u32,
+    /// 1 or 2.
+    pub channels: u16,
+    /// Frames per channel.
+    pub frames: usize,
+    /// All frames of channel 0, then all frames of channel 1.
+    pub data: Box<[f32]>,
+}
+
+/// Decoded buffers keyed by sample id.
+#[derive(Debug, Clone, Default)]
+pub struct SamplePool {
+    pub(super) buffers: HashMap<SampleId, Arc<SampleBuffer>>,
+}
+
+/// Min and max pyramid used to draw waveforms.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct WaveformPeaks {
+    /// Frames covered.
+    pub frames: usize,
+    /// 1 or 2.
+    pub channels: u16,
+    /// Finest level first.
+    pub levels: Vec<PeakLevel>,
+}
+
+/// One resolution of the pyramid.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PeakLevel {
+    /// Frames summarized by each bin.
+    pub frames_per_bin: u32,
+    /// Per bin, one entry per channel. Mono data leaves the second unused.
+    pub bins: Vec<[MinMax; 2]>,
+}
+
+/// Lowest and highest sample value in a bin.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct MinMax {
+    /// Lowest value.
+    pub min: f32,
+    /// Highest value.
+    pub max: f32,
+}
+
+/// Immutable snapshot of a project that the audio thread plays.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RenderSong {
+    /// Playback tempo.
+    pub tempo: Bpm,
+    /// Channels, referenced by index.
+    pub channels: Vec<RenderChannel>,
+    /// Index is the position in `Project::patterns`.
+    pub patterns: Vec<RenderPattern>,
+    /// Sorted by start, muted clips removed.
+    pub clips: Vec<RenderClip>,
+    /// In processing order: inserts before master.
+    pub mixer: Vec<RenderMixerTrack>,
+    /// End of the last clip.
+    pub song_length: Tick,
+}
+
+/// A channel as the audio thread sees it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderChannel {
+    /// Audio to play, if loaded.
+    pub sample: Option<Arc<SampleBuffer>>,
+    /// Unpitched MIDI key.
+    pub root_key: u8,
+    /// Linear gain.
+    pub volume: f32,
+    /// -1.0 to 1.0.
+    pub pan: f32,
+    /// Silenced.
+    pub muted: bool,
+    /// Mixer track index.
+    pub mixer_track: u16,
+}
+
+/// A pattern as the audio thread sees it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RenderPattern {
+    /// Loop length.
+    pub length: Tick,
+    /// Sorted by start.
+    pub notes: Vec<RenderNote>,
+}
+
+/// A scheduled note.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RenderNote {
+    /// Position inside the pattern.
+    pub start: Tick,
+    /// Duration.
+    pub length: Tick,
+    /// Index into `RenderSong::channels`.
+    pub channel: u32,
+    /// MIDI key.
+    pub key: u8,
+    /// 0.0 to 1.0.
+    pub velocity: f32,
+    /// -1.0 to 1.0.
+    pub pan: f32,
+}
+
+/// What a scheduled clip plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderClipKind {
+    /// A pattern by index.
+    Pattern {
+        /// Index into `RenderSong::patterns`.
+        pattern: u32,
+        /// Ticks skipped at the start.
+        offset: Tick,
+    },
+    /// An audio channel by index.
+    Audio {
+        /// Index into `RenderSong::channels`.
+        channel: u32,
+        /// Frames skipped at the start.
+        offset_frames: u64,
+    },
+}
+
+/// A clip on the song timeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RenderClip {
+    /// First tick.
+    pub start: Tick,
+    /// Tick after the last.
+    pub end: Tick,
+    /// Content.
+    pub kind: RenderClipKind,
+}
+
+/// A mixer strip as the audio thread sees it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RenderMixerTrack {
+    /// Linear gain.
+    pub volume: f32,
+    /// -1.0 to 1.0.
+    pub pan: f32,
+    /// Silenced.
+    pub muted: bool,
+    /// Soloed.
+    pub solo: bool,
+    /// Destination mixer track index.
+    pub route_to: u16,
+}
+
+/// A browser preview to play.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PreviewRequest {
+    /// Audio to play.
+    pub buffer: Arc<SampleBuffer>,
+    /// Longest length to play. `None` plays to the end.
+    pub max_frames: Option<usize>,
+}
+
+/// A message from the UI thread to the audio thread.
+#[derive(Debug, Clone, PartialEq)]
+pub enum EngineCommand {
+    /// Start the transport.
+    Play,
+    /// Stop and return to the start.
+    Stop,
+    /// Stop and keep the position.
+    Pause,
+    /// Move the playhead.
+    SetPosition(Tick),
+    /// Pattern or song playback.
+    SetPlayMode(PlayMode),
+    /// Pattern index looped in pattern mode.
+    SetCurrentPattern(u32),
+    /// Change tempo.
+    SetTempo(Bpm),
+    /// Toggle the metronome.
+    SetMetronome(bool),
+    /// Replace the song snapshot.
+    SwapSong(Box<RenderSong>),
+    /// Live channel change.
+    SetChannelParam {
+        /// Channel index.
+        channel: u32,
+        /// Which value.
+        param: ChannelParam,
+        /// New value. Booleans are 0.0 or 1.0.
+        value: f32,
+    },
+    /// Live mixer change.
+    SetMixerParam {
+        /// Mixer track index.
+        track: u16,
+        /// Which value.
+        param: MixerParam,
+        /// New value. Booleans are 0.0 or 1.0.
+        value: f32,
+    },
+    /// Start an audition note.
+    NoteOn {
+        /// Channel index.
+        channel: u32,
+        /// MIDI key.
+        key: u8,
+        /// 0.0 to 1.0.
+        velocity: f32,
+    },
+    /// End an audition note.
+    NoteOff {
+        /// Channel index.
+        channel: u32,
+        /// MIDI key.
+        key: u8,
+    },
+    /// Play a browser preview.
+    Preview(PreviewRequest),
+    /// Stop the preview.
+    StopPreview,
+    /// Silence everything.
+    Panic,
+}
+
+/// A live channel value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelParam {
+    /// Linear gain.
+    Volume,
+    /// Stereo position.
+    Pan,
+    /// Mute state.
+    Mute,
+}
+
+/// A live mixer value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MixerParam {
+    /// Linear gain.
+    Volume,
+    /// Stereo position.
+    Pan,
+    /// Mute state.
+    Mute,
+    /// Solo state.
+    Solo,
+}
+
+/// Memory the audio thread hands back to be freed elsewhere.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Garbage {
+    /// A replaced song.
+    Song(Box<RenderSong>),
+    /// A finished voice's buffer reference.
+    Sample(Arc<SampleBuffer>),
+}
+
+/// Engine status published after every callback.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EngineState {
+    /// Transport running.
+    pub playing: bool,
+    /// Pattern or song.
+    pub mode: PlayMode,
+    /// Current position.
+    pub playhead: Tick,
+    /// Render time divided by buffer time.
+    pub cpu_load: f32,
+    /// Underruns counted so far.
+    pub xruns: u32,
+    /// Peak level per mixer track.
+    pub meters: [StereoPeak; MAX_MIXER_TRACKS],
+    /// Peak level per channel.
+    pub channel_activity: [f32; MAX_CHANNELS],
+}
+
+impl Default for EngineState {
+    fn default() -> Self {
+        Self {
+            playing: false,
+            mode: PlayMode::default(),
+            playhead: Tick::ZERO,
+            cpu_load: 0.0,
+            xruns: 0,
+            meters: [StereoPeak::default(); MAX_MIXER_TRACKS],
+            channel_activity: [0.0; MAX_CHANNELS],
+        }
+    }
+}
+
+/// Left and right peak levels, linear.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct StereoPeak {
+    /// Left level.
+    pub left: f32,
+    /// Right level.
+    pub right: f32,
+}
+
+/// The UI thread's handle to an engine.
+pub trait EngineControl {
+    /// Queues a command without blocking.
+    fn send(&mut self, command: EngineCommand) -> Result<(), EngineSendError>;
+    /// The most recently published state.
+    fn latest_state(&mut self) -> &EngineState;
+    /// Frees returned memory and reports how many items were dropped.
+    fn collect_garbage(&mut self) -> usize;
+}

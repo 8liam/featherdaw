@@ -1,0 +1,48 @@
+//! Error types of the core crate.
+
+use crate::ids::{
+    ChannelId, ClipId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, SampleId,
+};
+
+/// Why an edit could not be applied. The project is unchanged when one is returned.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum EditError {
+    /// No channel has this id.
+    #[error("channel {0:?} not found")]
+    ChannelNotFound(ChannelId),
+    /// No pattern has this id.
+    #[error("pattern {0:?} not found")]
+    PatternNotFound(PatternId),
+    /// No playlist track has this id.
+    #[error("playlist track {0:?} not found")]
+    TrackNotFound(PlaylistTrackId),
+    /// No clip has this id.
+    #[error("clip {0:?} not found")]
+    ClipNotFound(ClipId),
+    /// The lane holds no note with this id.
+    #[error("note {0:?} not found")]
+    NoteNotFound(NoteId),
+    /// The project holds no sample with this id.
+    #[error("sample {0:?} not found")]
+    SampleNotFound(SampleId),
+    /// Adding would create a second item with this id.
+    #[error("id {0} is already in use")]
+    DuplicateId(u64),
+    /// The mixer has no track at this index.
+    #[error("mixer track {0:?} is out of range")]
+    MixerTrackOutOfRange(MixerTrackIndex),
+    /// The insert position is past the end of the list.
+    #[error("index {0} is out of range")]
+    IndexOutOfRange(usize),
+    /// A fixed limit such as the channel count would be exceeded.
+    #[error("limit reached")]
+    LimitReached,
+}
+
+/// Why a command could not be sent to the audio thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum EngineSendError {
+    /// The command ring is full.
+    #[error("the engine command queue is full")]
+    QueueFull,
+}
