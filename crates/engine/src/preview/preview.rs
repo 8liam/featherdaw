@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use studio_core::{Garbage, PreviewRequest, SampleBuffer};
 
-use crate::config::PREVIEW_SLOTS;
-use crate::mixer::mixer::{MASTER, Mixer};
+use crate::config::{MASTER_TRACK, PREVIEW_SLOTS};
+use crate::mixer::mixer::Mixer;
 use crate::renderer::renderer::trash::Trash;
 use crate::voice::pool::declick_frames;
 use crate::voice::sampler::{Voice, VoiceOrigin, VoiceStart};
@@ -68,7 +68,7 @@ impl Preview {
             .iter_mut()
             .chain(self.fading.iter_mut().flatten())
         {
-            voice.render(mixer.bus(MASTER, offset, frames));
+            voice.render(mixer.bus(MASTER_TRACK, offset, frames));
         }
     }
 

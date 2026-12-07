@@ -5,7 +5,7 @@ use std::path::Path;
 use studio_core::time::frames_per_tick;
 use studio_core::{EngineCommand, EngineControl, PlayMode, RenderSong};
 
-use crate::config::{EXPORT_TAIL_SECONDS, MAX_BLOCK_FRAMES, OUTPUT_CHANNELS};
+use crate::config::{EXPORT_TAIL_SECONDS, FULL_SCALE_24_BIT, MAX_BLOCK_FRAMES, OUTPUT_CHANNELS};
 use crate::error::EngineError;
 use crate::renderer::Renderer;
 use crate::types::{BitDepth, ExportOptions, ExportReport};
@@ -14,7 +14,7 @@ use crate::types::{BitDepth, ExportOptions, ExportReport};
 fn format_of(depth: BitDepth) -> (u16, f32) {
     match depth {
         BitDepth::Sixteen => (16, f32::from(i16::MAX)),
-        BitDepth::TwentyFour => (24, 8_388_607.0),
+        BitDepth::TwentyFour => (24, FULL_SCALE_24_BIT),
     }
 }
 

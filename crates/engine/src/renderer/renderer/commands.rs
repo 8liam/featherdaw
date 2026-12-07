@@ -5,11 +5,8 @@ use std::sync::Arc;
 use studio_core::{ChannelParam, EngineCommand, Garbage, MixerParam, PlayMode, RenderSong, Tick};
 
 use super::Renderer;
-use crate::config::COMMAND_QUEUE_CAPACITY;
+use crate::config::{COMMAND_QUEUE_CAPACITY, TRUE_THRESHOLD};
 use crate::voice::sampler::{VoiceOrigin, VoiceStart, pitch_ratio};
-
-/// Booleans travel as 0.0 or 1.0.
-const TRUE_THRESHOLD: f32 = 0.5;
 
 impl Renderer {
     pub(super) fn drain_commands(&mut self) {

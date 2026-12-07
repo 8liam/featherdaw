@@ -5,10 +5,7 @@ use studio_utils::gain::pan_law;
 
 use super::meter::{decay_over, fall_stereo};
 use super::smoothing::{Smoothed, ramp_frames};
-use crate::config::OUTPUT_CHANNELS;
-
-/// Position of the master strip in `RenderSong::mixer`.
-pub(crate) const MASTER: usize = 0;
+use crate::config::{MASTER_TRACK, OUTPUT_CHANNELS};
 
 #[derive(Clone, Copy)]
 struct Strip {
@@ -51,7 +48,7 @@ impl Mixer {
             buses: vec![0.0; bus_len * MAX_MIXER_TRACKS],
             bus_len,
             count: 1,
-            order: [MASTER; MAX_MIXER_TRACKS],
+            order: [MASTER_TRACK; MAX_MIXER_TRACKS],
             sample_rate,
             ramp: ramp_frames(sample_rate),
         };
@@ -80,7 +77,11 @@ impl Mixer {
     /// The bus a source routed to `track` writes into. Unknown tracks use master.
     pub(crate) fn bus_index(&self, track: u16) -> usize {
         let index = usize::from(track);
-        if index < self.count { index } else { MASTER }
+        if index < self.count {
+            index
+        } else {
+            MASTER_TRACK
+        }
     }
 
     /// `frames` of a track's bus, starting at `offset`.
@@ -114,7 +115,7 @@ impl Mixer {
                 peak.right = peak.right.max(frame[1].abs());
             }
             strip.meter = fall_stereo(strip.meter, peak, decay);
-            if track == MASTER {
+            if track == MASTER_TRACK {
                 out.copy_from_slice(&self.buses[start..start + len]);
             } else {
                 for index in 0..len {
@@ -140,21 +141,25 @@ impl Mixer {
             let direct = usize::from(self.strips[track].settings.route_to);
             let mut at = track;
             for _ in 0..self.count {
-                if at == MASTER {
+                if at == MASTER_TRACK {
                     break;
                 }
                 let next = usize::from(self.strips[at].settings.route_to);
-                at = if next < self.count { next } else { MASTER };
+                at = if next < self.count {
+                    next
+                } else {
+                    MASTER_TRACK
+                };
             }
-            if at != MASTER || direct >= self.count {
-                self.strips[track].settings.route_to = MASTER as u16;
+            if at != MASTER_TRACK || direct >= self.count {
+                self.strips[track].settings.route_to = MASTER_TRACK as u16;
             }
         }
         // Every path now ends at master.
         let mut depth = [0_usize; MAX_MIXER_TRACKS];
         for (track, hops) in depth.iter_mut().enumerate().take(self.count) {
             let mut at = track;
-            while at != MASTER {
+            while at != MASTER_TRACK {
                 at = usize::from(self.strips[at].settings.route_to);
                 *hops += 1;
             }
@@ -175,16 +180,16 @@ impl Mixer {
     /// FL solo: soloed inserts stay audible, along with everything that feeds
     /// them and everything they feed.
     fn audible(&self) -> [bool; MAX_MIXER_TRACKS] {
-        let soloed = |track: usize| track != MASTER && self.strips[track].settings.solo;
+        let soloed = |track: usize| track != MASTER_TRACK && self.strips[track].settings.solo;
         if !(1..self.count).any(soloed) {
             return [true; MAX_MIXER_TRACKS];
         }
         let next = |track: usize| usize::from(self.strips[track].settings.route_to);
         let mut audible = [false; MAX_MIXER_TRACKS];
-        audible[MASTER] = true;
+        audible[MASTER_TRACK] = true;
         for track in 1..self.count {
             let mut at = track;
-            while at != MASTER {
+            while at != MASTER_TRACK {
                 if soloed(at) {
                     audible[track] = true;
                 }
@@ -192,7 +197,7 @@ impl Mixer {
             }
             if soloed(track) {
                 let mut at = track;
-                while at != MASTER {
+                while at != MASTER_TRACK {
                     audible[at] = true;
                     at = next(at);
                 }
@@ -269,7 +274,7 @@ mod tests {
             ],
             true,
         );
-        assert_eq!(mixer.order[3], MASTER);
+        assert_eq!(mixer.order[3], MASTER_TRACK);
         assert_eq!(mixer.strips[3].settings.route_to, 0);
         assert!(mixer.strips[1].settings.route_to == 0 || mixer.strips[2].settings.route_to == 0);
     }

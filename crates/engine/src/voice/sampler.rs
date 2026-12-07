@@ -5,11 +5,8 @@ use std::sync::Arc;
 use studio_core::{SampleBuffer, StereoPeak};
 use studio_utils::gain::pan_law;
 
-use crate::config::OUTPUT_CHANNELS;
+use crate::config::{OUTPUT_CHANNELS, SEMITONES_PER_OCTAVE};
 use crate::mixer::smoothing::Smoothed;
-
-/// Semitones in an octave.
-const SEMITONES_PER_OCTAVE: f64 = 12.0;
 
 /// Why a voice was started.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

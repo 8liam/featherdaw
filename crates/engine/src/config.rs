@@ -29,6 +29,15 @@ pub const EMPTY_PATTERN_TICKS: u64 =
 /// Slack for rounding errors when ticks are turned into frames.
 pub const FRAME_EPSILON: f64 = 1e-6;
 
+/// Live command values above this read as true. Booleans travel as 0.0 or 1.0.
+pub const TRUE_THRESHOLD: f32 = 0.5;
+/// Semitones in an octave.
+pub const SEMITONES_PER_OCTAVE: f64 = 12.0;
+/// Position of the master strip in `RenderSong::mixer`.
+pub const MASTER_TRACK: usize = 0;
+/// Largest sample value of a 24-bit export.
+pub const FULL_SCALE_24_BIT: f32 = 8_388_607.0;
+
 /// How fast meters fall.
 pub const METER_DECAY_DB_PER_SECOND: f32 = 40.0;
 /// Meter values below this read as silence.
