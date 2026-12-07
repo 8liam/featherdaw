@@ -1,0 +1,245 @@
+//! Shared project fixture and the list of edits under test.
+
+use std::borrow::Cow;
+use std::path::PathBuf;
+
+use super::super::*;
+use crate::color::Rgb;
+use crate::ids::*;
+use crate::project::*;
+use crate::time::{Bpm, Tick, TimeSignature};
+
+pub(super) struct Fixture {
+    pub(super) project: Project,
+    pub(super) pattern: PatternId,
+    pub(super) channel: ChannelId,
+    pub(super) audio_channel: ChannelId,
+    pub(super) track: PlaylistTrackId,
+    pub(super) notes: [Note; 2],
+    pub(super) clips: [Clip; 2],
+    pub(super) sample: SampleRef,
+}
+
+pub(super) fn note(id: u64, start: u64) -> Note {
+    Note {
+        id: NoteId(id),
+        start: Tick(start),
+        length: Tick(24),
+        key: 60,
+        velocity: 0.8,
+        pan: 0.0,
+        muted: false,
+    }
+}
+
+fn clip(id: u64, track: PlaylistTrackId, start: u64, source: ClipSource) -> Clip {
+    Clip {
+        id: ClipId(id),
+        track,
+        start: Tick(start),
+        length: Tick(384),
+        source,
+        muted: false,
+    }
+}
+
+/// A default project with notes, pattern and audio clips, and a sample.
+pub(super) fn fixture() -> Fixture {
+    let mut project = Project::new_default();
+    let pattern = project.patterns[0].id;
+    let channel = project.channels[0].id;
+    let audio_channel = project.channels[1].id;
+    let track = project.playlist.tracks[0].id;
+    let notes = [note(1001, 0), note(1002, 96)];
+    let pattern_source = ClipSource::Pattern {
+        pattern,
+        offset: Tick::ZERO,
+    };
+    let audio_source = ClipSource::Audio {
+        channel: audio_channel,
+        offset_frames: 0,
+    };
+    let clips = [
+        clip(2001, track, 0, pattern_source),
+        clip(2002, track, 768, audio_source),
+    ];
+    let sample = SampleRef {
+        id: SampleId(3001),
+        path: PathBuf::from("/samples/kick.wav"),
+        relative_path: None,
+    };
+    for edit in [
+        Edit::AddNotes {
+            pattern,
+            channel,
+            notes: notes.to_vec(),
+        },
+        Edit::AddClips {
+            clips: clips.to_vec(),
+        },
+        Edit::AddSample {
+            sample: sample.clone(),
+        },
+    ] {
+        apply(&mut project, edit).unwrap();
+    }
+    Fixture {
+        project,
+        pattern,
+        channel,
+        audio_channel,
+        track,
+        notes,
+        clips,
+        sample,
+    }
+}
+
+/// One of every variant, including each field enum case.
+pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
+    let (pattern, channel, track) = (f.pattern, f.channel, f.track);
+    let mut moved_note = f.notes[0];
+    moved_note.start = Tick(480);
+    let mut moved_clip = f.clips[0];
+    moved_clip.start = Tick(3072);
+    let mut edits = vec![
+        Edit::AddChannel {
+            channel: Channel::sampler(ChannelId(900), "New"),
+            index: 1,
+        },
+        Edit::RemoveChannel { id: channel },
+        Edit::RemoveChannel {
+            id: f.audio_channel,
+        },
+        Edit::RemoveChannel {
+            id: f.project.channels[3].id,
+        },
+        Edit::MoveChannel { id: channel, to: 3 },
+        Edit::AddPattern {
+            pattern: Pattern::numbered(PatternId(901), 2),
+            index: 0,
+        },
+        Edit::RemovePattern { id: pattern },
+        Edit::AddNotes {
+            pattern,
+            channel,
+            notes: vec![note(1003, 48)],
+        },
+        Edit::AddNotes {
+            pattern,
+            channel: f.audio_channel,
+            notes: vec![note(1004, 0)],
+        },
+        Edit::RemoveNotes {
+            pattern,
+            channel,
+            ids: vec![f.notes[0].id],
+        },
+        Edit::RemoveNotes {
+            pattern,
+            channel,
+            ids: f.notes.iter().map(|n| n.id).collect(),
+        },
+        Edit::ReplaceNotes {
+            pattern,
+            channel,
+            notes: vec![moved_note],
+        },
+        Edit::AddPlaylistTrack {
+            track: PlaylistTrack::numbered(PlaylistTrackId(902), 17),
+            index: 2,
+        },
+        Edit::RemovePlaylistTrack { id: track },
+        Edit::AddClips {
+            clips: vec![clip(2003, track, 384, f.clips[0].source)],
+        },
+        Edit::RemoveClips {
+            ids: vec![f.clips[0].id],
+        },
+        Edit::ReplaceClips {
+            clips: vec![moved_clip],
+        },
+        Edit::SetTempo { tempo: Bpm(174.0) },
+        Edit::SetTimeSignature {
+            signature: TimeSignature {
+                numerator: 3,
+                denominator: 4,
+            },
+        },
+        Edit::AddSample {
+            sample: SampleRef {
+                id: SampleId(1),
+                ..f.sample.clone()
+            },
+        },
+        Edit::RemoveSample { id: f.sample.id },
+        Edit::SetPanelLayout {
+            layout: PanelLayout::default(),
+        },
+    ];
+    edits.extend(field_edits(f));
+    edits.push(Edit::Batch {
+        label: EditLabel(Cow::Borrowed("Group")),
+        edits: vec![
+            Edit::RemoveChannel { id: channel },
+            Edit::RemovePattern { id: pattern },
+            Edit::SetTempo { tempo: Bpm(90.0) },
+        ],
+    });
+    edits
+}
+
+fn field_edits(f: &Fixture) -> Vec<Edit> {
+    let color = Rgb(0x123456);
+    let name = || "Renamed".to_owned();
+    let channel_fields = [
+        ChannelField::Name(name()),
+        ChannelField::Color(color),
+        ChannelField::Volume(0.5),
+        ChannelField::Pan(-0.5),
+        ChannelField::Muted(true),
+        ChannelField::MixerTrack(MixerTrackIndex(4)),
+        ChannelField::Kind(ChannelKind::AudioClip {
+            sample: f.sample.id,
+        }),
+    ];
+    let pattern_fields = [
+        PatternField::Name(name()),
+        PatternField::Color(color),
+        PatternField::Length(PatternLength::Steps(32)),
+    ];
+    let track_fields = [
+        PlaylistTrackField::Name(name()),
+        PlaylistTrackField::Color(color),
+        PlaylistTrackField::Muted(true),
+        PlaylistTrackField::Height(TrackHeight::Large),
+    ];
+    let mixer_fields = [
+        MixerTrackField::Name(name()),
+        MixerTrackField::Color(color),
+        MixerTrackField::Volume(0.2),
+        MixerTrackField::Pan(1.0),
+        MixerTrackField::Muted(true),
+        MixerTrackField::Solo(true),
+        MixerTrackField::RouteTo(MixerTrackIndex(2)),
+    ];
+    let channels = channel_fields.map(|field| Edit::SetChannel {
+        id: f.channel,
+        field,
+    });
+    let patterns = pattern_fields.map(|field| Edit::SetPattern {
+        id: f.pattern,
+        field,
+    });
+    let tracks = track_fields.map(|field| Edit::SetPlaylistTrack { id: f.track, field });
+    let mixer = mixer_fields.map(|field| Edit::SetMixerTrack {
+        index: MixerTrackIndex(1),
+        field,
+    });
+    channels
+        .into_iter()
+        .chain(patterns)
+        .chain(tracks)
+        .chain(mixer)
+        .collect()
+}
