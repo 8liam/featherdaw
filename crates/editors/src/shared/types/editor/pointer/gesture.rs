@@ -137,12 +137,8 @@ impl Editor {
                 self.preview.slice_x = Some(layout.grid().left() + px(self.viewport.x(at)));
             }
             Mode::Zoom => self.preview.rectangle = Some(rectangle(origin, position)),
-            Mode::Velocity { note, absolute } => {
-                let velocity = if *absolute {
-                    velocity_lane::from_position(layout, position)
-                } else {
-                    note.velocity
-                };
+            Mode::Velocity { note } => {
+                let velocity = velocity_lane::from_position(layout, position);
                 self.preview.items = vec![Item::Note(velocity_lane::change(*note, velocity))];
                 self.preview.hidden.insert(note.id.0);
             }
@@ -170,13 +166,19 @@ impl Editor {
                 return;
             };
             let start = self.snapped(position, bypass, SnapRound::Floor);
-            let occupied = hit.is_some_and(|item| item.start() == start)
-                || self
-                    .preview
-                    .items
-                    .iter()
-                    .any(|item| item.start() == start && item.row() == row);
-            if !occupied && let Some(item) = self.new_item(start, row, cx) {
+            let Some(item) = self.new_item(start, row, cx) else {
+                return;
+            };
+            let candidates = self
+                .model
+                .spans
+                .candidates(&self.model.items, start..item.end());
+            let overlaps = |existing: &Item| {
+                existing.row() == row && existing.end() > start && existing.start() < item.end()
+            };
+            if !self.model.items[candidates].iter().any(overlaps)
+                && !self.preview.items.iter().any(overlaps)
+            {
                 self.preview.items.push(item);
             }
         } else if let Some(item) = hit

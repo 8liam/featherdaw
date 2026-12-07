@@ -19,7 +19,7 @@ use super::{
 };
 use crate::{piano_roll, playlist};
 mod controls;
-pub(super) mod edits;
+pub(crate) mod edits;
 mod pointer;
 use crate::shared::{config::*, selection::Selection, viewport::Viewport};
 
@@ -139,6 +139,22 @@ impl Editor {
                 }
             }),
             cx.on_blur(&focus, window, |this, _, cx| this.stop_audition(cx)),
+            cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    this.stop_audition(cx);
+                    if this.gesture.take().is_some() {
+                        this.preview = Preview::default();
+                        this.redraw(cx);
+                    }
+                }
+            }),
+            cx.on_release(move |this, cx| {
+                if let Some((channel, key)) = this.audition.take() {
+                    engine.update(cx, |engine, _| {
+                        engine.send(EngineCommand::NoteOff { channel, key })
+                    });
+                }
+            }),
         ];
         (surface, playhead, subscriptions, focus)
     }
@@ -284,12 +300,14 @@ impl Render for Surface {
                     } else { px(0.0) };
                     editor.layout.set(Layout { bounds, header, ruler: sizes.ruler_height, velocity });
                 }
-                (owner, started)
+                (owner, started.elapsed())
             },
-            |_, (owner, started), window, cx| {
+            |_, (owner, prepaint), window, cx| {
                 let _ = owner.update(cx, |editor, cx| {
+                    let started = std::time::Instant::now();
+                    editor.viewport.scroll_y = editor.viewport.scroll_y.min(editor.model.max_scroll(editor.layout.get()));
                     editor.paint(window, cx);
-                    tracing::debug!(editor = ?editor.kind, items = editor.model.items.len(), paint_us = started.elapsed().as_micros() as u64, "editor canvas");
+                    tracing::debug!(editor = ?editor.kind, items = editor.model.items.len(), paint_us = started.elapsed().as_micros() as u64, prepaint_us = prepaint.as_micros() as u64, "editor canvas");
                 });
             },
         ).size_full()

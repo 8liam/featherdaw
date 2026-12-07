@@ -17,7 +17,7 @@ use crate::shared::{
 
 use super::Editor;
 
-pub(in crate::shared) fn apply_batch(
+pub(crate) fn apply_batch(
     store: &mut ProjectStore,
     label: &'static str,
     edits: Vec<Edit>,
@@ -279,7 +279,7 @@ impl Editor {
         let pattern = self.settings.pattern;
         let channel = self.settings.channel;
         let result = project.update(cx, |store, cx| {
-            let mut added = SelectionResult::default();
+            let mut added = Vec::new();
             let edits: Vec<_> = changes
                 .into_iter()
                 .filter(|(_, items)| !items.is_empty())
@@ -301,7 +301,7 @@ impl Editor {
                                     .into_iter()
                                     .map(|mut note| {
                                         note.id = store.allocate_note_id();
-                                        added.ids.push(note.id.0);
+                                        added.push(note.id.0);
                                         note
                                     })
                                     .collect(),
@@ -332,7 +332,7 @@ impl Editor {
                                     .into_iter()
                                     .map(|mut clip| {
                                         clip.id = store.allocate_clip_id();
-                                        added.ids.push(clip.id.0);
+                                        added.push(clip.id.0);
                                         clip
                                     })
                                     .collect(),
@@ -348,16 +348,11 @@ impl Editor {
             apply_batch(store, label, edits, cx).then_some(added)
         });
         if let Some(added) = result
-            && !added.ids.is_empty()
+            && !added.is_empty()
         {
-            self.selection = added.ids.into_iter().collect();
+            self.selection = added.into_iter().collect();
         }
     }
-}
-
-#[derive(Default)]
-struct SelectionResult {
-    ids: Vec<u64>,
 }
 
 fn extent(items: impl Iterator<Item = Item>) -> (Tick, Tick) {

@@ -260,10 +260,10 @@ fn piano_roll_paint_selection_and_velocity_are_editable(cx: &mut TestAppContext)
     cx.simulate_mouse_move(to, MouseButton::Left, plain);
     cx.simulate_mouse_up(to, MouseButton::Left, plain);
     cx.update(|_, cx| {
-        let super::Item::Note(note) = editor.read(cx).model.items[0] else {
-            panic!("expected a note")
-        };
-        assert!((note.velocity - 0.4).abs() < 0.001);
+        assert!(matches!(
+            editor.read(cx).model.items[0],
+            super::Item::Note(note) if (note.velocity - 0.4).abs() < 0.001
+        ));
     });
 }
 

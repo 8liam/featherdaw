@@ -1,11 +1,12 @@
 //! Zoom-aware line snapping and display grid.
 
-use studio_core::time::{snap_tick, ticks_per_bar, ticks_per_beat, ticks_per_step};
+use studio_core::time::{snap_tick, ticks_per_bar};
 use studio_core::{Snap, SnapRound, Tick, TimeSignature};
 
 use super::config::MIN_GRID_PX;
 
 pub(super) fn line_snap(scale: f64, signature: TimeSignature) -> Snap {
+    let bar = ticks_per_bar(signature).0;
     [
         Snap::QuarterStep,
         Snap::HalfStep,
@@ -14,7 +15,10 @@ pub(super) fn line_snap(scale: f64, signature: TimeSignature) -> Snap {
         Snap::Bar,
     ]
     .into_iter()
-    .find(|snap| cell_size(*snap, signature).0 as f64 * scale >= MIN_GRID_PX)
+    .find(|snap| {
+        let cell = cell_size(*snap, signature).0.max(1);
+        bar.is_multiple_of(cell) && cell as f64 * scale >= MIN_GRID_PX
+    })
     .unwrap_or(Snap::Bar)
 }
 
@@ -32,14 +36,9 @@ pub(super) fn resolved(snap: Snap, scale: f64, signature: TimeSignature) -> Snap
 
 pub(super) fn grid_spacing(scale: f64, signature: TimeSignature) -> u64 {
     let bar = ticks_per_bar(signature).0;
-    let beat = ticks_per_beat().0;
-    let step = ticks_per_step().0;
-    let fits = |size: u64| size as f64 * scale >= MIN_GRID_PX;
-    if bar.is_multiple_of(step) && fits(step) {
-        return step;
-    }
-    if bar.is_multiple_of(beat) && fits(beat) {
-        return beat;
+    let cell = cell_size(line_snap(scale, signature), signature).0;
+    if cell < bar {
+        return cell;
     }
     let grouping = (MIN_GRID_PX / (bar as f64 * scale)).ceil().max(1.0) as u64;
     bar.saturating_mul(grouping.next_power_of_two())

@@ -18,7 +18,7 @@ mod model;
 mod properties;
 
 pub(crate) use drawing::{paint_playhead, quad};
-pub(crate) use editor::Editor;
+pub(crate) use editor::{Editor, edits::apply_batch};
 use editor::{Playhead, Surface};
 pub(crate) use model::pattern_length;
 use properties::Properties;
@@ -169,7 +169,6 @@ pub(super) enum Mode {
     Zoom,
     Velocity {
         note: Note,
-        absolute: bool,
     },
 }
 

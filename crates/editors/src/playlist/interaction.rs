@@ -1,16 +1,14 @@
 //! Playlist drop edit construction.
 
-use std::borrow::Cow;
-
 use gpui::App;
 use studio_core::time::frames_per_tick;
 use studio_core::{
-    Channel, ChannelKind, Clip, ClipSource, Edit, EditLabel, PatternId, PlaylistTrackId, SampleId,
-    SampleRef, Tick,
+    Channel, ChannelKind, Clip, ClipSource, Edit, PatternId, PlaylistTrackId, SampleId, SampleRef,
+    Tick,
 };
 use studio_state::{AppState, DraggedSample};
 
-use crate::shared::types::pattern_length;
+use crate::shared::types::{apply_batch, pattern_length};
 
 pub(crate) fn drop_pattern(
     pattern: PatternId,
@@ -36,13 +34,7 @@ pub(crate) fn drop_pattern(
             },
             muted: false,
         };
-        let edit = Edit::Batch {
-            label: EditLabel(Cow::Borrowed(label)),
-            edits: vec![Edit::AddClips { clips: vec![clip] }],
-        };
-        if let Err(error) = store.apply(edit, cx) {
-            tracing::warn!(%error, "pattern drop failed");
-        }
+        apply_batch(store, label, vec![Edit::AddClips { clips: vec![clip] }], cx);
     });
 }
 
@@ -97,12 +89,6 @@ pub(crate) fn drop_audio(
             Edit::AddChannel { channel, index },
             Edit::AddClips { clips: vec![clip] },
         ]);
-        let edit = Edit::Batch {
-            label: EditLabel(Cow::Borrowed(label)),
-            edits,
-        };
-        if let Err(error) = store.apply(edit, cx) {
-            tracing::warn!(%error, "audio clip edit failed");
-        }
+        apply_batch(store, label, edits, cx);
     });
 }

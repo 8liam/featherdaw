@@ -146,10 +146,7 @@ impl Editor {
                     button: event.button,
                     origin: position,
                     last: position,
-                    mode: Mode::Velocity {
-                        note,
-                        absolute: true,
-                    },
+                    mode: Mode::Velocity { note },
                 });
                 self.update_gesture(position, event.modifiers, cx);
             }
