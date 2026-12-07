@@ -1,0 +1,362 @@
+//! Edit construction and keyboard commands.
+
+use std::borrow::Cow;
+
+use gpui::{App, Context, Window};
+use studio_core::time::snap_tick;
+use studio_core::{ClipId, Edit, EditLabel, EngineCommand, NoteId, SnapRound, Tick};
+use studio_state::{AppState, ProjectStore, types::EditTool};
+
+use crate::piano_roll::interaction::{legato, quantize};
+use crate::shared::{
+    actions::Command,
+    config::*,
+    snap::{cell_size, resolved},
+    types::{Change, Item, Kind},
+};
+
+use super::Editor;
+
+pub(crate) fn apply_batch(
+    store: &mut ProjectStore,
+    label: &'static str,
+    edits: Vec<Edit>,
+    cx: &mut Context<ProjectStore>,
+) -> bool {
+    if edits.is_empty() {
+        return false;
+    }
+    let edit = Edit::Batch {
+        label: EditLabel(Cow::Borrowed(label)),
+        edits,
+    };
+    if let Err(error) = store.apply(edit, cx) {
+        tracing::warn!(%error, label, "editor edit failed");
+        return false;
+    }
+    true
+}
+
+impl Editor {
+    pub(in crate::shared) fn selected(&self) -> Vec<Item> {
+        self.model
+            .items
+            .iter()
+            .copied()
+            .filter(|item| self.selection.contains(&item.id()))
+            .collect()
+    }
+
+    pub(in crate::shared) fn set_tool(tool: EditTool, cx: &mut App) {
+        AppState::global(cx)
+            .workspace
+            .clone()
+            .update(cx, |workspace, cx| workspace.set_tool(tool, cx));
+    }
+
+    pub(crate) fn command(&mut self, command: Command, _: &mut Window, cx: &mut Context<Self>) {
+        match command {
+            Command::Tool(tool) => Self::set_tool(tool, cx),
+            Command::SelectAll => {
+                self.selection = self.model.items.iter().map(|item| item.id()).collect()
+            }
+            Command::Deselect => self.selection.clear(),
+            Command::Invert => {
+                self.selection = self
+                    .model
+                    .items
+                    .iter()
+                    .map(|item| item.id())
+                    .filter(|id| !self.selection.contains(id))
+                    .collect()
+            }
+            Command::Copy | Command::Cut => {
+                self.clipboard = self.selected();
+                if matches!(command, Command::Cut) {
+                    self.apply_items(DELETE, vec![(Change::Remove, self.clipboard.clone())], cx);
+                }
+            }
+            Command::Delete => {
+                self.apply_items(DELETE, vec![(Change::Remove, self.selected())], cx)
+            }
+            Command::Duplicate => {
+                let items = self.selected();
+                let end = items
+                    .iter()
+                    .map(|item| item.end())
+                    .max()
+                    .unwrap_or(Tick::ZERO);
+                let at = snap_tick(end, self.snap(), self.model.signature, SnapRound::Ceil);
+                self.paste_items(items, at, DUPLICATE, cx);
+            }
+            Command::Paste => {
+                let at = self.current_playhead(cx).max(self.viewport.at_x(0.0));
+                let at = snap_tick(at, self.snap(), self.model.signature, SnapRound::Floor);
+                self.paste_items(self.clipboard.clone(), at, PASTE, cx);
+            }
+            Command::Nudge(ticks, rows) => {
+                let cell = cell_size(self.snap(), self.model.signature).0 as i64;
+                self.nudge(ticks * cell, rows, cx);
+            }
+            Command::Tick(ticks) => self.nudge(ticks, 0, cx),
+            Command::Row(delta) => self.select_row(delta, cx),
+            Command::Mute(muted) => {
+                let items = self
+                    .selected()
+                    .into_iter()
+                    .filter(|item| item.muted() != muted)
+                    .map(|item| item.with_mute(muted))
+                    .collect();
+                self.apply_items(MUTE, vec![(Change::Replace, items)], cx);
+            }
+            Command::Home => {
+                Self::send(EngineCommand::SetPosition(Tick::ZERO), cx);
+                self.viewport.left = 0.0;
+            }
+            Command::Zoom(direction) => {
+                let center = self.layout.get().width() / 2.0;
+                self.viewport
+                    .zoom_at(center, self.viewport.scale * ZOOM_FACTOR.powf(direction));
+            }
+            Command::Center => {
+                let center = f64::from(self.layout.get().width()) / 2.0;
+                self.viewport.left =
+                    (self.current_playhead(cx).0 as f64 - center / self.viewport.scale).max(0.0);
+            }
+            Command::ZoomSlot(slot) => {
+                let center = self.layout.get().width() / 2.0;
+                if let Some(scale) = MAX_ZOOM_SLOTS.get(slot) {
+                    self.viewport.zoom_at(center, *scale);
+                }
+            }
+            Command::ShowAll | Command::ShowSelection => {
+                let (start, end) = if matches!(command, Command::ShowSelection) {
+                    extent(self.selected().into_iter())
+                } else if self.kind == Kind::PianoRoll && self.model.items.is_empty() {
+                    (Tick::ZERO, self.model.pattern_end)
+                } else {
+                    extent(self.model.items.iter().copied())
+                };
+                self.viewport.fit(start, end, self.layout.get().width());
+            }
+            Command::Quantize(starts) => {
+                let items = quantize(self.selected(), self.snap(), self.model.signature, starts);
+                self.apply_items(QUANTIZE, vec![(Change::Replace, items)], cx);
+            }
+            Command::Legato => {
+                let items = legato(&self.model.items, &self.selection);
+                self.apply_items(LEGATO, vec![(Change::Replace, items)], cx);
+            }
+            Command::VelocityLane => self.velocity = !self.velocity,
+        }
+        self.redraw(cx);
+    }
+
+    pub(in crate::shared) fn snap(&self) -> studio_core::Snap {
+        resolved(
+            self.settings.snap,
+            self.viewport.scale,
+            self.model.signature,
+        )
+    }
+
+    fn select_row(&mut self, delta: i64, cx: &mut Context<Self>) {
+        let state = AppState::global(cx);
+        if self.kind == Kind::Playlist {
+            self.selected_row = (self.selected_row as i64 + delta)
+                .clamp(0, self.model.row_count().saturating_sub(1) as i64)
+                as usize;
+            let layout = self.layout.get();
+            if self.selected_row < self.model.row_count() {
+                let top = self.model.rows[self.selected_row];
+                let bottom = self.model.rows[self.selected_row + 1];
+                let height = f32::from(layout.grid().size.height);
+                self.viewport.scroll_y = self
+                    .viewport
+                    .scroll_y
+                    .max(bottom - height)
+                    .min(top)
+                    .max(0.0);
+            }
+        } else {
+            let project = state.project.read(cx).project();
+            let Some(old) = self
+                .settings
+                .channel
+                .and_then(|id| project.channel_index(id))
+            else {
+                return;
+            };
+            let index = (old as i64 + delta)
+                .clamp(0, project.channels.len().saturating_sub(1) as i64)
+                as usize;
+            let id = project.channels[index].id;
+            state.workspace.clone().update(cx, |workspace, cx| {
+                workspace.set_selected_channels(smallvec::smallvec![id], cx)
+            });
+        }
+    }
+
+    pub(in crate::shared) fn translated(
+        &self,
+        items: &[Item],
+        ticks: i128,
+        rows: i64,
+    ) -> Vec<Item> {
+        let (first, end) = extent(items.iter().copied());
+        let highest = items.iter().map(|item| item.row()).min().unwrap_or(0);
+        let lowest = items.iter().map(|item| item.row()).max().unwrap_or(0);
+        let ticks = ticks.clamp(-i128::from(first.0), i128::from(u64::MAX - end.0));
+        let rows = rows.clamp(
+            -(highest as i64),
+            self.model.row_count().saturating_sub(lowest + 1) as i64,
+        );
+        items
+            .iter()
+            .filter_map(|item| {
+                let start = Tick((i128::from(item.start().0) + ticks) as u64);
+                let row = (item.row() as i64 + rows) as usize;
+                self.model
+                    .move_row(item.with_time(start, item.length()), row)
+            })
+            .collect()
+    }
+
+    fn nudge(&mut self, ticks: i64, rows: i64, cx: &mut Context<Self>) {
+        let selected = self.selected();
+        let moved = self.translated(&selected, i128::from(ticks), rows);
+        let changed = moved
+            .into_iter()
+            .zip(selected)
+            .filter_map(|(item, old)| (item != old).then_some(item))
+            .collect();
+        self.apply_items(MOVE, vec![(Change::Replace, changed)], cx);
+    }
+
+    fn paste_items(
+        &mut self,
+        items: Vec<Item>,
+        at: Tick,
+        label: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        let (first, _) = extent(items.iter().copied());
+        let project = AppState::global(cx).project.read(cx).project();
+        let items: Vec<_> = items
+            .into_iter()
+            .filter_map(|item| match item {
+                Item::Clip { clip, .. } => {
+                    let row = project.track_index(clip.track)?;
+                    match clip.source {
+                        studio_core::ClipSource::Pattern { pattern, .. } => {
+                            project.pattern(pattern)?;
+                        }
+                        studio_core::ClipSource::Audio { channel, .. } => {
+                            project.channel(channel)?;
+                        }
+                    }
+                    Some(Item::Clip { clip, row })
+                }
+                Item::Note(_) => Some(item),
+            })
+            .collect();
+        let moved = self.translated(&items, i128::from(at.0) - i128::from(first.0), 0);
+        self.apply_items(label, vec![(Change::Add, moved)], cx);
+    }
+
+    pub(in crate::shared) fn apply_items(
+        &mut self,
+        label: &'static str,
+        changes: Vec<(Change, Vec<Item>)>,
+        cx: &mut Context<Self>,
+    ) {
+        if changes.iter().all(|(_, items)| items.is_empty()) {
+            return;
+        }
+        let state = AppState::global(cx);
+        let project = state.project.clone();
+        let kind = self.kind;
+        let pattern = self.settings.pattern;
+        let channel = self.settings.channel;
+        let result = project.update(cx, |store, cx| {
+            let mut added = Vec::new();
+            let edits: Vec<_> = changes
+                .into_iter()
+                .filter(|(_, items)| !items.is_empty())
+                .filter_map(|(change, items)| match kind {
+                    Kind::PianoRoll => {
+                        let channel = channel?;
+                        let notes: Vec<_> = items
+                            .into_iter()
+                            .filter_map(|item| match item {
+                                Item::Note(note) => Some(note),
+                                _ => None,
+                            })
+                            .collect();
+                        Some(match change {
+                            Change::Add => Edit::AddNotes {
+                                pattern,
+                                channel,
+                                notes: notes
+                                    .into_iter()
+                                    .map(|mut note| {
+                                        note.id = store.allocate_note_id();
+                                        added.push(note.id.0);
+                                        note
+                                    })
+                                    .collect(),
+                            },
+                            Change::Remove => Edit::RemoveNotes {
+                                pattern,
+                                channel,
+                                ids: notes.into_iter().map(|note| NoteId(note.id.0)).collect(),
+                            },
+                            Change::Replace => Edit::ReplaceNotes {
+                                pattern,
+                                channel,
+                                notes,
+                            },
+                        })
+                    }
+                    Kind::Playlist => {
+                        let clips: Vec<_> = items
+                            .into_iter()
+                            .filter_map(|item| match item {
+                                Item::Clip { clip, .. } => Some(clip),
+                                _ => None,
+                            })
+                            .collect();
+                        Some(match change {
+                            Change::Add => Edit::AddClips {
+                                clips: clips
+                                    .into_iter()
+                                    .map(|mut clip| {
+                                        clip.id = store.allocate_clip_id();
+                                        added.push(clip.id.0);
+                                        clip
+                                    })
+                                    .collect(),
+                            },
+                            Change::Remove => Edit::RemoveClips {
+                                ids: clips.into_iter().map(|clip| ClipId(clip.id.0)).collect(),
+                            },
+                            Change::Replace => Edit::ReplaceClips { clips },
+                        })
+                    }
+                })
+                .collect();
+            apply_batch(store, label, edits, cx).then_some(added)
+        });
+        if let Some(added) = result
+            && !added.is_empty()
+        {
+            self.selection = added.into_iter().collect();
+        }
+    }
+}
+
+fn extent(items: impl Iterator<Item = Item>) -> (Tick, Tick) {
+    items.fold((Tick(u64::MAX), Tick::ZERO), |(start, end), item| {
+        (start.min(item.start()), end.max(item.end()))
+    })
+}

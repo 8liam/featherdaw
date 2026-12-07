@@ -1,0 +1,424 @@
+//! Timeline painting and text pass.
+
+use gpui::{
+    App, Bounds, ContentMask, Hsla, Pixels, SharedString, TextAlign, TextRun, Window, fill, point,
+    px, size,
+};
+use studio_core::Tick;
+use studio_core::time::{ticks_per_bar, ticks_per_beat};
+use studio_state::AppState;
+use studio_ui::{Theme, theme};
+
+use super::{Editor, Item, Kind, Layout};
+use crate::shared::{config::*, snap::grid_spacing};
+use crate::{
+    piano_roll::{keyboard, paint as piano, velocity_lane},
+    playlist::paint as playlist,
+};
+
+struct Label {
+    text: SharedString,
+    bounds: Bounds<Pixels>,
+    color: Hsla,
+}
+
+impl Label {
+    fn new(text: impl Into<SharedString>, bounds: Bounds<Pixels>, color: Hsla) -> Self {
+        let text = text.into();
+        let text = if text.contains(['\n', '\r']) {
+            text.replace(['\n', '\r'], " ").into()
+        } else {
+            text
+        };
+        Self {
+            text,
+            bounds,
+            color,
+        }
+    }
+
+    fn paint(self, window: &mut Window, cx: &mut App) {
+        if self.bounds.size.width <= px(LABEL_INSET) || self.bounds.size.height <= px(0.0) {
+            return;
+        }
+        let run = TextRun {
+            len: self.text.len(),
+            font: window.text_style().font(),
+            color: self.color,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let line = window
+            .text_system()
+            .shape_line(self.text, px(LABEL_SIZE), &[run], None);
+        let origin = self.bounds.origin + point(px(LABEL_INSET), px(0.0));
+        window.with_content_mask(
+            Some(ContentMask {
+                bounds: self.bounds,
+            }),
+            |window| {
+                let _ = line.paint(
+                    origin,
+                    self.bounds.size.height,
+                    TextAlign::Left,
+                    None,
+                    window,
+                    cx,
+                );
+            },
+        );
+    }
+}
+
+pub(crate) fn quad(window: &mut Window, bounds: Bounds<Pixels>, color: Hsla) {
+    if bounds.size.width > px(0.0) && bounds.size.height > px(0.0) {
+        window.paint_quad(fill(bounds, color));
+    }
+}
+
+pub(crate) fn paint_playhead(grid: Bounds<Pixels>, x: f32, color: Hsla, window: &mut Window) {
+    let origin = grid.origin + point(px(x.floor()), px(0.0));
+    quad(
+        window,
+        Bounds::new(origin, size(px(LINE), grid.size.height)),
+        color,
+    );
+}
+
+impl Editor {
+    pub(super) fn paint(&self, window: &mut Window, cx: &mut App) {
+        let palette = *theme(cx);
+        let layout = self.layout.get();
+        let mut labels = Vec::new();
+        window.with_content_mask(
+            Some(ContentMask {
+                bounds: layout.bounds,
+            }),
+            |window| {
+                self.paint_rows(layout, palette, window, cx, &mut labels);
+                self.paint_grid(layout, palette, window, &mut labels);
+                self.paint_items(layout, palette, window, cx, &mut labels);
+                self.paint_velocity(layout, palette, window, &mut labels);
+                if let Some(rectangle) = self.preview.rectangle {
+                    quad(
+                        window,
+                        rectangle.intersect(&layout.grid()),
+                        palette.colors.selection,
+                    );
+                }
+                if let Some(x) = self.preview.slice_x {
+                    paint_playhead(
+                        layout.grid(),
+                        f32::from(x - layout.grid().left()),
+                        palette.colors.accent,
+                        window,
+                    );
+                }
+                for label in labels {
+                    label.paint(window, cx);
+                }
+            },
+        );
+    }
+
+    fn paint_rows(
+        &self,
+        layout: Layout,
+        palette: Theme,
+        window: &mut Window,
+        cx: &App,
+        labels: &mut Vec<Label>,
+    ) {
+        let grid = layout.grid();
+        let project = AppState::global(cx).project.read(cx).project();
+        let all_rows = Bounds::new(
+            point(layout.bounds.left(), grid.top()),
+            size(layout.bounds.size.width, grid.size.height),
+        );
+        window.with_content_mask(Some(ContentMask { bounds: all_rows }), |window| {
+            for row in self
+                .model
+                .visible_rows(self.viewport, f32::from(grid.size.height))
+            {
+                let y = self.model.row_top(row, self.viewport, grid);
+                let height = self.model.row_height(row);
+                let left = layout.bounds.left();
+                let header = Bounds::new(point(left, y), size(layout.header, height));
+                let line = Bounds::new(
+                    point(left, y + height - px(LINE)),
+                    size(all_rows.size.width, px(LINE)),
+                );
+                match self.kind {
+                    Kind::Playlist => {
+                        let track = &project.playlist.tracks[row];
+                        let color = if row == self.selected_row {
+                            palette.colors.panel_header
+                        } else {
+                            palette.colors.panel
+                        };
+                        let header_text = Bounds::new(
+                            point(left + px(ITEM_PADDING), y),
+                            size(layout.header - px(TRACK_MUTE_WIDTH), height),
+                        );
+                        quad(window, header, color);
+                        quad(
+                            window,
+                            Bounds::new(header.origin, size(px(ITEM_PADDING), height)),
+                            Theme::project_color(track.color),
+                        );
+                        let mute = if track.muted {
+                            palette.colors.muted
+                        } else {
+                            palette.colors.step_on
+                        };
+                        let indicator = px(TRACK_MUTE_WIDTH / 3.0);
+                        quad(
+                            window,
+                            Bounds::new(
+                                point(
+                                    header.right() - px(TRACK_MUTE_WIDTH) / 2.0 - indicator / 2.0,
+                                    header.center().y - indicator / 2.0,
+                                ),
+                                size(indicator, indicator),
+                            ),
+                            mute,
+                        );
+                        labels.push(Label::new(
+                            track.name.clone(),
+                            header_text.intersect(&all_rows),
+                            palette.colors.text,
+                        ));
+                    }
+                    Kind::PianoRoll => {
+                        let key = MAX_KEY - row as u8;
+                        let black = keyboard::black(key);
+                        let key_color = keyboard::key_color(key, palette.colors);
+                        let background = if black {
+                            palette.colors.grid_beat
+                        } else {
+                            palette.colors.background
+                        };
+                        quad(
+                            window,
+                            Bounds::new(point(grid.left(), y), size(grid.size.width, height)),
+                            background,
+                        );
+                        let keyboard_width = if black {
+                            layout.header * 0.68
+                        } else {
+                            layout.header
+                        };
+                        quad(window, header, palette.colors.panel_header);
+                        quad(
+                            window,
+                            Bounds::new(header.origin, size(keyboard_width, height)),
+                            key_color,
+                        );
+                        if let Some(label) = keyboard::label(key) {
+                            labels.push(Label::new(
+                                label,
+                                header.intersect(&all_rows),
+                                palette.colors.border,
+                            ));
+                        }
+                    }
+                }
+                quad(window, line, palette.colors.border);
+            }
+        });
+    }
+
+    fn paint_grid(
+        &self,
+        layout: Layout,
+        palette: Theme,
+        window: &mut Window,
+        labels: &mut Vec<Label>,
+    ) {
+        let grid = layout.grid();
+        let ruler = Bounds::new(
+            layout.bounds.origin,
+            size(layout.bounds.size.width, layout.ruler),
+        );
+        quad(window, ruler, palette.colors.panel_header);
+        if self.kind == Kind::PianoRoll && self.model.pattern_end != Tick::ZERO {
+            let end = self.viewport.x(self.model.pattern_end);
+            if end < layout.width() {
+                let x = grid.left() + px(end.max(0.0));
+                let after = Bounds::new(
+                    point(x, grid.top()),
+                    size(grid.right() - x, grid.size.height),
+                );
+                quad(window, after, palette.colors.border.opacity(0.28));
+                if end >= 0.0 {
+                    paint_playhead(grid, end, palette.colors.text_muted, window);
+                }
+            }
+        }
+        let range = self.viewport.visible(layout.width());
+        let bar = ticks_per_bar(self.model.signature).0;
+        let beat = ticks_per_beat().0;
+        let spacing = grid_spacing(self.viewport.scale, self.model.signature);
+        let first = range.start.0.div_ceil(spacing).saturating_mul(spacing);
+        for tick in (first..range.end.0).step_by(spacing as usize) {
+            let x = grid.left() + px(self.viewport.x(Tick(tick)).floor());
+            let bar_line = tick.is_multiple_of(bar);
+            let color = if bar_line {
+                palette.colors.grid_bar
+            } else if tick.is_multiple_of(beat) {
+                palette.colors.grid_beat
+            } else {
+                palette.colors.grid_step
+            };
+            let line = Bounds::new(point(x, grid.top()), size(px(LINE), grid.size.height));
+            quad(window, line.intersect(&grid), color);
+            if bar_line {
+                let width = (grid.right() - x)
+                    .min(px((spacing.max(bar) as f64 * self.viewport.scale) as f32));
+                let bounds = Bounds::new(point(x, ruler.top()), size(width, ruler.size.height));
+                labels.push(Label::new(
+                    (tick / bar + 1).to_string(),
+                    bounds,
+                    palette.colors.text_muted,
+                ));
+            }
+        }
+    }
+
+    fn paint_items(
+        &self,
+        layout: Layout,
+        palette: Theme,
+        window: &mut Window,
+        cx: &App,
+        labels: &mut Vec<Label>,
+    ) {
+        let grid = layout.grid();
+        let ticks = self.viewport.visible(layout.width());
+        let rows = self
+            .model
+            .visible_rows(self.viewport, f32::from(grid.size.height));
+        let state = AppState::global(cx);
+        let project = state.project.read(cx).project();
+        let samples = state.samples.read(cx);
+        let items = &self.model.items;
+        let candidates = self.model.spans.candidates(items, ticks.clone());
+        let rest = items[candidates]
+            .iter()
+            .copied()
+            .filter(|item| !self.preview.hidden.contains(&item.id()));
+        window.with_content_mask(Some(ContentMask { bounds: grid }), |window| {
+            for item in rest.chain(self.preview.items.iter().copied()) {
+                if item.end() <= ticks.start
+                    || item.start() >= ticks.end
+                    || !rows.contains(&item.row())
+                {
+                    continue;
+                }
+                let bounds = self.model.item_bounds(item, layout, self.viewport);
+                let selected = self.selection.contains(&item.id());
+                match item {
+                    Item::Note(note) => {
+                        let color = piano::note_color(note, selected, palette.colors);
+                        quad(window, bounds, color);
+                    }
+                    Item::Clip { clip, row } => {
+                        let muted = clip.muted || project.playlist.tracks[row].muted;
+                        let (title, base, sample) =
+                            playlist::title_color(clip, project, palette.colors);
+                        quad(
+                            window,
+                            bounds,
+                            playlist::face(base, muted, selected, palette.colors),
+                        );
+                        let visible = bounds.intersect(&grid);
+                        if let Some(title) = title {
+                            let label_bounds = Bounds::new(
+                                visible.origin,
+                                size(visible.size.width, visible.size.height.min(px(14.0))),
+                            );
+                            labels.push(Label::new(title, label_bounds, palette.colors.border));
+                        }
+                        let body = playlist::body(bounds);
+                        let visible = body.intersect(&grid);
+                        if let studio_core::ClipSource::Pattern { pattern, offset } = clip.source
+                            && let Some(pattern) = project.pattern(pattern)
+                        {
+                            playlist::miniature(
+                                pattern,
+                                offset,
+                                clip.length,
+                                body,
+                                visible,
+                                palette.colors.border,
+                                window,
+                            );
+                        }
+                        if let Some(id) = sample
+                            && let Some(peaks) = samples
+                                .peaks(id)
+                                .or_else(|| self.preview_peaks.get(&id).cloned())
+                        {
+                            playlist::waveform(
+                                clip,
+                                body,
+                                visible,
+                                &peaks,
+                                palette.colors.border,
+                                window,
+                                cx,
+                            );
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    fn paint_velocity(
+        &self,
+        layout: Layout,
+        palette: Theme,
+        window: &mut Window,
+        labels: &mut Vec<Label>,
+    ) {
+        if layout.velocity <= px(0.0) {
+            return;
+        }
+        let lane = velocity_lane::bounds(layout);
+        let header = Bounds::new(
+            point(layout.bounds.left(), lane.top()),
+            size(layout.header, lane.size.height),
+        );
+        quad(window, header, palette.colors.panel_header);
+        quad(window, lane, palette.colors.panel);
+        labels.push(Label::new(VELOCITY, header, palette.colors.text_muted));
+        let ticks = self.viewport.visible(layout.width());
+        let start = self
+            .model
+            .items
+            .partition_point(|item| item.start() < ticks.start);
+        let end = self
+            .model
+            .items
+            .partition_point(|item| item.start() < ticks.end);
+        let items = self.model.items[start..end]
+            .iter()
+            .copied()
+            .filter(|item| !self.preview.hidden.contains(&item.id()));
+        window.with_content_mask(Some(ContentMask { bounds: lane }), |window| {
+            for item in items.chain(self.preview.items.iter().copied()) {
+                if let Item::Note(note) = item {
+                    let x = lane.left() + px(self.viewport.x(note.start));
+                    let color = piano::note_color(
+                        note,
+                        self.selection.contains(&item.id()),
+                        palette.colors,
+                    );
+                    quad(window, velocity_lane::bar(lane, x, note.velocity), color);
+                }
+            }
+        });
+    }
+}

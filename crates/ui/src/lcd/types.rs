@@ -9,7 +9,6 @@ pub type StepHandler = Rc<dyn Fn(i32, &mut Window, &mut App)>;
 
 /// An FL-style display that can be dragged or clicked to change its value.
 #[derive(IntoElement)]
-#[allow(dead_code, reason = "STUB(B): read by the real component")]
 pub struct Lcd {
     pub(crate) id: ElementId,
     pub(crate) text: SharedString,

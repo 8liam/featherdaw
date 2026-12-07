@@ -1,9 +1,47 @@
-//! Actions and key bindings.
+//! Piano roll actions and key bindings.
 
-use gpui::KeyBinding;
+use crate::shared::actions::define_actions;
 
-/// Bindings in the `PianoRoll` context.
-pub fn key_bindings() -> Vec<KeyBinding> {
-    // STUB(B): actions and bindings from architecture section 4.
-    Vec::new()
-}
+define_actions!(PianoRoll;
+    SelectDrawTool => "p" + "shift-p" => Command::Tool(EditTool::Draw),
+    SelectPaintTool => "b" + "shift-b" => Command::Tool(EditTool::Paint),
+    SelectDeleteTool => "d" + "shift-d" => Command::Tool(EditTool::Delete),
+    SelectSelectTool => "e" + "shift-e" => Command::Tool(EditTool::Select),
+    SelectSliceTool => "c" + "shift-c" => Command::Tool(EditTool::Slice),
+    SelectMuteTool => "t" + "shift-t" => Command::Tool(EditTool::Mute),
+    SelectZoomTool => "z" + "shift-z" => Command::Tool(EditTool::Zoom),
+    DeleteSelection => "delete" => Command::Delete,
+    SelectAll => "cmd-a" => Command::SelectAll,
+    Deselect => "cmd-d" => Command::Deselect,
+    Duplicate => "cmd-b" => Command::Duplicate,
+    Copy => "cmd-c" => Command::Copy,
+    Cut => "cmd-x" => Command::Cut,
+    Paste => "cmd-v" => Command::Paste,
+    MoveLeft => "shift-left" => Command::Nudge(-1, 0),
+    MoveRight => "shift-right" => Command::Nudge(1, 0),
+    MoveUp => "shift-up" => Command::Nudge(0, -1),
+    MoveDown => "shift-down" => Command::Nudge(0, 1),
+    MuteSelection => "alt-m" => Command::Mute(true),
+    UnmuteSelection => "alt-shift-m" => Command::Mute(false),
+    InvertSelection => "shift-i" => Command::Invert,
+    TimelineStart => "home" => Command::Home,
+    ZoomIn => "pageup" => Command::Zoom(1.0),
+    ZoomOut => "pagedown" => Command::Zoom(-1.0),
+    CenterPlayhead => "shift-0" => Command::Center,
+    ZoomLevelOne => "shift-1" => Command::ZoomSlot(0),
+    ZoomLevelTwo => "shift-2" => Command::ZoomSlot(1),
+    ZoomLevelThree => "shift-3" => Command::ZoomSlot(2),
+    ShowAll => "shift-4" => Command::ShowAll,
+    ZoomSelection => "shift-5" => Command::ShowSelection,
+    OctaveUp => "cmd-up" => Command::Nudge(0, -12),
+    OctaveDown => "cmd-down" => Command::Nudge(0, 12),
+    NudgeLeft => "alt-left" => Command::Tick(-1),
+    NudgeRight => "alt-right" => Command::Tick(1),
+    QuickQuantize => "cmd-alt-q" => Command::Quantize(false),
+    QuantizeStarts => "shift-q" => Command::Quantize(true),
+    QuickLegato => "cmd-l" => Command::Legato,
+    SelectChannelAbove => "g" + "shift-g" => Command::Row(-1),
+    SelectChannelBelow => "k" + "shift-k" => Command::Row(1),
+    FitNotesHorizontally => "shift-6" => Command::ShowAll,
+    ToggleVelocityLane => "shift-enter" => Command::VelocityLane,
+);

@@ -1,4 +1,6 @@
-//! Constants.
+//! Fader dimensions.
 
-/// Name shown by the placeholder.
-pub(crate) const LABEL: &str = "Fader";
+pub(super) const TRACK_WIDTH: f32 = 4.0;
+pub(super) const CAP_HEIGHT: f32 = 13.0;
+pub(super) const CAP_INSET: f32 = 3.0;
+pub(super) const CAP_LINE: f32 = 1.0;

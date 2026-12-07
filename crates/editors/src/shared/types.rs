@@ -1,3 +1,196 @@
-//! Shared editor types.
+//! Shared timeline and editor state.
 
-// STUB(B): shared types
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui::{
+    Bounds, Entity, FocusHandle, MouseButton, Pixels, Point, Subscription, point, px, size,
+};
+use studio_core::{ChannelId, Clip, Note, PatternId, Snap, Tick, TimeSignature};
+use studio_state::EditTool;
+
+use super::config::*;
+use super::selection::{Selection, Spans};
+
+mod drawing;
+mod editor;
+mod model;
+mod properties;
+
+pub(crate) use drawing::{paint_playhead, quad};
+pub(crate) use editor::{Editor, edits::apply_batch};
+use editor::{Playhead, Surface};
+pub(crate) use model::pattern_length;
+use properties::Properties;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Playlist,
+    PianoRoll,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Item {
+    Clip { clip: Clip, row: usize },
+    Note(Note),
+}
+
+impl Item {
+    pub(crate) fn id(self) -> u64 {
+        match self {
+            Self::Clip { clip, .. } => clip.id.0,
+            Self::Note(note) => note.id.0,
+        }
+    }
+
+    pub(crate) fn start(self) -> Tick {
+        match self {
+            Self::Clip { clip, .. } => clip.start,
+            Self::Note(note) => note.start,
+        }
+    }
+
+    pub(crate) fn length(self) -> Tick {
+        match self {
+            Self::Clip { clip, .. } => clip.length,
+            Self::Note(note) => note.length,
+        }
+    }
+
+    pub(crate) fn end(self) -> Tick {
+        self.start().saturating_add(self.length())
+    }
+
+    pub(crate) fn row(self) -> usize {
+        match self {
+            Self::Clip { row, .. } => row,
+            Self::Note(note) => usize::from(MAX_KEY.saturating_sub(note.key)),
+        }
+    }
+
+    pub(crate) fn muted(self) -> bool {
+        match self {
+            Self::Clip { clip, .. } => clip.muted,
+            Self::Note(note) => note.muted,
+        }
+    }
+
+    pub(crate) fn with_mute(mut self, muted: bool) -> Self {
+        match &mut self {
+            Self::Clip { clip, .. } => clip.muted = muted,
+            Self::Note(note) => note.muted = muted,
+        }
+        self
+    }
+
+    pub(crate) fn with_time(mut self, start: Tick, length: Tick) -> Self {
+        match &mut self {
+            Self::Clip { clip, .. } => {
+                clip.start = start;
+                clip.length = length;
+            }
+            Self::Note(note) => {
+                note.start = start;
+                note.length = length;
+            }
+        }
+        self
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Layout {
+    pub(crate) bounds: Bounds<Pixels>,
+    pub(crate) header: Pixels,
+    pub(crate) ruler: Pixels,
+    pub(crate) velocity: Pixels,
+}
+
+impl Layout {
+    pub(crate) fn grid(self) -> Bounds<Pixels> {
+        Bounds::new(
+            self.bounds.origin + point(self.header, self.ruler),
+            size(
+                (self.bounds.size.width - self.header).max(px(0.0)),
+                (self.bounds.size.height - self.ruler - self.velocity).max(px(0.0)),
+            ),
+        )
+    }
+
+    pub(crate) fn width(self) -> f32 {
+        f32::from(self.grid().size.width)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Model {
+    pub(super) items: Vec<Item>,
+    pub(super) spans: Spans,
+    pub(super) rows: Vec<f32>,
+    pub(super) tracks: Vec<studio_core::PlaylistTrackId>,
+    pub(super) signature: TimeSignature,
+    pub(super) pattern_end: Tick,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Settings {
+    pub(super) pattern: PatternId,
+    pub(super) channel: Option<ChannelId>,
+    pub(super) snap: Snap,
+    pub(super) tool: EditTool,
+    pub(super) typing_piano: bool,
+}
+
+pub(super) struct Gesture {
+    pub(super) button: MouseButton,
+    pub(super) origin: Point<Pixels>,
+    pub(super) last: Point<Pixels>,
+    pub(super) mode: Mode,
+}
+
+pub(super) enum Mode {
+    Pan,
+    Move {
+        anchor: Item,
+        originals: Vec<Item>,
+        clone: bool,
+        new: bool,
+    },
+    Resize(Item),
+    Brush {
+        tool: EditTool,
+        visited: Selection,
+    },
+    Select {
+        base: Selection,
+        hit: Option<u64>,
+    },
+    Slice,
+    Zoom,
+    Velocity {
+        note: Note,
+    },
+}
+
+#[derive(Default)]
+pub(super) struct Preview {
+    pub(super) items: Vec<Item>,
+    pub(super) hidden: Selection,
+    pub(super) rectangle: Option<Bounds<Pixels>>,
+    pub(super) slice_x: Option<Pixels>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Change {
+    Add,
+    Replace,
+    Remove,
+}
+
+type SharedLayout = Rc<Cell<Layout>>;
+type EditorParts = (
+    Entity<Surface>,
+    Entity<Playhead>,
+    Vec<Subscription>,
+    FocusHandle,
+);

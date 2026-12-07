@@ -1,3 +1,70 @@
-//! Actions shared by the editors.
+//! Editor command dispatch and binding definitions.
 
-// STUB(B): tool and selection actions
+use studio_state::EditTool;
+
+#[derive(Clone, Copy)]
+pub(crate) enum Command {
+    Tool(EditTool),
+    Delete,
+    SelectAll,
+    Deselect,
+    Duplicate,
+    Copy,
+    Cut,
+    Paste,
+    Nudge(i64, i64),
+    Row(i64),
+    Mute(bool),
+    Invert,
+    Home,
+    Zoom(f64),
+    Center,
+    ZoomSlot(usize),
+    ShowAll,
+    ShowSelection,
+    Tick(i64),
+    Quantize(bool),
+    Legato,
+    VelocityLane,
+}
+
+macro_rules! define_actions {
+    ($namespace:ident; $($action:ident => $key:literal $(+ $typing:literal)? => $command:expr),+ $(,)?) => {
+        use gpui::{Context, Div, InteractiveElement as _, KeyBinding};
+        use studio_state::EditTool;
+        use crate::shared::{actions::Command, types::Editor};
+
+        gpui::actions!($namespace, [$($action),+]);
+
+        pub(crate) use super::types::editor_context;
+
+        /// Key bindings in the editor's focus context.
+        pub fn key_bindings() -> Vec<KeyBinding> {
+            let normal = concat!(stringify!($namespace), " && !Input");
+            let letter = concat!(stringify!($namespace), " && !Input && !TypingPiano");
+            let typing = concat!(stringify!($namespace), " && !Input && TypingPiano");
+            let mut bindings = Vec::new();
+            $(
+                define_actions!(@binding bindings, $action, $key, normal, letter, typing $(, $typing)?);
+            )+
+            bindings
+        }
+
+        pub(crate) fn listen(element: Div, cx: &mut Context<Editor>) -> Div {
+            element
+                $(.on_action(cx.listener(|editor, _: &$action, window, cx| {
+                    editor.command($command, window, cx);
+                    cx.stop_propagation();
+                })))+
+        }
+    };
+    (@binding $bindings:ident, $action:ident, $key:literal, $normal:ident, $letter:ident, $typing:ident, $modified:literal) => {
+        $bindings.push(KeyBinding::new($key, $action, Some($letter)));
+        $bindings.push(KeyBinding::new($modified, $action, Some($typing)));
+    };
+    (@binding $bindings:ident, $action:ident, $key:literal, $normal:ident, $letter:ident, $typing:ident) => {
+        $bindings.push(KeyBinding::new($key, $action, Some($normal)));
+    };
+}
+
+pub(crate) use define_actions;

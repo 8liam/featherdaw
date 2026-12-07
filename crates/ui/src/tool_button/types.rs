@@ -10,7 +10,6 @@ pub type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// An icon button with an active state.
 #[derive(IntoElement)]
-#[allow(dead_code, reason = "STUB(B): read by the real component")]
 pub struct ToolButton {
     pub(crate) id: ElementId,
     pub(crate) icon: IconName,

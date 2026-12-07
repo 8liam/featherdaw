@@ -1,0 +1,372 @@
+//! Pointer routing and local gesture previews.
+
+use gpui::{
+    App, Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, ScrollEvent, Window,
+    px,
+};
+use studio_core::{
+    Clip, ClipId, ClipSource, Edit, EngineCommand, Note, NoteId, PlaylistTrackField, Snap,
+    SnapRound, Tick, time::snap_tick,
+};
+use studio_state::{AppState, EditTool};
+
+use super::{Editor, edits::apply_batch};
+use crate::piano_roll::velocity_lane;
+use crate::shared::{
+    config::*,
+    types::{Change, Gesture, Item, Kind, Mode, Preview, pattern_length},
+};
+
+mod gesture;
+
+impl Editor {
+    fn content_tick(&self, position: Point<Pixels>) -> Tick {
+        let grid = self.layout.get().grid();
+        self.viewport.at_x(f32::from(position.x - grid.left()))
+    }
+
+    pub(super) fn snapped(
+        &self,
+        position: Point<Pixels>,
+        bypass: bool,
+        rounding: SnapRound,
+    ) -> Tick {
+        let snap = if bypass { Snap::None } else { self.snap() };
+        snap_tick(
+            self.content_tick(position),
+            snap,
+            self.model.signature,
+            rounding,
+        )
+    }
+
+    pub(super) fn row_at(&self, position: Point<Pixels>) -> Option<usize> {
+        let y = f32::from(position.y - self.layout.get().grid().top()) + self.viewport.scroll_y;
+        self.model.row_at(y)
+    }
+
+    fn clamped_row(&self, position: Point<Pixels>) -> usize {
+        self.row_at(position).unwrap_or_else(|| {
+            if position.y < self.layout.get().grid().top() {
+                0
+            } else {
+                self.model.row_count().saturating_sub(1)
+            }
+        })
+    }
+
+    fn new_item(&self, start: Tick, row: usize, cx: &App) -> Option<Item> {
+        let project = AppState::global(cx).project.read(cx).project();
+        match self.kind {
+            Kind::PianoRoll => {
+                project.channel(self.settings.channel?)?;
+                project.pattern(self.settings.pattern)?;
+                Some(Item::Note(Note {
+                    id: NoteId(0),
+                    start,
+                    length: self.last_length.max(Tick(1)),
+                    key: MAX_KEY - row as u8,
+                    velocity: VELOCITY_DEFAULT,
+                    pan: 0.0,
+                    muted: false,
+                }))
+            }
+            Kind::Playlist => {
+                let pattern = project.pattern(self.settings.pattern)?;
+                Some(Item::Clip {
+                    clip: Clip {
+                        id: ClipId(0),
+                        track: self.model.track(row)?,
+                        start,
+                        length: pattern_length(pattern, project.time_signature),
+                        source: ClipSource::Pattern {
+                            pattern: pattern.id,
+                            offset: Tick::ZERO,
+                        },
+                        muted: false,
+                    },
+                    row,
+                })
+            }
+        }
+    }
+
+    pub(super) fn press(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.focus.focus(window, cx);
+        self.properties = None;
+        self.preview = Preview::default();
+        let layout = self.layout.get();
+        let grid = layout.grid();
+        let position = event.position;
+        if event.button == MouseButton::Middle {
+            self.gesture = Some(Gesture {
+                button: event.button,
+                origin: position,
+                last: position,
+                mode: Mode::Pan,
+            });
+            self.redraw(cx);
+            return;
+        }
+        if event.button == MouseButton::Left && position.y < grid.top() && position.x >= grid.left()
+        {
+            Self::send(
+                EngineCommand::SetPosition(self.snapped(
+                    position,
+                    event.modifiers.alt,
+                    SnapRound::Floor,
+                )),
+                cx,
+            );
+            cx.notify();
+            return;
+        }
+        if event.button == MouseButton::Left
+            && position.x < grid.left()
+            && position.y >= grid.top()
+            && position.y < grid.bottom()
+        {
+            if let Some(row) = self.row_at(position) {
+                self.press_header(row, position, cx);
+            }
+            self.redraw(cx);
+            return;
+        }
+        if self.velocity
+            && event.button == MouseButton::Left
+            && velocity_lane::bounds(layout).contains(&position)
+        {
+            if let Some(note) = self.velocity_hit(position) {
+                self.gesture = Some(Gesture {
+                    button: event.button,
+                    origin: position,
+                    last: position,
+                    mode: Mode::Velocity { note },
+                });
+                self.update_gesture(position, event.modifiers, cx);
+            }
+            self.redraw(cx);
+            return;
+        }
+        if !grid.contains(&position) {
+            cx.notify();
+            return;
+        }
+        let hit = self.model.hit(position, layout, self.viewport);
+        if event.button == MouseButton::Left
+            && event.click_count >= 2
+            && let Some(item) = hit
+        {
+            self.open_properties(item, position, window, cx);
+            return;
+        }
+        let control = event.modifiers.platform && event.button == MouseButton::Left;
+        let tool = if event.button == MouseButton::Right {
+            EditTool::Delete
+        } else {
+            self.settings.tool
+        };
+        let mode = match (control, tool, hit) {
+            (true, _, hit) => Mode::Select {
+                base: if event.modifiers.shift {
+                    self.selection.clone()
+                } else {
+                    Default::default()
+                },
+                hit: hit.map(Item::id),
+            },
+            (false, EditTool::Select, hit) => Mode::Select {
+                base: if event.modifiers.shift {
+                    self.selection.clone()
+                } else {
+                    Default::default()
+                },
+                hit: hit.map(Item::id),
+            },
+            (false, EditTool::Delete | EditTool::Mute | EditTool::Paint, _) => Mode::Brush {
+                tool,
+                visited: Default::default(),
+            },
+            (false, EditTool::Slice, _) => Mode::Slice,
+            (false, EditTool::Zoom, _) => Mode::Zoom,
+            (false, EditTool::Draw, Some(item)) => self.drag_hit(item, event),
+            (false, EditTool::Draw, None) => {
+                let Some(row) = self.row_at(position) else {
+                    return;
+                };
+                let start = self.snapped(position, event.modifiers.alt, SnapRound::Floor);
+                let Some(anchor) = self.new_item(start, row, cx) else {
+                    return;
+                };
+                self.selection.clear();
+                Mode::Move {
+                    anchor,
+                    originals: vec![anchor],
+                    clone: false,
+                    new: true,
+                }
+            }
+        };
+        self.gesture = Some(Gesture {
+            button: event.button,
+            origin: position,
+            last: position,
+            mode,
+        });
+        self.update_gesture(position, event.modifiers, cx);
+    }
+
+    fn drag_hit(&mut self, item: Item, event: &MouseDownEvent) -> Mode {
+        if let Item::Note(note) = item {
+            self.last_length = note.length.max(Tick(1));
+        }
+        if !self.selection.contains(&item.id()) {
+            self.selection.clear();
+            self.selection.insert(item.id());
+        }
+        let bounds = self
+            .model
+            .item_bounds(item, self.layout.get(), self.viewport);
+        let edge = px(RESIZE_HANDLE).min(bounds.size.width / 3.0);
+        if !event.modifiers.shift && event.position.x >= bounds.right() - edge {
+            Mode::Resize(item)
+        } else {
+            Mode::Move {
+                anchor: item,
+                originals: self.selected(),
+                clone: event.modifiers.shift,
+                new: false,
+            }
+        }
+    }
+
+    fn press_header(&mut self, row: usize, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let layout = self.layout.get();
+        let state = AppState::global(cx);
+        match self.kind {
+            Kind::Playlist => {
+                self.selected_row = row;
+                if position.x >= layout.grid().left() - px(TRACK_MUTE_WIDTH)
+                    && let Some(track) = state.project.read(cx).project().playlist.tracks.get(row)
+                {
+                    let edit = Edit::SetPlaylistTrack {
+                        id: track.id,
+                        field: PlaylistTrackField::Muted(!track.muted),
+                    };
+                    let project = state.project.clone();
+                    project.update(cx, |store, cx| {
+                        apply_batch(store, MUTE, vec![edit], cx);
+                    });
+                }
+            }
+            Kind::PianoRoll => {
+                let project = state.project.read(cx).project();
+                if let Some(channel) = self
+                    .settings
+                    .channel
+                    .and_then(|id| project.channel_index(id))
+                {
+                    let (channel, key) = (channel as u32, MAX_KEY - row as u8);
+                    self.stop_audition(cx);
+                    self.audition = Some((channel, key));
+                    Self::send(
+                        EngineCommand::NoteOn {
+                            channel,
+                            key,
+                            velocity: VELOCITY_DEFAULT,
+                        },
+                        cx,
+                    );
+                }
+            }
+        }
+    }
+
+    fn velocity_hit(&self, position: Point<Pixels>) -> Option<Note> {
+        let lane = velocity_lane::bounds(self.layout.get());
+        let x = f32::from(position.x - lane.left());
+        let radius = velocity_lane::HIT_WIDTH;
+        let first = self.viewport.at_x(x - radius);
+        let last = self.viewport.at_x(x + radius);
+        let start = self
+            .model
+            .items
+            .partition_point(|item| item.start() < first);
+        let end = self
+            .model
+            .items
+            .partition_point(|item| item.start() <= last);
+        self.model.items[start..end]
+            .iter()
+            .filter_map(|item| {
+                if let Item::Note(note) = item {
+                    Some(*note)
+                } else {
+                    None
+                }
+            })
+            .min_by(|a, b| {
+                let score = |note: Note| {
+                    let dx = self.viewport.x(note.start) - x;
+                    let bar = velocity_lane::bar(
+                        lane,
+                        lane.left() + px(self.viewport.x(note.start)),
+                        note.velocity,
+                    );
+                    let dy = f32::from(bar.top() - position.y).max(0.0);
+                    dx.hypot(dy)
+                };
+                score(*a).total_cmp(&score(*b))
+            })
+    }
+
+    pub(super) fn motion(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if self
+            .gesture
+            .as_ref()
+            .is_some_and(|gesture| Some(gesture.button) == event.pressed_button)
+        {
+            self.update_gesture(event.position, event.modifiers, cx);
+        }
+    }
+
+    pub(super) fn scroll(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
+        let delta = event.delta.pixel_delta(px(WHEEL_LINE));
+        let layout = self.layout.get();
+        let x = f32::from(event.position.x - layout.grid().left());
+        let y = f32::from(delta.y);
+        if event.modifiers.platform {
+            self.viewport.zoom_at(
+                x,
+                self.viewport.scale * (y * WHEEL_ZOOM_GAIN as f32).exp() as f64,
+            );
+        } else if self.kind == Kind::PianoRoll
+            && event.modifiers.alt
+            && let Some(Item::Note(note)) = self.model.hit(event.position, layout, self.viewport)
+        {
+            let updated = velocity_lane::change(note, note.velocity + y.signum() * VELOCITY_WHEEL);
+            if updated != note {
+                self.apply_items(
+                    EDIT_VELOCITY,
+                    vec![(Change::Replace, vec![Item::Note(updated)])],
+                    cx,
+                );
+            }
+        } else {
+            let h = f32::from(delta.x);
+            let (horizontal, vertical) = if event.modifiers.shift && h == 0.0 {
+                (y, 0.0)
+            } else {
+                (h, y)
+            };
+            self.viewport
+                .pan(-horizontal, -vertical, self.model.max_scroll(layout));
+        }
+        self.redraw(cx);
+    }
+}

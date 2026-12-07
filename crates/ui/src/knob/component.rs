@@ -1,28 +1,54 @@
 //! Knob rendering.
 
+use gpui::component::tooltip::Tooltip;
 use gpui::{
-    App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window,
-    div,
+    App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div,
 };
 
-use super::config::LABEL;
-use super::types::{Knob, KnobSize};
+use super::paint::paint;
+use super::types::{Knob, KnobSize, ValueControl, ValueGesture};
 use crate::theme::theme;
 
 impl RenderOnce for Knob {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        // STUB(B): paint the arc and wire the drag gestures.
-        let theme = theme(cx);
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let palette = *theme(cx);
         let diameter = match self.size {
-            KnobSize::Small => theme.sizes.knob_small,
-            KnobSize::Large => theme.sizes.knob_large,
+            KnobSize::Small => palette.sizes.knob_small,
+            KnobSize::Large => palette.sizes.knob_large,
         };
-        div()
-            .id(self.id)
-            .size(diameter)
-            .rounded_full()
-            .bg(theme.colors.step_off)
-            .text_color(theme.colors.text_muted)
-            .child(LABEL)
+        let state = ValueGesture::state(self.id.clone(), window, cx);
+        let value = self.value.clamp(0.0, 1.0);
+        let shown = state.read(cx).displayed(value);
+        let control = ValueControl {
+            state,
+            value,
+            default: self.default_value,
+            change: self.on_change,
+            commit: self.on_commit,
+        };
+        let drag = control.clone();
+        let element = control.bind(
+            div()
+                .id(self.id)
+                .size(diameter)
+                .rounded_full()
+                .bg(palette.colors.panel_header)
+                .child(
+                    canvas(
+                        |_, _, _| (),
+                        move |bounds, (), window, _| {
+                            paint(bounds, shown, self.bipolar, palette.colors, window);
+                            drag.watch_drag(window);
+                        },
+                    )
+                    .size_full(),
+                ),
+        );
+        if let Some(label) = self.label {
+            element.tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
+        } else {
+            element
+        }
     }
 }

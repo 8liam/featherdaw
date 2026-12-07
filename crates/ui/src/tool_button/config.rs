@@ -1,4 +1,4 @@
-//! Constants.
+//! Tool button face dimensions.
 
-/// Name shown by the placeholder.
-pub(crate) const LABEL: &str = "Tool";
+pub(super) const CORNER: f32 = 4.0;
+pub(super) const ICON_SIZE: f32 = 15.0;

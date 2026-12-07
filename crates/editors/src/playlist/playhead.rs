@@ -1,3 +1,3 @@
-//! Playlist: playhead.
+//! Playlist playhead overlay.
 
-// STUB(B): playhead overlay view
+pub(crate) use crate::shared::types::paint_playhead as paint;

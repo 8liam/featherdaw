@@ -1,4 +1,4 @@
-//! Constants.
+//! Step pad face dimensions.
 
-/// Name shown by the placeholder.
-pub(crate) const LABEL: &str = "Step";
+pub(super) const CORNER: f32 = 3.0;
+pub(super) const ALT_HIGHLIGHT: f32 = 0.75;
