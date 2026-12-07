@@ -1,0 +1,107 @@
+//! Load and assign a browser sample in one project edit.
+
+use std::borrow::Cow;
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use gpui::{App, SharedString};
+use studio_core::config::DEFAULT_ROOT_KEY;
+use studio_core::{Channel, ChannelField, ChannelId, ChannelKind, Edit, EditLabel, SampleRef};
+use studio_state::{AppState, ProjectEvent};
+
+use super::super::config::{ADD_SAMPLE, REPLACE_SAMPLE};
+
+pub(crate) fn assign_sample(
+    channel: Option<ChannelId>,
+    path: PathBuf,
+    name: SharedString,
+    cx: &mut App,
+) {
+    let app = AppState::global(cx);
+    let samples = app.samples.clone();
+    let project = app.project.clone();
+    let workspace = app.workspace.clone();
+    let loaded = samples.update(cx, |store, cx| store.load(path.clone(), cx));
+    let stale = Rc::new(Cell::new(false));
+    let replaced = stale.clone();
+    let subscription = cx.subscribe(&project, move |_, event: &ProjectEvent, _| {
+        if *event == ProjectEvent::Loaded {
+            replaced.set(true);
+        }
+    });
+    cx.spawn(async move |cx| {
+        let result = loaded.await;
+        if stale.get() {
+            return;
+        }
+        drop(subscription);
+        let _ = cx.update(|cx| {
+            let result = result.and_then(|id| {
+                project.update(cx, |store, cx| {
+                    let song = store.project();
+                    let mut edits = Vec::with_capacity(2);
+                    if song.sample(id).is_none() {
+                        edits.push(Edit::AddSample {
+                            sample: SampleRef {
+                                id,
+                                path,
+                                relative_path: None,
+                            },
+                        });
+                    }
+                    if let Some(channel) = channel {
+                        let Some(target) = song.channel(channel) else {
+                            return Ok(None);
+                        };
+                        let kind = match target.kind {
+                            ChannelKind::Sampler { root_key, .. } => ChannelKind::Sampler {
+                                sample: Some(id),
+                                root_key: root_key.min(127),
+                            },
+                            ChannelKind::AudioClip { .. } => ChannelKind::AudioClip { sample: id },
+                        };
+                        if target.kind == kind && edits.is_empty() {
+                            return Ok(None);
+                        }
+                        edits.push(Edit::SetChannel {
+                            id: channel,
+                            field: ChannelField::Kind(kind),
+                        });
+                        store.apply(
+                            Edit::Batch {
+                                label: EditLabel(Cow::Borrowed(REPLACE_SAMPLE)),
+                                edits,
+                            },
+                            cx,
+                        )?;
+                        Ok(None)
+                    } else {
+                        let index = song.channels.len();
+                        let channel_id = store.allocate_channel_id();
+                        let mut channel = Channel::sampler(channel_id, name.to_string());
+                        channel.kind = ChannelKind::Sampler {
+                            sample: Some(id),
+                            root_key: DEFAULT_ROOT_KEY,
+                        };
+                        edits.push(Edit::AddChannel { channel, index });
+                        store.apply(
+                            Edit::Batch {
+                                label: EditLabel(Cow::Borrowed(ADD_SAMPLE)),
+                                edits,
+                            },
+                            cx,
+                        )?;
+                        Ok(Some(channel_id))
+                    }
+                })
+            });
+            workspace.update(cx, |state, cx| match result {
+                Ok(Some(id)) => state.set_selected_channels([id].into_iter().collect(), cx),
+                Ok(None) => {}
+                Err(error) => state.set_hint(error.to_string(), cx),
+            });
+        });
+    })
+    .detach();
+}
