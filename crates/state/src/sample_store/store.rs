@@ -4,7 +4,7 @@ use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui::{App, AsyncApp, Context, Entity, Task};
+use gpui::{App, AsyncApp, Context, Entity, SharedString, Task};
 use studio_core::{
     EngineCommand, PreviewRequest, SampleBuffer, SampleId, SamplePool, SampleRef, WaveformPeaks,
 };
@@ -40,6 +40,7 @@ impl SampleStore {
             engine: engine.clone(),
             cache,
             previews: VecDeque::new(),
+            preview_error: None,
             preview_request: 0,
             generation: 0,
             _subscription: subscription,
@@ -87,31 +88,56 @@ impl SampleStore {
     /// Auditions a file. `full` plays past the short preview length.
     pub fn preview(&mut self, path: PathBuf, full: bool, cx: &mut Context<Self>) {
         self.preview_request += 1;
-        if let Some(buffer) = self.cached_preview(&path) {
-            self.play_preview(buffer, full, cx);
+        self.preview_error = None;
+        if let Some(decoded) = self.cached_preview(&path) {
+            self.play_preview(decoded.buffer, full, cx);
             return;
         }
         let request = self.preview_request;
         let rate = self.engine.read(cx).sample_rate();
         let file = path.clone();
-        let task = cx
-            .background_executor()
-            .spawn(async move { decode_file(&file, rate) });
-        cx.spawn(async move |this, cx| match task.await {
-            Ok(buffer) => {
-                let buffer = Arc::new(buffer);
-                let _ = this.update(cx, |store, cx| {
-                    store.remember_preview(path, buffer.clone());
-                    if store.preview_request == request {
-                        store.play_preview(buffer, full, cx);
+        let task = cx.background_executor().spawn(async move {
+            decode_file(&file, rate).map(|buffer| Decoded {
+                peaks: Arc::new(compute_peaks(&buffer)),
+                buffer: Arc::new(buffer),
+            })
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |store, cx| {
+                let latest = store.preview_request == request;
+                match result {
+                    Ok(decoded) => {
+                        let buffer = decoded.buffer.clone();
+                        store.remember_preview(path, decoded);
+                        if latest {
+                            store.play_preview(buffer, full, cx);
+                        }
                     }
-                });
-            }
-            Err(error) => {
-                tracing::warn!(%error, path = %path.display(), "could not preview the file");
-            }
+                    Err(error) => {
+                        tracing::warn!(%error, path = %path.display(), "could not preview the file");
+                        if latest {
+                            store.preview_error = Some(error.to_string().into());
+                        }
+                    }
+                }
+                cx.notify();
+            });
         })
         .detach();
+    }
+
+    /// Waveform of a recently previewed file.
+    pub fn preview_peaks(&self, path: &Path) -> Option<Arc<WaveformPeaks>> {
+        self.previews
+            .iter()
+            .find(|(cached, _)| cached == path)
+            .map(|(_, decoded)| decoded.peaks.clone())
+    }
+
+    /// Why the latest preview failed.
+    pub fn preview_error(&self) -> Option<SharedString> {
+        self.preview_error.clone()
     }
 
     /// Every decoded buffer.
@@ -187,20 +213,20 @@ impl SampleStore {
         .detach();
     }
 
-    fn cached_preview(&mut self, path: &Path) -> Option<Arc<SampleBuffer>> {
+    fn cached_preview(&mut self, path: &Path) -> Option<Decoded> {
         let index = self
             .previews
             .iter()
             .position(|(cached, _)| cached == path)?;
         let entry = self.previews.remove(index)?;
-        let buffer = entry.1.clone();
+        let decoded = entry.1.clone();
         self.previews.push_front(entry);
-        Some(buffer)
+        Some(decoded)
     }
 
-    fn remember_preview(&mut self, path: PathBuf, buffer: Arc<SampleBuffer>) {
+    fn remember_preview(&mut self, path: PathBuf, decoded: Decoded) {
         self.previews.retain(|(cached, _)| *cached != path);
-        self.previews.push_front((path, buffer));
+        self.previews.push_front((path, decoded));
         self.previews.truncate(PREVIEW_CACHE_SIZE);
     }
 

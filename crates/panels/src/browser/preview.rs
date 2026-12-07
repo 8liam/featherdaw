@@ -30,14 +30,9 @@ impl Browser {
         let preview = self.last_preview.as_ref()?;
         let app = AppState::global(cx);
         let colors = theme(cx).colors;
-        let peaks = app
-            .project
-            .read(cx)
-            .project()
-            .samples
-            .iter()
-            .find(|sample| sample.path == preview.path)
-            .and_then(|sample| app.samples.read(cx).peaks(sample.id));
+        let samples = app.samples.read(cx);
+        let peaks = samples.preview_peaks(&preview.path);
+        let error = samples.preview_error();
         let mut strip = div()
             .px(px(PADDING))
             .py(px(PADDING))
@@ -49,7 +44,9 @@ impl Browser {
                     .text_color(colors.text_muted)
                     .child(preview.name.clone()),
             );
-        if let Some(peaks) = peaks {
+        if let Some(error) = error {
+            strip = strip.child(div().text_color(colors.meter_high).child(error));
+        } else if let Some(peaks) = peaks {
             strip = strip.child(
                 div()
                     .h(px(PREVIEW_HEIGHT))

@@ -4,7 +4,7 @@ use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::{Entity, Subscription};
+use gpui::{Entity, SharedString, Subscription};
 use studio_core::{SampleBuffer, SampleId, SamplePool, WaveformPeaks};
 use studio_media::PeakCache;
 
@@ -21,8 +21,10 @@ pub struct SampleStore {
     pub(crate) engine: Entity<EngineBridge>,
     /// `None` when the cache directory is unavailable.
     pub(crate) cache: Option<PeakCache>,
-    /// Previewed buffers, most recent first.
-    pub(crate) previews: VecDeque<(PathBuf, Arc<SampleBuffer>)>,
+    /// Previewed audio, most recent first.
+    pub(crate) previews: VecDeque<(PathBuf, Decoded)>,
+    /// Why the latest preview could not be played.
+    pub(crate) preview_error: Option<SharedString>,
     /// Number of the latest preview request, so a slow decode cannot override it.
     pub(crate) preview_request: u64,
     /// Bumped when the project is replaced.
@@ -31,6 +33,7 @@ pub struct SampleStore {
 }
 
 /// A file decoded off the UI thread.
+#[derive(Clone)]
 pub(crate) struct Decoded {
     pub(crate) buffer: Arc<SampleBuffer>,
     pub(crate) peaks: Arc<WaveformPeaks>,
