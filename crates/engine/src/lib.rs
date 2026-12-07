@@ -1,0 +1,20 @@
+//! Real-time audio: renderer, sampler voices, mixer, cpal driver and WAV export.
+
+pub mod config;
+mod driver;
+mod error;
+mod export;
+mod handle;
+mod metronome;
+mod mixer;
+mod preview;
+mod renderer;
+mod types;
+mod voice;
+
+pub use driver::AudioEngine;
+pub use error::EngineError;
+pub use export::export_wav;
+pub use handle::EngineHandle;
+pub use renderer::Renderer;
+pub use types::*;

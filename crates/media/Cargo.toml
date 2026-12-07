@@ -1,0 +1,29 @@
+[package]
+name = "studio-media"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+studio-core.workspace = true
+studio-utils.workspace = true
+blake3.workspace = true
+postcard.workspace = true
+rubato.workspace = true
+serde.workspace = true
+symphonia.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+hound.workspace = true
+tempfile.workspace = true
+
+[[bench]]
+name = "media"
+harness = false
+
+[lints]
+workspace = true
