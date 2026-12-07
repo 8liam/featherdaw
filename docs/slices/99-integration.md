@@ -32,7 +32,9 @@ Everything. In particular the frozen files: every `Cargo.toml`, `Cargo.lock`, `c
 4. Wire the app (`crates/app`):
    - Startup: `tracing-subscriber` with `env-filter`, `load_settings`, `AudioEngine::start` with the saved device and buffer settings (on failure: start without audio and show a notification), `AppState::init(cx, Some(Box::new(handle)))`, `cx.bind_keys` with `studio_ui::key_bindings()`, `studio_editors::key_bindings()`, `studio_panels::key_bindings()` and the app's own global bindings from `keymap/keymap.rs` (architecture section 4: Global and transport, Window navigation tables), `cx.set_menus` with the menus listed in architecture section 3.
    - Workspace view (`components/workspace/`): toolbar, hint bar, browser in `h_resizable`, playlist as the background, channel rack, piano roll and mixer in `FloatingPanel`s with z-order and focus. Handles every global action from `studio_state::actions` by calling into the stores and `EngineBridge`. Panel visibility in `WorkspaceState::panels`; panel geometry saved in the project's `PanelLayout` via `Edit::SetPanelLayout` when a drag ends.
-   - Typing keyboard to piano (Cmd+T): when on, keys map to notes in FL's layout (lower row Z S X D C V G B H N J M for one octave, upper row Q 2 W 3 E R 5 T 6 Y 7 U for the next), sending `NoteOn`/`NoteOff` to the selected channel; tool shortcuts then need Shift (bind Shift+letter variants in the editor contexts).
+   - Typing keyboard to piano (Cmd+T): when on, letter keys play notes on the selected channel through `NoteOn`/`NoteOff`, and tool shortcuts need Shift (FL manual: "single key shortcuts play notes instead. Add (Shift) to use the tool shortcuts"). Use a two-row layout (white keys on Z X C V B N M and Q W E R T Y U, black keys on the row above each) defined in `crates/app/src/keymap/config.rs`. FL's exact default layout was not verified from a source; check it against FL before release and adjust the config.
+   - Debug overlay (`crates/app/src/components/debug_overlay/`), toggled from the View menu, as specified in architecture section 7. It provides the frame-time and idle numbers in the performance table.
+   - Key bindings: every binding without Cmd uses `"<Context> && !Input"`. Verify on hardware that `shift-0` .. `shift-6` fire on a US layout; if macOS reports the shifted symbol, bind that too.
    - Unsaved changes: on close or open, if `ProjectStore::is_dirty`, ask Save, Discard or Cancel with a gpui-component dialog.
    - Export WAV (Cmd+R): save dialog, then `export_wav` on the background executor, with a progress notification.
    - Help (F1): open `docs/architecture.md` section 4 in the browser or show a dialog listing the shortcuts and the macOS fn-key note.
@@ -66,7 +68,7 @@ Fill in this table in `docs/handoff/integration.md` with measured numbers (targe
 | Render cost | `cargo bench -p studio-engine` | under 1.07 ms per 256 frames |
 | No allocation | `cargo test -p studio-engine --test no_alloc --release` | pass |
 | Soak | 10 minutes playback at 128 frames, read `EngineState::xruns` | 0 xruns |
-| UI frame time | debug overlay or `gpui-fps`, playback with all panels open | p99 under 6 ms |
+| UI frame time | debug overlay, playback with all panels open | p99 under 6 ms |
 | Idle | debug overlay, no input, stopped | 0 frames per second |
 | Folder scan | `cargo test -p studio-library --release scan_large -- --ignored` | first batch under 200 ms, full under 5 s |
 | Startup | log timestamp at first frame | under 1 s |

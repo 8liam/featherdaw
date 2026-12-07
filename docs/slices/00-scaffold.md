@@ -32,7 +32,7 @@ Never build on the internal disk (about 20 GB free). Dependency sources are at `
    codegen-units = 1
    ```
 2. `rust-toolchain.toml` with `channel = "1.100"` and components `rustfmt`, `clippy`.
-3. `.gitignore` with `/target` and `*.osp.tmp`.
+3. `.gitignore` with `/target` and `*.osp.tmp`. Root `clippy.toml` with `allow-unwrap-in-tests = true` and `allow-expect-in-tests = true`.
 4. Every crate from architecture section 6 with its `Cargo.toml` (`[lints] workspace = true`, dependencies via `workspace = true`, the dependency graph exactly as in section 6). `crates/engine` and `crates/media` declare `[[bench]]` targets with `harness = false`. `crates/app` has feature `alloc-check = []`.
 5. The full module tree below, every file present, every `mod` line written.
 6. `studio-core` and `studio-utils` fully implemented with unit tests (they are frozen after you).
@@ -157,7 +157,7 @@ crates/app/src/             integration
 
 ### studio-core
 
-All types from architecture section 6, with `#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]` where sensible (`SampleBuffer` and the render types are not serialized). `Project` keeps `next_id` private with `pub fn allocate_id(&mut self) -> u64`. Implement:
+All types from architecture section 6, including the "Supporting types" block (`EditLabel`, `PatternLength`, `TrackHeight`, `ProjectMeta`, `PanelKind`, `PanelGeometry`, `PanelLayout`, `PreviewRequest`, `EngineSendError`, `EditError`), with `#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]` where sensible (`SampleBuffer` and the render types are not serialized). `Project` keeps `next_id` private with `pub fn allocate_id(&mut self) -> u64`. Implement:
 
 - `Project::new_default()`: tempo `DEFAULT_TEMPO`, 4/4, one pattern "Pattern 1", four sampler channels without samples named "Kick", "Clap", "Hat", "Snare" (FL's default template names, kept in `config.rs`), 16 playlist tracks, master plus 32 inserts.
 - `edit::apply(&mut Project, Edit) -> Result<Edit, EditError>` for every variant, returning the exact inverse. `Batch` returns a `Batch` of inverses in reverse order. Keep lanes and clips sorted by `start` after every edit.
@@ -173,7 +173,7 @@ Small, pure, tested. `paths::config_dir()` and `paths::cache_dir()` return `Resu
 
 Implement enough that demos run:
 
-- `types.rs`: `ProjectEvent`, `ChangeScope`, `EngineEvent`, `EditTool { Draw, Paint, Delete, Select, Slice, Mute, Zoom }`, `PanelKind { Playlist, ChannelRack, PianoRoll, Mixer, Browser }`, `PanelVisibility`, `ScanProgress`, and the drag payloads `DraggedSample { pub path: PathBuf, pub name: SharedString }` and `DraggedPattern { pub pattern: PatternId }`.
+- `types.rs`: `ProjectEvent`, `ChangeScope`, `EngineEvent`, `EditTool { Draw, Paint, Delete, Select, Slice, Mute, Zoom }`, `PanelVisibility` (uses `studio_core::PanelKind`), `ScanProgress`, and the drag payloads `DraggedSample { pub path: PathBuf, pub name: SharedString }` and `DraggedPattern { pub pattern: PatternId }`.
 - `actions.rs`: global actions with `gpui::actions!(studio, [...])`: `TogglePlay, PlayPause, ToggleSongMode, ToggleMetronome, Panic, ToggleTypingPiano, Undo, UndoStep, Redo, Open, Save, SaveAs, SaveNewVersion, ExportWav, ToggleSnap, NextPattern, PrevPattern, NextEmptyPattern, ClonePattern, RenamePattern, TogglePlaylist, ToggleChannelRack, TogglePianoRoll, ToggleMixer, ToggleBrowser, MaximizePlaylist, CloseFocusedPanel, CloseAllPanels, CyclePanels, OpenHelp`. Add `OpenRecent { index: usize }` as a data action if it compiles cleanly with the gpui-kit re-exports; otherwise `OpenRecent1` to `OpenRecent9`.
 - `ProjectStore` (`project_store/store.rs`): holds `Project`, `History` (from studio-project), dirty flag, path. `apply` calls `studio_core::edit::apply`, records the inverse, marks dirty, emits `ProjectEvent::Changed(scope)` with the scope derived from the edit. `undo`, `redo`, `undo_toggle` call `History` (stubbed in studio-project, so they no-op for now). `save` and `open` return a task that resolves to `Err(StateError::NotImplemented)`.
 - `WorkspaceState`: plain fields with setters that `cx.notify()`, including `set_hint(text, cx)` used by every panel for hint-bar messages.
@@ -187,6 +187,9 @@ Implement enough that demos run:
 - No `todo!()`, `unimplemented!()` or `panic!()` (denied by lint). A stub returns a safe default (empty `Vec`, `Ok(())`, default struct) or `Err(<Crate>Error::NotImplemented)`.
 - Mark each stub body with a comment `// STUB(<slice>): <what goes here>` using slice letters `A`, `B`, `C`, `D`. Integration must reach zero matches for `STUB(`.
 - UI stubs render a labeled placeholder `div` with the component name, sized as the real component will be. Use colors from `studio_ui::theme` stubs, never hex in components.
+- `studio-ui` gets the exact widget API from architecture section 6 ("UI widget API"): `init`, `theme`, `Theme` with every `ThemeColors` and `ThemeSizes` field (fill them with reasonable FL-like dark values in `theme/config.rs`), and every builder method on `Knob`, `Fader`, `Meter`, `Lcd`, `StepButton`, `Waveform`, `ToolButton`, plus `FloatingPanel` with its events. Builders store their values; `render` draws the placeholder. Slices C and D code against these while slice B implements them.
+- Every example calls `studio_ui::init(cx)` before `studio_state::AppState::init_demo(cx)`.
+- Key bindings without Cmd use the context predicate `"<Context> && !Input"` (verified necessary: a bare binding in a parent context steals letters from gpui-component inputs).
 - Each component folder's `config.rs` exists, even if it only holds a placeholder label constant.
 
 ## App window
@@ -197,7 +200,7 @@ Implement enough that demos run:
 - a 24 px hint bar placeholder at the bottom,
 - a browser placeholder at the left inside `gpui::component::resizable::h_resizable`, default 260 px wide,
 - a playlist placeholder filling the rest,
-- the key context `Workspace` with `space` bound to `TogglePlay` that logs through `tracing`.
+- the key context `Workspace` with `space` bound to `TogglePlay` (context `"Workspace && !Input"`) that logs through `tracing`.
 
 `main.rs` uses `anyhow` for startup errors and `tracing-subscriber` with `env-filter`. `alloc_check.rs` declares the `assert_no_alloc::AllocDisabler` global allocator behind `#[cfg(feature = "alloc-check")]`.
 

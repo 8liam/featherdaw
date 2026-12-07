@@ -38,7 +38,7 @@ To add a submodule, declare it from a file you own. Do not edit any `Cargo.toml`
 - `studio-core`: `Project`, `Channel`, `ChannelKind`, `ChannelField`, `Pattern`, `PatternLane`, `Note`, `Edit`, ids, `Rgb`, `Tick`, `time::convert::ticks_per_step`, constants `DEFAULT_PATTERN_STEPS`, `MAX_CHANNELS`, `MAX_MIXER_TRACKS`.
 - `studio-utils`: `paths::config_dir()`.
 - `studio-state`: `AppState::global(cx)` with `project`, `workspace`, `library`, `samples`, `engine` entities. Change the project only through `project.update(cx, |store, cx| store.apply(edit, cx))`. Load samples with `samples.update(cx, |s, cx| s.load(path, cx))` (returns a task resolving to `SampleId`) and preview with `s.preview(path, full, cx)`. Live knob drags send `engine.update(cx, |e, _| e.send(EngineCommand::SetChannelParam { .. }))`, then commit one `Edit` on release. Drag payload type `DraggedSample` is in `studio_state::types`.
-- `studio-ui` widgets (slice B fills them in parallel; code against the scaffold props): `Knob`, `StepButton`, `Waveform`, `ToolButton`, theme tokens via `studio_ui::theme::theme(cx)`.
+- `studio-ui` widgets (slice B fills them in parallel): `Knob`, `StepButton`, `Waveform`, `ToolButton`, theme via `studio_ui::theme(cx)`. The exact builder API is in architecture section 6, "UI widget API". Your examples call `studio_ui::init(cx)` before `AppState::init_demo(cx)`.
 - gpui-component: `input` for the search field and rename, `button`, `menu` for context menus, `scroll`.
 
 Slice A is building `SampleStore` and slice D `ProjectStore` undo in parallel. Until integration, `load` and `preview` may return `NotImplemented`; handle that by showing a hint-bar message through `WorkspaceState::set_hint`, never by panicking.
@@ -146,7 +146,9 @@ div().id(("browser-row", ix)).on_drag(DraggedSample { .. }, |dragged, _offset, _
 
 walkdir 2.5.1: `walkdir::WalkDir::new(root).follow_links(false).into_iter().filter_entry(|e| !is_hidden(e))`, each item is `Result<DirEntry, walkdir::Error>`; handle errors per entry (log and continue).
 
-Key bindings: `gpui::actions!(channel_rack, [MuteChannel1, ...])`, `KeyBinding::new("alt-up", MoveChannelUp, Some("ChannelRack"))`, root element `.key_context("ChannelRack").track_focus(&self.focus_handle).on_action(cx.listener(...))`.
+Key bindings without Cmd must exclude text inputs, or typing into a search or rename field triggers them. Register them as `KeyBinding::new("p", SelectDrawTool, Some("ChannelRack && !Input"))`. This was verified with gpui-kit 0.13.0: a bare `l` bound in a parent context stole the letter from a gpui-component `Input`; adding `&& !Input` fixed it. Bindings with Cmd may use the plain context.
+
+Key bindings: `gpui::actions!(channel_rack, [MuteChannel1, ...])`, `KeyBinding::new("alt-up", MoveChannelUp, Some("ChannelRack && !Input"))`, root element `.key_context("ChannelRack").track_focus(&self.focus_handle).on_action(cx.listener(...))`.
 
 ## Acceptance criteria
 

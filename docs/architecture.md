@@ -161,7 +161,7 @@ Each row is one GPUI view (`Entity<T>` implementing `Render`) or one stateless c
 
 Bindings below come from the Image-Line online manual's "Keyboard & Mouse Shortcuts" page, which lists Windows and macOS keys side by side, cross-checked against producer.zone's shortcut list. The manual's own key mapping is: Ctrl becomes Cmd, Alt becomes Opt, Backspace becomes delete, Delete becomes fn+delete, Insert becomes fn+return.
 
-The last column is GPUI keystroke syntax (`KeyBinding::new("cmd-s", Save, Some("Workspace"))`). In GPUI, Opt is written `alt`. Context is the GPUI key context the binding is registered in; deeper focused contexts win over `Workspace`.
+The last column is GPUI keystroke syntax (`KeyBinding::new("cmd-s", Save, Some("Workspace"))`). In GPUI, Opt is written `alt`. Context is the GPUI key context the binding is registered in; deeper focused contexts win over `Workspace`. Every binding without Cmd is registered with `&& !Input` appended to its context (see the conflict notes); the tables omit it for brevity.
 
 ### macOS conflict decisions
 
@@ -174,7 +174,10 @@ FL Studio's own Mac build sets the precedent: the manual remaps quick quantize f
 - Cmd+Z toggles undo and redo of the last edit (FL behavior). Cmd+Opt+Z steps back through history (FL). openstudio adds Cmd+Shift+Z as redo, which macOS users expect.
 - F-keys need fn on Mac laptops unless "Use F1, F2, etc. keys as standard function keys" is on in System Settings. Help says so.
 - GPUI does not report numpad keys separately from the main row (checked: gpui-pre-macos 0.3.16 only special-cases numpad Enter). FL's numpad bindings for pattern next and previous (`+`, `-`) are bound to main-row `=` and `-`. Numpad 0, `*` and `/` transport bindings are post-v1.
-- Single-letter tool keys (P, B, D, E, C, T, Z) and number keys are only bound in the `Playlist`, `PianoRoll` and `ChannelRack` contexts. Text inputs (`Input` context from gpui-component) never receive them.
+- Bindings without Cmd (letters, digits, Space, `=`, `-`, Backspace, Enter, Tab, Delete, Home, F-keys) use a context predicate that excludes text inputs, for example `KeyBinding::new("l", ToggleSongMode, Some("Workspace && !Input"))`. Verified in the spike with gpui-kit 0.13.0 and `TestAppContext`: with plain `Workspace`, typing "a l b" into a gpui-component `Input` fired the `l` action and dropped the letter; with `Workspace && !Input` no action fired and the text arrived intact. `Input` is the key context set by gpui-base's input state (`gpui-base-0.13.0/src/input/base/state.rs`).
+- Single-letter tool keys (P, B, D, E, C, T, Z) and digits are also limited to the `Playlist`, `PianoRoll`, `ChannelRack` and `Mixer` contexts, so they never fire from the browser.
+- The spike confirmed that `shift-0`, `alt-1`, `=`, `-`, `f5`, `alt-f8`, `cmd-alt-q`, `pageup`, `home`, `delete`, `backspace`, `cmd-shift-z`, `shift-enter` and `alt-delete` all parse. Whether macOS reports Shift+0 as `shift-0` or as `)` on a US layout is not yet verified on hardware; integration checks it and binds both if needed.
+- On Mac laptops, Home is fn+left, PgUp/PgDown are fn+up/fn+down, Delete is fn+delete. These are macOS keyboard facts, not FL rules.
 - When typing keyboard to piano is on, letter keys play notes. Tools then need Shift plus the letter, as in FL.
 
 ### Global and transport (context `Workspace`)
@@ -207,7 +210,7 @@ FL Studio's own Mac build sets the precedent: the manual remaps quick quantize f
 
 | Action | FL (Windows) | FL (macOS, manual) | openstudio binding |
 | --- | --- | --- | --- |
-| Toggle playlist | F5 | F5 (fn+F5 on laptops) | `f5` |
+| Toggle playlist | F5 | F5 | `f5` |
 | Toggle channel rack | F6 | F6 | `f6` |
 | Toggle piano roll | F7 | F7 | `f7` |
 | Toggle mixer | F9 | F9 | `f9` |
@@ -257,8 +260,8 @@ FL Studio's own Mac build sets the precedent: the manual remaps quick quantize f
 | Mute selection | Alt+M | Opt+M | `alt-m` |
 | Unmute selection | Alt+Shift+M | Opt+Shift+M | `alt-shift-m` |
 | Invert selection | Shift+I | Shift+I | `shift-i` |
-| Playhead to start | Home | fn+left (Home) | `home` |
-| Zoom in/out | PgUp/PgDown | fn+up/fn+down | `pageup`, `pagedown` |
+| Playhead to start | Home | Home | `home` |
+| Zoom in/out | PgUp/PgDown | PgUp/PgDown | `pageup`, `pagedown` |
 | Center on playhead | Shift+0 | Shift+0 | `shift-0` |
 | Horizontal zoom levels 1..3 | Shift+1..3 | Shift+1..3 | `shift-1` .. `shift-3` |
 | Show all | Shift+4 | Shift+4 | `shift-4` |
@@ -446,7 +449,7 @@ Every version below resolves together on Rust 1.100 (checked with `cargo check -
 | tracing-subscriber | 0.3.23, feature `env-filter` | app | Log output |
 | dirs | 7.0.0 | utils | Config and cache directories |
 | walkdir | 2.5.1 | library | Folder scanning |
-| smallvec | 1.16.6, feature `serde` | core, editors | Small selection sets |
+| smallvec | 1.16.6, feature `serde` | core, state, editors, panels | Small selection sets |
 | assert_no_alloc | 1.1.2, `default-features = false` | engine (tests), app (feature `alloc-check`) | Detect allocations in the audio callback. Its default feature `disable_release` makes it a no-op in release builds, so defaults stay off. |
 | criterion | 0.8.2 (dev) | engine, media | Benchmarks |
 | tempfile | 3.27.0 (dev) | project, library, media | Test directories (honors `TMPDIR`) |
@@ -582,6 +585,22 @@ pub enum MixerTrackField { Name(String), Color(Rgb), Volume(f32), Pan(f32), Mute
 
 // crates/core/src/edit/apply.rs
 pub fn apply(project: &mut Project, edit: Edit) -> Result<Edit, EditError>;   // returns the inverse edit
+```
+
+Supporting types, also frozen:
+
+```rust
+pub struct EditLabel(pub Cow<'static, str>);   // shown in the hint bar as "Undo: <label>"
+impl Edit { pub fn label(&self) -> EditLabel; }  // per-variant default label from core config.rs; Batch returns its own label
+pub enum PatternLength { Auto, Steps(u32) }
+pub enum TrackHeight { Small, Normal, Large }    // pixel values live in studio-ui theme sizes
+pub struct ProjectMeta { pub name: String, pub author: String, pub created_unix_secs: u64 }
+pub enum PanelKind { Playlist, ChannelRack, PianoRoll, Mixer, Browser }
+pub struct PanelGeometry { pub kind: PanelKind, pub x: f32, pub y: f32, pub width: f32, pub height: f32, pub visible: bool }
+pub struct PanelLayout { pub panels: Vec<PanelGeometry> }
+pub struct PreviewRequest { pub buffer: Arc<SampleBuffer>, pub max_frames: Option<usize> }   // None plays to the end
+pub enum EngineSendError { QueueFull }
+pub enum EditError { ChannelNotFound(ChannelId), PatternNotFound(PatternId), TrackNotFound(PlaylistTrackId), ClipNotFound(ClipId), NoteNotFound(NoteId), MixerTrackOutOfRange(MixerTrackIndex), IndexOutOfRange(usize), LimitReached }
 ```
 
 Engine protocol and render snapshot:
@@ -765,7 +784,16 @@ pub enum ProjectEvent { Changed(ChangeScope), Loaded, Saved }
 pub enum ChangeScope { Channels, Pattern(PatternId), Patterns, Playlist, Mixer, Tempo, Samples, All }
 
 // workspace_state/state.rs: UI selection and modes that are not part of the saved song
-pub struct WorkspaceState { pub current_pattern: PatternId, pub selected_channels: SmallVec<[ChannelId; 8]>, pub play_mode: PlayMode, pub snap: Snap, pub tool: EditTool, pub typing_piano: bool, pub hint: SharedString, pub panels: PanelVisibility }
+pub struct WorkspaceState {                       // PanelKind comes from studio-core
+    pub current_pattern: PatternId,
+    pub selected_channels: SmallVec<[ChannelId; 8]>,
+    pub play_mode: PlayMode,
+    pub snap: Snap,
+    pub tool: EditTool,
+    pub typing_piano: bool,
+    pub hint: SharedString,
+    pub panels: PanelVisibility,
+}
 
 // library_store/store.rs
 impl LibraryStore {
@@ -799,6 +827,46 @@ pub enum EngineEvent { PlayheadMoved, TransportChanged, MetersUpdated, DeviceErr
 pub struct DraggedSample { pub path: PathBuf, pub name: SharedString }
 pub struct DraggedPattern { pub pattern: PatternId }
 ```
+
+UI widget API (`studio-ui`), frozen as signatures so slices C and D can use the widgets while slice B implements them. Handlers are `impl Fn(..., &mut Window, &mut App) + 'static`, stored as `Rc<dyn Fn>`:
+
+```rust
+pub fn init(cx: &mut App);                         // registers the Theme global; call before AppState::init
+pub fn theme(cx: &App) -> &Theme;
+pub struct Theme { pub colors: ThemeColors, pub sizes: ThemeSizes }
+pub struct ThemeColors {                           // gpui::Hsla each
+    pub background, panel, panel_header, border, text, text_muted, accent,
+    pub step_on, step_off, step_off_alt, grid_bar, grid_beat, grid_step,
+    pub note, note_selected, clip_pattern, clip_audio, selection, playhead,
+    pub meter_low, meter_mid, meter_high, muted,
+}
+pub struct ThemeSizes {                            // gpui::Pixels each
+    pub toolbar_height, hint_bar_height, browser_row_height, channel_row_height,
+    pub knob_small, knob_large, fader_width, fader_height, meter_width,
+    pub step_width, step_height, piano_key_width, ruler_height, track_header_width,
+    pub track_height_small, track_height_normal, track_height_large,
+}
+
+Knob::new(id: impl Into<ElementId>, value: f32)             // value 0.0..=1.0
+    .default_value(f32).bipolar(bool).size(KnobSize).label(SharedString)
+    .on_change(impl Fn(f32, &mut Window, &mut App) + 'static)
+    .on_commit(impl Fn(f32, &mut Window, &mut App) + 'static)
+Fader::new(id, value: f32).default_value(f32).height(Pixels).on_change(..).on_commit(..)
+Meter::new(id, peak: StereoPeak).orientation(Orientation).length(Pixels)
+Lcd::new(id, text: SharedString).min_chars(usize)
+    .on_drag(impl Fn(i32, &mut Window, &mut App) + 'static)  // signed steps from vertical drag
+    .on_step(impl Fn(i32, &mut Window, &mut App) + 'static)  // +1 top edge click, -1 bottom edge click
+StepButton::new(id, on: bool, index: u32).accent(bool).on_toggle(impl Fn(bool, &mut Window, &mut App) + 'static)
+Waveform::new(id, peaks: Arc<WaveformPeaks>).frames(Range<usize>).color(Hsla)
+ToolButton::new(id, icon: gpui::component::IconName, active: bool).tooltip(SharedString).on_click(impl Fn(&ClickEvent, &mut Window, &mut App) + 'static)
+
+pub struct FloatingPanel;                          // Entity
+impl FloatingPanel { pub fn new(title: SharedString, content: AnyView, geometry: PanelGeometry, cx: &mut Context<Self>) -> Self; }
+impl EventEmitter<FloatingPanelEvent> for FloatingPanel {}
+pub enum FloatingPanelEvent { Moved(PanelGeometry), Resized(PanelGeometry), CloseRequested, Focused }
+```
+
+The `ThemeColors` and `ThemeSizes` listings are shorthand; each name is its own `pub` field.
 
 Each UI crate exposes its actions and its bindings, and only the app collects them:
 
@@ -848,6 +916,7 @@ Rules:
 - Parameter smoothing: volume and pan changes ramp over `PARAM_SMOOTHING_MS` (10 ms) to avoid zipper noise.
 - Metering: per-track peak with `METER_DECAY_DB_PER_SECOND` falloff, written to `EngineState` each callback.
 - CPU load: measured with `std::time::Instant` around `render`, smoothed, published in `EngineState::cpu_load`. FL's CPU meter has the same meaning (time to fill the buffer over buffer length).
+- Xruns: cpal does not report CoreAudio underruns, so the renderer counts one when the time since the previous callback exceeds `XRUN_GAP_FACTOR` (1.5) times the buffer period, or when a render takes longer than the buffer duration. Published in `EngineState::xruns`.
 - Device errors from cpal's error callback set an atomic flag. `EngineBridge` sees it and shows a notification; v1 offers "Restart audio".
 
 ## 7. Performance
@@ -882,8 +951,8 @@ All measured on this machine (Apple Silicon, 12 cores), release build, unless no
 | Audio allocation | Zero allocations in `render` across a 60 s song | `cargo test -p studio-engine --test no_alloc` |
 | Glitch-free playback | Zero xruns in a 10 minute soak at 128 frames | `EngineState::xruns` read by the integration soak test |
 | Command latency | Command applied within the next callback | Engine unit test: push command, render one block, observe effect |
-| UI frame time | p99 under 6 ms during playback with playlist, rack, piano roll and mixer open (8.3 ms budget at 120 Hz) | Frame timing logged by `EngineBridge` debug overlay or the `gpui-fps` crate |
-| Idle cost | 0 frames per second when idle | Frame counter in debug overlay |
+| UI frame time | p99 under 6 ms during playback with playlist, rack, piano roll and mixer open (8.3 ms budget at 120 Hz) | Debug overlay (below) |
+| Idle cost | 0 frames per second when idle | Debug overlay (below) |
 | Playlist paint | 2,000 clips, 200 tracks, full window: paint under 3 ms | Timed in `crates/editors/benches` or debug timing |
 | Piano roll paint | 10,000 notes in a pattern: paint under 3 ms | Same |
 | Browser | 100,000 entries scroll at display refresh, no frame over 8.3 ms | Manual with debug overlay |
@@ -892,6 +961,8 @@ All measured on this machine (Apple Silicon, 12 cores), release build, unless no
 | Peaks | 5 min stereo file: compute under 150 ms, cached load under 5 ms | `cargo bench -p studio-media` |
 | Project IO | 1,000 patterns, 10,000 notes: save and load each under 50 ms | `cargo test -p studio-project --release` |
 | Startup | Window visible under 1 s with 10 library folders (index rebuilt in background) | Timestamp log at first frame |
+
+Debug overlay: owned by integration in `crates/app/src/components/debug_overlay/`, toggled from the View menu. A small `canvas` in the workspace root records `Instant::now()` in its paint callback, so each drawn frame is counted without requesting new frames (`window.on_next_frame` is not used because it creates frame demand). The overlay shows frames per second, p50 and p99 of the time from the start of `Workspace::render` to the end of that paint callback over the last 600 frames, plus `EngineState::cpu_load` and `xruns`.
 
 ## 8. Code conventions
 
@@ -935,12 +1006,14 @@ The `components/`, `lib/` and `utils/` split maps to crates: `studio-ui`, `studi
 - Enums over flag soup: use enums with data (`ChannelField::Volume(f32)`) rather than structs of `Option`s or `bool` pairs.
 - Newtypes for units: `Tick`, `Bpm`, ids. Do not pass raw `u64` ticks across crate boundaries.
 - Errors: each library crate has `error.rs` with a `thiserror` enum. Functions that can fail return `Result<T, CrateError>`. `anyhow` is allowed only in the `openstudio` binary. Errors shown to users go through gpui-component notifications with text from `config.rs`.
-- No `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, `dbg!` outside tests. Enforced by workspace clippy lints set to deny; test modules use `#[allow(clippy::unwrap_used, clippy::expect_used)]`.
+- No `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, `dbg!` outside tests. Enforced by workspace clippy lints set to deny; `clippy.toml` allows unwrap and expect in tests.
 - `unsafe_code` is denied workspace-wide. Nothing in the design needs it.
 - Small units: functions under about 50 lines, files under about 400 lines. Split when larger.
 - Public items get a one-line doc comment. Comments explain why, not what.
 - No dead code, no commented-out code. Scaffold stubs must be gone before integration finishes.
 - `cargo fmt` with default settings. `cargo clippy --workspace --all-targets -- -D warnings` must pass.
+
+A root `clippy.toml` sets `allow-unwrap-in-tests = true` and `allow-expect-in-tests = true`, so unit tests and `tests/*.rs` may unwrap.
 
 Workspace lints (in the root `Cargo.toml`, every crate has `[lints] workspace = true`):
 
@@ -1007,6 +1080,7 @@ Each slice writes `docs/handoff/<slice>.md`: what is done, what is not, verifica
 - GPUI has little documentation. Agents must read source in `$CARGO_HOME/registry/src`. The spike proved the core APIs listed in section 5; floating panel drag, raise, resize: these need custom code and are the least proven part of the layout.
 - `default-features = false` on gpui-kit is untested in the spike (the spike used defaults). The scaffold verifies it and may fall back.
 - cpal 0.18 on macOS 27: the spike opened a 48 kHz f32 stream with buffer range 15 to 4096 frames. Fixed 128-frame buffers are not yet proven under load; the soak test covers it.
+- Shift+digit bindings (`shift-0` to `shift-6`) parse in GPUI, but macOS may deliver them as `)` and the other shifted symbols on a US layout. Integration verifies on hardware.
 - Cmd+Space, Cmd+H and Cmd+M collide with macOS conventions. We follow FL; some users will want remapping, which is post-v1.
 - F-keys on laptops need fn. Users may think F5 to F9 do not work. Help and the hint bar mention it on first launch.
 - Four agents work in parallel against frozen interfaces. If an interface in `studio-core` or `studio-state` is wrong, slices route around it until integration. Integration may take longer than a slice.

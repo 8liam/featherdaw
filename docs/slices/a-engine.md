@@ -98,10 +98,12 @@ Engine:
 8. Metronome: click on each beat (accent on the bar), synthesized at `Renderer::new` into a preallocated buffer. Enabled by `SetMetronome`.
 9. Preview: one dedicated preview voice for `EngineCommand::Preview`, routed to master, stopped by `StopPreview` or after the requested max length (5 s default, full when requested).
 10. `SwapSong`: replace the current song, keep the playhead, keep voices sounding until their notes end, push the old `Box<RenderSong>` to the garbage ring. If the garbage ring is full, keep the old song in a fixed-size holding slot and retry next callback; never drop it on the audio thread.
-11. `Panic`: release all voices immediately with the declick.
-12. CPU load: time `render` with `Instant`, divide by buffer duration, smooth, publish.
-13. cpal driver: default output device (or by name), f32 format, `BufferSize::Fixed(buffer_frames)` when the device range allows it, else default. Stereo output; if the device has more channels, write the first two and zero the rest. The error callback sets an `AtomicBool` that `EngineHandle` exposes.
-14. `export_wav`: render offline with a fresh `Renderer`, song mode from tick 0 to `song_length` plus a tail of 1 s, write 16-bit or 24-bit WAV with `hound`.
+11. `Arc` ownership: each voice holds its own `Arc<SampleBuffer>` clone, taken from the song or the preview request when the voice starts (cloning an `Arc` only bumps a counter, no allocation). When a voice ends, its `Arc` goes into the garbage ring as `Garbage::Sample`, because it might be the last reference after a song swap. Size the garbage ring as `MAX_VOICES + GARBAGE_SONG_SLOTS` (128 + 16) or more, in `config.rs`. The same applies to the `Arc` inside a finished `Preview`.
+12. `Panic`: release all voices immediately with the declick.
+13. CPU load: time `render` with `Instant`, divide by buffer duration, smooth, publish.
+14. Xruns: cpal does not report CoreAudio underruns. Count one when the time since the previous callback exceeds `XRUN_GAP_FACTOR` (1.5) times the buffer period, or when a render takes longer than the buffer duration. Publish in `EngineState::xruns`.
+15. cpal driver: default output device (or by name), f32 format, `BufferSize::Fixed(buffer_frames)` when the device range allows it, else default. Stereo output; if the device has more channels, write the first two and zero the rest. The error callback sets an `AtomicBool` that `EngineHandle` exposes.
+16. `export_wav`: render offline with a fresh `Renderer`, song mode from tick 0 to `song_length` plus a tail of 1 s, write 16-bit or 24-bit WAV with `hound`.
 
 Media:
 

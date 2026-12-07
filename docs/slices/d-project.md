@@ -38,7 +38,7 @@ To add a submodule, declare it from a file you own. Do not edit any `Cargo.toml`
 - `studio-core` (implemented, read it): `Project` and every model type, `Edit` with `ChannelField`, `PatternField`, `PlaylistTrackField`, `MixerTrackField`, `edit::apply(&mut Project, Edit) -> Result<Edit, EditError>` (returns the inverse), `RenderSong` and its parts, `SamplePool`, `Tick`, `Bpm`, `PlayMode`, `Snap`, constants in `crates/core/src/config.rs` (`PPQ`, `TEMPO_MIN`, `TEMPO_MAX`, `MAX_MIXER_TRACKS`, `PROJECT_FORMAT_VERSION`).
 - `studio-utils`: `paths::config_dir()`, `gain::{db_to_linear, linear_to_db}`, `time_format::format_bars_steps_ticks`.
 - `studio-state`: global actions in `studio_state::actions` (`TogglePlay`, `ToggleSongMode`, `ToggleMetronome`, `Undo`, `Save`, `TogglePlaylist`, ...). The toolbar dispatches them with `window.dispatch_action(Box::new(TogglePlay), cx)`; the app handles them. `EngineBridge::state()` gives playhead, CPU load and meters; subscribe to `EngineEvent::PlayheadMoved` and `MetersUpdated`.
-- `studio-ui` widgets (slice B fills them in parallel; code against the scaffold props): `Knob`, `Fader`, `Meter`, `Lcd`, `ToolButton`, theme tokens via `studio_ui::theme::theme(cx)`.
+- `studio-ui` widgets (slice B fills them in parallel): `Knob`, `Fader`, `Meter`, `Lcd`, `ToolButton`, theme via `studio_ui::theme(cx)`. The exact builder API is in architecture section 6, "UI widget API". Your examples call `studio_ui::init(cx)` before `AppState::init_demo(cx)`.
 - gpui-component: `button`, `input`, `select` or `popover` plus `menu` for the pattern and snap selectors, `dialog`, `notification`. Sources at `$CARGO_HOME/registry/src/index.crates.io-*/gpui-component-0.13.0/src/`.
 
 ## Interfaces you provide
@@ -84,7 +84,7 @@ Project crate:
 
 State:
 
-1. `ProjectStore::apply`: call `studio_core::edit::apply`, on success `History::record` with the edit's label, set dirty, emit `ProjectEvent::Changed(scope)` where the scope comes from the edit variant (`AddNotes` on pattern P gives `Pattern(P)`, clip edits give `Playlist`, mixer edits give `Mixer`, `Batch` gives the union, falling back to `All` when mixed).
+1. `ProjectStore::apply`: take `edit.label()` first, call `studio_core::edit::apply`, on success `History::record(label, inverse)`, set dirty, emit `ProjectEvent::Changed(scope)` where the scope comes from the edit variant (`AddNotes` on pattern P gives `Pattern(P)`, clip edits give `Playlist`, mixer edits give `Mixer`, `Batch` gives the union, falling back to `All` when mixed).
 2. `undo`, `redo`, `undo_toggle` update the project, emit `Changed(All)`, set the hint text to "Undo: <label>" or "Redo: <label>" (strings in `config.rs`).
 3. `save(None)` saves to the current path or returns `StateError::NoPath`; `save(Some(path))` sets the path. File IO runs on the background executor with a clone of the project. On success: clear dirty, add to recent files, emit `Saved`.
 4. `open(path)`: load on the background executor, replace the project, clear history and dirty, emit `Loaded`, and report missing samples through the hint bar.
@@ -140,7 +140,9 @@ cx.subscribe(&project_entity, |this, _store, event: &ProjectEvent, cx| { ... }).
 .on_click(|_event, window, cx| window.dispatch_action(Box::new(studio_state::actions::TogglePlay), cx))
 ```
 
-Key bindings: `gpui::actions!(mixer, [SoloTrack, RenameTrack, ...])`, `KeyBinding::new("s", SoloTrack, Some("Mixer"))`; root element `.key_context("Mixer").track_focus(&self.focus_handle).on_action(cx.listener(|this, _: &SoloTrack, window, cx| ...))`.
+Key bindings without Cmd must exclude text inputs, or typing into a search or rename field triggers them. Register them as `KeyBinding::new("p", SelectDrawTool, Some("Mixer && !Input"))`. This was verified with gpui-kit 0.13.0: a bare `l` bound in a parent context stole the letter from a gpui-component `Input`; adding `&& !Input` fixed it. Bindings with Cmd may use the plain context.
+
+Key bindings: `gpui::actions!(mixer, [SoloTrack, RenameTrack, ...])`, `KeyBinding::new("s", SoloTrack, Some("Mixer && !Input"))`; root element `.key_context("Mixer").track_focus(&self.focus_handle).on_action(cx.listener(|this, _: &SoloTrack, window, cx| ...))`.
 
 serde_json 1.0.157: `serde_json::to_string_pretty(&project)?`, `serde_json::from_slice::<Project>(&bytes)?`. Atomic write: write to the temp file, `sync_all()`, then `std::fs::rename`.
 
