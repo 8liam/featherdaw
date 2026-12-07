@@ -1,0 +1,140 @@
+use std::path::{Path, PathBuf};
+
+use gpui::{Entity, TestAppContext};
+use studio_core::{Edit, EngineCommand, SampleId, SampleRef};
+
+use super::SampleStore;
+use crate::app_state::AppState;
+use crate::engine_bridge::bridge::tests::setup;
+use crate::sample_store::config::{PREVIEW_CACHE_SIZE, PREVIEW_SECONDS};
+use crate::types::ProjectEvent;
+
+const RATE: u32 = 48_000;
+
+fn write_wav(path: &Path, frames: u32) -> PathBuf {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: RATE,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(path, spec).unwrap();
+    for frame in 0..frames {
+        writer.write_sample((frame % 100) as i16 * 100).unwrap();
+    }
+    writer.finalize().unwrap();
+    path.to_owned()
+}
+
+fn store(cx: &mut TestAppContext) -> Entity<SampleStore> {
+    cx.update(|cx| AppState::global(cx).samples.clone())
+}
+
+#[gpui::test]
+async fn loading_twice_gives_one_sample(cx: &mut TestAppContext) {
+    setup(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_wav(&dir.path().join("kick.wav"), 1_000);
+    let indirect = dir.path().join(".").join("kick.wav");
+    let store = store(cx);
+
+    let first = store.update(cx, |store, cx| store.load(path.clone(), cx));
+    let second = store.update(cx, |store, cx| store.load(indirect, cx));
+    let first = first.await.unwrap();
+    assert_eq!(second.await.unwrap(), first);
+    store.read_with(cx, |store, _| {
+        assert_eq!(store.pool().len(), 1);
+        assert_eq!(store.buffer(first).unwrap().frames, 1_000);
+        assert_eq!(store.peaks(first).unwrap().frames, 1_000);
+    });
+}
+
+#[gpui::test]
+async fn a_missing_file_is_an_error(cx: &mut TestAppContext) {
+    setup(cx);
+    let task = store(cx).update(cx, |store, cx| store.load("/no/such/file.wav".into(), cx));
+    assert!(task.await.is_err());
+}
+
+#[gpui::test]
+fn previews_are_sent_and_cached(cx: &mut TestAppContext) {
+    let log = setup(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(cx);
+    let paths: Vec<PathBuf> = (0..=PREVIEW_CACHE_SIZE)
+        .map(|index| write_wav(&dir.path().join(format!("{index}.wav")), 100))
+        .collect();
+    for path in &paths {
+        store.update(cx, |store, cx| store.preview(path.clone(), false, cx));
+        cx.run_until_parked();
+    }
+    store.read_with(cx, |store, _| {
+        assert_eq!(store.previews.len(), PREVIEW_CACHE_SIZE);
+        assert!(store.previews.iter().all(|(path, _)| *path != paths[0]));
+    });
+
+    // A cached file plays at once, even if it has gone from disk.
+    std::fs::remove_file(&paths[1]).unwrap();
+    log.borrow_mut().commands.clear();
+    store.update(cx, |store, cx| store.preview(paths[1].clone(), true, cx));
+    store.update(cx, |store, cx| store.preview(paths[2].clone(), false, cx));
+    let lengths: Vec<Option<usize>> = log
+        .borrow()
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            EngineCommand::Preview(request) => Some(request.max_frames),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        lengths,
+        [None, Some(RATE as usize * PREVIEW_SECONDS as usize)]
+    );
+}
+
+#[gpui::test]
+fn only_the_latest_preview_request_plays(cx: &mut TestAppContext) {
+    let log = setup(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let first = write_wav(&dir.path().join("a.wav"), 100);
+    let second = write_wav(&dir.path().join("b.wav"), 200);
+    let store = store(cx);
+    store.update(cx, |store, cx| {
+        store.preview(first, false, cx);
+        store.preview(second, false, cx);
+    });
+    cx.run_until_parked();
+    let frames: Vec<usize> = log
+        .borrow()
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            EngineCommand::Preview(request) => Some(request.buffer.frames),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(frames, [200]);
+}
+
+#[gpui::test]
+fn opening_a_project_loads_its_samples_under_their_ids(cx: &mut TestAppContext) {
+    setup(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_wav(&dir.path().join("saved.wav"), 300);
+    let id = SampleId(9_000);
+    let project = cx.update(|cx| AppState::global(cx).project.clone());
+    project.update(cx, |project, cx| {
+        let sample = SampleRef {
+            id,
+            path,
+            relative_path: None,
+        };
+        project.apply(Edit::AddSample { sample }, cx).unwrap();
+        cx.emit(ProjectEvent::Loaded);
+    });
+    cx.run_until_parked();
+    store(cx).read_with(cx, |store, _| {
+        assert_eq!(store.buffer(id).unwrap().frames, 300);
+    });
+}

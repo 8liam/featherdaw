@@ -1,4 +1,14 @@
 //! Engine bridge constants.
 
+use std::time::Duration;
+
 /// Rate reported until the real device rate is known.
 pub(crate) const DEFAULT_SAMPLE_RATE: u32 = studio_engine::config::DEFAULT_SAMPLE_RATE;
+/// Time between polls while something is playing or sounding, about 60 Hz.
+pub(crate) const ACTIVE_POLL_INTERVAL: Duration = Duration::from_millis(16);
+/// Time between polls while nothing sounds. An idle poll draws no frames.
+pub(crate) const IDLE_POLL_INTERVAL: Duration = Duration::from_millis(50);
+/// Least time between two warnings about dropped commands.
+pub(crate) const DROP_WARNING_INTERVAL: Duration = Duration::from_secs(1);
+/// Message of `EngineEvent::DeviceError`.
+pub(crate) const DEVICE_ERROR_MESSAGE: &str = "The audio device stopped working.";

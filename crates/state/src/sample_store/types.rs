@@ -1,12 +1,37 @@
 //! Sample store types.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use studio_core::{SampleId, SamplePool, WaveformPeaks};
+use gpui::{Entity, Subscription};
+use studio_core::{SampleBuffer, SampleId, SamplePool, WaveformPeaks};
+use studio_media::PeakCache;
+
+use crate::engine_bridge::EngineBridge;
+use crate::project_store::ProjectStore;
 
 /// Owns decoded audio and its peaks.
 pub struct SampleStore {
     pub(crate) pool: SamplePool,
     pub(crate) peaks: HashMap<SampleId, Arc<WaveformPeaks>>,
+    /// Loaded files by canonical path.
+    pub(crate) ids: HashMap<PathBuf, SampleId>,
+    pub(crate) project: Entity<ProjectStore>,
+    pub(crate) engine: Entity<EngineBridge>,
+    /// `None` when the cache directory is unavailable.
+    pub(crate) cache: Option<PeakCache>,
+    /// Previewed buffers, most recent first.
+    pub(crate) previews: VecDeque<(PathBuf, Arc<SampleBuffer>)>,
+    /// Number of the latest preview request, so a slow decode cannot override it.
+    pub(crate) preview_request: u64,
+    /// Bumped when the project is replaced.
+    pub(crate) generation: u64,
+    pub(crate) _subscription: Subscription,
+}
+
+/// A file decoded off the UI thread.
+pub(crate) struct Decoded {
+    pub(crate) buffer: Arc<SampleBuffer>,
+    pub(crate) peaks: Arc<WaveformPeaks>,
 }

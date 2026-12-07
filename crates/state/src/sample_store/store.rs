@@ -1,37 +1,77 @@
 //! Loading and previewing samples.
 
-use std::path::PathBuf;
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui::{Context, Entity, Task};
-use studio_core::{SampleBuffer, SampleId, SamplePool, WaveformPeaks};
+use gpui::{App, AsyncApp, Context, Entity, Task};
+use studio_core::{
+    EngineCommand, PreviewRequest, SampleBuffer, SampleId, SamplePool, SampleRef, WaveformPeaks,
+};
+use studio_media::{MediaError, PeakCache, compute_peaks, decode_file};
 
-use super::types::SampleStore;
+use super::config::{PREVIEW_CACHE_SIZE, PREVIEW_SECONDS};
+use super::types::{Decoded, SampleStore};
 use crate::engine_bridge::EngineBridge;
 use crate::error::StateError;
 use crate::project_store::ProjectStore;
+use crate::types::ProjectEvent;
 
 impl SampleStore {
     /// An empty store.
     pub fn new(
-        _project: &Entity<ProjectStore>,
-        _engine: &Entity<EngineBridge>,
-        _cx: &mut Context<Self>,
+        project: &Entity<ProjectStore>,
+        engine: &Entity<EngineBridge>,
+        cx: &mut Context<Self>,
     ) -> Self {
+        let subscription = cx.subscribe(project, |store, _, event, cx| {
+            if *event == ProjectEvent::Loaded {
+                store.reload(cx);
+            }
+        });
+        let cache = PeakCache::open()
+            .inspect_err(|error| tracing::warn!(%error, "peaks will not be cached"))
+            .ok();
         Self {
             pool: SamplePool::new(),
-            peaks: Default::default(),
+            peaks: HashMap::new(),
+            ids: HashMap::new(),
+            project: project.clone(),
+            engine: engine.clone(),
+            cache,
+            previews: VecDeque::new(),
+            preview_request: 0,
+            generation: 0,
+            _subscription: subscription,
         }
     }
 
-    /// Decodes a file in the background and returns its id.
+    /// Decodes a file in the background and returns its id. A file already loaded
+    /// keeps its id. The caller adds the `SampleRef` to the project if the id is
+    /// not there yet. Dropping the task cancels the load.
     pub fn load(
         &mut self,
-        _path: PathBuf,
-        _cx: &mut Context<Self>,
+        path: PathBuf,
+        cx: &mut Context<Self>,
     ) -> Task<Result<SampleId, StateError>> {
-        // STUB(A): dedupe, decode, compute peaks and insert into the pool.
-        Task::ready(Err(StateError::NotImplemented))
+        cx.spawn(async move |this, cx| {
+            let canonical = canonicalize(path.clone(), cx).await?;
+            let known = this.read_with(cx, |store, _| store.loaded(&canonical));
+            if let Ok(Some(id)) = known {
+                return Ok(id);
+            }
+            let decoded = decode(canonical.clone(), &this, cx).await?;
+            this.update(cx, |store, cx| {
+                // The same file may have finished loading while this one decoded.
+                if let Some(id) = store.loaded(&canonical) {
+                    return id;
+                }
+                let id = store.id_for(&path, &canonical, cx);
+                store.insert(id, canonical, decoded, cx);
+                id
+            })
+            .map_err(|_| StateError::Media(MediaError::NoAudio))
+        })
     }
 
     /// Decoded audio of a loaded sample.
@@ -45,12 +85,171 @@ impl SampleStore {
     }
 
     /// Auditions a file. `full` plays past the short preview length.
-    pub fn preview(&mut self, _path: PathBuf, _full: bool, _cx: &mut Context<Self>) {
-        // STUB(A): decode and send a preview command.
+    pub fn preview(&mut self, path: PathBuf, full: bool, cx: &mut Context<Self>) {
+        self.preview_request += 1;
+        if let Some(buffer) = self.cached_preview(&path) {
+            self.play_preview(buffer, full, cx);
+            return;
+        }
+        let request = self.preview_request;
+        let rate = self.engine.read(cx).sample_rate();
+        let file = path.clone();
+        let task = cx
+            .background_executor()
+            .spawn(async move { decode_file(&file, rate) });
+        cx.spawn(async move |this, cx| match task.await {
+            Ok(buffer) => {
+                let buffer = Arc::new(buffer);
+                let _ = this.update(cx, |store, cx| {
+                    store.remember_preview(path, buffer.clone());
+                    if store.preview_request == request {
+                        store.play_preview(buffer, full, cx);
+                    }
+                });
+            }
+            Err(error) => {
+                tracing::warn!(%error, path = %path.display(), "could not preview the file");
+            }
+        })
+        .detach();
     }
 
     /// Every decoded buffer.
     pub fn pool(&self) -> &SamplePool {
         &self.pool
     }
+
+    /// The id of a file whose audio is in the pool.
+    fn loaded(&self, canonical: &Path) -> Option<SampleId> {
+        self.ids
+            .get(canonical)
+            .copied()
+            .filter(|id| self.pool.get(*id).is_some())
+    }
+
+    /// The project's id for this file, or a new one.
+    fn id_for(&mut self, path: &Path, canonical: &Path, cx: &mut Context<Self>) -> SampleId {
+        let existing = self
+            .project
+            .read(cx)
+            .project()
+            .samples
+            .iter()
+            .find(|sample| sample.path == path || sample.path == canonical)
+            .map(|sample| sample.id);
+        existing.unwrap_or_else(|| {
+            self.project
+                .update(cx, |project, _| project.allocate_sample_id())
+        })
+    }
+
+    fn insert(&mut self, id: SampleId, path: PathBuf, decoded: Decoded, cx: &mut Context<Self>) {
+        self.pool.insert(id, decoded.buffer);
+        self.peaks.insert(id, decoded.peaks);
+        self.ids.insert(path, id);
+        // Channels that use this sample can sound now.
+        self.engine.update(cx, |engine, _| engine.mark_song_dirty());
+        cx.notify();
+    }
+
+    /// Drops everything and decodes the samples of a newly opened project.
+    fn reload(&mut self, cx: &mut Context<Self>) {
+        self.generation += 1;
+        self.pool = SamplePool::new();
+        self.peaks.clear();
+        self.ids.clear();
+        let samples = self.project.read(cx).project().samples.clone();
+        for sample in samples {
+            self.restore(sample, cx);
+        }
+        cx.notify();
+    }
+
+    /// Loads a sample of the project under the id it was saved with.
+    fn restore(&mut self, sample: SampleRef, cx: &mut Context<Self>) {
+        let generation = self.generation;
+        cx.spawn(async move |this, cx| {
+            let result: Result<(), StateError> = async {
+                let canonical = canonicalize(sample.path.clone(), cx).await?;
+                let decoded = decode(canonical.clone(), &this, cx).await?;
+                let _ = this.update(cx, |store, cx| {
+                    if store.generation == generation {
+                        store.insert(sample.id, canonical, decoded, cx);
+                    }
+                });
+                Ok(())
+            }
+            .await;
+            if let Err(error) = result {
+                tracing::warn!(%error, path = %sample.path.display(), "could not load a sample");
+            }
+        })
+        .detach();
+    }
+
+    fn cached_preview(&mut self, path: &Path) -> Option<Arc<SampleBuffer>> {
+        let index = self
+            .previews
+            .iter()
+            .position(|(cached, _)| cached == path)?;
+        let entry = self.previews.remove(index)?;
+        let buffer = entry.1.clone();
+        self.previews.push_front(entry);
+        Some(buffer)
+    }
+
+    fn remember_preview(&mut self, path: PathBuf, buffer: Arc<SampleBuffer>) {
+        self.previews.retain(|(cached, _)| *cached != path);
+        self.previews.push_front((path, buffer));
+        self.previews.truncate(PREVIEW_CACHE_SIZE);
+    }
+
+    fn play_preview(&self, buffer: Arc<SampleBuffer>, full: bool, cx: &mut App) {
+        let max_frames = (!full).then(|| buffer.sample_rate as usize * PREVIEW_SECONDS as usize);
+        self.engine.update(cx, |engine, _| {
+            engine.send(EngineCommand::Preview(PreviewRequest {
+                buffer,
+                max_frames,
+            }));
+        });
+    }
 }
+
+async fn canonicalize(path: PathBuf, cx: &mut AsyncApp) -> Result<PathBuf, StateError> {
+    cx.background_executor()
+        .spawn(async move { std::fs::canonicalize(path) })
+        .await
+        .map_err(|error| StateError::Media(MediaError::Io(error)))
+}
+
+/// Decodes a file at the engine rate and finds its peaks, off the UI thread.
+async fn decode(
+    path: PathBuf,
+    store: &gpui::WeakEntity<SampleStore>,
+    cx: &mut AsyncApp,
+) -> Result<Decoded, StateError> {
+    let (rate, cache) = store
+        .read_with(cx, |store, cx| {
+            (store.engine.read(cx).sample_rate(), store.cache.clone())
+        })
+        .map_err(|_| StateError::Media(MediaError::NoAudio))?;
+    cx.background_executor()
+        .spawn(async move {
+            let buffer = decode_file(&path, rate)?;
+            let peaks = match &cache {
+                Some(cache) => cache
+                    .get_or_compute(&path, &buffer)
+                    .inspect_err(|error| tracing::warn!(%error, "peak cache unavailable"))
+                    .unwrap_or_else(|_| compute_peaks(&buffer)),
+                None => compute_peaks(&buffer),
+            };
+            Ok(Decoded {
+                buffer: Arc::new(buffer),
+                peaks: Arc::new(peaks),
+            })
+        })
+        .await
+}
+
+#[cfg(test)]
+mod tests;
