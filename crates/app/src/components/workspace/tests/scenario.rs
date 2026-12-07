@@ -29,6 +29,11 @@ const BAR_WIDTH: f32 = 96.0;
 const TRACK_ONE_Y: f32 = 134.0;
 const TRACK_TWO_Y: f32 = 182.0;
 const BAR_TICKS: u64 = 384;
+/// Insert 1 in the mixer at its default position.
+const INSERT_NAME: (f32, f32) = (429.0, 535.0);
+const INSERT_FADER: (f32, f32) = (444.0, 620.0);
+const FADER_DRAG: f32 = 45.0;
+const STRIP_WIDTH: f32 = 78.0;
 
 fn at(x: f32, y: f32) -> Point<Pixels> {
     point(px(x), px(y))
@@ -255,9 +260,47 @@ fn end_to_end_scenario(cx: &mut TestAppContext) {
     println!("step 8 ok: two bar audio clip at the start, peaks loaded");
     app.export(out.join("with_loop.wav"));
 
-    // 10. Save and open again.
+    // 9. Route the snare to insert 2 and the kick to insert 1, lower the kick's
+    // fader, then solo it. Channels left on master are not affected by solo.
     app.keys("f6");
+    app.click(rack_row(SNARE_CHANNEL));
     app.keys("f9");
+    app.click(at(INSERT_NAME.0 + STRIP_WIDTH, INSERT_NAME.1));
+    app.keys("cmd-l");
+    assert_eq!(
+        app.project().channels[SNARE_CHANNEL].mixer_track.0,
+        2,
+        "step 9"
+    );
+    app.click(rack_row(0));
+    app.click(at(INSERT_NAME.0, INSERT_NAME.1));
+    app.keys("cmd-l");
+    assert_eq!(app.project().channels[0].mixer_track.0, 1, "step 9: routed");
+    app.export(out.join("fader_unity.wav"));
+    app.commands.borrow_mut().clear();
+    app.drag(
+        at(INSERT_FADER.0, INSERT_FADER.1),
+        at(INSERT_FADER.0, INSERT_FADER.1 + FADER_DRAG),
+    );
+    let volume = app.project().mixer.tracks[1].volume;
+    assert!(volume < 0.9, "step 9: fader at {volume}");
+    let live = app
+        .commands
+        .borrow()
+        .iter()
+        .filter(|command| matches!(command, EngineCommand::SetMixerParam { track: 1, .. }))
+        .count();
+    assert!(live > 0, "step 9: the engine hears the drag");
+    println!("step 9: insert 1 volume {volume}, {live} live fader commands");
+    app.export(out.join("fader_low.wav"));
+    app.keys("s");
+    assert!(app.project().mixer.tracks[1].solo, "step 9: solo");
+    app.export(out.join("solo.wav"));
+    app.keys("s");
+    assert!(!app.project().mixer.tracks[1].solo, "step 9: solo off");
+    println!("step 9 ok: routed, fader lowered, S toggles solo");
+
+    // 10. Save and open again, with the rack and mixer open.
     let demo = out.join("demo.osp");
     let workspace = app.workspace.clone();
     let target = demo.clone();
