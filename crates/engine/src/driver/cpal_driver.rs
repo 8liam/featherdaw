@@ -13,7 +13,8 @@ pub struct AudioEngine {
 impl AudioEngine {
     /// Opens the output device and starts rendering.
     pub fn start(_config: &EngineConfig) -> Result<(AudioEngine, EngineHandle), EngineError> {
-        // STUB(A): build the cpal stream around Renderer::render.
+        // STUB(A): build the cpal stream around Renderer::render. Under the
+        // `alloc-check` feature, wrap the call in assert_no_alloc.
         Err(EngineError::NotImplemented)
     }
 

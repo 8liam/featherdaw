@@ -6,7 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
-alloc-check = []
+alloc-check = ["studio-engine/alloc-check"]
 
 [dependencies]
 studio-core.workspace = true
