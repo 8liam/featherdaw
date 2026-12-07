@@ -59,9 +59,8 @@ impl FloatingPanel {
 impl Render for FloatingPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme(cx).colors;
-        let events = cx.entity().downgrade();
-        let move_entity = events.clone();
-        let up_entity = events.clone();
+        let move_entity = cx.entity().downgrade();
+        let up_entity = move_entity.clone();
         let title = div()
             .relative()
             .flex()
@@ -71,12 +70,19 @@ impl Render for FloatingPanel {
             .h(px(TITLE_HEIGHT))
             .px(px(TITLE_PADDING))
             .bg(colors.panel_header)
-            .cursor_move()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event, _, cx| this.begin(event, false, cx)),
+            .child(
+                div()
+                    .flex_1()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .cursor_move()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event, _, cx| this.begin(event, false, cx)),
+                    )
+                    .child(self.title.clone()),
             )
-            .child(self.title.clone())
             .child(
                 div()
                     .id("close")
@@ -86,7 +92,6 @@ impl Render for FloatingPanel {
                     .justify_center()
                     .cursor_pointer()
                     .hover(|style| style.text_color(colors.accent))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(
                         cx.listener(|_, _, _, cx| cx.emit(FloatingPanelEvent::CloseRequested)),
                     )
@@ -109,18 +114,9 @@ impl Render for FloatingPanel {
                 )
                 .size_full(),
             );
-        let active = self.gesture.is_some();
         let capture = canvas(
             |_, _, _| (),
-            move |bounds, (), window, _| {
-                window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
-                    if phase == DispatchPhase::Capture && bounds.contains(&event.position) {
-                        let _ = events.update(cx, |_, cx| cx.emit(FloatingPanelEvent::Focused));
-                    }
-                });
-                if !active {
-                    return;
-                }
+            move |_, (), window, _| {
                 window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
                     if phase != DispatchPhase::Capture
                         || event.pressed_button != Some(MouseButton::Left)
@@ -176,6 +172,7 @@ impl Render for FloatingPanel {
             .flex_col()
             .overflow_hidden()
             .occlude()
+            .capture_any_mouse_down(cx.listener(|_, _, _, cx| cx.emit(FloatingPanelEvent::Focused)))
             .border_1()
             .border_color(colors.border)
             .bg(colors.panel)
