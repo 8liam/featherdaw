@@ -209,3 +209,20 @@ fn device_errors_and_rate_are_reported(cx: &mut TestAppContext) {
         44_100
     );
 }
+
+#[gpui::test]
+fn a_replaced_engine_gets_the_song_and_transport(cx: &mut TestAppContext) {
+    let old = setup(cx);
+    wait(cx);
+    let new = Rc::new(RefCell::new(Log::default()));
+    let engine = FakeEngine {
+        log: new.clone(),
+        state: EngineState::default(),
+    };
+    old.borrow_mut().commands.clear();
+    bridge(cx).update(cx, |bridge, cx| bridge.replace_engine(Box::new(engine), cx));
+    wait(cx);
+    assert!(old.borrow().commands.is_empty());
+    assert_eq!(swaps(&new), 1);
+    assert_eq!(new.borrow().commands.len(), 3);
+}

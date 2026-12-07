@@ -93,6 +93,18 @@ impl EngineBridge {
         self.device_error = Some(flag);
     }
 
+    /// Swaps in a new engine, for "Restart audio". The song, play mode and
+    /// pattern are sent again. Follow with `set_sample_rate` and
+    /// `set_device_error_flag`.
+    pub fn replace_engine(&mut self, engine: Box<dyn EngineControl>, cx: &mut Context<Self>) {
+        self.engine = Some(engine);
+        self.device_error = None;
+        self.song_dirty = true;
+        self.sent_mode = None;
+        self.sent_pattern = None;
+        self._poll = Some(Self::poll(cx));
+    }
+
     /// Commands lost to a full queue since start.
     pub fn dropped_commands(&self) -> u64 {
         self.dropped
