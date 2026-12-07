@@ -11,7 +11,7 @@ use std::time::Instant;
 use studio_core::{EngineCommand, EngineState, MAX_CHANNELS, RenderSong};
 
 use self::trash::Trash;
-use super::scheduler::{Scheduler, Stage};
+use super::scheduler::{Scheduler, Stage, playhead};
 use super::transport::Transport;
 use crate::config::{
     COMMAND_QUEUE_CAPACITY, CPU_LOAD_SMOOTHING, GARBAGE_QUEUE_CAPACITY, MAX_BLOCK_FRAMES,
@@ -190,7 +190,7 @@ impl Renderer {
         let state = self.state.input_buffer_mut();
         state.playing = self.transport.playing;
         state.mode = self.transport.mode;
-        state.playhead = self.transport.tick();
+        state.playhead = playhead(&self.transport, &self.song);
         state.cpu_load = self.cpu_load;
         state.xruns = self.xruns;
         self.mixer.meters(&mut state.meters);

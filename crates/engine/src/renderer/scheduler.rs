@@ -52,6 +52,18 @@ fn loop_length(pattern: Option<&RenderPattern>) -> u64 {
     }
 }
 
+/// The tick to report. A block that ends exactly on the loop point has not
+/// wrapped yet, but the playhead is already back at the start.
+pub(crate) fn playhead(transport: &Transport, song: &RenderSong) -> Tick {
+    let tick = transport.tick();
+    match transport.mode {
+        PlayMode::Pattern => {
+            Tick(tick.0 % loop_length(song.patterns.get(transport.pattern as usize)))
+        }
+        PlayMode::Song => tick,
+    }
+}
+
 /// Song position of note `index` in a pass of a clip, if it still falls inside.
 fn clip_note<'a>(
     clip: &RenderClip,

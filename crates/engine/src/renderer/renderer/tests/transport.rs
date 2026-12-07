@@ -44,6 +44,13 @@ fn pattern_mode_loops() {
 }
 
 #[test]
+fn the_playhead_never_reads_the_loop_length() {
+    let mut rig = Rig::playing(song(Vec::new()));
+    rig.left(BAR as usize * TICK);
+    assert_eq!(rig.state().playhead, Tick::ZERO);
+}
+
+#[test]
 fn an_uneven_tempo_does_not_drift() {
     let mut uneven = song(vec![note(0, 24, 0)]);
     uneven.tempo = Bpm(130.0);
