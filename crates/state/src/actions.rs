@@ -1,0 +1,47 @@
+//! Global actions. The app handles them; toolbar and menus dispatch them.
+
+use gpui::Action;
+
+gpui::actions!(
+    studio,
+    [
+        TogglePlay,
+        PlayPause,
+        ToggleSongMode,
+        ToggleMetronome,
+        Panic,
+        ToggleTypingPiano,
+        Undo,
+        UndoStep,
+        Redo,
+        Open,
+        Save,
+        SaveAs,
+        SaveNewVersion,
+        ExportWav,
+        ToggleSnap,
+        NextPattern,
+        PrevPattern,
+        NextEmptyPattern,
+        ClonePattern,
+        RenamePattern,
+        TogglePlaylist,
+        ToggleChannelRack,
+        TogglePianoRoll,
+        ToggleMixer,
+        ToggleBrowser,
+        MaximizePlaylist,
+        CloseFocusedPanel,
+        CloseAllPanels,
+        CyclePanels,
+        OpenHelp,
+    ]
+);
+
+/// Opens an entry of the recent files list.
+#[derive(Debug, Clone, PartialEq, Eq, Action)]
+#[action(namespace = studio, no_json)]
+pub struct OpenRecent {
+    /// Position in the list, starting at zero.
+    pub index: usize,
+}
