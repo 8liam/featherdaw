@@ -18,6 +18,10 @@ pub(crate) fn assign_sample(
     name: SharedString,
     cx: &mut App,
 ) {
+    // As in FL, a channel is named after its sample, without the extension.
+    let name = path
+        .file_stem()
+        .map_or(name, |stem| stem.to_string_lossy().into_owned().into());
     let app = AppState::global(cx);
     let samples = app.samples.clone();
     let project = app.project.clone();
@@ -40,7 +44,7 @@ pub(crate) fn assign_sample(
             let result = result.and_then(|id| {
                 project.update(cx, |store, cx| {
                     let song = store.project();
-                    let mut edits = Vec::with_capacity(2);
+                    let mut edits = Vec::with_capacity(3);
                     if song.sample(id).is_none() {
                         edits.push(Edit::AddSample {
                             sample: SampleRef {
@@ -63,6 +67,12 @@ pub(crate) fn assign_sample(
                         };
                         if target.kind == kind && edits.is_empty() {
                             return Ok(None);
+                        }
+                        if target.name != name.as_ref() {
+                            edits.push(Edit::SetChannel {
+                                id: channel,
+                                field: ChannelField::Name(name.to_string()),
+                            });
                         }
                         edits.push(Edit::SetChannel {
                             id: channel,

@@ -71,7 +71,11 @@ pub(crate) fn drop_audio(
             });
         }
         let index = store.project().channels.len();
-        let mut channel = Channel::sampler(store.allocate_channel_id(), payload.name.to_string());
+        let name = payload.path.file_stem().map_or_else(
+            || payload.name.to_string(),
+            |stem| stem.to_string_lossy().into_owned(),
+        );
+        let mut channel = Channel::sampler(store.allocate_channel_id(), name);
         channel.kind = ChannelKind::AudioClip { sample };
         let source = ClipSource::Audio {
             channel: channel.id,
