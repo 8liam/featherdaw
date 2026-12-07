@@ -1,17 +1,19 @@
 //! openstudio entry point.
 
 mod alloc_check;
+mod audio;
 mod components;
 mod config;
 mod keymap;
 mod menus;
+mod startup;
+mod utils;
 
-use gpui::{
-    App, AppContext as _, TaskExt as _, TitlebarOptions, WindowBounds, WindowOptions, px, size,
-};
+use std::time::Instant;
+
 use tracing_subscriber::EnvFilter;
 
-use components::workspace::Workspace;
+use utils::LaunchOptions;
 
 fn init_logging() -> anyhow::Result<()> {
     let filter = EnvFilter::try_from_default_env()
@@ -22,34 +24,12 @@ fn init_logging() -> anyhow::Result<()> {
         .map_err(|error| anyhow::anyhow!(error))
 }
 
-/// A centered window of the default size.
-fn window_options(cx: &App) -> WindowOptions {
-    let bounds = size(px(config::WINDOW_WIDTH), px(config::WINDOW_HEIGHT));
-    WindowOptions {
-        window_bounds: Some(WindowBounds::centered(None, bounds, cx)),
-        titlebar: Some(TitlebarOptions {
-            title: Some(config::APP_TITLE.into()),
-            ..TitlebarOptions::default()
-        }),
-        ..WindowOptions::default()
-    }
-}
-
 fn main() -> anyhow::Result<()> {
+    let started = Instant::now();
     init_logging()?;
+    let options = LaunchOptions::parse(std::env::args_os().skip(1))?;
     gpui::application()
         .with_assets(gpui::assets::Assets)
-        .run(|cx| {
-            gpui::init(cx);
-            studio_ui::init(cx);
-            studio_state::AppState::init(cx, None);
-            cx.bind_keys(keymap::key_bindings());
-            menus::install(cx);
-            gpui::open_window(window_options(cx), cx, |window, cx| {
-                cx.new(|cx| Workspace::new(window, cx))
-            })
-            .detach_and_log_err(cx);
-            cx.activate(true);
-        });
+        .run(move |cx| startup::run(options, started, cx));
     Ok(())
 }

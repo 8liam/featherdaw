@@ -5406,6 +5406,7 @@ dependencies = [
  "anyhow",
  "assert_no_alloc",
  "gpui-kit",
+ "hound",
  "studio-core",
  "studio-editors",
  "studio-engine",
@@ -5416,6 +5417,7 @@ dependencies = [
  "studio-state",
  "studio-ui",
  "studio-utils",
+ "tempfile",
  "tracing",
  "tracing-subscriber",
 ]
@@ -7259,8 +7261,6 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "smallvec",
- "studio-utils",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -7302,7 +7302,6 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "studio-core",
  "studio-utils",
  "tempfile",
  "thiserror 2.0.21",
@@ -7382,7 +7381,6 @@ version = "0.1.0"
 dependencies = [
  "gpui-kit",
  "studio-core",
- "studio-utils",
  "tracing",
 ]
 

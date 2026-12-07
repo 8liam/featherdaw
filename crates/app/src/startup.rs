@@ -1,0 +1,50 @@
+//! Brings up the stores, the audio engine, the keymap and the main window.
+
+use std::time::Instant;
+
+use gpui::{
+    App, AppContext as _, TaskExt as _, TitlebarOptions, WindowBounds, WindowOptions, px, size,
+};
+use studio_project::{AppSettings, load_settings};
+
+use crate::components::workspace::{Launch, Workspace};
+use crate::utils::LaunchOptions;
+use crate::{audio, config, keymap, menus};
+
+/// A centered window of the default size.
+fn window_options(cx: &App) -> WindowOptions {
+    let bounds = size(px(config::WINDOW_WIDTH), px(config::WINDOW_HEIGHT));
+    WindowOptions {
+        window_bounds: Some(WindowBounds::centered(None, bounds, cx)),
+        titlebar: Some(TitlebarOptions {
+            title: Some(config::APP_TITLE.into()),
+            ..TitlebarOptions::default()
+        }),
+        ..WindowOptions::default()
+    }
+}
+
+/// Runs once inside the gpui application.
+pub(crate) fn run(options: LaunchOptions, started: Instant, cx: &mut App) {
+    gpui::init(cx);
+    studio_ui::init(cx);
+    let settings = load_settings().unwrap_or_else(|error| {
+        tracing::warn!(%error, "using default settings");
+        AppSettings::default()
+    });
+    let audio_error = audio::init(&settings.audio, cx);
+    cx.bind_keys(keymap::key_bindings());
+    menus::install(&settings.recent_files, cx);
+    cx.on_window_closed(|cx, _| cx.quit()).detach();
+    let launch = Launch {
+        options,
+        started,
+        settings,
+        audio_error,
+    };
+    gpui::open_window(window_options(cx), cx, |window, cx| {
+        cx.new(|cx| Workspace::new(launch, window, cx))
+    })
+    .detach_and_log_err(cx);
+    cx.activate(true);
+}

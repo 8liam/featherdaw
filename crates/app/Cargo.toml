@@ -6,7 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
-alloc-check = ["studio-engine/alloc-check"]
+alloc-check = ["dep:assert_no_alloc", "studio-engine/alloc-check"]
 
 [dependencies]
 studio-core.workspace = true
@@ -21,9 +21,14 @@ studio-editors.workspace = true
 studio-panels.workspace = true
 gpui.workspace = true
 anyhow.workspace = true
-assert_no_alloc.workspace = true
+assert_no_alloc = { workspace = true, optional = true }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+hound.workspace = true
+tempfile.workspace = true

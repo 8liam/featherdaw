@@ -1,14 +1,79 @@
 //! Workspace types.
 
-use gpui::{Entity, FocusHandle};
-use studio_editors::Playlist;
-use studio_panels::{Browser, HintBar, Toolbar};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::Instant;
+
+use gpui::component::resizable::ResizableState;
+use gpui::{Entity, FocusHandle, Subscription};
+use studio_core::PanelKind;
+use studio_editors::{PianoRoll, Playlist};
+use studio_engine::EngineError;
+use studio_panels::{Browser, ChannelRack, HintBar, Mixer, Toolbar};
+use studio_project::AppSettings;
+use studio_state::PanelVisibility;
+use studio_ui::FloatingPanel;
+
+use crate::components::debug_overlay::DebugOverlay;
+use crate::utils::LaunchOptions;
+
+/// Everything startup hands to the main window.
+pub(crate) struct Launch {
+    pub(crate) options: LaunchOptions,
+    pub(crate) started: Instant,
+    pub(crate) settings: AppSettings,
+    pub(crate) audio_error: Option<EngineError>,
+}
+
+/// A floating panel and the focus handle of its content.
+pub(super) struct Floating {
+    pub(super) kind: PanelKind,
+    pub(super) frame: Entity<FloatingPanel>,
+    pub(super) focus: FocusHandle,
+}
+
+/// What to do once unsaved changes are dealt with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Pending {
+    /// Ask for a project and open it.
+    OpenPicked,
+    /// Open this project.
+    Open(PathBuf),
+    /// Leave the app.
+    Quit,
+}
+
+/// Where a save writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SaveTarget {
+    /// The current file, or a new one.
+    Current,
+    /// A file the user picks.
+    Pick,
+    /// A numbered copy beside the current file.
+    NewVersion,
+}
 
 /// Owns the layout of the main window.
 pub(crate) struct Workspace {
-    pub(crate) focus_handle: FocusHandle,
-    pub(crate) toolbar: Entity<Toolbar>,
-    pub(crate) browser: Entity<Browser>,
-    pub(crate) playlist: Entity<Playlist>,
-    pub(crate) hint_bar: Entity<HintBar>,
+    pub(super) focus_handle: FocusHandle,
+    pub(super) toolbar: Entity<Toolbar>,
+    pub(super) browser: Entity<Browser>,
+    pub(super) playlist: Entity<Playlist>,
+    pub(super) channel_rack: Entity<ChannelRack>,
+    pub(super) piano_roll: Entity<PianoRoll>,
+    pub(super) mixer: Entity<Mixer>,
+    pub(super) hint_bar: Entity<HintBar>,
+    pub(super) floating: Vec<Floating>,
+    /// Floating panels, back to front.
+    pub(super) stack: Vec<PanelKind>,
+    /// Panels to bring back when the playlist leaves full size.
+    pub(super) restore: Option<PanelVisibility>,
+    pub(super) split: Entity<ResizableState>,
+    pub(super) browser_width: f32,
+    /// Notes held on the typing keyboard: key to channel index and MIDI key.
+    pub(super) held: HashMap<String, (u32, u8)>,
+    pub(super) exporting: bool,
+    pub(super) overlay: DebugOverlay,
+    pub(super) _subscriptions: Vec<Subscription>,
 }

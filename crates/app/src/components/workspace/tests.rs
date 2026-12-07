@@ -1,0 +1,495 @@
+//! Drives the real window with the real key bindings against a recording engine.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use gpui::base::Root;
+use gpui::component::WindowExt as _;
+use gpui::{
+    AppContext as _, Entity, Focusable as _, Modifiers, MouseButton, TestAppContext,
+    VisualTestContext, point, px,
+};
+use studio_core::{
+    DEFAULT_PANELS, EngineCommand, EngineControl, EngineSendError, EngineState, PanelGeometry,
+    PanelKind, PlayMode, Snap,
+};
+use studio_project::AppSettings;
+use studio_state::{AppState, EditTool};
+
+use super::types::{Launch, Workspace};
+use crate::keymap;
+use crate::utils::LaunchOptions;
+
+type Commands = Rc<RefCell<Vec<EngineCommand>>>;
+
+struct Recorder {
+    commands: Commands,
+    state: EngineState,
+}
+
+impl EngineControl for Recorder {
+    fn send(&mut self, command: EngineCommand) -> Result<(), EngineSendError> {
+        match &command {
+            EngineCommand::Play => self.state.playing = true,
+            EngineCommand::Stop | EngineCommand::Pause => self.state.playing = false,
+            _ => {}
+        }
+        self.commands.borrow_mut().push(command);
+        Ok(())
+    }
+
+    fn latest_state(&mut self) -> &EngineState {
+        &self.state
+    }
+
+    fn collect_garbage(&mut self) -> usize {
+        0
+    }
+}
+
+struct Harness<'a> {
+    workspace: Entity<Workspace>,
+    commands: Commands,
+    cx: &'a mut VisualTestContext,
+}
+
+impl Harness<'_> {
+    /// Lets the engine bridge poll and the window settle.
+    fn settle(&mut self) {
+        self.cx.executor().advance_clock(Duration::from_millis(100));
+        self.cx.run_until_parked();
+    }
+
+    fn keys(&mut self, keys: &str) {
+        self.cx.simulate_keystrokes(keys);
+        self.settle();
+    }
+
+    fn visible(&mut self, kind: PanelKind) -> bool {
+        self.cx.update(|_, cx| {
+            AppState::global(cx)
+                .workspace
+                .read(cx)
+                .panels
+                .is_visible(kind)
+        })
+    }
+
+    fn focused(&mut self) -> Option<PanelKind> {
+        let workspace = self.workspace.clone();
+        self.cx
+            .update(|window, cx| workspace.update(cx, |this, cx| this.focused_panel(window, cx)))
+    }
+
+    fn sent(&self, wanted: &EngineCommand) -> usize {
+        self.commands
+            .borrow()
+            .iter()
+            .filter(|command| *command == wanted)
+            .count()
+    }
+
+    fn history_len(&mut self) -> usize {
+        self.cx
+            .update(|_, cx| AppState::global(cx).project.read(cx).history_len())
+    }
+
+    fn geometry(&mut self, kind: PanelKind) -> PanelGeometry {
+        let workspace = self.workspace.clone();
+        self.cx.update(|_, cx| {
+            workspace
+                .read(cx)
+                .floating(kind)
+                .map(|panel| panel.frame.read(cx).geometry())
+                .unwrap()
+        })
+    }
+}
+
+fn launch(cx: &mut TestAppContext) -> Harness<'_> {
+    let commands = Commands::default();
+    let engine = Recorder {
+        commands: commands.clone(),
+        state: EngineState::default(),
+    };
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        AppState::init(cx, Some(Box::new(engine)));
+        cx.bind_keys(keymap::key_bindings());
+    });
+    let built = Rc::new(RefCell::new(None));
+    let slot = built.clone();
+    let window = cx.add_window(move |window, cx| {
+        let launch = Launch {
+            options: LaunchOptions::default(),
+            started: Instant::now(),
+            settings: AppSettings::default(),
+            audio_error: None,
+        };
+        let workspace = cx.new(|cx| Workspace::new(launch, window, cx));
+        *slot.borrow_mut() = Some(workspace.clone());
+        Root::new(workspace, window, cx)
+    });
+    let workspace = built.borrow_mut().take().unwrap();
+    let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
+    cx.simulate_resize(gpui::size(px(1440.0), px(900.0)));
+    cx.run_until_parked();
+    Harness {
+        workspace,
+        commands,
+        cx,
+    }
+}
+
+#[gpui::test]
+fn a_new_window_shows_the_default_panels(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    for default in DEFAULT_PANELS {
+        assert_eq!(
+            app.visible(default.kind),
+            default.visible,
+            "{:?}",
+            default.kind
+        );
+    }
+    assert_eq!(app.focused(), Some(PanelKind::ChannelRack));
+}
+
+#[gpui::test]
+fn space_plays_and_stops_and_l_switches_to_song_mode(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    app.keys("space");
+    assert_eq!(app.sent(&EngineCommand::Play), 1);
+    app.keys("space");
+    assert_eq!(app.sent(&EngineCommand::Stop), 1);
+    app.keys("cmd-space");
+    app.keys("cmd-space");
+    assert_eq!(app.sent(&EngineCommand::Pause), 1);
+    app.keys("l");
+    assert_eq!(app.sent(&EngineCommand::SetPlayMode(PlayMode::Song)), 1);
+    app.keys("cmd-m cmd-h");
+    assert_eq!(app.sent(&EngineCommand::SetMetronome(true)), 1);
+    assert_eq!(app.sent(&EngineCommand::Panic), 1);
+}
+
+#[gpui::test]
+fn window_keys_open_focus_cycle_and_close_panels(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    for (key, kind) in [("f7", PanelKind::PianoRoll), ("f9", PanelKind::Mixer)] {
+        app.keys(key);
+        assert!(app.visible(kind));
+        assert_eq!(app.focused(), Some(kind));
+    }
+    app.keys("escape");
+    assert!(!app.visible(PanelKind::Mixer));
+    assert_eq!(app.focused(), Some(PanelKind::PianoRoll));
+    app.keys("tab");
+    assert_ne!(app.focused(), Some(PanelKind::PianoRoll));
+    app.keys("f12");
+    assert!(!app.visible(PanelKind::ChannelRack) && !app.visible(PanelKind::PianoRoll));
+    assert_eq!(app.focused(), Some(PanelKind::Playlist));
+    app.keys("f6");
+    assert_eq!(app.focused(), Some(PanelKind::ChannelRack));
+    app.keys("enter");
+    assert!(!app.visible(PanelKind::ChannelRack) && !app.visible(PanelKind::Browser));
+    app.keys("enter");
+    assert!(app.visible(PanelKind::ChannelRack) && app.visible(PanelKind::Browser));
+    app.keys("alt-f8");
+    assert!(!app.visible(PanelKind::Browser));
+    // F5 brings the focus back to the playlist before it hides it.
+    app.keys("tab");
+    assert_eq!(app.focused(), Some(PanelKind::ChannelRack));
+    app.keys("f5");
+    assert!(app.visible(PanelKind::Playlist));
+    assert_eq!(app.focused(), Some(PanelKind::Playlist));
+    app.keys("f5");
+    assert!(!app.visible(PanelKind::Playlist));
+}
+
+#[gpui::test]
+fn typing_in_the_browser_search_triggers_no_shortcuts(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    let workspace = app.workspace.clone();
+    app.cx.update(|window, cx| {
+        let focus = workspace.read(cx).browser.focus_handle(cx);
+        window.focus(&focus, cx);
+    });
+    app.keys("cmd-f");
+    let in_input = app.cx.update(|window, _| {
+        window
+            .context_stack()
+            .iter()
+            .any(|context| context.contains("Input"))
+    });
+    assert!(in_input, "Cmd+F focuses the search box");
+    let before = app
+        .cx
+        .update(|_, cx| AppState::global(cx).workspace.read(cx).tool);
+    app.keys("p d c e l space backspace");
+    let (tool, snap, mode) = app.cx.update(|_, cx| {
+        let state = AppState::global(cx).workspace.read(cx);
+        (state.tool, state.snap, state.play_mode)
+    });
+    assert_eq!(tool, before);
+    assert_eq!(mode, PlayMode::Pattern);
+    assert_ne!(snap, Snap::None);
+    assert_eq!(app.sent(&EngineCommand::Play), 0);
+    // The same keys select tools once the playlist has the focus.
+    let playlist = app.workspace.clone();
+    app.cx.update(|window, cx| {
+        let focus = playlist.read(cx).playlist.focus_handle(cx);
+        window.focus(&focus, cx);
+    });
+    app.keys("d");
+    let tool = app
+        .cx
+        .update(|_, cx| AppState::global(cx).workspace.read(cx).tool);
+    assert_eq!(tool, EditTool::Delete);
+}
+
+#[gpui::test]
+fn typing_keyboard_plays_the_selected_channel_instead_of_shortcuts(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    app.keys("cmd-t");
+    app.cx.simulate_keystrokes("z");
+    app.cx.simulate_keystrokes("l");
+    app.settle();
+    let notes: Vec<_> = app
+        .commands
+        .borrow()
+        .iter()
+        .filter_map(|command| match command {
+            EngineCommand::NoteOn { channel, key, .. } => Some((*channel, *key)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notes, [(0, 60)]);
+    // L is not a piano key, so it still switches the play mode.
+    assert_eq!(app.sent(&EngineCommand::SetPlayMode(PlayMode::Song)), 1);
+    app.cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("z").unwrap(),
+    });
+    app.settle();
+    assert_eq!(
+        app.sent(&EngineCommand::NoteOff {
+            channel: 0,
+            key: 60
+        }),
+        1
+    );
+    app.keys("x cmd-t");
+    assert_eq!(
+        app.sent(&EngineCommand::NoteOff {
+            channel: 0,
+            key: 62
+        }),
+        1
+    );
+}
+
+#[gpui::test]
+fn undo_toggles_steps_and_redoes(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    let patterns = |app: &mut Harness<'_>| {
+        app.cx.update(|_, cx| {
+            AppState::global(cx)
+                .project
+                .read(cx)
+                .project()
+                .patterns
+                .len()
+        })
+    };
+    app.keys("cmd-shift-c cmd-shift-c");
+    assert_eq!(patterns(&mut app), 3);
+    app.keys("cmd-z");
+    assert_eq!(patterns(&mut app), 2);
+    app.keys("cmd-z");
+    assert_eq!(patterns(&mut app), 3, "FL toggle redoes the last edit");
+    app.keys("cmd-alt-z cmd-alt-z");
+    assert_eq!(patterns(&mut app), 1);
+    app.keys("cmd-shift-z");
+    assert_eq!(patterns(&mut app), 2);
+}
+
+#[gpui::test]
+fn pattern_keys_move_between_patterns_and_find_empty_ones(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    let current = |app: &mut Harness<'_>| {
+        app.cx.update(|_, cx| {
+            let state = AppState::global(cx);
+            let id = state.workspace.read(cx).current_pattern;
+            state.project.read(cx).project().pattern_index(id)
+        })
+    };
+    app.keys("cmd-f4");
+    assert_eq!(current(&mut app), Some(1));
+    app.keys("-");
+    assert_eq!(current(&mut app), Some(0));
+    app.keys("=");
+    assert_eq!(current(&mut app), Some(1));
+    // Rename through the dialog.
+    app.keys("f2");
+    assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
+    app.keys("cmd-a b e a t enter");
+    let name = app.cx.update(|_, cx| {
+        let state = AppState::global(cx);
+        let id = state.workspace.read(cx).current_pattern;
+        state
+            .project
+            .read(cx)
+            .project()
+            .pattern(id)
+            .map(|pattern| pattern.name.clone())
+    });
+    assert_eq!(name.as_deref(), Some("beat"));
+}
+
+#[gpui::test]
+fn dragging_a_panel_is_one_undo_step_and_undo_moves_it_back(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    let start = app.geometry(PanelKind::ChannelRack);
+    let desk = app.cx.debug_bounds("desk").unwrap();
+    let grab = point(
+        desk.origin.x + px(start.x + 40.0),
+        desk.origin.y + px(start.y + 12.0),
+    );
+    let modifiers = Modifiers::default();
+    let history = app.history_len();
+    app.cx
+        .simulate_mouse_down(grab, MouseButton::Left, modifiers);
+    for step in 1..=5 {
+        let at = point(
+            grab.x + px(step as f32 * 10.0),
+            grab.y + px(step as f32 * 6.0),
+        );
+        app.cx.simulate_mouse_move(at, MouseButton::Left, modifiers);
+    }
+    let end = point(grab.x + px(50.0), grab.y + px(30.0));
+    app.cx.simulate_mouse_up(end, MouseButton::Left, modifiers);
+    app.settle();
+    let moved = app.geometry(PanelKind::ChannelRack);
+    assert_eq!((moved.x, moved.y), (start.x + 50.0, start.y + 30.0));
+    assert_eq!(app.history_len(), history + 1);
+    let saved = app.cx.update(|_, cx| {
+        AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .panels
+            .clone()
+    });
+    assert!(saved.panels.contains(&moved));
+    app.keys("cmd-alt-z");
+    assert_eq!(app.geometry(PanelKind::ChannelRack), start);
+}
+
+#[gpui::test]
+fn save_and_open_restore_panels_and_unsaved_changes_ask_first(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("demo.osp");
+    let mut app = launch(cx);
+    app.cx.executor().allow_parking();
+    app.keys("f9");
+    let workspace = app.workspace.clone();
+    let target = path.clone();
+    app.cx.update(|window, cx| {
+        workspace.update(cx, |this, cx| this.write(target, None, window, cx));
+    });
+    app.settle();
+    assert!(path.is_file());
+    assert!(
+        !app.cx
+            .update(|_, cx| AppState::global(cx).project.read(cx).is_dirty())
+    );
+
+    app.keys("f9 f7 cmd-shift-c");
+    assert!(!app.visible(PanelKind::Mixer));
+    // Dirty: opening asks, and Cancel keeps the project.
+    app.keys("cmd-o");
+    assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
+    app.keys("escape");
+    assert!(!app.cx.update(|window, cx| window.has_active_dialog(cx)));
+
+    let workspace = app.workspace.clone();
+    app.cx.update(|window, cx| {
+        workspace.update(cx, |this, cx| {
+            this.open_then(path.clone(), false, None, window, cx);
+        });
+    });
+    app.settle();
+    assert!(app.visible(PanelKind::Mixer), "saved visibility returns");
+    assert!(!app.visible(PanelKind::PianoRoll));
+    let patterns = app.cx.update(|_, cx| {
+        AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .patterns
+            .len()
+    });
+    assert_eq!(patterns, 1);
+}
+
+#[gpui::test]
+fn export_writes_a_wav_of_the_song(cx: &mut TestAppContext) {
+    use studio_core::{Clip, ClipSource, Edit, Tick};
+    use studio_engine::BitDepth;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.wav");
+    let mut app = launch(cx);
+    app.cx.executor().allow_parking();
+    app.cx.update(|_, cx| {
+        let project = AppState::global(cx).project.clone();
+        project.update(cx, |store, cx| {
+            let clip = Clip {
+                id: store.allocate_clip_id(),
+                track: store.project().playlist.tracks[0].id,
+                start: Tick::ZERO,
+                length: Tick(384),
+                muted: false,
+                source: ClipSource::Pattern {
+                    pattern: store.project().patterns[0].id,
+                    offset: Tick::ZERO,
+                },
+            };
+            store
+                .apply(Edit::AddClips { clips: vec![clip] }, cx)
+                .unwrap();
+        });
+    });
+    let workspace = app.workspace.clone();
+    let target = path.clone();
+    app.cx.update(|window, cx| {
+        workspace.update(cx, |this, cx| {
+            this.export_to(target, BitDepth::Sixteen, window, cx);
+        });
+    });
+    app.settle();
+    let reader = hound::WavReader::open(&path).unwrap();
+    assert_eq!(reader.spec().channels, 2);
+    assert!(reader.duration() > 0);
+}
+
+#[gpui::test]
+fn help_opens_and_every_menu_item_reaches_its_action(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    app.keys("f1");
+    assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
+    app.keys("escape");
+    app.cx
+        .dispatch_action(crate::menus::FromMenu(crate::menus::MenuCommand::Mixer));
+    app.settle();
+    assert!(app.visible(PanelKind::Mixer));
+    app.cx.dispatch_action(crate::menus::ToggleDebugOverlay);
+    app.settle();
+    let workspace = app.workspace.clone();
+    assert!(app.cx.update(|_, cx| workspace.read(cx).overlay.shown()));
+    app.cx.dispatch_action(crate::menus::AddChannel);
+    app.cx.dispatch_action(crate::menus::AddPlaylistTrack);
+    app.settle();
+    assert_eq!(app.history_len(), 2);
+}

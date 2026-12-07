@@ -1,45 +1,223 @@
-//! Workspace view.
+//! Workspace construction, store subscriptions and rendering.
 
+use gpui::component::WindowExt as _;
+use gpui::component::button::Button;
+use gpui::component::notification::Notification;
+use gpui::component::resizable::ResizableState;
 use gpui::{
-    AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    Styled as _, Window, div,
+    AppContext as _, Context, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Styled as _, Window, div,
 };
-use studio_editors::Playlist;
-use studio_panels::{Browser, HintBar, Toolbar};
+use studio_core::{PanelKind, PlayMode};
+use studio_editors::{PianoRoll, Playlist};
+use studio_panels::{Browser, ChannelRack, HintBar, Mixer, Toolbar};
+use studio_state::{AppState, EngineEvent, ProjectEvent};
 use studio_ui::theme;
 
-use super::config::KEY_CONTEXT;
-use super::types::Workspace;
+use super::config::*;
+use super::types::{Launch, Pending, Workspace};
+use crate::audio;
+use crate::components::debug_overlay::DebugOverlay;
+
+/// Identifies the audio notification, so a new one replaces it.
+struct AudioNotice;
 
 impl Workspace {
-    /// Builds the child views and focuses the root so keys work at once.
-    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let focus_handle = cx.focus_handle();
-        window.focus(&focus_handle, cx);
-        Self {
-            focus_handle,
+    /// Builds the child views, follows the stores and applies the launch options.
+    pub(crate) fn new(launch: Launch, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let visible = launch.settings.panels.clone();
+        let workspace_state = AppState::global(cx).workspace.clone();
+        workspace_state.update(cx, |state, cx| {
+            for kind in [
+                PanelKind::Playlist,
+                PanelKind::ChannelRack,
+                PanelKind::PianoRoll,
+                PanelKind::Mixer,
+                PanelKind::Browser,
+            ] {
+                state.set_panel_visible(kind, visible.contains(&kind), cx);
+            }
+            state.set_hint(FIRST_HINT, cx);
+        });
+        let mut this = Self {
+            focus_handle: cx.focus_handle(),
             toolbar: cx.new(|cx| Toolbar::new(window, cx)),
             browser: cx.new(|cx| Browser::new(window, cx)),
             playlist: cx.new(|cx| Playlist::new(window, cx)),
+            channel_rack: cx.new(|cx| ChannelRack::new(window, cx)),
+            piano_roll: cx.new(|cx| PianoRoll::new(window, cx)),
+            mixer: cx.new(|cx| Mixer::new(window, cx)),
             hint_bar: cx.new(|cx| HintBar::new(window, cx)),
+            floating: Vec::new(),
+            stack: FLOATING.to_vec(),
+            restore: None,
+            split: cx.new(|_| ResizableState::default()),
+            browser_width: launch.settings.browser_width,
+            held: Default::default(),
+            exporting: false,
+            overlay: DebugOverlay::new(launch.started),
+            _subscriptions: Vec::new(),
+        };
+        this.build_floating(window, cx);
+        this.follow(window, cx);
+        this.focus_first(window, cx);
+        this.apply_launch(launch, window, cx);
+        this
+    }
+
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let app = AppState::global(cx);
+        let project = app.project.clone();
+        let workspace = app.workspace.clone();
+        let engine = app.engine.clone();
+        self._subscriptions.extend([
+            cx.subscribe_in(&project, window, |this, _, event, window, cx| {
+                this.project_changed(*event, window, cx);
+            }),
+            cx.observe(&workspace, |this, state, cx| {
+                if !state.read(cx).typing_piano {
+                    this.release_notes(cx);
+                }
+                cx.notify();
+            }),
+            cx.subscribe_in(&engine, window, |this, _, event, window, cx| {
+                if let EngineEvent::DeviceError(message) = event {
+                    this.audio_notice(message.to_string(), window, cx);
+                }
+            }),
+            cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    this.release_notes(cx);
+                }
+            }),
+            // A closed or removed view must not leave the keymap without a target.
+            cx.on_focus_lost(window, |this, window, cx| {
+                window.focus(&this.focus_handle, cx);
+            }),
+        ]);
+        self.intercept_typing(window, cx);
+        self.guard_close(window, cx);
+    }
+
+    fn project_changed(
+        &mut self,
+        event: ProjectEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            ProjectEvent::Loaded => {
+                self.release_notes(cx);
+                self.send(studio_core::EngineCommand::Stop, cx);
+                self.restore = None;
+                self.apply_layout(cx);
+                self.focus_first(window, cx);
+                self.refresh_recent(cx);
+            }
+            ProjectEvent::Changed(studio_state::ChangeScope::All) => self.apply_layout(cx),
+            ProjectEvent::Changed(_) => {}
+            ProjectEvent::Saved => self.refresh_recent(cx),
         }
+        self.update_title(window, cx);
+    }
+
+    fn apply_launch(&mut self, launch: Launch, window: &mut Window, cx: &mut Context<Self>) {
+        if launch.options.debug_overlay {
+            self.overlay.set_shown(true, cx);
+        }
+        if let Some(error) = launch.audio_error {
+            let message = format!("{NO_AUDIO}: {error}");
+            // The notification layer exists once the window's root does.
+            cx.defer_in(window, |this, window, cx| {
+                this.audio_notice(message, window, cx);
+            });
+        }
+        let mode = launch.options.song.then_some(PlayMode::Song);
+        let play = launch.options.play;
+        match launch.options.project {
+            Some(path) => {
+                cx.defer_in(window, move |this, window, cx| {
+                    this.open_then(path, play, mode, window, cx);
+                });
+            }
+            None => self.start_playing(play, mode, cx),
+        }
+    }
+
+    pub(super) fn audio_notice(
+        &mut self,
+        message: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let workspace = cx.weak_entity();
+        let notice = Notification::error(message)
+            .id::<AudioNotice>()
+            .action(move |_, _, _| {
+                let workspace = workspace.clone();
+                Button::new("restart-audio")
+                    .label(RESTART_AUDIO)
+                    .on_click(move |_, window, cx| {
+                        let _ = workspace.update(cx, |this, cx| this.restart_audio(window, cx));
+                    })
+            });
+        window.push_notification(notice, cx);
+    }
+
+    pub(super) fn restart_audio(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match audio::restart(cx) {
+            Ok(()) => window.remove_notification::<AudioNotice>(cx),
+            Err(error) => self.audio_notice(format!("{AUDIO_FAILED}: {error}"), window, cx),
+        }
+    }
+
+    /// Focuses the channel rack when it is open, else the playlist.
+    pub(super) fn focus_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rack = AppState::global(cx).workspace.read(cx).panels.channel_rack;
+        let handle = if rack {
+            self.channel_rack.focus_handle(cx)
+        } else {
+            self.playlist.focus_handle(cx)
+        };
+        window.focus(&handle, cx);
     }
 }
 
 impl Render for Workspace {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.overlay.begin_frame();
         let colors = theme(cx).colors;
-        div()
+        let root = div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
-            .on_action(cx.listener(Self::toggle_play))
+            .relative()
             .size_full()
             .flex()
             .flex_col()
             .bg(colors.background)
             .text_color(colors.text)
+            .on_key_up(cx.listener(Self::key_up))
             .child(self.toolbar.clone())
-            .child(self.main_area())
+            .child(self.main_area(cx))
             .child(self.hint_bar.clone())
+            .children(self.overlay.element(cx))
+            .child(self.overlay.probe());
+        self.listen(root, cx)
+    }
+}
+
+impl Pending {
+    /// Runs the step. Unsaved changes have been dealt with.
+    pub(super) fn run(
+        self,
+        this: &mut Workspace,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        match self {
+            Pending::OpenPicked => this.pick_project(window, cx),
+            Pending::Open(path) => this.open_then(path, false, None, window, cx),
+            Pending::Quit => this.quit(cx),
+        }
     }
 }
