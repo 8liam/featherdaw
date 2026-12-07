@@ -29,7 +29,7 @@ pub(crate) enum Command {
 }
 
 macro_rules! define_actions {
-    ($namespace:ident; $($action:ident => $key:literal $(+ $typing:literal)? => $command:expr),+ $(,)?) => {
+    ($namespace:ident; $($action:ident => $key:literal $(| $alias:literal)? $(+ $typing:literal)? => $command:expr),+ $(,)?) => {
         use gpui::{Context, Div, InteractiveElement as _, KeyBinding};
         use studio_state::EditTool;
         use crate::shared::{actions::Command, types::Editor};
@@ -46,6 +46,8 @@ macro_rules! define_actions {
             let mut bindings = Vec::new();
             $(
                 define_actions!(@binding bindings, $action, $key, normal, letter, typing $(, $typing)?);
+                // macOS reports Shift+digit as the shifted symbol without Shift.
+                $(bindings.push(KeyBinding::new($alias, $action, Some(normal)));)?
             )+
             bindings
         }
