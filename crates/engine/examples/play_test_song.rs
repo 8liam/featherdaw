@@ -1,4 +1,7 @@
-//! Plays a generated four bar drum pattern on the default device for 8 s.
+//! Plays a generated four bar drum pattern on the default device.
+//!
+//! Arguments, all optional: seconds to play, buffer frames, master gain.
+//! `play_test_song 600 128 0.01` is the quiet soak test.
 
 use std::error::Error;
 use std::sync::Arc;
@@ -16,7 +19,8 @@ use studio_engine::{AudioEngine, EngineConfig};
 #[global_allocator]
 static ALLOCATOR: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
-const PLAY_FOR: Duration = Duration::from_secs(8);
+const DEFAULT_SECONDS: u64 = 8;
+const DEFAULT_GAIN: f32 = 1.0;
 const POLL: Duration = Duration::from_millis(50);
 const BARS: u64 = 4;
 const STEP: u64 = PPQ as u64 / 4;
@@ -44,7 +48,7 @@ fn drum(rate: u32, seconds: f32, mut wave: impl FnMut(f32) -> f32) -> Arc<Sample
     })
 }
 
-fn drums(rate: u32) -> RenderSong {
+fn drums(rate: u32, gain: f32) -> RenderSong {
     let tau = std::f32::consts::TAU;
     let kick = drum(rate, 0.25, |t| {
         (tau * (45.0 * t - 2.0 * (-t * 30.0).exp())).sin() * 0.8
@@ -97,7 +101,12 @@ fn drums(rate: u32) -> RenderSong {
             notes,
         }],
         clips: Vec::new(),
-        mixer: vec![strip; 4],
+        mixer: std::iter::once(RenderMixerTrack {
+            volume: gain,
+            ..strip
+        })
+        .chain(std::iter::repeat_n(strip, 3))
+        .collect(),
         song_length: Tick::ZERO,
     }
 }
@@ -107,7 +116,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         let mark = if device.is_default { " (default)" } else { "" };
         println!("output device: {}{mark}", device.name);
     }
-    let config = EngineConfig::default();
+    let mut args = std::env::args().skip(1);
+    let seconds = args.next().map(|a| a.parse()).transpose()?;
+    let play_for = Duration::from_secs(seconds.unwrap_or(DEFAULT_SECONDS));
+    let mut config = EngineConfig::default();
+    if let Some(frames) = args.next() {
+        config.buffer_frames = frames.parse()?;
+    }
+    let gain = args.next().map(|a| a.parse()).transpose()?;
     let (engine, mut handle) = AudioEngine::start(&config)?;
     println!(
         "running at {} Hz, asked for {} frames, alloc-check {}",
@@ -117,13 +133,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     );
     handle.send(EngineCommand::SwapSong(Box::new(drums(
         engine.sample_rate(),
+        gain.unwrap_or(DEFAULT_GAIN),
     ))))?;
     handle.send(EngineCommand::Play)?;
 
     let device_error = handle.device_error_flag();
     let started = Instant::now();
     let mut worst_load = 0.0_f32;
-    while started.elapsed() < PLAY_FOR {
+    while started.elapsed() < play_for {
         std::thread::sleep(POLL);
         worst_load = worst_load.max(handle.latest_state().cpu_load);
         handle.collect_garbage();
