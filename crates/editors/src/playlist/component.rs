@@ -1,39 +1,38 @@
 //! Playlist view.
 
-use gpui::{
-    App, Context, FocusHandle, Focusable, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, Styled as _, Window, div,
-};
-use studio_ui::theme;
+use gpui::{App, AppContext as _, Context, FocusHandle, Focusable, IntoElement, Render, Window};
 
-use super::config::{KEY_CONTEXT, LABEL};
 use super::types::Playlist;
+use crate::shared::types::{Editor, Kind};
 
 impl Playlist {
-    /// Creates the view.
-    pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// Creates the playlist.
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self {
-            focus_handle: cx.focus_handle(),
+            editor: cx.new(|cx| Editor::new(Kind::Playlist, window, cx)),
         }
+    }
+
+    /// Supplies peaks to show before the sample store has them.
+    pub fn set_waveform_peaks(
+        &mut self,
+        id: studio_core::SampleId,
+        peaks: std::sync::Arc<studio_core::WaveformPeaks>,
+        cx: &mut Context<Self>,
+    ) {
+        self.editor
+            .update(cx, |editor, cx| editor.set_waveform_peaks(id, peaks, cx));
     }
 }
 
 impl Focusable for Playlist {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.editor.read(cx).focus_handle()
     }
 }
 
 impl Render for Playlist {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // STUB(B): the real Playlist.
-        let theme = theme(cx);
-        div()
-            .key_context(KEY_CONTEXT)
-            .track_focus(&self.focus_handle)
-            .size_full()
-            .bg(theme.colors.background)
-            .text_color(theme.colors.text_muted)
-            .child(LABEL)
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.editor.clone()
     }
 }

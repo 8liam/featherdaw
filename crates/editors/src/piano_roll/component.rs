@@ -1,39 +1,27 @@
-//! PianoRoll view.
+//! Piano roll view.
 
-use gpui::{
-    App, Context, FocusHandle, Focusable, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, Styled as _, Window, div,
-};
-use studio_ui::theme;
+use gpui::{App, AppContext as _, Context, FocusHandle, Focusable, IntoElement, Render, Window};
 
-use super::config::{KEY_CONTEXT, LABEL};
 use super::types::PianoRoll;
+use crate::shared::types::{Editor, Kind};
 
 impl PianoRoll {
-    /// Creates the view.
-    pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// Creates the piano roll.
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self {
-            focus_handle: cx.focus_handle(),
+            editor: cx.new(|cx| Editor::new(Kind::PianoRoll, window, cx)),
         }
     }
 }
 
 impl Focusable for PianoRoll {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.editor.read(cx).focus_handle()
     }
 }
 
 impl Render for PianoRoll {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // STUB(B): the real PianoRoll.
-        let theme = theme(cx);
-        div()
-            .key_context(KEY_CONTEXT)
-            .track_focus(&self.focus_handle)
-            .size_full()
-            .bg(theme.colors.background)
-            .text_color(theme.colors.text_muted)
-            .child(LABEL)
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.editor.clone()
     }
 }

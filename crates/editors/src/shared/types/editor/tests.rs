@@ -1,0 +1,295 @@
+//! Editor tests through GPUI's platform event dispatcher.
+
+use std::{cell::Cell, rc::Rc};
+
+use gpui::{
+    AppContext as _, Entity, Modifiers, MouseButton, MouseDownEvent, Pixels, Point, TestAppContext,
+    VisualTestContext, point, px,
+};
+use studio_core::{Edit, PatternField, PatternLength, Tick};
+use studio_state::{AppState, EditTool, ProjectEvent, ProjectStore};
+
+use super::{Editor, Kind};
+
+fn init(cx: &mut TestAppContext) -> Entity<ProjectStore> {
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        AppState::init_demo(cx);
+        cx.bind_keys(crate::key_bindings());
+        AppState::global(cx).project.clone()
+    })
+}
+
+fn at(editor: &Editor, tick: u64, row: usize) -> Point<Pixels> {
+    let grid = editor.layout.get().grid();
+    point(
+        grid.left() + px(editor.viewport.x(Tick(tick))),
+        editor.model.row_top(row, editor.viewport, grid) + editor.model.row_height(row) / 2.0,
+    )
+}
+
+fn position(
+    editor: &Entity<Editor>,
+    tick: u64,
+    row: usize,
+    cx: &mut VisualTestContext,
+) -> Point<Pixels> {
+    cx.update(|_, cx| at(editor.read(cx), tick, row))
+}
+
+fn count_items(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> usize {
+    cx.update(|_, cx| editor.read(cx).model.items.len())
+}
+
+#[gpui::test]
+fn piano_roll_mouse_gestures_emit_one_project_edit_and_keys_dispatch(cx: &mut TestAppContext) {
+    let project = init(cx);
+    let kinds = Rc::new(Cell::new(0));
+    let count = kinds.clone();
+    let _edits = cx.update(|cx| {
+        cx.subscribe(&project, move |_, event, _| {
+            if matches!(event, ProjectEvent::Changed(_)) {
+                count.set(count.get() + 1);
+            }
+        })
+    });
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    let row = usize::from(127_u8 - 64);
+    let place = position(&editor, 51, row, cx);
+    let end = position(&editor, 99, row + 1, cx);
+    let plain = Modifiers::default();
+
+    cx.simulate_mouse_down(place, MouseButton::Left, plain);
+    cx.simulate_mouse_move(end, MouseButton::Left, plain);
+    assert_eq!(kinds.get(), 0);
+    cx.simulate_mouse_up(end, MouseButton::Left, plain);
+    assert_eq!(kinds.get(), 1);
+    cx.update(|_, cx| {
+        let item = editor.read(cx).model.items[0];
+        assert_eq!(item.start(), Tick(96));
+        assert_eq!(item.row(), row + 1);
+    });
+
+    cx.simulate_keystrokes("cmd-a cmd-up alt-right cmd-alt-q");
+    cx.update(|_, cx| {
+        let item = editor.read(cx).model.items[0];
+        assert_eq!(item.start(), Tick(96));
+        assert_eq!(item.row(), row + 1 - 12);
+    });
+    cx.simulate_keystrokes("cmd-c cmd-x cmd-v cmd-b");
+    assert_eq!(count_items(&editor, cx), 2);
+    cx.simulate_keystrokes("alt-m");
+    cx.update(|_, cx| assert!(editor.read(cx).model.items.iter().any(|item| item.muted())));
+    cx.simulate_keystrokes("alt-shift-m shift-i shift-right shift-up shift-down shift-left cmd-d");
+    cx.update(|_, cx| assert!(editor.read(cx).selection.is_empty()));
+    cx.simulate_keystrokes(
+        "pageup pagedown shift-0 shift-1 shift-2 shift-3 shift-4 shift-5 shift-6",
+    );
+    cx.simulate_keystrokes("shift-enter");
+    cx.update(|_, cx| assert!(!editor.read(cx).velocity));
+    cx.simulate_keystrokes("cmd-a delete");
+    assert_eq!(count_items(&editor, cx), 0);
+
+    for (key, tool) in [
+        ("p", EditTool::Draw),
+        ("b", EditTool::Paint),
+        ("d", EditTool::Delete),
+        ("e", EditTool::Select),
+        ("c", EditTool::Slice),
+        ("t", EditTool::Mute),
+        ("z", EditTool::Zoom),
+    ] {
+        cx.simulate_keystrokes(key);
+        cx.update(|_, cx| assert_eq!(AppState::global(cx).workspace.read(cx).tool, tool));
+    }
+
+    cx.update(|_, cx| {
+        project.update(cx, |store, cx| {
+            let id = store.project().patterns[0].id;
+            store
+                .apply(
+                    Edit::SetPattern {
+                        id,
+                        field: PatternField::Length(PatternLength::Steps(8)),
+                    },
+                    cx,
+                )
+                .unwrap();
+        })
+    });
+    cx.update(|_, cx| assert_eq!(editor.read(cx).model.pattern_end, Tick(192)));
+}
+
+#[gpui::test]
+fn playlist_clip_tools_change_project_and_track_state(cx: &mut TestAppContext) {
+    let project = init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::Playlist, window, cx));
+    let plain = Modifiers::default();
+    let place = position(&editor, 50, 0, cx);
+    cx.simulate_click(place, plain);
+    assert_eq!(count_items(&editor, cx), 1);
+
+    let down = position(&editor, 65, 0, cx);
+    let end = position(&editor, 113, 1, cx);
+    cx.simulate_mouse_down(down, MouseButton::Left, plain);
+    cx.simulate_mouse_move(end, MouseButton::Left, plain);
+    cx.simulate_mouse_up(end, MouseButton::Left, plain);
+    cx.update(|_, cx| {
+        let item = editor.read(cx).model.items[0];
+        assert_eq!((item.start(), item.row()), (Tick(96), 1));
+    });
+
+    let edge = position(&editor, 477, 1, cx);
+    let resize = position(&editor, 573, 1, cx);
+    cx.simulate_mouse_down(edge, MouseButton::Left, plain);
+    cx.simulate_mouse_move(resize, MouseButton::Left, plain);
+    cx.simulate_mouse_up(resize, MouseButton::Left, plain);
+    cx.update(|_, cx| assert_eq!(editor.read(cx).model.items[0].length(), Tick(480)));
+
+    let shift = Modifiers {
+        shift: true,
+        ..plain
+    };
+    let clone = position(&editor, 114, 1, cx);
+    let clone_end = position(&editor, 114, 2, cx);
+    cx.simulate_mouse_down(clone, MouseButton::Left, shift);
+    cx.simulate_mouse_move(clone_end, MouseButton::Left, shift);
+    cx.simulate_mouse_up(clone_end, MouseButton::Left, shift);
+    assert_eq!(count_items(&editor, cx), 2);
+
+    cx.simulate_keystrokes("c");
+    let slice = position(&editor, 192, 2, cx);
+    cx.simulate_click(slice, plain);
+    assert_eq!(count_items(&editor, cx), 3);
+    cx.simulate_keystrokes("t");
+    let muted_clip = position(&editor, 128, 2, cx);
+    cx.simulate_click(muted_clip, plain);
+    cx.update(|_, cx| {
+        assert!(
+            editor
+                .read(cx)
+                .model
+                .items
+                .iter()
+                .any(|item| item.row() == 2 && item.muted())
+        )
+    });
+
+    let right_side = position(&editor, 200, 2, cx);
+    cx.simulate_mouse_down(right_side, MouseButton::Right, plain);
+    cx.simulate_mouse_up(right_side, MouseButton::Right, plain);
+    assert_eq!(count_items(&editor, cx), 2);
+
+    let mute = cx.update(|_, cx| {
+        let this = editor.read(cx);
+        let grid = this.layout.get().grid();
+        point(grid.left() - px(10.0), at(this, 0, 1).y)
+    });
+    cx.simulate_click(mute, plain);
+    cx.update(|_, cx| assert!(project.read(cx).project().playlist.tracks[1].muted));
+}
+
+#[gpui::test]
+fn properties_input_accepts_letters_without_selecting_tools(cx: &mut TestAppContext) {
+    init(cx);
+    let mut editor = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| Editor::new(Kind::PianoRoll, window, cx));
+        editor = Some(view.clone());
+        gpui::base::Root::new(view, window, cx)
+    });
+    let editor = editor.unwrap();
+    let position = position(&editor, 51, 63, cx);
+    let plain = Modifiers::default();
+    cx.simulate_click(position, plain);
+    cx.simulate_event(MouseDownEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers: plain,
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| assert!(editor.read(cx).properties.is_some()));
+    cx.simulate_input("bdetz");
+    cx.update(|_, cx| {
+        let first = &editor.read(cx).properties.as_ref().unwrap().fields[0].1;
+        assert!(first.read(cx).value().contains("bdetz"));
+    });
+    cx.update(|_, cx| assert_eq!(AppState::global(cx).workspace.read(cx).tool, EditTool::Draw));
+}
+
+#[gpui::test]
+fn piano_roll_paint_selection_and_velocity_are_editable(cx: &mut TestAppContext) {
+    init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    let plain = Modifiers::default();
+    let start = position(&editor, 27, 63, cx);
+    let end = position(&editor, 105, 63, cx);
+    cx.simulate_click(start, plain);
+    cx.simulate_keystrokes("b");
+    cx.simulate_mouse_down(start, MouseButton::Left, plain);
+    cx.simulate_mouse_move(end, MouseButton::Left, plain);
+    cx.simulate_mouse_up(end, MouseButton::Left, plain);
+    assert!(count_items(&editor, cx) >= 3);
+
+    cx.simulate_keystrokes("e");
+    let from = position(&editor, 15, 62, cx);
+    let to = position(&editor, 115, 64, cx);
+    cx.simulate_mouse_down(from, MouseButton::Left, plain);
+    cx.simulate_mouse_move(to, MouseButton::Left, plain);
+    cx.simulate_mouse_up(to, MouseButton::Left, plain);
+    cx.update(|_, cx| {
+        assert_eq!(
+            editor.read(cx).selection.len(),
+            editor.read(cx).model.items.len()
+        )
+    });
+
+    let (from, to) = cx.update(|_, cx| {
+        let view = editor.read(cx);
+        let lane = crate::piano_roll::velocity_lane::bounds(view.layout.get());
+        let x = lane.left() + px(view.viewport.x(Tick(24))) + px(1.0);
+        (
+            point(x, lane.top() + lane.size.height * 0.2),
+            point(x, lane.top() + lane.size.height * 0.6),
+        )
+    });
+    cx.simulate_mouse_down(from, MouseButton::Left, plain);
+    cx.simulate_mouse_move(to, MouseButton::Left, plain);
+    cx.simulate_mouse_up(to, MouseButton::Left, plain);
+    cx.update(|_, cx| {
+        let super::Item::Note(note) = editor.read(cx).model.items[0] else {
+            panic!("expected a note")
+        };
+        assert!((note.velocity - 0.4).abs() < 0.001);
+    });
+}
+
+#[gpui::test]
+fn dragging_pattern_picker_places_clip_on_target_track(cx: &mut TestAppContext) {
+    let project = init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::Playlist, window, cx));
+    let plain = Modifiers::default();
+    let target = position(&editor, 174, 3, cx);
+    let start = cx.update(|_, cx| {
+        let layout = editor.read(cx).layout.get();
+        point(
+            layout.bounds.left() - px(65.0),
+            layout.bounds.top() + px(43.0),
+        )
+    });
+    cx.simulate_mouse_down(start, MouseButton::Left, plain);
+    cx.simulate_mouse_move(point(start.x + px(8.0), start.y), MouseButton::Left, plain);
+    cx.update(|_, cx| assert!(cx.has_active_drag()));
+    cx.simulate_mouse_move(target, MouseButton::Left, plain);
+    cx.simulate_mouse_up(target, MouseButton::Left, plain);
+    cx.update(|_, cx| {
+        let project = project.read(cx).project();
+        assert_eq!(project.playlist.clips.len(), 1);
+        let clip = project.playlist.clips[0];
+        assert_eq!(clip.track, project.playlist.tracks[3].id);
+        assert_eq!(clip.start, Tick(168));
+    });
+}

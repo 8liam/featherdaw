@@ -1,0 +1,339 @@
+//! Gesture previews and mouse-up edit batches.
+
+use gpui::{App, Context, Modifiers, MouseButton, MouseUpEvent, Pixels, Point, px};
+use studio_core::{SnapRound, Tick, time::frames_per_tick};
+use studio_state::{AppState, EditTool};
+
+use crate::piano_roll::velocity_lane;
+use crate::shared::{
+    config::*,
+    tools::{rectangle, split},
+    types::{Change, Item, Kind, Mode, Preview},
+};
+
+use super::Editor;
+
+const MAX_BRUSH_SAMPLES: usize = 256;
+
+impl Editor {
+    pub(super) fn update_gesture(
+        &mut self,
+        position: Point<Pixels>,
+        modifiers: Modifiers,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(mut gesture) = self.gesture.take() else {
+            return;
+        };
+        let layout = self.layout.get();
+        let delta = position - gesture.last;
+        let origin = gesture.origin;
+        match &mut gesture.mode {
+            Mode::Pan => self.viewport.pan(
+                -f32::from(delta.x),
+                -f32::from(delta.y),
+                self.model.max_scroll(layout),
+            ),
+            Mode::Move {
+                anchor,
+                originals,
+                clone,
+                new,
+            } => {
+                let from = self.content_tick(origin);
+                let to = self.content_tick(position);
+                let offset = i128::from(to.0) - i128::from(from.0);
+                let raw = Tick(
+                    (i128::from(anchor.start().0) + offset).clamp(0, i128::from(u64::MAX)) as u64,
+                );
+                let target = if modifiers.alt || position.x == origin.x {
+                    raw
+                } else {
+                    studio_core::time::snap_tick(
+                        raw,
+                        self.snap(),
+                        self.model.signature,
+                        SnapRound::Nearest,
+                    )
+                };
+                let rows = self.clamped_row(position) as i64 - self.clamped_row(origin) as i64;
+                self.preview.items = self.translated(
+                    originals,
+                    i128::from(target.0) - i128::from(anchor.start().0),
+                    rows,
+                );
+                if !*clone && !*new {
+                    self.preview.hidden = originals.iter().map(|item| item.id()).collect();
+                }
+            }
+            Mode::Resize(item) => {
+                let end = if position.x == origin.x {
+                    item.end()
+                } else {
+                    let offset = i128::from(self.content_tick(position).0)
+                        - i128::from(self.content_tick(origin).0);
+                    let end = Tick(
+                        (i128::from(item.end().0) + offset).clamp(0, i128::from(u64::MAX)) as u64,
+                    );
+                    let snap = if modifiers.alt {
+                        studio_core::Snap::None
+                    } else {
+                        self.snap()
+                    };
+                    studio_core::time::snap_tick(
+                        end,
+                        snap,
+                        self.model.signature,
+                        SnapRound::Nearest,
+                    )
+                };
+                self.preview.items = vec![
+                    item.with_time(item.start(), end.saturating_sub(item.start()).max(Tick(1))),
+                ];
+                self.preview.hidden.insert(item.id());
+            }
+            Mode::Brush { tool, visited } => {
+                let distance = f32::from(delta.x.abs().max(delta.y.abs()));
+                let step = match tool {
+                    EditTool::Paint => (self.viewport.scale
+                        * crate::shared::snap::cell_size(self.snap(), self.model.signature).0
+                            as f64)
+                        .max(1.0) as f32,
+                    _ => RESIZE_HANDLE,
+                };
+                let samples = ((distance / step).ceil() as usize).clamp(1, MAX_BRUSH_SAMPLES);
+                for i in 1..=samples {
+                    let at = gesture.last + delta * (i as f32 / samples as f32);
+                    self.brush(*tool, visited, at, modifiers.alt, cx);
+                }
+            }
+            Mode::Select { base, hit } => {
+                self.selection.clone_from(base);
+                if moved(origin, position) {
+                    let area = rectangle(origin, position).intersect(&layout.grid());
+                    let ticks = self.content_tick(area.origin)
+                        ..self
+                            .content_tick(area.bottom_right())
+                            .saturating_add(Tick(1));
+                    let candidates = self.model.spans.candidates(&self.model.items, ticks);
+                    self.selection.extend(
+                        self.model.items[candidates]
+                            .iter()
+                            .filter(|item| {
+                                self.model
+                                    .item_bounds(**item, layout, self.viewport)
+                                    .intersects(&area)
+                            })
+                            .map(|item| item.id()),
+                    );
+                    self.preview.rectangle = Some(area);
+                } else {
+                    self.selection.extend(*hit);
+                    self.preview.rectangle = None;
+                }
+            }
+            Mode::Slice => {
+                let at = self.snapped(position, modifiers.alt, SnapRound::Nearest);
+                self.preview.slice_x = Some(layout.grid().left() + px(self.viewport.x(at)));
+            }
+            Mode::Zoom => self.preview.rectangle = Some(rectangle(origin, position)),
+            Mode::Velocity { note, absolute } => {
+                let velocity = if *absolute {
+                    velocity_lane::from_position(layout, position)
+                } else {
+                    note.velocity
+                };
+                self.preview.items = vec![Item::Note(velocity_lane::change(*note, velocity))];
+                self.preview.hidden.insert(note.id.0);
+            }
+        }
+        gesture.last = position;
+        self.gesture = Some(gesture);
+        self.redraw(cx);
+    }
+
+    fn brush(
+        &mut self,
+        tool: EditTool,
+        visited: &mut crate::shared::selection::Selection,
+        position: Point<Pixels>,
+        bypass: bool,
+        cx: &App,
+    ) {
+        let layout = self.layout.get();
+        if !layout.grid().contains(&position) {
+            return;
+        }
+        let hit = self.model.hit(position, layout, self.viewport);
+        if tool == EditTool::Paint {
+            let Some(row) = self.row_at(position) else {
+                return;
+            };
+            let start = self.snapped(position, bypass, SnapRound::Floor);
+            let occupied = hit.is_some_and(|item| item.start() == start)
+                || self
+                    .preview
+                    .items
+                    .iter()
+                    .any(|item| item.start() == start && item.row() == row);
+            if !occupied && let Some(item) = self.new_item(start, row, cx) {
+                self.preview.items.push(item);
+            }
+        } else if let Some(item) = hit
+            && visited.insert(item.id())
+        {
+            self.preview.hidden.insert(item.id());
+            if tool == EditTool::Mute {
+                self.preview.items.push(item.with_mute(!item.muted()));
+            }
+        }
+    }
+
+    pub(in crate::shared::types::editor) fn release(
+        &mut self,
+        event: &MouseUpEvent,
+        cx: &mut Context<Self>,
+    ) {
+        if event.button == MouseButton::Left {
+            self.stop_audition(cx);
+        }
+        if self
+            .gesture
+            .as_ref()
+            .is_none_or(|gesture| event.button != gesture.button)
+        {
+            return;
+        }
+        self.update_gesture(event.position, event.modifiers, cx);
+        let Some(gesture) = self.gesture.take() else {
+            return;
+        };
+        let Preview { items, hidden, .. } = std::mem::take(&mut self.preview);
+        match gesture.mode {
+            Mode::Pan | Mode::Select { .. } => {}
+            Mode::Move {
+                originals,
+                clone,
+                new,
+                ..
+            } => {
+                let (label, change, items) = if new {
+                    (self.draw_label(), Change::Add, items)
+                } else if clone {
+                    let items = if moved(gesture.origin, event.position) {
+                        items
+                    } else {
+                        Vec::new()
+                    };
+                    (CLONE, Change::Add, items)
+                } else {
+                    let changed = items
+                        .into_iter()
+                        .zip(originals)
+                        .filter_map(|(item, old)| (item != old).then_some(item))
+                        .collect();
+                    (MOVE, Change::Replace, changed)
+                };
+                self.apply_items(label, vec![(change, items)], cx);
+            }
+            Mode::Resize(original) => {
+                let items: Vec<_> = items.into_iter().filter(|item| *item != original).collect();
+                if self.kind == Kind::PianoRoll
+                    && let Some(note) = items.first()
+                {
+                    self.last_length = note.length();
+                }
+                self.apply_items(RESIZE, vec![(Change::Replace, items)], cx);
+            }
+            Mode::Brush { tool, .. } => {
+                let (label, change, items) = match tool {
+                    EditTool::Paint => (self.draw_label(), Change::Add, items),
+                    EditTool::Mute => (MUTE, Change::Replace, items),
+                    _ => (
+                        DELETE,
+                        Change::Remove,
+                        self.model
+                            .items
+                            .iter()
+                            .copied()
+                            .filter(|item| hidden.contains(&item.id()))
+                            .collect(),
+                    ),
+                };
+                self.apply_items(label, vec![(change, items)], cx);
+            }
+            Mode::Slice => self.slice(gesture.origin, event.position, event.modifiers.alt, cx),
+            Mode::Zoom => {
+                let layout = self.layout.get();
+                if moved(gesture.origin, event.position) {
+                    self.viewport.fit(
+                        self.content_tick(rectangle(gesture.origin, event.position).origin),
+                        self.content_tick(rectangle(gesture.origin, event.position).bottom_right()),
+                        layout.width(),
+                    );
+                } else {
+                    let x = f32::from(event.position.x - layout.grid().left());
+                    let factor = if event.modifiers.alt {
+                        1.0 / ZOOM_FACTOR
+                    } else {
+                        ZOOM_FACTOR
+                    };
+                    self.viewport.zoom_at(x, self.viewport.scale * factor);
+                }
+            }
+            Mode::Velocity { note, .. } => {
+                let items = items
+                    .into_iter()
+                    .filter(|item| *item != Item::Note(note))
+                    .collect();
+                self.apply_items(EDIT_VELOCITY, vec![(Change::Replace, items)], cx);
+            }
+        }
+        self.redraw(cx);
+    }
+
+    fn draw_label(&self) -> &'static str {
+        if self.kind == Kind::PianoRoll {
+            ADD_NOTES
+        } else {
+            ADD_CLIPS
+        }
+    }
+
+    fn slice(
+        &mut self,
+        origin: Point<Pixels>,
+        position: Point<Pixels>,
+        bypass: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let at = self.snapped(position, bypass, SnapRound::Nearest);
+        let rows = [self.clamped_row(origin), self.clamped_row(position)];
+        let bounds = rows[0].min(rows[1])..=rows[0].max(rows[1]);
+        let state = AppState::global(cx);
+        let frame_scale = frames_per_tick(
+            state.engine.read(cx).sample_rate(),
+            state.project.read(cx).project().tempo,
+        );
+        let items = &self.model.items;
+        let candidates = self
+            .model
+            .spans
+            .candidates(items, at..at.saturating_add(Tick(1)));
+        let (left, right) = items[candidates]
+            .iter()
+            .filter(|item| bounds.contains(&item.row()))
+            .filter_map(|item| split(*item, at, frame_scale))
+            .unzip();
+        self.apply_items(
+            SLICE,
+            vec![(Change::Replace, left), (Change::Add, right)],
+            cx,
+        );
+    }
+}
+
+fn moved(origin: Point<Pixels>, position: Point<Pixels>) -> bool {
+    let delta = position - origin;
+    delta.x.abs().max(delta.y.abs()) >= px(DRAG_THRESHOLD)
+}
