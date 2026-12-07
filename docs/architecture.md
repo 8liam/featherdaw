@@ -1,0 +1,1028 @@
+# openstudio architecture
+
+openstudio is a pattern-based music workstation for macOS, written in Rust on GPUI. Its layout and keyboard shortcuts follow FL Studio closely, so FL users can work without relearning. This document is the single source of truth for v1. Slice briefs for implementing agents live in `docs/slices/`.
+
+Status: design approved for v1 scaffold. Last verified against upstream sources on 2026-12-07.
+
+## Contents
+
+1. Environment
+2. Product scope
+3. Layout
+4. Keyboard and mouse
+5. GPUI dependency
+6. Architecture
+7. Performance
+8. Code conventions
+9. Work breakdown
+10. Open risks
+11. Sources
+
+## 1. Environment
+
+Machine: macOS 27, Apple Silicon, 12 cores, Xcode with Metal installed. Rust 1.100 stable, edition 2024.
+
+All build storage lives on the external volume `/Volumes/predator`. The internal disk has about 20 GB free and must not hold build output, caches or test assets.
+
+Every shell, for every agent, starts with:
+
+```sh
+source /Volumes/predator/openstudio/env.sh
+```
+
+`env.sh` sets `PATH` (rustup from Homebrew), `CARGO_HOME`, `RUSTUP_HOME` and `CARGO_TARGET_DIR=/Volumes/predator/openstudio/target`. cargo is not on the default `PATH` without it.
+
+Agents working in parallel add one line so they do not serialize on cargo's build-directory lock. The target stays on predator:
+
+```sh
+export CARGO_TARGET_DIR="$CARGO_TARGET_DIR/<slice-name>"
+```
+
+Runtime data used during development also goes on predator. The app reads these overrides (see `crates/utils/src/paths.rs`):
+
+```sh
+mkdir -p /Volumes/predator/openstudio/{config,cache,tmp,assets}
+export OPENSTUDIO_CONFIG_DIR=/Volumes/predator/openstudio/config
+export OPENSTUDIO_CACHE_DIR=/Volumes/predator/openstudio/cache
+export TMPDIR=/Volumes/predator/openstudio/tmp
+```
+
+Large test assets (sample packs, long audio files) go in `/Volumes/predator/openstudio/assets`. Never commit audio files larger than 100 KB; tests generate their audio with `hound`.
+
+Dependency source for every crate is on disk at `$CARGO_HOME/registry/src/index.crates.io-*/<crate>-<version>/`. Several pinned crates (gpui-pre 0.3.16, cpal 0.18, symphonia 0.6, rubato 5) changed their APIs after most models' training data. Read the source there before writing code against them.
+
+## 2. Product scope
+
+### v1: in
+
+v1 is a usable app: you can import sample folders, build drum patterns and melodies from samples, arrange them in a song and mix them. The project can be saved, reopened, then exported to WAV.
+
+- Transport: play/stop, play/pause, pattern mode and song mode, tempo (10 to 522 BPM, the FL range), song position display (bars:steps:ticks), metronome, playhead follow, loop of the current pattern in pattern mode.
+- Browser: user adds sample folders by drag and drop from Finder or with an "Add folder" button. Folders persist across launches. Tree view of folders and audio files (wav, aiff, flac, mp3, ogg), incremental background scan, search by name, click to preview (5 seconds, like FL), Alt+click for full preview, Shift+Up/Down to step with preview, drag a file onto the channel rack or playlist, Enter to replace the selected channel's sample.
+- Channel rack: sampler channels, each with mute, pan, volume, mixer track route, plus name and color. Step sequencer with 16 steps by default (4 beats x 4 bars of steps, FL's default) and adjustable pattern length. Add, clone, delete, reorder channels. Per-channel mini piano-roll preview when a lane holds non-step notes.
+- Piano roll: notes for the selected channel in the current pattern. Seven tools: draw, paint, delete, select, slice, mute, zoom. Snap selector. Velocity lane (event editor) with drag editing. Copy, cut, paste, duplicate, transpose, quick quantize, quick legato. Ghost notes from other channels are post-v1.
+- Playlist: tracks holding pattern clips and audio clips. Same tool set as the piano roll. Snap, zoom, scrolling in both directions, track mute, clip mute, clip resize from the right edge, duplicate, delete. Pattern picker on the left side. Audio clips show cached waveforms.
+- Mixer: master plus 32 insert tracks. Volume fader, pan knob, mute, solo, peak meters, track name and color, routing from each insert to master. Channels route to inserts.
+- Sample playback: one-shot sampler with per-note pitch from MIDI key relative to the channel root key (resampling playback), velocity to gain, pan, linear amp envelope with a short declick release.
+- Audio engine: cpal output on the default device, 48 kHz preferred, 256-frame buffer by default, lock-free command and state transport, offline render path shared with real-time playback.
+- Project save/load: `.osp` files, versioned JSON, sample paths stored absolute and relative to the project, missing samples searched in library folders (FL does the same). Save, Save as, Save new version, Open, recent files, dirty indicator, confirm on close with unsaved changes.
+- Export: offline render of the song to 16-bit or 24-bit WAV.
+- Undo and redo for every project edit.
+- Typing keyboard to piano (Cmd+T) for auditioning the selected channel.
+- macOS app menu with File, Edit, Add, Patterns, View, Options, Help.
+
+### v1: out
+
+- Plugin hosting (VST3, AU, CLAP) and built-in synths. Channels are samplers only.
+- Mixer insert effects. Faders, pan, mute/solo and routing only.
+- Recording audio or MIDI. MIDI input devices.
+- Automation clips, time markers, tempo changes during a song.
+- Time stretching and audio clip pitch shifting.
+- Performance mode, Gopher, plugin picker, Edison, touch controller.
+- Channel groups (filter groups), zip and unzip.
+- Floating detached windows across monitors. All panels live inside the main window in v1.
+- Windows and Linux builds. Code stays portable, but only macOS is tested.
+- Importing FL Studio `.flp` files.
+
+### After v1
+
+In rough priority order:
+
+1. Mixer effect slots with built-in EQ, compressor, delay plus reverb.
+2. Automation clips and tempo automation.
+3. Audio and MIDI recording, MIDI input.
+4. CLAP plugin hosting, then VST3 and AU.
+5. A simple built-in synth channel.
+6. Time stretching for audio clips.
+7. Filesystem watching for library folders, and tags and favorites in the browser.
+8. Detached panel windows for multiple monitors.
+9. Windows and Linux.
+
+## 3. Layout
+
+### FL Studio's layout
+
+FL Studio uses one main window. A toolbar runs across the top: the main menu and hint panel at the left, then the transport panel (PAT/SONG switch, play, stop, record), tempo, song position and time panel, pattern selector, the CPU/memory panel, the recording panel (metronome, count-in, blend, loop record), the snap selector, and shortcut buttons that open the Playlist, Piano roll, Channel rack, Mixer plus Browser. The Browser docks at the left edge with a draggable divider. The Playlist usually fills the workspace. The Channel rack, Piano roll and Mixer are child windows that float over the Playlist, snap to each other, and can be moved, resized, maximized or closed. F5, F6, F7, F9 and Alt+F8 toggle them.
+
+### openstudio v1 layout
+
+```
++------------------------------------------------------------------------------------------+
+| menu | hint text        | PAT/SONG > [] (o) | 130.000 | 001:01:00 | Pattern 1 v | CPU |   |  toolbar
+|      |                  | metronome countin | snap: Step v |  [PL] [PR] [CR] [MX] [BR]    |
++--------------+---------------------------------------------------------------------------+
+| BROWSER      | PLAYLIST (workspace background)                                           |
+|              | +---------+------------------------------------------------------------+ |
+| + Add folder | | pattern | 1    2    3    4    5    6    7    8   (timeline ruler)     | |
+| [search    ] | | picker  +------------------------------------------------------------+ |
+| > Drums      | | Pat 1   | Track 1 [==Pat 1==][==Pat 1==]                            | |
+|   > Kicks    | | Pat 2   | Track 2      [==Pat 2==========]                          | |
+|     kick.wav | |         | Track 3 [~~~~audio clip waveform~~~~]                     | |
+| > Loops      | |   +-----------------------------+                                    | |
+|              | |   | CHANNEL RACK  (floating)    |   +------------------------------+ | |
+|              | |   | o (m) (p) [vol] [1] Kick ## | | PIANO ROLL (floating)        | | |
+|              | |   | o (m) (p) [vol] [2] Snare # | | keys | note grid              | | |
+|              | |   | [+]                         | |      | velocity lane          | | |
+|              | |   +-----------------------------+ +------------------------------+ | |
+|--------------| +---------------------------------------------------------------------+ |
+| preview wave | MIXER (floating, docked bottom by default)  M | 1 | 2 | 3 ... meters     |
++--------------+---------------------------------------------------------------------------+
+| hint bar: "Volume 78% (-2.1 dB)"                                                         |
++------------------------------------------------------------------------------------------+
+```
+
+Decisions:
+
+- The Browser docks left in a horizontal resizable split (`gpui::component::resizable::h_resizable`). Width persists in settings.
+- The Playlist fills the workspace and is always present behind floating panels, as in FL. Enter maximizes or restores it.
+- Channel rack, Piano roll and Mixer are floating panels inside the main window. openstudio implements them as a `floating_panel` component: title bar with drag to move, close button, resize from the bottom-right corner, click to raise. F6, F7 and F9 toggle visibility. Escape closes the focused panel. F12 closes all. Tab cycles focus between open panels. Panel geometry persists per project, like FL.
+- Panels do not snap to each other in v1. That is a deliberate deviation.
+- The macOS native menu bar carries File, Edit, Add, Patterns, View, Options and Help, set with `cx.set_menus`. The toolbar also has a compact menu button at its left for FL muscle memory. Both dispatch the same actions.
+- Dark theme only in v1, with FL-like colors: dark slate background, orange accent, green step buttons. All colors live in `crates/ui/src/theme/config.rs`.
+
+### Mapping to GPUI views
+
+Each row is one GPUI view (`Entity<T>` implementing `Render`) or one stateless component (`RenderOnce`). Crate and owner are in section 9.
+
+| UI region | GPUI type | Path | Notes |
+| --- | --- | --- | --- |
+| Main window root | `Workspace` view | `crates/app/src/components/workspace/` | Owns layout, panel visibility, focus, key context `Workspace` |
+| Toolbar | `Toolbar` view | `crates/panels/src/toolbar/` | Transport, tempo LCD, song position, pattern selector, snap, shortcut buttons, CPU |
+| Hint bar | `HintBar` view | `crates/panels/src/hint_bar/` | Reads `WorkspaceState::hint` |
+| Browser | `Browser` view | `crates/panels/src/browser/` | Virtualized tree with `gpui::uniform_list`, search input, preview waveform |
+| Channel rack | `ChannelRack` view | `crates/panels/src/channel_rack/` | Rows are `RenderOnce` components; step grid painted with `canvas` |
+| Piano roll | `PianoRoll` view | `crates/editors/src/piano_roll/` | Keyboard, grid, notes, velocity lane: all painted with `canvas`; playhead in a separate small view |
+| Playlist | `Playlist` view | `crates/editors/src/playlist/` | Ruler, track headers, clip canvas, pattern picker; playhead overlay view |
+| Mixer | `Mixer` view | `crates/panels/src/mixer/` | Horizontal strip list; meters painted by `meter` widget |
+| Floating panel frame | `FloatingPanel` view | `crates/ui/src/floating_panel/` | Generic container for rack, piano roll, mixer |
+| Knob, fader, meter, LCD, step button, waveform | `RenderOnce` components | `crates/ui/src/<name>/` | Custom painted with `canvas` |
+
+## 4. Keyboard and mouse
+
+Bindings below come from the Image-Line online manual's "Keyboard & Mouse Shortcuts" page, which lists Windows and macOS keys side by side, cross-checked against producer.zone's shortcut list. The manual's own key mapping is: Ctrl becomes Cmd, Alt becomes Opt, Backspace becomes delete, Delete becomes fn+delete, Insert becomes fn+return.
+
+The last column is GPUI keystroke syntax (`KeyBinding::new("cmd-s", Save, Some("Workspace"))`). In GPUI, Opt is written `alt`. Context is the GPUI key context the binding is registered in; deeper focused contexts win over `Workspace`.
+
+### macOS conflict decisions
+
+FL Studio's own Mac build sets the precedent: the manual remaps quick quantize from Ctrl+Q to Cmd+Opt+Q so Cmd+Q still quits. openstudio follows the manual's Mac column everywhere, with these notes:
+
+- Cmd+Q quits. FL's Mac column also avoids it.
+- Cmd+H is panic (stop all sound), as in FL. The app menu keeps "Hide openstudio" without a shortcut.
+- Cmd+M toggles the metronome, as in FL. The Window menu keeps "Minimize" without a shortcut.
+- Cmd+Space is play/pause, as in FL. macOS Spotlight takes it first unless the user changes the Spotlight shortcut. Documented in Help; no alternative binding.
+- Cmd+Z toggles undo and redo of the last edit (FL behavior). Cmd+Opt+Z steps back through history (FL). openstudio adds Cmd+Shift+Z as redo, which macOS users expect.
+- F-keys need fn on Mac laptops unless "Use F1, F2, etc. keys as standard function keys" is on in System Settings. Help says so.
+- GPUI does not report numpad keys separately from the main row (checked: gpui-pre-macos 0.3.16 only special-cases numpad Enter). FL's numpad bindings for pattern next and previous (`+`, `-`) are bound to main-row `=` and `-`. Numpad 0, `*` and `/` transport bindings are post-v1.
+- Single-letter tool keys (P, B, D, E, C, T, Z) and number keys are only bound in the `Playlist`, `PianoRoll` and `ChannelRack` contexts. Text inputs (`Input` context from gpui-component) never receive them.
+- When typing keyboard to piano is on, letter keys play notes. Tools then need Shift plus the letter, as in FL.
+
+### Global and transport (context `Workspace`)
+
+| Action | FL (Windows) | FL (macOS, manual) | openstudio binding |
+| --- | --- | --- | --- |
+| Start/stop playback | Space | Space | `space` |
+| Start/pause playback | Ctrl+Space | Cmd+Space | `cmd-space` |
+| Switch pattern/song mode | L | L | `l` |
+| Toggle metronome | Ctrl+M | Cmd+M | `cmd-m` |
+| Stop sound (panic) | Ctrl+H | Cmd+H | `cmd-h` |
+| Typing keyboard to piano | Ctrl+T | Cmd+T | `cmd-t` |
+| Undo/redo last edit | Ctrl+Z | Cmd+Z | `cmd-z` |
+| Undo step by step | Ctrl+Alt+Z | Cmd+Opt+Z | `cmd-alt-z` |
+| Redo (macOS addition) | none | none | `cmd-shift-z` |
+| Open file | Ctrl+O | Cmd+O | `cmd-o` |
+| Save | Ctrl+S | Cmd+S | `cmd-s` |
+| Save as | Ctrl+Shift+S | Cmd+Shift+S | `cmd-shift-s` |
+| Save new version | Ctrl+N | Cmd+N | `cmd-n` |
+| Export WAV | Ctrl+R | Cmd+R | `cmd-r` |
+| Open recent file 1..9 | Alt+1..9 | Opt+1..9 | `alt-1` .. `alt-9` |
+| Toggle snap line/none | Backspace | delete | `backspace` |
+| Next pattern | + (numpad) | + (numpad) | `=` |
+| Previous pattern | - (numpad) | - (numpad) | `-` |
+| Next empty pattern | Ctrl+F4 | Cmd+F4 | `cmd-f4` |
+| Clone pattern | Shift+Ctrl+C | Shift+Cmd+C | `cmd-shift-c` |
+| Rename pattern | F2 | F2 | `f2` |
+
+### Window navigation (context `Workspace`)
+
+| Action | FL (Windows) | FL (macOS, manual) | openstudio binding |
+| --- | --- | --- | --- |
+| Toggle playlist | F5 | F5 (fn+F5 on laptops) | `f5` |
+| Toggle channel rack | F6 | F6 | `f6` |
+| Toggle piano roll | F7 | F7 | `f7` |
+| Toggle mixer | F9 | F9 | `f9` |
+| Toggle browser | Alt+F8 | Opt+F8 | `alt-f8` |
+| Maximize/restore playlist | Enter | return | `enter` |
+| Close focused window | Esc | Esc | `escape` |
+| Close all windows | F12 | F12 | `f12` |
+| Cycle windows | Tab | Tab | `tab` |
+| Help (opens docs) | F1 | F1 | `f1` |
+
+### Channel rack (context `ChannelRack`)
+
+| Action | FL (Windows) | FL (macOS, manual) | openstudio binding |
+| --- | --- | --- | --- |
+| Mute/unmute channel 1..10 | 1..9, 0 | 1..9, 0 | `1` .. `9`, `0` |
+| Solo channel 1..10 | Ctrl+1..9, 0 | Cmd+1..9, 0 | `cmd-1` .. `cmd-0` |
+| Select channel above/below | Up/Down | Up/Down | `up`, `down` |
+| Move selected channels up/down | Alt+Up/Down | Opt+Up/Down | `alt-up`, `alt-down` |
+| Clone selected channels | Alt+C | Opt+C | `alt-c` |
+| Delete selected channels | Alt+Del | Opt+fn+delete | `alt-delete` |
+| Route selected channels to free mixer tracks | Ctrl+L | Cmd+L | `cmd-l` |
+| Copy steps | Ctrl+C | Cmd+C | `cmd-c` |
+| Cut steps | Ctrl+X | Cmd+X | `cmd-x` |
+| Paste steps | Ctrl+V | Cmd+V | `cmd-v` |
+| Shift steps left/right | Shift+Ctrl+Left/Right | Shift+Cmd+Left/Right | `cmd-shift-left`, `cmd-shift-right` |
+| Focus playlist | Ctrl+Enter | Cmd+return | `cmd-enter` |
+
+### Playlist (context `Playlist`)
+
+| Action | FL (Windows) | FL (macOS, manual) | openstudio binding |
+| --- | --- | --- | --- |
+| Draw tool | P | P | `p` |
+| Paint tool | B | B | `b` |
+| Delete tool | D | D | `d` |
+| Select tool | E | E | `e` |
+| Slice tool | C | C | `c` |
+| Mute tool | T | T | `t` |
+| Zoom tool | Z | Z | `z` |
+| Delete selected | Del | fn+delete | `delete` |
+| Select all | Ctrl+A | Cmd+A | `cmd-a` |
+| Deselect | Ctrl+D | Cmd+D | `cmd-d` |
+| Duplicate selection to the right | Ctrl+B | Cmd+B | `cmd-b` |
+| Copy / cut / paste | Ctrl+C / X / V | Cmd+C / X / V | `cmd-c`, `cmd-x`, `cmd-v` |
+| Move selection left/right | Shift+Left/Right | Shift+Left/Right | `shift-left`, `shift-right` |
+| Move selection up/down | Shift+Up/Down | Shift+Up/Down | `shift-up`, `shift-down` |
+| Change selected track | Ctrl+Up/Down | Cmd+Up/Down | `cmd-up`, `cmd-down` |
+| Mute selection | Alt+M | Opt+M | `alt-m` |
+| Unmute selection | Alt+Shift+M | Opt+Shift+M | `alt-shift-m` |
+| Invert selection | Shift+I | Shift+I | `shift-i` |
+| Playhead to start | Home | fn+left (Home) | `home` |
+| Zoom in/out | PgUp/PgDown | fn+up/fn+down | `pageup`, `pagedown` |
+| Center on playhead | Shift+0 | Shift+0 | `shift-0` |
+| Horizontal zoom levels 1..3 | Shift+1..3 | Shift+1..3 | `shift-1` .. `shift-3` |
+| Show all | Shift+4 | Shift+4 | `shift-4` |
+| Zoom to selection | Shift+5 | Shift+5 | `shift-5` |
+
+### Piano roll (context `PianoRoll`)
+
+Tool keys P, B, D, E, C, T, Z, Delete, Cmd+A, Cmd+D, Cmd+B, Cmd+C/X/V, Shift+arrows, Home, PgUp/PgDown and Shift+0..5 behave as in the playlist table, bound in the `PianoRoll` context.
+
+| Action | FL (Windows) | FL (macOS, manual) | openstudio binding |
+| --- | --- | --- | --- |
+| Transpose selection one octave | Ctrl+Up/Down | Cmd+Up/Down | `cmd-up`, `cmd-down` |
+| Nudge position | Alt+arrows | Opt+arrows | `alt-left`, `alt-right` |
+| Quick quantize | Ctrl+Q | Cmd+Opt+Q | `cmd-alt-q` |
+| Quick quantize start times | Shift+Q | Shift+Q | `shift-q` |
+| Quick legato | Ctrl+L | Cmd+L | `cmd-l` |
+| Mute / unmute selection | Alt+M / Alt+Shift+M | Opt+M / Opt+Shift+M | `alt-m`, `alt-shift-m` |
+| Invert selection | Shift+I | Shift+I | `shift-i` |
+| Fit notes horizontally | Shift+6 | Shift+6 | `shift-6` |
+| Select channel above / below | G / K | G / K | `g`, `k` |
+| Show/hide event editor | Shift+Enter | Shift+return | `shift-enter` |
+
+### Mixer (context `Mixer`)
+
+| Action | FL (Windows) | FL (macOS, manual) | openstudio binding |
+| --- | --- | --- | --- |
+| Solo current track | S | S | `s` |
+| Rename selected track | F2 | F2 | `f2` |
+| Link selected channels to selected track | Ctrl+L | Cmd+L | `cmd-l` |
+| Move selected track left/right | Alt+Left/Right | Opt+Left/Right | `alt-left`, `alt-right` |
+| Select all tracks | Ctrl+A | Cmd+A | `cmd-a` |
+
+### Browser (context `Browser`)
+
+| Action | FL (Windows) | FL (macOS, manual) | openstudio binding |
+| --- | --- | --- | --- |
+| Search | Ctrl+F | Cmd+F | `cmd-f` |
+| Step through items with preview | Shift+Up/Down | Shift+Up/Down | `shift-up`, `shift-down` |
+| Replace selected channel with item | Enter | return | `enter` |
+| Collapse all folders | Ctrl+Up | Cmd+Up | `cmd-up` |
+| Find next match | F3 | F3 | `f3` |
+
+### Mouse (all editors)
+
+From the same manual pages:
+
+- Left-click with draw tool adds a note or clip. Right-click deletes (temporary delete tool).
+- Shift+left-click on a clip or note clones it by dragging.
+- Alt (Opt) held during a drag bypasses snap.
+- Cmd+drag selects a region. Cmd+Shift+click adds to the selection.
+- Cmd+mouse wheel zooms at the cursor. Shift+mouse wheel in the channel rack moves the selected channel.
+- Middle-drag pans the view. On a trackpad, two-finger scroll pans.
+- Double-click a clip or note opens its properties.
+- Knobs and sliders: drag up/down to change, Cmd+drag for fine control (FL uses Ctrl), Opt+click resets to default, Shift while dragging disables snapping to default.
+- Opt+click a sample in the browser plays it to the end.
+
+## 5. GPUI dependency
+
+### What exists today (checked 2026-12-07)
+
+| Option | Version | State |
+| --- | --- | --- |
+| `gpui` on crates.io | 0.2.2, published 2025-10-22 | Stale. Over a year behind Zed main. Not used by the current component ecosystem. |
+| Zed git dependency | `zed-industries/zed` main at `ee81223d903a756a4b815a463bfc27bc18a0c9bd` (2026-12-07) | Works, but pulls the whole Zed workspace, has no semver, and gpui-component does not build against arbitrary revs. |
+| `gpui-pre` on crates.io | 0.3.16, published 2026-12-07, "gpui-pre snapshot of zed@344bcda" | Weekly snapshots of Zed's gpui crates, published by `huacnlee` (the gpui-component maintainer), not by Zed Industries. |
+| `gpui-kit` on crates.io | 0.13.0, published 2026-12-07 | Umbrella crate from `longbridge/gpui-kit` (formerly `longbridge/gpui-component`). Pins `gpui-pre =0.3.16` exactly, re-exports GPUI, `gpui-base`, `gpui-component` 0.13.0 and an icon asset set. |
+
+Zed commit `344bcda06a42124147911e689684d48a8853ef6b` is dated 2026-12-06.
+
+### Decision
+
+Use `gpui-kit = "=0.13.0"`, renamed to `gpui` in the workspace so code reads `use gpui::...`:
+
+```toml
+[workspace.dependencies]
+gpui = { package = "gpui-kit", version = "=0.13.0", default-features = false, features = ["gpui-pre", "component", "assets"] }
+```
+
+Reasons:
+
+- One dependency gives GPUI, the macOS platform crate and a component library that is tested against that exact GPUI snapshot. The gpui-kit workspace comments say they pin exact versions because a caret requirement once moved apps onto a snapshot gpui-component did not compile with.
+- Components we use from it: `resizable` (browser split), `input` (search and rename fields), `button`, `menu` and popover menus, `dialog`, `notification`, `tooltip`, `scroll`, `virtual_list`.
+- The `speech` feature stays off. It pulls cpal 0.15, which would sit beside our cpal 0.18.
+- Default features also include `x11` and `web-threads`, which are irrelevant on macOS. Turning defaults off keeps the build lean. The scaffold must confirm that `default-features = false` with `gpui-pre`, `component` and `assets` builds and opens a window; if it does not, fall back to default features and note it.
+- `Cargo.lock` is committed. Upgrades happen only as a dedicated change that bumps gpui-kit and re-runs every slice's checks.
+
+Verified in a throwaway spike on this machine (cold build 55 s, then incremental): the renamed dependency compiles, `gpui::application().with_assets(gpui::assets::Assets).run(...)` plus `gpui::init(cx)` and `gpui::open_window(...)` open a window, and `actions!`, `#[derive(IntoElement)]`, `KeyBinding::new`, `key_context`, `on_action`, `canvas`, `paint_quad`, `PathBuilder` with `paint_path`, and `uniform_list` with 100,000 rows all compile. Clippy with the deny lints in section 8 passes on that code.
+
+App entry point (verified):
+
+```rust
+use gpui::TaskExt as _;
+
+fn main() {
+    gpui::application()
+        .with_assets(gpui::assets::Assets)
+        .run(|cx| {
+            gpui::init(cx);
+            gpui::open_window(gpui::WindowOptions::default(), cx, |_window, cx| {
+                cx.new(|cx| Workspace::new(cx))
+            })
+            .detach_and_log_err(cx);
+        });
+}
+```
+
+`gpui::open_window` wraps the view in gpui-component's `Root`, which renders dialogs and notifications above it.
+
+GPUI APIs the design relies on, all present in gpui-pre 0.3.16:
+
+| API | Use |
+| --- | --- |
+| `canvas(prepaint, paint)` with `window.paint_quad(fill(bounds, color))`, `window.paint_path(path, color)`, `PathBuilder::stroke/fill` | Playlist, piano roll, step grid, meters, knobs, waveforms |
+| `uniform_list(id, count, render_range)` and `gpui::component::v_virtual_list` | Browser tree, long lists |
+| `Entity::cached(style)` | Skip re-rendering views that were not notified (redraw scoping) |
+| `window.request_animation_frame()` | Frame-driven playhead and meter updates, only while playing |
+| `cx.background_executor().spawn(...)`, `cx.spawn(...)` | Folder scans, decoding, peak computation, file IO |
+| `actions!`, `KeyBinding::new`, `cx.bind_keys`, `.key_context(...)`, `.on_action(...)` | Keymap |
+| `ExternalPaths` with `.on_drop::<ExternalPaths>(...)` | Drag folders and files from Finder |
+| `cx.prompt_for_paths(...)` | "Add folder", Open and Save dialogs |
+| `cx.set_menus(...)` | macOS menu bar |
+| `EventEmitter`, `cx.subscribe`, `cx.observe` | Store change events |
+
+## 6. Architecture
+
+### Cargo workspace
+
+```
+openstudio/
+  Cargo.toml                 workspace, all dependency versions, lints, profiles
+  Cargo.lock                 committed
+  rust-toolchain.toml        channel = "1.100"
+  docs/
+  crates/
+    core/      studio-core     model, edits, engine protocol, render snapshot types. No IO, no gpui.
+    utils/     studio-utils    pure helpers: dB math, time formatting, color math, path resolution
+    engine/    studio-engine   real-time audio: renderer, sampler voices, mixer DSP, cpal driver, offline export
+    media/     studio-media    decoding, resampling, waveform peaks and peak cache
+    library/   studio-library  library folder persistence, folder scanning, index, search
+    project/   studio-project  undo history, song compiler, .osp save/load, app settings
+    state/     studio-state    gpui entities that own app state and bridge to engine, media, library
+    ui/        studio-ui       theme and custom-painted widgets, floating panel frame
+    editors/   studio-editors  playlist and piano roll
+    panels/    studio-panels   toolbar, hint bar, browser, channel rack, mixer
+    app/       openstudio      binary: workspace, layout, keymap, menus, wiring
+```
+
+Dependency graph (arrows point at dependencies):
+
+```
+app -> panels, editors, ui, state, project, library, media, engine, core, utils
+panels  -> ui, state, library, core, utils
+editors -> ui, state, core, utils
+ui      -> core, utils, gpui
+state   -> project, library, media, engine, core, utils, gpui
+project -> core, utils
+library -> core, utils
+media   -> core, utils
+engine  -> core, utils
+core    -> utils
+```
+
+Only `ui`, `editors`, `panels`, `state` and `app` depend on gpui. `core`, `engine`, `media`, `library` and `project` build and test without a window.
+
+### Pinned dependencies
+
+Every version below resolves together on Rust 1.100 (checked with `cargo check --all-targets` in the spike):
+
+| Crate | Version | Used by | Purpose |
+| --- | --- | --- | --- |
+| gpui-kit (as `gpui`) | =0.13.0 | ui, editors, panels, state, app | UI framework and components |
+| cpal | 0.18.2 | engine | Audio output |
+| rtrb | 0.4.1 | engine, state | Wait-free SPSC ring buffers |
+| triple_buffer | 9.0.1 | engine, state | Latest-value state from audio thread to UI |
+| hound | 3.5.1 | engine (export), test fixtures | WAV writing |
+| symphonia | 0.6.1, features `all-codecs`, `all-formats` | media | Decoding wav, aiff, flac, mp3, ogg, m4a |
+| rubato | 5.1.0 | media | Sample rate conversion at load time |
+| serde | 1.0.229, features `derive`, `rc` | core, project, library, media | Serialization |
+| serde_json | 1.0.157 | project, library | Project and settings files |
+| postcard | 1.2.0, feature `use-std` | media | Binary peak cache files |
+| blake3 | 1.8.9 | media | Peak cache keys |
+| thiserror | 2.0.21 | all library crates | Error enums |
+| anyhow | 1.0.105 | app only | Top-level error reporting |
+| tracing | 0.1.44 | all | Logging |
+| tracing-subscriber | 0.3.23, feature `env-filter` | app | Log output |
+| dirs | 7.0.0 | utils | Config and cache directories |
+| walkdir | 2.5.1 | library | Folder scanning |
+| smallvec | 1.16.6, feature `serde` | core, editors | Small selection sets |
+| assert_no_alloc | 1.1.2, `default-features = false` | engine (tests), app (feature `alloc-check`) | Detect allocations in the audio callback. Its default feature `disable_release` makes it a no-op in release builds, so defaults stay off. |
+| criterion | 0.8.2 (dev) | engine, media | Benchmarks |
+| tempfile | 3.27.0 (dev) | project, library, media | Test directories (honors `TMPDIR`) |
+
+### Shared core types (`crates/core`)
+
+`studio-core` is frozen after the scaffold. A slice that needs a change writes it in its handoff notes; the integration task applies it.
+
+Time and identity:
+
+```rust
+// crates/core/src/time/types.rs
+pub struct Tick(pub u64);             // PPQ ticks; PPQ = 96 (FL's default timebase)
+pub struct Bpm(pub f64);              // 10.0 ..= 522.0
+pub struct TimeSignature { pub numerator: u8, pub denominator: u8 }
+pub enum Snap { None, Line, QuarterStep, HalfStep, Step, Beat, Bar }
+pub enum PlayMode { Pattern, Song }
+
+// crates/core/src/ids/types.rs  (all Copy, Eq, Hash, Ord, Serialize)
+pub struct ChannelId(pub u32);
+pub struct PatternId(pub u32);
+pub struct PlaylistTrackId(pub u32);
+pub struct ClipId(pub u64);
+pub struct NoteId(pub u64);
+pub struct SampleId(pub u64);
+pub struct MixerTrackIndex(pub u16);  // 0 = master, 1..=32 inserts
+```
+
+Ids come from a counter inside `Project` (`Project::next_id`), so they are stable across save and load.
+
+Project model:
+
+```rust
+// crates/core/src/project/types.rs
+pub struct Project {
+    pub format_version: u32,
+    pub meta: ProjectMeta,
+    pub tempo: Bpm,
+    pub time_signature: TimeSignature,
+    pub channels: Vec<Channel>,          // channel rack order
+    pub patterns: Vec<Pattern>,          // pattern selector order
+    pub playlist: Playlist,
+    pub mixer: Mixer,
+    pub samples: Vec<SampleRef>,         // project sample pool (paths, not audio)
+    pub panels: PanelLayout,             // floating panel geometry, saved per project
+    next_id: u64,
+}
+
+pub struct Channel {
+    pub id: ChannelId,
+    pub name: String,
+    pub color: Rgb,
+    pub kind: ChannelKind,
+    pub volume: f32,                     // linear gain, 0.0 ..= CHANNEL_VOLUME_MAX
+    pub pan: f32,                        // -1.0 ..= 1.0
+    pub muted: bool,
+    pub mixer_track: MixerTrackIndex,
+}
+
+pub enum ChannelKind {
+    Sampler { sample: Option<SampleId>, root_key: u8 },
+    AudioClip { sample: SampleId },      // created when audio is dropped on the playlist, as in FL
+}
+
+pub struct Pattern {
+    pub id: PatternId,
+    pub name: String,
+    pub color: Rgb,
+    pub length: PatternLength,           // Auto (from content) or Steps(u32)
+    pub lanes: Vec<PatternLane>,         // one per channel that has data
+}
+
+pub struct PatternLane { pub channel: ChannelId, pub notes: Vec<Note> }  // sorted by start
+
+pub struct Note {
+    pub id: NoteId,
+    pub start: Tick,
+    pub length: Tick,
+    pub key: u8,                         // MIDI key
+    pub velocity: f32,                   // 0.0 ..= 1.0
+    pub pan: f32,
+    pub muted: bool,
+}
+
+pub struct Playlist { pub tracks: Vec<PlaylistTrack>, pub clips: Vec<Clip> }  // clips sorted by start
+pub struct PlaylistTrack { pub id: PlaylistTrackId, pub name: String, pub color: Rgb, pub muted: bool, pub height: TrackHeight }
+pub struct Clip { pub id: ClipId, pub track: PlaylistTrackId, pub start: Tick, pub length: Tick, pub source: ClipSource, pub muted: bool }
+pub enum ClipSource {
+    Pattern { pattern: PatternId, offset: Tick },
+    Audio { channel: ChannelId, offset_frames: u64 },
+}
+
+pub struct Mixer { pub tracks: Vec<MixerTrack> }   // index 0 is master
+pub struct MixerTrack { pub name: String, pub color: Rgb, pub volume: f32, pub pan: f32, pub muted: bool, pub solo: bool, pub route_to: MixerTrackIndex }
+
+pub struct SampleRef { pub id: SampleId, pub path: PathBuf, pub relative_path: Option<PathBuf> }
+```
+
+The step sequencer and the piano roll share one representation, as in FL: a step is a note one step long (24 ticks at PPQ 96) at the channel root key. Toggling step `n` adds or removes that note.
+
+Edits. Every project change goes through one enum. Field changes use field enums, not structs of optional fields:
+
+```rust
+// crates/core/src/edit/types.rs
+pub enum Edit {
+    AddChannel { channel: Channel, index: usize },
+    RemoveChannel { id: ChannelId },
+    MoveChannel { id: ChannelId, to: usize },
+    SetChannel { id: ChannelId, field: ChannelField },
+    AddPattern { pattern: Pattern, index: usize },
+    RemovePattern { id: PatternId },
+    SetPattern { id: PatternId, field: PatternField },
+    AddNotes { pattern: PatternId, channel: ChannelId, notes: Vec<Note> },
+    RemoveNotes { pattern: PatternId, channel: ChannelId, ids: Vec<NoteId> },
+    ReplaceNotes { pattern: PatternId, channel: ChannelId, notes: Vec<Note> },   // matched by id
+    AddPlaylistTrack { track: PlaylistTrack, index: usize },
+    SetPlaylistTrack { id: PlaylistTrackId, field: PlaylistTrackField },
+    AddClips { clips: Vec<Clip> },
+    RemoveClips { ids: Vec<ClipId> },
+    ReplaceClips { clips: Vec<Clip> },
+    SetMixerTrack { index: MixerTrackIndex, field: MixerTrackField },
+    SetTempo { tempo: Bpm },
+    SetTimeSignature { signature: TimeSignature },
+    AddSample { sample: SampleRef },
+    SetPanelLayout { layout: PanelLayout },
+    Batch { label: EditLabel, edits: Vec<Edit> },
+}
+
+pub enum ChannelField { Name(String), Color(Rgb), Volume(f32), Pan(f32), Muted(bool), MixerTrack(MixerTrackIndex), Kind(ChannelKind) }
+pub enum PatternField { Name(String), Color(Rgb), Length(PatternLength) }
+pub enum PlaylistTrackField { Name(String), Color(Rgb), Muted(bool), Height(TrackHeight) }
+pub enum MixerTrackField { Name(String), Color(Rgb), Volume(f32), Pan(f32), Muted(bool), Solo(bool), RouteTo(MixerTrackIndex) }
+
+// crates/core/src/edit/apply.rs
+pub fn apply(project: &mut Project, edit: Edit) -> Result<Edit, EditError>;   // returns the inverse edit
+```
+
+Engine protocol and render snapshot:
+
+```rust
+// crates/core/src/audio/types.rs
+pub struct SampleBuffer {                 // decoded, resampled to engine rate, planar
+    pub sample_rate: u32,
+    pub channels: u16,                    // 1 or 2
+    pub frames: usize,
+    pub data: Box<[f32]>,                 // channel 0 frames, then channel 1 frames
+}
+
+pub struct SamplePool { /* HashMap<SampleId, Arc<SampleBuffer>> with get/insert/remove */ }
+
+pub struct WaveformPeaks {               // min/max pyramid for drawing
+    pub frames: usize,
+    pub channels: u16,
+    pub levels: Vec<PeakLevel>,          // finest first
+}
+pub struct PeakLevel { pub frames_per_bin: u32, pub bins: Vec<[MinMax; 2]> }
+pub struct MinMax { pub min: f32, pub max: f32 }
+
+pub struct RenderSong {                  // immutable, compiled from Project, sent to the audio thread
+    pub tempo: Bpm,
+    pub channels: Vec<RenderChannel>,
+    pub patterns: Vec<RenderPattern>,    // index = position in Project::patterns
+    pub clips: Vec<RenderClip>,          // sorted by start, muted clips removed
+    pub mixer: Vec<RenderMixerTrack>,    // processing order: inserts before master
+    pub song_length: Tick,
+}
+pub struct RenderChannel { pub sample: Option<Arc<SampleBuffer>>, pub root_key: u8, pub volume: f32, pub pan: f32, pub muted: bool, pub mixer_track: u16 }
+pub struct RenderPattern { pub length: Tick, pub notes: Vec<RenderNote> }   // sorted by start
+pub struct RenderNote { pub start: Tick, pub length: Tick, pub channel: u32, pub key: u8, pub velocity: f32, pub pan: f32 }
+pub enum RenderClipKind { Pattern { pattern: u32, offset: Tick }, Audio { channel: u32, offset_frames: u64 } }
+pub struct RenderClip { pub start: Tick, pub end: Tick, pub kind: RenderClipKind }
+pub struct RenderMixerTrack { pub volume: f32, pub pan: f32, pub muted: bool, pub solo: bool, pub route_to: u16 }
+
+pub enum EngineCommand {
+    Play, Stop, Pause,
+    SetPosition(Tick),
+    SetPlayMode(PlayMode),
+    SetCurrentPattern(u32),
+    SetTempo(Bpm),
+    SetMetronome(bool),
+    SwapSong(Box<RenderSong>),
+    SetChannelParam { channel: u32, param: ChannelParam, value: f32 },
+    SetMixerParam { track: u16, param: MixerParam, value: f32 },
+    NoteOn { channel: u32, key: u8, velocity: f32 },
+    NoteOff { channel: u32, key: u8 },
+    Preview(PreviewRequest),             // browser preview: Arc<SampleBuffer> plus max length
+    StopPreview,
+    Panic,
+}
+pub enum ChannelParam { Volume, Pan, Mute }
+pub enum MixerParam { Volume, Pan, Mute, Solo }
+
+pub enum Garbage { Song(Box<RenderSong>), Sample(Arc<SampleBuffer>) }   // returned to a non-RT thread for dropping
+
+#[derive(Clone)]
+pub struct EngineState {                 // published every callback through triple_buffer
+    pub playing: bool,
+    pub mode: PlayMode,
+    pub playhead: Tick,
+    pub cpu_load: f32,                   // render time / buffer time
+    pub xruns: u32,
+    pub meters: [StereoPeak; MAX_MIXER_TRACKS],
+    pub channel_activity: [f32; MAX_CHANNELS],
+}
+pub struct StereoPeak { pub left: f32, pub right: f32 }
+
+pub trait EngineControl {
+    fn send(&mut self, command: EngineCommand) -> Result<(), EngineSendError>;
+    fn latest_state(&mut self) -> &EngineState;
+    fn collect_garbage(&mut self) -> usize;
+}
+```
+
+Limits live in `crates/core/src/config.rs`: `PPQ = 96`, `STEPS_PER_BEAT = 4`, `DEFAULT_PATTERN_STEPS = 16`, `MAX_CHANNELS = 128`, `MAX_MIXER_TRACKS = 33`, `MAX_VOICES = 128`, `TEMPO_MIN = 10.0`, `TEMPO_MAX = 522.0`, `DEFAULT_TEMPO = 130.0` (an openstudio choice, not taken from the FL manual), `CHANNEL_VOLUME_MAX`, `PROJECT_FORMAT_VERSION = 1`.
+
+### Crate interfaces
+
+Engine (`studio-engine`):
+
+```rust
+pub struct EngineConfig { pub preferred_sample_rate: u32, pub buffer_frames: u32, pub device_name: Option<String> }
+pub struct AudioEngine { /* owns cpal::Stream; dropping it stops audio */ }
+impl AudioEngine {
+    pub fn start(config: &EngineConfig) -> Result<(AudioEngine, EngineHandle), EngineError>;
+    pub fn sample_rate(&self) -> u32;
+    pub fn output_devices() -> Result<Vec<DeviceInfo>, EngineError>;
+}
+pub struct EngineHandle { /* rtrb::Producer<EngineCommand>, triple_buffer::Output<EngineState>, rtrb::Consumer<Garbage> */ }
+impl EngineControl for EngineHandle { ... }
+
+pub struct Renderer { /* everything the audio thread owns */ }
+impl Renderer {
+    pub fn new(sample_rate: u32, max_block_frames: usize) -> (Renderer, EngineHandle);  // no device needed
+    pub fn render(&mut self, out: &mut [f32]);   // interleaved stereo; the only function the callback calls
+}
+pub fn export_wav(song: &RenderSong, sample_rate: u32, options: &ExportOptions, path: &Path) -> Result<ExportReport, EngineError>;
+```
+
+The cpal callback is a thin shim around `Renderer::render`. Unit tests and benchmarks drive `Renderer` without a device, as does the WAV export.
+
+Media (`studio-media`):
+
+```rust
+pub fn decode_file(path: &Path, target_sample_rate: u32) -> Result<SampleBuffer, MediaError>;   // decode + resample
+pub fn compute_peaks(buffer: &SampleBuffer) -> WaveformPeaks;
+pub struct PeakCache { /* dir from studio_utils::paths::cache_dir() */ }
+impl PeakCache {
+    pub fn open() -> Result<PeakCache, MediaError>;
+    pub fn get_or_compute(&self, path: &Path, buffer: &SampleBuffer) -> Result<WaveformPeaks, MediaError>;
+}
+pub fn probe_info(path: &Path) -> Result<AudioFileInfo, MediaError>;   // duration, channels, rate, without full decode
+```
+
+Library (`studio-library`):
+
+```rust
+pub struct LibraryConfig { pub folders: Vec<LibraryFolder> }           // persisted to <config_dir>/library.json
+pub struct LibraryFolder { pub id: LibraryFolderId, pub path: PathBuf, pub display_name: String }
+pub fn load_config() -> Result<LibraryConfig, LibraryError>;
+pub fn save_config(config: &LibraryConfig) -> Result<(), LibraryError>;
+pub struct LibraryIndex { /* flat arena of entries, parent links, sorted children */ }
+pub struct LibraryEntry { pub id: EntryId, pub parent: Option<EntryId>, pub name: String, pub kind: EntryKind, pub path: PathBuf }
+pub enum EntryKind { Folder, Audio(AudioFormat) }
+pub fn scan_folder(folder: &LibraryFolder, sink: &mut dyn FnMut(ScanBatch)) -> Result<ScanSummary, LibraryError>;  // blocking; run on background executor
+impl LibraryIndex {
+    pub fn apply_batch(&mut self, batch: ScanBatch);
+    pub fn visible_rows(&self, expanded: &ExpandedSet, filter: Option<&SearchQuery>) -> Vec<VisibleRow>;
+    pub fn search(&self, query: &SearchQuery, limit: usize) -> Vec<EntryId>;
+}
+```
+
+Project (`studio-project`):
+
+```rust
+pub struct History { /* undo and redo stacks of (label, inverse edit) */ }
+impl History {
+    pub fn record(&mut self, label: EditLabel, inverse: Edit);
+    pub fn undo(&mut self, project: &mut Project) -> Result<Option<EditLabel>, ProjectError>;
+    pub fn redo(&mut self, project: &mut Project) -> Result<Option<EditLabel>, ProjectError>;
+    pub fn undo_toggle(&mut self, project: &mut Project) -> Result<Option<EditLabel>, ProjectError>;  // FL Cmd+Z
+}
+pub fn compile_song(project: &Project, pool: &SamplePool) -> RenderSong;
+pub fn save_project(project: &Project, path: &Path) -> Result<(), ProjectError>;     // atomic write: temp file then rename
+pub fn load_project(path: &Path) -> Result<LoadedProject, ProjectError>;            // migrates older format_version
+pub fn resolve_missing_samples(project: &mut Project, search_roots: &[PathBuf]) -> Vec<SampleId>;
+pub struct AppSettings { pub audio: AudioSettings, pub recent_files: Vec<PathBuf>, pub browser_width: f32 }
+pub fn load_settings() -> Result<AppSettings, ProjectError>;
+pub fn save_settings(settings: &AppSettings) -> Result<(), ProjectError>;
+```
+
+State (`studio-state`), the only place UI and services meet:
+
+```rust
+pub struct AppState {                    // registered as a gpui Global
+    pub project: Entity<ProjectStore>,
+    pub workspace: Entity<WorkspaceState>,
+    pub library: Entity<LibraryStore>,
+    pub samples: Entity<SampleStore>,
+    pub engine: Entity<EngineBridge>,
+}
+
+// project_store/store.rs
+impl ProjectStore {
+    pub fn project(&self) -> &Project;
+    pub fn apply(&mut self, edit: Edit, cx: &mut Context<Self>) -> Result<(), StateError>;
+    pub fn undo(&mut self, cx: &mut Context<Self>);
+    pub fn redo(&mut self, cx: &mut Context<Self>);
+    pub fn undo_toggle(&mut self, cx: &mut Context<Self>);
+    pub fn is_dirty(&self) -> bool;
+    pub fn path(&self) -> Option<&Path>;
+    pub fn save(&mut self, path: Option<PathBuf>, cx: &mut Context<Self>) -> Task<Result<(), StateError>>;
+    pub fn open(&mut self, path: PathBuf, cx: &mut Context<Self>) -> Task<Result<(), StateError>>;
+}
+impl EventEmitter<ProjectEvent> for ProjectStore {}
+pub enum ProjectEvent { Changed(ChangeScope), Loaded, Saved }
+pub enum ChangeScope { Channels, Pattern(PatternId), Patterns, Playlist, Mixer, Tempo, Samples, All }
+
+// workspace_state/state.rs: UI selection and modes that are not part of the saved song
+pub struct WorkspaceState { pub current_pattern: PatternId, pub selected_channels: SmallVec<[ChannelId; 8]>, pub play_mode: PlayMode, pub snap: Snap, pub tool: EditTool, pub typing_piano: bool, pub hint: SharedString, pub panels: PanelVisibility }
+
+// library_store/store.rs
+impl LibraryStore {
+    pub fn folders(&self) -> &[LibraryFolder];
+    pub fn add_folder(&mut self, path: PathBuf, cx: &mut Context<Self>) -> Result<(), StateError>;   // persists, starts background scan
+    pub fn remove_folder(&mut self, id: LibraryFolderId, cx: &mut Context<Self>);
+    pub fn rescan(&mut self, cx: &mut Context<Self>);
+    pub fn index(&self) -> &LibraryIndex;
+    pub fn scan_progress(&self) -> ScanProgress;
+}
+
+// sample_store/store.rs
+impl SampleStore {
+    pub fn load(&mut self, path: PathBuf, cx: &mut Context<Self>) -> Task<Result<SampleId, StateError>>;  // decode on background executor
+    pub fn buffer(&self, id: SampleId) -> Option<Arc<SampleBuffer>>;
+    pub fn peaks(&self, id: SampleId) -> Option<Arc<WaveformPeaks>>;
+    pub fn preview(&mut self, path: PathBuf, full: bool, cx: &mut Context<Self>);
+    pub fn pool(&self) -> &SamplePool;
+}
+
+// engine_bridge/bridge.rs
+impl EngineBridge {
+    pub fn state(&self) -> &EngineState;                   // copy refreshed each frame while playing
+    pub fn send(&mut self, command: EngineCommand);        // logs and counts QueueFull, never blocks
+    pub fn sample_rate(&self) -> u32;
+}
+impl EventEmitter<EngineEvent> for EngineBridge {}
+pub enum EngineEvent { PlayheadMoved, TransportChanged, MetersUpdated, DeviceError(SharedString) }
+
+// types.rs (frozen): drag payloads shared by the browser, channel rack and playlist
+pub struct DraggedSample { pub path: PathBuf, pub name: SharedString }
+pub struct DraggedPattern { pub pattern: PatternId }
+```
+
+Each UI crate exposes its actions and its bindings, and only the app collects them:
+
+```rust
+// crates/editors/src/lib.rs, crates/panels/src/lib.rs, crates/ui/src/lib.rs
+pub fn key_bindings() -> Vec<gpui::KeyBinding>;
+```
+
+### State ownership and data flow
+
+```
+             UI thread (gpui)                                    audio thread (cpal)
+ +-----------------------------------------------+        +------------------------------+
+ | views -- Edit --> ProjectStore (Project,      |        |                              |
+ |                   History) -- Changed(scope)  |        |  Renderer                    |
+ |                         |                     |        |    owns RenderSong, voices,  |
+ |                         v                     |  rtrb  |    mixer buffers, transport  |
+ |   EngineBridge: compile_song (coalesced to    | -----> |    pops EngineCommand        |
+ |   once per frame) -> SwapSong(Box<RenderSong>)| cmds   |    renders block             |
+ |                                               |        |    writes EngineState        |
+ |   knob drags -> SetChannelParam (live, no     | <----- |  triple_buffer               |
+ |   undo) then one Edit on mouse-up             | state  |                              |
+ |                                               | <----- |  old RenderSong / Arc -> rtrb|
+ |   EngineBridge drops Garbage on UI thread     | garbage|  garbage ring                |
+ +-----------------------------------------------+        +------------------------------+
+         ^                         ^
+  background executor: folder scans (LibraryStore), decode + peaks (SampleStore), file IO
+```
+
+Rules:
+
+1. `Project` is owned by `ProjectStore` and mutated only through `ProjectStore::apply`, which calls `studio_core::edit::apply` and records the inverse in `History`.
+2. The audio thread owns `Renderer` and everything inside it. It never sees `Project` or any gpui type.
+3. The UI never reads audio-thread memory except through `triple_buffer::Output<EngineState>`.
+4. All audio-thread inputs arrive as `EngineCommand` through one `rtrb` ring of capacity `COMMAND_QUEUE_CAPACITY` (1024). All buffers the audio thread needs are allocated on the UI thread and moved in (`SwapSong`, `Preview`).
+5. Anything the audio thread lets go of (`Box<RenderSong>`, `Arc<SampleBuffer>`) goes into the garbage ring. `EngineBridge` drains it every frame. Freeing never happens on the audio thread.
+6. Continuous gestures (fader and knob drags) send `SetChannelParam` or `SetMixerParam` live, then commit one `Edit` on release, so undo gets one step per gesture.
+7. Background work returns results to the UI thread through `cx.spawn` and updates the owning entity, which emits an event.
+
+### Audio engine design
+
+- Block processing: the callback splits the device buffer into sub-blocks of at most `MAX_BLOCK_FRAMES` (512). Events are sample-accurate inside a block.
+- Transport converts ticks to frames as `frames_per_tick = sample_rate * 60 / (bpm * PPQ)`, kept as f64 to avoid drift.
+- Song mode walks `RenderSong::clips` with a cursor. Pattern mode loops `RenderPattern` at `current_pattern`. A cursor per active clip finds the next note with a binary search on `start`, so seeking is O(log n).
+- Voices: fixed pool of `MAX_VOICES` (128), allocated at `Renderer::new`. Voice stealing takes the oldest released voice, then the oldest voice. Each voice reads its `Arc<SampleBuffer>` with linear interpolation at `2^((key - root_key) / 12)`.
+- Mixer: per-track stereo scratch buffers preallocated for `MAX_MIXER_TRACKS`. Channels sum into their insert, inserts sum into master in `RenderSong::mixer` order. Pan law: constant power (-3 dB at center). Solo follows FL: soloing a track mutes every other insert except tracks routed to or from it.
+- Parameter smoothing: volume and pan changes ramp over `PARAM_SMOOTHING_MS` (10 ms) to avoid zipper noise.
+- Metering: per-track peak with `METER_DECAY_DB_PER_SECOND` falloff, written to `EngineState` each callback.
+- CPU load: measured with `std::time::Instant` around `render`, smoothed, published in `EngineState::cpu_load`. FL's CPU meter has the same meaning (time to fill the buffer over buffer length).
+- Device errors from cpal's error callback set an atomic flag. `EngineBridge` sees it and shows a notification; v1 offers "Restart audio".
+
+## 7. Performance
+
+### Rules
+
+Audio thread:
+
+- No locks, no allocation, no deallocation, no syscalls, no logging, no `Result` with heap payloads in `Renderer::render`. Errors become atomic counters.
+- Only `rtrb` (wait-free SPSC) and `triple_buffer` cross the thread boundary. No `Mutex`, no `RwLock`, no `crossbeam` channels that may allocate.
+- `assert_no_alloc` guards `render` in tests (`crates/engine/tests/no_alloc.rs` declares the `AllocDisabler` global allocator) and in the app behind the `alloc-check` feature.
+
+UI thread:
+
+- Folder scans, file decoding, resampling, peak computation, project load and save, and WAV export run on `cx.background_executor()`. The UI thread only merges results.
+- Long lists are virtualized: the browser tree and any list over 100 rows use `uniform_list` or `v_virtual_list`.
+- The playlist clip area, piano roll grid and notes, step grid, mixer meters, knobs, faders, waveforms: all painted with `canvas`, not built from thousands of divs.
+- Painting culls to the visible tick range with a binary search on sorted `start` ticks.
+- Waveforms draw from the `WaveformPeaks` pyramid level whose `frames_per_bin` is closest to (and at most) the current frames per pixel. Never iterate raw samples while painting.
+- Peaks are cached on disk in `<cache_dir>/peaks/<blake3 of path, size, mtime>.peaks` (postcard). A cache hit skips decoding for display.
+- Redraw scoping: views subscribe to `ProjectEvent::Changed(scope)` and call `cx.notify()` only when the scope affects them. The playhead and meters are separate small views; the big canvases are wrapped in `Entity::cached` so a playhead move does not re-render them.
+- Animation frames are requested only while playing, previewing or dragging. When idle, the app renders zero frames.
+- `compile_song` runs at most once per frame, coalescing bursts of edits.
+
+### Targets
+
+All measured on this machine (Apple Silicon, 12 cores), release build, unless noted.
+
+| Area | Target | How measured |
+| --- | --- | --- |
+| Audio render cost | 32 channels, 64 active voices, 16 inserts at 48 kHz: `render` of 256 frames under 20% of buffer time (1.07 ms), p99 | `cargo bench -p studio-engine` (criterion `render_256`) |
+| Audio allocation | Zero allocations in `render` across a 60 s song | `cargo test -p studio-engine --test no_alloc` |
+| Glitch-free playback | Zero xruns in a 10 minute soak at 128 frames | `EngineState::xruns` read by the integration soak test |
+| Command latency | Command applied within the next callback | Engine unit test: push command, render one block, observe effect |
+| UI frame time | p99 under 6 ms during playback with playlist, rack, piano roll and mixer open (8.3 ms budget at 120 Hz) | Frame timing logged by `EngineBridge` debug overlay or the `gpui-fps` crate |
+| Idle cost | 0 frames per second when idle | Frame counter in debug overlay |
+| Playlist paint | 2,000 clips, 200 tracks, full window: paint under 3 ms | Timed in `crates/editors/benches` or debug timing |
+| Piano roll paint | 10,000 notes in a pattern: paint under 3 ms | Same |
+| Browser | 100,000 entries scroll at display refresh, no frame over 8.3 ms | Manual with debug overlay |
+| Folder scan | 50,000 files: first rows visible under 200 ms, full scan under 5 s, no UI stall over 2 ms | `cargo test -p studio-library --release scan_large -- --ignored` against `/Volumes/predator/openstudio/assets` |
+| Sample load | 10 s stereo 44.1 kHz WAV decoded and resampled to 48 kHz under 50 ms | `cargo bench -p studio-media` |
+| Peaks | 5 min stereo file: compute under 150 ms, cached load under 5 ms | `cargo bench -p studio-media` |
+| Project IO | 1,000 patterns, 10,000 notes: save and load each under 50 ms | `cargo test -p studio-project --release` |
+| Startup | Window visible under 1 s with 10 library folders (index rebuilt in background) | Timestamp log at first frame |
+
+## 8. Code conventions
+
+These adapt the user's TypeScript rules to Rust. Review enforces what lints cannot.
+
+### Layout inside a crate
+
+```
+crates/<crate>/src/
+  lib.rs          module declarations and pub use only, no logic
+  types.rs        crate-wide types (or types/ folder)
+  config.rs       crate-wide constants
+  error.rs        thiserror enum for the crate
+  <module>/       one folder per domain module
+    mod.rs        declarations and re-exports only
+    types.rs      structs, enums, traits for the module
+    config.rs     constants for the module
+    <logic>.rs    small focused files, one concern each
+    tests.rs      unit tests (#[cfg(test)])
+```
+
+UI components get one folder each, named after the component in snake_case (kebab-case folders become snake_case in Rust):
+
+```
+crates/ui/src/knob/
+  mod.rs          pub use component::Knob; pub use types::*;
+  component.rs    UI only: RenderOnce or Render impl, event wiring
+  types.rs        props, state and event types
+  config.rs       sizes, strings, labels, color tokens, numeric constants
+  paint.rs        canvas painting helpers (when the component paints)
+  actions.rs      actions! and key bindings (when the component has keys)
+  tests.rs        when needed
+```
+
+The `components/`, `lib/` and `utils/` split maps to crates: `studio-ui`, `studio-editors` and `studio-panels` are components; `studio-core`, `studio-engine`, `studio-media`, `studio-library`, `studio-project` and `studio-state` are lib (domain and services); `studio-utils` is utils (pure, generic, no domain types). A slice's private helpers go in `<crate>/src/utils/` inside crates it owns.
+
+### Rules
+
+- No magic numbers or strings in logic. Every user-facing string, label, key name, size, color, duration, limit, default value lives in a `config.rs` as `pub const`. Colors are theme tokens from `crates/ui/src/theme/config.rs`; components never write hex values.
+- Types live in `types.rs`. Logic files import them.
+- Enums over flag soup: use enums with data (`ChannelField::Volume(f32)`) rather than structs of `Option`s or `bool` pairs.
+- Newtypes for units: `Tick`, `Bpm`, ids. Do not pass raw `u64` ticks across crate boundaries.
+- Errors: each library crate has `error.rs` with a `thiserror` enum. Functions that can fail return `Result<T, CrateError>`. `anyhow` is allowed only in the `openstudio` binary. Errors shown to users go through gpui-component notifications with text from `config.rs`.
+- No `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, `dbg!` outside tests. Enforced by workspace clippy lints set to deny; test modules use `#[allow(clippy::unwrap_used, clippy::expect_used)]`.
+- `unsafe_code` is denied workspace-wide. Nothing in the design needs it.
+- Small units: functions under about 50 lines, files under about 400 lines. Split when larger.
+- Public items get a one-line doc comment. Comments explain why, not what.
+- No dead code, no commented-out code. Scaffold stubs must be gone before integration finishes.
+- `cargo fmt` with default settings. `cargo clippy --workspace --all-targets -- -D warnings` must pass.
+
+Workspace lints (in the root `Cargo.toml`, every crate has `[lints] workspace = true`):
+
+```toml
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+
+[workspace.lints.cargo]
+unused_dependencies = "allow"    # scaffold declares every dependency up front; integration flips this to "warn"
+```
+
+### Git
+
+- Conventional commits, subject at most 72 characters, no emojis, no AI attribution or `Co-Authored-By` trailers.
+- Each slice works on its own branch from the scaffold commit (`slice/<name>`), in its own git worktree. Never push.
+
+## 9. Work breakdown
+
+Order: scaffold (one agent) then four slices in parallel then integration (one agent).
+
+| Task | Model | Branch | Brief |
+| --- | --- | --- | --- |
+| Scaffold | Claude Sonnet 5.5 | `main` | [docs/slices/00-scaffold.md](slices/00-scaffold.md) |
+| Slice A: audio engine and media | Claude Sonnet 5.5 | `slice/a-engine` | [docs/slices/a-engine.md](slices/a-engine.md) |
+| Slice B: widgets, playlist, piano roll | OpenAI Codex | `slice/b-editors` | [docs/slices/b-editors.md](slices/b-editors.md) |
+| Slice C: library, browser, channel rack | GLM-5.4 | `slice/c-browser` | [docs/slices/c-browser.md](slices/c-browser.md) |
+| Slice D: project IO, undo, toolbar, mixer | GLM-5.3 | `slice/d-project` | [docs/slices/d-project.md](slices/d-project.md) |
+| Integration | Claude Sonnet 5.5 or OpenAI Codex | `main` | [docs/slices/99-integration.md](slices/99-integration.md) |
+
+### File ownership
+
+No two slices own the same file. Every module file exists after the scaffold, so slices never edit `lib.rs`, `mod.rs` declarations, any `Cargo.toml` or `Cargo.lock`.
+
+| Path | Owner after scaffold |
+| --- | --- |
+| `Cargo.toml`, `Cargo.lock`, `crates/*/Cargo.toml`, `rust-toolchain.toml` | Integration only |
+| `crates/core/**`, `crates/utils/**` | Frozen; integration applies requested changes |
+| `crates/*/src/lib.rs`, every `mod.rs` | Frozen; integration only |
+| `crates/engine/**` (except lib.rs, mod.rs), `crates/media/**` | A |
+| `crates/state/src/engine_bridge/*`, `crates/state/src/sample_store/*` (not `mod.rs`) | A |
+| `crates/ui/**`, `crates/editors/**` | B |
+| `crates/library/**`, `crates/state/src/library_store/*` (not `mod.rs`) | C |
+| `crates/panels/src/browser/**`, `crates/panels/src/channel_rack/**`, `crates/panels/examples/{browser,channel_rack}_demo.rs` | C |
+| `crates/project/**`, `crates/state/src/project_store/*`, `crates/state/src/workspace_state/*` (not `mod.rs`) | D |
+| `crates/panels/src/toolbar/**`, `crates/panels/src/mixer/**`, `crates/panels/src/hint_bar/**`, `crates/panels/examples/{toolbar,mixer}_demo.rs` | D |
+| `crates/app/**`, `crates/state/src/app_state/**`, `crates/state/src/{types,actions,error}.rs` | Integration |
+| `docs/**` | Architect; slices add only `docs/handoff/<slice>.md` |
+
+Each slice may add files inside folders it owns, but a new module needs a `mod` line in a frozen file. So the scaffold creates every module file listed in the briefs, and slices put extra code in those files or in submodules declared from files they own (for example `crates/engine/src/voice/mod.rs` is frozen, but `crates/engine/src/voice/sampler.rs` can declare `mod interpolate;` and own `voice/sampler/interpolate.rs`).
+
+Each slice writes `docs/handoff/<slice>.md`: what is done, what is not, verification output, and any change it needs in frozen files.
+
+## 10. Open risks
+
+- gpui-pre and gpui-kit are third-party snapshots published by one maintainer (`huacnlee`), weekly, with breaking changes possible in any release. Mitigation: exact pin, committed lock file, upgrades as separate changes. If the snapshots stop, fall back to a git dependency on `zed-industries/zed` at a pinned rev and drop gpui-component widgets we cannot replace.
+- GPUI has little documentation. Agents must read source in `$CARGO_HOME/registry/src`. The spike proved the core APIs listed in section 5; floating panel drag, raise, resize: these need custom code and are the least proven part of the layout.
+- `default-features = false` on gpui-kit is untested in the spike (the spike used defaults). The scaffold verifies it and may fall back.
+- cpal 0.18 on macOS 27: the spike opened a 48 kHz f32 stream with buffer range 15 to 4096 frames. Fixed 128-frame buffers are not yet proven under load; the soak test covers it.
+- Cmd+Space, Cmd+H and Cmd+M collide with macOS conventions. We follow FL; some users will want remapping, which is post-v1.
+- F-keys on laptops need fn. Users may think F5 to F9 do not work. Help and the hint bar mention it on first launch.
+- Four agents work in parallel against frozen interfaces. If an interface in `studio-core` or `studio-state` is wrong, slices route around it until integration. Integration may take longer than a slice.
+- GLM models on slices C and D have less GPUI exposure. Their briefs include verified code snippets and their slices avoid the hardest painting work.
+- Disk: each per-slice target directory for a GPUI build takes several GB. predator has 893 GB free, so this is fine, but nothing may build on the internal disk.
+
+## 11. Sources
+
+- Image-Line, FL Studio online manual, "Keyboard & Mouse Shortcuts": https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/basics_shortcuts.htm
+- Image-Line, "FL Studio User Interfaces" (PPQ 96 default, knob/slider modifiers, middle-drag): https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/basics_interface.htm
+- Image-Line, "Toolbar" (panel list, tempo range 10 to 522 BPM, CPU meter meaning): https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/toolbar_panels.htm
+- Image-Line, "The Browser" (adding folders by drag and drop, 5 second preview, Shift+arrows stepping): https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/browser.htm
+- Image-Line, "File settings" (Browser extra search folders, missing sample search): https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/envsettings_files.htm
+- Image-Line, "Channel Rack" (default 16 steps, row layout mute, pan, volume, mixer track): https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/channelrack.htm
+- Image-Line, "Mixer" (FL has 500 inserts plus master): https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/mixer.htm
+- producer.zone, "Top 100 FL Studio Shortcuts Every Producer Should Know" (Mac column cross-check): https://producer.zone/daw/top-fl-studio-shortcuts-every-producer-should-know/
+- crates.io API for every version in section 6, queried 2026-12-07.
+- longbridge/gpui-kit repository, `Cargo.toml` and `examples/ai_recipes/src/bootstrap.rs`: https://github.com/longbridge/gpui-kit
+- zed-industries/zed commits `344bcda` and `ee81223d`: https://github.com/zed-industries/zed
