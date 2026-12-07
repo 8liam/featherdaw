@@ -8,6 +8,7 @@ use studio_core::{
 };
 use studio_state::{AppState, DraggedSample};
 
+use super::config::LOOP_ROUNDING_FRAMES;
 use crate::shared::types::{apply_batch, pattern_length};
 
 pub(crate) fn drop_pattern(
@@ -59,7 +60,7 @@ pub(crate) fn drop_audio(
         if frame_scale <= 0.0 || buffer.frames == 0 {
             return;
         }
-        let length = Tick(((buffer.frames as f64 / frame_scale).ceil() as u64).max(1));
+        let length = audio_length(buffer.frames, frame_scale);
         let mut edits = Vec::new();
         if store.project().sample(sample).is_none() {
             edits.push(Edit::AddSample {
@@ -95,4 +96,25 @@ pub(crate) fn drop_audio(
         ]);
         apply_batch(store, label, edits, cx);
     });
+}
+
+/// The ticks a clip needs to hold `frames`. A loop file ends on a whole sample,
+/// so it may run a fraction of a sample past its last bar.
+fn audio_length(frames: usize, frames_per_tick: f64) -> Tick {
+    let ticks = (frames as f64 - LOOP_ROUNDING_FRAMES) / frames_per_tick;
+    Tick((ticks.ceil() as u64).max(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sample_rounded_loop_stays_on_the_bar() {
+        // Two bars at 130 BPM and 48 kHz are 177230.77 frames.
+        let scale = frames_per_tick(48_000, studio_core::Bpm(130.0));
+        assert_eq!(audio_length(177_231, scale), Tick(768));
+        assert_eq!(audio_length(177_232, scale), Tick(769));
+        assert_eq!(audio_length(1, scale), Tick(1));
+    }
 }
