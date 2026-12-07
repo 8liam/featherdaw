@@ -176,9 +176,9 @@ FL Studio's own Mac build sets the precedent: the manual remaps quick quantize f
 - GPUI does not report numpad keys separately from the main row (checked: gpui-pre-macos 0.3.16 only special-cases numpad Enter). FL's numpad bindings for pattern next and previous (`+`, `-`) are bound to main-row `=` and `-`. Numpad 0, `*` and `/` transport bindings are post-v1.
 - Bindings without Cmd (letters, digits, Space, `=`, `-`, Backspace, Enter, Tab, Delete, Home, F-keys) use a context predicate that excludes text inputs, for example `KeyBinding::new("l", ToggleSongMode, Some("Workspace && !Input"))`. Verified in the spike with gpui-kit 0.13.0 and `TestAppContext`: with plain `Workspace`, typing "a l b" into a gpui-component `Input` fired the `l` action and dropped the letter; with `Workspace && !Input` no action fired and the text arrived intact. `Input` is the key context set by gpui-base's input state (`gpui-base-0.13.0/src/input/base/state.rs`).
 - Single-letter tool keys (P, B, D, E, C, T, Z) and digits are also limited to the `Playlist`, `PianoRoll`, `ChannelRack` and `Mixer` contexts, so they never fire from the browser.
-- The spike confirmed that `shift-0`, `alt-1`, `=`, `-`, `f5`, `alt-f8`, `cmd-alt-q`, `pageup`, `home`, `delete`, `backspace`, `cmd-shift-z`, `shift-enter` and `alt-delete` all parse. Whether macOS reports Shift+0 as `shift-0` or as `)` on a US layout is not yet verified on hardware; integration checks it and binds both if needed.
+- The spike confirmed that `shift-0`, `alt-1`, `=`, `-`, `f5`, `alt-f8`, `cmd-alt-q`, `pageup`, `home`, `delete`, `backspace`, `cmd-shift-z`, `shift-enter` and `alt-delete` all parse. gpui-pre-macos 0.3.16 (`events.rs`) reports Shift plus a key that is not a lowercase letter as the shifted character without Shift, so the editors bind both `shift-0` and `)`, and so on through `shift-6` and `^` (US layout). Not yet pressed on hardware.
 - On Mac laptops, Home is fn+left, PgUp/PgDown are fn+up/fn+down, Delete is fn+delete. These are macOS keyboard facts, not FL rules.
-- When typing keyboard to piano is on, letter keys play notes. Tools then need Shift plus the letter, as in FL.
+- When typing keyboard to piano is on, letter keys play notes on the selected channel. Tools then need Shift plus the letter, as in FL. The layout is two rows: white keys Z X C V B N M and Q W E R T Y U, black keys S D G H J and 2 3 5 6 7, from MIDI key 60. It lives in `crates/app/src/keymap/config.rs`. FL's own layout was not checked against a source.
 
 ### Global and transport (context `Workspace`)
 
@@ -219,7 +219,7 @@ FL Studio's own Mac build sets the precedent: the manual remaps quick quantize f
 | Close focused window | Esc | Esc | `escape` |
 | Close all windows | F12 | F12 | `f12` |
 | Cycle windows | Tab | Tab | `tab` |
-| Help (opens docs) | F1 | F1 | `f1` |
+| Help (shortcut list dialog) | F1 | F1 | `f1` |
 
 ### Channel rack (context `ChannelRack`)
 
@@ -415,13 +415,13 @@ Dependency graph (arrows point at dependencies):
 app -> panels, editors, ui, state, project, library, media, engine, core, utils
 panels  -> ui, state, library, core, utils
 editors -> ui, state, core, utils
-ui      -> core, utils, gpui
+ui      -> core, gpui
 state   -> project, library, media, engine, core, utils, gpui
 project -> core, utils
-library -> core, utils
+library -> utils
 media   -> core, utils
 engine  -> core, utils
-core    -> utils
+core    -> (nothing in the workspace)
 ```
 
 Only `ui`, `editors`, `panels`, `state` and `app` depend on gpui. `core`, `engine`, `media`, `library` and `project` build and test without a window.
@@ -457,6 +457,8 @@ Every version below resolves together on Rust 1.100 (checked with `cargo check -
 ### Shared core types (`crates/core`)
 
 `studio-core` is frozen after the scaffold. A slice that needs a change writes it in its handoff notes; the integration task applies it.
+
+`Pattern::length_ticks(signature)` (`crates/core/src/project/query.rs`) is the one rule for how long a pattern is, used by the compiler, the editors and the channel rack: `Steps(n)` is `n` steps, `Auto` is the end of the last note (muted notes count) rounded up to a whole bar, at least one bar.
 
 Time and identity:
 
@@ -626,10 +628,11 @@ pub struct MinMax { pub min: f32, pub max: f32 }
 
 pub struct RenderSong {                  // immutable, compiled from Project, sent to the audio thread
     pub tempo: Bpm,
+    pub beats_per_bar: u8,               // for the metronome; 0 means 4
     pub channels: Vec<RenderChannel>,
     pub patterns: Vec<RenderPattern>,    // index = position in Project::patterns
     pub clips: Vec<RenderClip>,          // sorted by start, muted clips removed
-    pub mixer: Vec<RenderMixerTrack>,    // processing order: inserts before master
+    pub mixer: Vec<RenderMixerTrack>,    // indexed by track number, 0 is master; the engine orders processing
     pub song_length: Tick,
 }
 pub struct RenderChannel { pub sample: Option<Arc<SampleBuffer>>, pub root_key: u8, pub volume: f32, pub pan: f32, pub muted: bool, pub mixer_track: u16 }
@@ -751,7 +754,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool) -> RenderSong;
 pub fn save_project(project: &Project, path: &Path) -> Result<(), ProjectError>;     // atomic write: temp file then rename
 pub fn load_project(path: &Path) -> Result<LoadedProject, ProjectError>;            // migrates older format_version
 pub fn resolve_missing_samples(project: &mut Project, search_roots: &[PathBuf]) -> Vec<SampleId>;
-pub struct AppSettings { pub audio: AudioSettings, pub recent_files: Vec<PathBuf>, pub browser_width: f32 }
+pub struct AppSettings { pub audio: AudioSettings, pub recent_files: Vec<PathBuf>, pub browser_width: f32, pub panels: Vec<PanelKind> }
 pub fn load_settings() -> Result<AppSettings, ProjectError>;
 pub fn save_settings(settings: &AppSettings) -> Result<(), ProjectError>;
 ```
@@ -778,6 +781,8 @@ impl ProjectStore {
     pub fn path(&self) -> Option<&Path>;
     pub fn save(&mut self, path: Option<PathBuf>, cx: &mut Context<Self>) -> Task<Result<(), StateError>>;
     pub fn open(&mut self, path: PathBuf, cx: &mut Context<Self>) -> Task<Result<(), StateError>>;
+    pub fn sync_panel_visibility(&mut self, visible: impl Fn(PanelKind) -> bool);  // before a save; no undo step
+    pub fn history_len(&self) -> usize;
 }
 impl EventEmitter<ProjectEvent> for ProjectStore {}
 pub enum ProjectEvent { Changed(ChangeScope), Loaded, Saved }
@@ -811,6 +816,8 @@ impl SampleStore {
     pub fn buffer(&self, id: SampleId) -> Option<Arc<SampleBuffer>>;
     pub fn peaks(&self, id: SampleId) -> Option<Arc<WaveformPeaks>>;
     pub fn preview(&mut self, path: PathBuf, full: bool, cx: &mut Context<Self>);
+    pub fn preview_peaks(&self, path: &Path) -> Option<Arc<WaveformPeaks>>;
+    pub fn preview_error(&self) -> Option<SharedString>;
     pub fn pool(&self) -> &SamplePool;
 }
 
@@ -819,6 +826,10 @@ impl EngineBridge {
     pub fn state(&self) -> &EngineState;                   // copy refreshed each frame while playing
     pub fn send(&mut self, command: EngineCommand);        // logs and counts QueueFull, never blocks
     pub fn sample_rate(&self) -> u32;
+    pub fn set_sample_rate(&mut self, sample_rate: u32);   // call before any sample loads
+    pub fn set_device_error_flag(&mut self, flag: Arc<AtomicBool>);   // from EngineHandle::device_error_flag
+    pub fn replace_engine(&mut self, engine: Box<dyn EngineControl>, cx: &mut Context<Self>);  // restart audio
+    pub fn tick(&mut self, cx: &mut Context<Self>) -> bool;
 }
 impl EventEmitter<EngineEvent> for EngineBridge {}
 pub enum EngineEvent { PlayheadMoved, TransportChanged, MetersUpdated, DeviceError(SharedString) }
@@ -912,12 +923,40 @@ Rules:
 - Transport converts ticks to frames as `frames_per_tick = sample_rate * 60 / (bpm * PPQ)`, kept as f64 to avoid drift.
 - Song mode walks `RenderSong::clips` with a cursor. Pattern mode loops `RenderPattern` at `current_pattern`. A cursor per active clip finds the next note with a binary search on `start`, so seeking is O(log n).
 - Voices: fixed pool of `MAX_VOICES` (128), allocated at `Renderer::new`. Voice stealing takes the oldest released voice, then the oldest voice. Each voice reads its `Arc<SampleBuffer>` with linear interpolation at `2^((key - root_key) / 12)`.
-- Mixer: per-track stereo scratch buffers preallocated for `MAX_MIXER_TRACKS`. Channels sum into their insert, inserts sum into master in `RenderSong::mixer` order. Pan law: constant power (-3 dB at center). Solo follows FL: soloing a track mutes every other insert except tracks routed to or from it.
+- Mixer: per-track stereo scratch buffers preallocated for `MAX_MIXER_TRACKS`. `RenderSong::mixer` is indexed by track number with master at 0, and `compile_song` keeps that order. Channels sum into their track; the engine processes inserts before the tracks they feed, master last. Pan law: constant power (-3 dB at center). Solo follows FL: soloing a track mutes every other insert except tracks routed to or from it.
 - Parameter smoothing: volume and pan changes ramp over `PARAM_SMOOTHING_MS` (10 ms) to avoid zipper noise.
 - Metering: per-track peak with `METER_DECAY_DB_PER_SECOND` falloff, written to `EngineState` each callback.
 - CPU load: measured with `std::time::Instant` around `render`, smoothed, published in `EngineState::cpu_load`. FL's CPU meter has the same meaning (time to fill the buffer over buffer length).
 - Xruns: cpal does not report CoreAudio underruns, so the renderer counts one when the time since the previous callback exceeds `XRUN_GAP_FACTOR` (1.5) times the buffer period, or when a render takes longer than the buffer duration. Published in `EngineState::xruns`.
 - Device errors from cpal's error callback set an atomic flag. `EngineBridge` sees it and shows a notification; v1 offers "Restart audio".
+
+### App crate (`crates/app`)
+
+```
+src/
+  main.rs         logging, command line, application
+  startup.rs      settings, audio, stores, keymap, menus, window
+  config.rs       window and logging constants
+  alloc_check.rs  global allocator behind the alloc-check feature
+  audio/          the Audio global: start and restart the output stream
+  keymap/         global bindings and the typing keyboard layout
+  menus/          macOS menu bar and the app-only actions
+  utils/          command line parsing, save and export file names
+  components/
+    workspace/    root view: component, layout, panels, transport (action handlers),
+                  files, patterns, typing, tests (with tests/scenario.rs)
+    dialogs/      shortcut list, rename, unsaved changes
+    debug_overlay/
+```
+
+Command line: `openstudio [project.osp] [--play] [--song] [--debug-overlay]`.
+
+Workspace behaviour that no other section states:
+
+- Menu items whose key has no Cmd dispatch a wrapper action (`menus::FromMenu`). macOS would otherwise bind the key as a menu shortcut and take it from a text input.
+- F5 focuses the playlist before it hides it. F6, F7, F9 and Opt+F8 show or hide. Return maximizes the playlist and restores.
+- A panel drag or resize records `Edit::SetPanelLayout` once, on release, so it is one undo step. Panel visibility is copied into the project just before a save without an undo step.
+- Settings keep the open panels and browser width for the next new session. An opened project brings its own panel layout.
 
 ## 7. Performance
 
@@ -962,7 +1001,7 @@ All measured on this machine (Apple Silicon, 12 cores), release build, unless no
 | Project IO | 1,000 patterns, 10,000 notes: save and load each under 50 ms | `cargo test -p studio-project --release` |
 | Startup | Window visible under 1 s with 10 library folders (index rebuilt in background) | Timestamp log at first frame |
 
-Debug overlay: owned by integration in `crates/app/src/components/debug_overlay/`, toggled from the View menu. A small `canvas` in the workspace root records `Instant::now()` in its paint callback, so each drawn frame is counted without requesting new frames (`window.on_next_frame` is not used because it creates frame demand). The overlay shows frames per second, p50 and p99 of the time from the start of `Workspace::render` to the end of that paint callback over the last 600 frames, plus `EngineState::cpu_load` and `xruns`.
+Debug overlay: owned by integration in `crates/app/src/components/debug_overlay/`, toggled from the View menu. A small `canvas` in the workspace root records `Instant::now()` in its paint callback, so each drawn frame is counted without requesting new frames (`window.on_next_frame` is not used because it creates frame demand). The overlay shows frames per second, p50 and p99 of the time from the start of `Workspace::render` to the end of that paint callback over the last 600 frames, plus `EngineState::cpu_load` and `xruns`. While it is shown the same line is logged every 5 s, with the number of frames drawn and the playhead. The figure is CPU time to build the frame: it excludes GPU work, presentation, and the dialog and notification layers that paint after the workspace.
 
 ## 8. Code conventions
 
@@ -1030,7 +1069,7 @@ unimplemented = "deny"
 dbg_macro = "deny"
 
 [workspace.lints.cargo]
-unused_dependencies = "allow"    # scaffold declares every dependency up front; integration flips this to "warn"
+unused_dependencies = "warn"
 ```
 
 ### Git
