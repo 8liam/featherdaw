@@ -1,0 +1,69 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+studio-core = { path = "crates/core" }
+studio-utils = { path = "crates/utils" }
+studio-engine = { path = "crates/engine" }
+studio-media = { path = "crates/media" }
+studio-library = { path = "crates/library" }
+studio-project = { path = "crates/project" }
+studio-state = { path = "crates/state" }
+studio-ui = { path = "crates/ui" }
+studio-editors = { path = "crates/editors" }
+studio-panels = { path = "crates/panels" }
+
+gpui = { package = "gpui-kit", version = "=0.13.0", default-features = false, features = ["gpui-pre", "component", "assets"] }
+anyhow = "=1.0.105"
+assert_no_alloc = { version = "=1.1.2", default-features = false }
+blake3 = "=1.8.9"
+cpal = "=0.18.2"
+criterion = "=0.8.2"
+dirs = "=7.0.0"
+hound = "=3.5.1"
+postcard = { version = "=1.2.0", features = ["use-std"] }
+rtrb = "=0.4.1"
+rubato = "=5.1.0"
+serde = { version = "=1.0.229", features = ["derive", "rc"] }
+serde_json = "=1.0.157"
+smallvec = { version = "=1.16.6", features = ["serde"] }
+symphonia = { version = "=0.6.1", features = ["all-codecs", "all-formats"] }
+tempfile = "=3.27.0"
+thiserror = "=2.0.21"
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }
+triple_buffer = "=9.0.1"
+walkdir = "=2.5.1"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+
+[workspace.lints.cargo]
+# The scaffold declares every dependency up front. Integration flips this to "warn".
+unused_dependencies = "allow"
+
+[profile.dev]
+debug = "limited"
+split-debuginfo = "unpacked"
+
+[profile.dev.package."*"]
+opt-level = 2 # dependencies optimized so audio and gpui run usable in debug
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
