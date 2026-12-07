@@ -119,17 +119,23 @@ impl Render for Toolbar {
             .child(transport(self.controls.mode, self.playing))
             .child(self.tempo.clone())
             .child(
-                self.position
-                    .clone()
-                    .cached(StyleRefinement::default().flex_shrink_0()),
+                self.position.clone().cached(
+                    StyleRefinement::default()
+                        .w(px(POSITION_WIDTH))
+                        .h(px(POSITION_HEIGHT))
+                        .flex_shrink_0(),
+                ),
             )
             .child(pattern_selector(self.controls.pattern, cx))
             .child(snap_selector(self.controls.snap))
             .child(super::transport::metronome(self.controls.metronome))
             .child(
-                self.cpu
-                    .clone()
-                    .cached(StyleRefinement::default().flex_shrink_0()),
+                self.cpu.clone().cached(
+                    StyleRefinement::default()
+                        .w(px(CPU_WIDTH))
+                        .h(px(CPU_HEIGHT))
+                        .flex_shrink_0(),
+                ),
             )
             .child(
                 div()

@@ -7,44 +7,72 @@ use gpui::component::{
     tooltip::Tooltip,
 };
 use gpui::{
-    App, Context, Entity, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
-    StatefulInteractiveElement as _, StyleRefinement, Styled as _, div, px,
+    App, Context, FocusHandle, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
+    div, px,
 };
-use studio_core::{MixerTrack, MixerTrackField as Field, MixerTrackIndex, Project};
-use studio_state::AppState;
+use studio_core::{MixerTrackField as Field, MixerTrackIndex, Project};
+use studio_state::{AppState, ChangeScope, ProjectEvent};
 use studio_ui::{Theme, theme};
 
 use super::component::edits::apply_field;
 use super::config::*;
-use super::types::{Mixer, TrackMeter};
+use super::types::{Mixer, TrackControls};
 
 mod controls;
 
-impl Mixer {
-    pub(crate) fn strip(
-        &self,
+impl TrackControls {
+    pub(crate) fn new(
         index: MixerTrackIndex,
-        track: &MixerTrack,
-        meter: &Entity<TrackMeter>,
-        cx: &Context<Self>,
-    ) -> impl IntoElement {
+        mixer: WeakEntity<Mixer>,
+        focus: FocusHandle,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let project = AppState::global(cx).project.clone();
+        cx.subscribe(&project, |_, _, event, cx| {
+            if matches!(
+                event,
+                ProjectEvent::Loaded | ProjectEvent::Changed(ChangeScope::Mixer | ChangeScope::All)
+            ) {
+                cx.notify();
+            }
+        })
+        .detach();
+        Self {
+            index,
+            mixer,
+            focus,
+            chosen: index == MixerTrackIndex::MASTER,
+        }
+    }
+}
+
+impl Render for TrackControls {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = *theme(cx);
         let colors = palette.colors;
-        let chosen = self.selected == index || self.all_selected;
-        let is_master = index == MixerTrackIndex::MASTER;
+        let index = self.index;
+        let project = AppState::global(cx).project.read(cx).project();
+        let Some(track) = project.mixer_track(index) else {
+            return div().into_any_element();
+        };
+        let chosen = self.chosen;
         let title = track.name.clone();
         let muted = !track.muted;
         let solo = !track.solo;
-        let focus = self.focus_handle.clone();
-        let select = cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+        let focus = self.focus.clone();
+        let mixer = self.mixer.clone();
+        let select = move |event: &gpui::MouseDownEvent, window: &mut Window, cx: &mut App| {
             if event.button == MouseButton::Left {
                 focus.focus(window, cx);
-                this.select(index, cx);
+                let _ = mixer.update(cx, |mixer, cx| mixer.select(index, cx));
             }
-        });
+        };
+        let mixer = self.mixer.clone();
         div()
             .id(("mixer-track", u64::from(index.0)))
-            .w(px(STRIP_WIDTH))
+            .w_full()
+            .h_full()
             .flex_shrink_0()
             .flex()
             .flex_col()
@@ -74,23 +102,19 @@ impl Mixer {
                     })
                     .cursor_pointer()
                     .tooltip(|window, cx| Tooltip::new(NAME_HINT).build(window, cx))
-                    .on_click(
-                        cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                            this.select(index, cx);
+                    .on_click(move |event, window, cx| {
+                        let _ = mixer.update(cx, |mixer, cx| {
+                            mixer.select(index, cx);
                             if event.click_count() == 2 {
-                                this.rename(window, cx);
+                                mixer.rename(window, cx);
                             }
-                        }),
-                    )
+                        });
+                    })
                     .child(
                         div()
                             .text_xs()
                             .text_color(colors.text_muted)
-                            .child(if is_master {
-                                MASTER_LABEL.to_owned()
-                            } else {
-                                index.0.to_string()
-                            }),
+                            .child(index.0.to_string()),
                     )
                     .child(div().truncate().text_xs().child(title)),
             )
@@ -101,15 +125,8 @@ impl Mixer {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .gap_1()
-                    .child(
-                        meter.clone().cached(
-                            StyleRefinement::default()
-                                .w(palette.sizes.meter_width)
-                                .h(palette.sizes.fader_height)
-                                .flex_shrink_0(),
-                        ),
-                    )
+                    .gap(px(FADER_GAP))
+                    .child(div().w(palette.sizes.meter_width))
                     .child(controls::volume(index, track.volume)),
             )
             .child(controls::pan(index, track.pan))
@@ -140,6 +157,7 @@ impl Mixer {
                     ),
             )
             .child(route_control(index, track.route_to))
+            .into_any_element()
     }
 }
 

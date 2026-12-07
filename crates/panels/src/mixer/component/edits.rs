@@ -122,8 +122,7 @@ impl Mixer {
         if let Some(edit) = reorder(project, from, to)
             && apply_edit(edit, cx)
         {
-            self.selected = to;
-            cx.notify();
+            self.set_selection(to, self.all_selected, cx);
         }
     }
 }

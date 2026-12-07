@@ -60,7 +60,7 @@ pub(crate) fn transport(mode: PlayMode, playing: bool) -> impl IntoElement {
         .child(
             Button::new("record")
                 .small()
-                .icon(IconName::Circle)
+                .icon(gpui::component::IconName::Mic)
                 .tooltip("Record")
                 .disabled(true),
         )
@@ -69,7 +69,7 @@ pub(crate) fn transport(mode: PlayMode, playing: bool) -> impl IntoElement {
 pub(crate) fn metronome(enabled: bool) -> impl IntoElement {
     Button::new("metronome")
         .small()
-        .icon(IconName::Timer)
+        .label("Metro")
         .toggled(enabled)
         .tooltip("Metronome")
         .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleMetronome), cx))

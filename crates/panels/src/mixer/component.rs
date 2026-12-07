@@ -2,7 +2,8 @@
 
 use gpui::{
     App, AppContext as _, Context, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, div,
+    ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
+    Window, div, px,
 };
 use studio_core::{MAX_MIXER_TRACKS, MixerTrackIndex};
 use studio_state::{AppState, ChangeScope, ProjectEvent};
@@ -11,8 +12,8 @@ use studio_ui::theme;
 use super::actions::{
     LinkChannels, MoveTrackLeft, MoveTrackRight, RenameTrack, SelectAllTracks, SoloTrack,
 };
-use super::config::KEY_CONTEXT;
-use super::types::{Mixer, TrackMeter};
+use super::config::{FADER_AREA, FADER_GAP, KEY_CONTEXT, STRIP_HEIGHT, STRIP_TOP, STRIP_WIDTH};
+use super::types::{Mixer, TrackControls, TrackMeter};
 
 pub(in crate::mixer) mod edits;
 mod meter;
@@ -33,8 +34,7 @@ impl Mixer {
                         .mixer_track(this.selected)
                         .is_none()
                 {
-                    this.selected = MixerTrackIndex::MASTER;
-                    this.all_selected = false;
+                    this.set_selection(MixerTrackIndex::MASTER, false, cx);
                 }
                 cx.notify();
             }
@@ -43,19 +43,47 @@ impl Mixer {
         let meters = (0..MAX_MIXER_TRACKS)
             .map(|index| cx.new(|cx| TrackMeter::new(MixerTrackIndex(index as u16), cx)))
             .collect();
+        let focus_handle = cx.focus_handle();
+        let mixer = cx.weak_entity();
+        let strips = (0..MAX_MIXER_TRACKS)
+            .map(|index| {
+                cx.new(|cx| {
+                    TrackControls::new(
+                        MixerTrackIndex(index as u16),
+                        mixer.clone(),
+                        focus_handle.clone(),
+                        cx,
+                    )
+                })
+            })
+            .collect();
         Self {
-            focus_handle: cx.focus_handle(),
+            focus_handle,
             selected: MixerTrackIndex::MASTER,
             all_selected: false,
             meters,
+            strips,
         }
     }
 
     pub(crate) fn select(&mut self, index: MixerTrackIndex, cx: &mut Context<Self>) {
-        if self.selected != index || self.all_selected {
-            self.selected = index;
-            self.all_selected = false;
-            cx.notify();
+        self.set_selection(index, false, cx);
+    }
+
+    fn set_selection(&mut self, index: MixerTrackIndex, all: bool, cx: &mut Context<Self>) {
+        if self.selected == index && self.all_selected == all {
+            return;
+        }
+        self.selected = index;
+        self.all_selected = all;
+        for strip in &self.strips {
+            let chosen = all || strip.read(cx).index == index;
+            if strip.read(cx).chosen != chosen {
+                strip.update(cx, |strip, cx| {
+                    strip.chosen = chosen;
+                    cx.notify();
+                });
+            }
         }
     }
 }
@@ -86,18 +114,42 @@ impl Render for Mixer {
             .on_action(cx.listener(|this, _: &MoveTrackLeft, _, cx| this.move_track(-1, cx)))
             .on_action(cx.listener(|this, _: &MoveTrackRight, _, cx| this.move_track(1, cx)))
             .on_action(cx.listener(|this, _: &SelectAllTracks, _, cx| {
-                this.all_selected = true;
-                cx.notify();
+                this.set_selection(this.selected, true, cx);
             }))
             .children(
-                project
-                    .mixer
-                    .tracks
+                self.strips
                     .iter()
                     .zip(&self.meters)
-                    .enumerate()
-                    .map(|(index, (track, meter))| {
-                        self.strip(MixerTrackIndex(index as u16), track, meter, cx)
+                    .take(project.mixer.tracks.len())
+                    .map(|(strip, meter)| {
+                        let frame = StyleRefinement::default()
+                            .w(px(STRIP_WIDTH))
+                            .h(px(STRIP_HEIGHT));
+                        let meter_width = theme.sizes.meter_width;
+                        let fader_width = theme.sizes.fader_width;
+                        let height = theme.sizes.fader_height;
+                        // The meter and the controls are siblings so meter events cannot
+                        // invalidate the cached controls.
+                        div()
+                            .relative()
+                            .w(px(STRIP_WIDTH))
+                            .h(px(STRIP_HEIGHT))
+                            .flex_shrink_0()
+                            .child(strip.clone().cached(frame))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left(
+                                        (px(STRIP_WIDTH - FADER_GAP - 1.0)
+                                            - meter_width
+                                            - fader_width)
+                                            / 2.0,
+                                    )
+                                    .top(px(STRIP_TOP) + (px(FADER_AREA) - height) / 2.0)
+                                    .child(meter.clone().cached(
+                                        StyleRefinement::default().w(meter_width).h(height),
+                                    )),
+                            )
                     }),
             )
     }
