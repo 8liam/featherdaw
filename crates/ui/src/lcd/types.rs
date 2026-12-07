@@ -1,0 +1,50 @@
+//! LCD types.
+
+use std::rc::Rc;
+
+use gpui::{App, ElementId, IntoElement, SharedString, Window};
+
+/// Called with signed steps.
+pub type StepHandler = Rc<dyn Fn(i32, &mut Window, &mut App)>;
+
+/// An FL-style display that can be dragged or clicked to change its value.
+#[derive(IntoElement)]
+#[allow(dead_code, reason = "STUB(B): read by the real component")]
+pub struct Lcd {
+    pub(crate) id: ElementId,
+    pub(crate) text: SharedString,
+    pub(crate) min_chars: usize,
+    pub(crate) on_drag: Option<StepHandler>,
+    pub(crate) on_step: Option<StepHandler>,
+}
+
+impl Lcd {
+    /// A display showing `text`.
+    pub fn new(id: impl Into<ElementId>, text: SharedString) -> Self {
+        Self {
+            id: id.into(),
+            text,
+            min_chars: 0,
+            on_drag: None,
+            on_step: None,
+        }
+    }
+
+    /// Reserves width for this many characters.
+    pub fn min_chars(mut self, min_chars: usize) -> Self {
+        self.min_chars = min_chars;
+        self
+    }
+
+    /// Called with signed steps from a vertical drag.
+    pub fn on_drag(mut self, handler: impl Fn(i32, &mut Window, &mut App) + 'static) -> Self {
+        self.on_drag = Some(Rc::new(handler));
+        self
+    }
+
+    /// Called with +1 or -1 for edge clicks.
+    pub fn on_step(mut self, handler: impl Fn(i32, &mut Window, &mut App) + 'static) -> Self {
+        self.on_step = Some(Rc::new(handler));
+        self
+    }
+}
