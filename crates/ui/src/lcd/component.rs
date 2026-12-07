@@ -1,21 +1,105 @@
-//! LCD rendering.
+//! LCD click and drag behavior.
+
+use std::cell::Cell;
+use std::rc::Rc;
 
 use gpui::{
-    App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window,
-    div,
+    App, DispatchPhase, InteractiveElement as _, IntoElement, MouseButton, MouseMoveEvent,
+    MouseUpEvent, ParentElement as _, Pixels, RenderOnce, Styled as _, Window, canvas,
 };
 
-use super::types::Lcd;
+use super::{config::*, paint::face, types::Lcd};
 use crate::theme::theme;
 
+#[derive(Clone, Copy)]
+struct Drag {
+    origin: Pixels,
+    steps: i32,
+    edge: i32,
+}
+
+#[derive(Default)]
+struct DisplayState {
+    top: Cell<Pixels>,
+    height: Cell<Pixels>,
+    drag: Cell<Option<Drag>>,
+}
+
 impl RenderOnce for Lcd {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        // STUB(B): FL-style digits, drag and edge clicks.
-        let theme = theme(cx);
-        div()
-            .id(self.id)
-            .bg(theme.colors.border)
-            .text_color(theme.colors.accent)
-            .child(self.text)
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let state = window
+            .use_keyed_state(self.id.clone(), cx, |_, _| Rc::new(DisplayState::default()))
+            .read(cx)
+            .clone();
+        let colors = theme(cx).colors;
+        let mut element = face(self.min_chars, self.text, colors).id(self.id);
+        if self.on_drag.is_none() && self.on_step.is_none() {
+            return element;
+        }
+        let down = state.clone();
+        element = element.relative().cursor_ns_resize().on_mouse_down(
+            MouseButton::Left,
+            move |event, _, cx| {
+                let fraction =
+                    f32::from(event.position.y - down.top.get()) / f32::from(down.height.get());
+                let edge = if fraction <= EDGE {
+                    1
+                } else if fraction >= 1.0 - EDGE {
+                    -1
+                } else {
+                    0
+                };
+                down.drag.set(Some(Drag {
+                    origin: event.position.y,
+                    steps: 0,
+                    edge,
+                }));
+                cx.stop_propagation();
+            },
+        );
+        let move_state = state.clone();
+        element.child(
+            canvas(
+                move |bounds, _, _| {
+                    state.top.set(bounds.origin.y);
+                    state.height.set(bounds.size.height);
+                },
+                move |_, (), window, _| {
+                    let up_state = move_state.clone();
+                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                        if phase != DispatchPhase::Capture
+                            || event.pressed_button != Some(MouseButton::Left)
+                        {
+                            return;
+                        }
+                        if let Some(mut drag) = move_state.drag.get() {
+                            let steps =
+                                (f32::from(drag.origin - event.position.y) / DRAG_STEP) as i32;
+                            if steps != drag.steps {
+                                let delta = steps - drag.steps;
+                                drag.steps = steps;
+                                drag.edge = 0;
+                                move_state.drag.set(Some(drag));
+                                if let Some(change) = &self.on_drag {
+                                    change(delta, window, cx);
+                                }
+                            }
+                        }
+                    });
+                    window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                        if phase == DispatchPhase::Capture
+                            && event.button == MouseButton::Left
+                            && let Some(drag) = up_state.drag.take()
+                            && drag.edge != 0
+                            && let Some(step) = &self.on_step
+                        {
+                            step(drag.edge, window, cx);
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .size_full(),
+        )
     }
 }

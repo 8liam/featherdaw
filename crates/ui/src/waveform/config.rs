@@ -1,4 +1,3 @@
-//! Constants.
+//! Waveform stroke dimensions.
 
-/// Name shown by the placeholder.
-pub(crate) const LABEL: &str = "Waveform";
+pub(super) const MIN_MARK_HEIGHT: f32 = 1.0;

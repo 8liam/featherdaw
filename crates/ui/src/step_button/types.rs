@@ -9,7 +9,6 @@ pub type ToggleHandler = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
 /// One pad of the step sequencer.
 #[derive(IntoElement)]
-#[allow(dead_code, reason = "STUB(B): read by the real component")]
 pub struct StepButton {
     pub(crate) id: ElementId,
     pub(crate) on: bool,

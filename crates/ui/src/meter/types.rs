@@ -15,7 +15,6 @@ pub enum Orientation {
 
 /// A stereo peak meter.
 #[derive(IntoElement)]
-#[allow(dead_code, reason = "STUB(B): read by the real component")]
 pub struct Meter {
     pub(crate) id: ElementId,
     pub(crate) peak: StereoPeak,

@@ -8,7 +8,6 @@ use crate::knob::ValueHandler;
 
 /// A vertical control with a value in 0.0 to 1.0.
 #[derive(IntoElement)]
-#[allow(dead_code, reason = "STUB(B): read by the real component")]
 pub struct Fader {
     pub(crate) id: ElementId,
     pub(crate) value: f32,

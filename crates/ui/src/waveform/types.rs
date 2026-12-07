@@ -8,7 +8,6 @@ use studio_core::WaveformPeaks;
 
 /// Draws min and max peaks.
 #[derive(IntoElement)]
-#[allow(dead_code, reason = "STUB(B): read by the real component")]
 pub struct Waveform {
     pub(crate) id: ElementId,
     pub(crate) peaks: Arc<WaveformPeaks>,

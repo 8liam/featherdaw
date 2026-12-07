@@ -2,23 +2,42 @@
 
 use gpui::{
     App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window,
-    div,
+    canvas, div,
 };
 
-use super::config::LABEL;
-use super::types::Fader;
+use super::{paint::paint, types::Fader};
+use crate::knob::{ValueControl, ValueGesture};
 use crate::theme::theme;
 
 impl RenderOnce for Fader {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        // STUB(B): paint the track and cap and wire the drag gestures.
-        let theme = theme(cx);
-        div()
-            .id(self.id)
-            .w(theme.sizes.fader_width)
-            .h(self.height.unwrap_or(theme.sizes.fader_height))
-            .bg(theme.colors.step_off)
-            .text_color(theme.colors.text_muted)
-            .child(LABEL)
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let palette = *theme(cx);
+        let state = ValueGesture::state(self.id.clone(), window, cx);
+        let value = self.value.clamp(0.0, 1.0);
+        let shown = state.read(cx).displayed(value);
+        let control = ValueControl {
+            state,
+            value,
+            default: self.default_value,
+            change: self.on_change,
+            commit: self.on_commit,
+        };
+        let drag = control.clone();
+        control.bind(
+            div()
+                .id(self.id)
+                .w(palette.sizes.fader_width)
+                .h(self.height.unwrap_or(palette.sizes.fader_height))
+                .child(
+                    canvas(
+                        |_, _, _| (),
+                        move |bounds, (), window, _| {
+                            paint(bounds, shown, palette.colors, window);
+                            drag.watch_drag(window);
+                        },
+                    )
+                    .size_full(),
+                ),
+        )
     }
 }
