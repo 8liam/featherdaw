@@ -449,7 +449,7 @@ Every version below resolves together on Rust 1.100 (checked with `cargo check -
 | tracing-subscriber | 0.3.23, feature `env-filter` | app | Log output |
 | dirs | 7.0.0 | utils | Config and cache directories |
 | walkdir | 2.5.1 | library | Folder scanning |
-| smallvec | 1.16.6, feature `serde` | core, state, editors, panels | Small selection sets |
+| smallvec | 1.16.6, feature `serde` | state, editors, panels | Small selection sets |
 | assert_no_alloc | 1.1.2, `default-features = false` | engine (tests), app (feature `alloc-check`) | Detect allocations in the audio callback. Its default feature `disable_release` makes it a no-op in release builds, so defaults stay off. |
 | criterion | 0.8.2 (dev) | engine, media | Benchmarks |
 | tempfile | 3.27.0 (dev) | project, library, media | Test directories (honors `TMPDIR`) |

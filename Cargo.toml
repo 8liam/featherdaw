@@ -55,7 +55,7 @@ dbg_macro = "deny"
 
 [workspace.lints.cargo]
 # The scaffold declares every dependency up front. Integration flips this to "warn".
-unused_dependencies = "allow"
+unused_dependencies = "warn"
 
 [profile.dev]
 debug = "limited"
