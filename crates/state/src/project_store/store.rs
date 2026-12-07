@@ -5,7 +5,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui::{Context, EventEmitter};
 use studio_core::{
-    ChannelId, ClipId, Edit, EditLabel, NoteId, PatternId, PlaylistTrackId, Project, SampleId,
+    ChannelId, ClipId, Edit, EditLabel, NoteId, PanelKind, PatternId, PlaylistTrackId, Project,
+    SampleId,
 };
 use studio_project::{History, ProjectError};
 
@@ -79,6 +80,14 @@ impl ProjectStore {
     /// File the project was loaded from or saved to.
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
+    }
+
+    /// Records which panels are open, just before a save. This is view state:
+    /// it adds no undo step and does not mark the project dirty.
+    pub fn sync_panel_visibility(&mut self, visible: impl Fn(PanelKind) -> bool) {
+        for panel in &mut self.project.panels.panels {
+            panel.visible = visible(panel.kind);
+        }
     }
 
     /// Number of edits available to undo.

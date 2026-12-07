@@ -92,6 +92,7 @@ impl ProjectStore {
             if !loaded.missing_samples.is_empty() && !roots.is_empty() {
                 loaded.resolve_samples(&path, &roots)?;
             }
+            remember_project(&path);
             Ok::<_, ProjectError>((path, loaded))
         });
 
