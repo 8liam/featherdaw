@@ -326,6 +326,14 @@ fn pattern_keys_move_between_patterns_and_find_empty_ones(cx: &mut TestAppContex
             state.project.read(cx).project().pattern_index(id)
         })
     };
+    let snap = |app: &mut Harness<'_>| {
+        app.cx
+            .update(|_, cx| AppState::global(cx).workspace.read(cx).snap)
+    };
+    app.keys("backspace");
+    assert_eq!(snap(&mut app), Snap::None);
+    app.keys("backspace");
+    assert_eq!(snap(&mut app), Snap::Line);
     app.keys("cmd-f4");
     assert_eq!(current(&mut app), Some(1));
     app.keys("-");
@@ -450,6 +458,9 @@ fn save_and_open_restore_panels_and_unsaved_changes_ask_first(cx: &mut TestAppCo
     });
     // Return saved the clone before the file dialog opened.
     assert_eq!(patterns, 2);
+    // Cmd+N writes a numbered copy and continues in it.
+    app.keys("cmd-n");
+    assert!(dir.path().join("demo_2.osp").is_file());
 }
 
 #[gpui::test]

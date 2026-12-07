@@ -82,6 +82,11 @@ pub(super) const SECTIONS: [Section; 6] = [
             ("Opt+M / Opt+Shift+M", "Mute / unmute selection"),
             ("Shift+I", "Invert selection"),
             ("Shift+0..5", "Center and zoom presets"),
+            ("fn+Left / fn+Up, Down", "Song start / zoom in, out"),
+            (
+                "Opt+Left, Right / Shift+6",
+                "Nudge a tick / fit notes (piano roll)",
+            ),
             ("Cmd+Up, Down", "Playlist track / piano roll octave"),
             ("Cmd+Opt+Q / Shift+Q", "Quantize / quantize starts"),
             ("Cmd+L / Shift+Return", "Legato / velocity lane"),
