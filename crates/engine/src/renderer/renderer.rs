@@ -23,7 +23,10 @@ impl Renderer {
             _garbage: garbage_tx,
             state: state_in,
         };
-        (renderer, EngineHandle::new(command_tx, state_out, garbage_rx))
+        (
+            renderer,
+            EngineHandle::new(command_tx, state_out, garbage_rx),
+        )
     }
 
     /// Fills `out` with interleaved stereo. The only function the callback calls.

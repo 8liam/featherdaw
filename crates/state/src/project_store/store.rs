@@ -13,8 +13,7 @@ use super::types::ProjectStore;
 use crate::error::StateError;
 use crate::types::{ChangeScope, ProjectEvent};
 
-type HistoryStep =
-    fn(&mut History, &mut Project) -> Result<Option<EditLabel>, ProjectError>;
+type HistoryStep = fn(&mut History, &mut Project) -> Result<Option<EditLabel>, ProjectError>;
 
 impl EventEmitter<ProjectEvent> for ProjectStore {}
 
@@ -198,8 +197,14 @@ mod tests {
     fn batch_scope_is_the_shared_scope_or_all() {
         let tempo = || Edit::SetTempo { tempo: Bpm(90.0) };
         let clips = || Edit::RemoveClips { ids: Vec::new() };
-        assert_eq!(change_scope(&batch(vec![tempo(), tempo()])), ChangeScope::Tempo);
-        assert_eq!(change_scope(&batch(vec![tempo(), clips()])), ChangeScope::All);
+        assert_eq!(
+            change_scope(&batch(vec![tempo(), tempo()])),
+            ChangeScope::Tempo
+        );
+        assert_eq!(
+            change_scope(&batch(vec![tempo(), clips()])),
+            ChangeScope::All
+        );
         assert_eq!(change_scope(&batch(Vec::new())), ChangeScope::All);
     }
 
@@ -213,7 +218,9 @@ mod tests {
             let missing = Edit::RemoveChannel { id: ChannelId(999) };
             assert!(store.apply(missing, cx).is_err());
             assert!(!store.is_dirty());
-            store.apply(Edit::SetTempo { tempo: Bpm(100.0) }, cx).unwrap();
+            store
+                .apply(Edit::SetTempo { tempo: Bpm(100.0) }, cx)
+                .unwrap();
             assert!(store.is_dirty());
             assert_eq!(store.project().tempo, Bpm(100.0));
         });
