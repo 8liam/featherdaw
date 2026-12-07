@@ -1,27 +1,81 @@
 //! Everything the audio thread owns.
 
-use studio_core::{EngineCommand, EngineState, Garbage};
+mod commands;
+pub(crate) mod trash;
 
-use crate::config::{COMMAND_QUEUE_CAPACITY, GARBAGE_QUEUE_CAPACITY};
+#[cfg(test)]
+mod tests;
+
+use std::time::Instant;
+
+use studio_core::{EngineCommand, EngineState, MAX_CHANNELS, RenderSong};
+
+use self::trash::Trash;
+use super::scheduler::{Scheduler, Stage, playhead};
+use super::transport::Transport;
+use crate::config::{
+    COMMAND_QUEUE_CAPACITY, CPU_LOAD_SMOOTHING, GARBAGE_QUEUE_CAPACITY, MAX_BLOCK_FRAMES,
+    OUTPUT_CHANNELS, XRUN_GAP_FACTOR,
+};
 use crate::handle::EngineHandle;
+use crate::metronome::click::Metronome;
+use crate::mixer::meter::{decay_over, fall};
+use crate::mixer::mixer::Mixer;
+use crate::preview::preview::Preview;
+use crate::voice::pool::VoicePool;
 
 /// Renders the song one block at a time.
 pub struct Renderer {
-    _commands: rtrb::Consumer<EngineCommand>,
-    _garbage: rtrb::Producer<Garbage>,
+    sample_rate: u32,
+    max_block: usize,
+    commands: rtrb::Consumer<EngineCommand>,
     state: triple_buffer::Input<EngineState>,
+    trash: Trash,
+    song: Box<RenderSong>,
+    transport: Transport,
+    scheduler: Scheduler,
+    voices: VoicePool,
+    mixer: Mixer,
+    preview: Preview,
+    metronome: Metronome,
+    /// Mono click bus, added after the master strip.
+    clicks: Vec<f32>,
+    /// Peak per channel in the current block.
+    block_activity: [f32; MAX_CHANNELS],
+    activity: [f32; MAX_CHANNELS],
+    cpu_load: f32,
+    xruns: u32,
+    /// Start and length in seconds of the previous callback.
+    previous: Option<(Instant, f64)>,
 }
 
 impl Renderer {
     /// Creates a renderer and the handle that controls it. Needs no device.
-    pub fn new(_sample_rate: u32, _max_block_frames: usize) -> (Renderer, EngineHandle) {
+    pub fn new(sample_rate: u32, max_block_frames: usize) -> (Renderer, EngineHandle) {
+        let sample_rate = sample_rate.max(1);
+        let max_block = max_block_frames.clamp(1, MAX_BLOCK_FRAMES);
         let (command_tx, command_rx) = rtrb::RingBuffer::new(COMMAND_QUEUE_CAPACITY);
         let (garbage_tx, garbage_rx) = rtrb::RingBuffer::new(GARBAGE_QUEUE_CAPACITY);
         let (state_in, state_out) = triple_buffer::triple_buffer(&EngineState::default());
         let renderer = Renderer {
-            _commands: command_rx,
-            _garbage: garbage_tx,
+            sample_rate,
+            max_block,
+            commands: command_rx,
             state: state_in,
+            trash: Trash::new(garbage_tx),
+            song: Box::default(),
+            transport: Transport::new(sample_rate),
+            scheduler: Scheduler::new(),
+            voices: VoicePool::new(sample_rate),
+            mixer: Mixer::new(sample_rate, max_block),
+            preview: Preview::new(sample_rate),
+            metronome: Metronome::new(sample_rate),
+            clicks: vec![0.0; max_block],
+            block_activity: [0.0; MAX_CHANNELS],
+            activity: [0.0; MAX_CHANNELS],
+            cpu_load: 0.0,
+            xruns: 0,
+            previous: None,
         };
         (
             renderer,
@@ -31,8 +85,116 @@ impl Renderer {
 
     /// Fills `out` with interleaved stereo. The only function the callback calls.
     pub fn render(&mut self, out: &mut [f32]) {
-        // STUB(A): drain commands, schedule notes, mix voices and publish state.
-        out.fill(0.0);
+        let started = Instant::now();
+        let frames = out.len() / OUTPUT_CHANNELS;
+        let (whole, rest) = out.split_at_mut(frames * OUTPUT_CHANNELS);
+        rest.fill(0.0);
+
+        self.trash.flush();
+        self.reap();
+        self.drain_commands();
+        for block in whole.chunks_mut(self.max_block * OUTPUT_CHANNELS) {
+            self.render_block(block);
+        }
+        self.measure(started, frames);
+        self.publish();
+    }
+
+    fn render_block(&mut self, out: &mut [f32]) {
+        let frames = out.len() / OUTPUT_CHANNELS;
+        self.mixer.clear(frames);
+        self.clicks[..frames].fill(0.0);
+        self.block_activity.fill(0.0);
+
+        let mut offset = 0;
+        while offset < frames {
+            let mut length = frames - offset;
+            if self.transport.playing {
+                let (scheduler, transport, mut stage) = self.stage();
+                if scheduler.dispatch(transport, &mut stage) {
+                    length = length.min(scheduler.next_event_in(transport, stage.song));
+                } else {
+                    // Notes end with their clips, so voices are left to finish.
+                    transport.playing = false;
+                    transport.seek(0.0);
+                }
+            }
+            self.voices.render(
+                &self.song.channels,
+                &mut self.mixer,
+                offset,
+                length,
+                &mut self.block_activity,
+            );
+            self.preview.render(&mut self.mixer, offset, length);
+            self.metronome
+                .render(&mut self.clicks[offset..offset + length]);
+            if self.transport.playing {
+                self.transport.advance(length);
+            }
+            self.reap();
+            offset += length;
+        }
+
+        self.mixer.process(out);
+        let frames_out = out.as_chunks_mut::<OUTPUT_CHANNELS>().0;
+        for (frame, click) in frames_out.iter_mut().zip(&self.clicks) {
+            frame[0] += click;
+            frame[1] += click;
+        }
+        let decay = decay_over(frames, self.sample_rate);
+        for (level, block) in self.activity.iter_mut().zip(&self.block_activity) {
+            *level = fall(*level, *block, decay);
+        }
+    }
+
+    /// Splits the renderer into the scheduler, the transport and what they drive.
+    fn stage(&mut self) -> (&mut Scheduler, &mut Transport, Stage<'_>) {
+        (
+            &mut self.scheduler,
+            &mut self.transport,
+            Stage {
+                song: &self.song,
+                voices: &mut self.voices,
+                metronome: &mut self.metronome,
+                trash: &mut self.trash,
+                sample_rate: self.sample_rate,
+            },
+        )
+    }
+
+    fn reap(&mut self) {
+        self.voices.reap(&mut self.trash);
+        self.preview.reap(&mut self.trash);
+    }
+
+    fn measure(&mut self, started: Instant, frames: usize) {
+        let budget = frames as f64 / f64::from(self.sample_rate);
+        if budget <= 0.0 {
+            return;
+        }
+        let spent = started.elapsed().as_secs_f64();
+        let late = self.previous.is_some_and(|(previous, period)| {
+            started.duration_since(previous).as_secs_f64() > period * XRUN_GAP_FACTOR
+        });
+        if late || spent > budget {
+            self.xruns = self.xruns.saturating_add(1);
+        }
+        self.previous = Some((started, budget));
+        let load = (spent / budget) as f32;
+        self.cpu_load += (load - self.cpu_load) * CPU_LOAD_SMOOTHING;
+    }
+
+    /// Writes every field: the buffer being reused holds an old state.
+    fn publish(&mut self) {
+        let state = self.state.input_buffer_mut();
+        state.playing = self.transport.playing;
+        state.mode = self.transport.mode;
+        state.playhead = playhead(&self.transport, &self.song);
+        state.cpu_load = self.cpu_load;
+        state.xruns = self.xruns;
+        self.mixer.meters(&mut state.meters);
+        state.channel_activity = self.activity;
         self.state.publish();
     }
 }

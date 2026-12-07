@@ -1,0 +1,228 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
+use gpui::{Entity, TestAppContext};
+use studio_core::{
+    Bpm, Edit, EngineCommand, EngineControl, EngineSendError, EngineState, PlayMode, Tick,
+};
+
+use super::EngineBridge;
+use crate::app_state::AppState;
+use crate::engine_bridge::config::IDLE_POLL_INTERVAL;
+use crate::types::EngineEvent;
+
+/// What the fake engine saw and what it will report.
+#[derive(Default)]
+pub(crate) struct Log {
+    pub(crate) commands: Vec<EngineCommand>,
+    pub(crate) state: EngineState,
+    pub(crate) full: bool,
+    pub(crate) collected: usize,
+}
+
+pub(crate) struct FakeEngine {
+    log: Rc<RefCell<Log>>,
+    state: EngineState,
+}
+
+impl EngineControl for FakeEngine {
+    fn send(&mut self, command: EngineCommand) -> Result<(), EngineSendError> {
+        let mut log = self.log.borrow_mut();
+        if log.full {
+            return Err(EngineSendError::QueueFull);
+        }
+        log.commands.push(command);
+        Ok(())
+    }
+
+    fn latest_state(&mut self) -> &EngineState {
+        self.state.clone_from(&self.log.borrow().state);
+        &self.state
+    }
+
+    fn collect_garbage(&mut self) -> usize {
+        self.log.borrow_mut().collected += 1;
+        0
+    }
+}
+
+/// Stores wired to a fake engine, plus its log.
+pub(crate) fn setup(cx: &mut TestAppContext) -> Rc<RefCell<Log>> {
+    let log = Rc::new(RefCell::new(Log::default()));
+    let engine = FakeEngine {
+        log: log.clone(),
+        state: EngineState::default(),
+    };
+    cx.update(|cx| AppState::init(cx, Some(Box::new(engine))));
+    log
+}
+
+fn bridge(cx: &mut TestAppContext) -> Entity<EngineBridge> {
+    cx.update(|cx| AppState::global(cx).engine.clone())
+}
+
+fn wait(cx: &mut TestAppContext) {
+    cx.executor().advance_clock(IDLE_POLL_INTERVAL * 2);
+    cx.run_until_parked();
+}
+
+fn swaps(log: &Rc<RefCell<Log>>) -> usize {
+    log.borrow()
+        .commands
+        .iter()
+        .filter(|command| matches!(command, EngineCommand::SwapSong(_)))
+        .count()
+}
+
+fn set_tempo(cx: &mut TestAppContext, bpm: f64) {
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.clone();
+        project.update(cx, |project, cx| {
+            project
+                .apply(Edit::SetTempo { tempo: Bpm(bpm) }, cx)
+                .unwrap();
+        });
+    });
+}
+
+#[gpui::test]
+fn the_first_tick_sends_the_song_and_transport(cx: &mut TestAppContext) {
+    let log = setup(cx);
+    wait(cx);
+    let commands = &log.borrow().commands;
+    assert!(matches!(commands[0], EngineCommand::SwapSong(_)));
+    assert_eq!(
+        commands[1..],
+        [
+            EngineCommand::SetPlayMode(PlayMode::Pattern),
+            EngineCommand::SetCurrentPattern(0)
+        ]
+    );
+}
+
+#[gpui::test]
+fn a_burst_of_edits_compiles_once(cx: &mut TestAppContext) {
+    let log = setup(cx);
+    wait(cx);
+    for bpm in [90.0, 100.0, 110.0] {
+        set_tempo(cx, bpm);
+    }
+    wait(cx);
+    assert_eq!(swaps(&log), 2);
+    assert!(matches!(
+        log.borrow().commands.last(),
+        Some(EngineCommand::SwapSong(song)) if song.tempo == Bpm(110.0)
+    ));
+}
+
+#[gpui::test]
+fn a_full_queue_is_counted_and_retried(cx: &mut TestAppContext) {
+    let log = setup(cx);
+    log.borrow_mut().full = true;
+    wait(cx);
+    let bridge = bridge(cx);
+    bridge.update(cx, |bridge, _| bridge.send(EngineCommand::Play));
+    assert!(bridge.read_with(cx, |bridge, _| bridge.dropped_commands()) > 0);
+    log.borrow_mut().full = false;
+    wait(cx);
+    assert_eq!(swaps(&log), 1);
+}
+
+#[gpui::test]
+fn workspace_changes_reach_the_engine(cx: &mut TestAppContext) {
+    let log = setup(cx);
+    wait(cx);
+    log.borrow_mut().commands.clear();
+    cx.update(|cx| {
+        let workspace = AppState::global(cx).workspace.clone();
+        workspace.update(cx, |workspace, cx| {
+            workspace.set_play_mode(PlayMode::Song, cx);
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        log.borrow().commands,
+        [EngineCommand::SetPlayMode(PlayMode::Song)]
+    );
+}
+
+#[gpui::test]
+fn state_changes_become_events(cx: &mut TestAppContext) {
+    let log = setup(cx);
+    wait(cx);
+    let bridge = bridge(cx);
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let seen = events.clone();
+    cx.update(|cx| {
+        cx.subscribe(&bridge, move |_, event: &EngineEvent, _| {
+            seen.borrow_mut().push(event.clone());
+        })
+        .detach();
+    });
+    wait(cx);
+    assert!(events.borrow().is_empty(), "idle emits nothing");
+
+    log.borrow_mut().state.playing = true;
+    log.borrow_mut().state.playhead = Tick(7);
+    log.borrow_mut().state.meters[0].left = 0.5;
+    wait(cx);
+    assert_eq!(
+        *events.borrow(),
+        [
+            EngineEvent::TransportChanged,
+            EngineEvent::PlayheadMoved,
+            EngineEvent::MetersUpdated
+        ]
+    );
+    assert_eq!(
+        bridge.read_with(cx, |bridge, _| bridge.state().playhead),
+        Tick(7)
+    );
+}
+
+#[gpui::test]
+fn device_errors_and_rate_are_reported(cx: &mut TestAppContext) {
+    setup(cx);
+    let bridge = bridge(cx);
+    let events = Rc::new(RefCell::new(0));
+    let seen = events.clone();
+    cx.update(|cx| {
+        cx.subscribe(&bridge, move |_, event: &EngineEvent, _| {
+            if matches!(event, EngineEvent::DeviceError(_)) {
+                *seen.borrow_mut() += 1;
+            }
+        })
+        .detach();
+    });
+    let flag = Arc::new(AtomicBool::new(true));
+    bridge.update(cx, |bridge, _| {
+        bridge.set_sample_rate(44_100);
+        bridge.set_device_error_flag(flag);
+    });
+    wait(cx);
+    wait(cx);
+    assert_eq!(*events.borrow(), 1);
+    assert_eq!(
+        bridge.read_with(cx, |bridge, _| bridge.sample_rate()),
+        44_100
+    );
+}
+
+#[gpui::test]
+fn a_replaced_engine_gets_the_song_and_transport(cx: &mut TestAppContext) {
+    let old = setup(cx);
+    wait(cx);
+    let new = Rc::new(RefCell::new(Log::default()));
+    let engine = FakeEngine {
+        log: new.clone(),
+        state: EngineState::default(),
+    };
+    old.borrow_mut().commands.clear();
+    bridge(cx).update(cx, |bridge, cx| bridge.replace_engine(Box::new(engine), cx));
+    wait(cx);
+    assert!(old.borrow().commands.is_empty());
+    assert_eq!(swaps(&new), 1);
+    assert_eq!(new.borrow().commands.len(), 3);
+}
