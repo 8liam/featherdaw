@@ -1,0 +1,62 @@
+//! Continuous mixer controls preview on the engine and commit on release.
+
+use gpui::App;
+use studio_core::{
+    DEFAULT_MIXER_VOLUME, EngineCommand, MixerParam, MixerTrackField, MixerTrackIndex,
+};
+use studio_state::{AppState, ProjectStore};
+use studio_ui::{Fader, Knob, KnobSize};
+use studio_utils::gain::linear_to_db;
+
+use crate::mixer::{component::edits::apply_field, config::PAN_LABEL};
+
+const MAX_GAIN: f32 = ProjectStore::MIXER_VOLUME_MAX;
+
+pub(super) fn volume(index: MixerTrackIndex, volume: f32) -> Fader {
+    Fader::new("fader", volume / MAX_GAIN)
+        .default_value(DEFAULT_MIXER_VOLUME / MAX_GAIN)
+        .on_change(move |value, _, cx| {
+            let gain = value.clamp(0.0, 1.0) * MAX_GAIN;
+            send_live(index, MixerParam::Volume, gain, cx);
+            let workspace = AppState::global(cx).workspace.clone();
+            workspace.update(cx, |workspace, cx| {
+                workspace.set_hint(format!("Volume {:.1} dB", linear_to_db(gain)), cx);
+            });
+        })
+        .on_commit(move |value, _, cx| {
+            apply_field(
+                index,
+                MixerTrackField::Volume(value.clamp(0.0, 1.0) * MAX_GAIN),
+                cx,
+            );
+        })
+}
+
+pub(super) fn pan(index: MixerTrackIndex, pan: f32) -> Knob {
+    Knob::new("pan", (pan + 1.0) * 0.5)
+        .default_value(0.5)
+        .bipolar(true)
+        .size(KnobSize::Small)
+        .label(PAN_LABEL.into())
+        .on_change(move |value, _, cx| {
+            send_live(index, MixerParam::Pan, pan_value(value), cx);
+        })
+        .on_commit(move |value, _, cx| {
+            apply_field(index, MixerTrackField::Pan(pan_value(value)), cx);
+        })
+}
+
+fn pan_value(normalized: f32) -> f32 {
+    normalized.clamp(0.0, 1.0) * 2.0 - 1.0
+}
+
+fn send_live(index: MixerTrackIndex, param: MixerParam, value: f32, cx: &mut App) {
+    let engine = AppState::global(cx).engine.clone();
+    engine.update(cx, |engine, _| {
+        engine.send(EngineCommand::SetMixerParam {
+            track: index.0,
+            param,
+            value,
+        });
+    });
+}

@@ -1,9 +1,8 @@
-//! Actions and key bindings.
+//! The toolbar dispatches workspace actions from its controls.
 
 use gpui::KeyBinding;
 
-/// Bindings in the `Toolbar` context.
+/// Toolbar controls share the app's workspace bindings.
 pub fn key_bindings() -> Vec<KeyBinding> {
-    // STUB(D): actions and bindings from architecture section 4.
     Vec::new()
 }
