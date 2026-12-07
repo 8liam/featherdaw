@@ -1,0 +1,146 @@
+//! Checks model invariants before a file enters the editor or audio engine.
+
+use std::collections::HashSet;
+use std::hash::Hash;
+
+use studio_core::{
+    CHANNEL_VOLUME_MAX, ChannelKind, ClipSource, MAX_CHANNELS, MAX_MIXER_TRACKS, Project,
+    TEMPO_MAX, TEMPO_MIN,
+};
+
+use crate::config::{MIDI_KEY_MAX, MIXER_VOLUME_MAX};
+use crate::error::ProjectError;
+
+pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
+    use ProjectError::InvalidProject;
+
+    if !(TEMPO_MIN..=TEMPO_MAX).contains(&project.tempo.0) {
+        return Err(InvalidProject("tempo is out of range"));
+    }
+    let signature = project.time_signature;
+    if signature.numerator == 0 || !signature.denominator.is_power_of_two() {
+        return Err(InvalidProject("invalid time signature"));
+    }
+    let track_count = project.mixer.tracks.len();
+    if track_count == 0 || track_count > MAX_MIXER_TRACKS {
+        return Err(InvalidProject("invalid mixer track count"));
+    }
+    if project.channels.len() > MAX_CHANNELS {
+        return Err(InvalidProject("too many channels"));
+    }
+    let channels = unique(
+        project.channels.iter().map(|channel| channel.id),
+        "duplicate channel id",
+    )?;
+    let patterns = unique(
+        project.patterns.iter().map(|pattern| pattern.id),
+        "duplicate pattern id",
+    )?;
+    let tracks = unique(
+        project.playlist.tracks.iter().map(|track| track.id),
+        "duplicate playlist track id",
+    )?;
+    let mut max_id = channels
+        .iter()
+        .map(|id| u64::from(id.0))
+        .chain(patterns.iter().map(|id| u64::from(id.0)))
+        .chain(tracks.iter().map(|id| u64::from(id.0)))
+        .chain(project.samples.iter().map(|sample| sample.id.0))
+        .chain(project.playlist.clips.iter().map(|clip| clip.id.0))
+        .max()
+        .unwrap_or(0);
+
+    for channel in &project.channels {
+        if !(0.0..=CHANNEL_VOLUME_MAX).contains(&channel.volume)
+            || !(-1.0..=1.0).contains(&channel.pan)
+            || matches!(channel.kind, ChannelKind::Sampler { root_key, .. } if root_key > MIDI_KEY_MAX)
+            || usize::from(channel.mixer_track.0) >= track_count
+        {
+            return Err(InvalidProject(
+                "channel gain, pan, root key, or routing is out of range",
+            ));
+        }
+    }
+    for track in &project.mixer.tracks {
+        if !(0.0..=MIXER_VOLUME_MAX).contains(&track.volume)
+            || !(-1.0..=1.0).contains(&track.pan)
+            || usize::from(track.route_to.0) >= track_count
+        {
+            return Err(InvalidProject(
+                "mixer gain, pan, or routing is out of range",
+            ));
+        }
+    }
+    for pattern in &mut project.patterns {
+        pattern.lanes.sort_by_key(|lane| lane.channel);
+        if pattern
+            .lanes
+            .windows(2)
+            .any(|lanes| lanes[0].channel == lanes[1].channel)
+        {
+            return Err(InvalidProject("duplicate pattern lane"));
+        }
+        for lane in &mut pattern.lanes {
+            if !channels.contains(&lane.channel) {
+                return Err(InvalidProject("pattern lane channel is missing"));
+            }
+            unique(
+                lane.notes.iter().map(|note| note.id),
+                "duplicate note id in lane",
+            )?;
+            for note in &lane.notes {
+                if note.key > MIDI_KEY_MAX
+                    || !(0.0..=1.0).contains(&note.velocity)
+                    || !(-1.0..=1.0).contains(&note.pan)
+                {
+                    return Err(InvalidProject("note key, velocity, or pan is out of range"));
+                }
+                max_id = max_id.max(note.id.0);
+            }
+            lane.notes.sort_by_key(|note| (note.start, note.id));
+        }
+    }
+    unique(
+        project.playlist.clips.iter().map(|clip| clip.id),
+        "duplicate clip id",
+    )?;
+    for clip in &project.playlist.clips {
+        let source_exists = match clip.source {
+            ClipSource::Pattern { pattern, .. } => patterns.contains(&pattern),
+            ClipSource::Audio { channel, .. } => channels.contains(&channel),
+        };
+        if !tracks.contains(&clip.track) || !source_exists {
+            return Err(InvalidProject("playlist clip track or source is missing"));
+        }
+    }
+    project
+        .playlist
+        .clips
+        .sort_by_key(|clip| (clip.start, clip.id));
+    project.samples.sort_by_key(|sample| sample.id);
+    if project
+        .samples
+        .windows(2)
+        .any(|samples| samples[0].id == samples[1].id)
+    {
+        return Err(InvalidProject("duplicate sample id"));
+    }
+    let next_id = project.clone().allocate_id();
+    if next_id <= max_id || next_id >= u64::from(u32::MAX) {
+        return Err(InvalidProject("id counter is out of range"));
+    }
+    Ok(())
+}
+
+fn unique<T: Copy + Eq + Hash>(
+    ids: impl Iterator<Item = T>,
+    error: &'static str,
+) -> Result<HashSet<T>, ProjectError> {
+    let mut seen = HashSet::new();
+    for id in ids {
+        if !seen.insert(id) {
+            return Err(ProjectError::InvalidProject(error));
+        }
+    }
+    Ok(seen)
+}
