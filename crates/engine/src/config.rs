@@ -8,5 +8,51 @@ pub const COMMAND_QUEUE_CAPACITY: usize = 1024;
 pub const GARBAGE_SONG_SLOTS: usize = 16;
 /// Capacity of the audio to UI garbage ring.
 pub const GARBAGE_QUEUE_CAPACITY: usize = studio_core::MAX_VOICES + GARBAGE_SONG_SLOTS;
+/// Items kept on the audio thread while the garbage ring is full.
+pub const GARBAGE_HOLD_SLOTS: usize = 4;
 /// Largest block rendered in one pass.
 pub const MAX_BLOCK_FRAMES: usize = 512;
+/// Interleaved output channels of `Renderer::render`.
+pub const OUTPUT_CHANNELS: usize = 2;
+
+/// Length of the fade applied when a voice is released.
+pub const DECLICK_SECONDS: f64 = 0.002;
+/// Ramp time of volume and pan changes.
+pub const PARAM_SMOOTHING_SECONDS: f64 = 0.010;
+/// Most playlist clips that can sound at the same time.
+pub const MAX_ACTIVE_CLIPS: usize = 256;
+/// Preview slots: the current preview plus one fading out.
+pub const PREVIEW_SLOTS: usize = 2;
+/// Loop length of a pattern that reports none.
+pub const EMPTY_PATTERN_TICKS: u64 =
+    (studio_core::DEFAULT_PATTERN_STEPS / studio_core::STEPS_PER_BEAT * studio_core::PPQ) as u64;
+/// Slack for rounding errors when ticks are turned into frames.
+pub const FRAME_EPSILON: f64 = 1e-6;
+
+/// How fast meters fall.
+pub const METER_DECAY_DB_PER_SECOND: f32 = 40.0;
+/// Meter values below this read as silence.
+pub const METER_FLOOR: f32 = 1e-4;
+/// Share of the newest reading in the smoothed CPU load.
+pub const CPU_LOAD_SMOOTHING: f32 = 0.1;
+/// A callback gap longer than this many buffer periods counts as an xrun.
+pub const XRUN_GAP_FACTOR: f64 = 1.5;
+
+/// Beats in a metronome bar. The render snapshot carries no time signature.
+pub const METRONOME_BEATS_PER_BAR: u64 = 4;
+/// Pitch of the click on ordinary beats.
+pub const METRONOME_BEAT_HZ: f32 = 1_000.0;
+/// Pitch of the click on the first beat of a bar.
+pub const METRONOME_BAR_HZ: f32 = 1_500.0;
+/// Length of a click.
+pub const METRONOME_CLICK_SECONDS: f64 = 0.030;
+/// Peak level of a click.
+pub const METRONOME_LEVEL: f32 = 0.5;
+/// Time for a click to fall to about a third of its level.
+pub const METRONOME_DECAY_SECONDS: f32 = 0.006;
+
+/// Silence appended to an export.
+pub const EXPORT_TAIL_SECONDS: u32 = 1;
+
+/// Device frames the driver can convert in one call when the device is not stereo.
+pub const DRIVER_SCRATCH_FRAMES: usize = 8_192;

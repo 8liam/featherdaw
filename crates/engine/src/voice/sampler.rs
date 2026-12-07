@@ -1,3 +1,233 @@
-//! One sampler voice.
+//! One playing sample.
 
-// STUB(A): pitched playback with interpolation and release
+use std::sync::Arc;
+
+use studio_core::{SampleBuffer, StereoPeak};
+use studio_utils::gain::pan_law;
+
+use crate::config::OUTPUT_CHANNELS;
+use crate::mixer::smoothing::Smoothed;
+
+/// Semitones in an octave.
+const SEMITONES_PER_OCTAVE: f64 = 12.0;
+
+/// Why a voice was started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VoiceOrigin {
+    /// A scheduled pattern note.
+    Note,
+    /// A `NoteOn` command, ended by `NoteOff`.
+    Live,
+    /// A playlist audio clip.
+    Clip { start: u64, offset_frames: u64 },
+    /// The browser preview.
+    Preview,
+}
+
+/// Everything needed to start a voice.
+pub(crate) struct VoiceStart {
+    pub(crate) buffer: Arc<SampleBuffer>,
+    pub(crate) origin: VoiceOrigin,
+    pub(crate) channel: u32,
+    pub(crate) key: u8,
+    /// Buffer frame to start at.
+    pub(crate) position: f64,
+    /// Buffer frames per output frame.
+    pub(crate) step: f64,
+    pub(crate) velocity: f32,
+    pub(crate) note_pan: f32,
+    /// Output frames until the release starts. `None` waits for a release.
+    pub(crate) release_in: Option<u64>,
+}
+
+/// A sampler voice.
+pub(crate) struct Voice {
+    pub(crate) buffer: Arc<SampleBuffer>,
+    pub(crate) origin: VoiceOrigin,
+    pub(crate) channel: u32,
+    pub(crate) key: u8,
+    pub(crate) velocity: f32,
+    pub(crate) note_pan: f32,
+    /// Set by the owner to pick a voice to steal. Lower is older.
+    pub(crate) age: u64,
+    pub(crate) release_in: Option<u64>,
+    /// Frames of fade left once released.
+    fade_left: Option<u32>,
+    fade_frames: u32,
+    position: f64,
+    step: f64,
+    left: Smoothed,
+    right: Smoothed,
+    finished: bool,
+}
+
+/// Playback speed of `key` for a sample recorded at `root_key`.
+pub(crate) fn pitch_ratio(key: u8, root_key: u8) -> f64 {
+    2.0_f64.powf((f64::from(key) - f64::from(root_key)) / SEMITONES_PER_OCTAVE)
+}
+
+/// Left and right gain of a voice: channel volume, then one constant-power pan
+/// for note and channel pan together.
+pub(crate) fn voice_gains(volume: f32, pan: f32) -> (f32, f32) {
+    let (left, right) = pan_law(pan);
+    (left * volume, right * volume)
+}
+
+impl Voice {
+    pub(crate) fn new(start: VoiceStart, fade_frames: u32) -> Self {
+        Self {
+            buffer: start.buffer,
+            origin: start.origin,
+            channel: start.channel,
+            key: start.key,
+            velocity: start.velocity,
+            note_pan: start.note_pan,
+            age: 0,
+            release_in: start.release_in,
+            fade_left: None,
+            fade_frames: fade_frames.max(1),
+            position: start.position,
+            step: start.step,
+            left: Smoothed::default(),
+            right: Smoothed::default(),
+            finished: false,
+        }
+    }
+
+    pub(crate) fn finished(&self) -> bool {
+        self.finished
+    }
+
+    pub(crate) fn released(&self) -> bool {
+        self.fade_left.is_some() || self.finished
+    }
+
+    /// Starts the declick fade.
+    pub(crate) fn release(&mut self) {
+        self.fade_left.get_or_insert(self.fade_frames);
+    }
+
+    /// Sets the gains without a ramp, for a voice that has not played yet.
+    pub(crate) fn snap_gains(&mut self, (left, right): (f32, f32)) {
+        self.left.snap(left * self.velocity);
+        self.right.snap(right * self.velocity);
+    }
+
+    /// Ramps to new gains.
+    pub(crate) fn set_gains(&mut self, (left, right): (f32, f32), ramp: u32) {
+        self.left.set_target(left * self.velocity, ramp);
+        self.right.set_target(right * self.velocity, ramp);
+    }
+
+    /// Rescales the time left when the tempo changes.
+    pub(crate) fn stretch(&mut self, ratio: f64) {
+        // Preview and live voices are not tied to the tempo.
+        if matches!(self.origin, VoiceOrigin::Note | VoiceOrigin::Clip { .. })
+            && let Some(frames) = &mut self.release_in
+        {
+            *frames = (*frames as f64 * ratio).round() as u64;
+        }
+    }
+
+    /// Adds interleaved stereo into `out` and returns the loudest values added.
+    pub(crate) fn render(&mut self, out: &mut [f32]) -> StereoPeak {
+        let mut peak = StereoPeak::default();
+        if self.finished {
+            return peak;
+        }
+        let frames = self.buffer.frames;
+        let data = &self.buffer.data;
+        let Some(first) = data.get(..frames) else {
+            self.finished = true;
+            return peak;
+        };
+        // Mono plays the same plane on both sides.
+        let second = data.get(frames..frames * 2).unwrap_or(first);
+        let second = if self.buffer.channels > 1 {
+            second
+        } else {
+            first
+        };
+
+        for frame in out.as_chunks_mut::<OUTPUT_CHANNELS>().0 {
+            if self.release_in == Some(0) {
+                self.release_in = None;
+                // Not `self.release()`: the sample data is borrowed.
+                self.fade_left.get_or_insert(self.fade_frames);
+            }
+            let mut fade = 1.0;
+            if let Some(left) = &mut self.fade_left {
+                if *left == 0 {
+                    self.finished = true;
+                    break;
+                }
+                *left -= 1;
+                fade = *left as f32 / self.fade_frames as f32;
+            }
+            let index = self.position as usize;
+            if index >= frames {
+                self.finished = true;
+                break;
+            }
+            let blend = (self.position - index as f64) as f32;
+            let next = index + 1;
+            let read = |plane: &[f32]| {
+                let a = plane[index];
+                let b = if next < frames { plane[next] } else { 0.0 };
+                a + (b - a) * blend
+            };
+            let left = read(first) * self.left.tick() * fade;
+            let right = read(second) * self.right.tick() * fade;
+            frame[0] += left;
+            frame[1] += right;
+            peak.left = peak.left.max(left.abs());
+            peak.right = peak.right.max(right.abs());
+            self.position += self.step;
+            if let Some(remaining) = &mut self.release_in {
+                *remaining -= 1;
+            }
+        }
+        peak
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_octave_doubles_the_speed() {
+        assert!((pitch_ratio(72, 60) - 2.0).abs() < 1e-12);
+        assert!((pitch_ratio(48, 60) - 0.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn interpolates_between_frames() {
+        let buffer = Arc::new(SampleBuffer {
+            sample_rate: 48_000,
+            channels: 1,
+            frames: 3,
+            data: vec![0.0, 1.0, 0.0].into_boxed_slice(),
+        });
+        let mut voice = Voice::new(
+            VoiceStart {
+                buffer,
+                origin: VoiceOrigin::Note,
+                channel: 0,
+                key: 60,
+                position: 0.0,
+                step: 0.5,
+                velocity: 1.0,
+                note_pan: 0.0,
+                release_in: None,
+            },
+            4,
+        );
+        voice.snap_gains((1.0, 1.0));
+        let mut out = [0.0; 16];
+        voice.render(&mut out);
+        let left: Vec<f32> = out.iter().step_by(2).copied().collect();
+        assert_eq!(left, [0.0, 0.5, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0]);
+        assert!(voice.finished());
+    }
+}

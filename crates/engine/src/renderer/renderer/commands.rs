@@ -1,0 +1,211 @@
+//! Applying `EngineCommand`s on the audio thread.
+
+use std::sync::Arc;
+
+use studio_core::{ChannelParam, EngineCommand, Garbage, MixerParam, PlayMode, RenderSong, Tick};
+
+use super::Renderer;
+use crate::config::COMMAND_QUEUE_CAPACITY;
+use crate::voice::sampler::{VoiceOrigin, VoiceStart, pitch_ratio};
+
+/// Booleans travel as 0.0 or 1.0.
+const TRUE_THRESHOLD: f32 = 0.5;
+
+impl Renderer {
+    pub(super) fn drain_commands(&mut self) {
+        // Bounded, so a fast producer cannot keep the callback here.
+        for _ in 0..COMMAND_QUEUE_CAPACITY {
+            let Ok(next) = self.commands.peek() else {
+                return;
+            };
+            // These replace something that has to be handed back. Leave them
+            // queued until there is somewhere to put it.
+            let creates_garbage =
+                matches!(next, EngineCommand::SwapSong(_) | EngineCommand::Preview(_));
+            if creates_garbage && !self.trash.has_room() {
+                return;
+            }
+            if let Ok(command) = self.commands.pop() {
+                self.apply(command);
+            }
+        }
+    }
+
+    fn apply(&mut self, command: EngineCommand) {
+        match command {
+            EngineCommand::Play => {
+                if !self.transport.playing {
+                    self.transport.playing = true;
+                    self.reschedule();
+                }
+            }
+            EngineCommand::Pause => self.halt(),
+            EngineCommand::Stop => {
+                self.halt();
+                self.transport.seek(0.0);
+            }
+            EngineCommand::SetPosition(tick) => self.jump(tick),
+            EngineCommand::SetPlayMode(mode) => self.set_mode(mode),
+            EngineCommand::SetCurrentPattern(pattern) => self.set_pattern(pattern),
+            EngineCommand::SetTempo(tempo) => {
+                if let Some(ratio) = self.transport.set_tempo(tempo) {
+                    self.voices.stretch(ratio);
+                }
+            }
+            EngineCommand::SetMetronome(on) => {
+                self.metronome.enabled = on;
+                if !on {
+                    self.metronome.silence();
+                }
+            }
+            EngineCommand::SwapSong(song) => self.swap_song(song),
+            EngineCommand::SetChannelParam {
+                channel,
+                param,
+                value,
+            } => self.set_channel(channel, param, value),
+            EngineCommand::SetMixerParam {
+                track,
+                param,
+                value,
+            } => self.mixer.edit(usize::from(track), |strip| match param {
+                MixerParam::Volume => strip.volume = value,
+                MixerParam::Pan => strip.pan = value,
+                MixerParam::Mute => strip.muted = value > TRUE_THRESHOLD,
+                MixerParam::Solo => strip.solo = value > TRUE_THRESHOLD,
+            }),
+            EngineCommand::NoteOn {
+                channel,
+                key,
+                velocity,
+            } => self.note_on(channel, key, velocity),
+            EngineCommand::NoteOff { channel, key } => self.voices.release_where(|voice| {
+                voice.origin == VoiceOrigin::Live && voice.channel == channel && voice.key == key
+            }),
+            EngineCommand::Preview(request) => self.preview.start(request, &mut self.trash),
+            EngineCommand::StopPreview => self.preview.stop(),
+            EngineCommand::Panic => {
+                self.voices.release_where(|_| true);
+                self.preview.stop();
+                self.metronome.silence();
+            }
+        }
+    }
+
+    /// Stops the transport and releases what it was playing.
+    fn halt(&mut self) {
+        self.transport.playing = false;
+        self.release_scheduled();
+        self.metronome.silence();
+    }
+
+    fn release_scheduled(&mut self) {
+        self.voices
+            .release_where(|voice| voice.origin != VoiceOrigin::Live);
+    }
+
+    fn jump(&mut self, tick: Tick) {
+        self.release_scheduled();
+        self.transport.seek(tick.0 as f64);
+        self.reschedule();
+    }
+
+    /// Pattern and song positions are unrelated, so a switch starts over.
+    fn set_mode(&mut self, mode: PlayMode) {
+        if self.transport.mode != mode {
+            self.transport.mode = mode;
+            self.jump(Tick::ZERO);
+        }
+    }
+
+    fn set_pattern(&mut self, pattern: u32) {
+        if self.transport.pattern == pattern {
+            return;
+        }
+        self.transport.pattern = pattern;
+        if self.transport.mode == PlayMode::Pattern {
+            self.release_scheduled();
+            self.reschedule();
+        }
+    }
+
+    fn reschedule(&mut self) {
+        let (scheduler, transport, mut stage) = self.stage();
+        scheduler.seek(transport, &mut stage);
+    }
+
+    fn swap_song(&mut self, song: Box<RenderSong>) {
+        // With nothing sounding there is nothing to ramp from.
+        let idle = !self.transport.playing;
+        let old = std::mem::replace(&mut self.song, song);
+        self.trash.discard(Garbage::Song(old));
+        if let Some(ratio) = self.transport.set_tempo(self.song.tempo) {
+            self.voices.stretch(ratio);
+        }
+        self.mixer.load(&self.song.mixer, idle);
+        self.voices.refresh_gains(&self.song.channels);
+        self.release_removed_clips();
+        self.reschedule();
+    }
+
+    /// Notes play out after a swap, but a deleted or moved audio clip must not.
+    fn release_removed_clips(&mut self) {
+        let song = &self.song;
+        self.voices.release_where(|voice| {
+            let VoiceOrigin::Clip {
+                start,
+                offset_frames,
+            } = voice.origin
+            else {
+                return false;
+            };
+            let kind = studio_core::RenderClipKind::Audio {
+                channel: voice.channel,
+                offset_frames,
+            };
+            let first = song.clips.partition_point(|clip| clip.start.0 < start);
+            !song.clips[first..]
+                .iter()
+                .take_while(|clip| clip.start.0 == start)
+                .any(|clip| clip.kind == kind)
+        });
+    }
+
+    fn set_channel(&mut self, channel: u32, param: ChannelParam, value: f32) {
+        let Some(target) = self.song.channels.get_mut(channel as usize) else {
+            return;
+        };
+        match param {
+            ChannelParam::Volume => target.volume = value,
+            ChannelParam::Pan => target.pan = value,
+            ChannelParam::Mute => target.muted = value > TRUE_THRESHOLD,
+        }
+        self.voices.refresh_gains(&self.song.channels);
+    }
+
+    fn note_on(&mut self, index: u32, key: u8, velocity: f32) {
+        let Some(channel) = self.song.channels.get(index as usize) else {
+            return;
+        };
+        let Some(buffer) = &channel.sample else {
+            return;
+        };
+        let step = pitch_ratio(key, channel.root_key) * f64::from(buffer.sample_rate)
+            / f64::from(self.sample_rate);
+        self.voices.start(
+            VoiceStart {
+                buffer: Arc::clone(buffer),
+                origin: VoiceOrigin::Live,
+                channel: index,
+                key,
+                position: 0.0,
+                step,
+                velocity,
+                note_pan: 0.0,
+                release_in: None,
+            },
+            channel,
+            &mut self.trash,
+        );
+    }
+}
