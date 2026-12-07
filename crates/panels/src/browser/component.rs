@@ -9,7 +9,7 @@ use gpui::{
     uniform_list,
 };
 use studio_library::{EntryKind, VisibleRow};
-use studio_state::{AppState, ScanProgress};
+use studio_state::{AppState, ChangeScope, ProjectEvent, ScanProgress};
 use studio_ui::theme;
 
 use super::actions;
@@ -24,10 +24,22 @@ impl Browser {
         let app = AppState::global(cx);
         let library = app.library.clone();
         let samples = app.samples.clone();
+        let project = app.project.clone();
         let subscriptions = vec![
             cx.observe(&library, |this, _, cx| this.refresh_rows(cx)),
             cx.observe(&samples, |this, _, cx| {
                 if this.last_preview.is_some() {
+                    cx.notify();
+                }
+            }),
+            cx.subscribe(&project, |this, _, event, cx| {
+                if this.last_preview.is_some()
+                    && matches!(
+                        event,
+                        ProjectEvent::Loaded
+                            | ProjectEvent::Changed(ChangeScope::Samples | ChangeScope::All)
+                    )
+                {
                     cx.notify();
                 }
             }),
@@ -221,8 +233,10 @@ impl Render for Browser {
                     .items_center()
                     .justify_between()
                     .child(TITLE)
-                    .child(Button::new("add-folder").label(ADD_FOLDER).on_click(
-                        cx.listener(|this, _, window, cx| this.pick_folders(window, cx)),
+                    .child(div().debug_selector(|| "add-folder-button".into()).child(
+                        Button::new("add-folder").label(ADD_FOLDER).on_click(
+                            cx.listener(|this, _, window, cx| this.pick_folders(window, cx)),
+                        ),
                     )),
             )
             .child(Input::new(&self.search));
@@ -274,3 +288,7 @@ impl Render for Browser {
             .children(self.preview_strip(cx))
     }
 }
+
+#[cfg(all(test, debug_assertions))]
+#[path = "tests.rs"]
+mod tests;
