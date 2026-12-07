@@ -10,10 +10,7 @@ alloc-check = ["dep:assert_no_alloc", "studio-engine/alloc-check"]
 
 [dependencies]
 studio-core.workspace = true
-studio-utils.workspace = true
 studio-engine.workspace = true
-studio-library.workspace = true
-studio-media.workspace = true
 studio-project.workspace = true
 studio-state.workspace = true
 studio-ui.workspace = true

@@ -412,7 +412,7 @@ openstudio/
 Dependency graph (arrows point at dependencies):
 
 ```
-app -> panels, editors, ui, state, project, library, media, engine, core, utils
+app -> panels, editors, ui, state, project, engine, core
 panels  -> ui, state, library, core, utils
 editors -> ui, state, core, utils
 ui      -> core, gpui

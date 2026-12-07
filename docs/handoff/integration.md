@@ -29,7 +29,7 @@ Skipped: slice C's gpui-component `Root` wrapper. `gpui::open_window` already ad
 | `state` | Preview peaks and error; `ProjectStore::sync_panel_visibility`; opening a project adds it to recent files |
 | `editors` | Shift and digit symbols; an audio file that runs under one sample past a bar keeps that length (it got 769 ticks for two bars before) |
 | `panels` | Channel naming on drop; preview strip |
-| Manifests | `unused_dependencies = "warn"`; unused dependencies removed from `core`, `library`, `ui`; `assert_no_alloc` optional in `app` |
+| Manifests | `unused_dependencies = "warn"`; unused dependencies removed from `core`, `library`, `ui` and `app` (the cargo lint did not report the three in `app`); `assert_no_alloc` optional in `app` |
 
 ## Scenario
 
