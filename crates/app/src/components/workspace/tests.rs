@@ -414,7 +414,23 @@ fn save_and_open_restore_panels_and_unsaved_changes_ask_first(cx: &mut TestAppCo
     assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
     app.keys("escape");
     assert!(!app.cx.update(|window, cx| window.has_active_dialog(cx)));
+    // Quitting asks too.
+    app.keys("cmd-q");
+    assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
+    app.keys("escape");
+    // Return takes the default answer, Save, and then asks for the file.
+    app.keys("cmd-o");
+    app.keys("enter");
+    assert!(
+        !app.cx
+            .update(|_, cx| AppState::global(cx).project.read(cx).is_dirty())
+    );
+    assert!(app.cx.did_prompt_for_paths());
+    app.cx.simulate_path_prompt_response(|_| None);
+    app.settle();
 
+    app.keys("f9 f7");
+    assert!(app.visible(PanelKind::Mixer));
     let workspace = app.workspace.clone();
     app.cx.update(|window, cx| {
         workspace.update(cx, |this, cx| {
@@ -422,8 +438,8 @@ fn save_and_open_restore_panels_and_unsaved_changes_ask_first(cx: &mut TestAppCo
         });
     });
     app.settle();
-    assert!(app.visible(PanelKind::Mixer), "saved visibility returns");
-    assert!(!app.visible(PanelKind::PianoRoll));
+    assert!(!app.visible(PanelKind::Mixer), "saved visibility returns");
+    assert!(app.visible(PanelKind::PianoRoll));
     let patterns = app.cx.update(|_, cx| {
         AppState::global(cx)
             .project
@@ -432,7 +448,8 @@ fn save_and_open_restore_panels_and_unsaved_changes_ask_first(cx: &mut TestAppCo
             .patterns
             .len()
     });
-    assert_eq!(patterns, 1);
+    // Return saved the clone before the file dialog opened.
+    assert_eq!(patterns, 2);
 }
 
 #[gpui::test]

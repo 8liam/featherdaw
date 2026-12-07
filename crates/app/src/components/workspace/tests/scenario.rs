@@ -34,6 +34,8 @@ const INSERT_NAME: (f32, f32) = (429.0, 535.0);
 const INSERT_FADER: (f32, f32) = (444.0, 620.0);
 const FADER_DRAG: f32 = 45.0;
 const STRIP_WIDTH: f32 = 78.0;
+const MIXER_TITLE: (f32, f32) = (361.0, 491.0);
+const MIXER_MOVE: f32 = 30.0;
 
 fn at(x: f32, y: f32) -> Point<Pixels> {
     point(px(x), px(y))
@@ -300,21 +302,24 @@ fn end_to_end_scenario(cx: &mut TestAppContext) {
     assert!(!app.project().mixer.tracks[1].solo, "step 9: solo off");
     println!("step 9 ok: routed, fader lowered, S toggles solo");
 
-    // 10. Save and open again, with the rack and mixer open.
+    // 10. Move the mixer, Cmd+S to a new file, close everything, then Cmd+O.
+    let mixer = app.geometry(PanelKind::Mixer);
+    app.drag(
+        at(MIXER_TITLE.0, MIXER_TITLE.1),
+        at(MIXER_TITLE.0 + MIXER_MOVE, MIXER_TITLE.1),
+    );
+    assert_eq!(app.geometry(PanelKind::Mixer).x, mixer.x + MIXER_MOVE);
     let demo = out.join("demo.osp");
-    let workspace = app.workspace.clone();
+    app.keys("cmd-s");
     let target = demo.clone();
-    app.cx.update(|window, cx| {
-        workspace.update(cx, |this, cx| this.write(target, None, window, cx));
-    });
+    app.cx.simulate_new_path_selection(|_| Some(target));
     app.settle();
+    assert!(demo.is_file(), "step 10: saved");
     let saved = app.project();
-    let workspace = app.workspace.clone();
-    app.cx.update(|window, cx| {
-        workspace.update(cx, |this, cx| {
-            this.open_then(demo.clone(), false, None, window, cx);
-        });
-    });
+    app.keys("f12");
+    app.keys("cmd-o");
+    let target = demo.clone();
+    app.cx.simulate_path_prompt_response(|_| Some(vec![target]));
     app.settle();
     // Saving records sample paths relative to the project file as well.
     let mut loaded = app.project();
@@ -322,6 +327,29 @@ fn end_to_end_scenario(cx: &mut TestAppContext) {
         assert!(sample.relative_path.is_some(), "step 10");
         sample.relative_path = None;
     }
-    assert!(loaded == saved, "step 10: the loaded project differs");
-    println!("step 10 ok: saved project loads back identical");
+    let mut expected = saved;
+    for sample in &mut expected.samples {
+        sample.relative_path = None;
+    }
+    assert!(loaded == expected, "step 10: the loaded project differs");
+    assert_eq!(app.geometry(PanelKind::Mixer).x, mixer.x + MIXER_MOVE);
+    assert!(app.visible(PanelKind::Mixer) && app.visible(PanelKind::ChannelRack));
+    println!("step 10 ok: Cmd+S and Cmd+O restore the project and panels");
+
+    // 11. Cmd+R exports the reopened project; it matches the earlier render.
+    app.keys("cmd-r");
+    let target = out.join("export");
+    app.cx.simulate_new_path_selection(|_| Some(target));
+    app.settle();
+    let exported = std::fs::read(out.join("export.wav")).unwrap();
+    let before = std::fs::read(out.join("fader_low.wav")).unwrap();
+    assert!(exported == before, "step 11: the export differs");
+    println!("step 11 ok: Cmd+R writes the same audio as before the reload");
+
+    // Quitting remembers the open panels for the next launch.
+    app.cx.dispatch_action(crate::keymap::Quit);
+    app.settle();
+    let settings = studio_project::load_settings().unwrap();
+    assert!(settings.panels.contains(&PanelKind::Mixer), "quit");
+    println!("quit ok: settings keep the open panels");
 }
