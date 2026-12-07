@@ -1,7 +1,7 @@
 //! Writing `.osp` files.
 
 use std::fs::{self, File};
-use std::io::{BufWriter, Write};
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
@@ -32,20 +32,19 @@ pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> Result<(), Proj
         path: path.to_path_buf(),
         source,
     };
+    let bytes = serde_json::to_vec_pretty(value).map_err(|source| ProjectError::Json {
+        path: path.to_path_buf(),
+        source,
+    })?;
     // Exclusive creation keeps concurrent saves from truncating one another's output.
-    let file = File::create_new(&temp).map_err(io_error)?;
-    let mut writer = BufWriter::new(file);
-    let result = (|| {
-        serde_json::to_writer_pretty(&mut writer, value).map_err(|source| ProjectError::Json {
-            path: path.to_path_buf(),
-            source,
-        })?;
-        writer.flush().map_err(io_error)?;
-        writer.get_ref().sync_all().map_err(io_error)?;
-        fs::rename(&temp, path).map_err(io_error)
-    })();
+    let mut file = File::create_new(&temp).map_err(io_error)?;
+    let result = file
+        .write_all(&bytes)
+        .and_then(|()| file.sync_all())
+        .and_then(|()| fs::rename(&temp, path))
+        .map_err(io_error);
     if result.is_err() {
-        drop(writer);
+        drop(file);
         if let Err(error) = fs::remove_file(&temp) {
             tracing::warn!(%error, path = %temp.display(), "could not remove temporary file");
         }
