@@ -1,12 +1,11 @@
 //! Conversions between ticks, steps, beats, bars and audio frames.
 
-use crate::config::{DEFAULT_DENOMINATOR, PPQ, QUARTERS_PER_WHOLE, STEPS_PER_BEAT};
+use crate::config::{
+    DEFAULT_DENOMINATOR, HALF_STEPS_PER_STEP, PPQ, QUARTER_STEPS_PER_STEP, QUARTERS_PER_WHOLE,
+    SECONDS_PER_MINUTE, SNAP_MIDPOINT_DIVISOR, STEPS_PER_BEAT,
+};
 
 use super::types::{Bpm, Snap, SnapRound, Tick, TimeSignature};
-
-const SECONDS_PER_MINUTE: f64 = 60.0;
-const HALF: u64 = 2;
-const QUARTER: u64 = 4;
 
 /// Length of one step.
 pub fn ticks_per_step() -> Tick {
@@ -64,8 +63,8 @@ pub fn snap_tick(tick: Tick, snap: Snap, signature: TimeSignature, round: SnapRo
     let step = ticks_per_step().0;
     let grid = match snap {
         Snap::None => return tick,
-        Snap::QuarterStep => step / QUARTER,
-        Snap::HalfStep => step / HALF,
+        Snap::QuarterStep => step / QUARTER_STEPS_PER_STEP,
+        Snap::HalfStep => step / HALF_STEPS_PER_STEP,
         Snap::Line | Snap::Step => step,
         Snap::Beat => ticks_per_beat().0,
         Snap::Bar => ticks_per_bar(signature).0,
@@ -75,7 +74,7 @@ pub fn snap_tick(tick: Tick, snap: Snap, signature: TimeSignature, round: SnapRo
     let floor = Tick(tick.0 - offset);
     let up = match round {
         SnapRound::Floor => false,
-        SnapRound::Nearest => offset >= grid.div_ceil(HALF),
+        SnapRound::Nearest => offset >= grid.div_ceil(SNAP_MIDPOINT_DIVISOR),
         SnapRound::Ceil => offset > 0,
     };
     if up {

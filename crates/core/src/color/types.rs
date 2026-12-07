@@ -5,10 +5,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
-const PREFIX: char = '#';
-const HEX_DIGITS: usize = 6;
-const HEX_RADIX: u32 = 16;
-const RGB_MASK: u32 = 0x00ff_ffff;
+use crate::config::{COLOR_HEX_DIGITS, COLOR_HEX_RADIX, COLOR_PREFIX, COLOR_RGB_MASK};
 
 /// A `0xrrggbb` color.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -22,7 +19,11 @@ pub struct ColorParseError(pub String);
 
 impl fmt::Display for Rgb {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{PREFIX}{:0HEX_DIGITS$x}", self.0 & RGB_MASK)
+        write!(
+            f,
+            "{COLOR_PREFIX}{:0COLOR_HEX_DIGITS$x}",
+            self.0 & COLOR_RGB_MASK
+        )
     }
 }
 
@@ -30,9 +31,11 @@ impl FromStr for Rgb {
     type Err = ColorParseError;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        text.strip_prefix(PREFIX)
-            .filter(|hex| hex.len() == HEX_DIGITS && hex.bytes().all(|b| b.is_ascii_hexdigit()))
-            .and_then(|hex| u32::from_str_radix(hex, HEX_RADIX).ok())
+        text.strip_prefix(COLOR_PREFIX)
+            .filter(|hex| {
+                hex.len() == COLOR_HEX_DIGITS && hex.bytes().all(|b| b.is_ascii_hexdigit())
+            })
+            .and_then(|hex| u32::from_str_radix(hex, COLOR_HEX_RADIX).ok())
             .map(Self)
             .ok_or_else(|| ColorParseError(text.to_owned()))
     }

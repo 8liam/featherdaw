@@ -68,7 +68,11 @@ pub const DEFAULT_PANELS: [PanelGeometry; 5] = [
     panel(PanelKind::ChannelRack, [80.0, 120.0, 640.0, 320.0], true),
     panel(PanelKind::PianoRoll, [200.0, 160.0, 800.0, 480.0], false),
     panel(PanelKind::Mixer, [60.0, 420.0, 960.0, 360.0], false),
-    panel(PanelKind::Browser, [0.0, 0.0, 260.0, 820.0], true),
+    panel(
+        PanelKind::Browser,
+        [0.0, 0.0, DEFAULT_BROWSER_WIDTH, 820.0],
+        true,
+    ),
 ];
 
 const fn panel(kind: PanelKind, rect: [f32; 4], visible: bool) -> PanelGeometry {
@@ -82,6 +86,31 @@ const fn panel(kind: PanelKind, rect: [f32; 4], visible: bool) -> PanelGeometry 
         visible,
     }
 }
+
+/// Sample rate requested from the audio device by default.
+pub const DEFAULT_SAMPLE_RATE: u32 = 48_000;
+/// Audio buffer size requested by default.
+pub const DEFAULT_BUFFER_FRAMES: u32 = 256;
+/// Browser width of a fresh install, in pixels.
+pub const DEFAULT_BROWSER_WIDTH: f32 = 260.0;
+
+/// Seconds in one minute, for tempo math.
+pub const SECONDS_PER_MINUTE: f64 = 60.0;
+/// Half-step snap positions in one step.
+pub const HALF_STEPS_PER_STEP: u64 = 2;
+/// Quarter-step snap positions in one step.
+pub const QUARTER_STEPS_PER_STEP: u64 = 4;
+/// A position this far into a grid cell (1 / divisor) rounds up to the next line.
+pub const SNAP_MIDPOINT_DIVISOR: u64 = 2;
+
+/// Leading character of a color string.
+pub const COLOR_PREFIX: char = '#';
+/// Hex digits after the prefix of a color string.
+pub const COLOR_HEX_DIGITS: usize = 6;
+/// Number base of a color string.
+pub const COLOR_HEX_RADIX: u32 = 16;
+/// Bits of a color that hold red, green and blue.
+pub const COLOR_RGB_MASK: u32 = 0x00ff_ffff;
 
 /// Undo labels, one per edit variant.
 pub mod labels {
