@@ -3,8 +3,8 @@
 use gpui::component::input::{Input, InputState};
 use gpui::{
     AnyView, App, AppContext as _, Bounds, Context, Entity, IntoElement, ParentElement as _,
-    Render, Styled as _, Subscription, TaskExt as _, Window, WindowBounds, WindowOptions, div, px,
-    size,
+    Render, Styled as _, Subscription, TaskExt as _, Window, WindowBounds, WindowOptions, canvas,
+    div, px, size,
 };
 use studio_editors::{PianoRoll, Playlist};
 use studio_state::{AppState, ProjectEvent};
@@ -65,6 +65,7 @@ impl Render for DemoView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = studio_ui::theme(cx).colors;
         div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -83,6 +84,11 @@ impl Render for DemoView {
                     .overflow_hidden()
                     .child(self.editor.clone()),
             )
+            .children(tracing::enabled!(tracing::Level::TRACE).then(|| {
+                canvas(|_, _, _| (), |_, (), _, _| tracing::trace!("demo frame"))
+                    .absolute()
+                    .size_full()
+            }))
     }
 }
 

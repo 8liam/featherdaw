@@ -307,7 +307,7 @@ impl Render for Surface {
                     let started = std::time::Instant::now();
                     editor.viewport.scroll_y = editor.viewport.scroll_y.min(editor.model.max_scroll(editor.layout.get()));
                     editor.paint(window, cx);
-                    tracing::debug!(editor = ?editor.kind, items = editor.model.items.len(), paint_us = started.elapsed().as_micros() as u64, prepaint_us = prepaint.as_micros() as u64, "editor canvas");
+                    tracing::debug!(editor = ?editor.kind, items = editor.model.items.len(), rows = editor.model.row_count(), paint_us = started.elapsed().as_micros() as u64, prepaint_us = prepaint.as_micros() as u64, "editor canvas");
                 });
             },
         ).size_full()
