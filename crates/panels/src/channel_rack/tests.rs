@@ -13,6 +13,7 @@ fn drag_paints_and_erases_in_one_project_edit(cx: &mut TestAppContext) {
         gpui::init(cx);
         studio_ui::init(cx);
         AppState::init_demo(cx);
+        cx.bind_keys(super::super::actions::key_bindings());
         let project = AppState::global(cx).project.clone();
         let edits = edits.clone();
         cx.subscribe(&project, move |_, event: &ProjectEvent, _| {
@@ -52,6 +53,15 @@ fn drag_paints_and_erases_in_one_project_edit(cx: &mut TestAppContext) {
     cx.update(|_, cx| {
         let project = AppState::global(cx).project.read(cx).project();
         assert_eq!(project.patterns[0].lanes[0].notes.len(), 1);
+    });
+
+    cx.simulate_keystrokes("cmd-c cmd-shift-right cmd-x cmd-v cmd-shift-left");
+    assert_eq!(edits.get(), 6);
+    cx.update(|_, cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let notes = &project.patterns[0].lanes[0].notes;
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].start, studio_core::time::ticks_per_step());
     });
 }
 
