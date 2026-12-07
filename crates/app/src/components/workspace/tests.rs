@@ -21,6 +21,8 @@ use super::types::{Launch, Workspace};
 use crate::keymap;
 use crate::utils::LaunchOptions;
 
+mod scenario;
+
 type Commands = Rc<RefCell<Vec<EngineCommand>>>;
 
 struct Recorder {
