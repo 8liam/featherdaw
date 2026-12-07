@@ -1,48 +1,114 @@
 //! Folder management and scanning.
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, TryRecvError};
 
-use gpui::Context;
-use studio_library::{LibraryFolder, LibraryFolderId, LibraryIndex};
+use gpui::{Context, SharedString};
+use studio_library::{
+    EntryKind, LibraryConfig, LibraryError, LibraryFolder, LibraryFolderId, LibraryIndex,
+    ScanBatch, load_config, save_config,
+};
 
-use super::types::LibraryStore;
+use super::config::{SCAN_QUEUE_SIZE, SCAN_UPDATE_INTERVAL};
+use super::types::{LibraryStore, ScanJob, ScanMessage};
+use crate::AppState;
 use crate::error::StateError;
 use crate::types::ScanProgress;
 
 impl LibraryStore {
-    /// An empty store.
-    pub fn new(_cx: &mut Context<Self>) -> Self {
-        // STUB(C): load the config and start scanning.
-        Self {
-            folders: Vec::new(),
+    /// Loads the saved folders and starts the scans.
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let (config, config_error) = match load_config() {
+            Ok(config) => (config, None),
+            Err(error) => {
+                tracing::warn!(%error, "could not load library config");
+                (LibraryConfig::default(), Some(error.to_string().into()))
+            }
+        };
+        let mut store = Self {
+            config,
+            config_error,
             index: LibraryIndex::default(),
             progress: ScanProgress::Idle,
-        }
+            scan_error: None,
+            revision: 0,
+            scan: None,
+        };
+        store.rescan(cx);
+        store
     }
 
     /// Folders in browser order.
     pub fn folders(&self) -> &[LibraryFolder] {
-        &self.folders
+        &self.config.folders
     }
 
     /// Adds a folder, persists the list and starts a scan.
-    pub fn add_folder(
+    pub fn add_folder(&mut self, path: PathBuf, cx: &mut Context<Self>) -> Result<(), StateError> {
+        self.add_folders([path], cx)
+    }
+
+    /// Adds valid folders from one import, then saves and scans once.
+    pub fn add_folders(
         &mut self,
-        _path: PathBuf,
-        _cx: &mut Context<Self>,
+        paths: impl IntoIterator<Item = PathBuf>,
+        cx: &mut Context<Self>,
     ) -> Result<(), StateError> {
-        // STUB(C): validate, save and scan.
-        Err(StateError::NotImplemented)
+        self.check_config()?;
+        let mut next = self.config.clone();
+        let mut error = None;
+        for path in paths {
+            match next.add_folder(&path) {
+                Ok(_) => {}
+                Err(duplicate @ LibraryError::AlreadyInLibrary(_)) => hint(duplicate, cx),
+                Err(rejected) => {
+                    error.get_or_insert(rejected);
+                }
+            }
+        }
+        if next != self.config {
+            self.save(next, cx)?;
+        }
+        error.map_or(Ok(()), |error| Err(error.into()))
     }
 
     /// Removes a folder from the browser.
-    pub fn remove_folder(&mut self, _id: LibraryFolderId, _cx: &mut Context<Self>) {
-        // STUB(C): drop the folder and its entries.
+    pub fn remove_folder(&mut self, id: LibraryFolderId, cx: &mut Context<Self>) {
+        let mut next = self.config.clone();
+        next.folders.retain(|folder| folder.id != id);
+        if next != self.config
+            && let Err(error) = self.save(next, cx)
+        {
+            hint(error, cx);
+        }
     }
 
-    /// Scans every folder again.
-    pub fn rescan(&mut self, _cx: &mut Context<Self>) {
-        // STUB(C): rebuild the index in the background.
+    /// Cancels an older scan, rebuilds the index and begins a fresh scan.
+    pub fn rescan(&mut self, cx: &mut Context<Self>) {
+        self.scan = None;
+        self.index = LibraryIndex::default();
+        self.revision = self.revision.wrapping_add(1);
+        self.scan_error = None;
+        let folders = self.config.folders.clone();
+        for folder in &folders {
+            self.index.apply_batch(ScanBatch {
+                folder: folder.id,
+                entries: vec![folder.root_entry()],
+            });
+        }
+        self.progress = if folders.is_empty() {
+            ScanProgress::Idle
+        } else {
+            self.scan = Some(start_scan(folders, cx));
+            ScanProgress::Scanning {
+                folders_done: 0,
+                folders_total: self.config.folders.len(),
+                files_found: 0,
+            }
+        };
+        cx.notify();
     }
 
     /// The scanned entries.
@@ -53,5 +119,116 @@ impl LibraryStore {
     /// State of the current scan.
     pub fn scan_progress(&self) -> ScanProgress {
         self.progress
+    }
+
+    /// Changes when the scan starts over and entry ids are reset.
+    pub fn index_revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// The most recent configuration or scan error.
+    pub fn scan_error(&self) -> Option<&SharedString> {
+        self.config_error.as_ref().or(self.scan_error.as_ref())
+    }
+
+    fn check_config(&self) -> Result<(), StateError> {
+        match &self.config_error {
+            Some(message) => Err(LibraryError::ConfigUnavailable(message.to_string()).into()),
+            None => Ok(()),
+        }
+    }
+
+    fn save(&mut self, next: LibraryConfig, cx: &mut Context<Self>) -> Result<(), StateError> {
+        self.check_config()?;
+        save_config(&next)?;
+        self.config = next;
+        self.rescan(cx);
+        Ok(())
+    }
+
+    fn merge(&mut self, message: ScanMessage, cx: &mut Context<Self>) {
+        if let ScanProgress::Scanning {
+            folders_done,
+            folders_total,
+            files_found,
+        } = &mut self.progress
+        {
+            match message {
+                ScanMessage::Batch(batch) => {
+                    *files_found += batch
+                        .entries
+                        .iter()
+                        .filter(|entry| matches!(entry.kind, EntryKind::Audio(_)))
+                        .count();
+                    self.index.apply_batch(batch);
+                }
+                ScanMessage::FolderDone(error) => {
+                    if let Some(error) = error {
+                        self.scan_error = Some(error);
+                    }
+                    *folders_done += 1;
+                    if folders_done == folders_total {
+                        self.progress = ScanProgress::Idle;
+                    }
+                }
+            }
+            cx.notify();
+        }
+    }
+}
+
+fn start_scan(folders: Vec<LibraryFolder>, cx: &mut Context<LibraryStore>) -> ScanJob {
+    let (sender, receiver) = mpsc::sync_channel(SCAN_QUEUE_SIZE);
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let worker_cancelled = cancelled.clone();
+    let executor = cx.background_executor().clone();
+    executor
+        .spawn(async move {
+            let cancelled = || worker_cancelled.load(Ordering::Relaxed);
+            for folder in folders {
+                if cancelled() {
+                    break;
+                }
+                let error = match folder.scan_until(cancelled, |batch| {
+                    sender.send(ScanMessage::Batch(batch)).is_ok()
+                }) {
+                    Ok(Some(_)) => None,
+                    Ok(None) => break,
+                    Err(error) => Some(error.to_string().into()),
+                };
+                if sender.send(ScanMessage::FolderDone(error)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+    let task = cx.spawn(async move |this, cx| {
+        loop {
+            executor.timer(SCAN_UPDATE_INTERVAL).await;
+            match receiver.try_recv() {
+                Ok(message) => {
+                    if this
+                        .update(cx, |store, cx| store.merge(message, cx))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => break,
+            }
+        }
+    });
+    ScanJob {
+        cancelled,
+        _task: task,
+    }
+}
+
+fn hint(message: impl std::fmt::Display, cx: &mut Context<LibraryStore>) {
+    if let Some(app) = cx.try_global::<AppState>() {
+        let workspace = app.workspace.clone();
+        workspace.update(cx, |state, cx| state.set_hint(message.to_string(), cx));
     }
 }

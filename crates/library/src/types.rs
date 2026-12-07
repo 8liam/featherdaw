@@ -1,6 +1,9 @@
 //! Public library types.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
+
+use crate::index::index::Child;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -117,4 +120,9 @@ pub struct VisibleRow {
 #[derive(Debug, Clone, Default)]
 pub struct LibraryIndex {
     pub(crate) entries: Vec<LibraryEntry>,
+    pub(crate) scan_ids: HashMap<LibraryFolderId, HashMap<EntryId, EntryId>>,
+    pub(crate) roots: Vec<EntryId>,
+    pub(crate) root_folders: HashMap<EntryId, LibraryFolderId>,
+    pub(crate) children: HashMap<EntryId, BTreeSet<Child>>,
+    pub(crate) audio_names: Vec<(EntryId, Arc<str>)>,
 }
