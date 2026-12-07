@@ -1,0 +1,26 @@
+//! Toolbar, hint bar, browser, channel rack and mixer.
+
+pub mod browser;
+pub mod channel_rack;
+pub mod hint_bar;
+pub mod mixer;
+pub mod toolbar;
+
+use gpui::KeyBinding;
+
+pub use browser::Browser;
+pub use channel_rack::ChannelRack;
+pub use hint_bar::HintBar;
+pub use mixer::Mixer;
+pub use toolbar::Toolbar;
+
+/// Bindings of every panel.
+pub fn key_bindings() -> Vec<KeyBinding> {
+    [
+        browser::key_bindings(),
+        channel_rack::key_bindings(),
+        mixer::key_bindings(),
+        toolbar::key_bindings(),
+    ]
+    .concat()
+}
