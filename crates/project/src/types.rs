@@ -1,0 +1,63 @@
+//! Public project layer types.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use studio_core::{Project, SampleId};
+
+use crate::config::{DEFAULT_BROWSER_WIDTH, DEFAULT_BUFFER_FRAMES, DEFAULT_SAMPLE_RATE};
+
+/// Undo and redo stacks.
+#[derive(Debug, Default)]
+pub struct History {}
+
+/// A project read from disk.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LoadedProject {
+    /// The project.
+    pub project: Project,
+    /// Samples whose files were not found.
+    pub missing_samples: Vec<SampleId>,
+}
+
+/// Audio device preferences.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioSettings {
+    /// Output device. `None` is the system default.
+    pub device_name: Option<String>,
+    /// Buffer size.
+    pub buffer_frames: u32,
+    /// Sample rate.
+    pub sample_rate: u32,
+}
+
+impl Default for AudioSettings {
+    fn default() -> Self {
+        Self {
+            device_name: None,
+            buffer_frames: DEFAULT_BUFFER_FRAMES,
+            sample_rate: DEFAULT_SAMPLE_RATE,
+        }
+    }
+}
+
+/// Settings kept between launches.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppSettings {
+    /// Audio preferences.
+    pub audio: AudioSettings,
+    /// Most recent first.
+    pub recent_files: Vec<PathBuf>,
+    /// Browser width in pixels.
+    pub browser_width: f32,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            audio: AudioSettings::default(),
+            recent_files: Vec::new(),
+            browser_width: DEFAULT_BROWSER_WIDTH,
+        }
+    }
+}
