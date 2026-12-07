@@ -1,8 +1,112 @@
-//! ChannelRack types.
+//! Channel rack types and shared edit helpers.
 
-use gpui::FocusHandle;
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::ops::RangeInclusive;
+
+use gpui::component::input::InputState;
+use gpui::{App, Context, Entity, FocusHandle, MouseButton, Subscription};
+use studio_core::config::{CHANNEL_VOLUME_MAX, DEFAULT_CHANNEL_VOLUME, DEFAULT_ROOT_KEY};
+use studio_core::{ChannelId, ChannelKind, Edit, EditLabel, Note, PatternId};
+use studio_state::{AppState, ChannelSelection, ProjectStore, StateError};
+
+use super::channel_row::RowViews;
+use super::config::MIDI_MAX;
+
+pub(super) type WorkspaceSelection = (PatternId, ChannelSelection);
 
 /// The channel rack and step sequencer.
 pub struct ChannelRack {
-    pub(crate) focus_handle: FocusHandle,
+    pub(super) focus_handle: FocusHandle,
+    pub(super) selection: WorkspaceSelection,
+    pub(super) gesture: Option<StepGesture>,
+    pub(super) rename: Option<(ChannelId, Entity<InputState>, Subscription)>,
+    pub(super) views: HashMap<ChannelId, RowViews>,
+    pub(super) grid_revision: u64,
+    pub(super) clipboard: Vec<Vec<Note>>,
+    pub(super) solo: Option<Solo>,
+    pub(super) _subscriptions: Vec<Subscription>,
+}
+
+pub(super) struct StepGesture {
+    pub(super) pattern: PatternId,
+    pub(super) channel: ChannelId,
+    pub(super) button: MouseButton,
+    pub(super) paint: bool,
+    pub(super) steps: RangeInclusive<u32>,
+}
+
+pub(super) struct Solo {
+    pub(super) channel: ChannelId,
+    pub(super) mutes: Vec<(ChannelId, bool)>,
+}
+
+pub(super) fn hint(message: impl std::fmt::Display, cx: &mut App) {
+    let workspace = AppState::global(cx).workspace.clone();
+    workspace.update(cx, |state, cx| state.set_hint(message.to_string(), cx));
+}
+
+pub(super) fn apply(edit: Edit, cx: &mut App) -> bool {
+    edit_project(cx, move |store, cx| store.apply(edit, cx))
+}
+
+pub(super) fn edit_project(
+    cx: &mut App,
+    edit: impl FnOnce(&mut ProjectStore, &mut Context<ProjectStore>) -> Result<(), StateError>,
+) -> bool {
+    let project = AppState::global(cx).project.clone();
+    match project.update(cx, edit) {
+        Ok(()) => true,
+        Err(error) => {
+            hint(error, cx);
+            false
+        }
+    }
+}
+
+pub(super) fn batch(label: &'static str, edits: Vec<Edit>) -> Edit {
+    Edit::Batch {
+        label: EditLabel(Cow::Borrowed(label)),
+        edits,
+    }
+}
+
+pub(super) fn select(channels: ChannelSelection, cx: &mut App) {
+    let workspace = AppState::global(cx).workspace.clone();
+    workspace.update(cx, move |state, cx| {
+        state.set_selected_channels(channels, cx)
+    });
+}
+
+pub(super) fn root_key(kind: ChannelKind) -> u8 {
+    match kind {
+        ChannelKind::Sampler { root_key, .. } => root_key.min(MIDI_MAX),
+        ChannelKind::AudioClip { .. } => DEFAULT_ROOT_KEY,
+    }
+}
+
+pub(super) fn pan(value: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+pub(super) fn volume(value: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(0.0, CHANNEL_VOLUME_MAX)
+    } else {
+        DEFAULT_CHANNEL_VOLUME
+    }
+}
+
+pub(super) fn clamp_note(note: &mut Note) {
+    note.key = note.key.min(MIDI_MAX);
+    note.velocity = if note.velocity.is_finite() {
+        note.velocity.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    note.pan = pan(note.pan);
 }

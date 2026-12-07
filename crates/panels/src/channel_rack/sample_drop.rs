@@ -10,7 +10,7 @@ use studio_core::config::DEFAULT_ROOT_KEY;
 use studio_core::{Channel, ChannelField, ChannelId, ChannelKind, Edit, EditLabel, SampleRef};
 use studio_state::{AppState, ProjectEvent};
 
-use super::super::config::{ADD_SAMPLE, REPLACE_SAMPLE};
+use super::super::config::{ADD_SAMPLE, MIDI_MAX, REPLACE_SAMPLE};
 
 pub(crate) fn assign_sample(
     channel: Option<ChannelId>,
@@ -36,7 +36,7 @@ pub(crate) fn assign_sample(
             return;
         }
         drop(subscription);
-        let _ = cx.update(|cx| {
+        cx.update(|cx| {
             let result = result.and_then(|id| {
                 project.update(cx, |store, cx| {
                     let song = store.project();
@@ -57,7 +57,7 @@ pub(crate) fn assign_sample(
                         let kind = match target.kind {
                             ChannelKind::Sampler { root_key, .. } => ChannelKind::Sampler {
                                 sample: Some(id),
-                                root_key: root_key.min(127),
+                                root_key: root_key.min(MIDI_MAX),
                             },
                             ChannelKind::AudioClip { .. } => ChannelKind::AudioClip { sample: id },
                         };

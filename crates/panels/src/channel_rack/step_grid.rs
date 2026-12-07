@@ -1,3 +1,275 @@
-//! ChannelRack: step grid.
+//! Step grid and miniature piano roll.
 
-// STUB(C): canvas step grid
+use std::ops::RangeInclusive;
+use std::rc::Rc;
+
+use gpui::{
+    Bounds, Context, DispatchPhase, HitboxBehavior, IntoElement, MouseButton, MouseDownEvent,
+    MouseMoveEvent, Pixels, Point, Render, Styled as _, WeakEntity, Window, canvas, fill, point,
+    px, size,
+};
+use studio_core::config::{DEFAULT_PATTERN_STEPS, STEPS_PER_BEAT};
+use studio_core::time::{ticks_per_bar, ticks_per_step};
+use studio_core::{ChannelId, Note, Pattern, PatternLength, TimeSignature};
+use studio_ui::{ThemeColors, theme};
+
+use super::config::*;
+use super::types::ChannelRack;
+
+pub(super) type StepPreview = Option<(RangeInclusive<u32>, bool)>;
+
+pub(super) struct StepGrid {
+    rack: WeakEntity<ChannelRack>,
+    channel: ChannelId,
+    revision: Option<u64>,
+    steps: u32,
+    preview: StepPreview,
+    content: GridContent,
+}
+
+enum GridContent {
+    Steps(Rc<[u32]>),
+    Melody(Rc<[Note]>),
+}
+
+impl StepGrid {
+    pub(super) fn new(rack: WeakEntity<ChannelRack>, channel: ChannelId) -> Self {
+        Self {
+            rack,
+            channel,
+            revision: None,
+            steps: 0,
+            preview: None,
+            content: GridContent::Steps(Rc::from([])),
+        }
+    }
+
+    pub(super) fn needs_update(&self, revision: u64, steps: u32, preview: &StepPreview) -> bool {
+        self.revision != Some(revision) || self.steps != steps || &self.preview != preview
+    }
+
+    pub(super) fn sync(
+        &mut self,
+        revision: u64,
+        steps: u32,
+        root: u8,
+        notes: &[Note],
+        preview: StepPreview,
+    ) {
+        if self.revision != Some(revision) {
+            self.content = if plain_lane(notes, root) {
+                GridContent::Steps(
+                    notes
+                        .iter()
+                        .filter_map(|note| step_index(note, root))
+                        .collect(),
+                )
+            } else {
+                GridContent::Melody(Rc::from(notes))
+            };
+            self.revision = Some(revision);
+        }
+        self.steps = steps;
+        self.preview = preview;
+    }
+
+    pub(super) fn width(steps: u32, pad_width: Pixels) -> Pixels {
+        (pad_width + px(STEP_GAP)) * steps as f32
+    }
+}
+
+impl Render for StepGrid {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = *theme(cx);
+        let step_width = palette.sizes.step_width + px(STEP_GAP);
+        let rack = self.rack.clone();
+        let channel = self.channel;
+        let count = self.steps;
+        let preview = self.preview.clone();
+        let pads = match &self.content {
+            GridContent::Steps(pads) => Some(pads.clone()),
+            GridContent::Melody(_) => None,
+        };
+        let melody = match &self.content {
+            GridContent::Steps(_) => None,
+            GridContent::Melody(notes) => Some(notes.clone()),
+        };
+        canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |bounds, hitbox, window, _| {
+                if let Some(notes) = &melody {
+                    paint_melody(notes, bounds, count, palette.colors, window);
+                }
+                let Some(pads) = pads.as_ref() else { return };
+                paint_steps(
+                    bounds,
+                    count,
+                    step_width,
+                    pads,
+                    &preview,
+                    palette.colors,
+                    window,
+                );
+
+                let down = rack.clone();
+                let lit = pads.clone();
+                window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                    if phase == DispatchPhase::Bubble
+                        && hitbox.is_hovered_at(event.position, window)
+                        && matches!(event.button, MouseButton::Left | MouseButton::Right)
+                        && let Some(step) = step_at(event.position, bounds, count, step_width)
+                    {
+                        let paint =
+                            event.button == MouseButton::Left && lit.binary_search(&step).is_err();
+                        let _ = down.update(cx, |rack, cx| {
+                            rack.start_step(channel, step, paint, event.button, window, cx);
+                        });
+                        cx.stop_propagation();
+                    }
+                });
+                window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Capture
+                        && let Some(button) = event.pressed_button
+                        && let Some(step) = step_at(event.position, bounds, count, step_width)
+                    {
+                        let _ =
+                            rack.update(cx, |rack, cx| rack.extend_step(channel, step, button, cx));
+                    }
+                });
+            },
+        )
+        .size_full()
+    }
+}
+
+pub(super) fn pattern_steps(pattern: &Pattern, signature: TimeSignature) -> u32 {
+    match pattern.length {
+        PatternLength::Steps(steps) => steps.max(1),
+        PatternLength::Auto => {
+            let end = pattern
+                .lanes
+                .iter()
+                .flat_map(|lane| &lane.notes)
+                .map(|note| note.start.0.saturating_add(note.length.0))
+                .max()
+                .unwrap_or(0);
+            let bar = ticks_per_bar(signature).0;
+            let steps = end
+                .div_ceil(bar)
+                .saturating_mul(bar)
+                .div_ceil(ticks_per_step().0);
+            u32::try_from(steps)
+                .unwrap_or(u32::MAX)
+                .max(DEFAULT_PATTERN_STEPS)
+        }
+    }
+}
+
+pub(super) fn step_index(note: &Note, root: u8) -> Option<u32> {
+    let step = ticks_per_step();
+    if note.key == root && note.length == step && note.start.0.is_multiple_of(step.0) && !note.muted
+    {
+        u32::try_from(note.start.0 / step.0).ok()
+    } else {
+        None
+    }
+}
+
+pub(super) fn plain_lane(notes: &[Note], root: u8) -> bool {
+    notes.iter().all(|note| step_index(note, root).is_some())
+        && notes.windows(2).all(|pair| pair[0].start != pair[1].start)
+}
+
+fn step_at(
+    position: Point<Pixels>,
+    bounds: Bounds<Pixels>,
+    count: u32,
+    width: Pixels,
+) -> Option<u32> {
+    if !bounds.contains(&position) {
+        return None;
+    }
+    let step = (f32::from(position.x - bounds.origin.x) / f32::from(width)) as u32;
+    (step < count).then_some(step)
+}
+
+fn paint_steps(
+    bounds: Bounds<Pixels>,
+    count: u32,
+    width: Pixels,
+    pads: &[u32],
+    preview: &StepPreview,
+    colors: ThemeColors,
+    window: &mut Window,
+) {
+    let clipped = bounds.intersect(&window.content_mask().bounds);
+    let cell_width = f32::from(width);
+    let start = (f32::from(clipped.origin.x - bounds.origin.x) / cell_width).floor() as u32;
+    let end = (f32::from(clipped.right() - bounds.origin.x) / cell_width).ceil() as u32;
+    for step in start..end.min(count) {
+        let on = preview
+            .as_ref()
+            .filter(|(range, _)| range.contains(&step))
+            .map_or_else(|| pads.binary_search(&step).is_ok(), |(_, paint)| *paint);
+        let color = if on {
+            colors.step_on
+        } else if (step / STEPS_PER_BEAT).is_multiple_of(2) {
+            colors.step_off
+        } else {
+            colors.step_off_alt
+        };
+        let origin = point(bounds.origin.x + width * step as f32, bounds.origin.y);
+        let outer = size(width - px(STEP_GAP), bounds.size.height);
+        window.paint_quad(fill(Bounds::new(origin, outer), colors.border));
+        let inset = px(STEP_BORDER);
+        window.paint_quad(fill(
+            Bounds::new(
+                origin + point(inset, inset),
+                size(outer.width - inset * 2.0, outer.height - inset * 2.0),
+            ),
+            color,
+        ));
+    }
+}
+
+fn paint_melody(
+    notes: &[Note],
+    bounds: Bounds<Pixels>,
+    count: u32,
+    colors: ThemeColors,
+    window: &mut Window,
+) {
+    window.paint_quad(fill(bounds, colors.panel_header));
+    let duration = u64::from(count) * ticks_per_step().0;
+    let scale = f32::from(bounds.size.width) / duration as f32;
+    let clipped = bounds.intersect(&window.content_mask().bounds);
+    let left = (f32::from(clipped.origin.x - bounds.origin.x) / scale) as u64;
+    let right = (f32::from(clipped.right() - bounds.origin.x) / scale).ceil() as u64;
+    let longest = notes.iter().map(|note| note.length.0).max().unwrap_or(0);
+    let first = notes.partition_point(|note| note.start.0 < left.saturating_sub(longest));
+    let low = notes.iter().map(|note| note.key).min().unwrap_or(0);
+    let high = notes.iter().map(|note| note.key).max().unwrap_or(low);
+    let range = f32::from(high.saturating_sub(low)).max(1.0);
+    let note_height = px(MINI_NOTE_HEIGHT);
+    for note in notes[first..]
+        .iter()
+        .take_while(|note| note.start.0 < right.min(duration))
+    {
+        let end = note.start.0.saturating_add(note.length.0).min(duration);
+        if end <= left {
+            continue;
+        }
+        let x = bounds.origin.x + px(note.start.0 as f32 * scale);
+        let y = bounds.origin.y
+            + (bounds.size.height - note_height) * (f32::from(high - note.key) / range);
+        let width = px(((end - note.start.0) as f32 * scale).max(MINI_NOTE_HEIGHT));
+        window.paint_quad(fill(
+            Bounds::new(point(x, y), size(width, note_height)),
+            if note.muted {
+                colors.muted
+            } else {
+                colors.note
+            },
+        ));
+    }
+}

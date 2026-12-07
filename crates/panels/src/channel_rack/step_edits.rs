@@ -1,0 +1,289 @@
+//! Step gestures and keyboard editing.
+
+use gpui::{Context, DispatchPhase, MouseButton, MouseUpEvent, WeakEntity, Window};
+use studio_core::time::{step_to_tick, ticks_per_step};
+use studio_core::{ChannelId, Edit, Note, Pattern, Project};
+use studio_state::AppState;
+
+use super::super::config::*;
+use super::super::step_grid::{pattern_steps, plain_lane, step_index};
+use super::super::types::{
+    ChannelRack, StepGesture, apply, batch, clamp_note, edit_project, root_key, select,
+};
+
+impl ChannelRack {
+    pub(in crate::channel_rack) fn start_step(
+        &mut self,
+        channel: ChannelId,
+        step: u32,
+        paint: bool,
+        button: MouseButton,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.focus(&self.focus_handle, cx);
+        if !self.selection.1.contains(&channel) {
+            select([channel].into_iter().collect(), cx);
+        }
+        self.gesture = Some(StepGesture {
+            pattern: self.selection.0,
+            channel,
+            button,
+            paint,
+            steps: step..=step,
+        });
+        cx.notify();
+    }
+
+    pub(in crate::channel_rack) fn extend_step(
+        &mut self,
+        channel: ChannelId,
+        step: u32,
+        button: MouseButton,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(gesture) = &mut self.gesture
+            && gesture.channel == channel
+            && gesture.button == button
+            && !gesture.steps.contains(&step)
+        {
+            gesture.steps = step.min(*gesture.steps.start())..=step.max(*gesture.steps.end());
+            cx.notify();
+        }
+    }
+
+    pub(super) fn track_step_release(rack: &WeakEntity<Self>, window: &mut Window) {
+        let rack = rack.clone();
+        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+            if phase == DispatchPhase::Capture {
+                let _ = rack.update(cx, |this, cx| {
+                    if this
+                        .gesture
+                        .as_ref()
+                        .is_some_and(|gesture| gesture.button == event.button)
+                    {
+                        this.finish_step(cx);
+                    }
+                });
+            }
+        });
+    }
+
+    fn finish_step(&mut self, cx: &mut Context<Self>) {
+        let Some(gesture) = self.gesture.take() else {
+            return;
+        };
+        edit_project(cx, |store, cx| {
+            let song = store.project();
+            let Some(pattern) = song.pattern(gesture.pattern) else {
+                return Ok(());
+            };
+            let Some(channel) = song.channel(gesture.channel) else {
+                return Ok(());
+            };
+            let notes = lane_notes(pattern, channel.id);
+            let root = root_key(channel.kind);
+            if !plain_lane(notes, root) {
+                return Ok(());
+            }
+            let max = pattern_steps(pattern, song.time_signature).saturating_sub(1);
+            let end = (*gesture.steps.end()).min(max);
+            let steps = *gesture.steps.start()..=end;
+            if gesture.paint {
+                let enabled = notes
+                    .iter()
+                    .filter_map(|note| step_index(note, root))
+                    .collect::<Vec<_>>();
+                let notes = steps
+                    .filter(|step| enabled.binary_search(step).is_err())
+                    .map(|step| Note {
+                        id: store.allocate_note_id(),
+                        start: step_to_tick(u64::from(step)),
+                        length: ticks_per_step(),
+                        key: root,
+                        velocity: STEP_VELOCITY,
+                        pan: 0.0,
+                        muted: false,
+                    })
+                    .collect::<Vec<_>>();
+                if !notes.is_empty() {
+                    store.apply(
+                        batch(
+                            PAINT_STEPS,
+                            vec![Edit::AddNotes {
+                                pattern: gesture.pattern,
+                                channel: gesture.channel,
+                                notes,
+                            }],
+                        ),
+                        cx,
+                    )?;
+                }
+            } else {
+                let ids = notes
+                    .iter()
+                    .filter(|note| step_index(note, root).is_some_and(|step| steps.contains(&step)))
+                    .map(|note| note.id)
+                    .collect::<Vec<_>>();
+                if !ids.is_empty() {
+                    store.apply(
+                        batch(
+                            ERASE_STEPS,
+                            vec![Edit::RemoveNotes {
+                                pattern: gesture.pattern,
+                                channel: gesture.channel,
+                                ids,
+                            }],
+                        ),
+                        cx,
+                    )?;
+                }
+            }
+            Ok(())
+        });
+        cx.notify();
+    }
+
+    pub(super) fn copy_steps(&mut self, cut: bool, cx: &mut Context<Self>) {
+        let song = AppState::global(cx).project.read(cx).project();
+        let Some(pattern) = song.pattern(self.selection.0) else {
+            return;
+        };
+        let channels = self.step_lanes(song, pattern);
+        if channels.is_empty() {
+            return;
+        }
+        self.clipboard = channels
+            .iter()
+            .map(|(_, _, notes)| notes.to_vec())
+            .collect();
+        if cut {
+            let edits = channels
+                .into_iter()
+                .filter(|(_, _, notes)| !notes.is_empty())
+                .map(|(channel, _, notes)| Edit::RemoveNotes {
+                    pattern: pattern.id,
+                    channel,
+                    ids: notes.iter().map(|note| note.id).collect(),
+                })
+                .collect::<Vec<_>>();
+            if !edits.is_empty() {
+                apply(batch(CUT_STEPS, edits), cx);
+            }
+        }
+    }
+
+    pub(super) fn paste_steps(&mut self, cx: &mut Context<Self>) {
+        if self.clipboard.is_empty() {
+            return;
+        }
+        edit_project(cx, |store, cx| {
+            let project = store.project();
+            let Some(pattern) = project.pattern(self.selection.0) else {
+                return Ok(());
+            };
+            let max =
+                u64::from(pattern_steps(pattern, project.time_signature)) * ticks_per_step().0;
+            let targets = self.step_lanes(project, pattern);
+            let pattern = pattern.id;
+            let mut edits = Vec::new();
+            let mut pending = Vec::new();
+            for (index, (channel, root, notes)) in targets.into_iter().enumerate() {
+                let source = if self.clipboard.len() == 1 { 0 } else { index };
+                let Some(copied) = self.clipboard.get(source) else {
+                    break;
+                };
+                let ids = notes.iter().map(|note| note.id).collect::<Vec<_>>();
+                if !ids.is_empty() {
+                    edits.push(Edit::RemoveNotes {
+                        pattern,
+                        channel,
+                        ids,
+                    });
+                }
+                let notes = copied
+                    .iter()
+                    .filter(|note| note.start.0 < max)
+                    .copied()
+                    .collect::<Vec<_>>();
+                pending.push((channel, root, notes));
+            }
+            for (channel, root, mut notes) in pending {
+                for note in &mut notes {
+                    note.id = store.allocate_note_id();
+                    note.key = root;
+                    clamp_note(note);
+                }
+                if !notes.is_empty() {
+                    edits.push(Edit::AddNotes {
+                        pattern,
+                        channel,
+                        notes,
+                    });
+                }
+            }
+            if !edits.is_empty() {
+                store.apply(batch(PASTE_STEPS, edits), cx)?;
+            }
+            Ok(())
+        });
+    }
+
+    pub(super) fn shift_steps(&mut self, delta: i64, cx: &mut Context<Self>) {
+        let song = AppState::global(cx).project.read(cx).project();
+        let Some(pattern) = song.pattern(self.selection.0) else {
+            return;
+        };
+        let length = i64::from(pattern_steps(pattern, song.time_signature));
+        if length <= 1 {
+            return;
+        }
+        let edits = self
+            .step_lanes(song, pattern)
+            .into_iter()
+            .filter(|(_, _, notes)| !notes.is_empty())
+            .map(|(channel, root, notes)| {
+                let notes = notes
+                    .iter()
+                    .filter_map(|note| {
+                        let step = i64::from(step_index(note, root)?);
+                        let mut note = *note;
+                        note.start = step_to_tick((step + delta).rem_euclid(length) as u64);
+                        clamp_note(&mut note);
+                        Some(note)
+                    })
+                    .collect();
+                Edit::ReplaceNotes {
+                    pattern: pattern.id,
+                    channel,
+                    notes,
+                }
+            })
+            .collect::<Vec<_>>();
+        if !edits.is_empty() {
+            apply(batch(SHIFT_STEPS, edits), cx);
+        }
+    }
+
+    fn step_lanes<'a>(
+        &self,
+        song: &'a Project,
+        pattern: &'a Pattern,
+    ) -> Vec<(ChannelId, u8, &'a [Note])> {
+        let length = u64::from(pattern_steps(pattern, song.time_signature)) * ticks_per_step().0;
+        song.channels
+            .iter()
+            .filter(|channel| self.selection.1.contains(&channel.id))
+            .filter_map(|channel| {
+                let root = root_key(channel.kind);
+                let notes = lane_notes(pattern, channel.id);
+                let visible = &notes[..notes.partition_point(|note| note.start.0 < length)];
+                plain_lane(notes, root).then_some((channel.id, root, visible))
+            })
+            .collect()
+    }
+}
+
+fn lane_notes(pattern: &Pattern, channel: ChannelId) -> &[Note] {
+    pattern.lane(channel).map_or(&[], |lane| &lane.notes)
+}

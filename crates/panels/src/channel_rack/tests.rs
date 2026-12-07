@@ -1,0 +1,103 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui::{Modifiers, MouseButton, TestAppContext, point, px};
+use studio_core::{MixerTrackIndex, Tick};
+
+use super::*;
+
+#[gpui::test]
+fn drag_paints_and_erases_in_one_project_edit(cx: &mut TestAppContext) {
+    let edits = Rc::new(Cell::new(0));
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        AppState::init_demo(cx);
+        let project = AppState::global(cx).project.clone();
+        let edits = edits.clone();
+        cx.subscribe(&project, move |_, event: &ProjectEvent, _| {
+            if matches!(event, ProjectEvent::Changed(_)) {
+                edits.set(edits.get() + 1);
+            }
+        })
+        .detach();
+    });
+    let (_, cx) = cx.add_window_view(ChannelRack::new);
+    cx.run_until_parked();
+    let grid = cx.debug_bounds("rack-grid-0").unwrap();
+    let width = grid.size.width / DEFAULT_PATTERN_STEPS as f32;
+    let at = |step: usize| point(grid.origin.x + width * (step as f32 + 0.5), grid.center().y);
+    let modifiers = Modifiers::default();
+
+    cx.simulate_mouse_move(at(1), None, modifiers);
+    cx.simulate_mouse_down(at(1), MouseButton::Left, modifiers);
+    cx.simulate_mouse_move(at(4), MouseButton::Left, modifiers);
+    assert_eq!(edits.get(), 0);
+    cx.simulate_mouse_up(at(4), MouseButton::Left, modifiers);
+    assert_eq!(edits.get(), 1);
+    cx.update(|_, cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let notes = &project.patterns[0].lanes[0].notes;
+        let step = studio_core::time::ticks_per_step().0;
+        assert_eq!(
+            notes.iter().map(|note| note.start).collect::<Vec<_>>(),
+            [Tick(step), Tick(step * 2), Tick(step * 3), Tick(step * 4),]
+        );
+    });
+
+    cx.simulate_mouse_down(at(2), MouseButton::Right, modifiers);
+    cx.simulate_mouse_move(at(4), MouseButton::Right, modifiers);
+    cx.simulate_mouse_up(point(px(0.0), px(140.0)), MouseButton::Right, modifiers);
+    assert_eq!(edits.get(), 2);
+    cx.update(|_, cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        assert_eq!(project.patterns[0].lanes[0].notes.len(), 1);
+    });
+}
+
+#[gpui::test]
+fn rack_shortcuts_select_move_clone_route_and_delete(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        AppState::init_demo(cx);
+        cx.bind_keys(super::super::actions::key_bindings());
+    });
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let rack = ChannelRack::new(window, cx);
+        window.focus(&rack.focus_handle, cx);
+        rack
+    });
+    cx.simulate_keystrokes("down alt-up alt-c cmd-l");
+    cx.update(|_, cx| {
+        let app = AppState::global(cx);
+        let project = app.project.read(cx).project();
+        assert_eq!(project.channels.len(), 5);
+        assert_eq!(project.channels[0].name, "Clap");
+        assert_eq!(project.channels[1].name, "Clap copy");
+        assert_eq!(project.channels[1].mixer_track, MixerTrackIndex(1));
+        assert_eq!(
+            app.workspace.read(cx).selected_channels.as_slice(),
+            [project.channels[1].id]
+        );
+    });
+    cx.simulate_keystrokes("1 cmd-2");
+    cx.update(|_, cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        assert!(
+            project
+                .channels
+                .iter()
+                .enumerate()
+                .all(|(index, channel)| channel.muted == (index != 1))
+        );
+    });
+    cx.simulate_keystrokes("cmd-2 alt-delete");
+    cx.update(|_, cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        assert_eq!(project.channels.len(), 4);
+        assert_eq!(project.channels[0].name, "Clap");
+        assert!(project.channels[0].muted);
+        assert!(project.channels[1..].iter().all(|channel| !channel.muted));
+    });
+}
