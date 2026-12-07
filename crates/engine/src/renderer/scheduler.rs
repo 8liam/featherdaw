@@ -323,7 +323,11 @@ fn start_note(note: &RenderNote, frames: u64, stage: &mut Stage<'_>) {
     };
     let step = pitch_ratio(note.key, channel.root_key) * f64::from(buffer.sample_rate)
         / f64::from(stage.sample_rate);
+    let Some(slot) = stage.voices.reserve(stage.trash) else {
+        return;
+    };
     stage.voices.start(
+        slot,
         VoiceStart {
             buffer: Arc::clone(buffer),
             origin: VoiceOrigin::Note,
@@ -336,7 +340,6 @@ fn start_note(note: &RenderNote, frames: u64, stage: &mut Stage<'_>) {
             release_in: Some(frames),
         },
         channel,
-        stage.trash,
     );
 }
 
@@ -369,7 +372,11 @@ fn start_audio_clip(clip: &RenderClip, transport: &Transport, stage: &mut Stage<
     let step = f64::from(buffer.sample_rate) / f64::from(stage.sample_rate);
     let elapsed = (transport.position() - clip.start.0 as f64).max(0.0);
     let elapsed_frames = (elapsed * transport.frames_per_tick()).round();
+    let Some(slot) = stage.voices.reserve(stage.trash) else {
+        return;
+    };
     stage.voices.start(
+        slot,
         VoiceStart {
             buffer: Arc::clone(buffer),
             origin,
@@ -382,6 +389,5 @@ fn start_audio_clip(clip: &RenderClip, transport: &Transport, stage: &mut Stage<
             release_in: Some(remaining as u64),
         },
         channel,
-        stage.trash,
     );
 }

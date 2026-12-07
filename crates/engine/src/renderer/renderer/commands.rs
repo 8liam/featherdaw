@@ -189,7 +189,11 @@ impl Renderer {
         };
         let step = pitch_ratio(key, channel.root_key) * f64::from(buffer.sample_rate)
             / f64::from(self.sample_rate);
+        let Some(slot) = self.voices.reserve(&mut self.trash) else {
+            return;
+        };
         self.voices.start(
+            slot,
             VoiceStart {
                 buffer: Arc::clone(buffer),
                 origin: VoiceOrigin::Live,
@@ -202,7 +206,6 @@ impl Renderer {
                 release_in: None,
             },
             channel,
-            &mut self.trash,
         );
     }
 }

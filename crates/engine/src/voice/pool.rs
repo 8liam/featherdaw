@@ -41,13 +41,8 @@ impl VoicePool {
         }
     }
 
-    /// Starts a voice on `channel`. It is dropped silently only when every slot
-    /// is busy and the stolen one could not be handed back.
-    pub(crate) fn start(&mut self, start: VoiceStart, channel: &RenderChannel, trash: &mut Trash) {
-        let Some(slot) = self.free_slot(trash) else {
-            // The caller's Arc clone is not the last: the song still holds one.
-            return;
-        };
+    /// Starts a voice in a slot from `reserve`.
+    pub(crate) fn start(&mut self, slot: usize, start: VoiceStart, channel: &RenderChannel) {
         self.started += 1;
         let mut voice = Voice::new(start, self.declick);
         voice.age = self.started;
@@ -55,8 +50,10 @@ impl VoicePool {
         self.slots[slot] = Some(voice);
     }
 
-    /// An empty slot, stealing the oldest released voice, then the oldest.
-    fn free_slot(&mut self, trash: &mut Trash) -> Option<usize> {
+    /// An empty slot, stealing the oldest released voice, then the oldest. Call
+    /// before cloning a buffer, so a note that cannot play never holds one.
+    /// `None` only when every slot is busy and none can be handed back.
+    pub(crate) fn reserve(&mut self, trash: &mut Trash) -> Option<usize> {
         if let Some(index) = self.slots.iter().position(Option::is_none) {
             return Some(index);
         }
