@@ -173,10 +173,12 @@ impl Scheduler {
             }
         }
         let ppq = u64::from(PPQ);
+        let beats = match stage.song.beats_per_bar {
+            0 => METRONOME_BEATS_PER_BAR,
+            beats => u64::from(beats),
+        };
         while transport.due(self.beat * ppq) {
-            stage
-                .metronome
-                .trigger(self.beat.is_multiple_of(METRONOME_BEATS_PER_BAR));
+            stage.metronome.trigger(self.beat.is_multiple_of(beats));
             self.beat += 1;
         }
         true

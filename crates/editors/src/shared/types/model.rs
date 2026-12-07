@@ -4,9 +4,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use gpui::{App, Bounds, Pixels, Point, point, px, size};
-use studio_core::config::DEFAULT_PATTERN_STEPS;
-use studio_core::time::{ticks_per_bar, ticks_per_step};
-use studio_core::{Pattern, PatternLength, PlaylistTrackId, Tick, TimeSignature, TrackHeight};
+use studio_core::{Pattern, PlaylistTrackId, Tick, TimeSignature, TrackHeight};
 use studio_state::AppState;
 use studio_ui::theme;
 
@@ -27,22 +25,7 @@ impl Settings {
 }
 
 pub(crate) fn pattern_length(pattern: &Pattern, signature: TimeSignature) -> Tick {
-    let step = ticks_per_step().0;
-    match pattern.length {
-        PatternLength::Steps(steps) => Tick((u64::from(steps) * step).max(1)),
-        PatternLength::Auto => {
-            let end = pattern
-                .lanes
-                .iter()
-                .flat_map(|lane| &lane.notes)
-                .map(|note| note.start.saturating_add(note.length).0)
-                .max()
-                .unwrap_or(0);
-            let bar = ticks_per_bar(signature).0;
-            let minimum = u64::from(DEFAULT_PATTERN_STEPS) * step;
-            Tick(end.div_ceil(bar).saturating_mul(bar).max(minimum))
-        }
-    }
+    pattern.length_ticks(signature)
 }
 
 impl Model {
@@ -253,6 +236,8 @@ mod tests {
 
     #[test]
     fn fixed_length_overrides_note_extent() {
+        use studio_core::PatternLength;
+
         let mut project = studio_core::Project::new_default();
         let id = project.patterns[0].id;
         let edit = studio_core::Edit::SetPattern {

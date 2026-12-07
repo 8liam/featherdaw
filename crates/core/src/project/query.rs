@@ -1,6 +1,7 @@
 //! Lookups by id.
 
 use crate::ids::{ChannelId, ClipId, MixerTrackIndex, PatternId, PlaylistTrackId, SampleId};
+use crate::time::{Tick, TimeSignature, step_to_tick, ticks_per_bar};
 
 use super::types::*;
 
@@ -52,6 +53,25 @@ impl Project {
 }
 
 impl Pattern {
+    /// Loop and clip length. `Auto` is the end of the last note rounded up to a
+    /// bar, at least one bar. Muted notes count, so muting keeps the timing.
+    pub fn length_ticks(&self, signature: TimeSignature) -> Tick {
+        match self.length {
+            PatternLength::Steps(steps) => step_to_tick(u64::from(steps.max(1))),
+            PatternLength::Auto => {
+                let end = self
+                    .lanes
+                    .iter()
+                    .flat_map(|lane| &lane.notes)
+                    .map(|note| note.start.saturating_add(note.length).0)
+                    .max()
+                    .unwrap_or(0);
+                let bar = ticks_per_bar(signature).0.max(1);
+                Tick(end.div_ceil(bar).max(1).saturating_mul(bar))
+            }
+        }
+    }
+
     /// The lane of a channel, if it has notes.
     pub fn lane(&self, channel: ChannelId) -> Option<&PatternLane> {
         self.lanes.iter().find(|lane| lane.channel == channel)

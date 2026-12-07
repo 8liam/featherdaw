@@ -3,9 +3,8 @@
 use std::collections::{HashMap, HashSet};
 
 use studio_core::{
-    ChannelKind, ClipSource, DEFAULT_ROOT_KEY, MixerTrackIndex, PatternLength, Project,
-    RenderChannel, RenderClip, RenderClipKind, RenderMixerTrack, RenderNote, RenderPattern,
-    RenderSong, SamplePool, Snap, SnapRound, Tick, snap_tick, step_to_tick,
+    ChannelKind, ClipSource, DEFAULT_ROOT_KEY, MixerTrackIndex, Project, RenderChannel, RenderClip,
+    RenderClipKind, RenderMixerTrack, RenderNote, RenderPattern, RenderSong, SamplePool, Tick,
 };
 
 /// Builds the render snapshot of a project.
@@ -52,14 +51,11 @@ pub fn compile_song(project: &Project, pool: &SamplePool) -> RenderSong {
         .iter()
         .map(|pattern| {
             let mut notes = Vec::new();
-            let mut end = Tick::ZERO;
             for lane in &pattern.lanes {
                 let Some(&channel) = channel_indices.get(&lane.channel) else {
                     continue;
                 };
                 for note in &lane.notes {
-                    // Muting a note must preserve the length and timing of its pattern.
-                    end = end.max(note.start.saturating_add(note.length));
                     if !note.muted {
                         notes.push(RenderNote {
                             start: note.start,
@@ -73,12 +69,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool) -> RenderSong {
                 }
             }
             notes.sort_by_key(|note| note.start);
-            let length = match pattern.length {
-                PatternLength::Steps(steps) => step_to_tick(u64::from(steps)),
-                PatternLength::Auto => {
-                    snap_tick(end, Snap::Bar, project.time_signature, SnapRound::Ceil)
-                }
-            };
+            let length = pattern.length_ticks(project.time_signature);
             RenderPattern { length, notes }
         })
         .collect();
@@ -117,6 +108,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool) -> RenderSong {
 
     RenderSong {
         tempo: project.tempo,
+        beats_per_bar: project.time_signature.numerator,
         channels,
         patterns,
         clips,

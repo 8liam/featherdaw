@@ -63,13 +63,15 @@ pub struct MinMax {
 pub struct RenderSong {
     /// Playback tempo.
     pub tempo: Bpm,
+    /// Beats in a bar, for the metronome accent. 0 means 4.
+    pub beats_per_bar: u8,
     /// Channels, referenced by index.
     pub channels: Vec<RenderChannel>,
     /// Index is the position in `Project::patterns`.
     pub patterns: Vec<RenderPattern>,
     /// Sorted by start, muted clips removed.
     pub clips: Vec<RenderClip>,
-    /// In processing order: inserts before master.
+    /// Indexed by mixer track number; 0 is master. The engine orders processing.
     pub mixer: Vec<RenderMixerTrack>,
     /// End of the last clip.
     pub song_length: Tick,

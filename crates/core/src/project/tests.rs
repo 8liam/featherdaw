@@ -1,6 +1,7 @@
 use super::*;
 use crate::config::*;
-use crate::ids::MixerTrackIndex;
+use crate::ids::{ChannelId, MixerTrackIndex, NoteId, PatternId};
+use crate::time::{Tick, TimeSignature};
 
 #[test]
 fn default_project_matches_the_template() {
@@ -25,4 +26,29 @@ fn ids_stay_unique_across_serialization() {
     let mut loaded: Project = serde_json::from_str(&json).unwrap();
     assert_eq!(loaded, project);
     assert!(loaded.allocate_id() > first);
+}
+
+#[test]
+fn auto_length_rounds_up_to_a_bar_and_is_at_least_one() {
+    let signature = TimeSignature {
+        numerator: 3,
+        denominator: 4,
+    };
+    let mut pattern = Pattern::numbered(PatternId(1), 1);
+    assert_eq!(pattern.length_ticks(signature), Tick(288));
+    pattern.lanes = vec![PatternLane {
+        channel: ChannelId(1),
+        notes: vec![Note {
+            id: NoteId(1),
+            start: Tick(288),
+            length: Tick(24),
+            key: 60,
+            velocity: 1.0,
+            pan: 0.0,
+            muted: true,
+        }],
+    }];
+    assert_eq!(pattern.length_ticks(signature), Tick(576));
+    pattern.length = PatternLength::Steps(5);
+    assert_eq!(pattern.length_ticks(signature), Tick(120));
 }

@@ -8,9 +8,9 @@ use gpui::{
     MouseMoveEvent, Pixels, Point, Render, Styled as _, WeakEntity, Window, canvas, fill, point,
     px, size,
 };
-use studio_core::config::{DEFAULT_PATTERN_STEPS, STEPS_PER_BEAT};
-use studio_core::time::{ticks_per_bar, ticks_per_step};
-use studio_core::{ChannelId, Note, Pattern, PatternLength, TimeSignature};
+use studio_core::config::STEPS_PER_BEAT;
+use studio_core::time::ticks_per_step;
+use studio_core::{ChannelId, Note, Pattern, TimeSignature};
 use studio_ui::{ThemeColors, theme};
 
 use super::config::*;
@@ -143,26 +143,11 @@ impl Render for StepGrid {
 }
 
 pub(super) fn pattern_steps(pattern: &Pattern, signature: TimeSignature) -> u32 {
-    match pattern.length {
-        PatternLength::Steps(steps) => steps.max(1),
-        PatternLength::Auto => {
-            let end = pattern
-                .lanes
-                .iter()
-                .flat_map(|lane| &lane.notes)
-                .map(|note| note.start.0.saturating_add(note.length.0))
-                .max()
-                .unwrap_or(0);
-            let bar = ticks_per_bar(signature).0;
-            let steps = end
-                .div_ceil(bar)
-                .saturating_mul(bar)
-                .div_ceil(ticks_per_step().0);
-            u32::try_from(steps)
-                .unwrap_or(u32::MAX)
-                .max(DEFAULT_PATTERN_STEPS)
-        }
-    }
+    let steps = pattern
+        .length_ticks(signature)
+        .0
+        .div_ceil(ticks_per_step().0);
+    u32::try_from(steps).unwrap_or(u32::MAX)
 }
 
 pub(super) fn step_index(note: &Note, root: u8) -> Option<u32> {

@@ -64,6 +64,7 @@ pub(super) fn track(route_to: u16) -> RenderMixerTrack {
 pub(super) fn song(notes: Vec<RenderNote>) -> RenderSong {
     RenderSong {
         tempo: Bpm(120.0),
+        beats_per_bar: 4,
         channels: vec![channel(1)],
         patterns: vec![RenderPattern {
             length: Tick(BAR),

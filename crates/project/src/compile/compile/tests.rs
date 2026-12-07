@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use studio_core::{
-    ChannelId, Clip, ClipId, Note, NoteId, Pattern, PatternId, PatternLane, SampleBuffer, SampleId,
+    ChannelId, Clip, ClipId, Note, NoteId, Pattern, PatternId, PatternLane, PatternLength,
+    SampleBuffer, SampleId,
 };
 
 use super::*;

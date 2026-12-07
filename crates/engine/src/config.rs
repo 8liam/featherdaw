@@ -47,7 +47,7 @@ pub const CPU_LOAD_SMOOTHING: f32 = 0.1;
 /// A callback gap longer than this many buffer periods counts as an xrun.
 pub const XRUN_GAP_FACTOR: f64 = 1.5;
 
-/// Beats in a metronome bar. The render snapshot carries no time signature.
+/// Beats in a metronome bar when the snapshot does not say.
 pub const METRONOME_BEATS_PER_BAR: u64 = 4;
 /// Pitch of the click on ordinary beats.
 pub const METRONOME_BEAT_HZ: f32 = 1_000.0;
