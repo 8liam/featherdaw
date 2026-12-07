@@ -114,8 +114,20 @@ mod tests {
             for (index, bin) in level.bins.iter().enumerate() {
                 let first = (index * width) as f32;
                 let last = ((index + 1) * width).min(frames) as f32 - 1.0;
-                assert_eq!(bin[0], MinMax { min: first, max: last });
-                assert_eq!(bin[1], MinMax { min: -last, max: -first });
+                assert_eq!(
+                    bin[0],
+                    MinMax {
+                        min: first,
+                        max: last
+                    }
+                );
+                assert_eq!(
+                    bin[1],
+                    MinMax {
+                        min: -last,
+                        max: -first
+                    }
+                );
             }
         }
     }
@@ -130,7 +142,13 @@ mod tests {
         };
         let peaks = compute_peaks(&buffer);
         assert_eq!(peaks.levels.len(), 1);
-        assert_eq!(peaks.levels[0].bins[0][0], MinMax { min: -0.5, max: 0.5 });
+        assert_eq!(
+            peaks.levels[0].bins[0][0],
+            MinMax {
+                min: -0.5,
+                max: 0.5
+            }
+        );
         assert_eq!(peaks.levels[0].bins[0][1], MinMax::default());
     }
 
