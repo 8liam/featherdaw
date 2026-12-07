@@ -35,12 +35,16 @@ Additions that slices may rely on:
 Build and app:
 
 - Every version in `[workspace.dependencies]` is pinned with `=`.
+- `alloc-check` is `["studio-engine/alloc-check"]` in the app, not `[]`. `AllocDisabler` aborts only inside an `assert_no_alloc` scope, and only the engine can open one around the callback. `studio-engine` therefore has an optional `assert_no_alloc` dependency behind its own `alloc-check` feature. Slice A must wrap the cpal callback body under `#[cfg(feature = "alloc-check")]`. Until then the integration alloc check tests nothing.
 - Extra dev-dependencies: `tempfile` (engine, state), `hound` (state), `tracing-subscriber` (editors, panels).
 - The app also has a `Quit` action on `cmd-q`, a one-item app menu and `keymap/config.rs`.
 - `ChangeScope` has no layout variant, so `SetPanelLayout` reports `All`, as do the cascading removals.
 
 ## Open points for slices and integration
 
+- The frozen `app_state.rs` calls the store constructors, so slices must keep these signatures: `ProjectStore::new(cx)`, `WorkspaceState::new(&project, cx)`, `LibraryStore::new(cx)`, `EngineBridge::new(engine, &project, &workspace, cx)`, `SampleStore::new(&project, &engine, cx)`.
+- `cargo test --workspace` turns on gpui's `test-support` for every member. Never write `use gpui::*` in a test module or next to one: GPUI's `test` macro then shadows `#[test]`. Import names one by one.
+- Defaults for sample rate, buffer size and browser width live in `studio-core`'s `config.rs`.
 - `AppState::init` receives only an `EngineControl`, so `EngineBridge` does not learn the device sample rate. Slice A needs to add a setter, and integration calls it.
 - `EngineBridge` has no `Window`, so it cannot call `request_animation_frame` itself. Slice A needs a timer or a view that drives it.
 - `EngineBridge` is created before `SampleStore`. Reach the sample pool through `AppState::global(cx)` after init.
@@ -74,28 +78,43 @@ $ cargo clippy --workspace --all-targets -- -D warnings
     Checking studio-core v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/core)
     Checking studio-engine v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/engine)
     Checking studio-media v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/media)
-    Checking studio-library v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/library)
     Checking studio-project v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/project)
+    Checking studio-library v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/library)
     Checking studio-ui v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/ui)
     Checking studio-state v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/state)
     Checking studio-panels v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/panels)
     Checking studio-editors v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/editors)
     Checking openstudio v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/app)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.84s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.73s
+[exit 0]
+$ cargo clippy -p openstudio --features alloc-check -- -D warnings
+    Checking studio-engine v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/engine)
+    Checking studio-ui v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/ui)
+    Checking studio-state v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/state)
+    Checking studio-editors v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/editors)
+    Checking studio-panels v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/panels)
+    Checking openstudio v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/app)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.46s
+[exit 0]
+$ cargo clippy -p studio-engine --features alloc-check --all-targets -- -D warnings
+    Checking studio-utils v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/utils)
+    Checking studio-core v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/core)
+    Checking studio-engine v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/engine)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.28s
 [exit 0]
 $ cargo build --workspace --all-targets
    Compiling studio-utils v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/utils)
    Compiling studio-core v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/core)
    Compiling studio-engine v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/engine)
    Compiling studio-media v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/media)
-   Compiling studio-project v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/project)
    Compiling studio-library v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/library)
+   Compiling studio-project v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/project)
    Compiling studio-ui v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/ui)
    Compiling studio-state v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/state)
    Compiling studio-panels v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/panels)
    Compiling studio-editors v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/editors)
    Compiling openstudio v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/app)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.92s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.98s
 [exit 0]
 $ cargo test --workspace
     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.16s
@@ -108,13 +127,13 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running unittests src/lib.rs (/Volumes/predator/openstudio/target/scaffold/debug/build/studio-core/0f04848a7ee4795e/out/studio_core-0f04848a7ee4795e)
 
 running 18 tests
-test audio::sample_pool::tests::insert_get_remove ... ok
-test color::types::tests::rejects_malformed_text ... ok
-test project::tests::default_project_matches_the_template ... ok
-test edit::tests::removing_a_channel_removes_its_content ... ok
-test edit::tests::channel_count_is_limited ... ok
-test edit::tests::notes_and_clips_stay_sorted ... ok
 test edit::tests::labels_come_from_config_or_the_batch ... ok
+test color::types::tests::rejects_malformed_text ... ok
+test audio::sample_pool::tests::insert_get_remove ... ok
+test project::tests::default_project_matches_the_template ... ok
+test edit::tests::notes_and_clips_stay_sorted ... ok
+test edit::tests::channel_count_is_limited ... ok
+test edit::tests::removing_a_channel_removes_its_content ... ok
 test edit::tests::empty_lanes_are_dropped ... ok
 test color::types::tests::serializes_as_hex_string ... ok
 test edit::tests::failed_edits_leave_the_project_untouched ... ok
@@ -123,8 +142,8 @@ test time::tests::frames_per_tick_at_120_bpm ... ok
 test time::tests::grid_lengths ... ok
 test time::tests::snap_grids ... ok
 test time::tests::snap_rounding_modes ... ok
-test edit::tests::edits_survive_serialization ... ok
 test project::tests::ids_stay_unique_across_serialization ... ok
+test edit::tests::edits_survive_serialization ... ok
 test edit::tests::every_edit_is_undone_and_redone_exactly ... ok
 
 test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -197,9 +216,9 @@ test gain::tests::silence_is_floored ... ok
 test gain::tests::unity_is_zero_db ... ok
 test paths::tests::missing_base_is_an_error ... ok
 test paths::tests::override_wins ... ok
+test paths::tests::empty_override_falls_back_to_base ... ok
 test time_format::tests::counts_ticks_steps_and_bars ... ok
 test time_format::tests::start_of_song ... ok
-test paths::tests::empty_override_falls_back_to_base ... ok
 test time_format::tests::zero_divisors_do_not_panic ... ok
 test paths::tests::creates_the_directory ... ok
 
@@ -272,14 +291,14 @@ $ cargo build --workspace --examples
 $ ( cargo run -p openstudio & sleep 8; pgrep -x openstudio && pkill -x openstudio )
    Compiling studio-ui v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/ui)
    Compiling studio-state v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/state)
-   Compiling studio-panels v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/panels)
    Compiling studio-editors v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/editors)
+   Compiling studio-panels v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/panels)
    Compiling openstudio v0.1.0 (/Users/bossman/.t3/projects/openstudio/crates/app)
     Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.76s
      Running `/Volumes/predator/openstudio/target/scaffold/debug/openstudio`
-2026-12-07T14:15:27.010865Z  WARN gpui::text_system: failed to load font Font { family: "gpui-kit-font-that-is-not-installed", features: FontFeatures, fallbacks: None, weight: FontWeight(400.0), style: Normal }: no font found
-2026-12-07T14:15:27.012482Z  INFO gpui_macos::system_notifications: system notifications disabled: not running from an app bundle
-49456
+2026-12-07T14:22:02.570583Z  WARN gpui::text_system: failed to load font Font { family: "gpui-kit-font-that-is-not-installed", features: FontFeatures, fallbacks: None, weight: FontWeight(400.0), style: Normal }: no font found
+2026-12-07T14:22:02.572212Z  INFO gpui_macos::system_notifications: system notifications disabled: not running from an app bundle
+51668
 [exit 0]
 $ grep -rn "STUB(" crates | wc -l
      116
