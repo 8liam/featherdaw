@@ -1,19 +1,30 @@
-//! HintBar view.
+//! Hint bar view.
 
 use gpui::{
     App, Context, FocusHandle, Focusable, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, Styled as _, Window, div,
 };
+use studio_state::AppState;
 use studio_ui::theme;
 
-use super::config::{KEY_CONTEXT, LABEL};
+use super::config::KEY_CONTEXT;
 use super::types::HintBar;
 
 impl HintBar {
     /// Creates the view.
     pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let workspace = AppState::global(cx).workspace.clone();
+        cx.observe(&workspace, |this, workspace, cx| {
+            let hint = &workspace.read(cx).hint;
+            if this.hint != *hint {
+                this.hint = hint.clone();
+                cx.notify();
+            }
+        })
+        .detach();
         Self {
             focus_handle: cx.focus_handle(),
+            hint: workspace.read(cx).hint.clone(),
         }
     }
 }
@@ -26,15 +37,18 @@ impl Focusable for HintBar {
 
 impl Render for HintBar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // STUB(D): the real HintBar.
         let theme = theme(cx);
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
             .w_full()
             .h(theme.sizes.hint_bar_height)
+            .flex()
+            .items_center()
             .bg(theme.colors.panel_header)
             .text_color(theme.colors.text_muted)
-            .child(LABEL)
+            .text_xs()
+            .px_2()
+            .child(div().w_full().truncate().child(self.hint.clone()))
     }
 }

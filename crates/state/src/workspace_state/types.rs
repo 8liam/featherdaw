@@ -1,9 +1,10 @@
 //! Workspace state types.
 
-use gpui::SharedString;
+use gpui::{Entity, SharedString};
 use smallvec::SmallVec;
 use studio_core::{ChannelId, PatternId, PlayMode, Snap};
 
+use crate::project_store::ProjectStore;
 use crate::types::{EditTool, PanelVisibility};
 
 /// Selected channels, rarely more than a handful.
@@ -11,6 +12,9 @@ pub type ChannelSelection = SmallVec<[ChannelId; 8]>;
 
 /// UI selection and modes. Change fields through the setters so views redraw.
 pub struct WorkspaceState {
+    pub(crate) project: Entity<ProjectStore>,
+    /// Whether the transport plays a click.
+    pub metronome: bool,
     /// Pattern shown by the rack and piano roll.
     pub current_pattern: PatternId,
     /// Selected channels.

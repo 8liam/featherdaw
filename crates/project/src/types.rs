@@ -1,15 +1,20 @@
 //! Public project layer types.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use studio_core::{Project, SampleId};
+use studio_core::{DEFAULT_PANELS, Edit, EditLabel, PanelKind, Project, SampleId};
 
 use crate::config::{DEFAULT_BROWSER_WIDTH, DEFAULT_BUFFER_FRAMES, DEFAULT_SAMPLE_RATE};
 
 /// Undo and redo stacks.
 #[derive(Debug, Default)]
-pub struct History {}
+pub struct History {
+    pub(crate) undo: VecDeque<(EditLabel, Edit)>,
+    pub(crate) redo: VecDeque<(EditLabel, Edit)>,
+    pub(crate) last_was_undo: bool,
+}
 
 /// A project read from disk.
 #[derive(Debug, Clone, PartialEq)]
@@ -43,6 +48,7 @@ impl Default for AudioSettings {
 
 /// Settings kept between launches.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AppSettings {
     /// Audio preferences.
     pub audio: AudioSettings,
@@ -50,6 +56,8 @@ pub struct AppSettings {
     pub recent_files: Vec<PathBuf>,
     /// Browser width in pixels.
     pub browser_width: f32,
+    /// Panels to show when starting a new session.
+    pub panels: Vec<PanelKind>,
 }
 
 impl Default for AppSettings {
@@ -58,6 +66,11 @@ impl Default for AppSettings {
             audio: AudioSettings::default(),
             recent_files: Vec::new(),
             browser_width: DEFAULT_BROWSER_WIDTH,
+            panels: DEFAULT_PANELS
+                .iter()
+                .filter(|panel| panel.visible)
+                .map(|panel| panel.kind)
+                .collect(),
         }
     }
 }

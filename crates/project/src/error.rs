@@ -1,5 +1,7 @@
 //! Project layer errors.
 
+use std::{io, path::PathBuf};
+
 use studio_core::EditError;
 use studio_utils::paths::PathsError;
 
@@ -12,7 +14,37 @@ pub enum ProjectError {
     /// The config directory is unavailable.
     #[error(transparent)]
     Paths(#[from] PathsError),
-    /// The feature has not been built yet.
-    #[error("not implemented yet")]
-    NotImplemented,
+    /// The project or settings could not be read or written.
+    #[error("{path}: {source}")]
+    Io {
+        /// File involved in the operation.
+        path: PathBuf,
+        /// Underlying IO failure.
+        source: io::Error,
+    },
+    /// JSON could not be parsed or written.
+    #[error("{path}: {source}")]
+    Json {
+        /// File involved in the operation.
+        path: PathBuf,
+        /// Underlying JSON failure.
+        source: serde_json::Error,
+    },
+    /// The file requires a newer reader.
+    #[error("project format {found} is newer than the supported format {supported}")]
+    NewerFormat {
+        /// Version in the file.
+        found: u32,
+        /// Version supported by this app.
+        supported: u32,
+    },
+    /// No migration exists for this older version.
+    #[error("no migration from project format {0}")]
+    UnsupportedFormat(u32),
+    /// A newer operation or edit superseded this file operation.
+    #[error("project file operation was superseded")]
+    OperationSuperseded,
+    /// The project contains a value outside the model's supported range.
+    #[error("invalid project: {0}")]
+    InvalidProject(&'static str),
 }

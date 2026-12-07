@@ -1,16 +1,116 @@
 //! `settings.json` in the config directory.
 
+use std::collections::HashSet;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+
+use studio_utils::paths::config_dir;
+
+use crate::config::{RECENT_FILES_LIMIT, SETTINGS_FILE};
 use crate::error::ProjectError;
+use crate::io::save::write_json;
 use crate::types::AppSettings;
+
+impl AppSettings {
+    /// Moves a project to the front of the recent files list.
+    pub fn remember_project(&mut self, path: PathBuf) {
+        self.recent_files.insert(0, path);
+        self.normalize_recents();
+    }
+
+    fn normalize_recents(&mut self) {
+        let mut seen = HashSet::new();
+        self.recent_files.retain(|path| seen.insert(path.clone()));
+        self.recent_files.truncate(RECENT_FILES_LIMIT);
+    }
+}
 
 /// Reads settings. A missing file gives the defaults.
 pub fn load_settings() -> Result<AppSettings, ProjectError> {
-    // STUB(D): read <config_dir>/settings.json.
-    Ok(AppSettings::default())
+    read_from(&config_dir()?.join(SETTINGS_FILE))
 }
 
 /// Writes settings.
-pub fn save_settings(_settings: &AppSettings) -> Result<(), ProjectError> {
-    // STUB(D): atomic write.
-    Err(ProjectError::NotImplemented)
+pub fn save_settings(settings: &AppSettings) -> Result<(), ProjectError> {
+    save_to(&config_dir()?.join(SETTINGS_FILE), settings)
+}
+
+fn read_from(path: &Path) -> Result<AppSettings, ProjectError> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(AppSettings::default()),
+        Err(source) => {
+            return Err(ProjectError::Io {
+                path: path.to_path_buf(),
+                source,
+            });
+        }
+    };
+    let mut settings: AppSettings =
+        serde_json::from_slice(&bytes).map_err(|source| ProjectError::Json {
+            path: path.to_path_buf(),
+            source,
+        })?;
+    settings.normalize_recents();
+    Ok(settings)
+}
+
+fn save_to(path: &Path, settings: &AppSettings) -> Result<(), ProjectError> {
+    let mut settings = settings.clone();
+    settings.normalize_recents();
+    write_json(path, &settings)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use studio_core::PanelKind;
+
+    #[test]
+    fn defaults_and_settings_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        let mut settings = read_from(&path).unwrap();
+        assert_eq!(settings, AppSettings::default());
+        settings.audio.device_name = Some("Speakers".into());
+        settings.audio.buffer_frames = 128;
+        settings.audio.sample_rate = 44_100;
+        settings.browser_width = 320.0;
+        settings.panels.push(PanelKind::Mixer);
+        settings.remember_project("song.osp".into());
+        save_to(&path, &settings).unwrap();
+        assert_eq!(read_from(&path).unwrap(), settings);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn old_settings_without_visibility_use_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        fs::write(&path, br#"{"browser_width": 310}"#).unwrap();
+        let settings = read_from(&path).unwrap();
+        assert_eq!(settings.browser_width, 310.0);
+        assert_eq!(settings.panels, AppSettings::default().panels);
+    }
+
+    #[test]
+    fn recents_are_unique_bounded_and_most_recent_first() {
+        let mut settings = AppSettings::default();
+        for n in 0..15 {
+            settings.remember_project(format!("{n}.osp").into());
+        }
+        settings.remember_project("8.osp".into());
+        assert_eq!(settings.recent_files.len(), RECENT_FILES_LIMIT);
+        assert_eq!(settings.recent_files[0], Path::new("8.osp"));
+        assert_eq!(settings.recent_files[1], Path::new("14.osp"));
+        assert_eq!(
+            settings
+                .recent_files
+                .iter()
+                .filter(|path| *path == Path::new("8.osp"))
+                .count(),
+            1
+        );
+    }
 }

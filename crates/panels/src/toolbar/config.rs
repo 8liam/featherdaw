@@ -1,6 +1,49 @@
-//! Constants.
+//! Toolbar labels and layout constants.
 
-/// Name shown by the placeholder.
-pub(crate) const LABEL: &str = "Toolbar";
-/// Key context of the view.
+use std::time::Duration;
+
+use gpui::component::IconName;
+use studio_core::{PanelKind, Snap};
+
 pub(crate) const KEY_CONTEXT: &str = "Toolbar";
+pub(crate) const HINT_WIDTH: f32 = 120.0;
+pub(crate) const PATTERN_WIDTH: f32 = 130.0;
+pub(crate) const SNAP_WIDTH: f32 = 108.0;
+pub(crate) const MENU_HEIGHT: f32 = 320.0;
+pub(crate) const POSITION_CHARS: usize = 9;
+pub(crate) const POSITION_WIDTH: f32 = 110.0;
+pub(crate) const POSITION_HEIGHT: f32 = 26.0;
+pub(crate) const CPU_REFRESH: Duration = Duration::from_millis(250);
+pub(crate) const CPU_WIDTH: f32 = 52.0;
+pub(crate) const CPU_HEIGHT: f32 = 28.0;
+pub(crate) const TEMPO_PRECISION: i64 = 1_000;
+pub(crate) const NO_PATTERN: &str = "No pattern";
+pub(crate) const SNAP_OPTIONS: [(Snap, &str); 7] = [
+    (Snap::None, "None"),
+    (Snap::Line, "Line"),
+    (Snap::QuarterStep, "1/4 step"),
+    (Snap::HalfStep, "1/2 step"),
+    (Snap::Step, "Step"),
+    (Snap::Beat, "Beat"),
+    (Snap::Bar, "Bar"),
+];
+
+pub(crate) const PLAYLIST_SHORTCUT: (PanelKind, &str, IconName) = (
+    PanelKind::Playlist,
+    "Playlist (F5)",
+    IconName::GalleryVerticalEnd,
+);
+pub(crate) const PIANO_ROLL_SHORTCUT: (PanelKind, &str, IconName) = (
+    PanelKind::PianoRoll,
+    "Piano roll (F7)",
+    IconName::PanelRight,
+);
+pub(crate) const CHANNEL_RACK_SHORTCUT: (PanelKind, &str, IconName) = (
+    PanelKind::ChannelRack,
+    "Channel rack (F6)",
+    IconName::LayoutDashboard,
+);
+pub(crate) const MIXER_SHORTCUT: (PanelKind, &str, IconName) =
+    (PanelKind::Mixer, "Mixer (F9)", IconName::Settings2);
+pub(crate) const BROWSER_SHORTCUT: (PanelKind, &str, IconName) =
+    (PanelKind::Browser, "Browser (Opt+F8)", IconName::FolderOpen);

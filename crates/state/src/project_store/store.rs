@@ -1,15 +1,18 @@
 //! Applying edits and file operations.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use gpui::{Context, EventEmitter, Task};
+use gpui::{Context, EventEmitter};
 use studio_core::{
     ChannelId, ClipId, Edit, EditLabel, NoteId, PatternId, PlaylistTrackId, Project, SampleId,
 };
 use studio_project::{History, ProjectError};
 
+use super::config::{REDO_HINT, UNDO_HINT};
 use super::types::ProjectStore;
+
+mod files;
 use crate::error::StateError;
 use crate::types::{ChangeScope, ProjectEvent};
 
@@ -26,6 +29,7 @@ impl ProjectStore {
             .map_or(0, |elapsed| elapsed.as_secs());
         Self {
             project,
+            files: Default::default(),
             history: History::default(),
             dirty: false,
             path: None,
@@ -43,25 +47,28 @@ impl ProjectStore {
         let scope = change_scope(&edit);
         let inverse = studio_core::apply(&mut self.project, edit)?;
         self.history.record(label, inverse);
-        self.dirty = true;
-        cx.emit(ProjectEvent::Changed(scope));
-        cx.notify();
+        self.changed(scope, cx);
         Ok(())
     }
 
     /// Undoes one step.
     pub fn undo(&mut self, cx: &mut Context<Self>) {
-        self.step_history(History::undo, cx);
+        self.step_history(History::undo, UNDO_HINT, cx);
     }
 
     /// Redoes one step.
     pub fn redo(&mut self, cx: &mut Context<Self>) {
-        self.step_history(History::redo, cx);
+        self.step_history(History::redo, REDO_HINT, cx);
     }
 
     /// FL's Cmd+Z toggle.
     pub fn undo_toggle(&mut self, cx: &mut Context<Self>) {
-        self.step_history(History::undo_toggle, cx);
+        let hint = if self.history.toggle_will_redo() {
+            REDO_HINT
+        } else {
+            UNDO_HINT
+        };
+        self.step_history(History::undo_toggle, hint, cx);
     }
 
     /// Whether there are unsaved changes.
@@ -74,25 +81,13 @@ impl ProjectStore {
         self.path.as_deref()
     }
 
-    /// Saves to `path`, or to the current file when `None`.
-    pub fn save(
-        &mut self,
-        _path: Option<PathBuf>,
-        _cx: &mut Context<Self>,
-    ) -> Task<Result<(), StateError>> {
-        // STUB(D): save on the background executor and emit Saved.
-        Task::ready(Err(StateError::NotImplemented))
+    /// Number of edits available to undo.
+    pub fn history_len(&self) -> usize {
+        self.history.undo_len()
     }
 
-    /// Replaces the project with the one at `path`.
-    pub fn open(
-        &mut self,
-        _path: PathBuf,
-        _cx: &mut Context<Self>,
-    ) -> Task<Result<(), StateError>> {
-        // STUB(D): load on the background executor and emit Loaded.
-        Task::ready(Err(StateError::NotImplemented))
-    }
+    /// Maximum supported mixer fader gain.
+    pub const MIXER_VOLUME_MAX: f32 = studio_project::config::MIXER_VOLUME_MAX;
 
     /// A new id for any project item. Use it before building an `Add` edit.
     pub fn allocate_id(&mut self) -> u64 {
@@ -129,13 +124,18 @@ impl ProjectStore {
         self.project.allocate_sample_id()
     }
 
-    fn step_history(&mut self, step: HistoryStep, cx: &mut Context<Self>) {
+    fn changed(&mut self, scope: ChangeScope, cx: &mut Context<Self>) {
+        self.files.revision += 1;
+        self.dirty = true;
+        cx.emit(ProjectEvent::Changed(scope));
+        cx.notify();
+    }
+
+    fn step_history(&mut self, step: HistoryStep, hint: &str, cx: &mut Context<Self>) {
         match step(&mut self.history, &mut self.project) {
-            Ok(Some(_label)) => {
-                // STUB(D): show the label in the hint bar.
-                self.dirty = true;
-                cx.emit(ProjectEvent::Changed(ChangeScope::All));
-                cx.notify();
+            Ok(Some(label)) => {
+                files::set_hint(format!("{hint} {}", label.0), cx);
+                self.changed(ChangeScope::All, cx);
             }
             Ok(None) => {}
             Err(error) => tracing::warn!(%error, "history step failed"),
