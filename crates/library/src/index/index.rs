@@ -1,15 +1,118 @@
 //! Building and reading the index.
 
-use crate::types::{EntryId, LibraryEntry, LibraryIndex, ScanBatch};
+use std::cmp::Ordering;
+use std::sync::Arc;
+
+use crate::types::{EntryId, EntryKind, LibraryEntry, LibraryFolderId, LibraryIndex, ScanBatch};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Child {
+    pub(crate) id: EntryId,
+    folder: bool,
+    name: Arc<str>,
+}
+
+impl Ord for Child {
+    fn cmp(&self, other: &Self) -> Ordering {
+        other
+            .folder
+            .cmp(&self.folder)
+            .then_with(|| natural_cmp(self.name.as_bytes(), other.name.as_bytes()))
+            .then_with(|| self.id.cmp(&other.id))
+    }
+}
+
+impl PartialOrd for Child {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+fn natural_cmp(mut left: &[u8], mut right: &[u8]) -> Ordering {
+    while let (Some(&a), Some(&b)) = (left.first(), right.first()) {
+        if a.is_ascii_digit() && b.is_ascii_digit() {
+            let a_end = left
+                .iter()
+                .take_while(|digit| digit.is_ascii_digit())
+                .count();
+            let b_end = right
+                .iter()
+                .take_while(|digit| digit.is_ascii_digit())
+                .count();
+            let a_run = &left[..a_end];
+            let b_run = &right[..b_end];
+            let a_digits = &a_run[a_run.iter().take_while(|&&byte| byte == b'0').count()..];
+            let b_digits = &b_run[b_run.iter().take_while(|&&byte| byte == b'0').count()..];
+            let order = a_digits
+                .len()
+                .cmp(&b_digits.len())
+                .then_with(|| a_digits.cmp(b_digits))
+                .then_with(|| a_end.cmp(&b_end));
+            if order != Ordering::Equal {
+                return order;
+            }
+            left = &left[a_end..];
+            right = &right[b_end..];
+        } else {
+            let order = a.cmp(&b);
+            if order != Ordering::Equal {
+                return order;
+            }
+            left = &left[1..];
+            right = &right[1..];
+        }
+    }
+    left.len().cmp(&right.len())
+}
 
 impl LibraryIndex {
-    /// Merges a scan batch.
-    pub fn apply_batch(&mut self, _batch: ScanBatch) {
-        // STUB(C): insert entries and keep children sorted.
+    /// Merges one parent-first batch. Scan-local ids are translated to arena ids.
+    pub fn apply_batch(&mut self, batch: ScanBatch) {
+        let ids = self.scan_ids.entry(batch.folder).or_default();
+        for mut entry in batch.entries {
+            if ids.contains_key(&entry.id) {
+                continue;
+            }
+            let parent = match entry.parent {
+                Some(local) => match ids.get(&local) {
+                    Some(&parent) => Some(parent),
+                    None => continue,
+                },
+                None => None,
+            };
+            let Ok(index) = u32::try_from(self.entries.len()) else {
+                break;
+            };
+            let id = EntryId(index);
+            ids.insert(entry.id, id);
+            entry.id = id;
+            entry.parent = parent;
+            let folder = entry.kind == EntryKind::Folder;
+            let name: Arc<str> = entry.name.to_lowercase().into();
+            if let Some(parent) = parent {
+                self.children.entry(parent).or_default().insert(Child {
+                    id,
+                    folder,
+                    name: name.clone(),
+                });
+            } else {
+                self.roots.push(id);
+                self.root_folders.insert(id, batch.folder);
+            }
+            if !folder {
+                self.audio_names.push((id, name));
+            }
+            self.entries.push(entry);
+        }
     }
 
     /// An entry by id.
     pub fn entry(&self, id: EntryId) -> Option<&LibraryEntry> {
-        self.entries.iter().find(|entry| entry.id == id)
+        self.entries.get(id.0 as usize)
+    }
+
+    /// The configuration id for a root row.
+    pub fn root_folder(&self, id: EntryId) -> Option<LibraryFolderId> {
+        self.root_folders.get(&id).copied()
     }
 }

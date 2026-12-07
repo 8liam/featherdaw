@@ -1,19 +1,108 @@
-//! ChannelRack view.
+//! Channel rack view.
 
+use gpui::component::button::Button;
 use gpui::{
     App, Context, FocusHandle, Focusable, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, Styled as _, Window, div,
+    Render, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
 };
-use studio_ui::theme;
+use studio_core::config::DEFAULT_PATTERN_STEPS;
+use studio_core::{Edit, PatternField, PatternLength};
+use studio_state::{AppState, ChangeScope, DraggedSample, ProjectEvent};
+use studio_ui::{Lcd, theme};
 
-use super::config::{KEY_CONTEXT, LABEL};
-use super::types::ChannelRack;
+use super::actions::RackCommand;
+use super::channel_row::assign_sample;
+use super::config::*;
+use super::step_grid::pattern_steps;
+use super::types::{ChannelRack, apply};
+
+#[path = "channel_edits.rs"]
+mod channel_edits;
+#[path = "step_edits.rs"]
+mod step_edits;
 
 impl ChannelRack {
     /// Creates the view.
     pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let app = AppState::global(cx);
+        let project = app.project.clone();
+        let workspace = app.workspace.clone();
+        let state = workspace.read(cx);
+        let selection = (state.current_pattern, state.selected_channels.clone());
+        let subscriptions = vec![
+            cx.subscribe(&project, |this, _, event, cx| {
+                match event {
+                    ProjectEvent::Loaded => {
+                        this.gesture = None;
+                        this.rename = None;
+                        this.solo = None;
+                    }
+                    ProjectEvent::Changed(ChangeScope::Pattern(id)) if *id == this.selection.0 => {}
+                    ProjectEvent::Changed(
+                        ChangeScope::Channels | ChangeScope::Patterns | ChangeScope::All,
+                    ) => {}
+                    _ => return,
+                }
+                this.grid_revision = this.grid_revision.wrapping_add(1);
+                cx.notify();
+            }),
+            cx.observe(&workspace, |this, state, cx| {
+                let state = state.read(cx);
+                let changed = this.selection.0 != state.current_pattern;
+                if changed || this.selection.1 != state.selected_channels {
+                    if changed {
+                        this.gesture = None;
+                        this.grid_revision = this.grid_revision.wrapping_add(1);
+                    }
+                    this.selection = (state.current_pattern, state.selected_channels.clone());
+                    cx.notify();
+                }
+            }),
+        ];
         Self {
             focus_handle: cx.focus_handle(),
+            selection,
+            gesture: None,
+            rename: None,
+            views: Default::default(),
+            grid_revision: 0,
+            clipboard: Vec::new(),
+            solo: None,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    fn command(&mut self, command: &RackCommand, _window: &mut Window, cx: &mut Context<Self>) {
+        match *command {
+            RackCommand::Mute(index) => self.mute_index(index, cx),
+            RackCommand::Solo(index) => self.solo_index(index, cx),
+            RackCommand::Select(delta) => self.select_adjacent(delta, cx),
+            RackCommand::Move(delta) => self.move_channels(delta, cx),
+            RackCommand::Clone => self.clone_channels(cx),
+            RackCommand::Delete => self.delete_channels(cx),
+            RackCommand::Route => self.route_channels(cx),
+            RackCommand::Copy => self.copy_steps(false, cx),
+            RackCommand::Cut => self.copy_steps(true, cx),
+            RackCommand::Paste => self.paste_steps(cx),
+            RackCommand::Shift(delta) => self.shift_steps(delta, cx),
+        }
+    }
+
+    fn change_length(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let project = AppState::global(cx).project.read(cx).project();
+        let Some(pattern) = project.pattern(self.selection.0) else {
+            return;
+        };
+        let current = pattern_steps(pattern, project.time_signature);
+        let new = current.saturating_add_signed(delta).max(1);
+        if new != current {
+            apply(
+                Edit::SetPattern {
+                    id: pattern.id,
+                    field: PatternField::Length(PatternLength::Steps(new)),
+                },
+                cx,
+            );
         }
     }
 }
@@ -26,14 +115,104 @@ impl Focusable for ChannelRack {
 
 impl Render for ChannelRack {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // STUB(C): the real ChannelRack.
-        let theme = theme(cx);
+        let palette = *theme(cx);
+        let colors = palette.colors;
+        let app = AppState::global(cx);
+        let project = app.project.read(cx).project();
+        let pattern = project.pattern(self.selection.0);
+        let steps = pattern.map_or(DEFAULT_PATTERN_STEPS, |pattern| {
+            pattern_steps(pattern, project.time_signature)
+        });
+        let channels = project.channels.clone();
+        let engine = app.engine.clone();
+        self.views
+            .retain(|id, _| channels.iter().any(|channel| channel.id == *id));
+        let rows = channels
+            .into_iter()
+            .enumerate()
+            .map(|(index, channel)| self.render_channel(channel, index, steps, &engine, cx))
+            .collect::<Vec<_>>();
+        let length_drag = cx.weak_entity();
+        let length_step = cx.weak_entity();
+        let footer = div()
+            .flex()
+            .items_center()
+            .gap(px(PADDING))
+            .p(px(PADDING))
+            .bg(colors.panel_header)
+            .child(Button::new("add-sampler").label(ADD).on_click(cx.listener(
+                |this, _, window, cx| {
+                    window.focus(&this.focus_handle, cx);
+                    this.add_channel(cx);
+                },
+            )))
+            .child(div().text_xs().text_color(colors.text_muted).child(STEPS))
+            .child(
+                Lcd::new("pattern-steps", steps.to_string().into())
+                    .min_chars(3)
+                    .on_drag(move |delta, _, cx| {
+                        let _ = length_drag.update(cx, |this, cx| this.change_length(delta, cx));
+                    })
+                    .on_step(move |delta, _, cx| {
+                        let _ = length_step.update(cx, |this, cx| this.change_length(delta, cx));
+                    }),
+            );
+        let mouse_rack = cx.weak_entity();
+
         div()
+            .id("channel-rack")
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
+            .on_action(cx.listener(Self::command))
+            .on_drop(cx.listener(|this, sample: &DraggedSample, window, cx| {
+                window.focus(&this.focus_handle, cx);
+                assign_sample(None, sample.path.clone(), sample.name.clone(), cx);
+                cx.stop_propagation();
+            }))
+            .on_scroll(cx.listener(move |this, event: &gpui::ScrollEvent, _, cx| {
+                if event.modifiers.shift {
+                    let offset = event.delta.pixel_delta(palette.sizes.channel_row_height);
+                    let delta = if offset.y == px(0.0) {
+                        offset.x
+                    } else {
+                        offset.y
+                    };
+                    if delta != px(0.0) {
+                        this.select_adjacent(if delta > px(0.0) { -1 } else { 1 }, cx);
+                        cx.stop_propagation();
+                    }
+                }
+            }))
             .size_full()
-            .bg(theme.colors.panel)
-            .text_color(theme.colors.text_muted)
-            .child(LABEL)
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .bg(colors.panel)
+            .text_color(colors.text)
+            .child(
+                div()
+                    .id("rack-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .overflow_scroll()
+                    .child(div().flex().flex_col().min_w_full().children(rows)),
+            )
+            .child(footer)
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |_, (), window, _| {
+                        Self::track_step_release(&mouse_rack, window);
+                    },
+                )
+                .absolute()
+                .size_0(),
+            )
     }
 }
+
+#[cfg(all(test, debug_assertions))]
+#[path = "tests.rs"]
+mod tests;
