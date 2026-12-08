@@ -166,12 +166,13 @@ fn space_plays_and_stops_and_l_switches_to_song_mode(cx: &mut TestAppContext) {
     assert_eq!(app.sent(&EngineCommand::Play), 1);
     app.keys("space");
     assert_eq!(app.sent(&EngineCommand::Stop), 1);
-    app.keys("cmd-space");
-    app.keys("cmd-space");
+    app.keys("secondary-space");
+    app.keys("secondary-space");
     assert_eq!(app.sent(&EngineCommand::Pause), 1);
     app.keys("l");
     assert_eq!(app.sent(&EngineCommand::SetPlayMode(PlayMode::Song)), 1);
-    app.keys("cmd-m cmd-h");
+    app.keys("secondary-m");
+    app.keys(keymap::PANIC);
     assert_eq!(app.sent(&EngineCommand::SetMetronome(true)), 1);
     assert_eq!(app.sent(&EngineCommand::Panic), 1);
 }
@@ -198,7 +199,7 @@ fn window_keys_open_focus_cycle_and_close_panels(cx: &mut TestAppContext) {
     assert!(!app.visible(PanelKind::ChannelRack) && !app.visible(PanelKind::Browser));
     app.keys("enter");
     assert!(app.visible(PanelKind::ChannelRack) && app.visible(PanelKind::Browser));
-    app.keys("alt-f8");
+    app.keys(studio_ui::bindings::BROWSER_KEY);
     assert!(!app.visible(PanelKind::Browser));
     // F5 brings the focus back to the playlist before it hides it.
     app.keys("tab");
@@ -218,7 +219,7 @@ fn typing_in_the_browser_search_triggers_no_shortcuts(cx: &mut TestAppContext) {
         let focus = workspace.read(cx).browser.focus_handle(cx);
         window.focus(&focus, cx);
     });
-    app.keys("cmd-f");
+    app.keys("secondary-f");
     let in_input = app.cx.update(|window, _| {
         window
             .context_stack()
@@ -254,7 +255,7 @@ fn typing_in_the_browser_search_triggers_no_shortcuts(cx: &mut TestAppContext) {
 #[gpui::test]
 fn typing_keyboard_plays_the_selected_channel_instead_of_shortcuts(cx: &mut TestAppContext) {
     let mut app = launch(cx);
-    app.keys("cmd-t");
+    app.keys("secondary-t");
     app.cx.simulate_keystrokes("z");
     app.cx.simulate_keystrokes("l");
     app.settle();
@@ -281,7 +282,7 @@ fn typing_keyboard_plays_the_selected_channel_instead_of_shortcuts(cx: &mut Test
         }),
         1
     );
-    app.keys("x cmd-t");
+    app.keys("x secondary-t");
     assert_eq!(
         app.sent(&EngineCommand::NoteOff {
             channel: 0,
@@ -304,15 +305,15 @@ fn undo_toggles_steps_and_redoes(cx: &mut TestAppContext) {
                 .len()
         })
     };
-    app.keys("cmd-shift-c cmd-shift-c");
+    app.keys("secondary-shift-c secondary-shift-c");
     assert_eq!(patterns(&mut app), 3);
-    app.keys("cmd-z");
+    app.keys("secondary-z");
     assert_eq!(patterns(&mut app), 2);
-    app.keys("cmd-z");
+    app.keys("secondary-z");
     assert_eq!(patterns(&mut app), 3, "FL toggle redoes the last edit");
-    app.keys("cmd-alt-z cmd-alt-z");
+    app.keys("secondary-alt-z secondary-alt-z");
     assert_eq!(patterns(&mut app), 1);
-    app.keys("cmd-shift-z");
+    app.keys("secondary-shift-z");
     assert_eq!(patterns(&mut app), 2);
 }
 
@@ -334,7 +335,7 @@ fn pattern_keys_move_between_patterns_and_find_empty_ones(cx: &mut TestAppContex
     assert_eq!(snap(&mut app), Snap::None);
     app.keys("backspace");
     assert_eq!(snap(&mut app), Snap::Line);
-    app.keys("cmd-f4");
+    app.keys("secondary-f4");
     assert_eq!(current(&mut app), Some(1));
     app.keys("-");
     assert_eq!(current(&mut app), Some(0));
@@ -343,7 +344,7 @@ fn pattern_keys_move_between_patterns_and_find_empty_ones(cx: &mut TestAppContex
     // Rename through the dialog.
     app.keys("f2");
     assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
-    app.keys("cmd-a b e a t enter");
+    app.keys("secondary-a b e a t enter");
     let name = app.cx.update(|_, cx| {
         let state = AppState::global(cx);
         let id = state.workspace.read(cx).current_pattern;
@@ -392,7 +393,7 @@ fn dragging_a_panel_is_one_undo_step_and_undo_moves_it_back(cx: &mut TestAppCont
             .clone()
     });
     assert!(saved.panels.contains(&moved));
-    app.keys("cmd-alt-z");
+    app.keys("secondary-alt-z");
     assert_eq!(app.geometry(PanelKind::ChannelRack), start);
 }
 
@@ -415,19 +416,19 @@ fn save_and_open_restore_panels_and_unsaved_changes_ask_first(cx: &mut TestAppCo
             .update(|_, cx| AppState::global(cx).project.read(cx).is_dirty())
     );
 
-    app.keys("f9 f7 cmd-shift-c");
+    app.keys("f9 f7 secondary-shift-c");
     assert!(!app.visible(PanelKind::Mixer));
     // Dirty: opening asks, and Cancel keeps the project.
-    app.keys("cmd-o");
+    app.keys("secondary-o");
     assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
     app.keys("escape");
     assert!(!app.cx.update(|window, cx| window.has_active_dialog(cx)));
     // Quitting asks too.
-    app.keys("cmd-q");
+    app.keys("secondary-q");
     assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
     app.keys("escape");
     // Return takes the default answer, Save, and then asks for the file.
-    app.keys("cmd-o");
+    app.keys("secondary-o");
     app.keys("enter");
     assert!(
         !app.cx
@@ -459,7 +460,7 @@ fn save_and_open_restore_panels_and_unsaved_changes_ask_first(cx: &mut TestAppCo
     // Return saved the clone before the file dialog opened.
     assert_eq!(patterns, 2);
     // Cmd+N writes a numbered copy and continues in it.
-    app.keys("cmd-n");
+    app.keys("secondary-n");
     assert!(dir.path().join("demo_2.osp").is_file());
 }
 

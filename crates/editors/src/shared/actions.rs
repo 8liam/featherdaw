@@ -29,7 +29,7 @@ pub(crate) enum Command {
 }
 
 macro_rules! define_actions {
-    ($namespace:ident; $($action:ident => $key:literal $(| $alias:literal)? $(+ $typing:literal)? => $command:expr),+ $(,)?) => {
+    ($namespace:ident; $($action:ident => $key:tt $(| $alias:literal)? $(+ $typing:literal)? => $command:expr),+ $(,)?) => {
         use gpui::{Context, Div, InteractiveElement as _, KeyBinding};
         use studio_state::EditTool;
         use crate::shared::{actions::Command, types::Editor};
@@ -60,13 +60,15 @@ macro_rules! define_actions {
                 })))+
         }
     };
-    (@binding $bindings:ident, $action:ident, $key:literal, $normal:ident, $letter:ident, $typing:ident, $modified:literal) => {
-        $bindings.push(KeyBinding::new($key, $action, Some($letter)));
+    (@binding $bindings:ident, $action:ident, $key:tt, $normal:ident, $letter:ident, $typing:ident, $modified:literal) => {
+        $bindings.push(KeyBinding::new(define_actions!(@key $key), $action, Some($letter)));
         $bindings.push(KeyBinding::new($modified, $action, Some($typing)));
     };
-    (@binding $bindings:ident, $action:ident, $key:literal, $normal:ident, $letter:ident, $typing:ident) => {
-        $bindings.push(KeyBinding::new($key, $action, Some($normal)));
+    (@binding $bindings:ident, $action:ident, $key:tt, $normal:ident, $letter:ident, $typing:ident) => {
+        $bindings.push(KeyBinding::new(define_actions!(@key $key), $action, Some($normal)));
     };
+    (@key [$key:literal]) => { studio_ui::primary_shortcut!($key) };
+    (@key $key:literal) => { $key };
 }
 
 pub(crate) use define_actions;

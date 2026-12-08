@@ -1,40 +1,50 @@
 //! Keystrokes and context predicates.
 
-/// Bindings with Cmd work everywhere in the workspace.
+/// Bindings with the primary modifier work everywhere in the workspace.
 pub(crate) const WORKSPACE: &str = "Workspace";
-/// Workspace bindings without Cmd must not fire while typing in an input.
+/// Workspace bindings without the primary modifier must not fire while typing in an input.
 pub(crate) const WORKSPACE_NOT_INPUT: &str = "Workspace && !Input";
 /// Quits the app.
-pub(crate) const QUIT: &str = "cmd-q";
+pub(crate) const QUIT: &str = studio_ui::primary_shortcut!("q");
 
 /// Start or stop playback.
 pub(crate) const TOGGLE_PLAY: &str = "space";
 /// Start or pause playback.
-pub(crate) const PLAY_PAUSE: &str = "cmd-space";
+pub(crate) const PLAY_PAUSE: &str = studio_ui::primary_shortcut!("space");
 /// Pattern or song mode.
 pub(crate) const SONG_MODE: &str = "l";
 /// Metronome.
-pub(crate) const METRONOME: &str = "cmd-m";
+pub(crate) const METRONOME: &str = studio_ui::primary_shortcut!("m");
 /// Stop all sound.
-pub(crate) const PANIC: &str = "cmd-h";
+#[cfg(target_os = "macos")]
+pub(crate) const PANIC: &str = studio_ui::primary_shortcut!("h");
+/// Ctrl+H is the text input's Replace shortcut.
+#[cfg(not(target_os = "macos"))]
+pub(crate) const PANIC: &str = studio_ui::primary_shortcut!("shift-h");
+
+#[cfg(target_os = "macos")]
+pub(crate) const PANIC_LABEL: &str = "Cmd+H";
+#[cfg(not(target_os = "macos"))]
+pub(crate) const PANIC_LABEL: &str = "Ctrl+Shift+H";
+
 /// Typing keyboard to piano.
-pub(crate) const TYPING_PIANO: &str = "cmd-t";
+pub(crate) const TYPING_PIANO: &str = studio_ui::primary_shortcut!("t");
 /// FL's undo and redo toggle.
-pub(crate) const UNDO: &str = "cmd-z";
+pub(crate) const UNDO: &str = studio_ui::primary_shortcut!("z");
 /// Undo step by step.
-pub(crate) const UNDO_STEP: &str = "cmd-alt-z";
+pub(crate) const UNDO_STEP: &str = studio_ui::primary_shortcut!("alt-z");
 /// Redo.
-pub(crate) const REDO: &str = "cmd-shift-z";
+pub(crate) const REDO: &str = studio_ui::primary_shortcut!("shift-z");
 /// Open a project.
-pub(crate) const OPEN: &str = "cmd-o";
+pub(crate) const OPEN: &str = studio_ui::primary_shortcut!("o");
 /// Save.
-pub(crate) const SAVE: &str = "cmd-s";
+pub(crate) const SAVE: &str = studio_ui::primary_shortcut!("s");
 /// Save as.
-pub(crate) const SAVE_AS: &str = "cmd-shift-s";
+pub(crate) const SAVE_AS: &str = studio_ui::primary_shortcut!("shift-s");
 /// Save a numbered copy.
-pub(crate) const SAVE_NEW_VERSION: &str = "cmd-n";
+pub(crate) const SAVE_NEW_VERSION: &str = studio_ui::primary_shortcut!("n");
 /// Export the song.
-pub(crate) const EXPORT: &str = "cmd-r";
+pub(crate) const EXPORT: &str = studio_ui::primary_shortcut!("r");
 /// Recent files, first to ninth.
 pub(crate) const OPEN_RECENT: [&str; 9] = [
     "alt-1", "alt-2", "alt-3", "alt-4", "alt-5", "alt-6", "alt-7", "alt-8", "alt-9",
@@ -46,9 +56,9 @@ pub(crate) const NEXT_PATTERN: &str = "=";
 /// Previous pattern.
 pub(crate) const PREV_PATTERN: &str = "-";
 /// Next empty pattern.
-pub(crate) const NEXT_EMPTY_PATTERN: &str = "cmd-f4";
+pub(crate) const NEXT_EMPTY_PATTERN: &str = studio_ui::primary_shortcut!("f4");
 /// Clone pattern.
-pub(crate) const CLONE_PATTERN: &str = "cmd-shift-c";
+pub(crate) const CLONE_PATTERN: &str = studio_ui::primary_shortcut!("shift-c");
 /// Rename pattern.
 pub(crate) const RENAME_PATTERN: &str = "f2";
 /// Playlist.
@@ -60,7 +70,7 @@ pub(crate) const PIANO_ROLL: &str = "f7";
 /// Mixer.
 pub(crate) const MIXER: &str = "f9";
 /// Browser.
-pub(crate) const BROWSER: &str = "alt-f8";
+pub(crate) use studio_ui::bindings::BROWSER_KEY as BROWSER;
 /// Maximize or restore the playlist.
 pub(crate) const MAXIMIZE: &str = "enter";
 /// Close the focused panel.

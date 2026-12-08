@@ -1,5 +1,10 @@
 //! Dialog strings and sizes.
 
+use studio_ui::bindings::BROWSER_KEY_LABEL;
+
+use super::types::Section;
+use crate::keymap::PANIC_LABEL;
+
 pub(super) const UNSAVED_TITLE: &str = "Save changes?";
 pub(super) const UNSAVED_BODY: &str = "This project has unsaved changes.";
 pub(super) const SAVE: &str = "Save";
@@ -11,14 +16,35 @@ pub(super) const HELP_TITLE: &str = "Keyboard shortcuts";
 pub(super) const HELP_WIDTH: f32 = 720.0;
 pub(super) const HELP_HEIGHT: f32 = 480.0;
 pub(super) const HELP_KEY_WIDTH: f32 = 180.0;
+#[cfg(target_os = "macos")]
 pub(super) const HELP_NOTES: [&str; 3] = [
     "On Mac laptops F-keys need fn, unless System Settings uses them as standard function keys.",
     "Home is fn+left, PgUp and PgDown are fn+up and fn+down, Delete is fn+delete.",
     "Spotlight takes Cmd+Space first unless its shortcut is changed.",
 ];
 
-/// Section title, then keys and what they do.
-pub(super) type Section = (&'static str, &'static [(&'static str, &'static str)]);
+#[cfg(not(target_os = "macos"))]
+pub(super) const HELP_NOTES: [&str; 0] = [];
+
+#[cfg(target_os = "macos")]
+const SNAP_KEY: &str = "Delete";
+#[cfg(not(target_os = "macos"))]
+const SNAP_KEY: &str = "Backspace";
+
+#[cfg(target_os = "macos")]
+const CLONE_DELETE_KEYS: &str = "Opt+C / Opt+fn+Delete";
+#[cfg(not(target_os = "macos"))]
+const CLONE_DELETE_KEYS: &str = "Alt+C / Alt+Delete";
+
+#[cfg(target_os = "macos")]
+const DELETE_KEY: &str = "fn+Delete";
+#[cfg(not(target_os = "macos"))]
+const DELETE_KEY: &str = "Delete";
+
+#[cfg(target_os = "macos")]
+const HOME_ZOOM_KEYS: &str = "fn+Left / fn+Up, Down";
+#[cfg(not(target_os = "macos"))]
+const HOME_ZOOM_KEYS: &str = "Home / PgUp, PgDown";
 
 pub(super) const SECTIONS: [Section; 6] = [
     (
@@ -28,7 +54,7 @@ pub(super) const SECTIONS: [Section; 6] = [
             ("Cmd+Space", "Play or pause"),
             ("L", "Pattern or song mode"),
             ("Cmd+M", "Metronome"),
-            ("Cmd+H", "Stop all sound"),
+            (PANIC_LABEL, "Stop all sound"),
             ("Cmd+T", "Typing keyboard to piano"),
             ("Cmd+Z", "Undo or redo the last edit"),
             ("Cmd+Opt+Z / Cmd+Shift+Z", "Step back / redo"),
@@ -39,7 +65,7 @@ pub(super) const SECTIONS: [Section; 6] = [
             ("= / -", "Next / previous pattern"),
             ("Cmd+F4", "Next empty pattern"),
             ("Shift+Cmd+C / F2", "Clone / rename pattern"),
-            ("Delete", "Snap on or off"),
+            (SNAP_KEY, "Snap on or off"),
         ],
     ),
     (
@@ -49,7 +75,7 @@ pub(super) const SECTIONS: [Section; 6] = [
                 "F5 / F6 / F7 / F9",
                 "Playlist / channel rack / piano roll / mixer",
             ),
-            ("Opt+F8", "Browser"),
+            (BROWSER_KEY_LABEL, "Browser"),
             ("Return", "Maximize or restore the playlist"),
             ("Esc / F12", "Close the focused panel / all panels"),
             ("Tab", "Next panel"),
@@ -61,7 +87,7 @@ pub(super) const SECTIONS: [Section; 6] = [
         &[
             ("1..9, 0 / Cmd+1..0", "Mute / solo channel"),
             ("Up, Down / Opt+Up, Down", "Select / move channel"),
-            ("Opt+C / Opt+fn+Delete", "Clone / delete channels"),
+            (CLONE_DELETE_KEYS, "Clone / delete channels"),
             ("Cmd+L", "Route to free mixer tracks"),
             ("Cmd+C, X, V", "Copy, cut, paste steps"),
             ("Shift+Cmd+Left, Right", "Shift steps"),
@@ -75,14 +101,14 @@ pub(super) const SECTIONS: [Section; 6] = [
                 "P B D E C T Z",
                 "Draw, paint, delete, select, slice, mute, zoom",
             ),
-            ("fn+Delete", "Delete selection"),
+            (DELETE_KEY, "Delete selection"),
             ("Cmd+A / Cmd+D / Cmd+B", "Select all / none / duplicate"),
             ("Cmd+C, X, V", "Copy, cut, paste"),
             ("Shift+arrows", "Move selection"),
             ("Opt+M / Opt+Shift+M", "Mute / unmute selection"),
             ("Shift+I", "Invert selection"),
             ("Shift+0..5", "Center and zoom presets"),
-            ("fn+Left / fn+Up, Down", "Song start / zoom in, out"),
+            (HOME_ZOOM_KEYS, "Song start / zoom in, out"),
             (
                 "Opt+Left, Right / Shift+6",
                 "Nudge a tick / fit notes (piano roll)",

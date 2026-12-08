@@ -129,7 +129,7 @@ impl ChannelRack {
                     .child(channel.name)
                     .on_click(
                         cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                            this.select_channel(id, event.modifiers().platform, cx);
+                            this.select_channel(id, event.modifiers().secondary(cx), cx);
                             if event.click_count() == 2 {
                                 this.start_rename(id, &initial_name, window, cx);
                             } else {

@@ -45,5 +45,13 @@ pub(crate) const CHANNEL_RACK_SHORTCUT: (PanelKind, &str, IconName) = (
 );
 pub(crate) const MIXER_SHORTCUT: (PanelKind, &str, IconName) =
     (PanelKind::Mixer, "Mixer (F9)", IconName::Settings2);
+#[cfg(target_os = "macos")]
 pub(crate) const BROWSER_SHORTCUT: (PanelKind, &str, IconName) =
     (PanelKind::Browser, "Browser (Opt+F8)", IconName::FolderOpen);
+
+#[cfg(target_os = "linux")]
+pub(crate) const BROWSER_SHORTCUT: (PanelKind, &str, IconName) =
+    (PanelKind::Browser, "Browser (F8)", IconName::FolderOpen);
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub(crate) const BROWSER_SHORTCUT: (PanelKind, &str, IconName) =
+    (PanelKind::Browser, "Browser (Alt+F8)", IconName::FolderOpen);

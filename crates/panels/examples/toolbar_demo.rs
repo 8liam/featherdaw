@@ -64,7 +64,11 @@ fn configure_actions(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("space", TogglePlay, workspace),
         KeyBinding::new("l", ToggleSongMode, workspace),
-        KeyBinding::new("cmd-m", ToggleMetronome, workspace),
+        KeyBinding::new(
+            studio_ui::primary_shortcut!("m"),
+            ToggleMetronome,
+            workspace,
+        ),
         KeyBinding::new("=", NextPattern, workspace),
         KeyBinding::new("-", PrevPattern, workspace),
         KeyBinding::new("f5", TogglePlaylist, workspace),

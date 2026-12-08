@@ -20,7 +20,7 @@ fn browser_search_keeps_text_input_shortcuts(cx: &mut TestAppContext) {
         window.focus(&browser.focus_handle, cx);
         browser
     });
-    cx.simulate_keystrokes("cmd-f 1 f l shift-down");
+    cx.simulate_keystrokes("secondary-f 1 f l shift-down");
     cx.update(|window, cx| {
         let browser = browser.read(cx);
         assert!(browser.search.read(cx).focus_handle(cx).is_focused(window));
@@ -80,7 +80,7 @@ fn browser_folder_import_restarts(cx: &mut TestAppContext) {
         executor.advance_clock(Duration::from_millis(20));
         cx.run_until_parked();
     }
-    cx.simulate_keystrokes("cmd-f snare enter f3");
+    cx.simulate_keystrokes("secondary-f snare enter f3");
     cx.update(|_, cx| {
         let browser = browser.read(cx);
         assert_eq!(browser.query.text, "snare");

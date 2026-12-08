@@ -4,5 +4,7 @@ mod config;
 #[allow(clippy::module_inception)]
 mod keymap;
 
-pub(crate) use config::{PIANO_BASE_KEY, PIANO_KEYS, PIANO_VELOCITY};
+#[cfg(test)]
+pub(crate) use config::PANIC;
+pub(crate) use config::{PANIC_LABEL, PIANO_BASE_KEY, PIANO_KEYS, PIANO_VELOCITY};
 pub(crate) use keymap::{Quit, key_bindings};

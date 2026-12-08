@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use gpui::{Action, App, Menu, MenuItem};
 use studio_state::actions;
+use studio_ui::bindings::{BROWSER_KEY_LABEL, shortcut_label};
 
 use super::config::*;
 use super::types::*;
@@ -41,7 +42,7 @@ fn menu(name: &'static str, items: Vec<MenuItem>) -> Menu {
 }
 
 fn plain(name: &'static str, command: MenuCommand) -> MenuItem {
-    MenuItem::action(name, FromMenu(command))
+    MenuItem::action(shortcut_label(name), FromMenu(command))
 }
 
 fn file_menu(recent: &[PathBuf]) -> Menu {
@@ -77,7 +78,10 @@ fn view_menu() -> Menu {
             plain(CHANNEL_RACK, MenuCommand::ChannelRack),
             plain(PIANO_ROLL, MenuCommand::PianoRoll),
             plain(MIXER, MenuCommand::Mixer),
-            plain(BROWSER, MenuCommand::Browser),
+            MenuItem::action(
+                format!("{BROWSER}  ({BROWSER_KEY_LABEL})"),
+                FromMenu(MenuCommand::Browser),
+            ),
             MenuItem::separator(),
             plain(MAXIMIZE, MenuCommand::Maximize),
             plain(CLOSE_ALL, MenuCommand::CloseAll),
@@ -128,7 +132,7 @@ pub(crate) fn install(recent: &[PathBuf], cx: &mut App) {
             vec![
                 MenuItem::action(ADD_CHANNEL, AddChannel),
                 MenuItem::action(ADD_TRACK, AddPlaylistTrack),
-                MenuItem::action(ADD_PATTERN, actions::NextEmptyPattern),
+                MenuItem::action(shortcut_label(ADD_PATTERN), actions::NextEmptyPattern),
             ],
         ),
         menu(
