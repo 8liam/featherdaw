@@ -9,6 +9,9 @@ pub const DB_PER_AMPLITUDE_DECADE: f32 = 20.0;
 pub const CONFIG_DIR_ENV: &str = "OPENSTUDIO_CONFIG_DIR";
 /// Environment variable that overrides the cache directory.
 pub const CACHE_DIR_ENV: &str = "OPENSTUDIO_CACHE_DIR";
+/// Name prefix, followed by the process id, of the config directory tests use.
+#[cfg(feature = "test-support")]
+pub const TEST_CONFIG_DIR_PREFIX: &str = "openstudio-test-config-";
 /// Folder created inside the platform config and cache directories.
 pub const APP_DIR_NAME: &str = "openstudio";
 

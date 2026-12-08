@@ -118,6 +118,7 @@ fn launch(cx: &mut TestAppContext) -> Harness<'_> {
     cx.update(|cx| {
         gpui::init(cx);
         studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
         AppState::init(cx, Some(Box::new(engine)));
         cx.bind_keys(keymap::key_bindings());
     });

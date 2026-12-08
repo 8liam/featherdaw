@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use gpui::component::IconName;
+use gpui::assets::IconName;
 use gpui::{
     Context, DispatchPhase, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, ParentElement as _, Styled as _, Window, canvas, div, px,
@@ -19,13 +19,13 @@ impl Editor {
     pub(super) fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme(cx).colors;
         let tools = [
-            (EditTool::Draw, IconName::Plus, DRAW),
-            (EditTool::Paint, IconName::Palette, PAINT),
-            (EditTool::Delete, IconName::Delete, DELETE),
-            (EditTool::Select, IconName::Frame, SELECT),
-            (EditTool::Slice, IconName::Dash, SLICE),
-            (EditTool::Mute, IconName::EyeOff, MUTE),
-            (EditTool::Zoom, IconName::Search, ZOOM),
+            (EditTool::Draw, IconName::Pencil, DRAW),
+            (EditTool::Paint, IconName::Paintbrush, PAINT),
+            (EditTool::Delete, IconName::Eraser, DELETE),
+            (EditTool::Select, IconName::SquareDashedMousePointer, SELECT),
+            (EditTool::Slice, IconName::Scissors, SLICE),
+            (EditTool::Mute, IconName::VolumeX, MUTE),
+            (EditTool::Zoom, IconName::ZoomIn, ZOOM),
         ];
         let mut bar = div()
             .h(px(TOOLBAR_HEIGHT))

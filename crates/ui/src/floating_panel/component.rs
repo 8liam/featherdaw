@@ -70,6 +70,8 @@ impl Render for FloatingPanel {
             .h(px(TITLE_HEIGHT))
             .px(px(TITLE_PADDING))
             .bg(colors.panel_header)
+            .border_b_1()
+            .border_color(colors.border)
             .child(
                 div()
                     .flex_1()
@@ -175,6 +177,9 @@ impl Render for FloatingPanel {
             .capture_any_mouse_down(cx.listener(|_, _, _, cx| cx.emit(FloatingPanelEvent::Focused)))
             .border_1()
             .border_color(colors.border)
+            .rounded(px(CORNER))
+            // Lifts the panel off the playlist behind it.
+            .shadow_lg()
             .bg(colors.panel)
             .text_color(colors.text)
             .child(title)

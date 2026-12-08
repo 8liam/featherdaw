@@ -21,6 +21,7 @@ triple_buffer.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+studio-utils = { workspace = true, features = ["test-support"] }
 hound.workspace = true
 tempfile.workspace = true
 

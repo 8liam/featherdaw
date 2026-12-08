@@ -327,18 +327,20 @@ impl Editor {
                         let muted = clip.muted || project.playlist.tracks[row].muted;
                         let (title, base, sample) =
                             playlist::title_color(clip, project, palette.colors);
-                        quad(
-                            window,
+                        playlist::surface(
                             bounds,
                             playlist::face(base, muted, selected, palette.colors),
+                            palette.colors,
+                            window,
                         );
+                        let ink = playlist::ink(muted, palette.colors);
                         let visible = bounds.intersect(&grid);
                         if let Some(title) = title {
                             let label_bounds = Bounds::new(
                                 visible.origin,
                                 size(visible.size.width, visible.size.height.min(px(14.0))),
                             );
-                            labels.push(Label::new(title, label_bounds, palette.colors.border));
+                            labels.push(Label::new(title, label_bounds, ink));
                         }
                         let body = playlist::body(bounds);
                         let visible = body.intersect(&grid);
@@ -351,7 +353,7 @@ impl Editor {
                                 clip.length,
                                 body,
                                 visible,
-                                palette.colors.border,
+                                ink,
                                 window,
                             );
                         }
@@ -360,15 +362,7 @@ impl Editor {
                                 .peaks(id)
                                 .or_else(|| self.preview_peaks.get(&id).cloned())
                         {
-                            playlist::waveform(
-                                clip,
-                                body,
-                                visible,
-                                &peaks,
-                                palette.colors.border,
-                                window,
-                                cx,
-                            );
+                            playlist::waveform(clip, body, visible, &peaks, ink, window, cx);
                         }
                     }
                 }

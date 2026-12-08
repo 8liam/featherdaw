@@ -17,6 +17,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+studio-utils = { workspace = true, features = ["test-support"] }
 tracing-subscriber.workspace = true
 
 [lints]

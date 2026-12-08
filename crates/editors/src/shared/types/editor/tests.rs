@@ -15,6 +15,7 @@ fn init(cx: &mut TestAppContext) -> Entity<ProjectStore> {
     cx.update(|cx| {
         gpui::init(cx);
         studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
         AppState::init_demo(cx);
         cx.bind_keys(crate::key_bindings());
         AppState::global(cx).project.clone()

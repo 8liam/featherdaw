@@ -1,5 +1,6 @@
 //! Theme, custom painted widgets and the floating panel frame.
 
+pub mod assets;
 pub mod bindings;
 pub mod fader;
 pub mod floating_panel;
@@ -11,6 +12,7 @@ pub mod theme;
 pub mod tool_button;
 pub mod waveform;
 
+pub use assets::Assets;
 pub use bindings::key_bindings;
 pub use fader::*;
 pub use floating_panel::*;

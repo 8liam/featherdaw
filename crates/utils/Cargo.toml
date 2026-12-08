@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Lets tests send settings and the library list to a throwaway directory.
+test-support = []
+
 [dependencies]
 dirs.workspace = true
 thiserror.workspace = true

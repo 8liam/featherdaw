@@ -5479,6 +5479,7 @@ dependencies = [
  "studio-project",
  "studio-state",
  "studio-ui",
+ "studio-utils",
  "tempfile",
  "tracing",
  "tracing-subscriber",
