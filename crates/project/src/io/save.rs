@@ -19,17 +19,7 @@ pub fn save_project(project: &Project, path: &Path) -> Result<(), ProjectError> 
             path: sample.path.clone(),
             source,
         })?;
-        // The project directory is canonical, so compare against the canonical
-        // sample folder too. Otherwise a symlink such as macOS /var gives a path
-        // that climbs to the root.
-        let canonical = sample
-            .path
-            .parent()
-            .and_then(|folder| folder.canonicalize().ok())
-            .zip(sample.path.file_name())
-            .map(|(folder, name)| folder.join(name));
-        sample.relative_path =
-            relative_to(canonical.as_deref().unwrap_or(&sample.path), &directory);
+        sample.relative_path = shortest_relative(&sample.path, &directory);
     }
     write_json(path, &snapshot)
 }
@@ -73,6 +63,31 @@ pub(super) fn project_directory(path: &Path) -> Result<PathBuf, ProjectError> {
     })
 }
 
+/// The project directory is canonical, but the sample path may not be. Tries
+/// the path as given and with its folder canonicalized, and keeps the one that
+/// climbs least: a symlink such as macOS /var otherwise climbs to the root, while
+/// a symlinked samples folder inside the project should stay `samples/...`.
+fn shortest_relative(path: &Path, directory: &Path) -> Option<PathBuf> {
+    let canonical = path
+        .parent()
+        .and_then(|folder| folder.canonicalize().ok())
+        .zip(path.file_name())
+        .map(|(folder, name)| folder.join(name));
+    let climbs = |relative: &PathBuf| {
+        relative
+            .components()
+            .filter(|component| matches!(component, Component::ParentDir))
+            .count()
+    };
+    [
+        relative_to(path, directory),
+        canonical.and_then(|canonical| relative_to(&canonical, directory)),
+    ]
+    .into_iter()
+    .flatten()
+    .min_by_key(climbs)
+}
+
 fn relative_to(path: &Path, directory: &Path) -> Option<PathBuf> {
     let mut target = path.components().peekable();
     let mut base = directory.components().peekable();
@@ -92,4 +107,41 @@ fn relative_to(path: &Path, directory: &Path) -> Option<PathBuf> {
     }
     relative.extend(target);
     Some(relative)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_a_symlinked_samples_folder_inside_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let project = root.join("proj");
+        let elsewhere = root.join("drive/library");
+        fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(&elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, project.join("samples")).unwrap();
+        let sample = project.join("samples/kick.wav");
+        assert_eq!(
+            shortest_relative(&sample, &project),
+            Some(PathBuf::from("samples/kick.wav"))
+        );
+    }
+
+    #[test]
+    fn sees_through_a_symlinked_parent_of_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let real = root.join("real");
+        fs::create_dir_all(real.join("proj")).unwrap();
+        fs::create_dir_all(real.join("samples")).unwrap();
+        std::os::unix::fs::symlink(&real, root.join("link")).unwrap();
+        let directory = real.join("proj");
+        let sample = root.join("link/samples/kick.wav");
+        assert_eq!(
+            shortest_relative(&sample, &directory),
+            Some(PathBuf::from("../samples/kick.wav"))
+        );
+    }
 }
