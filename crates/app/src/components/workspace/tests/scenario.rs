@@ -3,8 +3,8 @@
 //! files. Positions assume the default layout at 1440 by 900.
 //!
 //! Needs `OPENSTUDIO_SCENARIO_ASSETS` (a folder holding `kick.wav`,
-//! `loop_130bpm_2bar.wav` and `snare.wav`), `OPENSTUDIO_SCENARIO_OUT` and a
-//! throwaway `OPENSTUDIO_CONFIG_DIR`.
+//! `loop_130bpm_2bar.wav` and `snare.wav`) and `OPENSTUDIO_SCENARIO_OUT`.
+//! Settings go to the per-process test config directory.
 
 use std::path::PathBuf;
 
@@ -114,7 +114,7 @@ fn env_path(name: &str) -> PathBuf {
 }
 
 #[gpui::test]
-#[ignore = "needs sample files and a throwaway config directory"]
+#[ignore = "needs sample files and an output directory"]
 fn end_to_end_scenario(cx: &mut TestAppContext) {
     let assets = env_path("OPENSTUDIO_SCENARIO_ASSETS");
     let out = env_path("OPENSTUDIO_SCENARIO_OUT");
