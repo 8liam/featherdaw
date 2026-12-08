@@ -1,4 +1,40 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#9333ea"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">O</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>openstudio</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a4248"/>
+      <stop offset="1" stop-color="#1b2024"/>
+    </linearGradient>
+    <linearGradient id="note" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b4eb9a"/>
+      <stop offset="1" stop-color="#82c860"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffac5c"/>
+      <stop offset="1" stop-color="#ee832a"/>
+    </linearGradient>
+    <clipPath id="body">
+      <rect x="100" y="100" width="824" height="824" rx="185"/>
+    </clipPath>
+  </defs>
+
+  <!-- macOS icon grid: 824 px body centred on a 1024 px canvas. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
+  <rect x="104" y="104" width="816" height="816" rx="181" fill="none" stroke="#ffffff" stroke-opacity="0.16" stroke-width="8"/>
+
+  <!-- Piano roll grid: lines every 156 px across and 154 px down. -->
+  <g clip-path="url(#body)" stroke="#ffffff" stroke-opacity="0.09" stroke-width="6">
+    <path d="M200 108V916M356 108V916M512 108V916M668 108V916M824 108V916"/>
+    <path d="M108 204H916M108 358H916M108 512H916M108 666H916M108 820H916"/>
+  </g>
+
+  <!-- Four rows of notes, snapped to the grid, that spell an "O". -->
+  <g fill="url(#note)">
+    <rect x="362" y="223" width="300" height="116" rx="28"/>
+    <rect x="206" y="377" width="144" height="116" rx="28"/>
+    <rect x="206" y="531" width="144" height="116" rx="28"/>
+    <rect x="674" y="531" width="144" height="116" rx="28"/>
+    <rect x="362" y="685" width="300" height="116" rx="28"/>
+  </g>
+  <rect x="674" y="377" width="144" height="116" rx="28" fill="url(#accent)"/>
 </svg>
