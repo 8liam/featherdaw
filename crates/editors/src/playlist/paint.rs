@@ -1,19 +1,12 @@
 //! Clip surface, miniature notes and sample waveform.
 
-use gpui::{App, Bounds, ContentMask, Hsla, Pixels, SharedString, Window, point, px, size};
+use gpui::{App, Bounds, ContentMask, Hsla, Pixels, SharedString, Window, fill, point, px, size};
 use studio_core::time::frames_per_tick;
-use studio_core::{Clip, ClipSource, Pattern, Project, SampleId, Tick, WaveformPeaks};
+use studio_core::{Clip, ClipSource, Note, Pattern, Project, SampleId, Tick, WaveformPeaks};
 use studio_ui::{Theme, ThemeColors, Waveform};
 
+use super::config::*;
 use crate::shared::types::quad;
-
-const INSET: f32 = 4.0;
-const CAPTION_HEIGHT: f32 = 15.0;
-const MINI_NOTE_HEIGHT: f32 = 1.0;
-const MAX_MINI_NOTES: usize = 512;
-const WAVEFORM_ALPHA: f32 = 0.66;
-const MUTED_ALPHA: f32 = 0.52;
-const OVERVIEW_ALPHA: f32 = 0.76;
 
 pub(crate) fn title_color(
     clip: Clip,
@@ -60,8 +53,39 @@ pub(crate) fn face(color: Hsla, muted: bool, selected: bool, colors: ThemeColors
     color.opacity(opacity)
 }
 
+/// Paints the clip face with an outline and a darker caption strip.
+pub(crate) fn surface(
+    bounds: Bounds<Pixels>,
+    face: Hsla,
+    colors: ThemeColors,
+    window: &mut Window,
+) {
+    if bounds.size.width <= px(0.0) || bounds.size.height <= px(0.0) {
+        return;
+    }
+    window.paint_quad(
+        fill(bounds, face)
+            .border_widths(px(CLIP_EDGE))
+            .border_color(colors.border.opacity(CLIP_EDGE_ALPHA)),
+    );
+    let caption = Bounds::new(
+        bounds.origin,
+        size(
+            bounds.size.width,
+            bounds.size.height.min(px(CAPTION_HEIGHT)),
+        ),
+    );
+    quad(window, caption, colors.border.opacity(CAPTION_SHADE_ALPHA));
+}
+
+/// Color for the notes and waveform drawn inside a clip.
+pub(crate) fn ink(muted: bool, colors: ThemeColors) -> Hsla {
+    let opacity = if muted { MUTED_INK_ALPHA } else { INK_ALPHA };
+    colors.clip_ink.opacity(opacity)
+}
+
 pub(crate) fn body(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
-    let inset = px(INSET);
+    let inset = px(CLIP_INSET);
     Bounds::new(
         bounds.origin + point(inset, px(CAPTION_HEIGHT)),
         size(
@@ -71,6 +95,13 @@ pub(crate) fn body(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
     )
 }
 
+fn audible(note: &&Note) -> bool {
+    !note.muted
+}
+
+/// Draws the pattern's notes with one band per channel lane. Inside a band,
+/// notes spread over the lane's own key range, so a drum lane on one key
+/// draws a centered line and a melody keeps its shape.
 pub(crate) fn miniature(
     pattern: &Pattern,
     offset: Tick,
@@ -83,6 +114,15 @@ pub(crate) fn miniature(
     if length == Tick::ZERO || body.size.width <= px(0.0) || body.size.height <= px(0.0) {
         return;
     }
+    let bands = pattern
+        .lanes
+        .iter()
+        .filter(|lane| lane.notes.iter().any(|note| !note.muted))
+        .count();
+    if bands == 0 {
+        return;
+    }
+    let band_height = body.size.height / bands as f32;
     let scale = f64::from(f32::from(body.size.width)) / length.0 as f64;
     let left = offset.saturating_add(Tick(
         (f64::from(f32::from(visible.left() - body.left())) / scale) as u64,
@@ -92,22 +132,43 @@ pub(crate) fn miniature(
     ));
     let mut count = 0;
     window.with_content_mask(Some(ContentMask { bounds: visible }), |window| {
-        for lane in &pattern.lanes {
+        let lanes = pattern
+            .lanes
+            .iter()
+            .filter(|lane| lane.notes.iter().any(|note| !note.muted));
+        for (band, lane) in lanes.enumerate() {
+            let (low, high) = lane
+                .notes
+                .iter()
+                .filter(audible)
+                .fold((u8::MAX, u8::MIN), |(low, high), note| {
+                    (low.min(note.key), high.max(note.key))
+                });
+            let span = f32::from(high.saturating_sub(low));
+            let top = body.top() + band_height * band as f32;
+            let note_height = (band_height / (span + 1.0))
+                .clamp(px(MINI_NOTE_MIN_HEIGHT), px(MINI_NOTE_MAX_HEIGHT))
+                .min(band_height);
+            let room = band_height - note_height;
             let end = lane.notes.partition_point(|note| note.start < right);
             for note in lane.notes[..end]
                 .iter()
-                .filter(|note| !note.muted && note.start.saturating_add(note.length) > left)
+                .filter(audible)
+                .filter(|note| note.start.saturating_add(note.length) > left)
             {
                 let start = note.start.max(left);
                 let end = note.start.saturating_add(note.length).min(right);
                 let x = body.left() + px(((start.0 - offset.0) as f64 * scale) as f32);
-                let y = body.top()
-                    + (body.size.height - px(MINI_NOTE_HEIGHT)).max(px(0.0))
-                        * (1.0 - f32::from(note.key.min(127)) / 127.0);
-                let width = px(((end.0 - start.0) as f64 * scale) as f32).max(px(MINI_NOTE_HEIGHT));
+                let level = if span == 0.0 {
+                    0.5
+                } else {
+                    1.0 - f32::from(note.key - low) / span
+                };
+                let y = top + room * level;
+                let width = px(((end.0 - start.0) as f64 * scale) as f32).max(note_height);
                 quad(
                     window,
-                    Bounds::new(point(x, y), size(width, px(MINI_NOTE_HEIGHT))),
+                    Bounds::new(point(x, y), size(width, note_height)),
                     color,
                 );
                 count += 1;
@@ -149,12 +210,6 @@ pub(crate) fn waveform(
         let drawn_width =
             visible.size.width * ((range_end as u64 - start) as f64 / (end - start) as f64) as f32;
         let bounds = Bounds::new(visible.origin, size(drawn_width, visible.size.height));
-        Waveform::paint(
-            peaks,
-            start as usize..range_end,
-            bounds,
-            color.opacity(WAVEFORM_ALPHA),
-            window,
-        );
+        Waveform::paint(peaks, start as usize..range_end, bounds, color, window);
     }
 }

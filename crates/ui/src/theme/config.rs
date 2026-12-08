@@ -18,6 +18,7 @@ pub(crate) mod colors {
     pub(crate) const NOTE_SELECTED: u32 = 0xe8705f;
     pub(crate) const CLIP_PATTERN: u32 = 0x6a9c7a;
     pub(crate) const CLIP_AUDIO: u32 = 0x5f86a8;
+    pub(crate) const CLIP_INK: u32 = 0xf1f5f7;
     pub(crate) const SELECTION: u32 = 0xf2913d;
     pub(crate) const PLAYHEAD: u32 = 0xf5a623;
     pub(crate) const METER_LOW: u32 = 0x6fcf5a;

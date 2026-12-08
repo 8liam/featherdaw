@@ -48,6 +48,7 @@ impl Theme {
                 note_selected: hex(colors::NOTE_SELECTED),
                 clip_pattern: hex(colors::CLIP_PATTERN),
                 clip_audio: hex(colors::CLIP_AUDIO),
+                clip_ink: hex(colors::CLIP_INK),
                 selection: hex(colors::SELECTION).opacity(SELECTION_ALPHA),
                 playhead: hex(colors::PLAYHEAD),
                 meter_low: hex(colors::METER_LOW),

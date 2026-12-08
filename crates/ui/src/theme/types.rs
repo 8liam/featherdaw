@@ -50,6 +50,8 @@ pub struct ThemeColors {
     pub clip_pattern: Hsla,
     /// Audio clip.
     pub clip_audio: Hsla,
+    /// Names, miniature notes and waveforms drawn on a clip.
+    pub clip_ink: Hsla,
     /// Selection rectangle, drawn translucent.
     pub selection: Hsla,
     /// Playhead line.
