@@ -19,7 +19,17 @@ pub fn save_project(project: &Project, path: &Path) -> Result<(), ProjectError> 
             path: sample.path.clone(),
             source,
         })?;
-        sample.relative_path = relative_to(&sample.path, &directory);
+        // The project directory is canonical, so compare against the canonical
+        // sample folder too. Otherwise a symlink such as macOS /var gives a path
+        // that climbs to the root.
+        let canonical = sample
+            .path
+            .parent()
+            .and_then(|folder| folder.canonicalize().ok())
+            .zip(sample.path.file_name())
+            .map(|(folder, name)| folder.join(name));
+        sample.relative_path =
+            relative_to(canonical.as_deref().unwrap_or(&sample.path), &directory);
     }
     write_json(path, &snapshot)
 }
