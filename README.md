@@ -24,7 +24,7 @@ Created in [T3 Code](https://t3.codes).
 
 ### Program drums in the channel rack
 
-- A new project starts with four empty channels: Kick, Clap, Hat and Snare. Drop a sample on one to fill it, or on empty rack space to add a channel.
+- A new project starts with four empty channels: Kick, Clap, Hat and Snare. Drag a sample from the browser onto one to fill it, or onto empty rack space to add a channel.
 - Click or drag across steps to turn them on. Right-click erases.
 - Patterns start at 16 steps. Drag the "Steps" number to change the length.
 - Each channel has mute, pan, volume and a mixer track. Double-click a name to rename it.
@@ -41,7 +41,7 @@ Created in [T3 Code](https://t3.codes).
 ### Arrange in the playlist
 
 - Draw pattern clips, or drag patterns in from the list on the left.
-- Drop audio files straight onto a track. They appear as clips with waveforms.
+- Drag a sample from the browser onto a track to place it as an audio clip with its waveform.
 - Move, resize, slice, mute and duplicate clips. Mute whole tracks.
 - Click the ruler to move the playhead.
 
@@ -88,7 +88,7 @@ The builds are not signed, so your system will warn you the first time:
 
 ## Shortcuts
 
-Cmd means Cmd on macOS and Ctrl on Windows and Linux. Opt is Alt on Windows and Linux. F1 opens the full list in the app. Mac laptops need fn for the F-keys unless System Settings treats them as standard function keys.
+Keys are written for macOS. On Windows and Linux, use Ctrl for Cmd and Alt for Opt, except where a row says otherwise. F1 opens the full list in the app. Mac laptops need fn for the F-keys unless System Settings treats them as standard function keys.
 
 | Keys | Action |
 | --- | --- |
