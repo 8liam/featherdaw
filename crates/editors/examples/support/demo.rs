@@ -104,7 +104,7 @@ pub fn run(demo: Demo) {
         .init();
     let stress = std::env::args().any(|arg| arg == STRESS_FLAG);
     gpui::application()
-        .with_assets(gpui::assets::Assets)
+        .with_assets(studio_ui::Assets)
         .run(move |cx| start(demo, stress, cx));
 }
 

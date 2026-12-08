@@ -29,7 +29,7 @@ fn main() -> anyhow::Result<()> {
     init_logging()?;
     let options = LaunchOptions::parse(std::env::args_os().skip(1))?;
     gpui::application()
-        .with_assets(gpui::assets::Assets)
+        .with_assets(studio_ui::Assets)
         .run(move |cx| startup::run(options, started, cx));
     Ok(())
 }

@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use gpui::component::IconName;
+use gpui::assets::IconName;
 use gpui::{App, ClickEvent, ElementId, IntoElement, SharedString, Window};
 
 /// Called on click.
@@ -20,10 +20,10 @@ pub struct ToolButton {
 
 impl ToolButton {
     /// A button showing `icon`.
-    pub fn new(id: impl Into<ElementId>, icon: IconName, active: bool) -> Self {
+    pub fn new(id: impl Into<ElementId>, icon: impl Into<IconName>, active: bool) -> Self {
         Self {
             id: id.into(),
-            icon,
+            icon: icon.into(),
             active,
             tooltip: None,
             on_click: None,
