@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=openstudio
+Comment=Pattern-based music workstation
+Exec=openstudio
+Icon=openstudio
+Terminal=false
+Categories=AudioVideo;Audio;Sequencer;
+StartupWMClass=openstudio

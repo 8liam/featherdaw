@@ -10,6 +10,7 @@ use gpui::{
     App, AppContext as _, Focusable as _, InteractiveElement as _, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
+use studio_ui::bindings::shortcut_label;
 use studio_ui::theme;
 
 use super::config::*;
@@ -32,7 +33,12 @@ pub(crate) fn help(window: &mut Window, cx: &mut App) {
                 .children(rows.iter().map(|(key, what)| {
                     div()
                         .flex()
-                        .child(div().w(px(HELP_KEY_WIDTH)).flex_none().child(*key))
+                        .child(
+                            div()
+                                .w(px(HELP_KEY_WIDTH))
+                                .flex_none()
+                                .child(shortcut_label(key)),
+                        )
                         .child(div().text_color(muted).child(*what))
                 }))
         });

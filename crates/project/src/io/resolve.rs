@@ -37,7 +37,7 @@ pub(super) fn resolve(
             .samples
             .iter()
             .filter(|sample| !sample.path.is_file())
-            .filter_map(|sample| sample.path.file_name().map(OsString::from))
+            .filter_map(|sample| sample_name(sample).map(OsString::from))
             .collect();
         if names.is_empty() {
             break;
@@ -67,9 +67,7 @@ pub(super) fn resolve(
                     let name = entry.file_name();
                     names.remove(&name);
                     for sample in &mut project.samples {
-                        if sample.path.file_name() == Some(name.as_os_str())
-                            && !sample.path.is_file()
-                        {
+                        if sample_name(sample) == Some(name.as_os_str()) && !sample.path.is_file() {
                             sample.path = path.clone();
                         }
                     }
@@ -84,4 +82,12 @@ pub(super) fn resolve(
         .filter(|sample| !sample.path.is_file())
         .map(|sample| sample.id)
         .collect()
+}
+
+fn sample_name(sample: &studio_core::SampleRef) -> Option<&std::ffi::OsStr> {
+    sample
+        .relative_path
+        .as_deref()
+        .and_then(Path::file_name)
+        .or_else(|| sample.path.file_name())
 }

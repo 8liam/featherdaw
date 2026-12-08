@@ -55,7 +55,9 @@ fn drag_paints_and_erases_in_one_project_edit(cx: &mut TestAppContext) {
         assert_eq!(project.patterns[0].lanes[0].notes.len(), 1);
     });
 
-    cx.simulate_keystrokes("cmd-c cmd-shift-right cmd-x cmd-v cmd-shift-left");
+    cx.simulate_keystrokes(
+        "secondary-c secondary-shift-right secondary-x secondary-v secondary-shift-left",
+    );
     assert_eq!(edits.get(), 6);
     cx.update(|_, cx| {
         let project = AppState::global(cx).project.read(cx).project();
@@ -78,7 +80,7 @@ fn rack_shortcuts_select_move_clone_route_and_delete(cx: &mut TestAppContext) {
         window.focus(&rack.focus_handle, cx);
         rack
     });
-    cx.simulate_keystrokes("down alt-up alt-c cmd-l");
+    cx.simulate_keystrokes("down alt-up alt-c secondary-l");
     cx.update(|_, cx| {
         let app = AppState::global(cx);
         let project = app.project.read(cx).project();
@@ -91,7 +93,7 @@ fn rack_shortcuts_select_move_clone_route_and_delete(cx: &mut TestAppContext) {
             [project.channels[1].id]
         );
     });
-    cx.simulate_keystrokes("1 cmd-2");
+    cx.simulate_keystrokes("1 secondary-2");
     cx.update(|_, cx| {
         let project = AppState::global(cx).project.read(cx).project();
         assert!(
@@ -102,7 +104,7 @@ fn rack_shortcuts_select_move_clone_route_and_delete(cx: &mut TestAppContext) {
                 .all(|(index, channel)| channel.muted == (index != 1))
         );
     });
-    cx.simulate_keystrokes("cmd-2 alt-delete");
+    cx.simulate_keystrokes("secondary-2 alt-delete");
     cx.update(|_, cx| {
         let project = AppState::global(cx).project.read(cx).project();
         assert_eq!(project.channels.len(), 4);

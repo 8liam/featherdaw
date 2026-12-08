@@ -98,9 +98,9 @@ impl ValueControl {
             if phase != DispatchPhase::Capture || event.pressed_button != Some(MouseButton::Left) {
                 return;
             }
-            let value = move_state.update(cx, |state, _| {
+            let value = move_state.update(cx, |state, cx| {
                 let drag = state.active.as_mut()?;
-                let gain = if event.modifiers.platform {
+                let gain = if event.modifiers.secondary(cx) {
                     FINE_GAIN
                 } else {
                     DRAG_GAIN

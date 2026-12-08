@@ -108,6 +108,11 @@ fn resolves_relative_paths_and_then_searches_roots_in_order() {
     let path = moved.join("projects/song.osp");
     let loaded = load_project(&path).unwrap();
     assert!(loaded.missing_samples.is_empty());
+    assert!(
+        fs::read_to_string(&path)
+            .unwrap()
+            .contains("../samples/hat.wav")
+    );
     let sample = &loaded.project.samples[0];
     assert_eq!(
         sample.relative_path,
@@ -135,4 +140,21 @@ fn resolves_relative_paths_and_then_searches_roots_in_order() {
         loaded.project.samples[0].path,
         library.join("nested/hat.wav")
     );
+}
+
+#[test]
+fn searches_by_the_relative_filename_when_the_absolute_path_is_foreign() {
+    let dir = tempfile::tempdir().unwrap();
+    let sample_path = dir.path().join("hat.wav");
+    fs::write(&sample_path, []).unwrap();
+    let mut project = Project::new_default();
+    let id = project.allocate_sample_id();
+    project.samples.push(SampleRef {
+        id,
+        path: PathBuf::from(r"Z:\Samples\hat.wav"),
+        relative_path: Some("samples/hat.wav".into()),
+    });
+
+    assert!(resolve_missing_samples(&mut project, &[dir.path().into()]).is_empty());
+    assert_eq!(project.samples[0].path, sample_path);
 }

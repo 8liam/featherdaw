@@ -22,9 +22,9 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("s", SoloTrack, context),
         KeyBinding::new("f2", RenameTrack, context),
-        KeyBinding::new("cmd-l", LinkChannels, context),
+        KeyBinding::new(studio_ui::primary_shortcut!("l"), LinkChannels, context),
         KeyBinding::new("alt-left", MoveTrackLeft, context),
         KeyBinding::new("alt-right", MoveTrackRight, context),
-        KeyBinding::new("cmd-a", SelectAllTracks, context),
+        KeyBinding::new(studio_ui::primary_shortcut!("a"), SelectAllTracks, context),
     ]
 }

@@ -165,7 +165,7 @@ impl Editor {
             self.open_properties(item, position, window, cx);
             return;
         }
-        let control = event.modifiers.platform && event.button == MouseButton::Left;
+        let control = event.modifiers.secondary(cx) && event.button == MouseButton::Left;
         let tool = if event.button == MouseButton::Right {
             EditTool::Delete
         } else {
@@ -340,7 +340,7 @@ impl Editor {
         let layout = self.layout.get();
         let x = f32::from(event.position.x - layout.grid().left());
         let y = f32::from(delta.y);
-        if event.modifiers.platform {
+        if event.modifiers.secondary(cx) {
             self.viewport.zoom_at(
                 x,
                 self.viewport.scale * (y * WHEEL_ZOOM_GAIN as f32).exp() as f64,

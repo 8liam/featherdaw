@@ -191,10 +191,10 @@ fn end_to_end_scenario(cx: &mut TestAppContext) {
     let drawn = |app: &mut Harness<'_>| notes_of(&app.project(), SNARE_CHANNEL).len();
     assert_eq!(drawn(&mut app), 4, "step 6: four notes drawn");
     for (keys, expected) in [
-        ("cmd-z", 3),
-        ("cmd-z", 4),
-        ("cmd-alt-z", 3),
-        ("cmd-shift-z", 4),
+        ("secondary-z", 3),
+        ("secondary-z", 4),
+        ("secondary-alt-z", 3),
+        ("secondary-shift-z", 4),
     ] {
         app.keys(keys);
         assert_eq!(drawn(&mut app), expected, "step 6: after {keys}");
@@ -268,7 +268,7 @@ fn end_to_end_scenario(cx: &mut TestAppContext) {
     app.click(rack_row(SNARE_CHANNEL));
     app.keys("f9");
     app.click(at(INSERT_NAME.0 + STRIP_WIDTH, INSERT_NAME.1));
-    app.keys("cmd-l");
+    app.keys("secondary-l");
     assert_eq!(
         app.project().channels[SNARE_CHANNEL].mixer_track.0,
         2,
@@ -276,7 +276,7 @@ fn end_to_end_scenario(cx: &mut TestAppContext) {
     );
     app.click(rack_row(0));
     app.click(at(INSERT_NAME.0, INSERT_NAME.1));
-    app.keys("cmd-l");
+    app.keys("secondary-l");
     assert_eq!(app.project().channels[0].mixer_track.0, 1, "step 9: routed");
     app.export(out.join("fader_unity.wav"));
     app.commands.borrow_mut().clear();
@@ -310,14 +310,14 @@ fn end_to_end_scenario(cx: &mut TestAppContext) {
     );
     assert_eq!(app.geometry(PanelKind::Mixer).x, mixer.x + MIXER_MOVE);
     let demo = out.join("demo.osp");
-    app.keys("cmd-s");
+    app.keys("secondary-s");
     let target = demo.clone();
     app.cx.simulate_new_path_selection(|_| Some(target));
     app.settle();
     assert!(demo.is_file(), "step 10: saved");
     let saved = app.project();
     app.keys("f12");
-    app.keys("cmd-o");
+    app.keys("secondary-o");
     let target = demo.clone();
     app.cx.simulate_path_prompt_response(|_| Some(vec![target]));
     app.settle();
@@ -337,7 +337,7 @@ fn end_to_end_scenario(cx: &mut TestAppContext) {
     println!("step 10 ok: Cmd+S and Cmd+O restore the project and panels");
 
     // 11. Cmd+R exports the reopened project; it matches the earlier render.
-    app.keys("cmd-r");
+    app.keys("secondary-r");
     let target = out.join("export");
     app.cx.simulate_new_path_selection(|_| Some(target));
     app.settle();

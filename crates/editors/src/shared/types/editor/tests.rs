@@ -71,24 +71,26 @@ fn piano_roll_mouse_gestures_emit_one_project_edit_and_keys_dispatch(cx: &mut Te
         assert_eq!(item.row(), row + 1);
     });
 
-    cx.simulate_keystrokes("cmd-a cmd-up alt-right cmd-alt-q");
+    cx.simulate_keystrokes("secondary-a secondary-up alt-right secondary-alt-q");
     cx.update(|_, cx| {
         let item = editor.read(cx).model.items[0];
         assert_eq!(item.start(), Tick(96));
         assert_eq!(item.row(), row + 1 - 12);
     });
-    cx.simulate_keystrokes("cmd-c cmd-x cmd-v cmd-b");
+    cx.simulate_keystrokes("secondary-c secondary-x secondary-v secondary-b");
     assert_eq!(count_items(&editor, cx), 2);
     cx.simulate_keystrokes("alt-m");
     cx.update(|_, cx| assert!(editor.read(cx).model.items.iter().any(|item| item.muted())));
-    cx.simulate_keystrokes("alt-shift-m shift-i shift-right shift-up shift-down shift-left cmd-d");
+    cx.simulate_keystrokes(
+        "alt-shift-m shift-i shift-right shift-up shift-down shift-left secondary-d",
+    );
     cx.update(|_, cx| assert!(editor.read(cx).selection.is_empty()));
     cx.simulate_keystrokes(
         "pageup pagedown shift-0 shift-1 shift-2 shift-3 shift-4 shift-5 shift-6",
     );
     cx.simulate_keystrokes("shift-enter");
     cx.update(|_, cx| assert!(!editor.read(cx).velocity));
-    cx.simulate_keystrokes("cmd-a delete");
+    cx.simulate_keystrokes("secondary-a delete");
     assert_eq!(count_items(&editor, cx), 0);
 
     for (key, tool) in [

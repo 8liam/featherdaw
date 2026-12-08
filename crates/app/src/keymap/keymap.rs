@@ -7,7 +7,7 @@ use super::config::*;
 
 gpui::actions!(openstudio, [Quit]);
 
-/// Bindings that carry Cmd.
+/// Bindings that carry the primary modifier.
 fn command_bindings() -> Vec<KeyBinding> {
     let context = Some(WORKSPACE);
     vec![
@@ -29,7 +29,7 @@ fn command_bindings() -> Vec<KeyBinding> {
     ]
 }
 
-/// Bindings without Cmd, which a text input must win.
+/// Bindings without the primary modifier, which a text input must win.
 fn plain_bindings() -> Vec<KeyBinding> {
     let context = Some(WORKSPACE_NOT_INPUT);
     let mut bindings = vec![

@@ -19,7 +19,11 @@ pub fn save_project(project: &Project, path: &Path) -> Result<(), ProjectError> 
             path: sample.path.clone(),
             source,
         })?;
-        sample.relative_path = relative_to(&sample.path, &directory);
+        #[cfg(windows)]
+        let absolute = dunce::simplified(&sample.path);
+        #[cfg(not(windows))]
+        let absolute = &sample.path;
+        sample.relative_path = relative_to(absolute, &directory);
     }
     write_json(path, &snapshot)
 }
@@ -38,16 +42,15 @@ pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> Result<(), Proj
     })?;
     // Exclusive creation keeps concurrent saves from truncating one another's output.
     let mut file = File::create_new(&temp).map_err(io_error)?;
-    let result = file
-        .write_all(&bytes)
-        .and_then(|()| file.sync_all())
+    let written = file.write_all(&bytes).and_then(|()| file.sync_all());
+    drop(file);
+    let result = written
         .and_then(|()| fs::rename(&temp, path))
         .map_err(io_error);
-    if result.is_err() {
-        drop(file);
-        if let Err(error) = fs::remove_file(&temp) {
-            tracing::warn!(%error, path = %temp.display(), "could not remove temporary file");
-        }
+    if result.is_err()
+        && let Err(error) = fs::remove_file(&temp)
+    {
+        tracing::warn!(%error, path = %temp.display(), "could not remove temporary file");
     }
     result
 }
@@ -57,7 +60,11 @@ pub(super) fn project_directory(path: &Path) -> Result<PathBuf, ProjectError> {
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    folder.canonicalize().map_err(|source| ProjectError::Io {
+    #[cfg(windows)]
+    let path = dunce::canonicalize(folder);
+    #[cfg(not(windows))]
+    let path = folder.canonicalize();
+    path.map_err(|source| ProjectError::Io {
         path: folder.to_path_buf(),
         source,
     })
@@ -81,5 +88,20 @@ fn relative_to(path: &Path, directory: &Path) -> Option<PathBuf> {
         relative.push("..");
     }
     relative.extend(target);
+    #[cfg(windows)]
+    let relative = portable_relative_path(&relative);
     Some(relative)
+}
+
+// Save relative paths with separators both Windows and Unix can read.
+#[cfg(windows)]
+fn portable_relative_path(path: &Path) -> PathBuf {
+    let mut portable = std::ffi::OsString::new();
+    for part in path.components() {
+        if !portable.is_empty() {
+            portable.push("/");
+        }
+        portable.push(part.as_os_str());
+    }
+    portable.into()
 }
