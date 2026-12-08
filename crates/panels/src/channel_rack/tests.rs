@@ -12,6 +12,7 @@ fn drag_paints_and_erases_in_one_project_edit(cx: &mut TestAppContext) {
     cx.update(|cx| {
         gpui::init(cx);
         studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
         AppState::init_demo(cx);
         cx.bind_keys(super::super::actions::key_bindings());
         let project = AppState::global(cx).project.clone();
@@ -70,6 +71,7 @@ fn rack_shortcuts_select_move_clone_route_and_delete(cx: &mut TestAppContext) {
     cx.update(|cx| {
         gpui::init(cx);
         studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
         AppState::init_demo(cx);
         cx.bind_keys(super::super::actions::key_bindings());
     });

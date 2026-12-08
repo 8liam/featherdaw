@@ -11,6 +11,7 @@ use crate::types::ChangeScope;
 async fn save_open_history_and_missing_samples(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("test.osp");
+    studio_utils::paths::isolate_config_dir();
     cx.update(AppState::init_demo);
     let (store, workspace) = cx.update(|cx| {
         let app = AppState::global(cx);

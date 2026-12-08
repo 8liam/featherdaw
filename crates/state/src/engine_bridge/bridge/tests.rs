@@ -55,6 +55,7 @@ pub(crate) fn setup(cx: &mut TestAppContext) -> Rc<RefCell<Log>> {
         log: log.clone(),
         state: EngineState::default(),
     };
+    studio_utils::paths::isolate_config_dir();
     cx.update(|cx| AppState::init(cx, Some(Box::new(engine))));
     log
 }

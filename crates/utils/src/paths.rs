@@ -2,8 +2,12 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use crate::config::{APP_DIR_NAME, CACHE_DIR_ENV, CONFIG_DIR_ENV};
+
+// Set once per process by `isolate_config_dir`; wins over the environment.
+static CONFIG_DIR_OVERRIDE: OnceLock<PathBuf> = OnceLock::new();
 
 /// Why a config or cache directory could not be provided.
 #[derive(Debug, thiserror::Error)]
@@ -23,11 +27,27 @@ pub enum PathsError {
 
 /// Directory for settings and the library list. Created if missing.
 pub fn config_dir() -> Result<PathBuf, PathsError> {
+    let override_dir = CONFIG_DIR_OVERRIDE
+        .get()
+        .map(|path| path.clone().into_os_string());
     prepare(
-        std::env::var_os(CONFIG_DIR_ENV),
+        override_dir.or_else(|| std::env::var_os(CONFIG_DIR_ENV)),
         dirs::config_dir(),
         CONFIG_DIR_ENV,
     )
+}
+
+/// Points `config_dir` at a fresh directory for the rest of the process, so
+/// tests that save projects or add library folders never touch the user's
+/// settings. Later calls keep the first directory. Returns it.
+///
+/// The directory sits in the system temp dir and is not removed on exit.
+#[cfg(feature = "test-support")]
+pub fn isolate_config_dir() -> &'static std::path::Path {
+    use crate::config::TEST_CONFIG_DIR_PREFIX;
+    CONFIG_DIR_OVERRIDE.get_or_init(|| {
+        std::env::temp_dir().join(format!("{TEST_CONFIG_DIR_PREFIX}{}", std::process::id()))
+    })
 }
 
 /// Directory for the peak cache. Created if missing.

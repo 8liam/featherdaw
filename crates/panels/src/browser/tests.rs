@@ -12,6 +12,7 @@ fn browser_search_keeps_text_input_shortcuts(cx: &mut TestAppContext) {
     cx.update(|cx| {
         gpui::init(cx);
         studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
         AppState::init_demo(cx);
         cx.bind_keys(crate::key_bindings());
     });
@@ -50,6 +51,7 @@ fn browser_folder_import_restarts(cx: &mut TestAppContext) {
     cx.update(|cx| {
         gpui::init(cx);
         studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
         AppState::init_demo(cx);
         cx.bind_keys(super::super::actions::key_bindings());
     });
