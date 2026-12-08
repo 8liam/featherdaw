@@ -17,6 +17,7 @@ pub(super) fn main_menu() -> impl IntoElement {
                     .menu("Save new version", Box::new(SaveNewVersion))
                     .separator()
                     .menu("Export WAV…", Box::new(ExportWav))
+                    .menu("Export WAV (24-bit)…", Box::new(ExportWav24))
             })
             .submenu("Edit", window, cx, |menu, _, _| {
                 menu.menu("Undo / redo", Box::new(Undo))
@@ -24,7 +25,9 @@ pub(super) fn main_menu() -> impl IntoElement {
                     .menu("Redo", Box::new(Redo))
             })
             .submenu("Add", window, cx, |menu, _, _| {
-                menu.menu("Empty pattern", Box::new(NextEmptyPattern))
+                menu.menu("Channel", Box::new(AddChannel))
+                    .menu("Playlist track", Box::new(AddPlaylistTrack))
+                    .menu("Empty pattern", Box::new(NextEmptyPattern))
             })
             .submenu("Patterns", window, cx, |menu, _, _| {
                 menu.menu("Next pattern", Box::new(NextPattern))
@@ -45,6 +48,8 @@ pub(super) fn main_menu() -> impl IntoElement {
                 menu.menu("Metronome", Box::new(ToggleMetronome))
                     .menu("Typing keyboard to piano", Box::new(ToggleTypingPiano))
                     .menu("Toggle snap", Box::new(ToggleSnap))
+                    .separator()
+                    .menu("Restart audio", Box::new(RestartAudio))
             })
             .submenu("Help", window, cx, |menu, _, _| {
                 menu.menu("Keyboard shortcuts", Box::new(OpenHelp))

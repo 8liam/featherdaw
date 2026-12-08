@@ -1,6 +1,7 @@
 //! Menu types and app-only actions.
 
 use gpui::Action;
+pub(crate) use studio_state::actions::{AddChannel, AddPlaylistTrack, ExportWav24, RestartAudio};
 
 /// A menu item whose key has no Cmd. macOS would otherwise take the key as a
 /// menu shortcut while a text input has focus.
@@ -28,15 +29,4 @@ pub(crate) enum MenuCommand {
 #[action(namespace = openstudio, no_json)]
 pub(crate) struct FromMenu(pub(crate) MenuCommand);
 
-gpui::actions!(
-    openstudio,
-    [
-        Hide,
-        Minimize,
-        ExportWav24,
-        AddChannel,
-        AddPlaylistTrack,
-        ToggleDebugOverlay,
-        RestartAudio
-    ]
-);
+gpui::actions!(openstudio, [Hide, Minimize, ToggleDebugOverlay]);

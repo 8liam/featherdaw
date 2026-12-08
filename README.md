@@ -63,7 +63,7 @@ Created in [T3 Code](https://t3.codes).
 - openstudio asks before throwing away unsaved changes.
 - Projects point to your samples and do not copy them. If a sample has moved, openstudio looks for it next to the project and then in your browser folders.
 - Undo and redo cover project edits, up to 500 steps.
-- Export the song to a 16-bit stereo WAV. A 24-bit export is in the macOS menu bar.
+- Export the song to a 16-bit stereo WAV. A 24-bit export is in the File menu.
 
 ## Download
 
