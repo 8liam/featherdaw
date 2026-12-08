@@ -226,7 +226,14 @@ fn typing_in_the_browser_search_triggers_no_shortcuts(cx: &mut TestAppContext) {
             .iter()
             .any(|context| context.contains("Input"))
     });
-    assert!(in_input, "Cmd+F focuses the search box");
+    assert!(in_input, "the search shortcut focuses the search box");
+    #[cfg(not(target_os = "macos"))]
+    {
+        app.keys("secondary-h");
+        assert_eq!(app.sent(&EngineCommand::Panic), 0);
+        app.keys("secondary-shift-h");
+        assert_eq!(app.sent(&EngineCommand::Panic), 1);
+    }
     let before = app
         .cx
         .update(|_, cx| AppState::global(cx).workspace.read(cx).tool);
