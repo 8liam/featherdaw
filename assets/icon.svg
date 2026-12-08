@@ -13,6 +13,9 @@
       <stop offset="0" stop-color="#ffac5c"/>
       <stop offset="1" stop-color="#ee832a"/>
     </linearGradient>
+    <clipPath id="body">
+      <rect x="100" y="100" width="824" height="824" rx="185"/>
+    </clipPath>
   </defs>
 
   <!-- macOS icon grid: 824 px body centred on a 1024 px canvas. -->
@@ -20,7 +23,7 @@
   <rect x="104" y="104" width="816" height="816" rx="181" fill="none" stroke="#ffffff" stroke-opacity="0.16" stroke-width="8"/>
 
   <!-- Piano roll grid: lines every 156 px across and 154 px down. -->
-  <g stroke="#ffffff" stroke-opacity="0.09" stroke-width="6">
+  <g clip-path="url(#body)" stroke="#ffffff" stroke-opacity="0.09" stroke-width="6">
     <path d="M200 108V916M356 108V916M512 108V916M668 108V916M824 108V916"/>
     <path d="M108 204H916M108 358H916M108 512H916M108 666H916M108 820H916"/>
   </g>

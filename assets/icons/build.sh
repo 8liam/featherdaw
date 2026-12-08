@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerate the raster icons from the two SVG sources.
+# Regenerate the raster icons from the SVG sources.
 # Needs macOS (iconutil), python3 and resvg (cargo install resvg).
 # Set RESVG if resvg is not on PATH.
 set -euo pipefail
@@ -9,8 +9,8 @@ icons_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly icons_dir
 readonly master="$icons_dir/../icon.svg"
 readonly small="$icons_dir/openstudio-small.svg"
-# Pixel sizes up to this use the small cut, which stays sharp without padding.
-readonly ICNS_SMALL_MAX=32
+# Pixel-aligned cuts for small sizes. The mac ones keep the icon grid padding;
+# the full-bleed one is for Windows and favicons.
 readonly ICO_SMALL_MAX=48
 readonly ICNS_POINT_SIZES=(16 32 128 256 512)
 readonly ICO_SIZES=(16 32 48 64 128 256)
@@ -19,24 +19,33 @@ readonly PNG_SIZES=(256 512)
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# render <pixels> <largest size that uses the small cut> <output>
+# render <source> <pixels> <output>
 render() {
-  local source="$master"
-  if (($1 <= $2)); then source="$small"; fi
-  "$RESVG" --width "$1" --height "$1" "$source" "$3"
+  "$RESVG" --width "$2" --height "$2" "$1" "$3"
+}
+
+# icns_source <pixels>
+icns_source() {
+  case "$1" in
+    16 | 32) echo "$icons_dir/openstudio-mac-$1.svg" ;;
+    *) echo "$master" ;;
+  esac
 }
 
 iconset="$work/openstudio.iconset"
 mkdir "$iconset"
 for size in "${ICNS_POINT_SIZES[@]}"; do
-  render "$size" "$ICNS_SMALL_MAX" "$iconset/icon_${size}x${size}.png"
-  render "$((size * 2))" "$ICNS_SMALL_MAX" "$iconset/icon_${size}x${size}@2x.png"
+  retina=$((size * 2))
+  render "$(icns_source "$size")" "$size" "$iconset/icon_${size}x${size}.png"
+  render "$(icns_source "$retina")" "$retina" "$iconset/icon_${size}x${size}@2x.png"
 done
 iconutil --convert icns --output "$icons_dir/openstudio.icns" "$iconset"
 
 ico_pngs=()
 for size in "${ICO_SIZES[@]}"; do
-  render "$size" "$ICO_SMALL_MAX" "$work/ico-$size.png"
+  source="$master"
+  if ((size <= ICO_SMALL_MAX)); then source="$small"; fi
+  render "$source" "$size" "$work/ico-$size.png"
   ico_pngs+=("$work/ico-$size.png")
 done
 python3 - "$icons_dir/openstudio.ico" "${ico_pngs[@]}" <<'PY'
@@ -58,5 +67,5 @@ with open(output, "wb") as ico:
 PY
 
 for size in "${PNG_SIZES[@]}"; do
-  "$RESVG" --width "$size" --height "$size" "$master" "$icons_dir/openstudio-$size.png"
+  render "$master" "$size" "$icons_dir/openstudio-$size.png"
 done
