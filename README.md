@@ -96,7 +96,7 @@ Cmd means Cmd on macOS and Ctrl on Windows and Linux. Opt is Alt on Windows and 
 | Cmd+Space | Play or pause (on a Mac, Spotlight takes this unless you change its shortcut) |
 | L | Pattern or song mode |
 | Cmd+M | Metronome |
-| Cmd+H | Stop all sound |
+| Cmd+H (Ctrl+Shift+H on Windows and Linux) | Stop all sound |
 | Cmd+T | Typing keyboard to piano (editor tools then need Shift) |
 | Cmd+Z | Undo or redo the last edit |
 | Cmd+Opt+Z, Cmd+Shift+Z | Step back, redo |
@@ -109,7 +109,7 @@ Cmd means Cmd on macOS and Ctrl on Windows and Linux. Opt is Alt on Windows and 
 | Cmd+Shift+C, F2 | Clone, rename pattern (in the mixer, F2 renames the track) |
 | Backspace (Delete on a Mac) | Snap on or off |
 | F5, F6, F7, F9 | Playlist, channel rack, piano roll, mixer |
-| Opt+F8 | Browser |
+| Opt+F8 (F8 on Linux) | Browser |
 | Enter | Maximize or restore the playlist |
 | Esc, F12 | Close the focused panel, close all |
 | Tab | Next panel |
@@ -135,7 +135,7 @@ In the channel rack, mixer and browser:
 
 | Keys | Action |
 | --- | --- |
-| 1 to 9 and 0, with Cmd to solo | Mute channels 1 to 10 |
+| 1 to 9 and 0 | Mute channels 1 to 10. Add Cmd to solo |
 | Opt+C, Opt+Delete (Opt+fn+Delete on a Mac) | Clone, delete channels |
 | Cmd+L | Rack: route to free mixer tracks. Mixer: link selected channels to this track |
 | S | Solo the mixer track |
