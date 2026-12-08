@@ -2,72 +2,146 @@
 
 # openstudio
 
-A small DAW for macOS in Rust and GPUI, laid out like FL Studio: browser, channel rack, playlist, piano roll and mixer. The design is in [docs/architecture.md](docs/architecture.md).
+A small pattern-based DAW laid out like FL Studio: browser, channel rack, piano roll, playlist and mixer. You build beats and melodies from your own samples, arrange them into a song and export a WAV.
+
+**openstudio is alpha software.** Expect bugs, and keep copies of anything you care about. Read [what it does not do yet](#not-in-this-alpha) before you start.
 
 Created in [T3 Code](https://t3.codes).
 
-## Build and run
+![Channel rack with a step pattern, piano roll with a velocity lane and the mixer](assets/screenshots/rack-piano-roll-mixer.png)
 
-Needs macOS and the Rust toolchain in `rust-toolchain.toml` (1.100).
+![Playlist with pattern clips and an audio clip showing its waveform](assets/screenshots/playlist.png)
 
-On the development machine the toolchain and build output live on an external volume, so load the environment file first:
+## What you can do
 
-```sh
-source /Volumes/predator/openstudio/env.sh
-cargo run -p openstudio --release
-```
+### Browse your samples
 
-The env file sets `PATH`, `CARGO_HOME`, `RUSTUP_HOME` and `CARGO_TARGET_DIR`. Elsewhere, a normal rustup install works without it.
+- Add folders with "Add folder" or by dropping them on the browser. They are still there next launch.
+- WAV, AIFF, FLAC, MP3 and Ogg files show up in a folder tree, scanned in the background.
+- Search by name.
+- Click a file to hear the first 5 seconds and see its waveform. Alt+click (Opt+click on a Mac) plays it to the end. Shift+Up and Shift+Down step through files as you listen.
+- Drag a sample onto the channel rack or the playlist, or press Enter to swap it into the selected channel.
 
-Settings and the sample folder list go to the platform config directory, waveform caches to the cache directory. `OPENSTUDIO_CONFIG_DIR` and `OPENSTUDIO_CACHE_DIR` override them.
+### Program drums in the channel rack
 
-The binary takes an optional project and flags:
+- A new project starts with four empty channels: Kick, Clap, Hat and Snare. Drop a sample on one to fill it, or on empty rack space to add a channel.
+- Click or drag across steps to turn them on. Right-click erases.
+- Patterns start at 16 steps. Drag the "Steps" number to change the length.
+- Each channel has mute, pan, volume and a mixer track. Double-click a name to rename it.
+- Solo, clone, delete and reorder channels from the keyboard, and copy, paste or shift their steps.
 
-```sh
-openstudio [project.osp] [--play] [--song] [--debug-overlay]
-```
+### Write melodies in the piano roll
 
-## Checks
+- A sample plays at its own pitch on C4 and is repitched on other keys.
+- Seven tools: draw, paint, delete, select, slice, mute and zoom.
+- Drag velocities in the lane under the notes.
+- Quantize, legato, octave shifts, copy and paste.
+- Click the on-screen keys to audition, or turn on the typing keyboard (Cmd+T) and play from your computer keys.
 
-```sh
-cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-```
+### Arrange in the playlist
 
-The end to end test is ignored by default. It needs a folder with `kick.wav`, `snare.wav` and `loop_130bpm_2bar.wav` (two bars at 130 BPM), an output folder and a config directory it may write to:
+- Draw pattern clips, or drag patterns in from the list on the left.
+- Drop audio files straight onto a track. They appear as clips with waveforms.
+- Move, resize, slice, mute and duplicate clips. Mute whole tracks.
+- Click the ruler to move the playhead.
 
-```sh
-OPENSTUDIO_SCENARIO_ASSETS=/path/to/samples \
-OPENSTUDIO_SCENARIO_OUT=/path/to/output \
-OPENSTUDIO_CONFIG_DIR="$(mktemp -d)" \
-cargo test -p openstudio end_to_end -- --ignored --nocapture
-```
+### Mix
+
+- A master and 32 inserts, each with a fader, pan, mute, solo and peak meters.
+- Route an insert to the master or into another insert.
+- Rename and reorder tracks.
+
+### Keep time
+
+- Pattern mode loops the current pattern. Song mode plays the playlist and stops at the end.
+- Tempo from 10 to 522 BPM, with three decimals.
+- Metronome, song position, snap settings and a CPU meter in the toolbar.
+
+### Save and export
+
+- Projects are `.osp` files. Save, save as, save a numbered new version, and reopen recent ones.
+- openstudio asks before throwing away unsaved changes.
+- Projects point to your samples and do not copy them. If a sample has moved, openstudio looks for it next to the project and then in your browser folders.
+- Undo and redo cover project edits, up to 500 steps.
+- Export the song to a 16-bit stereo WAV. A 24-bit export is in the macOS menu bar.
+
+## Download
+
+Alpha builds for macOS, Windows and Linux are on the [releases page](https://github.com/8liam/openstudio/releases). The first one is tagged `v0.1.0-alpha.1`.
+
+The builds are not signed, so your system will warn you the first time:
+
+- macOS: try to open the app once, then go to System Settings > Privacy & Security and click "Open Anyway".
+- Windows: in the SmartScreen box, click "More info", then "Run anyway".
+
+## Not in this alpha
+
+- No plugins (VST, AU, CLAP), built-in synths or mixer effects. Every channel plays a sample.
+- No audio or MIDI recording, and no MIDI controller input.
+- No automation, time stretching or tempo changes within a song. There is no time signature control, and new projects are 4/4.
+- No audio device picker. openstudio uses your default output, and "Restart audio" retries the same device.
+- No autosave.
+- Export shows no progress bar and cannot be cancelled.
+- Moving or resizing a panel counts as an undo step, so Cmd+Z may move a window before it undoes your last note.
+- MP3 and Ogg loading has not been tested.
+- openstudio was built on macOS, and testing so far is mostly automated. Treat the Windows and Linux builds as the least proven.
 
 ## Shortcuts
 
-F1 shows the full list in the app. Mac laptops need fn for the F-keys unless System Settings uses them as standard function keys.
+Cmd means Cmd on macOS and Ctrl on Windows and Linux. Opt is Alt on Windows and Linux. F1 opens the full list in the app. Mac laptops need fn for the F-keys unless System Settings treats them as standard function keys.
 
 | Keys | Action |
 | --- | --- |
 | Space | Play or stop |
+| Cmd+Space | Play or pause (on a Mac, Spotlight takes this unless you change its shortcut) |
 | L | Pattern or song mode |
 | Cmd+M | Metronome |
 | Cmd+H | Stop all sound |
-| Cmd+T | Typing keyboard to piano (tools then need Shift) |
+| Cmd+T | Typing keyboard to piano (editor tools then need Shift) |
 | Cmd+Z | Undo or redo the last edit |
 | Cmd+Opt+Z, Cmd+Shift+Z | Step back, redo |
 | Cmd+O, Cmd+S, Cmd+Shift+S | Open, save, save as |
-| Cmd+N | Save a numbered copy |
-| Cmd+R | Export WAV (24-bit is in the File menu) |
+| Cmd+N | Save a numbered new version |
+| Opt+1 to Opt+9 | Open a recent project |
+| Cmd+R | Export WAV |
 | =, - | Next, previous pattern |
+| Cmd+F4 | Next empty pattern |
+| Cmd+Shift+C, F2 | Clone, rename pattern (in the mixer, F2 renames the track) |
+| Backspace (Delete on a Mac) | Snap on or off |
 | F5, F6, F7, F9 | Playlist, channel rack, piano roll, mixer |
 | Opt+F8 | Browser |
-| Return | Maximize or restore the playlist |
+| Enter | Maximize or restore the playlist |
 | Esc, F12 | Close the focused panel, close all |
 | Tab | Next panel |
-| P, B, D, E, C, T, Z | Draw, paint, delete, select, slice, mute, zoom (playlist and piano roll) |
-| S | Solo the mixer track |
-| Shift+Up, Shift+Down | Step through samples and preview (browser) |
 
-Cmd+Space is play or pause, but Spotlight takes it unless you change the Spotlight shortcut.
+In the playlist and piano roll:
+
+| Keys | Action |
+| --- | --- |
+| P, B, D, E, C, T, Z | Draw, paint, delete, select, slice, mute, zoom |
+| Right-click | Delete |
+| Cmd+drag | Select |
+| Shift+drag | Clone (with the draw tool) |
+| Delete (fn+Delete on a Mac) | Delete the selection |
+| Cmd+A, Cmd+D, Cmd+B | Select all, select none, duplicate |
+| Cmd+C, Cmd+X, Cmd+V | Copy, cut, paste |
+| Shift+arrows | Move the selection |
+| Cmd+scroll, Page Up, Page Down | Zoom |
+| Cmd+Opt+Q, Shift+Q | Quantize notes, quantize note starts (piano roll) |
+| Cmd+L | Legato (piano roll) |
+| Cmd+Up, Cmd+Down | Octave up, down (piano roll) |
+
+In the channel rack, mixer and browser:
+
+| Keys | Action |
+| --- | --- |
+| 1 to 9 and 0, with Cmd to solo | Mute channels 1 to 10 |
+| Opt+C, Opt+Delete (Opt+fn+Delete on a Mac) | Clone, delete channels |
+| Cmd+L | Rack: route to free mixer tracks. Mixer: link selected channels to this track |
+| S | Solo the mixer track |
+| Cmd+F | Search samples |
+| Shift+Up, Shift+Down | Step through samples and preview |
+
+## Development
+
+Building from source, tests and command line flags are covered in [docs/development.md](docs/development.md). The design is in [docs/architecture.md](docs/architecture.md).
