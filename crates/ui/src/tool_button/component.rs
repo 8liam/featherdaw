@@ -23,8 +23,11 @@ impl RenderOnce for ToolButton {
             .justify_center()
             .bg(background)
             .text_color(foreground)
-            .hover(|style| style.bg(palette.colors.step_off))
             .child(Icon::new(self.icon).size(px(ICON_SIZE)));
+        // The active face keeps its accent; hovering it used to grey it out.
+        if !self.active {
+            element = element.hover(|style| style.bg(palette.colors.step_off));
+        }
         if let Some(text) = self.tooltip {
             element =
                 element.tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx));
