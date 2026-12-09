@@ -32,13 +32,11 @@ pub fn relative_reference(path: &Path) -> Option<&str> {
 
 /// Encodes a sample inside the packs root with platform-independent separators.
 pub fn reference_for(root: &Path, path: &Path) -> Option<PathBuf> {
-    let canonical;
-    let relative = if let Ok(relative) = path.strip_prefix(root) {
-        relative
-    } else {
-        canonical = path.canonicalize().ok()?;
-        canonical.strip_prefix(root).ok()?
-    };
+    let canonical = path.canonicalize().ok()?;
+    if !canonical.is_file() {
+        return None;
+    }
+    let relative = canonical.strip_prefix(root).ok()?;
     let mut reference = String::from(PREFIX);
     for part in relative.components() {
         if reference.len() > PREFIX.len() {
@@ -68,6 +66,30 @@ fn valid_relative(relative: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn sample_symlinks_encode_only_targets_inside_the_pack() {
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp.path().canonicalize().unwrap();
+        let root = directory.join("packs");
+        std::fs::create_dir(&root).unwrap();
+        let outside = directory.join("outside.wav");
+        let inside = root.join("inside.wav");
+        std::fs::write(&outside, []).unwrap();
+        std::fs::write(&inside, []).unwrap();
+        let external_link = root.join("external-link.wav");
+        let internal_link = root.join("internal-link.wav");
+        std::os::unix::fs::symlink(outside, &external_link).unwrap();
+        std::os::unix::fs::symlink(&inside, &internal_link).unwrap();
+
+        assert_eq!(reference_for(&root, &external_link), None);
+        let reference = reference_for(&root, &internal_link).unwrap();
+        assert_eq!(
+            resolve_reference(&root, relative_reference(&reference).unwrap()),
+            Some(inside)
+        );
+    }
 
     #[test]
     fn reference_survives_moving_the_installation() {
