@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use gpui::{App, ElementId, IntoElement, Pixels, Window};
 
-use crate::knob::ValueHandler;
+use crate::knob::{ContextAction, ValueHandler};
 
 /// A vertical control with a value in 0.0 to 1.0.
 #[derive(IntoElement)]
@@ -15,6 +15,7 @@ pub struct Fader {
     pub(crate) height: Option<Pixels>,
     pub(crate) on_change: Option<ValueHandler>,
     pub(crate) on_commit: Option<ValueHandler>,
+    pub(crate) context: Vec<ContextAction>,
 }
 
 impl Fader {
@@ -27,7 +28,14 @@ impl Fader {
             height: None,
             on_change: None,
             on_commit: None,
+            context: Vec::new(),
         }
+    }
+
+    /// Adds an entry to the right-click menu.
+    pub fn context_action(mut self, action: ContextAction) -> Self {
+        self.context.push(action);
+        self
     }
 
     /// Value restored by a reset.

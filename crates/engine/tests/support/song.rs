@@ -74,6 +74,7 @@ pub fn song(channels: u32, seed: u64) -> RenderSong {
                 volume: 0.8,
                 pan: 0.0,
                 muted: false,
+                pitch: 0.0,
                 mixer_track: (index % u32::from(INSERTS)) as u16 + 1,
                 instrument: None,
             })
@@ -91,5 +92,6 @@ pub fn song(channels: u32, seed: u64) -> RenderSong {
             })
             .collect(),
         song_length: Tick(BAR * 4 + 48),
+        automation: Vec::new(),
     }
 }

@@ -6,7 +6,7 @@ use gpui::{
 };
 
 use super::{paint::paint, types::Fader};
-use crate::knob::{ValueControl, ValueGesture};
+use crate::knob::{ValueControl, ValueGesture, with_context_menu};
 use crate::theme::theme;
 
 impl RenderOnce for Fader {
@@ -23,7 +23,7 @@ impl RenderOnce for Fader {
             commit: self.on_commit,
         };
         let drag = control.clone();
-        control.bind(
+        let element = control.bind(
             div()
                 .id(self.id)
                 .w(palette.sizes.fader_width)
@@ -38,6 +38,7 @@ impl RenderOnce for Fader {
                     )
                     .size_full(),
                 ),
-        )
+        );
+        with_context_menu(element, self.context)
     }
 }

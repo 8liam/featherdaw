@@ -1,0 +1,151 @@
+use std::sync::Arc;
+
+use studio_core::{
+    AutomationPoint, AutomationScale, CurveShape, EngineCommand, PlayMode, RenderAutomation,
+    RenderAutomationSpan, RenderAutomationTarget, Tick,
+};
+use studio_plugin::{EventKind, ParamId};
+
+use super::fixture::{BAR, RATE, Rig, TICK, first_sound, note, song};
+use super::processors::{Log, Probe, install, instrument_song};
+use crate::config::AUTOMATION_INTERVAL_FRAMES;
+
+fn point(time: u64, value: f32, shape: CurveShape) -> AutomationPoint {
+    AutomationPoint {
+        time: Tick(time),
+        value,
+        shape,
+        tension: 0.0,
+    }
+}
+
+fn lane(
+    target: RenderAutomationTarget,
+    scale: AutomationScale,
+    start: u64,
+    end: u64,
+    points: Vec<AutomationPoint>,
+) -> RenderAutomation {
+    RenderAutomation {
+        target,
+        scale,
+        spans: vec![RenderAutomationSpan {
+            start: Tick(start),
+            end: Tick(end),
+            offset: Tick::ZERO,
+            points: Arc::from(points),
+        }],
+    }
+}
+
+fn params(log: &Log) -> Vec<(u64, f64)> {
+    log.lock()
+        .unwrap()
+        .iter()
+        .filter_map(|(frame, kind)| match kind {
+            EventKind::Param { value, .. } => Some((*frame, *value)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn play_song(rig: &mut Rig) {
+    rig.send(EngineCommand::SetPlayMode(PlayMode::Song));
+    rig.send(EngineCommand::Play);
+}
+
+#[test]
+fn a_param_lane_sends_values_at_control_rate_offsets() {
+    let log = Log::default();
+    let mut song = instrument_song(Vec::new());
+    let ramp = vec![
+        point(0, 0.0, CurveShape::Single),
+        point(BAR, 1.0, CurveShape::Single),
+    ];
+    let scale = AutomationScale::Linear { min: 0.0, max: 1.0 };
+    let target = RenderAutomationTarget::Processor {
+        slot: 0,
+        param: ParamId(0),
+    };
+    song.automation = vec![lane(target, scale, 0, BAR, ramp)];
+    let mut rig = Rig::new(song);
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    play_song(&mut rig);
+    rig.left(1_024);
+    let sent = params(&log);
+    let frames: Vec<u64> = sent.iter().map(|(frame, _)| *frame).collect();
+    let expected: Vec<u64> = (0..1_024 / AUTOMATION_INTERVAL_FRAMES as u64)
+        .map(|step| step * AUTOMATION_INTERVAL_FRAMES as u64)
+        .collect();
+    assert_eq!(frames, expected);
+    for (frame, value) in sent {
+        let tick = frame as f64 / TICK as f64;
+        assert!((value - tick / BAR as f64).abs() < 1e-9, "{frame}: {value}");
+    }
+}
+
+#[test]
+fn values_hold_after_a_clip_and_unchanged_values_are_not_resent() {
+    let log = Log::default();
+    let mut song = instrument_song(Vec::new());
+    let hold = vec![
+        point(0, 0.25, CurveShape::Hold),
+        point(2, 0.75, CurveShape::Hold),
+    ];
+    let scale = AutomationScale::Linear { min: 0.0, max: 1.0 };
+    let target = RenderAutomationTarget::Processor {
+        slot: 0,
+        param: ParamId(0),
+    };
+    // The clip covers ticks 0 to 4; the song runs on for a bar.
+    song.automation = vec![lane(target, scale, 0, 4, hold)];
+    let mut rig = Rig::new(song);
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    play_song(&mut rig);
+    rig.left(RATE as usize / 4);
+    let sent = params(&log);
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert_eq!(sent[0], (0, 0.25));
+    // Tick 2 is frame 500, applied at the next control step.
+    let step = AUTOMATION_INTERVAL_FRAMES as u64;
+    assert_eq!(sent[1], (500_u64.div_ceil(step) * step, 0.75));
+}
+
+#[test]
+fn tempo_automation_moves_notes_earlier() {
+    let mut fast = song(vec![note(96, 24, 0)]);
+    // Held at 240 BPM from the start: twice the fixture's 120 BPM.
+    let scale = AutomationScale::Linear {
+        min: 0.0,
+        max: 240.0,
+    };
+    let at_240 = vec![point(0, 1.0, CurveShape::Hold)];
+    fast.automation = vec![lane(RenderAutomationTarget::Tempo, scale, 0, BAR, at_240)];
+    let mut rig = Rig::new(fast);
+    play_song(&mut rig);
+    let out = rig.left(RATE as usize);
+    assert_eq!(first_sound(&out), Some(96 * TICK / 2));
+}
+
+#[test]
+fn pattern_mode_ignores_automation() {
+    let log = Log::default();
+    let mut song = instrument_song(Vec::new());
+    let scale = AutomationScale::Linear { min: 0.0, max: 1.0 };
+    let target = RenderAutomationTarget::Processor {
+        slot: 0,
+        param: ParamId(0),
+    };
+    song.automation = vec![lane(
+        target,
+        scale,
+        0,
+        BAR,
+        vec![point(0, 0.5, CurveShape::Hold)],
+    )];
+    let mut rig = Rig::new(song);
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    rig.send(EngineCommand::Play);
+    rig.left(1_024);
+    assert!(params(&log).is_empty());
+}

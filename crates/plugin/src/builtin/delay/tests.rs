@@ -7,10 +7,14 @@ const RATE: u32 = 1_000;
 const FRAMES: usize = 64;
 
 fn delay() -> Delay {
+    delay_with_mix(0.5)
+}
+
+fn delay_with_mix(mix: f64) -> Delay {
     let mut delay = Delay::new();
     delay.set_param(ParamId(TIME), 10.0);
     delay.set_param(ParamId(FEEDBACK), 0.5);
-    delay.set_param(ParamId(MIX), 0.5);
+    delay.set_param(ParamId(MIX), mix);
     delay.prepare(&ProcessSetup {
         sample_rate: RATE,
         max_block_frames: FRAMES,
@@ -48,6 +52,13 @@ fn an_impulse_repeats_at_the_delay_time_with_feedback() {
 
 #[test]
 fn zero_mix_passes_the_input() {
+    let mut delay = delay_with_mix(0.0);
+    let input: Vec<f32> = (0..FRAMES).map(|frame| frame as f32).collect();
+    assert_eq!(process(&mut delay, &input, &[]), input);
+}
+
+#[test]
+fn a_mix_change_ramps_to_the_dry_signal() {
     let mut delay = delay();
     let input: Vec<f32> = (0..FRAMES).map(|frame| frame as f32).collect();
     let mix = Event {
@@ -57,7 +68,11 @@ fn zero_mix_passes_the_input() {
             value: 0.0,
         },
     };
-    assert_eq!(process(&mut delay, &input, &[mix]), input);
+    let out = process(&mut delay, &input, &[mix]);
+    // The ramp is 10 ms, 10 frames at 1 kHz. The echo starts at frame 10.
+    let ramp = 10;
+    assert_ne!(out[..ramp], input[..ramp]);
+    assert_eq!(out[ramp..], input[ramp..]);
 }
 
 #[test]

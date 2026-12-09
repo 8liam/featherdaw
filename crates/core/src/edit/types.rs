@@ -5,10 +5,12 @@ use std::borrow::Cow;
 use serde::{Deserialize, Serialize};
 use studio_plugin::{ParamId, ProcessorConfig};
 
+use crate::automation::{Automation, AutomationPoint, AutomationTarget};
 use crate::color::Rgb;
 use crate::config::labels;
 use crate::ids::{
-    ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, SampleId,
+    AutomationId, ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId,
+    PlaylistTrackId, SampleId,
 };
 use crate::project::{
     Channel, ChannelKind, Clip, EffectSlot, Note, PanelLayout, Pattern, PatternLength,
@@ -128,6 +130,25 @@ pub enum Edit {
     ReplaceClips {
         /// New clip values.
         clips: Vec<Clip>,
+    },
+    /// Insert an automation envelope.
+    AddAutomation {
+        /// The new envelope.
+        automation: Automation,
+        /// List position.
+        index: usize,
+    },
+    /// Delete an automation envelope with its playlist clips.
+    RemoveAutomation {
+        /// Envelope to delete.
+        id: AutomationId,
+    },
+    /// Change one automation setting.
+    SetAutomation {
+        /// Envelope to change.
+        id: AutomationId,
+        /// New value.
+        field: AutomationField,
     },
     /// Change one mixer setting.
     SetMixerTrack {
@@ -276,6 +297,19 @@ pub enum MixerTrackField {
     RouteTo(MixerTrackIndex),
 }
 
+/// A single automation setting and its value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum AutomationField {
+    /// Display name.
+    Name(String),
+    /// Display color.
+    Color(Rgb),
+    /// What the envelope drives.
+    Target(AutomationTarget),
+    /// Envelope points, sorted by time.
+    Points(Vec<AutomationPoint>),
+}
+
 /// A single effect slot setting and its value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum EffectField {
@@ -305,6 +339,9 @@ impl Edit {
             Self::AddClips { .. } => labels::ADD_CLIPS,
             Self::RemoveClips { .. } => labels::REMOVE_CLIPS,
             Self::ReplaceClips { .. } => labels::REPLACE_CLIPS,
+            Self::AddAutomation { .. } => labels::ADD_AUTOMATION,
+            Self::RemoveAutomation { .. } => labels::REMOVE_AUTOMATION,
+            Self::SetAutomation { .. } => labels::SET_AUTOMATION,
             Self::SetMixerTrack { .. } => labels::SET_MIXER_TRACK,
             Self::AddEffect { .. } => labels::ADD_EFFECT,
             Self::RemoveEffect { .. } => labels::REMOVE_EFFECT,

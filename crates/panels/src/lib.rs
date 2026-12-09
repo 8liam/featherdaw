@@ -1,5 +1,6 @@
 //! Toolbar, hint bar, browser, channel rack, mixer and parameter editor.
 
+mod automation_menu;
 pub mod browser;
 pub mod channel_rack;
 pub mod hint_bar;

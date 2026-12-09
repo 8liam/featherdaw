@@ -357,6 +357,20 @@ impl Editor {
                                 window,
                             );
                         }
+                        if let studio_core::ClipSource::Automation { automation, offset } =
+                            clip.source
+                            && let Some(automation) = project.automation(automation)
+                        {
+                            playlist::envelope(
+                                &automation.points,
+                                offset,
+                                clip.length,
+                                body,
+                                visible,
+                                ink,
+                                window,
+                            );
+                        }
                         if let Some(id) = sample
                             && let Some(peaks) = samples
                                 .peaks(id)

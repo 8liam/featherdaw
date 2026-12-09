@@ -1,7 +1,8 @@
 //! Error types of the core crate.
 
 use crate::ids::{
-    ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, SampleId,
+    AutomationId, ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId,
+    PlaylistTrackId, SampleId,
 };
 use crate::project::ProcessorKey;
 
@@ -23,6 +24,9 @@ pub enum EditError {
     /// The lane holds no note with this id.
     #[error("note {0:?} not found")]
     NoteNotFound(NoteId),
+    /// No automation envelope has this id.
+    #[error("automation {0:?} not found")]
+    AutomationNotFound(AutomationId),
     /// The project holds no sample with this id.
     #[error("sample {0:?} not found")]
     SampleNotFound(SampleId),

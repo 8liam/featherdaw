@@ -1,7 +1,7 @@
 //! The stereo tool: polarity, width, balance, then mono bass.
 
 use super::config::*;
-use crate::builtin::dsp::{Biquad, Coeffs, db_to_lin};
+use crate::builtin::dsp::{Biquad, Coeffs, SmoothedParam, db_to_lin};
 use crate::builtin::effect::{
     DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, is_on, percent_param,
     toggle_param,
@@ -42,7 +42,7 @@ pub(super) struct Stereo {
     pan: f32,
     sign: [f32; CHANNELS],
     mono_below: f64,
-    output: f32,
+    output: SmoothedParam,
     low: [Biquad; CHANNELS],
 }
 
@@ -54,7 +54,7 @@ impl Stereo {
             pan: PAN_DEFAULT as f32,
             sign: [1.0; CHANNELS],
             mono_below: MONO_BELOW_DEFAULT,
-            output: 1.0,
+            output: SmoothedParam::new(1.0),
             low: [Biquad::new(); CHANNELS],
         };
         stereo.update();
@@ -69,6 +69,8 @@ impl Stereo {
 
 impl Effect for Stereo {
     fn prepare(&mut self, sample_rate: f64, _max_block_frames: usize) {
+        self.output.set_rate(sample_rate);
+        self.output.snap();
         self.rate = sample_rate;
         self.update();
         self.reset();
@@ -88,7 +90,9 @@ impl Effect for Stereo {
                 self.mono_below = value.clamp(MONO_BELOW_RANGE.0, MONO_BELOW_RANGE.1);
                 self.update();
             }
-            OUTPUT => self.output = db_to_lin(value.clamp(OUTPUT_RANGE.0, OUTPUT_RANGE.1) as f32),
+            OUTPUT => self
+                .output
+                .set(db_to_lin(value.clamp(OUTPUT_RANGE.0, OUTPUT_RANGE.1) as f32)),
             _ => {}
         }
     }
@@ -104,6 +108,7 @@ impl Effect for Stereo {
         let balance = [(1.0 - self.pan).min(1.0), (1.0 + self.pan).min(1.0)];
         let mono_bass = self.mono_below >= MONO_BELOW_MIN;
         for (frame, (left, right)) in in_left.iter().zip(in_right).enumerate() {
+            let output_now = self.output.peek(frame);
             let (mut l, mut r) = (left * self.sign[0], right * self.sign[1]);
             if self.width != 1.0 {
                 let mid = (l + r) * 0.5;
@@ -119,8 +124,9 @@ impl Effect for Stereo {
                 l = l - low_l + mono;
                 r = r - low_r + mono;
             }
-            out_left[frame] = l * self.output;
-            out_right[frame] = r * self.output;
+            out_left[frame] = l * output_now;
+            out_right[frame] = r * output_now;
         }
+        self.output.advance(in_left.len());
     }
 }

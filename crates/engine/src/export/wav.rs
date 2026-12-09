@@ -3,7 +3,9 @@
 use std::path::Path;
 
 use studio_core::time::frames_per_tick;
-use studio_core::{EngineCommand, EngineControl, PlayMode, RenderSong};
+use studio_core::{
+    Bpm, EngineCommand, EngineControl, PlayMode, RenderAutomationTarget, RenderSong,
+};
 
 use crate::config::{EXPORT_TAIL_SECONDS, FULL_SCALE_24_BIT, MAX_BLOCK_FRAMES, OUTPUT_CHANNELS};
 use crate::error::EngineError;
@@ -16,6 +18,28 @@ fn format_of(depth: BitDepth) -> (u16, f32) {
         BitDepth::Sixteen => (16, f32::from(i16::MAX)),
         BitDepth::TwentyFour => (24, FULL_SCALE_24_BIT),
     }
+}
+
+/// Frames from the start to the end of the song, following tempo automation
+/// one tick at a time.
+pub(crate) fn song_frames(song: &RenderSong, sample_rate: u32) -> u64 {
+    let tempo = song
+        .automation
+        .iter()
+        .find(|lane| lane.target == RenderAutomationTarget::Tempo);
+    let Some(tempo) = tempo else {
+        return (song.song_length.0 as f64 * frames_per_tick(sample_rate, song.tempo)).ceil()
+            as u64;
+    };
+    let mut bpm = song.tempo;
+    let mut frames = 0.0;
+    for tick in 0..song.song_length.0 {
+        if let Some(value) = tempo.value_at(tick as f64) {
+            bpm = Bpm(value).clamped();
+        }
+        frames += frames_per_tick(sample_rate, bpm);
+    }
+    frames.ceil() as u64
 }
 
 /// Renders `song` offline and writes it to `path`. `setup` is sent first:
@@ -39,7 +63,7 @@ pub fn export_wav(
         handle.send(command).map_err(|_| EngineError::QueueFull)?;
     }
 
-    let body = (song.song_length.0 as f64 * frames_per_tick(sample_rate, song.tempo)).ceil() as u64;
+    let body = song_frames(song, sample_rate);
     let frames = body + u64::from(sample_rate) * u64::from(EXPORT_TAIL_SECONDS);
     let (bits_per_sample, full_scale) = format_of(options.bit_depth);
     let spec = hound::WavSpec {

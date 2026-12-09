@@ -9,7 +9,7 @@ mod processors;
 mod settings;
 mod types;
 
-pub use compile::compile_song;
+pub use compile::{automation_scale, compile_song};
 pub use error::ProjectError;
 pub use io::{load_project, resolve_missing_samples, save_project};
 pub use processors::{ProcessorHost, ProcessorSlots, compile_offline, compile_offline_hosted};

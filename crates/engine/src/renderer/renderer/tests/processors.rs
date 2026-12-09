@@ -6,11 +6,11 @@ use studio_plugin::{EventKind, ParamId, ProcessBlock, ProcessSetup, Processor};
 use super::fixture::{LEVEL, RATE, Rig, TICK, first_sound, note, song};
 
 /// Events a probe saw, with the song frame they landed on.
-type Log = Arc<Mutex<Vec<(u64, EventKind)>>>;
+pub(super) type Log = Arc<Mutex<Vec<(u64, EventKind)>>>;
 
 /// Outputs `gain` while a note is held (instrument), or `input * gain + add`
 /// (effect). Parameter 0 sets the gain.
-struct Probe {
+pub(super) struct Probe {
     log: Log,
     effect: bool,
     gain: f32,
@@ -20,7 +20,7 @@ struct Probe {
 }
 
 impl Probe {
-    fn boxed(log: &Log, effect: bool, gain: f32, add: f32) -> ProcessorBox {
+    pub(super) fn boxed(log: &Log, effect: bool, gain: f32, add: f32) -> ProcessorBox {
         ProcessorBox(Box::new(Probe {
             log: Arc::clone(log),
             effect,
@@ -72,12 +72,12 @@ impl Processor for Probe {
     }
 }
 
-fn install(rig: &mut Rig, slot: u32, processor: ProcessorBox) {
+pub(super) fn install(rig: &mut Rig, slot: u32, processor: ProcessorBox) {
     rig.send(EngineCommand::InstallProcessor { slot, processor });
 }
 
 /// The fixture song with channel 0 played by the instrument in slot 0.
-fn instrument_song(notes: Vec<studio_core::RenderNote>) -> RenderSong {
+pub(super) fn instrument_song(notes: Vec<studio_core::RenderNote>) -> RenderSong {
     let mut song = song(notes);
     song.channels[0].sample = None;
     song.channels[0].instrument = Some(0);

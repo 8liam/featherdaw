@@ -43,7 +43,7 @@ pub const DEFAULT_MIXER_VOLUME: f32 = 1.0;
 /// MIDI key at which a sample plays at its own pitch.
 pub const DEFAULT_ROOT_KEY: u8 = 60;
 /// Version written into project files.
-pub const PROJECT_FORMAT_VERSION: u32 = 2;
+pub const PROJECT_FORMAT_VERSION: u32 = 3;
 /// Playlist tracks in a new project.
 pub const DEFAULT_PLAYLIST_TRACKS: usize = 16;
 
@@ -119,6 +119,24 @@ pub const COLOR_HEX_RADIX: u32 = 16;
 /// Bits of a color that hold red, green and blue.
 pub const COLOR_RGB_MASK: u32 = 0x00ff_ffff;
 
+/// The single-curve exponent at full tension: tension 1.0 raises the
+/// segment position to this power, tension -1.0 to its inverse.
+pub const AUTOMATION_TENSION_EXPONENT: f64 = 8.0;
+/// Steps of a stairs segment at tension -1.0.
+pub const AUTOMATION_STAIRS_MIN: u32 = 2;
+/// Steps of a stairs segment at tension 1.0.
+pub const AUTOMATION_STAIRS_MAX: u32 = 16;
+/// Channel pitch automation spans this many semitones each way.
+pub const CHANNEL_PITCH_RANGE: f64 = 12.0;
+/// Tempo at envelope value 0.0. FL uses the same range by default.
+pub const TEMPO_AUTOMATION_MIN: f64 = 60.0;
+/// Tempo at envelope value 1.0.
+pub const TEMPO_AUTOMATION_MAX: f64 = 180.0;
+/// Color of new automation clips.
+pub const DEFAULT_AUTOMATION_COLOR: Rgb = Rgb(0x9c6ad0);
+/// Most automation envelopes the engine plays at once.
+pub const MAX_AUTOMATION_LANES: usize = 256;
+
 /// Undo labels, one per edit variant.
 pub mod labels {
     /// Add a channel.
@@ -175,6 +193,12 @@ pub mod labels {
     pub const SET_PROCESSOR_PARAM: &str = "Change parameter";
     /// Replace a plugin or its state.
     pub const SET_PROCESSOR: &str = "Change plugin";
+    /// Add an automation clip.
+    pub const ADD_AUTOMATION: &str = "Add automation clip";
+    /// Delete an automation envelope and its clips.
+    pub const REMOVE_AUTOMATION: &str = "Delete automation clip";
+    /// Edit an automation envelope.
+    pub const SET_AUTOMATION: &str = "Edit automation";
     /// Move or resize a panel.
     pub const SET_PANEL_LAYOUT: &str = "Change panel layout";
 }

@@ -7,7 +7,7 @@ use gpui::{
 };
 
 use super::paint::paint;
-use super::types::{Knob, KnobSize, ValueControl, ValueGesture};
+use super::types::{Knob, KnobSize, ValueControl, ValueGesture, with_context_menu};
 use crate::theme::theme;
 
 impl RenderOnce for Knob {
@@ -45,10 +45,11 @@ impl RenderOnce for Knob {
                     .size_full(),
                 ),
         );
-        if let Some(label) = self.label {
+        let element = if let Some(label) = self.label {
             element.tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
         } else {
             element
-        }
+        };
+        with_context_menu(element, self.context)
     }
 }

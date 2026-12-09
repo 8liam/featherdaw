@@ -49,6 +49,10 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
             .map(|slot| slot.id),
         "duplicate effect slot id",
     )?;
+    let automation = unique(
+        project.automation.iter().map(|automation| automation.id),
+        "duplicate automation id",
+    )?;
     let mut max_id = channels
         .iter()
         .map(|id| u64::from(id.0))
@@ -57,6 +61,7 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         .chain(project.samples.iter().map(|sample| sample.id.0))
         .chain(project.playlist.clips.iter().map(|clip| clip.id.0))
         .chain(effects.iter().map(|id| id.0))
+        .chain(automation.iter().map(|id| u64::from(id.0)))
         .max()
         .unwrap_or(0);
 
@@ -126,6 +131,16 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
             lane.notes.sort_by_key(|note| (note.start, note.id));
         }
     }
+    for envelope in &mut project.automation {
+        if envelope.points.iter().any(|point| {
+            !(0.0..=1.0).contains(&point.value) || !(-1.0..=1.0).contains(&point.tension)
+        }) {
+            return Err(InvalidProject(
+                "automation value or tension is out of range",
+            ));
+        }
+        envelope.points.sort_by_key(|point| point.time);
+    }
     unique(
         project.playlist.clips.iter().map(|clip| clip.id),
         "duplicate clip id",
@@ -134,6 +149,7 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         let source_exists = match clip.source {
             ClipSource::Pattern { pattern, .. } => patterns.contains(&pattern),
             ClipSource::Audio { channel, .. } => channels.contains(&channel),
+            ClipSource::Automation { automation: id, .. } => automation.contains(&id),
         };
         if !tracks.contains(&clip.track) || !source_exists {
             return Err(InvalidProject("playlist clip track or source is missing"));

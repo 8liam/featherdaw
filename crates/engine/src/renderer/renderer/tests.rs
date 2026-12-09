@@ -1,3 +1,4 @@
+mod automation;
 mod fixture;
 mod memory;
 mod mixing;

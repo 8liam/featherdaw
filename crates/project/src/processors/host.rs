@@ -117,6 +117,7 @@ impl ProcessorHost {
         for key in gone {
             if let Some(live) = self.live.remove(&key) {
                 self.slots.slots.remove(&key);
+                self.slots.params.remove(&key);
                 self.free.push_back(live.slot);
                 commands.push(EngineCommand::RemoveProcessor { slot: live.slot });
             }
@@ -162,6 +163,9 @@ impl ProcessorHost {
         live.config = config.clone();
         match self.registry.instantiate(config, &self.setup) {
             Ok(instance) => {
+                self.slots
+                    .params
+                    .insert(key, Arc::from(instance.controller.params()));
                 live.controller = Some(instance.controller);
                 live.error = None;
                 commands.push(EngineCommand::InstallProcessor {
@@ -170,6 +174,7 @@ impl ProcessorHost {
                 });
             }
             Err(error) => {
+                self.slots.params.remove(&key);
                 tracing::warn!(%error, "processor left silent");
                 live.controller = None;
                 live.error = Some(error);

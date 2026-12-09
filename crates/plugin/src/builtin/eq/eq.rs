@@ -1,7 +1,7 @@
 //! The equaliser processor.
 
 use super::config::*;
-use crate::builtin::dsp::{Biquad, Coeffs, db_to_lin};
+use crate::builtin::dsp::{Biquad, Coeffs, SmoothedParam, db_to_lin};
 use crate::builtin::effect::{
     DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param, is_on,
     number_param, toggle_param,
@@ -72,7 +72,7 @@ impl Band {
 pub(super) struct Eq {
     rate: f64,
     bands: [Band; 7],
-    output: f32,
+    output: SmoothedParam,
 }
 
 impl Eq {
@@ -80,7 +80,7 @@ impl Eq {
         let mut eq = Self {
             rate: DEFAULT_SAMPLE_RATE,
             bands: std::array::from_fn(|index| Band::new(&BANDS[index])),
-            output: 1.0,
+            output: SmoothedParam::new(1.0),
         };
         eq.update_all();
         eq
@@ -94,6 +94,8 @@ impl Eq {
 
 impl Effect for Eq {
     fn prepare(&mut self, sample_rate: f64, _max_block_frames: usize) {
+        self.output.set_rate(sample_rate);
+        self.output.snap();
         self.rate = sample_rate;
         self.update_all();
         self.reset();
@@ -107,7 +109,8 @@ impl Effect for Eq {
 
     fn set_param(&mut self, id: u32, value: f64) {
         if id == OUTPUT {
-            self.output = db_to_lin(value.clamp(OUTPUT_RANGE.0, OUTPUT_RANGE.1) as f32);
+            self.output
+                .set(db_to_lin(value.clamp(OUTPUT_RANGE.0, OUTPUT_RANGE.1) as f32));
             return;
         }
         let (index, offset) = ((id / BAND_STRIDE) as usize, id % BAND_STRIDE);
@@ -132,13 +135,14 @@ impl Effect for Eq {
         _transport: &TransportInfo,
     ) {
         for (channel, (input, output)) in inputs.into_iter().zip(outputs).enumerate() {
-            for (dry, out) in input.iter().zip(output.iter_mut()) {
+            for (frame, (dry, out)) in input.iter().zip(output.iter_mut()).enumerate() {
                 let mut sample = *dry;
                 for band in self.bands.iter_mut().filter(|band| band.on) {
                     sample = band.filters[channel].process(sample);
                 }
-                *out = sample * self.output;
+                *out = sample * self.output.peek(frame);
             }
         }
+        self.output.advance(inputs[0].len());
     }
 }

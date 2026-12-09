@@ -27,3 +27,7 @@ pub(super) const MUTED_INK_ALPHA: f32 = 0.45;
 pub(super) const MUTED_ALPHA: f32 = 0.52;
 /// Opacity of a clip face.
 pub(super) const OVERVIEW_ALPHA: f32 = 0.86;
+/// Width of the envelope line in an automation clip.
+pub(super) const ENVELOPE_WIDTH: f32 = 1.5;
+/// Horizontal distance between envelope samples, in pixels.
+pub(super) const ENVELOPE_STEP: f32 = 2.0;

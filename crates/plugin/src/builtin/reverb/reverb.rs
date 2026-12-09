@@ -3,7 +3,7 @@
 //! wet level does not move with the decay time.
 
 use super::config::*;
-use crate::builtin::dsp::{DelayLine, MS_PER_SECOND, flush_denormal, ms_to_frames};
+use crate::builtin::dsp::{DelayLine, MS_PER_SECOND, SmoothedParam, flush_denormal, ms_to_frames};
 use crate::builtin::effect::{
     DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, effect_factory, ms_linear_param, ms_param,
     percent_param,
@@ -119,7 +119,7 @@ pub(super) struct Reverb {
     predelay_ms: f64,
     predelay: usize,
     width: f32,
-    mix: f32,
+    mix: SmoothedParam,
     pre: DelayLine,
     channels: [Channel; CHANNELS],
 }
@@ -134,7 +134,7 @@ impl Reverb {
             predelay_ms: PREDELAY_DEFAULT,
             predelay: 0,
             width: WIDTH_DEFAULT as f32,
-            mix: MIX_DEFAULT as f32,
+            mix: SmoothedParam::new(MIX_DEFAULT as f32),
             pre: DelayLine::default(),
             channels: [Channel::default(), Channel::default()],
         }
@@ -156,6 +156,8 @@ impl Reverb {
 
 impl Effect for Reverb {
     fn prepare(&mut self, sample_rate: f64, _max_block_frames: usize) {
+        self.mix.set_rate(sample_rate);
+        self.mix.snap();
         self.rate = sample_rate;
         let rate_scale = sample_rate / TUNING_RATE;
         for (index, channel) in self.channels.iter_mut().enumerate() {
@@ -195,7 +197,7 @@ impl Effect for Reverb {
             }
             PREDELAY => self.predelay_ms = value.clamp(PREDELAY_RANGE.0, PREDELAY_RANGE.1),
             WIDTH => self.width = value.clamp(WIDTH_RANGE.0, WIDTH_RANGE.1) as f32,
-            MIX => self.mix = value.clamp(MIX_RANGE.0, MIX_RANGE.1) as f32,
+            MIX => self.mix.set(value.clamp(MIX_RANGE.0, MIX_RANGE.1) as f32),
             _ => return,
         }
         self.update();
@@ -214,6 +216,7 @@ impl Effect for Reverb {
         let near = self.width / 2.0 + 0.5;
         let far = (1.0 - self.width) / 2.0;
         for (frame, (left, right)) in in_left.iter().zip(in_right).enumerate() {
+            let mix_now = self.mix.peek(frame);
             let mono = (left + right) * 0.5;
             self.pre.push(mono);
             let fed = self.pre.read(self.predelay + 1);
@@ -231,8 +234,9 @@ impl Effect for Reverb {
             }
             let (wet_left, wet_right) =
                 (wet[0] * near + wet[1] * far, wet[1] * near + wet[0] * far);
-            out_left[frame] = left * (1.0 - self.mix) + wet_left * self.mix;
-            out_right[frame] = right * (1.0 - self.mix) + wet_right * self.mix;
+            out_left[frame] = left * (1.0 - mix_now) + wet_left * mix_now;
+            out_right[frame] = right * (1.0 - mix_now) + wet_right * mix_now;
         }
+        self.mix.advance(in_left.len());
     }
 }

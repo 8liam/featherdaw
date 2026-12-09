@@ -54,6 +54,10 @@ impl Editor {
                         ],
                     )
                 }
+                ClipSource::Automation { automation, .. } => {
+                    crate::AutomationEditor::open(automation, window, cx);
+                    return;
+                }
                 ClipSource::Audio { channel, .. } => {
                     let Some(channel) = project.channel(channel) else {
                         return;
@@ -179,6 +183,8 @@ impl Editor {
                                     }),
                                 ]
                             }
+                            // Automation clips open the envelope editor instead.
+                            ClipSource::Automation { .. } => return false,
                         }
                         .into_iter()
                         .flatten()

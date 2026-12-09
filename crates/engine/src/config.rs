@@ -27,6 +27,9 @@ pub const OUTPUT_CHANNELS: usize = 2;
 pub const DECLICK_SECONDS: f64 = 0.002;
 /// Ramp time of volume and pan changes.
 pub const PARAM_SMOOTHING_SECONDS: f64 = 0.010;
+/// Longest stretch played between two automation updates while a lane is
+/// active. About 1.3 ms at 48 kHz.
+pub const AUTOMATION_INTERVAL_FRAMES: usize = 64;
 /// Most playlist clips that can sound at the same time.
 pub const MAX_ACTIVE_CLIPS: usize = 256;
 /// Preview slots: the current preview plus one fading out.

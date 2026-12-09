@@ -34,6 +34,7 @@ pub(super) fn channel(mixer_track: u16) -> RenderChannel {
         volume: 1.0,
         pan: 0.0,
         muted: false,
+        pitch: 0.0,
         mixer_track,
         instrument: None,
     }
@@ -82,6 +83,7 @@ pub(super) fn song(notes: Vec<RenderNote>) -> RenderSong {
         }],
         mixer: vec![track(0), track(0), track(0)],
         song_length: Tick(BAR),
+        automation: Vec::new(),
     }
 }
 

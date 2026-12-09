@@ -1,5 +1,6 @@
 //! Applies edits and builds their inverses.
 
+mod automation;
 mod channels;
 mod effects;
 mod notes;
@@ -45,6 +46,9 @@ pub fn apply(project: &mut Project, edit: Edit) -> Result<Edit, EditError> {
         Edit::AddClips { clips } => playlist::add_clips(project, clips),
         Edit::RemoveClips { ids } => playlist::remove_clips(project, ids),
         Edit::ReplaceClips { clips } => playlist::replace_clips(project, clips),
+        Edit::AddAutomation { automation, index } => automation::add(project, automation, index),
+        Edit::RemoveAutomation { id } => automation::remove(project, id),
+        Edit::SetAutomation { id, field } => automation::set(project, id, field),
         Edit::SetMixerTrack { index, field } => settings::set_mixer_track(project, index, field),
         Edit::AddEffect { track, slot, index } => effects::add(project, track, slot, index),
         Edit::RemoveEffect { id } => effects::remove(project, id),

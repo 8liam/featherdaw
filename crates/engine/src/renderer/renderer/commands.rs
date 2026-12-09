@@ -105,6 +105,7 @@ impl Renderer {
             }
             EngineCommand::InstallProcessor { slot, processor } => {
                 self.processors.install(slot, processor, &mut self.trash);
+                self.forget_slot(slot);
             }
             EngineCommand::RemoveProcessor { slot } => {
                 self.processors.remove(slot, &mut self.trash);
@@ -120,7 +121,7 @@ impl Renderer {
     }
 
     /// Points instrument gains at their channels' settings.
-    fn refresh_instrument_gains(&mut self, snap: bool) {
+    pub(super) fn refresh_instrument_gains(&mut self, snap: bool) {
         for channel in &self.song.channels {
             if let Some(slot) = channel.instrument {
                 self.processors.set_gains(slot, channel, snap);
@@ -132,6 +133,7 @@ impl Renderer {
     fn halt(&mut self) {
         self.end_recording();
         self.transport.playing = false;
+        self.automated.clear();
         self.release_scheduled();
         self.metronome.silence();
     }
@@ -186,6 +188,7 @@ impl Renderer {
         self.refresh_instrument_gains(idle);
         self.release_removed_clips();
         self.reschedule();
+        self.restore_automation();
     }
 
     /// Notes play out after a swap, but a deleted or moved audio clip must not.

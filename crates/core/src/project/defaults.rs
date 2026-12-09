@@ -2,13 +2,16 @@
 
 use studio_plugin::ProcessorConfig;
 
+use crate::automation::{Automation, AutomationPoint, AutomationTarget, CurveShape};
 use crate::color::Rgb;
 use crate::config::*;
 use crate::ids::{
-    ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, SampleId,
+    AutomationId, ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId,
+    PlaylistTrackId, SampleId,
 };
 
 use super::types::*;
+use crate::time::Tick;
 
 impl Project {
     /// A new project with FL's default template content.
@@ -24,6 +27,7 @@ impl Project {
             channels: Vec::new(),
             patterns: Vec::new(),
             playlist: Playlist::default(),
+            automation: Vec::new(),
             mixer: Mixer::new_default(),
             samples: Vec::new(),
             panels: PanelLayout {
@@ -52,6 +56,11 @@ impl Project {
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
         id
+    }
+
+    /// A new automation id.
+    pub fn allocate_automation_id(&mut self) -> AutomationId {
+        AutomationId(self.allocate_u32_id())
     }
 
     /// A new channel id.
@@ -197,6 +206,31 @@ impl Mixer {
         });
         Self {
             tracks: std::iter::once(master).chain(inserts).collect(),
+        }
+    }
+}
+
+impl Automation {
+    /// An envelope that holds `value` from its start to `length`.
+    pub fn flat(
+        id: AutomationId,
+        name: impl Into<String>,
+        target: AutomationTarget,
+        value: f32,
+        length: Tick,
+    ) -> Self {
+        let point = |time| AutomationPoint {
+            time,
+            value: value.clamp(0.0, 1.0),
+            shape: CurveShape::Single,
+            tension: 0.0,
+        };
+        Self {
+            id,
+            name: name.into(),
+            color: DEFAULT_AUTOMATION_COLOR,
+            target,
+            points: vec![point(Tick::ZERO), point(length)],
         }
     }
 }

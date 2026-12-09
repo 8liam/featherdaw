@@ -5,9 +5,11 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use studio_plugin::ProcessorConfig;
 
+use crate::automation::Automation;
 use crate::color::Rgb;
 use crate::ids::{
-    ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, SampleId,
+    AutomationId, ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId,
+    PlaylistTrackId, SampleId,
 };
 use crate::time::{Bpm, Tick, TimeSignature};
 
@@ -28,6 +30,9 @@ pub struct Project {
     pub patterns: Vec<Pattern>,
     /// The song arrangement.
     pub playlist: Playlist,
+    /// Automation envelopes, placed in the playlist through clips.
+    #[serde(default)]
+    pub automation: Vec<Automation>,
     /// Mixer tracks.
     pub mixer: Mixer,
     /// Sample pool (paths, not audio), sorted by id.
@@ -214,6 +219,13 @@ pub enum ClipSource {
         channel: ChannelId,
         /// Frames skipped at the start of the sample.
         offset_frames: u64,
+    },
+    /// A window into an automation envelope.
+    Automation {
+        /// Source envelope.
+        automation: AutomationId,
+        /// Ticks skipped at the start of the envelope.
+        offset: Tick,
     },
 }
 

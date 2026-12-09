@@ -1,7 +1,7 @@
 //! The delay processor.
 
 use super::config::*;
-use crate::builtin::dsp::{flush_denormal, one_pole_coef};
+use crate::builtin::dsp::{SmoothedParam, flush_denormal, one_pole_coef};
 use crate::builtin::effect::{hz_param, is_on, toggle_param};
 use crate::builtin::factory::BuiltinFactory;
 use crate::builtin::segments::{self, Segmented};
@@ -80,7 +80,7 @@ pub(super) struct Delay {
     sample_rate: f64,
     time_ms: f64,
     feedback: f32,
-    mix: f32,
+    mix: SmoothedParam,
     /// Index into `SYNC_BEATS`.
     sync: usize,
     ping_pong: bool,
@@ -105,7 +105,7 @@ impl Delay {
             sample_rate: 0.0,
             time_ms: TIME_DEFAULT,
             feedback: FEEDBACK_DEFAULT as f32,
-            mix: MIX_DEFAULT as f32,
+            mix: SmoothedParam::new(MIX_DEFAULT as f32),
             sync: SYNC_DEFAULT,
             ping_pong: false,
             tempo: 0.0,
@@ -187,6 +187,7 @@ impl Segmented for Delay {
         let [out_left, out_right] = outputs;
         let mut write = self.write;
         for (frame, (left, right)) in in_left.iter().zip(in_right).enumerate() {
+            let mix_now = self.mix.peek(frame);
             let read = (write + length - self.delay) % length;
             let echo = [self.lines[0][read], self.lines[1][read]];
             let fed = [self.filter(0, echo[0]), self.filter(1, echo[1])];
@@ -204,17 +205,20 @@ impl Segmented for Delay {
             };
             self.lines[0][write] = next_left;
             self.lines[1][write] = next_right;
-            out_left[frame] = left * (1.0 - self.mix) + echo[0] * self.mix;
-            out_right[frame] = right * (1.0 - self.mix) + echo[1] * self.mix;
+            out_left[frame] = left * (1.0 - mix_now) + echo[0] * mix_now;
+            out_right[frame] = right * (1.0 - mix_now) + echo[1] * mix_now;
             write = (write + 1) % length;
         }
         self.write = write;
+        self.mix.advance(in_left.len());
     }
 }
 
 impl Processor for Delay {
     fn prepare(&mut self, setup: &ProcessSetup) {
         self.sample_rate = f64::from(setup.sample_rate.max(1));
+        self.mix.set_rate(self.sample_rate);
+        self.mix.snap();
         let length = (BUFFER_MS / MS_PER_SECOND * self.sample_rate).ceil() as usize + 1;
         self.lines = [vec![0.0; length], vec![0.0; length]];
         self.write = 0;
@@ -239,7 +243,7 @@ impl Processor for Delay {
         match id.0 {
             TIME => self.time_ms = value.clamp(TIME_RANGE.0, TIME_RANGE.1),
             FEEDBACK => self.feedback = value.clamp(FEEDBACK_RANGE.0, FEEDBACK_RANGE.1) as f32,
-            MIX => self.mix = value.clamp(MIX_RANGE.0, MIX_RANGE.1) as f32,
+            MIX => self.mix.set(value.clamp(MIX_RANGE.0, MIX_RANGE.1) as f32),
             SYNC => self.sync = value.round().clamp(0.0, (SYNC_BEATS.len() - 1) as f64) as usize,
             PING_PONG => self.ping_pong = is_on(value),
             FEEDBACK_LOW_PASS => {

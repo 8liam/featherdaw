@@ -4,7 +4,7 @@
 //! rate), bit crush, sample-rate reduction, tone filter, output gain, mix.
 
 use super::config::*;
-use crate::builtin::dsp::{Biquad, Coeffs, DcBlocker, db_to_lin};
+use crate::builtin::dsp::{Biquad, Coeffs, DcBlocker, SmoothedParam, db_to_lin};
 use crate::builtin::effect::{
     DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param, is_on,
     percent_param, stepped_param, toggle_param,
@@ -116,8 +116,8 @@ pub(super) struct Distortion {
     bits: u32,
     downsample: u32,
     oversample: bool,
-    output: f32,
-    mix: f32,
+    output: SmoothedParam,
+    mix: SmoothedParam,
     channels: [Channel; CHANNELS],
 }
 
@@ -131,8 +131,8 @@ impl Distortion {
             bits: FULL_BITS,
             downsample: 1,
             oversample: true,
-            output: 1.0,
-            mix: MIX_DEFAULT as f32,
+            output: SmoothedParam::new(1.0),
+            mix: SmoothedParam::new(MIX_DEFAULT as f32),
             channels: [Channel::new(); CHANNELS],
         };
         distortion.update();
@@ -152,6 +152,10 @@ impl Distortion {
 
 impl Effect for Distortion {
     fn prepare(&mut self, sample_rate: f64, _max_block_frames: usize) {
+        self.output.set_rate(sample_rate);
+        self.output.snap();
+        self.mix.set_rate(sample_rate);
+        self.mix.snap();
         self.rate = sample_rate;
         self.update();
         self.reset();
@@ -182,8 +186,10 @@ impl Effect for Distortion {
                     value.clamp(DOWNSAMPLE_RANGE.0, DOWNSAMPLE_RANGE.1).round() as u32;
             }
             OVERSAMPLE => self.oversample = is_on(value),
-            OUTPUT => self.output = db_to_lin(value.clamp(OUTPUT_RANGE.0, OUTPUT_RANGE.1) as f32),
-            MIX => self.mix = value.clamp(MIX_RANGE.0, MIX_RANGE.1) as f32,
+            OUTPUT => self
+                .output
+                .set(db_to_lin(value.clamp(OUTPUT_RANGE.0, OUTPUT_RANGE.1) as f32)),
+            MIX => self.mix.set(value.clamp(MIX_RANGE.0, MIX_RANGE.1) as f32),
             _ => {}
         }
     }
@@ -199,7 +205,9 @@ impl Effect for Distortion {
         let open_tone = self.tone >= TONE_OPEN;
         for (channel, (input, output)) in inputs.into_iter().zip(outputs).enumerate() {
             let state = &mut self.channels[channel];
-            for (dry, out) in input.iter().zip(output.iter_mut()) {
+            for (frame, (dry, out)) in input.iter().zip(output.iter_mut()).enumerate() {
+                let output_now = self.output.peek(frame);
+                let mix_now = self.mix.peek(frame);
                 let driven = dry * self.drive;
                 let mut wet = if self.kind == OFF {
                     *dry
@@ -227,8 +235,10 @@ impl Effect for Distortion {
                 if !open_tone {
                     wet = state.tone.process(wet);
                 }
-                *out = dry * (1.0 - self.mix) + wet * self.output * self.mix;
+                *out = dry * (1.0 - mix_now) + wet * output_now * mix_now;
             }
         }
+        self.output.advance(inputs[0].len());
+        self.mix.advance(inputs[0].len());
     }
 }

@@ -7,7 +7,7 @@
 //! needed gain when a peak arrives. A final clamp covers rounding.
 
 use super::config::*;
-use crate::builtin::dsp::{DelayLine, db_to_lin, ms_to_frames, time_coef};
+use crate::builtin::dsp::{DelayLine, SmoothedParam, db_to_lin, ms_to_frames, time_coef};
 use crate::builtin::effect::{
     DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, ms_linear_param,
     ms_param,
@@ -87,7 +87,7 @@ impl SlidingMin {
 
 pub(super) struct Limiter {
     rate: f64,
-    input: f32,
+    input: SmoothedParam,
     ceiling: f32,
     release_ms: f64,
     release: f32,
@@ -108,7 +108,7 @@ impl Limiter {
     pub(super) fn new() -> Self {
         let mut limiter = Self {
             rate: DEFAULT_SAMPLE_RATE,
-            input: db_to_lin(GAIN_DEFAULT as f32),
+            input: SmoothedParam::new(db_to_lin(GAIN_DEFAULT as f32)),
             ceiling: db_to_lin(CEILING_DEFAULT as f32),
             release_ms: RELEASE_DEFAULT,
             release: 0.0,
@@ -156,6 +156,8 @@ impl Limiter {
 
 impl Effect for Limiter {
     fn prepare(&mut self, sample_rate: f64, _max_block_frames: usize) {
+        self.input.set_rate(sample_rate);
+        self.input.snap();
         self.rate = sample_rate;
         let frames = ms_to_frames(LOOKAHEAD_RANGE.1, sample_rate) + 2;
         self.lines.iter_mut().for_each(|line| line.allocate(frames));
@@ -174,7 +176,9 @@ impl Effect for Limiter {
 
     fn set_param(&mut self, id: u32, value: f64) {
         match id {
-            GAIN => self.input = db_to_lin(value.clamp(GAIN_RANGE.0, GAIN_RANGE.1) as f32),
+            GAIN => self
+                .input
+                .set(db_to_lin(value.clamp(GAIN_RANGE.0, GAIN_RANGE.1) as f32)),
             CEILING => {
                 self.ceiling = db_to_lin(value.clamp(CEILING_RANGE.0, CEILING_RANGE.1) as f32);
             }
@@ -196,7 +200,8 @@ impl Effect for Limiter {
         let ring = self.average.len();
         let span = self.lookahead as u64;
         for (frame, (left, right)) in in_left.iter().zip(in_right).enumerate() {
-            let samples = [left * self.input, right * self.input];
+            let input = self.input.peek(frame);
+            let samples = [left * input, right * input];
             let mut loudest = 0.0_f32;
             for (channel, sample) in samples.iter().enumerate() {
                 loudest = loudest.max(Self::peak(&self.history[channel], *sample));
@@ -228,6 +233,7 @@ impl Effect for Limiter {
             out_left[frame] = (delayed[0] * gain).clamp(-self.ceiling, self.ceiling);
             out_right[frame] = (delayed[1] * gain).clamp(-self.ceiling, self.ceiling);
         }
+        self.input.advance(in_left.len());
     }
 
     fn latency(&self) -> u32 {

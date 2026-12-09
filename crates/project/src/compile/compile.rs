@@ -8,6 +8,7 @@ use studio_core::{
     RenderPattern, RenderSong, SamplePool, Tick,
 };
 
+use super::automation::compile_automation;
 use crate::processors::ProcessorSlots;
 
 /// Builds the render snapshot of a project. `slots` says which engine slot
@@ -50,6 +51,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                 volume: channel.volume,
                 pan: channel.pan,
                 muted: channel.muted,
+                pitch: 0.0,
                 mixer_track: channel.mixer_track.0,
                 instrument,
             }
@@ -100,6 +102,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                     channel: *channel_indices.get(&channel)?,
                     offset_frames,
                 },
+                ClipSource::Automation { .. } => return None,
             };
             Some(RenderClip {
                 start: clip.start,
@@ -109,9 +112,20 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         })
         .collect();
     clips.sort_by_key(|clip| clip.start);
+    let automation = compile_automation(
+        project,
+        &channel_indices,
+        |clip| !clip.muted && audible_tracks.contains(&clip.track),
+        slots,
+    );
+    let automation_end = automation
+        .iter()
+        .filter_map(|lane| lane.spans.last())
+        .map(|span| span.end);
     let song_length = clips
         .iter()
         .map(|clip| clip.end)
+        .chain(automation_end)
         .max()
         .unwrap_or(Tick::ZERO);
 
@@ -123,6 +137,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         clips,
         mixer: compile_mixer(project, slots),
         song_length,
+        automation,
     }
 }
 

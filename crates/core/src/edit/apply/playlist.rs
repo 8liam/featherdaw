@@ -28,7 +28,14 @@ fn check_references(project: &Project, clips: &[Clip]) -> Result<(), EditError> 
             ClipSource::Audio { channel, .. } if project.channel(channel).is_none() => {
                 return Err(EditError::ChannelNotFound(channel));
             }
-            ClipSource::Pattern { .. } | ClipSource::Audio { .. } => {}
+            ClipSource::Automation { automation, .. }
+                if project.automation(automation).is_none() =>
+            {
+                return Err(EditError::AutomationNotFound(automation));
+            }
+            ClipSource::Pattern { .. }
+            | ClipSource::Audio { .. }
+            | ClipSource::Automation { .. } => {}
         }
     }
     Ok(())

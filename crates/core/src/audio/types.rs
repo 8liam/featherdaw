@@ -6,6 +6,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use studio_plugin::{ParamId, Processor};
 
+use crate::automation::{AutomationPoint, AutomationScale, value_at};
 use crate::config::{MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_TRACKS};
 use crate::error::EngineSendError;
 use crate::ids::SampleId;
@@ -76,6 +77,8 @@ pub struct RenderSong {
     pub mixer: Vec<RenderMixerTrack>,
     /// End of the last clip.
     pub song_length: Tick,
+    /// One lane per automated target. Plays in song mode only.
+    pub automation: Vec<RenderAutomation>,
 }
 
 /// A channel as the audio thread sees it.
@@ -91,6 +94,8 @@ pub struct RenderChannel {
     pub pan: f32,
     /// Silenced.
     pub muted: bool,
+    /// Pitch offset in semitones, set by automation. Sampler voices only.
+    pub pitch: f32,
     /// Mixer track index.
     pub mixer_track: u16,
     /// Engine processor slot of an instrument channel. Notes go to the
@@ -152,6 +157,70 @@ pub struct RenderClip {
     pub end: Tick,
     /// Content.
     pub kind: RenderClipKind,
+}
+
+/// What an automation lane drives, resolved to engine indices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderAutomationTarget {
+    /// Channel gain by channel index.
+    ChannelVolume(u32),
+    /// Channel pan by channel index.
+    ChannelPan(u32),
+    /// Channel pitch offset by channel index.
+    ChannelPitch(u32),
+    /// Mixer strip gain by track number.
+    MixerVolume(u16),
+    /// Mixer strip pan by track number.
+    MixerPan(u16),
+    /// A processor parameter.
+    Processor {
+        /// Engine processor slot.
+        slot: u32,
+        /// Which parameter.
+        param: ParamId,
+    },
+    /// Playback tempo.
+    Tempo,
+}
+
+/// The part of the song timeline one automation clip covers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderAutomationSpan {
+    /// First tick.
+    pub start: Tick,
+    /// Tick after the last. The next span's start when clips overlap.
+    pub end: Tick,
+    /// Envelope ticks skipped at the start.
+    pub offset: Tick,
+    /// The envelope, shared by every clip of one automation.
+    pub points: Arc<[AutomationPoint]>,
+}
+
+/// Every clip of one target, flattened to a single timeline.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderAutomation {
+    /// What the lane drives.
+    pub target: RenderAutomationTarget,
+    /// Envelope value to plain value.
+    pub scale: AutomationScale,
+    /// Sorted by start, never overlapping.
+    pub spans: Vec<RenderAutomationSpan>,
+}
+
+impl RenderAutomation {
+    /// The plain value at song position `tick`. After a span ends its last
+    /// value holds; before the first span there is none, and the target keeps
+    /// its own setting. Does not allocate.
+    pub fn value_at(&self, tick: f64) -> Option<f64> {
+        let after = self
+            .spans
+            .partition_point(|span| span.start.0 as f64 <= tick);
+        let span = self.spans.get(after.checked_sub(1)?)?;
+        let end = span.end.0 as f64;
+        let inner = tick.min(end) - span.start.0 as f64 + span.offset.0 as f64;
+        let normalized = value_at(&span.points, inner)?;
+        Some(self.scale.to_plain(f64::from(normalized)))
+    }
 }
 
 /// An enabled effect in a mixer strip's chain.

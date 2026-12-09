@@ -18,3 +18,7 @@ pub(super) const DB_PER_DECADE: f32 = 20.0;
 pub(in crate::builtin) const MS_PER_SECOND: f64 = 1_000.0;
 /// Cutoff of the DC blocker in Hz.
 pub(super) const DC_CUTOFF: f64 = 10.0;
+/// Ramp time of smoothed gain, mix and cutoff parameters.
+pub(in crate::builtin) const PARAM_SMOOTHING_SECONDS: f64 = 0.010;
+/// Frames between coefficient updates while a filter parameter ramps.
+pub(in crate::builtin) const SMOOTHING_BLOCK: usize = 16;
