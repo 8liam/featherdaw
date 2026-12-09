@@ -68,6 +68,10 @@ impl Mixer {
         self.update_targets(snap);
     }
 
+    pub(crate) fn settings(&self, track: usize) -> Option<&RenderMixerTrack> {
+        self.strips.get(track).map(|strip| &strip.settings)
+    }
+
     /// Applies a live change.
     pub(crate) fn edit(&mut self, track: usize, change: impl FnOnce(&mut RenderMixerTrack)) {
         if track < self.count {

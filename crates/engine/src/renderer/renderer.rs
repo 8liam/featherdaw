@@ -12,11 +12,11 @@ use std::time::{Duration, Instant};
 
 use studio_core::audio::RecordingPosition;
 use studio_core::{
-    EngineCommand, EngineState, MAX_AUTOMATION_LANES, MAX_CHANNELS, PPQ, RenderAutomationTarget,
-    RenderSong, Tick,
+    EngineCommand, EngineState, MAX_AUTOMATION_LANES, MAX_CHANNELS, PPQ, RenderSong, Tick,
 };
 use studio_plugin::TransportInfo;
 
+use self::automation::AppliedAutomation;
 use self::trash::Trash;
 use super::scheduler::{Scheduler, Stage, playhead};
 use super::transport::Transport;
@@ -46,9 +46,7 @@ pub struct Renderer {
     voices: VoicePool,
     mixer: Mixer,
     processors: ProcessorRack,
-    /// The last value automation gave each target, so unchanged values are
-    /// not sent again and survive a song swap.
-    automated: Vec<(RenderAutomationTarget, f64)>,
+    automated: Vec<AppliedAutomation>,
     preview: Preview,
     metronome: Metronome,
     /// Mono click bus, added after the master strip.

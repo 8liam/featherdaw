@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use studio_core::{ChannelParam, EngineCommand, Garbage, MixerParam, PlayMode, RenderSong, Tick};
+use studio_core::{
+    ChannelParam, EngineCommand, Garbage, MixerParam, PlayMode, RenderAutomationTarget, RenderSong,
+    Tick,
+};
 
 use super::Renderer;
 use crate::config::{COMMAND_QUEUE_CAPACITY, TRUE_THRESHOLD};
@@ -38,6 +41,10 @@ impl Renderer {
             EngineCommand::Play => {
                 if !self.transport.playing {
                     self.transport.playing = true;
+                    self.reset_automation(self.automating());
+                    if self.automating() {
+                        self.automate(0);
+                    }
                     self.reschedule();
                 }
             }
@@ -47,12 +54,16 @@ impl Renderer {
             EngineCommand::Stop => {
                 self.halt();
                 self.transport.seek(0.0);
+                self.reset_automation(false);
             }
             EngineCommand::SetPosition(tick) if self.recording.is_none() => self.jump(tick),
             EngineCommand::SetPosition(_) => {}
             EngineCommand::SetPlayMode(mode) => self.set_mode(mode),
             EngineCommand::SetCurrentPattern(pattern) => self.set_pattern(pattern),
             EngineCommand::SetTempo(tempo) => {
+                if self.edit_automated(RenderAutomationTarget::Tempo, tempo.0) {
+                    return;
+                }
                 if let Some(ratio) = self.transport.set_tempo(tempo) {
                     self.voices.stretch(ratio);
                     self.processors.stretch(ratio);
@@ -74,12 +85,22 @@ impl Renderer {
                 track,
                 param,
                 value,
-            } => self.mixer.edit(usize::from(track), |strip| match param {
-                MixerParam::Volume => strip.volume = value,
-                MixerParam::Pan => strip.pan = value,
-                MixerParam::Mute => strip.muted = value > TRUE_THRESHOLD,
-                MixerParam::Solo => strip.solo = value > TRUE_THRESHOLD,
-            }),
+            } => {
+                let target = match param {
+                    MixerParam::Volume => Some(RenderAutomationTarget::MixerVolume(track)),
+                    MixerParam::Pan => Some(RenderAutomationTarget::MixerPan(track)),
+                    _ => None,
+                };
+                if target.is_some_and(|target| self.edit_automated(target, f64::from(value))) {
+                    return;
+                }
+                self.mixer.edit(usize::from(track), |strip| match param {
+                    MixerParam::Volume => strip.volume = value,
+                    MixerParam::Pan => strip.pan = value,
+                    MixerParam::Mute => strip.muted = value > TRUE_THRESHOLD,
+                    MixerParam::Solo => strip.solo = value > TRUE_THRESHOLD,
+                });
+            }
             EngineCommand::NoteOn {
                 channel,
                 key,
@@ -109,9 +130,13 @@ impl Renderer {
             }
             EngineCommand::RemoveProcessor { slot } => {
                 self.processors.remove(slot, &mut self.trash);
+                self.forget_slot(slot);
             }
             EngineCommand::SetProcessorParam { slot, param, value } => {
-                self.processors.set_param(slot, param, value);
+                let target = RenderAutomationTarget::Processor { slot, param };
+                if !self.edit_automated(target, value) {
+                    self.processors.set_param(slot, param, value);
+                }
             }
         }
     }
@@ -133,7 +158,6 @@ impl Renderer {
     fn halt(&mut self) {
         self.end_recording();
         self.transport.playing = false;
-        self.automated.clear();
         self.release_scheduled();
         self.metronome.silence();
     }
@@ -147,6 +171,11 @@ impl Renderer {
     fn jump(&mut self, tick: Tick) {
         self.release_scheduled();
         self.transport.seek(tick.0 as f64);
+        let song_mode = self.transport.mode == PlayMode::Song;
+        self.reset_automation(song_mode);
+        if song_mode {
+            self.automate(0);
+        }
         self.reschedule();
     }
 
@@ -177,6 +206,7 @@ impl Renderer {
     fn swap_song(&mut self, song: Box<RenderSong>) {
         // With nothing sounding there is nothing to ramp from.
         let idle = !self.transport.playing;
+        self.keep_processor_automation();
         let old = std::mem::replace(&mut self.song, song);
         self.trash.discard(Garbage::Song(old));
         if let Some(ratio) = self.transport.set_tempo(self.song.tempo) {
@@ -187,8 +217,11 @@ impl Renderer {
         self.voices.refresh_gains(&self.song.channels);
         self.refresh_instrument_gains(idle);
         self.release_removed_clips();
+        self.reset_automation(self.automating());
+        if self.automating() {
+            self.automate(0);
+        }
         self.reschedule();
-        self.restore_automation();
     }
 
     /// Notes play out after a swap, but a deleted or moved audio clip must not.
@@ -215,6 +248,14 @@ impl Renderer {
     }
 
     fn set_channel(&mut self, channel: u32, param: ChannelParam, value: f32) {
+        let automated = match param {
+            ChannelParam::Volume => Some(RenderAutomationTarget::ChannelVolume(channel)),
+            ChannelParam::Pan => Some(RenderAutomationTarget::ChannelPan(channel)),
+            ChannelParam::Mute => None,
+        };
+        if automated.is_some_and(|target| self.edit_automated(target, f64::from(value))) {
+            return;
+        }
         let Some(target) = self.song.channels.get_mut(channel as usize) else {
             return;
         };

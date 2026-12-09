@@ -1,7 +1,7 @@
 //! Playing automation lanes: values are read at the start of each segment,
 //! and segments are kept short while a lane is active.
 
-use studio_core::{Bpm, PlayMode, RenderAutomationTarget};
+use studio_core::{AutomationScale, Bpm, PlayMode, RenderAutomationTarget};
 use studio_plugin::EventKind;
 
 use super::Renderer;
@@ -15,6 +15,13 @@ fn affects_gain(target: RenderAutomationTarget) -> bool {
             | RenderAutomationTarget::MixerVolume(_)
             | RenderAutomationTarget::MixerPan(_)
     )
+}
+
+/// A target's last driven value and the static value to restore.
+pub(super) struct AppliedAutomation {
+    target: RenderAutomationTarget,
+    value: f64,
+    baseline: Option<f64>,
 }
 
 impl Renderer {
@@ -94,7 +101,11 @@ impl Renderer {
             let Some(value) = lane.value_at(tick) else {
                 continue;
             };
-            if self.remember(target, value) {
+            let default = match &lane.scale {
+                AutomationScale::Param(descriptor) => Some(descriptor.default),
+                AutomationScale::Linear { .. } => None,
+            };
+            if self.remember(target, value, default) {
                 gains |= self.drive(target, value, offset);
             }
         }
@@ -105,16 +116,60 @@ impl Renderer {
     }
 
     /// Records `value` as applied to `target`. False when nothing changed.
-    fn remember(&mut self, target: RenderAutomationTarget, value: f64) -> bool {
-        if let Some(entry) = self.automated.iter_mut().find(|(at, _)| *at == target) {
-            if entry.1 == value {
+    fn remember(
+        &mut self,
+        target: RenderAutomationTarget,
+        value: f64,
+        default: Option<f64>,
+    ) -> bool {
+        if let Some(entry) = self
+            .automated
+            .iter_mut()
+            .find(|entry| entry.target == target)
+        {
+            if entry.value == value {
                 return false;
             }
-            entry.1 = value;
+            entry.value = value;
         } else if self.automated.len() < self.automated.capacity() {
-            self.automated.push((target, value));
+            use RenderAutomationTarget::*;
+            let channel = |index| self.song.channels.get(index as usize);
+            let track = |index| self.mixer.settings(index as usize);
+            let baseline = match target {
+                ChannelVolume(index) => channel(index).map(|channel| f64::from(channel.volume)),
+                ChannelPan(index) => channel(index).map(|channel| f64::from(channel.pan)),
+                ChannelPitch(index) => channel(index).map(|channel| f64::from(channel.pitch)),
+                MixerVolume(index) => track(index).map(|strip| f64::from(strip.volume)),
+                MixerPan(index) => track(index).map(|strip| f64::from(strip.pan)),
+                Processor { .. } => default,
+                Tempo => Some(self.transport.tempo().0),
+            };
+            self.automated.push(AppliedAutomation {
+                target,
+                value,
+                baseline,
+            });
+        } else {
+            return false;
         }
         true
+    }
+
+    /// A live edit becomes the static value while its lane is active.
+    pub(super) fn edit_automated(&mut self, target: RenderAutomationTarget, value: f64) -> bool {
+        let playing = self.automating();
+        let Some(entry) = self
+            .automated
+            .iter_mut()
+            .find(|entry| entry.target == target)
+        else {
+            return false;
+        };
+        entry.baseline = Some(value);
+        if !playing {
+            entry.value = value;
+        }
+        playing
     }
 
     /// Applies one value. Returns true when channel gains need refreshing.
@@ -159,21 +214,23 @@ impl Renderer {
         false
     }
 
-    /// A new snapshot holds the static settings. While automation plays, put
-    /// back what it last set for targets that are still automated; otherwise
-    /// forget, so the next start applies every lane afresh.
-    pub(super) fn restore_automation(&mut self) {
-        if !self.automating() {
-            self.automated.clear();
-            return;
-        }
-        let song = &self.song;
-        self.automated
-            .retain(|(target, _)| song.automation.iter().any(|lane| lane.target == *target));
+    /// Restore settings for lanes that no longer drive the current position.
+    pub(super) fn reset_automation(&mut self, keep_playing_lanes: bool) {
         let mut gains = false;
-        for index in 0..self.automated.len() {
-            let (target, value) = self.automated[index];
-            gains |= self.drive(target, value, 0);
+        let mut index = 0;
+        while index < self.automated.len() {
+            let target = self.automated[index].target;
+            if keep_playing_lanes
+                && self.song.automation.iter().any(|lane| {
+                    lane.target == target && lane.value_at(self.transport.position()).is_some()
+                })
+            {
+                index += 1;
+                continue;
+            }
+            if let Some(value) = self.automated.swap_remove(index).baseline {
+                gains |= self.drive(target, value, 0);
+            }
         }
         if gains {
             self.voices.refresh_gains(&self.song.channels);
@@ -181,11 +238,18 @@ impl Renderer {
         }
     }
 
+    /// Channel, mixer and tempo state come from the new snapshot. Installed
+    /// processors can outlive it, so retain their last value and baseline.
+    pub(super) fn keep_processor_automation(&mut self) {
+        self.automated
+            .retain(|entry| matches!(entry.target, RenderAutomationTarget::Processor { .. }));
+    }
+
     /// A new processor in `slot` starts from its saved values, so its lanes
     /// must be sent again.
     pub(super) fn forget_slot(&mut self, slot: u32) {
-        self.automated.retain(|(target, _)| {
-            !matches!(target, RenderAutomationTarget::Processor { slot: at, .. } if *at == slot)
+        self.automated.retain(|entry| {
+            !matches!(entry.target, RenderAutomationTarget::Processor { slot: at, .. } if at == slot)
         });
     }
 }
