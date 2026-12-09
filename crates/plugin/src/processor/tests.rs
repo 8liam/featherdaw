@@ -43,3 +43,24 @@ fn a_full_list_drops_without_growing() {
     list.clear();
     assert!(list.is_empty());
 }
+
+#[test]
+fn the_sample_position_follows_the_song_position() {
+    let at = |position_beats: f64| TransportInfo {
+        playing: true,
+        tempo: 120.0,
+        position_beats,
+        beats_per_bar: 4,
+    };
+    // Two beats a second at 120 BPM.
+    assert_eq!(at(4.0).position_samples(48_000), 96_000);
+    assert_eq!(at(4.0).position_seconds(), 2.0);
+    // A seek back, a loop wrap or a stop at the start.
+    assert_eq!(at(0.0).position_samples(48_000), 0);
+    assert_eq!(at(1.0).position_samples(44_100), 22_050);
+    let no_tempo = TransportInfo {
+        tempo: 0.0,
+        ..at(8.0)
+    };
+    assert_eq!(no_tempo.position_samples(48_000), 0);
+}

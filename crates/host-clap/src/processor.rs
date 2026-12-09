@@ -215,6 +215,7 @@ fn param_event(offset: u32, id: ParamId, value: f64) -> ParamValueEvent {
 fn transport_event(transport: &TransportInfo) -> TransportEvent {
     let mut flags = TransportFlags::HAS_TEMPO
         | TransportFlags::HAS_BEATS_TIMELINE
+        | TransportFlags::HAS_SECONDS_TIMELINE
         | TransportFlags::HAS_TIME_SIGNATURE;
     if transport.playing {
         flags |= TransportFlags::IS_PLAYING;
@@ -225,7 +226,7 @@ fn transport_event(transport: &TransportInfo) -> TransportEvent {
         header: EventHeader::new_core(0, EventFlags::empty()),
         flags,
         song_pos_beats: BeatTime::from_float(transport.position_beats),
-        song_pos_seconds: SecondsTime::from_int(0),
+        song_pos_seconds: SecondsTime::from_float(transport.position_seconds()),
         tempo: transport.tempo,
         tempo_inc: 0.0,
         loop_start_beats: BeatTime::from_int(0),

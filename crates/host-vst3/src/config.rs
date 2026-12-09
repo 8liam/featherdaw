@@ -52,6 +52,8 @@ pub(crate) const DIR_OUTPUT: i32 = 1;
 /// position and time signature valid.
 pub(crate) const CONTEXT_PLAYING: u32 = 1 << 1;
 pub(crate) const CONTEXT_VALID: u32 = (1 << 9) | (1 << 10) | (1 << 11) | (1 << 13);
+/// Process context flag `kContTimeValid`: the free-running sample counter is set.
+pub(crate) const CONTEXT_CONT_TIME: u32 = 1 << 17;
 /// Denominator of the time signature sent to plugins.
 pub(crate) const TIME_SIGNATURE_DENOMINATOR: i32 = 4;
 /// Process mode and sample size sent to `setupProcessing`.

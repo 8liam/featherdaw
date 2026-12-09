@@ -12,8 +12,9 @@ use vst3::Steinberg::Vst::{
 use super::host::{EventList, ParameterChanges, raw};
 use super::plugin::Plugin;
 use crate::config::{
-    CONTEXT_PLAYING, CONTEXT_VALID, EVENT_CAPACITY, MIDI_CHANNELS, MIDI_KEYS, NO_NOTE_ID, NOTE_OFF,
-    NOTE_ON, PARAM_QUEUES, PROCESS_REALTIME, QUEUE_POINTS, SAMPLE_32, TIME_SIGNATURE_DENOMINATOR,
+    CONTEXT_CONT_TIME, CONTEXT_PLAYING, CONTEXT_VALID, EVENT_CAPACITY, MIDI_CHANNELS, MIDI_KEYS,
+    NO_NOTE_ID, NOTE_OFF, NOTE_ON, PARAM_QUEUES, PROCESS_REALTIME, QUEUE_POINTS, SAMPLE_32,
+    TIME_SIGNATURE_DENOMINATOR,
 };
 use crate::params::to_normalized;
 
@@ -276,13 +277,15 @@ impl Processor for Vst3Processor {
         let transport = block.transport;
         let mut context = ProcessContext {
             state: CONTEXT_VALID
+                | CONTEXT_CONT_TIME
                 | if transport.playing {
                     CONTEXT_PLAYING
                 } else {
                     0
                 },
             sampleRate: f64::from(self.setup.sample_rate),
-            projectTimeSamples: self.sample_time,
+            projectTimeSamples: transport.position_samples(self.setup.sample_rate),
+            continousTimeSamples: self.sample_time,
             projectTimeMusic: transport.position_beats,
             barPositionMusic: if transport.beats_per_bar > 0 {
                 let bar = f64::from(transport.beats_per_bar);
