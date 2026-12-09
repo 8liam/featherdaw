@@ -6,8 +6,6 @@ A small pattern-based DAW laid out like FL Studio: browser, channel rack, piano 
 
 **openstudio is alpha software.** Expect bugs, and keep copies of anything you care about. Read [what it does not do yet](#not-in-this-alpha) before you start.
 
-Created in [T3 Code](https://t3.codes).
-
 ![Channel rack with a step pattern, piano roll with a velocity lane and the mixer](assets/screenshots/rack-piano-roll-mixer.png)
 
 ![Playlist with pattern clips and an audio clip showing its waveform](assets/screenshots/playlist.png)
@@ -145,3 +143,7 @@ In the channel rack, mixer and browser:
 ## Development
 
 Building from source, tests and command line flags are covered in [docs/development.md](docs/development.md). The design is in [docs/architecture.md](docs/architecture.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE).
