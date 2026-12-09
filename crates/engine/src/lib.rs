@@ -8,6 +8,7 @@ mod handle;
 mod metronome;
 mod mixer;
 mod preview;
+mod processors;
 mod renderer;
 mod types;
 mod voice;

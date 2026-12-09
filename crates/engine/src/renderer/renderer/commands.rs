@@ -17,8 +17,13 @@ impl Renderer {
             };
             // These replace something that has to be handed back. Leave them
             // queued until there is somewhere to put it.
-            let creates_garbage =
-                matches!(next, EngineCommand::SwapSong(_) | EngineCommand::Preview(_));
+            let creates_garbage = matches!(
+                next,
+                EngineCommand::SwapSong(_)
+                    | EngineCommand::Preview(_)
+                    | EngineCommand::InstallProcessor { .. }
+                    | EngineCommand::RemoveProcessor { .. }
+            );
             if creates_garbage && !self.trash.has_room() {
                 return;
             }
@@ -47,6 +52,7 @@ impl Renderer {
             EngineCommand::SetTempo(tempo) => {
                 if let Some(ratio) = self.transport.set_tempo(tempo) {
                     self.voices.stretch(ratio);
+                    self.processors.stretch(ratio);
                 }
             }
             EngineCommand::SetMetronome(on) => {
@@ -76,15 +82,45 @@ impl Renderer {
                 key,
                 velocity,
             } => self.note_on(channel, key, velocity),
-            EngineCommand::NoteOff { channel, key } => self.voices.release_where(|voice| {
-                voice.origin == VoiceOrigin::Live && voice.channel == channel && voice.key == key
-            }),
+            EngineCommand::NoteOff { channel, key } => {
+                if let Some(slot) = self.instrument_of(channel) {
+                    self.processors.note_off(slot, key);
+                }
+                self.voices.release_where(|voice| {
+                    voice.origin == VoiceOrigin::Live
+                        && voice.channel == channel
+                        && voice.key == key
+                });
+            }
             EngineCommand::Preview(request) => self.preview.start(request, &mut self.trash),
             EngineCommand::StopPreview => self.preview.stop(),
             EngineCommand::Panic => {
                 self.voices.release_where(|_| true);
+                self.processors.panic();
                 self.preview.stop();
                 self.metronome.silence();
+            }
+            EngineCommand::InstallProcessor { slot, processor } => {
+                self.processors.install(slot, processor, &mut self.trash);
+            }
+            EngineCommand::RemoveProcessor { slot } => {
+                self.processors.remove(slot, &mut self.trash);
+            }
+            EngineCommand::SetProcessorParam { slot, param, value } => {
+                self.processors.set_param(slot, param, value);
+            }
+        }
+    }
+
+    fn instrument_of(&self, channel: u32) -> Option<u32> {
+        self.song.channels.get(channel as usize)?.instrument
+    }
+
+    /// Points instrument gains at their channels' settings.
+    fn refresh_instrument_gains(&mut self, snap: bool) {
+        for channel in &self.song.channels {
+            if let Some(slot) = channel.instrument {
+                self.processors.set_gains(slot, channel, snap);
             }
         }
     }
@@ -99,6 +135,7 @@ impl Renderer {
     fn release_scheduled(&mut self) {
         self.voices
             .release_where(|voice| voice.origin != VoiceOrigin::Live);
+        self.processors.release_held();
     }
 
     fn jump(&mut self, tick: Tick) {
@@ -127,7 +164,7 @@ impl Renderer {
     }
 
     fn reschedule(&mut self) {
-        let (scheduler, transport, mut stage) = self.stage();
+        let (scheduler, transport, mut stage) = self.stage(0);
         scheduler.seek(transport, &mut stage);
     }
 
@@ -138,9 +175,11 @@ impl Renderer {
         self.trash.discard(Garbage::Song(old));
         if let Some(ratio) = self.transport.set_tempo(self.song.tempo) {
             self.voices.stretch(ratio);
+            self.processors.stretch(ratio);
         }
         self.mixer.load(&self.song.mixer, idle);
         self.voices.refresh_gains(&self.song.channels);
+        self.refresh_instrument_gains(idle);
         self.release_removed_clips();
         self.reschedule();
     }
@@ -178,12 +217,17 @@ impl Renderer {
             ChannelParam::Mute => target.muted = value > TRUE_THRESHOLD,
         }
         self.voices.refresh_gains(&self.song.channels);
+        self.refresh_instrument_gains(false);
     }
 
     fn note_on(&mut self, index: u32, key: u8, velocity: f32) {
         let Some(channel) = self.song.channels.get(index as usize) else {
             return;
         };
+        if let Some(slot) = channel.instrument {
+            self.processors.note_on(slot, 0, key, velocity, None);
+            return;
+        }
         let Some(buffer) = &channel.sample else {
             return;
         };

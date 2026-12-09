@@ -8,7 +8,8 @@ mod tests;
 
 use std::time::Instant;
 
-use studio_core::{EngineCommand, EngineState, MAX_CHANNELS, RenderSong};
+use studio_core::{EngineCommand, EngineState, MAX_CHANNELS, PPQ, RenderSong};
+use studio_plugin::TransportInfo;
 
 use self::trash::Trash;
 use super::scheduler::{Scheduler, Stage, playhead};
@@ -22,6 +23,7 @@ use crate::metronome::click::Metronome;
 use crate::mixer::meter::{decay_over, fall};
 use crate::mixer::mixer::Mixer;
 use crate::preview::preview::Preview;
+use crate::processors::rack::ProcessorRack;
 use crate::voice::pool::VoicePool;
 
 /// Renders the song one block at a time.
@@ -36,6 +38,7 @@ pub struct Renderer {
     scheduler: Scheduler,
     voices: VoicePool,
     mixer: Mixer,
+    processors: ProcessorRack,
     preview: Preview,
     metronome: Metronome,
     /// Mono click bus, added after the master strip.
@@ -68,6 +71,7 @@ impl Renderer {
             scheduler: Scheduler::new(),
             voices: VoicePool::new(sample_rate),
             mixer: Mixer::new(sample_rate, max_block),
+            processors: ProcessorRack::new(sample_rate, max_block),
             preview: Preview::new(sample_rate),
             metronome: Metronome::new(sample_rate),
             clicks: vec![0.0; max_block],
@@ -105,12 +109,14 @@ impl Renderer {
         self.mixer.clear(frames);
         self.clicks[..frames].fill(0.0);
         self.block_activity.fill(0.0);
+        self.processors.transport = self.transport_info();
 
         let mut offset = 0;
         while offset < frames {
             let mut length = frames - offset;
             if self.transport.playing {
-                let (scheduler, transport, mut stage) = self.stage();
+                self.processors.release_due(offset);
+                let (scheduler, transport, mut stage) = self.stage(offset);
                 if scheduler.dispatch(transport, &mut stage) {
                     length = length.min(scheduler.next_event_in(transport, stage.song));
                 } else {
@@ -132,11 +138,14 @@ impl Renderer {
             if self.transport.playing {
                 self.transport.advance(length);
             }
+            self.processors.advance_held(offset, length);
             self.reap();
             offset += length;
         }
 
-        self.mixer.process(out);
+        self.render_instruments(frames);
+        self.mixer.process(out, &mut self.processors);
+        self.processors.finish_block();
         let frames_out = out.as_chunks_mut::<OUTPUT_CHANNELS>().0;
         for (frame, click) in frames_out.iter_mut().zip(&self.clicks) {
             frame[0] += click;
@@ -148,8 +157,33 @@ impl Renderer {
         }
     }
 
+    /// Runs every instrument channel's processor into its mixer bus.
+    fn render_instruments(&mut self, frames: usize) {
+        for (index, channel) in self.song.channels.iter().enumerate() {
+            let Some(slot) = channel.instrument else {
+                continue;
+            };
+            let bus = self.mixer.bus_index(channel.mixer_track);
+            let peak = self
+                .processors
+                .run_instrument(slot, self.mixer.bus(bus, 0, frames));
+            if let Some(level) = self.block_activity.get_mut(index) {
+                *level = level.max(peak.left).max(peak.right);
+            }
+        }
+    }
+
+    fn transport_info(&self) -> TransportInfo {
+        TransportInfo {
+            playing: self.transport.playing,
+            tempo: self.transport.tempo().0,
+            position_beats: playhead(&self.transport, &self.song).0 as f64 / f64::from(PPQ),
+            beats_per_bar: self.song.beats_per_bar,
+        }
+    }
+
     /// Splits the renderer into the scheduler, the transport and what they drive.
-    fn stage(&mut self) -> (&mut Scheduler, &mut Transport, Stage<'_>) {
+    fn stage(&mut self, offset: usize) -> (&mut Scheduler, &mut Transport, Stage<'_>) {
         (
             &mut self.scheduler,
             &mut self.transport,
@@ -158,7 +192,9 @@ impl Renderer {
                 voices: &mut self.voices,
                 metronome: &mut self.metronome,
                 trash: &mut self.trash,
+                processors: &mut self.processors,
                 sample_rate: self.sample_rate,
+                offset,
             },
         )
     }

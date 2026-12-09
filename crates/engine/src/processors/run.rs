@@ -1,0 +1,136 @@
+//! Running instruments and effects for one block.
+
+use studio_core::{RenderChannel, StereoPeak};
+use studio_plugin::config::CHANNELS;
+use studio_plugin::{EventKind, ProcessBlock};
+
+use super::rack::ProcessorRack;
+use crate::config::OUTPUT_CHANNELS;
+use crate::voice::sampler::voice_gains;
+
+/// Calls into a processor. One that is not realtime safe runs inside an
+/// allocation permit, so the `alloc-check` build does not abort on it.
+fn guarded<T>(realtime_safe: bool, call: impl FnOnce() -> T) -> T {
+    #[cfg(feature = "alloc-check")]
+    if !realtime_safe {
+        return assert_no_alloc::permit_alloc(call);
+    }
+    #[cfg(not(feature = "alloc-check"))]
+    let _ = realtime_safe;
+    call()
+}
+
+impl ProcessorRack {
+    /// Follows the volume, pan and mute of an instrument channel.
+    pub(crate) fn set_gains(&mut self, slot: u32, channel: &RenderChannel, snap: bool) {
+        let ramp = self.ramp;
+        let Some(gains) = self.gains.get_mut(slot as usize) else {
+            return;
+        };
+        let volume = if channel.muted {
+            0.0
+        } else {
+            channel.volume.max(0.0)
+        };
+        let (left, right) = voice_gains(volume, channel.pan);
+        for (gain, target) in gains.iter_mut().zip([left, right]) {
+            if snap {
+                gain.snap(target);
+            } else {
+                gain.set_target(target, ramp);
+            }
+        }
+    }
+
+    /// Processes one slot from `inputs` into `outputs` with its queued events.
+    /// Returns false when the slot is empty.
+    fn run(&mut self, slot: u32, frames: usize, effect: bool) -> bool {
+        let Some(installed) = self.slots.get_mut(slot as usize).and_then(Option::as_mut) else {
+            return false;
+        };
+        self.events.clear();
+        for (target, event) in &self.pending {
+            if *target == slot && !self.events.push(*event) {
+                self.dropped = self.dropped.saturating_add(1);
+            }
+        }
+        self.pending.retain(|(target, _)| *target != slot);
+        let [in_left, in_right] = &self.inputs;
+        let inputs = if effect {
+            [&in_left[..frames], &in_right[..frames]]
+        } else {
+            [&self.silence[..frames]; CHANNELS]
+        };
+        let [out_left, out_right] = &mut self.outputs;
+        let mut block = ProcessBlock {
+            frames,
+            inputs,
+            outputs: [&mut out_left[..frames], &mut out_right[..frames]],
+            events: self.events.as_slice(),
+            transport: self.transport,
+        };
+        let processor = &mut installed.processor.0;
+        guarded(installed.realtime_safe, || processor.process(&mut block));
+        true
+    }
+
+    /// Runs an instrument and adds its output, after channel gains, into an
+    /// interleaved bus. Returns the loudest values added.
+    pub(crate) fn run_instrument(&mut self, slot: u32, bus: &mut [f32]) -> StereoPeak {
+        let frames = bus.len() / OUTPUT_CHANNELS;
+        let mut peak = StereoPeak::default();
+        if !self.run(slot, frames, false) {
+            return peak;
+        }
+        let Some([left_gain, right_gain]) = self.gains.get_mut(slot as usize) else {
+            return peak;
+        };
+        let [left, right] = &self.outputs;
+        let frames_out = bus.as_chunks_mut::<OUTPUT_CHANNELS>().0;
+        for ((frame, left), right) in frames_out.iter_mut().zip(left).zip(right) {
+            let (left, right) = (left * left_gain.tick(), right * right_gain.tick());
+            frame[0] += left;
+            frame[1] += right;
+            peak.left = peak.left.max(left.abs());
+            peak.right = peak.right.max(right.abs());
+        }
+        peak
+    }
+
+    /// Runs an effect in place on an interleaved bus, blending `mix` of the
+    /// result with the dry signal. An empty slot passes audio unchanged.
+    pub(crate) fn run_effect(&mut self, slot: u32, mix: f32, bus: &mut [f32]) {
+        let frames = bus.len() / OUTPUT_CHANNELS;
+        let frames_in = bus.as_chunks::<OUTPUT_CHANNELS>().0;
+        let [left, right] = &mut self.inputs;
+        for ((frame, left), right) in frames_in.iter().zip(left.iter_mut()).zip(right.iter_mut()) {
+            *left = frame[0];
+            *right = frame[1];
+        }
+        if !self.run(slot, frames, true) {
+            return;
+        }
+        let dry = 1.0 - mix;
+        let [left, right] = &self.outputs;
+        let frames_out = bus.as_chunks_mut::<OUTPUT_CHANNELS>().0;
+        for ((frame, left), right) in frames_out.iter_mut().zip(left).zip(right) {
+            frame[0] = frame[0] * dry + left * mix;
+            frame[1] = frame[1] * dry + right * mix;
+        }
+    }
+
+    /// Ends a block: parameter changes for processors that did not run are
+    /// applied directly, and every other leftover event is dropped.
+    pub(crate) fn finish_block(&mut self) {
+        for (slot, event) in &self.pending {
+            let EventKind::Param { id, value } = event.kind else {
+                continue;
+            };
+            if let Some(installed) = self.slots.get_mut(*slot as usize).and_then(Option::as_mut) {
+                let processor = &mut installed.processor.0;
+                guarded(installed.realtime_safe, || processor.set_param(id, value));
+            }
+        }
+        self.pending.clear();
+    }
+}

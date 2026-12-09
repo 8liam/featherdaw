@@ -91,6 +91,10 @@ impl Transport {
         length.max(1) as u64
     }
 
+    pub(crate) fn tempo(&self) -> Bpm {
+        self.tempo
+    }
+
     pub(crate) fn frames_per_tick(&self) -> f64 {
         self.frames_per_tick
     }

@@ -6,8 +6,16 @@ pub use studio_core::{DEFAULT_BUFFER_FRAMES, DEFAULT_SAMPLE_RATE};
 pub const COMMAND_QUEUE_CAPACITY: usize = 1024;
 /// Slots for replaced songs in the garbage ring.
 pub const GARBAGE_SONG_SLOTS: usize = 16;
+/// Slots for replaced or removed processors in the garbage ring.
+pub const GARBAGE_PROCESSOR_SLOTS: usize = 64;
 /// Capacity of the audio to UI garbage ring.
-pub const GARBAGE_QUEUE_CAPACITY: usize = studio_core::MAX_VOICES + GARBAGE_SONG_SLOTS;
+pub const GARBAGE_QUEUE_CAPACITY: usize =
+    studio_core::MAX_VOICES + GARBAGE_SONG_SLOTS + GARBAGE_PROCESSOR_SLOTS;
+/// Processor events (notes and parameter changes) queued for one block across
+/// every processor. Later events are dropped.
+pub const MAX_PENDING_EVENTS: usize = 4_096;
+/// Scheduled instrument notes waiting for their note off.
+pub const MAX_HELD_NOTES: usize = 1_024;
 /// Items kept on the audio thread while the garbage ring is full.
 pub const GARBAGE_HOLD_SLOTS: usize = 4;
 /// Largest block rendered in one pass.

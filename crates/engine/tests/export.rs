@@ -39,7 +39,8 @@ fn export_matches_the_renderer_sample_for_sample() {
         (BitDepth::TwentyFour, 8_388_607.0),
     ] {
         let path = dir.path().join("song.wav");
-        let report = export_wav(&song, RATE, &ExportOptions { bit_depth }, &path).expect("export");
+        let report = export_wav(&song, Vec::new(), RATE, &ExportOptions { bit_depth }, &path)
+            .expect("export");
         let mut reader = hound::WavReader::open(&path).expect("open");
         assert_eq!(reader.spec().sample_rate, RATE);
         assert_eq!(reader.spec().channels, 2);

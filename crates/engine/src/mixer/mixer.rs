@@ -1,11 +1,12 @@
 //! Mixer strips, routing and summing.
 
-use studio_core::{MAX_MIXER_TRACKS, RenderMixerTrack, StereoPeak};
+use studio_core::{MAX_EFFECT_SLOTS, MAX_MIXER_TRACKS, RenderMixerTrack, StereoPeak};
 use studio_utils::gain::pan_law;
 
 use super::meter::{decay_over, fall_stereo};
 use super::smoothing::{Smoothed, ramp_frames};
 use crate::config::{MASTER_TRACK, OUTPUT_CHANNELS};
+use crate::processors::rack::ProcessorRack;
 
 #[derive(Clone, Copy)]
 struct Strip {
@@ -21,6 +22,7 @@ const UNITY: RenderMixerTrack = RenderMixerTrack {
     muted: false,
     solo: false,
     route_to: 0,
+    effects: [None; MAX_EFFECT_SLOTS],
 };
 
 /// Preallocated stereo buses for every mixer track. `RenderSong::mixer` is
@@ -96,18 +98,22 @@ impl Mixer {
         }
     }
 
-    /// Runs every strip and writes the master into `out`.
-    pub(crate) fn process(&mut self, out: &mut [f32]) {
+    /// Runs every strip, effects first, and writes the master into `out`.
+    pub(crate) fn process(&mut self, out: &mut [f32], processors: &mut ProcessorRack) {
         let frames = out.len() / OUTPUT_CHANNELS;
         let decay = decay_over(frames, self.sample_rate);
         let len = frames * OUTPUT_CHANNELS;
         for position in 0..self.count {
             let track = self.order[position];
             let target = usize::from(self.strips[track].settings.route_to);
+            let effects = self.strips[track].settings.effects;
             let strip = &mut self.strips[track];
             let mut peak = StereoPeak::default();
             let start = track * self.bus_len;
             let bus = &mut self.buses[start..start + len];
+            for effect in effects.iter().flatten() {
+                processors.run_effect(effect.slot, effect.mix, bus);
+            }
             for frame in bus.as_chunks_mut::<OUTPUT_CHANNELS>().0 {
                 frame[0] *= strip.left.tick();
                 frame[1] *= strip.right.tick();
@@ -241,6 +247,7 @@ mod tests {
     fn track(route_to: u16, solo: bool) -> RenderMixerTrack {
         RenderMixerTrack {
             route_to,
+            effects: Default::default(),
             solo,
             ..UNITY
         }

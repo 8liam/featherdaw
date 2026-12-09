@@ -57,6 +57,7 @@ fn song() -> RenderSong {
                 pan: -0.2,
                 muted: false,
                 mixer_track: (index % u32::from(INSERTS)) as u16 + 1,
+                instrument: None,
             })
             .collect(),
         patterns: vec![RenderPattern { length, notes }],
@@ -68,6 +69,7 @@ fn song() -> RenderSong {
                 muted: false,
                 solo: false,
                 route_to: 0,
+                effects: Default::default(),
             })
             .collect(),
         song_length: Tick::ZERO,
