@@ -6,11 +6,17 @@ A small pattern-based DAW laid out like FL Studio, with a browser, channel rack,
 
 **openstudio is alpha software.** Expect bugs, and keep copies of anything you care about. Read [what it does not do yet](#not-in-this-alpha) before you start.
 
-![Channel rack with a step pattern, piano roll with a velocity lane and the mixer](assets/screenshots/rack-piano-roll-mixer.png)
+![Playlist with the Night drive demo song: drums, 808, chords, pluck and lead patterns, the break filter and outro fade automation clips](assets/screenshots/playlist.png)
 
-![Playlist with pattern clips and an audio clip showing its waveform](assets/screenshots/playlist.png)
+![Channel rack with sample channels, instrument channels and a step pattern](assets/screenshots/channel-rack.png)
+
+![Mixer with the Chords insert selected and its Filter, Chorus and Reverb effect slots](assets/screenshots/mixer.png)
+
+![The knob editor of a Tri Osc instrument channel](assets/screenshots/knob-editor.png)
 
 ## What you can do
+
+Help > Open demo song loads Night drive, an 83 second song at 140 BPM that uses only the included packs, the built-in instruments and effects, and three automation clips. It opens as an unsaved copy.
 
 ### Browse your samples
 
