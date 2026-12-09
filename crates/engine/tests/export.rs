@@ -99,3 +99,63 @@ fn tempo_automated_export_writes_the_full_rendered_body_and_tail() {
     let reader = hound::WavReader::open(&path).unwrap();
     assert_eq!(u64::from(reader.duration()), report.frames);
 }
+
+#[test]
+fn cancelling_stops_the_render_and_removes_the_partial_file() {
+    use std::ops::ControlFlow;
+    use studio_engine::export_wav_with_progress;
+
+    let song = song(8, 3);
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("song.wav");
+    let mut calls = 0;
+    let result = export_wav_with_progress(
+        &song,
+        Vec::new(),
+        RATE,
+        &ExportOptions {
+            bit_depth: BitDepth::Sixteen,
+        },
+        &path,
+        |_| {
+            calls += 1;
+            if calls > 3 {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        },
+    )
+    .expect("cancel is not an error");
+    assert!(result.is_none());
+    assert!(!path.exists(), "partial file left behind");
+}
+
+#[test]
+fn progress_rises_to_one_and_finishes() {
+    use std::ops::ControlFlow;
+    use studio_engine::export_wav_with_progress;
+
+    let song = song(8, 3);
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("song.wav");
+    let mut seen = Vec::new();
+    let report = export_wav_with_progress(
+        &song,
+        Vec::new(),
+        RATE,
+        &ExportOptions {
+            bit_depth: BitDepth::Sixteen,
+        },
+        &path,
+        |fraction| {
+            seen.push(fraction);
+            ControlFlow::Continue(())
+        },
+    )
+    .expect("export");
+    assert!(report.is_some());
+    assert!(path.is_file());
+    assert!(seen.windows(2).all(|pair| pair[0] <= pair[1] + 1e-4));
+    assert!(*seen.last().unwrap() > 0.99);
+}
