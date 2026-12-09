@@ -1,7 +1,9 @@
 //! The compressor processor.
 
 use super::config::*;
-use crate::builtin::dsp::{DelayLine, db_to_lin, lin_to_db, ms_to_frames, time_coef};
+use crate::builtin::dsp::{
+    DelayLine, SmoothedParam, db_to_lin, lin_to_db, ms_to_frames, time_coef,
+};
 use crate::builtin::effect::{
     DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, ms_linear_param,
     ms_param, number_param,
@@ -49,7 +51,7 @@ pub(super) struct Compressor {
     attack: f32,
     release: f32,
     knee: f32,
-    makeup: f32,
+    makeup: SmoothedParam,
     lookahead_ms: f64,
     lookahead: usize,
     /// Linked level follower, linear.
@@ -68,7 +70,7 @@ impl Compressor {
             attack: 0.0,
             release: 0.0,
             knee: KNEE_DEFAULT as f32,
-            makeup: db_to_lin(MAKEUP_DEFAULT as f32),
+            makeup: SmoothedParam::new(db_to_lin(MAKEUP_DEFAULT as f32)),
             lookahead_ms: LOOKAHEAD_DEFAULT,
             lookahead: 0,
             envelope: 0.0,
@@ -102,6 +104,8 @@ impl Compressor {
 
 impl Effect for Compressor {
     fn prepare(&mut self, sample_rate: f64, _max_block_frames: usize) {
+        self.makeup.set_rate(sample_rate);
+        self.makeup.snap();
         self.rate = sample_rate;
         let frames = ms_to_frames(LOOKAHEAD_RANGE.1, sample_rate) + 2;
         self.lines.iter_mut().for_each(|line| line.allocate(frames));
@@ -124,7 +128,8 @@ impl Effect for Compressor {
             RELEASE => self.release_ms = value.clamp(RELEASE_RANGE.0, RELEASE_RANGE.1),
             KNEE => self.knee = value.clamp(KNEE_RANGE.0, KNEE_RANGE.1) as f32,
             MAKEUP => {
-                self.makeup = db_to_lin(value.clamp(MAKEUP_RANGE.0, MAKEUP_RANGE.1) as f32);
+                self.makeup
+                    .set(db_to_lin(value.clamp(MAKEUP_RANGE.0, MAKEUP_RANGE.1) as f32));
             }
             LOOKAHEAD => {
                 self.lookahead_ms = value.clamp(LOOKAHEAD_RANGE.0, LOOKAHEAD_RANGE.1);
@@ -151,7 +156,7 @@ impl Effect for Compressor {
             };
             self.envelope = level + (self.envelope - level) * coef;
             let level_db = lin_to_db(self.envelope);
-            let gain = db_to_lin(self.curve(level_db) - level_db) * self.makeup;
+            let gain = db_to_lin(self.curve(level_db) - level_db) * self.makeup.peek(frame);
             let (mut wet_left, mut wet_right) = (*left, *right);
             if self.lookahead > 0 {
                 self.lines[0].push(*left);
@@ -162,6 +167,7 @@ impl Effect for Compressor {
             out_left[frame] = wet_left * gain;
             out_right[frame] = wet_right * gain;
         }
+        self.makeup.advance(in_left.len());
     }
 
     fn latency(&self) -> u32 {

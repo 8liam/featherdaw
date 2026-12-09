@@ -52,11 +52,11 @@ A small pattern-based DAW laid out like FL Studio, with a browser, channel rack,
 
 ### Automate
 
-- Right-click a mixer fader or pan knob, a channel's volume or pan knob, a knob in a plugin's parameter editor, or the tempo display, and choose "Create automation clip". The channel volume knob also offers pitch. The clip covers four bars from the playhead (or the song start) on the first free playlist track.
+- Right-click a mixer fader or pan knob, a channel's volume or pan knob, a knob in an instrument's or effect's parameter editor, or the tempo display, and choose "Create automation clip". The channel volume knob also offers pitch. The clip covers four bars from the playhead (or the song start) on the first free playlist track.
 - The clip draws its envelope. Double-click it to edit: click to add a point, drag to move it (Alt turns off snapping), right-click to delete, and drag the small handle between two points to bend the curve. Each segment can be a single curve, hold, smooth or stairs.
 - Move, resize, slice and duplicate automation clips like pattern clips.
 - Where two clips overlap on the same target, the later one wins. Outside every clip the target keeps the last value it was given.
-- Built-in effects ramp gain, mix and cutoff changes over 10 ms, so knob moves and automation do not click.
+- The built-in synth and effects ramp gain, output, makeup, mix and cutoff changes over 10 ms, so knob moves and automation do not click.
 
 ### Keep time
 
