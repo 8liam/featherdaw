@@ -7406,6 +7406,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-plugin"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "assert_no_alloc",
+ "serde",
+ "serde_json",
+ "studio-utils",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "studio-project"
 version = "0.1.0-alpha.1"
 dependencies = [

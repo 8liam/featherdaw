@@ -1,0 +1,18 @@
+[package]
+name = "studio-plugin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+studio-utils.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+assert_no_alloc.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
