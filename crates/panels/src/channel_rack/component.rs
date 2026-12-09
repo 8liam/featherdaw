@@ -1,5 +1,7 @@
 //! Channel rack view.
 
+use std::rc::Rc;
+
 use gpui::component::button::Button;
 use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui::{
@@ -17,6 +19,7 @@ use super::channel_row::assign_sample;
 use super::config::*;
 use super::step_grid::pattern_steps;
 use super::types::{ChannelRack, apply};
+use crate::plugin_menu::{OnPick, add_processors};
 
 #[path = "channel_edits.rs"]
 mod channel_edits;
@@ -215,7 +218,7 @@ fn add_menu(rack: WeakEntity<ChannelRack>) -> impl IntoElement {
     Button::new("add-channel")
         .label(ADD)
         .tooltip(ADD_CHANNEL)
-        .dropdown_menu(move |menu, _, cx| {
+        .dropdown_menu(move |menu, window, cx| {
             let sampler = rack.clone();
             let menu = menu.item(PopupMenuItem::new(ADD_MENU_SAMPLER).on_click(
                 move |_, window, cx| {
@@ -231,20 +234,21 @@ fn add_menu(rack: WeakEntity<ChannelRack>) -> impl IntoElement {
                 .processors()
                 .registry()
                 .clone();
-            registry
-                .list_kind(ProcessorKind::Instrument)
-                .fold(menu, |menu, info| {
-                    let rack = rack.clone();
-                    let (id, name) = (info.id.clone(), info.name.clone());
-                    menu.item(PopupMenuItem::new(info.name.clone()).on_click(
-                        move |_, window, cx| {
-                            let _ = rack.update(cx, |this, cx| {
-                                window.focus(&this.focus_handle, cx);
-                                this.add_instrument(id.clone(), &name, cx);
-                            });
-                        },
-                    ))
-                })
+            let rack = rack.clone();
+            let on_pick: OnPick = Rc::new(move |id, name, window, cx| {
+                let _ = rack.update(cx, |this, cx| {
+                    window.focus(&this.focus_handle, cx);
+                    this.add_instrument(id, &name, cx);
+                });
+            });
+            add_processors(
+                menu,
+                &registry,
+                ProcessorKind::Instrument,
+                on_pick,
+                window,
+                cx,
+            )
         })
 }
 

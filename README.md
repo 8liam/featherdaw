@@ -2,7 +2,7 @@
 
 # openstudio
 
-A small pattern-based DAW laid out like FL Studio, with a browser, channel rack, piano roll, playlist and mixer. You can build beats and melodies from the included sounds or your own samples, arrange them into a song and export a WAV.
+A small pattern-based DAW laid out like FL Studio, with a browser, channel rack, piano roll, playlist and mixer. You can build beats and melodies from the included sounds, built-in synths, your own samples or your CLAP, VST3 and AU plugins, arrange them into a song and export a WAV.
 
 **openstudio is alpha software.** Expect bugs, and keep copies of anything you care about. Read [what it does not do yet](#not-in-this-alpha) before you start.
 
@@ -49,6 +49,21 @@ A small pattern-based DAW laid out like FL Studio, with a browser, channel rack,
 - A master and 32 inserts, each with a fader, pan, mute, solo and peak meters.
 - Route an insert to the master or into another insert.
 - Rename and reorder tracks.
+- Each insert has 10 effect slots with bypass and a dry/wet mix. Pick the slots' track in the mixer and add effects from the list beside it.
+- Built-in effects: a 7-band EQ, compressor, limiter, gate, filter, distortion, reverb, delay with tempo sync and ping-pong, chorus, flanger, phaser and a stereo tool.
+
+### Play instruments
+
+- Add an instrument channel from the channel rack instead of a sample.
+- Built-in instruments: a three-oscillator synth with unison and glide, a kick and 808 synth, a drum synth with one sound per key, a sampler with envelopes and looping, an FM synth and a simple starter synth.
+- The gear button on an instrument row opens its knobs. Dragging a knob changes the sound live, and letting go saves one undo step.
+
+### Use your plugins
+
+- openstudio finds CLAP and VST3 plugins in the standard folders, and Audio Units on macOS. They show up next to the built-ins when you add an instrument or effect, grouped by format and maker.
+- Options > Plugins lists everything that was found and rescans on request. Each plugin is checked in a separate process, so a broken one cannot crash the scan.
+- Open a plugin's own window from its channel or effect slot, or use the knob editor instead.
+- A project that uses a plugin you don't have keeps its settings, so it still works on a machine that has it.
 
 ### Keep time
 
@@ -84,7 +99,9 @@ The builds are not signed, so your system will warn you the first time:
 
 ## Not in this alpha
 
-- No plugins (VST, AU, CLAP), built-in synths or mixer effects. Every channel plays a sample.
+- Plugin hosting is new and only tested on macOS. Plugin windows open on macOS. On Windows and Linux only CLAP plugins with their own floating window open one, and other plugins get the knob editor.
+- Plugin latency is not compensated, and plugins get stereo audio only, with no sidechain.
+- A plugin that crashes while playing takes openstudio down with it. Scanning runs in a separate process, so a crash there is safe.
 - MIDI pitch bend is not supported.
 - No automation, time stretching or tempo changes within a song. There is no time signature control, and new projects are 4/4.
 - No autosave.

@@ -8,7 +8,7 @@ use studio_state::{AppState, WorkspaceState};
 
 use super::config::{ADDED_CHANNEL_PREFIX, TYPING_OFF, TYPING_ON};
 use super::types::{Pending, SaveTarget, Workspace};
-use crate::components::dialogs;
+use crate::components::{dialogs, plugins_dialog};
 use crate::menus;
 
 /// Binds each action type to a method call.
@@ -209,6 +209,7 @@ impl Workspace {
                 |this, window, cx| this.set_panel(PanelKind::Playlist, true, window, cx),
             menus::ToggleDebugOverlay => |this, _window, cx| this.toggle_overlay(cx),
             OpenHelp => |_this, window, cx| dialogs::help(window, cx),
+            menus::ShowPlugins => |_this, window, cx| plugins_dialog::open(window, cx),
         )
     }
 

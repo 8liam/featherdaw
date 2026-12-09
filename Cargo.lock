@@ -1099,6 +1099,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "clack-common"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ca905d78f46117492bce49e64a765f8b3f5c71794486a1369242721860e2640"
+dependencies = [
+ "bitflags 2.13.2",
+ "clap-sys",
+]
+
+[[package]]
+name = "clack-extensions"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "733d43b7ebd76a65931e8de2aa077200add4902514f4bda941c99326c14937dd"
+dependencies = [
+ "bitflags 2.13.2",
+ "clack-common",
+ "clack-host",
+ "clap-sys",
+]
+
+[[package]]
+name = "clack-host"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "103a00f784a6477d82dc4580ea125e875074729c2703ccb29e5e9fb40bea5308"
+dependencies = [
+ "clack-common",
+ "clap-sys",
+ "libloading 0.8.9",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
 name = "clap"
 version = "4.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1106,6 +1140,12 @@ checksum = "50066ca966813ca8957ee15361752f19424a8ff620dbe9c8993d9f99d99b04b3"
 dependencies = [
  "clap_builder",
 ]
+
+[[package]]
+name = "clap-sys"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a76abbdb2907f6fd97fb6bc0b7be96b77d328f2dd9669d1075cc03369ed22154"
 
 [[package]]
 name = "clap_builder"
@@ -1178,6 +1218,12 @@ name = "color_quant"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d7b894f5411737b7867f4827955924d7c254fc9f4d91a6aad6b097804b1018b"
+
+[[package]]
+name = "com-scrape-types"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5ce183b975b8fc736a20919c4002717255fbd867df575c792aeefa9a56a73ad0"
 
 [[package]]
 name = "combine"
@@ -5598,6 +5644,8 @@ dependencies = [
  "studio-core",
  "studio-editors",
  "studio-engine",
+ "studio-host-common",
+ "studio-hosting",
  "studio-panels",
  "studio-plugin",
  "studio-project",
@@ -7496,6 +7544,76 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-host-au"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "studio-host-common",
+ "studio-plugin",
+ "tracing",
+]
+
+[[package]]
+name = "studio-host-clap"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "clack-extensions",
+ "clack-host",
+ "dirs 7.0.0",
+ "studio-host-common",
+ "studio-plugin",
+ "tracing",
+]
+
+[[package]]
+name = "studio-host-common"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "rtrb",
+ "serde",
+ "serde_json",
+ "studio-plugin",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "studio-host-vst3"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "libloading 0.8.9",
+ "rtrb",
+ "studio-host-common",
+ "studio-plugin",
+ "tracing",
+ "vst3",
+]
+
+[[package]]
+name = "studio-hosting"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "hound",
+ "serde",
+ "serde_json",
+ "studio-core",
+ "studio-engine",
+ "studio-host-au",
+ "studio-host-clap",
+ "studio-host-common",
+ "studio-host-vst3",
+ "studio-plugin",
+ "studio-project",
+ "studio-utils",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "studio-library"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -7533,6 +7651,7 @@ dependencies = [
  "gpui-kit",
  "smallvec",
  "studio-core",
+ "studio-host-common",
  "studio-library",
  "studio-plugin",
  "studio-state",
@@ -8615,6 +8734,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "vst3"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e31e3fe7a6f028ded8c5a9984cf283319e6dc63572c9b71da1d4ee9d71d3b6bf"
+dependencies = [
+ "com-scrape-types",
 ]
 
 [[package]]

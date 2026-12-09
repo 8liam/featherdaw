@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::error::PluginError;
 use crate::param::{ParamDescriptor, ParamId};
-use crate::processor::Processor;
+use crate::processor::{ProcessSetup, Processor};
 use crate::state::{ProcessorId, ProcessorState, StateBlob};
 
 /// Whether a processor makes sound from notes or changes audio.
@@ -50,6 +50,67 @@ pub trait Controller {
     fn save_blob(&mut self) -> StateBlob {
         StateBlob::default()
     }
+
+    /// Main-thread housekeeping for hosted plugins: callbacks the plugin asked
+    /// for, timers and editor resizes. The host calls it often while an
+    /// instance exists, and more often while its editor is open.
+    fn idle(&mut self) {}
+
+    /// Moves parameter changes the plugin made itself, for example from its
+    /// own editor, into `out`, oldest first. The host turns them into project
+    /// edits so they are saved and can be undone.
+    fn drain_param_changes(&mut self, out: &mut Vec<ParamChange>) {
+        let _ = out;
+    }
+
+    /// Tells the controller the host changed a parameter, after an edit, undo
+    /// or knob drag, so an open plugin editor can follow. The processor gets
+    /// the value separately.
+    fn host_param_changed(&mut self, id: ParamId, value: f64) {
+        let _ = (id, value);
+    }
+
+    /// Whether the plugin has its own editor window.
+    fn has_editor(&self) -> bool {
+        false
+    }
+
+    /// Opens the plugin's own editor in a window titled `title`, or brings it
+    /// to the front.
+    fn open_editor(&mut self, title: &str) -> Result<(), PluginError> {
+        let _ = title;
+        Err(PluginError::NoEditor)
+    }
+
+    /// Closes the plugin's editor window if it is open.
+    fn close_editor(&mut self) {}
+
+    /// Whether the plugin's editor window is open.
+    fn editor_open(&self) -> bool {
+        false
+    }
+}
+
+/// Where a parameter change made by the plugin sits in a user gesture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParamChangeKind {
+    /// The user grabbed a control. The value is the one before the change.
+    Begin,
+    /// A new value, inside a gesture or on its own.
+    Value,
+    /// The user let go. The value is the final one.
+    End,
+}
+
+/// A parameter change a plugin made itself.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ParamChange {
+    /// Which parameter.
+    pub id: ParamId,
+    /// Plain value inside the descriptor's range.
+    pub value: f64,
+    /// Gesture phase.
+    pub kind: ParamChangeKind,
 }
 
 /// A new processor and its controller, created together.
@@ -69,6 +130,19 @@ pub trait ProcessorFactory: Send + Sync {
     /// parameter values are applied. The host calls `prepare` afterwards.
     /// Called on the UI thread.
     fn create(&self, state: &ProcessorState) -> Result<ProcessorInstance, PluginError>;
+
+    /// Creates an instance and prepares its processor for `setup`. Hosted
+    /// plugins override this, since they are activated with the sample rate
+    /// and block size from the start. Called on the UI thread.
+    fn create_prepared(
+        &self,
+        state: &ProcessorState,
+        setup: &ProcessSetup,
+    ) -> Result<ProcessorInstance, PluginError> {
+        let mut instance = self.create(state)?;
+        instance.processor.prepare(setup);
+        Ok(instance)
+    }
 }
 
 /// Every processor kind the host can create, keyed by id.

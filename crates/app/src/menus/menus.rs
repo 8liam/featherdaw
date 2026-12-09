@@ -107,6 +107,8 @@ fn options_menu() -> Menu {
                 studio_state::actions::AudioMidiSettings,
             ),
             MenuItem::action(RESTART_AUDIO, RestartAudio),
+            MenuItem::separator(),
+            MenuItem::action(PLUGINS, ShowPlugins),
         ],
     )
 }

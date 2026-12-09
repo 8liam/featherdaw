@@ -144,6 +144,17 @@ impl EngineBridge {
         &mut self.processors
     }
 
+    /// Swaps the kinds that can be created, after a plugin scan. Instances
+    /// that failed to load are tried again with the new registry.
+    pub fn set_registry(&mut self, registry: Arc<Registry>, cx: &mut Context<Self>) {
+        self.processors.set_registry(registry);
+        self.song_dirty = true;
+        if self.engine.is_none() {
+            self.sync_processors(cx);
+        }
+        cx.notify();
+    }
+
     /// Live parameter change during a knob drag. Record an `Edit` when the
     /// gesture ends, so undo gets one step.
     pub fn set_processor_param(&mut self, key: ProcessorKey, param: ParamId, value: f64) {

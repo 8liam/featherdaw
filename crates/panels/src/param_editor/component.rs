@@ -1,12 +1,14 @@
 //! Knobs that preview on the engine while dragged and commit through undo.
 
+use gpui::component::Sizable as _;
 use gpui::component::WindowExt as _;
+use gpui::component::button::Button;
 use gpui::{
-    App, AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _, Window,
-    div, px,
+    App, AppContext as _, Context, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Window, div, px,
 };
 use studio_core::{Edit, ProcessorKey};
-use studio_plugin::ParamDescriptor;
+use studio_plugin::{ParamDescriptor, PluginError};
 use studio_state::{AppState, ProjectEvent};
 use studio_ui::{Knob, KnobSize, ThemeColors, theme};
 
@@ -16,7 +18,12 @@ use super::types::ParamEditor;
 impl ParamEditor {
     /// Opens a dialog with the parameters of `key`.
     pub fn open(key: ProcessorKey, title: String, window: &mut Window, cx: &mut App) {
-        let editor = cx.new(|cx| Self::new(key, cx));
+        let window_title = title.clone().into();
+        let editor = cx.new(|cx| {
+            let mut editor = Self::new(key, cx);
+            editor.title = window_title;
+            editor
+        });
         window.open_dialog(cx, move |dialog, _, _| {
             dialog
                 .title(title.clone())
@@ -30,6 +37,7 @@ impl ParamEditor {
         let (project, engine) = (app.project.clone(), app.engine.clone());
         Self {
             key,
+            title: SharedString::default(),
             _subscriptions: [
                 cx.subscribe(&project, |_, _, event, cx| {
                     if !matches!(event, ProjectEvent::Saved) {
@@ -53,13 +61,24 @@ impl Render for ParamEditor {
         };
         let host = app.engine.read(cx).processors();
         let Some(controller) = host.controller(key) else {
-            let text = host
-                .error(key)
-                .map_or_else(|| LOADING.to_owned(), ToString::to_string);
+            let text = match host.error(key) {
+                Some(PluginError::UnknownProcessor(_)) => NOT_INSTALLED.to_owned(),
+                Some(error) => error.to_string(),
+                None => LOADING.to_owned(),
+            };
             return message(text, colors);
         };
+        let header = controller
+            .has_editor()
+            .then(|| window_button(key, self.title.clone(), controller.editor_open()));
         if controller.params().is_empty() {
-            return message(NO_PARAMS.to_owned(), colors);
+            return div()
+                .flex()
+                .flex_col()
+                .gap(px(GAP))
+                .children(header)
+                .child(message(NO_PARAMS.to_owned(), colors))
+                .into_any_element();
         }
         let cells = controller
             .params()
@@ -72,11 +91,43 @@ impl Render for ParamEditor {
             .collect::<Vec<_>>();
         div()
             .flex()
-            .flex_wrap()
+            .flex_col()
             .gap(px(GAP))
-            .children(cells)
+            .children(header)
+            .child(div().flex().flex_wrap().gap(px(GAP)).children(cells))
             .into_any_element()
     }
+}
+
+/// Opens or closes the plugin's own editor; the knobs stay as the fallback.
+fn window_button(key: ProcessorKey, title: SharedString, open: bool) -> impl IntoElement {
+    Button::new("plugin-window")
+        .small()
+        .label(PLUGIN_WINDOW)
+        .tooltip(PLUGIN_WINDOW_TOOLTIP)
+        .toggled(open)
+        .on_click(move |_, _, cx| {
+            let engine = AppState::global(cx).engine.clone();
+            let result = engine.update(cx, |engine, cx| {
+                let result =
+                    engine
+                        .processors_mut()
+                        .controller_mut(key)
+                        .map_or(Ok(()), |controller| {
+                            if controller.editor_open() {
+                                controller.close_editor();
+                                Ok(())
+                            } else {
+                                controller.open_editor(&title)
+                            }
+                        });
+                cx.notify();
+                result
+            });
+            if let Err(error) = result {
+                hint(error.to_string(), cx);
+            }
+        })
 }
 
 fn message(text: String, colors: ThemeColors) -> gpui::AnyElement {

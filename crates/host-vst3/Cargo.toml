@@ -1,0 +1,18 @@
+[package]
+name = "studio-host-vst3"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+studio-plugin.workspace = true
+studio-host-common.workspace = true
+libloading.workspace = true
+rtrb.workspace = true
+tracing.workspace = true
+vst3.workspace = true
+
+[lints]
+workspace = true

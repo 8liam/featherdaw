@@ -8,9 +8,12 @@ mod components;
 mod config;
 mod keymap;
 mod menus;
+mod plugins;
 mod startup;
 mod utils;
 
+use std::ffi::OsString;
+use std::process::ExitCode;
 use std::time::Instant;
 
 use tracing_subscriber::EnvFilter;
@@ -26,12 +29,17 @@ fn init_logging() -> anyhow::Result<()> {
         .map_err(|error| anyhow::anyhow!(error))
 }
 
-fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<ExitCode> {
     let started = Instant::now();
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    // A plugin scan child: scan one file and exit, no window.
+    if let Some(code) = studio_hosting::run_scan_child(&args) {
+        return Ok(code);
+    }
     init_logging()?;
-    let options = LaunchOptions::parse(std::env::args_os().skip(1))?;
+    let options = LaunchOptions::parse(args)?;
     gpui::application()
         .with_assets(studio_ui::Assets)
         .run(move |cx| startup::run(options, started, cx));
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }

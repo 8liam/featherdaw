@@ -1,6 +1,6 @@
 # Processors and plugins
 
-Instruments and mixer effects are processors. The API lives in `crates/plugin` (`studio-plugin`) and has no gpui, IO or engine dependency, so built-ins and future CLAP, VST3 and AU hosts all implement the same traits.
+Instruments and mixer effects are processors. The API lives in `crates/plugin` (`studio-plugin`) and has no gpui, IO or engine dependency, so the built-ins and the CLAP, VST3 and Audio Unit hosts all implement the same traits.
 
 ## Pieces
 
@@ -26,11 +26,21 @@ pub trait Controller {
     fn params(&self) -> &[ParamDescriptor];
     fn format_value(&self, id: ParamId, value: f64) -> String { /* from the descriptor */ }
     fn save_blob(&mut self) -> StateBlob { StateBlob::default() }
+    // Hosted plugins override these; built-ins keep the defaults.
+    fn idle(&mut self) {}                                  // main-thread work, timers, editor resizes
+    fn drain_param_changes(&mut self, out: &mut Vec<ParamChange>) {}
+    fn host_param_changed(&mut self, id: ParamId, value: f64) {}
+    fn has_editor(&self) -> bool { false }
+    fn open_editor(&mut self, title: &str) -> Result<(), PluginError> { Err(PluginError::NoEditor) }
+    fn close_editor(&mut self) {}
+    fn editor_open(&self) -> bool { false }
 }
 
 pub trait ProcessorFactory: Send + Sync {
     fn info(&self) -> &ProcessorInfo;                     // id, name, vendor, Instrument or Effect
     fn create(&self, state: &ProcessorState) -> Result<ProcessorInstance, PluginError>;
+    fn create_prepared(&self, state: &ProcessorState, setup: &ProcessSetup)
+        -> Result<ProcessorInstance, PluginError> { /* create, then prepare */ }
 }
 ```
 
@@ -44,7 +54,7 @@ A `ParamDescriptor` has a numeric `ParamId`, a name, `min`, `max`, `default` and
 
 A project stores each processor as a `ProcessorConfig`: the processor id plus `ProcessorState`, which holds the parameter values that were set (sorted by id; unset ones use the default) and an opaque `StateBlob` (base64 in JSON). On load the factory restores the blob first, then applies the saved values with `set_param`. Before a save, `ProcessorHost::capture_blobs` asks each controller for `save_blob`.
 
-A processor whose id is not registered keeps its config untouched through load and save. Its instrument channel is silent, its effect slot is skipped, and the editor shows the error.
+A processor whose id is not registered keeps its config untouched through load and save. Its instrument channel is silent, its effect slot is skipped, the mixer shows the id with "(not installed)", and the editor says the plugin is not installed and that its settings are kept. When a later scan finds the plugin, the instance is created with the saved state.
 
 ## Real-time rules
 
@@ -61,18 +71,77 @@ A processor whose id is not registered keeps its config untouched through load a
 4. The renderer queues notes from patterns, the playlist and the typing keyboard as events with their offsets. It runs instruments into the channel voice path, then runs each insert's chain before its fader. Mix is `dry * (1 - mix) + wet * mix`.
 5. Knob drags in the editor send `SetProcessorParam` through the command ring with no allocation, then commit one `Edit::SetProcessorParam` on release.
 
-Offline export builds fresh instances with `studio_project::compile_offline` so a render never shares state with live playback.
+Offline export builds fresh instances with `studio_project::compile_offline_hosted` so a render never shares state with live playback. The app keeps the returned `ProcessorHost` (the controllers) on the UI thread until the render ends, so plugins shut down on the thread that created them.
 
 ## Adding a processor
 
 Built-ins: add a folder under `crates/plugin/src/builtin/`, implement `Processor` and a parameter list, wrap them in the crate's `BuiltinFactory` and list it in `builtin::factories()`, with an id under `openstudio.`. The synth (`openstudio.synth`) and delay (`openstudio.delay`) are small examples.
 
-Hosted plugins: implement `ProcessorFactory` per scanned plugin and `Registry::register` it at startup. Use the id prefixes in `config.rs` (`clap:`, `vst3:`, `au:`) followed by the format's own stable id. The controller and processor of one instance usually share the plugin object: keep the main-thread calls in the controller and the audio-thread calls in the processor, and pass parameter changes the plugin makes itself back to the UI with a lock-free queue.
+Hosted plugins: see the next section. A new format gets its own crate that turns a scanned plugin into a `ProcessorFactory`, and `studio-hosting` registers it.
+
+## Plugin hosting
+
+| Format | Crate | Platforms | Binding |
+|--------|-------|-----------|---------|
+| CLAP | `studio-host-clap` | macOS, Windows, Linux | `clack-host` (MIT or Apache-2.0) |
+| VST3 | `studio-host-vst3` | macOS, Windows, Linux | `vst3` crate (MIT or Apache-2.0), generated from the MIT VST3 SDK headers |
+| Audio Unit (v2 API) | `studio-host-au` | macOS | AudioToolbox through a small hand-written FFI |
+
+`studio-host-common` holds what the formats share: `PluginDescriptor`, folder walking, the parameter change queue and the macOS editor window. `studio-hosting` scans every format, caches the result and builds the registry. Unsafe code stays in each crate's private `ffi` module; the rest of the workspace still denies `unsafe_code`.
+
+### Folders
+
+| Format | macOS | Windows | Linux |
+|--------|-------|---------|-------|
+| CLAP | `~/Library/Audio/Plug-Ins/CLAP`, `/Library/Audio/Plug-Ins/CLAP` | `%COMMONPROGRAMFILES%\CLAP`, `%LOCALAPPDATA%\Programs\Common\CLAP` | `~/.clap`, `/usr/lib/clap` |
+| VST3 | `~/Library/Audio/Plug-Ins/VST3`, `/Library/Audio/Plug-Ins/VST3` | `%COMMONPROGRAMFILES%\VST3`, `%LOCALAPPDATA%\Programs\Common\VST3` | `~/.vst3`, `/usr/lib/vst3`, `/usr/local/lib/vst3` |
+| AU | Every registered component of type `aufx`, `aumf` or `aumu` | none | none |
+
+`CLAP_PATH` and `VST3_PATH` add folders, separated like `PATH`, and are searched first. Folders are walked up to six levels deep, and bundles are not entered.
+
+### Scanning
+
+Loading a plugin runs its code, so a broken one could crash the app. `studio_hosting::scan` therefore starts the app binary again as `openstudio --scan-plugin <clap|vst3> <path> <result file>` for each plugin file. The child loads the file, writes the plugins it found as JSON and exits. A child that crashes or takes longer than 30 seconds is killed, and the file is listed as failed with the reason. Audio Units are listed in process, since listing asks the system without loading any unit.
+
+Results go to `plugin-cache.json` in the config directory (`OPENSTUDIO_CONFIG_DIR` overrides it), keyed by path and the newest modification time inside the file or bundle. At startup the app builds the registry from the cache alone, before the starter kit or a project from the command line loads, then scans in the background and swaps in the new registry with `EngineBridge::set_registry`. Only new or changed files are loaded. Instances that failed because their plugin was missing are retried after the swap. Options > Plugins lists what was found and what failed, and Rescan scans every file again.
+
+The add-instrument menu in the channel rack and the add-effect menu in the mixer list the built-ins first, then a submenu per format with a submenu per vendor.
+
+### Ids, state and parameters
+
+| | CLAP | VST3 | AU |
+|--|------|------|----|
+| Id | `clap:` + plugin id | `vst3:` + class id in hex | `au:` + type, subtype and maker codes, such as `au:aufx:dely:appl` |
+| Blob | the plugin's state stream | `OSV3`, component state length, component state, controller state | the class info property list |
+| Parameter values | the plugin's own plain values and ranges | stepped parameters use whole steps from 0 to the step count; continuous ones use the normalized value | the unit's own values and ranges |
+
+Hidden parameters are left out, and read-only ones too for VST3 and AU. VST3 list parameters become `Choice` kinds with the plugin's names. Saved parameter values are applied after the blob is restored. CLAP and VST3 processors get them again with the first block.
+
+### Events, latency and threads
+
+Notes reach plugins with their sample offsets: CLAP note events (or MIDI for plugins that only take MIDI), VST3 note events and AU MIDI events. `AllNotesOff` becomes a CLAP note off that matches every key, MIDI all notes off for MIDI-only CLAP plugins and Audio Units, and a note off per held key for VST3. Parameter events are sent at their offsets too. Latency is read once at activation and reported through `Processor::latency`. Hosted processors return `false` from `realtime_safe`.
+
+The processor and controller of one instance share the plugin object. CLAP instances shut down when the last half is dropped; VST3 and AU instances hold it in an `Arc`. Plugins are created and destroyed on the UI thread, except during export, where the processors drop on the render thread first.
+
+### Plugin windows and edits from them
+
+The parameter editor dialog has a Plugin window button when the plugin has an editor. It opens the plugin's own editor; the knobs stay in the dialog as the fallback. On macOS the editor view goes into a separate floating `NSWindow` owned by the host, for all three formats; gpui has no API to embed a foreign `NSView`. On Windows and Linux only CLAP plugins that offer a floating window of their own open one. Other plugins there use the knobs.
+
+While an editor is open, an idle timer runs every 16 ms (every 250 ms otherwise). It calls `Controller::idle` for timers, resize requests and closed windows, then reads the parameter changes the plugins made themselves from their lock-free queues. A change between a gesture's begin and end becomes one `Edit::SetProcessorParam` when the gesture ends. A change outside a gesture is recorded after it has been still for 300 ms. Either way the edit lands in the project and in undo. When the project changes a value, `ProcessorHost` tells the plugin through `host_param_changed`, so its editor follows undo and the knobs.
+
+### Testing
+
+`cargo test -p studio-hosting --test export_render` renders projects through the WAV export path with the clack example plugins (`clack-plugin-polysynth.clap`, `clack-plugin-gain.clap`), the VST3 SDK examples (`note-expression-synth.vst3`, `adelay.vst3`, `again.vst3`) and Apple's DLSMusicDevice and AUDelay. Point `OPENSTUDIO_TEST_PLUGINS` at a folder with the plugin files; without it the test is skipped. The format crates have smoke tests gated the same way.
+
+`OPENSTUDIO_OPEN_PLUGIN=<processor id>` makes the app add that plugin on start, as an instrument channel or as the first effect on insert 1, and open its editor. It is for demos and screenshots.
 
 ## Limits today
 
 - Latency is reported but not compensated.
-- Stereo only, with no sidechain inputs.
-- No plugin windows. The generic editor builds knobs from the descriptors and opens as a modal dialog.
+- Stereo only, with no sidechain inputs. Plugin buses beyond the first get silence and are ignored.
+- Plugin windows open on macOS for every format, and on Windows and Linux only for CLAP plugins with a floating window. They float next to the main window instead of sitting inside it.
+- No MIDI CC, pitch bend or note expression is sent to plugins, and plugin output events other than parameter changes are dropped.
+- Plugins are tested on macOS only. The Windows and Linux builds compile but have not loaded a plugin.
+- A plugin that crashes after it was scanned, while it plays or in its editor, takes the app down with it.
 - If the command ring drops an install, the bridge reinstalls every processor on the next tick.
 - Effect mix changes apply on release through a recompile. There is no live mix command.

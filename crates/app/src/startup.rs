@@ -9,6 +9,7 @@ use studio_project::{AppSettings, load_settings};
 use studio_state::{AppState, ProjectStore};
 
 use crate::components::workspace::{Launch, Workspace};
+use crate::plugins::PluginLibrary;
 use crate::utils::LaunchOptions;
 use crate::{audio, config, keymap, menus};
 
@@ -36,6 +37,7 @@ pub(crate) fn run(options: LaunchOptions, started: Instant, cx: &mut App) {
         AppSettings::default()
     });
     let audio_error = audio::init(&settings.audio, cx);
+    PluginLibrary::init(cx);
     AppState::global(cx)
         .project
         .clone()

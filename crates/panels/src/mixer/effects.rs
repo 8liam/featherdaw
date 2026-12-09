@@ -1,9 +1,12 @@
 //! The effect chain of the selected mixer track.
 
+use std::rc::Rc;
+use std::sync::Arc;
+
 use gpui::component::{
     Disableable as _, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},
-    menu::{DropdownMenu as _, PopupMenuItem},
+    menu::DropdownMenu as _,
 };
 use gpui::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -17,6 +20,7 @@ use studio_ui::{Knob, ThemeColors, theme};
 use super::component::edits::apply_edit;
 use super::config::*;
 use crate::param_editor::ParamEditor;
+use crate::plugin_menu::{OnPick, add_processors, missing_name};
 
 /// Slot list for `index`: one row per effect, then "add", then empty slots.
 pub(super) fn effect_column(index: MixerTrackIndex, cx: &App) -> AnyElement {
@@ -63,10 +67,9 @@ pub(super) fn effect_column(index: MixerTrackIndex, cx: &App) -> AnyElement {
 }
 
 fn effect_name(registry: &Registry, id: &ProcessorId) -> String {
-    registry.get(id).map_or_else(
-        || format!("{id} {MISSING_SUFFIX}"),
-        |factory| factory.info().name.clone(),
-    )
+    registry
+        .get(id)
+        .map_or_else(|| missing_name(id), |factory| factory.info().name.clone())
 }
 
 fn effect_row(
@@ -162,24 +165,16 @@ fn move_button(
         })
 }
 
-fn add_row(index: MixerTrackIndex, position: usize, registry: &Registry) -> AnyElement {
-    let effects = registry
-        .list_kind(ProcessorKind::Effect)
-        .map(|info| (info.id.clone(), info.name.clone()))
-        .collect::<Vec<_>>();
+fn add_row(index: MixerTrackIndex, position: usize, registry: &Arc<Registry>) -> AnyElement {
+    let registry = Arc::clone(registry);
     Button::new("add-effect")
         .xsmall()
         .w_full()
         .icon(IconName::Plus)
         .label(ADD_EFFECT_LABEL)
-        .dropdown_menu(move |menu, _, _| {
-            effects.iter().fold(menu, |menu, (id, name)| {
-                let id = id.clone();
-                menu.item(
-                    PopupMenuItem::new(name.clone())
-                        .on_click(move |_, _, cx| add_effect(index, id.clone(), position, cx)),
-                )
-            })
+        .dropdown_menu(move |menu, window, cx| {
+            let on_pick: OnPick = Rc::new(move |id, _, _, cx| add_effect(index, id, position, cx));
+            add_processors(menu, &registry, ProcessorKind::Effect, on_pick, window, cx)
         })
         .into_any_element()
 }

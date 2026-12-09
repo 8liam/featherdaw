@@ -24,6 +24,8 @@ studio-state.workspace = true
 studio-ui.workspace = true
 studio-editors.workspace = true
 studio-panels.workspace = true
+studio-hosting.workspace = true
+studio-host-common.workspace = true
 gpui.workspace = true
 anyhow.workspace = true
 assert_no_alloc = { workspace = true, optional = true }

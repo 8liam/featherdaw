@@ -7,7 +7,8 @@ use studio_core::{
     EngineCommand, MAX_PROCESSORS, ProcessorBox, ProcessorKey, Project, RenderSong, SamplePool,
 };
 use studio_plugin::{
-    Controller, ParamId, PluginError, ProcessSetup, ProcessorConfig, ProcessorState, Registry,
+    Controller, ParamChange, ParamId, PluginError, ProcessSetup, ProcessorConfig, ProcessorState,
+    Registry,
 };
 
 use super::types::{Live, ProcessorHost, ProcessorSlots};
@@ -38,6 +39,44 @@ impl ProcessorHost {
     /// The UI-thread controller of an instance, for the editor.
     pub fn controller(&self, key: ProcessorKey) -> Option<&dyn Controller> {
         self.live.get(&key)?.controller.as_deref()
+    }
+
+    /// The controller of an instance, for opening its editor and pumping it.
+    pub fn controller_mut(&mut self, key: ProcessorKey) -> Option<&mut (dyn Controller + 'static)> {
+        self.live.get_mut(&key)?.controller.as_deref_mut()
+    }
+
+    /// Calls `idle` on every controller and collects the parameter changes
+    /// the plugins made themselves, keyed by owner.
+    pub fn idle(&mut self, out: &mut Vec<(ProcessorKey, ParamChange)>) {
+        let mut changes = Vec::new();
+        for (key, live) in &mut self.live {
+            let Some(controller) = live.controller.as_mut() else {
+                continue;
+            };
+            controller.idle();
+            controller.drain_param_changes(&mut changes);
+            out.extend(changes.drain(..).map(|change| (*key, change)));
+        }
+    }
+
+    /// Whether any plugin editor window is open.
+    pub fn any_editor_open(&self) -> bool {
+        self.live
+            .values()
+            .any(|live| live.controller.as_ref().is_some_and(|c| c.editor_open()))
+    }
+
+    /// Swaps in a registry with more kinds, such as hosted plugins after a
+    /// scan. Instances that failed to be created are tried again on the next
+    /// `sync`; working instances are kept.
+    pub fn set_registry(&mut self, registry: Arc<Registry>) {
+        self.registry = registry;
+        for live in self.live.values_mut() {
+            if live.error.take().is_some() {
+                live.config.processor.0.clear();
+            }
+        }
     }
 
     /// Why an instance could not be created, such as a missing plugin.
@@ -169,9 +208,22 @@ pub fn compile_offline(
     registry: Arc<Registry>,
     setup: ProcessSetup,
 ) -> (RenderSong, Vec<EngineCommand>) {
+    let (song, commands, _host) = compile_offline_hosted(project, pool, registry, setup);
+    (song, commands)
+}
+
+/// `compile_offline`, plus the host that owns the controllers. Keep it on the
+/// UI thread until the render ends and drop it there, so hosted plugins are
+/// torn down on the main thread.
+pub fn compile_offline_hosted(
+    project: &Project,
+    pool: &SamplePool,
+    registry: Arc<Registry>,
+    setup: ProcessSetup,
+) -> (RenderSong, Vec<EngineCommand>, ProcessorHost) {
     let mut host = ProcessorHost::new(registry, setup);
     let commands = host.sync(project);
-    (compile_song(project, pool, host.slots()), commands)
+    (compile_song(project, pool, host.slots()), commands, host)
 }
 
 /// Sends every parameter whose value differs from what the engine has.
@@ -193,18 +245,25 @@ fn send_params(live: &mut Live, state: &ProcessorState, commands: &mut Vec<Engin
             .and_then(|controller| controller.params().iter().find(|param| param.id == id))
             .map(|param| param.default)
     };
-    for id in ids {
-        let wanted = state.param(id).or_else(|| default_of(id));
-        let current = live.config.state.param(id).or_else(|| default_of(id));
-        if let Some(value) = wanted
-            && wanted != current
-        {
-            commands.push(EngineCommand::SetProcessorParam {
-                slot: live.slot,
-                param: id,
-                value,
-            });
+    let changed: Vec<(ParamId, f64)> = ids
+        .into_iter()
+        .filter_map(|id| {
+            let wanted = state.param(id).or_else(|| default_of(id));
+            let current = live.config.state.param(id).or_else(|| default_of(id));
+            wanted
+                .filter(|_| wanted != current)
+                .map(|value| (id, value))
+        })
+        .collect();
+    for (id, value) in changed {
+        if let Some(controller) = live.controller.as_mut() {
+            controller.host_param_changed(id, value);
         }
+        commands.push(EngineCommand::SetProcessorParam {
+            slot: live.slot,
+            param: id,
+            value,
+        });
     }
     live.config.state.params.clone_from(&state.params);
 }

@@ -8,5 +8,5 @@ mod types;
 #[cfg(test)]
 mod tests;
 
-pub use host::compile_offline;
+pub use host::{compile_offline, compile_offline_hosted};
 pub use types::*;
