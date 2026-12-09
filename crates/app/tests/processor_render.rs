@@ -60,6 +60,7 @@ fn synth_project() -> Project {
 }
 
 /// Exports like the app does and returns the left channel as floats.
+#[allow(clippy::expect_used, reason = "test helper")]
 fn render(project: &Project, path: &Path) -> Vec<f32> {
     let setup = ProcessSetup {
         sample_rate: RATE,

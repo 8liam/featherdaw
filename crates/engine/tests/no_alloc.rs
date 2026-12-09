@@ -25,6 +25,7 @@ const DELAYS: u16 = 3;
 const EFFECT_SLOT: u32 = 100;
 
 /// A built-in processor, created and prepared outside the no-allocation scope.
+#[allow(clippy::expect_used, reason = "test setup")]
 fn builtin(id: &str) -> ProcessorBox {
     let registry = Registry::with_builtins();
     let setup = ProcessSetup {
