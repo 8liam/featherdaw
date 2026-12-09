@@ -8,7 +8,7 @@ use crate::config::{MAX_HELD_NOTES, MAX_PENDING_EVENTS};
 use crate::mixer::smoothing::{Smoothed, ramp_frames};
 use crate::renderer::renderer::trash::Trash;
 
-use super::notes::HeldNote;
+use super::notes::{FIRST_SCHEDULED_ID, HeldNote};
 
 /// An installed processor.
 pub(crate) struct Installed {
@@ -26,6 +26,7 @@ pub(crate) struct ProcessorRack {
     /// One processor's events, sorted, while it runs.
     pub(crate) events: EventList,
     pub(crate) held: Vec<HeldNote>,
+    pub(super) next_scheduled_id: u32,
     /// Channel volume and pan of each instrument slot.
     pub(crate) gains: Vec<[Smoothed; CHANNELS]>,
     pub(crate) inputs: [Vec<f32>; CHANNELS],
@@ -48,6 +49,7 @@ impl ProcessorRack {
             pending: Vec::with_capacity(MAX_PENDING_EVENTS),
             events: EventList::new(),
             held: Vec::with_capacity(MAX_HELD_NOTES),
+            next_scheduled_id: FIRST_SCHEDULED_ID,
             gains: vec![[Smoothed::default(); CHANNELS]; MAX_PROCESSORS],
             inputs: [buffer(), buffer()],
             outputs: [buffer(), buffer()],

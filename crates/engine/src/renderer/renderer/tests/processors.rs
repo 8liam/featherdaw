@@ -206,3 +206,35 @@ fn replaced_and_removed_processors_come_back_as_garbage() {
     // The first song, plus two processors.
     assert_eq!(rig.handle.collect_garbage(), 3);
 }
+
+#[test]
+fn scheduled_note_off_preserves_a_live_synth_note_of_the_same_pitch() {
+    use studio_plugin::{ProcessSetup, ProcessorConfig, ProcessorId, Registry, builtin};
+
+    let setup = ProcessSetup {
+        sample_rate: RATE,
+        max_block_frames: 512,
+    };
+    let config = ProcessorConfig::new(ProcessorId::new(builtin::SYNTH_ID));
+    let synth = Registry::with_builtins()
+        .instantiate(&config, &setup)
+        .unwrap();
+    let mut rig = Rig::new(instrument_song(vec![note(4, 8, 0)]));
+    install(&mut rig, 0, ProcessorBox(synth.processor));
+    rig.send(EngineCommand::NoteOn {
+        channel: 0,
+        key: 60,
+        velocity: 1.0,
+    });
+    rig.send(EngineCommand::SetPlayMode(studio_core::PlayMode::Song));
+    rig.send(EngineCommand::Play);
+    rig.left(12 * TICK + RATE as usize);
+    assert!(first_sound(&rig.left(512)).is_some());
+
+    rig.send(EngineCommand::NoteOff {
+        channel: 0,
+        key: 60,
+    });
+    rig.left(RATE as usize);
+    assert!(first_sound(&rig.left(512)).is_none());
+}

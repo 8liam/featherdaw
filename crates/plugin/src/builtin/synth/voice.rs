@@ -2,6 +2,7 @@
 
 use std::f64::consts::{PI, TAU};
 
+use crate::NoteEvent;
 use crate::builtin::instrument::blep;
 
 use super::config::{A4_HZ, A4_KEY, SEMITONES_PER_OCTAVE};
@@ -97,7 +98,7 @@ impl FilterCoefficients {
 /// A playing note.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Voice {
-    pub(super) key: u8,
+    pub(super) note: Option<NoteEvent>,
     /// Lower is older, for stealing.
     pub(super) age: u64,
     velocity: f64,
@@ -119,11 +120,11 @@ impl Voice {
     }
 
     /// Starts a note. A stolen voice keeps its level, so the attack does not click.
-    pub(super) fn start(&mut self, key: u8, velocity: f32, age: u64, sample_rate: f64) {
-        let hz = A4_HZ * 2.0_f64.powf((f64::from(key) - A4_KEY) / SEMITONES_PER_OCTAVE);
-        self.key = key;
+    pub(super) fn start(&mut self, note: NoteEvent, age: u64, sample_rate: f64) {
+        let hz = A4_HZ * 2.0_f64.powf((f64::from(note.key) - A4_KEY) / SEMITONES_PER_OCTAVE);
+        self.note = Some(note);
         self.age = age;
-        self.velocity = f64::from(velocity.clamp(0.0, 1.0));
+        self.velocity = f64::from(note.velocity.clamp(0.0, 1.0));
         self.step = hz / sample_rate;
         if self.is_idle() {
             self.phase = 0.0;
