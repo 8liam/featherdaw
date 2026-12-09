@@ -30,7 +30,10 @@ impl Workspace {
         AppState::global(cx)
             .engine
             .clone()
-            .update(cx, |engine, _| engine.send(command));
+            .update(cx, |engine, cx| match command {
+                EngineCommand::Play => engine.play(cx),
+                command => engine.send(command),
+            });
     }
 
     fn playing(cx: &App) -> bool {

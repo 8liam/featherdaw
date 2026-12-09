@@ -41,6 +41,10 @@ impl Browser {
         };
         let mut element = div()
             .id(("browser-row", id.0 as usize))
+            .debug_selector({
+                let name = name.clone();
+                move || format!("browser-row-{name}")
+            })
             .flex()
             .items_center()
             .h(palette.sizes.browser_row_height)
