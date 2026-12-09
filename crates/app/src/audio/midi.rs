@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use midir::{Ignore, MidiInput, MidiInputConnection};
 
@@ -38,6 +39,7 @@ pub(crate) struct Event {
     pub(crate) port: u64,
     pub(crate) channel: u8,
     pub(crate) message: Message,
+    pub(crate) received_at: Instant,
 }
 
 pub(crate) fn ports() -> Result<Vec<(String, String)>, midir::InitError> {
@@ -128,6 +130,7 @@ impl Inputs {
                                 port: token,
                                 channel,
                                 message,
+                                received_at: Instant::now(),
                             })
                             .is_err()
                     {

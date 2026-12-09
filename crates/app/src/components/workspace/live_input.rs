@@ -1,7 +1,7 @@
 //! Routes keyboard and MIDI notes through the same live-note commands.
 
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{Context, Task};
 use studio_core::{ChannelId, ChannelKind, EngineCommand};
@@ -96,20 +96,21 @@ impl Workspace {
 
     fn midi_event(&mut self, event: Event, cx: &mut Context<Self>) {
         let pedal = Pedal(event.port, event.channel);
+        let received_at = Some(event.received_at);
         match event.message {
             Message::NoteOn { key, velocity } => {
                 let source = Source::Midi(pedal, key);
                 if self.live.held.contains_key(&source) {
-                    self.live_up(source, cx);
+                    self.live_up_at(source, received_at, cx);
                 }
-                self.live_down(source, velocity, cx);
+                self.live_down_at(source, velocity, received_at, cx);
             }
             Message::NoteOff(key) => {
                 let source = Source::Midi(pedal, key);
                 if self.live.pedal.contains(&pedal) && self.live.held.contains_key(&source) {
                     self.live.deferred.insert(source);
                 } else {
-                    self.live_up(source, cx);
+                    self.live_up_at(source, received_at, cx);
                 }
             }
             Message::Sustain(true) => {
@@ -125,13 +126,14 @@ impl Workspace {
                     .filter(|source| matches!(source, Source::Midi(p, _) if *p == pedal))
                     .collect();
                 for key in keys {
-                    self.live_up(key, cx);
+                    self.live_up_at(key, received_at, cx);
                 }
             }
             Message::AllNotesOff => {
                 self.live.pedal.remove(&pedal);
-                self.release_live(
+                self.release_live_at(
                     |source| matches!(source, Source::Midi(p, _) if p == pedal),
+                    received_at,
                     cx,
                 );
             }
@@ -139,6 +141,16 @@ impl Workspace {
     }
 
     pub(super) fn live_down(&mut self, source: Source, velocity: f32, cx: &mut Context<Self>) {
+        self.live_down_at(source, velocity, None, cx);
+    }
+
+    fn live_down_at(
+        &mut self,
+        source: Source,
+        velocity: f32,
+        received_at: Option<Instant>,
+        cx: &mut Context<Self>,
+    ) {
         if self.live.held.contains_key(&source) {
             return;
         }
@@ -167,7 +179,7 @@ impl Workspace {
             .iter()
             .any(|(other, &channel)| channel == target && other.key() == key);
         self.live.held.insert(source, target);
-        self.record_note_on(source, target.id, key, velocity, cx);
+        self.record_note_on(source, target.id, key, velocity, received_at, cx);
         if !already_sounding {
             self.send(
                 EngineCommand::NoteOn {
@@ -181,11 +193,15 @@ impl Workspace {
     }
 
     pub(super) fn live_up(&mut self, source: Source, cx: &mut Context<Self>) {
+        self.live_up_at(source, None, cx);
+    }
+
+    fn live_up_at(&mut self, source: Source, received_at: Option<Instant>, cx: &mut Context<Self>) {
         self.live.deferred.remove(&source);
         let Some(target) = self.live.held.remove(&source) else {
             return;
         };
-        self.record_note_off(source, cx);
+        self.record_note_off(source, received_at, cx);
         let key = source.key();
         if self
             .live
@@ -221,6 +237,15 @@ impl Workspace {
     }
 
     pub(super) fn release_live(&mut self, filter: impl Fn(Source) -> bool, cx: &mut Context<Self>) {
+        self.release_live_at(filter, None, cx);
+    }
+
+    fn release_live_at(
+        &mut self,
+        filter: impl Fn(Source) -> bool,
+        received_at: Option<Instant>,
+        cx: &mut Context<Self>,
+    ) {
         let keys: Vec<_> = self
             .live
             .held
@@ -229,7 +254,7 @@ impl Workspace {
             .filter(|key| filter(*key))
             .collect();
         for key in keys {
-            self.live_up(key, cx);
+            self.live_up_at(key, received_at, cx);
         }
     }
 
