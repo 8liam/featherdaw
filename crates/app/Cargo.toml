@@ -13,6 +13,7 @@ alloc-check = ["dep:assert_no_alloc", "studio-engine/alloc-check"]
 studio-core.workspace = true
 studio-engine.workspace = true
 studio-project.workspace = true
+studio-plugin.workspace = true
 studio-state.workspace = true
 studio-ui.workspace = true
 studio-editors.workspace = true

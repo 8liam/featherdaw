@@ -73,8 +73,7 @@ v1 is a usable app: you can import sample folders, build drum patterns and melod
 
 ### v1: out
 
-- Plugin hosting (VST3, AU, CLAP) and built-in synths. Channels are samplers only.
-- Mixer insert effects. Faders, pan, mute/solo and routing only.
+- Plugin hosting (VST3, AU, CLAP). The processor API in `crates/plugin` is built for it (see `docs/plugins.md`), but no host exists yet. A built-in synth and a built-in delay are the only processors.
 - Recording audio or MIDI. MIDI input devices.
 - Automation clips, time markers, tempo changes during a song.
 - Time stretching and audio clip pitch shifting.
@@ -397,6 +396,7 @@ openstudio/
   docs/
   crates/
     core/      studio-core     model, edits, engine protocol, render snapshot types. No IO, no gpui.
+    plugin/    studio-plugin   processor API, parameter descriptors, registry, built-in synth and delay
     utils/     studio-utils    pure helpers: dB math, time formatting, color math, path resolution
     engine/    studio-engine   real-time audio: renderer, sampler voices, mixer DSP, cpal driver, offline export
     media/     studio-media    decoding, resampling, waveform peaks and peak cache
@@ -405,26 +405,27 @@ openstudio/
     state/     studio-state    gpui entities that own app state and bridge to engine, media, library
     ui/        studio-ui       theme and custom-painted widgets, floating panel frame
     editors/   studio-editors  playlist and piano roll
-    panels/    studio-panels   toolbar, hint bar, browser, channel rack, mixer
+    panels/    studio-panels   toolbar, hint bar, browser, channel rack, mixer, parameter editor
     app/       openstudio      binary: workspace, layout, keymap, menus, wiring
 ```
 
 Dependency graph (arrows point at dependencies):
 
 ```
-app -> panels, editors, ui, state, project, engine, core
-panels  -> ui, state, library, core, utils
+app -> panels, editors, ui, state, project, engine, plugin, core
+panels  -> ui, state, library, plugin, core, utils
 editors -> ui, state, core, utils
 ui      -> core, gpui
-state   -> project, library, media, engine, core, utils, gpui
-project -> core, utils
+state   -> project, library, media, engine, plugin, core, utils, gpui
+project -> plugin, core, utils
 library -> utils
 media   -> core, utils
-engine  -> core, utils
-core    -> (nothing in the workspace)
+engine  -> plugin, core, utils
+core    -> plugin
+plugin  -> utils
 ```
 
-Only `ui`, `editors`, `panels`, `state` and `app` depend on gpui. `core`, `engine`, `media`, `library` and `project` build and test without a window.
+Only `ui`, `editors`, `panels`, `state` and `app` depend on gpui. `core`, `plugin`, `engine`, `media`, `library` and `project` build and test without a window.
 
 ### Pinned dependencies
 
@@ -657,11 +658,14 @@ pub enum EngineCommand {
     Preview(PreviewRequest),             // browser preview: Arc<SampleBuffer> plus max length
     StopPreview,
     Panic,
+    InstallProcessor { slot: u32, processor: ProcessorBox },   // prepared on the UI thread
+    RemoveProcessor { slot: u32 },
+    SetProcessorParam { slot: u32, param: ParamId, value: f64 },
 }
 pub enum ChannelParam { Volume, Pan, Mute }
 pub enum MixerParam { Volume, Pan, Mute, Solo }
 
-pub enum Garbage { Song(Box<RenderSong>), Sample(Arc<SampleBuffer>) }   // returned to a non-RT thread for dropping
+pub enum Garbage { Song(Box<RenderSong>), Sample(Arc<SampleBuffer>), Processor(ProcessorBox) }   // returned to a non-RT thread for dropping
 
 #[derive(Clone)]
 pub struct EngineState {                 // published every callback through triple_buffer
@@ -682,7 +686,7 @@ pub trait EngineControl {
 }
 ```
 
-Limits live in `crates/core/src/config.rs`: `PPQ = 96`, `STEPS_PER_BEAT = 4`, `DEFAULT_PATTERN_STEPS = 16`, `MAX_CHANNELS = 128`, `MAX_MIXER_TRACKS = 33`, `MAX_VOICES = 128`, `TEMPO_MIN = 10.0`, `TEMPO_MAX = 522.0`, `DEFAULT_TEMPO = 130.0` (an openstudio choice, not taken from the FL manual), `CHANNEL_VOLUME_MAX`, `PROJECT_FORMAT_VERSION = 1`.
+Limits live in `crates/core/src/config.rs`: `PPQ = 96`, `STEPS_PER_BEAT = 4`, `DEFAULT_PATTERN_STEPS = 16`, `MAX_CHANNELS = 128`, `MAX_MIXER_TRACKS = 33`, `MAX_VOICES = 128`, `TEMPO_MIN = 10.0`, `TEMPO_MAX = 522.0`, `DEFAULT_TEMPO = 130.0` (an openstudio choice, not taken from the FL manual), `CHANNEL_VOLUME_MAX`, `MAX_EFFECT_SLOTS = 10`, `PROJECT_FORMAT_VERSION = 2`. Version 1 files load through `crates/project/src/io/migrate.rs`: the new fields (instrument channels, mixer effect slots) take their serde defaults.
 
 ### Crate interfaces
 
@@ -913,9 +917,10 @@ Rules:
 2. The audio thread owns `Renderer` and everything inside it. It never sees `Project` or any gpui type.
 3. The UI never reads audio-thread memory except through `triple_buffer::Output<EngineState>`.
 4. All audio-thread inputs arrive as `EngineCommand` through one `rtrb` ring of capacity `COMMAND_QUEUE_CAPACITY` (1024). All buffers the audio thread needs are allocated on the UI thread and moved in (`SwapSong`, `Preview`).
-5. Anything the audio thread lets go of (`Box<RenderSong>`, `Arc<SampleBuffer>`) goes into the garbage ring. `EngineBridge` drains it every frame. Freeing never happens on the audio thread.
-6. Continuous gestures (fader and knob drags) send `SetChannelParam` or `SetMixerParam` live, then commit one `Edit` on release, so undo gets one step per gesture.
+5. Anything the audio thread lets go of (`Box<RenderSong>`, `Arc<SampleBuffer>`, replaced processors) goes into the garbage ring. `EngineBridge` drains it every frame. Freeing never happens on the audio thread.
+6. Continuous gestures (fader and knob drags) send `SetChannelParam`, `SetMixerParam` or `SetProcessorParam` live, then commit one `Edit` on release, so undo gets one step per gesture.
 7. Background work returns results to the UI thread through `cx.spawn` and updates the owning entity, which emits an event.
+8. Processor instances are created and prepared on the UI thread by `ProcessorHost` (`crates/project/src/processors/`), which `EngineBridge` owns. Before each `SwapSong` it diffs the project against the instances it holds and sends `InstallProcessor`, `RemoveProcessor` or `SetProcessorParam`. Instances are keyed by channel or effect slot id, so a recompile or a reorder keeps them and their voices.
 
 ### Audio engine design
 

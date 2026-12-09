@@ -3,12 +3,16 @@
 use std::collections::{HashMap, HashSet};
 
 use studio_core::{
-    ChannelKind, ClipSource, DEFAULT_ROOT_KEY, MixerTrackIndex, Project, RenderChannel, RenderClip,
-    RenderClipKind, RenderMixerTrack, RenderNote, RenderPattern, RenderSong, SamplePool, Tick,
+    ChannelKind, ClipSource, DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS, MixerTrackIndex, ProcessorKey,
+    Project, RenderChannel, RenderClip, RenderClipKind, RenderEffect, RenderMixerTrack, RenderNote,
+    RenderPattern, RenderSong, SamplePool, Tick,
 };
 
-/// Builds the render snapshot of a project.
-pub fn compile_song(project: &Project, pool: &SamplePool) -> RenderSong {
+use crate::processors::ProcessorSlots;
+
+/// Builds the render snapshot of a project. `slots` says which engine slot
+/// holds each instrument and effect; processors without one are silent.
+pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots) -> RenderSong {
     let channel_indices: HashMap<_, _> = project
         .channels
         .iter()
@@ -35,7 +39,11 @@ pub fn compile_song(project: &Project, pool: &SamplePool) -> RenderSong {
             let (sample, root_key) = match channel.kind {
                 ChannelKind::Sampler { sample, root_key } => (sample, root_key),
                 ChannelKind::AudioClip { sample } => (Some(sample), DEFAULT_ROOT_KEY),
+                ChannelKind::Instrument { .. } => (None, DEFAULT_ROOT_KEY),
             };
+            let instrument = matches!(channel.kind, ChannelKind::Instrument { .. })
+                .then(|| slots.get(ProcessorKey::Channel(channel.id)))
+                .flatten();
             RenderChannel {
                 sample: sample.and_then(|id| pool.get(id)).cloned(),
                 root_key,
@@ -43,6 +51,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool) -> RenderSong {
                 pan: channel.pan,
                 muted: channel.muted,
                 mixer_track: channel.mixer_track.0,
+                instrument,
             }
         })
         .collect();
@@ -112,12 +121,31 @@ pub fn compile_song(project: &Project, pool: &SamplePool) -> RenderSong {
         channels,
         patterns,
         clips,
-        mixer: compile_mixer(project),
+        mixer: compile_mixer(project, slots),
         song_length,
     }
 }
 
-fn compile_mixer(project: &Project) -> Vec<RenderMixerTrack> {
+/// Enabled effects that have an engine slot, packed in chain order.
+fn compile_effects(
+    track: &studio_core::MixerTrack,
+    slots: &ProcessorSlots,
+) -> [Option<RenderEffect>; MAX_EFFECT_SLOTS] {
+    let mut effects = [None; MAX_EFFECT_SLOTS];
+    let enabled = track.effects.iter().filter(|effect| effect.enabled);
+    let live = enabled.filter_map(|effect| {
+        Some(RenderEffect {
+            slot: slots.get(ProcessorKey::Effect(effect.id))?,
+            mix: effect.mix.clamp(0.0, 1.0),
+        })
+    });
+    for (target, effect) in effects.iter_mut().zip(live) {
+        *target = Some(effect);
+    }
+    effects
+}
+
+fn compile_mixer(project: &Project, slots: &ProcessorSlots) -> Vec<RenderMixerTrack> {
     // Track numbers are used by channels, meters, and live controls.
     let mut mixer: Vec<_> = project
         .mixer
@@ -129,6 +157,7 @@ fn compile_mixer(project: &Project) -> Vec<RenderMixerTrack> {
             muted: track.muted,
             solo: track.solo,
             route_to: track.route_to.0,
+            effects: compile_effects(track, slots),
         })
         .collect();
     let master = MixerTrackIndex::MASTER.0;

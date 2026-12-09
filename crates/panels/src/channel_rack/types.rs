@@ -78,10 +78,10 @@ pub(super) fn select(channels: ChannelSelection, cx: &mut App) {
     });
 }
 
-pub(super) fn root_key(kind: ChannelKind) -> u8 {
-    match kind {
+pub(super) fn root_key(kind: &ChannelKind) -> u8 {
+    match *kind {
         ChannelKind::Sampler { root_key, .. } => root_key.min(MIDI_MAX),
-        ChannelKind::AudioClip { .. } => DEFAULT_ROOT_KEY,
+        ChannelKind::AudioClip { .. } | ChannelKind::Instrument { .. } => DEFAULT_ROOT_KEY,
     }
 }
 

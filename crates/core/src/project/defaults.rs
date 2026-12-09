@@ -1,9 +1,11 @@
 //! Constructors for new projects and their parts.
 
+use studio_plugin::ProcessorConfig;
+
 use crate::color::Rgb;
 use crate::config::*;
 use crate::ids::{
-    ChannelId, ClipId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, SampleId,
+    ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, SampleId,
 };
 
 use super::types::*;
@@ -82,6 +84,11 @@ impl Project {
         SampleId(self.allocate_id())
     }
 
+    /// A new effect slot id.
+    pub fn allocate_effect_slot_id(&mut self) -> EffectSlotId {
+        EffectSlotId(self.allocate_id())
+    }
+
     // The counter is shared by every id type, so reaching u32::MAX takes
     // billions of allocations. Saturating keeps this infallible.
     fn allocate_u32_id(&mut self) -> u32 {
@@ -104,6 +111,34 @@ impl Channel {
             pan: 0.0,
             muted: false,
             mixer_track: MixerTrackIndex::MASTER,
+        }
+    }
+
+    /// An instrument channel with default settings, routed to master.
+    pub fn instrument(id: ChannelId, name: impl Into<String>, processor: ProcessorConfig) -> Self {
+        Self {
+            kind: ChannelKind::Instrument { processor },
+            ..Self::sampler(id, name)
+        }
+    }
+
+    /// The processor of an instrument channel.
+    pub fn processor(&self) -> Option<&ProcessorConfig> {
+        match &self.kind {
+            ChannelKind::Instrument { processor } => Some(processor),
+            ChannelKind::Sampler { .. } | ChannelKind::AudioClip { .. } => None,
+        }
+    }
+}
+
+impl EffectSlot {
+    /// An enabled, fully wet slot.
+    pub fn new(id: EffectSlotId, processor: ProcessorConfig) -> Self {
+        Self {
+            id,
+            processor,
+            enabled: true,
+            mix: DEFAULT_EFFECT_MIX,
         }
     }
 }
@@ -145,6 +180,7 @@ impl MixerTrack {
             muted: false,
             solo: false,
             route_to: MixerTrackIndex::MASTER,
+            effects: Vec::new(),
         }
     }
 }

@@ -1,0 +1,208 @@
+use std::sync::{Arc, Mutex};
+
+use studio_core::{EngineCommand, EngineControl, ProcessorBox, RenderEffect, RenderSong};
+use studio_plugin::{EventKind, ParamId, ProcessBlock, ProcessSetup, Processor};
+
+use super::fixture::{LEVEL, RATE, Rig, TICK, first_sound, note, song};
+
+/// Events a probe saw, with the song frame they landed on.
+type Log = Arc<Mutex<Vec<(u64, EventKind)>>>;
+
+/// Outputs `gain` while a note is held (instrument), or `input * gain + add`
+/// (effect). Parameter 0 sets the gain.
+struct Probe {
+    log: Log,
+    effect: bool,
+    gain: f32,
+    add: f32,
+    held: u32,
+    frame: u64,
+}
+
+impl Probe {
+    fn boxed(log: &Log, effect: bool, gain: f32, add: f32) -> ProcessorBox {
+        ProcessorBox(Box::new(Probe {
+            log: Arc::clone(log),
+            effect,
+            gain,
+            add,
+            held: 0,
+            frame: 0,
+        }))
+    }
+}
+
+impl Processor for Probe {
+    fn prepare(&mut self, _setup: &ProcessSetup) {}
+
+    fn reset(&mut self) {}
+
+    fn process(&mut self, block: &mut ProcessBlock<'_>) {
+        let mut events = block.events.iter().peekable();
+        for index in 0..block.frames {
+            while let Some(event) = events.next_if(|event| event.offset as usize <= index) {
+                self.log
+                    .lock()
+                    .unwrap()
+                    .push((self.frame + u64::from(event.offset), event.kind));
+                match event.kind {
+                    EventKind::NoteOn(_) => self.held += 1,
+                    EventKind::NoteOff(_) => self.held = self.held.saturating_sub(1),
+                    EventKind::AllNotesOff => self.held = 0,
+                    EventKind::Param { id, value } => self.set_param(id, value),
+                }
+            }
+            for side in 0..2 {
+                block.outputs[side][index] = if self.effect {
+                    block.inputs[side][index] * self.gain + self.add
+                } else if self.held > 0 {
+                    self.gain
+                } else {
+                    0.0
+                };
+            }
+        }
+        self.frame += block.frames as u64;
+    }
+
+    fn set_param(&mut self, id: ParamId, value: f64) {
+        if id == ParamId(0) {
+            self.gain = value as f32;
+        }
+    }
+}
+
+fn install(rig: &mut Rig, slot: u32, processor: ProcessorBox) {
+    rig.send(EngineCommand::InstallProcessor { slot, processor });
+}
+
+/// The fixture song with channel 0 played by the instrument in slot 0.
+fn instrument_song(notes: Vec<studio_core::RenderNote>) -> RenderSong {
+    let mut song = song(notes);
+    song.channels[0].sample = None;
+    song.channels[0].instrument = Some(0);
+    song
+}
+
+fn kinds(log: &Log) -> Vec<(u64, &'static str)> {
+    log.lock()
+        .unwrap()
+        .iter()
+        .map(|(frame, kind)| {
+            let name = match kind {
+                EventKind::NoteOn(_) => "on",
+                EventKind::NoteOff(_) => "off",
+                EventKind::AllNotesOff => "all off",
+                EventKind::Param { .. } => "param",
+            };
+            (*frame, name)
+        })
+        .collect()
+}
+
+#[test]
+fn scheduled_notes_reach_the_instrument_on_their_frame() {
+    let log = Log::default();
+    let mut rig = Rig::new(instrument_song(vec![note(4, 8, 0), note(20, 1, 0)]));
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    rig.send(EngineCommand::Play);
+    let out = rig.left(RATE as usize / 4);
+    assert_eq!(
+        kinds(&log),
+        [
+            (4 * TICK as u64, "on"),
+            (12 * TICK as u64, "off"),
+            (20 * TICK as u64, "on"),
+            (21 * TICK as u64, "off"),
+        ]
+    );
+    assert_eq!(first_sound(&out), Some(4 * TICK));
+    assert!(out[12 * TICK..20 * TICK].iter().all(|s| *s == 0.0));
+}
+
+#[test]
+fn live_notes_and_params_reach_an_idle_instrument() {
+    let log = Log::default();
+    let mut rig = Rig::new(instrument_song(Vec::new()));
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    rig.send(EngineCommand::NoteOn {
+        channel: 0,
+        key: 60,
+        velocity: 1.0,
+    });
+    let loud = rig.left(512)[511];
+    rig.send(EngineCommand::SetProcessorParam {
+        slot: 0,
+        param: ParamId(0),
+        value: 0.5,
+    });
+    let soft = rig.left(512)[511];
+    assert!((soft / loud - 0.5).abs() < 1e-6, "{loud} {soft}");
+    rig.send(EngineCommand::NoteOff {
+        channel: 0,
+        key: 60,
+    });
+    assert_eq!(rig.left(512)[511], 0.0);
+    assert_eq!(kinds(&log), [(0, "on"), (512, "param"), (1024, "off")]);
+}
+
+#[test]
+fn stop_and_panic_end_instrument_notes() {
+    let log = Log::default();
+    let mut rig = Rig::new(instrument_song(vec![note(0, 300, 0)]));
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    rig.send(EngineCommand::Play);
+    rig.left(512);
+    rig.send(EngineCommand::Stop);
+    rig.left(512);
+    rig.send(EngineCommand::Panic);
+    rig.left(512);
+    assert_eq!(kinds(&log), [(0, "on"), (512, "off"), (1024, "all off")]);
+}
+
+#[test]
+fn effects_run_in_chain_order_before_the_fader() {
+    let log = Log::default();
+    let mut plain = song(vec![note(0, 300, 0)]);
+    let dry = Rig::playing(plain.clone()).left(2_000)[1_999];
+    assert!((dry - LEVEL * std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-4);
+
+    plain.mixer[1].volume = 0.5;
+    plain.mixer[1].effects[0] = Some(RenderEffect { slot: 3, mix: 1.0 });
+    plain.mixer[1].effects[1] = Some(RenderEffect { slot: 4, mix: 1.0 });
+    // An empty slot passes audio through.
+    plain.mixer[1].effects[2] = Some(RenderEffect { slot: 5, mix: 1.0 });
+    let mut rig = Rig::new(plain);
+    install(&mut rig, 3, Probe::boxed(&log, true, 2.0, 0.0));
+    install(&mut rig, 4, Probe::boxed(&log, true, 1.0, 0.1));
+    rig.send(EngineCommand::Play);
+    let wet = rig.left(2_000)[1_999];
+    // Doubled, then 0.1 added, then the fader halves it.
+    let expected = (dry * 2.0 + 0.1) * 0.5;
+    assert!((wet - expected).abs() < 1e-4, "{wet} vs {expected}");
+}
+
+#[test]
+fn effect_mix_blends_with_the_dry_signal() {
+    let log = Log::default();
+    let mut half = song(vec![note(0, 300, 0)]);
+    let dry = Rig::playing(half.clone()).left(2_000)[1_999];
+    half.mixer[1].effects[0] = Some(RenderEffect { slot: 0, mix: 0.5 });
+    let mut rig = Rig::new(half);
+    install(&mut rig, 0, Probe::boxed(&log, true, 0.0, 0.0));
+    rig.send(EngineCommand::Play);
+    let wet = rig.left(2_000)[1_999];
+    assert!((wet - dry * 0.5).abs() < 1e-5, "{wet} vs {dry}");
+}
+
+#[test]
+fn replaced_and_removed_processors_come_back_as_garbage() {
+    let log = Log::default();
+    let mut rig = Rig::new(instrument_song(Vec::new()));
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    rig.send(EngineCommand::RemoveProcessor { slot: 0 });
+    rig.left(64);
+    // The first song, plus two processors.
+    assert_eq!(rig.handle.collect_garbage(), 3);
+}

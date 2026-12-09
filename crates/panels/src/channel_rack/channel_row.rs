@@ -1,14 +1,17 @@
 //! Rack row controls and activity LEDs.
 
+use gpui::component::button::{Button, ButtonVariants as _};
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::component::tooltip::Tooltip;
+use gpui::component::{IconName, Sizable as _};
 use gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use studio_core::config::{CHANNEL_VOLUME_MAX, DEFAULT_CHANNEL_VOLUME, MAX_MIXER_TRACKS};
 use studio_core::{
-    Channel, ChannelField, ChannelId, ChannelParam, Edit, EngineCommand, MixerTrackIndex,
+    Channel, ChannelField, ChannelId, ChannelKind, ChannelParam, Edit, EngineCommand,
+    MixerTrackIndex, ProcessorKey,
 };
 use studio_state::{AppState, DraggedSample, EngineBridge, EngineEvent};
 use studio_ui::{Knob, Lcd, theme};
@@ -16,6 +19,7 @@ use studio_ui::{Knob, Lcd, theme};
 use super::config::*;
 use super::step_grid::StepGrid;
 use super::types::{ChannelRack, apply, pan, root_key, select, volume};
+use crate::param_editor::ParamEditor;
 
 #[path = "sample_drop.rs"]
 mod sample_drop;
@@ -63,7 +67,7 @@ impl ChannelRack {
                     .pattern(pattern)
                     .and_then(|pattern| pattern.lane(id))
                     .map_or(&[][..], |lane| lane.notes.as_slice());
-                grid.sync(revision, steps, root_key(channel.kind), notes, preview);
+                grid.sync(revision, steps, root_key(&channel.kind), notes, preview);
                 cx.notify();
             });
         }
@@ -100,6 +104,7 @@ impl ChannelRack {
             .min_chars(2)
             .on_drag(move |delta, _, cx| change_route(id, delta, cx))
             .on_step(move |delta, _, cx| change_route(id, delta, cx));
+        let edit = edit_button(&channel);
         let name = div().w(px(NAME_WIDTH)).flex_none();
         let name = if let Some((_, input, _)) = self
             .rename
@@ -168,6 +173,7 @@ impl ChannelRack {
                 volume(channel.volume) / CHANNEL_VOLUME_MAX,
             ))
             .child(route)
+            .child(edit)
             .child(name)
             .child(
                 div()
@@ -239,6 +245,26 @@ struct KnobSpec {
     bipolar: bool,
     value: fn(f32) -> f32,
     field: fn(f32) -> ChannelField,
+}
+
+/// Opens the parameter editor of an instrument channel. Other kinds keep
+/// the space so the rows line up.
+fn edit_button(channel: &Channel) -> impl IntoElement + use<> {
+    let slot = div().flex_none().w(px(EDIT_SIZE));
+    if !matches!(channel.kind, ChannelKind::Instrument { .. }) {
+        return slot;
+    }
+    let (id, title) = (channel.id, channel.name.clone());
+    slot.child(
+        Button::new("edit")
+            .xsmall()
+            .ghost()
+            .icon(IconName::Settings2)
+            .tooltip(EDIT_INSTRUMENT)
+            .on_click(move |_, window, cx| {
+                ParamEditor::open(ProcessorKey::Channel(id), title.clone(), window, cx);
+            }),
+    )
 }
 
 fn knob(id: ChannelId, param: ChannelParam, value: f32) -> Knob {

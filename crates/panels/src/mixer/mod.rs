@@ -3,6 +3,7 @@
 pub mod actions;
 mod component;
 mod config;
+mod effects;
 pub(crate) mod strip;
 mod types;
 

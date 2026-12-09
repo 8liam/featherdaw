@@ -5,6 +5,7 @@ use studio_core::config::{MAX_CHANNELS, MAX_MIXER_TRACKS};
 use studio_core::{
     Channel, ChannelField, ChannelId, ChannelKind, Edit, EditError, MixerTrackIndex,
 };
+use studio_plugin::{ProcessorConfig, ProcessorId};
 use studio_state::AppState;
 
 use super::super::config::*;
@@ -14,14 +15,40 @@ use super::super::types::{
 
 impl ChannelRack {
     pub(super) fn add_channel(&mut self, cx: &mut Context<Self>) {
+        self.add_with(
+            |id, index| Channel::sampler(id, format!("{CHANNEL_PREFIX} {}", index + 1)),
+            cx,
+        );
+    }
+
+    /// Adds a channel played by the registered instrument `processor`.
+    pub(super) fn add_instrument(
+        &mut self,
+        processor: ProcessorId,
+        name: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.add_with(
+            |id, index| {
+                let name = format!("{name} {}", index + 1);
+                Channel::instrument(id, name, ProcessorConfig::new(processor))
+            },
+            cx,
+        );
+    }
+
+    fn add_with(
+        &mut self,
+        channel: impl FnOnce(ChannelId, usize) -> Channel,
+        cx: &mut Context<Self>,
+    ) {
         let mut added = None;
         let success = edit_project(cx, |store, cx| {
             let index = store.project().channels.len();
             let id = store.allocate_channel_id();
-            let name = format!("{CHANNEL_PREFIX} {}", index + 1);
             store.apply(
                 Edit::AddChannel {
-                    channel: Channel::sampler(id, name),
+                    channel: channel(id, index),
                     index,
                 },
                 cx,
@@ -222,7 +249,7 @@ impl ChannelRack {
                 if let ChannelKind::Sampler { sample, .. } = channel.kind {
                     channel.kind = ChannelKind::Sampler {
                         sample,
-                        root_key: root_key(channel.kind),
+                        root_key: root_key(&channel.kind),
                     };
                 }
                 edits.push(Edit::AddChannel {

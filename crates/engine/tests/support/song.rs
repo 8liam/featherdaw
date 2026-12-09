@@ -75,6 +75,7 @@ pub fn song(channels: u32, seed: u64) -> RenderSong {
                 pan: 0.0,
                 muted: false,
                 mixer_track: (index % u32::from(INSERTS)) as u16 + 1,
+                instrument: None,
             })
             .collect(),
         patterns: vec![pattern(seed % 24), pattern(12)],
@@ -86,6 +87,7 @@ pub fn song(channels: u32, seed: u64) -> RenderSong {
                 muted: false,
                 solo: false,
                 route_to: 0,
+                effects: Default::default(),
             })
             .collect(),
         song_length: Tick(BAR * 4 + 48),

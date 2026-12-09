@@ -1,0 +1,16 @@
+//! The processor API: instruments and effects, their parameters and saved
+//! state, the registry of processor kinds, and the built-in processors.
+
+pub mod builtin;
+pub mod config;
+mod error;
+mod param;
+mod processor;
+mod registry;
+mod state;
+
+pub use error::PluginError;
+pub use param::*;
+pub use processor::*;
+pub use registry::*;
+pub use state::*;

@@ -82,7 +82,7 @@ impl ChannelRack {
                 return Ok(());
             };
             let notes = lane_notes(pattern, channel.id);
-            let root = root_key(channel.kind);
+            let root = root_key(&channel.kind);
             if !plain_lane(notes, root) {
                 return Ok(());
             }
@@ -275,7 +275,7 @@ impl ChannelRack {
             .iter()
             .filter(|channel| self.selection.1.contains(&channel.id))
             .filter_map(|channel| {
-                let root = root_key(channel.kind);
+                let root = root_key(&channel.kind);
                 let notes = lane_notes(pattern, channel.id);
                 let visible = &notes[..notes.partition_point(|note| note.start.0 < length)];
                 plain_lane(notes, root).then_some((channel.id, root, visible))

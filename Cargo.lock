@@ -5476,6 +5476,7 @@ dependencies = [
  "studio-editors",
  "studio-engine",
  "studio-panels",
+ "studio-plugin",
  "studio-project",
  "studio-state",
  "studio-ui",
@@ -7324,6 +7325,7 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "serde",
  "serde_json",
+ "studio-plugin",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -7352,6 +7354,7 @@ dependencies = [
  "hound",
  "rtrb",
  "studio-core",
+ "studio-plugin",
  "studio-utils",
  "tempfile",
  "thiserror 2.0.21",
@@ -7398,11 +7401,23 @@ dependencies = [
  "smallvec",
  "studio-core",
  "studio-library",
+ "studio-plugin",
  "studio-state",
  "studio-ui",
  "studio-utils",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "studio-plugin"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "assert_no_alloc",
+ "serde",
+ "serde_json",
+ "studio-utils",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -7414,6 +7429,7 @@ dependencies = [
  "serde_json",
  "studio-core",
  "studio-library",
+ "studio-plugin",
  "studio-utils",
  "tempfile",
  "thiserror 2.0.21",
@@ -7432,6 +7448,7 @@ dependencies = [
  "studio-engine",
  "studio-library",
  "studio-media",
+ "studio-plugin",
  "studio-project",
  "studio-utils",
  "tempfile",

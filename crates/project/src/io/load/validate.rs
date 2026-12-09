@@ -4,8 +4,8 @@ use std::collections::HashSet;
 use std::hash::Hash;
 
 use studio_core::{
-    CHANNEL_VOLUME_MAX, ChannelKind, ClipSource, MAX_CHANNELS, MAX_MIXER_TRACKS, Project,
-    TEMPO_MAX, TEMPO_MIN,
+    CHANNEL_VOLUME_MAX, ChannelKind, ClipSource, MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_TRACKS,
+    Project, TEMPO_MAX, TEMPO_MIN,
 };
 
 use crate::config::{MIDI_KEY_MAX, MIXER_VOLUME_MAX};
@@ -40,6 +40,15 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         project.playlist.tracks.iter().map(|track| track.id),
         "duplicate playlist track id",
     )?;
+    let effects = unique(
+        project
+            .mixer
+            .tracks
+            .iter()
+            .flat_map(|track| &track.effects)
+            .map(|slot| slot.id),
+        "duplicate effect slot id",
+    )?;
     let mut max_id = channels
         .iter()
         .map(|id| u64::from(id.0))
@@ -47,10 +56,14 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         .chain(tracks.iter().map(|id| u64::from(id.0)))
         .chain(project.samples.iter().map(|sample| sample.id.0))
         .chain(project.playlist.clips.iter().map(|clip| clip.id.0))
+        .chain(effects.iter().map(|id| id.0))
         .max()
         .unwrap_or(0);
 
-    for channel in &project.channels {
+    for channel in &mut project.channels {
+        if let ChannelKind::Instrument { processor } = &mut channel.kind {
+            processor.state.normalize();
+        }
         if !(0.0..=CHANNEL_VOLUME_MAX).contains(&channel.volume)
             || !(-1.0..=1.0).contains(&channel.pan)
             || matches!(channel.kind, ChannelKind::Sampler { root_key, .. } if root_key > MIDI_KEY_MAX)
@@ -61,7 +74,20 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
             ));
         }
     }
-    for track in &project.mixer.tracks {
+    for track in &mut project.mixer.tracks {
+        if track.effects.len() > MAX_EFFECT_SLOTS
+            || track
+                .effects
+                .iter()
+                .any(|slot| !(0.0..=1.0).contains(&slot.mix))
+        {
+            return Err(InvalidProject(
+                "too many effects or effect mix out of range",
+            ));
+        }
+        for slot in &mut track.effects {
+            slot.processor.state.normalize();
+        }
         if !(0.0..=MIXER_VOLUME_MAX).contains(&track.volume)
             || !(-1.0..=1.0).contains(&track.pan)
             || usize::from(track.route_to.0) >= track_count

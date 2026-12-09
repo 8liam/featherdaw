@@ -3,6 +3,8 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 
+use studio_plugin::{ParamId, ProcessorConfig, ProcessorId};
+
 use super::super::*;
 use crate::color::Rgb;
 use crate::ids::*;
@@ -18,6 +20,14 @@ pub(super) struct Fixture {
     pub(super) notes: [Note; 2],
     pub(super) clips: [Clip; 2],
     pub(super) sample: SampleRef,
+    pub(super) instrument: ChannelId,
+    pub(super) effects: [EffectSlotId; 2],
+}
+
+fn processor(id: &str) -> ProcessorConfig {
+    let mut config = ProcessorConfig::new(ProcessorId::new(id));
+    config.state.set_param(ParamId(1), Some(0.25));
+    config
 }
 
 pub(super) fn note(id: u64, start: u64) -> Note {
@@ -80,6 +90,20 @@ pub(super) fn fixture() -> Fixture {
         Edit::AddSample {
             sample: sample.clone(),
         },
+        Edit::AddChannel {
+            channel: Channel::instrument(ChannelId(4001), "Synth", processor("test.synth")),
+            index: 4,
+        },
+        Edit::AddEffect {
+            track: MixerTrackIndex(1),
+            slot: EffectSlot::new(EffectSlotId(4002), processor("test.delay")),
+            index: 0,
+        },
+        Edit::AddEffect {
+            track: MixerTrackIndex(1),
+            slot: EffectSlot::new(EffectSlotId(4003), processor("test.gain")),
+            index: 1,
+        },
     ] {
         apply(&mut project, edit).unwrap();
     }
@@ -92,6 +116,8 @@ pub(super) fn fixture() -> Fixture {
         notes,
         clips,
         sample,
+        instrument: ChannelId(4001),
+        effects: [EffectSlotId(4002), EffectSlotId(4003)],
     }
 }
 
@@ -176,6 +202,44 @@ pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
         Edit::SetPanelLayout {
             layout: PanelLayout::default(),
         },
+        Edit::AddEffect {
+            track: MixerTrackIndex(1),
+            slot: EffectSlot::new(EffectSlotId(903), processor("test.delay")),
+            index: 1,
+        },
+        Edit::RemoveEffect { id: f.effects[0] },
+        Edit::MoveEffect {
+            id: f.effects[0],
+            to: 1,
+        },
+        Edit::SetEffect {
+            id: f.effects[1],
+            field: EffectField::Enabled(false),
+        },
+        Edit::SetEffect {
+            id: f.effects[1],
+            field: EffectField::Mix(0.5),
+        },
+        Edit::SetProcessorParam {
+            target: ProcessorKey::Channel(f.instrument),
+            param: ParamId(1),
+            value: Some(0.75),
+        },
+        Edit::SetProcessorParam {
+            target: ProcessorKey::Effect(f.effects[0]),
+            param: ParamId(1),
+            value: None,
+        },
+        Edit::SetProcessorParam {
+            target: ProcessorKey::Effect(f.effects[1]),
+            param: ParamId(7),
+            value: Some(3.0),
+        },
+        Edit::SetProcessor {
+            target: ProcessorKey::Channel(f.instrument),
+            config: processor("test.other"),
+        },
+        Edit::RemoveChannel { id: f.instrument },
     ];
     edits.extend(field_edits(f));
     edits.push(Edit::Batch {

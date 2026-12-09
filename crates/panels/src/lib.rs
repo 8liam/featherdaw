@@ -1,9 +1,10 @@
-//! Toolbar, hint bar, browser, channel rack and mixer.
+//! Toolbar, hint bar, browser, channel rack, mixer and parameter editor.
 
 pub mod browser;
 pub mod channel_rack;
 pub mod hint_bar;
 pub mod mixer;
+pub mod param_editor;
 pub mod toolbar;
 
 use gpui::KeyBinding;
@@ -12,6 +13,7 @@ pub use browser::Browser;
 pub use channel_rack::ChannelRack;
 pub use hint_bar::HintBar;
 pub use mixer::Mixer;
+pub use param_editor::ParamEditor;
 pub use toolbar::Toolbar;
 
 /// Bindings of every panel.

@@ -18,20 +18,24 @@ fn format_of(depth: BitDepth) -> (u16, f32) {
     }
 }
 
-/// Renders `song` offline and writes it to `path`.
+/// Renders `song` offline and writes it to `path`. `setup` is sent first:
+/// the `InstallProcessor` commands for the processors the song uses, created
+/// for this export at `sample_rate` and `MAX_BLOCK_FRAMES`.
 pub fn export_wav(
     song: &RenderSong,
+    setup: Vec<EngineCommand>,
     sample_rate: u32,
     options: &ExportOptions,
     path: &Path,
 ) -> Result<ExportReport, EngineError> {
     let sample_rate = sample_rate.max(1);
     let (mut renderer, mut handle) = Renderer::new(sample_rate, MAX_BLOCK_FRAMES);
-    for command in [
+    let start = [
         EngineCommand::SwapSong(Box::new(song.clone())),
         EngineCommand::SetPlayMode(PlayMode::Song),
         EngineCommand::Play,
-    ] {
+    ];
+    for command in setup.into_iter().chain(start) {
         handle.send(command).map_err(|_| EngineError::QueueFull)?;
     }
 

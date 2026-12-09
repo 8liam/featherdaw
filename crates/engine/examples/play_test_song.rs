@@ -85,6 +85,7 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
         pan: 0.0,
         muted: false,
         mixer_track,
+        instrument: None,
     };
     let strip = RenderMixerTrack {
         volume: 1.0,
@@ -92,6 +93,7 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
         muted: false,
         solo: false,
         route_to: 0,
+        effects: Default::default(),
     };
     RenderSong {
         tempo: Bpm(120.0),

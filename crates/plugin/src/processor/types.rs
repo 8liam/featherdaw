@@ -1,0 +1,126 @@
+//! The `Processor` trait and its block, event and setup types.
+
+use crate::config::CHANNELS;
+use crate::param::ParamId;
+
+/// Fixed facts a processor is prepared for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProcessSetup {
+    /// Frames per second.
+    pub sample_rate: u32,
+    /// Most frames in one `process` call.
+    pub max_block_frames: usize,
+}
+
+/// Song position at the start of a block.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TransportInfo {
+    /// Whether the song is playing.
+    pub playing: bool,
+    /// Tempo in beats per minute.
+    pub tempo: f64,
+    /// Position in quarter notes from the song or pattern start.
+    pub position_beats: f64,
+    /// Beats in a bar.
+    pub beats_per_bar: u8,
+}
+
+/// A note start or end.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NoteEvent {
+    /// MIDI key, 0 to 127.
+    pub key: u8,
+    /// 0.0 to 1.0. Release velocity for a note off.
+    pub velocity: f32,
+    /// MIDI channel, 0 to 15. The engine sends 0.
+    pub channel: u8,
+    /// Host id that pairs a note on with its note off, when the host has one.
+    pub note_id: Option<u32>,
+}
+
+/// What happens at an event's offset.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum EventKind {
+    /// Start a note.
+    NoteOn(NoteEvent),
+    /// Release a note started with the same key and channel (or note id).
+    NoteOff(NoteEvent),
+    /// Release every note, for stop and panic.
+    AllNotesOff,
+    /// Set a parameter to a plain value from this frame on.
+    Param {
+        /// Which parameter.
+        id: ParamId,
+        /// Plain value inside the descriptor's range.
+        value: f64,
+    },
+}
+
+/// Something that happens at a frame inside the current block.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Event {
+    /// Frame from the start of the block, below `ProcessBlock::frames`.
+    pub offset: u32,
+    /// What happens.
+    pub kind: EventKind,
+}
+
+/// A fixed-capacity, offset-sorted list of events. It never grows, so pushing
+/// on the audio thread does not allocate; events beyond the capacity are dropped.
+#[derive(Debug, Clone)]
+pub struct EventList {
+    pub(super) events: Vec<Event>,
+    pub(super) dropped: u64,
+}
+
+/// One block of audio and the events inside it. Buffers are planar: one slice
+/// per channel, each `frames` long. Instruments see silent inputs.
+pub struct ProcessBlock<'a> {
+    /// Frames to process, at most `ProcessSetup::max_block_frames`.
+    pub frames: usize,
+    /// Input channels.
+    pub inputs: [&'a [f32]; CHANNELS],
+    /// Output channels. The processor writes every frame.
+    pub outputs: [&'a mut [f32]; CHANNELS],
+    /// Sorted by offset. Equal offsets keep the order they were sent in.
+    pub events: &'a [Event],
+    /// Song position at frame 0.
+    pub transport: TransportInfo,
+}
+
+/// The audio-thread half of an instrument or effect.
+///
+/// Threads: a host creates the processor and calls `prepare` and `set_param`
+/// on the UI thread, then moves it to the audio thread. From then on only
+/// `process`, `reset`, `set_param` and `latency` are called, all from the audio
+/// thread, until the processor is handed back to the UI thread to be dropped.
+///
+/// Realtime safety: `process`, `reset` and `set_param` must not allocate, lock,
+/// block or do IO when `realtime_safe` returns true (every built-in). A
+/// processor that cannot promise this (most hosted plugins) returns false, and
+/// the engine runs its calls inside an allocation permit.
+pub trait Processor: Send {
+    /// Allocates buffers for `setup`. Called on the UI thread before the first
+    /// `process`, and never on the audio thread.
+    fn prepare(&mut self, setup: &ProcessSetup);
+
+    /// Clears voices, delay lines and filter memory without touching parameters.
+    fn reset(&mut self);
+
+    /// Renders one block. Instruments overwrite the outputs; effects read the
+    /// inputs and write the outputs. Apply events at their offsets.
+    fn process(&mut self, block: &mut ProcessBlock<'_>);
+
+    /// Sets a parameter outside `process`, as a `Param` event at offset 0 would.
+    fn set_param(&mut self, id: ParamId, value: f64);
+
+    /// Frames of delay the processor adds, for delay compensation.
+    fn latency(&self) -> u32 {
+        0
+    }
+
+    /// Whether `process`, `reset` and `set_param` never allocate.
+    fn realtime_safe(&self) -> bool {
+        true
+    }
+}

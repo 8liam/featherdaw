@@ -5,10 +5,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui::{Context, EventEmitter};
 use studio_core::{
-    ChannelId, ChannelKind, ClipId, Edit, EditLabel, NoteId, PanelKind, PatternId, PlaylistTrackId,
-    Project, SampleId, SampleRef,
+    ChannelId, ChannelKind, ClipId, Edit, EditLabel, EffectSlotId, NoteId, PanelKind, PatternId,
+    PlaylistTrackId, ProcessorKey, Project, SampleId, SampleRef,
 };
-use studio_project::{History, ProjectError};
+use studio_project::{History, ProcessorHost, ProjectError};
 
 use super::config::{REDO_HINT, UNDO_HINT};
 use super::types::ProjectStore;
@@ -137,6 +137,12 @@ impl ProjectStore {
         }
     }
 
+    /// Copies hosted plugins' own data into the project, just before a save.
+    /// Like panel visibility, it adds no undo step.
+    pub fn sync_processor_blobs(&mut self, host: &mut ProcessorHost) {
+        host.capture_blobs(&mut self.project);
+    }
+
     /// Number of edits available to undo.
     pub fn history_len(&self) -> usize {
         self.history.undo_len()
@@ -173,6 +179,11 @@ impl ProjectStore {
     /// A new note id.
     pub fn allocate_note_id(&mut self) -> NoteId {
         self.project.allocate_note_id()
+    }
+
+    /// A new effect slot id.
+    pub fn allocate_effect_slot_id(&mut self) -> EffectSlotId {
+        self.project.allocate_effect_slot_id()
     }
 
     /// A new sample id.
@@ -215,7 +226,17 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
         | Edit::AddClips { .. }
         | Edit::RemoveClips { .. }
         | Edit::ReplaceClips { .. } => ChangeScope::Playlist,
-        Edit::SetMixerTrack { .. } => ChangeScope::Mixer,
+        Edit::SetMixerTrack { .. }
+        | Edit::AddEffect { .. }
+        | Edit::RemoveEffect { .. }
+        | Edit::MoveEffect { .. }
+        | Edit::SetEffect { .. } => ChangeScope::Mixer,
+        Edit::SetProcessorParam { target, .. } | Edit::SetProcessor { target, .. } => {
+            match target {
+                ProcessorKey::Channel(_) => ChangeScope::Channels,
+                ProcessorKey::Effect(_) => ChangeScope::Mixer,
+            }
+        }
         Edit::SetTempo { .. } | Edit::SetTimeSignature { .. } => ChangeScope::Tempo,
         Edit::AddSample { .. } | Edit::RemoveSample { .. } => ChangeScope::Samples,
         // Removals cascade into notes and clips.

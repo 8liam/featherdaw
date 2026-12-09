@@ -12,6 +12,7 @@ use crate::config::{
     EMPTY_PATTERN_TICKS, FRAME_EPSILON, MAX_ACTIVE_CLIPS, METRONOME_BEATS_PER_BAR,
 };
 use crate::metronome::click::Metronome;
+use crate::processors::rack::ProcessorRack;
 use crate::voice::pool::VoicePool;
 use crate::voice::sampler::{VoiceOrigin, VoiceStart, pitch_ratio};
 
@@ -31,7 +32,10 @@ pub(crate) struct Stage<'a> {
     pub(crate) voices: &'a mut VoicePool,
     pub(crate) metronome: &'a mut Metronome,
     pub(crate) trash: &'a mut Trash,
+    pub(crate) processors: &'a mut ProcessorRack,
     pub(crate) sample_rate: u32,
+    /// Frame inside the block where the current segment starts.
+    pub(crate) offset: usize,
 }
 
 /// Cursors into the song. Rebuilt by `seek` after any jump or song change.
@@ -320,6 +324,12 @@ fn start_note(note: &RenderNote, frames: u64, stage: &mut Stage<'_>) {
     let Some(channel) = stage.song.channels.get(note.channel as usize) else {
         return;
     };
+    if let Some(slot) = channel.instrument {
+        stage
+            .processors
+            .note_on(slot, stage.offset, note.key, note.velocity, Some(frames));
+        return;
+    }
     let Some(buffer) = &channel.sample else {
         return;
     };

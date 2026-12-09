@@ -20,6 +20,7 @@ studio-state = { path = "crates/state" }
 studio-ui = { path = "crates/ui" }
 studio-editors = { path = "crates/editors" }
 studio-panels = { path = "crates/panels" }
+studio-plugin = { path = "crates/plugin" }
 
 gpui = { package = "gpui-kit", version = "=0.13.0", default-features = false, features = ["gpui-pre", "component", "assets", "x11"] }
 anyhow = "=1.0.105"

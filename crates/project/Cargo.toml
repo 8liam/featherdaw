@@ -10,6 +10,7 @@ publish.workspace = true
 studio-core.workspace = true
 studio-library.workspace = true
 studio-utils.workspace = true
+studio-plugin.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

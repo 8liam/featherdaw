@@ -22,7 +22,7 @@ fn project_round_trips_and_save_removes_the_temp_file() {
     assert!(
         fs::read_to_string(path)
             .unwrap()
-            .contains("\n  \"format_version\": 1")
+            .contains("\n  \"format_version\": 2")
     );
 }
 
@@ -30,12 +30,12 @@ fn project_round_trips_and_save_removes_the_temp_file() {
 fn versions_are_checked_before_current_schema() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("song.osp");
-    fs::write(&path, br#"{"format_version": 2, "next_id": "future"}"#).unwrap();
+    fs::write(&path, br#"{"format_version": 3, "next_id": "future"}"#).unwrap();
     assert!(matches!(
         load_project(&path),
         Err(ProjectError::NewerFormat {
-            found: 2,
-            supported: 1
+            found: 3,
+            supported: 2
         })
     ));
     fs::write(&path, br#"{"format_version": 0}"#).unwrap();
@@ -209,4 +209,59 @@ fn a_missing_pack_reference_survives_save_and_skips_user_search_roots() {
         .unwrap();
     assert_eq!(loaded.missing_samples, vec![id]);
     assert_eq!(loaded.project.samples[0].path, reference);
+}
+
+/// A project saved by 0.1.0-alpha.1, before instruments and effects.
+const ALPHA_1_PROJECT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/alpha1-screens.osp"
+);
+
+#[test]
+fn alpha_1_projects_migrate_and_round_trip() {
+    let loaded = load_project(Path::new(ALPHA_1_PROJECT)).unwrap();
+    let project = loaded.project;
+    assert_eq!(project.format_version, studio_core::PROJECT_FORMAT_VERSION);
+    assert!(!project.channels.is_empty());
+    assert!(!project.playlist.clips.is_empty());
+    assert!(
+        project
+            .mixer
+            .tracks
+            .iter()
+            .all(|track| track.effects.is_empty())
+    );
+    assert_eq!(project.processors().count(), 0);
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("migrated.osp");
+    save_project(&project, &path).unwrap();
+    let again = load_project(&path).unwrap().project;
+    assert_eq!(again.channels, project.channels);
+    assert_eq!(again.patterns, project.patterns);
+    assert_eq!(again.playlist, project.playlist);
+    assert_eq!(again.mixer, project.mixer);
+}
+
+#[test]
+fn instruments_and_effects_survive_a_save_even_when_unknown() {
+    use studio_core::{Channel, EffectSlot, MixerTrackIndex};
+    use studio_plugin::{ParamId, ProcessorConfig, ProcessorId, StateBlob};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.osp");
+    let mut project = Project::new_default();
+    let mut missing = ProcessorConfig::new(ProcessorId::new("clap:com.example.missing"));
+    missing.state.set_param(ParamId(9), Some(0.5));
+    missing.state.blob = StateBlob(vec![1, 2, 3]);
+    let id = project.allocate_channel_id();
+    project
+        .channels
+        .push(Channel::instrument(id, "Hosted", missing.clone()));
+    let slot = project.allocate_effect_slot_id();
+    project.mixer.tracks[usize::from(MixerTrackIndex(3).0)]
+        .effects
+        .push(EffectSlot::new(slot, missing));
+    save_project(&project, &path).unwrap();
+    assert_eq!(load_project(&path).unwrap().project, project);
 }

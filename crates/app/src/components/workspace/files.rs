@@ -1,13 +1,16 @@
 //! Open, save, export and the unsaved changes question.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use gpui::component::WindowExt as _;
 use gpui::component::notification::Notification;
 use gpui::{App, Context, PathPromptOptions, Window};
 use studio_core::PlayMode;
+use studio_engine::config::MAX_BLOCK_FRAMES;
 use studio_engine::{BitDepth, ExportOptions, export_wav};
-use studio_project::{compile_song, load_settings, save_settings};
+use studio_plugin::ProcessSetup;
+use studio_project::{compile_offline, load_settings, save_settings};
 use studio_state::AppState;
 
 use super::config::*;
@@ -250,8 +253,12 @@ impl Workspace {
         let project = app.project.clone();
         let panels = app.workspace.read(cx).panels;
         let panels = self.restore.unwrap_or(panels);
+        let engine = app.engine.clone();
         let task = project.update(cx, |store, cx| {
             store.sync_panel_visibility(|kind| panels.is_visible(kind));
+            engine.update(cx, |bridge, _| {
+                store.sync_processor_blobs(bridge.processors_mut());
+            });
             store.save(Some(path), cx)
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -328,8 +335,15 @@ impl Workspace {
             .iter()
             .filter(|sample| samples.buffer(sample.id).is_none())
             .count();
-        let song = compile_song(project, samples.pool());
-        let rate = app.engine.read(cx).sample_rate();
+        let bridge = app.engine.read(cx);
+        let rate = bridge.sample_rate();
+        // The export renders on its own engine, so it gets its own instances.
+        let setup = ProcessSetup {
+            sample_rate: rate,
+            max_block_frames: MAX_BLOCK_FRAMES,
+        };
+        let registry = Arc::clone(bridge.processors().registry());
+        let (song, processors) = compile_offline(project, samples.pool(), registry, setup);
         if missing > 0 {
             let message = format!("{EXPORT_MISSING}: {missing}");
             window.push_notification(Notification::warning(message), cx);
@@ -343,7 +357,7 @@ impl Workspace {
         let target = path.clone();
         let task = cx
             .background_executor()
-            .spawn(async move { export_wav(&song, rate, &options, &target) });
+            .spawn(async move { export_wav(&song, processors, rate, &options, &target) });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {

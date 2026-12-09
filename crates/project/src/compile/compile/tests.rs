@@ -103,7 +103,7 @@ fn maps_sample_channel_and_pattern_ids_and_filters_muted_events() {
     let mut pool = SamplePool::new();
     pool.insert(SampleId(5), buffer.clone());
 
-    let song = compile_song(&project, &pool);
+    let song = compile_song(&project, &pool, &ProcessorSlots::default());
     assert_eq!(song.channels[0].sample.as_ref(), Some(&buffer));
     assert_eq!(song.channels[0].root_key, 63);
     assert_eq!(song.channels[0].mixer_track, 4);
@@ -145,7 +145,7 @@ fn preserves_track_number_and_repairs_bad_routes() {
     project.mixer.tracks[2].route_to = MixerTrackIndex(3);
     project.mixer.tracks[5].route_to = MixerTrackIndex(5);
     project.mixer.tracks[6].route_to = MixerTrackIndex(u16::MAX);
-    let song = compile_song(&project, &SamplePool::new());
+    let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
     for (model, render) in project.mixer.tracks.iter().zip(&song.mixer) {
         assert_eq!(model.pan, render.pan);
     }
@@ -156,4 +156,53 @@ fn preserves_track_number_and_repairs_bad_routes() {
         .map(|track| track.route_to)
         .collect();
     assert_eq!(routes, vec![0, 4, 3, 0, 0, 0, 0]);
+}
+
+#[test]
+fn instruments_and_enabled_effects_get_their_slots() {
+    use studio_core::{Channel, EffectSlot, ProcessorKey};
+    use studio_plugin::{ProcessSetup, ProcessorConfig, ProcessorId, Registry, builtin};
+
+    let mut project = Project::new_default();
+    let synth = ProcessorConfig::new(ProcessorId::new(builtin::SYNTH_ID));
+    let delay = ProcessorConfig::new(ProcessorId::new(builtin::DELAY_ID));
+    let id = project.allocate_channel_id();
+    project
+        .channels
+        .push(Channel::instrument(id, "Synth", synth));
+    let effects: Vec<_> = (0..3)
+        .map(|_| EffectSlot::new(project.allocate_effect_slot_id(), delay.clone()))
+        .collect();
+    project.mixer.tracks[2].effects = effects.clone();
+    project.mixer.tracks[2].effects[1].enabled = false;
+    project.mixer.tracks[2].effects[2].mix = 0.25;
+
+    let mut host = crate::ProcessorHost::new(
+        std::sync::Arc::new(Registry::with_builtins()),
+        ProcessSetup {
+            sample_rate: 48_000,
+            max_block_frames: 512,
+        },
+    );
+    host.sync(&project);
+    let song = compile_song(&project, &SamplePool::new(), host.slots());
+    let channel = song.channels.last().unwrap();
+    assert_eq!(
+        channel.instrument,
+        host.slots().get(ProcessorKey::Channel(id))
+    );
+    assert!(channel.instrument.is_some() && channel.sample.is_none());
+    assert!(song.channels[0].instrument.is_none());
+    let chain = song.mixer[2].effects;
+    assert_eq!(
+        chain[0].map(|effect| effect.slot),
+        host.slots().get(ProcessorKey::Effect(effects[0].id))
+    );
+    assert_eq!(
+        chain[1].map(|effect| (effect.slot, effect.mix)),
+        host.slots()
+            .get(ProcessorKey::Effect(effects[2].id))
+            .map(|slot| (slot, 0.25))
+    );
+    assert!(chain[2..].iter().all(Option::is_none));
 }

@@ -4,8 +4,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use studio_plugin::{ParamId, Processor};
 
-use crate::config::{MAX_CHANNELS, MAX_MIXER_TRACKS};
+use crate::config::{MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_TRACKS};
 use crate::error::EngineSendError;
 use crate::ids::SampleId;
 use crate::time::{Bpm, PlayMode, Tick};
@@ -92,6 +93,9 @@ pub struct RenderChannel {
     pub muted: bool,
     /// Mixer track index.
     pub mixer_track: u16,
+    /// Engine processor slot of an instrument channel. Notes go to the
+    /// processor instead of a sampler voice.
+    pub instrument: Option<u32>,
 }
 
 /// A pattern as the audio thread sees it.
@@ -150,6 +154,15 @@ pub struct RenderClip {
     pub kind: RenderClipKind,
 }
 
+/// An enabled effect in a mixer strip's chain.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RenderEffect {
+    /// Engine processor slot.
+    pub slot: u32,
+    /// Wet share, 0.0 to 1.0.
+    pub mix: f32,
+}
+
 /// A mixer strip as the audio thread sees it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RenderMixerTrack {
@@ -163,7 +176,12 @@ pub struct RenderMixerTrack {
     pub solo: bool,
     /// Destination mixer track index.
     pub route_to: u16,
+    /// Enabled effects in chain order, packed at the front.
+    pub effects: [Option<RenderEffect>; MAX_EFFECT_SLOTS],
 }
+
+/// A processor moving to or from the audio thread. Compares by identity.
+pub struct ProcessorBox(pub Box<dyn Processor>);
 
 /// A browser preview to play.
 #[derive(Debug, Clone, PartialEq)]
@@ -175,7 +193,7 @@ pub struct PreviewRequest {
 }
 
 /// A message from the UI thread to the audio thread.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub enum EngineCommand {
     /// Start the transport.
     Play,
@@ -235,6 +253,28 @@ pub enum EngineCommand {
     StopPreview,
     /// Silence everything.
     Panic,
+    /// Put a prepared processor in an engine slot. A processor already there
+    /// is handed back as garbage. Send it before the song that uses the slot.
+    InstallProcessor {
+        /// Engine slot, below `MAX_PROCESSORS`.
+        slot: u32,
+        /// The new processor.
+        processor: ProcessorBox,
+    },
+    /// Empty an engine slot and hand its processor back.
+    RemoveProcessor {
+        /// Engine slot.
+        slot: u32,
+    },
+    /// Live parameter change, delivered as an event at the start of the next block.
+    SetProcessorParam {
+        /// Engine slot.
+        slot: u32,
+        /// Which parameter.
+        param: ParamId,
+        /// Plain value.
+        value: f64,
+    },
 }
 
 /// A live channel value.
@@ -262,12 +302,14 @@ pub enum MixerParam {
 }
 
 /// Memory the audio thread hands back to be freed elsewhere.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub enum Garbage {
     /// A replaced song.
     Song(Box<RenderSong>),
     /// A finished voice's buffer reference.
     Sample(Arc<SampleBuffer>),
+    /// A replaced or removed processor.
+    Processor(ProcessorBox),
 }
 
 /// Engine status published after every callback.

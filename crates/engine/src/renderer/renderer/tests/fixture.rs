@@ -35,6 +35,7 @@ pub(super) fn channel(mixer_track: u16) -> RenderChannel {
         pan: 0.0,
         muted: false,
         mixer_track,
+        instrument: None,
     }
 }
 
@@ -56,6 +57,7 @@ pub(super) fn track(route_to: u16) -> RenderMixerTrack {
         muted: false,
         solo: false,
         route_to,
+        effects: Default::default(),
     }
 }
 

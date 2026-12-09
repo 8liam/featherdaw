@@ -1,0 +1,40 @@
+//! Processor host types.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
+
+use studio_core::ProcessorKey;
+use studio_plugin::{Controller, PluginError, ProcessSetup, ProcessorConfig, Registry};
+
+/// The engine slot of every processor instance, keyed by its owner.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProcessorSlots {
+    pub(crate) slots: HashMap<ProcessorKey, u32>,
+}
+
+/// One project processor as the engine has it.
+pub(crate) struct Live {
+    pub(crate) slot: u32,
+    /// The configuration the engine's instance reflects.
+    pub(crate) config: ProcessorConfig,
+    /// `None` when the instance could not be created.
+    pub(crate) controller: Option<Box<dyn Controller>>,
+    pub(crate) error: Option<PluginError>,
+}
+
+/// Creates processor instances on the UI thread and works out the engine
+/// commands that bring the engine's instances in line with a project.
+///
+/// Instances are keyed by their owner (channel or effect slot id), so edits
+/// and reorders keep them, with their voices and tails, alive. A changed
+/// processor kind or blob replaces the instance; changed parameters are sent
+/// as live parameter commands. Undo, redo and project loads go the same way.
+pub struct ProcessorHost {
+    pub(crate) registry: Arc<Registry>,
+    pub(crate) setup: ProcessSetup,
+    pub(crate) live: HashMap<ProcessorKey, Live>,
+    /// Unused engine slots, oldest freed first so a slot is not reused while
+    /// the engine's previous song may still point at it.
+    pub(crate) free: VecDeque<u32>,
+    pub(crate) slots: ProcessorSlots,
+}
