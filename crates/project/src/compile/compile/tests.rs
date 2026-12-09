@@ -267,9 +267,8 @@ fn synth_cutoff_automation_becomes_a_lane_on_its_slot() {
     host.sync(&project);
     let song = compile_song(&project, &SamplePool::new(), host.slots());
     assert_eq!(song.song_length, Tick(288));
-    let [lane] = song.automation.as_slice() else {
-        panic!("one lane expected, got {}", song.automation.len());
-    };
+    assert_eq!(song.automation.len(), 1, "one lane expected");
+    let lane = &song.automation[0];
     let slot = host.slots().get(ProcessorKey::Channel(channel)).unwrap();
     assert_eq!(
         lane.target,
@@ -320,9 +319,8 @@ fn overlapping_clips_of_one_target_hand_over_and_others_are_skipped() {
         project.playlist.clips.push(clip);
     }
     let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
-    let [lane] = song.automation.as_slice() else {
-        panic!("one lane expected");
-    };
+    assert_eq!(song.automation.len(), 1, "one lane expected");
+    let lane = &song.automation[0];
     assert_eq!(lane.target, RenderAutomationTarget::MixerVolume(1));
     assert_eq!(lane.spans.len(), 2);
     assert_eq!(lane.spans[0].end, Tick(48));

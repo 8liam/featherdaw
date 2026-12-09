@@ -7,11 +7,14 @@ use gpui::{App, ElementId, IntoElement, SharedString, Window};
 /// Called with a value in 0.0 to 1.0.
 pub type ValueHandler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
 
+/// Called when a context menu entry is chosen.
+pub type ActionHandler = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// An entry of a control's right-click menu, such as "Create automation clip".
 #[derive(Clone)]
 pub struct ContextAction {
     pub(crate) label: SharedString,
-    pub(crate) handler: Rc<dyn Fn(&mut Window, &mut App)>,
+    pub(crate) handler: ActionHandler,
 }
 
 impl ContextAction {
