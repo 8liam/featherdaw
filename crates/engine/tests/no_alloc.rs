@@ -174,3 +174,49 @@ fn render_does_not_allocate() {
     }
     assert!(heard > 1_000, "the song was mostly silent: {heard}");
 }
+
+/// An effect that allocates in `process` and says so.
+#[cfg(feature = "alloc-check")]
+struct Allocating;
+
+#[cfg(feature = "alloc-check")]
+impl studio_plugin::Processor for Allocating {
+    fn prepare(&mut self, _: &ProcessSetup) {}
+    fn reset(&mut self) {}
+    fn process(&mut self, block: &mut studio_plugin::ProcessBlock<'_>) {
+        let scratch = vec![0.5_f32; block.frames];
+        for output in block.outputs.iter_mut() {
+            output.copy_from_slice(&scratch);
+        }
+    }
+    fn set_param(&mut self, _: ParamId, _: f64) {}
+    fn realtime_safe(&self) -> bool {
+        false
+    }
+}
+
+#[cfg(feature = "alloc-check")]
+#[test]
+fn unsafe_processors_run_inside_an_allocation_permit() {
+    let (mut renderer, mut handle) = Renderer::new(DEFAULT_SAMPLE_RATE, MAX_BLOCK_FRAMES);
+    let mut block = vec![0.0_f32; DEFAULT_BUFFER_FRAMES as usize * 2];
+    let mut song = song(1, 0);
+    song.mixer[0].effects[0] = Some(RenderEffect {
+        slot: EFFECT_SLOT,
+        mix: 1.0,
+    });
+    for command in [
+        EngineCommand::InstallProcessor {
+            slot: EFFECT_SLOT,
+            processor: ProcessorBox(Box::new(Allocating)),
+        },
+        EngineCommand::SwapSong(Box::new(song)),
+    ] {
+        handle.send(command).expect("queue");
+    }
+    for _ in 0..8 {
+        assert_no_alloc(|| renderer.render(&mut block));
+    }
+    // The effect replaced the master's input, so its output reached the device.
+    assert!(block.iter().any(|sample| *sample != 0.0));
+}
