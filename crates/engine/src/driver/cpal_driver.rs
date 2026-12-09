@@ -1,6 +1,7 @@
 //! cpal output stream.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -13,8 +14,51 @@ use crate::types::{DeviceInfo, EngineConfig};
 
 /// A running output stream. Dropping it stops audio.
 pub struct AudioEngine {
-    _stream: cpal::Stream,
+    stream: Option<cpal::Stream>,
+    /// Where the callback parks the renderer when the stream lets go of it.
+    renderer: Home<Renderer>,
     sample_rate: u32,
+}
+
+/// Shared slot a [`ReturnOnDrop`] parks its value in.
+type Home<T> = Arc<Mutex<Option<T>>>;
+
+/// Owns a value on another thread and hands it back through `home` when
+/// dropped, so the owner of `home` can drop it on its own thread. Some
+/// backends, such as ALSA, drop the stream callback on their worker thread;
+/// the renderer holds hosted plugins that must be torn down on the UI thread.
+/// The lock is only taken in `Drop`, never while rendering.
+struct ReturnOnDrop<T> {
+    value: Option<T>,
+    home: Home<T>,
+}
+
+impl<T> ReturnOnDrop<T> {
+    fn new(value: T) -> (Self, Home<T>) {
+        let home = Arc::new(Mutex::new(None));
+        let owner = Self {
+            value: Some(value),
+            home: Arc::clone(&home),
+        };
+        (owner, home)
+    }
+
+    fn get_mut(&mut self) -> Option<&mut T> {
+        self.value.as_mut()
+    }
+}
+
+impl<T> Drop for ReturnOnDrop<T> {
+    fn drop(&mut self) {
+        if let Some(value) = self.value.take() {
+            *self.home.lock().unwrap_or_else(PoisonError::into_inner) = Some(value);
+        }
+    }
+}
+
+/// Takes the value a [`ReturnOnDrop`] parked, if it was dropped.
+fn take_home<T>(home: &Home<T>) -> Option<T> {
+    home.lock().unwrap_or_else(PoisonError::into_inner).take()
 }
 
 impl AudioEngine {
@@ -31,7 +75,8 @@ impl AudioEngine {
         let sample_rate = stream_config.sample_rate;
         let channels = usize::from(stream_config.channels).max(1);
 
-        let (mut renderer, handle) = Renderer::new(sample_rate, MAX_BLOCK_FRAMES);
+        let (renderer, handle) = Renderer::new(sample_rate, MAX_BLOCK_FRAMES);
+        let (mut renderer, home) = ReturnOnDrop::new(renderer);
         let mut scratch = vec![0.0_f32; DRIVER_SCRATCH_FRAMES * OUTPUT_CHANNELS];
         let device_error = handle.device_error_flag();
         let stream = device.build_output_stream::<f32, _, _>(
@@ -39,9 +84,13 @@ impl AudioEngine {
             move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
                 let time = info.timestamp();
                 let playback = Instant::now() + time.playback.duration_since(time.callback);
+                let Some(renderer) = renderer.get_mut() else {
+                    out.fill(0.0);
+                    return;
+                };
                 guarded(|| {
                     write_output(
-                        &mut renderer,
+                        renderer,
                         &mut scratch,
                         channels,
                         out,
@@ -56,7 +105,8 @@ impl AudioEngine {
         stream.play()?;
         Ok((
             AudioEngine {
-                _stream: stream,
+                stream: Some(stream),
+                renderer: home,
                 sample_rate,
             },
             handle,
@@ -80,6 +130,20 @@ impl AudioEngine {
                 name,
             })
             .collect())
+    }
+}
+
+impl Drop for AudioEngine {
+    fn drop(&mut self) {
+        // Stops the stream; every backend has dropped the callback, and with
+        // it parked the renderer, once this returns.
+        drop(self.stream.take());
+        match take_home(&self.renderer) {
+            // Hosted plugins in the rack and in held garbage shut down here,
+            // on the thread that owns the engine.
+            Some(renderer) => drop(renderer),
+            None => tracing::warn!("the audio callback was not dropped with its stream"),
+        }
     }
 }
 
@@ -186,7 +250,28 @@ fn output_config(
 
 #[cfg(test)]
 mod tests {
+    use std::thread::{self, ThreadId};
+
     use super::*;
+
+    /// Records the thread it was dropped on.
+    struct DropThread(Arc<Mutex<Option<ThreadId>>>);
+
+    impl Drop for DropThread {
+        fn drop(&mut self) {
+            *self.0.lock().unwrap() = Some(thread::current().id());
+        }
+    }
+
+    #[test]
+    fn a_value_owned_by_a_worker_is_dropped_by_the_owner_of_home() {
+        let dropped_on = Arc::new(Mutex::new(None));
+        let (owner, home) = ReturnOnDrop::new(DropThread(Arc::clone(&dropped_on)));
+        thread::spawn(move || drop(owner)).join().unwrap();
+        assert_eq!(*dropped_on.lock().unwrap(), None);
+        drop(take_home(&home));
+        assert_eq!(*dropped_on.lock().unwrap(), Some(thread::current().id()));
+    }
 
     #[test]
     fn extra_channels_are_silent_and_mono_averages() {
