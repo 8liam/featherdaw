@@ -77,7 +77,12 @@ jobs:
           $archive = "openstudio-$env:OPENSTUDIO_VERSION-$env:PACKAGE_PLATFORM.zip"
           $exe = "target/$env:RUST_TARGET/release/openstudio.exe"
           New-Item -ItemType Directory -Path dist
-          Compress-Archive -LiteralPath $exe -DestinationPath "dist/$archive"
+          $stage = Join-Path $env:RUNNER_TEMP openstudio-package
+          New-Item -ItemType Directory -Path $stage
+          Copy-Item -LiteralPath $exe -Destination $stage
+          Copy-Item -LiteralPath assets/packs -Destination $stage -Recurse
+          Compress-Archive -LiteralPath @("$stage/openstudio.exe", "$stage/packs") `
+            -DestinationPath "dist/$archive"
           $hash = (Get-FileHash -Algorithm SHA256 "dist/$archive").Hash.ToLowerInvariant()
           Set-Content -Encoding ascii -NoNewline "dist/$archive.sha256" `
             -Value ("$hash  $archive" + [char]10)

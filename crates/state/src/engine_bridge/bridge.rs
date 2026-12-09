@@ -76,6 +76,13 @@ impl EngineBridge {
         self.try_send(command);
     }
 
+    /// Starts playback with the current project and transport settings.
+    pub fn play(&mut self, cx: &mut Context<Self>) {
+        if self.engine.is_some() && self.sync_song_and_transport(cx) {
+            self.send(EngineCommand::Play);
+        }
+    }
+
     /// Rate samples must be decoded to.
     pub fn sample_rate(&self) -> u32 {
         self.sample_rate
@@ -120,12 +127,7 @@ impl EngineBridge {
         if self.engine.is_none() {
             return false;
         }
-        if self.song_dirty {
-            self.send_song(cx);
-        }
-        if !self.song_dirty {
-            self.sync_transport(cx);
-        }
+        self.sync_song_and_transport(cx);
         self.refresh_state(cx);
         self.check_device(cx);
         self.song_dirty || is_sounding(&self.state)
@@ -184,8 +186,15 @@ impl EngineBridge {
         }
     }
 
+    fn sync_song_and_transport(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.song_dirty {
+            self.send_song(cx);
+        }
+        !self.song_dirty && self.sync_transport(cx)
+    }
+
     /// Sends the play mode and current pattern when they differ from the engine's.
-    fn sync_transport(&mut self, cx: &mut Context<Self>) {
+    fn sync_transport(&mut self, cx: &mut Context<Self>) -> bool {
         let workspace = self.workspace.read(cx);
         let mode = workspace.play_mode;
         let current = workspace.current_pattern;
@@ -207,6 +216,7 @@ impl EngineBridge {
         {
             self.sent_pattern = pattern;
         }
+        self.sent_mode == Some(mode) && (pattern.is_none() || self.sent_pattern == pattern)
     }
 
     fn refresh_state(&mut self, cx: &mut Context<Self>) {

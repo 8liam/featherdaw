@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, TryRecvError};
 use gpui::{Context, SharedString};
 use studio_library::{
     EntryKind, LibraryConfig, LibraryError, LibraryFolder, LibraryFolderId, LibraryIndex,
-    ScanBatch, load_config, save_config,
+    ScanBatch, load_config, packs, save_config, scan_folder,
 };
 
 use super::config::{SCAN_QUEUE_SIZE, SCAN_UPDATE_INTERVAL};
@@ -40,7 +40,7 @@ impl LibraryStore {
         store
     }
 
-    /// Folders in browser order.
+    /// User folders in browser order. The built-in Packs root is implicit.
     pub fn folders(&self) -> &[LibraryFolder] {
         &self.config.folders
     }
@@ -91,6 +91,7 @@ impl LibraryStore {
         self.index = LibraryIndex::default();
         self.revision = self.revision.wrapping_add(1);
         self.scan_error = None;
+        self.index_packs();
         let folders = self.config.folders.clone();
         for folder in &folders {
             self.index.apply_batch(ScanBatch {
@@ -109,6 +110,34 @@ impl LibraryStore {
             }
         };
         cx.notify();
+    }
+
+    fn index_packs(&mut self) {
+        let Some(path) = packs::root() else {
+            return;
+        };
+        // The config has at most MAX_LIBRARY_FOLDERS entries.
+        let id = (0..=u32::MAX)
+            .rev()
+            .map(LibraryFolderId)
+            .find(|id| self.config.folders.iter().all(|folder| folder.id != *id));
+        let Some(id) = id else {
+            return;
+        };
+        let folder = LibraryFolder {
+            id,
+            path,
+            display_name: "Packs".into(),
+        };
+        self.index.apply_batch(ScanBatch {
+            folder: id,
+            entries: vec![folder.root_entry()],
+        });
+        // The shipped directory is small. Index it immediately so its sounds can
+        // be browsed even while a user folder is still scanning.
+        if let Err(error) = scan_folder(&folder, &mut |batch| self.index.apply_batch(batch)) {
+            self.scan_error = Some(error.to_string().into());
+        }
     }
 
     /// The scanned entries.

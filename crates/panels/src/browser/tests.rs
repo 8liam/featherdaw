@@ -45,8 +45,8 @@ fn browser_folder_import_restarts(cx: &mut TestAppContext) {
     fs::create_dir_all(&picked).unwrap();
     fs::create_dir_all(&dropped).unwrap();
     fs::write(picked.join("kick.wav"), []).unwrap();
-    fs::write(dropped.join("snare.wav"), []).unwrap();
-    let audio_file = dropped.join("snare.wav");
+    let audio_file = dropped.join("imported-snare.wav");
+    fs::write(&audio_file, []).unwrap();
 
     cx.update(|cx| {
         gpui::init(cx);
@@ -82,10 +82,10 @@ fn browser_folder_import_restarts(cx: &mut TestAppContext) {
         executor.advance_clock(Duration::from_millis(20));
         cx.run_until_parked();
     }
-    cx.simulate_keystrokes("secondary-f snare enter f3");
+    cx.simulate_keystrokes("secondary-f imported enter f3");
     cx.update(|_, cx| {
         let browser = browser.read(cx);
-        assert_eq!(browser.query.text, "snare");
+        assert_eq!(browser.query.text, "imported");
         assert_eq!(browser.rows.len(), 1);
         assert!(browser.selected.is_some());
         let persisted = cx.new(LibraryStore::new);

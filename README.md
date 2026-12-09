@@ -2,7 +2,7 @@
 
 # openstudio
 
-A small pattern-based DAW laid out like FL Studio: browser, channel rack, piano roll, playlist and mixer. You build beats and melodies from your own samples, arrange them into a song and export a WAV.
+A small pattern-based DAW laid out like FL Studio, with a browser, channel rack, piano roll, playlist and mixer. You can build beats and melodies from the included sounds or your own samples, arrange them into a song and export a WAV.
 
 **openstudio is alpha software.** Expect bugs, and keep copies of anything you care about. Read [what it does not do yet](#not-in-this-alpha) before you start.
 
@@ -15,6 +15,7 @@ A small pattern-based DAW laid out like FL Studio: browser, channel rack, piano 
 ### Browse your samples
 
 - Add folders with "Add folder" or by dropping them on the browser. They are still there next launch.
+- Open the built-in Packs folder for drums, tuned 808s, percussion, effects, bass and synth one-shots, and three 140 BPM drum loops. The WAV files are synthesized, and the pitched sounds include their root note in the filename.
 - WAV, AIFF, FLAC, MP3 and Ogg files show up in a folder tree, scanned in the background.
 - Search by name.
 - Click a file to hear the first 5 seconds and see its waveform. Alt+click (Opt+click on a Mac) plays it to the end. Shift+Up and Shift+Down step through files as you listen.
@@ -22,7 +23,7 @@ A small pattern-based DAW laid out like FL Studio: browser, channel rack, piano 
 
 ### Program drums in the channel rack
 
-- A new project starts with four empty channels: Kick, Clap, Hat and Snare. Drag a sample from the browser onto one to fill it, or onto empty rack space to add a channel.
+- A new project starts with Kick, Clap, Hat and Snare loaded from Packs. Turn on steps and press Space to hear them. Drag a sample onto a channel to replace it, or onto empty rack space to add a channel.
 - Click or drag across steps to turn them on. Right-click erases.
 - Patterns start at 16 steps. Drag the "Steps" number to change the length.
 - Each channel has mute, pan, volume and a mixer track. Double-click a name to rename it.
@@ -60,6 +61,7 @@ A small pattern-based DAW laid out like FL Studio: browser, channel rack, piano 
 - Projects are `.osp` files. Save, save as, save a numbered new version, and reopen recent ones.
 - openstudio asks before throwing away unsaved changes.
 - Projects point to your samples and do not copy them. If a sample has moved, openstudio looks for it next to the project and then in your browser folders.
+- Projects find Packs samples in the installed copy of openstudio, even after you move the app.
 - Undo and redo cover project edits, up to 500 steps.
 - Export the song to a 16-bit stereo WAV. A 24-bit export is in the File menu.
 
@@ -144,6 +146,8 @@ In the channel rack, mixer and browser:
 
 Building from source, tests and command line flags are covered in [docs/development.md](docs/development.md). The design is in [docs/architecture.md](docs/architecture.md).
 
+Run `python3 scripts/generate-packs.py` to regenerate the included WAV files. The recordings are released under [CC0 1.0](assets/packs/LICENSE.txt).
+
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The included sample packs are CC0.

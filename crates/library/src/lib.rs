@@ -3,6 +3,7 @@
 pub mod config;
 mod error;
 mod index;
+pub mod packs;
 mod persist;
 mod scan;
 mod search;

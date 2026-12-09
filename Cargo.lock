@@ -7413,6 +7413,7 @@ dependencies = [
  "serde",
  "serde_json",
  "studio-core",
+ "studio-library",
  "studio-utils",
  "tempfile",
  "thiserror 2.0.21",

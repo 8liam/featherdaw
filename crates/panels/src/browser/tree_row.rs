@@ -41,6 +41,10 @@ impl Browser {
         };
         let mut element = div()
             .id(("browser-row", id.0 as usize))
+            .debug_selector({
+                let name = name.clone();
+                move || format!("browser-row-{name}")
+            })
             .flex()
             .items_center()
             .h(palette.sizes.browser_row_height)
@@ -80,7 +84,9 @@ impl Browser {
                 cx.new(|_| DragPreview(sample.name.clone()))
             });
         }
-        if let Some(root) = root {
+        if let Some(root) = root
+            && library.folders().iter().any(|folder| folder.id == root)
+        {
             return Some(
                 element
                     .context_menu(move |menu, _, _| {

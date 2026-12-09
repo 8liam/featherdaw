@@ -21,6 +21,7 @@ use super::types::{Launch, Workspace};
 use crate::keymap;
 use crate::utils::LaunchOptions;
 
+mod samples;
 mod scenario;
 
 type Commands = Rc<RefCell<Vec<EngineCommand>>>;
@@ -115,11 +116,23 @@ fn launch(cx: &mut TestAppContext) -> Harness<'_> {
         commands: commands.clone(),
         state: EngineState::default(),
     };
+    let (workspace, cx) = launch_window(cx, Box::new(engine));
+    Harness {
+        workspace,
+        commands,
+        cx,
+    }
+}
+
+fn launch_window(
+    cx: &mut TestAppContext,
+    engine: Box<dyn EngineControl>,
+) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui::init(cx);
         studio_ui::init(cx);
         studio_utils::paths::isolate_config_dir();
-        AppState::init(cx, Some(Box::new(engine)));
+        AppState::init(cx, Some(engine));
         cx.bind_keys(keymap::key_bindings());
     });
     let built = Rc::new(RefCell::new(None));
@@ -139,11 +152,7 @@ fn launch(cx: &mut TestAppContext) -> Harness<'_> {
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     cx.simulate_resize(gpui::size(px(1440.0), px(900.0)));
     cx.run_until_parked();
-    Harness {
-        workspace,
-        commands,
-        cx,
-    }
+    (workspace, cx)
 }
 
 #[gpui::test]
