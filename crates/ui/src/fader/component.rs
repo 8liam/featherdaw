@@ -39,6 +39,6 @@ impl RenderOnce for Fader {
                     .size_full(),
                 ),
         );
-        with_context_menu(element, self.context)
+        with_context_menu(element, self.context, None)
     }
 }

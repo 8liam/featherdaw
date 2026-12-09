@@ -6,7 +6,7 @@ use studio_core::{ChannelId, Edit, Note, Pattern, Project};
 use studio_state::AppState;
 
 use super::super::config::*;
-use super::super::step_grid::{pattern_steps, plain_lane, step_index};
+use super::super::step_grid::{lane_key, pattern_steps, plain_lane, step_index};
 use super::super::types::{
     ChannelRack, StepGesture, apply, batch, clamp_note, edit_project, root_key, select,
 };
@@ -82,7 +82,7 @@ impl ChannelRack {
                 return Ok(());
             };
             let notes = lane_notes(pattern, channel.id);
-            let root = root_key(&channel.kind);
+            let root = lane_key(notes, root_key(&channel.kind));
             if !plain_lane(notes, root) {
                 return Ok(());
             }
@@ -278,7 +278,7 @@ impl ChannelRack {
                 let root = root_key(&channel.kind);
                 let notes = lane_notes(pattern, channel.id);
                 let visible = &notes[..notes.partition_point(|note| note.start.0 < length)];
-                plain_lane(notes, root).then_some((channel.id, root, visible))
+                plain_lane(notes, root).then_some((channel.id, lane_key(notes, root), visible))
             })
             .collect()
     }

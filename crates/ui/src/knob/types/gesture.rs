@@ -1,5 +1,7 @@
 //! Shared knob and fader gestures.
 
+use std::{cell::Cell, rc::Rc};
+
 use gpui::{
     App, DispatchPhase, ElementId, Entity, InteractiveElement as _, MouseButton, MouseMoveEvent,
     MouseUpEvent, Pixels, Stateful, Styled as _, Window,
@@ -10,6 +12,7 @@ use crate::knob::config::{DETENT, DRAG_GAIN, FINE_GAIN, WHEEL_STEP};
 
 pub(crate) struct ValueGesture {
     active: Option<Drag>,
+    pub(crate) menu_open: Rc<Cell<bool>>,
 }
 
 struct Drag {
@@ -21,7 +24,10 @@ struct Drag {
 
 impl ValueGesture {
     pub(crate) fn state(id: ElementId, window: &mut Window, cx: &mut App) -> Entity<Self> {
-        window.use_keyed_state(id, cx, |_, _| Self { active: None })
+        window.use_keyed_state(id, cx, |_, _| Self {
+            active: None,
+            menu_open: Rc::default(),
+        })
     }
 
     pub(crate) fn displayed(&self, value: f32) -> f32 {

@@ -20,6 +20,7 @@ impl RenderOnce for Knob {
         let state = ValueGesture::state(self.id.clone(), window, cx);
         let value = self.value.clamp(0.0, 1.0);
         let shown = state.read(cx).displayed(value);
+        let menu_open = state.read(cx).menu_open.clone();
         let control = ValueControl {
             state,
             value,
@@ -45,11 +46,11 @@ impl RenderOnce for Knob {
                     .size_full(),
                 ),
         );
-        let element = if let Some(label) = self.label {
+        let element = if let Some(label) = self.label.filter(|_| !menu_open.get()) {
             element.tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
         } else {
             element
         };
-        with_context_menu(element, self.context)
+        with_context_menu(element, self.context, Some(menu_open))
     }
 }

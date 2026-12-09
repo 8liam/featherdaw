@@ -198,7 +198,14 @@ fn cell(
         .items_center()
         .gap_1()
         .child(knob)
-        .child(div().text_xs().truncate().child(name.to_string()))
+        .child(
+            div()
+                .w_full()
+                .text_xs()
+                .text_center()
+                .line_clamp(2)
+                .child(name.to_string()),
+        )
         .child(
             div()
                 .text_xs()

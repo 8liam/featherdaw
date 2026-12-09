@@ -57,12 +57,13 @@ pub(super) fn effect_column(index: MixerTrackIndex, cx: &App) -> AnyElement {
         .bg(colors.panel)
         .child(
             div()
+                .flex_shrink_0()
                 .text_xs()
                 .truncate()
                 .text_color(colors.text_muted)
                 .child(format!("{EFFECTS_TITLE}: {}", track.name)),
         )
-        .children(rows)
+        .children(rows.into_iter().map(|row| div().flex_shrink_0().child(row)))
         .into_any_element()
 }
 

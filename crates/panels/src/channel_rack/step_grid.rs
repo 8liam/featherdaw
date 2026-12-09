@@ -61,7 +61,7 @@ impl StepGrid {
                 GridContent::Steps(
                     notes
                         .iter()
-                        .filter_map(|note| step_index(note, root))
+                        .filter_map(|note| step_index(note, lane_key(notes, root)))
                         .collect(),
                 )
             } else {
@@ -161,8 +161,12 @@ pub(super) fn step_index(note: &Note, root: u8) -> Option<u32> {
 }
 
 pub(super) fn plain_lane(notes: &[Note], root: u8) -> bool {
-    notes.iter().all(|note| step_index(note, root).is_some())
-        && notes.windows(2).all(|pair| pair[0].start != pair[1].start)
+    let key = lane_key(notes, root);
+    notes.iter().all(|note| step_index(note, key).is_some())
+}
+
+pub(super) fn lane_key(notes: &[Note], root: u8) -> u8 {
+    notes.first().map_or(root, |note| note.key)
 }
 
 fn step_at(
