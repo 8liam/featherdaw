@@ -3,10 +3,11 @@
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use studio_plugin::ProcessorConfig;
 
 use crate::color::Rgb;
 use crate::ids::{
-    ChannelId, ClipId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, SampleId,
+    ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, SampleId,
 };
 use crate::time::{Bpm, Tick, TimeSignature};
 
@@ -69,7 +70,7 @@ pub struct Channel {
 }
 
 /// What a channel plays.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ChannelKind {
     /// One-shot sampler.
     Sampler {
@@ -82,6 +83,12 @@ pub enum ChannelKind {
     AudioClip {
         /// The audio shown and played by its clips.
         sample: SampleId,
+    },
+    /// A processor that plays the channel's notes, such as a synth or a
+    /// hosted plugin.
+    Instrument {
+        /// Processor kind and saved state.
+        processor: ProcessorConfig,
     },
 }
 
@@ -234,6 +241,31 @@ pub struct MixerTrack {
     pub solo: bool,
     /// Track this one sends its output to.
     pub route_to: MixerTrackIndex,
+    /// Effect chain, processed in order before the fader.
+    #[serde(default)]
+    pub effects: Vec<EffectSlot>,
+}
+
+/// One effect in a mixer track's chain.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EffectSlot {
+    /// Stable id.
+    pub id: EffectSlotId,
+    /// Processor kind and saved state.
+    pub processor: ProcessorConfig,
+    /// Whether the effect runs. A disabled effect passes audio unchanged.
+    pub enabled: bool,
+    /// Wet share, 0.0 (dry) to 1.0 (wet).
+    pub mix: f32,
+}
+
+/// The project item that owns a processor instance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum ProcessorKey {
+    /// An instrument channel.
+    Channel(ChannelId),
+    /// An effect slot.
+    Effect(EffectSlotId),
 }
 
 /// A sample used by the project.

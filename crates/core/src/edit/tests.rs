@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use fixture::{every_edit, fixture, note};
 
 use super::*;
-use crate::config::{MAX_CHANNELS, labels};
+use crate::config::{MAX_CHANNELS, MAX_EFFECT_SLOTS, labels};
 use crate::error::EditError;
 use crate::ids::*;
 use crate::project::*;
@@ -168,4 +168,51 @@ fn edits_survive_serialization() {
         let json = serde_json::to_string(&edit).unwrap();
         assert_eq!(serde_json::from_str::<Edit>(&json).unwrap(), edit);
     }
+}
+
+#[test]
+fn effect_and_processor_edits_check_their_targets() {
+    let f = fixture();
+    let mut project = f.project.clone();
+    let full = (0..MAX_EFFECT_SLOTS as u64).map(|id| Edit::AddEffect {
+        track: MixerTrackIndex(2),
+        slot: EffectSlot::new(
+            EffectSlotId(5000 + id),
+            studio_plugin::ProcessorConfig::new(studio_plugin::ProcessorId::new("x")),
+        ),
+        index: 0,
+    });
+    for edit in full {
+        apply(&mut project, edit).unwrap();
+    }
+    let one_more = Edit::AddEffect {
+        track: MixerTrackIndex(2),
+        slot: EffectSlot::new(
+            EffectSlotId(6000),
+            studio_plugin::ProcessorConfig::new(studio_plugin::ProcessorId::new("x")),
+        ),
+        index: 0,
+    };
+    assert_eq!(apply(&mut project, one_more), Err(EditError::LimitReached));
+    let sampler = ProcessorKey::Channel(f.channel);
+    assert_eq!(
+        apply(
+            &mut project,
+            Edit::SetProcessorParam {
+                target: sampler,
+                param: studio_plugin::ParamId(0),
+                value: Some(1.0),
+            },
+        ),
+        Err(EditError::NoProcessor(sampler))
+    );
+    assert_eq!(
+        apply(
+            &mut project,
+            Edit::RemoveEffect {
+                id: EffectSlotId(1)
+            }
+        ),
+        Err(EditError::EffectNotFound(EffectSlotId(1)))
+    );
 }

@@ -3,15 +3,16 @@
 use std::borrow::Cow;
 
 use serde::{Deserialize, Serialize};
+use studio_plugin::{ParamId, ProcessorConfig};
 
 use crate::color::Rgb;
 use crate::config::labels;
 use crate::ids::{
-    ChannelId, ClipId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, SampleId,
+    ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, SampleId,
 };
 use crate::project::{
-    Channel, ChannelKind, Clip, Note, PanelLayout, Pattern, PatternLength, PlaylistTrack,
-    SampleRef, TrackHeight,
+    Channel, ChannelKind, Clip, EffectSlot, Note, PanelLayout, Pattern, PatternLength,
+    PlaylistTrack, ProcessorKey, SampleRef, TrackHeight,
 };
 use crate::time::{Bpm, TimeSignature};
 
@@ -135,6 +136,50 @@ pub enum Edit {
         /// New value.
         field: MixerTrackField,
     },
+    /// Insert an effect into a mixer track's chain.
+    AddEffect {
+        /// Track that gets the effect.
+        track: MixerTrackIndex,
+        /// The new slot.
+        slot: EffectSlot,
+        /// Chain position.
+        index: usize,
+    },
+    /// Remove an effect slot.
+    RemoveEffect {
+        /// Slot to remove.
+        id: EffectSlotId,
+    },
+    /// Reorder an effect within its chain.
+    MoveEffect {
+        /// Slot to move.
+        id: EffectSlotId,
+        /// New chain position.
+        to: usize,
+    },
+    /// Change one effect slot setting.
+    SetEffect {
+        /// Slot to change.
+        id: EffectSlotId,
+        /// New value.
+        field: EffectField,
+    },
+    /// Set one saved parameter value of a processor. `None` returns it to its default.
+    SetProcessorParam {
+        /// Instrument channel or effect slot.
+        target: ProcessorKey,
+        /// Which parameter.
+        param: ParamId,
+        /// Plain value, or `None` for the default.
+        value: Option<f64>,
+    },
+    /// Replace a processor's kind and saved state.
+    SetProcessor {
+        /// Instrument channel or effect slot.
+        target: ProcessorKey,
+        /// New kind and state.
+        config: ProcessorConfig,
+    },
     /// Change the tempo.
     SetTempo {
         /// New tempo.
@@ -231,6 +276,15 @@ pub enum MixerTrackField {
     RouteTo(MixerTrackIndex),
 }
 
+/// A single effect slot setting and its value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum EffectField {
+    /// Whether the effect runs.
+    Enabled(bool),
+    /// Wet share, 0.0 to 1.0.
+    Mix(f32),
+}
+
 impl Edit {
     /// The undo label: a default per variant, or the batch's own.
     pub fn label(&self) -> EditLabel {
@@ -252,6 +306,12 @@ impl Edit {
             Self::RemoveClips { .. } => labels::REMOVE_CLIPS,
             Self::ReplaceClips { .. } => labels::REPLACE_CLIPS,
             Self::SetMixerTrack { .. } => labels::SET_MIXER_TRACK,
+            Self::AddEffect { .. } => labels::ADD_EFFECT,
+            Self::RemoveEffect { .. } => labels::REMOVE_EFFECT,
+            Self::MoveEffect { .. } => labels::MOVE_EFFECT,
+            Self::SetEffect { .. } => labels::SET_EFFECT,
+            Self::SetProcessorParam { .. } => labels::SET_PROCESSOR_PARAM,
+            Self::SetProcessor { .. } => labels::SET_PROCESSOR,
             Self::SetTempo { .. } => labels::SET_TEMPO,
             Self::SetTimeSignature { .. } => labels::SET_TIME_SIGNATURE,
             Self::AddSample { .. } => labels::ADD_SAMPLE,

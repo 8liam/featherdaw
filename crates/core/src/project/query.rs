@@ -1,6 +1,10 @@
 //! Lookups by id.
 
-use crate::ids::{ChannelId, ClipId, MixerTrackIndex, PatternId, PlaylistTrackId, SampleId};
+use studio_plugin::ProcessorConfig;
+
+use crate::ids::{
+    ChannelId, ClipId, EffectSlotId, MixerTrackIndex, PatternId, PlaylistTrackId, SampleId,
+};
 use crate::time::{Tick, TimeSignature, step_to_tick, ticks_per_bar};
 
 use super::types::*;
@@ -49,6 +53,69 @@ impl Project {
     /// A mixer strip by index.
     pub fn mixer_track(&self, index: MixerTrackIndex) -> Option<&MixerTrack> {
         self.mixer.tracks.get(usize::from(index.0))
+    }
+
+    /// The mixer track and chain position of an effect slot.
+    pub fn effect_position(&self, id: EffectSlotId) -> Option<(MixerTrackIndex, usize)> {
+        self.mixer
+            .tracks
+            .iter()
+            .enumerate()
+            .find_map(|(track, strip)| {
+                let index = strip.effects.iter().position(|slot| slot.id == id)?;
+                Some((MixerTrackIndex(track as u16), index))
+            })
+    }
+
+    /// An effect slot by id.
+    pub fn effect(&self, id: EffectSlotId) -> Option<&EffectSlot> {
+        let (track, index) = self.effect_position(id)?;
+        self.mixer_track(track)?.effects.get(index)
+    }
+
+    /// The processor owned by an instrument channel or an effect slot.
+    pub fn processor(&self, key: ProcessorKey) -> Option<&ProcessorConfig> {
+        match key {
+            ProcessorKey::Channel(id) => self.channel(id)?.processor(),
+            ProcessorKey::Effect(id) => Some(&self.effect(id)?.processor),
+        }
+    }
+
+    /// The processor owned by an instrument channel or an effect slot, for
+    /// changes that bypass the edit system (edits use `Edit::SetProcessor`).
+    pub fn processor_mut(&mut self, key: ProcessorKey) -> Option<&mut ProcessorConfig> {
+        match key {
+            ProcessorKey::Channel(id) => {
+                let channel = self.channels.iter_mut().find(|channel| channel.id == id)?;
+                match &mut channel.kind {
+                    ChannelKind::Instrument { processor } => Some(processor),
+                    ChannelKind::Sampler { .. } | ChannelKind::AudioClip { .. } => None,
+                }
+            }
+            ProcessorKey::Effect(id) => self
+                .mixer
+                .tracks
+                .iter_mut()
+                .flat_map(|track| &mut track.effects)
+                .find(|slot| slot.id == id)
+                .map(|slot| &mut slot.processor),
+        }
+    }
+
+    /// Every processor in the project with its owner: instrument channels in
+    /// rack order, then effects by track and chain position.
+    pub fn processors(&self) -> impl Iterator<Item = (ProcessorKey, &ProcessorConfig)> {
+        let instruments = self
+            .channels
+            .iter()
+            .filter_map(|channel| Some((ProcessorKey::Channel(channel.id), channel.processor()?)));
+        let effects = self.mixer.tracks.iter().flat_map(|track| {
+            track
+                .effects
+                .iter()
+                .map(|slot| (ProcessorKey::Effect(slot.id), &slot.processor))
+        });
+        instruments.chain(effects)
     }
 }
 

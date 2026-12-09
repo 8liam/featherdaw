@@ -38,6 +38,12 @@ pub struct NoteId(pub u64);
 )]
 pub struct SampleId(pub u64);
 
+/// Identifies an effect slot on a mixer track.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
+pub struct EffectSlotId(pub u64);
+
 /// Position of a mixer track: 0 is master, then the inserts.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,

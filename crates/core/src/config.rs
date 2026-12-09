@@ -15,6 +15,13 @@ pub const QUARTERS_PER_WHOLE: u32 = 4;
 pub const MAX_CHANNELS: usize = 128;
 /// Master plus the inserts.
 pub const MAX_MIXER_TRACKS: usize = 33;
+/// Effect slots on one mixer track (FL has 10 per insert).
+pub const MAX_EFFECT_SLOTS: usize = 10;
+/// Processor instances the engine can hold: one instrument per channel plus
+/// every effect slot.
+pub const MAX_PROCESSORS: usize = MAX_CHANNELS + MAX_MIXER_TRACKS * MAX_EFFECT_SLOTS;
+/// Wet share of a new effect slot.
+pub const DEFAULT_EFFECT_MIX: f32 = 1.0;
 /// Most sampler voices sounding at once.
 pub const MAX_VOICES: usize = 128;
 /// Slowest tempo (FL range).
@@ -36,7 +43,7 @@ pub const DEFAULT_MIXER_VOLUME: f32 = 1.0;
 /// MIDI key at which a sample plays at its own pitch.
 pub const DEFAULT_ROOT_KEY: u8 = 60;
 /// Version written into project files.
-pub const PROJECT_FORMAT_VERSION: u32 = 1;
+pub const PROJECT_FORMAT_VERSION: u32 = 2;
 /// Playlist tracks in a new project.
 pub const DEFAULT_PLAYLIST_TRACKS: usize = 16;
 
@@ -156,6 +163,18 @@ pub mod labels {
     pub const ADD_SAMPLE: &str = "Add sample";
     /// Remove a sample from the project.
     pub const REMOVE_SAMPLE: &str = "Remove sample";
+    /// Add an effect to a mixer track.
+    pub const ADD_EFFECT: &str = "Add effect";
+    /// Remove an effect from a mixer track.
+    pub const REMOVE_EFFECT: &str = "Remove effect";
+    /// Reorder an effect.
+    pub const MOVE_EFFECT: &str = "Move effect";
+    /// Change an effect slot setting.
+    pub const SET_EFFECT: &str = "Change effect";
+    /// Change a plugin parameter.
+    pub const SET_PROCESSOR_PARAM: &str = "Change parameter";
+    /// Replace a plugin or its state.
+    pub const SET_PROCESSOR: &str = "Change plugin";
     /// Move or resize a panel.
     pub const SET_PANEL_LAYOUT: &str = "Change panel layout";
 }

@@ -1,8 +1,9 @@
 //! Error types of the core crate.
 
 use crate::ids::{
-    ChannelId, ClipId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, SampleId,
+    ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, SampleId,
 };
+use crate::project::ProcessorKey;
 
 /// Why an edit could not be applied. The project is unchanged when one is returned.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -25,6 +26,12 @@ pub enum EditError {
     /// The project holds no sample with this id.
     #[error("sample {0:?} not found")]
     SampleNotFound(SampleId),
+    /// No effect slot has this id.
+    #[error("effect slot {0:?} not found")]
+    EffectNotFound(EffectSlotId),
+    /// The channel or slot has no processor, for example a sampler channel.
+    #[error("{0:?} has no processor")]
+    NoProcessor(ProcessorKey),
     /// Adding would create a second item with this id.
     #[error("id {0} is already in use")]
     DuplicateId(u64),

@@ -1,6 +1,7 @@
 //! Applies edits and builds their inverses.
 
 mod channels;
+mod effects;
 mod notes;
 mod patterns;
 mod playlist;
@@ -45,6 +46,16 @@ pub fn apply(project: &mut Project, edit: Edit) -> Result<Edit, EditError> {
         Edit::RemoveClips { ids } => playlist::remove_clips(project, ids),
         Edit::ReplaceClips { clips } => playlist::replace_clips(project, clips),
         Edit::SetMixerTrack { index, field } => settings::set_mixer_track(project, index, field),
+        Edit::AddEffect { track, slot, index } => effects::add(project, track, slot, index),
+        Edit::RemoveEffect { id } => effects::remove(project, id),
+        Edit::MoveEffect { id, to } => effects::reorder(project, id, to),
+        Edit::SetEffect { id, field } => effects::set(project, id, field),
+        Edit::SetProcessorParam {
+            target,
+            param,
+            value,
+        } => effects::set_param(project, target, param, value),
+        Edit::SetProcessor { target, config } => effects::set_processor(project, target, config),
         Edit::SetTempo { tempo } => Ok(settings::set_tempo(project, tempo)),
         Edit::SetTimeSignature { signature } => {
             Ok(settings::set_time_signature(project, signature))
