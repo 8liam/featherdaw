@@ -91,6 +91,12 @@ impl Buses {
     }
 }
 
+/// Parameter queues for a plugin with `params` parameters: one each, so a
+/// restore that sets every parameter in the first block loses none.
+fn queue_count(params: usize) -> usize {
+    params.max(PARAM_QUEUES)
+}
+
 /// Which keys are held, to release them on `AllNotesOff`.
 struct HeldNotes([[bool; MIDI_KEYS]; MIDI_CHANNELS]);
 
@@ -124,12 +130,13 @@ impl Vst3Processor {
         latency: u32,
         setup: ProcessSetup,
     ) -> Self {
-        pending.reserve(PARAM_QUEUES);
+        let queues = queue_count(steps.len());
+        pending.reserve(queues);
         Self {
             plugin,
             buses,
             events: events.then(|| EventList::new(EVENT_CAPACITY)),
-            changes: ParameterChanges::new(PARAM_QUEUES, QUEUE_POINTS),
+            changes: ParameterChanges::new(queues, QUEUE_POINTS),
             steps,
             edits,
             pending,
@@ -336,5 +343,25 @@ impl Processor for Vst3Processor {
 
     fn realtime_safe(&self) -> bool {
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vst3::Steinberg::Vst::IParameterChangesTrait;
+
+    use super::*;
+
+    #[test]
+    fn every_parameter_of_a_large_plugin_fits_in_one_block() {
+        let params = PARAM_QUEUES * 3;
+        let changes = ParameterChanges::new(queue_count(params), QUEUE_POINTS);
+        for id in 0..params {
+            changes.add(u32::try_from(id).unwrap(), 0, 0.5);
+        }
+        // SAFETY: a plain query on a host object.
+        let count = unsafe { changes.getParameterCount() };
+        assert_eq!(usize::try_from(count).unwrap(), params);
+        assert_eq!(queue_count(1), PARAM_QUEUES);
     }
 }

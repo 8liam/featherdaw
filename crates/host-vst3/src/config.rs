@@ -23,7 +23,8 @@ pub(crate) const EDITOR_VIEW: &std::ffi::CStr = c"editor";
 pub(crate) const PLATFORM_NSVIEW: &std::ffi::CStr = c"NSView";
 /// Magic at the start of a saved state blob.
 pub(crate) const BLOB_MAGIC: &[u8; 4] = b"OSV3";
-/// Parameter queues available per block.
+/// Parameter queues available per block, at least; a plugin with more
+/// parameters gets one queue per parameter.
 pub(crate) const PARAM_QUEUES: usize = 128;
 /// Points each parameter queue holds per block.
 pub(crate) const QUEUE_POINTS: usize = 64;
