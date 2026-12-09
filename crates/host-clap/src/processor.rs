@@ -21,7 +21,7 @@ use crate::config::{
     EVENT_CAPACITY, MIDI_ALL_NOTES_OFF, MIDI_CONTROL_CHANGE, MIDI_DATA_MAX, MIDI_NOTE_OFF,
     MIDI_NOTE_ON, NOTE_PORT, TIME_SIGNATURE_DENOMINATOR,
 };
-use crate::host::ClapHost;
+use crate::host::{AudioScope, ClapHost};
 use crate::shared::Teardown;
 
 /// How notes reach the plugin.
@@ -251,12 +251,14 @@ impl Processor for ClapProcessor {
     }
 
     fn reset(&mut self) {
+        let _audio = AudioScope::enter();
         if let Some(PluginAudioProcessor::Started(audio)) = self.audio.as_mut() {
             audio.reset();
         }
     }
 
     fn process(&mut self, block: &mut ProcessBlock<'_>) {
+        let _audio = AudioScope::enter();
         let frames = block.frames.min(self.layout.setup.max_block_frames);
         self.queue_events(block.events);
         let transport = transport_event(&block.transport);

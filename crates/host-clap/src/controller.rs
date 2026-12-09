@@ -391,6 +391,13 @@ impl Controller for ClapController {
             if instance.access_shared_handler(Shared::take_callback) {
                 instance.call_on_main_thread_callback();
             }
+            let dropped = instance.access_shared_handler(Shared::take_dropped_logs);
+            if dropped > 0 {
+                tracing::debug!(
+                    dropped,
+                    "CLAP plugin log messages from the audio thread dropped"
+                );
+            }
             if instance.access_shared_handler(Shared::take_restart) {
                 tracing::info!("a CLAP plugin asked for a restart, which is not supported yet");
             }

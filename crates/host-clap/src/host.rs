@@ -18,6 +18,35 @@ use clack_extensions::state::{HostState, HostStateImpl};
 use clack_extensions::timer::{HostTimer, HostTimerImpl, TimerId};
 use clack_host::prelude::*;
 
+thread_local! {
+    /// Set while this thread runs a plugin's audio callbacks.
+    static IN_AUDIO_CALLBACK: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Marks the current thread as running audio callbacks until dropped.
+/// Plugin callbacks that could block, such as logging, check it.
+pub(crate) struct AudioScope {
+    previous: bool,
+}
+
+impl AudioScope {
+    pub(crate) fn enter() -> Self {
+        Self {
+            previous: IN_AUDIO_CALLBACK.replace(true),
+        }
+    }
+}
+
+impl Drop for AudioScope {
+    fn drop(&mut self) {
+        IN_AUDIO_CALLBACK.set(self.previous);
+    }
+}
+
+fn in_audio_callback() -> bool {
+    IN_AUDIO_CALLBACK.get()
+}
+
 /// Type-level bundle of this host's handlers.
 pub(crate) struct ClapHost;
 
@@ -48,6 +77,8 @@ pub(crate) struct Shared {
     /// Packed `GuiSize` of the last resize request; 0 when none.
     resize: AtomicU64,
     gui_closed: AtomicBool,
+    /// Log messages dropped because they came from the audio thread.
+    dropped_logs: AtomicU64,
 }
 
 impl Shared {
@@ -66,6 +97,11 @@ impl Shared {
     /// Whether a floating GUI window was closed by the user.
     pub(crate) fn take_gui_closed(&self) -> bool {
         self.gui_closed.swap(false, Ordering::AcqRel)
+    }
+
+    /// Log messages dropped on the audio thread since the last call.
+    pub(crate) fn take_dropped_logs(&self) -> u64 {
+        self.dropped_logs.swap(0, Ordering::AcqRel)
     }
 
     /// Whether the plugin asked to be restarted, clearing the request.
@@ -88,6 +124,11 @@ impl<'a> SharedHandler<'a> for Shared {
 
 impl HostLogImpl for Shared {
     fn log(&self, severity: LogSeverity, message: &str) {
+        // The log writer may lock or allocate; the audio thread must not.
+        if in_audio_callback() {
+            self.dropped_logs.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
         tracing::debug!(%severity, "clap plugin: {message}");
     }
 }
@@ -203,4 +244,27 @@ impl HostNotePortsImpl for MainThread<'_> {
 
 impl HostStateImpl for MainThread<'_> {
     fn mark_dirty(&self) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logs_from_audio_callbacks_are_counted_not_written() {
+        let shared = Shared::default();
+        shared.log(LogSeverity::Info, "from the UI thread");
+        assert_eq!(shared.take_dropped_logs(), 0);
+        {
+            let _audio = AudioScope::enter();
+            shared.log(LogSeverity::Info, "from process");
+            {
+                let _nested = AudioScope::enter();
+            }
+            shared.log(LogSeverity::Warning, "still in process");
+        }
+        shared.log(LogSeverity::Info, "after process");
+        assert_eq!(shared.take_dropped_logs(), 2);
+        assert_eq!(shared.take_dropped_logs(), 0);
+    }
 }
