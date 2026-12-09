@@ -466,17 +466,17 @@ pub fn build(registry: &Registry) -> Project {
 
     // Patterns.
     let drums = b.pattern("Drums", 0xc9604a, 2);
-    let kicks = [0, 6, 10, 16, 22, 26, 30].map(|step| (step, DRUM_KEY, 2, 0.95));
+    let kicks = [0, 6, 10, 16, 22, 26, 30].map(|step| (step, DRUM_KEY, 1, 0.95));
     b.notes(drums, kick, &kicks);
     b.notes(
         drums,
         snare,
-        &[(8, DRUM_KEY, 2, 0.9), (24, DRUM_KEY, 2, 0.9)],
+        &[(8, DRUM_KEY, 1, 0.9), (24, DRUM_KEY, 1, 0.9)],
     );
     b.notes(
         drums,
         clap,
-        &[(8, DRUM_KEY, 2, 0.8), (24, DRUM_KEY, 2, 0.8)],
+        &[(8, DRUM_KEY, 1, 0.8), (24, DRUM_KEY, 1, 0.8)],
     );
 
     let hats = b.pattern("Hats", 0xd1a24a, 2);
@@ -485,16 +485,15 @@ pub fn build(registry: &Registry) -> Project {
         .map(|step| (step, DRUM_KEY, 1, if step % 4 == 0 { 0.8 } else { 0.55 }))
         .chain([12, 13, 28, 29, 31].map(|step| (step, DRUM_KEY, 1, 0.45)))
         .collect();
-    b.notes(hats, hat, &closed);
-    b.notes(
-        hats,
-        open_hat,
-        &[(14, DRUM_KEY, 2, 0.7), (30, DRUM_KEY, 2, 0.7)],
-    );
+    let open = [(14, DRUM_KEY, 1, 0.7), (30, DRUM_KEY, 1, 0.7)];
     let shake: Vec<_> = (0..32)
         .map(|step| (step, DRUM_KEY, 1, if step % 4 == 2 { 0.7 } else { 0.35 }))
         .collect();
+    b.notes(hats, hat, &closed);
+    b.notes(hats, open_hat, &open);
     b.notes(hats, shaker, &shake);
+    b.notes(drums, hat, &closed);
+    b.notes(drums, open_hat, &open);
 
     let bass = b.pattern("808", 0x7a5ad0, 8);
     let mut bass_notes = Vec::new();
@@ -546,14 +545,14 @@ pub fn build(registry: &Registry) -> Project {
         }
     }
     b.notes(roll, snare, &roll_notes);
-    let build_kicks = [0, 16, 32, 40, 48, 52, 56, 60].map(|step| (step, DRUM_KEY, 2, 0.8));
+    let build_kicks = [0, 16, 32, 40, 48, 52, 56, 60].map(|step| (step, DRUM_KEY, 1, 0.8));
     b.notes(roll, kick, &build_kicks);
 
     let riser_hit = b.pattern("Riser", 0x9a9a9a, 4);
-    b.notes(riser_hit, riser, &[(10, DRUM_KEY, 8, 0.9)]);
+    b.notes(riser_hit, riser, &[(10, DRUM_KEY, 1, 0.9)]);
     let drop_hit = b.pattern("Impact", 0x9a9a9a, 1);
-    b.notes(drop_hit, impact, &[(0, DRUM_KEY, 8, 0.9)]);
-    b.notes(drop_hit, crash, &[(0, DRUM_KEY, 8, 0.7)]);
+    b.notes(drop_hit, impact, &[(0, DRUM_KEY, 1, 0.9)]);
+    b.notes(drop_hit, crash, &[(0, DRUM_KEY, 1, 0.7)]);
 
     // Playlist.
     let t_drums = b.track(0, "Drums", 0xc9604a);
@@ -574,8 +573,6 @@ pub fn build(registry: &Registry) -> Project {
     b.place(t_pluck, arp, DROP_B_START, SONG_BARS);
     b.place(t_pluck, arp, BREAK_START, DROP_B_START);
     b.place(t_hats, hats, 4, DROP_A_START);
-    b.place(t_hats, hats, DROP_A_START, BREAK_START);
-    b.place(t_hats, hats, DROP_B_START, OUTRO_START);
     b.place(t_hats, hats, OUTRO_START, OUTRO_START + 4);
     b.place(t_drums, roll, BUILD_START, DROP_A_START);
     b.place(t_drums, drums, DROP_A_START, BREAK_START);
