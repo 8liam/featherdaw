@@ -7403,6 +7403,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-host-au"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "studio-host-common",
+ "studio-plugin",
+ "tracing",
+]
+
+[[package]]
 name = "studio-host-clap"
 version = "0.1.0-alpha.1"
 dependencies = [
