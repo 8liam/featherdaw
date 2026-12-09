@@ -222,7 +222,7 @@ impl ChannelRack {
                 if let ChannelKind::Sampler { sample, .. } = channel.kind {
                     channel.kind = ChannelKind::Sampler {
                         sample,
-                        root_key: root_key(channel.kind),
+                        root_key: root_key(&channel.kind),
                     };
                 }
                 edits.push(Edit::AddChannel {
