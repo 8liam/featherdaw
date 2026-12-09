@@ -26,7 +26,7 @@ pub(crate) fn save_from(key: ProcessorKey, path: &Path, cx: &mut App) -> Result<
         engine
             .processors_mut()
             .controller_mut(key)
-            .map(|controller| controller.save_blob())
+            .and_then(|controller| controller.save_blob())
     }) {
         config.state.blob = blob;
     }

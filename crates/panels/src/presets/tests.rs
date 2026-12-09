@@ -158,7 +158,7 @@ fn load_sample_keeps_the_settings_and_undoes(cx: &mut TestAppContext) {
             engine
                 .processors_mut()
                 .controller_mut(key)
-                .map(|controller| controller.save_blob())
+                .and_then(|controller| controller.save_blob())
         })
     });
     assert_eq!(saved, Some(loaded.state.blob.clone()));

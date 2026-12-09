@@ -506,8 +506,8 @@ fn export_writes_a_wav_with_the_current_plugin_blob(cx: &mut TestAppContext) {
             &[]
         }
 
-        fn save_blob(&mut self) -> StateBlob {
-            StateBlob(vec![self.0.load(Ordering::Relaxed)])
+        fn save_blob(&mut self) -> Option<StateBlob> {
+            Some(StateBlob(vec![self.0.load(Ordering::Relaxed)]))
         }
     }
 
