@@ -42,7 +42,7 @@ Events are `NoteOn` and `NoteOff` (key, velocity, MIDI channel, optional note id
 
 A `ParamDescriptor` has a numeric `ParamId`, a name, `min`, `max`, `default` and a kind: `Continuous { unit, curve }`, `Stepped`, `Choice { labels }` or `Toggle`. Values are plain `f64` in the parameter's own units, as in CLAP. `to_normalized` and `from_normalized` map to a 0 to 1 knob position (logarithmic curves included), `clamp` rounds discrete kinds and `format` writes the display text.
 
-A project stores each processor as a `ProcessorConfig`: the processor id plus `ProcessorState`, which holds the parameter values that differ from the defaults (sorted by id) and an opaque `StateBlob` (base64 in JSON). On load the factory restores the blob first, then the host applies the saved values with `set_param`. Before a save, `ProcessorHost::capture_blobs` asks each controller for `save_blob`.
+A project stores each processor as a `ProcessorConfig`: the processor id plus `ProcessorState`, which holds the parameter values that were set (sorted by id; unset ones use the default) and an opaque `StateBlob` (base64 in JSON). On load the factory restores the blob first, then applies the saved values with `set_param`. Before a save, `ProcessorHost::capture_blobs` asks each controller for `save_blob`.
 
 A processor whose id is not registered keeps its config untouched through load and save. Its instrument channel is silent, its effect slot is skipped, and the editor shows the error.
 
