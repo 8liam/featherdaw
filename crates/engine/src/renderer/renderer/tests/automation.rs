@@ -99,10 +99,12 @@ fn values_hold_after_a_clip_and_unchanged_values_are_not_resent() {
     };
     // The clip covers ticks 0 to 4; the song runs on for a bar.
     song.automation = vec![lane(target, scale, 0, 4, hold)];
-    let mut rig = Rig::new(song);
+    let mut rig = Rig::new(song.clone());
     install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
     play_song(&mut rig);
     rig.left(RATE as usize / 4);
+    rig.send(EngineCommand::SwapSong(Box::new(song)));
+    rig.left(512);
     let sent = params(&log);
     assert_eq!(sent.len(), 2, "{sent:?}");
     assert_eq!(sent[0], (0, 0.25));
@@ -148,4 +150,71 @@ fn pattern_mode_ignores_automation() {
     rig.send(EngineCommand::Play);
     rig.left(1_024);
     assert!(params(&log).is_empty());
+}
+
+#[test]
+fn gain_steps_begin_at_their_frame_for_mixer_and_instrument() {
+    for target in [
+        RenderAutomationTarget::MixerVolume(1),
+        RenderAutomationTarget::ChannelVolume(0),
+    ] {
+        let log = Log::default();
+        let mut song = instrument_song(vec![note(0, BAR, 0)]);
+        song.automation = vec![lane(
+            target,
+            AutomationScale::Linear { min: 0.0, max: 1.0 },
+            0,
+            BAR,
+            vec![
+                point(0, 1.0, CurveShape::Hold),
+                point(1, 0.0, CurveShape::Hold),
+            ],
+        )];
+        let mut rig = Rig::new(song);
+        install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+        play_song(&mut rig);
+        let out = rig.left(1_024);
+        let loud = out[0];
+        assert!(loud > 0.0);
+        assert!(out[..TICK].iter().all(|sample| *sample == loud));
+        assert!(out[TICK + 1] < loud);
+        assert_eq!(out[1_023], 0.0);
+    }
+}
+
+#[test]
+fn seeking_before_a_lane_and_switching_to_pattern_restore_static_gain() {
+    for target in [
+        RenderAutomationTarget::MixerVolume(1),
+        RenderAutomationTarget::ChannelVolume(0),
+    ] {
+        let log = Log::default();
+        let mut song = instrument_song(vec![note(0, BAR, 0)]);
+        song.automation = vec![lane(
+            target,
+            AutomationScale::Linear { min: 0.0, max: 1.0 },
+            8,
+            10,
+            vec![point(0, 0.0, CurveShape::Hold)],
+        )];
+        let mut rig = Rig::new(song);
+        install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+        rig.send(EngineCommand::NoteOn {
+            channel: 0,
+            key: 64,
+            velocity: 1.0,
+        });
+        play_song(&mut rig);
+        assert_eq!(rig.left(3_000)[2_999], 0.0);
+
+        rig.send(EngineCommand::SetPosition(Tick::ZERO));
+        assert!(rig.left(512)[511] > 0.0);
+
+        // The clip has ended, but its last value still holds at this location.
+        rig.send(EngineCommand::SetPosition(Tick(20)));
+        assert_eq!(rig.left(512)[511], 0.0);
+
+        rig.send(EngineCommand::SetPlayMode(PlayMode::Pattern));
+        assert!(rig.left(512)[511] > 0.0);
+    }
 }

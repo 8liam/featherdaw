@@ -1,14 +1,17 @@
 //! The processor slots and the events queued for them.
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
 use studio_core::{Garbage, MAX_PROCESSORS, ProcessorBox};
-use studio_plugin::config::CHANNELS;
+use studio_plugin::config::{CHANNELS, MAX_EVENTS_PER_BLOCK};
 use studio_plugin::{Event, EventKind, EventList, ParamId, TransportInfo};
 
 use crate::config::{MAX_HELD_NOTES, MAX_PENDING_EVENTS};
 use crate::mixer::smoothing::{Smoothed, ramp_frames};
 use crate::renderer::renderer::trash::Trash;
 
-use super::notes::HeldNote;
+use super::notes::{FIRST_SCHEDULED_ID, HeldNote};
 
 /// An installed processor.
 pub(crate) struct Installed {
@@ -17,15 +20,35 @@ pub(crate) struct Installed {
     pub(crate) realtime_safe: bool,
 }
 
+pub(super) struct SlotEvents {
+    pub(super) live: [bool; 256],
+    pub(super) queued: usize,
+    reserved: usize,
+}
+
+impl Default for SlotEvents {
+    fn default() -> Self {
+        Self {
+            live: [false; 256],
+            queued: 0,
+            reserved: 0,
+        }
+    }
+}
+
 /// Every engine processor slot, the events waiting for them and the scratch
 /// buffers they process in. Allocated once.
 pub(crate) struct ProcessorRack {
     pub(crate) slots: Vec<Option<Installed>>,
     /// Events for the current block, tagged with their slot, in send order.
     pub(crate) pending: Vec<(u32, Event)>,
+    pub(super) slot_events: Vec<SlotEvents>,
+    /// One queue entry reserved for the release of each admitted note.
+    reserved: usize,
     /// One processor's events, sorted, while it runs.
     pub(crate) events: EventList,
     pub(crate) held: Vec<HeldNote>,
+    pub(super) next_scheduled_id: u32,
     /// Channel volume and pan of each instrument slot.
     pub(crate) gains: Vec<[Smoothed; CHANNELS]>,
     pub(crate) inputs: [Vec<f32>; CHANNELS],
@@ -36,6 +59,7 @@ pub(crate) struct ProcessorRack {
     pub(crate) ramp: u32,
     /// Events dropped because a queue was full.
     pub(crate) dropped: u64,
+    pub(crate) non_finite_output: Arc<AtomicBool>,
 }
 
 impl ProcessorRack {
@@ -46,8 +70,11 @@ impl ProcessorRack {
                 .take(MAX_PROCESSORS)
                 .collect(),
             pending: Vec::with_capacity(MAX_PENDING_EVENTS),
+            slot_events: (0..MAX_PROCESSORS).map(|_| SlotEvents::default()).collect(),
+            reserved: 0,
             events: EventList::new(),
             held: Vec::with_capacity(MAX_HELD_NOTES),
+            next_scheduled_id: FIRST_SCHEDULED_ID,
             gains: vec![[Smoothed::default(); CHANNELS]; MAX_PROCESSORS],
             inputs: [buffer(), buffer()],
             outputs: [buffer(), buffer()],
@@ -55,6 +82,7 @@ impl ProcessorRack {
             transport: TransportInfo::default(),
             ramp: ramp_frames(sample_rate),
             dropped: 0,
+            non_finite_output: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -86,18 +114,49 @@ impl ProcessorRack {
 
     /// Drops what was queued for a slot's previous processor.
     fn forget(&mut self, slot: u32) {
-        self.pending.retain(|(target, _)| *target != slot);
-        self.held.retain(|note| note.slot != slot);
+        if let Some(events) = self.slot_events.get_mut(slot as usize) {
+            self.reserved -= events.reserved;
+            *events = SlotEvents::default();
+            self.pending.retain(|(target, _)| *target != slot);
+            self.held.retain(|note| note.slot != slot);
+        }
     }
 
-    /// Queues an event for the current block. Dropped when the queue is full.
+    /// Queues an event without using room already promised to note releases.
     pub(crate) fn queue(&mut self, slot: u32, offset: usize, kind: EventKind) {
-        if self.pending.len() == self.pending.capacity() {
+        self.try_queue(slot, offset, kind, false);
+    }
+
+    pub(super) fn try_queue(
+        &mut self,
+        slot: u32,
+        offset: usize,
+        kind: EventKind,
+        reserve_release: bool,
+    ) -> bool {
+        let Some(events) = self.slot_events.get_mut(slot as usize) else {
+            return false;
+        };
+        let reserve = usize::from(reserve_release);
+        let needed = 1 + reserve;
+        if events.queued + events.reserved + needed > MAX_EVENTS_PER_BLOCK
+            || self.pending.len() + self.reserved + needed > MAX_PENDING_EVENTS
+        {
             self.dropped = self.dropped.saturating_add(1);
-            return;
+            return false;
         }
+        events.reserved += reserve;
+        self.reserved += reserve;
+        events.queued += 1;
         let offset = u32::try_from(offset).unwrap_or(u32::MAX);
         self.pending.push((slot, Event { offset, kind }));
+        true
+    }
+
+    pub(super) fn queue_release(&mut self, slot: u32, offset: usize, kind: EventKind) {
+        self.slot_events[slot as usize].reserved -= 1;
+        self.reserved -= 1;
+        self.queue(slot, offset, kind);
     }
 
     /// Queues a parameter change at the start of the next block.
@@ -109,6 +168,11 @@ impl ProcessorRack {
     pub(crate) fn panic(&mut self) {
         self.held.clear();
         for slot in 0..self.slots.len() {
+            let events = &mut self.slot_events[slot];
+            let reserved = events.reserved;
+            events.live.fill(false);
+            events.reserved = 0;
+            self.reserved -= reserved;
             if self.slots[slot].is_some() {
                 self.queue(slot as u32, 0, EventKind::AllNotesOff);
             }

@@ -7,10 +7,11 @@ use super::params::params;
 use super::voice::{EnvelopeTimes, FilterCoefficients, Voice, WAVES, Wave};
 use crate::builtin::dsp::{SmoothedParam, control_block};
 use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::instrument::matches_note;
 use crate::builtin::segments::{self, Segmented};
 use crate::config::CHANNELS;
 use crate::param::ParamId;
-use crate::processor::{EventKind, ProcessBlock, ProcessSetup, Processor};
+use crate::processor::{EventKind, NoteEvent, ProcessBlock, ProcessSetup, Processor};
 use crate::registry::{ProcessorInfo, ProcessorKind};
 use crate::state::ProcessorId;
 
@@ -95,7 +96,7 @@ impl Synth {
         self.filter = FilterCoefficients::new(cutoff, damping, self.sample_rate);
     }
 
-    fn note_on(&mut self, key: u8, velocity: f32) {
+    fn note_on(&mut self, note: NoteEvent) {
         self.started += 1;
         let free = self.voices.iter().position(Voice::is_idle);
         let slot = free.unwrap_or_else(|| {
@@ -109,18 +110,18 @@ impl Synth {
             }
             oldest
         });
-        self.voices[slot].start(key, velocity, self.started, self.sample_rate);
+        self.voices[slot].start(note, self.started, self.sample_rate);
     }
 }
 
 impl Segmented for Synth {
     fn event(&mut self, kind: &EventKind) {
         match *kind {
-            EventKind::NoteOn(note) => self.note_on(note.key, note.velocity),
+            EventKind::NoteOn(note) => self.note_on(note),
             EventKind::NoteOff(note) => {
                 let times = self.times;
                 for voice in &mut self.voices {
-                    if voice.key == note.key {
+                    if voice.note.is_some_and(|start| matches_note(start, note)) {
                         voice.release(&times);
                     }
                 }

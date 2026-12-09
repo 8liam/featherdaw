@@ -8,17 +8,21 @@ use super::rack::ProcessorRack;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct HeldNote {
     pub(crate) slot: u32,
-    pub(crate) key: u8,
+    pub(crate) note: NoteEvent,
     /// Frames from the current segment start until the note off.
     pub(crate) remaining: u64,
 }
 
-fn note(key: u8, velocity: f32) -> NoteEvent {
+// Live ids are MIDI keys, scoped to an instrument slot. Scheduled ids use
+// a separate range and are kept within the signed range used by native hosts.
+pub(super) const FIRST_SCHEDULED_ID: u32 = 256;
+
+fn note(key: u8, velocity: f32, id: u32) -> NoteEvent {
     NoteEvent {
         key,
         velocity,
         channel: 0,
-        note_id: None,
+        note_id: Some(id),
     }
 }
 
@@ -33,30 +37,60 @@ impl ProcessorRack {
         velocity: f32,
         length: Option<u64>,
     ) {
+        let Some(events) = self.slot_events.get(slot as usize) else {
+            return;
+        };
+        let live = usize::from(key);
         if let Some(remaining) = length {
             if self.held.len() == self.held.capacity() {
                 self.dropped = self.dropped.saturating_add(1);
                 return;
             }
-            self.held.push(HeldNote {
-                slot,
-                key,
-                remaining,
-            });
+            let id = self.next_scheduled_id;
+            let note = note(key, velocity, id);
+            if self.try_queue(slot, offset, EventKind::NoteOn(note), true) {
+                self.held.push(HeldNote {
+                    slot,
+                    note,
+                    remaining,
+                });
+                self.next_scheduled_id = if id == i32::MAX as u32 {
+                    FIRST_SCHEDULED_ID
+                } else {
+                    id + 1
+                };
+            }
+        } else {
+            let reserve = !events.live[live];
+            let note = note(key, velocity, u32::from(key));
+            if self.try_queue(slot, offset, EventKind::NoteOn(note), reserve) {
+                self.slot_events[slot as usize].live[live] = true;
+            }
         }
-        self.queue(slot, offset, EventKind::NoteOn(note(key, velocity)));
     }
 
     /// Ends a live note now.
     pub(crate) fn note_off(&mut self, slot: u32, key: u8) {
-        self.queue(slot, 0, EventKind::NoteOff(note(key, 0.0)));
+        if let Some(events) = self.slot_events.get_mut(slot as usize)
+            && std::mem::take(&mut events.live[usize::from(key)])
+        {
+            self.queue_release(slot, 0, EventKind::NoteOff(note(key, 0.0, u32::from(key))));
+        }
     }
 
     /// Ends every scheduled note now, for stop and seek.
     pub(crate) fn release_held(&mut self) {
         while let Some(held) = self.held.pop() {
-            self.queue(held.slot, 0, EventKind::NoteOff(note(held.key, 0.0)));
+            self.release_scheduled(held, 0);
         }
+    }
+
+    fn release_scheduled(&mut self, held: HeldNote, offset: usize) {
+        let released = NoteEvent {
+            velocity: 0.0,
+            ..held.note
+        };
+        self.queue_release(held.slot, offset, EventKind::NoteOff(released));
     }
 
     /// Note offs due exactly at the segment start, sent before its note ons.
@@ -86,7 +120,7 @@ impl ProcessorRack {
             if due {
                 self.held.swap_remove(index);
                 let at = offset + held.remaining as usize;
-                self.queue(held.slot, at, EventKind::NoteOff(note(held.key, 0.0)));
+                self.release_scheduled(held, at);
             } else {
                 index += 1;
             }

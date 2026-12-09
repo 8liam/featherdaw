@@ -1,5 +1,7 @@
 //! Running instruments and effects for one block.
 
+use std::sync::atomic::Ordering;
+
 use studio_core::{RenderChannel, StereoPeak};
 use studio_plugin::config::CHANNELS;
 use studio_plugin::{EventKind, ProcessBlock};
@@ -50,11 +52,12 @@ impl ProcessorRack {
         };
         self.events.clear();
         for (target, event) in &self.pending {
-            if *target == slot && !self.events.push(*event) {
-                self.dropped = self.dropped.saturating_add(1);
+            if *target == slot {
+                self.events.push(*event);
             }
         }
         self.pending.retain(|(target, _)| *target != slot);
+        self.slot_events[slot as usize].queued = 0;
         let [in_left, in_right] = &self.inputs;
         let inputs = if effect {
             [&in_left[..frames], &in_right[..frames]]
@@ -71,6 +74,18 @@ impl ProcessorRack {
         };
         let processor = &mut installed.processor.0;
         guarded(installed.realtime_safe, || processor.process(&mut block));
+        let mut invalid = false;
+        for output in block.outputs {
+            for sample in output {
+                if !sample.is_finite() {
+                    *sample = 0.0;
+                    invalid = true;
+                }
+            }
+        }
+        if invalid {
+            self.non_finite_output.store(true, Ordering::Relaxed);
+        }
         true
     }
 
@@ -107,7 +122,7 @@ impl ProcessorRack {
             *left = frame[0];
             *right = frame[1];
         }
-        if !self.run(slot, frames, true) {
+        if !self.run(slot, frames, true) || mix == 0.0 {
             return;
         }
         let dry = 1.0 - mix;
@@ -123,6 +138,7 @@ impl ProcessorRack {
     /// applied directly, and every other leftover event is dropped.
     pub(crate) fn finish_block(&mut self) {
         for (slot, event) in &self.pending {
+            self.slot_events[*slot as usize].queued = 0;
             let EventKind::Param { id, value } = event.kind else {
                 continue;
             };

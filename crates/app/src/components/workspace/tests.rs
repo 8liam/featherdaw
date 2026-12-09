@@ -489,17 +489,90 @@ fn save_and_open_restore_panels_and_unsaved_changes_ask_first(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn export_writes_a_wav_of_the_song(cx: &mut TestAppContext) {
-    use studio_core::{Clip, ClipSource, Edit, Tick};
+fn export_writes_a_wav_with_the_current_plugin_blob(cx: &mut TestAppContext) {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU8, Ordering};
+    use studio_core::{Clip, ClipSource, Edit, EffectSlot, MixerTrackIndex, Tick};
     use studio_engine::BitDepth;
+    use studio_plugin::{
+        Controller, ParamDescriptor, ParamId, PluginError, ProcessBlock, ProcessSetup, Processor,
+        ProcessorConfig, ProcessorFactory, ProcessorId, ProcessorInfo, ProcessorInstance,
+        ProcessorKind, ProcessorState, Registry, StateBlob,
+    };
+
+    struct Preset(Arc<AtomicU8>);
+    impl Controller for Preset {
+        fn params(&self) -> &[ParamDescriptor] {
+            &[]
+        }
+
+        fn save_blob(&mut self) -> StateBlob {
+            StateBlob(vec![self.0.load(Ordering::Relaxed)])
+        }
+    }
+
+    struct Effect(u8);
+    impl Processor for Effect {
+        fn prepare(&mut self, _: &ProcessSetup) {}
+        fn reset(&mut self) {}
+        fn set_param(&mut self, _: ParamId, _: f64) {}
+
+        fn process(&mut self, block: &mut ProcessBlock<'_>) {
+            for output in &mut block.outputs {
+                output.fill(f32::from(self.0) / 4.0);
+            }
+        }
+    }
+
+    struct Factory(ProcessorInfo, Arc<AtomicU8>);
+    impl ProcessorFactory for Factory {
+        fn info(&self) -> &ProcessorInfo {
+            &self.0
+        }
+
+        fn create(&self, state: &ProcessorState) -> Result<ProcessorInstance, PluginError> {
+            Ok(ProcessorInstance {
+                processor: Box::new(Effect(state.blob.0.first().copied().unwrap_or(0))),
+                controller: Box::new(Preset(self.1.clone())),
+            })
+        }
+    }
+
+    let id = ProcessorId::new("test.preset");
+    let preset = Arc::new(AtomicU8::new(0));
+    let mut registry = Registry::new();
+    registry
+        .register(Arc::new(Factory(
+            ProcessorInfo {
+                id: id.clone(),
+                name: "Preset".into(),
+                vendor: "Test".into(),
+                kind: ProcessorKind::Effect,
+            },
+            preset.clone(),
+        )))
+        .unwrap();
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("song.wav");
     let mut app = launch(cx);
     app.cx.executor().allow_parking();
     app.cx.update(|_, cx| {
+        let engine = AppState::global(cx).engine.clone();
         let project = AppState::global(cx).project.clone();
+        engine.update(cx, |engine, cx| engine.set_registry(Arc::new(registry), cx));
         project.update(cx, |store, cx| {
+            let slot = EffectSlot::new(store.allocate_effect_slot_id(), ProcessorConfig::new(id));
+            store
+                .apply(
+                    Edit::AddEffect {
+                        track: MixerTrackIndex(0),
+                        slot,
+                        index: 0,
+                    },
+                    cx,
+                )
+                .unwrap();
             let clip = Clip {
                 id: store.allocate_clip_id(),
                 track: store.project().playlist.tracks[0].id,
@@ -516,6 +589,8 @@ fn export_writes_a_wav_of_the_song(cx: &mut TestAppContext) {
                 .unwrap();
         });
     });
+    app.settle();
+    preset.store(2, Ordering::Relaxed);
     let workspace = app.workspace.clone();
     let target = path.clone();
     app.cx.update(|window, cx| {
@@ -524,9 +599,9 @@ fn export_writes_a_wav_of_the_song(cx: &mut TestAppContext) {
         });
     });
     app.settle();
-    let reader = hound::WavReader::open(&path).unwrap();
+    let mut reader = hound::WavReader::open(&path).unwrap();
     assert_eq!(reader.spec().channels, 2);
-    assert!(reader.duration() > 0);
+    assert!((16_380..=16_385).contains(&reader.samples::<i16>().next().unwrap().unwrap()));
 }
 
 #[gpui::test]

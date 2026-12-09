@@ -1,7 +1,7 @@
 //! The UI thread's end of the rings.
 
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use studio_core::{EngineCommand, EngineControl, EngineSendError, EngineState, Garbage};
 
@@ -11,6 +11,8 @@ pub struct EngineHandle {
     state: triple_buffer::Output<EngineState>,
     garbage: rtrb::Consumer<Garbage>,
     device_error: Arc<AtomicBool>,
+    non_finite_output: Arc<AtomicBool>,
+    non_finite_reported: bool,
 }
 
 impl EngineHandle {
@@ -18,12 +20,15 @@ impl EngineHandle {
         commands: rtrb::Producer<EngineCommand>,
         state: triple_buffer::Output<EngineState>,
         garbage: rtrb::Consumer<Garbage>,
+        non_finite_output: Arc<AtomicBool>,
     ) -> Self {
         Self {
             commands,
             state,
             garbage,
             device_error: Arc::new(AtomicBool::new(false)),
+            non_finite_output,
+            non_finite_reported: false,
         }
     }
 
@@ -45,6 +50,10 @@ impl EngineControl for EngineHandle {
     }
 
     fn collect_garbage(&mut self) -> usize {
+        if !self.non_finite_reported && self.non_finite_output.load(Ordering::Relaxed) {
+            tracing::warn!("replaced non-finite processor output with silence");
+            self.non_finite_reported = true;
+        }
         std::iter::from_fn(|| self.garbage.pop().ok()).count()
     }
 }

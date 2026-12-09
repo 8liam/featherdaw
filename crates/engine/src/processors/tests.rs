@@ -1,4 +1,5 @@
-use studio_plugin::EventKind;
+use studio_plugin::config::MAX_EVENTS_PER_BLOCK;
+use studio_plugin::{EventKind, ParamId};
 
 use super::rack::ProcessorRack;
 
@@ -17,7 +18,7 @@ fn note_offs_land_inside_the_segment_where_they_fall() {
     rack.note_on(2, 10, 62, 1.0, Some(600));
     rack.advance_held(10, 200);
     assert_eq!(offs(&rack), [(1, 110)]);
-    rack.pending.clear();
+    rack.finish_block();
     // 400 frames left: not in the next 302 frames of this block.
     rack.advance_held(210, 302);
     assert!(offs(&rack).is_empty());
@@ -39,13 +40,24 @@ fn tempo_changes_stretch_held_notes_and_stop_releases_them() {
 }
 
 #[test]
-fn full_queues_drop_instead_of_growing() {
+fn saturation_reserves_note_offs_in_the_rack_and_each_processor() {
     let mut rack = ProcessorRack::new(48_000, 512);
-    let capacity = rack.pending.capacity();
-    for _ in 0..capacity + 10 {
-        rack.note_off(0, 60);
+    rack.note_on(0, 0, 60, 1.0, Some(10));
+    rack.note_on(0, 0, 62, 1.0, None);
+    for slot in 0..10 {
+        for _ in 0..MAX_EVENTS_PER_BLOCK {
+            rack.set_param(slot, ParamId(0), 0.5);
+        }
     }
-    assert_eq!(rack.pending.len(), capacity);
-    assert_eq!(rack.pending.capacity(), capacity);
-    assert_eq!(rack.dropped, 10);
+    assert!(rack.dropped > 0);
+    assert_eq!(rack.pending.len(), rack.pending.capacity() - 2);
+    rack.note_off(0, 62);
+    rack.advance_held(0, 512);
+    assert!(rack.held.is_empty());
+    assert_eq!(offs(&rack), [(0, 0), (0, 10)]);
+    assert_eq!(rack.pending.len(), rack.pending.capacity());
+    assert_eq!(
+        rack.pending.iter().filter(|(slot, _)| *slot == 0).count(),
+        MAX_EVENTS_PER_BLOCK
+    );
 }

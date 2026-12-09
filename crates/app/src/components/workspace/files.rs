@@ -330,6 +330,14 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let app = AppState::global(cx);
+        let store = app.project.clone();
+        let engine = app.engine.clone();
+        store.update(cx, |store, cx| {
+            engine.update(cx, |bridge, _| {
+                store.sync_processor_blobs(bridge.processors_mut());
+            });
+        });
+        let app = AppState::global(cx);
         let project = app.project.read(cx).project();
         let samples = app.samples.read(cx);
         let missing = project

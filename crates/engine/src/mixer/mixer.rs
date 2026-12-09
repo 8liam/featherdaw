@@ -68,6 +68,10 @@ impl Mixer {
         self.update_targets(snap);
     }
 
+    pub(crate) fn settings(&self, track: usize) -> Option<&RenderMixerTrack> {
+        self.strips.get(track).map(|strip| &strip.settings)
+    }
+
     /// Applies a live change.
     pub(crate) fn edit(&mut self, track: usize, change: impl FnOnce(&mut RenderMixerTrack)) {
         if track < self.count {
@@ -99,7 +103,12 @@ impl Mixer {
     }
 
     /// Runs every strip, effects first, and writes the master into `out`.
-    pub(crate) fn process(&mut self, out: &mut [f32], processors: &mut ProcessorRack) {
+    pub(crate) fn process(
+        &mut self,
+        out: &mut [f32],
+        offset: usize,
+        processors: &mut ProcessorRack,
+    ) {
         let frames = out.len() / OUTPUT_CHANNELS;
         let decay = decay_over(frames, self.sample_rate);
         let len = frames * OUTPUT_CHANNELS;
@@ -109,7 +118,7 @@ impl Mixer {
             let effects = self.strips[track].settings.effects;
             let strip = &mut self.strips[track];
             let mut peak = StereoPeak::default();
-            let start = track * self.bus_len;
+            let start = track * self.bus_len + offset * OUTPUT_CHANNELS;
             let bus = &mut self.buses[start..start + len];
             for effect in effects.iter().flatten() {
                 processors.run_effect(effect.slot, effect.mix, bus);
@@ -124,8 +133,9 @@ impl Mixer {
             if track == MASTER_TRACK {
                 out.copy_from_slice(&self.buses[start..start + len]);
             } else {
+                let destination = target * self.bus_len + offset * OUTPUT_CHANNELS;
                 for index in 0..len {
-                    self.buses[target * self.bus_len + index] += self.buses[start + index];
+                    self.buses[destination + index] += self.buses[start + index];
                 }
             }
         }

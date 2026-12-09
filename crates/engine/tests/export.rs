@@ -57,3 +57,45 @@ fn export_matches_the_renderer_sample_for_sample() {
         assert!(written[written.len() - 2_000..].iter().all(|s| *s == 0));
     }
 }
+
+#[test]
+fn tempo_automated_export_writes_the_full_rendered_body_and_tail() {
+    use studio_core::{
+        AutomationPoint, AutomationScale, Bpm, CurveShape, PPQ, RenderAutomation,
+        RenderAutomationSpan, RenderAutomationTarget, RenderSong, Tick,
+    };
+
+    let point = |tick, value| AutomationPoint {
+        time: Tick(tick),
+        value,
+        shape: CurveShape::Hold,
+        tension: 0.0,
+    };
+    let song = RenderSong {
+        tempo: Bpm(75.0),
+        song_length: Tick(u64::from(PPQ)),
+        automation: vec![RenderAutomation {
+            target: RenderAutomationTarget::Tempo,
+            scale: AutomationScale::Linear {
+                min: 75.0,
+                max: 150.0,
+            },
+            spans: vec![RenderAutomationSpan {
+                start: Tick::ZERO,
+                end: Tick(u64::from(PPQ)),
+                offset: Tick::ZERO,
+                points: [point(0, 0.0), point(1, 1.0)].into(),
+            }],
+        }],
+        ..RenderSong::default()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tempo.wav");
+    let report = export_wav(&song, Vec::new(), RATE, &ExportOptions::default(), &path).unwrap();
+
+    // The tempo change at frame 400 is sampled at frame 448. Those extra
+    // 48 frames at half speed add 24 frames to the body.
+    assert_eq!(report.frames, 19_424 + u64::from(RATE));
+    let reader = hound::WavReader::open(&path).unwrap();
+    assert_eq!(u64::from(reader.duration()), report.frames);
+}

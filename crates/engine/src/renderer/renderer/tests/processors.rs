@@ -206,3 +206,77 @@ fn replaced_and_removed_processors_come_back_as_garbage() {
     // The first song, plus two processors.
     assert_eq!(rig.handle.collect_garbage(), 3);
 }
+
+#[test]
+fn scheduled_note_off_preserves_a_live_synth_note_of_the_same_pitch() {
+    use studio_plugin::{ProcessSetup, ProcessorConfig, ProcessorId, Registry, builtin};
+
+    let setup = ProcessSetup {
+        sample_rate: RATE,
+        max_block_frames: 512,
+    };
+    let config = ProcessorConfig::new(ProcessorId::new(builtin::SYNTH_ID));
+    let synth = Registry::with_builtins()
+        .instantiate(&config, &setup)
+        .unwrap();
+    let mut rig = Rig::new(instrument_song(vec![note(4, 8, 0)]));
+    install(&mut rig, 0, ProcessorBox(synth.processor));
+    rig.send(EngineCommand::NoteOn {
+        channel: 0,
+        key: 60,
+        velocity: 1.0,
+    });
+    rig.send(EngineCommand::SetPlayMode(studio_core::PlayMode::Song));
+    rig.send(EngineCommand::Play);
+    rig.left(12 * TICK + RATE as usize);
+    assert!(first_sound(&rig.left(512)).is_some());
+
+    rig.send(EngineCommand::NoteOff {
+        channel: 0,
+        key: 60,
+    });
+    rig.left(RATE as usize);
+    assert!(first_sound(&rig.left(512)).is_none());
+}
+
+#[test]
+fn a_saturated_instrument_still_receives_its_note_off() {
+    use studio_plugin::config::MAX_EVENTS_PER_BLOCK;
+
+    let log = Log::default();
+    let mut rig = Rig::new(instrument_song(vec![note(0, 1, 0)]));
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    rig.send(EngineCommand::Play);
+    assert!(first_sound(&rig.left(128)).is_some());
+    for _ in 0..MAX_EVENTS_PER_BLOCK {
+        rig.send(EngineCommand::SetProcessorParam {
+            slot: 0,
+            param: ParamId(0),
+            value: 1.0,
+        });
+    }
+    assert_eq!(rig.left(512)[511], 0.0);
+    assert!(kinds(&log).contains(&(TICK as u64, "off")));
+}
+
+#[test]
+fn non_finite_effect_output_preserves_the_dry_signal() {
+    let log = Log::default();
+    let plain = song(vec![note(0, 300, 0)]);
+    let dry = Rig::playing(plain.clone()).left(512);
+    for broken in [f32::NAN, f32::INFINITY] {
+        for mix in [0.0, 0.5, 1.0] {
+            let mut effected = plain.clone();
+            effected.mixer[1].effects[0] = Some(RenderEffect { slot: 0, mix });
+            let mut rig = Rig::new(effected);
+            install(&mut rig, 0, Probe::boxed(&log, true, 1.0, broken));
+            rig.send(EngineCommand::Play);
+            let out = rig.left(512);
+            assert!(
+                out.iter()
+                    .zip(&dry)
+                    .all(|(out, dry)| *out == dry * (1.0 - mix))
+            );
+        }
+    }
+}
