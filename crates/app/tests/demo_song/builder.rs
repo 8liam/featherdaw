@@ -566,6 +566,7 @@ pub fn build(registry: &Registry) -> Project {
     let t_filter = b.track(7, "Filter", 0x9c6ad0);
     let t_fade = b.track(8, "Master fade", 0x9c6ad0);
 
+    b.project.playlist.tracks.truncate(9);
     b.place(t_chords, pads, 0, BREAK_START);
     b.place(t_chords, pads, BREAK_START, OUTRO_START);
     b.place(t_chords, pads, OUTRO_START, SONG_BARS);

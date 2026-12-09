@@ -2554,55 +2554,6 @@
         "color": "#9c6ad0",
         "muted": false,
         "height": "Normal"
-      },
-      {
-        "id": 15,
-        "name": "Track 10",
-        "color": "#485056",
-        "muted": false,
-        "height": "Normal"
-      },
-      {
-        "id": 16,
-        "name": "Track 11",
-        "color": "#485056",
-        "muted": false,
-        "height": "Normal"
-      },
-      {
-        "id": 17,
-        "name": "Track 12",
-        "color": "#485056",
-        "muted": false,
-        "height": "Normal"
-      },
-      {
-        "id": 18,
-        "name": "Track 13",
-        "color": "#485056",
-        "muted": false,
-        "height": "Normal"
-      },
-      {
-        "id": 19,
-        "name": "Track 14",
-        "color": "#485056",
-        "muted": false,
-        "height": "Normal"
-      },
-      {
-        "id": 20,
-        "name": "Track 15",
-        "color": "#485056",
-        "muted": false,
-        "height": "Normal"
-      },
-      {
-        "id": 21,
-        "name": "Track 16",
-        "color": "#485056",
-        "muted": false,
-        "height": "Normal"
       }
     ],
     "clips": [
