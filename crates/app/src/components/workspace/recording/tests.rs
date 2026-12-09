@@ -125,7 +125,8 @@ fn captured_audio_becomes_a_playlist_clip_and_undo_keeps_the_wav(cx: &mut TestAp
     project.update(cx, |store, cx| {
         let start = Tick(192);
         let mut edits = Vec::new();
-        audio_edits(store, &take, start, &mut edits);
+        let tempo = TempoMap::from_project(store.project(), &ProcessorSlots::default());
+        audio_edits(store, &take, start, &tempo, &mut edits);
         store
             .apply(
                 Edit::Batch {
@@ -153,6 +154,78 @@ fn captured_audio_becomes_a_playlist_clip_and_undo_keeps_the_wav(cx: &mut TestAp
         store.undo(cx);
         assert!(store.project().playlist.clips.is_empty());
         assert!(take.path.is_file());
+    });
+}
+
+#[gpui::test]
+fn audio_take_length_integrates_tempo_changes_from_its_start(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("take.wav");
+    let sample_rate = 1000;
+    let frames = 1000;
+    let mut wav = hound::WavWriter::create(
+        &path,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )
+    .unwrap();
+    for _ in 0..frames {
+        wav.write_sample(0_i16).unwrap();
+    }
+    wav.finalize().unwrap();
+    let take = AudioTake {
+        path,
+        sample_rate,
+        frames,
+    };
+    let project = cx.new(ProjectStore::new);
+    project.update(cx, |store, cx| {
+        store
+            .apply(Edit::SetTempo { tempo: Bpm(120.0) }, cx)
+            .unwrap();
+        let start = Tick(192);
+        let target = AutomationTarget::Tempo;
+        let scale = studio_project::automation_scale(target, None).unwrap();
+        let (_, edits) = store.automation_clip_edits(
+            target,
+            "Tempo".into(),
+            scale.to_normalized(180.0) as f32,
+            start.saturating_add(Tick(u64::from(PPQ))),
+        );
+        store
+            .apply(
+                Edit::Batch {
+                    label: EditLabel("Automate tempo".into()),
+                    edits,
+                },
+                cx,
+            )
+            .unwrap();
+        let tempo = TempoMap::from_project(store.project(), &ProcessorSlots::default());
+        let mut edits = Vec::new();
+        audio_edits(store, &take, start, &tempo, &mut edits);
+        store
+            .apply(
+                Edit::Batch {
+                    label: EditLabel("Record take".into()),
+                    edits,
+                },
+                cx,
+            )
+            .unwrap();
+
+        let clip = store
+            .project()
+            .playlist
+            .clips
+            .iter()
+            .find(|clip| matches!(clip.source, ClipSource::Audio { .. }))
+            .unwrap();
+        assert_eq!((clip.start, clip.length), (start, Tick(240)));
     });
 }
 

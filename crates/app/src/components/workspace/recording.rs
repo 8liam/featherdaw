@@ -5,10 +5,12 @@ use std::collections::{BTreeMap, HashMap};
 use gpui::component::{WindowExt as _, notification::Notification};
 use gpui::{Context, Window};
 use studio_core::{
-    ChannelId, Clip, ClipSource, Edit, EditLabel, EngineCommand, Note, NoteId, PatternField,
-    PatternId, PatternLength, PlayMode, PlaylistTrack, PlaylistTrackId, RecordingPosition,
-    SampleId, Snap, SnapRound, Tick, TimeSignature, snap_tick, ticks_per_bar,
+    AutomationTarget, Bpm, ChannelId, Clip, ClipSource, Edit, EditLabel, EngineCommand, Note,
+    NoteId, PatternField, PatternId, PatternLength, PlayMode, PlaylistTrack, PlaylistTrackId,
+    Project, RecordingPosition, RenderAutomation, RenderAutomationTarget, SampleId, SamplePool,
+    Snap, SnapRound, Tick, TimeSignature, frames_per_tick, snap_tick, ticks_per_bar,
 };
+use studio_project::ProcessorSlots;
 use studio_state::{AppState, ProjectStore};
 
 use super::live_input::Source;
@@ -229,24 +231,77 @@ fn take_track(
     id
 }
 
+struct TempoMap {
+    base: Bpm,
+    lane: Option<RenderAutomation>,
+}
+
+impl TempoMap {
+    fn from_project(project: &Project, slots: &ProcessorSlots) -> Self {
+        let lane = if project
+            .automation
+            .iter()
+            .any(|envelope| envelope.target == AutomationTarget::Tempo)
+        {
+            studio_project::compile_song(project, &SamplePool::new(), slots)
+                .automation
+                .into_iter()
+                .find(|lane| lane.target == RenderAutomationTarget::Tempo)
+        } else {
+            None
+        };
+        Self {
+            base: project.tempo,
+            lane,
+        }
+    }
+
+    fn ticks_for_seconds(&self, start: Tick, mut seconds: f64) -> f64 {
+        let Some(lane) = &self.lane else {
+            return seconds / frames_per_tick(1, self.base);
+        };
+        let mut ticks = 0;
+        loop {
+            let midpoint = start.0.saturating_add(ticks) as f64 + 0.5;
+            let bpm = lane.value_at(midpoint).map_or(self.base, Bpm);
+            let tick_seconds = frames_per_tick(1, bpm);
+            if seconds < tick_seconds {
+                return ticks as f64 + seconds / tick_seconds;
+            }
+            seconds -= tick_seconds;
+            ticks += 1;
+        }
+    }
+}
+
 fn audio_edits(
     store: &mut ProjectStore,
     take: &AudioTake,
     start: Tick,
+    tempo: &TempoMap,
     edits: &mut Vec<Edit>,
 ) -> SampleId {
-    let scale = studio_core::frames_per_tick(take.sample_rate, store.project().tempo);
-    let length = Tick((take.frames as f64 / scale).ceil() as u64);
+    // The last frame already lies inside the clip, as with an imported loop.
+    let seconds = take.frames.saturating_sub(1) as f64 / f64::from(take.sample_rate);
+    let length = Tick((tempo.ticks_for_seconds(start, seconds).ceil() as u64).max(1));
     let track = take_track(store, start, length, edits);
     let sample = store.allocate_sample_id();
-    edits.extend(store.audio_clip_edits(
+    let mut audio_edits = store.audio_clip_edits(
         sample,
         &take.path,
         track,
         start,
         take.frames,
         take.sample_rate,
-    ));
+    );
+    for edit in &mut audio_edits {
+        if let Edit::AddClips { clips } = edit {
+            for clip in clips {
+                clip.length = length;
+            }
+        }
+    }
+    edits.extend(audio_edits);
     sample
 }
 
@@ -396,13 +451,17 @@ impl Workspace {
             }
         });
         let start = take.position.map_or(Tick::ZERO, |position| position.origin);
-        let project = AppState::global(cx).project.clone();
+        let app = AppState::global(cx);
+        let project = app.project.clone();
+        let engine = app.engine.clone();
         let result = project.update(cx, |store, cx| {
             let mut edits = Vec::new();
             take.note_edits(store, &mut edits);
-            let sample = audio
-                .as_ref()
-                .map(|audio| audio_edits(store, audio, start, &mut edits));
+            let sample = audio.as_ref().map(|audio| {
+                let tempo =
+                    TempoMap::from_project(store.project(), engine.read(cx).processors().slots());
+                audio_edits(store, audio, start, &tempo, &mut edits)
+            });
             if edits.is_empty() {
                 return Ok((false, None));
             }
