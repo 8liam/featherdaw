@@ -208,8 +208,7 @@ fn the_files_in_assets_match_the_generator() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/presets");
     for (entry, preset) in all() {
         let path = root.join(entry.relative_path());
-        let text = std::fs::read_to_string(&path)
-            .unwrap_or_else(|error| panic!("{}: {error}; run gen_presets", path.display()));
+        let text = std::fs::read_to_string(&path).expect("preset file exists; run gen_presets");
         assert_eq!(
             text,
             preset.to_json().expect("serializes"),
