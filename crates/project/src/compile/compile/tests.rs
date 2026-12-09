@@ -285,7 +285,7 @@ fn synth_cutoff_automation_becomes_a_lane_on_its_slot() {
     assert!((at(144.0) - 632.455).abs() < 0.01);
     assert!((at(192.0) - 20_000.0).abs() < 1e-6);
     // Back down to the bottom at the clip's end, which then holds.
-    assert!(at(240.0) > 20.0 && at(240.0) < at(144.0));
+    assert!((at(240.0) - 632.455).abs() < 0.01);
     assert!((at(288.0) - 20.0).abs() < 1e-6);
     assert!((at(10_000.0) - 20.0).abs() < 1e-6);
 }
