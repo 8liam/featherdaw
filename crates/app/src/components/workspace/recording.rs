@@ -1,6 +1,7 @@
 //! Builds one undoable project edit when a recording ends.
 
 use std::collections::{BTreeMap, HashMap};
+use std::time::Instant;
 
 use gpui::component::{WindowExt as _, notification::Notification};
 use gpui::{Context, Window};
@@ -43,6 +44,8 @@ pub(super) struct Take {
     pattern_length: Tick,
     snap: Snap,
     signature: TimeSignature,
+    tempo: TempoMap,
+    midi_clock: Option<(Tick, f64)>,
     position: Option<RecordingPosition>,
     notes_enabled: bool,
     held: HashMap<Source, (ChannelId, PendingNote)>,
@@ -70,11 +73,40 @@ impl Take {
         }
     }
 
-    fn down(&mut self, source: Source, channel: ChannelId, key: u8, velocity: f32) {
+    fn position_at(&mut self, received_at: Option<Instant>) -> Option<RecordingPosition> {
+        let mut position = self.position?;
+        let started_at = position.started_at?;
+        if let Some(received_at) = received_at {
+            // The first recording frame anchors the monotonic clock to the transport.
+            let seconds = received_at
+                .checked_duration_since(started_at)?
+                .as_secs_f64();
+            // Cache the last whole tick and its elapsed time so a long take
+            // does not integrate from the beginning on every MIDI event.
+            let (anchor, anchor_seconds) = self
+                .midi_clock
+                .filter(|&(_, anchor_seconds)| anchor_seconds <= seconds)
+                .unwrap_or((position.origin, 0.0));
+            let (ticks, remainder) = self.tempo.advance(anchor, seconds - anchor_seconds);
+            let tick = anchor.saturating_add(ticks);
+            self.midi_clock = Some((tick, seconds - remainder));
+            position.elapsed = Tick(tick.0.saturating_sub(position.origin.0));
+        }
+        Some(position)
+    }
+
+    fn down(
+        &mut self,
+        source: Source,
+        channel: ChannelId,
+        key: u8,
+        velocity: f32,
+        received_at: Option<Instant>,
+    ) {
         if !self.notes_enabled {
             return;
         }
-        let Some(pos) = self.position.filter(|pos| pos.started_at.is_some()) else {
+        let Some(pos) = self.position_at(received_at) else {
             return;
         };
         let raw = match self.mode {
@@ -101,11 +133,13 @@ impl Take {
         );
     }
 
-    fn up(&mut self, source: Source) {
+    fn up(&mut self, source: Source, received_at: Option<Instant>) {
         let Some((channel, pending)) = self.held.remove(&source) else {
             return;
         };
-        let elapsed = self.position.map_or(pending.elapsed, |pos| pos.elapsed);
+        let elapsed = self
+            .position_at(received_at)
+            .map_or(pending.elapsed, |pos| pos.elapsed);
         let mut length = elapsed.0.saturating_sub(pending.elapsed.0).max(1);
         if self.mode == PlayMode::Pattern {
             length = length.min(self.pattern_length.0 - pending.start.0);
@@ -237,6 +271,10 @@ struct TempoMap {
 }
 
 impl TempoMap {
+    fn fixed(base: Bpm) -> Self {
+        Self { base, lane: None }
+    }
+
     fn from_project(project: &Project, slots: &ProcessorSlots) -> Self {
         let lane = if project
             .automation
@@ -256,9 +294,12 @@ impl TempoMap {
         }
     }
 
-    fn ticks_for_seconds(&self, start: Tick, mut seconds: f64) -> f64 {
+    /// Whole ticks traversed and seconds left in the next tick.
+    fn advance(&self, start: Tick, mut seconds: f64) -> (Tick, f64) {
         let Some(lane) = &self.lane else {
-            return seconds / frames_per_tick(1, self.base);
+            let tick_seconds = frames_per_tick(1, self.base);
+            let ticks = seconds / tick_seconds;
+            return (Tick(ticks as u64), ticks.fract() * tick_seconds);
         };
         let mut ticks = 0;
         loop {
@@ -266,7 +307,7 @@ impl TempoMap {
             let bpm = lane.value_at(midpoint).map_or(self.base, Bpm);
             let tick_seconds = frames_per_tick(1, bpm);
             if seconds < tick_seconds {
-                return ticks as f64 + seconds / tick_seconds;
+                return (Tick(ticks), seconds);
             }
             seconds -= tick_seconds;
             ticks += 1;
@@ -283,7 +324,8 @@ fn audio_edits(
 ) -> SampleId {
     // The last frame already lies inside the clip, as with an imported loop.
     let seconds = take.frames.saturating_sub(1) as f64 / f64::from(take.sample_rate);
-    let length = Tick((tempo.ticks_for_seconds(start, seconds).ceil() as u64).max(1));
+    let (ticks, remainder) = tempo.advance(start, seconds);
+    let length = Tick(ticks.0.saturating_add(u64::from(remainder > 0.0)).max(1));
     let track = take_track(store, start, length, edits);
     let sample = store.allocate_sample_id();
     let mut audio_edits = store.audio_clip_edits(
@@ -340,10 +382,17 @@ impl Workspace {
         let project = store.project();
         let options = self.recording_options;
         let signature = project.time_signature;
+        let tempo = if workspace.play_mode == PlayMode::Song && options.notes {
+            TempoMap::from_project(project, app.engine.read(cx).processors().slots())
+        } else {
+            TempoMap::fixed(project.tempo)
+        };
         let mut take = Take {
             pattern: workspace.current_pattern,
             mode: workspace.play_mode,
             signature,
+            tempo,
+            midi_clock: None,
             pattern_length: project
                 .pattern(workspace.current_pattern)
                 .map_or(ticks_per_bar(signature), |pattern| {
@@ -415,18 +464,24 @@ impl Workspace {
         channel: ChannelId,
         key: u8,
         velocity: f32,
+        received_at: Option<Instant>,
         cx: &mut Context<Self>,
     ) {
         self.sync_take(cx);
         if let Some(take) = &mut self.take {
-            take.down(source, channel, key, velocity);
+            take.down(source, channel, key, velocity, received_at);
         }
     }
 
-    pub(super) fn record_note_off(&mut self, source: Source, cx: &mut Context<Self>) {
+    pub(super) fn record_note_off(
+        &mut self,
+        source: Source,
+        received_at: Option<Instant>,
+        cx: &mut Context<Self>,
+    ) {
         self.sync_take(cx);
         if let Some(take) = &mut self.take {
-            take.up(source);
+            take.up(source, received_at);
         }
     }
 
@@ -438,7 +493,7 @@ impl Workspace {
         self.send(EngineCommand::EndRecording, cx);
         let sources: Vec<_> = take.held.keys().copied().collect();
         for source in sources {
-            take.up(source);
+            take.up(source, None);
         }
         let audio = take.input.take().and_then(|input| match input.finish() {
             Ok(take) => take,

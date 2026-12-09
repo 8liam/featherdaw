@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui::{AppContext as _, TestAppContext};
 use studio_core::{ChannelKind, PPQ};
@@ -14,6 +14,8 @@ fn take(store: &ProjectStore, snap: Snap, mode: PlayMode) -> Take {
         pattern_length: pattern.length_ticks(project.time_signature),
         snap,
         signature: project.time_signature,
+        tempo: TempoMap::fixed(project.tempo),
+        midi_clock: None,
         position: None,
         notes_enabled: true,
         held: HashMap::new(),
@@ -40,9 +42,9 @@ fn notes_record_with_or_without_quantization_and_undo(cx: &mut TestAppContext) {
             let pattern = take.pattern;
             let key = Source::Typing(60);
             take.sync(position(19, 20));
-            take.down(key, channel, 60, 0.7);
+            take.down(key, channel, 60, 0.7, None);
             take.sync(position(19, 51));
-            take.up(key);
+            take.up(key, None);
             let mut edits = Vec::new();
             take.note_edits(store, &mut edits);
             store
@@ -88,9 +90,9 @@ fn song_take_uses_record_start_and_extends_current_pattern(cx: &mut TestAppConte
         let origin = u64::from(PPQ) * 8;
         let source = Source::Midi(super::super::live_input::Pedal(0, 0), 60);
         take.sync(position(origin, 500));
-        take.down(source, channel, 60, 1.0);
+        take.down(source, channel, 60, 1.0, None);
         take.sync(position(origin, 525));
-        take.up(source);
+        take.up(source, None);
         let mut edits = Vec::new();
         take.note_edits(store, &mut edits);
         store
@@ -246,12 +248,12 @@ fn recording_across_loop_end_keeps_auto_pattern_length(cx: &mut TestAppContext) 
             started_at: Some(Instant::now()),
         };
         take.sync(position);
-        take.down(source, channel, 60, 1.0);
+        take.down(source, channel, 60, 1.0, None);
         take.sync(RecordingPosition {
             elapsed: Tick(12),
             ..position
         });
-        take.up(source);
+        take.up(source, None);
         let mut edits = Vec::new();
         take.note_edits(store, &mut edits);
         store
@@ -267,5 +269,45 @@ fn recording_across_loop_end_keeps_auto_pattern_length(cx: &mut TestAppContext) 
         let pattern = &store.project().patterns[0];
         assert_eq!(pattern.length_ticks(signature), pattern_length);
         assert_eq!(pattern.lane(channel).unwrap().notes[0].length, Tick(4));
+    });
+}
+
+#[gpui::test]
+fn midi_queued_during_a_ui_stall_keeps_its_start_and_duration(cx: &mut TestAppContext) {
+    let project = cx.new(ProjectStore::new);
+    project.update(cx, |store, cx| {
+        store
+            .apply(Edit::SetTempo { tempo: Bpm(120.0) }, cx)
+            .unwrap();
+        let channel = store.project().channels[0].id;
+        let mut take = take(store, Snap::None, PlayMode::Song);
+        let source = Source::Midi(super::super::live_input::Pedal(0, 0), 60);
+        let started_at = Instant::now();
+        take.sync(RecordingPosition {
+            origin: Tick(384),
+            elapsed: Tick(192),
+            started_at: Some(started_at),
+        });
+
+        // Both queued events see the same transport position when the UI drains them.
+        take.down(
+            source,
+            channel,
+            60,
+            1.0,
+            Some(started_at - Duration::from_millis(10)),
+        );
+        assert!(take.held.is_empty());
+        take.down(
+            source,
+            channel,
+            60,
+            1.0,
+            Some(started_at + Duration::from_millis(250)),
+        );
+        take.up(source, Some(started_at + Duration::from_millis(500)));
+
+        let note = &take.notes[&channel][0];
+        assert_eq!((note.start, note.length), (Tick(48), Tick(48)));
     });
 }
