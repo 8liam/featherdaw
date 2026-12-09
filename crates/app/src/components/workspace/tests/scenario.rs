@@ -143,16 +143,21 @@ fn end_to_end_scenario(cx: &mut TestAppContext) {
     println!("step 1 ok: folder added");
 
     // 3. Click the kick, then step down with Shift+Down.
-    app.click(at(BROWSER_X, ROOT_ROW_Y));
-    app.click(at(BROWSER_X, KICK_ROW_Y));
+    let packs_height = app
+        .cx
+        .debug_bounds("browser-row-Packs")
+        .map_or(0.0, |bounds| f32::from(bounds.size.height));
+    let browser_row = |y| at(BROWSER_X, y + packs_height);
+    app.click(browser_row(ROOT_ROW_Y));
+    app.click(browser_row(KICK_ROW_Y));
     assert_eq!(app.previews(), 1, "step 3: click previews");
     app.keys("shift-down");
     assert_eq!(app.previews(), 2, "step 3: Shift+Down previews");
     println!("step 3 ok: click and Shift+Down send previews");
 
     // 4. Drag the kick onto the Kick row, and the snare onto the Snare row.
-    app.drag(at(BROWSER_X, KICK_ROW_Y), rack_row(0));
-    app.drag(at(BROWSER_X, SNARE_ROW_Y), rack_row(SNARE_CHANNEL));
+    app.drag(browser_row(KICK_ROW_Y), rack_row(0));
+    app.drag(browser_row(SNARE_ROW_Y), rack_row(SNARE_CHANNEL));
     let project = app.project();
     assert_eq!(project.channels[0].name, "kick", "step 4");
     assert_eq!(project.channels[SNARE_CHANNEL].name, "snare", "step 4");
@@ -234,7 +239,7 @@ fn end_to_end_scenario(cx: &mut TestAppContext) {
 
     // 8. Drag the loop into the playlist.
     app.drag(
-        at(BROWSER_X, LOOP_ROW_Y),
+        browser_row(LOOP_ROW_Y),
         at(PLAYLIST_LEFT + 3.0, TRACK_TWO_Y),
     );
     let project = app.project();

@@ -5,6 +5,7 @@ use std::path::Path;
 use gpui::{Pixels, Point};
 use studio_core::{ChannelKind, DEFAULT_SAMPLE_RATE};
 use studio_engine::Renderer;
+use studio_state::ProjectStore;
 
 use super::*;
 
@@ -120,4 +121,53 @@ fn sample_swap_and_step_edit_sound_on_the_first_play_block(cx: &mut TestAppConte
         peak(&mut renderer) > 0.1,
         "the first step should play immediately"
     );
+}
+
+#[gpui::test]
+fn a_fresh_project_loads_the_starter_kit_and_shows_packs(cx: &mut TestAppContext) {
+    let (mut renderer, handle) = Renderer::new(DEFAULT_SAMPLE_RATE, BLOCK_FRAMES);
+    let (_, cx) = launch_window(cx, Box::new(handle));
+    cx.update(|_, cx| {
+        let app = AppState::global(cx);
+        let project = app.project.clone();
+        let library = app.library.clone();
+        let index = library.read(cx).index();
+        let packs = index.visible_rows(&Default::default(), None)[0].entry;
+        assert_eq!(index.entry(packs).unwrap().name, "Packs");
+        let id = index.root_folder(packs).unwrap();
+        library.update(cx, |library, cx| library.remove_folder(id, cx));
+        assert!(library.read(cx).folders().is_empty());
+        project.update(cx, ProjectStore::load_starter_kit);
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("browser-row-Packs").is_some());
+    cx.update(|_, cx| {
+        let app = AppState::global(cx);
+        let project = app.project.read(cx);
+        assert!(!project.is_dirty());
+        assert_eq!(project.history_len(), 0);
+        assert!(project.project().patterns[0].lanes.is_empty());
+        assert_eq!(project.project().samples.len(), 4);
+        for (channel, name) in project
+            .project()
+            .channels
+            .iter()
+            .zip(["Kick", "Clap", "Hat", "Snare"])
+        {
+            assert_eq!(channel.name, name);
+            assert!(
+                matches!(channel.kind, ChannelKind::Sampler { sample: Some(id), .. }
+                    if app.samples.read(cx).buffer(id).is_some()),
+                "{name} is missing its decoded sample"
+            );
+        }
+    });
+
+    let grid = cx.debug_bounds("rack-grid-0").unwrap();
+    click(
+        cx,
+        point(grid.origin.x + grid.size.width / 32.0, grid.center().y),
+    );
+    cx.simulate_keystrokes("space");
+    assert!(peak(&mut renderer) > 0.1);
 }

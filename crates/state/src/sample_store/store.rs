@@ -186,7 +186,9 @@ impl SampleStore {
         self.ids.clear();
         let samples = self.project.read(cx).project().samples.clone();
         for sample in samples {
-            self.restore(sample, cx);
+            if studio_library::packs::relative_reference(&sample.path).is_none() {
+                self.restore(sample, cx);
+            }
         }
         cx.notify();
     }

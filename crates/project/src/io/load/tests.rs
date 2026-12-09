@@ -158,3 +158,55 @@ fn searches_by_the_relative_filename_when_the_absolute_path_is_foreign() {
     assert!(resolve_missing_samples(&mut project, &[dir.path().into()]).is_empty());
     assert_eq!(project.samples[0].path, sample_path);
 }
+
+#[test]
+fn saves_pack_references_and_reopens_them_from_the_installed_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.osp");
+    let mut project = Project::new_default();
+    let id = project.allocate_sample_id();
+    let sample = packs::root().unwrap().join("Drums/Kicks/Kick - Deep.wav");
+    project.samples.push(SampleRef {
+        id,
+        path: sample.clone(),
+        relative_path: None,
+    });
+
+    save_project(&project, &path).unwrap();
+    let saved: Project = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(
+        saved.samples[0].path,
+        Path::new("pack:/Drums/Kicks/Kick - Deep.wav")
+    );
+    assert!(saved.samples[0].relative_path.is_none());
+
+    let loaded = load_project(&path).unwrap();
+    assert!(loaded.missing_samples.is_empty());
+    assert_eq!(
+        loaded.project.samples[0].path,
+        sample.canonicalize().unwrap()
+    );
+}
+
+#[test]
+fn a_missing_pack_reference_survives_save_and_skips_user_search_roots() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.osp");
+    let mut project = Project::new_default();
+    let id = project.allocate_sample_id();
+    let reference = PathBuf::from("pack:/Missing/kick.wav");
+    project.samples.push(SampleRef {
+        id,
+        path: reference.clone(),
+        relative_path: None,
+    });
+    fs::write(dir.path().join("kick.wav"), []).unwrap();
+
+    save_project(&project, &path).unwrap();
+    let mut loaded = load_project(&path).unwrap();
+    loaded
+        .resolve_samples(&path, &[dir.path().to_owned()])
+        .unwrap();
+    assert_eq!(loaded.missing_samples, vec![id]);
+    assert_eq!(loaded.project.samples[0].path, reference);
+}

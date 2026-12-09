@@ -4,7 +4,8 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use studio_core::{Project, SampleId};
+use studio_core::{Project, SampleId, SampleRef};
+use studio_library::packs;
 
 /// Repoints missing samples and returns those still missing.
 ///
@@ -19,7 +20,17 @@ pub(super) fn resolve(
     directory: &Path,
     search_roots: &[PathBuf],
 ) -> Vec<SampleId> {
+    let packs_root = packs::root();
     for sample in &mut project.samples {
+        if let Some(relative) = packs::relative_reference(&sample.path) {
+            if let Some(path) = packs_root
+                .as_deref()
+                .and_then(|root| packs::resolve_reference(root, relative))
+            {
+                sample.path = path;
+            }
+            continue;
+        }
         if !sample.path.is_file()
             && let Some(relative) = &sample.relative_path
         {
@@ -36,7 +47,7 @@ pub(super) fn resolve(
         let mut names: HashSet<_> = project
             .samples
             .iter()
-            .filter(|sample| !sample.path.is_file())
+            .filter(|sample| missing(sample))
             .filter_map(|sample| sample_name(sample).map(OsString::from))
             .collect();
         if names.is_empty() {
@@ -79,12 +90,19 @@ pub(super) fn resolve(
     project
         .samples
         .iter()
-        .filter(|sample| !sample.path.is_file())
+        .filter(|sample| missing(sample))
         .map(|sample| sample.id)
         .collect()
 }
 
-fn sample_name(sample: &studio_core::SampleRef) -> Option<&std::ffi::OsStr> {
+fn missing(sample: &SampleRef) -> bool {
+    packs::relative_reference(&sample.path).is_some() || !sample.path.is_file()
+}
+
+fn sample_name(sample: &SampleRef) -> Option<&std::ffi::OsStr> {
+    if packs::relative_reference(&sample.path).is_some() {
+        return None;
+    }
     sample
         .relative_path
         .as_deref()

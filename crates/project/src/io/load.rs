@@ -5,6 +5,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 use studio_core::PROJECT_FORMAT_VERSION;
+use studio_library::packs;
 
 use super::{migrate::migrate, resolve::resolve, save::project_directory};
 use crate::error::ProjectError;
@@ -41,7 +42,7 @@ pub fn load_project(path: &Path) -> Result<LoadedProject, ProjectError> {
     validate::validate(&mut project)?;
     let directory = project_directory(path)?;
     for sample in &mut project.samples {
-        if sample.path.is_relative() {
+        if packs::relative_reference(&sample.path).is_none() && sample.path.is_relative() {
             sample.path = directory.join(&sample.path);
         }
     }

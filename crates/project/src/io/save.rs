@@ -6,6 +6,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
 use studio_core::Project;
+use studio_library::packs;
 
 use crate::config::TEMP_SUFFIX;
 use crate::error::ProjectError;
@@ -14,11 +15,24 @@ use crate::error::ProjectError;
 pub fn save_project(project: &Project, path: &Path) -> Result<(), ProjectError> {
     let mut snapshot = project.clone();
     let directory = project_directory(path)?;
+    let packs_root = packs::root();
     for sample in &mut snapshot.samples {
+        if packs::relative_reference(&sample.path).is_some() {
+            sample.relative_path = None;
+            continue;
+        }
         sample.path = std::path::absolute(&sample.path).map_err(|source| ProjectError::Io {
             path: sample.path.clone(),
             source,
         })?;
+        if let Some(reference) = packs_root
+            .as_deref()
+            .and_then(|root| packs::reference_for(root, &sample.path))
+        {
+            sample.path = reference;
+            sample.relative_path = None;
+            continue;
+        }
         #[cfg(windows)]
         let absolute = dunce::simplified(&sample.path);
         #[cfg(not(windows))]

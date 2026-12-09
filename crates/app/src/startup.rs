@@ -6,6 +6,7 @@ use gpui::{
     App, AppContext as _, TaskExt as _, TitlebarOptions, WindowBounds, WindowOptions, px, size,
 };
 use studio_project::{AppSettings, load_settings};
+use studio_state::{AppState, ProjectStore};
 
 use crate::components::workspace::{Launch, Workspace};
 use crate::utils::LaunchOptions;
@@ -35,6 +36,10 @@ pub(crate) fn run(options: LaunchOptions, started: Instant, cx: &mut App) {
         AppSettings::default()
     });
     let audio_error = audio::init(&settings.audio, cx);
+    AppState::global(cx)
+        .project
+        .clone()
+        .update(cx, ProjectStore::load_starter_kit);
     cx.bind_keys(keymap::key_bindings());
     menus::install(&settings.recent_files, cx);
     cx.on_window_closed(|cx, _| cx.quit()).detach();

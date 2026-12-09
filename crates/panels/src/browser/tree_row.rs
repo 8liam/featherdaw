@@ -84,7 +84,9 @@ impl Browser {
                 cx.new(|_| DragPreview(sample.name.clone()))
             });
         }
-        if let Some(root) = root {
+        if let Some(root) = root
+            && library.folders().iter().any(|folder| folder.id == root)
+        {
             return Some(
                 element
                     .context_menu(move |menu, _, _| {

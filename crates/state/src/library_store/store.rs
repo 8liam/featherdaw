@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, TryRecvError};
 use gpui::{Context, SharedString};
 use studio_library::{
     EntryKind, LibraryConfig, LibraryError, LibraryFolder, LibraryFolderId, LibraryIndex,
-    ScanBatch, load_config, save_config,
+    ScanBatch, load_config, packs, save_config,
 };
 
 use super::config::{SCAN_QUEUE_SIZE, SCAN_UPDATE_INTERVAL};
@@ -40,7 +40,7 @@ impl LibraryStore {
         store
     }
 
-    /// Folders in browser order.
+    /// User folders in browser order. The built-in Packs root is implicit.
     pub fn folders(&self) -> &[LibraryFolder] {
         &self.config.folders
     }
@@ -91,7 +91,24 @@ impl LibraryStore {
         self.index = LibraryIndex::default();
         self.revision = self.revision.wrapping_add(1);
         self.scan_error = None;
-        let folders = self.config.folders.clone();
+        let mut folders = self.config.folders.clone();
+        if let Some(path) = packs::root() {
+            // The config has at most MAX_LIBRARY_FOLDERS entries.
+            let id = (0..=u32::MAX)
+                .rev()
+                .map(LibraryFolderId)
+                .find(|id| folders.iter().all(|folder| folder.id != *id));
+            if let Some(id) = id {
+                folders.insert(
+                    0,
+                    LibraryFolder {
+                        id,
+                        path,
+                        display_name: "Packs".into(),
+                    },
+                );
+            }
+        }
         for folder in &folders {
             self.index.apply_batch(ScanBatch {
                 folder: folder.id,
@@ -101,10 +118,11 @@ impl LibraryStore {
         self.progress = if folders.is_empty() {
             ScanProgress::Idle
         } else {
+            let folders_total = folders.len();
             self.scan = Some(start_scan(folders, cx));
             ScanProgress::Scanning {
                 folders_done: 0,
-                folders_total: self.config.folders.len(),
+                folders_total,
                 files_found: 0,
             }
         };

@@ -5,8 +5,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui::{Context, EventEmitter};
 use studio_core::{
-    ChannelId, ClipId, Edit, EditLabel, NoteId, PanelKind, PatternId, PlaylistTrackId, Project,
-    SampleId,
+    ChannelId, ChannelKind, ClipId, Edit, EditLabel, NoteId, PanelKind, PatternId, PlaylistTrackId,
+    Project, SampleId, SampleRef,
 };
 use studio_project::{History, ProjectError};
 
@@ -34,6 +34,53 @@ impl ProjectStore {
             history: History::default(),
             dirty: false,
             path: None,
+        }
+    }
+
+    /// Seeds a fresh project's empty drum channels with the installed starter kit.
+    pub fn load_starter_kit(&mut self, cx: &mut Context<Self>) {
+        if self.path.is_some() || self.dirty || !self.project.samples.is_empty() {
+            return;
+        }
+        let Some(root) = studio_library::packs::root() else {
+            return;
+        };
+        for (name, file) in [
+            ("Kick", "Drums/Kicks/Kick - Deep.wav"),
+            ("Clap", "Drums/Claps/Clap - Room.wav"),
+            ("Hat", "Drums/Hats/Hat - Closed Tight.wav"),
+            ("Snare", "Drums/Snares/Snare - Dry.wav"),
+        ] {
+            let path = root.join(file);
+            let channel = self
+                .project
+                .channels
+                .iter()
+                .enumerate()
+                .find_map(|(index, channel)| match channel.kind {
+                    ChannelKind::Sampler {
+                        sample: None,
+                        root_key,
+                    } if channel.name == name => Some((index, root_key)),
+                    _ => None,
+                });
+            let Some((index, root_key)) = channel.filter(|_| path.is_file()) else {
+                continue;
+            };
+            let id = self.project.allocate_sample_id();
+            self.project.channels[index].kind = ChannelKind::Sampler {
+                sample: Some(id),
+                root_key,
+            };
+            self.project.samples.push(SampleRef {
+                id,
+                path,
+                relative_path: None,
+            });
+        }
+        if !self.project.samples.is_empty() {
+            cx.emit(ProjectEvent::Loaded);
+            cx.notify();
         }
     }
 
