@@ -21,17 +21,30 @@ studio-ui = { path = "crates/ui" }
 studio-editors = { path = "crates/editors" }
 studio-panels = { path = "crates/panels" }
 studio-plugin = { path = "crates/plugin" }
+studio-host-common = { path = "crates/host-common" }
+studio-host-clap = { path = "crates/host-clap" }
+studio-host-vst3 = { path = "crates/host-vst3" }
+studio-host-au = { path = "crates/host-au" }
+studio-hosting = { path = "crates/hosting" }
 
 gpui = { package = "gpui-kit", version = "=0.13.0", default-features = false, features = ["gpui-pre", "component", "assets", "x11"] }
 anyhow = "=1.0.105"
 assert_no_alloc = { version = "=1.1.2", default-features = false }
 blake3 = "=1.8.9"
+clack-extensions = { version = "=0.2.0", features = ["audio-ports", "clack-host", "gui", "latency", "log", "note-ports", "params", "state", "timer"] }
+clack-host = "=0.2.0"
 cpal = "=0.18.2"
 criterion = "=0.8.2"
 dirs = "=7.0.0"
 dunce = "=1.0.5"
 embed-resource = "=3.0.12"
 hound = "=3.5.1"
+objc2 = "=0.6.5"
+objc2-app-kit = { version = "=0.3.2", default-features = false }
+objc2-audio-toolbox = { version = "=0.3.2", default-features = false }
+objc2-core-audio-types = { version = "=0.3.2", default-features = false }
+objc2-core-foundation = { version = "=0.3.2", default-features = false }
+objc2-foundation = { version = "=0.3.2", default-features = false }
 postcard = { version = "=1.2.0", features = ["use-std"] }
 rtrb = "=0.4.1"
 rubato = "=5.1.0"
@@ -44,6 +57,8 @@ thiserror = "=2.0.21"
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }
 triple_buffer = "=9.0.1"
+vst3 = "=0.3.0"
+libloading = "=0.8.9"
 walkdir = "=2.5.1"
 
 [workspace.lints.rust]
