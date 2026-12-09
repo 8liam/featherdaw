@@ -3,12 +3,15 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use studio_core::{EngineCommand, MAX_PROCESSORS, ProcessorBox, ProcessorKey, Project};
+use studio_core::{
+    EngineCommand, MAX_PROCESSORS, ProcessorBox, ProcessorKey, Project, RenderSong, SamplePool,
+};
 use studio_plugin::{
     Controller, ParamId, PluginError, ProcessSetup, ProcessorConfig, ProcessorState, Registry,
 };
 
 use super::types::{Live, ProcessorHost, ProcessorSlots};
+use crate::compile::compile_song;
 
 impl ProcessorHost {
     /// A host with no instances. `setup` is the engine's rate and block size.
@@ -23,7 +26,7 @@ impl ProcessorHost {
     }
 
     /// The processor kinds this host can create.
-    pub fn registry(&self) -> &Registry {
+    pub fn registry(&self) -> &Arc<Registry> {
         &self.registry
     }
 
@@ -156,6 +159,19 @@ impl ProcessorHost {
             }
         }
     }
+}
+
+/// A song plus freshly created processors for an offline render: send the
+/// commands, then the song, to a new renderer running at `setup`.
+pub fn compile_offline(
+    project: &Project,
+    pool: &SamplePool,
+    registry: Arc<Registry>,
+    setup: ProcessSetup,
+) -> (RenderSong, Vec<EngineCommand>) {
+    let mut host = ProcessorHost::new(registry, setup);
+    let commands = host.sync(project);
+    (compile_song(project, pool, host.slots()), commands)
 }
 
 /// Sends every parameter whose value differs from what the engine has.

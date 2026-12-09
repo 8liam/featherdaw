@@ -12,6 +12,6 @@ mod types;
 pub use compile::compile_song;
 pub use error::ProjectError;
 pub use io::{load_project, resolve_missing_samples, save_project};
-pub use processors::{ProcessorHost, ProcessorSlots};
+pub use processors::{ProcessorHost, ProcessorSlots, compile_offline};
 pub use settings::{load_settings, save_settings};
 pub use types::*;
