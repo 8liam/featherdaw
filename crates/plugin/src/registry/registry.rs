@@ -62,8 +62,6 @@ impl Registry {
         let factory = self
             .get(&config.processor)
             .ok_or_else(|| PluginError::UnknownProcessor(config.processor.clone()))?;
-        let mut instance = factory.create(&config.state)?;
-        instance.processor.prepare(setup);
-        Ok(instance)
+        factory.create_prepared(&config.state, setup)
     }
 }

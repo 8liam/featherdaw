@@ -27,4 +27,10 @@ pub enum PluginError {
         /// What went wrong.
         reason: String,
     },
+    /// The processor has no editor window of its own.
+    #[error("this plugin has no editor window")]
+    NoEditor,
+    /// The plugin's editor window could not be opened.
+    #[error("the plugin editor could not be opened: {0}")]
+    Editor(String),
 }
