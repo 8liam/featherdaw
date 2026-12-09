@@ -302,6 +302,7 @@ impl ClapController {
     }
 
     fn idle_editor(&mut self) {
+        #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
         let Some(gui) = self.extensions.gui else {
             return;
         };
@@ -309,12 +310,8 @@ impl ClapController {
             .with_handle(|instance| instance.access_shared_handler(Shared::take_gui_closed))
             .unwrap_or(false);
         match self.editor.as_mut() {
-            None => {}
-            Some(Editor::Floating) => {
-                if closed {
-                    self.close_editor();
-                }
-            }
+            Some(Editor::Floating) if closed => self.close_editor(),
+            None | Some(Editor::Floating) => {}
             #[cfg(target_os = "macos")]
             Some(Editor::Embedded { window, size }) => {
                 if !window.is_visible() {
@@ -438,14 +435,14 @@ impl Controller for ClapController {
     }
 
     fn close_editor(&mut self) {
-        let Some(editor) = self.editor.take() else {
+        let Some(_editor) = self.editor.take() else {
             return;
         };
         if let Some(gui) = self.extensions.gui {
             self.with_handle(|instance| gui.destroy(&instance.plugin_handle()));
         }
-        // The plugin view is gone, so the window can close now.
-        drop(editor);
+        // `_editor` drops here: the plugin view is gone, so the window can
+        // close now.
     }
 
     fn editor_open(&self) -> bool {

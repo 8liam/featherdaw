@@ -57,6 +57,7 @@ impl Shared {
     }
 
     /// The size the GUI asked for, clearing the request.
+    #[cfg(target_os = "macos")]
     pub(crate) fn take_resize(&self) -> Option<GuiSize> {
         let packed = self.resize.swap(0, Ordering::AcqRel);
         (packed != 0).then(|| GuiSize::unpack_from_u64(packed))

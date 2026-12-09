@@ -16,8 +16,10 @@ pub(crate) const AUDIO_CLASS: &str = "Audio Module Class";
 /// Sub-category word marking an instrument.
 pub(crate) const INSTRUMENT_CATEGORY: &str = "Instrument";
 /// Name of the main editor view.
+#[cfg(target_os = "macos")]
 pub(crate) const EDITOR_VIEW: &std::ffi::CStr = c"editor";
 /// Platform type of macOS editor views.
+#[cfg(target_os = "macos")]
 pub(crate) const PLATFORM_NSVIEW: &std::ffi::CStr = c"NSView";
 /// Magic at the start of a saved state blob.
 pub(crate) const BLOB_MAGIC: &[u8; 4] = b"OSV3";

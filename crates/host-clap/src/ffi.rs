@@ -1,8 +1,10 @@
 //! The only unsafe code of the CLAP host.
 
+#[cfg(target_os = "macos")]
 use std::ffi::c_void;
 use std::path::Path;
 
+#[cfg(target_os = "macos")]
 use clack_extensions::gui::{PluginGui, Window};
 use clack_host::prelude::*;
 
@@ -18,6 +20,7 @@ pub(crate) fn load_entry(path: &Path) -> Result<PluginEntry, String> {
 /// Embeds the plugin's GUI in `nsview`.
 ///
 /// The caller keeps the view alive until `gui.destroy` is called.
+#[cfg(target_os = "macos")]
 pub(crate) fn set_parent_cocoa(
     gui: &PluginGui,
     plugin: &PluginMainThreadHandle,

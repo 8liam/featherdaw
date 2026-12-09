@@ -457,6 +457,7 @@ pub(crate) struct PlugFrame {
 
 impl PlugFrame {
     /// The size asked for, clearing the request.
+    #[cfg(target_os = "macos")]
     pub(crate) fn take_request(&self) -> Option<(u32, u32)> {
         let packed = self.requested.swap(0, Ordering::AcqRel);
         (packed != 0).then_some(((packed >> 32) as u32, packed as u32))

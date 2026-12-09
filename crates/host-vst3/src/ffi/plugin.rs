@@ -36,6 +36,8 @@ pub(crate) struct Plugin {
     connection: Option<(ComPtr<IConnectionPoint>, ComPtr<IConnectionPoint>)>,
     separate_controller: bool,
     pub(crate) handler: ComWrapper<ComponentHandler>,
+    /// Resize requests from an editor view; editors open on macOS only.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) frame: ComWrapper<PlugFrame>,
     _host: ComWrapper<HostApplication>,
     /// Released last, after every object from the module.
