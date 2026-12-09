@@ -167,9 +167,15 @@ impl ChannelRack {
             )
             .child(led)
             .child(mute)
-            .child(knob(id, ChannelParam::Pan, (pan(channel.pan) + 1.0) / 2.0))
             .child(knob(
                 id,
+                &channel.kind,
+                ChannelParam::Pan,
+                (pan(channel.pan) + 1.0) / 2.0,
+            ))
+            .child(knob(
+                id,
+                &channel.kind,
                 ChannelParam::Volume,
                 volume(channel.volume) / CHANNEL_VOLUME_MAX,
             ))
@@ -268,7 +274,21 @@ fn edit_button(channel: &Channel) -> impl IntoElement + use<> {
     )
 }
 
-fn knob(id: ChannelId, param: ChannelParam, value: f32) -> Knob {
+fn knob_automation(
+    kind: &ChannelKind,
+    param: ChannelParam,
+) -> [Option<(&'static str, ChannelAutomation)>; 2] {
+    match param {
+        ChannelParam::Pan => [Some((CREATE_AUTOMATION, ChannelAutomation::Pan)), None],
+        _ => [
+            Some((CREATE_AUTOMATION, ChannelAutomation::Volume)),
+            (!matches!(kind, ChannelKind::Instrument { .. }))
+                .then_some((CREATE_PITCH_AUTOMATION, ChannelAutomation::Pitch)),
+        ],
+    }
+}
+
+fn knob(id: ChannelId, kind: &ChannelKind, param: ChannelParam, value: f32) -> Knob {
     let spec = match param {
         ChannelParam::Pan => KnobSpec {
             param,
@@ -290,26 +310,13 @@ fn knob(id: ChannelId, param: ChannelParam, value: f32) -> Knob {
     let param = spec.param;
     let convert = spec.value;
     let field = spec.field;
-    let automate = |param| {
-        automation_action(
-            CREATE_AUTOMATION,
+    let mut knob = Knob::new(spec.label, value);
+    for (label, param) in knob_automation(kind, param).into_iter().flatten() {
+        knob = knob.context_action(automation_action(
+            label,
             AutomationTarget::Channel { channel: id, param },
-        )
-    };
-    let knob = match param {
-        ChannelParam::Pan => {
-            Knob::new(spec.label, value).context_action(automate(ChannelAutomation::Pan))
-        }
-        _ => Knob::new(spec.label, value)
-            .context_action(automate(ChannelAutomation::Volume))
-            .context_action(automation_action(
-                CREATE_PITCH_AUTOMATION,
-                AutomationTarget::Channel {
-                    channel: id,
-                    param: ChannelAutomation::Pitch,
-                },
-            )),
-    };
+        ));
+    }
     knob.label(spec.label.into())
         .default_value(spec.default_value)
         .bipolar(spec.bipolar)
@@ -417,5 +424,37 @@ impl Render for ActivityLed {
             } else {
                 colors.muted
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use studio_plugin::{ProcessorConfig, ProcessorId, builtin};
+
+    #[test]
+    fn instrument_rows_omit_pitch_automation() {
+        let sampler = ChannelKind::Sampler {
+            sample: None,
+            root_key: 60,
+        };
+        let instrument = ChannelKind::Instrument {
+            processor: ProcessorConfig::new(ProcessorId::new(builtin::SYNTH_ID)),
+        };
+        assert_eq!(
+            knob_automation(&sampler, ChannelParam::Volume),
+            [
+                Some((CREATE_AUTOMATION, ChannelAutomation::Volume)),
+                Some((CREATE_PITCH_AUTOMATION, ChannelAutomation::Pitch)),
+            ]
+        );
+        assert_eq!(
+            knob_automation(&instrument, ChannelParam::Volume),
+            [Some((CREATE_AUTOMATION, ChannelAutomation::Volume)), None]
+        );
+        assert_eq!(
+            knob_automation(&instrument, ChannelParam::Pan),
+            [Some((CREATE_AUTOMATION, ChannelAutomation::Pan)), None]
+        );
     }
 }
