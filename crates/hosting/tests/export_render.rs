@@ -7,7 +7,12 @@
 //! `again.vst3`). Skipped otherwise. The Audio Unit tests use Apple's
 //! built-in units and run on macOS whenever the variable is set.
 
-#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic, reason = "test")]
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test"
+)]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

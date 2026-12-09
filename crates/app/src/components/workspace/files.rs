@@ -10,7 +10,7 @@ use studio_core::PlayMode;
 use studio_engine::config::MAX_BLOCK_FRAMES;
 use studio_engine::{BitDepth, ExportOptions, export_wav};
 use studio_plugin::ProcessSetup;
-use studio_project::{compile_offline, load_settings, save_settings};
+use studio_project::{compile_offline_hosted, load_settings, save_settings};
 use studio_state::AppState;
 
 use super::config::*;
@@ -343,7 +343,10 @@ impl Workspace {
             max_block_frames: MAX_BLOCK_FRAMES,
         };
         let registry = Arc::clone(bridge.processors().registry());
-        let (song, processors) = compile_offline(project, samples.pool(), registry, setup);
+        // The host keeps the plugin controllers on this thread until the
+        // render ends, so plugins shut down where they were created.
+        let (song, processors, host) =
+            compile_offline_hosted(project, samples.pool(), registry, setup);
         if missing > 0 {
             let message = format!("{EXPORT_MISSING}: {missing}");
             window.push_notification(Notification::warning(message), cx);
@@ -360,6 +363,7 @@ impl Workspace {
             .spawn(async move { export_wav(&song, processors, rate, &options, &target) });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
+            drop(host);
             let _ = this.update_in(cx, |this, window, cx| {
                 this.exporting = false;
                 let notice = match result {
