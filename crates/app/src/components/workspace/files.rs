@@ -209,8 +209,11 @@ impl Workspace {
         let task = project.update(cx, |store, cx| store.open(path, cx));
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update_in(cx, |_this, window, cx| match result {
-                Ok(()) => project.update(cx, |store, cx| store.forget_path(cx)),
+            let _ = this.update_in(cx, |this, window, cx| match result {
+                Ok(()) => {
+                    project.update(cx, |store, cx| store.forget_path(cx));
+                    this.update_title(window, cx);
+                }
                 Err(error) => notify_error(format!("{OPEN_FAILED}: {error}"), window, cx),
             });
         })
