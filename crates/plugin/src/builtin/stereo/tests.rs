@@ -85,3 +85,21 @@ fn output_gain_applies() {
     let output = rig.mono(&input);
     assert!((gain_db(&input, &output) + 6.0).abs() < 0.01);
 }
+
+#[test]
+fn an_output_step_ramps_without_a_jump() {
+    // Unsmoothed, a 0 to -24 dB step on a 0.5 DC input jumps by about 0.47.
+    const MAX_JUMP: f32 = 0.005;
+    let mut rig = rig();
+    let input = vec![0.5; 2_048];
+    let mut output = rig.mono(&input[..1_024]);
+    rig.change(OUTPUT, OUTPUT_RANGE.0);
+    output.extend(rig.mono(&input[1_024..]));
+    let jump = output
+        .windows(2)
+        .map(|pair| (pair[1] - pair[0]).abs())
+        .fold(0.0, f32::max);
+    assert!(jump < MAX_JUMP, "largest jump {jump}");
+    let settled = 0.5 * 10.0_f32.powf(OUTPUT_RANGE.0 as f32 / 20.0);
+    assert!((output[2_047] - settled).abs() < 1.0e-4);
+}

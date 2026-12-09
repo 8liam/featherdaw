@@ -1,7 +1,7 @@
 //! The phaser processor: first-order all-pass stages swept by an LFO.
 
 use super::config::*;
-use crate::builtin::dsp::{Lfo, PI, flush_denormal};
+use crate::builtin::dsp::{Lfo, PI, SmoothedParam, flush_denormal};
 use crate::builtin::effect::{
     DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, effect_factory, hz_param, percent_param,
 };
@@ -43,7 +43,7 @@ pub(super) struct Phaser {
     feedback: f32,
     stages: usize,
     spread: f32,
-    mix: f32,
+    mix: SmoothedParam,
     increment: f32,
     lfo: Lfo,
     chains: [Chain; CHANNELS],
@@ -59,7 +59,7 @@ impl Phaser {
             feedback: FEEDBACK_DEFAULT as f32,
             stages: STAGE_COUNTS[STAGES_DEFAULT],
             spread: SPREAD_DEFAULT as f32,
-            mix: MIX_DEFAULT as f32,
+            mix: SmoothedParam::new(MIX_DEFAULT as f32),
             increment: 0.0,
             lfo: Lfo::default(),
             chains: [Chain::default(); CHANNELS],
@@ -84,6 +84,8 @@ impl Phaser {
 
 impl Effect for Phaser {
     fn prepare(&mut self, sample_rate: f64, _max_block_frames: usize) {
+        self.mix.set_rate(sample_rate);
+        self.mix.snap();
         self.rate = sample_rate;
         self.update();
         self.reset();
@@ -105,7 +107,7 @@ impl Effect for Phaser {
                 self.stages = STAGE_COUNTS[index as usize];
             }
             SPREAD => self.spread = value.clamp(SPREAD_RANGE.0, SPREAD_RANGE.1) as f32,
-            MIX => self.mix = value.clamp(MIX_RANGE.0, MIX_RANGE.1) as f32,
+            MIX => self.mix.set(value.clamp(MIX_RANGE.0, MIX_RANGE.1) as f32),
             _ => return,
         }
         self.update();
@@ -119,6 +121,7 @@ impl Effect for Phaser {
     ) {
         let channel_offset = self.spread * SPREAD_CYCLES;
         for frame in 0..inputs[0].len() {
+            let mix_now = self.mix.peek(frame);
             for channel in 0..CHANNELS {
                 let offset = if channel == 0 { 0.0 } else { channel_offset };
                 let a = self.coefficient(self.lfo.sine(offset));
@@ -131,9 +134,10 @@ impl Effect for Phaser {
                     signal = output;
                 }
                 chain.last = flush_denormal(signal);
-                outputs[channel][frame] = dry * (1.0 - self.mix) + signal * self.mix;
+                outputs[channel][frame] = dry * (1.0 - mix_now) + signal * mix_now;
             }
             self.lfo.advance(self.increment);
         }
+        self.mix.advance(inputs[0].len());
     }
 }

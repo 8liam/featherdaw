@@ -1,7 +1,7 @@
 //! The filter processor: a trapezoidal state-variable filter.
 
 use super::config::*;
-use crate::builtin::dsp::{MAX_FREQ_RATIO, PI, db_to_lin};
+use crate::builtin::dsp::{MAX_FREQ_RATIO, PI, SmoothedParam, control_block, db_to_lin};
 use crate::builtin::effect::{
     DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param, percent_param,
 };
@@ -34,7 +34,8 @@ fn params() -> Vec<ParamDescriptor> {
 pub(super) struct Filter {
     rate: f64,
     mode: u32,
-    cutoff: f64,
+    /// Cutoff in hertz, ramped so sweeps do not step.
+    cutoff: SmoothedParam,
     resonance: f64,
     drive_db: f32,
     drive: f32,
@@ -52,7 +53,7 @@ impl Filter {
         let mut filter = Self {
             rate: DEFAULT_SAMPLE_RATE,
             mode: LOW_PASS,
-            cutoff: CUTOFF_DEFAULT,
+            cutoff: SmoothedParam::new(CUTOFF_DEFAULT as f32),
             resonance: RESONANCE_DEFAULT,
             drive_db: DRIVE_DEFAULT as f32,
             drive: 1.0,
@@ -67,14 +68,39 @@ impl Filter {
     }
 
     fn update(&mut self) {
-        let cutoff = self.cutoff.min(self.rate * MAX_FREQ_RATIO);
+        self.drive = db_to_lin(self.drive_db);
+        self.update_coefficients(self.cutoff.current());
+    }
+
+    /// Recomputes the filter for `cutoff` hertz and the current resonance.
+    fn update_coefficients(&mut self, cutoff: f32) {
+        let cutoff = f64::from(cutoff).min(self.rate * MAX_FREQ_RATIO);
         let g = (PI * cutoff / self.rate).tan() as f32;
         let resonance = self.resonance as f32;
         self.damping = DAMPING_MAX - resonance * (DAMPING_MAX - DAMPING_MIN);
         self.a1 = 1.0 / (1.0 + g * (g + self.damping));
         self.a2 = g * self.a1;
         self.a3 = g * self.a2;
-        self.drive = db_to_lin(self.drive_db);
+    }
+
+    /// Renders `input` through one channel's integrators.
+    fn render_channel(&mut self, channel: usize, input: &[f32], output: &mut [f32]) {
+        let [mut ic1, mut ic2] = self.state[channel];
+        for (dry, out) in input.iter().zip(output.iter_mut()) {
+            let v0 = self.saturate(*dry);
+            let v3 = v0 - ic2;
+            let v1 = self.a1 * ic1 + self.a2 * v3;
+            let v2 = ic2 + self.a2 * ic1 + self.a3 * v3;
+            ic1 = 2.0 * v1 - ic1;
+            ic2 = 2.0 * v2 - ic2;
+            *out = match self.mode {
+                LOW_PASS => v2,
+                HIGH_PASS => v0 - self.damping * v1 - v2,
+                BAND_PASS => self.damping * v1,
+                _ => v0 - self.damping * v1,
+            };
+        }
+        self.state[channel] = [ic1, ic2];
     }
 
     /// Tanh drive that fades in over the first decibel, so zero is clean.
@@ -92,6 +118,8 @@ impl Filter {
 impl Effect for Filter {
     fn prepare(&mut self, sample_rate: f64, _max_block_frames: usize) {
         self.rate = sample_rate;
+        self.cutoff.set_rate(sample_rate);
+        self.cutoff.snap();
         self.update();
         self.reset();
     }
@@ -103,7 +131,11 @@ impl Effect for Filter {
     fn set_param(&mut self, id: u32, value: f64) {
         match id {
             MODE => self.mode = value.clamp(0.0, f64::from(NOTCH)).round() as u32,
-            CUTOFF => self.cutoff = value.clamp(CUTOFF_RANGE.0, CUTOFF_RANGE.1),
+            CUTOFF => {
+                self.cutoff
+                    .set(value.clamp(CUTOFF_RANGE.0, CUTOFF_RANGE.1) as f32);
+                return;
+            }
             RESONANCE => self.resonance = value.clamp(RESONANCE_RANGE.0, RESONANCE_RANGE.1),
             DRIVE => self.drive_db = value.clamp(DRIVE_RANGE.0, DRIVE_RANGE.1) as f32,
             _ => return,
@@ -114,26 +146,23 @@ impl Effect for Filter {
     fn render(
         &mut self,
         inputs: [&[f32]; CHANNELS],
-        outputs: [&mut [f32]; CHANNELS],
+        mut outputs: [&mut [f32]; CHANNELS],
         _transport: &TransportInfo,
     ) {
-        for (channel, (input, output)) in inputs.into_iter().zip(outputs).enumerate() {
-            let [mut ic1, mut ic2] = self.state[channel];
-            for (dry, out) in input.iter().zip(output.iter_mut()) {
-                let v0 = self.saturate(*dry);
-                let v3 = v0 - ic2;
-                let v1 = self.a1 * ic1 + self.a2 * v3;
-                let v2 = ic2 + self.a2 * ic1 + self.a3 * v3;
-                ic1 = 2.0 * v1 - ic1;
-                ic2 = 2.0 * v2 - ic2;
-                *out = match self.mode {
-                    LOW_PASS => v2,
-                    HIGH_PASS => v0 - self.damping * v1 - v2,
-                    BAND_PASS => self.damping * v1,
-                    _ => v0 - self.damping * v1,
-                };
+        let frames = inputs[0].len();
+        let mut start = 0;
+        while start < frames {
+            let ramping = self.cutoff.is_ramping();
+            let len = control_block(frames - start, ramping);
+            if ramping {
+                self.update_coefficients(self.cutoff.peek(len - 1));
+                self.cutoff.advance(len);
             }
-            self.state[channel] = [ic1, ic2];
+            let end = start + len;
+            for (channel, (input, output)) in inputs.iter().zip(outputs.iter_mut()).enumerate() {
+                self.render_channel(channel, &input[start..end], &mut output[start..end]);
+            }
+            start = end;
         }
     }
 }

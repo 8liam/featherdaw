@@ -21,6 +21,7 @@ pub(super) const BLOCK: usize = 128;
 /// `process` or `set_param`.
 pub(super) struct Rig {
     processor: Box<dyn Processor>,
+    setup: ProcessSetup,
     pub(super) transport: TransportInfo,
 }
 
@@ -33,17 +34,27 @@ impl Rig {
         let mut instance = factory
             .create(&ProcessorState::default())
             .expect("built-in creates");
-        instance.processor.prepare(&ProcessSetup {
+        let setup = ProcessSetup {
             sample_rate: rate,
             max_block_frames: BLOCK,
-        });
+        };
+        instance.processor.prepare(&setup);
         Self {
             processor: instance.processor,
+            setup,
             transport: TransportInfo::default(),
         }
     }
 
+    /// Sets a parameter as a loaded value: it applies at once, with no ramp.
+    /// Re-preparing also clears the effect's state.
     pub(super) fn set(&mut self, id: u32, value: f64) {
+        self.change(id, value);
+        self.processor.prepare(&self.setup);
+    }
+
+    /// Changes a parameter live, as a knob or automation would.
+    pub(super) fn change(&mut self, id: u32, value: f64) {
         let processor = &mut self.processor;
         assert_no_alloc(|| processor.set_param(ParamId(id), value));
     }

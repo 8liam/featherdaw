@@ -5,6 +5,7 @@ use studio_utils::gain::db_to_linear;
 use super::config::*;
 use super::params::params;
 use super::voice::{EnvelopeTimes, FilterCoefficients, Voice, WAVES, Wave};
+use crate::builtin::dsp::{SmoothedParam, control_block};
 use crate::builtin::factory::BuiltinFactory;
 use crate::builtin::segments::{self, Segmented};
 use crate::config::CHANNELS;
@@ -35,9 +36,7 @@ struct Settings {
     decay_ms: f64,
     sustain: f64,
     release_ms: f64,
-    cutoff: f64,
     resonance: f64,
-    gain: f32,
 }
 
 pub(super) struct Synth {
@@ -45,6 +44,9 @@ pub(super) struct Synth {
     settings: Settings,
     times: EnvelopeTimes,
     filter: FilterCoefficients,
+    /// Cutoff in hertz, ramped so sweeps do not step.
+    cutoff: SmoothedParam,
+    gain: SmoothedParam,
     voices: [Voice; VOICES],
     started: u64,
 }
@@ -59,12 +61,12 @@ impl Synth {
                 decay_ms: DECAY_DEFAULT,
                 sustain: SUSTAIN_DEFAULT,
                 release_ms: RELEASE_DEFAULT,
-                cutoff: CUTOFF_DEFAULT,
                 resonance: RESONANCE_DEFAULT,
-                gain: db_to_linear(GAIN_DEFAULT as f32),
             },
             times: EnvelopeTimes::default(),
             filter: FilterCoefficients::default(),
+            cutoff: SmoothedParam::new(CUTOFF_DEFAULT as f32),
+            gain: SmoothedParam::new(db_to_linear(GAIN_DEFAULT as f32)),
             voices: [Voice::default(); VOICES],
             started: 0,
         };
@@ -82,9 +84,14 @@ impl Synth {
             sustain: settings.sustain,
             release: frames(settings.release_ms),
         };
-        let cutoff = settings.cutoff.min(self.sample_rate * MAX_CUTOFF_RATIO);
+        self.update_filter(self.cutoff.current());
+    }
+
+    /// Recomputes the filter for `cutoff` hertz and the current resonance.
+    fn update_filter(&mut self, cutoff: f32) {
+        let cutoff = f64::from(cutoff).min(self.sample_rate * MAX_CUTOFF_RATIO);
         let damping = DAMPING_MIN_RESONANCE
-            + (DAMPING_MAX_RESONANCE - DAMPING_MIN_RESONANCE) * settings.resonance;
+            + (DAMPING_MAX_RESONANCE - DAMPING_MIN_RESONANCE) * self.settings.resonance;
         self.filter = FilterCoefficients::new(cutoff, damping, self.sample_rate);
     }
 
@@ -131,21 +138,37 @@ impl Segmented for Synth {
     fn render(&mut self, _inputs: [&[f32]; CHANNELS], outputs: [&mut [f32]; CHANNELS]) {
         let [left, right] = outputs;
         left.fill(0.0);
-        let (wave, times, filter) = (self.settings.wave, self.times, self.filter);
-        for voice in &mut self.voices {
-            voice.render(left, wave, &times, &filter);
+        let (wave, times) = (self.settings.wave, self.times);
+        let mut start = 0;
+        while start < left.len() {
+            let ramping = self.cutoff.is_ramping();
+            let len = control_block(left.len() - start, ramping);
+            if ramping {
+                self.update_filter(self.cutoff.peek(len - 1));
+                self.cutoff.advance(len);
+            }
+            let chunk = &mut left[start..start + len];
+            let filter = self.filter;
+            for voice in &mut self.voices {
+                voice.render(chunk, wave, &times, &filter);
+            }
+            start += len;
         }
-        let gain = self.settings.gain;
-        for (left, right) in left.iter_mut().zip(right.iter_mut()) {
-            *left *= gain;
+        for (frame, (left, right)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+            *left *= self.gain.peek(frame);
             *right = *left;
         }
+        self.gain.advance(left.len());
     }
 }
 
 impl Processor for Synth {
     fn prepare(&mut self, setup: &ProcessSetup) {
         self.sample_rate = f64::from(setup.sample_rate.max(1));
+        for param in [&mut self.cutoff, &mut self.gain] {
+            param.set_rate(self.sample_rate);
+            param.snap();
+        }
         self.update();
     }
 
@@ -168,9 +191,15 @@ impl Processor for Synth {
             DECAY => settings.decay_ms = value,
             SUSTAIN => settings.sustain = value.clamp(0.0, 1.0),
             RELEASE => settings.release_ms = value,
-            CUTOFF => settings.cutoff = value,
+            CUTOFF => {
+                self.cutoff.set(value as f32);
+                return;
+            }
             RESONANCE => settings.resonance = value.clamp(0.0, 1.0),
-            GAIN => settings.gain = db_to_linear(value as f32),
+            GAIN => {
+                self.gain.set(db_to_linear(value as f32));
+                return;
+            }
             _ => return,
         }
         self.update();
