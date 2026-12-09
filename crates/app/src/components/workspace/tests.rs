@@ -156,6 +156,13 @@ fn launch_window(
 }
 
 #[gpui::test]
+fn audio_and_midi_settings_open_from_f10(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    app.keys("f10");
+    assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
+}
+
+#[gpui::test]
 fn a_new_window_shows_the_default_panels(cx: &mut TestAppContext) {
     let mut app = launch(cx);
     for default in DEFAULT_PANELS {

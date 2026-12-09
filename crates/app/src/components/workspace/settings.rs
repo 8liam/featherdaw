@@ -157,7 +157,7 @@ impl Workspace {
             };
             dialog
                 .title("Audio and MIDI settings")
-                .w(px(460.0))
+                .w(px(580.0))
                 .child(
                     div()
                         .flex()
@@ -333,7 +333,7 @@ fn row(label: &'static str, choice: &Choice) -> impl IntoElement {
         .flex()
         .items_center()
         .gap_2()
-        .child(div().w(px(180.0)).child(label))
+        .child(div().w(px(218.0)).flex_shrink_0().child(label))
         .child(div().min_w_0().flex_1().child(Select::new(choice).w_full()))
 }
 
