@@ -19,24 +19,23 @@ fn project_round_trips_and_save_removes_the_temp_file() {
     save_project(&project, &path).unwrap();
     assert_eq!(load_project(&path).unwrap().project, project);
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
-    assert!(
-        fs::read_to_string(path)
-            .unwrap()
-            .contains("\n  \"format_version\": 2")
-    );
+    assert!(fs::read_to_string(path).unwrap().contains(&format!(
+        "\n  \"format_version\": {}",
+        studio_core::PROJECT_FORMAT_VERSION
+    )));
 }
 
 #[test]
 fn versions_are_checked_before_current_schema() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("song.osp");
-    fs::write(&path, br#"{"format_version": 3, "next_id": "future"}"#).unwrap();
+    let newer = studio_core::PROJECT_FORMAT_VERSION + 1;
+    let future = format!(r#"{{"format_version": {newer}, "next_id": "future"}}"#);
+    fs::write(&path, future).unwrap();
     assert!(matches!(
         load_project(&path),
-        Err(ProjectError::NewerFormat {
-            found: 3,
-            supported: 2
-        })
+        Err(ProjectError::NewerFormat { found, supported })
+            if found == newer && supported == studio_core::PROJECT_FORMAT_VERSION
     ));
     fs::write(&path, br#"{"format_version": 0}"#).unwrap();
     assert!(matches!(
@@ -264,4 +263,92 @@ fn instruments_and_effects_survive_a_save_even_when_unknown() {
         .push(EffectSlot::new(slot, missing));
     save_project(&project, &path).unwrap();
     assert_eq!(load_project(&path).unwrap().project, project);
+}
+
+/// A version 2 project with an instrument channel and a mixer effect,
+/// written before automation existed.
+const VERSION_2_PROJECT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/v2-instrument-effect.osp"
+);
+
+#[test]
+fn version_2_projects_migrate_and_round_trip() {
+    use studio_plugin::ParamId;
+
+    let project = load_project(Path::new(VERSION_2_PROJECT)).unwrap().project;
+    assert_eq!(project.format_version, studio_core::PROJECT_FORMAT_VERSION);
+    assert!(project.automation.is_empty());
+    assert_eq!(project.processors().count(), 2);
+    let synth = project
+        .channels
+        .iter()
+        .find_map(studio_core::Channel::processor)
+        .unwrap();
+    assert_eq!(synth.state.param(ParamId(5)), Some(1200.0));
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("migrated.osp");
+    save_project(&project, &path).unwrap();
+    assert_eq!(load_project(&path).unwrap().project, project);
+}
+
+#[test]
+fn automation_clips_round_trip() {
+    use studio_core::{
+        Automation, AutomationPoint, AutomationTarget, ChannelAutomation, Clip, ClipSource,
+        CurveShape, ProcessorKey,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.osp");
+    let mut project = Project::new_default();
+    let channel = project.channels[0].id;
+    let targets = [
+        AutomationTarget::Channel {
+            channel,
+            param: ChannelAutomation::Pitch,
+        },
+        AutomationTarget::Processor {
+            owner: ProcessorKey::Channel(channel),
+            param: studio_plugin::ParamId(5),
+        },
+        AutomationTarget::Tempo,
+    ];
+    for (index, target) in targets.into_iter().enumerate() {
+        let id = project.allocate_automation_id();
+        let mut automation = Automation::flat(id, "Envelope", target, 0.25, Tick(192));
+        automation.points.insert(
+            1,
+            AutomationPoint {
+                time: Tick(96),
+                value: 0.9,
+                shape: CurveShape::Stairs,
+                tension: -0.4,
+            },
+        );
+        project.automation.push(automation);
+        let clip = Clip {
+            id: project.allocate_clip_id(),
+            track: project.playlist.tracks[index].id,
+            start: Tick(48),
+            length: Tick(192),
+            source: ClipSource::Automation {
+                automation: id,
+                offset: Tick(24),
+            },
+            muted: false,
+        };
+        project.playlist.clips.push(clip);
+    }
+    save_project(&project, &path).unwrap();
+    assert_eq!(load_project(&path).unwrap().project, project);
+
+    // A clip whose envelope is gone is rejected.
+    project.automation.pop();
+    save_project(&project, &path).unwrap();
+    assert!(matches!(
+        load_project(&path),
+        Err(ProjectError::InvalidProject(_))
+    ));
 }

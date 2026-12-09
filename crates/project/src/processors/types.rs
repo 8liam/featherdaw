@@ -4,12 +4,16 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use studio_core::ProcessorKey;
-use studio_plugin::{Controller, PluginError, ProcessSetup, ProcessorConfig, Registry};
+use studio_plugin::{
+    Controller, ParamDescriptor, PluginError, ProcessSetup, ProcessorConfig, Registry,
+};
 
-/// The engine slot of every processor instance, keyed by its owner.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// The engine slot of every processor instance, keyed by its owner, with the
+/// parameter list of each instance that could be created.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ProcessorSlots {
     pub(crate) slots: HashMap<ProcessorKey, u32>,
+    pub(crate) params: HashMap<ProcessorKey, Arc<[ParamDescriptor]>>,
 }
 
 /// One project processor as the engine has it.

@@ -2,8 +2,10 @@
 
 use studio_plugin::ProcessorConfig;
 
+use crate::automation::Automation;
 use crate::ids::{
-    ChannelId, ClipId, EffectSlotId, MixerTrackIndex, PatternId, PlaylistTrackId, SampleId,
+    AutomationId, ChannelId, ClipId, EffectSlotId, MixerTrackIndex, PatternId, PlaylistTrackId,
+    SampleId,
 };
 use crate::time::{Tick, TimeSignature, step_to_tick, ticks_per_bar};
 
@@ -18,6 +20,20 @@ impl Project {
     /// A channel by id.
     pub fn channel(&self, id: ChannelId) -> Option<&Channel> {
         self.channels.iter().find(|channel| channel.id == id)
+    }
+
+    /// Position of an automation envelope in the project list.
+    pub fn automation_index(&self, id: AutomationId) -> Option<usize> {
+        self.automation
+            .iter()
+            .position(|automation| automation.id == id)
+    }
+
+    /// An automation envelope by id.
+    pub fn automation(&self, id: AutomationId) -> Option<&Automation> {
+        self.automation
+            .iter()
+            .find(|automation| automation.id == id)
     }
 
     /// Position of a pattern in the selector.

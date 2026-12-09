@@ -44,6 +44,12 @@ pub struct SampleId(pub u64);
 )]
 pub struct EffectSlotId(pub u64);
 
+/// Identifies an automation envelope.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
+pub struct AutomationId(pub u32);
+
 /// Position of a mixer track: 0 is master, then the inserts.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,

@@ -206,3 +206,127 @@ fn instruments_and_enabled_effects_get_their_slots() {
     );
     assert!(chain[2..].iter().all(Option::is_none));
 }
+
+fn automation_clip(
+    project: &mut Project,
+    automation: studio_core::AutomationId,
+    start: u64,
+    length: u64,
+) -> Clip {
+    Clip {
+        id: project.allocate_clip_id(),
+        track: project.playlist.tracks[0].id,
+        start: Tick(start),
+        length: Tick(length),
+        source: ClipSource::Automation {
+            automation,
+            offset: Tick::ZERO,
+        },
+        muted: false,
+    }
+}
+
+#[test]
+fn synth_cutoff_automation_becomes_a_lane_on_its_slot() {
+    use studio_core::{
+        Automation, AutomationPoint, AutomationTarget, Channel, CurveShape, RenderAutomationTarget,
+    };
+    use studio_plugin::{ParamId, ProcessSetup, ProcessorConfig, ProcessorId, Registry, builtin};
+
+    const CUTOFF: ParamId = ParamId(5);
+    let mut project = Project::new_default();
+    let synth = ProcessorConfig::new(ProcessorId::new(builtin::SYNTH_ID));
+    let channel = project.allocate_channel_id();
+    project
+        .channels
+        .push(Channel::instrument(channel, "Synth", synth));
+    let id = project.allocate_automation_id();
+    let target = AutomationTarget::Processor {
+        owner: ProcessorKey::Channel(channel),
+        param: CUTOFF,
+    };
+    let mut automation = Automation::flat(id, "Cutoff", target, 0.0, Tick(96));
+    automation.points[1].value = 1.0;
+    automation.points.push(AutomationPoint {
+        time: Tick(192),
+        value: 0.0,
+        shape: CurveShape::Hold,
+        tension: 0.0,
+    });
+    project.automation.push(automation);
+    let clip = automation_clip(&mut project, id, 96, 192);
+    project.playlist.clips.push(clip);
+
+    let mut host = crate::ProcessorHost::new(
+        Arc::new(Registry::with_builtins()),
+        ProcessSetup {
+            sample_rate: 48_000,
+            max_block_frames: 512,
+        },
+    );
+    host.sync(&project);
+    let song = compile_song(&project, &SamplePool::new(), host.slots());
+    assert_eq!(song.song_length, Tick(288));
+    let [lane] = song.automation.as_slice() else {
+        panic!("one lane expected, got {}", song.automation.len());
+    };
+    let slot = host.slots().get(ProcessorKey::Channel(channel)).unwrap();
+    assert_eq!(
+        lane.target,
+        RenderAutomationTarget::Processor {
+            slot,
+            param: CUTOFF
+        }
+    );
+    // The synth's cutoff knob is logarithmic from 20 Hz to 20 kHz.
+    let at = |tick: f64| lane.value_at(tick).unwrap();
+    assert_eq!(lane.value_at(95.0), None);
+    assert!((at(96.0) - 20.0).abs() < 1e-6);
+    assert!((at(144.0) - 632.455).abs() < 0.01);
+    assert!((at(192.0) - 20_000.0).abs() < 1e-6);
+    // Back down to the bottom at the clip's end, which then holds.
+    assert!(at(240.0) > 20.0 && at(240.0) < at(144.0));
+    assert!((at(288.0) - 20.0).abs() < 1e-6);
+    assert!((at(10_000.0) - 20.0).abs() < 1e-6);
+}
+
+#[test]
+fn overlapping_clips_of_one_target_hand_over_and_others_are_skipped() {
+    use studio_core::{Automation, AutomationTarget, MixerAutomation, RenderAutomationTarget};
+
+    let mut project = Project::new_default();
+    let volume = AutomationTarget::MixerTrack {
+        track: MixerTrackIndex(1),
+        param: MixerAutomation::Volume,
+    };
+    let low = project.allocate_automation_id();
+    let high = project.allocate_automation_id();
+    let gone = project.allocate_automation_id();
+    project
+        .automation
+        .push(Automation::flat(low, "Low", volume, 0.25, Tick(96)));
+    project
+        .automation
+        .push(Automation::flat(high, "High", volume, 0.75, Tick(96)));
+    let missing = AutomationTarget::Channel {
+        channel: ChannelId(999),
+        param: studio_core::ChannelAutomation::Pan,
+    };
+    project
+        .automation
+        .push(Automation::flat(gone, "Gone", missing, 0.5, Tick(96)));
+    for (id, start) in [(low, 0), (high, 48), (gone, 0)] {
+        let clip = automation_clip(&mut project, id, start, 96);
+        project.playlist.clips.push(clip);
+    }
+    let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
+    let [lane] = song.automation.as_slice() else {
+        panic!("one lane expected");
+    };
+    assert_eq!(lane.target, RenderAutomationTarget::MixerVolume(1));
+    assert_eq!(lane.spans.len(), 2);
+    assert_eq!(lane.spans[0].end, Tick(48));
+    assert_eq!(lane.value_at(10.0), Some(0.5));
+    assert_eq!(lane.value_at(60.0), Some(1.5));
+    assert!(song.clips.is_empty());
+}
