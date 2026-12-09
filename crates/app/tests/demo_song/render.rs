@@ -93,9 +93,9 @@ pub fn render(project: &Project, path: &Path) -> Render {
         left: Vec::new(),
         right: Vec::new(),
     };
-    for frame in samples.chunks_exact(2) {
-        render.left.push(frame[0] as f32 / scale);
-        render.right.push(frame[1] as f32 / scale);
+    for [left, right] in samples.as_chunks::<2>().0 {
+        render.left.push(*left as f32 / scale);
+        render.right.push(*right as f32 / scale);
     }
     render
 }

@@ -128,10 +128,7 @@ impl Builder<'_> {
         name: &str,
         sample: &str,
         root_key: u8,
-        bus: MixerTrackIndex,
-        volume: f32,
-        pan: f32,
-        color: u32,
+        (bus, volume, pan, color): (MixerTrackIndex, f32, f32, u32),
     ) -> studio_core::ChannelId {
         let sample = self.sample(sample);
         let id = self.project.allocate_channel_id();
@@ -389,13 +386,23 @@ pub fn build(registry: &Registry) -> Project {
     );
 
     // Channels.
-    let kick = b.sampler("Kick", KICK, DRUM_KEY, DRUM_BUS, 0.95, 0.0, 0xc9604a);
-    let snare = b.sampler("Snare", SNARE, DRUM_KEY, DRUM_BUS, 0.8, 0.0, 0xc98a4a);
-    let clap = b.sampler("Clap", CLAP, DRUM_KEY, DRUM_BUS, 0.7, 0.0, 0xc9b04a);
-    let hat = b.sampler("Hat", HAT, DRUM_KEY, HAT_BUS, 0.55, -0.15, 0xd1a24a);
-    let open_hat = b.sampler("Open hat", OPEN_HAT, DRUM_KEY, HAT_BUS, 0.5, 0.2, 0xd1c04a);
-    let shaker = b.sampler("Shaker", SHAKER, DRUM_KEY, HAT_BUS, 0.45, 0.25, 0xb0c94a);
-    let sub = b.sampler("808", SUB_808, SUB_808_ROOT, BASS_BUS, 0.95, 0.0, 0x7a5ad0);
+    let kick = b.sampler("Kick", KICK, DRUM_KEY, (DRUM_BUS, 0.95, 0.0, 0xc9604a));
+    let snare = b.sampler("Snare", SNARE, DRUM_KEY, (DRUM_BUS, 0.8, 0.0, 0xc98a4a));
+    let clap = b.sampler("Clap", CLAP, DRUM_KEY, (DRUM_BUS, 0.7, 0.0, 0xc9b04a));
+    let hat = b.sampler("Hat", HAT, DRUM_KEY, (HAT_BUS, 0.55, -0.15, 0xd1a24a));
+    let open_hat = b.sampler(
+        "Open hat",
+        OPEN_HAT,
+        DRUM_KEY,
+        (HAT_BUS, 0.5, 0.2, 0xd1c04a),
+    );
+    let shaker = b.sampler("Shaker", SHAKER, DRUM_KEY, (HAT_BUS, 0.45, 0.25, 0xb0c94a));
+    let sub = b.sampler(
+        "808",
+        SUB_808,
+        SUB_808_ROOT,
+        (BASS_BUS, 0.95, 0.0, 0x7a5ad0),
+    );
     let chords = b.instrument(
         "Chords",
         configured(
@@ -460,9 +467,9 @@ pub fn build(registry: &Registry) -> Project {
         0.7,
         0x8fc95a,
     );
-    let crash = b.sampler("Crash", CRASH, DRUM_KEY, FX_BUS, 0.6, 0.0, 0x9a9a9a);
-    let riser = b.sampler("Riser", RISER, DRUM_KEY, FX_BUS, 0.7, 0.0, 0x9a9a9a);
-    let impact = b.sampler("Impact", IMPACT, DRUM_KEY, FX_BUS, 0.8, 0.0, 0x9a9a9a);
+    let crash = b.sampler("Crash", CRASH, DRUM_KEY, (FX_BUS, 0.6, 0.0, 0x9a9a9a));
+    let riser = b.sampler("Riser", RISER, DRUM_KEY, (FX_BUS, 0.7, 0.0, 0x9a9a9a));
+    let impact = b.sampler("Impact", IMPACT, DRUM_KEY, (FX_BUS, 0.8, 0.0, 0x9a9a9a));
 
     // Patterns.
     let drums = b.pattern("Drums", 0xc9604a, 2);
