@@ -187,14 +187,14 @@ impl SampleStore {
         let samples = self.project.read(cx).project().samples.clone();
         for sample in samples {
             if studio_library::packs::relative_reference(&sample.path).is_none() {
-                self.restore(sample, cx);
+                self.load_project_sample(sample, cx);
             }
         }
         cx.notify();
     }
 
     /// Loads a sample of the project under the id it was saved with.
-    fn restore(&mut self, sample: SampleRef, cx: &mut Context<Self>) {
+    pub fn load_project_sample(&mut self, sample: SampleRef, cx: &mut Context<Self>) {
         let generation = self.generation;
         cx.spawn(async move |this, cx| {
             let result: Result<(), StateError> = async {

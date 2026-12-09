@@ -13,6 +13,7 @@ use studio_project::{History, ProcessorHost, ProjectError};
 use super::config::{REDO_HINT, UNDO_HINT};
 use super::types::ProjectStore;
 
+mod audio_clip;
 mod files;
 use crate::error::StateError;
 use crate::types::{ChangeScope, ProjectEvent};
