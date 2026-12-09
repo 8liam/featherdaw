@@ -29,4 +29,3 @@ pub(crate) const MIX_LABEL: &str = "Mix";
 pub(crate) const MOVE_UP_LABEL: &str = "Move up";
 pub(crate) const MOVE_DOWN_LABEL: &str = "Move down";
 pub(crate) const REMOVE_EFFECT_LABEL: &str = "Remove effect";
-pub(crate) const MISSING_SUFFIX: &str = "(missing)";
