@@ -7459,6 +7459,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-hosting"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "hound",
+ "serde",
+ "serde_json",
+ "studio-core",
+ "studio-engine",
+ "studio-host-au",
+ "studio-host-clap",
+ "studio-host-common",
+ "studio-host-vst3",
+ "studio-plugin",
+ "studio-project",
+ "studio-utils",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "studio-library"
 version = "0.1.0-alpha.1"
 dependencies = [
