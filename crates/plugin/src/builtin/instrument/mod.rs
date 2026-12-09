@@ -1,0 +1,20 @@
+//! Shared parameter, voice and DSP primitives for the built-in instruments.
+
+mod dsp;
+mod params;
+mod voices;
+
+pub(super) use dsp::*;
+pub(super) use params::*;
+pub(super) use voices::*;
+
+use crate::{ProcessorId, ProcessorInfo, ProcessorKind};
+
+pub(super) fn info(id: &str, name: &str) -> ProcessorInfo {
+    ProcessorInfo {
+        id: ProcessorId::new(id),
+        name: name.into(),
+        vendor: "openstudio".into(),
+        kind: ProcessorKind::Instrument,
+    }
+}
