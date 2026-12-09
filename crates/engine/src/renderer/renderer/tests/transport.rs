@@ -241,3 +241,43 @@ fn an_empty_song_does_not_hang() {
     renderer.render(&mut out);
     assert!(!handle.latest_state().playing);
 }
+
+#[test]
+fn count_in_plays_clicks_before_notes_or_the_recording_clock() {
+    let mut rig = Rig::new(song(vec![note(0, 24, 0)]));
+    rig.send(EngineCommand::StartRecording { count_in: true });
+    assert_eq!(first_sound(&rig.left(1)), Some(0));
+    let state = rig.state();
+    assert_eq!(state.playhead, Tick::ZERO);
+    assert!(!state.playing);
+    assert_eq!(state.recording.unwrap().started_at, None);
+
+    rig.left(BAR as usize * TICK - 1);
+    assert!(!rig.state().playing);
+    assert_eq!(first_sound(&rig.left(1)), Some(0));
+    let state = rig.state();
+    assert!(state.playing);
+    assert!(state.recording.unwrap().started_at.is_some());
+}
+
+#[test]
+fn recording_clock_counts_loop_wraps_and_song_recording_keeps_running() {
+    let mut rig = Rig::new(song(vec![]));
+    rig.send(EngineCommand::StartRecording { count_in: false });
+    rig.left((BAR as usize + 6) * TICK);
+    let state = rig.state();
+    assert_eq!(state.playhead, Tick(6));
+    assert_eq!(state.recording.unwrap().elapsed, Tick(BAR + 6));
+    rig.send(EngineCommand::Stop);
+    rig.send(EngineCommand::SetPlayMode(PlayMode::Song));
+    rig.send(EngineCommand::SetPosition(Tick(BAR)));
+    rig.send(EngineCommand::StartRecording { count_in: false });
+    rig.left(5 * TICK);
+    let state = rig.state();
+    assert!(state.playing);
+    assert_eq!(state.recording.unwrap().origin, Tick(BAR));
+    assert_eq!(state.playhead, Tick(BAR + 5));
+    rig.send(EngineCommand::EndRecording);
+    rig.left(1);
+    assert!(!rig.state().playing);
+}

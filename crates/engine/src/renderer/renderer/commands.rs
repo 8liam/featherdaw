@@ -41,12 +41,15 @@ impl Renderer {
                     self.reschedule();
                 }
             }
+            EngineCommand::StartRecording { count_in } => self.start_recording(count_in),
+            EngineCommand::EndRecording => self.end_recording(),
             EngineCommand::Pause => self.halt(),
             EngineCommand::Stop => {
                 self.halt();
                 self.transport.seek(0.0);
             }
-            EngineCommand::SetPosition(tick) => self.jump(tick),
+            EngineCommand::SetPosition(tick) if self.recording.is_none() => self.jump(tick),
+            EngineCommand::SetPosition(_) => {}
             EngineCommand::SetPlayMode(mode) => self.set_mode(mode),
             EngineCommand::SetCurrentPattern(pattern) => self.set_pattern(pattern),
             EngineCommand::SetTempo(tempo) => {
@@ -127,6 +130,7 @@ impl Renderer {
 
     /// Stops the transport and releases what it was playing.
     fn halt(&mut self) {
+        self.end_recording();
         self.transport.playing = false;
         self.release_scheduled();
         self.metronome.silence();
@@ -163,7 +167,7 @@ impl Renderer {
         }
     }
 
-    fn reschedule(&mut self) {
+    pub(super) fn reschedule(&mut self) {
         let (scheduler, transport, mut stage) = self.stage(0);
         scheduler.seek(transport, &mut stage);
     }

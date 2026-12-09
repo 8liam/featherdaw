@@ -1,14 +1,16 @@
 //! Everything the audio thread owns.
 
 mod commands;
+mod recording;
 pub(crate) mod trash;
 
 #[cfg(test)]
 mod tests;
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use studio_core::{EngineCommand, EngineState, MAX_CHANNELS, PPQ, RenderSong};
+use studio_core::audio::RecordingPosition;
+use studio_core::{EngineCommand, EngineState, MAX_CHANNELS, PPQ, RenderSong, Tick};
 use studio_plugin::TransportInfo;
 
 use self::trash::Trash;
@@ -36,6 +38,7 @@ pub struct Renderer {
     song: Box<RenderSong>,
     transport: Transport,
     scheduler: Scheduler,
+    recording: Option<recording::Recording>,
     voices: VoicePool,
     mixer: Mixer,
     processors: ProcessorRack,
@@ -69,6 +72,7 @@ impl Renderer {
             song: Box::default(),
             transport: Transport::new(sample_rate),
             scheduler: Scheduler::new(),
+            recording: None,
             voices: VoicePool::new(sample_rate),
             mixer: Mixer::new(sample_rate, max_block),
             processors: ProcessorRack::new(sample_rate, max_block),
@@ -89,6 +93,10 @@ impl Renderer {
 
     /// Fills `out` with interleaved stereo. The only function the callback calls.
     pub fn render(&mut self, out: &mut [f32]) {
+        self.render_at(out, Instant::now());
+    }
+
+    pub(crate) fn render_at(&mut self, out: &mut [f32], playback: Instant) {
         let started = Instant::now();
         let frames = out.len() / OUTPUT_CHANNELS;
         let (whole, rest) = out.split_at_mut(frames * OUTPUT_CHANNELS);
@@ -97,14 +105,18 @@ impl Renderer {
         self.trash.flush();
         self.reap();
         self.drain_commands();
+        let mut playback = playback;
         for block in whole.chunks_mut(self.max_block * OUTPUT_CHANNELS) {
-            self.render_block(block);
+            self.render_block(block, playback);
+            playback += Duration::from_secs_f64(
+                (block.len() / OUTPUT_CHANNELS) as f64 / f64::from(self.sample_rate),
+            );
         }
         self.measure(started, frames);
         self.publish();
     }
 
-    fn render_block(&mut self, out: &mut [f32]) {
+    fn render_block(&mut self, out: &mut [f32], playback: Instant) {
         let frames = out.len() / OUTPUT_CHANNELS;
         self.mixer.clear(frames);
         self.clicks[..frames].fill(0.0);
@@ -114,6 +126,11 @@ impl Renderer {
         let mut offset = 0;
         while offset < frames {
             let mut length = frames - offset;
+            if self.recording.is_some() {
+                let position =
+                    playback + Duration::from_secs_f64(offset as f64 / f64::from(self.sample_rate));
+                length = self.advance_count_in(length, position);
+            }
             if self.transport.playing {
                 self.processors.release_due(offset);
                 let (scheduler, transport, mut stage) = self.stage(offset);
@@ -227,6 +244,17 @@ impl Renderer {
         state.playing = self.transport.playing;
         state.mode = self.transport.mode;
         state.playhead = playhead(&self.transport, &self.song);
+        state.recording = self.recording.as_ref().map(|recording| RecordingPosition {
+            origin: recording.origin,
+            elapsed: Tick(
+                self.transport
+                    .tick()
+                    .0
+                    .saturating_add(self.transport.wrapped_ticks)
+                    .saturating_sub(recording.unwrapped_start),
+            ),
+            started_at: recording.started_at,
+        });
         state.cpu_load = self.cpu_load;
         state.xruns = self.xruns;
         self.mixer.meters(&mut state.meters);

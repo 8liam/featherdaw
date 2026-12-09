@@ -1,6 +1,7 @@
 //! cpal output stream.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
@@ -35,8 +36,19 @@ impl AudioEngine {
         let device_error = handle.device_error_flag();
         let stream = device.build_output_stream::<f32, _, _>(
             stream_config,
-            move |out: &mut [f32], _: &cpal::OutputCallbackInfo| {
-                guarded(|| write_output(&mut renderer, &mut scratch, channels, out));
+            move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
+                let time = info.timestamp();
+                let playback = Instant::now() + time.playback.duration_since(time.callback);
+                guarded(|| {
+                    write_output(
+                        &mut renderer,
+                        &mut scratch,
+                        channels,
+                        out,
+                        playback,
+                        sample_rate,
+                    )
+                });
             },
             move |error: cpal::Error| report(&error, &device_error),
             None,
@@ -84,16 +96,24 @@ fn guarded(callback: impl FnOnce()) {
 }
 
 /// Fills a device buffer of any channel count. Runs on the audio thread.
-fn write_output(renderer: &mut Renderer, scratch: &mut [f32], channels: usize, out: &mut [f32]) {
+fn write_output(
+    renderer: &mut Renderer,
+    scratch: &mut [f32],
+    channels: usize,
+    out: &mut [f32],
+    mut playback: Instant,
+    sample_rate: u32,
+) {
     if channels == OUTPUT_CHANNELS {
-        renderer.render(out);
+        renderer.render_at(out, playback);
         return;
     }
     let scratch_frames = scratch.len() / OUTPUT_CHANNELS;
     for part in out.chunks_mut(scratch_frames * channels) {
         let frames = part.len() / channels;
         let stereo = &mut scratch[..frames * OUTPUT_CHANNELS];
-        renderer.render(stereo);
+        renderer.render_at(stereo, playback);
+        playback += Duration::from_secs_f64(frames as f64 / f64::from(sample_rate));
         spread(stereo, channels, part);
     }
 }

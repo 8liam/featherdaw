@@ -40,8 +40,12 @@ impl Metronome {
     /// Starts a click if the metronome is on. `accent` marks the start of a bar.
     pub(crate) fn trigger(&mut self, accent: bool) {
         if self.enabled {
-            self.playing = Some((accent, 0));
+            self.trigger_count_in(accent);
         }
+    }
+
+    pub(crate) fn trigger_count_in(&mut self, accent: bool) {
+        self.playing = Some((accent, 0));
     }
 
     pub(crate) fn silence(&mut self) {

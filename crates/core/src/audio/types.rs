@@ -197,6 +197,13 @@ pub struct PreviewRequest {
 pub enum EngineCommand {
     /// Start the transport.
     Play,
+    /// Start recording, optionally counting in for one bar before playback.
+    StartRecording {
+        /// Whether to count in when starting from a stopped transport.
+        count_in: bool,
+    },
+    /// Disarm while continuing to play.
+    EndRecording,
     /// Stop and return to the start.
     Stop,
     /// Stop and keep the position.
@@ -312,6 +319,18 @@ pub enum Garbage {
     Processor(ProcessorBox),
 }
 
+/// Positions from the audio callback while recording.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordingPosition {
+    /// Playhead when recording was started.
+    pub origin: Tick,
+    /// Ticks since recording started, including complete pattern loops.
+    pub elapsed: Tick,
+    /// Estimated playback time of the first recorded transport frame.
+    /// Empty during the count-in.
+    pub started_at: Option<std::time::Instant>,
+}
+
 /// Engine status published after every callback.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EngineState {
@@ -321,6 +340,8 @@ pub struct EngineState {
     pub mode: PlayMode,
     /// Current position.
     pub playhead: Tick,
+    /// Active recording or count-in.
+    pub recording: Option<RecordingPosition>,
     /// Render time divided by buffer time.
     pub cpu_load: f32,
     /// Underruns counted so far.
@@ -337,6 +358,7 @@ impl Default for EngineState {
             playing: false,
             mode: PlayMode::default(),
             playhead: Tick::ZERO,
+            recording: None,
             cpu_load: 0.0,
             xruns: 0,
             meters: [StereoPeak::default(); MAX_MIXER_TRACKS],
