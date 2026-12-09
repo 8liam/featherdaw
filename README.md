@@ -50,6 +50,14 @@ A small pattern-based DAW laid out like FL Studio, with a browser, channel rack,
 - Route an insert to the master or into another insert.
 - Rename and reorder tracks.
 
+### Automate
+
+- Right-click a mixer fader or pan knob, a channel's volume or pan knob, a knob in a plugin's parameter editor, or the tempo display, and choose "Create automation clip". The channel volume knob also offers pitch. The clip covers four bars from the playhead (or the song start) on the first free playlist track.
+- The clip draws its envelope. Double-click it to edit: click to add a point, drag to move it (Alt turns off snapping), right-click to delete, and drag the small handle between two points to bend the curve. Each segment can be a single curve, hold, smooth or stairs.
+- Move, resize, slice and duplicate automation clips like pattern clips.
+- Where two clips overlap on the same target, the later one wins. Outside every clip the target keeps the last value it was given.
+- Built-in effects ramp gain, mix and cutoff changes over 10 ms, so knob moves and automation do not click.
+
 ### Keep time
 
 - Pattern mode loops the current pattern. Song mode plays the playlist and stops at the end.
@@ -86,7 +94,12 @@ The builds are not signed, so your system will warn you the first time:
 
 - No plugins (VST, AU, CLAP), built-in synths or mixer effects. Every channel plays a sample.
 - MIDI pitch bend is not supported.
-- No automation, time stretching or tempo changes within a song. There is no time signature control, and new projects are 4/4.
+- Automation plays in Song mode only. Pattern mode ignores it.
+- Automated plugin parameters and tempo update every 64 samples, not every sample. Mixer and channel volume and pan are smoothed between updates.
+- Pitch automation only affects sample channels.
+- Tempo automation changes playback and export speed, but the toolbar tempo, song position and playlist ruler still assume a constant tempo.
+- Effect mix knobs on mixer inserts cannot be automated.
+- No time stretching. There is no time signature control, and new projects are 4/4.
 - No autosave.
 - Export shows no progress bar and cannot be cancelled.
 - Moving or resizing a panel counts as an undo step, so Cmd+Z may move a window before it undoes your last note.
