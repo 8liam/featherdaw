@@ -104,7 +104,16 @@ impl Renderer {
         self.render_at(out, Instant::now());
     }
 
+    /// Renders an offline block and reports the frame where the arrangement ended.
+    pub(crate) fn render_export_block(&mut self, out: &mut [f32]) -> Option<usize> {
+        self.render_blocks_at(out, Instant::now())
+    }
+
     pub(crate) fn render_at(&mut self, out: &mut [f32], playback: Instant) {
+        self.render_blocks_at(out, playback);
+    }
+
+    fn render_blocks_at(&mut self, out: &mut [f32], playback: Instant) -> Option<usize> {
         let started = Instant::now();
         let frames = out.len() / OUTPUT_CHANNELS;
         let (whole, rest) = out.split_at_mut(frames * OUTPUT_CHANNELS);
@@ -114,23 +123,30 @@ impl Renderer {
         self.reap();
         self.drain_commands();
         let mut playback = playback;
+        let mut song_end = None;
+        let mut offset = 0;
         for block in whole.chunks_mut(self.max_block * OUTPUT_CHANNELS) {
-            self.render_block(block, playback);
+            if let Some(end) = self.render_block(block, playback) {
+                song_end = Some(offset + end);
+            }
+            offset += block.len() / OUTPUT_CHANNELS;
             playback += Duration::from_secs_f64(
                 (block.len() / OUTPUT_CHANNELS) as f64 / f64::from(self.sample_rate),
             );
         }
         self.measure(started, frames);
         self.publish();
+        song_end
     }
 
-    fn render_block(&mut self, out: &mut [f32], playback: Instant) {
+    fn render_block(&mut self, out: &mut [f32], playback: Instant) -> Option<usize> {
         let frames = out.len() / OUTPUT_CHANNELS;
         self.mixer.clear(frames);
         self.clicks[..frames].fill(0.0);
         self.block_activity.fill(0.0);
         self.processors.transport = self.transport_info();
 
+        let mut song_end = None;
         let mut offset = 0;
         while offset < frames {
             let mut length = frames - offset;
@@ -150,6 +166,7 @@ impl Renderer {
                     length = length.min(scheduler.next_event_in(transport, stage.song));
                 } else {
                     // Notes end with their clips, so voices are left to finish.
+                    song_end = Some(offset);
                     transport.playing = false;
                     transport.seek(0.0);
                 }
@@ -184,6 +201,7 @@ impl Renderer {
         for (level, block) in self.activity.iter_mut().zip(&self.block_activity) {
             *level = fall(*level, *block, decay);
         }
+        song_end
     }
 
     /// Runs every instrument channel's processor into its mixer bus.
