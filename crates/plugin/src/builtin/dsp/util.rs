@@ -48,6 +48,14 @@ pub(in crate::builtin) struct DcBlocker {
 }
 
 impl DcBlocker {
+    pub(in crate::builtin) const fn new() -> Self {
+        Self {
+            coef: 0.0,
+            last_in: 0.0,
+            last_out: 0.0,
+        }
+    }
+
     pub(in crate::builtin) fn set_rate(&mut self, sample_rate: f64) {
         self.coef = one_pole_coef(DC_CUTOFF, sample_rate);
     }

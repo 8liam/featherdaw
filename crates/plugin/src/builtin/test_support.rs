@@ -14,7 +14,7 @@ use super::factory::BuiltinFactory;
 use crate::registry::ProcessorFactory;
 
 /// Sample rate of the effect tests.
-pub(super) const RATE: u32 = 48_000;
+pub(super) const SAMPLE_RATE: u32 = 48_000;
 /// Frames per block.
 pub(super) const BLOCK: usize = 128;
 
@@ -27,7 +27,7 @@ pub(super) struct Rig {
 
 impl Rig {
     pub(super) fn new(factory: &BuiltinFactory) -> Self {
-        Self::at(factory, RATE)
+        Self::at(factory, SAMPLE_RATE)
     }
 
     pub(super) fn at(factory: &BuiltinFactory, rate: u32) -> Self {
@@ -92,17 +92,17 @@ impl Rig {
 
 pub(super) fn sine(freq: f32, amp: f32, frames: usize) -> Vec<f32> {
     (0..frames)
-        .map(|n| amp * (TAU * freq * n as f32 / RATE as f32).sin())
+        .map(|n| amp * (TAU * freq * n as f32 / SAMPLE_RATE as f32).sin())
         .collect()
 }
 
 /// A logarithmic sweep from `from` to `to` Hz.
 pub(super) fn sweep(from: f32, to: f32, amp: f32, frames: usize) -> Vec<f32> {
     let ratio = (to / from).ln();
-    let length = frames as f32 / RATE as f32;
+    let length = frames as f32 / SAMPLE_RATE as f32;
     (0..frames)
         .map(|n| {
-            let t = n as f32 / RATE as f32;
+            let t = n as f32 / SAMPLE_RATE as f32;
             let phase = TAU * from * length / ratio * ((t / length * ratio).exp() - 1.0);
             amp * phase.sin()
         })

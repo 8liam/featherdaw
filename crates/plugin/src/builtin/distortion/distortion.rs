@@ -1,0 +1,234 @@
+//! The distortion processor.
+//!
+//! Signal path per channel: drive, shaper (optionally at twice the sample
+//! rate), bit crush, sample-rate reduction, tone filter, output gain, mix.
+
+use super::config::*;
+use crate::builtin::dsp::{Biquad, Coeffs, DcBlocker, db_to_lin};
+use crate::builtin::effect::{
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param, is_on,
+    percent_param, stepped_param, toggle_param,
+};
+use crate::builtin::factory::BuiltinFactory;
+use crate::config::CHANNELS;
+use crate::param::ParamDescriptor;
+use crate::processor::TransportInfo;
+
+/// Registry entry of the distortion.
+pub(in crate::builtin) fn factory() -> BuiltinFactory {
+    effect_factory(DISTORTION_ID, NAME, params, || {
+        Box::new(EffectProcessor::new(Distortion::new()))
+    })
+}
+
+fn params() -> Vec<ParamDescriptor> {
+    vec![
+        ParamDescriptor::choice(SHAPE, SHAPE_NAME, &SHAPE_LABELS, SHAPE_DEFAULT),
+        db_param(DRIVE, DRIVE_NAME, DRIVE_RANGE, DRIVE_DEFAULT),
+        hz_param(TONE, TONE_NAME, TONE_RANGE, TONE_DEFAULT),
+        stepped_param(BITS, BITS_NAME, BITS_RANGE, BITS_DEFAULT),
+        stepped_param(
+            DOWNSAMPLE,
+            DOWNSAMPLE_NAME,
+            DOWNSAMPLE_RANGE,
+            DOWNSAMPLE_DEFAULT,
+        ),
+        toggle_param(OVERSAMPLE, OVERSAMPLE_NAME, true),
+        db_param(OUTPUT, OUTPUT_NAME, OUTPUT_RANGE, OUTPUT_DEFAULT),
+        percent_param(MIX, MIX_NAME, MIX_RANGE, MIX_DEFAULT),
+    ]
+}
+
+fn shape(kind: u32, x: f32) -> f32 {
+    match kind {
+        SOFT => x.tanh(),
+        HARD => x.clamp(-1.0, 1.0),
+        // Different curves for the two halves add even harmonics.
+        TUBE if x >= 0.0 => x.tanh(),
+        TUBE => x / (TUBE_NEGATIVE_KNEE + x.abs()),
+        _ => x,
+    }
+}
+
+/// Two sections of a 4th-order low-pass.
+#[derive(Clone, Copy)]
+struct Anti {
+    sections: [Biquad; 2],
+}
+
+impl Anti {
+    const fn new() -> Self {
+        Self {
+            sections: [Biquad::new(); 2],
+        }
+    }
+
+    fn set(&mut self, rate: f64) {
+        for (section, q) in self.sections.iter_mut().zip(OVERSAMPLE_Q) {
+            section.set(Coeffs::low_pass(
+                rate * OVERSAMPLE_CUTOFF_RATIO / 2.0,
+                q,
+                rate,
+            ));
+        }
+    }
+
+    fn reset(&mut self) {
+        self.sections.iter_mut().for_each(Biquad::reset);
+    }
+
+    #[inline]
+    fn process(&mut self, sample: f32) -> f32 {
+        self.sections
+            .iter_mut()
+            .fold(sample, |sample, section| section.process(sample))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Channel {
+    up: Anti,
+    down: Anti,
+    tone: Biquad,
+    dc: DcBlocker,
+    held: f32,
+    counter: u32,
+}
+
+impl Channel {
+    const fn new() -> Self {
+        Self {
+            up: Anti::new(),
+            down: Anti::new(),
+            tone: Biquad::new(),
+            dc: DcBlocker::new(),
+            held: 0.0,
+            counter: 0,
+        }
+    }
+}
+
+pub(super) struct Distortion {
+    rate: f64,
+    kind: u32,
+    drive: f32,
+    tone: f64,
+    bits: u32,
+    downsample: u32,
+    oversample: bool,
+    output: f32,
+    mix: f32,
+    channels: [Channel; CHANNELS],
+}
+
+impl Distortion {
+    pub(super) fn new() -> Self {
+        let mut distortion = Self {
+            rate: DEFAULT_SAMPLE_RATE,
+            kind: SOFT,
+            drive: db_to_lin(DRIVE_DEFAULT as f32),
+            tone: TONE_DEFAULT,
+            bits: FULL_BITS,
+            downsample: 1,
+            oversample: true,
+            output: 1.0,
+            mix: MIX_DEFAULT as f32,
+            channels: [Channel::new(); CHANNELS],
+        };
+        distortion.update();
+        distortion
+    }
+
+    fn update(&mut self) {
+        let tone = Coeffs::low_pass(self.tone, 0.707, self.rate);
+        for channel in &mut self.channels {
+            channel.up.set(self.rate * 2.0);
+            channel.down.set(self.rate * 2.0);
+            channel.tone.set(tone);
+            channel.dc.set_rate(self.rate);
+        }
+    }
+}
+
+impl Effect for Distortion {
+    fn prepare(&mut self, sample_rate: f64, _max_block_frames: usize) {
+        self.rate = sample_rate;
+        self.update();
+        self.reset();
+    }
+
+    fn reset(&mut self) {
+        for channel in &mut self.channels {
+            channel.up.reset();
+            channel.down.reset();
+            channel.tone.reset();
+            channel.dc.reset();
+            channel.held = 0.0;
+            channel.counter = 0;
+        }
+    }
+
+    fn set_param(&mut self, id: u32, value: f64) {
+        match id {
+            SHAPE => self.kind = value.clamp(0.0, f64::from(TUBE)).round() as u32,
+            DRIVE => self.drive = db_to_lin(value.clamp(DRIVE_RANGE.0, DRIVE_RANGE.1) as f32),
+            TONE => {
+                self.tone = value.clamp(TONE_RANGE.0, TONE_RANGE.1);
+                self.update();
+            }
+            BITS => self.bits = value.clamp(BITS_RANGE.0, BITS_RANGE.1).round() as u32,
+            DOWNSAMPLE => {
+                self.downsample =
+                    value.clamp(DOWNSAMPLE_RANGE.0, DOWNSAMPLE_RANGE.1).round() as u32;
+            }
+            OVERSAMPLE => self.oversample = is_on(value),
+            OUTPUT => self.output = db_to_lin(value.clamp(OUTPUT_RANGE.0, OUTPUT_RANGE.1) as f32),
+            MIX => self.mix = value.clamp(MIX_RANGE.0, MIX_RANGE.1) as f32,
+            _ => {}
+        }
+    }
+
+    fn render(
+        &mut self,
+        inputs: [&[f32]; CHANNELS],
+        outputs: [&mut [f32]; CHANNELS],
+        _transport: &TransportInfo,
+    ) {
+        let levels = (1_u32 << (self.bits.clamp(1, FULL_BITS) - 1)) as f32;
+        let crush = self.bits < FULL_BITS;
+        let open_tone = self.tone >= TONE_OPEN;
+        for (channel, (input, output)) in inputs.into_iter().zip(outputs).enumerate() {
+            let state = &mut self.channels[channel];
+            for (dry, out) in input.iter().zip(output.iter_mut()) {
+                let driven = dry * self.drive;
+                let mut wet = if self.kind == OFF {
+                    *dry
+                } else if self.oversample {
+                    let first = shape(self.kind, state.up.process(driven * 2.0));
+                    let second = shape(self.kind, state.up.process(0.0));
+                    state.down.process(first);
+                    state.down.process(second)
+                } else {
+                    shape(self.kind, driven)
+                };
+                if self.kind == TUBE {
+                    wet = state.dc.process(wet);
+                }
+                if crush {
+                    wet = (wet * levels).round() / levels;
+                }
+                if self.downsample > 1 {
+                    if state.counter == 0 {
+                        state.held = wet;
+                    }
+                    state.counter = (state.counter + 1) % self.downsample;
+                    wet = state.held;
+                }
+                if !open_tone {
+                    wet = state.tone.process(wet);
+                }
+                *out = dry * (1.0 - self.mix) + wet * self.output * self.mix;
+            }
+        }
+    }
+}
