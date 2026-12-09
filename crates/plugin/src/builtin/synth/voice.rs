@@ -2,6 +2,8 @@
 
 use std::f64::consts::{PI, TAU};
 
+use crate::builtin::instrument::blep;
+
 use super::config::{A4_HZ, A4_KEY, SEMITONES_PER_OCTAVE};
 
 /// Oscillator shape.
@@ -89,19 +91,6 @@ impl FilterCoefficients {
         let a1 = 1.0 / (1.0 + g * (g + damping));
         let a2 = g * a1;
         Self { a1, a2, a3: g * a2 }
-    }
-}
-
-/// Band-limits the jump of a saw or square wave at phase `t` (polyBLEP).
-fn blep(t: f64, step: f64) -> f64 {
-    if t < step {
-        let t = t / step;
-        t + t - t * t - 1.0
-    } else if t > 1.0 - step {
-        let t = (t - 1.0) / step;
-        t * t + t + t + 1.0
-    } else {
-        0.0
     }
 }
 

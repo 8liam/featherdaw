@@ -21,13 +21,21 @@ impl ProcessorFactory for BuiltinFactory {
     fn create(&self, state: &ProcessorState) -> Result<ProcessorInstance, PluginError> {
         let params = (self.params)();
         let mut processor = (self.build)();
-        for param in &params {
-            let value = state.param(param.id).unwrap_or(param.default);
-            processor.set_param(param.id, param.clamp(value));
-        }
+        apply_params(processor.as_mut(), &params, state);
         Ok(ProcessorInstance {
             processor,
             controller: Box::new(ParamController::new(params)),
         })
+    }
+}
+
+pub(super) fn apply_params(
+    processor: &mut dyn Processor,
+    params: &[ParamDescriptor],
+    state: &ProcessorState,
+) {
+    for param in params {
+        let value = state.param(param.id).unwrap_or(param.default);
+        processor.set_param(param.id, param.clamp(value));
     }
 }
