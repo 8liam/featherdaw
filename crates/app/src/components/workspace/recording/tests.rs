@@ -155,3 +155,44 @@ fn captured_audio_becomes_a_playlist_clip_and_undo_keeps_the_wav(cx: &mut TestAp
         assert!(take.path.is_file());
     });
 }
+
+#[gpui::test]
+fn recording_across_loop_end_keeps_auto_pattern_length(cx: &mut TestAppContext) {
+    let project = cx.new(ProjectStore::new);
+    project.update(cx, |store, cx| {
+        let project = store.project();
+        let pattern = &project.patterns[0];
+        let signature = project.time_signature;
+        let pattern_length = pattern.length_ticks(signature);
+        let channel = project.channels[0].id;
+        let mut take = take(store, Snap::None, PlayMode::Pattern);
+        let source = Source::Typing(60);
+        let position = RecordingPosition {
+            origin: Tick(pattern_length.0 - 4),
+            elapsed: Tick::ZERO,
+            started_at: Some(Instant::now()),
+        };
+        take.sync(position);
+        take.down(source, channel, 60, 1.0);
+        take.sync(RecordingPosition {
+            elapsed: Tick(12),
+            ..position
+        });
+        take.up(source);
+        let mut edits = Vec::new();
+        take.note_edits(store, &mut edits);
+        store
+            .apply(
+                Edit::Batch {
+                    label: EditLabel("Record take".into()),
+                    edits,
+                },
+                cx,
+            )
+            .unwrap();
+
+        let pattern = &store.project().patterns[0];
+        assert_eq!(pattern.length_ticks(signature), pattern_length);
+        assert_eq!(pattern.lane(channel).unwrap().notes[0].length, Tick(4));
+    });
+}

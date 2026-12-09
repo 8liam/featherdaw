@@ -104,10 +104,14 @@ impl Take {
             return;
         };
         let elapsed = self.position.map_or(pending.elapsed, |pos| pos.elapsed);
+        let mut length = elapsed.0.saturating_sub(pending.elapsed.0).max(1);
+        if self.mode == PlayMode::Pattern {
+            length = length.min(self.pattern_length.0 - pending.start.0);
+        }
         self.notes.entry(channel).or_default().push(Note {
             id: NoteId(0),
             start: pending.start,
-            length: Tick(elapsed.0.saturating_sub(pending.elapsed.0).max(1)),
+            length: Tick(length),
             key: pending.key,
             velocity: pending.velocity,
             pan: 0.0,
