@@ -185,3 +185,54 @@ fn instruments_added_from_the_rack_get_an_editor_and_undo(cx: &mut TestAppContex
         });
     });
 }
+
+#[test]
+fn step_preview_accepts_mixed_velocities_and_overlapping_step_hits() {
+    use super::super::step_grid::plain_lane;
+
+    use studio_core::{Note, NoteId, time::ticks_per_step};
+
+    let step = ticks_per_step();
+    let hit = Note {
+        id: NoteId(1),
+        start: Tick::ZERO,
+        length: step,
+        key: 64,
+        velocity: 1.0,
+        pan: 0.0,
+        muted: false,
+    };
+    let soft = Note {
+        id: NoteId(2),
+        start: step,
+        velocity: 0.3,
+        ..hit
+    };
+    let double = Note {
+        id: NoteId(3),
+        velocity: 0.6,
+        ..soft
+    };
+    assert!(plain_lane(&[hit, soft, double], 60));
+    assert!(!plain_lane(&[hit, Note { key: 65, ..soft }], 60));
+    assert!(!plain_lane(
+        &[
+            hit,
+            Note {
+                start: Tick(1),
+                ..soft
+            }
+        ],
+        60
+    ));
+    assert!(!plain_lane(
+        &[
+            hit,
+            Note {
+                length: Tick(1),
+                ..soft
+            }
+        ],
+        60
+    ));
+}
