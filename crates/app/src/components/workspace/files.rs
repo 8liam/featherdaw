@@ -189,6 +189,37 @@ impl Workspace {
         .detach();
     }
 
+    /// Asks about unsaved changes, then opens the bundled demo song.
+    pub(super) fn open_demo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match studio_library::packs::demo_song() {
+            Some(path) => self.request(Pending::OpenDemo(path), window, cx),
+            None => window.push_notification(Notification::info(NO_DEMO), cx),
+        }
+    }
+
+    /// Opens the demo without a file name, so Save never writes into the
+    /// installation.
+    pub(super) fn open_demo_file(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let project = AppState::global(cx).project.clone();
+        let task = project.update(cx, |store, cx| store.open(path, cx));
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| match result {
+                Ok(()) => {
+                    project.update(cx, |store, cx| store.forget_path(cx));
+                    this.update_title(window, cx);
+                }
+                Err(error) => notify_error(format!("{OPEN_FAILED}: {error}"), window, cx),
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn open_recent(
         &mut self,
         index: usize,

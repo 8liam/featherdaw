@@ -5,10 +5,8 @@ use std::path::{Path, PathBuf};
 const PREFIX: &str = "pack:/";
 const PACKS_DIR: &str = "packs";
 
-/// The root shipped with the executable, or the source tree's copy in development.
-pub fn root() -> Option<PathBuf> {
-    bundled_root(PACKS_DIR)
-}
+/// File name of the bundled demo project.
+pub const DEMO_FILE: &str = "night-drive.osp";
 
 /// A folder of bundled assets named `name`: next to the executable once
 /// installed, or in the source tree's `assets` folder in development.
@@ -31,6 +29,16 @@ pub(crate) fn bundled_root(name: &str) -> Option<PathBuf> {
             .ok()
             .filter(|path| path.is_dir())
     })
+}
+
+/// The root shipped with the executable, or the source tree's copy in development.
+pub fn root() -> Option<PathBuf> {
+    bundled_root(PACKS_DIR)
+}
+
+/// The bundled demo project, if it is installed.
+pub fn demo_song() -> Option<PathBuf> {
+    Some(bundled_root("demo")?.join(DEMO_FILE)).filter(|path| path.is_file())
 }
 
 /// The relative part of a pack reference, including references to missing files.

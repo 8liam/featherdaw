@@ -21,6 +21,7 @@ pub(crate) enum MenuCommand {
     Maximize,
     CloseAll,
     Help,
+    Demo,
     Recent(usize),
 }
 

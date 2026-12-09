@@ -82,7 +82,8 @@ jobs:
           Copy-Item -LiteralPath $exe -Destination $stage
           Copy-Item -LiteralPath assets/packs -Destination $stage -Recurse
           Copy-Item -LiteralPath assets/presets -Destination $stage -Recurse
-          Compress-Archive -LiteralPath @("$stage/openstudio.exe", "$stage/packs", "$stage/presets") `
+          Copy-Item -LiteralPath assets/demo -Destination $stage -Recurse
+          Compress-Archive -LiteralPath @("$stage/openstudio.exe", "$stage/packs", "$stage/presets", "$stage/demo") `
             -DestinationPath "dist/$archive"
           $hash = (Get-FileHash -Algorithm SHA256 "dist/$archive").Hash.ToLowerInvariant()
           Set-Content -Encoding ascii -NoNewline "dist/$archive.sha256" `

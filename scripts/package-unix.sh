@@ -9,6 +9,7 @@ project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 icons="$project/assets/icons"
 packs="$project/assets/packs"
 presets="$project/assets/presets"
+demo="$project/assets/demo"
 name="openstudio-$version-$platform"
 stage=$(mktemp -d "${TMPDIR:-/tmp}/openstudio-package.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
@@ -21,6 +22,7 @@ case "$platform" in
         install -m 755 -- "$binary" "$bundle/Contents/MacOS/openstudio"
         cp -R -- "$packs" "$bundle/Contents/Resources/packs"
         cp -R -- "$presets" "$bundle/Contents/Resources/presets"
+        cp -R -- "$demo" "$bundle/Contents/Resources/demo"
         plist="$bundle/Contents/Info.plist"
         cp -- "$project/packaging/macos/Info.plist" "$plist"
         plutil -insert CFBundleShortVersionString -string "${version%%-*}" "$plist"
@@ -42,6 +44,7 @@ case "$platform" in
         install -m 755 -- "$binary" "$root/bin/openstudio"
         cp -R -- "$packs" "$root/share/openstudio/packs"
         cp -R -- "$presets" "$root/share/openstudio/presets"
+        cp -R -- "$demo" "$root/share/openstudio/demo"
         install -m 644 -- "$project/packaging/linux/openstudio.desktop" \
             "$root/share/applications/openstudio.desktop"
         for size in 256 512; do

@@ -38,6 +38,8 @@ pub(super) enum Pending {
     OpenPicked,
     /// Open this project.
     Open(PathBuf),
+    /// Open the bundled demo song as an unsaved copy.
+    OpenDemo(PathBuf),
     /// Leave the app.
     Quit,
 }

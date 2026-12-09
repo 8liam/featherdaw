@@ -43,6 +43,7 @@ gpui::actions!(
         CloseAllPanels,
         CyclePanels,
         OpenHelp,
+        OpenDemo,
     ]
 );
 

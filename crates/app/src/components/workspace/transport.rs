@@ -216,6 +216,7 @@ impl Workspace {
     fn listen_files(&self, element: Div, cx: &mut Context<Self>) -> Div {
         on_actions!(element, cx;
             Open => |this, window, cx| this.request(Pending::OpenPicked, window, cx),
+            OpenDemo => |this, window, cx| this.open_demo(window, cx),
             Save => |this, window, cx| this.save(SaveTarget::Current, None, window, cx),
             SaveAs => |this, window, cx| this.save(SaveTarget::Pick, None, window, cx),
             SaveNewVersion => |this, window, cx| this.save(SaveTarget::NewVersion, None, window, cx),

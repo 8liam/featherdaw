@@ -132,6 +132,13 @@ impl ProjectStore {
         self.path.as_deref()
     }
 
+    /// Forgets the file, so Save asks for a new one. For projects that ship
+    /// inside the installation and must not be overwritten.
+    pub fn forget_path(&mut self, cx: &mut Context<Self>) {
+        self.path = None;
+        cx.notify();
+    }
+
     /// Records which panels are open, just before a save. This is view state:
     /// it adds no undo step and does not mark the project dirty.
     pub fn sync_panel_visibility(&mut self, visible: impl Fn(PanelKind) -> bool) {
