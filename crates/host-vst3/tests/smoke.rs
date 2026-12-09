@@ -78,7 +78,12 @@ fn scans_and_renders() {
                 blob: instance.controller.save_blob().expect("state saves"),
             };
             factory.create_prepared(&saved, &SETUP).unwrap();
-            let blob = instance.controller.save_blob().expect("state saves").0.len();
+            let blob = instance
+                .controller
+                .save_blob()
+                .expect("state saves")
+                .0
+                .len();
             eprintln!(
                 "{} ({:?}) params {params} blob {blob} editor {} peak {peak}",
                 descriptor.name,

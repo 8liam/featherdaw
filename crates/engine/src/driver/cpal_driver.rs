@@ -89,14 +89,7 @@ impl AudioEngine {
                     return;
                 };
                 guarded(|| {
-                    write_output(
-                        renderer,
-                        &mut scratch,
-                        channels,
-                        out,
-                        playback,
-                        sample_rate,
-                    )
+                    write_output(renderer, &mut scratch, channels, out, playback, sample_rate)
                 });
             },
             move |error: cpal::Error| report(&error, &device_error),

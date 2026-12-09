@@ -17,7 +17,8 @@ pub(crate) const FEATURE_INSTRUMENT: &str = "instrument";
 pub(crate) const FEATURE_EFFECT: &str = "audio-effect";
 /// CLAP feature naming an analyzer, hosted as an effect.
 pub(crate) const FEATURE_ANALYZER: &str = "analyzer";
-/// Events a block can hold before the buffer grows.
+/// Events a block can hold on top of the saved values sent with the first
+/// block. Further input events are dropped so the buffer never grows.
 pub(crate) const EVENT_CAPACITY: usize = 1024;
 /// Largest number of steps an enum parameter can have to get named choices.
 pub(crate) const MAX_CHOICES: f64 = 64.0;

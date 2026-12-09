@@ -63,7 +63,12 @@ fn scans_and_renders() {
                 peak = left.iter().fold(peak, |p, s| p.max(s.abs()));
             }
             let params = instance.controller.params().len();
-            let blob = instance.controller.save_blob().expect("state saves").0.len();
+            let blob = instance
+                .controller
+                .save_blob()
+                .expect("state saves")
+                .0
+                .len();
             eprintln!(
                 "{} ({:?}) params {params} blob {blob} editor {} peak {peak}",
                 descriptor.name,
