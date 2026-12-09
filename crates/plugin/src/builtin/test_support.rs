@@ -1,0 +1,155 @@
+//! Offline rendering helpers for effect tests. The checking allocator is
+//! installed once for the test binary, in `synth/tests.rs`.
+
+use std::f32::consts::TAU;
+
+use assert_no_alloc::assert_no_alloc;
+
+use crate::config::CHANNELS;
+use crate::param::ParamId;
+use crate::processor::{ProcessBlock, ProcessSetup, Processor, TransportInfo};
+use crate::state::ProcessorState;
+
+use super::factory::BuiltinFactory;
+use crate::registry::ProcessorFactory;
+
+/// Sample rate of the effect tests.
+pub(super) const RATE: u32 = 48_000;
+/// Frames per block.
+pub(super) const BLOCK: usize = 128;
+
+/// A prepared effect that renders signals offline, without allocating in
+/// `process` or `set_param`.
+pub(super) struct Rig {
+    processor: Box<dyn Processor>,
+    pub(super) transport: TransportInfo,
+}
+
+impl Rig {
+    pub(super) fn new(factory: &BuiltinFactory) -> Self {
+        Self::at(factory, RATE)
+    }
+
+    pub(super) fn at(factory: &BuiltinFactory, rate: u32) -> Self {
+        let mut instance = factory
+            .create(&ProcessorState::default())
+            .expect("built-in creates");
+        instance.processor.prepare(&ProcessSetup {
+            sample_rate: rate,
+            max_block_frames: BLOCK,
+        });
+        Self {
+            processor: instance.processor,
+            transport: TransportInfo::default(),
+        }
+    }
+
+    pub(super) fn set(&mut self, id: u32, value: f64) {
+        let processor = &mut self.processor;
+        assert_no_alloc(|| processor.set_param(ParamId(id), value));
+    }
+
+    pub(super) fn latency(&self) -> u32 {
+        self.processor.latency()
+    }
+
+    pub(super) fn reset(&mut self) {
+        self.processor.reset();
+    }
+
+    /// Renders `left` and `right` in blocks and returns the two outputs.
+    pub(super) fn run(&mut self, left: &[f32], right: &[f32]) -> [Vec<f32>; CHANNELS] {
+        assert_eq!(left.len(), right.len());
+        let mut out_left = vec![0.0; left.len()];
+        let mut out_right = vec![0.0; left.len()];
+        let mut start = 0;
+        while start < left.len() {
+            let end = (start + BLOCK).min(left.len());
+            let transport = self.transport;
+            let processor = &mut self.processor;
+            let (ol, or) = (&mut out_left[start..end], &mut out_right[start..end]);
+            assert_no_alloc(|| {
+                let mut block = ProcessBlock {
+                    frames: end - start,
+                    inputs: [&left[start..end], &right[start..end]],
+                    outputs: [ol, or],
+                    events: &[],
+                    transport,
+                };
+                processor.process(&mut block);
+            });
+            start = end;
+        }
+        [out_left, out_right]
+    }
+
+    /// Renders the same signal on both channels and returns the left output.
+    pub(super) fn mono(&mut self, input: &[f32]) -> Vec<f32> {
+        let [left, _] = self.run(input, input);
+        left
+    }
+}
+
+pub(super) fn sine(freq: f32, amp: f32, frames: usize) -> Vec<f32> {
+    (0..frames)
+        .map(|n| amp * (TAU * freq * n as f32 / RATE as f32).sin())
+        .collect()
+}
+
+/// A logarithmic sweep from `from` to `to` Hz.
+pub(super) fn sweep(from: f32, to: f32, amp: f32, frames: usize) -> Vec<f32> {
+    let ratio = (to / from).ln();
+    let length = frames as f32 / RATE as f32;
+    (0..frames)
+        .map(|n| {
+            let t = n as f32 / RATE as f32;
+            let phase = TAU * from * length / ratio * ((t / length * ratio).exp() - 1.0);
+            amp * phase.sin()
+        })
+        .collect()
+}
+
+/// Deterministic white noise in -amp..amp.
+pub(super) fn noise(amp: f32, frames: usize, seed: u32) -> Vec<f32> {
+    let mut state = seed.max(1);
+    (0..frames)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            amp * (state as f32 / u32::MAX as f32 * 2.0 - 1.0)
+        })
+        .collect()
+}
+
+/// A single 1.0 at frame `at`.
+pub(super) fn impulse(at: usize, frames: usize) -> Vec<f32> {
+    let mut signal = vec![0.0; frames];
+    signal[at] = 1.0;
+    signal
+}
+
+pub(super) fn rms(samples: &[f32]) -> f32 {
+    let sum: f32 = samples.iter().map(|sample| sample * sample).sum();
+    (sum / samples.len().max(1) as f32).sqrt()
+}
+
+pub(super) fn peak(samples: &[f32]) -> f32 {
+    samples.iter().fold(0.0, |peak, s| peak.max(s.abs()))
+}
+
+pub(super) fn db(lin: f32) -> f32 {
+    20.0 * lin.max(1.0e-9).log10()
+}
+
+pub(super) fn assert_finite(samples: &[f32]) {
+    assert!(
+        samples.iter().all(|sample| sample.is_finite()),
+        "output has NaN or inf"
+    );
+}
+
+/// Level of `output` against `input` in dB over the same range.
+pub(super) fn gain_db(input: &[f32], output: &[f32]) -> f32 {
+    db(rms(output)) - db(rms(input))
+}
