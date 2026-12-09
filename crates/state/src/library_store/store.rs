@@ -8,10 +8,12 @@ use std::sync::mpsc::{self, TryRecvError};
 use gpui::{Context, SharedString};
 use studio_library::{
     EntryKind, LibraryConfig, LibraryError, LibraryFolder, LibraryFolderId, LibraryIndex,
-    ScanBatch, load_config, packs, save_config, scan_folder,
+    ScanBatch, load_config, packs, presets, save_config, scan_folder,
 };
 
-use super::config::{SCAN_QUEUE_SIZE, SCAN_UPDATE_INTERVAL};
+use super::config::{
+    PACKS_ROOT, PRESETS_ROOT, SCAN_QUEUE_SIZE, SCAN_UPDATE_INTERVAL, USER_PRESETS_ROOT,
+};
 use super::types::{LibraryStore, ScanJob, ScanMessage};
 use crate::AppState;
 use crate::error::StateError;
@@ -112,31 +114,42 @@ impl LibraryStore {
         cx.notify();
     }
 
+    /// Indexes the shipped sample packs and the factory and user presets as
+    /// built-in roots, each under the highest free folder id.
     fn index_packs(&mut self) {
-        let Some(path) = packs::root() else {
-            return;
-        };
-        // The config has at most MAX_LIBRARY_FOLDERS entries.
-        let id = (0..=u32::MAX)
-            .rev()
-            .map(LibraryFolderId)
-            .find(|id| self.config.folders.iter().all(|folder| folder.id != *id));
-        let Some(id) = id else {
-            return;
-        };
-        let folder = LibraryFolder {
-            id,
-            path,
-            display_name: "Packs".into(),
-        };
-        self.index.apply_batch(ScanBatch {
-            folder: id,
-            entries: vec![folder.root_entry()],
-        });
-        // The shipped directory is small. Index it immediately so its sounds can
-        // be browsed even while a user folder is still scanning.
-        if let Err(error) = scan_folder(&folder, &mut |batch| self.index.apply_batch(batch)) {
-            self.scan_error = Some(error.to_string().into());
+        let user_presets = presets::user_root().filter(|path| path.is_dir());
+        let roots = [
+            (PACKS_ROOT, packs::root()),
+            (PRESETS_ROOT, presets::root()),
+            (USER_PRESETS_ROOT, user_presets),
+        ];
+        let mut used = Vec::new();
+        for (name, path) in roots {
+            let Some(path) = path else {
+                continue;
+            };
+            // The config has at most MAX_LIBRARY_FOLDERS entries.
+            let id = (0..=u32::MAX).rev().map(LibraryFolderId).find(|id| {
+                self.config.folders.iter().all(|folder| folder.id != *id) && !used.contains(id)
+            });
+            let Some(id) = id else {
+                return;
+            };
+            used.push(id);
+            let folder = LibraryFolder {
+                id,
+                path,
+                display_name: name.into(),
+            };
+            self.index.apply_batch(ScanBatch {
+                folder: id,
+                entries: vec![folder.root_entry()],
+            });
+            // The shipped directories are small. Index them immediately so their
+            // sounds can be browsed even while a user folder is still scanning.
+            if let Err(error) = scan_folder(&folder, &mut |batch| self.index.apply_batch(batch)) {
+                self.scan_error = Some(error.to_string().into());
+            }
         }
     }
 

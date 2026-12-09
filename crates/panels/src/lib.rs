@@ -7,6 +7,7 @@ pub mod hint_bar;
 pub mod mixer;
 pub mod param_editor;
 mod plugin_menu;
+pub mod presets;
 pub mod toolbar;
 
 use gpui::KeyBinding;

@@ -56,6 +56,19 @@ A project stores each processor as a `ProcessorConfig`: the processor id plus `P
 
 A processor whose id is not registered keeps its config untouched through load and save. Its instrument channel is silent, its effect slot is skipped, the mixer shows the id with "(not installed)", and the editor says the plugin is not installed and that its settings are kept. When a later scan finds the plugin, the instance is created with the saved state.
 
+## Presets
+
+A preset is a `ProcessorConfig` plus a name, saved as a small JSON file with the extension `.ospreset` and a `version` field (`studio_plugin::Preset`). Files with a newer version are refused. Loading one into an instrument or effect is a single `Edit::SetProcessor`, so it is one undo step. The preset must be for the same processor id.
+
+| Where | Path |
+|-------|------|
+| Factory | `assets/presets/<group>/<processor>/<name>.ospreset`, found next to the executable like `packs` (`studio_library::presets::root`) |
+| User | `<config dir>/presets/<processor id>/<name>.ospreset`, with `:` and other odd characters in the id replaced by `_` |
+
+The factory presets are authored by parameter name in `crates/plugin/src/preset/factory.rs`. A misspelled name or an out-of-range value fails the tests. Regenerate the files with `cargo run -p studio-plugin --example gen_presets -- assets/presets`. A test fails when the files are stale.
+
+The Sampler's blob is a UTF-8 path. A file inside the packs folder is stored as `pack:/<relative path>` (`builtin::sample_blob`) and resolved when the processor is created, so presets and projects survive moving the install. Decoding happens in `create`, on the UI thread, never on the audio thread. A long file blocks the UI for the time it takes to decode.
+
 ## Real-time rules
 
 - `prepare` and `create` run on the UI thread. Allocate buffers there.

@@ -6,6 +6,7 @@ use walkdir::{DirEntry, WalkDir};
 
 use crate::config::{AUDIO_EXTENSIONS, SCAN_BATCH_SIZE};
 use crate::error::LibraryError;
+use crate::presets::EXTENSION as PRESET_EXTENSION;
 use crate::types::{EntryId, EntryKind, LibraryEntry, LibraryFolder, ScanBatch, ScanSummary};
 
 /// Scans a folder, passing batches to `sink`. Blocking.
@@ -79,14 +80,17 @@ impl LibraryFolder {
                 let Some(extension) = entry.path().extension().and_then(OsStr::to_str) else {
                     continue;
                 };
-                let Some((_, format)) = AUDIO_EXTENSIONS.iter().find(|(extensions, _)| {
+                if extension.eq_ignore_ascii_case(PRESET_EXTENSION) {
+                    EntryKind::Preset
+                } else if let Some((_, format)) = AUDIO_EXTENSIONS.iter().find(|(extensions, _)| {
                     extensions
                         .iter()
                         .any(|known| extension.eq_ignore_ascii_case(known))
-                }) else {
+                }) {
+                    EntryKind::Audio(*format)
+                } else {
                     continue;
-                };
-                EntryKind::Audio(*format)
+                }
             } else {
                 continue;
             };

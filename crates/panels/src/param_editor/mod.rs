@@ -2,6 +2,7 @@
 
 mod component;
 mod config;
+mod presets;
 mod types;
 
 pub use types::*;

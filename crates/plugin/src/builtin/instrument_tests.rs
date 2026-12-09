@@ -2,7 +2,7 @@ use std::path::Path;
 
 use assert_no_alloc::assert_no_alloc;
 
-use super::{DRUMS_ID, FM_ID, KICK_ID, SAMPLER_ID, TRIOSC_ID};
+use super::{DRUMS_ID, FM_ID, KICK_ID, SAMPLER_ID, TRIOSC_ID, sample_blob, sample_name};
 use crate::{
     Event, EventKind, NoteEvent, ParamId, PluginError, ProcessBlock, ProcessSetup, Processor,
     ProcessorConfig, ProcessorId, ProcessorInstance, ProcessorKind, Registry, StateBlob,
@@ -323,4 +323,45 @@ fn polyphonic_instruments_release_matching_note_ids_at_event_offsets() {
             "{id}"
         );
     }
+}
+
+fn sampler_audio(blob: StateBlob) -> Vec<f32> {
+    let mut config = ProcessorConfig::new(ProcessorId::new(SAMPLER_ID));
+    config.state.blob = blob;
+    let mut instance = Registry::with_builtins()
+        .instantiate(&config, &SETUP)
+        .expect("sampler");
+    render(instance.processor.as_mut(), frames(0.3), &[on(57, 0)])
+        .into_iter()
+        .next()
+        .expect("left channel")
+}
+
+#[test]
+fn sampler_plays_the_sample_a_pack_reference_names() {
+    let packs = studio_library::packs::root().expect("packs root");
+    let kick = packs.join("Drums/Kicks/Kick - Deep.wav");
+    // A file inside the packs root is stored as a portable reference.
+    let blob = sample_blob(&kick);
+    assert_eq!(blob.0, b"pack:/Drums/Kicks/Kick - Deep.wav");
+    assert_eq!(sample_name(&blob), "Kick - Deep.wav");
+    assert_eq!(sample_name(&StateBlob::default()), "Lead - Soft [A3].wav");
+    let by_reference = sampler_audio(blob);
+    let by_path = sampler_audio(StateBlob(kick.to_string_lossy().as_bytes().to_vec()));
+    let default = sampler_audio(StateBlob::default());
+    assert!(by_reference.iter().any(|sample| sample.abs() > 0.01));
+    assert_eq!(by_reference, by_path);
+    assert_ne!(by_reference, default);
+    // A file outside the packs root keeps its absolute path.
+    let outside = std::env::temp_dir().join("elsewhere.wav");
+    assert_eq!(
+        sample_blob(&outside).0,
+        outside.to_string_lossy().as_bytes()
+    );
+    let mut config = ProcessorConfig::new(ProcessorId::new(SAMPLER_ID));
+    config.state.blob = StateBlob(b"pack:/Missing/none.wav".to_vec());
+    assert!(matches!(
+        Registry::with_builtins().instantiate(&config, &SETUP),
+        Err(PluginError::CreateFailed { .. })
+    ));
 }

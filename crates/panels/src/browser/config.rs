@@ -13,6 +13,7 @@ pub(super) const RESCAN: &str = "Rescan";
 pub(super) const OPEN: &str = "▾";
 pub(super) const CLOSED: &str = "▸";
 pub(super) const AUDIO: &str = "♪";
+pub(super) const PRESET: &str = "◆";
 
 pub(super) const PADDING: f32 = 8.0;
 pub(super) const INDENT: f32 = 12.0;

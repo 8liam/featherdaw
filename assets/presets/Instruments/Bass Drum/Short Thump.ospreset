@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "Short Thump",
+  "config": {
+    "processor": "openstudio.kick",
+    "state": {
+      "params": [
+        {
+          "id": 0,
+          "value": 20.0
+        },
+        {
+          "id": 1,
+          "value": 25.0
+        },
+        {
+          "id": 2,
+          "value": 160.0
+        },
+        {
+          "id": 3,
+          "value": 0.15
+        },
+        {
+          "id": 4,
+          "value": 0.1
+        },
+        {
+          "id": 5,
+          "value": 0.8
+        }
+      ]
+    }
+  }
+}

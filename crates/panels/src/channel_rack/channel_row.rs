@@ -25,6 +25,7 @@ use crate::param_editor::ParamEditor;
 #[path = "sample_drop.rs"]
 mod sample_drop;
 pub(crate) use sample_drop::assign_sample;
+use sample_drop::load_into_sampler;
 
 pub(super) struct RowViews {
     led: Entity<ActivityLed>,
@@ -161,7 +162,9 @@ impl ChannelRack {
             .on_drop(
                 cx.listener(move |this, sample: &DraggedSample, window, cx| {
                     window.focus(&this.focus_handle, cx);
-                    assign_sample(Some(id), sample.path.clone(), sample.name.clone(), cx);
+                    if !load_into_sampler(id, &sample.path, cx) {
+                        assign_sample(Some(id), sample.path.clone(), sample.name.clone(), cx);
+                    }
                     cx.stop_propagation();
                 }),
             )

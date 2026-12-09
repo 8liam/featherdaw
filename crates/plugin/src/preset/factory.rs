@@ -1,0 +1,850 @@
+//! The factory presets. Each one lists parameters by name and gives the rest
+//! their default, so a typo or an out-of-range value fails the build test
+//! instead of loading as a silent clamp. `gen_presets` writes them to
+//! `assets/presets`.
+
+use crate::builtin::{
+    COMPRESSOR_ID, DELAY_ID, DISTORTION_ID, DRUMS_ID, EQ_ID, FM_ID, KICK_ID, REVERB_ID, SAMPLER_ID,
+    SYNTH_ID, TRIOSC_ID,
+};
+use crate::registry::Registry;
+use crate::state::{ParamValue, ProcessorConfig, ProcessorId, ProcessorState, StateBlob};
+
+use super::types::{Preset, PresetError};
+
+/// One preset as authored: the parameters that differ from the default.
+#[derive(Debug, Clone, Copy)]
+pub struct FactoryPreset {
+    /// Processor id.
+    pub processor: &'static str,
+    /// Folder under the presets root, such as `Instruments/Synth`.
+    pub folder: &'static str,
+    /// Preset name, also the file name.
+    pub name: &'static str,
+    /// Parameter name and plain value.
+    pub values: &'static [(&'static str, f64)],
+    /// Pack file for the Sampler, such as `Instruments/Synth/Lead - Soft [A3].wav`.
+    pub sample: Option<&'static str>,
+}
+
+impl FactoryPreset {
+    /// The file path under the presets root.
+    pub fn relative_path(&self) -> String {
+        format!("{}/{}.ospreset", self.folder, self.name)
+    }
+
+    /// Resolves names to ids and checks every value against its descriptor.
+    /// Every parameter is written, so the preset does not depend on defaults.
+    pub fn build(&self, registry: &Registry) -> Result<Preset, PresetError> {
+        let id = ProcessorId::new(self.processor);
+        let factory = registry
+            .get(&id)
+            .ok_or_else(|| PresetError::UnknownProcessor(self.processor.to_owned()))?;
+        let instance = factory
+            .create(&ProcessorState::default())
+            .map_err(|_| PresetError::UnknownProcessor(self.processor.to_owned()))?;
+        let descriptors = instance.controller.params();
+        for (name, _) in self.values {
+            if !descriptors.iter().any(|param| param.name == *name) {
+                return Err(PresetError::UnknownParam {
+                    processor: self.processor.to_owned(),
+                    name: (*name).to_owned(),
+                });
+            }
+        }
+        let mut params = Vec::with_capacity(descriptors.len());
+        for param in descriptors {
+            let value = self
+                .values
+                .iter()
+                .find(|(name, _)| param.name == *name)
+                .map_or(param.default, |(_, value)| *value);
+            if param.clamp(value) != value {
+                return Err(PresetError::OutOfRange {
+                    processor: self.processor.to_owned(),
+                    name: param.name.to_string(),
+                    value,
+                });
+            }
+            params.push(ParamValue {
+                id: param.id,
+                value,
+            });
+        }
+        let blob = self
+            .sample
+            .map(|sample| StateBlob(format!("pack:/{sample}").into_bytes()))
+            .unwrap_or_default();
+        Ok(Preset::new(
+            self.name,
+            ProcessorConfig {
+                processor: id,
+                state: ProcessorState { params, blob },
+            },
+        ))
+    }
+}
+
+/// Every factory preset, built against the built-in registry.
+pub fn factory_presets(registry: &Registry) -> Result<Vec<(FactoryPreset, Preset)>, PresetError> {
+    TABLE
+        .iter()
+        .map(|entry| Ok((*entry, entry.build(registry)?)))
+        .collect()
+}
+
+const fn synth(name: &'static str, values: &'static [(&'static str, f64)]) -> FactoryPreset {
+    FactoryPreset {
+        processor: SYNTH_ID,
+        folder: "Instruments/Synth",
+        name,
+        values,
+        sample: None,
+    }
+}
+
+const fn triosc(name: &'static str, values: &'static [(&'static str, f64)]) -> FactoryPreset {
+    FactoryPreset {
+        processor: TRIOSC_ID,
+        folder: "Instruments/Tri Osc",
+        name,
+        values,
+        sample: None,
+    }
+}
+
+const fn kick(name: &'static str, values: &'static [(&'static str, f64)]) -> FactoryPreset {
+    FactoryPreset {
+        processor: KICK_ID,
+        folder: "Instruments/Bass Drum",
+        name,
+        values,
+        sample: None,
+    }
+}
+
+const fn drums(name: &'static str, values: &'static [(&'static str, f64)]) -> FactoryPreset {
+    FactoryPreset {
+        processor: DRUMS_ID,
+        folder: "Instruments/Drum Synth",
+        name,
+        values,
+        sample: None,
+    }
+}
+
+const fn fm(name: &'static str, values: &'static [(&'static str, f64)]) -> FactoryPreset {
+    FactoryPreset {
+        processor: FM_ID,
+        folder: "Instruments/FM Synth",
+        name,
+        values,
+        sample: None,
+    }
+}
+
+const fn sampler(
+    name: &'static str,
+    sample: &'static str,
+    values: &'static [(&'static str, f64)],
+) -> FactoryPreset {
+    FactoryPreset {
+        processor: SAMPLER_ID,
+        folder: "Instruments/Sampler",
+        name,
+        values,
+        sample: Some(sample),
+    }
+}
+
+const fn effect(
+    processor: &'static str,
+    folder: &'static str,
+    name: &'static str,
+    values: &'static [(&'static str, f64)],
+) -> FactoryPreset {
+    FactoryPreset {
+        processor,
+        folder,
+        name,
+        values,
+        sample: None,
+    }
+}
+
+const LEAD: &str = "Instruments/Synth/Lead - Soft [A3].wav";
+const GLASS: &str = "Instruments/Synth/Pluck - Glass [C4].wav";
+const PULSE: &str = "Instruments/Bass/Bass - Pulse [C2].wav";
+const SUB: &str = "Instruments/Bass/Bass - Sub [F1].wav";
+const ROUND_808: &str = "Drums/808/808 - Round [C1].wav";
+
+// Waves: Synth 0 saw, 1 square, 2 sine. Tri Osc 0 sine, 1 triangle, 2 saw,
+// 3 square, 4 noise. Times are milliseconds, cutoffs hertz, gains decibels.
+const TABLE: &[FactoryPreset] = &[
+    synth(
+        "Warm Saw Pad",
+        &[
+            ("Wave", 0.0),
+            ("Attack", 450.0),
+            ("Decay", 900.0),
+            ("Sustain", 0.8),
+            ("Release", 1200.0),
+            ("Cutoff", 1800.0),
+            ("Resonance", 0.15),
+            ("Gain", -10.0),
+        ],
+    ),
+    synth(
+        "Pluck Lead",
+        &[
+            ("Wave", 0.0),
+            ("Attack", 1.0),
+            ("Decay", 180.0),
+            ("Sustain", 0.05),
+            ("Release", 140.0),
+            ("Cutoff", 5200.0),
+            ("Resonance", 0.35),
+            ("Gain", -9.0),
+        ],
+    ),
+    synth(
+        "Hollow Square",
+        &[
+            ("Wave", 1.0),
+            ("Attack", 6.0),
+            ("Decay", 300.0),
+            ("Sustain", 0.6),
+            ("Release", 250.0),
+            ("Cutoff", 2400.0),
+            ("Resonance", 0.25),
+            ("Gain", -11.0),
+        ],
+    ),
+    synth(
+        "Sub Bass",
+        &[
+            ("Wave", 2.0),
+            ("Attack", 3.0),
+            ("Decay", 200.0),
+            ("Sustain", 0.9),
+            ("Release", 90.0),
+            ("Cutoff", 800.0),
+            ("Resonance", 0.0),
+            ("Gain", -6.0),
+        ],
+    ),
+    synth(
+        "Reed Bass",
+        &[
+            ("Wave", 1.0),
+            ("Attack", 2.0),
+            ("Decay", 260.0),
+            ("Sustain", 0.45),
+            ("Release", 110.0),
+            ("Cutoff", 900.0),
+            ("Resonance", 0.45),
+            ("Gain", -10.0),
+        ],
+    ),
+    synth(
+        "Soft Keys",
+        &[
+            ("Wave", 2.0),
+            ("Attack", 4.0),
+            ("Decay", 700.0),
+            ("Sustain", 0.35),
+            ("Release", 500.0),
+            ("Cutoff", 6000.0),
+            ("Resonance", 0.1),
+            ("Gain", -8.0),
+        ],
+    ),
+    triosc(
+        "Fat Unison Lead",
+        &[
+            ("Osc 1 Wave", 2.0),
+            ("Osc 1 Level", 0.7),
+            ("Osc 2 Wave", 2.0),
+            ("Osc 2 Coarse", 0.0),
+            ("Osc 2 Fine (cents)", 8.0),
+            ("Osc 2 Level", 0.5),
+            ("Osc 3 Wave", 3.0),
+            ("Osc 3 Coarse", -12.0),
+            ("Osc 3 Level", 0.25),
+            ("Unison Voices", 5.0),
+            ("Unison Spread (cents)", 24.0),
+            ("Cutoff", 4200.0),
+            ("Resonance", 0.3),
+            ("Filter Envelope Amount", 18.0),
+            ("Amp Attack", 5.0),
+            ("Amp Decay", 400.0),
+            ("Amp Sustain", 0.75),
+            ("Amp Release", 260.0),
+        ],
+    ),
+    triosc(
+        "Sub Mono Bass",
+        &[
+            ("Osc 1 Wave", 0.0),
+            ("Osc 1 Level", 0.8),
+            ("Osc 2 Wave", 1.0),
+            ("Osc 2 Coarse", -12.0),
+            ("Osc 2 Level", 0.5),
+            ("Osc 3 Level", 0.0),
+            ("Cutoff", 600.0),
+            ("Resonance", 0.2),
+            ("Filter Envelope Amount", 12.0),
+            ("Filter Decay", 220.0),
+            ("Amp Attack", 3.0),
+            ("Amp Decay", 300.0),
+            ("Amp Sustain", 0.85),
+            ("Amp Release", 120.0),
+            ("Voice Mode", 1.0),
+            ("Glide", 40.0),
+        ],
+    ),
+    triosc(
+        "Analog Pad",
+        &[
+            ("Osc 1 Wave", 2.0),
+            ("Osc 2 Wave", 2.0),
+            ("Osc 2 Coarse", 0.0),
+            ("Osc 2 Fine (cents)", -9.0),
+            ("Osc 2 Level", 0.5),
+            ("Osc 3 Wave", 1.0),
+            ("Osc 3 Coarse", 12.0),
+            ("Osc 3 Level", 0.2),
+            ("Unison Voices", 3.0),
+            ("Unison Spread (cents)", 18.0),
+            ("Unison Stereo Width", 0.9),
+            ("Amp Attack", 600.0),
+            ("Amp Decay", 1200.0),
+            ("Amp Sustain", 0.8),
+            ("Amp Release", 1400.0),
+            ("Cutoff", 1800.0),
+            ("Filter Envelope Amount", 8.0),
+            ("Filter Attack", 500.0),
+        ],
+    ),
+    triosc(
+        "Pluck Arp",
+        &[
+            ("Osc 1 Wave", 2.0),
+            ("Osc 2 Wave", 3.0),
+            ("Osc 2 Coarse", -12.0),
+            ("Osc 2 Level", 0.3),
+            ("Osc 3 Level", 0.0),
+            ("Amp Attack", 1.0),
+            ("Amp Decay", 220.0),
+            ("Amp Sustain", 0.0),
+            ("Amp Release", 120.0),
+            ("Cutoff", 900.0),
+            ("Resonance", 0.35),
+            ("Filter Envelope Amount", 36.0),
+            ("Filter Decay", 180.0),
+            ("Filter Sustain", 0.0),
+        ],
+    ),
+    triosc(
+        "Acid Mono",
+        &[
+            ("Osc 1 Wave", 2.0),
+            ("Osc 1 Level", 0.8),
+            ("Osc 2 Level", 0.0),
+            ("Osc 3 Level", 0.0),
+            ("Cutoff", 500.0),
+            ("Resonance", 0.75),
+            ("Filter Envelope Amount", 36.0),
+            ("Filter Decay", 220.0),
+            ("Filter Sustain", 0.1),
+            ("Amp Attack", 2.0),
+            ("Amp Decay", 300.0),
+            ("Amp Sustain", 0.8),
+            ("Amp Release", 90.0),
+            ("Voice Mode", 2.0),
+            ("Glide", 60.0),
+        ],
+    ),
+    triosc(
+        "Glass Bell",
+        &[
+            ("Osc 1 Wave", 0.0),
+            ("Osc 1 Level", 0.6),
+            ("Osc 2 Wave", 0.0),
+            ("Osc 2 Coarse", 19.0),
+            ("Osc 2 Level", 0.3),
+            ("Osc 3 Wave", 1.0),
+            ("Osc 3 Coarse", 12.0),
+            ("Osc 3 Fine (cents)", 0.0),
+            ("Osc 3 Level", 0.2),
+            ("Amp Attack", 1.0),
+            ("Amp Decay", 1800.0),
+            ("Amp Sustain", 0.0),
+            ("Amp Release", 1500.0),
+            ("Cutoff", 9000.0),
+            ("Resonance", 0.1),
+            ("Filter Envelope Amount", 0.0),
+        ],
+    ),
+    kick(
+        "Classic 808",
+        &[
+            ("Pitch Sweep", 24.0),
+            ("Sweep Time", 60.0),
+            ("Decay", 1400.0),
+            ("Click", 0.08),
+            ("Distortion", 0.05),
+        ],
+    ),
+    kick(
+        "Punchy Kick",
+        &[
+            ("Pitch Sweep", 32.0),
+            ("Sweep Time", 28.0),
+            ("Decay", 380.0),
+            ("Click", 0.3),
+            ("Distortion", 0.2),
+        ],
+    ),
+    kick(
+        "Deep Sub",
+        &[
+            ("Pitch Sweep", 14.0),
+            ("Sweep Time", 90.0),
+            ("Decay", 1800.0),
+            ("Click", 0.02),
+            ("Distortion", 0.0),
+        ],
+    ),
+    kick(
+        "Hard Techno",
+        &[
+            ("Pitch Sweep", 40.0),
+            ("Sweep Time", 22.0),
+            ("Decay", 320.0),
+            ("Click", 0.4),
+            ("Distortion", 0.55),
+        ],
+    ),
+    kick(
+        "Short Thump",
+        &[
+            ("Pitch Sweep", 20.0),
+            ("Sweep Time", 25.0),
+            ("Decay", 160.0),
+            ("Click", 0.15),
+            ("Distortion", 0.1),
+        ],
+    ),
+    kick(
+        "Dirty Boom",
+        &[
+            ("Pitch Sweep", 30.0),
+            ("Sweep Time", 45.0),
+            ("Decay", 900.0),
+            ("Click", 0.2),
+            ("Distortion", 0.7),
+        ],
+    ),
+    drums(
+        "Standard Kit",
+        &[("Tone", 0.55), ("Decay", 1.0), ("Stereo Width", 0.65)],
+    ),
+    drums(
+        "Tight Kit",
+        &[("Tone", 0.6), ("Decay", 0.55), ("Stereo Width", 0.4)],
+    ),
+    drums(
+        "Open Kit",
+        &[("Tone", 0.5), ("Decay", 1.6), ("Stereo Width", 0.8)],
+    ),
+    drums(
+        "Bright Kit",
+        &[("Tone", 0.9), ("Decay", 0.8), ("Stereo Width", 0.6)],
+    ),
+    drums(
+        "Dark Kit",
+        &[("Tone", 0.15), ("Decay", 1.2), ("Stereo Width", 0.5)],
+    ),
+    drums(
+        "Wide Room",
+        &[("Tone", 0.45), ("Decay", 1.3), ("Stereo Width", 1.0)],
+    ),
+    sampler("Soft Lead", LEAD, &[("Root Key (MIDI)", 57.0)]),
+    sampler(
+        "Glass Pluck",
+        GLASS,
+        &[("Root Key (MIDI)", 60.0), ("Release", 400.0)],
+    ),
+    sampler(
+        "Pulse Bass",
+        PULSE,
+        &[
+            ("Root Key (MIDI)", 36.0),
+            ("Attack", 1.0),
+            ("Release", 120.0),
+            ("Filter Type", 1.0),
+            ("Cutoff", 3000.0),
+        ],
+    ),
+    sampler(
+        "Sub Bass",
+        SUB,
+        &[
+            ("Root Key (MIDI)", 29.0),
+            ("Attack", 2.0),
+            ("Sustain", 1.0),
+            ("Release", 80.0),
+            ("Polyphony", 1.0),
+        ],
+    ),
+    sampler(
+        "808 Round",
+        ROUND_808,
+        &[
+            ("Root Key (MIDI)", 24.0),
+            ("Release", 200.0),
+            ("Polyphony", 1.0),
+        ],
+    ),
+    sampler(
+        "Reverse Glass",
+        GLASS,
+        &[
+            ("Root Key (MIDI)", 60.0),
+            ("Reverse", 1.0),
+            ("Attack", 5.0),
+            ("Release", 600.0),
+        ],
+    ),
+    sampler(
+        "Looped Pad",
+        LEAD,
+        &[
+            ("Root Key (MIDI)", 57.0),
+            ("Loop", 1.0),
+            ("Attack", 400.0),
+            ("Sustain", 1.0),
+            ("Release", 1500.0),
+            ("Filter Type", 1.0),
+            ("Cutoff", 2200.0),
+        ],
+    ),
+    fm(
+        "Electric Piano",
+        &[
+            ("Carrier Ratio", 1.0),
+            ("Modulator Ratio", 1.0),
+            ("FM Depth", 1.1),
+            ("Mod Decay", 600.0),
+            ("Mod Sustain", 0.1),
+            ("Amp Attack", 2.0),
+            ("Amp Decay", 1400.0),
+            ("Amp Sustain", 0.25),
+            ("Amp Release", 400.0),
+            ("Velocity Brightness", 0.7),
+        ],
+    ),
+    fm(
+        "Glass Bell",
+        &[
+            ("Carrier Ratio", 1.0),
+            ("Modulator Ratio", 3.5),
+            ("FM Depth", 2.2),
+            ("Mod Decay", 1800.0),
+            ("Mod Sustain", 0.0),
+            ("Amp Decay", 2600.0),
+            ("Amp Sustain", 0.0),
+            ("Amp Release", 1800.0),
+        ],
+    ),
+    fm(
+        "FM Bass",
+        &[
+            ("Carrier Ratio", 1.0),
+            ("Modulator Ratio", 1.0),
+            ("FM Depth", 3.0),
+            ("Mod Decay", 180.0),
+            ("Mod Sustain", 0.3),
+            ("Amp Attack", 1.5),
+            ("Amp Decay", 300.0),
+            ("Amp Sustain", 0.6),
+            ("Amp Release", 90.0),
+        ],
+    ),
+    fm(
+        "Metal Pluck",
+        &[
+            ("Carrier Ratio", 1.0),
+            ("Modulator Ratio", 5.0),
+            ("FM Depth", 3.0),
+            ("Mod Decay", 120.0),
+            ("Mod Sustain", 0.0),
+            ("Amp Attack", 1.0),
+            ("Amp Decay", 450.0),
+            ("Amp Sustain", 0.0),
+            ("Amp Release", 300.0),
+        ],
+    ),
+    fm(
+        "Brass Stab",
+        &[
+            ("Carrier Ratio", 1.0),
+            ("Modulator Ratio", 1.0),
+            ("FM Depth", 2.2),
+            ("Mod Attack", 40.0),
+            ("Mod Decay", 400.0),
+            ("Mod Sustain", 0.5),
+            ("Amp Attack", 30.0),
+            ("Amp Decay", 400.0),
+            ("Amp Sustain", 0.7),
+            ("Amp Release", 180.0),
+        ],
+    ),
+    fm(
+        "Soft Organ",
+        &[
+            ("Carrier Ratio", 2.0),
+            ("Modulator Ratio", 1.0),
+            ("FM Depth", 0.6),
+            ("Mod Sustain", 0.6),
+            ("Amp Attack", 8.0),
+            ("Amp Decay", 200.0),
+            ("Amp Sustain", 0.9),
+            ("Amp Release", 120.0),
+        ],
+    ),
+    effect(
+        REVERB_ID,
+        "Effects/Reverb",
+        "Small Room",
+        &[
+            ("Size", 0.25),
+            ("Decay", 600.0),
+            ("Damping", 0.6),
+            ("Predelay", 4.0),
+            ("Mix", 0.22),
+        ],
+    ),
+    effect(
+        REVERB_ID,
+        "Effects/Reverb",
+        "Large Hall",
+        &[
+            ("Size", 0.8),
+            ("Decay", 4800.0),
+            ("Damping", 0.45),
+            ("Predelay", 25.0),
+            ("Mix", 0.3),
+        ],
+    ),
+    effect(
+        REVERB_ID,
+        "Effects/Reverb",
+        "Bright Plate",
+        &[
+            ("Size", 0.5),
+            ("Decay", 2200.0),
+            ("Damping", 0.2),
+            ("Predelay", 8.0),
+            ("Mix", 0.28),
+        ],
+    ),
+    effect(
+        REVERB_ID,
+        "Effects/Reverb",
+        "Huge Space",
+        &[
+            ("Size", 1.0),
+            ("Decay", 12000.0),
+            ("Damping", 0.5),
+            ("Predelay", 40.0),
+            ("Mix", 0.4),
+        ],
+    ),
+    effect(
+        DELAY_ID,
+        "Effects/Delay",
+        "Quarter Echo",
+        &[("Sync", 6.0), ("Feedback", 0.4), ("Mix", 0.3)],
+    ),
+    effect(
+        DELAY_ID,
+        "Effects/Delay",
+        "Dotted Eighth Ping-pong",
+        &[
+            ("Sync", 4.0),
+            ("Feedback", 0.45),
+            ("Mix", 0.3),
+            ("Ping-pong", 1.0),
+        ],
+    ),
+    effect(
+        DELAY_ID,
+        "Effects/Delay",
+        "Slapback",
+        &[
+            ("Sync", 0.0),
+            ("Time", 110.0),
+            ("Feedback", 0.12),
+            ("Mix", 0.25),
+        ],
+    ),
+    effect(
+        DELAY_ID,
+        "Effects/Delay",
+        "Dub Tape",
+        &[
+            ("Sync", 0.0),
+            ("Time", 420.0),
+            ("Feedback", 0.62),
+            ("Mix", 0.35),
+            ("Feedback low-pass", 3200.0),
+            ("Feedback high-pass", 200.0),
+        ],
+    ),
+    effect(
+        COMPRESSOR_ID,
+        "Effects/Compressor",
+        "Gentle Glue",
+        &[
+            ("Threshold", -14.0),
+            ("Ratio", 2.0),
+            ("Attack", 30.0),
+            ("Release", 180.0),
+            ("Knee", 8.0),
+            ("Makeup", 2.0),
+        ],
+    ),
+    effect(
+        COMPRESSOR_ID,
+        "Effects/Compressor",
+        "Punchy Drums",
+        &[
+            ("Threshold", -20.0),
+            ("Ratio", 4.0),
+            ("Attack", 15.0),
+            ("Release", 90.0),
+            ("Knee", 4.0),
+            ("Makeup", 4.0),
+        ],
+    ),
+    effect(
+        COMPRESSOR_ID,
+        "Effects/Compressor",
+        "Vocal Leveler",
+        &[
+            ("Threshold", -22.0),
+            ("Ratio", 3.5),
+            ("Attack", 8.0),
+            ("Release", 140.0),
+            ("Knee", 10.0),
+            ("Makeup", 5.0),
+        ],
+    ),
+    effect(
+        COMPRESSOR_ID,
+        "Effects/Compressor",
+        "Heavy Squash",
+        &[
+            ("Threshold", -30.0),
+            ("Ratio", 10.0),
+            ("Attack", 3.0),
+            ("Release", 60.0),
+            ("Knee", 3.0),
+            ("Makeup", 10.0),
+        ],
+    ),
+    effect(
+        EQ_ID,
+        "Effects/Equalizer",
+        "Bass Boost",
+        &[
+            ("Low shelf freq", 100.0),
+            ("Low shelf gain", 5.0),
+            ("Peak 1 gain", -2.0),
+        ],
+    ),
+    effect(
+        EQ_ID,
+        "Effects/Equalizer",
+        "Presence",
+        &[
+            ("Peak 3 freq", 4000.0),
+            ("Peak 3 gain", 4.0),
+            ("High shelf gain", 3.0),
+            ("Low cut on", 1.0),
+            ("Low cut freq", 40.0),
+        ],
+    ),
+    effect(
+        EQ_ID,
+        "Effects/Equalizer",
+        "Air",
+        &[
+            ("High shelf freq", 10000.0),
+            ("High shelf gain", 5.0),
+            ("Low cut on", 1.0),
+            ("Low cut freq", 40.0),
+        ],
+    ),
+    effect(
+        EQ_ID,
+        "Effects/Equalizer",
+        "Telephone",
+        &[
+            ("Low cut on", 1.0),
+            ("Low cut freq", 400.0),
+            ("High cut on", 1.0),
+            ("High cut freq", 3400.0),
+            ("Peak 2 freq", 1500.0),
+            ("Peak 2 gain", 4.0),
+            ("Output", 3.0),
+        ],
+    ),
+    effect(
+        DISTORTION_ID,
+        "Effects/Distortion",
+        "Warm Tube",
+        &[
+            ("Shape", 3.0),
+            ("Drive", 10.0),
+            ("Tone", 9000.0),
+            ("Output", -3.0),
+        ],
+    ),
+    effect(
+        DISTORTION_ID,
+        "Effects/Distortion",
+        "Fuzz",
+        &[
+            ("Shape", 2.0),
+            ("Drive", 28.0),
+            ("Tone", 5000.0),
+            ("Output", -8.0),
+        ],
+    ),
+    effect(
+        DISTORTION_ID,
+        "Effects/Distortion",
+        "Bit Crush",
+        &[
+            ("Shape", 0.0),
+            ("Bits", 8.0),
+            ("Downsample", 4.0),
+            ("Mix", 0.8),
+        ],
+    ),
+    effect(
+        DISTORTION_ID,
+        "Effects/Distortion",
+        "Crunch",
+        &[
+            ("Shape", 1.0),
+            ("Drive", 18.0),
+            ("Tone", 12000.0),
+            ("Output", -5.0),
+            ("Mix", 0.7),
+        ],
+    ),
+];

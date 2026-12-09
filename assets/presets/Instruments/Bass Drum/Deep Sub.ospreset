@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "Deep Sub",
+  "config": {
+    "processor": "openstudio.kick",
+    "state": {
+      "params": [
+        {
+          "id": 0,
+          "value": 14.0
+        },
+        {
+          "id": 1,
+          "value": 90.0
+        },
+        {
+          "id": 2,
+          "value": 1800.0
+        },
+        {
+          "id": 3,
+          "value": 0.02
+        },
+        {
+          "id": 4,
+          "value": 0.0
+        },
+        {
+          "id": 5,
+          "value": 0.8
+        }
+      ]
+    }
+  }
+}

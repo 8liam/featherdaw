@@ -39,6 +39,7 @@ impl ParamEditor {
         Self {
             key,
             title: SharedString::default(),
+            current: None,
             _subscriptions: [
                 cx.subscribe(&project, |_, _, event, cx| {
                     if !matches!(event, ProjectEvent::Saved) {
@@ -57,10 +58,12 @@ impl Render for ParamEditor {
         let colors = theme(cx).colors;
         let app = AppState::global(cx);
         let key = self.key;
-        let Some(config) = app.project.read(cx).project().processor(key) else {
+        let Some(config) = app.project.read(cx).project().processor(key).cloned() else {
             return message(REMOVED.to_owned(), colors);
         };
-        let host = app.engine.read(cx).processors();
+        let presets = self.preset_bar(&config, cx);
+        let sampler = self.sampler_row(&config, colors, cx);
+        let host = AppState::global(cx).engine.read(cx).processors();
         let Some(controller) = host.controller(key) else {
             let text = match host.error(key) {
                 Some(PluginError::UnknownProcessor(_)) => NOT_INSTALLED.to_owned(),
@@ -77,6 +80,7 @@ impl Render for ParamEditor {
                 .flex()
                 .flex_col()
                 .gap(px(GAP))
+                .child(presets)
                 .children(header)
                 .child(message(NO_PARAMS.to_owned(), colors))
                 .into_any_element();
@@ -94,6 +98,8 @@ impl Render for ParamEditor {
             .flex()
             .flex_col()
             .gap(px(GAP))
+            .child(presets)
+            .children(sampler)
             .children(header)
             .child(div().flex().flex_wrap().gap(px(GAP)).children(cells))
             .into_any_element()

@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "Dirty Boom",
+  "config": {
+    "processor": "openstudio.kick",
+    "state": {
+      "params": [
+        {
+          "id": 0,
+          "value": 30.0
+        },
+        {
+          "id": 1,
+          "value": 45.0
+        },
+        {
+          "id": 2,
+          "value": 900.0
+        },
+        {
+          "id": 3,
+          "value": 0.2
+        },
+        {
+          "id": 4,
+          "value": 0.7
+        },
+        {
+          "id": 5,
+          "value": 0.8
+        }
+      ]
+    }
+  }
+}

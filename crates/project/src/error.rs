@@ -30,6 +30,14 @@ pub enum ProjectError {
         /// Underlying JSON failure.
         source: serde_json::Error,
     },
+    /// A preset file could not be read.
+    #[error("{path}: {source}")]
+    Preset {
+        /// File involved in the operation.
+        path: PathBuf,
+        /// Why the preset is unusable.
+        source: studio_plugin::PresetError,
+    },
     /// The file requires a newer reader.
     #[error("project format {found} is newer than the supported format {supported}")]
     NewerFormat {
