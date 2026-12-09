@@ -8,6 +8,7 @@ use gpui::{
 use studio_project::{AppSettings, load_settings};
 use studio_state::{AppState, ProjectStore};
 
+use crate::autosave::Autosave;
 use crate::components::workspace::{Launch, Workspace};
 use crate::plugins::PluginLibrary;
 use crate::utils::LaunchOptions;
@@ -36,6 +37,11 @@ pub(crate) fn run(options: LaunchOptions, started: Instant, cx: &mut App) {
         tracing::warn!(%error, "using default settings");
         AppSettings::default()
     });
+    let autosave = studio_utils::paths::config_dir()
+        .map_err(anyhow::Error::from)
+        .and_then(|config| Autosave::start(&config, cx))
+        .map_err(|error| tracing::warn!(%error, "could not start autosave"))
+        .ok();
     let audio_error = audio::init(&settings.audio, cx);
     PluginLibrary::init(cx);
     AppState::global(cx)
@@ -50,6 +56,7 @@ pub(crate) fn run(options: LaunchOptions, started: Instant, cx: &mut App) {
         started,
         settings,
         audio_error,
+        autosave,
     };
     gpui::open_window(window_options(cx), cx, |window, cx| {
         cx.new(|cx| Workspace::new(launch, window, cx))

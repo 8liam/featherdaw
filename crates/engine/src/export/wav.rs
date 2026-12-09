@@ -1,5 +1,6 @@
 //! WAV export.
 
+use std::ops::ControlFlow;
 use std::path::Path;
 
 use studio_core::{EngineCommand, EngineControl, PlayMode, RenderSong};
@@ -27,6 +28,43 @@ pub fn export_wav(
     options: &ExportOptions,
     path: &Path,
 ) -> Result<ExportReport, EngineError> {
+    export_wav_inner(song, setup, sample_rate, options, path, None).map(|(report, _)| report)
+}
+
+/// Renders to `path` and reports progress from 0 to 1. Returning `Break` stops
+/// rendering, deletes the partial file and returns `Ok(None)`.
+pub fn export_wav_with_progress(
+    song: &RenderSong,
+    setup: Vec<EngineCommand>,
+    sample_rate: u32,
+    options: &ExportOptions,
+    path: &Path,
+    mut progress: impl FnMut(f32) -> ControlFlow<()>,
+) -> Result<Option<ExportReport>, EngineError> {
+    export_wav_inner(song, setup, sample_rate, options, path, Some(&mut progress))
+        .map(|(report, finished)| finished.then_some(report))
+}
+
+fn export_wav_inner(
+    song: &RenderSong,
+    setup: Vec<EngineCommand>,
+    sample_rate: u32,
+    options: &ExportOptions,
+    path: &Path,
+    mut progress: Option<&mut dyn FnMut(f32) -> ControlFlow<()>>,
+) -> Result<(ExportReport, bool), EngineError> {
+    if progress
+        .as_mut()
+        .is_some_and(|report| report(0.0).is_break())
+    {
+        return Ok((
+            ExportReport {
+                frames: 0,
+                peak: 0.0,
+            },
+            false,
+        ));
+    }
     let sample_rate = sample_rate.max(1);
     let (mut renderer, mut handle) = Renderer::new(sample_rate, MAX_BLOCK_FRAMES);
     let start = [
@@ -65,7 +103,24 @@ pub fn export_wav(
         }
         handle.collect_garbage();
         frames += written as u64;
+        if let Some(progress) = &mut progress {
+            // Use musical position while tempo automation can change the frame count.
+            // Reserve the final part of the bar for the fixed render tail.
+            const SONG_SHARE: f32 = 0.95;
+            let fraction = if let Some(end) = end {
+                let remaining = end.saturating_sub(frames);
+                1.0 - (1.0 - SONG_SHARE) * (remaining as f32 / tail.max(1) as f32)
+            } else {
+                let tick = handle.latest_state().playhead.0;
+                SONG_SHARE * (tick as f32 / song.song_length.0.max(1) as f32).min(1.0)
+            };
+            if progress(fraction).is_break() {
+                drop(writer);
+                std::fs::remove_file(path).map_err(hound::Error::IoError)?;
+                return Ok((ExportReport { frames, peak }, false));
+            }
+        }
     }
     writer.finalize()?;
-    Ok(ExportReport { frames, peak })
+    Ok((ExportReport { frames, peak }, true))
 }
