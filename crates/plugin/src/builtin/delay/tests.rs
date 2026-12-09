@@ -1,7 +1,7 @@
 use super::config::*;
 use super::delay::Delay;
 use crate::param::ParamId;
-use crate::processor::{Event, EventKind, ProcessBlock, ProcessSetup, Processor};
+use crate::processor::{Event, EventKind, ProcessBlock, ProcessSetup, Processor, TransportInfo};
 
 const RATE: u32 = 1_000;
 const FRAMES: usize = 64;
@@ -65,4 +65,108 @@ fn an_unprepared_delay_passes_the_input() {
     let mut delay = Delay::new();
     let input = vec![0.25; FRAMES];
     assert_eq!(process(&mut delay, &input, &[]), input);
+}
+
+/// Renders a stereo input at a tempo and returns both channels.
+fn process_stereo(
+    delay: &mut Delay,
+    left: &[f32],
+    right: &[f32],
+    tempo: f64,
+) -> (Vec<f32>, Vec<f32>) {
+    let mut out_left = vec![0.0; left.len()];
+    let mut out_right = vec![0.0; left.len()];
+    let mut block = ProcessBlock {
+        frames: left.len(),
+        inputs: [left, right],
+        outputs: [&mut out_left, &mut out_right],
+        events: &[],
+        transport: TransportInfo {
+            tempo,
+            ..TransportInfo::default()
+        },
+    };
+    delay.process(&mut block);
+    (out_left, out_right)
+}
+
+fn impulse(frames: usize) -> Vec<f32> {
+    let mut signal = vec![0.0; frames];
+    signal[0] = 1.0;
+    signal
+}
+
+#[test]
+fn a_synced_delay_follows_the_tempo() {
+    let mut delay = delay();
+    delay.set_param(ParamId(SYNC), 3.0);
+    let input = impulse(1_000);
+    // 120 bpm: a beat is 500 ms, an eighth note 250 ms, 250 frames at 1 kHz.
+    let (left, _) = process_stereo(&mut delay, &input, &input, 120.0);
+    assert_eq!(left[250], 0.5);
+    assert!(left[1..250].iter().all(|sample| *sample == 0.0));
+    // At 60 bpm the same setting doubles.
+    delay.reset();
+    let (left, _) = process_stereo(&mut delay, &input, &input, 60.0);
+    assert_eq!(left[500], 0.5);
+    assert_eq!(left[250], 0.0);
+}
+
+#[test]
+fn a_synced_delay_without_a_tempo_uses_the_free_time() {
+    let mut delay = delay();
+    delay.set_param(ParamId(SYNC), 3.0);
+    let input = impulse(100);
+    let (left, _) = process_stereo(&mut delay, &input, &input, 0.0);
+    assert_eq!(left[10], 0.5);
+}
+
+#[test]
+fn ping_pong_bounces_the_echo_between_sides() {
+    let mut delay = delay();
+    delay.set_param(ParamId(PING_PONG), 1.0);
+    let input = impulse(FRAMES);
+    let (left, right) = process_stereo(&mut delay, &input, &input, 0.0);
+    // Left first, then right at twice the time, then left again.
+    assert_eq!(left[10], 0.5);
+    assert_eq!(right[10], 0.0);
+    assert_eq!(right[20], 0.25);
+    assert_eq!(left[20], 0.0);
+    assert_eq!(left[30], 0.125);
+}
+
+#[test]
+fn the_feedback_low_pass_dulls_the_repeats() {
+    let input = impulse(FRAMES);
+    let mut open = delay();
+    let (open_left, _) = process_stereo(&mut open, &input, &input, 0.0);
+    let mut dull = delay();
+    dull.set_param(ParamId(FEEDBACK_LOW_PASS), 200.0);
+    let (dull_left, _) = process_stereo(&mut dull, &input, &input, 0.0);
+    // The first echo is clean; the second has been smeared by the filter.
+    assert_eq!(dull_left[10], open_left[10]);
+    assert!(dull_left[20] < open_left[20] * 0.9);
+    assert!(dull_left[21] > 0.0);
+}
+
+#[test]
+fn the_feedback_high_pass_stops_low_content_building_up() {
+    let input = vec![1.0; 600];
+    let mut plain = delay();
+    let (plain_left, _) = process_stereo(&mut plain, &input, &input, 0.0);
+    let mut cut = delay();
+    cut.set_param(ParamId(FEEDBACK_HIGH_PASS), 500.0);
+    let (cut_left, _) = process_stereo(&mut cut, &input, &input, 0.0);
+    // Constant input piles up to 1/(1-0.5) in the loop without the filter.
+    assert!(plain_left[599] > 1.4);
+    assert!(cut_left[599] < 1.1);
+}
+
+#[test]
+fn new_params_default_to_the_old_behaviour() {
+    let input = impulse(FRAMES);
+    let mut delay = delay();
+    let (left, right) = process_stereo(&mut delay, &input, &input, 140.0);
+    assert_eq!(left, right);
+    assert_eq!(left[10], 0.5);
 }

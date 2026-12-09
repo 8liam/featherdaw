@@ -10,7 +10,6 @@ use crate::param::ParamId;
 use crate::processor::{ProcessBlock, ProcessSetup, Processor, TransportInfo};
 use crate::state::ProcessorState;
 
-use super::factory::BuiltinFactory;
 use crate::registry::ProcessorFactory;
 
 /// Sample rate of the effect tests.
@@ -26,11 +25,11 @@ pub(super) struct Rig {
 }
 
 impl Rig {
-    pub(super) fn new(factory: &BuiltinFactory) -> Self {
+    pub(super) fn new(factory: &dyn ProcessorFactory) -> Self {
         Self::at(factory, SAMPLE_RATE)
     }
 
-    pub(super) fn at(factory: &BuiltinFactory, rate: u32) -> Self {
+    pub(super) fn at(factory: &dyn ProcessorFactory, rate: u32) -> Self {
         let mut instance = factory
             .create(&ProcessorState::default())
             .expect("built-in creates");
