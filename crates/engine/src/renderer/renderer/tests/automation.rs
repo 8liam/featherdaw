@@ -149,3 +149,33 @@ fn pattern_mode_ignores_automation() {
     rig.left(1_024);
     assert!(params(&log).is_empty());
 }
+
+#[test]
+fn gain_steps_begin_at_their_frame_for_mixer_and_instrument() {
+    for target in [
+        RenderAutomationTarget::MixerVolume(1),
+        RenderAutomationTarget::ChannelVolume(0),
+    ] {
+        let log = Log::default();
+        let mut song = instrument_song(vec![note(0, BAR, 0)]);
+        song.automation = vec![lane(
+            target,
+            AutomationScale::Linear { min: 0.0, max: 1.0 },
+            0,
+            BAR,
+            vec![
+                point(0, 1.0, CurveShape::Hold),
+                point(1, 0.0, CurveShape::Hold),
+            ],
+        )];
+        let mut rig = Rig::new(song);
+        install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+        play_song(&mut rig);
+        let out = rig.left(1_024);
+        let loud = out[0];
+        assert!(loud > 0.0);
+        assert!(out[..TICK].iter().all(|sample| *sample == loud));
+        assert!(out[TICK + 1] < loud);
+        assert_eq!(out[1_023], 0.0);
+    }
+}

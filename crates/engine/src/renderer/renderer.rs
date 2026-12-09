@@ -21,8 +21,8 @@ use self::trash::Trash;
 use super::scheduler::{Scheduler, Stage, playhead};
 use super::transport::Transport;
 use crate::config::{
-    AUTOMATION_INTERVAL_FRAMES, COMMAND_QUEUE_CAPACITY, CPU_LOAD_SMOOTHING, GARBAGE_QUEUE_CAPACITY,
-    MAX_BLOCK_FRAMES, OUTPUT_CHANNELS, XRUN_GAP_FACTOR,
+    COMMAND_QUEUE_CAPACITY, CPU_LOAD_SMOOTHING, GARBAGE_QUEUE_CAPACITY, MAX_BLOCK_FRAMES,
+    OUTPUT_CHANNELS, XRUN_GAP_FACTOR,
 };
 use crate::handle::EngineHandle;
 use crate::metronome::click::Metronome;
@@ -146,6 +146,7 @@ impl Renderer {
         self.block_activity.fill(0.0);
         self.processors.transport = self.transport_info();
 
+        let split_gains = self.split_gain_automation();
         let mut song_end = None;
         let mut offset = 0;
         while offset < frames {
@@ -155,13 +156,17 @@ impl Renderer {
                     playback + Duration::from_secs_f64(offset as f64 / f64::from(self.sample_rate));
                 length = self.advance_count_in(length, position);
             }
+            let event_offset = if split_gains { 0 } else { offset };
             if self.automating() {
-                self.automate(offset);
-                length = length.min(AUTOMATION_INTERVAL_FRAMES);
+                self.automate(event_offset);
+                length = length.min(self.automation_interval());
+            }
+            if split_gains {
+                self.processors.transport = self.transport_info();
             }
             if self.transport.playing {
-                self.processors.release_due(offset);
-                let (scheduler, transport, mut stage) = self.stage(offset);
+                self.processors.release_due(event_offset);
+                let (scheduler, transport, mut stage) = self.stage(event_offset);
                 if scheduler.dispatch(transport, &mut stage) {
                     length = length.min(scheduler.next_event_in(transport, stage.song));
                 } else {
@@ -184,14 +189,20 @@ impl Renderer {
             if self.transport.playing {
                 self.transport.advance(length);
             }
-            self.processors.advance_held(offset, length);
+            self.processors.advance_held(event_offset, length);
+            if split_gains {
+                self.mix(
+                    &mut out[offset * OUTPUT_CHANNELS..(offset + length) * OUTPUT_CHANNELS],
+                    offset,
+                );
+            }
             self.reap();
             offset += length;
         }
 
-        self.render_instruments(frames);
-        self.mixer.process(out, &mut self.processors);
-        self.processors.finish_block();
+        if !split_gains {
+            self.mix(out, 0);
+        }
         let frames_out = out.as_chunks_mut::<OUTPUT_CHANNELS>().0;
         for (frame, click) in frames_out.iter_mut().zip(&self.clicks) {
             frame[0] += click;
@@ -204,8 +215,14 @@ impl Renderer {
         song_end
     }
 
+    fn mix(&mut self, out: &mut [f32], offset: usize) {
+        self.render_instruments(offset, out.len() / OUTPUT_CHANNELS);
+        self.mixer.process(out, offset, &mut self.processors);
+        self.processors.finish_block();
+    }
+
     /// Runs every instrument channel's processor into its mixer bus.
-    fn render_instruments(&mut self, frames: usize) {
+    fn render_instruments(&mut self, offset: usize, frames: usize) {
         for (index, channel) in self.song.channels.iter().enumerate() {
             let Some(slot) = channel.instrument else {
                 continue;
@@ -213,7 +230,7 @@ impl Renderer {
             let bus = self.mixer.bus_index(channel.mixer_track);
             let peak = self
                 .processors
-                .run_instrument(slot, self.mixer.bus(bus, 0, frames));
+                .run_instrument(slot, self.mixer.bus(bus, offset, frames));
             if let Some(level) = self.block_activity.get_mut(index) {
                 *level = level.max(peak.left).max(peak.right);
             }
