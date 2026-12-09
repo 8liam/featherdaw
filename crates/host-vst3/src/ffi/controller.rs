@@ -60,8 +60,12 @@ impl Controller for Vst3Controller {
             .unwrap_or_else(|| format!("{value:.2}"))
     }
 
-    fn save_blob(&mut self) -> StateBlob {
-        StateBlob(self.plugin.save())
+    fn save_blob(&mut self) -> Option<StateBlob> {
+        let blob = self.plugin.save().map(StateBlob);
+        if blob.is_none() {
+            tracing::warn!("a VST3 plugin did not save its state");
+        }
+        blob
     }
 
     fn idle(&mut self) {

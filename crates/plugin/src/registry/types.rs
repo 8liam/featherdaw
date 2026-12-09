@@ -46,9 +46,10 @@ pub trait Controller {
 
     /// The processor's own data for saving, called before a project is saved.
     /// Built-ins keep everything in parameters and return an empty blob; a
-    /// hosted plugin returns its state chunk.
-    fn save_blob(&mut self) -> StateBlob {
-        StateBlob::default()
+    /// hosted plugin returns its state chunk. `None` means the state could
+    /// not be read this time, and the host keeps the blob it saved last.
+    fn save_blob(&mut self) -> Option<StateBlob> {
+        Some(StateBlob::default())
     }
 
     /// Main-thread housekeeping for hosted plugins: callbacks the plugin asked

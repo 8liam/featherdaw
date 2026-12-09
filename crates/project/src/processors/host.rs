@@ -184,7 +184,8 @@ impl ProcessorHost {
     }
 
     /// Copies each instance's own data into the project, for saving. Built-ins
-    /// have none. No undo step is recorded, and the instances are kept.
+    /// have none. No undo step is recorded, and the instances are kept. An
+    /// instance that fails to save keeps the blob captured last.
     pub fn capture_blobs(&mut self, project: &mut Project) {
         let keys: Vec<ProcessorKey> = project.processors().map(|(key, _)| key).collect();
         for key in keys {
@@ -194,7 +195,10 @@ impl ProcessorHost {
             let Some(controller) = live.controller.as_mut() else {
                 continue;
             };
-            let blob = controller.save_blob();
+            let Some(blob) = controller.save_blob() else {
+                tracing::warn!(?key, "keeping the last saved state of a processor");
+                continue;
+            };
             if blob != live.config.state.blob
                 && let Some(config) = project.processor_mut(key)
             {

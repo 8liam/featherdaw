@@ -25,7 +25,7 @@ pub trait Processor: Send {
 pub trait Controller {
     fn params(&self) -> &[ParamDescriptor];
     fn format_value(&self, id: ParamId, value: f64) -> String { /* from the descriptor */ }
-    fn save_blob(&mut self) -> StateBlob { StateBlob::default() }
+    fn save_blob(&mut self) -> Option<StateBlob> { Some(StateBlob::default()) }
     // Hosted plugins override these; built-ins keep the defaults.
     fn idle(&mut self) {}                                  // main-thread work, timers, editor resizes
     fn drain_param_changes(&mut self, out: &mut Vec<ParamChange>) {}

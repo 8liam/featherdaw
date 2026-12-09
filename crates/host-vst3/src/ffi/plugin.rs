@@ -105,16 +105,22 @@ pub(crate) fn join_blob(component: &[u8], controller: &[u8]) -> Vec<u8> {
 }
 
 impl Plugin {
-    /// Saves component and controller state.
-    pub(crate) fn save(&self) -> Vec<u8> {
+    /// Saves component and controller state. `None` when the component
+    /// fails to write its state. A controller without state of its own
+    /// (`getState` not implemented) adds an empty chunk.
+    pub(crate) fn save(&self) -> Option<Vec<u8>> {
         let component = ComWrapper::new(MemoryStream::default());
         let controller = ComWrapper::new(MemoryStream::default());
         // SAFETY: the streams live through the calls.
         unsafe {
-            self.component.getState(raw::<_, IBStream>(&component));
-            self.controller.getState(raw::<_, IBStream>(&controller));
+            if self.component.getState(raw::<_, IBStream>(&component)) != kResultOk {
+                return None;
+            }
+            if self.controller.getState(raw::<_, IBStream>(&controller)) != kResultOk {
+                return Some(join_blob(&component.bytes(), &[]));
+            }
         }
-        join_blob(&component.bytes(), &controller.bytes())
+        Some(join_blob(&component.bytes(), &controller.bytes()))
     }
 
     /// Restores a blob from `save`, or syncs the controller with the

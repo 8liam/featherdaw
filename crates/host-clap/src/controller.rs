@@ -367,21 +367,21 @@ impl Controller for ClapController {
         .unwrap_or_else(fallback)
     }
 
-    fn save_blob(&mut self) -> StateBlob {
+    fn save_blob(&mut self) -> Option<StateBlob> {
         let Some(ext) = self.extensions.state else {
-            return StateBlob::default();
+            return Some(StateBlob::default());
         };
         self.with_handle(|instance| {
             let mut data = Vec::new();
             match ext.save(&instance.plugin_handle(), &mut data) {
-                Ok(()) => StateBlob(data),
+                Ok(()) => Some(StateBlob(data)),
                 Err(error) => {
                     tracing::warn!(%error, "a CLAP plugin did not save its state");
-                    StateBlob::default()
+                    None
                 }
             }
         })
-        .unwrap_or_default()
+        .flatten()
     }
 
     fn idle(&mut self) {
