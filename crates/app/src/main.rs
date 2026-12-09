@@ -4,6 +4,7 @@
 
 mod alloc_check;
 mod audio;
+mod autosave;
 mod components;
 mod config;
 mod keymap;

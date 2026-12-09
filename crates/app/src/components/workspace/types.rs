@@ -22,6 +22,7 @@ pub(crate) struct Launch {
     pub(crate) started: Instant,
     pub(crate) settings: AppSettings,
     pub(crate) audio_error: Option<EngineError>,
+    pub(crate) autosave: Option<crate::autosave::Autosave>,
 }
 
 /// A floating panel and the focus handle of its content.

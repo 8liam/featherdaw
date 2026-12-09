@@ -104,6 +104,9 @@ Help > Open demo song loads Night drive, an 83 second song at 140 BPM that uses 
 - Projects find Packs samples in the installed copy of openstudio, even after you move the app.
 - Undo and redo cover project edits, up to 500 steps.
 - Export the song to a 16-bit stereo WAV. A 24-bit export is in the File menu.
+- Export runs in the background and shows a progress bar. Cancel stops the render and deletes the partial file.
+- openstudio saves a backup of an edited project every 5 minutes to the `autosave` folder in the config directory. It keeps the last 10 and never writes to your own file. To change the interval, edit the number in `autosave-minutes` in the config directory.
+- If openstudio did not close cleanly, it offers to open the latest backup as an unsaved copy on the next start.
 
 ## Download
 
@@ -126,8 +129,6 @@ The builds are not signed, so your system will warn you the first time:
 - Tempo automation changes playback and export speed, but the toolbar tempo, song position and playlist ruler still assume a constant tempo.
 - Effect mix knobs on mixer inserts cannot be automated.
 - No time stretching. There is no time signature control, and new projects are 4/4.
-- No autosave.
-- Export shows no progress bar and cannot be cancelled.
 - Moving or resizing a panel counts as an undo step, so Cmd+Z may move a window before it undoes your last note.
 - MP3 and Ogg loading has not been tested.
 - openstudio was built on macOS, and testing so far is mostly automated. Treat the Windows and Linux builds as the least proven.

@@ -52,6 +52,12 @@ pub(super) const NO_AUDIO: &str = "Running without audio";
 pub(super) const AUDIO_FAILED: &str = "Could not restart audio";
 pub(super) const RESTART_AUDIO: &str = "Restart audio";
 pub(super) const EXPORTING: &str = "Exporting WAV...";
+pub(super) const EXPORT_CANCEL: &str = "Cancel";
+pub(super) const EXPORT_CANCELLING: &str = "Cancelling";
+pub(super) const EXPORT_CANCELLED: &str = "Export cancelled";
+/// Progress is shared as whole thousandths so an atomic integer can carry it.
+pub(super) const PERMILLE_SCALE: f32 = 1000.0;
+pub(super) const EXPORT_REFRESH_MS: u64 = 100;
 pub(super) const EXPORTED: &str = "Exported";
 pub(super) const EXPORT_FAILED: &str = "Export failed";
 pub(super) const EXPORT_BUSY: &str = "An export is already running.";
@@ -65,3 +71,9 @@ pub(super) const TYPING_OFF: &str = "Typing keyboard to piano off.";
 pub(super) const ADDED_CHANNEL_PREFIX: &str = "Sampler";
 pub(super) const FIRST_HINT: &str =
     "F1 lists the shortcuts. On Mac laptops, hold fn for the F-keys.";
+
+pub(super) const RECOVERY_TITLE: &str = "Recover an autosave?";
+pub(super) const RECOVERY_BODY: &str =
+    "openstudio did not close cleanly. Open the latest backup as an unsaved copy?";
+pub(super) const RECOVERY_OPEN: &str = "Open backup";
+pub(super) const RECOVERY_SKIP: &str = "Skip";

@@ -145,7 +145,7 @@ impl Workspace {
         self.update_title(window, cx);
     }
 
-    fn apply_launch(&mut self, launch: Launch, window: &mut Window, cx: &mut Context<Self>) {
+    fn apply_launch(&mut self, mut launch: Launch, window: &mut Window, cx: &mut Context<Self>) {
         if launch.options.debug_overlay {
             self.overlay.set_shown(true, cx);
         }
@@ -156,8 +156,18 @@ impl Workspace {
                 this.audio_notice(message, window, cx);
             });
         }
+        let recovery = launch.autosave.take().and_then(|mut autosave| {
+            self.schedule_autosave(autosave.directory, autosave.interval, window, cx);
+            autosave.recovery.take()
+        });
         let mode = launch.options.song.then_some(PlayMode::Song);
         let play = launch.options.play;
+        if let Some(backup) = recovery {
+            cx.defer_in(window, move |this, window, cx| {
+                this.offer_recovery(backup, launch.options.project, play, mode, window, cx);
+            });
+            return;
+        }
         match launch.options.project {
             Some(path) => {
                 cx.defer_in(window, move |this, window, cx| {
@@ -243,7 +253,7 @@ impl Pending {
         match self {
             Pending::OpenPicked => this.pick_project(window, cx),
             Pending::Open(path) => this.open_then(path, false, None, window, cx),
-            Pending::OpenDemo(path) => this.open_demo_file(path, window, cx),
+            Pending::OpenDemo(path) => this.open_project_copy(path, window, cx),
             Pending::Quit => this.quit(cx),
         }
     }

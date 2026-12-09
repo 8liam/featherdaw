@@ -1,5 +1,6 @@
 //! The main window root.
 
+mod autosave;
 mod component;
 mod config;
 mod files;

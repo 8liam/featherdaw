@@ -143,6 +143,7 @@ fn launch_window(
             started: Instant::now(),
             settings: AppSettings::default(),
             audio_error: None,
+            autosave: None,
         };
         let workspace = cx.new(|cx| Workspace::new(launch, window, cx));
         *slot.borrow_mut() = Some(workspace.clone());
