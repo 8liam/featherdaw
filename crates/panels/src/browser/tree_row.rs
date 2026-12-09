@@ -24,15 +24,26 @@ impl Browser {
         let entry = library.index().entry(row.entry)?;
         let id = entry.id;
         let folder = entry.kind == EntryKind::Folder;
+        let preset = entry.kind == EntryKind::Preset;
+        let path = entry.path.clone();
         let root = library.index().root_folder(id);
-        let name = SharedString::from(entry.name.clone());
-        let sample = (!folder).then(|| DraggedSample {
+        let name = SharedString::from(if preset {
+            entry.path.file_stem().map_or_else(
+                || entry.name.clone(),
+                |stem| stem.to_string_lossy().into_owned(),
+            )
+        } else {
+            entry.name.clone()
+        });
+        let sample = matches!(entry.kind, EntryKind::Audio(_)).then(|| DraggedSample {
             path: entry.path.clone(),
             name: name.clone(),
         });
         let palette = *theme(cx);
         let colors = palette.colors;
-        let icon = if !folder {
+        let icon = if preset {
+            PRESET
+        } else if !folder {
             AUDIO
         } else if row.expanded {
             OPEN
@@ -71,6 +82,13 @@ impl Browser {
                             this.expanded.insert(id);
                         }
                         this.refresh_rows(cx);
+                    } else if preset {
+                        // A double click sends two events. The first one did the work.
+                        this.selected = Some(id);
+                        if event.click_count() <= 1 {
+                            this.open_preset(&path, cx);
+                        }
+                        cx.notify();
                     } else {
                         this.preview(id, event.modifiers().alt, cx);
                     }

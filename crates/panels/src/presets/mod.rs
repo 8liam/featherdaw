@@ -1,0 +1,14 @@
+//! Loading and saving presets, and pointing the Sampler at a file. The editor
+//! and the browser share these functions, and each one is a single undo step.
+
+mod apply;
+mod config;
+mod sample;
+mod save;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use apply::{apply_to, open_in_project};
+pub(crate) use config::*;
+pub use sample::load_sample;
+pub(crate) use save::save_from;

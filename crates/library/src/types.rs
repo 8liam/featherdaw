@@ -58,6 +58,8 @@ pub enum EntryKind {
     Folder,
     /// A playable file.
     Audio(AudioFormat),
+    /// A `.ospreset` file.
+    Preset,
 }
 
 /// Recognized audio file types.

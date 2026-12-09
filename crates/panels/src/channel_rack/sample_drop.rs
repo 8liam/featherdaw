@@ -2,15 +2,39 @@
 
 use std::borrow::Cow;
 use std::cell::Cell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui::{App, SharedString};
 use studio_core::config::DEFAULT_ROOT_KEY;
-use studio_core::{Channel, ChannelField, ChannelId, ChannelKind, Edit, EditLabel, SampleRef};
+use studio_core::{
+    Channel, ChannelField, ChannelId, ChannelKind, Edit, EditLabel, ProcessorKey, SampleRef,
+};
+use studio_plugin::builtin::SAMPLER_ID;
 use studio_state::{AppState, ProjectEvent};
 
 use super::super::config::{ADD_SAMPLE, MIDI_MAX, REPLACE_SAMPLE};
+
+/// A browser sample dropped on a Sampler instrument sets that instrument's file
+/// and keeps its settings. Returns false for any other channel.
+pub(crate) fn load_into_sampler(channel: ChannelId, path: &Path, cx: &mut App) -> bool {
+    let app = AppState::global(cx);
+    let is_sampler = app
+        .project
+        .read(cx)
+        .project()
+        .channel(channel)
+        .and_then(Channel::processor)
+        .is_some_and(|config| config.processor.as_str() == SAMPLER_ID);
+    if !is_sampler {
+        return false;
+    }
+    if let Err(error) = crate::presets::load_sample(ProcessorKey::Channel(channel), path, cx) {
+        let workspace = AppState::global(cx).workspace.clone();
+        workspace.update(cx, |state, cx| state.set_hint(error, cx));
+    }
+    true
+}
 
 pub(crate) fn assign_sample(
     channel: Option<ChannelId>,

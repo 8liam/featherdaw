@@ -165,6 +165,13 @@ impl Browser {
         assign_sample(Some(channel), path, name, cx);
     }
 
+    /// Adds an instrument with the preset, or applies it to the selected channel.
+    pub(super) fn open_preset(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        if let Err(error) = crate::presets::open_in_project(path, cx) {
+            Self::hint(error, cx);
+        }
+    }
+
     fn status(&self, cx: &App) -> Option<SharedString> {
         let library = AppState::global(cx).library.read(cx);
         match library.scan_progress() {
