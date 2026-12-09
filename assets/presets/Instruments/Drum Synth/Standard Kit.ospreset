@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Standard Kit",
+  "config": {
+    "processor": "openstudio.drums",
+    "state": {
+      "params": [
+        {
+          "id": 0,
+          "value": 0.55
+        },
+        {
+          "id": 1,
+          "value": 1.0
+        },
+        {
+          "id": 2,
+          "value": 0.65
+        },
+        {
+          "id": 3,
+          "value": 0.88
+        }
+      ]
+    }
+  }
+}

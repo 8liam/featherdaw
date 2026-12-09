@@ -1,7 +1,8 @@
 use std::fs::File;
 use std::io::Cursor;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use studio_library::packs;
 use symphonia::core::codecs::CodecParameters;
 use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::errors::Error::DecodeError;
@@ -17,6 +18,42 @@ use crate::{PluginError, ProcessorId, StateBlob};
 const DEFAULT_SAMPLE: &[u8] =
     include_bytes!("../../../../../assets/packs/Instruments/Synth/Lead - Soft [A3].wav");
 
+const DEFAULT_NAME: &str = "Lead - Soft [A3].wav";
+
+/// The blob that points the Sampler at `path`. A file inside the packs root is
+/// saved as a `pack:/` reference so the project survives a move of the app.
+pub fn sample_blob(path: &Path) -> StateBlob {
+    let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let reference = packs::root()
+        .and_then(|root| packs::reference_for(&root, &absolute))
+        .unwrap_or(absolute);
+    StateBlob(reference.to_string_lossy().into_owned().into_bytes())
+}
+
+/// The file name a Sampler blob plays, for display.
+pub fn sample_name(blob: &StateBlob) -> String {
+    let Ok(text) = std::str::from_utf8(&blob.0) else {
+        return String::new();
+    };
+    if text.is_empty() {
+        return DEFAULT_NAME.to_owned();
+    }
+    Path::new(text).file_name().map_or_else(
+        || text.to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+/// The file a blob names, with a `pack:/` reference resolved.
+fn sample_path(text: &str) -> Result<PathBuf, PluginError> {
+    let Some(relative) = packs::relative_reference(Path::new(text)) else {
+        return Ok(PathBuf::from(text));
+    };
+    packs::root()
+        .and_then(|root| packs::resolve_reference(&root, relative))
+        .ok_or_else(|| failed(format!("{text}: the sample pack file is missing")))
+}
+
 pub(super) struct Sample {
     pub rate: f64,
     pub frames: Vec<[f32; CHANNELS]>,
@@ -31,8 +68,10 @@ impl Sample {
             id: ProcessorId::new(SAMPLER_ID),
             reason: format!("expected a UTF-8 sample path: {error}"),
         })?;
-        let extension = Path::new(path).extension().and_then(|value| value.to_str());
-        let source = File::open(path).map_err(|error| failed(format!("{path}: {error}")))?;
+        let path = sample_path(path)?;
+        let extension = path.extension().and_then(|value| value.to_str());
+        let source =
+            File::open(&path).map_err(|error| failed(format!("{}: {error}", path.display())))?;
         Self::decode(Box::new(source), extension)
     }
 

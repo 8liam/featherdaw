@@ -5,6 +5,7 @@ mod error;
 mod index;
 pub mod packs;
 mod persist;
+pub mod presets;
 mod scan;
 mod search;
 mod types;

@@ -5,12 +5,14 @@ pub mod builtin;
 pub mod config;
 mod error;
 mod param;
+mod preset;
 mod processor;
 mod registry;
 mod state;
 
 pub use error::PluginError;
 pub use param::*;
+pub use preset::*;
 pub use processor::*;
 pub use registry::*;
 pub use state::*;

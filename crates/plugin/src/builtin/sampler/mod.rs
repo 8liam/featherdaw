@@ -1,5 +1,7 @@
-//! Polyphonic sample player. The blob stores a UTF-8 file path. An empty blob
-//! plays the bundled A3 lead. File access and decoding finish in factory creation.
+//! Polyphonic sample player. The blob stores a UTF-8 file path, or a `pack:/`
+//! reference to a bundled sample. An empty blob plays the bundled A3 lead. File
+//! access and decoding finish in factory creation, on the UI thread, never on
+//! the audio thread.
 
 mod sample;
 
@@ -15,6 +17,7 @@ use crate::{
 use crate::ParamUnit::{Hertz, Milliseconds, None as Unitless, Percent, Semitones};
 use Scale::{Choice, Linear, Log, Steps, Toggle};
 use sample::Sample;
+pub use sample::{sample_blob, sample_name};
 
 pub const SAMPLER_ID: &str = "openstudio.sampler";
 

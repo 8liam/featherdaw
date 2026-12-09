@@ -3,22 +3,30 @@
 use std::path::{Path, PathBuf};
 
 const PREFIX: &str = "pack:/";
+const PACKS_DIR: &str = "packs";
 
 /// The root shipped with the executable, or the source tree's copy in development.
 pub fn root() -> Option<PathBuf> {
+    bundled_root(PACKS_DIR)
+}
+
+/// A folder of bundled assets named `name`: next to the executable once
+/// installed, or in the source tree's `assets` folder in development.
+pub(crate) fn bundled_root(name: &str) -> Option<PathBuf> {
     let installed = std::env::current_exe().ok().and_then(|exe| {
         let bin = exe.parent()?;
         #[cfg(target_os = "macos")]
-        let packs = bin.join("../Resources/packs");
+        let folder = bin.join("../Resources").join(name);
         #[cfg(target_os = "windows")]
-        let packs = bin.join("packs");
+        let folder = bin.join(name);
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-        let packs = bin.join("../share/openstudio/packs");
-        packs.canonicalize().ok().filter(|path| path.is_dir())
+        let folder = bin.join("../share/openstudio").join(name);
+        folder.canonicalize().ok().filter(|path| path.is_dir())
     });
     installed.or_else(|| {
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../assets/packs")
+            .join("../../assets")
+            .join(name)
             .canonicalize()
             .ok()
             .filter(|path| path.is_dir())

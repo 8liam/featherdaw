@@ -7668,6 +7668,7 @@ dependencies = [
  "assert_no_alloc",
  "serde",
  "serde_json",
+ "studio-library",
  "studio-utils",
  "symphonia",
  "thiserror 2.0.21",

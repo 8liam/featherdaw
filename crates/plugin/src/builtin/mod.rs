@@ -49,7 +49,7 @@ pub use kick::KICK_ID;
 pub use limiter::LIMITER_ID;
 pub use phaser::PHASER_ID;
 pub use reverb::REVERB_ID;
-pub use sampler::SAMPLER_ID;
+pub use sampler::{SAMPLER_ID, sample_blob, sample_name};
 pub use stereo::STEREO_ID;
 pub use synth::SYNTH_ID;
 pub use triosc::TRIOSC_ID;
