@@ -56,6 +56,7 @@ fn song() -> RenderSong {
                 volume: 0.8,
                 pan: -0.2,
                 muted: false,
+                pitch: 0.0,
                 mixer_track: (index % u32::from(INSERTS)) as u16 + 1,
                 instrument: None,
             })
@@ -73,6 +74,7 @@ fn song() -> RenderSong {
             })
             .collect(),
         song_length: Tick::ZERO,
+        automation: Vec::new(),
     }
 }
 

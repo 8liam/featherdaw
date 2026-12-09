@@ -3,7 +3,7 @@
 use studio_core::{Garbage, MAX_CHANNELS, MAX_VOICES, RenderChannel};
 
 use super::sampler::{Voice, VoiceOrigin, VoiceStart, voice_gains};
-use crate::config::DECLICK_SECONDS;
+use crate::config::{DECLICK_SECONDS, SEMITONES_PER_OCTAVE};
 use crate::mixer::mixer::Mixer;
 use crate::mixer::smoothing::ramp_frames;
 use crate::renderer::renderer::trash::Trash;
@@ -117,7 +117,14 @@ impl VoicePool {
     ) {
         for voice in self.slots.iter_mut().flatten() {
             let index = voice.channel as usize;
-            let track = channels.get(index).map_or(0, |channel| channel.mixer_track);
+            let channel = channels.get(index);
+            let track = channel.map_or(0, |channel| channel.mixer_track);
+            let pitch = channel.map_or(0.0, |channel| f64::from(channel.pitch));
+            voice.bend = if pitch == 0.0 {
+                1.0
+            } else {
+                2.0_f64.powf(pitch / SEMITONES_PER_OCTAVE)
+            };
             let bus = mixer.bus_index(track);
             let peak = voice.render(mixer.bus(bus, offset, frames));
             if let Some(level) = activity.get_mut(index) {

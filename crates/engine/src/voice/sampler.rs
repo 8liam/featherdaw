@@ -53,6 +53,8 @@ pub(crate) struct Voice {
     fade_frames: u32,
     position: f64,
     step: f64,
+    /// Speed factor from the channel's pitch offset.
+    pub(crate) bend: f64,
     left: Smoothed,
     right: Smoothed,
     finished: bool,
@@ -85,6 +87,7 @@ impl Voice {
             fade_frames: fade_frames.max(1),
             position: start.position,
             step: start.step,
+            bend: 1.0,
             left: Smoothed::default(),
             right: Smoothed::default(),
             finished: false,
@@ -179,7 +182,7 @@ impl Voice {
             frame[1] += right;
             peak.left = peak.left.max(left.abs());
             peak.right = peak.right.max(right.abs());
-            self.position += self.step;
+            self.position += self.step * self.bend;
             if let Some(remaining) = &mut self.release_in {
                 *remaining -= 1;
             }

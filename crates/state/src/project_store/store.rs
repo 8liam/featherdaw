@@ -187,6 +187,11 @@ impl ProjectStore {
         self.project.allocate_effect_slot_id()
     }
 
+    /// A new automation id.
+    pub fn allocate_automation_id(&mut self) -> studio_core::AutomationId {
+        self.project.allocate_automation_id()
+    }
+
     /// A new sample id.
     pub fn allocate_sample_id(&mut self) -> SampleId {
         self.project.allocate_sample_id()
@@ -226,7 +231,10 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
         | Edit::SetPlaylistTrack { .. }
         | Edit::AddClips { .. }
         | Edit::RemoveClips { .. }
-        | Edit::ReplaceClips { .. } => ChangeScope::Playlist,
+        | Edit::ReplaceClips { .. }
+        | Edit::AddAutomation { .. }
+        | Edit::RemoveAutomation { .. }
+        | Edit::SetAutomation { .. } => ChangeScope::Playlist,
         Edit::SetMixerTrack { .. }
         | Edit::AddEffect { .. }
         | Edit::RemoveEffect { .. }

@@ -84,6 +84,7 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
         volume: 0.8,
         pan: 0.0,
         muted: false,
+        pitch: 0.0,
         mixer_track,
         instrument: None,
     };
@@ -111,6 +112,7 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
         .chain(std::iter::repeat_n(strip, 3))
         .collect(),
         song_length: Tick::ZERO,
+        automation: Vec::new(),
     }
 }
 

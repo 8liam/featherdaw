@@ -4,9 +4,12 @@
 mod support;
 
 use assert_no_alloc::{AllocDisabler, assert_no_alloc};
+use std::sync::Arc;
+
 use studio_core::{
-    Bpm, ChannelParam, EngineCommand, EngineControl, MixerParam, PlayMode, PreviewRequest,
-    ProcessorBox, RenderEffect, RenderSong, Tick,
+    AutomationPoint, AutomationScale, Bpm, ChannelParam, CurveShape, EngineCommand, EngineControl,
+    MixerParam, PlayMode, PreviewRequest, ProcessorBox, RenderAutomation, RenderAutomationSpan,
+    RenderAutomationTarget, RenderEffect, RenderSong, Tick,
 };
 use studio_engine::Renderer;
 use studio_engine::config::{DEFAULT_BUFFER_FRAMES, DEFAULT_SAMPLE_RATE, MAX_BLOCK_FRAMES};
@@ -41,7 +44,74 @@ fn builtin(id: &str) -> ProcessorBox {
     )
 }
 
-/// The shared song with synth channels and delay inserts.
+/// One lane per kind of target, each a rising then falling envelope.
+fn automation() -> Vec<RenderAutomation> {
+    let points: Arc<[AutomationPoint]> = Arc::from(vec![
+        AutomationPoint {
+            time: Tick(0),
+            value: 0.2,
+            shape: CurveShape::Single,
+            tension: 0.4,
+        },
+        AutomationPoint {
+            time: Tick(384),
+            value: 0.9,
+            shape: CurveShape::Smooth,
+            tension: 0.0,
+        },
+        AutomationPoint {
+            time: Tick(768),
+            value: 0.1,
+            shape: CurveShape::Stairs,
+            tension: 0.0,
+        },
+        AutomationPoint {
+            time: Tick(1_152),
+            value: 0.6,
+            shape: CurveShape::Hold,
+            tension: 0.0,
+        },
+    ]);
+    let linear = |min: f64, max: f64| AutomationScale::Linear { min, max };
+    let targets = [
+        (RenderAutomationTarget::ChannelVolume(5), linear(0.0, 1.25)),
+        (RenderAutomationTarget::ChannelPan(6), linear(-1.0, 1.0)),
+        (RenderAutomationTarget::ChannelPitch(7), linear(-12.0, 12.0)),
+        (RenderAutomationTarget::MixerVolume(2), linear(0.0, 2.0)),
+        (RenderAutomationTarget::MixerPan(3), linear(-1.0, 1.0)),
+        (
+            RenderAutomationTarget::Processor {
+                slot: 0,
+                param: ParamId(5),
+            },
+            linear(20.0, 20_000.0),
+        ),
+        (RenderAutomationTarget::Tempo, linear(60.0, 180.0)),
+    ];
+    targets
+        .into_iter()
+        .map(|(target, scale)| RenderAutomation {
+            target,
+            scale,
+            spans: vec![
+                RenderAutomationSpan {
+                    start: Tick(0),
+                    end: Tick(1_000),
+                    offset: Tick(0),
+                    points: Arc::clone(&points),
+                },
+                RenderAutomationSpan {
+                    start: Tick(1_200),
+                    end: Tick(1_500),
+                    offset: Tick(200),
+                    points: Arc::clone(&points),
+                },
+            ],
+        })
+        .collect()
+}
+
+/// The shared song with synth channels, delay inserts and automation.
 fn hosted(seed: u64) -> RenderSong {
     let mut song = song(CHANNELS, seed);
     for index in 0..INSTRUMENTS {
@@ -55,6 +125,7 @@ fn hosted(seed: u64) -> RenderSong {
             mix: 0.5,
         });
     }
+    song.automation = automation();
     song
 }
 

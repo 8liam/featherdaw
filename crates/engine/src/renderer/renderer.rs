@@ -1,5 +1,6 @@
 //! Everything the audio thread owns.
 
+mod automation;
 mod commands;
 mod recording;
 pub(crate) mod trash;
@@ -10,15 +11,18 @@ mod tests;
 use std::time::{Duration, Instant};
 
 use studio_core::audio::RecordingPosition;
-use studio_core::{EngineCommand, EngineState, MAX_CHANNELS, PPQ, RenderSong, Tick};
+use studio_core::{
+    EngineCommand, EngineState, MAX_AUTOMATION_LANES, MAX_CHANNELS, PPQ, RenderAutomationTarget,
+    RenderSong, Tick,
+};
 use studio_plugin::TransportInfo;
 
 use self::trash::Trash;
 use super::scheduler::{Scheduler, Stage, playhead};
 use super::transport::Transport;
 use crate::config::{
-    COMMAND_QUEUE_CAPACITY, CPU_LOAD_SMOOTHING, GARBAGE_QUEUE_CAPACITY, MAX_BLOCK_FRAMES,
-    OUTPUT_CHANNELS, XRUN_GAP_FACTOR,
+    AUTOMATION_INTERVAL_FRAMES, COMMAND_QUEUE_CAPACITY, CPU_LOAD_SMOOTHING, GARBAGE_QUEUE_CAPACITY,
+    MAX_BLOCK_FRAMES, OUTPUT_CHANNELS, XRUN_GAP_FACTOR,
 };
 use crate::handle::EngineHandle;
 use crate::metronome::click::Metronome;
@@ -42,6 +46,9 @@ pub struct Renderer {
     voices: VoicePool,
     mixer: Mixer,
     processors: ProcessorRack,
+    /// The last value automation gave each target, so unchanged values are
+    /// not sent again and survive a song swap.
+    automated: Vec<(RenderAutomationTarget, f64)>,
     preview: Preview,
     metronome: Metronome,
     /// Mono click bus, added after the master strip.
@@ -76,6 +83,7 @@ impl Renderer {
             voices: VoicePool::new(sample_rate),
             mixer: Mixer::new(sample_rate, max_block),
             processors: ProcessorRack::new(sample_rate, max_block),
+            automated: Vec::with_capacity(MAX_AUTOMATION_LANES),
             preview: Preview::new(sample_rate),
             metronome: Metronome::new(sample_rate),
             clicks: vec![0.0; max_block],
@@ -130,6 +138,10 @@ impl Renderer {
                 let position =
                     playback + Duration::from_secs_f64(offset as f64 / f64::from(self.sample_rate));
                 length = self.advance_count_in(length, position);
+            }
+            if self.automating() {
+                self.automate(offset);
+                length = length.min(AUTOMATION_INTERVAL_FRAMES);
             }
             if self.transport.playing {
                 self.processors.release_due(offset);
