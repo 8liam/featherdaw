@@ -318,3 +318,38 @@ fn instruments_are_installed_before_the_song_and_follow_undo(cx: &mut TestAppCon
     wait(cx);
     assert_eq!(processor_commands(&log), ["remove 0", "song None"]);
 }
+
+#[gpui::test]
+fn a_removal_lost_to_a_full_queue_is_sent_again(cx: &mut TestAppContext) {
+    use studio_core::Channel;
+    use studio_plugin::{ProcessorConfig, ProcessorId, builtin};
+
+    let log = setup(cx);
+    wait(cx);
+    let (id, index) = cx.update(|cx| {
+        let project = AppState::global(cx).project.clone();
+        project.update(cx, |store, _| {
+            (store.allocate_channel_id(), store.project().channels.len())
+        })
+    });
+    let synth = ProcessorConfig::new(ProcessorId::new(builtin::SYNTH_ID));
+    apply(
+        cx,
+        Edit::AddChannel {
+            channel: Channel::instrument(id, "Synth", synth),
+            index,
+        },
+    );
+    wait(cx);
+
+    log.borrow_mut().full = true;
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.clone();
+        project.update(cx, |project, cx| project.undo(cx));
+    });
+    wait(cx);
+    log.borrow_mut().full = false;
+    log.borrow_mut().commands.clear();
+    wait(cx);
+    assert_eq!(processor_commands(&log), ["remove 0", "song None"]);
+}

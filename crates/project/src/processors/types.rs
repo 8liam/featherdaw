@@ -40,5 +40,8 @@ pub struct ProcessorHost {
     /// Unused engine slots, oldest freed first so a slot is not reused while
     /// the engine's previous song may still point at it.
     pub(crate) free: VecDeque<u32>,
+    /// Slots whose `RemoveProcessor` may not have reached the engine. `sync`
+    /// sends it again until `confirm_delivered`, and only then are they free.
+    pub(crate) removing: Vec<u32>,
     pub(crate) slots: ProcessorSlots,
 }

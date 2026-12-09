@@ -110,6 +110,31 @@ fn reorders_keep_instances_and_removals_free_slots() {
 }
 
 #[test]
+fn an_undelivered_removal_is_sent_again_and_its_slot_stays_taken() {
+    let (mut project, _, delay) = project();
+    let mut host = host();
+    host.sync(&project);
+    host.confirm_delivered();
+    project.mixer.tracks[1].effects.clear();
+    assert_eq!(summary(&host.sync(&project)), ["remove 1"]);
+    // The queue was full: the bridge reinstalls without confirming.
+    host.reinstall_all();
+    assert_eq!(summary(&host.sync(&project)), ["remove 1", "install 0"]);
+    // A new processor must not take the slot the engine may still fill.
+    let slot = project.allocate_effect_slot_id();
+    project.mixer.tracks[2].effects.push(EffectSlot::new(
+        slot,
+        ProcessorConfig::new(ProcessorId::new(builtin::DELAY_ID)),
+    ));
+    let commands = summary(&host.sync(&project));
+    assert_eq!(commands[0], "remove 1");
+    assert_ne!(host.slots().get(ProcessorKey::Effect(slot)), Some(1));
+    assert_eq!(host.slots().get(delay), None);
+    host.confirm_delivered();
+    assert!(host.sync(&project).is_empty());
+}
+
+#[test]
 fn a_new_kind_or_blob_replaces_the_instance() {
     let (mut project, synth, _) = project();
     let mut host = host();
