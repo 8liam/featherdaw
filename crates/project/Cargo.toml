@@ -20,6 +20,7 @@ tracing.workspace = true
 dunce.workspace = true
 
 [dev-dependencies]
+studio-utils = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 
 [lints]

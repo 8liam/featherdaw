@@ -1,0 +1,110 @@
+use studio_core::{Channel, Project};
+use studio_library::packs;
+use studio_plugin::{
+    Event, EventKind, NoteEvent, Preset, ProcessBlock, ProcessSetup, ProcessorConfig, ProcessorId,
+    Registry, StateBlob, builtin,
+};
+
+use super::*;
+use crate::{load_project, save_project};
+
+const SETUP: ProcessSetup = ProcessSetup {
+    sample_rate: 48_000,
+    max_block_frames: 4_800,
+};
+
+fn synth_preset(name: &str) -> Preset {
+    let mut config = ProcessorConfig::new(ProcessorId::new(builtin::SYNTH_ID));
+    config
+        .state
+        .set_param(studio_plugin::ParamId(5), Some(1_234.0));
+    Preset::new(name, config)
+}
+
+fn render(config: &ProcessorConfig) -> Vec<f32> {
+    let mut instance = Registry::with_builtins()
+        .instantiate(config, &SETUP)
+        .unwrap();
+    let note = NoteEvent {
+        key: 57,
+        velocity: 1.0,
+        channel: 0,
+        note_id: None,
+    };
+    let events = [Event {
+        offset: 0,
+        kind: EventKind::NoteOn(note),
+    }];
+    let silence = vec![0.0; SETUP.max_block_frames];
+    let (mut left, mut right) = (silence.clone(), silence.clone());
+    let mut block = ProcessBlock {
+        frames: SETUP.max_block_frames,
+        inputs: [&silence, &silence],
+        outputs: [&mut left, &mut right],
+        events: &events,
+        transport: Default::default(),
+    };
+    instance.processor.process(&mut block);
+    left
+}
+
+#[test]
+fn a_saved_preset_loads_back_equal() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("deep/Mine.ospreset");
+    let preset = synth_preset("Mine");
+    save_preset(&path, &preset).unwrap();
+    assert_eq!(load_preset(&path).unwrap(), preset);
+    std::fs::write(&path, "{ nope").unwrap();
+    assert!(matches!(
+        load_preset(&path),
+        Err(crate::ProjectError::Preset { .. })
+    ));
+}
+
+#[test]
+fn listing_puts_factory_presets_before_the_users() {
+    studio_utils::paths::isolate_config_dir();
+    let synth = ProcessorId::new(builtin::SYNTH_ID);
+    let path = user_preset_path(&synth, "Zed: my/lead").unwrap();
+    assert!(path.ends_with("Zed_ my_lead.ospreset"));
+    save_preset(&path, &synth_preset("Zed: my/lead")).unwrap();
+    let list = list_presets(&synth);
+    let (factory, user): (Vec<_>, Vec<_>) = list
+        .iter()
+        .partition(|entry| entry.source == PresetSource::Factory);
+    assert!(factory.len() >= 4, "{factory:?}");
+    assert_eq!(user.len(), 1);
+    assert_eq!(user[0].name, "Zed: my/lead");
+    assert_eq!(list.last().unwrap().path, path);
+    assert!(list_presets(&ProcessorId::new("clap:none")).is_empty());
+}
+
+#[test]
+fn the_sampler_path_survives_a_project_save_and_plays_the_new_sample() {
+    let kick = packs::root().unwrap().join("Drums/Kicks/Kick - Deep.wav");
+    let mut config = ProcessorConfig::new(ProcessorId::new(builtin::SAMPLER_ID));
+    let default_audio = render(&config);
+    config.state.blob = builtin::sample_blob(&kick);
+    let mut project = Project::new_default();
+    let id = project.allocate_channel_id();
+    project
+        .channels
+        .push(Channel::instrument(id, "Sampler", config));
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.osp");
+    save_project(&project, &path).unwrap();
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(!saved.contains(kick.to_str().unwrap()));
+    let loaded = load_project(&path).unwrap().project;
+    let config = loaded.channel(id).unwrap().processor().unwrap();
+    assert_eq!(
+        config.state.blob,
+        StateBlob(b"pack:/Drums/Kicks/Kick - Deep.wav".to_vec())
+    );
+    assert_eq!(builtin::sample_name(&config.state.blob), "Kick - Deep.wav");
+    let audio = render(config);
+    assert!(audio.iter().any(|sample| sample.abs() > 0.01));
+    assert_ne!(audio, default_audio);
+}
