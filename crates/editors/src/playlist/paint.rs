@@ -1,8 +1,14 @@
 //! Clip surface, miniature notes and sample waveform.
 
-use gpui::{App, Bounds, ContentMask, Hsla, Pixels, SharedString, Window, fill, point, px, size};
+use gpui::{
+    App, Bounds, ContentMask, Hsla, PathBuilder, Pixels, SharedString, Window, fill, point, px,
+    size,
+};
 use studio_core::time::frames_per_tick;
-use studio_core::{Clip, ClipSource, Note, Pattern, Project, SampleId, Tick, WaveformPeaks};
+use studio_core::{
+    AutomationPoint, Clip, ClipSource, Note, Pattern, Project, SampleId, Tick, WaveformPeaks,
+    value_at,
+};
 use studio_ui::{Theme, ThemeColors, Waveform};
 
 use super::config::*;
@@ -40,7 +46,67 @@ pub(crate) fn title_color(
                     )
                 })
         }
+        ClipSource::Automation { automation, .. } => {
+            project
+                .automation(automation)
+                .map_or((None, colors.clip_pattern, None), |automation| {
+                    (
+                        Some(automation.name.clone().into()),
+                        Theme::project_color(automation.color),
+                        None,
+                    )
+                })
+        }
     }
+}
+
+/// Draws an automation envelope as a line across the clip body: the top of
+/// the body is 1.0 and the bottom 0.0.
+pub(crate) fn envelope(
+    points: &[AutomationPoint],
+    offset: Tick,
+    length: Tick,
+    body: Bounds<Pixels>,
+    visible: Bounds<Pixels>,
+    color: Hsla,
+    window: &mut Window,
+) {
+    if points.is_empty() || length == Tick::ZERO || visible.size.width <= px(0.0) {
+        return;
+    }
+    let width = f32::from(body.size.width);
+    if width <= 0.0 || body.size.height <= px(0.0) {
+        return;
+    }
+    let ticks_per_pixel = length.0 as f64 / f64::from(width);
+    let first = f32::from(visible.left() - body.left()).max(0.0);
+    let last = f32::from(visible.right() - body.left()).min(width);
+    let mut path = PathBuilder::stroke(px(ENVELOPE_WIDTH));
+    let mut x = first;
+    let mut started = false;
+    while x <= last {
+        let tick = offset.0 as f64 + f64::from(x) * ticks_per_pixel;
+        let value = value_at(points, tick).unwrap_or(0.0);
+        let at = point(
+            body.left() + px(x),
+            body.bottom() - body.size.height * value,
+        );
+        if started {
+            path.line_to(at);
+        } else {
+            path.move_to(at);
+            started = true;
+        }
+        if x == last {
+            break;
+        }
+        x = (x + ENVELOPE_STEP).min(last);
+    }
+    window.with_content_mask(Some(ContentMask { bounds: visible }), |window| {
+        if let Ok(path) = path.build() {
+            window.paint_path(path, color);
+        }
+    });
 }
 
 pub(crate) fn face(color: Hsla, muted: bool, selected: bool, colors: ThemeColors) -> Hsla {

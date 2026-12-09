@@ -254,6 +254,9 @@ impl Editor {
                         studio_core::ClipSource::Audio { channel, .. } => {
                             project.channel(channel)?;
                         }
+                        studio_core::ClipSource::Automation { automation, .. } => {
+                            project.automation(automation)?;
+                        }
                     }
                     Some(Item::Clip { clip, row })
                 }

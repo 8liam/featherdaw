@@ -22,7 +22,9 @@ pub(super) fn split(item: Item, at: Tick, frames_per_tick: f64) -> Option<(Item,
     let right = match right {
         Item::Clip { mut clip, row } => {
             match &mut clip.source {
-                ClipSource::Pattern { offset, .. } => *offset = offset.saturating_add(left_length),
+                ClipSource::Pattern { offset, .. } | ClipSource::Automation { offset, .. } => {
+                    *offset = offset.saturating_add(left_length);
+                }
                 ClipSource::Audio { offset_frames, .. } => {
                     *offset_frames = offset_frames
                         .saturating_add((left_length.0 as f64 * frames_per_tick).round() as u64);
