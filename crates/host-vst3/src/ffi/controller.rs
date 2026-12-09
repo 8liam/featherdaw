@@ -17,6 +17,8 @@ pub(crate) struct Vst3Controller {
     plugin: Arc<Plugin>,
     params: Vec<ParamDescriptor>,
     receiver: ParamReceiver,
+    /// Checked once: asking means creating a whole view.
+    has_editor: bool,
 }
 
 impl Vst3Controller {
@@ -25,12 +27,17 @@ impl Vst3Controller {
         params: Vec<ParamDescriptor>,
         receiver: ParamReceiver,
     ) -> Self {
+        #[cfg(target_os = "macos")]
+        let has_editor = editor::supported(&plugin);
+        #[cfg(not(target_os = "macos"))]
+        let has_editor = false;
         Self {
             #[cfg(target_os = "macos")]
             editor: None,
             plugin,
             params,
             receiver,
+            has_editor,
         }
     }
 
@@ -82,14 +89,7 @@ impl Controller for Vst3Controller {
     }
 
     fn has_editor(&self) -> bool {
-        #[cfg(target_os = "macos")]
-        {
-            editor::supported(&self.plugin)
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            false
-        }
+        self.has_editor
     }
 
     fn open_editor(&mut self, title: &str) -> Result<(), PluginError> {
