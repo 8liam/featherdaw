@@ -13,6 +13,7 @@ use super::actions::{
     LinkChannels, MoveTrackLeft, MoveTrackRight, RenameTrack, SelectAllTracks, SoloTrack,
 };
 use super::config::{FADER_AREA, FADER_GAP, KEY_CONTEXT, STRIP_HEIGHT, STRIP_TOP, STRIP_WIDTH};
+use super::effects::effect_column;
 use super::types::{Mixer, TrackControls, TrackMeter};
 
 pub(in crate::mixer) mod edits;
@@ -76,6 +77,8 @@ impl Mixer {
         }
         self.selected = index;
         self.all_selected = all;
+        // The effect column follows the selection.
+        cx.notify();
         for strip in &self.strips {
             let chosen = all || strip.read(cx).index == index;
             if strip.read(cx).chosen != chosen {
@@ -98,24 +101,14 @@ impl Render for Mixer {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme(cx);
         let project = AppState::global(cx).project.read(cx).project();
-        div()
+        let strips = div()
             .id("mixer-strips")
-            .key_context(KEY_CONTEXT)
-            .track_focus(&self.focus_handle)
-            .size_full()
+            .flex_1()
+            .min_w_0()
+            .h_full()
             .flex()
             .overflow_x_scroll()
             .overflow_y_scroll()
-            .bg(theme.colors.panel)
-            .text_color(theme.colors.text)
-            .on_action(cx.listener(|this, _: &SoloTrack, _, cx| this.toggle_solo(cx)))
-            .on_action(cx.listener(|this, _: &RenameTrack, window, cx| this.rename(window, cx)))
-            .on_action(cx.listener(|this, _: &LinkChannels, _, cx| this.link_channels(cx)))
-            .on_action(cx.listener(|this, _: &MoveTrackLeft, _, cx| this.move_track(-1, cx)))
-            .on_action(cx.listener(|this, _: &MoveTrackRight, _, cx| this.move_track(1, cx)))
-            .on_action(cx.listener(|this, _: &SelectAllTracks, _, cx| {
-                this.set_selection(this.selected, true, cx);
-            }))
             .children(
                 self.strips
                     .iter()
@@ -151,6 +144,23 @@ impl Render for Mixer {
                                     )),
                             )
                     }),
-            )
+            );
+        div()
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus_handle)
+            .size_full()
+            .flex()
+            .bg(theme.colors.panel)
+            .text_color(theme.colors.text)
+            .on_action(cx.listener(|this, _: &SoloTrack, _, cx| this.toggle_solo(cx)))
+            .on_action(cx.listener(|this, _: &RenameTrack, window, cx| this.rename(window, cx)))
+            .on_action(cx.listener(|this, _: &LinkChannels, _, cx| this.link_channels(cx)))
+            .on_action(cx.listener(|this, _: &MoveTrackLeft, _, cx| this.move_track(-1, cx)))
+            .on_action(cx.listener(|this, _: &MoveTrackRight, _, cx| this.move_track(1, cx)))
+            .on_action(cx.listener(|this, _: &SelectAllTracks, _, cx| {
+                this.set_selection(this.selected, true, cx);
+            }))
+            .child(strips)
+            .child(effect_column(self.selected, cx))
     }
 }

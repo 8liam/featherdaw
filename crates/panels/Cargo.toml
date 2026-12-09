@@ -10,6 +10,7 @@ studio-core.workspace = true
 studio-utils.workspace = true
 studio-library.workspace = true
 studio-state.workspace = true
+studio-plugin.workspace = true
 studio-ui.workspace = true
 gpui.workspace = true
 smallvec.workspace = true

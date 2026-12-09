@@ -153,7 +153,7 @@ pub(in crate::mixer) fn apply_field(index: MixerTrackIndex, field: Field, cx: &m
     !changed || apply_edit(Edit::SetMixerTrack { index, field }, cx)
 }
 
-fn apply_edit(edit: Edit, cx: &mut App) -> bool {
+pub(in crate::mixer) fn apply_edit(edit: Edit, cx: &mut App) -> bool {
     let project: Entity<ProjectStore> = AppState::global(cx).project.clone();
     match project.update(cx, |store, cx| store.apply(edit, cx)) {
         Ok(()) => true,

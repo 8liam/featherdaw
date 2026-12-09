@@ -115,3 +115,73 @@ fn rack_shortcuts_select_move_clone_route_and_delete(cx: &mut TestAppContext) {
         assert!(project.channels[1..].iter().all(|channel| !channel.muted));
     });
 }
+
+#[gpui::test]
+fn instruments_added_from_the_rack_get_an_editor_and_undo(cx: &mut TestAppContext) {
+    use studio_core::{ChannelKind, Edit, ProcessorKey};
+    use studio_plugin::{ParamId, ProcessorId, builtin};
+
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
+        AppState::init_demo(cx);
+    });
+    let (rack, cx) = cx.add_window_view(ChannelRack::new);
+    rack.update(cx, |rack, cx| {
+        rack.add_instrument(ProcessorId::new(builtin::SYNTH_ID), "Synth", cx);
+    });
+    let key = cx.update(|_, cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let channel = project.channels.last().unwrap();
+        assert!(matches!(channel.kind, ChannelKind::Instrument { .. }));
+        ProcessorKey::Channel(channel.id)
+    });
+    cx.update(|_, cx| {
+        use gpui::AppContext as _;
+        cx.open_window(Default::default(), move |_, cx| {
+            cx.new(move |cx| crate::ParamEditor::new(key, cx))
+        })
+        .detach();
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let app = AppState::global(cx);
+        let params = app
+            .engine
+            .read(cx)
+            .processors()
+            .controller(key)
+            .unwrap()
+            .params();
+        assert!(!params.is_empty());
+        let project = app.project.clone();
+        project.update(cx, |store, cx| {
+            let edit = Edit::SetProcessorParam {
+                target: key,
+                param: ParamId(0),
+                value: Some(1.0),
+            };
+            store.apply(edit, cx).unwrap();
+            assert_eq!(
+                store
+                    .project()
+                    .processor(key)
+                    .unwrap()
+                    .state
+                    .param(ParamId(0)),
+                Some(1.0)
+            );
+            store.undo(cx);
+            assert_eq!(
+                store
+                    .project()
+                    .processor(key)
+                    .unwrap()
+                    .state
+                    .param(ParamId(0)),
+                None
+            );
+        });
+    });
+}

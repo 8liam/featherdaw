@@ -1,12 +1,14 @@
 //! Channel rack view.
 
 use gpui::component::button::Button;
+use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui::{
     App, Context, FocusHandle, Focusable, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
+    Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div, px,
 };
 use studio_core::config::DEFAULT_PATTERN_STEPS;
 use studio_core::{Edit, PatternField, PatternLength};
+use studio_plugin::ProcessorKind;
 use studio_state::{AppState, ChangeScope, DraggedSample, ProjectEvent};
 use studio_ui::{Lcd, theme};
 
@@ -140,12 +142,7 @@ impl Render for ChannelRack {
             .gap(px(PADDING))
             .p(px(PADDING))
             .bg(colors.panel_header)
-            .child(Button::new("add-sampler").label(ADD).on_click(cx.listener(
-                |this, _, window, cx| {
-                    window.focus(&this.focus_handle, cx);
-                    this.add_channel(cx);
-                },
-            )))
+            .child(add_menu(cx.weak_entity()))
             .child(div().text_xs().text_color(colors.text_muted).child(STEPS))
             .child(
                 Lcd::new("pattern-steps", steps.to_string().into())
@@ -211,6 +208,44 @@ impl Render for ChannelRack {
                 .size_0(),
             )
     }
+}
+
+/// The "+" button: a sampler or any registered instrument.
+fn add_menu(rack: WeakEntity<ChannelRack>) -> impl IntoElement {
+    Button::new("add-channel")
+        .label(ADD)
+        .tooltip(ADD_CHANNEL)
+        .dropdown_menu(move |menu, _, cx| {
+            let sampler = rack.clone();
+            let menu = menu.item(PopupMenuItem::new(ADD_MENU_SAMPLER).on_click(
+                move |_, window, cx| {
+                    let _ = sampler.update(cx, |this, cx| {
+                        window.focus(&this.focus_handle, cx);
+                        this.add_channel(cx);
+                    });
+                },
+            ));
+            let registry = AppState::global(cx)
+                .engine
+                .read(cx)
+                .processors()
+                .registry()
+                .clone();
+            registry
+                .list_kind(ProcessorKind::Instrument)
+                .fold(menu, |menu, info| {
+                    let rack = rack.clone();
+                    let (id, name) = (info.id.clone(), info.name.clone());
+                    menu.item(PopupMenuItem::new(info.name.clone()).on_click(
+                        move |_, window, cx| {
+                            let _ = rack.update(cx, |this, cx| {
+                                window.focus(&this.focus_handle, cx);
+                                this.add_instrument(id.clone(), &name, cx);
+                            });
+                        },
+                    ))
+                })
+        })
 }
 
 #[cfg(all(test, debug_assertions))]
