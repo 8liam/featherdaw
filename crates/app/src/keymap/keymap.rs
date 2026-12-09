@@ -12,6 +12,11 @@ fn command_bindings() -> Vec<KeyBinding> {
     let context = Some(WORKSPACE);
     vec![
         KeyBinding::new(PLAY_PAUSE, PlayPause, context),
+        KeyBinding::new(
+            studio_ui::primary_shortcut!("p"),
+            ToggleCountIn,
+            Some(WORKSPACE_NOT_INPUT),
+        ),
         KeyBinding::new(METRONOME, ToggleMetronome, context),
         KeyBinding::new(PANIC, Panic, context),
         KeyBinding::new(TYPING_PIANO, ToggleTypingPiano, context),
@@ -34,6 +39,8 @@ fn plain_bindings() -> Vec<KeyBinding> {
     let context = Some(WORKSPACE_NOT_INPUT);
     let mut bindings = vec![
         KeyBinding::new(TOGGLE_PLAY, TogglePlay, context),
+        KeyBinding::new("r", ToggleRecord, context),
+        KeyBinding::new("f10", AudioMidiSettings, context),
         KeyBinding::new(SONG_MODE, ToggleSongMode, context),
         KeyBinding::new(TOGGLE_SNAP, ToggleSnap, context),
         KeyBinding::new(NEXT_PATTERN, NextPattern, context),

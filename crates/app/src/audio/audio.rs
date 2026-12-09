@@ -11,11 +11,7 @@ use super::types::Audio;
 /// Creates the stores around a running engine, or without audio when the device
 /// cannot be opened. Returns the error in that case.
 pub(crate) fn init(settings: &AudioSettings, cx: &mut App) -> Option<EngineError> {
-    let config = EngineConfig {
-        preferred_sample_rate: settings.sample_rate,
-        buffer_frames: settings.buffer_frames,
-        device_name: settings.device_name.clone(),
-    };
+    let config = engine_config(settings);
     match AudioEngine::start(&config) {
         Ok((engine, handle)) => {
             let sample_rate = engine.sample_rate();
@@ -29,7 +25,7 @@ pub(crate) fn init(settings: &AudioSettings, cx: &mut App) -> Option<EngineError
             tracing::info!(sample_rate, frames = config.buffer_frames, "audio started");
             cx.set_global(Audio {
                 _engine: Some(engine),
-                config,
+                settings: settings.clone(),
             });
             None
         }
@@ -38,7 +34,7 @@ pub(crate) fn init(settings: &AudioSettings, cx: &mut App) -> Option<EngineError
             AppState::init(cx, None);
             cx.set_global(Audio {
                 _engine: None,
-                config,
+                settings: settings.clone(),
             });
             Some(error)
         }
@@ -47,16 +43,15 @@ pub(crate) fn init(settings: &AudioSettings, cx: &mut App) -> Option<EngineError
 
 /// Opens the device again, after a device error or a failed start.
 pub(crate) fn restart(cx: &mut App) -> Result<(), EngineError> {
-    let config = cx
-        .try_global::<Audio>()
-        .map_or_else(EngineConfig::default, |audio| audio.config.clone());
-    let (engine, handle): (AudioEngine, EngineHandle) = AudioEngine::start(&config)?;
+    let settings = settings(cx);
+    let (engine, handle): (AudioEngine, EngineHandle) =
+        AudioEngine::start(&engine_config(&settings))?;
     let sample_rate = engine.sample_rate();
     let device_error = handle.device_error_flag();
     // The old stream stops when the global is replaced.
     cx.set_global(Audio {
         _engine: Some(engine),
-        config,
+        settings,
     });
     let app = AppState::global(cx);
     let bridge = app.engine.clone();
@@ -68,4 +63,27 @@ pub(crate) fn restart(cx: &mut App) -> Result<(), EngineError> {
         bridge.send(EngineCommand::SetMetronome(metronome));
     });
     Ok(())
+}
+
+pub(crate) fn initialized(cx: &App) -> bool {
+    cx.try_global::<Audio>().is_some()
+}
+
+pub(crate) fn settings(cx: &App) -> AudioSettings {
+    cx.try_global::<Audio>()
+        .map_or_else(AudioSettings::default, |audio| audio.settings.clone())
+}
+
+pub(crate) fn set_settings(settings: AudioSettings, cx: &mut App) {
+    if initialized(cx) {
+        cx.global_mut::<Audio>().settings = settings;
+    }
+}
+
+fn engine_config(settings: &AudioSettings) -> EngineConfig {
+    EngineConfig {
+        preferred_sample_rate: settings.sample_rate,
+        buffer_frames: settings.buffer_frames,
+        device_name: settings.device_name.clone(),
+    }
 }

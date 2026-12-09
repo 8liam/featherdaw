@@ -53,13 +53,18 @@ impl Workspace {
             restore: None,
             split: cx.new(|_| ResizableState::default()),
             browser_width: launch.settings.browser_width,
-            held: Default::default(),
+            live: Default::default(),
+            take: None,
+            recording_options: Default::default(),
             exporting: false,
             overlay: DebugOverlay::new(launch.started),
             _subscriptions: Vec::new(),
         };
         this.build_floating(window, cx);
         this.follow(window, cx);
+        if audio::initialized(cx) {
+            this.start_midi(launch.settings.audio.midi_inputs.clone(), cx);
+        }
         this.focus_first(window, cx);
         this.apply_launch(launch, window, cx);
         this
@@ -74,16 +79,27 @@ impl Workspace {
             cx.subscribe_in(&project, window, |this, _, event, window, cx| {
                 this.project_changed(*event, window, cx);
             }),
-            cx.observe(&workspace, |this, state, cx| {
+            cx.observe_in(&workspace, window, |this, state, window, cx| {
                 if !state.read(cx).typing_piano {
                     this.release_notes(cx);
                 }
+                let state = state.read(cx);
+                if this
+                    .take
+                    .as_ref()
+                    .is_some_and(|take| !take.matches(state.current_pattern, state.play_mode))
+                {
+                    this.finish_take(window, cx);
+                }
                 cx.notify();
             }),
-            cx.subscribe_in(&engine, window, |this, _, event, window, cx| {
-                if let EngineEvent::DeviceError(message) = event {
+            cx.subscribe_in(&engine, window, |this, _, event, window, cx| match event {
+                EngineEvent::TransportChanged => this.sync_take(cx),
+                EngineEvent::DeviceError(message) => {
+                    this.finish_take(window, cx);
                     this.audio_notice(message.to_string(), window, cx);
                 }
+                _ => {}
             }),
             cx.observe_window_activation(window, |this, window, cx| {
                 if !window.is_window_active() {
@@ -107,14 +123,22 @@ impl Workspace {
     ) {
         match event {
             ProjectEvent::Loaded => {
-                self.release_notes(cx);
+                self.take = None;
+                self.release_all_live(cx);
+                self.send(studio_core::EngineCommand::Panic, cx);
                 self.send(studio_core::EngineCommand::Stop, cx);
                 self.restore = None;
                 self.apply_layout(cx);
                 self.focus_first(window, cx);
                 self.refresh_recent(cx);
             }
-            ProjectEvent::Changed(studio_state::ChangeScope::All) => self.apply_layout(cx),
+            ProjectEvent::Changed(studio_state::ChangeScope::All) => {
+                self.release_moved_channels(cx);
+                self.apply_layout(cx);
+            }
+            ProjectEvent::Changed(studio_state::ChangeScope::Channels) => {
+                self.release_moved_channels(cx)
+            }
             ProjectEvent::Changed(_) => {}
             ProjectEvent::Saved => self.refresh_recent(cx),
         }
@@ -165,6 +189,8 @@ impl Workspace {
     }
 
     pub(super) fn restart_audio(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.finish_take(window, cx);
+        self.release_all_live(cx);
         match audio::restart(cx) {
             Ok(()) => window.remove_notification::<AudioNotice>(cx),
             Err(error) => self.audio_notice(format!("{AUDIO_FAILED}: {error}"), window, cx),

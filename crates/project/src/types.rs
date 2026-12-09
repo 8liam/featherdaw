@@ -27,9 +27,14 @@ pub struct LoadedProject {
 
 /// Audio device preferences.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AudioSettings {
     /// Output device. `None` is the system default.
     pub device_name: Option<String>,
+    /// Input device. `None` is the system default.
+    pub input_device_name: Option<String>,
+    /// Enabled MIDI port IDs. `None` opens all available ports.
+    pub midi_inputs: Option<Vec<String>>,
     /// Buffer size.
     pub buffer_frames: u32,
     /// Sample rate.
@@ -40,6 +45,8 @@ impl Default for AudioSettings {
     fn default() -> Self {
         Self {
             device_name: None,
+            input_device_name: None,
+            midi_inputs: None,
             buffer_frames: DEFAULT_BUFFER_FRAMES,
             sample_rate: DEFAULT_SAMPLE_RATE,
         }

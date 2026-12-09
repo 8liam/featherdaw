@@ -29,7 +29,8 @@ impl Toolbar {
         let project = app.project.clone();
         let engine = app.engine.clone();
         let controls = ToolbarControls::from(workspace.read(cx));
-        let playing = engine.read(cx).state().playing;
+        let state = engine.read(cx).state();
+        let playing = state.playing || state.recording.is_some();
         cx.observe(&workspace, |this, workspace, cx| {
             let controls = ToolbarControls::from(workspace.read(cx));
             if this.controls != controls {
@@ -50,7 +51,8 @@ impl Toolbar {
         .detach();
         cx.subscribe(&engine, |this, engine, event, cx| {
             if matches!(event, EngineEvent::TransportChanged) {
-                let playing = engine.read(cx).state().playing;
+                let state = engine.read(cx).state();
+                let playing = state.playing || state.recording.is_some();
                 if this.playing != playing {
                     this.playing = playing;
                     cx.notify();
@@ -116,7 +118,11 @@ impl Render for Toolbar {
                     .flex_1()
                     .child(self.hint.clone()),
             )
-            .child(transport(self.controls.mode, self.playing))
+            .child(transport(
+                self.controls.mode,
+                self.playing,
+                self.controls.record_armed,
+            ))
             .child(self.tempo.clone())
             .child(
                 self.position.clone().cached(
@@ -129,6 +135,7 @@ impl Render for Toolbar {
             .child(pattern_selector(self.controls.pattern, cx))
             .child(snap_selector(self.controls.snap))
             .child(super::transport::metronome(self.controls.metronome))
+            .child(super::transport::count_in(self.controls.count_in))
             .child(
                 self.cpu.clone().cached(
                     StyleRefinement::default()

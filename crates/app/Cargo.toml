@@ -10,6 +10,12 @@ publish.workspace = true
 alloc-check = ["dep:assert_no_alloc", "studio-engine/alloc-check"]
 
 [dependencies]
+async-channel.workspace = true
+cpal.workspace = true
+hound.workspace = true
+midir.workspace = true
+rtrb.workspace = true
+studio-utils.workspace = true
 studio-core.workspace = true
 studio-engine.workspace = true
 studio-project.workspace = true
@@ -33,5 +39,4 @@ workspace = true
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 studio-utils = { workspace = true, features = ["test-support"] }
-hound.workspace = true
 tempfile.workspace = true

@@ -102,6 +102,10 @@ fn options_menu() -> Menu {
             plain(TOGGLE_SNAP, MenuCommand::Snap),
             MenuItem::separator(),
             MenuItem::action(PANIC, actions::Panic),
+            MenuItem::action(
+                "Audio and MIDI settings",
+                studio_state::actions::AudioMidiSettings,
+            ),
             MenuItem::action(RESTART_AUDIO, RestartAudio),
         ],
     )

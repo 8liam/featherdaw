@@ -1,6 +1,5 @@
 //! Workspace types.
 
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -71,8 +70,9 @@ pub(crate) struct Workspace {
     pub(super) restore: Option<PanelVisibility>,
     pub(super) split: Entity<ResizableState>,
     pub(super) browser_width: f32,
-    /// Notes held on the typing keyboard: key to channel index and MIDI key.
-    pub(super) held: HashMap<String, (u32, u8)>,
+    pub(super) live: super::live_input::LiveInput,
+    pub(super) take: Option<super::recording::Take>,
+    pub(super) recording_options: super::recording::RecordingOptions,
     pub(super) exporting: bool,
     pub(super) overlay: DebugOverlay,
     pub(super) _subscriptions: Vec<Subscription>,

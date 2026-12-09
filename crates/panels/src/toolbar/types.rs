@@ -25,6 +25,8 @@ pub(crate) struct ToolbarControls {
     pub mode: PlayMode,
     pub snap: Snap,
     pub metronome: bool,
+    pub record_armed: bool,
+    pub count_in: bool,
     pub panels: PanelVisibility,
 }
 
@@ -35,6 +37,8 @@ impl From<&WorkspaceState> for ToolbarControls {
             mode: workspace.play_mode,
             snap: workspace.snap,
             metronome: workspace.metronome,
+            record_armed: workspace.record_armed,
+            count_in: workspace.count_in,
             panels: workspace.panels,
         }
     }

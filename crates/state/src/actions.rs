@@ -7,6 +7,10 @@ gpui::actions!(
     [
         TogglePlay,
         PlayPause,
+        StopPlayback,
+        ToggleRecord,
+        ToggleCountIn,
+        AudioMidiSettings,
         ToggleSongMode,
         ToggleMetronome,
         Panic,
