@@ -76,7 +76,7 @@ The builds are not signed, so your system will warn you the first time:
 
 ## Not in this alpha
 
-- No plugins (VST, AU, CLAP), built-in synths or mixer effects. Every channel plays a sample.
+- Plugin hosting is new. CLAP and VST3 plugins, and Audio Units on macOS, load as instruments and mixer effects next to the built-in synth and delay, and Options > Plugins lists what was found. Plugin windows open on macOS. On Windows and Linux only CLAP plugins with their own floating window open one, and other plugins get the knob editor. Plugin latency is not compensated, plugins get stereo audio only, and hosting has only been tested on macOS. See [docs/plugins.md](docs/plugins.md).
 - No audio or MIDI recording, and no MIDI controller input.
 - No automation, time stretching or tempo changes within a song. There is no time signature control, and new projects are 4/4.
 - No audio device picker. openstudio uses your default output, and "Restart audio" retries the same device.
