@@ -28,6 +28,7 @@ impl FromMenu {
             MenuCommand::Maximize => Box::new(actions::MaximizePlaylist),
             MenuCommand::CloseAll => Box::new(actions::CloseAllPanels),
             MenuCommand::Help => Box::new(actions::OpenHelp),
+            MenuCommand::Demo => Box::new(actions::OpenDemo),
             MenuCommand::Recent(index) => Box::new(actions::OpenRecent { index }),
         }
     }
@@ -153,6 +154,12 @@ pub(crate) fn install(recent: &[PathBuf], cx: &mut App) {
         view_menu(),
         options_menu(),
         menu(WINDOW, vec![MenuItem::action(MINIMIZE, Minimize)]),
-        menu(HELP, vec![plain(SHORTCUTS, MenuCommand::Help)]),
+        menu(
+            HELP,
+            vec![
+                plain(SHORTCUTS, MenuCommand::Help),
+                plain(OPEN_DEMO, MenuCommand::Demo),
+            ],
+        ),
     ]);
 }

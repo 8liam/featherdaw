@@ -243,6 +243,7 @@ impl Pending {
         match self {
             Pending::OpenPicked => this.pick_project(window, cx),
             Pending::Open(path) => this.open_then(path, false, None, window, cx),
+            Pending::OpenDemo(path) => this.open_demo_file(path, window, cx),
             Pending::Quit => this.quit(cx),
         }
     }

@@ -4,25 +4,39 @@ use std::path::{Path, PathBuf};
 
 const PREFIX: &str = "pack:/";
 
-/// The root shipped with the executable, or the source tree's copy in development.
-pub fn root() -> Option<PathBuf> {
+/// File name of the bundled demo project.
+pub const DEMO_FILE: &str = "night-drive.osp";
+
+/// A folder shipped with the executable, or the source tree's copy in development.
+fn resource_dir(name: &str) -> Option<PathBuf> {
     let installed = std::env::current_exe().ok().and_then(|exe| {
         let bin = exe.parent()?;
         #[cfg(target_os = "macos")]
-        let packs = bin.join("../Resources/packs");
+        let dir = bin.join("../Resources").join(name);
         #[cfg(target_os = "windows")]
-        let packs = bin.join("packs");
+        let dir = bin.join(name);
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-        let packs = bin.join("../share/openstudio/packs");
-        packs.canonicalize().ok().filter(|path| path.is_dir())
+        let dir = bin.join("../share/openstudio").join(name);
+        dir.canonicalize().ok().filter(|path| path.is_dir())
     });
     installed.or_else(|| {
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../assets/packs")
+            .join("../../assets")
+            .join(name)
             .canonicalize()
             .ok()
             .filter(|path| path.is_dir())
     })
+}
+
+/// The root shipped with the executable, or the source tree's copy in development.
+pub fn root() -> Option<PathBuf> {
+    resource_dir("packs")
+}
+
+/// The bundled demo project, if it is installed.
+pub fn demo_song() -> Option<PathBuf> {
+    Some(resource_dir("demo")?.join(DEMO_FILE)).filter(|path| path.is_file())
 }
 
 /// The relative part of a pack reference, including references to missing files.
