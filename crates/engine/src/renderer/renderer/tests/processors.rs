@@ -238,3 +238,23 @@ fn scheduled_note_off_preserves_a_live_synth_note_of_the_same_pitch() {
     rig.left(RATE as usize);
     assert!(first_sound(&rig.left(512)).is_none());
 }
+
+#[test]
+fn a_saturated_instrument_still_receives_its_note_off() {
+    use studio_plugin::config::MAX_EVENTS_PER_BLOCK;
+
+    let log = Log::default();
+    let mut rig = Rig::new(instrument_song(vec![note(0, 1, 0)]));
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    rig.send(EngineCommand::Play);
+    assert!(first_sound(&rig.left(128)).is_some());
+    for _ in 0..MAX_EVENTS_PER_BLOCK {
+        rig.send(EngineCommand::SetProcessorParam {
+            slot: 0,
+            param: ParamId(0),
+            value: 1.0,
+        });
+    }
+    assert_eq!(rig.left(512)[511], 0.0);
+    assert!(kinds(&log).contains(&(TICK as u64, "off")));
+}

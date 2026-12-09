@@ -50,11 +50,12 @@ impl ProcessorRack {
         };
         self.events.clear();
         for (target, event) in &self.pending {
-            if *target == slot && !self.events.push(*event) {
-                self.dropped = self.dropped.saturating_add(1);
+            if *target == slot {
+                self.events.push(*event);
             }
         }
         self.pending.retain(|(target, _)| *target != slot);
+        self.slot_events[slot as usize].queued = 0;
         let [in_left, in_right] = &self.inputs;
         let inputs = if effect {
             [&in_left[..frames], &in_right[..frames]]
@@ -123,6 +124,7 @@ impl ProcessorRack {
     /// applied directly, and every other leftover event is dropped.
     pub(crate) fn finish_block(&mut self) {
         for (slot, event) in &self.pending {
+            self.slot_events[*slot as usize].queued = 0;
             let EventKind::Param { id, value } = event.kind else {
                 continue;
             };

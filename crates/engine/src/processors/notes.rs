@@ -37,33 +37,45 @@ impl ProcessorRack {
         velocity: f32,
         length: Option<u64>,
     ) {
-        let started = if let Some(remaining) = length {
+        let Some(events) = self.slot_events.get(slot as usize) else {
+            return;
+        };
+        let live = usize::from(key);
+        if let Some(remaining) = length {
             if self.held.len() == self.held.capacity() {
                 self.dropped = self.dropped.saturating_add(1);
                 return;
             }
             let id = self.next_scheduled_id;
-            self.next_scheduled_id = if id == i32::MAX as u32 {
-                FIRST_SCHEDULED_ID
-            } else {
-                id + 1
-            };
             let note = note(key, velocity, id);
-            self.held.push(HeldNote {
-                slot,
-                note,
-                remaining,
-            });
-            note
+            if self.try_queue(slot, offset, EventKind::NoteOn(note), true) {
+                self.held.push(HeldNote {
+                    slot,
+                    note,
+                    remaining,
+                });
+                self.next_scheduled_id = if id == i32::MAX as u32 {
+                    FIRST_SCHEDULED_ID
+                } else {
+                    id + 1
+                };
+            }
         } else {
-            note(key, velocity, u32::from(key))
-        };
-        self.queue(slot, offset, EventKind::NoteOn(started));
+            let reserve = !events.live[live];
+            let note = note(key, velocity, u32::from(key));
+            if self.try_queue(slot, offset, EventKind::NoteOn(note), reserve) {
+                self.slot_events[slot as usize].live[live] = true;
+            }
+        }
     }
 
     /// Ends a live note now.
     pub(crate) fn note_off(&mut self, slot: u32, key: u8) {
-        self.queue(slot, 0, EventKind::NoteOff(note(key, 0.0, u32::from(key))));
+        if let Some(events) = self.slot_events.get_mut(slot as usize)
+            && std::mem::take(&mut events.live[usize::from(key)])
+        {
+            self.queue_release(slot, 0, EventKind::NoteOff(note(key, 0.0, u32::from(key))));
+        }
     }
 
     /// Ends every scheduled note now, for stop and seek.
@@ -78,7 +90,7 @@ impl ProcessorRack {
             velocity: 0.0,
             ..held.note
         };
-        self.queue(held.slot, offset, EventKind::NoteOff(released));
+        self.queue_release(held.slot, offset, EventKind::NoteOff(released));
     }
 
     /// Note offs due exactly at the segment start, sent before its note ons.
