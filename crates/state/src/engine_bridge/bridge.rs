@@ -5,11 +5,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use gpui::{Context, Entity, EventEmitter, Task};
-use studio_core::{EngineCommand, EngineControl, EngineState, SamplePool};
+use studio_core::{EngineCommand, EngineControl, EngineState, ProcessorKey, SamplePool};
+use studio_plugin::{ParamId, ProcessSetup, Registry};
+use studio_project::ProcessorHost;
 
 use super::config::{
     ACTIVE_POLL_INTERVAL, DEFAULT_SAMPLE_RATE, DEVICE_ERROR_MESSAGE, DROP_WARNING_INTERVAL,
-    IDLE_POLL_INTERVAL,
+    IDLE_POLL_INTERVAL, MAX_BLOCK_FRAMES,
 };
 use super::types::EngineBridge;
 use crate::app_state::AppState;
@@ -18,6 +20,13 @@ use crate::types::{EngineEvent, ProjectEvent};
 use crate::workspace_state::WorkspaceState;
 
 impl EventEmitter<EngineEvent> for EngineBridge {}
+
+fn setup(sample_rate: u32) -> ProcessSetup {
+    ProcessSetup {
+        sample_rate,
+        max_block_frames: MAX_BLOCK_FRAMES,
+    }
+}
 
 impl EngineBridge {
     /// Wraps an engine. `None` runs silently.
@@ -28,9 +37,16 @@ impl EngineBridge {
         cx: &mut Context<Self>,
     ) -> Self {
         let subscriptions = [
-            cx.subscribe(project, |bridge, _, event, _| match event {
+            cx.subscribe(project, |bridge, _, event, cx| match event {
                 // Compiled on the next tick, once for any number of edits.
-                ProjectEvent::Changed(_) | ProjectEvent::Loaded => bridge.mark_song_dirty(),
+                ProjectEvent::Changed(_) | ProjectEvent::Loaded => {
+                    bridge.mark_song_dirty();
+                    // Without an engine nothing ticks, but editors still need
+                    // the instances' parameter lists.
+                    if bridge.engine.is_none() {
+                        bridge.sync_processors(cx);
+                    }
+                }
                 ProjectEvent::Saved => {}
             }),
             cx.observe(workspace, |bridge, _, cx| {
@@ -41,10 +57,15 @@ impl EngineBridge {
             }),
         ];
         let poll = engine.is_some().then(|| Self::poll(cx));
-        Self {
+        let processors = ProcessorHost::new(
+            Arc::new(Registry::with_builtins()),
+            setup(DEFAULT_SAMPLE_RATE),
+        );
+        let mut bridge = Self {
             engine,
             state: EngineState::default(),
             sample_rate: DEFAULT_SAMPLE_RATE,
+            processors,
             project: project.clone(),
             workspace: workspace.clone(),
             song_dirty: true,
@@ -55,7 +76,11 @@ impl EngineBridge {
             last_drop_warning: None,
             _poll: poll,
             _subscriptions: subscriptions,
+        };
+        if bridge.engine.is_none() {
+            bridge.sync_processors(cx);
         }
+        bridge
     }
 
     /// The last state read from the engine.
@@ -85,6 +110,27 @@ impl EngineBridge {
     /// any sample is loaded.
     pub fn set_sample_rate(&mut self, sample_rate: u32) {
         self.sample_rate = sample_rate;
+        self.processors.set_setup(setup(sample_rate));
+        self.song_dirty = true;
+    }
+
+    /// The instrument and effect instances, for their parameter lists and the
+    /// registry of kinds that can be added.
+    pub fn processors(&self) -> &ProcessorHost {
+        &self.processors
+    }
+
+    /// Mutable access to the instances, for saving their state.
+    pub fn processors_mut(&mut self) -> &mut ProcessorHost {
+        &mut self.processors
+    }
+
+    /// Live parameter change during a knob drag. Record an `Edit` when the
+    /// gesture ends, so undo gets one step.
+    pub fn set_processor_param(&mut self, key: ProcessorKey, param: ParamId, value: f64) {
+        if let Some(slot) = self.processors.slots().get(key) {
+            self.send(EngineCommand::SetProcessorParam { slot, param, value });
+        }
     }
 
     /// Watches `EngineHandle::device_error_flag` and reports it as
@@ -100,6 +146,7 @@ impl EngineBridge {
         self.engine = Some(engine);
         self.device_error = None;
         self.song_dirty = true;
+        self.processors.reinstall_all();
         self.sent_mode = None;
         self.sent_pattern = None;
         self._poll = Some(Self::poll(cx));
@@ -172,13 +219,42 @@ impl EngineBridge {
         false
     }
 
-    /// Compiles the project and swaps it in. Stays dirty if the queue is full.
+    /// Updates the processor instances and returns the engine commands that
+    /// install them.
+    fn processor_commands(&mut self, cx: &mut Context<Self>) -> Vec<EngineCommand> {
+        self.processors.sync(self.project.read(cx).project())
+    }
+
+    /// Creates the project's processor instances without an engine.
+    fn sync_processors(&mut self, cx: &mut Context<Self>) {
+        drop(self.processor_commands(cx));
+        cx.notify();
+    }
+
+    /// Brings the processors up to date, then compiles the project and swaps
+    /// it in. Stays dirty if the queue is full.
     fn send_song(&mut self, cx: &mut Context<Self>) {
+        let commands = self.processor_commands(cx);
+        let changed = !commands.is_empty();
+        for command in commands {
+            if !self.try_send(command) {
+                // The engine may lack an instance the song needs: send all again.
+                self.processors.reinstall_all();
+                return;
+            }
+        }
+        if changed {
+            cx.notify();
+        }
         let empty = SamplePool::new();
         let pool = cx
             .try_global::<AppState>()
             .map_or(&empty, |state| state.samples.read(cx).pool());
-        let song = studio_project::compile_song(self.project.read(cx).project(), pool);
+        let song = studio_project::compile_song(
+            self.project.read(cx).project(),
+            pool,
+            self.processors.slots(),
+        );
         if self.try_send(EngineCommand::SwapSong(Box::new(song))) {
             self.song_dirty = false;
         }

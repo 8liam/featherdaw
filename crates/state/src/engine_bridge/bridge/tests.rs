@@ -227,3 +227,94 @@ fn a_replaced_engine_gets_the_song_and_transport(cx: &mut TestAppContext) {
     assert_eq!(swaps(&new), 1);
     assert_eq!(new.borrow().commands.len(), 3);
 }
+
+fn apply(cx: &mut TestAppContext, edit: Edit) {
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.clone();
+        project.update(cx, |project, cx| project.apply(edit, cx).unwrap());
+    });
+}
+
+fn processor_commands(log: &Rc<RefCell<Log>>) -> Vec<String> {
+    log.borrow()
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            EngineCommand::InstallProcessor { slot, .. } => Some(format!("install {slot}")),
+            EngineCommand::RemoveProcessor { slot } => Some(format!("remove {slot}")),
+            EngineCommand::SetProcessorParam { slot, param, value } => {
+                Some(format!("param {slot} {} {value}", param.0))
+            }
+            EngineCommand::SwapSong(song) => Some(format!(
+                "song {:?}",
+                song.channels.last().and_then(|channel| channel.instrument)
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+#[gpui::test]
+fn instruments_are_installed_before_the_song_and_follow_undo(cx: &mut TestAppContext) {
+    use studio_core::{Channel, ProcessorKey};
+    use studio_plugin::{ParamId, ProcessorConfig, ProcessorId, builtin};
+
+    let log = setup(cx);
+    wait(cx);
+    log.borrow_mut().commands.clear();
+    let id = cx.update(|cx| {
+        let project = AppState::global(cx).project.clone();
+        project.update(cx, |store, _| store.allocate_channel_id())
+    });
+    let synth = ProcessorConfig::new(ProcessorId::new(builtin::SYNTH_ID));
+    let index = cx.update(|cx| {
+        AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .channels
+            .len()
+    });
+    apply(
+        cx,
+        Edit::AddChannel {
+            channel: Channel::instrument(id, "Synth", synth),
+            index,
+        },
+    );
+    wait(cx);
+    assert_eq!(processor_commands(&log), ["install 0", "song Some(0)"]);
+    let key = ProcessorKey::Channel(id);
+    assert!(bridge(cx).read_with(cx, |bridge, _| {
+        bridge.processors().controller(key).is_some()
+    }));
+
+    log.borrow_mut().commands.clear();
+    let cutoff = ParamId(5);
+    apply(
+        cx,
+        Edit::SetProcessorParam {
+            target: key,
+            param: cutoff,
+            value: Some(500.0),
+        },
+    );
+    wait(cx);
+    assert_eq!(processor_commands(&log), ["param 0 5 500", "song Some(0)"]);
+
+    log.borrow_mut().commands.clear();
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.clone();
+        project.update(cx, |project, cx| project.undo(cx));
+    });
+    wait(cx);
+    assert_eq!(processor_commands(&log), ["param 0 5 4000", "song Some(0)"]);
+
+    log.borrow_mut().commands.clear();
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.clone();
+        project.update(cx, |project, cx| project.undo(cx));
+    });
+    wait(cx);
+    assert_eq!(processor_commands(&log), ["remove 0", "song None"]);
+}

@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+/// Largest block the engine renders, which processors are prepared for.
+pub(crate) const MAX_BLOCK_FRAMES: usize = studio_engine::config::MAX_BLOCK_FRAMES;
 /// Rate reported until the real device rate is known.
 pub(crate) const DEFAULT_SAMPLE_RATE: u32 = studio_engine::config::DEFAULT_SAMPLE_RATE;
 /// Time between polls while something is playing or sounding, about 60 Hz.

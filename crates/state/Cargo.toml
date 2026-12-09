@@ -12,6 +12,7 @@ studio-engine.workspace = true
 studio-library.workspace = true
 studio-media.workspace = true
 studio-project.workspace = true
+studio-plugin.workspace = true
 gpui.workspace = true
 rtrb.workspace = true
 smallvec.workspace = true
