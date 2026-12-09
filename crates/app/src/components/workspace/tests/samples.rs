@@ -140,7 +140,15 @@ fn a_fresh_project_loads_the_starter_kit_and_shows_packs(cx: &mut TestAppContext
         project.update(cx, ProjectStore::load_starter_kit);
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("browser-row-Packs").is_some());
+    for selector in [
+        "browser-row-Packs",
+        "browser-row-Drums",
+        "browser-row-Kicks",
+    ] {
+        let row = cx.debug_bounds(selector).unwrap().center();
+        click(cx, row);
+    }
+    assert!(cx.debug_bounds("browser-row-Kick - Deep.wav").is_some());
     cx.update(|_, cx| {
         let app = AppState::global(cx);
         let project = app.project.read(cx);
