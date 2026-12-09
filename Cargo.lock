@@ -5646,6 +5646,8 @@ dependencies = [
  "studio-engine",
  "studio-host-common",
  "studio-hosting",
+ "studio-library",
+ "studio-media",
  "studio-panels",
  "studio-plugin",
  "studio-project",

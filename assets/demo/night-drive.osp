@@ -1,0 +1,3788 @@
+{
+  "format_version": 3,
+  "meta": {
+    "name": "Night drive",
+    "author": "",
+    "created_unix_secs": 1780000000
+  },
+  "tempo": 140.0,
+  "time_signature": {
+    "numerator": 4,
+    "denominator": 4
+  },
+  "channels": [
+    {
+      "id": 36,
+      "name": "Kick",
+      "color": "#c9604a",
+      "kind": {
+        "Sampler": {
+          "sample": 35,
+          "root_key": 60
+        }
+      },
+      "volume": 0.95,
+      "pan": 0.0,
+      "muted": false,
+      "mixer_track": 1
+    },
+    {
+      "id": 38,
+      "name": "Snare",
+      "color": "#c98a4a",
+      "kind": {
+        "Sampler": {
+          "sample": 37,
+          "root_key": 60
+        }
+      },
+      "volume": 0.8,
+      "pan": 0.0,
+      "muted": false,
+      "mixer_track": 1
+    },
+    {
+      "id": 40,
+      "name": "Clap",
+      "color": "#c9b04a",
+      "kind": {
+        "Sampler": {
+          "sample": 39,
+          "root_key": 60
+        }
+      },
+      "volume": 0.7,
+      "pan": 0.0,
+      "muted": false,
+      "mixer_track": 1
+    },
+    {
+      "id": 42,
+      "name": "Hat",
+      "color": "#d1a24a",
+      "kind": {
+        "Sampler": {
+          "sample": 41,
+          "root_key": 60
+        }
+      },
+      "volume": 0.55,
+      "pan": -0.15,
+      "muted": false,
+      "mixer_track": 2
+    },
+    {
+      "id": 44,
+      "name": "Open hat",
+      "color": "#d1c04a",
+      "kind": {
+        "Sampler": {
+          "sample": 43,
+          "root_key": 60
+        }
+      },
+      "volume": 0.5,
+      "pan": 0.2,
+      "muted": false,
+      "mixer_track": 2
+    },
+    {
+      "id": 46,
+      "name": "Shaker",
+      "color": "#b0c94a",
+      "kind": {
+        "Sampler": {
+          "sample": 45,
+          "root_key": 60
+        }
+      },
+      "volume": 0.45,
+      "pan": 0.25,
+      "muted": false,
+      "mixer_track": 2
+    },
+    {
+      "id": 48,
+      "name": "808",
+      "color": "#7a5ad0",
+      "kind": {
+        "Sampler": {
+          "sample": 47,
+          "root_key": 24
+        }
+      },
+      "volume": 0.95,
+      "pan": 0.0,
+      "muted": false,
+      "mixer_track": 3
+    },
+    {
+      "id": 49,
+      "name": "Chords",
+      "color": "#4a9bc9",
+      "kind": {
+        "Instrument": {
+          "processor": {
+            "processor": "openstudio.triosc",
+            "state": {
+              "params": [
+                {
+                  "id": 0,
+                  "value": 2.0
+                },
+                {
+                  "id": 6,
+                  "value": 2.0
+                },
+                {
+                  "id": 7,
+                  "value": 0.0
+                },
+                {
+                  "id": 8,
+                  "value": 9.0
+                },
+                {
+                  "id": 9,
+                  "value": 0.5
+                },
+                {
+                  "id": 15,
+                  "value": 0.0
+                },
+                {
+                  "id": 18,
+                  "value": 40.0
+                },
+                {
+                  "id": 20,
+                  "value": 0.8
+                },
+                {
+                  "id": 21,
+                  "value": 700.0
+                },
+                {
+                  "id": 23,
+                  "value": 5000.0
+                },
+                {
+                  "id": 31,
+                  "value": 3.0
+                },
+                {
+                  "id": 37,
+                  "value": 0.5
+                }
+              ]
+            }
+          }
+        }
+      },
+      "volume": 0.8,
+      "pan": 0.0,
+      "muted": false,
+      "mixer_track": 4
+    },
+    {
+      "id": 50,
+      "name": "Lead",
+      "color": "#5ac9a3",
+      "kind": {
+        "Instrument": {
+          "processor": {
+            "processor": "openstudio.fm",
+            "state": {
+              "params": [
+                {
+                  "id": 0,
+                  "value": 1.0
+                },
+                {
+                  "id": 1,
+                  "value": 2.0
+                },
+                {
+                  "id": 2,
+                  "value": 1.8
+                },
+                {
+                  "id": 9,
+                  "value": 0.6
+                },
+                {
+                  "id": 12,
+                  "value": 0.5
+                }
+              ]
+            }
+          }
+        }
+      },
+      "volume": 0.75,
+      "pan": 0.0,
+      "muted": false,
+      "mixer_track": 5
+    },
+    {
+      "id": 51,
+      "name": "Pluck",
+      "color": "#8fc95a",
+      "kind": {
+        "Instrument": {
+          "processor": {
+            "processor": "openstudio.triosc",
+            "state": {
+              "params": [
+                {
+                  "id": 0,
+                  "value": 1.0
+                },
+                {
+                  "id": 6,
+                  "value": 2.0
+                },
+                {
+                  "id": 7,
+                  "value": 12.0
+                },
+                {
+                  "id": 9,
+                  "value": 0.3
+                },
+                {
+                  "id": 15,
+                  "value": 0.0
+                },
+                {
+                  "id": 18,
+                  "value": 1.0
+                },
+                {
+                  "id": 19,
+                  "value": 180.0
+                },
+                {
+                  "id": 20,
+                  "value": 0.0
+                },
+                {
+                  "id": 21,
+                  "value": 120.0
+                },
+                {
+                  "id": 23,
+                  "value": 3500.0
+                },
+                {
+                  "id": 37,
+                  "value": 0.5
+                }
+              ]
+            }
+          }
+        }
+      },
+      "volume": 0.7,
+      "pan": 0.0,
+      "muted": false,
+      "mixer_track": 6
+    },
+    {
+      "id": 53,
+      "name": "Crash",
+      "color": "#9a9a9a",
+      "kind": {
+        "Sampler": {
+          "sample": 52,
+          "root_key": 60
+        }
+      },
+      "volume": 0.6,
+      "pan": 0.0,
+      "muted": false,
+      "mixer_track": 7
+    },
+    {
+      "id": 55,
+      "name": "Riser",
+      "color": "#9a9a9a",
+      "kind": {
+        "Sampler": {
+          "sample": 54,
+          "root_key": 60
+        }
+      },
+      "volume": 0.7,
+      "pan": 0.0,
+      "muted": false,
+      "mixer_track": 7
+    },
+    {
+      "id": 57,
+      "name": "Impact",
+      "color": "#9a9a9a",
+      "kind": {
+        "Sampler": {
+          "sample": 56,
+          "root_key": 60
+        }
+      },
+      "volume": 0.8,
+      "pan": 0.0,
+      "muted": false,
+      "mixer_track": 7
+    }
+  ],
+  "patterns": [
+    {
+      "id": 58,
+      "name": "Drums",
+      "color": "#c9604a",
+      "length": {
+        "Steps": 32
+      },
+      "lanes": [
+        {
+          "channel": 36,
+          "notes": [
+            {
+              "id": 59,
+              "start": 0,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.95,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 60,
+              "start": 144,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.95,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 61,
+              "start": 240,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.95,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 62,
+              "start": 384,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.95,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 63,
+              "start": 528,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.95,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 64,
+              "start": 624,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.95,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 65,
+              "start": 720,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.95,
+              "pan": 0.0,
+              "muted": false
+            }
+          ]
+        },
+        {
+          "channel": 38,
+          "notes": [
+            {
+              "id": 66,
+              "start": 192,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.9,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 67,
+              "start": 576,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.9,
+              "pan": 0.0,
+              "muted": false
+            }
+          ]
+        },
+        {
+          "channel": 40,
+          "notes": [
+            {
+              "id": 68,
+              "start": 192,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 69,
+              "start": 576,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 70,
+      "name": "Hats",
+      "color": "#d1a24a",
+      "length": {
+        "Steps": 32
+      },
+      "lanes": [
+        {
+          "channel": 42,
+          "notes": [
+            {
+              "id": 71,
+              "start": 0,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 72,
+              "start": 48,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 73,
+              "start": 96,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 74,
+              "start": 144,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 75,
+              "start": 192,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 76,
+              "start": 240,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 77,
+              "start": 288,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 85,
+              "start": 288,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.45,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 86,
+              "start": 312,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.45,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 78,
+              "start": 384,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 79,
+              "start": 432,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 80,
+              "start": 480,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 81,
+              "start": 528,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 82,
+              "start": 576,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 83,
+              "start": 624,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 84,
+              "start": 672,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 87,
+              "start": 672,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.45,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 88,
+              "start": 696,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.45,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 89,
+              "start": 744,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.45,
+              "pan": 0.0,
+              "muted": false
+            }
+          ]
+        },
+        {
+          "channel": 44,
+          "notes": [
+            {
+              "id": 90,
+              "start": 336,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.7,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 91,
+              "start": 720,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.7,
+              "pan": 0.0,
+              "muted": false
+            }
+          ]
+        },
+        {
+          "channel": 46,
+          "notes": [
+            {
+              "id": 92,
+              "start": 0,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 93,
+              "start": 24,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 94,
+              "start": 48,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.7,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 95,
+              "start": 72,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 96,
+              "start": 96,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 97,
+              "start": 120,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 98,
+              "start": 144,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.7,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 99,
+              "start": 168,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 100,
+              "start": 192,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 101,
+              "start": 216,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 102,
+              "start": 240,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.7,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 103,
+              "start": 264,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 104,
+              "start": 288,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 105,
+              "start": 312,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 106,
+              "start": 336,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.7,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 107,
+              "start": 360,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 108,
+              "start": 384,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 109,
+              "start": 408,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 110,
+              "start": 432,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.7,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 111,
+              "start": 456,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 112,
+              "start": 480,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 113,
+              "start": 504,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 114,
+              "start": 528,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.7,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 115,
+              "start": 552,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 116,
+              "start": 576,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 117,
+              "start": 600,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 118,
+              "start": 624,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.7,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 119,
+              "start": 648,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 120,
+              "start": 672,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 121,
+              "start": 696,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 122,
+              "start": 720,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.7,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 123,
+              "start": 744,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.35,
+              "pan": 0.0,
+              "muted": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 124,
+      "name": "808",
+      "color": "#7a5ad0",
+      "length": {
+        "Steps": 128
+      },
+      "lanes": [
+        {
+          "channel": 48,
+          "notes": [
+            {
+              "id": 125,
+              "start": 0,
+              "length": 192,
+              "key": 29,
+              "velocity": 0.95,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 126,
+              "start": 240,
+              "length": 96,
+              "key": 29,
+              "velocity": 0.85,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 127,
+              "start": 384,
+              "length": 192,
+              "key": 29,
+              "velocity": 0.95,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 128,
+              "start": 624,
+              "length": 72,
+              "key": 41,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 129,
+              "start": 720,
+              "length": 48,
+              "key": 29,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 130,
+              "start": 768,
+              "length": 192,
+              "key": 25,
+              "velocity": 0.95,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 131,
+              "start": 1008,
+              "length": 96,
+              "key": 25,
+              "velocity": 0.85,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 132,
+              "start": 1152,
+              "length": 192,
+              "key": 25,
+              "velocity": 0.95,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 133,
+              "start": 1392,
+              "length": 72,
+              "key": 37,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 134,
+              "start": 1488,
+              "length": 48,
+              "key": 25,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 135,
+              "start": 1536,
+              "length": 192,
+              "key": 32,
+              "velocity": 0.95,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 136,
+              "start": 1776,
+              "length": 96,
+              "key": 32,
+              "velocity": 0.85,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 137,
+              "start": 1920,
+              "length": 192,
+              "key": 32,
+              "velocity": 0.95,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 138,
+              "start": 2160,
+              "length": 72,
+              "key": 44,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 139,
+              "start": 2256,
+              "length": 48,
+              "key": 32,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 140,
+              "start": 2304,
+              "length": 192,
+              "key": 27,
+              "velocity": 0.95,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 141,
+              "start": 2544,
+              "length": 96,
+              "key": 27,
+              "velocity": 0.85,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 142,
+              "start": 2688,
+              "length": 192,
+              "key": 27,
+              "velocity": 0.95,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 143,
+              "start": 2928,
+              "length": 72,
+              "key": 39,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 144,
+              "start": 3024,
+              "length": 48,
+              "key": 27,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 145,
+      "name": "Chords",
+      "color": "#4a9bc9",
+      "length": {
+        "Steps": 128
+      },
+      "lanes": [
+        {
+          "channel": 49,
+          "notes": [
+            {
+              "id": 146,
+              "start": 0,
+              "length": 720,
+              "key": 53,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 147,
+              "start": 0,
+              "length": 720,
+              "key": 56,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 148,
+              "start": 0,
+              "length": 720,
+              "key": 60,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 149,
+              "start": 768,
+              "length": 720,
+              "key": 49,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 150,
+              "start": 768,
+              "length": 720,
+              "key": 53,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 151,
+              "start": 768,
+              "length": 720,
+              "key": 56,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 152,
+              "start": 1536,
+              "length": 720,
+              "key": 56,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 153,
+              "start": 1536,
+              "length": 720,
+              "key": 60,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 154,
+              "start": 1536,
+              "length": 720,
+              "key": 63,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 155,
+              "start": 2304,
+              "length": 720,
+              "key": 51,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 156,
+              "start": 2304,
+              "length": 720,
+              "key": 55,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 157,
+              "start": 2304,
+              "length": 720,
+              "key": 58,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 158,
+      "name": "Pluck",
+      "color": "#8fc95a",
+      "length": {
+        "Steps": 128
+      },
+      "lanes": [
+        {
+          "channel": 51,
+          "notes": [
+            {
+              "id": 159,
+              "start": 0,
+              "length": 48,
+              "key": 65,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 160,
+              "start": 48,
+              "length": 48,
+              "key": 72,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 161,
+              "start": 96,
+              "length": 48,
+              "key": 77,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 162,
+              "start": 144,
+              "length": 48,
+              "key": 72,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 163,
+              "start": 192,
+              "length": 48,
+              "key": 69,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 164,
+              "start": 240,
+              "length": 48,
+              "key": 72,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 165,
+              "start": 288,
+              "length": 48,
+              "key": 77,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 166,
+              "start": 336,
+              "length": 48,
+              "key": 81,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 167,
+              "start": 384,
+              "length": 48,
+              "key": 65,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 168,
+              "start": 432,
+              "length": 48,
+              "key": 72,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 169,
+              "start": 480,
+              "length": 48,
+              "key": 77,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 170,
+              "start": 528,
+              "length": 48,
+              "key": 72,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 171,
+              "start": 576,
+              "length": 48,
+              "key": 69,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 172,
+              "start": 624,
+              "length": 48,
+              "key": 72,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 173,
+              "start": 672,
+              "length": 48,
+              "key": 77,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 174,
+              "start": 720,
+              "length": 48,
+              "key": 81,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 175,
+              "start": 768,
+              "length": 48,
+              "key": 61,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 176,
+              "start": 816,
+              "length": 48,
+              "key": 68,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 177,
+              "start": 864,
+              "length": 48,
+              "key": 73,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 178,
+              "start": 912,
+              "length": 48,
+              "key": 68,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 179,
+              "start": 960,
+              "length": 48,
+              "key": 65,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 180,
+              "start": 1008,
+              "length": 48,
+              "key": 68,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 181,
+              "start": 1056,
+              "length": 48,
+              "key": 73,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 182,
+              "start": 1104,
+              "length": 48,
+              "key": 77,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 183,
+              "start": 1152,
+              "length": 48,
+              "key": 61,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 184,
+              "start": 1200,
+              "length": 48,
+              "key": 68,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 185,
+              "start": 1248,
+              "length": 48,
+              "key": 73,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 186,
+              "start": 1296,
+              "length": 48,
+              "key": 68,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 187,
+              "start": 1344,
+              "length": 48,
+              "key": 65,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 188,
+              "start": 1392,
+              "length": 48,
+              "key": 68,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 189,
+              "start": 1440,
+              "length": 48,
+              "key": 73,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 190,
+              "start": 1488,
+              "length": 48,
+              "key": 77,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 191,
+              "start": 1536,
+              "length": 48,
+              "key": 68,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 192,
+              "start": 1584,
+              "length": 48,
+              "key": 75,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 193,
+              "start": 1632,
+              "length": 48,
+              "key": 80,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 194,
+              "start": 1680,
+              "length": 48,
+              "key": 75,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 195,
+              "start": 1728,
+              "length": 48,
+              "key": 72,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 196,
+              "start": 1776,
+              "length": 48,
+              "key": 75,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 197,
+              "start": 1824,
+              "length": 48,
+              "key": 80,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 198,
+              "start": 1872,
+              "length": 48,
+              "key": 84,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 199,
+              "start": 1920,
+              "length": 48,
+              "key": 68,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 200,
+              "start": 1968,
+              "length": 48,
+              "key": 75,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 201,
+              "start": 2016,
+              "length": 48,
+              "key": 80,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 202,
+              "start": 2064,
+              "length": 48,
+              "key": 75,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 203,
+              "start": 2112,
+              "length": 48,
+              "key": 72,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 204,
+              "start": 2160,
+              "length": 48,
+              "key": 75,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 205,
+              "start": 2208,
+              "length": 48,
+              "key": 80,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 206,
+              "start": 2256,
+              "length": 48,
+              "key": 84,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 207,
+              "start": 2304,
+              "length": 48,
+              "key": 63,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 208,
+              "start": 2352,
+              "length": 48,
+              "key": 70,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 209,
+              "start": 2400,
+              "length": 48,
+              "key": 75,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 210,
+              "start": 2448,
+              "length": 48,
+              "key": 70,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 211,
+              "start": 2496,
+              "length": 48,
+              "key": 67,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 212,
+              "start": 2544,
+              "length": 48,
+              "key": 70,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 213,
+              "start": 2592,
+              "length": 48,
+              "key": 75,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 214,
+              "start": 2640,
+              "length": 48,
+              "key": 79,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 215,
+              "start": 2688,
+              "length": 48,
+              "key": 63,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 216,
+              "start": 2736,
+              "length": 48,
+              "key": 70,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 217,
+              "start": 2784,
+              "length": 48,
+              "key": 75,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 218,
+              "start": 2832,
+              "length": 48,
+              "key": 70,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 219,
+              "start": 2880,
+              "length": 48,
+              "key": 67,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 220,
+              "start": 2928,
+              "length": 48,
+              "key": 70,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 221,
+              "start": 2976,
+              "length": 48,
+              "key": 75,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 222,
+              "start": 3024,
+              "length": 48,
+              "key": 79,
+              "velocity": 0.55,
+              "pan": 0.0,
+              "muted": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 223,
+      "name": "Lead",
+      "color": "#5ac9a3",
+      "length": {
+        "Steps": 128
+      },
+      "lanes": [
+        {
+          "channel": 50,
+          "notes": [
+            {
+              "id": 224,
+              "start": 0,
+              "length": 144,
+              "key": 77,
+              "velocity": 0.9,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 225,
+              "start": 192,
+              "length": 96,
+              "key": 80,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 226,
+              "start": 288,
+              "length": 96,
+              "key": 77,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 227,
+              "start": 384,
+              "length": 144,
+              "key": 73,
+              "velocity": 0.9,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 228,
+              "start": 576,
+              "length": 192,
+              "key": 77,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 229,
+              "start": 768,
+              "length": 144,
+              "key": 80,
+              "velocity": 0.9,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 230,
+              "start": 960,
+              "length": 96,
+              "key": 84,
+              "velocity": 0.85,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 231,
+              "start": 1056,
+              "length": 96,
+              "key": 80,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 232,
+              "start": 1152,
+              "length": 144,
+              "key": 75,
+              "velocity": 0.9,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 233,
+              "start": 1344,
+              "length": 192,
+              "key": 79,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 234,
+              "start": 1536,
+              "length": 144,
+              "key": 77,
+              "velocity": 0.9,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 235,
+              "start": 1728,
+              "length": 144,
+              "key": 80,
+              "velocity": 0.85,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 236,
+              "start": 1920,
+              "length": 288,
+              "key": 84,
+              "velocity": 0.95,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 237,
+              "start": 2304,
+              "length": 672,
+              "key": 82,
+              "velocity": 0.9,
+              "pan": 0.0,
+              "muted": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 238,
+      "name": "Snare roll",
+      "color": "#c98a4a",
+      "length": {
+        "Steps": 64
+      },
+      "lanes": [
+        {
+          "channel": 36,
+          "notes": [
+            {
+              "id": 275,
+              "start": 0,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 276,
+              "start": 384,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 277,
+              "start": 768,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 278,
+              "start": 960,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 279,
+              "start": 1152,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 280,
+              "start": 1248,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 281,
+              "start": 1344,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 282,
+              "start": 1440,
+              "length": 48,
+              "key": 60,
+              "velocity": 0.8,
+              "pan": 0.0,
+              "muted": false
+            }
+          ]
+        },
+        {
+          "channel": 38,
+          "notes": [
+            {
+              "id": 239,
+              "start": 0,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.45,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 240,
+              "start": 96,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.45,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 241,
+              "start": 192,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.45,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 242,
+              "start": 288,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.45,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 243,
+              "start": 384,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.58,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 244,
+              "start": 432,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.58,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 245,
+              "start": 480,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.58,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 246,
+              "start": 528,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.58,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 247,
+              "start": 576,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.58,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 248,
+              "start": 624,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.58,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 249,
+              "start": 672,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.58,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 250,
+              "start": 720,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.58,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 251,
+              "start": 768,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.71,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 252,
+              "start": 816,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.71,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 253,
+              "start": 864,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.71,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 254,
+              "start": 912,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.71,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 255,
+              "start": 960,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.71,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 256,
+              "start": 1008,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.71,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 257,
+              "start": 1056,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.71,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 258,
+              "start": 1104,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.71,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 259,
+              "start": 1152,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.84,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 260,
+              "start": 1176,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.84,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 261,
+              "start": 1200,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.84,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 262,
+              "start": 1224,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.84,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 263,
+              "start": 1248,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.84,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 264,
+              "start": 1272,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.84,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 265,
+              "start": 1296,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.84,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 266,
+              "start": 1320,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.84,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 267,
+              "start": 1344,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.84,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 268,
+              "start": 1368,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.84,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 269,
+              "start": 1392,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.84,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 270,
+              "start": 1416,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.84,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 271,
+              "start": 1440,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.84,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 272,
+              "start": 1464,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.84,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 273,
+              "start": 1488,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.84,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 274,
+              "start": 1512,
+              "length": 24,
+              "key": 60,
+              "velocity": 0.84,
+              "pan": 0.0,
+              "muted": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 283,
+      "name": "Riser",
+      "color": "#9a9a9a",
+      "length": {
+        "Steps": 64
+      },
+      "lanes": [
+        {
+          "channel": 55,
+          "notes": [
+            {
+              "id": 284,
+              "start": 240,
+              "length": 192,
+              "key": 60,
+              "velocity": 0.9,
+              "pan": 0.0,
+              "muted": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 285,
+      "name": "Impact",
+      "color": "#9a9a9a",
+      "length": {
+        "Steps": 16
+      },
+      "lanes": [
+        {
+          "channel": 53,
+          "notes": [
+            {
+              "id": 287,
+              "start": 0,
+              "length": 192,
+              "key": 60,
+              "velocity": 0.7,
+              "pan": 0.0,
+              "muted": false
+            }
+          ]
+        },
+        {
+          "channel": 57,
+          "notes": [
+            {
+              "id": 286,
+              "start": 0,
+              "length": 192,
+              "key": 60,
+              "velocity": 0.9,
+              "pan": 0.0,
+              "muted": false
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "playlist": {
+    "tracks": [
+      {
+        "id": 6,
+        "name": "Drums",
+        "color": "#c9604a",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 7,
+        "name": "Hats",
+        "color": "#d1a24a",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 8,
+        "name": "808",
+        "color": "#7a5ad0",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 9,
+        "name": "Chords",
+        "color": "#4a9bc9",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 10,
+        "name": "Pluck",
+        "color": "#8fc95a",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 11,
+        "name": "Lead",
+        "color": "#5ac9a3",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 12,
+        "name": "FX",
+        "color": "#9a9a9a",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 13,
+        "name": "Filter",
+        "color": "#9c6ad0",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 14,
+        "name": "Master fade",
+        "color": "#9c6ad0",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 15,
+        "name": "Track 10",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 16,
+        "name": "Track 11",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 17,
+        "name": "Track 12",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 18,
+        "name": "Track 13",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 19,
+        "name": "Track 14",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 20,
+        "name": "Track 15",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 21,
+        "name": "Track 16",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      }
+    ],
+    "clips": [
+      {
+        "id": 288,
+        "track": 9,
+        "start": 0,
+        "length": 10752,
+        "source": {
+          "Pattern": {
+            "pattern": 145,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 310,
+        "track": 13,
+        "start": 0,
+        "length": 4608,
+        "source": {
+          "Automation": {
+            "automation": 309,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 291,
+        "track": 10,
+        "start": 1536,
+        "length": 3072,
+        "source": {
+          "Pattern": {
+            "pattern": 158,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 294,
+        "track": 7,
+        "start": 1536,
+        "length": 3072,
+        "source": {
+          "Pattern": {
+            "pattern": 70,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 298,
+        "track": 6,
+        "start": 3072,
+        "length": 1536,
+        "source": {
+          "Pattern": {
+            "pattern": 238,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 306,
+        "track": 12,
+        "start": 3072,
+        "length": 1536,
+        "source": {
+          "Pattern": {
+            "pattern": 283,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 295,
+        "track": 7,
+        "start": 4608,
+        "length": 6144,
+        "source": {
+          "Pattern": {
+            "pattern": 70,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 299,
+        "track": 6,
+        "start": 4608,
+        "length": 6144,
+        "source": {
+          "Pattern": {
+            "pattern": 58,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 301,
+        "track": 8,
+        "start": 4608,
+        "length": 4608,
+        "source": {
+          "Pattern": {
+            "pattern": 124,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 307,
+        "track": 12,
+        "start": 4608,
+        "length": 384,
+        "source": {
+          "Pattern": {
+            "pattern": 285,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 304,
+        "track": 11,
+        "start": 6144,
+        "length": 4608,
+        "source": {
+          "Pattern": {
+            "pattern": 223,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 302,
+        "track": 8,
+        "start": 9216,
+        "length": 1536,
+        "source": {
+          "Pattern": {
+            "pattern": 124,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 289,
+        "track": 9,
+        "start": 10752,
+        "length": 4608,
+        "source": {
+          "Pattern": {
+            "pattern": 145,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 293,
+        "track": 10,
+        "start": 10752,
+        "length": 1536,
+        "source": {
+          "Pattern": {
+            "pattern": 158,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 312,
+        "track": 13,
+        "start": 10752,
+        "length": 1536,
+        "source": {
+          "Automation": {
+            "automation": 311,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 292,
+        "track": 10,
+        "start": 12288,
+        "length": 6144,
+        "source": {
+          "Pattern": {
+            "pattern": 158,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 296,
+        "track": 7,
+        "start": 12288,
+        "length": 3072,
+        "source": {
+          "Pattern": {
+            "pattern": 70,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 300,
+        "track": 6,
+        "start": 12288,
+        "length": 3072,
+        "source": {
+          "Pattern": {
+            "pattern": 58,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 303,
+        "track": 8,
+        "start": 12288,
+        "length": 3072,
+        "source": {
+          "Pattern": {
+            "pattern": 124,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 305,
+        "track": 11,
+        "start": 12288,
+        "length": 3072,
+        "source": {
+          "Pattern": {
+            "pattern": 223,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 308,
+        "track": 12,
+        "start": 12288,
+        "length": 384,
+        "source": {
+          "Pattern": {
+            "pattern": 285,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 290,
+        "track": 9,
+        "start": 15360,
+        "length": 3072,
+        "source": {
+          "Pattern": {
+            "pattern": 145,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 297,
+        "track": 7,
+        "start": 15360,
+        "length": 1536,
+        "source": {
+          "Pattern": {
+            "pattern": 70,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 314,
+        "track": 14,
+        "start": 15360,
+        "length": 3072,
+        "source": {
+          "Automation": {
+            "automation": 313,
+            "offset": 0
+          }
+        },
+        "muted": false
+      }
+    ]
+  },
+  "automation": [
+    {
+      "id": 309,
+      "name": "Chord filter sweep",
+      "color": "#9c6ad0",
+      "target": {
+        "Processor": {
+          "owner": {
+            "Effect": 25
+          },
+          "param": 1
+        }
+      },
+      "points": [
+        {
+          "time": 0,
+          "value": 0.43367666,
+          "shape": "Single",
+          "tension": 0.0
+        },
+        {
+          "time": 3072,
+          "value": 0.6804642,
+          "shape": "Single",
+          "tension": 0.0
+        },
+        {
+          "time": 4608,
+          "value": 0.96769667,
+          "shape": "Single",
+          "tension": 0.0
+        }
+      ]
+    },
+    {
+      "id": 311,
+      "name": "Break filter",
+      "color": "#9c6ad0",
+      "target": {
+        "Processor": {
+          "owner": {
+            "Effect": 25
+          },
+          "param": 1
+        }
+      },
+      "points": [
+        {
+          "time": 0,
+          "value": 0.96769667,
+          "shape": "Single",
+          "tension": 0.0
+        },
+        {
+          "time": 1152,
+          "value": 0.46598,
+          "shape": "Single",
+          "tension": 0.0
+        },
+        {
+          "time": 1536,
+          "value": 0.96769667,
+          "shape": "Single",
+          "tension": 0.0
+        }
+      ]
+    },
+    {
+      "id": 313,
+      "name": "Outro fade",
+      "color": "#9c6ad0",
+      "target": {
+        "MixerTrack": {
+          "track": 0,
+          "param": "Volume"
+        }
+      },
+      "points": [
+        {
+          "time": 0,
+          "value": 0.5,
+          "shape": "Single",
+          "tension": 0.0
+        },
+        {
+          "time": 1536,
+          "value": 0.5,
+          "shape": "Single",
+          "tension": 0.0
+        },
+        {
+          "time": 3072,
+          "value": 0.0,
+          "shape": "Single",
+          "tension": 0.0
+        }
+      ]
+    }
+  ],
+  "mixer": {
+    "tracks": [
+      {
+        "name": "Master",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": [
+          {
+            "id": 33,
+            "processor": {
+              "processor": "openstudio.compressor",
+              "state": {
+                "params": [
+                  {
+                    "id": 0,
+                    "value": -9.0
+                  },
+                  {
+                    "id": 1,
+                    "value": 2.2
+                  },
+                  {
+                    "id": 2,
+                    "value": 30.0
+                  },
+                  {
+                    "id": 3,
+                    "value": 160.0
+                  },
+                  {
+                    "id": 4,
+                    "value": 8.0
+                  },
+                  {
+                    "id": 5,
+                    "value": 1.0
+                  }
+                ]
+              }
+            },
+            "enabled": true,
+            "mix": 1.0
+          },
+          {
+            "id": 34,
+            "processor": {
+              "processor": "openstudio.limiter",
+              "state": {
+                "params": [
+                  {
+                    "id": 0,
+                    "value": 1.5
+                  },
+                  {
+                    "id": 1,
+                    "value": -1.0
+                  },
+                  {
+                    "id": 2,
+                    "value": 80.0
+                  }
+                ]
+              }
+            },
+            "enabled": true,
+            "mix": 1.0
+          }
+        ]
+      },
+      {
+        "name": "Drums",
+        "color": "#c9604a",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": [
+          {
+            "id": 22,
+            "processor": {
+              "processor": "openstudio.compressor",
+              "state": {
+                "params": [
+                  {
+                    "id": 0,
+                    "value": -14.0
+                  },
+                  {
+                    "id": 1,
+                    "value": 3.0
+                  },
+                  {
+                    "id": 2,
+                    "value": 12.0
+                  },
+                  {
+                    "id": 3,
+                    "value": 110.0
+                  },
+                  {
+                    "id": 5,
+                    "value": 1.5
+                  }
+                ]
+              }
+            },
+            "enabled": true,
+            "mix": 1.0
+          }
+        ]
+      },
+      {
+        "name": "Hats",
+        "color": "#d1a24a",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": [
+          {
+            "id": 23,
+            "processor": {
+              "processor": "openstudio.filter",
+              "state": {
+                "params": [
+                  {
+                    "id": 0,
+                    "value": 1.0
+                  },
+                  {
+                    "id": 1,
+                    "value": 450.0
+                  },
+                  {
+                    "id": 2,
+                    "value": 0.1
+                  }
+                ]
+              }
+            },
+            "enabled": true,
+            "mix": 1.0
+          }
+        ]
+      },
+      {
+        "name": "808",
+        "color": "#7a5ad0",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": [
+          {
+            "id": 24,
+            "processor": {
+              "processor": "openstudio.compressor",
+              "state": {
+                "params": [
+                  {
+                    "id": 0,
+                    "value": -16.0
+                  },
+                  {
+                    "id": 1,
+                    "value": 4.0
+                  },
+                  {
+                    "id": 2,
+                    "value": 20.0
+                  },
+                  {
+                    "id": 3,
+                    "value": 160.0
+                  }
+                ]
+              }
+            },
+            "enabled": true,
+            "mix": 1.0
+          }
+        ]
+      },
+      {
+        "name": "Chords",
+        "color": "#4a9bc9",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": [
+          {
+            "id": 25,
+            "processor": {
+              "processor": "openstudio.filter",
+              "state": {
+                "params": [
+                  {
+                    "id": 0,
+                    "value": 0.0
+                  },
+                  {
+                    "id": 1,
+                    "value": 400.0
+                  },
+                  {
+                    "id": 2,
+                    "value": 0.25
+                  }
+                ]
+              }
+            },
+            "enabled": true,
+            "mix": 1.0
+          },
+          {
+            "id": 26,
+            "processor": {
+              "processor": "openstudio.chorus",
+              "state": {
+                "params": []
+              }
+            },
+            "enabled": true,
+            "mix": 1.0
+          },
+          {
+            "id": 27,
+            "processor": {
+              "processor": "openstudio.reverb",
+              "state": {
+                "params": [
+                  {
+                    "id": 0,
+                    "value": 0.75
+                  },
+                  {
+                    "id": 1,
+                    "value": 3200.0
+                  },
+                  {
+                    "id": 5,
+                    "value": 0.3
+                  }
+                ]
+              }
+            },
+            "enabled": true,
+            "mix": 1.0
+          }
+        ]
+      },
+      {
+        "name": "Lead",
+        "color": "#5ac9a3",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": [
+          {
+            "id": 28,
+            "processor": {
+              "processor": "openstudio.delay",
+              "state": {
+                "params": [
+                  {
+                    "id": 1,
+                    "value": 0.42
+                  },
+                  {
+                    "id": 2,
+                    "value": 0.3
+                  },
+                  {
+                    "id": 3,
+                    "value": 4.0
+                  },
+                  {
+                    "id": 4,
+                    "value": 1.0
+                  }
+                ]
+              }
+            },
+            "enabled": true,
+            "mix": 1.0
+          },
+          {
+            "id": 29,
+            "processor": {
+              "processor": "openstudio.reverb",
+              "state": {
+                "params": [
+                  {
+                    "id": 0,
+                    "value": 0.6
+                  },
+                  {
+                    "id": 1,
+                    "value": 2200.0
+                  },
+                  {
+                    "id": 5,
+                    "value": 0.22
+                  }
+                ]
+              }
+            },
+            "enabled": true,
+            "mix": 1.0
+          }
+        ]
+      },
+      {
+        "name": "Pluck",
+        "color": "#8fc95a",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": [
+          {
+            "id": 30,
+            "processor": {
+              "processor": "openstudio.delay",
+              "state": {
+                "params": [
+                  {
+                    "id": 1,
+                    "value": 0.35
+                  },
+                  {
+                    "id": 2,
+                    "value": 0.28
+                  },
+                  {
+                    "id": 3,
+                    "value": 3.0
+                  }
+                ]
+              }
+            },
+            "enabled": true,
+            "mix": 1.0
+          },
+          {
+            "id": 31,
+            "processor": {
+              "processor": "openstudio.reverb",
+              "state": {
+                "params": [
+                  {
+                    "id": 0,
+                    "value": 0.5
+                  },
+                  {
+                    "id": 1,
+                    "value": 1800.0
+                  },
+                  {
+                    "id": 5,
+                    "value": 0.2
+                  }
+                ]
+              }
+            },
+            "enabled": true,
+            "mix": 1.0
+          }
+        ]
+      },
+      {
+        "name": "FX",
+        "color": "#9a9a9a",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": [
+          {
+            "id": 32,
+            "processor": {
+              "processor": "openstudio.reverb",
+              "state": {
+                "params": [
+                  {
+                    "id": 0,
+                    "value": 0.9
+                  },
+                  {
+                    "id": 1,
+                    "value": 4500.0
+                  },
+                  {
+                    "id": 5,
+                    "value": 0.35
+                  }
+                ]
+              }
+            },
+            "enabled": true,
+            "mix": 1.0
+          }
+        ]
+      },
+      {
+        "name": "Insert 8",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 9",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 10",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 11",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 12",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 13",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 14",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 15",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 16",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 17",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 18",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 19",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 20",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 21",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 22",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 23",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 24",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 25",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 26",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 27",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 28",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 29",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 30",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 31",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      },
+      {
+        "name": "Insert 32",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0,
+        "effects": []
+      }
+    ]
+  },
+  "samples": [
+    {
+      "id": 35,
+      "path": "pack:/Drums/Kicks/Kick - Hard.wav",
+      "relative_path": null
+    },
+    {
+      "id": 37,
+      "path": "pack:/Drums/Snares/Snare - Bright.wav",
+      "relative_path": null
+    },
+    {
+      "id": 39,
+      "path": "pack:/Drums/Claps/Clap - Room.wav",
+      "relative_path": null
+    },
+    {
+      "id": 41,
+      "path": "pack:/Drums/Hats/Hat - Closed Tight.wav",
+      "relative_path": null
+    },
+    {
+      "id": 43,
+      "path": "pack:/Drums/Hats/Hat - Open.wav",
+      "relative_path": null
+    },
+    {
+      "id": 45,
+      "path": "pack:/Drums/Percussion/Shaker - Pocket.wav",
+      "relative_path": null
+    },
+    {
+      "id": 47,
+      "path": "pack:/Drums/808/808 - Round [C1].wav",
+      "relative_path": null
+    },
+    {
+      "id": 52,
+      "path": "pack:/Drums/Cymbals/Crash - Wash.wav",
+      "relative_path": null
+    },
+    {
+      "id": 54,
+      "path": "pack:/FX/Riser - Air.wav",
+      "relative_path": null
+    },
+    {
+      "id": 56,
+      "path": "pack:/FX/Impact - Sub.wav",
+      "relative_path": null
+    }
+  ],
+  "panels": {
+    "panels": [
+      {
+        "kind": "Playlist",
+        "x": 0.0,
+        "y": 0.0,
+        "width": 1180.0,
+        "height": 820.0,
+        "visible": true
+      },
+      {
+        "kind": "ChannelRack",
+        "x": 80.0,
+        "y": 120.0,
+        "width": 640.0,
+        "height": 320.0,
+        "visible": true
+      },
+      {
+        "kind": "PianoRoll",
+        "x": 200.0,
+        "y": 160.0,
+        "width": 800.0,
+        "height": 480.0,
+        "visible": false
+      },
+      {
+        "kind": "Mixer",
+        "x": 60.0,
+        "y": 420.0,
+        "width": 960.0,
+        "height": 360.0,
+        "visible": false
+      },
+      {
+        "kind": "Browser",
+        "x": 0.0,
+        "y": 0.0,
+        "width": 260.0,
+        "height": 820.0,
+        "visible": true
+      }
+    ]
+  },
+  "next_id": 315
+}

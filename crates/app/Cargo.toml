@@ -15,6 +15,7 @@ cpal.workspace = true
 hound.workspace = true
 midir.workspace = true
 rtrb.workspace = true
+studio-library.workspace = true
 studio-utils.workspace = true
 studio-core.workspace = true
 studio-engine.workspace = true
@@ -40,5 +41,6 @@ workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+studio-media.workspace = true
 studio-utils = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
