@@ -35,7 +35,7 @@ pub fn load_project(path: &Path) -> Result<LoadedProject, ProjectError> {
                 supported: PROJECT_FORMAT_VERSION,
             });
         }
-        std::cmp::Ordering::Less => migrate(header.format_version, &bytes)?,
+        std::cmp::Ordering::Less => migrate(header.format_version, &bytes, path)?,
         std::cmp::Ordering::Equal => serde_json::from_slice(&bytes).map_err(json_error)?,
     };
     validate::validate(&mut project)?;

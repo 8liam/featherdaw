@@ -1,10 +1,26 @@
 //! Format migrations.
 
-use studio_core::Project;
+use std::path::Path;
+
+use studio_core::{PROJECT_FORMAT_VERSION, Project};
 
 use crate::error::ProjectError;
 
-pub(super) fn migrate(version: u32, _bytes: &[u8]) -> Result<Project, ProjectError> {
-    // Version 1 is the first released format.
-    Err(ProjectError::UnsupportedFormat(version))
+/// Reads a file written in an older format version.
+pub(super) fn migrate(version: u32, bytes: &[u8], path: &Path) -> Result<Project, ProjectError> {
+    match version {
+        // Version 2 added instrument channels and mixer effect slots. Neither
+        // exists in a version 1 file and both default to absent, so the file
+        // reads as version 2 unchanged.
+        1 => {
+            let mut project: Project =
+                serde_json::from_slice(bytes).map_err(|source| ProjectError::Json {
+                    path: path.to_path_buf(),
+                    source,
+                })?;
+            project.format_version = PROJECT_FORMAT_VERSION;
+            Ok(project)
+        }
+        _ => Err(ProjectError::UnsupportedFormat(version)),
+    }
 }

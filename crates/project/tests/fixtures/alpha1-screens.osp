@@ -1,0 +1,727 @@
+{
+  "format_version": 1,
+  "meta": {
+    "name": "Untitled",
+    "author": "",
+    "created_unix_secs": 1796676646
+  },
+  "tempo": 130.0,
+  "time_signature": {
+    "numerator": 4,
+    "denominator": 4
+  },
+  "channels": [
+    {
+      "id": 1,
+      "name": "kick",
+      "color": "#5f686d",
+      "kind": {
+        "Sampler": {
+          "sample": 22,
+          "root_key": 60
+        }
+      },
+      "volume": 1.0,
+      "pan": 0.0,
+      "muted": false,
+      "mixer_track": 0
+    },
+    {
+      "id": 2,
+      "name": "Clap",
+      "color": "#5f686d",
+      "kind": {
+        "Sampler": {
+          "sample": null,
+          "root_key": 60
+        }
+      },
+      "volume": 1.0,
+      "pan": 0.0,
+      "muted": false,
+      "mixer_track": 0
+    },
+    {
+      "id": 3,
+      "name": "Hat",
+      "color": "#5f686d",
+      "kind": {
+        "Sampler": {
+          "sample": null,
+          "root_key": 60
+        }
+      },
+      "volume": 1.0,
+      "pan": 0.0,
+      "muted": false,
+      "mixer_track": 0
+    },
+    {
+      "id": 4,
+      "name": "snare",
+      "color": "#5f686d",
+      "kind": {
+        "Sampler": {
+          "sample": 23,
+          "root_key": 60
+        }
+      },
+      "volume": 1.0,
+      "pan": 0.0,
+      "muted": false,
+      "mixer_track": 0
+    },
+    {
+      "id": 37,
+      "name": "loop_130bpm_2bar",
+      "color": "#5f686d",
+      "kind": {
+        "AudioClip": {
+          "sample": 36
+        }
+      },
+      "volume": 1.0,
+      "pan": 0.0,
+      "muted": false,
+      "mixer_track": 0
+    }
+  ],
+  "patterns": [
+    {
+      "id": 5,
+      "name": "Pattern 1",
+      "color": "#6a9c7a",
+      "length": "Auto",
+      "lanes": [
+        {
+          "channel": 1,
+          "notes": [
+            {
+              "id": 24,
+              "start": 0,
+              "length": 24,
+              "key": 60,
+              "velocity": 1.0,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 25,
+              "start": 96,
+              "length": 24,
+              "key": 60,
+              "velocity": 1.0,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 26,
+              "start": 192,
+              "length": 24,
+              "key": 60,
+              "velocity": 1.0,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 27,
+              "start": 288,
+              "length": 24,
+              "key": 60,
+              "velocity": 1.0,
+              "pan": 0.0,
+              "muted": false
+            }
+          ]
+        },
+        {
+          "channel": 4,
+          "notes": [
+            {
+              "id": 28,
+              "start": 120,
+              "length": 24,
+              "key": 61,
+              "velocity": 0.78,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 29,
+              "start": 192,
+              "length": 24,
+              "key": 63,
+              "velocity": 0.78,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 30,
+              "start": 240,
+              "length": 24,
+              "key": 59,
+              "velocity": 0.78,
+              "pan": 0.0,
+              "muted": false
+            },
+            {
+              "id": 31,
+              "start": 312,
+              "length": 24,
+              "key": 62,
+              "velocity": 0.78,
+              "pan": 0.0,
+              "muted": false
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "playlist": {
+    "tracks": [
+      {
+        "id": 6,
+        "name": "Track 1",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 7,
+        "name": "Track 2",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 8,
+        "name": "Track 3",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 9,
+        "name": "Track 4",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 10,
+        "name": "Track 5",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 11,
+        "name": "Track 6",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 12,
+        "name": "Track 7",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 13,
+        "name": "Track 8",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 14,
+        "name": "Track 9",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 15,
+        "name": "Track 10",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 16,
+        "name": "Track 11",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 17,
+        "name": "Track 12",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 18,
+        "name": "Track 13",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 19,
+        "name": "Track 14",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 20,
+        "name": "Track 15",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      },
+      {
+        "id": 21,
+        "name": "Track 16",
+        "color": "#485056",
+        "muted": false,
+        "height": "Normal"
+      }
+    ],
+    "clips": [
+      {
+        "id": 32,
+        "track": 6,
+        "start": 0,
+        "length": 384,
+        "source": {
+          "Pattern": {
+            "pattern": 5,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 38,
+        "track": 7,
+        "start": 0,
+        "length": 768,
+        "source": {
+          "Audio": {
+            "channel": 37,
+            "offset_frames": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 33,
+        "track": 6,
+        "start": 384,
+        "length": 384,
+        "source": {
+          "Pattern": {
+            "pattern": 5,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 34,
+        "track": 6,
+        "start": 768,
+        "length": 384,
+        "source": {
+          "Pattern": {
+            "pattern": 5,
+            "offset": 0
+          }
+        },
+        "muted": false
+      },
+      {
+        "id": 35,
+        "track": 6,
+        "start": 1152,
+        "length": 384,
+        "source": {
+          "Pattern": {
+            "pattern": 5,
+            "offset": 0
+          }
+        },
+        "muted": false
+      }
+    ]
+  },
+  "mixer": {
+    "tracks": [
+      {
+        "name": "Master",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 1",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 2",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 3",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 4",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 5",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 6",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 7",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 8",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 9",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 10",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 11",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 12",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 13",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 14",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 15",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 16",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 17",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 18",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 19",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 20",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 21",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 22",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 23",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 24",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 25",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 26",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 27",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 28",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 29",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 30",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 31",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      },
+      {
+        "name": "Insert 32",
+        "color": "#485056",
+        "volume": 1.0,
+        "pan": 0.0,
+        "muted": false,
+        "solo": false,
+        "route_to": 0
+      }
+    ]
+  },
+  "samples": [
+    {
+      "id": 22,
+      "path": "/Volumes/predator/openstudio/assets/demo-pack/kick.wav",
+      "relative_path": "../../assets/demo-pack/kick.wav"
+    },
+    {
+      "id": 23,
+      "path": "/Volumes/predator/openstudio/assets/demo-pack/snare.wav",
+      "relative_path": "../../assets/demo-pack/snare.wav"
+    },
+    {
+      "id": 36,
+      "path": "/Volumes/predator/openstudio/assets/demo-pack/loop_130bpm_2bar.wav",
+      "relative_path": "../../assets/demo-pack/loop_130bpm_2bar.wav"
+    }
+  ],
+  "panels": {
+    "panels": [
+      {
+        "kind": "Playlist",
+        "x": 0.0,
+        "y": 0.0,
+        "width": 1180.0,
+        "height": 820.0,
+        "visible": true
+      },
+      {
+        "kind": "ChannelRack",
+        "x": 10.0,
+        "y": 40.0,
+        "width": 640.0,
+        "height": 300.0,
+        "visible": true
+      },
+      {
+        "kind": "PianoRoll",
+        "x": 655.0,
+        "y": 40.0,
+        "width": 515.0,
+        "height": 400.0,
+        "visible": true
+      },
+      {
+        "kind": "Mixer",
+        "x": 10.0,
+        "y": 455.0,
+        "width": 1160.0,
+        "height": 360.0,
+        "visible": true
+      },
+      {
+        "kind": "Browser",
+        "x": 0.0,
+        "y": 0.0,
+        "width": 260.0,
+        "height": 820.0,
+        "visible": true
+      }
+    ]
+  },
+  "next_id": 39
+}
