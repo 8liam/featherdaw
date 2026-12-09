@@ -253,6 +253,7 @@ impl EngineBridge {
     /// Creates the project's processor instances without an engine.
     fn sync_processors(&mut self, cx: &mut Context<Self>) {
         drop(self.processor_commands(cx));
+        self.processors.confirm_delivered();
         cx.notify();
     }
 
@@ -268,6 +269,7 @@ impl EngineBridge {
                 return;
             }
         }
+        self.processors.confirm_delivered();
         if changed {
             cx.notify();
         }

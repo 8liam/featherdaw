@@ -47,7 +47,12 @@ fn apple_units_render() {
             instance.processor.process(&mut b);
             energy += left.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>();
         }
-        let blob = instance.controller.save_blob().0.len();
+        let blob = instance
+            .controller
+            .save_blob()
+            .expect("state saves")
+            .0
+            .len();
         eprintln!(
             "{} {} params {} blob {blob} energy {energy:.3} latency {}",
             descriptor.format_id,

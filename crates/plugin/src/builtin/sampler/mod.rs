@@ -89,8 +89,8 @@ impl Controller for SampleController {
         &self.params
     }
 
-    fn save_blob(&mut self) -> StateBlob {
-        self.blob.clone()
+    fn save_blob(&mut self) -> Option<StateBlob> {
+        Some(self.blob.clone())
     }
 }
 

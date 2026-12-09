@@ -1,6 +1,6 @@
 //! The `Processor` trait and its block, event and setup types.
 
-use crate::config::CHANNELS;
+use crate::config::{CHANNELS, SECONDS_PER_MINUTE};
 use crate::param::ParamId;
 
 /// Fixed facts a processor is prepared for.
@@ -23,6 +23,24 @@ pub struct TransportInfo {
     pub position_beats: f64,
     /// Beats in a bar.
     pub beats_per_bar: u8,
+}
+
+impl TransportInfo {
+    /// The position in seconds from the start, at the current tempo. It
+    /// follows stops, seeks and loop wraps. With tempo automation the
+    /// current tempo is assumed for the whole song, so it is approximate.
+    pub fn position_seconds(&self) -> f64 {
+        if self.tempo > 0.0 {
+            self.position_beats * SECONDS_PER_MINUTE / self.tempo
+        } else {
+            0.0
+        }
+    }
+
+    /// `position_seconds` in frames at `sample_rate`.
+    pub fn position_samples(&self, sample_rate: u32) -> i64 {
+        (self.position_seconds() * f64::from(sample_rate)).round() as i64
+    }
 }
 
 /// A note start or end.

@@ -22,6 +22,7 @@ impl ProcessorHost {
             setup,
             live: HashMap::new(),
             free: (0..MAX_PROCESSORS as u32).collect(),
+            removing: Vec::new(),
             slots: ProcessorSlots::default(),
         }
     }
@@ -94,6 +95,7 @@ impl ProcessorHost {
 
     /// Recreates every instance on the next `sync`, keeping the slots. Call
     /// after the engine restarts or after an install command was dropped.
+    /// Removals not yet confirmed are sent again too.
     pub fn reinstall_all(&mut self) {
         for live in self.live.values_mut() {
             live.controller = None;
@@ -103,8 +105,16 @@ impl ProcessorHost {
         }
     }
 
+    /// Tells the host every command from the last `sync` reached the engine.
+    /// Slots of removed processors become free for reuse.
+    pub fn confirm_delivered(&mut self) {
+        self.free.extend(self.removing.drain(..));
+    }
+
     /// Commands that bring the engine in line with `project`, to send in order
     /// before the song compiled with `slots`. Instances are created here.
+    /// Removals come first, including any not confirmed since an earlier
+    /// `sync`; call `confirm_delivered` once all of them were sent.
     pub fn sync(&mut self, project: &Project) -> Vec<EngineCommand> {
         let mut commands = Vec::new();
         let wanted: HashSet<ProcessorKey> = project.processors().map(|(key, _)| key).collect();
@@ -118,10 +128,14 @@ impl ProcessorHost {
             if let Some(live) = self.live.remove(&key) {
                 self.slots.slots.remove(&key);
                 self.slots.params.remove(&key);
-                self.free.push_back(live.slot);
-                commands.push(EngineCommand::RemoveProcessor { slot: live.slot });
+                self.removing.push(live.slot);
             }
         }
+        commands.extend(
+            self.removing
+                .iter()
+                .map(|&slot| EngineCommand::RemoveProcessor { slot }),
+        );
         for (key, config) in project.processors() {
             self.sync_one(key, config, &mut commands);
         }
@@ -184,7 +198,8 @@ impl ProcessorHost {
     }
 
     /// Copies each instance's own data into the project, for saving. Built-ins
-    /// have none. No undo step is recorded, and the instances are kept.
+    /// have none. No undo step is recorded, and the instances are kept. An
+    /// instance that fails to save keeps the blob captured last.
     pub fn capture_blobs(&mut self, project: &mut Project) {
         let keys: Vec<ProcessorKey> = project.processors().map(|(key, _)| key).collect();
         for key in keys {
@@ -194,7 +209,10 @@ impl ProcessorHost {
             let Some(controller) = live.controller.as_mut() else {
                 continue;
             };
-            let blob = controller.save_blob();
+            let Some(blob) = controller.save_blob() else {
+                tracing::warn!(?key, "keeping the last saved state of a processor");
+                continue;
+            };
             if blob != live.config.state.blob
                 && let Some(config) = project.processor_mut(key)
             {
@@ -228,6 +246,7 @@ pub fn compile_offline_hosted(
 ) -> (RenderSong, Vec<EngineCommand>, ProcessorHost) {
     let mut host = ProcessorHost::new(registry, setup);
     let commands = host.sync(project);
+    host.confirm_delivered();
     (compile_song(project, pool, host.slots()), commands, host)
 }
 

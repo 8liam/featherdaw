@@ -4,6 +4,8 @@
 pub const CHANNELS: usize = 2;
 /// Events a host queues for one processor in one block. Later events are dropped.
 pub const MAX_EVENTS_PER_BLOCK: usize = 512;
+/// Seconds in a minute, for converting beats at a tempo to time.
+pub const SECONDS_PER_MINUTE: f64 = 60.0;
 /// Largest MIDI key.
 pub const MIDI_KEY_MAX: u8 = 127;
 /// Prefix of the ids of built-in processors.

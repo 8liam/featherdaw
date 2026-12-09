@@ -12,8 +12,9 @@ use vst3::Steinberg::Vst::{
 use super::host::{EventList, ParameterChanges, raw};
 use super::plugin::Plugin;
 use crate::config::{
-    CONTEXT_PLAYING, CONTEXT_VALID, EVENT_CAPACITY, MIDI_CHANNELS, MIDI_KEYS, NO_NOTE_ID, NOTE_OFF,
-    NOTE_ON, PARAM_QUEUES, PROCESS_REALTIME, QUEUE_POINTS, SAMPLE_32, TIME_SIGNATURE_DENOMINATOR,
+    CONTEXT_CONT_TIME, CONTEXT_PLAYING, CONTEXT_VALID, EVENT_CAPACITY, MIDI_CHANNELS, MIDI_KEYS,
+    NO_NOTE_ID, NOTE_OFF, NOTE_ON, PARAM_QUEUES, PROCESS_REALTIME, QUEUE_POINTS, SAMPLE_32,
+    TIME_SIGNATURE_DENOMINATOR,
 };
 use crate::params::to_normalized;
 
@@ -91,6 +92,12 @@ impl Buses {
     }
 }
 
+/// Parameter queues for a plugin with `params` parameters: one each, so a
+/// restore that sets every parameter in the first block loses none.
+fn queue_count(params: usize) -> usize {
+    params.max(PARAM_QUEUES)
+}
+
 /// Which keys are held, to release them on `AllNotesOff`.
 struct HeldNotes([[bool; MIDI_KEYS]; MIDI_CHANNELS]);
 
@@ -124,12 +131,13 @@ impl Vst3Processor {
         latency: u32,
         setup: ProcessSetup,
     ) -> Self {
-        pending.reserve(PARAM_QUEUES);
+        let queues = queue_count(steps.len());
+        pending.reserve(queues);
         Self {
             plugin,
             buses,
             events: events.then(|| EventList::new(EVENT_CAPACITY)),
-            changes: ParameterChanges::new(PARAM_QUEUES, QUEUE_POINTS),
+            changes: ParameterChanges::new(queues, QUEUE_POINTS),
             steps,
             edits,
             pending,
@@ -269,13 +277,15 @@ impl Processor for Vst3Processor {
         let transport = block.transport;
         let mut context = ProcessContext {
             state: CONTEXT_VALID
+                | CONTEXT_CONT_TIME
                 | if transport.playing {
                     CONTEXT_PLAYING
                 } else {
                     0
                 },
             sampleRate: f64::from(self.setup.sample_rate),
-            projectTimeSamples: self.sample_time,
+            projectTimeSamples: transport.position_samples(self.setup.sample_rate),
+            continousTimeSamples: self.sample_time,
             projectTimeMusic: transport.position_beats,
             barPositionMusic: if transport.beats_per_bar > 0 {
                 let bar = f64::from(transport.beats_per_bar);
@@ -336,5 +346,25 @@ impl Processor for Vst3Processor {
 
     fn realtime_safe(&self) -> bool {
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vst3::Steinberg::Vst::IParameterChangesTrait;
+
+    use super::*;
+
+    #[test]
+    fn every_parameter_of_a_large_plugin_fits_in_one_block() {
+        let params = PARAM_QUEUES * 3;
+        let changes = ParameterChanges::new(queue_count(params), QUEUE_POINTS);
+        for id in 0..params {
+            changes.add(u32::try_from(id).unwrap(), 0, 0.5);
+        }
+        // SAFETY: a plain query on a host object.
+        let count = unsafe { changes.getParameterCount() };
+        assert_eq!(usize::try_from(count).unwrap(), params);
+        assert_eq!(queue_count(1), PARAM_QUEUES);
     }
 }

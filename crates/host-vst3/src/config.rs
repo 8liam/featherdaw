@@ -23,7 +23,8 @@ pub(crate) const EDITOR_VIEW: &std::ffi::CStr = c"editor";
 pub(crate) const PLATFORM_NSVIEW: &std::ffi::CStr = c"NSView";
 /// Magic at the start of a saved state blob.
 pub(crate) const BLOB_MAGIC: &[u8; 4] = b"OSV3";
-/// Parameter queues available per block.
+/// Parameter queues available per block, at least; a plugin with more
+/// parameters gets one queue per parameter.
 pub(crate) const PARAM_QUEUES: usize = 128;
 /// Points each parameter queue holds per block.
 pub(crate) const QUEUE_POINTS: usize = 64;
@@ -51,6 +52,8 @@ pub(crate) const DIR_OUTPUT: i32 = 1;
 /// position and time signature valid.
 pub(crate) const CONTEXT_PLAYING: u32 = 1 << 1;
 pub(crate) const CONTEXT_VALID: u32 = (1 << 9) | (1 << 10) | (1 << 11) | (1 << 13);
+/// Process context flag `kContTimeValid`: the free-running sample counter is set.
+pub(crate) const CONTEXT_CONT_TIME: u32 = 1 << 17;
 /// Denominator of the time signature sent to plugins.
 pub(crate) const TIME_SIGNATURE_DENOMINATOR: i32 = 4;
 /// Process mode and sample size sent to `setupProcessing`.

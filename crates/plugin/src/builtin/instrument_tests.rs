@@ -236,7 +236,7 @@ fn sampler_restores_a_path_and_plays_a_bent_reverse_loop() {
     let mut instance = registry
         .instantiate(&config, &SETUP)
         .expect("custom sample");
-    assert_eq!(instance.controller.save_blob(), blob);
+    assert_eq!(instance.controller.save_blob(), Some(blob));
     for (name, value) in [
         ("Root Key (MIDI)", 60.0),
         ("Start Offset", 0.5),

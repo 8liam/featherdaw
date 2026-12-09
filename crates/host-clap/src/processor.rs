@@ -5,8 +5,9 @@ use std::sync::Arc;
 use clack_host::events::event_types::{
     MidiEvent, NoteOffEvent, NoteOnEvent, ParamValueEvent, TransportEvent, TransportFlags,
 };
+use clack_host::events::io::{OutputEventBuffer, OutputEvents, TryPushError};
 use clack_host::events::spaces::CoreEventSpace;
-use clack_host::events::{EventFlags, Match};
+use clack_host::events::{EventFlags, Match, UnknownEvent};
 use clack_host::prelude::*;
 use clack_host::utils::{BeatTime, SecondsTime};
 use studio_host_common::ParamSender;
@@ -20,7 +21,7 @@ use crate::config::{
     EVENT_CAPACITY, MIDI_ALL_NOTES_OFF, MIDI_CONTROL_CHANGE, MIDI_DATA_MAX, MIDI_NOTE_OFF,
     MIDI_NOTE_ON, NOTE_PORT, TIME_SIGNATURE_DENOMINATOR,
 };
-use crate::host::ClapHost;
+use crate::host::{AudioScope, ClapHost};
 use crate::shared::Teardown;
 
 /// How notes reach the plugin.
@@ -55,7 +56,8 @@ pub(crate) struct ClapProcessor {
     input_ports: AudioPorts,
     output_ports: AudioPorts,
     events_in: EventBuffer,
-    events_out: EventBuffer,
+    /// Most events `events_in` takes per block, so it never grows.
+    event_limit: usize,
     pending: Vec<(ParamId, f64)>,
     sender: ParamSender,
     steady_time: u64,
@@ -77,7 +79,9 @@ impl ClapProcessor {
                 .collect()
         };
         let channels = |ports: &[u32]| ports.iter().sum::<u32>() as usize;
-        let mut pending = Vec::with_capacity(EVENT_CAPACITY);
+        // Room for every saved value in the first block, plus a full block.
+        let event_limit = EVENT_CAPACITY + initial.len();
+        let mut pending = Vec::with_capacity(event_limit);
         pending.extend(initial);
         Self {
             audio: Some(PluginAudioProcessor::Stopped(audio)),
@@ -89,8 +93,8 @@ impl ClapProcessor {
                 channels(&layout.outputs),
                 layout.outputs.len(),
             ),
-            events_in: EventBuffer::with_capacity(EVENT_CAPACITY),
-            events_out: EventBuffer::with_capacity(EVENT_CAPACITY),
+            events_in: EventBuffer::with_capacity(event_limit),
+            event_limit,
             pending,
             sender,
             steady_time: 0,
@@ -98,15 +102,27 @@ impl ClapProcessor {
         }
     }
 
+    /// Adds an input event, dropping it when the block is full. Every event
+    /// the host sends is smaller than the size `with_capacity` reserves for,
+    /// so the buffer never allocates.
+    fn push_in<E: AsRef<UnknownEvent>>(&mut self, event: &E) {
+        if (self.events_in.len() as usize) < self.event_limit {
+            self.events_in.push(event);
+        }
+    }
+
     fn queue_events(&mut self, events: &[Event]) {
         self.events_in.clear();
-        for (id, value) in self.pending.drain(..) {
-            self.events_in.push(&param_event(0, id, value));
+        let pending = std::mem::take(&mut self.pending);
+        for &(id, value) in &pending {
+            self.push_in(&param_event(0, id, value));
         }
+        self.pending = pending;
+        self.pending.clear();
         for event in events {
             match event.kind {
                 EventKind::Param { id, value } => {
-                    self.events_in.push(&param_event(event.offset, id, value));
+                    self.push_in(&param_event(event.offset, id, value));
                 }
                 EventKind::NoteOn(note) => self.push_note(event.offset, note, true),
                 EventKind::NoteOff(note) => self.push_note(event.offset, note, false),
@@ -128,19 +144,16 @@ impl ClapProcessor {
                 );
                 let velocity = f64::from(note.velocity);
                 if on {
-                    self.events_in
-                        .push(&NoteOnEvent::new(offset, pckn, velocity));
+                    self.push_in(&NoteOnEvent::new(offset, pckn, velocity));
                 } else {
-                    self.events_in
-                        .push(&NoteOffEvent::new(offset, pckn, velocity));
+                    self.push_in(&NoteOffEvent::new(offset, pckn, velocity));
                 }
             }
             NoteDialect::Midi => {
                 let status = if on { MIDI_NOTE_ON } else { MIDI_NOTE_OFF };
                 let velocity = (note.velocity.clamp(0.0, 1.0) * MIDI_DATA_MAX).round() as u8;
                 let data = [status | (note.channel & 0x0F), note.key & 0x7F, velocity];
-                self.events_in
-                    .push(&MidiEvent::new(offset, NOTE_PORT, data));
+                self.push_in(&MidiEvent::new(offset, NOTE_PORT, data));
             }
         }
     }
@@ -150,46 +163,49 @@ impl ClapProcessor {
             NoteDialect::None => {}
             NoteDialect::Clap => {
                 let pckn = Pckn::new(NOTE_PORT, Match::All, Match::All, Match::All);
-                self.events_in.push(&NoteOffEvent::new(offset, pckn, 0.0));
+                self.push_in(&NoteOffEvent::new(offset, pckn, 0.0));
             }
             NoteDialect::Midi => {
                 let data = [MIDI_CONTROL_CHANGE, MIDI_ALL_NOTES_OFF, 0];
-                self.events_in
-                    .push(&MidiEvent::new(offset, NOTE_PORT, data));
+                self.push_in(&MidiEvent::new(offset, NOTE_PORT, data));
             }
         }
     }
+}
 
-    fn report_output_events(&mut self) {
-        for event in self.events_out.iter() {
-            let change = match event.as_core_event() {
-                Some(CoreEventSpace::ParamValue(event)) => event.param_id().map(|id| ParamChange {
-                    id: ParamId(id.get()),
-                    value: event.value(),
-                    kind: ParamChangeKind::Value,
-                }),
-                Some(CoreEventSpace::ParamGestureBegin(event)) => {
-                    event.param_id().map(|id| ParamChange {
-                        id: ParamId(id.get()),
-                        value: f64::NAN,
-                        kind: ParamChangeKind::Begin,
-                    })
-                }
-                Some(CoreEventSpace::ParamGestureEnd(event)) => {
-                    event.param_id().map(|id| ParamChange {
-                        id: ParamId(id.get()),
-                        value: f64::NAN,
-                        kind: ParamChangeKind::End,
-                    })
-                }
-                _ => None,
-            };
-            if let Some(change) = change {
-                self.sender.push(change);
-            }
+/// Output events from the plugin, turned into parameter changes for the UI
+/// thread as they arrive. Fixed capacity: when the queue is full, the plugin
+/// is told so and the event is dropped, never stored.
+struct ParamSink<'a>(&'a mut ParamSender);
+
+impl OutputEventBuffer for ParamSink<'_> {
+    fn try_push(&mut self, event: &UnknownEvent) -> Result<(), TryPushError> {
+        match param_change(event) {
+            Some(change) if !self.0.push(change) => Err(TryPushError::new()),
+            _ => Ok(()),
         }
-        self.events_out.clear();
     }
+}
+
+/// The parameter change an output event reports, if any.
+fn param_change(event: &UnknownEvent) -> Option<ParamChange> {
+    let (id, value, kind) = match event.as_core_event()? {
+        CoreEventSpace::ParamValue(event) => {
+            (event.param_id()?, event.value(), ParamChangeKind::Value)
+        }
+        CoreEventSpace::ParamGestureBegin(event) => {
+            (event.param_id()?, f64::NAN, ParamChangeKind::Begin)
+        }
+        CoreEventSpace::ParamGestureEnd(event) => {
+            (event.param_id()?, f64::NAN, ParamChangeKind::End)
+        }
+        _ => return None,
+    };
+    Some(ParamChange {
+        id: ParamId(id.get()),
+        value,
+        kind,
+    })
 }
 
 fn param_event(offset: u32, id: ParamId, value: f64) -> ParamValueEvent {
@@ -199,6 +215,7 @@ fn param_event(offset: u32, id: ParamId, value: f64) -> ParamValueEvent {
 fn transport_event(transport: &TransportInfo) -> TransportEvent {
     let mut flags = TransportFlags::HAS_TEMPO
         | TransportFlags::HAS_BEATS_TIMELINE
+        | TransportFlags::HAS_SECONDS_TIMELINE
         | TransportFlags::HAS_TIME_SIGNATURE;
     if transport.playing {
         flags |= TransportFlags::IS_PLAYING;
@@ -209,7 +226,7 @@ fn transport_event(transport: &TransportInfo) -> TransportEvent {
         header: EventHeader::new_core(0, EventFlags::empty()),
         flags,
         song_pos_beats: BeatTime::from_float(transport.position_beats),
-        song_pos_seconds: SecondsTime::from_int(0),
+        song_pos_seconds: SecondsTime::from_float(transport.position_seconds()),
         tempo: transport.tempo,
         tempo_inc: 0.0,
         loop_start_beats: BeatTime::from_int(0),
@@ -235,12 +252,14 @@ impl Processor for ClapProcessor {
     }
 
     fn reset(&mut self) {
+        let _audio = AudioScope::enter();
         if let Some(PluginAudioProcessor::Started(audio)) = self.audio.as_mut() {
             audio.reset();
         }
     }
 
     fn process(&mut self, block: &mut ProcessBlock<'_>) {
+        let _audio = AudioScope::enter();
         let frames = block.frames.min(self.layout.setup.max_block_frames);
         self.queue_events(block.events);
         let transport = transport_event(&block.transport);
@@ -290,11 +309,12 @@ impl Processor for ClapProcessor {
                     ),
                 }),
         );
+        let mut sink = ParamSink(&mut self.sender);
         let result = started.process(
             &inputs,
             &mut outputs,
             &self.events_in.as_input(),
-            &mut self.events_out.as_output(),
+            &mut OutputEvents::from_buffer(&mut sink),
             Some(self.steady_time),
             Some(&transport),
         );
@@ -309,7 +329,6 @@ impl Processor for ClapProcessor {
             }
             _ => silence(block, frames),
         }
-        self.report_output_events();
     }
 
     fn set_param(&mut self, id: ParamId, value: f64) {
@@ -338,5 +357,35 @@ impl Drop for ClapProcessor {
         if let Some(audio) = self.audio.take() {
             self.teardown.processor_dropped(audio);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use studio_host_common::config::PARAM_QUEUE_CAPACITY;
+    use studio_host_common::param_queue;
+
+    use super::*;
+
+    #[test]
+    fn output_events_past_the_queue_are_refused_not_stored() {
+        let (mut sender, mut receiver) = param_queue();
+        let mut sink = ParamSink(&mut sender);
+        let mut events = OutputEvents::from_buffer(&mut sink);
+        let note = NoteOnEvent::new(0, Pckn::match_all(), 1.0);
+        assert!(events.try_push(note).is_ok(), "other events are ignored");
+        for index in 0..PARAM_QUEUE_CAPACITY {
+            let event = param_event(0, ParamId(1), index as f64);
+            assert!(events.try_push(event).is_ok());
+        }
+        assert!(events.try_push(param_event(0, ParamId(1), -1.0)).is_err());
+        let mut out = Vec::new();
+        receiver.drain_into(&mut out);
+        assert_eq!(out.len(), PARAM_QUEUE_CAPACITY);
+        assert_eq!(out[0].kind, ParamChangeKind::Value);
+        assert_eq!(
+            out.last().map(|change| change.value),
+            Some((PARAM_QUEUE_CAPACITY - 1) as f64)
+        );
     }
 }

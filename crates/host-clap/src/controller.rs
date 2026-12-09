@@ -367,21 +367,21 @@ impl Controller for ClapController {
         .unwrap_or_else(fallback)
     }
 
-    fn save_blob(&mut self) -> StateBlob {
+    fn save_blob(&mut self) -> Option<StateBlob> {
         let Some(ext) = self.extensions.state else {
-            return StateBlob::default();
+            return Some(StateBlob::default());
         };
         self.with_handle(|instance| {
             let mut data = Vec::new();
             match ext.save(&instance.plugin_handle(), &mut data) {
-                Ok(()) => StateBlob(data),
+                Ok(()) => Some(StateBlob(data)),
                 Err(error) => {
                     tracing::warn!(%error, "a CLAP plugin did not save its state");
-                    StateBlob::default()
+                    None
                 }
             }
         })
-        .unwrap_or_default()
+        .flatten()
     }
 
     fn idle(&mut self) {
@@ -390,6 +390,13 @@ impl Controller for ClapController {
         self.with_handle(|instance| {
             if instance.access_shared_handler(Shared::take_callback) {
                 instance.call_on_main_thread_callback();
+            }
+            let dropped = instance.access_shared_handler(Shared::take_dropped_logs);
+            if dropped > 0 {
+                tracing::debug!(
+                    dropped,
+                    "CLAP plugin log messages from the audio thread dropped"
+                );
             }
             if instance.access_shared_handler(Shared::take_restart) {
                 tracing::info!("a CLAP plugin asked for a restart, which is not supported yet");

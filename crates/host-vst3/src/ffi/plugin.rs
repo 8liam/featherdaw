@@ -105,16 +105,22 @@ pub(crate) fn join_blob(component: &[u8], controller: &[u8]) -> Vec<u8> {
 }
 
 impl Plugin {
-    /// Saves component and controller state.
-    pub(crate) fn save(&self) -> Vec<u8> {
+    /// Saves component and controller state. `None` when the component
+    /// fails to write its state. A controller without state of its own
+    /// (`getState` not implemented) adds an empty chunk.
+    pub(crate) fn save(&self) -> Option<Vec<u8>> {
         let component = ComWrapper::new(MemoryStream::default());
         let controller = ComWrapper::new(MemoryStream::default());
         // SAFETY: the streams live through the calls.
         unsafe {
-            self.component.getState(raw::<_, IBStream>(&component));
-            self.controller.getState(raw::<_, IBStream>(&controller));
+            if self.component.getState(raw::<_, IBStream>(&component)) != kResultOk {
+                return None;
+            }
+            if self.controller.getState(raw::<_, IBStream>(&controller)) != kResultOk {
+                return Some(join_blob(&component.bytes(), &[]));
+            }
         }
-        join_blob(&component.bytes(), &controller.bytes())
+        Some(join_blob(&component.bytes(), &controller.bytes()))
     }
 
     /// Restores a blob from `save`, or syncs the controller with the
@@ -182,44 +188,76 @@ impl Plugin {
         }
     }
 
-    /// Activates every audio bus and the first event input, asking for
-    /// stereo, and returns the channel count of each audio bus.
-    fn set_up_buses(&self) -> (Vec<usize>, Vec<usize>, bool) {
-        // SAFETY: bus queries with writable structs on a live component.
+    /// Asks for stereo on every audio bus. A plugin may refuse and keep its
+    /// own arrangement; `activate_buses` reads the channel counts it ended up
+    /// with. Called before `setupProcessing`, while inactive.
+    fn set_bus_arrangements(&self) {
+        // SAFETY: the arrays live through the call and hold `count` entries.
         unsafe {
-            let count = |media, dir| self.component.getBusCount(media, dir).max(0);
-            let ins = count(MEDIA_AUDIO, DIR_INPUT);
-            let outs = count(MEDIA_AUDIO, DIR_OUTPUT);
+            let ins = self.bus_count(MEDIA_AUDIO, DIR_INPUT);
+            let outs = self.bus_count(MEDIA_AUDIO, DIR_OUTPUT);
             let mut in_arr: Vec<SpeakerArrangement> = (0..ins).map(|_| STEREO).collect();
             let mut out_arr: Vec<SpeakerArrangement> = (0..outs).map(|_| STEREO).collect();
             self.processor
                 .setBusArrangements(in_arr.as_mut_ptr(), ins, out_arr.as_mut_ptr(), outs);
-            let channels = |dir, n| -> Vec<usize> {
-                (0..n)
-                    .map(|index| {
-                        self.component.activateBus(MEDIA_AUDIO, dir, index, 1);
+        }
+    }
+
+    fn bus_count(&self, media: i32, dir: i32) -> i32 {
+        // SAFETY: a plain query on a live component.
+        unsafe { self.component.getBusCount(media, dir).max(0) }
+    }
+
+    /// Activates every audio bus and the first event input. Called after
+    /// `setupProcessing` and before `setActive`, as the VST3 workflow asks.
+    /// The main output must activate; another bus that fails is left
+    /// inactive and gets no channels.
+    fn activate_buses(&self) -> Result<ActiveBuses, String> {
+        let channels = |dir: i32| -> Result<Vec<usize>, String> {
+            (0..self.bus_count(MEDIA_AUDIO, dir))
+                .map(|index| {
+                    // SAFETY: bus calls with a writable struct on a live,
+                    // inactive component.
+                    unsafe {
+                        if self.component.activateBus(MEDIA_AUDIO, dir, index, 1) != kResultOk {
+                            if dir == DIR_OUTPUT && index == 0 {
+                                return Err("the plugin failed to activate its main output".into());
+                            }
+                            return Ok(0);
+                        }
                         let mut info: BusInfo = std::mem::zeroed();
-                        if self
+                        let found = self
                             .component
                             .getBusInfo(MEDIA_AUDIO, dir, index, &mut info)
-                            == kResultOk
-                        {
+                            == kResultOk;
+                        Ok(if found {
                             usize::try_from(info.channelCount).unwrap_or(0)
                         } else {
                             0
-                        }
-                    })
-                    .collect()
-            };
-            let inputs = channels(DIR_INPUT, ins);
-            let outputs = channels(DIR_OUTPUT, outs);
-            let events = count(MEDIA_EVENT, DIR_INPUT) > 0;
-            if events {
-                self.component.activateBus(MEDIA_EVENT, DIR_INPUT, 0, 1);
-            }
-            (inputs, outputs, events)
-        }
+                        })
+                    }
+                })
+                .collect()
+        };
+        let inputs = channels(DIR_INPUT)?;
+        let outputs = channels(DIR_OUTPUT)?;
+        let events = self.bus_count(MEDIA_EVENT, DIR_INPUT) > 0
+            // SAFETY: as above.
+            && unsafe { self.component.activateBus(MEDIA_EVENT, DIR_INPUT, 0, 1) } == kResultOk;
+        Ok(ActiveBuses {
+            inputs,
+            outputs,
+            events,
+        })
     }
+}
+
+/// Channel counts of the audio buses, in bus order, and whether notes can
+/// be sent.
+struct ActiveBuses {
+    inputs: Vec<usize>,
+    outputs: Vec<usize>,
+    events: bool,
 }
 
 /// Loads the module, creates and restores the plugin, activates it for
@@ -308,7 +346,7 @@ pub(crate) fn instantiate(
             .controller
             .setComponentHandler(raw::<_, IComponentHandler>(&plugin.handler));
     }
-    let (inputs, outputs, events) = plugin.set_up_buses();
+    plugin.set_bus_arrangements();
     plugin
         .restore(&state.blob.0)
         .map_err(|e| state_error(info, e))?;
@@ -353,36 +391,38 @@ pub(crate) fn instantiate(
                 .then(|| (value.id.0, params::to_normalized(steps, value.value)))
         })
         .collect();
-    let latency = {
-        // SAFETY: COM calls on live objects with a filled-in setup.
-        unsafe {
-            for &(id, normalized) in &initial {
-                plugin.controller.setParamNormalized(id, normalized);
-            }
-            let mut process_setup = vst3::Steinberg::Vst::ProcessSetup {
-                processMode: PROCESS_REALTIME,
-                symbolicSampleSize: SAMPLE_32,
-                maxSamplesPerBlock: i32::try_from(setup.max_block_frames).unwrap_or(i32::MAX),
-                sampleRate: f64::from(setup.sample_rate),
-            };
-            if plugin.processor.setupProcessing(&mut process_setup) != kResultOk {
-                return Err(create_error(
-                    info,
-                    "the plugin rejected the sample rate or block size",
-                ));
-            }
-            if plugin.component.setActive(1) != kResultOk {
-                return Err(create_error(info, "the plugin failed to activate"));
-            }
-            plugin.processor.getLatencySamples()
+    // SAFETY: COM calls on live objects with a filled-in setup.
+    unsafe {
+        for &(id, normalized) in &initial {
+            plugin.controller.setParamNormalized(id, normalized);
         }
+        let mut process_setup = vst3::Steinberg::Vst::ProcessSetup {
+            processMode: PROCESS_REALTIME,
+            symbolicSampleSize: SAMPLE_32,
+            maxSamplesPerBlock: i32::try_from(setup.max_block_frames).unwrap_or(i32::MAX),
+            sampleRate: f64::from(setup.sample_rate),
+        };
+        if plugin.processor.setupProcessing(&mut process_setup) != kResultOk {
+            return Err(create_error(
+                info,
+                "the plugin rejected the sample rate or block size",
+            ));
+        }
+    }
+    let active = plugin.activate_buses().map_err(|e| create_error(info, e))?;
+    // SAFETY: COM calls on live objects, after the buses are set up.
+    let latency = unsafe {
+        if plugin.component.setActive(1) != kResultOk {
+            return Err(create_error(info, "the plugin failed to activate"));
+        }
+        plugin.processor.getLatencySamples()
     };
 
-    let buses = Buses::new(&inputs, &outputs, setup.max_block_frames);
+    let buses = Buses::new(&active.inputs, &active.outputs, setup.max_block_frames);
     let processor = Vst3Processor::new(
         Arc::clone(&plugin),
         buses,
-        events,
+        active.events,
         step_table,
         edits_out,
         initial,

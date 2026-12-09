@@ -25,7 +25,7 @@ pub trait Processor: Send {
 pub trait Controller {
     fn params(&self) -> &[ParamDescriptor];
     fn format_value(&self, id: ParamId, value: f64) -> String { /* from the descriptor */ }
-    fn save_blob(&mut self) -> StateBlob { StateBlob::default() }
+    fn save_blob(&mut self) -> Option<StateBlob> { Some(StateBlob::default()) }
     // Hosted plugins override these; built-ins keep the defaults.
     fn idle(&mut self) {}                                  // main-thread work, timers, editor resizes
     fn drain_param_changes(&mut self, out: &mut Vec<ParamChange>) {}
@@ -156,5 +156,5 @@ While an editor is open, an idle timer runs every 16 ms (every 250 ms otherwise)
 - No MIDI CC, pitch bend or note expression is sent to plugins, and plugin output events other than parameter changes are dropped.
 - Plugins are tested on macOS only. The Windows and Linux builds compile but have not loaded a plugin.
 - A plugin that crashes after it was scanned, while it plays or in its editor, takes the app down with it.
-- If the command ring drops an install, the bridge reinstalls every processor on the next tick.
+- If the command ring drops an install, the bridge reinstalls every processor on the next tick. Removals are sent again until a whole batch is delivered, and only then is the slot reused.
 - Effect mix changes apply on release through a recompile. There is no live mix command.

@@ -110,6 +110,31 @@ fn reorders_keep_instances_and_removals_free_slots() {
 }
 
 #[test]
+fn an_undelivered_removal_is_sent_again_and_its_slot_stays_taken() {
+    let (mut project, _, delay) = project();
+    let mut host = host();
+    host.sync(&project);
+    host.confirm_delivered();
+    project.mixer.tracks[1].effects.clear();
+    assert_eq!(summary(&host.sync(&project)), ["remove 1"]);
+    // The queue was full: the bridge reinstalls without confirming.
+    host.reinstall_all();
+    assert_eq!(summary(&host.sync(&project)), ["remove 1", "install 0"]);
+    // A new processor must not take the slot the engine may still fill.
+    let slot = project.allocate_effect_slot_id();
+    project.mixer.tracks[2].effects.push(EffectSlot::new(
+        slot,
+        ProcessorConfig::new(ProcessorId::new(builtin::DELAY_ID)),
+    ));
+    let commands = summary(&host.sync(&project));
+    assert_eq!(commands[0], "remove 1");
+    assert_ne!(host.slots().get(ProcessorKey::Effect(slot)), Some(1));
+    assert_eq!(host.slots().get(delay), None);
+    host.confirm_delivered();
+    assert!(host.sync(&project).is_empty());
+}
+
+#[test]
 fn a_new_kind_or_blob_replaces_the_instance() {
     let (mut project, synth, _) = project();
     let mut host = host();
@@ -142,4 +167,93 @@ fn reinstall_recreates_everything_in_place() {
         ..SETUP
     });
     assert_eq!(summary(&host.sync(&project)), ["install 0", "install 1"]);
+}
+
+/// A hosted-plugin stand-in whose state saves once, then fails.
+mod flaky {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use studio_plugin::{
+        Controller, ParamDescriptor, PluginError, ProcessBlock, ProcessSetup, Processor,
+        ProcessorFactory, ProcessorId, ProcessorInfo, ProcessorInstance, ProcessorKind,
+        ProcessorState, StateBlob,
+    };
+
+    pub(super) const ID: &str = "test.flaky";
+    pub(super) const SAVED: &[u8] = b"good state";
+
+    pub(super) struct Factory {
+        info: ProcessorInfo,
+        saves: Arc<AtomicUsize>,
+    }
+
+    impl Factory {
+        pub(super) fn new() -> Self {
+            Self {
+                info: ProcessorInfo {
+                    id: ProcessorId::new(ID),
+                    name: "Flaky".into(),
+                    vendor: String::new(),
+                    kind: ProcessorKind::Effect,
+                },
+                saves: Arc::new(AtomicUsize::new(0)),
+            }
+        }
+    }
+
+    impl ProcessorFactory for Factory {
+        fn info(&self) -> &ProcessorInfo {
+            &self.info
+        }
+
+        fn create(&self, _: &ProcessorState) -> Result<ProcessorInstance, PluginError> {
+            Ok(ProcessorInstance {
+                processor: Box::new(Silent),
+                controller: Box::new(FlakyController(Arc::clone(&self.saves))),
+            })
+        }
+    }
+
+    struct Silent;
+
+    impl Processor for Silent {
+        fn prepare(&mut self, _: &ProcessSetup) {}
+        fn reset(&mut self) {}
+        fn process(&mut self, _: &mut ProcessBlock<'_>) {}
+        fn set_param(&mut self, _: studio_plugin::ParamId, _: f64) {}
+    }
+
+    struct FlakyController(Arc<AtomicUsize>);
+
+    impl Controller for FlakyController {
+        fn params(&self) -> &[ParamDescriptor] {
+            &[]
+        }
+
+        fn save_blob(&mut self) -> Option<StateBlob> {
+            (self.0.fetch_add(1, Ordering::Relaxed) == 0).then(|| StateBlob(SAVED.to_vec()))
+        }
+    }
+}
+
+#[test]
+fn a_failed_state_save_keeps_the_last_saved_blob() {
+    let mut registry = Registry::with_builtins();
+    assert!(registry.register(Arc::new(flaky::Factory::new())).is_ok());
+    let mut host = ProcessorHost::new(Arc::new(registry), SETUP);
+    let mut project = Project::new_default();
+    let slot = project.allocate_effect_slot_id();
+    project.mixer.tracks[1].effects.push(EffectSlot::new(
+        slot,
+        ProcessorConfig::new(ProcessorId::new(flaky::ID)),
+    ));
+    let key = ProcessorKey::Effect(slot);
+    assert_eq!(summary(&host.sync(&project)), ["install 0"]);
+    let blob = |project: &mut Project| project.processor_mut(key).map(|c| c.state.blob.clone());
+    host.capture_blobs(&mut project);
+    assert_eq!(blob(&mut project), Some(StateBlob(flaky::SAVED.to_vec())));
+    host.capture_blobs(&mut project);
+    assert_eq!(blob(&mut project), Some(StateBlob(flaky::SAVED.to_vec())));
+    assert!(host.sync(&project).is_empty());
 }

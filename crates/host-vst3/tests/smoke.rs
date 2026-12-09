@@ -75,10 +75,15 @@ fn scans_and_renders() {
             // Restore what was saved into a second instance.
             let saved = ProcessorState {
                 params: Vec::new(),
-                blob: instance.controller.save_blob(),
+                blob: instance.controller.save_blob().expect("state saves"),
             };
             factory.create_prepared(&saved, &SETUP).unwrap();
-            let blob = instance.controller.save_blob().0.len();
+            let blob = instance
+                .controller
+                .save_blob()
+                .expect("state saves")
+                .0
+                .len();
             eprintln!(
                 "{} ({:?}) params {params} blob {blob} editor {} peak {peak}",
                 descriptor.name,

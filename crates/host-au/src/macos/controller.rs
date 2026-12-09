@@ -39,8 +39,12 @@ impl Controller for AuController {
         &self.params
     }
 
-    fn save_blob(&mut self) -> StateBlob {
-        StateBlob(self.unit.class_info().unwrap_or_default())
+    fn save_blob(&mut self) -> Option<StateBlob> {
+        let blob = self.unit.class_info().map(StateBlob);
+        if blob.is_none() {
+            tracing::warn!("an Audio Unit did not save its state");
+        }
+        blob
     }
 
     fn idle(&mut self) {
