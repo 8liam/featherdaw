@@ -1,326 +1,178 @@
-use std::path::Path;
+//! Checks every built-in effect against the same rules.
 
-use assert_no_alloc::assert_no_alloc;
+use std::collections::HashSet;
 
-use super::{DRUMS_ID, FM_ID, KICK_ID, SAMPLER_ID, TRIOSC_ID};
-use crate::{
-    Event, EventKind, NoteEvent, ParamId, PluginError, ProcessBlock, ProcessSetup, Processor,
-    ProcessorConfig, ProcessorId, ProcessorInstance, ProcessorKind, Registry, StateBlob,
-};
+use super::factories;
+use super::test_support::*;
+use crate::config::BUILTIN_PREFIX;
+use crate::param::ParamKind;
+use crate::registry::{ProcessorFactory, ProcessorKind};
+use crate::state::ProcessorState;
 
-const RATE: u32 = 48_000;
-const BLOCK: usize = 256;
-const SETUP: ProcessSetup = ProcessSetup {
-    sample_rate: RATE,
-    max_block_frames: BLOCK,
-};
+const FRAMES: usize = 24_000;
+/// Nothing may pass this, even with every gain at its maximum (five EQ bands
+/// at +18 dB add up to about 90 dB, 40 000 times).
+const SANE_PEAK: f32 = 1.0e6;
 
-fn instrument(id: &str) -> ProcessorInstance {
-    let config = ProcessorConfig::new(ProcessorId::new(id));
-    Registry::with_builtins()
-        .instantiate(&config, &SETUP)
-        .expect(id)
+fn effects() -> Vec<std::sync::Arc<dyn ProcessorFactory>> {
+    factories()
+        .into_iter()
+        .filter(|factory| factory.info().kind == ProcessorKind::Effect)
+        .collect()
 }
 
-fn note(key: u8) -> NoteEvent {
-    NoteEvent {
-        key,
-        velocity: 1.0,
-        channel: 0,
-        note_id: None,
+fn signals() -> Vec<Vec<f32>> {
+    vec![
+        sweep(20.0, 20_000.0, 0.8, FRAMES),
+        noise(1.0, FRAMES, 99),
+        impulse(0, FRAMES),
+        vec![0.0; FRAMES],
+        sine(55.0, 1.0, FRAMES),
+    ]
+}
+
+fn run_all(rig: &mut Rig) {
+    for signal in signals() {
+        let [left, right] = rig.run(&signal, &signal);
+        assert_finite(&left);
+        assert_finite(&right);
+        let loudest = peak(&left).max(peak(&right));
+        assert!(loudest < SANE_PEAK, "peak {loudest}");
     }
 }
 
-fn param(instance: &ProcessorInstance, name: &str) -> ParamId {
-    instance
-        .controller
-        .params()
-        .iter()
-        .find(|param| param.name == name)
-        .expect(name)
-        .id
+#[test]
+fn ids_are_unique_and_namespaced() {
+    let mut seen = HashSet::new();
+    for factory in factories() {
+        let id = factory.info().id.as_str().to_string();
+        assert!(id.starts_with(BUILTIN_PREFIX), "{id}");
+        assert!(seen.insert(id.clone()), "{id} listed twice");
+    }
+    for id in [
+        "eq",
+        "reverb",
+        "compressor",
+        "limiter",
+        "filter",
+        "distortion",
+        "chorus",
+        "flanger",
+        "phaser",
+        "stereo",
+        "gate",
+        "delay",
+    ] {
+        assert!(
+            seen.contains(&format!("{BUILTIN_PREFIX}{id}")),
+            "{id} missing"
+        );
+    }
 }
 
-fn set(instance: &mut ProcessorInstance, name: &str, value: f64) {
-    let id = param(instance, name);
-    assert_no_alloc(|| instance.processor.set_param(id, value));
+#[test]
+fn descriptors_are_sound() {
+    for factory in effects() {
+        let instance = factory.create(&ProcessorState::default()).expect("creates");
+        let params = instance.controller.params();
+        let mut ids = HashSet::new();
+        for param in params {
+            let name = &param.name;
+            assert!(ids.insert(param.id), "{name}: duplicate id");
+            assert!(
+                param.min <= param.default && param.default <= param.max,
+                "{name}"
+            );
+            assert!(param.min < param.max, "{name}: empty range");
+            if let ParamKind::Choice { labels } = &param.kind {
+                assert_eq!(labels.len() as f64, param.max + 1.0, "{name}");
+            }
+            let text = param.format(param.default);
+            assert!(!text.is_empty(), "{name}");
+        }
+    }
 }
 
-fn render(processor: &mut dyn Processor, frames: usize, events: &[Event]) -> [Vec<f32>; 2] {
-    assert!(processor.realtime_safe());
-    let mut result = [vec![f32::NAN; frames], vec![f32::NAN; frames]];
-    let [left, right] = &mut result;
-    let silence = [0.0; BLOCK];
-    let mut local = Vec::with_capacity(events.len());
-    for start in (0..frames).step_by(BLOCK) {
-        let end = (start + BLOCK).min(frames);
-        local.clear();
-        local.extend(events.iter().filter_map(|event| {
-            let offset = event.offset as usize;
-            (start..end).contains(&offset).then(|| Event {
-                offset: (offset - start) as u32,
-                kind: event.kind,
-            })
-        }));
+#[test]
+fn defaults_stay_finite_on_every_test_signal() {
+    for factory in effects() {
+        run_all(&mut Rig::new(factory.as_ref()));
+    }
+}
+
+#[test]
+fn every_parameter_at_its_limits_stays_finite() {
+    for factory in effects() {
+        let params = factory
+            .create(&ProcessorState::default())
+            .expect("creates")
+            .controller
+            .params()
+            .to_vec();
+        for at_max in [false, true] {
+            let mut rig = Rig::new(factory.as_ref());
+            for param in &params {
+                rig.set(param.id.0, if at_max { param.max } else { param.min });
+            }
+            run_all(&mut rig);
+        }
+        // One parameter at a time against the defaults.
+        for param in &params {
+            for value in [param.min, param.max] {
+                let mut rig = Rig::new(factory.as_ref());
+                rig.set(param.id.0, value);
+                run_all(&mut rig);
+            }
+        }
+    }
+}
+
+#[test]
+fn out_of_range_values_are_clamped() {
+    for factory in effects() {
+        let params = factory
+            .create(&ProcessorState::default())
+            .expect("creates")
+            .controller
+            .params()
+            .to_vec();
+        let mut rig = Rig::new(factory.as_ref());
+        for param in &params {
+            rig.set(param.id.0, f64::MAX);
+            rig.set(param.id.0, f64::MIN);
+            rig.set(param.id.0, f64::NAN);
+            rig.set(param.id.0, param.default);
+        }
+        run_all(&mut rig);
+    }
+}
+
+#[test]
+fn reset_and_unknown_params_are_harmless() {
+    for factory in effects() {
+        let mut rig = Rig::new(factory.as_ref());
+        rig.set(9_999, 1.0);
+        rig.run(&noise(1.0, 2_000, 4), &noise(1.0, 2_000, 5));
+        rig.reset();
+        run_all(&mut rig);
+    }
+}
+
+#[test]
+fn an_unprepared_effect_passes_audio_through() {
+    use crate::processor::ProcessBlock;
+    for factory in effects() {
+        let mut instance = factory.create(&ProcessorState::default()).expect("creates");
+        let input = noise(0.5, 256, 1);
+        let (mut left, mut right) = (vec![0.0; 256], vec![0.0; 256]);
         let mut block = ProcessBlock {
-            frames: end - start,
-            inputs: [&silence[..end - start]; 2],
-            outputs: [&mut left[start..end], &mut right[start..end]],
-            events: &local,
+            frames: 256,
+            inputs: [&input, &input],
+            outputs: [&mut left, &mut right],
+            events: &[],
             transport: Default::default(),
         };
-        assert_no_alloc(|| processor.process(&mut block));
-    }
-    result
-}
-
-fn frames(seconds: f64) -> usize {
-    (seconds * f64::from(RATE)) as usize
-}
-
-fn on(key: u8, offset: u32) -> Event {
-    Event {
-        offset,
-        kind: EventKind::NoteOn(note(key)),
-    }
-}
-
-fn level(audio: &[Vec<f32>; 2]) -> (f64, f64) {
-    let (peak, squares) =
-        audio
-            .iter()
-            .flatten()
-            .fold((0.0_f64, 0.0), |(peak, squares), &sample| {
-                assert!(sample.is_finite(), "non-finite sample");
-                let sample = f64::from(sample);
-                (peak.max(sample.abs()), squares + sample * sample)
-            });
-    (peak, (squares / (2 * audio[0].len()) as f64).sqrt())
-}
-
-fn pitch(samples: &[f32]) -> f64 {
-    let crossings: Vec<_> = samples
-        .windows(2)
-        .enumerate()
-        .filter_map(|(index, pair)| {
-            let a = f64::from(pair[0]);
-            let b = f64::from(pair[1]);
-            (a < 0.0 && b >= 0.0).then(|| index as f64 - a / (b - a))
-        })
-        .collect();
-    assert!(crossings.len() >= 4, "too few upward crossings");
-    f64::from(RATE) * (crossings.len() - 1) as f64 / (crossings[crossings.len() - 1] - crossings[0])
-}
-
-fn assert_pitch(observed: f64, expected: f64) {
-    assert!(
-        (observed / expected - 1.0).abs() < 0.03,
-        "expected {expected:.2} Hz, got {observed:.2} Hz"
-    );
-}
-
-#[test]
-fn factories_render_tuned_musical_defaults_without_allocating() {
-    let registry = Registry::with_builtins();
-    for (id, key, expected) in [
-        (TRIOSC_ID, 69, 440.0),
-        (KICK_ID, 69, 440.0),
-        (DRUMS_ID, 36, 65.406),
-        (SAMPLER_ID, 69, 440.0),
-        (FM_ID, 69, 440.0),
-    ] {
-        assert!(
-            registry
-                .list_kind(ProcessorKind::Instrument)
-                .any(|info| info.id.as_str() == id)
-        );
-        let mut instance = instrument(id);
-        let audio = render(instance.processor.as_mut(), frames(0.32), &[on(key, 31)]);
-        assert!(
-            audio
-                .iter()
-                .all(|channel| channel[..31].iter().all(|&sample| sample == 0.0))
-        );
-        let (peak, rms) = level(&audio);
-        assert!(
-            (0.02..1.0).contains(&peak) && rms > 0.002,
-            "{id}: peak {peak}, RMS {rms}"
-        );
-        let measured = pitch(&audio[0][frames(0.12)..frames(0.25)]);
-        assert_pitch(measured, expected);
-        println!("{id}: peak {peak:.5}, RMS {rms:.5}, pitch {measured:.2} Hz");
-        assert_no_alloc(|| instance.processor.reset());
-        assert_eq!(
-            level(&render(instance.processor.as_mut(), BLOCK, &[])),
-            (0.0, 0.0)
-        );
-    }
-}
-
-#[test]
-fn tri_osc_waveforms_and_legato_glide_keep_pitch() {
-    let mut synth = instrument(TRIOSC_ID);
-    for (name, value) in [
-        ("Osc 2 Level", 0.0),
-        ("Osc 3 Level", 0.0),
-        ("Cutoff", 20_000.0),
-        ("Filter Envelope Amount", 0.0),
-        ("Voice Mode", 2.0),
-        ("Glide", 80.0),
-    ] {
-        set(&mut synth, name, value);
-    }
-    for wave in [0.0, 2.0] {
-        assert_no_alloc(|| synth.processor.reset());
-        set(&mut synth, "Osc 1 Wave", wave);
-        let event = |time, kind| Event {
-            offset: frames(time) as u32,
-            kind,
-        };
-        let output = render(
-            synth.processor.as_mut(),
-            frames(0.65),
-            &[
-                on(69, 0),
-                on(81, frames(0.15) as u32),
-                event(0.36, EventKind::NoteOff(note(81))),
-            ],
-        );
-        let left = &output[0];
-        assert_pitch(pitch(&left[frames(0.06)..frames(0.13)]), 440.0);
-        assert_pitch(pitch(&left[frames(0.25)..frames(0.34)]), 880.0);
-        assert_pitch(pitch(&left[frames(0.47)..frames(0.62)]), 440.0);
-        assert_eq!(output[0], output[1]);
-    }
-    set(&mut synth, "Osc 1 Pan", 0.45);
-    set(&mut synth, "Unison Voices", 7.0);
-    let output = render(synth.processor.as_mut(), frames(0.09), &[on(60, 0)]);
-    assert_ne!(output[0], output[1]);
-    assert!(level(&output).0 < 1.0);
-}
-
-#[test]
-fn all_drum_voices_render_distinct_hits() {
-    let mut kit = instrument(DRUMS_ID);
-    let mut previous = Vec::new();
-    for key in [36, 38, 39, 42, 46, 41, 45, 48, 37, 44] {
-        assert_no_alloc(|| kit.processor.reset());
-        let hit = render(kit.processor.as_mut(), frames(0.13), &[on(key, 0)]);
-        let (peak, rms) = level(&hit);
-        assert!(
-            (0.02..1.0).contains(&peak) && rms > 0.002,
-            "key {key}: peak {peak}, RMS {rms}"
-        );
-        assert!(
-            !previous.contains(&hit[0]),
-            "duplicate kit voice for key {key}"
-        );
-        let [left, _] = hit;
-        previous.push(left);
-    }
-}
-
-#[test]
-fn sampler_restores_a_path_and_plays_a_bent_reverse_loop() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../assets/packs/Instruments/Synth/Pluck - Glass [C4].wav");
-    let blob = StateBlob(
-        path.to_str()
-            .expect("UTF-8 fixture path")
-            .as_bytes()
-            .to_vec(),
-    );
-    let mut config = ProcessorConfig::new(ProcessorId::new(SAMPLER_ID));
-    config.state.blob = blob.clone();
-    let registry = Registry::with_builtins();
-    let mut instance = registry
-        .instantiate(&config, &SETUP)
-        .expect("custom sample");
-    assert_eq!(instance.controller.save_blob(), blob);
-    for (name, value) in [
-        ("Root Key (MIDI)", 60.0),
-        ("Start Offset", 0.5),
-        ("Loop", 1.0),
-        ("Reverse", 1.0),
-        ("Bend Range", 12.0),
-        ("Pitch Bend", 1.0),
-    ] {
-        set(&mut instance, name, value);
-    }
-    let audio = render(instance.processor.as_mut(), frames(0.4), &[on(60, 0)]);
-    assert_pitch(pitch(&audio[0][frames(0.03)..frames(0.1)]), 523.251);
-    // The 285 ms loop runs at double speed, so it has wrapped by this window.
-    assert!(
-        audio[0][frames(0.31)..]
-            .iter()
-            .any(|sample| sample.abs() > 0.005)
-    );
-
-    config.state.blob = StateBlob(vec![0xff]);
-    assert!(matches!(
-        registry.instantiate(&config, &SETUP),
-        Err(PluginError::InvalidState { .. })
-    ));
-    config.state.blob = StateBlob(b"no-such-sampler-fixture.wav".to_vec());
-    assert!(matches!(
-        registry.instantiate(&config, &SETUP),
-        Err(PluginError::CreateFailed { .. })
-    ));
-}
-
-#[test]
-fn polyphonic_instruments_release_matching_note_ids_at_event_offsets() {
-    for id in [TRIOSC_ID, FM_ID, SAMPLER_ID] {
-        let mut instance = instrument(id);
-        let attack = if id == SAMPLER_ID {
-            "Attack"
-        } else {
-            "Amp Attack"
-        };
-        let release = if id == SAMPLER_ID {
-            "Release"
-        } else {
-            "Amp Release"
-        };
-        set(&mut instance, attack, 1.0);
-        set(&mut instance, release, 2.0);
-
-        let a = NoteEvent {
-            note_id: Some(1),
-            ..note(60)
-        };
-        let b = NoteEvent {
-            note_id: Some(2),
-            ..note(60)
-        };
-        let events = [
-            Event {
-                offset: 0,
-                kind: EventKind::NoteOn(a),
-            },
-            Event {
-                offset: 111,
-                kind: EventKind::NoteOn(b),
-            },
-            Event {
-                offset: 1_009,
-                kind: EventKind::NoteOff(a),
-            },
-            Event {
-                offset: 2_001,
-                kind: EventKind::AllNotesOff,
-            },
-        ];
-        let output = render(instance.processor.as_mut(), 2_500, &events);
-        assert!(
-            output[0][1_200..2_000]
-                .iter()
-                .any(|sample| sample.abs() > 0.005),
-            "{id}"
-        );
-        assert!(
-            output[0][2_100..].iter().all(|sample| *sample == 0.0),
-            "{id}"
-        );
+        instance.processor.process(&mut block);
+        assert_eq!(left, input, "{}", factory.info().name);
     }
 }

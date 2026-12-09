@@ -1,29 +1,56 @@
 //! Built-in processors. Each lives in its own folder and is listed once in
 //! `factories`.
 
+mod chorus;
+mod compressor;
 mod delay;
+mod distortion;
 mod drums;
+mod dsp;
+mod effect;
+mod eq;
 mod factory;
+mod filter;
+mod flanger;
 mod fm;
+mod gate;
 mod instrument;
+#[cfg(test)]
+mod instrument_tests;
 mod kick;
+mod limiter;
+mod phaser;
+mod reverb;
 mod sampler;
 mod segments;
+mod stereo;
 mod synth;
-mod triosc;
-
+#[cfg(test)]
+mod test_support;
 #[cfg(test)]
 mod tests;
+mod triosc;
 
 use std::sync::Arc;
 
 use crate::registry::ProcessorFactory;
 
+pub use chorus::CHORUS_ID;
+pub use compressor::COMPRESSOR_ID;
 pub use delay::DELAY_ID;
+pub use distortion::DISTORTION_ID;
 pub use drums::DRUMS_ID;
+pub use eq::EQ_ID;
+pub use filter::FILTER_ID;
+pub use flanger::FLANGER_ID;
 pub use fm::FM_ID;
+pub use gate::GATE_ID;
 pub use kick::KICK_ID;
+pub use limiter::LIMITER_ID;
+pub use phaser::PHASER_ID;
+pub use reverb::REVERB_ID;
 pub use sampler::SAMPLER_ID;
+pub use stereo::STEREO_ID;
 pub use synth::SYNTH_ID;
 pub use triosc::TRIOSC_ID;
 
@@ -37,5 +64,16 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(sampler::factory()),
         Arc::new(fm::factory()),
         Arc::new(delay::factory()),
+        Arc::new(eq::factory()),
+        Arc::new(compressor::factory()),
+        Arc::new(limiter::factory()),
+        Arc::new(gate::factory()),
+        Arc::new(filter::factory()),
+        Arc::new(distortion::factory()),
+        Arc::new(chorus::factory()),
+        Arc::new(flanger::factory()),
+        Arc::new(phaser::factory()),
+        Arc::new(reverb::factory()),
+        Arc::new(stereo::factory()),
     ]
 }

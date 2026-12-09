@@ -1,0 +1,253 @@
+//! Shared plumbing for stereo effects: a small trait, the `Processor` wrapper
+//! that handles events and unprepared state, and parameter shorthands.
+
+use super::factory::BuiltinFactory;
+use super::segments::{self, Segmented};
+use crate::config::CHANNELS;
+use crate::param::{ParamCurve, ParamDescriptor, ParamId, ParamKind, ParamUnit};
+use crate::processor::{EventKind, ProcessBlock, ProcessSetup, Processor, TransportInfo};
+use crate::registry::{ProcessorInfo, ProcessorKind};
+use crate::state::ProcessorId;
+
+/// Maker shown for built-ins.
+pub(super) const VENDOR: &str = "openstudio";
+/// Rate assumed until `prepare` is called.
+pub(super) const DEFAULT_SAMPLE_RATE: f64 = 48_000.0;
+
+/// The DSP half of an effect. Everything is allocated in `prepare`.
+pub(super) trait Effect: Send {
+    /// Allocates for `sample_rate` and recomputes coefficients.
+    fn prepare(&mut self, sample_rate: f64, max_block_frames: usize);
+    /// Clears memory, keeps parameters.
+    fn reset(&mut self);
+    /// Sets one parameter by its id. Unknown ids are ignored.
+    fn set_param(&mut self, id: u32, value: f64);
+    /// Renders equally long slices.
+    fn render(
+        &mut self,
+        inputs: [&[f32]; CHANNELS],
+        outputs: [&mut [f32]; CHANNELS],
+        transport: &TransportInfo,
+    );
+    /// Frames of delay added to the signal.
+    fn latency(&self) -> u32 {
+        0
+    }
+}
+
+/// Wraps an `Effect` as a `Processor`.
+pub(super) struct EffectProcessor<E: Effect> {
+    effect: E,
+    prepared: bool,
+    transport: TransportInfo,
+}
+
+impl<E: Effect> EffectProcessor<E> {
+    pub(super) fn new(effect: E) -> Self {
+        Self {
+            effect,
+            prepared: false,
+            transport: TransportInfo::default(),
+        }
+    }
+}
+
+impl<E: Effect> Segmented for EffectProcessor<E> {
+    fn event(&mut self, kind: &EventKind) {
+        if let EventKind::Param { id, value } = *kind {
+            self.effect.set_param(id.0, value);
+        }
+    }
+
+    fn render(&mut self, inputs: [&[f32]; CHANNELS], outputs: [&mut [f32]; CHANNELS]) {
+        if !self.prepared {
+            for (input, output) in inputs.into_iter().zip(outputs) {
+                output.copy_from_slice(input);
+            }
+            return;
+        }
+        self.effect.render(inputs, outputs, &self.transport);
+    }
+}
+
+impl<E: Effect> Processor for EffectProcessor<E> {
+    fn prepare(&mut self, setup: &ProcessSetup) {
+        self.effect
+            .prepare(f64::from(setup.sample_rate.max(1)), setup.max_block_frames);
+        self.prepared = true;
+    }
+
+    fn reset(&mut self) {
+        self.effect.reset();
+    }
+
+    fn process(&mut self, block: &mut ProcessBlock<'_>) {
+        self.transport = block.transport;
+        segments::run(self, block);
+    }
+
+    fn set_param(&mut self, id: ParamId, value: f64) {
+        self.effect.set_param(id.0, value);
+    }
+
+    fn latency(&self) -> u32 {
+        self.effect.latency()
+    }
+}
+
+/// A factory entry for an effect.
+pub(super) fn effect_factory(
+    id: &'static str,
+    name: &'static str,
+    params: fn() -> Vec<ParamDescriptor>,
+    build: fn() -> Box<dyn Processor>,
+) -> BuiltinFactory {
+    BuiltinFactory {
+        info: ProcessorInfo {
+            id: ProcessorId::new(id),
+            name: name.to_string(),
+            vendor: VENDOR.to_string(),
+            kind: ProcessorKind::Effect,
+        },
+        params,
+        build,
+    }
+}
+
+/// A linear decibel parameter.
+pub(super) fn db_param(
+    id: u32,
+    name: &'static str,
+    range: (f64, f64),
+    default: f64,
+) -> ParamDescriptor {
+    ParamDescriptor::continuous(
+        id,
+        name,
+        range,
+        default,
+        ParamUnit::Decibels,
+        ParamCurve::Linear,
+    )
+}
+
+/// A logarithmic frequency parameter.
+pub(super) fn hz_param(
+    id: u32,
+    name: &'static str,
+    range: (f64, f64),
+    default: f64,
+) -> ParamDescriptor {
+    ParamDescriptor::continuous(
+        id,
+        name,
+        range,
+        default,
+        ParamUnit::Hertz,
+        ParamCurve::Logarithmic,
+    )
+}
+
+/// A millisecond parameter with a logarithmic knob.
+pub(super) fn ms_param(
+    id: u32,
+    name: &'static str,
+    range: (f64, f64),
+    default: f64,
+) -> ParamDescriptor {
+    ParamDescriptor::continuous(
+        id,
+        name,
+        range,
+        default,
+        ParamUnit::Milliseconds,
+        ParamCurve::Logarithmic,
+    )
+}
+
+/// A millisecond parameter that can reach zero, so with a linear knob.
+pub(super) fn ms_linear_param(
+    id: u32,
+    name: &'static str,
+    range: (f64, f64),
+    default: f64,
+) -> ParamDescriptor {
+    ParamDescriptor::continuous(
+        id,
+        name,
+        range,
+        default,
+        ParamUnit::Milliseconds,
+        ParamCurve::Linear,
+    )
+}
+
+/// A 0 to 1 amount shown as a percentage.
+pub(super) fn percent_param(
+    id: u32,
+    name: &'static str,
+    range: (f64, f64),
+    default: f64,
+) -> ParamDescriptor {
+    ParamDescriptor::continuous(
+        id,
+        name,
+        range,
+        default,
+        ParamUnit::Percent,
+        ParamCurve::Linear,
+    )
+}
+
+/// A plain number with a linear knob.
+pub(super) fn number_param(
+    id: u32,
+    name: &'static str,
+    range: (f64, f64),
+    default: f64,
+) -> ParamDescriptor {
+    ParamDescriptor::continuous(
+        id,
+        name,
+        range,
+        default,
+        ParamUnit::None,
+        ParamCurve::Linear,
+    )
+}
+
+/// A whole-number parameter.
+pub(super) fn stepped_param(
+    id: u32,
+    name: &'static str,
+    range: (f64, f64),
+    default: f64,
+) -> ParamDescriptor {
+    ParamDescriptor {
+        id: ParamId(id),
+        name: name.into(),
+        min: range.0,
+        max: range.1,
+        default,
+        kind: ParamKind::Stepped {
+            unit: ParamUnit::None,
+        },
+    }
+}
+
+/// An on/off switch.
+pub(super) fn toggle_param(id: u32, name: &'static str, default: bool) -> ParamDescriptor {
+    ParamDescriptor {
+        id: ParamId(id),
+        name: name.into(),
+        min: 0.0,
+        max: 1.0,
+        default: f64::from(u8::from(default)),
+        kind: ParamKind::Toggle,
+    }
+}
+
+/// `value` as a switch state.
+pub(super) fn is_on(value: f64) -> bool {
+    value >= 0.5
+}
