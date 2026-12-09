@@ -1,0 +1,77 @@
+//! Starts the recording clock at the first transport frame after count-in.
+
+use std::time::Instant;
+
+use studio_core::{PPQ, Tick};
+
+use super::Renderer;
+use crate::renderer::scheduler::playhead;
+
+pub(super) struct Recording {
+    pub(super) origin: Tick,
+    pub(super) unwrapped_start: u64,
+    pub(super) started_at: Option<Instant>,
+    beats_left: u8,
+    beat_frames: usize,
+    frames_left: usize,
+}
+
+impl Renderer {
+    pub(super) fn start_recording(&mut self, count_in: bool) {
+        if self.recording.is_some() {
+            return;
+        }
+        let count_in = count_in && !self.transport.playing;
+        self.transport.recording = true;
+        self.recording = Some(Recording {
+            origin: playhead(&self.transport, &self.song),
+            unwrapped_start: self.transport.tick().0 + self.transport.wrapped_ticks,
+            started_at: None,
+            beats_left: if count_in {
+                self.song.beats_per_bar.max(1)
+            } else {
+                0
+            },
+            beat_frames: (self.transport.frames_per_tick() * f64::from(PPQ)).round() as usize,
+            frames_left: 0,
+        });
+    }
+
+    pub(super) fn end_recording(&mut self) {
+        if self
+            .recording
+            .take()
+            .is_some_and(|take| take.started_at.is_none())
+        {
+            self.metronome.silence();
+        }
+        self.transport.recording = false;
+    }
+
+    /// Returns the number of frames to render before the next count-in beat.
+    pub(super) fn advance_count_in(&mut self, length: usize, time: Instant) -> usize {
+        let Some(recording) = self.recording.as_mut() else {
+            return length;
+        };
+        if recording.started_at.is_some() {
+            return length;
+        }
+        if recording.frames_left == 0 {
+            if recording.beats_left == 0 {
+                recording.started_at = Some(time);
+                if !self.transport.playing {
+                    self.transport.playing = true;
+                    self.reschedule();
+                }
+                return length;
+            }
+            self.metronome
+                .trigger_count_in(recording.beats_left == self.song.beats_per_bar);
+            recording.beats_left -= 1;
+            recording.frames_left = recording.beat_frames.max(1);
+        }
+        let frames = length.min(recording.frames_left);
+        recording.frames_left -= frames;
+        frames
+    }
+}

@@ -40,22 +40,32 @@ impl Workspace {
         AppState::global(cx).engine.read(cx).state().playing
     }
 
-    fn toggle_play(&mut self, cx: &mut Context<Self>) {
-        let command = if Self::playing(cx) {
-            EngineCommand::Stop
+    fn play_or_record(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if AppState::global(cx).workspace.read(cx).record_armed {
+            self.begin_take(window, cx);
         } else {
-            EngineCommand::Play
-        };
-        self.send(command, cx);
+            self.send(EngineCommand::Play, cx);
+        }
     }
 
-    fn play_pause(&mut self, cx: &mut Context<Self>) {
-        let command = if Self::playing(cx) {
-            EngineCommand::Pause
+    fn stop(&mut self, pause: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.finish_take(window, cx);
+        self.send(
+            if pause {
+                EngineCommand::Pause
+            } else {
+                EngineCommand::Stop
+            },
+            cx,
+        );
+    }
+
+    fn toggle_play(&mut self, pause: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.take.is_some() || Self::playing(cx) {
+            self.stop(pause, window, cx);
         } else {
-            EngineCommand::Play
-        };
-        self.send(command, cx);
+            self.play_or_record(window, cx);
+        }
     }
 
     /// Starts the transport as the command line asked.
@@ -73,7 +83,8 @@ impl Workspace {
         }
     }
 
-    fn toggle_song_mode(&mut self, cx: &mut Context<Self>) {
+    fn toggle_song_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.finish_take(window, cx);
         update_workspace(cx, |state, cx| {
             let mode = match state.play_mode {
                 PlayMode::Pattern => PlayMode::Song,
@@ -90,7 +101,7 @@ impl Workspace {
     }
 
     fn panic(&mut self, cx: &mut Context<Self>) {
-        self.held.clear();
+        self.release_all_live(cx);
         self.send(EngineCommand::Panic, cx);
     }
 
@@ -153,9 +164,16 @@ impl Workspace {
 
     fn listen_transport(&self, element: Div, cx: &mut Context<Self>) -> Div {
         on_actions!(element, cx;
-            TogglePlay => |this, _window, cx| this.toggle_play(cx),
-            PlayPause => |this, _window, cx| this.play_pause(cx),
-            ToggleSongMode => |this, _window, cx| this.toggle_song_mode(cx),
+            TogglePlay => |this, window, cx| this.toggle_play(false, window, cx),
+            PlayPause => |this, window, cx| this.toggle_play(true, window, cx),
+            StopPlayback => |this, window, cx| this.stop(false, window, cx),
+            ToggleRecord => |this, window, cx| this.toggle_record(window, cx),
+            ToggleCountIn => |_this, _window, cx| update_workspace(cx, |state, cx| {
+                state.count_in = !state.count_in;
+                cx.notify();
+            }),
+            AudioMidiSettings => |this, window, cx| this.audio_midi_settings(window, cx),
+            ToggleSongMode => |this, window, cx| this.toggle_song_mode(window, cx),
             ToggleMetronome => |this, _window, cx| this.toggle_metronome(cx),
             Panic => |this, _window, cx| this.panic(cx),
             ToggleTypingPiano => |this, _window, cx| this.toggle_typing_piano(cx),

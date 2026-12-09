@@ -74,6 +74,8 @@ mod tests {
         let mut settings = read_from(&path).unwrap();
         assert_eq!(settings, AppSettings::default());
         settings.audio.device_name = Some("Speakers".into());
+        settings.audio.input_device_name = Some("Microphone".into());
+        settings.audio.midi_inputs = Some(vec!["midi-port-1".into()]);
         settings.audio.buffer_frames = 128;
         settings.audio.sample_rate = 44_100;
         settings.browser_width = 320.0;
@@ -88,10 +90,16 @@ mod tests {
     fn old_settings_without_visibility_use_defaults() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(SETTINGS_FILE);
-        fs::write(&path, br#"{"browser_width": 310}"#).unwrap();
+        fs::write(
+            &path,
+            br#"{"browser_width":310,"audio":{"device_name":"Speakers","sample_rate":48000,"buffer_frames":256}}"#,
+        ).unwrap();
         let settings = read_from(&path).unwrap();
         assert_eq!(settings.browser_width, 310.0);
         assert_eq!(settings.panels, AppSettings::default().panels);
+        assert_eq!(settings.audio.device_name.as_deref(), Some("Speakers"));
+        assert_eq!(settings.audio.input_device_name, None);
+        assert_eq!(settings.audio.midi_inputs, None);
     }
 
     #[test]

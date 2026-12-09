@@ -10,6 +10,8 @@
     <string>openstudio</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>openstudio uses audio inputs to record playlist clips.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>

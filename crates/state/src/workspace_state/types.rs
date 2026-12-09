@@ -15,6 +15,10 @@ pub struct WorkspaceState {
     pub(crate) project: Entity<ProjectStore>,
     /// Whether the transport plays a click.
     pub metronome: bool,
+    /// Whether playback starts a recording.
+    pub record_armed: bool,
+    /// Whether recording from a stop starts with a count-in.
+    pub count_in: bool,
     /// Pattern shown by the rack and piano roll.
     pub current_pattern: PatternId,
     /// Selected channels.

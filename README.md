@@ -56,6 +56,14 @@ A small pattern-based DAW laid out like FL Studio, with a browser, channel rack,
 - Tempo from 10 to 522 BPM, with three decimals.
 - Metronome, song position, snap settings and a CPU meter in the toolbar.
 
+### Record notes and audio
+
+- Play the selected channel from a MIDI controller. Note velocity and the sustain pedal are supported.
+- Arm recording in the toolbar and press Play. MIDI and typing-keyboard notes go into the current pattern. Song mode places that pattern in the playlist at the recording start.
+- Turn on Count in for a bar of metronome clicks before recording. Enable note quantization in audio and MIDI settings to snap note starts to the toolbar grid.
+- Enable audio input recording in audio and MIDI settings to add a WAV take to the playlist. Takes go in a recordings folder next to the project, or in the config directory for an unsaved project.
+- Open Options > Audio and MIDI settings to choose the output, input, preferred sample rate, buffer size, and MIDI ports.
+
 ### Save and export
 
 - Projects are `.osp` files. Save, save as, save a numbered new version, and reopen recent ones.
@@ -77,9 +85,8 @@ The builds are not signed, so your system will warn you the first time:
 ## Not in this alpha
 
 - No plugins (VST, AU, CLAP), built-in synths or mixer effects. Every channel plays a sample.
-- No audio or MIDI recording, and no MIDI controller input.
+- MIDI pitch bend is not supported.
 - No automation, time stretching or tempo changes within a song. There is no time signature control, and new projects are 4/4.
-- No audio device picker. openstudio uses your default output, and "Restart audio" retries the same device.
 - No autosave.
 - Export shows no progress bar and cannot be cancelled.
 - Moving or resizing a panel counts as an undo step, so Cmd+Z may move a window before it undoes your last note.
@@ -96,6 +103,9 @@ Keys are written for macOS. On Windows and Linux, use Ctrl for Cmd and Alt for O
 | Cmd+Space | Play or pause (on a Mac, Spotlight takes this unless you change its shortcut) |
 | L | Pattern or song mode |
 | Cmd+M | Metronome |
+| R | Arm recording (when typing keyboard to piano is off) |
+| Cmd+P | Toggle recording count-in |
+| F10 | Audio and MIDI settings |
 | Cmd+H (Ctrl+Shift+H on Windows and Linux) | Stop all sound |
 | Cmd+T | Typing keyboard to piano (editor tools then need Shift) |
 | Cmd+Z | Undo or redo the last edit |

@@ -1,14 +1,16 @@
 //! Transport controls, playhead readout and CPU meter.
 
-use gpui::component::{Disableable as _, Sizable as _, button::Button};
+use gpui::component::{Sizable as _, button::Button};
 use gpui::{
     App, Context, IntoElement, ParentElement as _, Render, Styled as _, Window, assets::IconName,
     div, px,
 };
-use studio_core::{EngineCommand, PPQ, PlayMode, STEPS_PER_BEAT, ticks_per_bar, ticks_per_step};
+use studio_core::{PPQ, PlayMode, STEPS_PER_BEAT, ticks_per_bar, ticks_per_step};
 use studio_state::{
     AppState, ChangeScope, EngineEvent, ProjectEvent,
-    actions::{ToggleMetronome, TogglePlay, ToggleSongMode},
+    actions::{
+        StopPlayback, ToggleCountIn, ToggleMetronome, TogglePlay, ToggleRecord, ToggleSongMode,
+    },
 };
 use studio_ui::{Lcd, theme};
 use studio_utils::time_format::format_bars_steps_ticks;
@@ -16,7 +18,7 @@ use studio_utils::time_format::format_bars_steps_ticks;
 use super::config::{CPU_REFRESH, CPU_WIDTH, POSITION_CHARS};
 use super::types::{Cpu, Position};
 
-pub(crate) fn transport(mode: PlayMode, playing: bool) -> impl IntoElement {
+pub(crate) fn transport(mode: PlayMode, playing: bool, armed: bool) -> impl IntoElement {
     let (mode, song) = match mode {
         PlayMode::Pattern => ("PAT", false),
         PlayMode::Song => ("SONG", true),
@@ -52,17 +54,15 @@ pub(crate) fn transport(mode: PlayMode, playing: bool) -> impl IntoElement {
                 .small()
                 .icon(IconName::Square)
                 .tooltip("Stop")
-                .on_click(|_, _, cx| {
-                    let engine = AppState::global(cx).engine.clone();
-                    engine.update(cx, |engine, _| engine.send(EngineCommand::Stop));
-                }),
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(StopPlayback), cx)),
         )
         .child(
             Button::new("record")
                 .small()
                 .icon(gpui::component::IconName::Mic)
-                .tooltip("Record")
-                .disabled(true),
+                .tooltip("Arm recording")
+                .toggled(armed)
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleRecord), cx)),
         )
 }
 
@@ -73,6 +73,15 @@ pub(crate) fn metronome(enabled: bool) -> impl IntoElement {
         .toggled(enabled)
         .tooltip("Metronome")
         .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleMetronome), cx))
+}
+
+pub(crate) fn count_in(enabled: bool) -> impl IntoElement {
+    Button::new("count-in")
+        .small()
+        .label("Count in")
+        .toggled(enabled)
+        .tooltip("One-bar recording count-in")
+        .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleCountIn), cx))
 }
 
 impl Position {

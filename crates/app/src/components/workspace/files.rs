@@ -47,6 +47,7 @@ fn suggested_name(path: Option<&Path>, project: &str, extension: &str) -> String
 impl Workspace {
     /// Runs `next` now, or after asking what to do with unsaved changes.
     pub(super) fn request(&mut self, next: Pending, window: &mut Window, cx: &mut Context<Self>) {
+        self.finish_take(window, cx);
         if !AppState::global(cx).project.read(cx).is_dirty() {
             next.run(self, window, cx);
             return;
@@ -77,6 +78,7 @@ impl Workspace {
         window.on_window_should_close(cx, move |window, cx| {
             workspace
                 .update(cx, |this, cx| {
+                    this.finish_take(window, cx);
                     if AppState::global(cx).project.read(cx).is_dirty() {
                         this.request(Pending::Quit, window, cx);
                         false

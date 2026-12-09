@@ -170,7 +170,7 @@ impl Scheduler {
         match transport.mode {
             PlayMode::Pattern => self.dispatch_pattern(transport, stage),
             PlayMode::Song => {
-                if transport.due(stage.song.song_length.0) {
+                if !transport.recording && transport.due(stage.song.song_length.0) {
                     return false;
                 }
                 self.dispatch_song(transport, stage);
@@ -290,7 +290,9 @@ impl Scheduler {
                 }
             }
             PlayMode::Song => {
-                consider(song.song_length.0);
+                if !transport.recording {
+                    consider(song.song_length.0);
+                }
                 if let Some(clip) = song.clips.get(self.clip) {
                     consider(clip.start.0);
                 }

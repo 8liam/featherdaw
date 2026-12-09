@@ -23,6 +23,8 @@ studio-panels = { path = "crates/panels" }
 studio-plugin = { path = "crates/plugin" }
 
 gpui = { package = "gpui-kit", version = "=0.13.0", default-features = false, features = ["gpui-pre", "component", "assets", "x11"] }
+async-channel = "=2.5.0"
+midir = "=0.11.0"
 anyhow = "=1.0.105"
 assert_no_alloc = { version = "=1.1.2", default-features = false }
 blake3 = "=1.8.9"

@@ -49,6 +49,7 @@ pub(super) fn main_menu() -> impl IntoElement {
                     .menu("Typing keyboard to piano", Box::new(ToggleTypingPiano))
                     .menu("Toggle snap", Box::new(ToggleSnap))
                     .separator()
+                    .menu("Audio and MIDI settings", Box::new(AudioMidiSettings))
                     .menu("Restart audio", Box::new(RestartAudio))
             })
             .submenu("Help", window, cx, |menu, _, _| {

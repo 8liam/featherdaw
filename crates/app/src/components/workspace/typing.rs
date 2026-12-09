@@ -2,10 +2,10 @@
 
 use gpui::component::WindowExt as _;
 use gpui::{App, Context, KeyUpEvent, Keystroke, Window};
-use studio_core::EngineCommand;
 use studio_state::AppState;
 
 use super::config::INPUT_CONTEXT;
+use super::live_input::Source;
 use super::types::Workspace;
 use crate::keymap::{PIANO_BASE_KEY, PIANO_KEYS, PIANO_VELOCITY};
 
@@ -43,50 +43,24 @@ impl Workspace {
                 return;
             }
             cx.stop_propagation();
-            let name = event.keystroke.key.clone();
-            let _ = workspace.update(cx, |this, cx| this.press_note(name, key, cx));
+            let _ = workspace.update(cx, |this, cx| {
+                this.live_down(Source::Typing(key), PIANO_VELOCITY, cx)
+            });
         });
         self._subscriptions.push(subscription);
     }
 
-    fn press_note(&mut self, name: String, key: u8, cx: &mut Context<Self>) {
-        // Key repeat sends more presses of a held key.
-        if self.held.contains_key(&name) {
-            return;
-        }
-        let app = AppState::global(cx);
-        let Some(channel) = app
-            .workspace
-            .read(cx)
-            .selected_channels
-            .first()
-            .and_then(|id| app.project.read(cx).project().channel_index(*id))
-        else {
-            return;
-        };
-        let channel = channel as u32;
-        self.held.insert(name, (channel, key));
-        self.send(
-            EngineCommand::NoteOn {
-                channel,
-                key,
-                velocity: PIANO_VELOCITY,
-            },
-            cx,
-        );
-    }
-
     pub(super) fn key_up(&mut self, event: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some((channel, key)) = self.held.remove(&event.keystroke.key) {
-            self.send(EngineCommand::NoteOff { channel, key }, cx);
+        if let Some((_, offset)) = PIANO_KEYS
+            .iter()
+            .find(|(key, _)| *key == event.keystroke.key)
+        {
+            self.live_up(Source::Typing(PIANO_BASE_KEY + offset), cx);
         }
     }
 
     /// Ends every typed note.
     pub(super) fn release_notes(&mut self, cx: &mut Context<Self>) {
-        let held: Vec<_> = self.held.drain().map(|(_, note)| note).collect();
-        for (channel, key) in held {
-            self.send(EngineCommand::NoteOff { channel, key }, cx);
-        }
+        self.release_live(|source| matches!(source, Source::Typing(_)), cx);
     }
 }

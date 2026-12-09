@@ -1,0 +1,325 @@
+//! Audio capture. The device callback only timestamps and queues samples.
+
+use std::collections::VecDeque;
+use std::fs::{self, File};
+use std::io::BufWriter;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context as _, Result, bail};
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use studio_project::AudioSettings;
+
+const PACKET_FRAMES: usize = 256;
+const QUEUE_PACKETS: usize = 512;
+const PREROLL: Duration = Duration::from_secs(1);
+
+pub(crate) struct AudioTake {
+    pub(crate) path: PathBuf,
+    pub(crate) sample_rate: u32,
+    pub(crate) frames: usize,
+}
+
+pub(crate) struct InputCapture {
+    stream: Option<cpal::Stream>,
+    origin: Arc<OnceLock<Instant>>,
+    writer: Option<JoinHandle<Result<Option<AudioTake>>>>,
+}
+
+struct Packet {
+    time: Instant,
+    samples: [f32; PACKET_FRAMES * 2],
+    len: usize,
+}
+
+pub(crate) fn input_devices() -> Result<Vec<String>> {
+    Ok(cpal::default_host()
+        .input_devices()?
+        .filter_map(|device| name(&device))
+        .collect())
+}
+
+fn name(device: &cpal::Device) -> Option<String> {
+    Some(device.description().ok()?.name().to_owned())
+}
+
+impl InputCapture {
+    pub(crate) fn start(settings: &AudioSettings, project: Option<&Path>) -> Result<Self> {
+        let host = cpal::default_host();
+        let device = match settings.input_device_name.as_deref() {
+            Some(wanted) => host
+                .input_devices()?
+                .find(|device| name(device).as_deref() == Some(wanted)),
+            None => host.default_input_device(),
+        }
+        .context("Audio input device is unavailable")?;
+        let default = device.default_input_config()?;
+        let supported = if default.sample_rate() == settings.sample_rate {
+            default
+        } else {
+            device
+                .supported_input_configs()?
+                .filter(|config| {
+                    config.channels() == default.channels()
+                        && config.sample_format() == default.sample_format()
+                })
+                .find_map(|config| config.try_with_sample_rate(settings.sample_rate))
+                .unwrap_or(default)
+        };
+        let mut config = supported.config();
+        if let cpal::SupportedBufferSize::Range { min, max } = supported.buffer_size()
+            && (*min..=*max).contains(&settings.buffer_frames)
+        {
+            config.buffer_size = cpal::BufferSize::Fixed(settings.buffer_frames);
+        }
+        let (producer, consumer) = rtrb::RingBuffer::new(QUEUE_PACKETS);
+        let failed = Arc::new(AtomicBool::new(false));
+        let attempted = match supported.sample_format() {
+            cpal::SampleFormat::F32 => stream::<f32>(&device, config, producer, failed.clone()),
+            cpal::SampleFormat::F64 => stream::<f64>(&device, config, producer, failed.clone()),
+            cpal::SampleFormat::I16 => stream::<i16>(&device, config, producer, failed.clone()),
+            cpal::SampleFormat::I24 => {
+                stream::<cpal::I24>(&device, config, producer, failed.clone())
+            }
+            cpal::SampleFormat::I32 => stream::<i32>(&device, config, producer, failed.clone()),
+            cpal::SampleFormat::U16 => stream::<u16>(&device, config, producer, failed.clone()),
+            format => bail!("Unsupported audio input format {format:?}"),
+        }?;
+        let dir = match project
+            .and_then(Path::parent)
+            .filter(|path| !path.as_os_str().is_empty())
+        {
+            Some(path) => path.to_path_buf(),
+            None => studio_utils::paths::config_dir()?,
+        }
+        .join("recordings");
+        fs::create_dir_all(&dir)?;
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let path = dir.join(format!("Take {stamp}.wav"));
+        let spec = hound::WavSpec {
+            channels: config.channels.min(2),
+            sample_rate: config.sample_rate,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        attempted.play()?;
+        let origin = Arc::new(OnceLock::new());
+        let start = origin.clone();
+        let writer = thread::Builder::new()
+            .name("openstudio WAV capture".into())
+            .spawn(move || write_take(path, spec, consumer, &start, &failed))?;
+        Ok(Self {
+            stream: Some(attempted),
+            origin,
+            writer: Some(writer),
+        })
+    }
+
+    pub(crate) fn mark_start(&self, time: Instant) {
+        let _ = self.origin.set(time);
+    }
+
+    pub(crate) fn finish(mut self) -> Result<Option<AudioTake>> {
+        self.stream.take();
+        self.writer.take().map_or(Ok(None), |writer| {
+            writer
+                .join()
+                .map_err(|_| anyhow::anyhow!("Audio recording writer stopped"))?
+        })
+    }
+}
+
+impl Drop for InputCapture {
+    fn drop(&mut self) {
+        self.stream.take();
+    }
+}
+
+fn stream<T>(
+    device: &cpal::Device,
+    config: cpal::StreamConfig,
+    mut producer: rtrb::Producer<Packet>,
+    failed: Arc<AtomicBool>,
+) -> Result<cpal::Stream>
+where
+    T: cpal::SizedSample,
+    f32: cpal::FromSample<T>,
+{
+    let channels = usize::from(config.channels);
+    let saved = channels.min(2);
+    let rate = f64::from(config.sample_rate);
+    let callback_failed = failed.clone();
+    Ok(device.build_input_stream(
+        config,
+        move |samples: &[T], info: &cpal::InputCallbackInfo| {
+            let times = info.timestamp();
+            let now = Instant::now();
+            let first = now
+                .checked_sub(times.callback.duration_since(times.capture))
+                .unwrap_or(now);
+            for (index, chunk) in samples.chunks(PACKET_FRAMES * channels).enumerate() {
+                let mut packet = Packet {
+                    time: first + Duration::from_secs_f64((index * PACKET_FRAMES) as f64 / rate),
+                    samples: [0.0; PACKET_FRAMES * 2],
+                    len: chunk.len() / channels * saved,
+                };
+                for (source, dest) in chunk
+                    .chunks_exact(channels)
+                    .zip(packet.samples.chunks_mut(saved))
+                {
+                    for (&sample, output) in source.iter().zip(dest) {
+                        *output = sample.to_sample::<f32>();
+                    }
+                }
+                if producer.push(packet).is_err() {
+                    callback_failed.store(true, Ordering::Release);
+                    break;
+                }
+            }
+        },
+        move |_| failed.store(true, Ordering::Release),
+        None,
+    )?)
+}
+
+fn write_take(
+    path: PathBuf,
+    spec: hound::WavSpec,
+    mut consumer: rtrb::Consumer<Packet>,
+    origin: &OnceLock<Instant>,
+    failed: &AtomicBool,
+) -> Result<Option<AudioTake>> {
+    let mut pending = VecDeque::<Packet>::new();
+    let mut writer = None;
+    let mut frames = 0;
+    let result = (|| {
+        loop {
+            while let Ok(packet) = consumer.pop() {
+                pending.push_back(packet);
+                if let Some(start) = origin.get() {
+                    for packet in pending.drain(..) {
+                        write_packet(&path, spec, &mut writer, &mut frames, *start, packet)?;
+                    }
+                } else if let Some(last) = pending.back() {
+                    let cutoff = last.time.checked_sub(PREROLL);
+                    while pending
+                        .front()
+                        .is_some_and(|first| Some(first.time) < cutoff)
+                    {
+                        pending.pop_front();
+                    }
+                }
+            }
+            if consumer.is_abandoned() {
+                if consumer.is_empty() {
+                    if let Some(start) = origin.get() {
+                        for packet in pending.drain(..) {
+                            write_packet(&path, spec, &mut writer, &mut frames, *start, packet)?;
+                        }
+                    }
+                    break;
+                }
+                continue;
+            }
+            thread::park_timeout(Duration::from_millis(3));
+        }
+        if failed.load(Ordering::Acquire) {
+            bail!("Audio input stopped or lost samples");
+        }
+        if let Some(writer) = writer.take() {
+            writer.finalize()?;
+            return Ok(Some(AudioTake {
+                path: path.clone(),
+                sample_rate: spec.sample_rate,
+                frames,
+            }));
+        }
+        Ok(None)
+    })();
+    if result.is_err() {
+        drop(writer);
+        let _ = fs::remove_file(&path);
+    }
+    result
+}
+
+fn write_packet(
+    path: &Path,
+    spec: hound::WavSpec,
+    writer: &mut Option<hound::WavWriter<BufWriter<File>>>,
+    frames: &mut usize,
+    origin: Instant,
+    packet: Packet,
+) -> Result<()> {
+    let channels = usize::from(spec.channels);
+    let rate = f64::from(spec.sample_rate);
+    let trim = if let Some(early) = origin.checked_duration_since(packet.time) {
+        (early.as_secs_f64() * rate).round() as usize * channels
+    } else {
+        0
+    };
+    // Use one time alignment for the entire take. Callback arrival jitter
+    // cannot insert or remove samples between subsequent packets.
+    if writer.is_none() && trim >= packet.len {
+        return Ok(());
+    }
+    if writer.is_none() {
+        let file = File::options().write(true).create_new(true).open(path)?;
+        let mut wav = hound::WavWriter::new(BufWriter::new(file), spec)?;
+        let gap = (packet
+            .time
+            .saturating_duration_since(origin)
+            .min(PREROLL)
+            .as_secs_f64()
+            * rate)
+            .round() as usize;
+        for _ in 0..gap * channels {
+            wav.write_sample(0.0_f32)?;
+        }
+        *frames += gap;
+        *writer = Some(wav);
+    }
+    if let Some(wav) = writer {
+        let samples = &packet.samples[if *frames == 0 { trim } else { 0 }..packet.len];
+        for &sample in samples {
+            wav.write_sample(sample)?;
+        }
+        *frames += samples.len() / channels;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+pub(crate) fn test_take(dir: &Path) -> AudioTake {
+    let path = dir.join("take.wav");
+    let (mut producer, consumer) = rtrb::RingBuffer::new(4);
+    let time = Instant::now();
+    let mut packet = Packet {
+        time,
+        samples: [0.0; PACKET_FRAMES * 2],
+        len: 4,
+    };
+    packet.samples[..4].copy_from_slice(&[0.1, 0.2, 0.3, 0.4]);
+    assert!(producer.push(packet).is_ok());
+    drop(producer);
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 1_000,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let origin = OnceLock::from(time + Duration::from_millis(2));
+    let take = write_take(path, spec, consumer, &origin, &AtomicBool::new(false))
+        .unwrap()
+        .unwrap();
+    assert_eq!(take.frames, 2);
+    let mut wav = hound::WavReader::open(&take.path).unwrap();
+    assert_eq!(
+        wav.samples::<f32>().collect::<Result<Vec<_>, _>>().unwrap(),
+        [0.3, 0.4]
+    );
+    take
+}

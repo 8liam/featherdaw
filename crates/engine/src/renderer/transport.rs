@@ -13,6 +13,8 @@ pub(crate) struct Transport {
     pub(crate) mode: PlayMode,
     /// Pattern index looped in pattern mode.
     pub(crate) pattern: u32,
+    pub(crate) recording: bool,
+    pub(crate) wrapped_ticks: u64,
     sample_rate: u32,
     tempo: Bpm,
     frames_per_tick: f64,
@@ -28,6 +30,8 @@ impl Transport {
             playing: false,
             mode: PlayMode::default(),
             pattern: 0,
+            recording: false,
+            wrapped_ticks: 0,
             sample_rate,
             tempo,
             frames_per_tick: frames_per_tick(sample_rate, tempo),
@@ -47,6 +51,7 @@ impl Transport {
     }
 
     pub(crate) fn seek(&mut self, tick: f64) {
+        self.wrapped_ticks = 0;
         self.anchor_tick = tick.max(0.0);
         self.frame = 0;
     }
@@ -54,6 +59,7 @@ impl Transport {
     /// Moves the playhead back by one loop without losing the fraction of a frame.
     pub(crate) fn wrap(&mut self, length: Tick) {
         self.anchor_tick -= length.0 as f64;
+        self.wrapped_ticks = self.wrapped_ticks.saturating_add(length.0);
     }
 
     /// Changes tempo at the current position. Returns new frames per old frame.

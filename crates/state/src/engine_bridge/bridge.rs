@@ -108,6 +108,18 @@ impl EngineBridge {
         }
     }
 
+    /// Enters recording after the current song and transport settings are queued.
+    pub fn start_recording(&mut self, count_in: bool, cx: &mut Context<Self>) -> bool {
+        self.engine.is_some()
+            && self.sync_song_and_transport(cx)
+            && self.try_send(EngineCommand::StartRecording { count_in })
+    }
+
+    /// The most recent callback state, without emitting UI events.
+    pub fn recording_position(&mut self) -> Option<studio_core::audio::RecordingPosition> {
+        self.engine.as_mut()?.latest_state().recording
+    }
+
     /// Rate samples must be decoded to.
     pub fn sample_rate(&self) -> u32 {
         self.sample_rate
@@ -302,7 +314,10 @@ impl EngineBridge {
         engine.collect_garbage();
         let next = engine.latest_state();
         let moved = next.playhead != self.state.playhead;
-        let transport = next.playing != self.state.playing || next.mode != self.state.mode;
+        let transport = next.playing != self.state.playing
+            || next.mode != self.state.mode
+            || next.recording.map(|take| take.started_at)
+                != self.state.recording.map(|take| take.started_at);
         let levels = next.meters != self.state.meters
             || next.channel_activity != self.state.channel_activity;
         self.state.clone_from(next);
@@ -332,6 +347,7 @@ impl EngineBridge {
 
 fn is_sounding(state: &EngineState) -> bool {
     state.playing
+        || state.recording.is_some()
         || state.meters.iter().any(|m| m.left > 0.0 || m.right > 0.0)
         || state.channel_activity.iter().any(|level| *level > 0.0)
 }
