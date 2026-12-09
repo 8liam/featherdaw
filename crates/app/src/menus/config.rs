@@ -50,6 +50,7 @@ pub(super) const TOGGLE_SNAP: &str = "Snap on / off  (Delete)";
 pub(super) const TOGGLE_SNAP: &str = "Snap on / off  (Backspace)";
 pub(super) const PANIC: &str = "Stop all sound";
 pub(super) const RESTART_AUDIO: &str = "Restart audio";
+pub(super) const PLUGINS: &str = "Plugins...";
 
 pub(super) const WINDOW: &str = "Window";
 pub(super) const MINIMIZE: &str = "Minimize";

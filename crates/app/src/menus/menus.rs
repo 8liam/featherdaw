@@ -103,6 +103,8 @@ fn options_menu() -> Menu {
             MenuItem::separator(),
             MenuItem::action(PANIC, actions::Panic),
             MenuItem::action(RESTART_AUDIO, RestartAudio),
+            MenuItem::separator(),
+            MenuItem::action(PLUGINS, ShowPlugins),
         ],
     )
 }

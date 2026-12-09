@@ -29,4 +29,7 @@ pub(crate) enum MenuCommand {
 #[action(namespace = openstudio, no_json)]
 pub(crate) struct FromMenu(pub(crate) MenuCommand);
 
-gpui::actions!(openstudio, [Hide, Minimize, ToggleDebugOverlay]);
+gpui::actions!(
+    openstudio,
+    [Hide, Minimize, ToggleDebugOverlay, ShowPlugins]
+);
