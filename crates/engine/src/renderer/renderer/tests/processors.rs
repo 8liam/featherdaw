@@ -258,3 +258,25 @@ fn a_saturated_instrument_still_receives_its_note_off() {
     assert_eq!(rig.left(512)[511], 0.0);
     assert!(kinds(&log).contains(&(TICK as u64, "off")));
 }
+
+#[test]
+fn non_finite_effect_output_preserves_the_dry_signal() {
+    let log = Log::default();
+    let plain = song(vec![note(0, 300, 0)]);
+    let dry = Rig::playing(plain.clone()).left(512);
+    for broken in [f32::NAN, f32::INFINITY] {
+        for mix in [0.0, 0.5, 1.0] {
+            let mut effected = plain.clone();
+            effected.mixer[1].effects[0] = Some(RenderEffect { slot: 0, mix });
+            let mut rig = Rig::new(effected);
+            install(&mut rig, 0, Probe::boxed(&log, true, 1.0, broken));
+            rig.send(EngineCommand::Play);
+            let out = rig.left(512);
+            assert!(
+                out.iter()
+                    .zip(&dry)
+                    .all(|(out, dry)| *out == dry * (1.0 - mix))
+            );
+        }
+    }
+}

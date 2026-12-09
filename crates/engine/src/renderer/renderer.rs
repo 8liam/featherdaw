@@ -8,6 +8,7 @@ pub(crate) mod trash;
 #[cfg(test)]
 mod tests;
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use studio_core::audio::RecordingPosition;
@@ -91,10 +92,13 @@ impl Renderer {
             xruns: 0,
             previous: None,
         };
-        (
-            renderer,
-            EngineHandle::new(command_tx, state_out, garbage_rx),
-        )
+        let handle = EngineHandle::new(
+            command_tx,
+            state_out,
+            garbage_rx,
+            Arc::clone(&renderer.processors.non_finite_output),
+        );
+        (renderer, handle)
     }
 
     /// Fills `out` with interleaved stereo. The only function the callback calls.

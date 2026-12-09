@@ -1,5 +1,8 @@
 //! The processor slots and the events queued for them.
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
 use studio_core::{Garbage, MAX_PROCESSORS, ProcessorBox};
 use studio_plugin::config::{CHANNELS, MAX_EVENTS_PER_BLOCK};
 use studio_plugin::{Event, EventKind, EventList, ParamId, TransportInfo};
@@ -56,6 +59,7 @@ pub(crate) struct ProcessorRack {
     pub(crate) ramp: u32,
     /// Events dropped because a queue was full.
     pub(crate) dropped: u64,
+    pub(crate) non_finite_output: Arc<AtomicBool>,
 }
 
 impl ProcessorRack {
@@ -78,6 +82,7 @@ impl ProcessorRack {
             transport: TransportInfo::default(),
             ramp: ramp_frames(sample_rate),
             dropped: 0,
+            non_finite_output: Arc::new(AtomicBool::new(false)),
         }
     }
 

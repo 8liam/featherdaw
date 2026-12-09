@@ -1,5 +1,7 @@
 //! Running instruments and effects for one block.
 
+use std::sync::atomic::Ordering;
+
 use studio_core::{RenderChannel, StereoPeak};
 use studio_plugin::config::CHANNELS;
 use studio_plugin::{EventKind, ProcessBlock};
@@ -72,6 +74,18 @@ impl ProcessorRack {
         };
         let processor = &mut installed.processor.0;
         guarded(installed.realtime_safe, || processor.process(&mut block));
+        let mut invalid = false;
+        for output in block.outputs {
+            for sample in output {
+                if !sample.is_finite() {
+                    *sample = 0.0;
+                    invalid = true;
+                }
+            }
+        }
+        if invalid {
+            self.non_finite_output.store(true, Ordering::Relaxed);
+        }
         true
     }
 
@@ -108,7 +122,7 @@ impl ProcessorRack {
             *left = frame[0];
             *right = frame[1];
         }
-        if !self.run(slot, frames, true) {
+        if !self.run(slot, frames, true) || mix == 0.0 {
             return;
         }
         let dry = 1.0 - mix;
