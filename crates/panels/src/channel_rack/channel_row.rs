@@ -10,8 +10,8 @@ use gpui::{
 };
 use studio_core::config::{CHANNEL_VOLUME_MAX, DEFAULT_CHANNEL_VOLUME, MAX_MIXER_TRACKS};
 use studio_core::{
-    Channel, ChannelField, ChannelId, ChannelKind, ChannelParam, Edit, EngineCommand,
-    MixerTrackIndex, ProcessorKey,
+    AutomationTarget, Channel, ChannelAutomation, ChannelField, ChannelId, ChannelKind,
+    ChannelParam, Edit, EngineCommand, MixerTrackIndex, ProcessorKey,
 };
 use studio_state::{AppState, DraggedSample, EngineBridge, EngineEvent};
 use studio_ui::{Knob, Lcd, theme};
@@ -19,6 +19,7 @@ use studio_ui::{Knob, Lcd, theme};
 use super::config::*;
 use super::step_grid::StepGrid;
 use super::types::{ChannelRack, apply, pan, root_key, select, volume};
+use crate::automation_menu::{CREATE_AUTOMATION, CREATE_PITCH_AUTOMATION, automation_action};
 use crate::param_editor::ParamEditor;
 
 #[path = "sample_drop.rs"]
@@ -289,8 +290,27 @@ fn knob(id: ChannelId, param: ChannelParam, value: f32) -> Knob {
     let param = spec.param;
     let convert = spec.value;
     let field = spec.field;
-    Knob::new(spec.label, value)
-        .label(spec.label.into())
+    let automate = |param| {
+        automation_action(
+            CREATE_AUTOMATION,
+            AutomationTarget::Channel { channel: id, param },
+        )
+    };
+    let knob = match param {
+        ChannelParam::Pan => {
+            Knob::new(spec.label, value).context_action(automate(ChannelAutomation::Pan))
+        }
+        _ => Knob::new(spec.label, value)
+            .context_action(automate(ChannelAutomation::Volume))
+            .context_action(automation_action(
+                CREATE_PITCH_AUTOMATION,
+                AutomationTarget::Channel {
+                    channel: id,
+                    param: ChannelAutomation::Pitch,
+                },
+            )),
+    };
+    knob.label(spec.label.into())
         .default_value(spec.default_value)
         .bipolar(spec.bipolar)
         .on_change(move |normalized, _, cx| {

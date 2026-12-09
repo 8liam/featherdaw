@@ -14,9 +14,11 @@ use super::config::{REDO_HINT, UNDO_HINT};
 use super::types::ProjectStore;
 
 mod audio_clip;
+mod automation;
 mod files;
 use crate::error::StateError;
 use crate::types::{ChangeScope, ProjectEvent};
+pub use automation::{automation_source, create_automation_clip, free_track};
 
 type HistoryStep = fn(&mut History, &mut Project) -> Result<Option<EditLabel>, ProjectError>;
 

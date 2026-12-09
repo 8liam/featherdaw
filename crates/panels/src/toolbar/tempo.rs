@@ -1,11 +1,14 @@
 //! Tempo editing, with separate whole and fractional controls.
 
+use gpui::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui::{
     Context, DispatchPhase, IntoElement, MouseButton, MouseUpEvent, ParentElement as _, Render,
     Styled as _, Window, canvas, div,
 };
-use studio_core::{Bpm, Edit, EngineCommand};
-use studio_state::{AppState, ChangeScope, ProjectEvent};
+use studio_core::{AutomationTarget, Bpm, Edit, EngineCommand};
+use studio_state::{AppState, ChangeScope, ProjectEvent, create_automation_clip};
+
+use crate::automation_menu::CREATE_AUTOMATION;
 use studio_ui::Lcd;
 
 use super::config::TEMPO_PRECISION;
@@ -119,6 +122,11 @@ impl Render for TempoDisplay {
                 .absolute()
                 .size_full(),
             )
+            .context_menu(|menu, _, _| {
+                menu.item(PopupMenuItem::new(CREATE_AUTOMATION).on_click(|_, _, cx| {
+                    create_automation_clip(AutomationTarget::Tempo, cx);
+                }))
+            })
     }
 }
 

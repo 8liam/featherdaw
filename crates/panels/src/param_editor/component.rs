@@ -5,13 +5,14 @@ use gpui::{
     App, AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _, Window,
     div, px,
 };
-use studio_core::{Edit, ProcessorKey};
+use studio_core::{AutomationTarget, Edit, ProcessorKey};
 use studio_plugin::ParamDescriptor;
 use studio_state::{AppState, ProjectEvent};
 use studio_ui::{Knob, KnobSize, ThemeColors, theme};
 
 use super::config::*;
 use super::types::ParamEditor;
+use crate::automation_menu::{CREATE_AUTOMATION, automation_action};
 
 impl ParamEditor {
     /// Opens a dialog with the parameters of `key`.
@@ -101,6 +102,13 @@ fn cell(
         .default_value(param.to_normalized(param.default) as f32)
         .size(KnobSize::Large)
         .label(name.to_string().into())
+        .context_action(automation_action(
+            CREATE_AUTOMATION,
+            AutomationTarget::Processor {
+                owner: key,
+                param: id,
+            },
+        ))
         .on_change(move |position, _, cx| {
             let value = live.from_normalized(f64::from(position));
             let engine = AppState::global(cx).engine.clone();

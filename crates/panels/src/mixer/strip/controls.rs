@@ -2,19 +2,29 @@
 
 use gpui::App;
 use studio_core::{
-    DEFAULT_MIXER_VOLUME, EngineCommand, MixerParam, MixerTrackField, MixerTrackIndex,
+    AutomationTarget, DEFAULT_MIXER_VOLUME, EngineCommand, MixerAutomation, MixerParam,
+    MixerTrackField, MixerTrackIndex,
 };
 use studio_state::{AppState, ProjectStore};
 use studio_ui::{Fader, Knob, KnobSize};
 use studio_utils::gain::linear_to_db;
 
+use crate::automation_menu::{CREATE_AUTOMATION, automation_action};
 use crate::mixer::{component::edits::apply_field, config::PAN_LABEL};
+
+fn automate(track: MixerTrackIndex, param: MixerAutomation) -> studio_ui::ContextAction {
+    automation_action(
+        CREATE_AUTOMATION,
+        AutomationTarget::MixerTrack { track, param },
+    )
+}
 
 const MAX_GAIN: f32 = ProjectStore::MIXER_VOLUME_MAX;
 
 pub(super) fn volume(index: MixerTrackIndex, volume: f32) -> Fader {
     Fader::new("fader", volume / MAX_GAIN)
         .default_value(DEFAULT_MIXER_VOLUME / MAX_GAIN)
+        .context_action(automate(index, MixerAutomation::Volume))
         .on_change(move |value, _, cx| {
             let gain = value.clamp(0.0, 1.0) * MAX_GAIN;
             send_live(index, MixerParam::Volume, gain, cx);
@@ -38,6 +48,7 @@ pub(super) fn pan(index: MixerTrackIndex, pan: f32) -> Knob {
         .bipolar(true)
         .size(KnobSize::Small)
         .label(PAN_LABEL.into())
+        .context_action(automate(index, MixerAutomation::Pan))
         .on_change(move |value, _, cx| {
             send_live(index, MixerParam::Pan, pan_value(value), cx);
         })

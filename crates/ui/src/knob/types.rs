@@ -7,6 +7,26 @@ use gpui::{App, ElementId, IntoElement, SharedString, Window};
 /// Called with a value in 0.0 to 1.0.
 pub type ValueHandler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
 
+/// An entry of a control's right-click menu, such as "Create automation clip".
+#[derive(Clone)]
+pub struct ContextAction {
+    pub(crate) label: SharedString,
+    pub(crate) handler: Rc<dyn Fn(&mut Window, &mut App)>,
+}
+
+impl ContextAction {
+    /// A menu entry that runs `handler` when chosen.
+    pub fn new(
+        label: impl Into<SharedString>,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        Self {
+            label: label.into(),
+            handler: Rc::new(handler),
+        }
+    }
+}
+
 /// Diameter of a knob.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum KnobSize {
@@ -28,6 +48,7 @@ pub struct Knob {
     pub(crate) label: Option<SharedString>,
     pub(crate) on_change: Option<ValueHandler>,
     pub(crate) on_commit: Option<ValueHandler>,
+    pub(crate) context: Vec<ContextAction>,
 }
 
 impl Knob {
@@ -42,7 +63,14 @@ impl Knob {
             label: None,
             on_change: None,
             on_commit: None,
+            context: Vec::new(),
         }
+    }
+
+    /// Adds an entry to the right-click menu.
+    pub fn context_action(mut self, action: ContextAction) -> Self {
+        self.context.push(action);
+        self
     }
 
     /// Value restored by a reset.
@@ -82,5 +110,7 @@ impl Knob {
     }
 }
 
+mod context;
 mod gesture;
+pub(crate) use context::with_context_menu;
 pub(crate) use gesture::{ValueControl, ValueGesture};
