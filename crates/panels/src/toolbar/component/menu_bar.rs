@@ -17,10 +17,7 @@ use studio_state::actions::*;
 use studio_ui::theme;
 
 use crate::toolbar::buttons::unavailable_hint;
-use crate::toolbar::config::{
-    LEFT_PANEL_WIDTH, MENU_ADD, MENU_EDIT, MENU_FILE, MENU_HELP, MENU_OPTIONS, MENU_PATTERNS,
-    MENU_TOOLS, MENU_VIEW, RECESS_CORNER, ROW_HEIGHT, UNAVAILABLE_OPACITY,
-};
+use crate::toolbar::config::*;
 
 /// Fills a dropdown.
 type MenuBody = fn(PopupMenu) -> PopupMenu;
@@ -38,62 +35,62 @@ const MENUS: [(&str, Option<MenuBody>); 8] = [
 ];
 
 fn file(menu: PopupMenu) -> PopupMenu {
-    menu.menu("Open…", Box::new(Open))
-        .menu("Save", Box::new(Save))
-        .menu("Save as…", Box::new(SaveAs))
-        .menu("Save new version", Box::new(SaveNewVersion))
+    menu.menu(ITEM_OPEN, Box::new(Open))
+        .menu(ITEM_SAVE, Box::new(Save))
+        .menu(ITEM_SAVE_AS, Box::new(SaveAs))
+        .menu(ITEM_SAVE_NEW_VERSION, Box::new(SaveNewVersion))
         .separator()
-        .menu("Export WAV…", Box::new(ExportWav))
-        .menu("Export WAV (24-bit)…", Box::new(ExportWav24))
+        .menu(ITEM_EXPORT_WAV, Box::new(ExportWav))
+        .menu(ITEM_EXPORT_WAV24, Box::new(ExportWav24))
 }
 
 fn edit(menu: PopupMenu) -> PopupMenu {
-    menu.menu("Undo / redo", Box::new(Undo))
-        .menu("Step back", Box::new(UndoStep))
-        .menu("Redo", Box::new(Redo))
+    menu.menu(ITEM_UNDO, Box::new(Undo))
+        .menu(ITEM_UNDO_STEP, Box::new(UndoStep))
+        .menu(ITEM_REDO, Box::new(Redo))
 }
 
 fn add(menu: PopupMenu) -> PopupMenu {
-    menu.menu("Channel", Box::new(AddChannel))
-        .menu("Playlist track", Box::new(AddPlaylistTrack))
-        .menu("Empty pattern", Box::new(NextEmptyPattern))
+    menu.menu(ITEM_ADD_CHANNEL, Box::new(AddChannel))
+        .menu(ITEM_ADD_PLAYLIST_TRACK, Box::new(AddPlaylistTrack))
+        .menu(ITEM_NEXT_EMPTY_PATTERN, Box::new(NextEmptyPattern))
 }
 
 fn patterns(menu: PopupMenu) -> PopupMenu {
-    menu.menu("Next pattern", Box::new(NextPattern))
-        .menu("Previous pattern", Box::new(PrevPattern))
-        .menu("Clone pattern", Box::new(ClonePattern))
-        .menu("Rename pattern…", Box::new(RenamePattern))
+    menu.menu(ITEM_NEXT_PATTERN, Box::new(NextPattern))
+        .menu(ITEM_PREV_PATTERN, Box::new(PrevPattern))
+        .menu(ITEM_CLONE_PATTERN, Box::new(ClonePattern))
+        .menu(ITEM_RENAME_PATTERN, Box::new(RenamePattern))
 }
 
 fn view(menu: PopupMenu) -> PopupMenu {
-    menu.menu("Playlist", Box::new(TogglePlaylist))
-        .menu("Channel rack", Box::new(ToggleChannelRack))
-        .menu("Piano roll", Box::new(TogglePianoRoll))
-        .menu("Browser", Box::new(ToggleBrowser))
-        .menu("Mixer", Box::new(ToggleMixer))
+    menu.menu(ITEM_TOGGLE_PLAYLIST, Box::new(TogglePlaylist))
+        .menu(ITEM_TOGGLE_CHANNEL_RACK, Box::new(ToggleChannelRack))
+        .menu(ITEM_TOGGLE_PIANO_ROLL, Box::new(TogglePianoRoll))
+        .menu(ITEM_TOGGLE_BROWSER, Box::new(ToggleBrowser))
+        .menu(ITEM_TOGGLE_MIXER, Box::new(ToggleMixer))
         .separator()
-        .menu("Close all panels", Box::new(CloseAllPanels))
+        .menu(ITEM_CLOSE_ALL_PANELS, Box::new(CloseAllPanels))
 }
 
 fn options(menu: PopupMenu) -> PopupMenu {
-    menu.menu("Metronome", Box::new(ToggleMetronome))
-        .menu("Typing keyboard to piano", Box::new(ToggleTypingPiano))
-        .menu("Toggle snap", Box::new(ToggleSnap))
+    menu.menu(ITEM_TOGGLE_METRONOME, Box::new(ToggleMetronome))
+        .menu(ITEM_TOGGLE_TYPING_PIANO, Box::new(ToggleTypingPiano))
+        .menu(ITEM_TOGGLE_SNAP, Box::new(ToggleSnap))
         .separator()
-        .menu("Audio and MIDI settings", Box::new(AudioMidiSettings))
-        .menu("Restart audio", Box::new(RestartAudio))
+        .menu(ITEM_AUDIO_MIDI_SETTINGS, Box::new(AudioMidiSettings))
+        .menu(ITEM_RESTART_AUDIO, Box::new(RestartAudio))
 }
 
 fn help(menu: PopupMenu) -> PopupMenu {
-    menu.menu("Keyboard shortcuts", Box::new(OpenHelp))
+    menu.menu(ITEM_OPEN_HELP, Box::new(OpenHelp))
 }
 
 /// The recessed panel with the menu words.
 pub(crate) fn menu_bar(cx: &App) -> impl IntoElement {
     let colors = theme(cx).colors;
     div()
-        .w(px(LEFT_PANEL_WIDTH))
+        .min_w(px(LEFT_PANEL_WIDTH))
         .h(px(ROW_HEIGHT))
         .flex_shrink_0()
         .flex()

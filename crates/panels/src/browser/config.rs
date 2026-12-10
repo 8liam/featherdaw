@@ -39,6 +39,9 @@ pub(super) const TABS: [(BrowserTab, FlIcon, &str); 5] = [
     (BrowserTab::Presets, FlIcon::Save, "PRESETS"),
     (BrowserTab::Starred, FlIcon::Star, "STARRED"),
 ];
+/// Carets before folder glyphs.
+pub(super) const OPEN: &str = "▾";
+pub(super) const CLOSED: &str = "▸";
 pub(super) const FOLDER_GLYPH: FlIcon = FlIcon::Folder;
 pub(super) const AUDIO_GLYPH: FlIcon = FlIcon::Sample;
 pub(super) const PRESET_GLYPH: FlIcon = FlIcon::Save;

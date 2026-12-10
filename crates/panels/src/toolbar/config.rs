@@ -36,6 +36,36 @@ pub(crate) const MENU_OPTIONS: &str = "OPTIONS";
 pub(crate) const MENU_TOOLS: &str = "TOOLS";
 pub(crate) const MENU_HELP: &str = "HELP";
 
+// Text menu items. They mirror `component/menu.rs` until the shared menu lands.
+pub(crate) const ITEM_OPEN: &str = "Open…";
+pub(crate) const ITEM_SAVE: &str = "Save";
+pub(crate) const ITEM_SAVE_AS: &str = "Save as…";
+pub(crate) const ITEM_SAVE_NEW_VERSION: &str = "Save new version";
+pub(crate) const ITEM_EXPORT_WAV: &str = "Export WAV…";
+pub(crate) const ITEM_EXPORT_WAV24: &str = "Export WAV (24-bit)…";
+pub(crate) const ITEM_UNDO: &str = "Undo / redo";
+pub(crate) const ITEM_UNDO_STEP: &str = "Step back";
+pub(crate) const ITEM_REDO: &str = "Redo";
+pub(crate) const ITEM_ADD_CHANNEL: &str = "Channel";
+pub(crate) const ITEM_ADD_PLAYLIST_TRACK: &str = "Playlist track";
+pub(crate) const ITEM_NEXT_EMPTY_PATTERN: &str = "Empty pattern";
+pub(crate) const ITEM_NEXT_PATTERN: &str = "Next pattern";
+pub(crate) const ITEM_PREV_PATTERN: &str = "Previous pattern";
+pub(crate) const ITEM_CLONE_PATTERN: &str = "Clone pattern";
+pub(crate) const ITEM_RENAME_PATTERN: &str = "Rename pattern…";
+pub(crate) const ITEM_TOGGLE_PLAYLIST: &str = "Playlist";
+pub(crate) const ITEM_TOGGLE_CHANNEL_RACK: &str = "Channel rack";
+pub(crate) const ITEM_TOGGLE_PIANO_ROLL: &str = "Piano roll";
+pub(crate) const ITEM_TOGGLE_BROWSER: &str = "Browser";
+pub(crate) const ITEM_TOGGLE_MIXER: &str = "Mixer";
+pub(crate) const ITEM_CLOSE_ALL_PANELS: &str = "Close all panels";
+pub(crate) const ITEM_TOGGLE_METRONOME: &str = "Metronome";
+pub(crate) const ITEM_TOGGLE_TYPING_PIANO: &str = "Typing keyboard to piano";
+pub(crate) const ITEM_TOGGLE_SNAP: &str = "Toggle snap";
+pub(crate) const ITEM_AUDIO_MIDI_SETTINGS: &str = "Audio and MIDI settings";
+pub(crate) const ITEM_RESTART_AUDIO: &str = "Restart audio";
+pub(crate) const ITEM_OPEN_HELP: &str = "Keyboard shortcuts";
+
 /// A toolbar button: element id, glyph and tooltip.
 pub(crate) type ButtonSpec = (&'static str, FlIcon, &'static str);
 
@@ -108,6 +138,7 @@ pub(crate) const CPU_BAR_HEIGHT: f32 = 3.0;
 pub(crate) const CPU_HISTORY: usize = 24;
 pub(crate) const CPU_GRAPH_HEIGHT: f32 = 8.0;
 pub(crate) const PERCENT: f32 = 100.0;
+pub(crate) const CPU_LABEL: &str = "CPU";
 
 // Tempo and time signature.
 pub(crate) const TEMPO_PRECISION: i64 = 1_000;
@@ -119,7 +150,7 @@ pub(crate) const TIME_SIGNATURE_PRESETS: [&str; 8] =
     ["2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "9/8", "12/8"];
 
 // Snap.
-pub(crate) const SNAP_WIDTH: f32 = 72.0;
+pub(crate) const SNAP_WIDTH: f32 = 84.0;
 pub(crate) const SNAP_HINT: &str = "Global snap";
 pub(crate) const MAGNET: ButtonSpec = ("snap-toggle", FlIcon::Magnet, "Toggle snap");
 pub(crate) const SNAP_OPTIONS: [(Snap, &str); 7] = [

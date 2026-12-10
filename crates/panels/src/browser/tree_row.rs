@@ -87,6 +87,13 @@ impl Browser {
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 this.hover(id, *hovered, cx);
             }))
+            .when(folder, |element| {
+                element.child(
+                    div()
+                        .flex_none()
+                        .child(if row.expanded { OPEN } else { CLOSED }),
+                )
+            })
             .child(
                 div()
                     .flex_none()

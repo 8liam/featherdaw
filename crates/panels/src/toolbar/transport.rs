@@ -16,10 +16,10 @@ use studio_ui::{Lcd, theme};
 
 use super::buttons::{action_button, record_button};
 use super::config::{
-    BARS_LABEL, BUTTON_GAP, CPU_BAR_HEIGHT, CPU_GRAPH_HEIGHT, CPU_HINT, CPU_HISTORY, CPU_REFRESH,
-    CPU_WIDTH, PAT_LABEL, PAUSE, PERCENT, PLAY, PLAY_MODE_HINT, PLAY_MODE_TEXT, PLAY_MODE_WIDTH,
-    POSITION_CHARS, RECESS_CORNER, ROW_HEIGHT, SECONDS_PER_MINUTE, SONG_LABEL, STOP, TIME_LABEL,
-    TIME_LABEL_TEXT, TIME_PANEL_HINT, TIME_PANEL_WIDTH, TIME_PRECISION,
+    BARS_LABEL, BUTTON_GAP, CPU_BAR_HEIGHT, CPU_GRAPH_HEIGHT, CPU_HINT, CPU_HISTORY, CPU_LABEL,
+    CPU_REFRESH, CPU_WIDTH, PAT_LABEL, PAUSE, PERCENT, PLAY, PLAY_MODE_HINT, PLAY_MODE_TEXT,
+    PLAY_MODE_WIDTH, POSITION_CHARS, RECESS_CORNER, ROW_HEIGHT, SECONDS_PER_MINUTE, SONG_LABEL,
+    STOP, TIME_LABEL, TIME_LABEL_TEXT, TIME_PANEL_HINT, TIME_PANEL_WIDTH, TIME_PRECISION,
 };
 use super::types::{Cpu, Position, TimeMode};
 
@@ -113,7 +113,7 @@ impl Render for Position {
         };
         div()
             .id("time-panel")
-            .w(px(TIME_PANEL_WIDTH))
+            .min_w(px(TIME_PANEL_WIDTH))
             .flex()
             .items_start()
             .gap(px(BUTTON_GAP))
@@ -239,7 +239,7 @@ impl Render for Cpu {
             .bg(colors.background)
             .text_xs()
             .text_color(colors.text_muted)
-            .child(format!("CPU {percent}%"))
+            .child(format!("{CPU_LABEL} {percent}%"))
             .child(
                 div()
                     .w_full()
