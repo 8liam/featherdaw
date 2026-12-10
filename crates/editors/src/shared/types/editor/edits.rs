@@ -7,6 +7,7 @@ use studio_core::time::snap_tick;
 use studio_core::{ClipId, Edit, EditLabel, EngineCommand, NoteId, SnapRound, Tick};
 use studio_state::{AppState, ProjectStore, types::EditTool};
 
+use crate::piano_roll::config::KEYS_PER_OCTAVE;
 use crate::piano_roll::interaction::{legato, quantize};
 use crate::shared::{
     actions::Command,
@@ -148,6 +149,9 @@ impl Editor {
                 self.apply_items(LEGATO, vec![(Change::Replace, items)], cx);
             }
             Command::VelocityLane => self.velocity = !self.velocity,
+            Command::ScaleRoot(root) => self.piano.scale.root = root % KEYS_PER_OCTAVE,
+            Command::ScaleKind(kind) => self.piano.scale.kind = kind,
+            Command::ScaleSnap => self.piano.snap_to_scale = !self.piano.snap_to_scale,
         }
         self.redraw(cx);
     }

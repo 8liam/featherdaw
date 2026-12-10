@@ -10,6 +10,7 @@ use studio_state::AppState;
 use studio_ui::{Theme, theme};
 
 use super::{Editor, Item, Kind, Layout};
+use crate::piano_roll::config::{SCALE_OUT_ALPHA, SCALE_ROOT_ALPHA};
 use crate::shared::{config::*, snap::grid_spacing};
 use crate::{
     piano_roll::{keyboard, paint as piano, velocity_lane},
@@ -199,11 +200,19 @@ impl Editor {
                         } else {
                             palette.colors.background
                         };
-                        quad(
-                            window,
-                            Bounds::new(point(grid.left(), y), size(grid.size.width, height)),
-                            background,
-                        );
+                        let lane =
+                            Bounds::new(point(grid.left(), y), size(grid.size.width, height));
+                        quad(window, lane, background);
+                        let scale = self.piano.scale;
+                        if scale.active() && !scale.contains(key) {
+                            quad(window, lane, palette.colors.border.opacity(SCALE_OUT_ALPHA));
+                        } else if scale.active() && scale.is_root(key) {
+                            quad(
+                                window,
+                                lane,
+                                palette.colors.accent.opacity(SCALE_ROOT_ALPHA),
+                            );
+                        }
                         let keyboard_width = if black {
                             layout.header * 0.68
                         } else {

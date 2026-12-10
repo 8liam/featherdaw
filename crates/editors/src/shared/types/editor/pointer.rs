@@ -65,7 +65,7 @@ impl Editor {
                     id: NoteId(0),
                     start,
                     length: self.last_length.max(Tick(1)),
-                    key: MAX_KEY - row as u8,
+                    key: self.piano.place_key(MAX_KEY - row as u8),
                     velocity: VELOCITY_DEFAULT,
                     pan: 0.0,
                     muted: false,

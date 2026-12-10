@@ -2,6 +2,8 @@
 
 use studio_state::EditTool;
 
+use crate::piano_roll::scale::ScaleKind;
+
 #[derive(Clone, Copy)]
 pub(crate) enum Command {
     Tool(EditTool),
@@ -26,6 +28,9 @@ pub(crate) enum Command {
     Quantize(bool),
     Legato,
     VelocityLane,
+    ScaleRoot(u8),
+    ScaleKind(ScaleKind),
+    ScaleSnap,
 }
 
 macro_rules! define_actions {

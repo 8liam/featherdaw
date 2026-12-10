@@ -296,3 +296,26 @@ fn dragging_pattern_picker_places_clip_on_target_track(cx: &mut TestAppContext) 
         assert_eq!(clip.start, Tick(168));
     });
 }
+
+#[gpui::test]
+fn drawing_with_scale_snap_lands_on_scale_keys(cx: &mut TestAppContext) {
+    use crate::piano_roll::scale::{Scale, ScaleKind};
+    init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    cx.update(|_, cx| {
+        editor.update(cx, |editor, _| {
+            editor.piano.scale = Scale {
+                root: 0,
+                kind: ScaleKind::Major,
+            };
+            editor.piano.snap_to_scale = true;
+        })
+    });
+    let c_sharp = usize::from(127_u8 - 61);
+    let place = position(&editor, 24, c_sharp, cx);
+    cx.simulate_click(place, Modifiers::default());
+    cx.update(|_, cx| {
+        let items = &editor.read(cx).model.items;
+        assert!(matches!(items[..], [super::Item::Note(note)] if note.key == 60));
+    });
+}

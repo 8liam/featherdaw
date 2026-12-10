@@ -62,6 +62,14 @@ impl Editor {
                     i128::from(target.0) - i128::from(anchor.start().0),
                     rows,
                 );
+                if self.kind == Kind::PianoRoll && (*new || rows != 0) {
+                    let piano = self.piano;
+                    for item in &mut self.preview.items {
+                        if let Item::Note(note) = item {
+                            note.key = piano.place_key(note.key);
+                        }
+                    }
+                }
                 if !*clone && !*new {
                     self.preview.hidden = originals.iter().map(|item| item.id()).collect();
                 }
@@ -174,7 +182,9 @@ impl Editor {
                 .spans
                 .candidates(&self.model.items, start..item.end());
             let overlaps = |existing: &Item| {
-                existing.row() == row && existing.end() > start && existing.start() < item.end()
+                existing.row() == item.row()
+                    && existing.end() > start
+                    && existing.start() < item.end()
             };
             if !self.model.items[candidates].iter().any(overlaps)
                 && !self.preview.items.iter().any(overlaps)

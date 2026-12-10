@@ -17,6 +17,7 @@ use studio_ui::theme;
 use super::{
     EditorParts, Gesture, Item, Kind, Layout, Model, Preview, Properties, Settings, SharedLayout,
 };
+use crate::piano_roll::view::PianoView;
 use crate::{piano_roll, playlist};
 mod controls;
 pub(crate) mod edits;
@@ -39,6 +40,7 @@ pub(crate) struct Editor {
     pub(in crate::shared) preview: Preview,
     pub(super) properties: Option<Properties>,
     pub(in crate::shared) velocity: bool,
+    pub(crate) piano: PianoView,
     pub(in crate::shared) last_length: Tick,
     pub(in crate::shared) selected_row: usize,
     pub(in crate::shared) audition: Option<(u32, u8)>,
@@ -72,6 +74,7 @@ impl Editor {
             preview: Preview::default(),
             properties: None,
             velocity: kind == Kind::PianoRoll,
+            piano: PianoView::default(),
             last_length: ticks_per_step(),
             selected_row: 0,
             audition: None,
