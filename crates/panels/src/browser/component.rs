@@ -1,21 +1,24 @@
 //! Browser view.
 
-use gpui::component::button::Button;
+use gpui::component::Sizable as _;
+use gpui::component::button::{Button, ButtonVariants as _};
 use gpui::component::input::{Input, InputEvent, InputState};
+use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui::component::tooltip::Tooltip;
 use gpui::{
     AnyElement, App, AppContext as _, Context, ExternalPaths, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
-    ScrollStrategy, SharedString, Styled as _, UniformListScrollHandle, Window, div, px,
-    uniform_list,
+    ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _,
+    UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use studio_library::{BrowserLists, EntryKind, load_lists};
 use studio_state::{AppState, ChangeScope, ProjectEvent, ScanProgress};
-use studio_ui::theme;
+use studio_ui::{FlGlyph, FlIcon, ToolButton, ToolStyle, theme};
 
 use super::actions;
 use super::config::*;
-use super::rows::build_rows;
-use super::types::Browser;
+use super::rows::{Sources, all_presets, build_rows};
+use super::types::{Browser, BrowserTab};
 
 impl Browser {
     /// Creates the view.
@@ -33,13 +36,16 @@ impl Browser {
                 }
             }),
             cx.subscribe(&project, |this, _, event, cx| {
-                if this.last_preview.is_some()
-                    && matches!(
-                        event,
-                        ProjectEvent::Loaded
-                            | ProjectEvent::Changed(ChangeScope::Samples | ChangeScope::All)
-                    )
-                {
+                if !matches!(
+                    event,
+                    ProjectEvent::Loaded
+                        | ProjectEvent::Changed(ChangeScope::Samples | ChangeScope::All)
+                ) {
+                    return;
+                }
+                if this.tab == BrowserTab::Project {
+                    this.refresh_rows(cx);
+                } else if this.last_preview.is_some() {
                     cx.notify();
                 }
             }),
@@ -64,16 +70,12 @@ impl Browser {
             BrowserLists::default()
         });
         let state = library.read(cx);
-        Self {
+        let revision = state.index_revision();
+        let mut browser = Self {
             focus_handle: cx.focus_handle(),
             search,
             query: Default::default(),
-            rows: build_rows(
-                state.index(),
-                &Default::default(),
-                &Default::default(),
-                &lists,
-            ),
+            rows: Vec::new(),
             lists,
             cursor: None,
             expanded: Default::default(),
@@ -81,22 +83,84 @@ impl Browser {
             last_preview: None,
             hovered: None,
             peaks: Default::default(),
-            revision: state.index_revision(),
+            revision,
             scroll: UniformListScrollHandle::new(),
+            tab: BrowserTab::default(),
+            presets: None,
+            plugins: Vec::new(),
             _subscriptions: subscriptions,
-        }
+        };
+        browser.refresh_rows(cx);
+        browser
     }
 
     pub(super) fn refresh_rows(&mut self, cx: &mut Context<Self>) {
-        let library = AppState::global(cx).library.read(cx);
-        if self.revision != library.index_revision() {
-            self.revision = library.index_revision();
+        let app = AppState::global(cx);
+        let library = app.library.read(cx);
+        let revision = library.index_revision();
+        if self.revision != revision {
+            self.revision = revision;
             self.expanded.clear();
             self.selected = None;
             self.cursor = None;
         }
-        self.rows = build_rows(library.index(), &self.expanded, &self.query, &self.lists);
+        let index = library.index();
+        if self.tab == BrowserTab::Presets
+            && self
+                .presets
+                .as_ref()
+                .is_none_or(|(seen, _)| *seen != revision)
+        {
+            self.presets = Some((revision, all_presets(index)));
+        }
+        let project: Vec<_> = if self.tab == BrowserTab::Project {
+            let project = app.project.read(cx).project();
+            project
+                .samples
+                .iter()
+                .map(|sample| sample.path.clone())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let sources = Sources {
+            lists: &self.lists,
+            project: &project,
+            presets: self.presets.as_ref().map_or(&[], |(_, presets)| presets),
+            plugins: &self.plugins,
+        };
+        self.rows = build_rows(self.tab, index, &self.expanded, &self.query, &sources);
         cx.notify();
+    }
+
+    fn select_tab(&mut self, tab: BrowserTab, cx: &mut Context<Self>) {
+        if self.tab == tab {
+            return;
+        }
+        self.tab = tab;
+        self.selected = None;
+        self.cursor = None;
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        if tab == BrowserTab::Plugins {
+            let registry = AppState::global(cx)
+                .engine
+                .read(cx)
+                .processors()
+                .registry()
+                .clone();
+            let mut plugins: Vec<_> = registry
+                .list()
+                .map(|info| (SharedString::from(info.name.clone()), info.kind))
+                .collect();
+            plugins.sort_by_key(|(name, _)| name.to_lowercase());
+            self.plugins = plugins;
+        }
+        self.refresh_rows(cx);
+    }
+
+    fn rescan(cx: &mut App) {
+        let library = AppState::global(cx).library.clone();
+        library.update(cx, |store, cx| store.rescan(cx));
     }
 
     fn add_folders(paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
@@ -183,10 +247,16 @@ impl Browser {
 
     fn tree(&self, cx: &mut Context<Self>) -> AnyElement {
         if self.rows.is_empty() {
-            let message = if self.query.text.trim().is_empty() {
-                EMPTY
-            } else {
+            let message = if !self.query.text.trim().is_empty() {
                 NO_MATCHES
+            } else {
+                match self.tab {
+                    BrowserTab::All => EMPTY,
+                    BrowserTab::Project => NO_PROJECT_FILES,
+                    BrowserTab::Plugins => NO_PLUGINS,
+                    BrowserTab::Presets => NO_PRESETS,
+                    BrowserTab::Starred => NO_STARRED,
+                }
             };
             return div()
                 .flex_1()
@@ -213,6 +283,120 @@ impl Browser {
     }
 }
 
+impl Browser {
+    /// Menu arrow, collapse, refresh and the title, like FL's browser caption.
+    fn title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = theme(cx).colors;
+        let browser = cx.entity();
+        div()
+            .h(px(TITLE_HEIGHT))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap(px(TITLE_GAP))
+            .px(px(TITLE_GAP))
+            .bg(colors.title_bar)
+            .text_xs()
+            .child(
+                Button::new("browser-menu")
+                    .xsmall()
+                    .ghost()
+                    .child(
+                        FlGlyph::new(FlIcon::MenuTriangle)
+                            .size(px(ROW_GLYPH))
+                            .color(colors.text),
+                    )
+                    .tooltip(MENU_HINT)
+                    .dropdown_menu(move |menu, _, _| {
+                        let add = browser.clone();
+                        let collapse = browser.clone();
+                        menu.item(
+                            PopupMenuItem::new(ADD_FOLDER).on_click(move |_, window, cx| {
+                                add.update(cx, |this, cx| this.pick_folders(window, cx));
+                            }),
+                        )
+                        .item(PopupMenuItem::new(RESCAN).on_click(|_, _, cx| Self::rescan(cx)))
+                        .item(PopupMenuItem::new(COLLAPSE_ALL).on_click(move |_, _, cx| {
+                            collapse.update(cx, |this, cx| {
+                                this.expanded.clear();
+                                this.refresh_rows(cx);
+                            });
+                        }))
+                    }),
+            )
+            .child(
+                ToolButton::new("browser-collapse", FlIcon::Collapse, false)
+                    .style(ToolStyle::Flat)
+                    .tooltip(COLLAPSE_HINT.into())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.expanded.clear();
+                        this.refresh_rows(cx);
+                    })),
+            )
+            .child(
+                ToolButton::new("browser-refresh", FlIcon::Refresh, false)
+                    .style(ToolStyle::Flat)
+                    .tooltip(REFRESH_HINT.into())
+                    .on_click(|_, _, cx| Self::rescan(cx)),
+            )
+            .child(div().flex_1().min_w_0().truncate().child(TITLE))
+            .child(
+                div().debug_selector(|| "add-folder-button".into()).child(
+                    ToolButton::new("add-folder", FOLDER_GLYPH, false)
+                        .style(ToolStyle::Flat)
+                        .tooltip(ADD_FOLDER.into())
+                        .on_click(cx.listener(|this, _, window, cx| this.pick_folders(window, cx))),
+                ),
+            )
+    }
+
+    /// Tab glyphs. The active tab is outlined orange and shows its label.
+    fn tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = theme(cx).colors;
+        div()
+            .h(px(TAB_HEIGHT))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap(px(TITLE_GAP))
+            .px(px(TITLE_GAP))
+            .bg(colors.panel_header)
+            .text_xs()
+            .children(TABS.into_iter().map(|(tab, icon, label)| {
+                let active = self.tab == tab;
+                let ink = if active {
+                    colors.accent
+                } else {
+                    colors.text_muted
+                };
+                let element = div()
+                    .id(label)
+                    .flex()
+                    .items_center()
+                    .gap(px(TITLE_GAP))
+                    .px(px(TITLE_GAP))
+                    .rounded(px(TAB_CORNER))
+                    .border(px(TAB_BORDER))
+                    .border_color(if active {
+                        colors.accent
+                    } else {
+                        colors.panel_header
+                    })
+                    .text_color(ink)
+                    .cursor_pointer()
+                    .child(FlGlyph::new(icon).size(px(TAB_GLYPH)).color(ink))
+                    .on_click(cx.listener(move |this, _, _, cx| this.select_tab(tab, cx)));
+                if active {
+                    element.child(label).into_any_element()
+                } else {
+                    element
+                        .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+                        .into_any_element()
+                }
+            }))
+    }
+}
+
 impl Focusable for Browser {
     fn focus_handle(&self, _cx: &App) -> FocusHandle {
         self.focus_handle.clone()
@@ -222,31 +406,23 @@ impl Focusable for Browser {
 impl Render for Browser {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme(cx).colors;
-        let header = div()
+        let footer = div()
             .flex()
             .flex_col()
-            .gap(px(PADDING))
-            .p(px(PADDING))
+            .gap(px(TITLE_GAP))
+            .p(px(TITLE_GAP))
             .bg(colors.panel_header)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(TITLE)
-                    .child(div().debug_selector(|| "add-folder-button".into()).child(
-                        Button::new("add-folder").label(ADD_FOLDER).on_click(
-                            cx.listener(|this, _, window, cx| this.pick_folders(window, cx)),
-                        ),
-                    )),
+            .children(
+                self.status(cx)
+                    .map(|status| div().text_xs().text_color(colors.text_muted).child(status)),
             )
-            .child(Input::new(&self.search));
-        let header = match self.status(cx) {
-            Some(status) => {
-                header.child(div().text_xs().text_color(colors.text_muted).child(status))
-            }
-            None => header,
-        };
+            .child(
+                Input::new(&self.search).small().suffix(
+                    FlGlyph::new(FlIcon::Zoom)
+                        .size(px(ROW_GLYPH))
+                        .color(colors.text_muted),
+                ),
+            );
 
         div()
             .id("sample-browser")
@@ -298,9 +474,11 @@ impl Render for Browser {
             .flex_col()
             .bg(colors.panel)
             .text_color(colors.text)
-            .child(header)
+            .child(self.title_bar(cx))
+            .child(self.tabs(cx))
             .child(self.tree(cx))
             .children(self.preview_strip(cx))
+            .child(footer)
     }
 }
 

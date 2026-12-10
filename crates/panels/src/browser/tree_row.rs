@@ -2,13 +2,14 @@
 
 use gpui::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui::component::tooltip::Tooltip;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use studio_library::EntryKind;
 use studio_state::{AppState, DraggedSample};
-use studio_ui::theme;
+use studio_ui::{FlGlyph, theme};
 
 use super::config::*;
 use super::types::{Browser, BrowserRow, Section};
@@ -22,6 +23,7 @@ impl Browser {
     ) -> Option<AnyElement> {
         let row = match *self.rows.get(ix)? {
             BrowserRow::Header(section) => return Some(self.render_header(section, cx)),
+            BrowserRow::Plugin(plugin) => return self.render_plugin(ix, plugin, cx),
             BrowserRow::Entry(row) => row,
         };
         let library = AppState::global(cx).library.read(cx);
@@ -50,15 +52,19 @@ impl Browser {
         let palette = *theme(cx);
         let colors = palette.colors;
         let icon = if preset {
-            PRESET
+            PRESET_GLYPH
         } else if project {
-            PROJECT
-        } else if !folder {
-            AUDIO
-        } else if row.expanded {
-            OPEN
+            PROJECT_GLYPH
+        } else if folder {
+            FOLDER_GLYPH
         } else {
-            CLOSED
+            AUDIO_GLYPH
+        };
+        // Folders the user added show in green, as in FL.
+        let ink = if root.is_some() {
+            colors.led_on
+        } else {
+            colors.text
         };
         let mut element = div()
             .id(("browser-row", ix))
@@ -76,16 +82,16 @@ impl Browser {
             .gap(px(PADDING))
             .text_sm()
             .cursor_pointer()
-            .text_color(if root.is_some() {
-                colors.accent
-            } else {
-                colors.text
-            })
+            .text_color(ink)
             .hover(|style| style.bg(colors.panel_header))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 this.hover(id, *hovered, cx);
             }))
-            .child(div().flex_none().child(icon))
+            .child(
+                div()
+                    .flex_none()
+                    .child(FlGlyph::new(icon).size(px(ROW_GLYPH)).color(ink)),
+            )
             .child(div().flex_1().min_w_0().truncate().child(name))
             .on_click(
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
@@ -122,12 +128,16 @@ impl Browser {
                     .id("favorite")
                     .flex_none()
                     .w(px(STAR_WIDTH))
-                    .text_color(if favorite {
-                        colors.accent
-                    } else {
-                        colors.text_muted
-                    })
-                    .child(if favorite { STAR_ON } else { STAR_OFF })
+                    .when(!favorite, |star| star.opacity(STAR_OFF_OPACITY))
+                    .child(
+                        FlGlyph::new(STAR_GLYPH)
+                            .size(px(ROW_GLYPH))
+                            .color(if favorite {
+                                colors.accent
+                            } else {
+                                colors.text_muted
+                            }),
+                    )
                     .tooltip(move |window, cx| {
                         let label = if favorite {
                             REMOVE_FAVORITE
@@ -181,6 +191,8 @@ impl Browser {
         let label = match section {
             Section::Favorites => FAVORITES,
             Section::Recent => RECENT,
+            Section::Instruments => INSTRUMENTS,
+            Section::Effects => EFFECTS,
         };
         div()
             .flex()
@@ -191,6 +203,44 @@ impl Browser {
             .text_color(palette.colors.text_muted)
             .child(label)
             .into_any_element()
+    }
+}
+
+impl Browser {
+    /// A plugin name. Plugins are added from the channel rack or a mixer slot.
+    fn render_plugin(
+        &self,
+        ix: usize,
+        plugin: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (name, _) = self.plugins.get(plugin)?;
+        let palette = *theme(cx);
+        let colors = palette.colors;
+        Some(
+            div()
+                .id(("browser-plugin", ix))
+                .flex()
+                .items_center()
+                .h(palette.sizes.browser_row_height)
+                .w_full()
+                .min_w_0()
+                .pl(px(PADDING + INDENT))
+                .pr(px(PADDING))
+                .gap(px(PADDING))
+                .text_sm()
+                .hover(|style| style.bg(colors.panel_header))
+                .child(
+                    div().flex_none().child(
+                        FlGlyph::new(PLUGIN_GLYPH)
+                            .size(px(ROW_GLYPH))
+                            .color(colors.text),
+                    ),
+                )
+                .child(div().flex_1().min_w_0().truncate().child(name.clone()))
+                .on_click(|_, _, cx| Self::hint(PLUGIN_HINT, cx))
+                .into_any_element(),
+        )
     }
 }
 
