@@ -105,11 +105,11 @@ fn session(registry: &mut ToolRegistry) {
             Ok(serde_json::to_value(studio.request(payload)?)?)
         },
     );
-    registry.add_plain("undo", "Undo the last edit.", Effect::Edit, |studio| {
+    registry.add_plain("undo", "Undo the last edit. Returns its label, or null when there was nothing to undo.", Effect::Edit, |studio| {
         let payload = RequestPayload::Session(SessionCommand::Undo);
         Ok(serde_json::to_value(studio.request(payload)?)?)
     });
-    registry.add_plain("redo", "Redo the last undone edit.", Effect::Edit, |studio| {
+    registry.add_plain("redo", "Redo the last undone edit. Returns its label, or null when there was nothing to redo.", Effect::Edit, |studio| {
         let payload = RequestPayload::Session(SessionCommand::Redo);
         Ok(serde_json::to_value(studio.request(payload)?)?)
     });

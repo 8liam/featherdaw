@@ -33,3 +33,6 @@ pub fn all_tools() -> ToolRegistry {
     }
     registry
 }
+
+#[cfg(test)]
+mod tests;

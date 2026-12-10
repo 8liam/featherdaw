@@ -1,0 +1,124 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test")]
+
+//! Spawns the binary, then builds and renders a 4-bar drum and bass song
+//! headlessly from the compose helpers.
+
+mod common;
+
+use common::{Client, Sandbox};
+use serde_json::json;
+
+const BAR_TICKS: u64 = 384;
+const BARS: u64 = 4;
+
+#[test]
+fn builds_and_renders_a_drum_and_bass_song() {
+    let sandbox = Sandbox::new();
+    let kick = sandbox.write_tone("Kick 01.wav", 55.0, 0.4, 12.0);
+    let bass = sandbox.write_tone("Bass C.wav", 261.63, 1.5, 1.0);
+    let outside = sandbox.path("outside.wav");
+    common::write_tone(&outside, 440.0, 0.2, 5.0);
+    sandbox.write_library_config();
+
+    let mut client = Client::spawn(&sandbox);
+    let names = client.tool_names();
+    assert!(names.len() >= 50, "only {} tools", names.len());
+    for name in ["write_notes", "render_wav", "arrange_sections", "connection_status"] {
+        assert!(names.iter().any(|n| n == name), "missing {name}");
+    }
+
+    let status = client.call("connection_status", json!({}));
+    assert_eq!(status["mode"], "headless");
+
+    // Library: search by name, analyze, search by class.
+    let found = client.call("search_samples", json!({"text": "kick"}));
+    assert_eq!(found["results"][0]["path"], json!(kick));
+    let analyzed = client.call("analyze_folder", json!({}));
+    assert_eq!(analyzed["analyzed"], 2);
+    let tonal = client.call("search_samples", json!({"playback": "one_shot"}));
+    assert!(tonal["matched"].as_u64().unwrap() >= 1);
+
+    // Compose: drums, chords and a bassline, four bars.
+    let steps = BARS * 16;
+    let groove = client.call("drum_groove", json!({"genre": "house", "steps": steps}));
+    assert!(!groove["lanes"].as_array().unwrap().is_empty());
+    let progression = client.call(
+        "chord_progression",
+        json!({"key": {"root": "A", "scale": "minor"}, "numerals": "i-VI-III-VII"}),
+    );
+    assert_eq!(progression["chords"].as_array().unwrap().len(), 4);
+    let bassline = client.call(
+        "bassline",
+        json!({"chords": progression["chords"], "rhythm": "offbeat", "steps_per_chord": 16}),
+    );
+    assert!(!bassline["notes"].as_array().unwrap().is_empty());
+    let plan = client.call("song_plan", json!({"genre": "house"}));
+    assert!(!plan["sections"].as_array().unwrap().is_empty());
+
+    // Build: channels, a pattern, notes, clips.
+    client.call("set_tempo", json!({"bpm": 124.0}));
+    let kick_channel = client.call("add_sampler_channel", json!({"sample": kick, "name": "Kick"}))
+        ["channel"]
+        .as_u64()
+        .unwrap();
+    let bass_channel = client.call("add_sampler_channel", json!({"sample": bass, "name": "Bass"}))
+        ["channel"]
+        .as_u64()
+        .unwrap();
+    let rejected = client.try_call("add_sampler_channel", json!({"sample": outside}));
+    assert!(rejected.unwrap_err().contains("outside the library"));
+
+    let pattern = client.call("create_pattern", json!({"name": "Groove", "length_steps": steps}))
+        ["pattern"]
+        .as_u64()
+        .unwrap();
+    let written = client.call(
+        "write_drum_groove",
+        json!({"pattern": pattern, "genre": "house", "steps": steps,
+               "channels": [{"lane": "kick", "channel": kick_channel}]}),
+    );
+    assert_eq!(written["written"][0]["lane"], "kick");
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": bass_channel, "notes": bassline["notes"]}),
+    );
+
+    let snapshot = client.call("project_snapshot", json!({}));
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    let arranged = client.call(
+        "arrange_sections",
+        json!({"sections": [{"start": 0, "length": BARS * BAR_TICKS, "elements": ["drums", "bass"]}],
+               "parts": [{"element": "drums", "pattern": pattern, "track": track}]}),
+    );
+    assert_eq!(arranged["clips_placed"], 1);
+
+    let info = client.call("project_info", json!({}));
+    assert_eq!(info["song_length"], BARS * BAR_TICKS);
+
+    // Mix: master volume, one undo step through a batch.
+    client.call(
+        "apply_batch",
+        json!({"label": "Mix", "commands": [
+            {"op": "set_mixer_track", "track": 0, "setting": {"setting": "volume", "value": 0.9}},
+            {"op": "set_channel", "channel": bass_channel, "setting": {"setting": "volume", "value": 0.7}}
+        ]}),
+    );
+
+    // Render and measure.
+    let wav = sandbox.path("song.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    assert!(rendered["peak"].as_f64().unwrap() > 0.01, "{rendered}");
+    let expected_secs = (BARS * 4) as f64 * 60.0 / 124.0;
+    assert!(rendered["duration_secs"].as_f64().unwrap() >= expected_secs - 0.1, "{rendered}");
+    assert!(rendered["measured"]["peak_dbfs"].is_number(), "{rendered}");
+    assert!(wav.is_file());
+
+    let project = sandbox.path("song.osp");
+    client.call("save_project", json!({"path": project}));
+    assert!(project.is_file());
+    let bad = client.try_call("render_wav", json!({"path": "relative.wav"}));
+    assert!(bad.unwrap_err().contains("absolute"));
+    let live = client.try_call("play", json!({}));
+    assert!(live.unwrap_err().contains("live_only"));
+}
