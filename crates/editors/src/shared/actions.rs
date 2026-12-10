@@ -2,6 +2,9 @@
 
 use studio_state::EditTool;
 
+use crate::piano_roll::chord::ChordKind;
+use crate::piano_roll::scale::ScaleKind;
+
 #[derive(Clone, Copy)]
 pub(crate) enum Command {
     Tool(EditTool),
@@ -26,6 +29,18 @@ pub(crate) enum Command {
     Quantize(bool),
     Legato,
     VelocityLane,
+    ScaleRoot(u8),
+    ScaleKind(ScaleKind),
+    ScaleSnap,
+    Ghosts,
+    QuantizeStrength(u8),
+    QuantizeNotes,
+    HumanizeTiming(u8),
+    HumanizeVelocity(u8),
+    Humanize,
+    Chop,
+    Glue,
+    Chord(Option<ChordKind>),
 }
 
 macro_rules! define_actions {

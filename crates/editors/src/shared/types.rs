@@ -126,8 +126,12 @@ impl Layout {
 pub(super) struct Model {
     pub(super) items: Vec<Item>,
     pub(super) spans: Spans,
+    /// Other channels' notes in the piano roll pattern, sorted by start.
+    pub(super) ghosts: Vec<Item>,
+    pub(super) ghost_spans: Spans,
     pub(super) rows: Vec<f32>,
     pub(super) tracks: Vec<studio_core::PlaylistTrackId>,
+    pub(super) track_names: Vec<gpui::SharedString>,
     pub(super) signature: TimeSignature,
     pub(super) pattern_end: Tick,
 }

@@ -296,3 +296,180 @@ fn dragging_pattern_picker_places_clip_on_target_track(cx: &mut TestAppContext) 
         assert_eq!(clip.start, Tick(168));
     });
 }
+
+#[gpui::test]
+fn drawing_with_scale_snap_lands_on_scale_keys(cx: &mut TestAppContext) {
+    use crate::piano_roll::scale::{Scale, ScaleKind};
+    init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    cx.update(|_, cx| {
+        editor.update(cx, |editor, _| {
+            editor.piano.scale = Scale {
+                root: 0,
+                kind: ScaleKind::Major,
+            };
+            editor.piano.snap_to_scale = true;
+        })
+    });
+    let c_sharp = usize::from(127_u8 - 61);
+    let place = position(&editor, 24, c_sharp, cx);
+    cx.simulate_click(place, Modifiers::default());
+    cx.update(|_, cx| {
+        let items = &editor.read(cx).model.items;
+        assert!(matches!(items[..], [super::Item::Note(note)] if note.key == 60));
+    });
+}
+
+#[gpui::test]
+fn ghost_notes_come_from_other_channels_only(cx: &mut TestAppContext) {
+    use studio_core::Note;
+    let project = init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    cx.update(|_, cx| {
+        let selected = editor.read(cx).settings.channel;
+        project.update(cx, |store, cx| {
+            let pattern = store.project().patterns[0].id;
+            let other = store
+                .project()
+                .channels
+                .iter()
+                .map(|channel| channel.id)
+                .find(|id| Some(*id) != selected)
+                .unwrap();
+            let id = store.allocate_note_id();
+            let note = Note {
+                id,
+                start: Tick(0),
+                length: Tick(24),
+                key: 60,
+                velocity: 1.0,
+                pan: 0.0,
+                muted: false,
+            };
+            store
+                .apply(
+                    Edit::AddNotes {
+                        pattern,
+                        channel: other,
+                        notes: vec![note],
+                    },
+                    cx,
+                )
+                .unwrap();
+        });
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("secondary-a");
+    cx.update(|_, cx| {
+        let editor = editor.read(cx);
+        assert_eq!(editor.model.ghosts.len(), 1);
+        assert!(editor.model.items.is_empty());
+        assert!(editor.selection.is_empty());
+        assert!(editor.piano.ghosts);
+    });
+    cx.update(|window, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.command(crate::shared::actions::Command::Ghosts, window, cx)
+        })
+    });
+    cx.update(|_, cx| assert!(!editor.read(cx).piano.ghosts));
+}
+
+#[gpui::test]
+fn quantize_and_humanize_keys_edit_all_notes_without_selection(cx: &mut TestAppContext) {
+    init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    let plain = Modifiers::default();
+    let alt = Modifiers { alt: true, ..plain };
+    for tick in [30, 130] {
+        let place = position(&editor, tick, 63, cx);
+        cx.simulate_click(place, alt);
+    }
+    cx.update(|_, cx| editor.update(cx, |editor, _| editor.selection.clear()));
+    let starts = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            editor
+                .read(cx)
+                .model
+                .items
+                .iter()
+                .map(|item| item.start().0)
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(starts(cx), [30, 130]);
+    cx.simulate_keystrokes("alt-q");
+    let quantized = starts(cx);
+    assert!(
+        quantized.iter().all(|start| start % 24 == 0),
+        "{quantized:?}"
+    );
+    cx.simulate_keystrokes("alt-r");
+    cx.update(|_, cx| assert_eq!(editor.read(cx).piano.seed, 1));
+}
+
+#[gpui::test]
+fn chop_and_glue_keys_round_trip_a_long_note(cx: &mut TestAppContext) {
+    init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    let start = position(&editor, 0, 63, cx);
+    let end = position(&editor, 96, 63, cx);
+    let plain = Modifiers::default();
+    cx.simulate_click(start, plain);
+    let edge = cx.update(|_, cx| {
+        let view = editor.read(cx);
+        let bounds = view
+            .model
+            .item_bounds(view.model.items[0], view.layout.get(), view.viewport);
+        point(bounds.right() - px(1.0), bounds.center().y)
+    });
+    cx.simulate_mouse_down(edge, MouseButton::Left, plain);
+    cx.simulate_mouse_move(end, MouseButton::Left, plain);
+    cx.simulate_mouse_up(end, MouseButton::Left, plain);
+    cx.update(|_, cx| assert_eq!(editor.read(cx).model.items[0].length(), Tick(96)));
+    cx.simulate_keystrokes("secondary-u");
+    assert_eq!(count_items(&editor, cx), 4);
+    cx.update(|_, cx| assert_eq!(editor.read(cx).selection.len(), 4));
+    cx.simulate_keystrokes("secondary-g");
+    assert_eq!(count_items(&editor, cx), 1);
+    cx.update(|_, cx| assert_eq!(editor.read(cx).model.items[0].length(), Tick(96)));
+}
+
+#[gpui::test]
+fn chord_stamp_draws_whole_chord_and_snaps_its_root(cx: &mut TestAppContext) {
+    use crate::piano_roll::chord::ChordKind;
+    use crate::piano_roll::scale::{Scale, ScaleKind};
+    init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    cx.update(|_, cx| {
+        editor.update(cx, |editor, _| {
+            editor.piano.chord = Some(ChordKind::Major7);
+            editor.piano.scale = Scale {
+                root: 0,
+                kind: ScaleKind::Major,
+            };
+            editor.piano.snap_to_scale = true;
+        })
+    });
+    let c_sharp = usize::from(127_u8 - 61);
+    let place = position(&editor, 24, c_sharp, cx);
+    cx.simulate_click(place, Modifiers::default());
+    let keys = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let mut keys: Vec<u8> = editor
+                .read(cx)
+                .model
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    super::Item::Note(note) => Some(note.key),
+                    super::Item::Clip { .. } => None,
+                })
+                .collect();
+            keys.sort_unstable();
+            keys
+        })
+    };
+    assert_eq!(keys(cx), [60, 64, 67, 71]);
+    cx.update(|_, cx| assert_eq!(editor.read(cx).selection.len(), 4));
+}

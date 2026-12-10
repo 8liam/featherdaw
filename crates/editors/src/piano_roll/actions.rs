@@ -44,4 +44,10 @@ define_actions!(PianoRoll;
     SelectChannelBelow => "k" + "shift-k" => Command::Row(1),
     FitNotesHorizontally => "shift-6" | "^" => Command::ShowAll,
     ToggleVelocityLane => "shift-enter" => Command::VelocityLane,
+    QuantizeNotes => "alt-q" => Command::QuantizeNotes,
+    ChopNotes => ["u"] => Command::Chop,
+    GlueNotes => ["g"] => Command::Glue,
+    HumanizeNotes => "alt-r" => Command::Humanize,
+    ToggleGhostNotes => "alt-g" => Command::Ghosts,
+    ToggleScaleSnap => "alt-s" => Command::ScaleSnap,
 );

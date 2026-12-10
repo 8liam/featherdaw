@@ -1,0 +1,218 @@
+//! Paint timing on the demo song.
+//!
+//! Run with `cargo test -p studio-editors --release -- --ignored paint_bench --nocapture`.
+
+use std::fmt::Debug;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
+use studio_core::{Edit, Tick};
+use studio_state::AppState;
+use tracing::field::{Field, Visit};
+use tracing::{Event, Subscriber};
+use tracing_subscriber::layer::{Context, Layer, SubscriberExt as _};
+
+use super::{Editor, Kind};
+use crate::shared::actions::Command;
+
+const DEMO_SONG: &str = "../../assets/demo/night-drive.osp";
+const PAINT_FIELD: &str = "paint_us";
+const ROUNDS: usize = 200;
+const ZOOM_OUT_STEPS: usize = 3;
+const WINDOW: (f32, f32) = (1920.0, 1080.0);
+/// Copies of the song laid end to end for the stress runs.
+const TILES: u64 = 40;
+
+#[derive(Clone, Default)]
+struct PaintTimes(Arc<Mutex<Vec<u64>>>);
+
+struct PaintField(Option<u64>);
+
+impl Visit for PaintField {
+    fn record_u64(&mut self, field: &Field, value: u64) {
+        if field.name() == PAINT_FIELD {
+            self.0 = Some(value);
+        }
+    }
+
+    fn record_debug(&mut self, _: &Field, _: &dyn Debug) {}
+}
+
+impl<S: Subscriber> Layer<S> for PaintTimes {
+    fn on_event(&self, event: &Event<'_>, _: Context<'_, S>) {
+        let mut field = PaintField(None);
+        event.record(&mut field);
+        if let Some(value) = field.0
+            && let Ok(mut times) = self.0.lock()
+        {
+            times.push(value);
+        }
+    }
+}
+
+fn open_demo(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
+        AppState::init_demo(cx);
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(DEMO_SONG);
+        let project = AppState::global(cx).project.clone();
+        project
+            .update(cx, |store, cx| store.open(path, cx))
+            .detach();
+    });
+    cx.run_until_parked();
+}
+
+/// Lays `TILES` copies of every clip end to end.
+fn tile_playlist(cx: &mut VisualTestContext) {
+    cx.update(|_, cx| {
+        let project = AppState::global(cx).project.clone();
+        project.update(cx, |store, cx| {
+            let clips = store.project().playlist.clips.clone();
+            let end = clips
+                .iter()
+                .map(|clip| clip.start.0 + clip.length.0)
+                .max()
+                .unwrap_or(0);
+            let copies = (1..TILES)
+                .flat_map(|tile| clips.iter().map(move |clip| (tile, *clip)))
+                .map(|(tile, mut clip)| {
+                    clip.id = store.allocate_clip_id();
+                    clip.start = Tick(clip.start.0 + end * tile);
+                    clip
+                })
+                .collect();
+            store.apply(Edit::AddClips { clips: copies }, cx).ok();
+        });
+    });
+    cx.run_until_parked();
+}
+
+/// Lays `TILES` copies of every lane's notes end to end in the current pattern.
+fn tile_pattern(cx: &mut VisualTestContext) {
+    cx.update(|_, cx| {
+        let state = AppState::global(cx);
+        let pattern = state.workspace.read(cx).current_pattern;
+        let project = state.project.clone();
+        project.update(cx, |store, cx| {
+            let Some(lanes) = store.project().pattern(pattern).map(|p| p.lanes.clone()) else {
+                return;
+            };
+            for lane in lanes {
+                let end = lane
+                    .notes
+                    .iter()
+                    .map(|n| n.start.0 + n.length.0)
+                    .max()
+                    .unwrap_or(0);
+                let notes = (1..TILES)
+                    .flat_map(|tile| lane.notes.iter().map(move |note| (tile, *note)))
+                    .map(|(tile, mut note)| {
+                        note.id = store.allocate_note_id();
+                        note.start = Tick(note.start.0 + end * tile);
+                        note
+                    })
+                    .collect();
+                let edit = Edit::AddNotes {
+                    pattern,
+                    channel: lane.channel,
+                    notes,
+                };
+                store.apply(edit, cx).ok();
+            }
+        });
+    });
+    cx.run_until_parked();
+}
+
+fn measure(
+    name: &str,
+    editor: &Entity<Editor>,
+    times: &PaintTimes,
+    cx: &mut VisualTestContext,
+) -> (usize, u64, u64) {
+    cx.simulate_resize(size(px(WINDOW.0), px(WINDOW.1)));
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.command(Command::ShowAll, window, cx);
+            for _ in 0..ZOOM_OUT_STEPS {
+                editor.command(Command::Zoom(-1.0), window, cx);
+            }
+        })
+    });
+    cx.run_until_parked();
+    if let Ok(mut samples) = times.0.lock() {
+        samples.clear();
+    }
+    for _ in 0..ROUNDS {
+        cx.update(|_, cx| editor.update(cx, |editor, cx| editor.redraw(cx)));
+        cx.run_until_parked();
+    }
+    let mut samples = times
+        .0
+        .lock()
+        .map(|times| times.clone())
+        .unwrap_or_default();
+    assert!(
+        samples.len() >= ROUNDS,
+        "{name}: only {} paints",
+        samples.len()
+    );
+    samples.sort_unstable();
+    let median = samples[samples.len() / 2];
+    let p95 = samples[samples.len() * 95 / 100];
+    let items = cx.update(|_, cx| editor.read(cx).model.items.len());
+    println!(
+        "{name}: items={items} paints={} median_us={median} p95_us={p95}",
+        samples.len()
+    );
+    (items, median, p95)
+}
+
+#[gpui::test]
+#[ignore = "timing bench; run in release"]
+fn paint_bench_playlist(cx: &mut TestAppContext) {
+    let times = PaintTimes::default();
+    let _guard =
+        tracing::subscriber::set_default(tracing_subscriber::registry().with(times.clone()));
+    open_demo(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::Playlist, window, cx));
+    let (items, _, _) = measure("playlist", &editor, &times, cx);
+    assert!(items > 0);
+    tile_playlist(cx);
+    measure("playlist_tiled", &editor, &times, cx);
+}
+
+#[gpui::test]
+#[ignore = "timing bench; run in release"]
+fn paint_bench_piano_roll(cx: &mut TestAppContext) {
+    let times = PaintTimes::default();
+    let _guard =
+        tracing::subscriber::set_default(tracing_subscriber::registry().with(times.clone()));
+    open_demo(cx);
+    cx.update(|cx| {
+        let state = AppState::global(cx);
+        let project = state.project.read(cx).project();
+        let busiest = project
+            .patterns
+            .iter()
+            .flat_map(|pattern| pattern.lanes.iter().map(move |lane| (pattern.id, lane)))
+            .max_by_key(|(_, lane)| lane.notes.len())
+            .map(|(pattern, lane)| (pattern, lane.channel));
+        if let Some((pattern, channel)) = busiest {
+            state.workspace.clone().update(cx, |workspace, cx| {
+                workspace.set_current_pattern(pattern, cx);
+                workspace.set_selected_channels(smallvec::smallvec![channel], cx);
+            });
+        }
+    });
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    let (items, _, _) = measure("piano_roll", &editor, &times, cx);
+    assert!(items > 0);
+    tile_pattern(cx);
+    measure("piano_roll_tiled", &editor, &times, cx);
+}
