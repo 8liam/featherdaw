@@ -1,5 +1,6 @@
 //! The MCP `ServerHandler`: lists tools and runs calls on the worker thread.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 
@@ -35,7 +36,11 @@ impl OpenStudioServer {
             .spawn(move || {
                 let mut studio = Studio::default();
                 while let Ok(job) = receiver.recv() {
-                    job(&mut studio);
+                    // A panicking tool drops its reply sender, which the
+                    // caller reports as a tool error; the worker keeps going.
+                    if catch_unwind(AssertUnwindSafe(|| job(&mut studio))).is_err() {
+                        tracing::error!("a tool call panicked; the worker keeps running");
+                    }
                 }
             })?;
         Ok(Self {
@@ -58,9 +63,9 @@ impl OpenStudioServer {
         self.jobs
             .send(job)
             .map_err(|_| ToolError::Unexpected("worker thread stopped".into()))?;
-        result
-            .await
-            .map_err(|_| ToolError::Unexpected("worker thread dropped the call".into()))?
+        result.await.map_err(|_| {
+            ToolError::Unexpected("the tool call panicked; the server keeps running".into())
+        })?
     }
 }
 
@@ -95,5 +100,26 @@ impl ServerHandler for OpenStudioServer {
             }
         };
         Ok(result.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::panic, reason = "test")]
+
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+
+    use super::{Job, OpenStudioServer};
+
+    #[test]
+    fn worker_survives_a_panicking_job() {
+        let server = OpenStudioServer::new().unwrap();
+        let panics: Job = Box::new(|_| panic!("tool bug"));
+        server.jobs.send(panics).unwrap();
+        let (reply, answer) = channel();
+        let next: Job = Box::new(move |_| reply.send(()).unwrap());
+        server.jobs.send(next).unwrap();
+        answer.recv_timeout(Duration::from_secs(10)).unwrap();
     }
 }
