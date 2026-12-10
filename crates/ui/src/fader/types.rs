@@ -13,6 +13,7 @@ pub struct Fader {
     pub(crate) value: f32,
     pub(crate) default_value: f32,
     pub(crate) height: Option<Pixels>,
+    pub(crate) selected: bool,
     pub(crate) on_change: Option<ValueHandler>,
     pub(crate) on_commit: Option<ValueHandler>,
     pub(crate) context: Vec<ContextAction>,
@@ -26,6 +27,7 @@ impl Fader {
             value,
             default_value: 0.0,
             height: None,
+            selected: false,
             on_change: None,
             on_commit: None,
             context: Vec::new(),
@@ -47,6 +49,12 @@ impl Fader {
     /// Overrides the theme height.
     pub fn height(mut self, height: Pixels) -> Self {
         self.height = Some(height);
+        self
+    }
+
+    /// Paints the green cap of the selected track.
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
         self
     }
 

@@ -34,7 +34,7 @@ impl RenderOnce for Lcd {
             .read(cx)
             .clone();
         let colors = theme(cx).colors;
-        let mut element = face(self.min_chars, self.text, colors).id(self.id);
+        let mut element = face(self.min_chars, self.text, self.style, colors).id(self.id);
         if let Some(tooltip) = self.tooltip {
             element =
                 element.tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx));

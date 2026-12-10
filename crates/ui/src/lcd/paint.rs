@@ -1,13 +1,27 @@
 //! LCD digit face.
 
-use gpui::{SharedString, Styled as _, div, px};
+use gpui::{Hsla, SharedString, Styled as _, div, px};
 
-use super::config::*;
+use super::{config::*, types::LcdStyle};
 use crate::ThemeColors;
 
-pub(super) fn face(min_chars: usize, text: SharedString, colors: ThemeColors) -> gpui::Div {
+/// Face, outline and text colors.
+fn look(style: LcdStyle, colors: ThemeColors) -> (Hsla, Hsla, Hsla) {
+    match style {
+        LcdStyle::Slate => (colors.lcd_face, colors.border, colors.lcd_digit),
+        LcdStyle::Pale => (colors.pale_field, colors.border, colors.pale_field_ink),
+    }
+}
+
+pub(super) fn face(
+    min_chars: usize,
+    text: SharedString,
+    style: LcdStyle,
+    colors: ThemeColors,
+) -> gpui::Div {
     use gpui::ParentElement as _;
 
+    let (background, outline, digits) = look(style, colors);
     div()
         .h(px(HEIGHT))
         .min_w(px(
@@ -16,11 +30,11 @@ pub(super) fn face(min_chars: usize, text: SharedString, colors: ThemeColors) ->
         .px(px(PADDING))
         .rounded(px(CORNER))
         .border_1()
-        .border_color(colors.grid_beat)
-        .bg(colors.border)
+        .border_color(outline)
+        .bg(background)
         .font_family(FONT)
         .text_size(px(DIGIT_SIZE))
-        .text_color(colors.accent)
+        .text_color(digits)
         .flex()
         .items_center()
         .justify_center()

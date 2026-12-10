@@ -29,7 +29,7 @@ impl StepButton {
         }
     }
 
-    /// Uses the alternate beat group color.
+    /// Forces the red-brown group color.
     pub fn accent(mut self, accent: bool) -> Self {
         self.accent = accent;
         self

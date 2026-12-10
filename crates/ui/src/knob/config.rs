@@ -11,3 +11,5 @@ pub(super) const ARC_WIDTH: f32 = 2.0;
 pub(super) const ARC_RADIUS: f32 = 0.42;
 pub(super) const POINTER_START: f32 = 0.38;
 pub(super) const POINTER_END: f32 = 0.78;
+pub(super) const FACE_RADIUS: f32 = 0.3;
+pub(super) const BEVEL_WIDTH: f32 = 1.0;

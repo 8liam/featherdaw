@@ -1,6 +1,6 @@
 //! Rotary control arc and pointer.
 
-use gpui::{Bounds, Hsla, PathBuilder, Pixels, Window, point, px};
+use gpui::{Bounds, Hsla, PathBuilder, Pixels, Point, Window, point, px};
 
 use super::config::*;
 use crate::ThemeColors;
@@ -13,6 +13,7 @@ pub(super) fn paint(
     window: &mut Window,
 ) {
     let center = bounds.center();
+    face(center, bounds.size.width * FACE_RADIUS, colors, window);
     let radius = bounds.size.width * ARC_RADIUS;
     let at = |fraction: f32, scale: f32| {
         let angle = ARC_START + fraction * ARC_SWEEP;
@@ -42,5 +43,25 @@ pub(super) fn paint(
     pointer.line_to(at(value, POINTER_END));
     if let Ok(pointer) = pointer.build() {
         window.paint_path(pointer, colors.text);
+    }
+}
+
+/// The knob body: a dark disc with a light rim.
+fn face(center: Point<Pixels>, radius: Pixels, colors: ThemeColors, window: &mut Window) {
+    let rim: Vec<_> = (0..ARC_SEGMENTS)
+        .map(|step| {
+            let angle = std::f32::consts::TAU * step as f32 / ARC_SEGMENTS as f32;
+            center + point(radius * angle.cos(), radius * angle.sin())
+        })
+        .collect();
+    let mut disc = PathBuilder::fill();
+    disc.add_polygon(&rim, true);
+    if let Ok(disc) = disc.build() {
+        window.paint_path(disc, colors.tool_face);
+    }
+    let mut bevel = PathBuilder::stroke(px(BEVEL_WIDTH));
+    bevel.add_polygon(&rim, true);
+    if let Ok(bevel) = bevel.build() {
+        window.paint_path(bevel, colors.tool_bevel);
     }
 }
