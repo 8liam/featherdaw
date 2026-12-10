@@ -1,4 +1,9 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test")]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test"
+)]
 
 //! Spawns the binary, then builds and renders a 4-bar drum and bass song
 //! headlessly from the compose helpers.
@@ -23,7 +28,12 @@ fn builds_and_renders_a_drum_and_bass_song() {
     let mut client = Client::spawn(&sandbox);
     let names = client.tool_names();
     assert!(names.len() >= 50, "only {} tools", names.len());
-    for name in ["write_notes", "render_wav", "arrange_sections", "connection_status"] {
+    for name in [
+        "write_notes",
+        "render_wav",
+        "arrange_sections",
+        "connection_status",
+    ] {
         assert!(names.iter().any(|n| n == name), "missing {name}");
     }
 
@@ -57,19 +67,25 @@ fn builds_and_renders_a_drum_and_bass_song() {
 
     // Build: channels, a pattern, notes, clips.
     client.call("set_tempo", json!({"bpm": 124.0}));
-    let kick_channel = client.call("add_sampler_channel", json!({"sample": kick, "name": "Kick"}))
-        ["channel"]
+    let kick_channel = client.call(
+        "add_sampler_channel",
+        json!({"sample": kick, "name": "Kick"}),
+    )["channel"]
         .as_u64()
         .unwrap();
-    let bass_channel = client.call("add_sampler_channel", json!({"sample": bass, "name": "Bass"}))
-        ["channel"]
+    let bass_channel = client.call(
+        "add_sampler_channel",
+        json!({"sample": bass, "name": "Bass"}),
+    )["channel"]
         .as_u64()
         .unwrap();
     let rejected = client.try_call("add_sampler_channel", json!({"sample": outside}));
     assert!(rejected.unwrap_err().contains("outside the library"));
 
-    let pattern = client.call("create_pattern", json!({"name": "Groove", "length_steps": steps}))
-        ["pattern"]
+    let pattern = client.call(
+        "create_pattern",
+        json!({"name": "Groove", "length_steps": steps}),
+    )["pattern"]
         .as_u64()
         .unwrap();
     let written = client.call(
@@ -110,7 +126,10 @@ fn builds_and_renders_a_drum_and_bass_song() {
     assert_eq!(rendered["silent"], false, "{rendered}");
     assert!(rendered["peak"].as_f64().unwrap() > 0.01, "{rendered}");
     let expected_secs = (BARS * 4) as f64 * 60.0 / 124.0;
-    assert!(rendered["duration_secs"].as_f64().unwrap() >= expected_secs - 0.1, "{rendered}");
+    assert!(
+        rendered["duration_secs"].as_f64().unwrap() >= expected_secs - 0.1,
+        "{rendered}"
+    );
     assert!(rendered["measured"]["peak_dbfs"].is_number(), "{rendered}");
     assert!(wav.is_file());
 

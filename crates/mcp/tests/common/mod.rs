@@ -184,7 +184,10 @@ impl Client {
     /// Calls a tool; returns `Ok(json)` or `Err(message)` for tool errors.
     pub fn try_call(&mut self, name: &str, args: Value) -> Result<Value, String> {
         let result = self.request("tools/call", json!({"name": name, "arguments": args}));
-        let text = result["content"][0]["text"].as_str().unwrap_or_default().to_owned();
+        let text = result["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
         if result["isError"] == json!(true) {
             return Err(text);
         }

@@ -14,8 +14,7 @@ use studio_core::{ChannelId, PatternId, PlaylistTrackId, Tick};
 use super::registry::{Effect, ToolRegistry, ToolResult};
 use crate::backend::Studio;
 use crate::config::{
-    ARRANGE_UNDO_LABEL, DEFAULT_GROOVE_STEPS, DEFAULT_STEP_KEY, EDIT_CONVENTIONS,
-    GROOVE_UNDO_LABEL,
+    ARRANGE_UNDO_LABEL, DEFAULT_GROOVE_STEPS, DEFAULT_STEP_KEY, EDIT_CONVENTIONS, GROOVE_UNDO_LABEL,
 };
 use crate::error::ToolError;
 
@@ -158,11 +157,17 @@ fn write_groove(studio: &mut Studio, args: WriteGrooveArgs) -> ToolResult {
         return Err(ToolError::Arguments(format!(
             "none of the given lanes play in {:?}; its lanes are {:?}",
             groove.genre,
-            groove.lanes.iter().map(|lane| lane.lane).collect::<Vec<_>>()
+            groove
+                .lanes
+                .iter()
+                .map(|lane| lane.lane)
+                .collect::<Vec<_>>()
         )));
     }
     batch(studio, GROOVE_UNDO_LABEL, commands)?;
-    Ok(json!({"genre": groove.genre, "steps": groove.steps, "swing": groove.swing, "written": written}))
+    Ok(
+        json!({"genre": groove.genre, "steps": groove.steps, "swing": groove.swing, "written": written}),
+    )
 }
 
 fn arrange(studio: &mut Studio, args: ArrangeArgs) -> ToolResult {

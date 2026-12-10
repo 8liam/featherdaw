@@ -144,7 +144,9 @@ impl Studio {
                 }
                 let opens = matches!(
                     payload,
-                    RequestPayload::Session(SessionCommand::New { .. } | SessionCommand::Open { .. })
+                    RequestPayload::Session(
+                        SessionCommand::New { .. } | SessionCommand::Open { .. }
+                    )
                 );
                 let response = session.handle(payload)?;
                 if opens {

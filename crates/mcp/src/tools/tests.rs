@@ -35,7 +35,9 @@ fn every_schema_is_an_object_with_resolvable_refs() {
             );
         }
         assert!(
-            tool.description.as_deref().is_some_and(|text| text.len() > 20),
+            tool.description
+                .as_deref()
+                .is_some_and(|text| text.len() > 20),
             "{} needs a description",
             tool.name
         );

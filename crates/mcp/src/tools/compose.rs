@@ -200,9 +200,7 @@ fn voice_chords(args: VoiceChordsArgs) -> ToolResult {
     let voiced = args
         .chords
         .iter()
-        .map(|chord| {
-            Ok(json!({"chord": chord.name(), "keys": voice_chord(*chord, voicing)?}))
-        })
+        .map(|chord| Ok(json!({"chord": chord.name(), "keys": voice_chord(*chord, voicing)?})))
         .collect::<Result<Vec<Value>, ToolError>>()?;
     let notes = chord_notes(
         &args.chords,
@@ -250,7 +248,9 @@ fn plan(args: SongPlanArgs) -> ToolResult {
     Ok(serde_json::to_value(song_plan(args.genre, signature))?)
 }
 
-fn notes(result: Result<Vec<studio_compose::ComposedNote>, studio_compose::ComposeError>) -> ToolResult {
+fn notes(
+    result: Result<Vec<studio_compose::ComposedNote>, studio_compose::ComposeError>,
+) -> ToolResult {
     Ok(json!({"notes": result?}))
 }
 

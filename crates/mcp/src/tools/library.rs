@@ -130,7 +130,10 @@ impl SearchArgs {
     }
 
     fn accepts(&self, analysis: &Analysis) -> bool {
-        if self.class.is_some_and(|class| !class.matches(analysis.class)) {
+        if self
+            .class
+            .is_some_and(|class| !class.matches(analysis.class))
+        {
             return false;
         }
         let playback = match analysis.playback {
@@ -279,7 +282,11 @@ fn analyze(studio: &mut Studio, args: AnalyzeFolderArgs) -> ToolResult {
                 *classes.entry(class).or_default() += 1;
             }
             if progress.done % ANALYZE_LOG_EVERY == 0 || progress.done == progress.total {
-                tracing::info!(done = progress.done, total = progress.total, "analysis progress");
+                tracing::info!(
+                    done = progress.done,
+                    total = progress.total,
+                    "analysis progress"
+                );
             }
             if progress.outcome == BatchOutcome::Failed {
                 tracing::debug!(path = %progress.path.display(), "analysis failed");

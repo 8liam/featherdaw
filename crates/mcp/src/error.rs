@@ -36,7 +36,9 @@ pub enum ToolError {
     )]
     Disconnected,
     /// Headless after a lost live session, with no project opened yet.
-    #[error("no project is open since the app connection was lost; call open_project or new_project first")]
+    #[error(
+        "no project is open since the app connection was lost; call open_project or new_project first"
+    )]
     NeedsOpen,
     /// A headless write was refused because the app answers again.
     #[error("the openstudio app is running again; retry the call and it will go to the app")]

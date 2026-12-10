@@ -11,7 +11,12 @@ use crate::config::EDIT_CONVENTIONS;
 use crate::error::ToolError;
 
 const BUILD: &[VariantSpec] = &[
-    ("set_tempo", "set_tempo", "Set the song tempo in beats per minute.", Effect::Edit),
+    (
+        "set_tempo",
+        "set_tempo",
+        "Set the song tempo in beats per minute.",
+        Effect::Edit,
+    ),
     (
         "set_time_signature",
         "set_time_signature",
@@ -112,7 +117,12 @@ const BUILD: &[VariantSpec] = &[
         "Move clips in time or to other tracks.",
         Effect::Edit,
     ),
-    ("delete_clips", "delete_clips", "Delete playlist clips.", Effect::Destructive),
+    (
+        "delete_clips",
+        "delete_clips",
+        "Delete playlist clips.",
+        Effect::Destructive,
+    ),
 ];
 
 const MIX: &[VariantSpec] = &[
@@ -220,14 +230,28 @@ fn catalog(registry: &mut ToolRegistry) {
                     ));
                 }
             };
-            Ok(serde_json::to_value(studio.request(RequestPayload::Catalog(read))?)?)
+            Ok(serde_json::to_value(
+                studio.request(RequestPayload::Catalog(read))?,
+            )?)
         },
     );
 }
 
 /// Registers the command tools.
 pub fn register(registry: &mut ToolRegistry) {
-    add_variants::<Command>(registry, "op", BUILD, EDIT_CONVENTIONS, RequestPayload::Command);
-    add_variants::<Command>(registry, "op", MIX, EDIT_CONVENTIONS, RequestPayload::Command);
+    add_variants::<Command>(
+        registry,
+        "op",
+        BUILD,
+        EDIT_CONVENTIONS,
+        RequestPayload::Command,
+    );
+    add_variants::<Command>(
+        registry,
+        "op",
+        MIX,
+        EDIT_CONVENTIONS,
+        RequestPayload::Command,
+    );
     catalog(registry);
 }

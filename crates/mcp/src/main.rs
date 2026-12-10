@@ -16,7 +16,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
     let server = OpenStudioServer::new()?;
-    tracing::info!(tools = server.tools().names().len(), "openstudio-mcp ready on stdio");
+    tracing::info!(
+        tools = server.tools().names().len(),
+        "openstudio-mcp ready on stdio"
+    );
     let running = server.serve(rmcp::transport::stdio()).await?;
     running.waiting().await?;
     Ok(())

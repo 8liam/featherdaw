@@ -99,7 +99,8 @@ impl ToolRegistry {
         handler: impl Fn(&mut Studio, Value) -> ToolResult + Send + Sync + 'static,
     ) {
         debug_assert!(self.get(name).is_none(), "duplicate tool {name}");
-        let tool = Tool::new(name, description, Arc::new(schema)).with_annotations(annotations(effect));
+        let tool =
+            Tool::new(name, description, Arc::new(schema)).with_annotations(annotations(effect));
         self.entries.push(ToolEntry {
             tool,
             handler: Box::new(handler),
@@ -117,9 +118,13 @@ impl ToolRegistry {
         A: DeserializeOwned + JsonSchema,
         F: Fn(&mut Studio, A) -> ToolResult + Send + Sync + 'static,
     {
-        self.add_raw(name, description, schema_of::<A>(), effect, move |studio, args| {
-            handler(studio, parse(args)?)
-        });
+        self.add_raw(
+            name,
+            description,
+            schema_of::<A>(),
+            effect,
+            move |studio, args| handler(studio, parse(args)?),
+        );
     }
 
     /// Adds a tool without arguments.
@@ -130,19 +135,29 @@ impl ToolRegistry {
         effect: Effect,
         handler: impl Fn(&mut Studio) -> ToolResult + Send + Sync + 'static,
     ) {
-        self.add_raw(name, description, empty_schema(), effect, move |studio, _| {
-            handler(studio)
-        });
+        self.add_raw(
+            name,
+            description,
+            empty_schema(),
+            effect,
+            move |studio, _| handler(studio),
+        );
     }
 
     /// Tool definitions in registration order.
     pub fn tools(&self) -> Vec<Tool> {
-        self.entries.iter().map(|entry| entry.tool.clone()).collect()
+        self.entries
+            .iter()
+            .map(|entry| entry.tool.clone())
+            .collect()
     }
 
     /// Tool names in registration order.
     pub fn names(&self) -> Vec<&str> {
-        self.entries.iter().map(|entry| entry.tool.name.as_ref()).collect()
+        self.entries
+            .iter()
+            .map(|entry| entry.tool.name.as_ref())
+            .collect()
     }
 
     fn get(&self, name: &str) -> Option<&ToolEntry> {
