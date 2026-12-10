@@ -66,6 +66,7 @@ studio-control = { path = "crates/control" }
 realfft = "=3.5.1"
 rmcp = { version = "=3.13.0", default-features = false, features = ["server", "transport-io"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "io-std", "sync"] }
+studio-mixassist = { path = "crates/mixassist" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

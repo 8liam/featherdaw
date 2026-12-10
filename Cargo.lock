@@ -7755,6 +7755,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-mixassist"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "hound",
+ "schemars",
+ "serde",
+ "serde_json",
+ "studio-analysis",
+ "studio-control",
+ "studio-core",
+ "studio-plugin",
+ "studio-project",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "studio-panels"
 version = "0.1.0-alpha.3"
 dependencies = [
