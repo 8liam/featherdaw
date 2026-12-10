@@ -1,6 +1,10 @@
-//! Note transforms: strength quantize and seeded humanize.
+//! Note transforms: strength quantize, seeded humanize, chop and glue.
+
+use std::collections::BTreeMap;
 
 use studio_core::{Note, Tick};
+
+use super::config::MAX_CHOP_PIECES;
 
 /// Moves each start toward the nearest grid line by `strength` (0 to 100 percent).
 /// Lengths stay. Returns only the notes that changed.
@@ -57,6 +61,74 @@ pub(crate) fn humanize(notes: &[Note], amount: Humanize, seed: u64) -> Vec<Note>
             (changed != *note).then_some(changed)
         })
         .collect()
+}
+
+/// Splits each note longer than `grid` into `grid`-long pieces from its start.
+/// Returns the shortened originals and the new pieces. A note that would need
+/// more than `MAX_CHOP_PIECES` pieces stays whole.
+pub(crate) fn chop(notes: &[Note], grid: Tick) -> (Vec<Note>, Vec<Note>) {
+    let mut shortened = Vec::new();
+    let mut pieces = Vec::new();
+    if grid.0 <= 1 {
+        return (shortened, pieces);
+    }
+    for note in notes {
+        let count = note.length.0.div_ceil(grid.0);
+        if !(2..=MAX_CHOP_PIECES).contains(&count) {
+            continue;
+        }
+        shortened.push(Note {
+            length: grid,
+            ..*note
+        });
+        let end = note.start.saturating_add(note.length);
+        pieces.extend((1..count).map(|index| {
+            let start = note.start.saturating_add(Tick(grid.0 * index));
+            Note {
+                start,
+                length: grid.min(end.saturating_sub(start)),
+                ..*note
+            }
+        }));
+    }
+    (shortened, pieces)
+}
+
+/// Merges notes on the same key that touch or overlap into the earliest one.
+/// Returns the lengthened notes and the notes merged into them.
+pub(crate) fn glue(notes: &[Note]) -> (Vec<Note>, Vec<Note>) {
+    let mut by_key: BTreeMap<u8, Vec<Note>> = BTreeMap::new();
+    for note in notes {
+        by_key.entry(note.key).or_default().push(*note);
+    }
+    let mut lengthened = Vec::new();
+    let mut merged = Vec::new();
+    for mut row in by_key.into_values() {
+        row.sort_by_key(|note| (note.start, note.id.0));
+        let mut notes = row.into_iter();
+        let Some(mut current) = notes.next() else {
+            continue;
+        };
+        let mut original = current;
+        for next in notes {
+            let end = current.start.saturating_add(current.length);
+            if next.start <= end {
+                let next_end = next.start.saturating_add(next.length);
+                current.length = end.max(next_end).saturating_sub(current.start);
+                merged.push(next);
+            } else {
+                if current != original {
+                    lengthened.push(current);
+                }
+                current = next;
+                original = next;
+            }
+        }
+        if current != original {
+            lengthened.push(current);
+        }
+    }
+    (lengthened, merged)
 }
 
 /// splitmix64: small, fast and good enough for musical jitter.
@@ -154,6 +226,52 @@ mod tests {
                 .iter()
                 .any(|n| n.start != Tick(100 + (n.id.0 - 1) * 24))
         );
+    }
+
+    #[test]
+    fn chop_splits_into_grid_pieces_and_keeps_the_tail() {
+        let (shortened, pieces) = chop(&[note(1, 10, 60, 60), note(2, 0, 24, 62)], Tick(24));
+        assert_eq!(
+            shortened,
+            [Note {
+                length: Tick(24),
+                ..note(1, 10, 60, 60)
+            }]
+        );
+        assert_eq!(
+            pieces
+                .iter()
+                .map(|n| (n.start.0, n.length.0, n.key))
+                .collect::<Vec<_>>(),
+            [(34, 24, 60), (58, 12, 60)]
+        );
+        let (shortened, pieces) = chop(&[note(3, 0, 24 * (MAX_CHOP_PIECES + 1), 60)], Tick(24));
+        assert!(shortened.is_empty() && pieces.is_empty());
+        let (shortened, pieces) = chop(&[note(4, 0, 100, 60)], Tick(1));
+        assert!(shortened.is_empty() && pieces.is_empty());
+    }
+
+    #[test]
+    fn glue_merges_touching_and_overlapping_notes_per_key() {
+        let notes = [
+            note(1, 0, 24, 60),
+            note(2, 24, 24, 60),
+            note(3, 40, 30, 60),
+            note(4, 80, 10, 60),
+            note(5, 24, 24, 62),
+            note(6, 90, 6, 60),
+        ];
+        let (lengthened, merged) = glue(&notes);
+        assert_eq!(
+            lengthened
+                .iter()
+                .map(|n| (n.id.0, n.start.0, n.length.0))
+                .collect::<Vec<_>>(),
+            [(1, 0, 70), (4, 80, 16)]
+        );
+        assert_eq!(merged.iter().map(|n| n.id.0).collect::<Vec<_>>(), [2, 3, 6]);
+        let (lengthened, merged) = glue(&[note(7, 0, 10, 60), note(8, 11, 10, 60)]);
+        assert!(lengthened.is_empty() && merged.is_empty());
     }
 
     #[test]

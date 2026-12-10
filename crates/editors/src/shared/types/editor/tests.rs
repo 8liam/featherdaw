@@ -407,3 +407,30 @@ fn quantize_and_humanize_keys_edit_all_notes_without_selection(cx: &mut TestAppC
     cx.simulate_keystrokes("alt-r");
     cx.update(|_, cx| assert_eq!(editor.read(cx).piano.seed, 1));
 }
+
+#[gpui::test]
+fn chop_and_glue_keys_round_trip_a_long_note(cx: &mut TestAppContext) {
+    init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    let start = position(&editor, 0, 63, cx);
+    let end = position(&editor, 96, 63, cx);
+    let plain = Modifiers::default();
+    cx.simulate_click(start, plain);
+    let edge = cx.update(|_, cx| {
+        let view = editor.read(cx);
+        let bounds = view
+            .model
+            .item_bounds(view.model.items[0], view.layout.get(), view.viewport);
+        point(bounds.right() - px(1.0), bounds.center().y)
+    });
+    cx.simulate_mouse_down(edge, MouseButton::Left, plain);
+    cx.simulate_mouse_move(end, MouseButton::Left, plain);
+    cx.simulate_mouse_up(end, MouseButton::Left, plain);
+    cx.update(|_, cx| assert_eq!(editor.read(cx).model.items[0].length(), Tick(96)));
+    cx.simulate_keystrokes("secondary-u");
+    assert_eq!(count_items(&editor, cx), 4);
+    cx.update(|_, cx| assert_eq!(editor.read(cx).selection.len(), 4));
+    cx.simulate_keystrokes("secondary-g");
+    assert_eq!(count_items(&editor, cx), 1);
+    cx.update(|_, cx| assert_eq!(editor.read(cx).model.items[0].length(), Tick(96)));
+}

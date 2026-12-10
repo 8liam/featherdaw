@@ -37,6 +37,8 @@ pub(crate) enum Command {
     HumanizeTiming(u8),
     HumanizeVelocity(u8),
     Humanize,
+    Chop,
+    Glue,
 }
 
 macro_rules! define_actions {

@@ -44,3 +44,9 @@ pub(crate) const HUMANIZE_TIMING_MENU: &str = "Humanize timing (grid)";
 pub(crate) const HUMANIZE_VELOCITY_MENU: &str = "Humanize velocity";
 pub(crate) const QUANTIZE_LABEL: &str = "Quantize notes";
 pub(crate) const HUMANIZE_LABEL: &str = "Humanize notes";
+pub(crate) const CHOP_ITEM: &str = "Chop to grid";
+pub(crate) const GLUE_ITEM: &str = "Glue";
+pub(crate) const CHOP_LABEL: &str = "Chop notes";
+pub(crate) const GLUE_LABEL: &str = "Glue notes";
+/// Upper bound on pieces from one chopped note.
+pub(crate) const MAX_CHOP_PIECES: u64 = 256;

@@ -7,9 +7,11 @@ use studio_core::time::snap_tick;
 use studio_core::{ClipId, Edit, EditLabel, EngineCommand, Note, NoteId, Snap, SnapRound, Tick};
 use studio_state::{AppState, ProjectStore, types::EditTool};
 
-use crate::piano_roll::config::{HUMANIZE_LABEL, KEYS_PER_OCTAVE, PERCENT, QUANTIZE_LABEL};
+use crate::piano_roll::config::{
+    CHOP_LABEL, GLUE_LABEL, HUMANIZE_LABEL, KEYS_PER_OCTAVE, PERCENT, QUANTIZE_LABEL,
+};
 use crate::piano_roll::interaction::{legato, quantize};
-use crate::piano_roll::transform::{Humanize, humanize, quantize_strength};
+use crate::piano_roll::transform::{Humanize, chop, glue, humanize, quantize_strength};
 use crate::shared::{
     actions::Command,
     config::*,
@@ -174,6 +176,30 @@ impl Editor {
                 let notes = humanize(&self.note_targets(), amount, self.piano.seed);
                 self.piano.seed = self.piano.seed.wrapping_add(1);
                 self.replace_notes(HUMANIZE_LABEL, notes, cx);
+            }
+            Command::Chop => {
+                let (shortened, pieces) = chop(&self.note_targets(), self.transform_grid());
+                let kept: Vec<u64> = shortened.iter().map(|note| note.id.0).collect();
+                let changes = vec![
+                    (
+                        Change::Replace,
+                        shortened.into_iter().map(Item::Note).collect(),
+                    ),
+                    (Change::Add, pieces.into_iter().map(Item::Note).collect()),
+                ];
+                self.apply_items(CHOP_LABEL, changes, cx);
+                self.selection.extend(kept);
+            }
+            Command::Glue => {
+                let (lengthened, merged) = glue(&self.note_targets());
+                let changes = vec![
+                    (
+                        Change::Replace,
+                        lengthened.into_iter().map(Item::Note).collect(),
+                    ),
+                    (Change::Remove, merged.into_iter().map(Item::Note).collect()),
+                ];
+                self.apply_items(GLUE_LABEL, changes, cx);
             }
         }
         self.redraw(cx);

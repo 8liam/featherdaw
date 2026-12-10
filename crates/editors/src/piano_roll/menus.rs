@@ -89,6 +89,9 @@ pub(crate) fn notes_menu(view: PianoView, editor: WeakEntity<Editor>) -> impl In
                     Command::HumanizeVelocity,
                 )
             })
+            .separator()
+            .item(item(CHOP_ITEM, false, &editor, Command::Chop))
+            .item(item(GLUE_ITEM, false, &editor, Command::Glue))
         })
 }
 
