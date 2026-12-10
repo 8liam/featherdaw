@@ -5,9 +5,9 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StyleRefinement, Styled as _, Subscription, WeakEntity, Window,
-    canvas, div, px,
+    App, AppContext as _, Bounds, ContentMask, Context, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, StyleRefinement, Styled as _,
+    Subscription, WeakEntity, Window, canvas, div, point, px, size,
 };
 use studio_core::time::ticks_per_step;
 use studio_core::{EngineCommand, PlayMode, Tick};
@@ -16,6 +16,7 @@ use studio_ui::theme;
 
 use super::{
     EditorParts, Gesture, Item, Kind, Layout, Model, Preview, Properties, Settings, SharedLayout,
+    ToolbarPlacement, paint_play_marker,
 };
 use crate::piano_roll::view::PianoView;
 use crate::playlist::cache::ClipCache;
@@ -271,7 +272,9 @@ impl Render for Editor {
             .track_focus(&self.focus)
             .bg(colors.background)
             .text_color(colors.text)
-            .child(self.toolbar(cx))
+            .when(TOOLBAR_PLACEMENT == ToolbarPlacement::InEditor, |this| {
+                this.child(self.toolbar(cx))
+            })
             .child(
                 div()
                     .flex()
@@ -281,7 +284,6 @@ impl Render for Editor {
                     .when(self.kind == Kind::Playlist, |this| {
                         this.child(playlist::pattern_picker::picker(
                             px(PATTERN_PICKER_WIDTH),
-                            PATTERNS,
                             window,
                             cx,
                         ))
@@ -367,10 +369,17 @@ impl Render for Playhead {
                     if x >= 0.0 && x < layout.width() {
                         let color = theme(cx).colors.playhead;
                         let grid = layout.grid();
+                        let ruler = Bounds::new(
+                            point(grid.left(), layout.bounds.top()),
+                            size(grid.size.width, layout.ruler),
+                        );
                         match editor.kind {
                             Kind::Playlist => playlist::playhead::paint(grid, x, color, window),
                             Kind::PianoRoll => piano_roll::playhead::paint(grid, x, color, window),
                         }
+                        window.with_content_mask(Some(ContentMask { bounds: ruler }), |window| {
+                            paint_play_marker(ruler, x, color, window);
+                        });
                     }
                 }
             },

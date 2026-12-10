@@ -4,10 +4,13 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, SharedString, StatefulInteractiveElement as _, Styled as _, UniformListScrollHandle,
-    Window, div, uniform_list,
+    Window, div, px, uniform_list,
 };
+use studio_core::ChannelKind;
 use studio_state::{AppState, types::DraggedPattern};
-use studio_ui::{Theme, theme};
+use studio_ui::{FlIcon, Theme, ToolButton, ToolStyle, theme};
+
+use super::config::*;
 
 struct PatternDrag {
     name: SharedString,
@@ -25,23 +28,160 @@ impl Render for PatternDrag {
     }
 }
 
-pub(crate) fn picker(
-    width: gpui::Pixels,
-    label: &'static str,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyElement {
+/// Which clip type the picker lists.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ClipTab {
+    Audio,
+    Automation,
+    #[default]
+    Patterns,
+}
+
+impl ClipTab {
+    const ALL: [Self; 3] = [Self::Audio, Self::Automation, Self::Patterns];
+
+    fn glyph(self) -> FlIcon {
+        match self {
+            Self::Audio => FlIcon::Sample,
+            Self::Automation => FlIcon::GraphEditor,
+            Self::Patterns => FlIcon::PianoRoll,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Audio => PICKER_TAB_AUDIO,
+            Self::Automation => PICKER_TAB_AUTOMATION,
+            Self::Patterns => PICKER_TAB_PATTERNS,
+        }
+    }
+}
+
+/// A picker row: color bar and name.
+fn row(name: SharedString, color: gpui::Hsla, cx: &App) -> gpui::Div {
+    div()
+        .h(theme(cx).sizes.browser_row_height)
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .px_2()
+        .truncate()
+        .border_l(px(PICKER_BAR_WIDTH))
+        .border_color(color)
+        .child(name)
+}
+
+/// Audio clip channels or automation envelopes of the project.
+fn listed(tab: ClipTab, cx: &App) -> Vec<(SharedString, gpui::Hsla)> {
+    let project = AppState::global(cx).project.read(cx).project();
+    match tab {
+        ClipTab::Audio => project
+            .channels
+            .iter()
+            .filter(|channel| matches!(channel.kind, ChannelKind::AudioClip { .. }))
+            .map(|channel| {
+                (
+                    channel.name.clone().into(),
+                    Theme::project_color(channel.color),
+                )
+            })
+            .collect(),
+        ClipTab::Automation => project
+            .automation
+            .iter()
+            .map(|automation| {
+                (
+                    automation.name.clone().into(),
+                    Theme::project_color(automation.color),
+                )
+            })
+            .collect(),
+        ClipTab::Patterns => Vec::new(),
+    }
+}
+
+fn patterns(window: &mut Window, cx: &mut App) -> AnyElement {
     let colors = theme(cx).colors;
     let state = AppState::global(cx);
     let project = state.project.clone();
     let workspace = state.workspace.clone();
     let count = project.read(cx).project().patterns.len();
     let scroll = window
-        .use_keyed_state("pattern-picker-scroll", cx, |_, _| {
+        .use_keyed_state(PICKER_SCROLL_STATE, cx, |_, _| {
             UniformListScrollHandle::new()
         })
         .read(cx)
         .clone();
+    uniform_list("patterns", count, move |range, _, cx| {
+        let patterns = &project.read(cx).project().patterns;
+        let current = workspace.read(cx).current_pattern;
+        range
+            .filter_map(|index| {
+                let pattern = patterns.get(index)?;
+                let id = pattern.id;
+                let name: SharedString = pattern.name.clone().into();
+                let drag_name = name.clone();
+                let workspace = workspace.clone();
+                let color = Theme::project_color(pattern.color);
+                Some(
+                    row(name, color, cx)
+                        .id(("pattern", id.0 as usize))
+                        .cursor_pointer()
+                        .when(id == current, |this| this.bg(colors.panel_header))
+                        .hover(|style| style.bg(colors.step_off))
+                        .on_click(move |_, _, cx| {
+                            workspace
+                                .update(cx, |workspace, cx| workspace.set_current_pattern(id, cx))
+                        })
+                        .on_drag(DraggedPattern { pattern: id }, move |_, _, _, cx| {
+                            cx.new(|_| PatternDrag {
+                                name: drag_name.clone(),
+                            })
+                        }),
+                )
+            })
+            .collect::<Vec<_>>()
+    })
+    .flex_1()
+    .min_h_0()
+    .track_scroll(&scroll)
+    .into_any_element()
+}
+
+/// Clip picker with audio, automation and pattern tabs. Patterns drag into the
+/// playlist; audio and automation entries are listed only.
+pub(crate) fn picker(width: gpui::Pixels, window: &mut Window, cx: &mut App) -> AnyElement {
+    let colors = theme(cx).colors;
+    let tab = window.use_keyed_state(PICKER_TAB_STATE, cx, |_, _| ClipTab::default());
+    let current = *tab.read(cx);
+    let tabs = ClipTab::ALL.into_iter().map(|choice| {
+        let tab = tab.clone();
+        ToolButton::new(choice.label(), choice.glyph(), current == choice)
+            .style(ToolStyle::Flat)
+            .tooltip(choice.label().into())
+            .on_click(move |_, _, cx| {
+                tab.update(cx, |tab, cx| {
+                    *tab = choice;
+                    cx.notify();
+                })
+            })
+    });
+    let list = match current {
+        ClipTab::Patterns => patterns(window, cx),
+        other => div()
+            .id(PICKER_LIST_ID)
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .overflow_y_scroll()
+            .children(
+                listed(other, cx)
+                    .into_iter()
+                    .map(|(name, color)| row(name, color, cx)),
+            )
+            .into_any_element(),
+    };
     div()
         .w(width)
         .flex_shrink_0()
@@ -52,54 +192,12 @@ pub(crate) fn picker(
         .border_color(colors.border)
         .child(
             div()
-                .px_2()
-                .py_1()
-                .text_color(colors.text_muted)
-                .child(label),
+                .flex()
+                .items_center()
+                .gap(px(PICKER_TAB_GAP))
+                .p(px(PICKER_TAB_PADDING))
+                .children(tabs),
         )
-        .child(
-            uniform_list("patterns", count, move |range, _, cx| {
-                let patterns = &project.read(cx).project().patterns;
-                let current = workspace.read(cx).current_pattern;
-                range
-                    .filter_map(|index| {
-                        let pattern = patterns.get(index)?;
-                        let id = pattern.id;
-                        let name: SharedString = pattern.name.clone().into();
-                        let drag_name = name.clone();
-                        let workspace = workspace.clone();
-                        let color = Theme::project_color(pattern.color);
-                        Some(
-                            div()
-                                .id(("pattern", id.0 as usize))
-                                .h(theme(cx).sizes.browser_row_height)
-                                .flex()
-                                .items_center()
-                                .px_2()
-                                .truncate()
-                                .cursor_pointer()
-                                .border_l_2()
-                                .border_color(color)
-                                .when(id == current, |this| this.bg(colors.panel_header))
-                                .hover(|style| style.bg(colors.step_off))
-                                .on_click(move |_, _, cx| {
-                                    workspace.update(cx, |workspace, cx| {
-                                        workspace.set_current_pattern(id, cx)
-                                    })
-                                })
-                                .on_drag(DraggedPattern { pattern: id }, move |_, _, _, cx| {
-                                    cx.new(|_| PatternDrag {
-                                        name: drag_name.clone(),
-                                    })
-                                })
-                                .child(name),
-                        )
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .flex_1()
-            .min_h_0()
-            .track_scroll(&scroll),
-        )
+        .child(list)
         .into_any_element()
 }

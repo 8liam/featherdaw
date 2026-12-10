@@ -2,82 +2,35 @@
 
 use std::sync::Arc;
 
-use gpui::assets::IconName;
-use gpui::component::{Selectable as _, Sizable as _, button::Button};
 use gpui::{
     Context, DispatchPhase, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, ParentElement as _, Styled as _, Window, canvas, div, px,
 };
 use studio_core::{SampleId, SnapRound, WaveformPeaks};
-use studio_state::{AppState, DraggedPattern, DraggedSample, EditTool};
-use studio_ui::{ToolButton, theme};
+use studio_state::{AppState, DraggedPattern, DraggedSample};
+use studio_ui::theme;
 
 use super::Editor;
-use crate::piano_roll::menus::{chord_menu, ghost_toggle, notes_menu, scale_menu};
-use crate::playlist::config::{RULER_BUTTON_ID, RULER_TIME_LABEL, RULER_TOOLTIP};
 use crate::playlist::interaction::{drop_audio, drop_pattern};
-use crate::playlist::ruler::RulerMode;
-use crate::shared::actions::Command;
+use crate::shared::header::header_items;
 use crate::shared::{config::*, types::Kind};
 
 impl Editor {
     pub(super) fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme(cx).colors;
-        let tools = [
-            (EditTool::Draw, IconName::Pencil, DRAW),
-            (EditTool::Paint, IconName::Paintbrush, PAINT),
-            (EditTool::Delete, IconName::Eraser, DELETE),
-            (EditTool::Select, IconName::SquareDashedMousePointer, SELECT),
-            (EditTool::Slice, IconName::Scissors, SLICE),
-            (EditTool::Mute, IconName::VolumeX, MUTE),
-            (EditTool::Zoom, IconName::ZoomIn, ZOOM),
-        ];
-        let mut bar = div()
+        let state = self.header_state(cx.entity().downgrade());
+        div()
             .h(px(TOOLBAR_HEIGHT))
             .flex_shrink_0()
             .flex()
             .items_center()
             .px(px(TOOL_GAP))
             .gap(px(TOOL_GAP))
-            .bg(colors.panel)
+            .text_size(px(HEADER_TEXT_SIZE))
+            .bg(colors.title_bar)
             .border_b_1()
-            .border_color(colors.border);
-        for (tool, icon, label) in tools {
-            let focus = self.focus.clone();
-            bar = bar.child(
-                ToolButton::new(label, icon, self.settings.tool == tool)
-                    .tooltip(label.into())
-                    .on_click(move |_, window, cx| {
-                        focus.focus(window, cx);
-                        Self::set_tool(tool, cx);
-                    }),
-            );
-        }
-        if self.kind == Kind::PianoRoll {
-            let editor = cx.entity().downgrade();
-            bar = bar
-                .child(div().w(px(TOOL_GAP)))
-                .child(scale_menu(self.piano, editor.clone()))
-                .child(chord_menu(self.piano, editor.clone()))
-                .child(notes_menu(self.piano, editor.clone()))
-                .child(ghost_toggle(self.piano, editor));
-        }
-        if self.kind == Kind::Playlist {
-            let editor = cx.entity().downgrade();
-            bar = bar.child(div().w(px(TOOL_GAP))).child(
-                Button::new(RULER_BUTTON_ID)
-                    .small()
-                    .label(RULER_TIME_LABEL)
-                    .tooltip(RULER_TOOLTIP)
-                    .selected(self.ruler == RulerMode::Time)
-                    .on_click(move |_, window, cx| {
-                        let _ = editor.update(cx, |editor, cx| {
-                            editor.command(Command::RulerMode, window, cx)
-                        });
-                    }),
-            );
-        }
-        bar
+            .border_color(colors.border)
+            .children(header_items(&state, cx))
     }
 
     pub(super) fn render_timeline(

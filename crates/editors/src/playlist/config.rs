@@ -115,3 +115,15 @@ pub(super) const MAX_WAVE_COLUMNS: usize = 8192;
 pub(super) const MAX_WAVE_LANES: usize = 2;
 /// Thinnest waveform mark, in pixels.
 pub(super) const WAVE_MIN_MARK: f32 = 1.0;
+
+/// Clip type tabs of the picker: glyph and tooltip.
+pub(crate) const PICKER_TAB_AUDIO: &str = "Audio clips";
+pub(crate) const PICKER_TAB_AUTOMATION: &str = "Automation clips";
+pub(crate) const PICKER_TAB_PATTERNS: &str = "Patterns";
+pub(super) const PICKER_TAB_STATE: &str = "clip-picker-tab";
+pub(super) const PICKER_SCROLL_STATE: &str = "pattern-picker-scroll";
+pub(super) const PICKER_LIST_ID: &str = "clip-picker-list";
+/// Width of the color bar at the left of a picker row.
+pub(super) const PICKER_BAR_WIDTH: f32 = 3.0;
+pub(super) const PICKER_TAB_GAP: f32 = 2.0;
+pub(super) const PICKER_TAB_PADDING: f32 = 3.0;

@@ -17,11 +17,20 @@ mod editor;
 mod model;
 mod properties;
 
-pub(crate) use drawing::{paint_playhead, quad};
+pub(crate) use drawing::{paint_play_marker, paint_playhead, quad};
 pub(crate) use editor::{Editor, edits::apply_batch};
 use editor::{Playhead, Surface};
 pub(crate) use model::pattern_length;
 use properties::Properties;
+
+/// Where an editor shows its toolbar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolbarPlacement {
+    /// A row at the top of the editor.
+    InEditor,
+    /// Only in the view from `header_controls()`, for the panel title bar.
+    PanelHeader,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {

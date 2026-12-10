@@ -1,11 +1,12 @@
 //! Piano roll view types.
 
-use crate::shared::types::Editor;
+use crate::shared::{header::EditorHeader, types::Editor};
 use gpui::Entity;
 
 /// The note editor.
 pub struct PianoRoll {
     pub(super) editor: Entity<Editor>,
+    pub(super) header: Entity<EditorHeader>,
 }
 
 pub(crate) fn editor_context(typing_piano: bool) -> &'static str {
