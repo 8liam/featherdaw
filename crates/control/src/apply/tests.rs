@@ -424,3 +424,25 @@ fn automation_with_clip() {
         Tick(0)
     );
 }
+
+#[test]
+fn refused_batch_restores_the_id_counter() {
+    let mut project = Project::new_default();
+    let ids = project.id_counter();
+    let result = apply_batch(
+        &mut project,
+        None,
+        vec![
+            Command::CreatePattern {
+                name: Some("Verse".into()),
+                color: None,
+                length_steps: None,
+            },
+            Command::DeletePattern {
+                pattern: studio_core::PatternId(9_999),
+            },
+        ],
+    );
+    assert!(result.is_err());
+    assert_eq!(project.id_counter(), ids);
+}

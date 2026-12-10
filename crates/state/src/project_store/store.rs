@@ -113,7 +113,10 @@ impl ProjectStore {
         change: impl FnOnce(&mut Project) -> Result<(T, Option<(EditLabel, Edit)>), E>,
         cx: &mut Context<Self>,
     ) -> Result<T, E> {
-        let (value, undo) = change(&mut self.project)?;
+        let ids = self.project.id_counter();
+        let (value, undo) = change(&mut self.project).inspect_err(|_| {
+            self.project.restore_id_counter(ids);
+        })?;
         if let Some((label, inverse)) = undo {
             let scope = change_scope(&inverse);
             self.history.record(label, inverse);
@@ -358,6 +361,25 @@ mod tests {
                 .unwrap();
             assert!(store.is_dirty());
             assert_eq!(store.project().tempo, Bpm(100.0));
+        });
+    }
+
+    #[gpui::test]
+    fn refused_apply_with_restores_the_id_counter(cx: &mut gpui::TestAppContext) {
+        use gpui::AppContext as _;
+
+        let store = cx.new(ProjectStore::new);
+        store.update(cx, |store, cx| {
+            let ids = store.project().id_counter();
+            let refused = store.apply_with(
+                |project| {
+                    project.allocate_id();
+                    Err::<((), Option<(EditLabel, Edit)>), ()>(())
+                },
+                cx,
+            );
+            assert!(refused.is_err());
+            assert_eq!(store.project().id_counter(), ids);
         });
     }
 }

@@ -32,9 +32,16 @@ pub fn plan(project: &mut Project, command: Command) -> Result<Planned, ControlE
 
 /// Plans and applies one command. On error the project is unchanged.
 pub fn apply(project: &mut Project, command: Command) -> Result<Applied, ControlError> {
-    let Planned { edit, response } = plan(project, command)?;
-    let undo = apply_edit(project, edit)?;
-    Ok(Applied { response, undo })
+    let ids = project.id_counter();
+    let result = plan(project, command)
+        .and_then(|Planned { edit, response }| Ok((response, apply_edit(project, edit)?)));
+    match result {
+        Ok((response, undo)) => Ok(Applied { response, undo }),
+        Err(error) => {
+            project.restore_id_counter(ids);
+            Err(error)
+        }
+    }
 }
 
 /// Applies commands in order as one undo step. Later commands see the
@@ -45,6 +52,7 @@ pub fn apply_batch(
     label: Option<String>,
     commands: Vec<Command>,
 ) -> Result<Applied, ControlError> {
+    let ids = project.id_counter();
     let mut inverses = Vec::with_capacity(commands.len());
     let mut responses = Vec::with_capacity(commands.len());
     for command in commands {
@@ -55,6 +63,7 @@ pub fn apply_batch(
             }
             Err(error) => {
                 roll_back(project, inverses);
+                project.restore_id_counter(ids);
                 return Err(error);
             }
         }
