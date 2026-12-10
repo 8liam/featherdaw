@@ -202,6 +202,13 @@ fn the_command_palette_runs_the_best_match_and_escape_closes_it(cx: &mut TestApp
 }
 
 #[gpui::test]
+fn question_mark_opens_the_shortcuts_sheet(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    app.keys("shift-/");
+    assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
+}
+
+#[gpui::test]
 fn a_new_window_shows_the_default_panels(cx: &mut TestAppContext) {
     let mut app = launch(cx);
     for default in DEFAULT_PANELS {

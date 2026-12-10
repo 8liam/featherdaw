@@ -10,36 +10,37 @@ use gpui::{
     App, AppContext as _, Focusable as _, InteractiveElement as _, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use studio_ui::bindings::shortcut_label;
 use studio_ui::theme;
 
 use super::config::*;
 use super::types::UnsavedChoice;
+use crate::{commands, keymap, menus};
 
-/// Lists every shortcut.
+/// Lists every key binding, grouped by area, as the keymap has them.
 pub(crate) fn help(window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, |dialog, _, cx| {
-        let muted = theme(cx).colors.text_muted;
-        let sections = SECTIONS.map(|(title, rows)| {
+    let groups = commands::shortcut_groups(&menus::bar(&[]), &keymap::key_bindings());
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let colors = theme(cx).colors;
+        let sections = groups.iter().map(|group| {
             div()
                 .flex()
                 .flex_col()
                 .child(
                     div()
                         .pt_2()
-                        .text_color(theme(cx).colors.accent)
-                        .child(title),
+                        .text_color(colors.accent)
+                        .child(group.area.clone()),
                 )
-                .children(rows.iter().map(|(key, what)| {
+                .children(group.rows.iter().map(|row| {
                     div()
                         .flex()
                         .child(
                             div()
                                 .w(px(HELP_KEY_WIDTH))
                                 .flex_none()
-                                .child(shortcut_label(key)),
+                                .child(row.keys.clone()),
                         )
-                        .child(div().text_color(muted).child(*what))
+                        .child(div().text_color(colors.text_muted).child(row.label.clone()))
                 }))
         });
         dialog.title(HELP_TITLE).w(px(HELP_WIDTH)).child(
@@ -48,7 +49,7 @@ pub(crate) fn help(window: &mut Window, cx: &mut App) {
                 .h(px(HELP_HEIGHT))
                 .overflow_y_scroll()
                 .text_sm()
-                .children(HELP_NOTES.map(|note| div().text_color(muted).child(note)))
+                .children(HELP_NOTES.map(|note| div().text_color(colors.text_muted).child(note)))
                 .children(sections),
         )
     });

@@ -4,8 +4,8 @@
 use gpui::{Action, KeyBinding, Keymap, Menu, MenuItem, SharedString};
 
 use super::config::*;
-use super::keys::binding_label;
-use super::types::CommandInfo;
+use super::keys::{binding_label, canonical_keys};
+use super::types::{CommandInfo, ShortcutGroup, ShortcutRow};
 use crate::menus::FromMenu;
 
 /// The action a menu item stands for. Keys bind the inner action of a
@@ -91,12 +91,27 @@ fn area_of(action: &dyn Action) -> SharedString {
         .map_or_else(|| humanize(namespace).into(), |(_, area)| (*area).into())
 }
 
-fn label_of(action: &dyn Action) -> SharedString {
+/// Whether a canonical key matches a label pattern, where `#` stands for any digit.
+fn key_matches(pattern: &str, key: &str) -> bool {
+    match pattern.strip_suffix(DIGIT_WILDCARD) {
+        Some(prefix) => key
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.len() == 1 && rest.chars().all(|c| c.is_ascii_digit())),
+        None => pattern == key,
+    }
+}
+
+/// The label of a bound action. Enum actions share one name, so their
+/// overrides match on the key.
+fn label_of(binding: &KeyBinding) -> SharedString {
+    let action = binding.action();
     let name = action.name();
-    let debug = format!("{action:?}");
+    let key = canonical_keys(binding);
     LABELS
         .iter()
-        .find(|(action_name, variant, _)| *action_name == name && debug.starts_with(variant))
+        .find(|(action_name, pattern, _)| {
+            *action_name == name && (pattern.is_empty() || key_matches(pattern, &key))
+        })
         .map_or_else(
             || {
                 let type_name = name
@@ -135,7 +150,7 @@ pub(crate) fn commands(
             || list.iter().any(|command| command.action.partial_eq(action));
         if !known {
             list.push(CommandInfo {
-                label: label_of(action),
+                label: label_of(binding),
                 area: area_of(action),
                 action: action.boxed_clone(),
                 shortcut: None,
@@ -148,6 +163,51 @@ pub(crate) fn commands(
         command.shortcut = keys_for(&keymap, command.action.as_ref());
     }
     list
+}
+
+/// Every binding, grouped by area in menu bar order. Keys for the same command
+/// share a row.
+pub(crate) fn shortcut_groups(menus: &[Menu], bindings: &[KeyBinding]) -> Vec<ShortcutGroup> {
+    let listed = menu_commands(menus);
+    let mut groups: Vec<ShortcutGroup> = menus
+        .iter()
+        .map(|menu| ShortcutGroup {
+            area: clean_label(&menu.name).to_owned().into(),
+            rows: Vec::new(),
+        })
+        .collect();
+    for binding in bindings {
+        let action = binding.action();
+        let (area, label) = listed
+            .iter()
+            .find(|command| command.action.partial_eq(action))
+            .map_or_else(
+                || (area_of(action), label_of(binding)),
+                |command| (command.area.clone(), command.label.clone()),
+            );
+        let keys = binding_label(binding);
+        let index = groups
+            .iter()
+            .position(|group| group.area == area)
+            .unwrap_or_else(|| {
+                groups.push(ShortcutGroup {
+                    area,
+                    rows: Vec::new(),
+                });
+                groups.len() - 1
+            });
+        let rows = &mut groups[index].rows;
+        match rows.iter_mut().find(|row| row.label == label) {
+            Some(row) if row.keys.split(KEY_SEPARATOR).any(|known| known == keys) => {}
+            Some(row) => row.keys = format!("{}{KEY_SEPARATOR}{keys}", row.keys).into(),
+            None => rows.push(ShortcutRow {
+                keys: keys.into(),
+                label,
+            }),
+        }
+    }
+    groups.retain(|group| !group.rows.is_empty());
+    groups
 }
 
 #[cfg(test)]
@@ -221,5 +281,60 @@ mod tests {
             list.iter()
                 .all(|c| c.label.as_ref() != "Open a recent project")
         );
+    }
+
+    #[test]
+    fn enum_actions_get_labels_by_key() {
+        let groups = shortcut_groups(&menus::bar(&[]), &keymap::key_bindings());
+        let rack = groups
+            .iter()
+            .find(|group| group.area.as_ref() == "Channel rack")
+            .unwrap();
+        let labels: Vec<&str> = rack.rows.iter().map(|row| row.label.as_ref()).collect();
+        for label in [
+            "Mute channel",
+            "Solo channel",
+            "Select channel above",
+            "Paste steps",
+        ] {
+            assert!(
+                labels.contains(&label),
+                "{label} is missing from {labels:?}"
+            );
+        }
+        assert!(!labels.contains(&"Rack command"), "{labels:?}");
+    }
+
+    #[test]
+    fn the_sheet_lists_every_binding() {
+        let bindings = keymap::key_bindings();
+        let groups = shortcut_groups(&menus::bar(&[]), &bindings);
+        for binding in &bindings {
+            let keys = binding_label(binding);
+            let label = listed_label(binding);
+            assert!(
+                groups.iter().flat_map(|group| &group.rows).any(|row| {
+                    row.label == label && row.keys.split(KEY_SEPARATOR).any(|k| k == keys)
+                }),
+                "{keys} for {:?} is missing",
+                binding.action()
+            );
+        }
+        let areas: Vec<&str> = groups.iter().map(|group| group.area.as_ref()).collect();
+        let at = |area: &str| areas.iter().position(|known| *known == area);
+        assert!(
+            at("File") < at("Edit") && at("Edit") < at("General"),
+            "{areas:?}"
+        );
+        for area in ["Channel rack", "Playlist", "Piano roll", "Mixer", "Browser"] {
+            assert!(areas.contains(&area), "{area} is missing from {areas:?}");
+        }
+    }
+
+    fn listed_label(binding: &KeyBinding) -> SharedString {
+        menu_commands(&menus::bar(&[]))
+            .into_iter()
+            .find(|command| command.action.partial_eq(binding.action()))
+            .map_or_else(|| label_of(binding), |command| command.label)
     }
 }

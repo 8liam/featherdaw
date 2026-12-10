@@ -60,6 +60,11 @@ fn plain_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(HELP, OpenHelp, context),
     ];
     bindings.extend(
+        HELP_KEYS
+            .iter()
+            .map(|key| KeyBinding::new(key, OpenHelp, context)),
+    );
+    bindings.extend(
         OPEN_RECENT
             .iter()
             .enumerate()

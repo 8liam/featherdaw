@@ -22,11 +22,6 @@ pub(crate) const PANIC: &str = studio_ui::primary_shortcut!("h");
 #[cfg(not(target_os = "macos"))]
 pub(crate) const PANIC: &str = studio_ui::primary_shortcut!("shift-h");
 
-#[cfg(target_os = "macos")]
-pub(crate) const PANIC_LABEL: &str = "Cmd+H";
-#[cfg(not(target_os = "macos"))]
-pub(crate) const PANIC_LABEL: &str = "Ctrl+Shift+H";
-
 /// Typing keyboard to piano.
 pub(crate) const TYPING_PIANO: &str = studio_ui::primary_shortcut!("t");
 /// FL's undo and redo toggle.
@@ -83,6 +78,9 @@ pub(crate) const CYCLE: &str = "tab";
 pub(crate) const COMMAND_PALETTE: &str = studio_ui::primary_shortcut!("k");
 /// Shortcut list.
 pub(crate) const HELP: &str = "f1";
+/// Shortcut list, as `?` on keyboards that report Shift and as the symbol on
+/// those that do not.
+pub(crate) const HELP_KEYS: [&str; 2] = ["shift-/", "?"];
 
 /// Typing keyboard to piano: key and semitones above the base key. Two rows,
 /// white keys on Z to M and Q to U, black keys on the row above each. FL's own

@@ -27,6 +27,19 @@ impl Clone for CommandInfo {
     }
 }
 
-/// Override of a generated label: action name, the start of its debug form
-/// (empty for any), and the label.
+/// One line of the shortcuts sheet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ShortcutRow {
+    pub(crate) keys: SharedString,
+    pub(crate) label: SharedString,
+}
+
+/// The shortcuts of one area.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ShortcutGroup {
+    pub(crate) area: SharedString,
+    pub(crate) rows: Vec<ShortcutRow>,
+}
+
+/// Override of a generated label: action name, canonical key pattern and label.
 pub(super) type LabelOverride = (&'static str, &'static str, &'static str);

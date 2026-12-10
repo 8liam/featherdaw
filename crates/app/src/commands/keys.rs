@@ -51,6 +51,35 @@ pub(super) fn binding_label(binding: &KeyBinding) -> String {
         .join(CHORD_SEPARATOR)
 }
 
+/// The keys of a binding the same way on every platform, with `primary` for
+/// Cmd on macOS and Ctrl elsewhere, such as `primary-shift-s`.
+pub(super) fn canonical_keys(binding: &KeyBinding) -> String {
+    binding
+        .keystrokes()
+        .iter()
+        .map(|keystroke| {
+            let modifiers = keystroke.modifiers();
+            let (primary, other) = if cfg!(target_os = "macos") {
+                (modifiers.platform, modifiers.control)
+            } else {
+                (modifiers.control, modifiers.platform)
+            };
+            [
+                (primary, CANONICAL_PRIMARY),
+                (other, CANONICAL_OTHER),
+                (modifiers.alt, CANONICAL_ALT),
+                (modifiers.shift, CANONICAL_SHIFT),
+            ]
+            .into_iter()
+            .filter_map(|(held, name)| held.then_some(name))
+            .chain([keystroke.key()])
+            .collect::<Vec<_>>()
+            .join(CANONICAL_JOIN)
+        })
+        .collect::<Vec<_>>()
+        .join(CHORD_SEPARATOR)
+}
+
 #[cfg(test)]
 mod tests {
     use gpui::KeyBinding;
@@ -77,5 +106,15 @@ mod tests {
         assert_eq!(label("space"), "Space");
         assert_eq!(label("="), "=");
         assert_eq!(label("escape"), "Esc");
+    }
+
+    #[test]
+    fn canonical_keys_hide_the_platform() {
+        let binding = KeyBinding::new(studio_ui::primary_shortcut!("shift-s"), Save, None);
+        assert_eq!(canonical_keys(&binding), "primary-shift-s");
+        assert_eq!(
+            canonical_keys(&KeyBinding::new("alt-up", Save, None)),
+            "alt-up"
+        );
     }
 }
