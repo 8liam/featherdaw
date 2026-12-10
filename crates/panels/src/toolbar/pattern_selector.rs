@@ -1,18 +1,26 @@
-//! Current pattern and the pattern picker.
+//! Pattern selector: options arrow, pale name field with the picker, and "+".
 
 use gpui::component::{
     Sizable as _,
-    button::Button,
+    button::{Button, ButtonCustomVariant, ButtonVariants as _},
     menu::{DropdownMenu as _, PopupMenuItem},
 };
-use gpui::{App, IntoElement, Styled as _, px};
+use gpui::{App, IntoElement, ParentElement as _, Styled as _, div, px};
 use studio_core::PatternId;
 use studio_state::AppState;
+use studio_state::actions::{
+    ClonePattern, NextEmptyPattern, NextPattern, PrevPattern, RenamePattern,
+};
+use studio_ui::{FlGlyph, FlIcon, theme};
 
-use super::config::{MENU_HEIGHT, NO_PATTERN, PATTERN_WIDTH};
+use super::config::{
+    BUTTON_GAP, MENU_HEIGHT, NO_PATTERN, PATTERN_ADD_HINT, PATTERN_ADD_LABEL, PATTERN_CLONE,
+    PATTERN_HINT, PATTERN_MENU_HINT, PATTERN_NEXT, PATTERN_PREVIOUS, PATTERN_RENAME, PATTERN_WIDTH,
+};
 
 pub(crate) fn pattern_selector(current: PatternId, cx: &App) -> impl IntoElement {
     let app = AppState::global(cx);
+    let colors = theme(cx).colors;
     let name = app
         .project
         .read(cx)
@@ -20,34 +28,67 @@ pub(crate) fn pattern_selector(current: PatternId, cx: &App) -> impl IntoElement
         .pattern(current)
         .map_or(NO_PATTERN, |pattern| pattern.name.as_str())
         .to_owned();
-    Button::new("pattern-selector")
-        .small()
-        .w(px(PATTERN_WIDTH))
-        .label(name)
-        .tooltip("Select pattern")
-        .dropdown_caret(true)
-        .dropdown_menu(move |menu, _, cx| {
-            let app = AppState::global(cx);
-            let project = app.project.read(cx).project();
-            let workspace = &app.workspace;
-            if project.patterns.is_empty() {
-                return menu.label(NO_PATTERN);
-            }
-            project.patterns.iter().fold(
-                menu.scrollable(true).max_h(px(MENU_HEIGHT)),
-                |menu, pattern| {
-                    let id = pattern.id;
-                    let workspace = workspace.clone();
-                    menu.item(
-                        PopupMenuItem::new(pattern.name.clone())
-                            .checked(current == id)
-                            .on_click(move |_, _, cx| {
-                                workspace.update(cx, |workspace, cx| {
-                                    workspace.set_current_pattern(id, cx)
-                                })
-                            }),
+    let pale = ButtonCustomVariant::new(cx)
+        .color(colors.pale_field)
+        .foreground(colors.pale_field_ink)
+        .hover(colors.pale_field)
+        .active(colors.pale_field);
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(BUTTON_GAP))
+        .child(
+            Button::new("pattern-options")
+                .small()
+                .ghost()
+                .child(FlGlyph::new(FlIcon::MenuTriangle).color(colors.text))
+                .tooltip(PATTERN_MENU_HINT)
+                .dropdown_menu(|menu, _, _| {
+                    menu.menu(PATTERN_NEXT, Box::new(NextPattern))
+                        .menu(PATTERN_PREVIOUS, Box::new(PrevPattern))
+                        .menu(PATTERN_CLONE, Box::new(ClonePattern))
+                        .menu(PATTERN_RENAME, Box::new(RenamePattern))
+                }),
+        )
+        .child(
+            Button::new("pattern-selector")
+                .small()
+                .custom(pale)
+                .w(px(PATTERN_WIDTH))
+                .label(name)
+                .tooltip(PATTERN_HINT)
+                .dropdown_menu(move |menu, _, cx| {
+                    let app = AppState::global(cx);
+                    let project = app.project.read(cx).project();
+                    let workspace = &app.workspace;
+                    if project.patterns.is_empty() {
+                        return menu.label(NO_PATTERN);
+                    }
+                    project.patterns.iter().fold(
+                        menu.scrollable(true).max_h(px(MENU_HEIGHT)),
+                        |menu, pattern| {
+                            let id = pattern.id;
+                            let workspace = workspace.clone();
+                            menu.item(
+                                PopupMenuItem::new(pattern.name.clone())
+                                    .checked(current == id)
+                                    .on_click(move |_, _, cx| {
+                                        workspace.update(cx, |workspace, cx| {
+                                            workspace.set_current_pattern(id, cx)
+                                        })
+                                    }),
+                            )
+                        },
                     )
-                },
-            )
-        })
+                }),
+        )
+        .child(
+            Button::new("pattern-add")
+                .small()
+                .ghost()
+                .label(PATTERN_ADD_LABEL)
+                .tooltip(PATTERN_ADD_HINT)
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(NextEmptyPattern), cx)),
+        )
 }

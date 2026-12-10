@@ -1,89 +1,76 @@
-//! Transport controls, playhead readout and CPU meter.
+//! Transport controls, the time panel and the CPU panel.
 
-use gpui::component::{Sizable as _, button::Button};
+use std::collections::VecDeque;
+
+use gpui::component::tooltip::Tooltip;
 use gpui::{
-    App, Context, IntoElement, ParentElement as _, Render, Styled as _, Window, assets::IconName,
-    div, px,
+    App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use studio_core::{PlayMode, Tick, TimeSignature, tick_to_bar_beat};
 use studio_state::{
     AppState, ChangeScope, EngineEvent, ProjectEvent,
-    actions::{
-        StopPlayback, ToggleCountIn, ToggleMetronome, TogglePlay, ToggleRecord, ToggleSongMode,
-    },
+    actions::{StopPlayback, TogglePlay, ToggleSongMode},
 };
 use studio_ui::{Lcd, theme};
 
+use super::buttons::{action_button, record_button};
 use super::config::{
-    CPU_REFRESH, CPU_WIDTH, POSITION_CHARS, POSITION_HINT, SECONDS_PER_MINUTE, TIME_CHARS,
-    TIME_HINT, TIME_PRECISION,
+    BARS_LABEL, BUTTON_GAP, CPU_BAR_HEIGHT, CPU_GRAPH_HEIGHT, CPU_HINT, CPU_HISTORY, CPU_REFRESH,
+    CPU_WIDTH, PAT_LABEL, PAUSE, PERCENT, PLAY, PLAY_MODE_HINT, PLAY_MODE_TEXT, PLAY_MODE_WIDTH,
+    POSITION_CHARS, RECESS_CORNER, ROW_HEIGHT, SECONDS_PER_MINUTE, SONG_LABEL, STOP, TIME_LABEL,
+    TIME_LABEL_TEXT, TIME_PANEL_HINT, TIME_PANEL_WIDTH, TIME_PRECISION,
 };
-use super::types::{Cpu, Position};
+use super::types::{Cpu, Position, TimeMode};
 
-pub(crate) fn transport(mode: PlayMode, playing: bool, armed: bool) -> impl IntoElement {
-    let (mode, song) = match mode {
-        PlayMode::Pattern => ("PAT", false),
-        PlayMode::Song => ("SONG", true),
-    };
-    let (play_icon, play_label) = if playing {
-        (IconName::Pause, "Pause")
-    } else {
-        (IconName::Play, "Play")
-    };
+/// PAT / SONG switch, play, stop and record.
+pub(crate) fn transport(mode: PlayMode, playing: bool, armed: bool, cx: &App) -> impl IntoElement {
     div()
         .flex()
         .items_center()
         .flex_shrink_0()
-        .gap_1()
-        .child(
-            Button::new("play-mode")
-                .small()
-                .label(mode)
-                .tooltip("Switch pattern / song mode")
-                .toggled(song)
-                .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSongMode), cx)),
-        )
-        .child(
-            Button::new("play")
-                .small()
-                .icon(play_icon)
-                .tooltip(play_label)
-                .toggled(playing)
-                .on_click(|_, window, cx| window.dispatch_action(Box::new(TogglePlay), cx)),
-        )
-        .child(
-            Button::new("stop")
-                .small()
-                .icon(IconName::Square)
-                .tooltip("Stop")
-                .on_click(|_, window, cx| window.dispatch_action(Box::new(StopPlayback), cx)),
-        )
-        .child(
-            Button::new("record")
-                .small()
-                .icon(gpui::component::IconName::Mic)
-                .tooltip("Arm recording")
-                .toggled(armed)
-                .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleRecord), cx)),
-        )
+        .gap(px(BUTTON_GAP))
+        .child(play_mode(mode, cx))
+        .child(action_button(
+            if playing { PAUSE } else { PLAY },
+            playing,
+            TogglePlay,
+        ))
+        .child(action_button(STOP, false, StopPlayback))
+        .child(record_button(armed, cx))
 }
 
-pub(crate) fn metronome(enabled: bool) -> impl IntoElement {
-    Button::new("metronome")
-        .small()
-        .label("Metro")
-        .toggled(enabled)
-        .tooltip("Metronome")
-        .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleMetronome), cx))
-}
-
-pub(crate) fn count_in(enabled: bool) -> impl IntoElement {
-    Button::new("count-in")
-        .small()
-        .label("Count in")
-        .toggled(enabled)
-        .tooltip("One-bar recording count-in")
-        .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleCountIn), cx))
+/// Pill split in two with PAT on top and SONG below. The active half is lit.
+fn play_mode(mode: PlayMode, cx: &App) -> impl IntoElement {
+    let colors = theme(cx).colors;
+    let half = |label: &'static str, lit: bool| {
+        div()
+            .flex_1()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(PLAY_MODE_TEXT))
+            .text_color(if lit {
+                colors.accent
+            } else {
+                colors.text_muted
+            })
+            .child(label)
+    };
+    div()
+        .id("play-mode")
+        .flex_shrink_0()
+        .w(px(PLAY_MODE_WIDTH))
+        .h(px(ROW_HEIGHT))
+        .flex()
+        .flex_col()
+        .rounded(px(RECESS_CORNER))
+        .bg(colors.tool_face)
+        .cursor_pointer()
+        .child(half(PAT_LABEL, mode == PlayMode::Pattern))
+        .child(half(SONG_LABEL, mode == PlayMode::Song))
+        .tooltip(|window, cx| Tooltip::new(PLAY_MODE_HINT).build(window, cx))
+        .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSongMode), cx))
 }
 
 impl Position {
@@ -106,7 +93,9 @@ impl Position {
             }
         })
         .detach();
-        Self
+        Self {
+            mode: TimeMode::default(),
+        }
     }
 }
 
@@ -114,23 +103,33 @@ impl Render for Position {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppState::global(cx);
         let state = app.engine.read(cx).state();
-        let signature = app.project.read(cx).project().time_signature;
+        let colors = theme(cx).colors;
+        let (text, label) = match self.mode {
+            TimeMode::Bars => {
+                let signature = app.project.read(cx).project().time_signature;
+                (format_bar_beat_tick(state.playhead, signature), BARS_LABEL)
+            }
+            TimeMode::Time => (format_song_time(state.position_seconds), TIME_LABEL),
+        };
         div()
+            .id("time-panel")
+            .w(px(TIME_PANEL_WIDTH))
             .flex()
-            .gap_1()
+            .items_start()
+            .gap(px(BUTTON_GAP))
+            .cursor_pointer()
+            .child(Lcd::new("song-position", text.into()).min_chars(POSITION_CHARS))
             .child(
-                Lcd::new(
-                    "position",
-                    format_bar_beat_tick(state.playhead, signature).into(),
-                )
-                .min_chars(POSITION_CHARS)
-                .tooltip(POSITION_HINT),
+                div()
+                    .text_size(px(TIME_LABEL_TEXT))
+                    .text_color(colors.text_muted)
+                    .child(label),
             )
-            .child(
-                Lcd::new("song-time", format_song_time(state.position_seconds).into())
-                    .min_chars(TIME_CHARS)
-                    .tooltip(TIME_HINT),
-            )
+            .tooltip(|window, cx| Tooltip::new(TIME_PANEL_HINT).build(window, cx))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.mode = this.mode.toggled();
+                cx.notify();
+            }))
     }
 }
 
@@ -178,53 +177,85 @@ impl Cpu {
                     cx.background_executor().timer(CPU_REFRESH).await;
                     let _ = this.update(cx, |this, cx| {
                         this.refresh = None;
-                        let percent = cpu_percent(cx);
-                        if this.percent != percent {
-                            this.percent = percent;
-                            cx.notify();
-                        }
+                        this.push(cpu_percent(cx));
+                        cx.notify();
                     });
                 }));
             }
         })
         .detach();
-        Self {
-            percent: cpu_percent(cx),
+        let mut cpu = Self {
+            history: VecDeque::with_capacity(CPU_HISTORY),
             refresh: None,
+        };
+        cpu.push(cpu_percent(cx));
+        cpu
+    }
+
+    /// Adds a sample to the graph, dropping the oldest when full.
+    pub(crate) fn push(&mut self, percent: u32) {
+        if self.history.len() == CPU_HISTORY {
+            self.history.pop_front();
         }
+        self.history.push_back(percent);
+    }
+
+    fn percent(&self) -> u32 {
+        self.history.back().copied().unwrap_or_default()
     }
 }
 
 fn cpu_percent(cx: &App) -> u32 {
     let cpu = AppState::global(cx).engine.read(cx).state().cpu_load;
-    (cpu * 100.0).round() as u32
+    (cpu * PERCENT).round() as u32
+}
+
+/// Share of a full bar, clamped to one.
+fn fill(percent: u32) -> f32 {
+    (percent as f32 / PERCENT).min(1.0)
 }
 
 impl Render for Cpu {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme(cx).colors;
-        let width = CPU_WIDTH * self.percent.min(100) as f32 / 100.0;
+        let percent = self.percent();
+        let bar = if percent > PERCENT as u32 {
+            colors.meter_high
+        } else {
+            colors.meter_low
+        };
+        let inner = CPU_WIDTH - BUTTON_GAP * 2.0;
+        let column = inner / CPU_HISTORY as f32;
         div()
+            .id("cpu-panel")
             .w(px(CPU_WIDTH))
+            .h(px(ROW_HEIGHT))
+            .px(px(BUTTON_GAP))
             .flex()
             .flex_col()
-            .gap_1()
+            .justify_center()
+            .gap(px(BUTTON_GAP))
+            .rounded(px(RECESS_CORNER))
+            .bg(colors.background)
             .text_xs()
             .text_color(colors.text_muted)
-            .child(format!("CPU {}%", self.percent))
+            .child(format!("CPU {percent}%"))
             .child(
-                div().w_full().h_1().bg(colors.panel).rounded_full().child(
-                    div()
-                        .w(px(width))
-                        .h_full()
-                        .rounded_full()
-                        .bg(if self.percent > 100 {
-                            colors.meter_high
-                        } else {
-                            colors.accent
-                        }),
-                ),
+                div()
+                    .w_full()
+                    .h(px(CPU_BAR_HEIGHT))
+                    .bg(colors.panel)
+                    .child(div().h_full().w(px(inner * fill(percent))).bg(bar)),
             )
+            .child(div().h(px(CPU_GRAPH_HEIGHT)).flex().items_end().children(
+                self.history.iter().map(|&sample| {
+                    div()
+                        .w(px(column))
+                        .h(px(CPU_GRAPH_HEIGHT * fill(sample)))
+                        .bg(colors.text_muted)
+                }),
+            ))
+            .tooltip(|window, cx| Tooltip::new(CPU_HINT).build(window, cx))
     }
 }
 
@@ -254,6 +285,27 @@ mod tests {
             format_bar_beat_tick(Tick(383), signature(1, 1)),
             "001:01:383"
         );
+    }
+
+    #[test]
+    fn time_panel_click_switches_between_bars_and_time() {
+        assert_eq!(TimeMode::default(), TimeMode::Bars);
+        assert_eq!(TimeMode::Bars.toggled(), TimeMode::Time);
+        assert_eq!(TimeMode::Time.toggled(), TimeMode::Bars);
+    }
+
+    #[test]
+    fn cpu_graph_keeps_the_newest_samples() {
+        let mut cpu = Cpu {
+            history: VecDeque::new(),
+            refresh: None,
+        };
+        for percent in 0..CPU_HISTORY as u32 + 2 {
+            cpu.push(percent);
+        }
+        assert_eq!(cpu.history.len(), CPU_HISTORY);
+        assert_eq!(cpu.history.front(), Some(&2));
+        assert_eq!(cpu.percent(), CPU_HISTORY as u32 + 1);
     }
 
     #[test]
