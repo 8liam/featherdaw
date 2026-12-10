@@ -1,11 +1,14 @@
 //! Mixer strips, routing and summing.
 
-use studio_core::{MAX_EFFECT_SLOTS, MAX_MIXER_TRACKS, RenderMixerTrack, StereoPeak};
+use studio_core::{
+    MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MAX_MIXER_TRACKS, RenderMixerTrack, StereoPeak,
+};
 use studio_utils::gain::pan_law;
 
+use super::delay::DelayLines;
 use super::meter::{decay_over, fall_stereo};
 use super::smoothing::{Smoothed, ramp_frames};
-use crate::config::{MASTER_TRACK, OUTPUT_CHANNELS};
+use crate::config::{MASTER_TRACK, MAX_DELAY_COMPENSATION_FRAMES, OUTPUT_CHANNELS};
 use crate::processors::rack::ProcessorRack;
 
 #[derive(Clone, Copy)]
@@ -13,7 +16,16 @@ struct Strip {
     settings: RenderMixerTrack,
     left: Smoothed,
     right: Smoothed,
+    /// Gain of each entry of `settings.sends`.
+    sends: [Smoothed; MAX_MIXER_SENDS],
     meter: StereoPeak,
+    /// Frames the bus input waits, so it lines up with routed signals that
+    /// went through latent effects.
+    input_delay: usize,
+    /// Frames the output waits on its way to `route_to`.
+    route_delay: usize,
+    /// Frames the output waits on its way to each send destination.
+    send_delays: [usize; MAX_MIXER_SENDS],
 }
 
 const UNITY: RenderMixerTrack = RenderMixerTrack {
@@ -23,7 +35,12 @@ const UNITY: RenderMixerTrack = RenderMixerTrack {
     solo: false,
     route_to: 0,
     effects: [None; MAX_EFFECT_SLOTS],
+    sends: [None; MAX_MIXER_SENDS],
 };
+
+/// Tracks as bits of a mask, so reachability needs no allocation.
+type TrackSet = u64;
+const _: () = assert!(MAX_MIXER_TRACKS <= TrackSet::BITS as usize);
 
 /// Preallocated stereo buses for every mixer track. `RenderSong::mixer` is
 /// indexed by mixer track number; the processing order is derived here.
@@ -35,6 +52,16 @@ pub(crate) struct Mixer {
     order: [usize; MAX_MIXER_TRACKS],
     sample_rate: u32,
     ramp: u32,
+    /// Delay compensation lines: the input of each track, then its output.
+    delays: DelayLines,
+    /// The `ProcessorRack::revision` value the delays were computed for, or
+    /// `None` after the routing changed.
+    compensated: Option<u64>,
+}
+
+/// Delay line holding a track's output, after the input lines.
+const fn output_line(track: usize) -> usize {
+    MAX_MIXER_TRACKS + track
 }
 
 impl Mixer {
@@ -45,7 +72,11 @@ impl Mixer {
                 settings: UNITY,
                 left: Smoothed::default(),
                 right: Smoothed::default(),
+                sends: [Smoothed::default(); MAX_MIXER_SENDS],
                 meter: StereoPeak::default(),
+                input_delay: 0,
+                route_delay: 0,
+                send_delays: [0; MAX_MIXER_SENDS],
             }; MAX_MIXER_TRACKS],
             buses: vec![0.0; bus_len * MAX_MIXER_TRACKS],
             bus_len,
@@ -53,6 +84,12 @@ impl Mixer {
             order: [MASTER_TRACK; MAX_MIXER_TRACKS],
             sample_rate,
             ramp: ramp_frames(sample_rate),
+            delays: DelayLines::new(
+                MAX_MIXER_TRACKS * 2,
+                MAX_DELAY_COMPENSATION_FRAMES,
+                max_block_frames,
+            ),
+            compensated: None,
         };
         mixer.load(&[], true);
         mixer
@@ -65,6 +102,7 @@ impl Mixer {
             strip.settings = tracks.get(index).copied().unwrap_or(UNITY);
         }
         self.route();
+        self.compensated = None;
         self.update_targets(snap);
     }
 
@@ -112,6 +150,11 @@ impl Mixer {
         let frames = out.len() / OUTPUT_CHANNELS;
         let decay = decay_over(frames, self.sample_rate);
         let len = frames * OUTPUT_CHANNELS;
+        if self.compensated != Some(processors.revision) {
+            self.compensate(processors);
+            self.compensated = Some(processors.revision);
+        }
+        self.delay_inputs(offset, frames);
         for position in 0..self.count {
             let track = self.order[position];
             let target = usize::from(self.strips[track].settings.route_to);
@@ -130,17 +173,117 @@ impl Mixer {
                 peak.right = peak.right.max(frame[1].abs());
             }
             strip.meter = fall_stereo(strip.meter, peak, decay);
+            let delay = strip.route_delay;
+            self.delays
+                .write(output_line(track), &self.buses[start..start + len]);
             if track == MASTER_TRACK {
                 out.copy_from_slice(&self.buses[start..start + len]);
-            } else {
-                let destination = target * self.bus_len + offset * OUTPUT_CHANNELS;
-                for index in 0..len {
-                    self.buses[destination + index] += self.buses[start + index];
+                continue;
+            }
+            let destination = target * self.bus_len + offset * OUTPUT_CHANNELS;
+            let routed = self.delays.read(output_line(track), delay, frames);
+            let bus = self.buses[destination..destination + len]
+                .as_chunks_mut::<OUTPUT_CHANNELS>()
+                .0;
+            for (frame, delayed) in bus.iter_mut().zip(routed) {
+                for (sample, delayed) in frame.iter_mut().zip(delayed) {
+                    *sample += delayed;
+                }
+            }
+            self.add_sends(track, offset, frames);
+        }
+        self.delays.advance(frames);
+        for strip in &mut self.strips[self.count..] {
+            strip.meter = fall_stereo(strip.meter, StereoPeak::default(), decay);
+        }
+    }
+
+    /// Holds back what instruments and voices wrote into each bus by the
+    /// track's input delay.
+    fn delay_inputs(&mut self, offset: usize, frames: usize) {
+        let len = frames * OUTPUT_CHANNELS;
+        for track in 0..self.count {
+            let start = track * self.bus_len + offset * OUTPUT_CHANNELS;
+            let bus = &mut self.buses[start..start + len];
+            // Always written, so a later delay change reads real history.
+            self.delays.write(track, bus);
+            let delay = self.strips[track].input_delay;
+            if delay > 0 {
+                let delayed = self.delays.read(track, delay, frames);
+                for (frame, delayed) in bus
+                    .as_chunks_mut::<OUTPUT_CHANNELS>()
+                    .0
+                    .iter_mut()
+                    .zip(delayed)
+                {
+                    *frame = *delayed;
                 }
             }
         }
-        for strip in &mut self.strips[self.count..] {
-            strip.meter = fall_stereo(strip.meter, StereoPeak::default(), decay);
+    }
+
+    /// Adds a track's post-fader output into each send destination.
+    fn add_sends(&mut self, track: usize, offset: usize, frames: usize) {
+        let len = frames * OUTPUT_CHANNELS;
+        let strip = &mut self.strips[track];
+        for (index, send) in strip.settings.sends.iter().enumerate() {
+            let Some(send) = send else {
+                break;
+            };
+            let destination = usize::from(send.to) * self.bus_len + offset * OUTPUT_CHANNELS;
+            let gain = &mut strip.sends[index];
+            let sent = self
+                .delays
+                .read(output_line(track), strip.send_delays[index], frames);
+            let bus = self.buses[destination..destination + len]
+                .as_chunks_mut::<OUTPUT_CHANNELS>()
+                .0;
+            for (frame, delayed) in bus.iter_mut().zip(sent) {
+                let level = gain.tick();
+                for (sample, delayed) in frame.iter_mut().zip(delayed) {
+                    *sample += delayed * level;
+                }
+            }
+        }
+    }
+
+    /// Works out the delays that line every path up at master. A track's
+    /// output is late by the latency of its effects on top of its input; each
+    /// bus waits for its latest input, and every earlier input is held back by
+    /// the difference. Delays are capped at `MAX_DELAY_COMPENSATION_FRAMES`.
+    fn compensate(&mut self, processors: &ProcessorRack) {
+        let mut arrival = [0_usize; MAX_MIXER_TRACKS];
+        let mut output = [0_usize; MAX_MIXER_TRACKS];
+        for position in 0..self.count {
+            let track = self.order[position];
+            let latency: usize = self.strips[track]
+                .settings
+                .effects
+                .iter()
+                .flatten()
+                .filter(|effect| effect.mix > 0.0)
+                .map(|effect| processors.latency(effect.slot) as usize)
+                .sum();
+            output[track] = (arrival[track] + latency).min(MAX_DELAY_COMPENSATION_FRAMES);
+            for destination in self.destinations(track) {
+                arrival[destination] = arrival[destination].max(output[track]);
+            }
+        }
+        let wait = |track: usize, to: usize| {
+            arrival
+                .get(to)
+                .map_or(0, |arrival| arrival.saturating_sub(output[track]))
+        };
+        for (track, strip) in self.strips.iter_mut().enumerate() {
+            strip.input_delay = arrival[track];
+            strip.route_delay = if track == MASTER_TRACK {
+                0
+            } else {
+                wait(track, usize::from(strip.settings.route_to))
+            };
+            for (delay, send) in strip.send_delays.iter_mut().zip(strip.settings.sends) {
+                *delay = send.map_or(0, |send| wait(track, usize::from(send.to)));
+            }
         }
     }
 
@@ -150,8 +293,23 @@ impl Mixer {
         }
     }
 
-    /// Orders tracks so each one runs before its destination, master last.
-    /// A destination that is missing or part of a loop is replaced by master.
+    /// Tracks a strip feeds: its route, then its sends. Master feeds nothing.
+    fn destinations(&self, track: usize) -> impl Iterator<Item = usize> + '_ {
+        let settings = &self.strips[track].settings;
+        let feeds = track != MASTER_TRACK;
+        std::iter::once(usize::from(settings.route_to))
+            .chain(
+                settings
+                    .sends
+                    .iter()
+                    .map_while(|send| Some(usize::from((*send)?.to))),
+            )
+            .filter(move |_| feeds)
+    }
+
+    /// Orders tracks so each one runs before every destination, master last.
+    /// A route that is missing or part of a loop is replaced by master, and
+    /// sends that point nowhere valid or close a loop are dropped.
     fn route(&mut self) {
         for track in 1..self.count {
             let direct = usize::from(self.strips[track].settings.route_to);
@@ -171,52 +329,106 @@ impl Mixer {
                 self.strips[track].settings.route_to = MASTER_TRACK as u16;
             }
         }
-        // Every path now ends at master.
-        let mut depth = [0_usize; MAX_MIXER_TRACKS];
-        for (track, hops) in depth.iter_mut().enumerate().take(self.count) {
-            let mut at = track;
-            while at != MASTER_TRACK {
-                at = usize::from(self.strips[at].settings.route_to);
-                *hops += 1;
+        // Every route now ends at master.
+        let count = self.count;
+        for (track, strip) in self.strips.iter_mut().enumerate() {
+            let sends = &mut strip.settings.sends;
+            let mut kept = 0;
+            for index in 0..sends.len() {
+                if let Some(send) = sends[index]
+                    && track != MASTER_TRACK
+                    && track < count
+                    && usize::from(send.to) != track
+                    && usize::from(send.to) < count
+                {
+                    sends[kept] = Some(send);
+                    kept += 1;
+                }
             }
+            sends[kept..].fill(None);
         }
-        let mut position = 0;
-        for level in (0..self.count).rev() {
-            for (track, _) in depth[..self.count]
+        let placed = self.sort_tracks();
+        if placed < self.count {
+            // A send closes a loop. Routes alone cannot, so drop the sends of
+            // the tracks that could not be placed and sort again.
+            let placed = self.order[..placed]
                 .iter()
-                .enumerate()
-                .filter(|(_, hops)| **hops == level)
-            {
-                self.order[position] = track;
-                position += 1;
+                .fold(0, |set: TrackSet, &track| set | 1 << track);
+            for track in 0..self.count {
+                if placed & 1 << track == 0 {
+                    self.strips[track].settings.sends = [None; MAX_MIXER_SENDS];
+                }
             }
+            self.sort_tracks();
         }
     }
 
+    /// Kahn's sort into `order`. Returns how many tracks were placed, fewer
+    /// than all when the graph has a loop.
+    fn sort_tracks(&mut self) -> usize {
+        let mut incoming = [0_usize; MAX_MIXER_TRACKS];
+        for track in 0..self.count {
+            for destination in self.destinations(track) {
+                incoming[destination] += 1;
+            }
+        }
+        let mut ready = [0_usize; MAX_MIXER_TRACKS];
+        let mut ready_len = 0;
+        for track in (0..self.count).rev() {
+            if incoming[track] == 0 {
+                ready[ready_len] = track;
+                ready_len += 1;
+            }
+        }
+        let mut placed = 0;
+        self.order = [usize::MAX; MAX_MIXER_TRACKS];
+        while ready_len > 0 {
+            ready_len -= 1;
+            let track = ready[ready_len];
+            self.order[placed] = track;
+            placed += 1;
+            for destination in self.destinations(track) {
+                incoming[destination] -= 1;
+                if incoming[destination] == 0 {
+                    ready[ready_len] = destination;
+                    ready_len += 1;
+                }
+            }
+        }
+        placed
+    }
+
+    /// For each track, the set of tracks its output reaches, itself included.
+    fn reach(&self) -> [TrackSet; MAX_MIXER_TRACKS] {
+        let mut reach = [0; MAX_MIXER_TRACKS];
+        // Destinations come later in `order`, so walk it backwards.
+        for &track in self.order[..self.count].iter().rev() {
+            reach[track] = self
+                .destinations(track)
+                .fold(1 << track, |set, destination| set | reach[destination]);
+        }
+        reach
+    }
+
     /// FL solo: soloed inserts stay audible, along with everything that feeds
-    /// them and everything they feed.
+    /// them and everything they feed, through routes and sends.
     fn audible(&self) -> [bool; MAX_MIXER_TRACKS] {
         let soloed = |track: usize| track != MASTER_TRACK && self.strips[track].settings.solo;
         if !(1..self.count).any(soloed) {
             return [true; MAX_MIXER_TRACKS];
         }
-        let next = |track: usize| usize::from(self.strips[track].settings.route_to);
+        let reach = self.reach();
+        let soloed_set = (1..self.count)
+            .filter(|&track| soloed(track))
+            .fold(0, |set: TrackSet, track| set | 1 << track);
+        let downstream = (0..self.count)
+            .filter(|&track| soloed_set & 1 << track != 0)
+            .fold(0, |set, track| set | reach[track]);
         let mut audible = [false; MAX_MIXER_TRACKS];
         audible[MASTER_TRACK] = true;
-        for track in 1..self.count {
-            let mut at = track;
-            while at != MASTER_TRACK {
-                if soloed(at) {
-                    audible[track] = true;
-                }
-                at = next(at);
-            }
-            if soloed(track) {
-                let mut at = track;
-                while at != MASTER_TRACK {
-                    audible[at] = true;
-                    at = next(at);
-                }
+        for (track, audible) in audible.iter_mut().enumerate().take(self.count) {
+            if reach[track] & soloed_set != 0 || downstream & 1 << track != 0 {
+                *audible = true;
             }
         }
         audible
@@ -239,12 +451,21 @@ impl Mixer {
                 gain * left * std::f32::consts::SQRT_2,
                 gain * right * std::f32::consts::SQRT_2,
             );
+            let levels = settings
+                .sends
+                .map(|send| send.map_or(0.0, |send| send.level.max(0.0)));
             if snap {
                 strip.left.snap(left);
                 strip.right.snap(right);
+                for (gain, level) in strip.sends.iter_mut().zip(levels) {
+                    gain.snap(level);
+                }
             } else {
                 strip.left.set_target(left, ramp);
                 strip.right.set_target(right, ramp);
+                for (gain, level) in strip.sends.iter_mut().zip(levels) {
+                    gain.set_target(level, ramp);
+                }
             }
         }
     }
@@ -258,6 +479,7 @@ mod tests {
         RenderMixerTrack {
             route_to,
             effects: Default::default(),
+            sends: [None; studio_core::MAX_MIXER_SENDS],
             solo,
             ..UNITY
         }
@@ -294,6 +516,44 @@ mod tests {
         assert_eq!(mixer.order[3], MASTER_TRACK);
         assert_eq!(mixer.strips[3].settings.route_to, 0);
         assert!(mixer.strips[1].settings.route_to == 0 || mixer.strips[2].settings.route_to == 0);
+    }
+
+    fn send(to: u16) -> Option<studio_core::RenderSend> {
+        Some(studio_core::RenderSend { to, level: 1.0 })
+    }
+
+    #[test]
+    fn send_sources_run_before_their_destinations() {
+        let mut mixer = Mixer::new(48_000, 8);
+        // 1 sends to 3 and 3 sends to 2; every route is master.
+        let mut tracks = [track(0, false); 4];
+        tracks[1].sends[0] = send(3);
+        tracks[3].sends[0] = send(2);
+        mixer.load(&tracks, true);
+        let position = |track| mixer.order.iter().position(|&at| at == track).unwrap();
+        assert!(position(1) < position(3));
+        assert!(position(3) < position(2));
+        assert_eq!(mixer.order[3], MASTER_TRACK);
+    }
+
+    #[test]
+    fn sends_that_loop_or_point_nowhere_are_dropped() {
+        let mut mixer = Mixer::new(48_000, 8);
+        // 1 routes to 2 and 2 sends back to 1; 3 sends to itself and to 9.
+        let mut tracks = [
+            track(0, false),
+            track(2, false),
+            track(0, false),
+            track(0, false),
+        ];
+        tracks[2].sends[0] = send(1);
+        tracks[3].sends[0] = send(3);
+        tracks[3].sends[1] = send(9);
+        mixer.load(&tracks, true);
+        assert_eq!(mixer.order[3], MASTER_TRACK);
+        assert_eq!(mixer.strips[3].settings.sends[0], None);
+        assert_eq!(mixer.strips[2].settings.sends[0], None);
+        assert_eq!(mixer.strips[1].settings.route_to, 2);
     }
 
     #[test]

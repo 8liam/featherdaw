@@ -95,10 +95,11 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
         solo: false,
         route_to: 0,
         effects: Default::default(),
+        sends: [None; studio_core::MAX_MIXER_SENDS],
     };
     RenderSong {
         tempo: Bpm(120.0),
-        beats_per_bar: 4,
+        time_signature: studio_core::TimeSignature::default(),
         channels: vec![channel(kick, 1), channel(clap, 2), channel(hat, 3)],
         patterns: vec![RenderPattern {
             length: Tick(length * STEP),
@@ -113,6 +114,7 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
         .collect(),
         song_length: Tick::ZERO,
         automation: Vec::new(),
+        tempo_map: Default::default(),
     }
 }
 

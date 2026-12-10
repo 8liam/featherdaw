@@ -42,6 +42,16 @@ pub enum EditError {
     /// The mixer has no track at this index.
     #[error("mixer track {0:?} is out of range")]
     MixerTrackOutOfRange(MixerTrackIndex),
+    /// A send leaves master, targets its own track, repeats a destination,
+    /// or has a level out of range.
+    #[error("invalid send on mixer track {0:?}")]
+    InvalidSend(MixerTrackIndex),
+    /// The routing would feed a track's output back into itself.
+    #[error("mixer routing loops through track {0:?}")]
+    MixerCycle(MixerTrackIndex),
+    /// The time signature fails `TimeSignature::is_valid`.
+    #[error("invalid time signature")]
+    InvalidTimeSignature,
     /// The insert position is past the end of the list.
     #[error("index {0} is out of range")]
     IndexOutOfRange(usize),

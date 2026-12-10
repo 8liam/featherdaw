@@ -352,3 +352,59 @@ fn automation_clips_round_trip() {
         Err(ProjectError::InvalidProject(_))
     ));
 }
+
+/// The version 3 demo song, written before mixer sends existed.
+const VERSION_3_PROJECT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/v3-night-drive.osp"
+);
+
+#[test]
+fn version_3_projects_migrate_and_round_trip() {
+    let bytes = fs::read(VERSION_3_PROJECT).unwrap();
+    let header: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(header["format_version"], 3);
+
+    let project = load_project(Path::new(VERSION_3_PROJECT)).unwrap().project;
+    assert_eq!(project.format_version, studio_core::PROJECT_FORMAT_VERSION);
+    assert!(!project.automation.is_empty());
+    assert!(
+        project
+            .mixer
+            .tracks
+            .iter()
+            .all(|track| track.sends.is_empty())
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("migrated.osp");
+    save_project(&project, &path).unwrap();
+    assert_eq!(load_project(&path).unwrap().project, project);
+}
+
+#[test]
+fn bad_sends_and_routing_loops_are_repaired_on_load() {
+    use studio_core::{MixerSend, MixerTrackIndex};
+
+    let send = |to: u16, level: f32| MixerSend {
+        to: MixerTrackIndex(to),
+        level,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.osp");
+    write_invalid(&path, |project| {
+        let tracks = &mut project.mixer.tracks;
+        tracks[0].sends = vec![send(1, 1.0)];
+        tracks[1].sends = vec![send(3, 9.0), send(1, 1.0), send(2, 0.5), send(2, 0.7)];
+        tracks[2].route_to = MixerTrackIndex(4);
+        tracks[4].sends = vec![send(2, 1.0)];
+        tracks[5].route_to = MixerTrackIndex(5);
+    });
+    let project = load_project(&path).unwrap().project;
+    let tracks = &project.mixer.tracks;
+    assert!(tracks[0].sends.is_empty());
+    assert_eq!(tracks[1].sends, [send(2, 0.5), send(3, 2.0)]);
+    assert_eq!(tracks[5].route_to, MixerTrackIndex::MASTER);
+    assert!(tracks[2].route_to != MixerTrackIndex(4) || tracks[4].sends.is_empty());
+    assert_eq!(project.mixer.check_routing(), Ok(()));
+}

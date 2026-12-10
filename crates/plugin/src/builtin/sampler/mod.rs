@@ -67,6 +67,7 @@ impl ProcessorFactory for SamplerFactory {
             params: defaults(&SPECS),
             rate: DEFAULT_RATE,
             voices: Voices::default(),
+            bend: 0.0,
         };
         apply_params(&mut processor, &params, state);
         Ok(ProcessorInstance {
@@ -152,6 +153,8 @@ struct Sampler {
     rate: f64,
     params: [f64; SPECS.len()],
     voices: Voices<Voice>,
+    /// Live pitch bend, -1.0 to 1.0, added to the Pitch Bend parameter.
+    bend: f64,
 }
 
 impl Segmented for Sampler {
@@ -168,6 +171,7 @@ impl Segmented for Sampler {
             EventKind::NoteOff(note) => self.voices.release(Some(note)),
             EventKind::AllNotesOff => self.voices.release(None),
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::PitchBend { value, .. } => self.bend = f64::from(value),
         }
     }
 
@@ -193,6 +197,7 @@ impl Segmented for Sampler {
         let filter = Filter::new(cutoff, 2.0 - resonance * 1.83, self.rate);
         let direction = if reverse > 0.0 { -1.0 } else { 1.0 };
         let source_step = direction * self.sample.rate / self.rate;
+        let bend = (bend + self.bend).clamp(-1.0, 1.0);
         left.fill(0.0);
         right.fill(0.0);
         for slot in &mut self.voices.slots {
@@ -230,6 +235,7 @@ impl Processor for Sampler {
 
     fn reset(&mut self) {
         self.voices = Voices::default();
+        self.bend = 0.0;
     }
 
     fn process(&mut self, block: &mut ProcessBlock<'_>) {

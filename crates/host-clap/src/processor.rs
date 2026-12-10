@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use clack_host::events::event_types::{
-    MidiEvent, NoteOffEvent, NoteOnEvent, ParamValueEvent, TransportEvent, TransportFlags,
+    MidiEvent, NoteExpressionEvent, NoteExpressionType, NoteOffEvent, NoteOnEvent, ParamValueEvent,
+    TransportEvent, TransportFlags,
 };
 use clack_host::events::io::{OutputEventBuffer, OutputEvents, TryPushError};
 use clack_host::events::spaces::CoreEventSpace;
@@ -11,10 +12,10 @@ use clack_host::events::{EventFlags, Match, UnknownEvent};
 use clack_host::prelude::*;
 use clack_host::utils::{BeatTime, SecondsTime};
 use studio_host_common::ParamSender;
-use studio_plugin::config::CHANNELS;
+use studio_plugin::config::{CHANNELS, MIDI_PITCH_BEND, PITCH_BEND_RANGE_SEMITONES};
 use studio_plugin::{
     Event, EventKind, NoteEvent, ParamChange, ParamChangeKind, ParamId, ProcessBlock, ProcessSetup,
-    Processor, TransportInfo,
+    Processor, TransportInfo, pitch_bend_to_midi,
 };
 
 use crate::config::{
@@ -61,6 +62,8 @@ pub(crate) struct ClapProcessor {
     pending: Vec<(ParamId, f64)>,
     sender: ParamSender,
     steady_time: u64,
+    /// Current pitch bend in semitones, applied to new notes in the CLAP dialect.
+    bend: f64,
 }
 
 impl ClapProcessor {
@@ -98,6 +101,7 @@ impl ClapProcessor {
             pending,
             sender,
             steady_time: 0,
+            bend: 0.0,
             layout,
         }
     }
@@ -127,6 +131,9 @@ impl ClapProcessor {
                 EventKind::NoteOn(note) => self.push_note(event.offset, note, true),
                 EventKind::NoteOff(note) => self.push_note(event.offset, note, false),
                 EventKind::AllNotesOff => self.push_all_notes_off(event.offset),
+                EventKind::PitchBend { channel, value } => {
+                    self.push_pitch_bend(event.offset, channel, value);
+                }
             }
         }
     }
@@ -145,6 +152,10 @@ impl ClapProcessor {
                 let velocity = f64::from(note.velocity);
                 if on {
                     self.push_in(&NoteOnEvent::new(offset, pckn, velocity));
+                    if self.bend != 0.0 {
+                        let tuning = NoteExpressionType::Tuning;
+                        self.push_in(&NoteExpressionEvent::new(offset, pckn, tuning, self.bend));
+                    }
                 } else {
                     self.push_in(&NoteOffEvent::new(offset, pckn, velocity));
                 }
@@ -153,6 +164,25 @@ impl ClapProcessor {
                 let status = if on { MIDI_NOTE_ON } else { MIDI_NOTE_OFF };
                 let velocity = (note.velocity.clamp(0.0, 1.0) * MIDI_DATA_MAX).round() as u8;
                 let data = [status | (note.channel & 0x0F), note.key & 0x7F, velocity];
+                self.push_in(&MidiEvent::new(offset, NOTE_PORT, data));
+            }
+        }
+    }
+
+    /// MIDI pitch bend, or in the CLAP dialect a tuning expression on every
+    /// sounding note of the channel and on notes started later.
+    fn push_pitch_bend(&mut self, offset: u32, channel: u8, value: f32) {
+        self.bend = f64::from(value) * PITCH_BEND_RANGE_SEMITONES;
+        match self.layout.notes {
+            NoteDialect::None => {}
+            NoteDialect::Clap => {
+                let pckn = Pckn::new(NOTE_PORT, u16::from(channel), Match::All, Match::All);
+                let tuning = NoteExpressionType::Tuning;
+                self.push_in(&NoteExpressionEvent::new(offset, pckn, tuning, self.bend));
+            }
+            NoteDialect::Midi => {
+                let [lsb, msb] = pitch_bend_to_midi(value);
+                let data = [MIDI_PITCH_BEND | (channel & 0x0F), lsb, msb];
                 self.push_in(&MidiEvent::new(offset, NOTE_PORT, data));
             }
         }

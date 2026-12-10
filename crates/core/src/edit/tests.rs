@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use fixture::{every_edit, fixture, note};
 
 use super::*;
-use crate::config::{MAX_CHANNELS, MAX_EFFECT_SLOTS, labels};
+use crate::config::{MAX_CHANNELS, MAX_EFFECT_SLOTS, MIXER_SEND_LEVEL_MAX, labels};
 use crate::error::EditError;
 use crate::ids::*;
 use crate::project::*;
@@ -215,4 +215,131 @@ fn effect_and_processor_edits_check_their_targets() {
         ),
         Err(EditError::EffectNotFound(EffectSlotId(1)))
     );
+}
+
+fn send(to: u16, level: f32) -> MixerSend {
+    MixerSend {
+        to: MixerTrackIndex(to),
+        level,
+    }
+}
+
+fn set_sends(track: u16, sends: Vec<MixerSend>) -> Edit {
+    Edit::SetMixerSends {
+        index: MixerTrackIndex(track),
+        sends,
+    }
+}
+
+fn route(track: u16, to: u16) -> Edit {
+    Edit::SetMixerTrack {
+        index: MixerTrackIndex(track),
+        field: MixerTrackField::RouteTo(MixerTrackIndex(to)),
+    }
+}
+
+#[test]
+fn sends_are_sorted_and_undo_restores_them() {
+    let mut project = Project::new_default();
+    let inverse = apply(&mut project, set_sends(1, vec![send(4, 0.5), send(2, 1.0)])).unwrap();
+    let targets: Vec<u16> = project.mixer.tracks[1]
+        .sends
+        .iter()
+        .map(|s| s.to.0)
+        .collect();
+    assert_eq!(targets, [2, 4]);
+    apply(&mut project, inverse).unwrap();
+    assert_eq!(project, Project::new_default());
+}
+
+#[test]
+fn routing_loops_are_rejected_and_leave_the_project_unchanged() {
+    let mut project = Project::new_default();
+    apply(&mut project, route(1, 2)).unwrap();
+    apply(&mut project, set_sends(2, vec![send(3, 1.0)])).unwrap();
+    let before = project.clone();
+
+    // 3 -> 1 -> 2 -> 3 through a send, and the same loop closed by a route.
+    let cases = [
+        set_sends(3, vec![send(1, 1.0)]),
+        route(3, 1),
+        route(2, 1),
+        route(1, 1),
+    ];
+    for edit in cases {
+        assert!(
+            matches!(
+                apply(&mut project, edit.clone()),
+                Err(EditError::MixerCycle(_))
+            ),
+            "{edit:?}"
+        );
+        assert_eq!(project, before);
+    }
+    assert!(!project.can_send(MixerTrackIndex(3), MixerTrackIndex(1)));
+    assert!(!project.can_route(MixerTrackIndex(3), MixerTrackIndex(2)));
+    assert!(project.can_send(MixerTrackIndex(1), MixerTrackIndex(3)));
+}
+
+#[test]
+fn invalid_sends_are_rejected() {
+    let mut project = Project::new_default();
+    let cases = [
+        set_sends(0, vec![send(1, 1.0)]),
+        set_sends(1, vec![send(1, 1.0)]),
+        set_sends(1, vec![send(2, 1.0), send(2, 0.5)]),
+        set_sends(1, vec![send(2, -0.1)]),
+        set_sends(1, vec![send(2, f32::NAN)]),
+        set_sends(1, vec![send(2, MIXER_SEND_LEVEL_MAX + 1.0)]),
+    ];
+    for edit in cases {
+        assert!(
+            matches!(
+                apply(&mut project, edit.clone()),
+                Err(EditError::InvalidSend(_))
+            ),
+            "{edit:?}"
+        );
+    }
+    assert_eq!(
+        apply(&mut project, set_sends(1, vec![send(99, 1.0)])),
+        Err(EditError::MixerTrackOutOfRange(MixerTrackIndex(99)))
+    );
+    assert_eq!(project, Project::new_default());
+}
+
+#[test]
+fn a_batch_may_pass_through_a_loop_but_not_end_in_one() {
+    let mut project = Project::new_default();
+    apply(&mut project, route(1, 2)).unwrap();
+    let before = project.clone();
+    let batch = |edits| Edit::Batch {
+        label: EditLabel(Cow::Borrowed("Swap")),
+        edits,
+    };
+    // 2 -> 1 loops until 1 moves to master.
+    apply(&mut project, batch(vec![route(2, 1), route(1, 0)])).unwrap();
+    assert_eq!(project.mixer.tracks[2].route_to, MixerTrackIndex(1));
+    let mut looped = before.clone();
+    assert!(matches!(
+        apply(&mut looped, batch(vec![route(2, 3), route(3, 1)])),
+        Err(EditError::MixerCycle(_))
+    ));
+    assert_eq!(looped, before);
+}
+
+#[test]
+fn invalid_time_signatures_are_rejected() {
+    let mut project = Project::new_default();
+    for (numerator, denominator) in [(0, 4), (4, 3), (4, 0)] {
+        let signature = crate::time::TimeSignature {
+            numerator,
+            denominator,
+        };
+        assert_eq!(
+            apply(&mut project, Edit::SetTimeSignature { signature }),
+            Err(EditError::InvalidTimeSignature)
+        );
+    }
+    assert_eq!(project, Project::new_default());
 }

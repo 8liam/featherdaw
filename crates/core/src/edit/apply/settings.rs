@@ -3,7 +3,7 @@
 use crate::edit::types::{Edit, MixerTrackField};
 use crate::error::EditError;
 use crate::ids::{MixerTrackIndex, SampleId};
-use crate::project::{PanelLayout, Project, SampleRef};
+use crate::project::{MixerSend, PanelLayout, Project, SampleRef};
 use crate::time::{Bpm, TimeSignature};
 
 pub(super) fn set_mixer_track(
@@ -16,12 +16,25 @@ pub(super) fn set_mixer_track(
     {
         return Err(EditError::MixerTrackOutOfRange(target));
     }
+    let previous = replace_field(project, index, field)?;
+    Ok(Edit::SetMixerTrack {
+        index,
+        field: previous,
+    })
+}
+
+/// Swaps one field and returns the old value.
+fn replace_field(
+    project: &mut Project,
+    index: MixerTrackIndex,
+    field: MixerTrackField,
+) -> Result<MixerTrackField, EditError> {
     let track = project
         .mixer
         .tracks
         .get_mut(usize::from(index.0))
         .ok_or(EditError::MixerTrackOutOfRange(index))?;
-    let previous = match field {
+    Ok(match field {
         MixerTrackField::Name(value) => {
             MixerTrackField::Name(std::mem::replace(&mut track.name, value))
         }
@@ -43,10 +56,24 @@ pub(super) fn set_mixer_track(
         MixerTrackField::RouteTo(value) => {
             MixerTrackField::RouteTo(std::mem::replace(&mut track.route_to, value))
         }
-    };
-    Ok(Edit::SetMixerTrack {
+    })
+}
+
+pub(super) fn set_mixer_sends(
+    project: &mut Project,
+    index: MixerTrackIndex,
+    mut sends: Vec<MixerSend>,
+) -> Result<Edit, EditError> {
+    sends.sort_by_key(|send| send.to);
+    let track = project
+        .mixer
+        .tracks
+        .get_mut(usize::from(index.0))
+        .ok_or(EditError::MixerTrackOutOfRange(index))?;
+    let previous = std::mem::replace(&mut track.sends, sends);
+    Ok(Edit::SetMixerSends {
         index,
-        field: previous,
+        sends: previous,
     })
 }
 
@@ -56,10 +83,16 @@ pub(super) fn set_tempo(project: &mut Project, tempo: Bpm) -> Edit {
     }
 }
 
-pub(super) fn set_time_signature(project: &mut Project, signature: TimeSignature) -> Edit {
-    Edit::SetTimeSignature {
-        signature: std::mem::replace(&mut project.time_signature, signature),
+pub(super) fn set_time_signature(
+    project: &mut Project,
+    signature: TimeSignature,
+) -> Result<Edit, EditError> {
+    if !signature.is_valid() {
+        return Err(EditError::InvalidTimeSignature);
     }
+    Ok(Edit::SetTimeSignature {
+        signature: std::mem::replace(&mut project.time_signature, signature),
+    })
 }
 
 pub(super) fn add_sample(project: &mut Project, sample: SampleRef) -> Result<Edit, EditError> {

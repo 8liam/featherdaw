@@ -163,6 +163,12 @@ impl EngineBridge {
         }
     }
 
+    /// Live send level during a knob drag. Record the level with
+    /// `ProjectStore::set_mixer_send` when the gesture ends.
+    pub fn set_mixer_send_level(&mut self, track: u16, to: u16, level: f32) {
+        self.send(EngineCommand::SetMixerSendLevel { track, to, level });
+    }
+
     /// Watches `EngineHandle::device_error_flag` and reports it as
     /// `EngineEvent::DeviceError`.
     pub fn set_device_error_flag(&mut self, flag: Arc<AtomicBool>) {

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use studio_core::{
     AutomationPoint, AutomationScale, Bpm, ChannelParam, CurveShape, EngineCommand, EngineControl,
     MixerParam, PlayMode, PreviewRequest, ProcessorBox, RenderAutomation, RenderAutomationSpan,
-    RenderAutomationTarget, RenderEffect, RenderSong, Tick,
+    RenderAutomationTarget, RenderEffect, RenderSend, RenderSong, Tick,
 };
 use studio_engine::Renderer;
 use studio_engine::config::{DEFAULT_BUFFER_FRAMES, DEFAULT_SAMPLE_RATE, MAX_BLOCK_FRAMES};
@@ -26,6 +26,9 @@ const INSTRUMENTS: u32 = 4;
 /// Inserts with the built-in delay, in slots from `EFFECT_SLOT`.
 const DELAYS: u16 = 3;
 const EFFECT_SLOT: u32 = 100;
+/// Slot of a limiter on the send bus. Its lookahead latency turns on delay
+/// compensation for every path that does not pass through it.
+const LIMITER_SLOT: u32 = EFFECT_SLOT + DELAYS as u32 + 1;
 
 /// A built-in processor, created and prepared outside the no-allocation scope.
 #[allow(clippy::expect_used, reason = "test setup")]
@@ -125,6 +128,15 @@ fn hosted(seed: u64) -> RenderSong {
             mix: 0.5,
         });
     }
+    // Sends, including a send into a track that routes elsewhere.
+    song.mixer[1].sends[0] = Some(RenderSend { to: 5, level: 0.5 });
+    song.mixer[2].sends[0] = Some(RenderSend { to: 5, level: 0.3 });
+    song.mixer[2].sends[1] = Some(RenderSend { to: 6, level: 0.3 });
+    song.mixer[5].route_to = 6;
+    song.mixer[5].effects[0] = Some(RenderEffect {
+        slot: LIMITER_SLOT,
+        mix: 1.0,
+    });
     song.automation = automation();
     song
 }
@@ -139,7 +151,11 @@ fn installs() -> Vec<EngineCommand> {
         slot: EFFECT_SLOT + u32::from(track),
         processor: builtin(builtin::DELAY_ID),
     });
-    synths.chain(delays).collect()
+    let limiter = EngineCommand::InstallProcessor {
+        slot: LIMITER_SLOT,
+        processor: builtin(builtin::LIMITER_ID),
+    };
+    synths.chain(delays).chain([limiter]).collect()
 }
 
 /// A command of every kind, chosen by callback number.
@@ -187,6 +203,11 @@ fn command(step: usize) -> Vec<EngineCommand> {
             vec![EngineCommand::SetPlayMode(mode), EngineCommand::Play]
         }
         14 if step % 60 == 14 => vec![EngineCommand::SetCurrentPattern(step as u32 % 2)],
+        14 => vec![EngineCommand::SetMixerSendLevel {
+            track: 2,
+            to: 5,
+            level: (step % 10) as f32 / 10.0,
+        }],
         15 => vec![EngineCommand::SetProcessorParam {
             slot: step as u32 % INSTRUMENTS,
             param: ParamId(5),
@@ -210,6 +231,10 @@ fn command(step: usize) -> Vec<EngineCommand> {
                 processor: builtin(builtin::DELAY_ID),
             },
         ],
+        19 => vec![EngineCommand::PitchBend {
+            channel: step as u32 % CHANNELS,
+            value: (step % 21) as f32 / 10.0 - 1.0,
+        }],
         _ => Vec::new(),
     }
 }

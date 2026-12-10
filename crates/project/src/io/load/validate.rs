@@ -4,8 +4,9 @@ use std::collections::HashSet;
 use std::hash::Hash;
 
 use studio_core::{
-    CHANNEL_VOLUME_MAX, ChannelKind, ClipSource, MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_TRACKS,
-    Project, TEMPO_MAX, TEMPO_MIN,
+    CHANNEL_VOLUME_MAX, ChannelKind, ClipSource, MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS,
+    MAX_MIXER_TRACKS, MIXER_SEND_LEVEL_MAX, Mixer, MixerTrack, MixerTrackIndex, Project, TEMPO_MAX,
+    TEMPO_MIN,
 };
 
 use crate::config::{MIDI_KEY_MAX, MIXER_VOLUME_MAX};
@@ -18,7 +19,7 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         return Err(InvalidProject("tempo is out of range"));
     }
     let signature = project.time_signature;
-    if signature.numerator == 0 || !signature.denominator.is_power_of_two() {
+    if !signature.is_valid() {
         return Err(InvalidProject("invalid time signature"));
     }
     let track_count = project.mixer.tracks.len();
@@ -79,7 +80,8 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
             ));
         }
     }
-    for track in &mut project.mixer.tracks {
+    for (index, track) in project.mixer.tracks.iter_mut().enumerate() {
+        repair_sends(index, track, track_count);
         if track.effects.len() > MAX_EFFECT_SLOTS
             || track
                 .effects
@@ -102,6 +104,7 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
             ));
         }
     }
+    break_routing_loops(&mut project.mixer);
     for pattern in &mut project.patterns {
         pattern.lanes.sort_by_key(|lane| lane.channel);
         if pattern
@@ -172,6 +175,40 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         return Err(InvalidProject("id counter is out of range"));
     }
     Ok(())
+}
+
+/// Drops sends a hand-edited or damaged file should not have, and clamps levels.
+fn repair_sends(index: usize, track: &mut MixerTrack, track_count: usize) {
+    let before = track.sends.len();
+    track.sends.sort_by_key(|send| send.to);
+    track.sends.dedup_by_key(|send| send.to);
+    track.sends.retain(|send| {
+        index != 0
+            && usize::from(send.to.0) != index
+            && usize::from(send.to.0) < track_count
+            && send.level.is_finite()
+    });
+    track.sends.truncate(MAX_MIXER_SENDS);
+    for send in &mut track.sends {
+        send.level = send.level.clamp(0.0, MIXER_SEND_LEVEL_MAX);
+    }
+    if track.sends.len() != before {
+        tracing::warn!(track = index, "invalid mixer sends dropped");
+    }
+}
+
+/// Removes edges until no output feeds back into itself: first the sends of a
+/// track on the loop, then its route, which goes to master instead.
+fn break_routing_loops(mixer: &mut Mixer) {
+    while let Some(track) = mixer.find_cycle() {
+        tracing::warn!(track = track.0, "mixer routing loop broken");
+        let strip = &mut mixer.tracks[usize::from(track.0)];
+        if strip.sends.is_empty() {
+            strip.route_to = MixerTrackIndex::MASTER;
+        } else {
+            strip.sends.clear();
+        }
+    }
 }
 
 fn unique<T: Copy + Eq + Hash>(

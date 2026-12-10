@@ -10,6 +10,8 @@ use studio_core::{
 use super::Renderer;
 use crate::config::{COMMAND_QUEUE_CAPACITY, TRUE_THRESHOLD};
 use crate::voice::sampler::{VoiceOrigin, VoiceStart, pitch_ratio};
+use studio_plugin::EventKind;
+use studio_plugin::config::PITCH_BEND_RANGE_SEMITONES;
 
 impl Renderer {
     pub(super) fn drain_commands(&mut self) {
@@ -101,6 +103,14 @@ impl Renderer {
                     MixerParam::Solo => strip.solo = value > TRUE_THRESHOLD,
                 });
             }
+            EngineCommand::SetMixerSendLevel { track, to, level } => {
+                self.mixer.edit(usize::from(track), |strip| {
+                    let send = strip.sends.iter_mut().flatten().find(|send| send.to == to);
+                    if let Some(send) = send {
+                        send.level = level;
+                    }
+                });
+            }
             EngineCommand::NoteOn {
                 channel,
                 key,
@@ -116,10 +126,14 @@ impl Renderer {
                         && voice.key == key
                 });
             }
+            EngineCommand::PitchBend { channel, value } => self.pitch_bend(channel, value),
             EngineCommand::Preview(request) => self.preview.start(request, &mut self.trash),
             EngineCommand::StopPreview => self.preview.stop(),
             EngineCommand::Panic => {
                 self.voices.release_where(|_| true);
+                for channel in 0..self.song.channels.len() as u32 {
+                    self.pitch_bend(channel, 0.0);
+                }
                 self.processors.panic();
                 self.preview.stop();
                 self.metronome.silence();
@@ -138,6 +152,20 @@ impl Renderer {
                     self.processors.set_param(slot, param, value);
                 }
             }
+        }
+    }
+
+    fn pitch_bend(&mut self, channel: u32, value: f32) {
+        let value = if value.is_finite() {
+            value.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+        if let Some(slot) = self.instrument_of(channel) {
+            self.processors
+                .queue(slot, 0, EventKind::PitchBend { channel: 0, value });
+        } else if let Some(bend) = self.bends.get_mut(channel as usize) {
+            *bend = value * PITCH_BEND_RANGE_SEMITONES as f32;
         }
     }
 

@@ -190,6 +190,7 @@ impl MixerTrack {
             solo: false,
             route_to: MixerTrackIndex::MASTER,
             effects: Vec::new(),
+            sends: Vec::new(),
         }
     }
 }

@@ -119,7 +119,8 @@ impl Segmented for Kick {
     fn event(&mut self, event: &EventKind) {
         match *event {
             EventKind::NoteOn(note) => self.voice.start(note.key, note.velocity, self.rate),
-            EventKind::NoteOff(_) => {}
+            // Pitch is set per hit, so a bend does not change a sounding drum.
+            EventKind::NoteOff(_) | EventKind::PitchBend { .. } => {}
             EventKind::AllNotesOff => self.reset(),
             EventKind::Param { id, value } => self.set_param(id, value),
         }

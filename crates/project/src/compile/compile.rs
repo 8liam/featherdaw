@@ -3,9 +3,10 @@
 use std::collections::{HashMap, HashSet};
 
 use studio_core::{
-    ChannelKind, ClipSource, DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS, MixerTrackIndex, ProcessorKey,
-    Project, RenderChannel, RenderClip, RenderClipKind, RenderEffect, RenderMixerTrack, RenderNote,
-    RenderPattern, RenderSong, SamplePool, Tick,
+    ChannelKind, ClipSource, DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MixerTrackIndex,
+    PlaylistTrackId, ProcessorKey, Project, RenderAutomation, RenderAutomationTarget,
+    RenderChannel, RenderClip, RenderClipKind, RenderEffect, RenderMixerTrack, RenderNote,
+    RenderPattern, RenderSend, RenderSong, SamplePool, TempoMap, Tick,
 };
 
 use super::automation::compile_automation;
@@ -26,13 +27,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         .enumerate()
         .map(|(index, pattern)| (pattern.id, index as u32))
         .collect();
-    let audible_tracks: HashSet<_> = project
-        .playlist
-        .tracks
-        .iter()
-        .filter(|track| !track.muted)
-        .map(|track| track.id)
-        .collect();
+    let audible_tracks = audible_tracks(project);
     let channels = project
         .channels
         .iter()
@@ -118,6 +113,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         |clip| !clip.muted && audible_tracks.contains(&clip.track),
         slots,
     );
+    let tempo_map = tempo_map_of(project, &automation);
     let automation_end = automation
         .iter()
         .filter_map(|lane| lane.spans.last())
@@ -131,14 +127,45 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
 
     RenderSong {
         tempo: project.tempo,
-        beats_per_bar: project.time_signature.numerator,
+        time_signature: project.time_signature,
         channels,
         patterns,
         clips,
         mixer: compile_mixer(project, slots),
         song_length,
         automation,
+        tempo_map,
     }
+}
+
+/// Song seconds for each tick, following the project's tempo automation as
+/// the engine plays it in song mode. For the toolbar, ruler and exports.
+pub fn tempo_map(project: &Project) -> TempoMap {
+    let audible_tracks = audible_tracks(project);
+    let automation = compile_automation(
+        project,
+        &HashMap::new(),
+        |clip| !clip.muted && audible_tracks.contains(&clip.track),
+        &ProcessorSlots::default(),
+    );
+    tempo_map_of(project, &automation)
+}
+
+fn tempo_map_of(project: &Project, automation: &[RenderAutomation]) -> TempoMap {
+    let lane = automation
+        .iter()
+        .find(|lane| lane.target == RenderAutomationTarget::Tempo);
+    TempoMap::new(project.tempo, lane)
+}
+
+fn audible_tracks(project: &Project) -> HashSet<PlaylistTrackId> {
+    project
+        .playlist
+        .tracks
+        .iter()
+        .filter(|track| !track.muted)
+        .map(|track| track.id)
+        .collect()
 }
 
 /// Enabled effects that have an engine slot, packed in chain order.
@@ -160,6 +187,24 @@ fn compile_effects(
     effects
 }
 
+/// Copies the sends, or drops them all if the routing breaks a rule. Edits and
+/// loading keep the routing valid, so this only guards against bugs.
+fn compile_sends(project: &Project, mixer: &mut [RenderMixerTrack]) {
+    if let Err(error) = project.mixer.check_routing() {
+        tracing::warn!(%error, "invalid mixer routing: sends dropped");
+        return;
+    }
+    for (track, compiled) in project.mixer.tracks.iter().zip(mixer.iter_mut()) {
+        let sends = track.sends.iter().map(|send| RenderSend {
+            to: send.to.0,
+            level: send.level,
+        });
+        for (target, send) in compiled.sends.iter_mut().zip(sends) {
+            *target = Some(send);
+        }
+    }
+}
+
 fn compile_mixer(project: &Project, slots: &ProcessorSlots) -> Vec<RenderMixerTrack> {
     // Track numbers are used by channels, meters, and live controls.
     let mut mixer: Vec<_> = project
@@ -173,8 +218,10 @@ fn compile_mixer(project: &Project, slots: &ProcessorSlots) -> Vec<RenderMixerTr
             solo: track.solo,
             route_to: track.route_to.0,
             effects: compile_effects(track, slots),
+            sends: [None; MAX_MIXER_SENDS],
         })
         .collect();
+    compile_sends(project, &mut mixer);
     let master = MixerTrackIndex::MASTER.0;
     if let Some(track) = mixer.first_mut() {
         track.route_to = master;

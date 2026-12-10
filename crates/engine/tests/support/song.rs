@@ -66,7 +66,7 @@ pub fn song(channels: u32, seed: u64) -> RenderSong {
     clips.sort_by_key(|clip| clip.start);
     RenderSong {
         tempo: Bpm(128.0),
-        beats_per_bar: 4,
+        time_signature: studio_core::TimeSignature::default(),
         channels: (0..channels)
             .map(|index| RenderChannel {
                 sample: Some(sample(20_000)),
@@ -89,9 +89,11 @@ pub fn song(channels: u32, seed: u64) -> RenderSong {
                 solo: false,
                 route_to: 0,
                 effects: Default::default(),
+                sends: [None; studio_core::MAX_MIXER_SENDS],
             })
             .collect(),
         song_length: Tick(BAR * 4 + 48),
         automation: Vec::new(),
+        tempo_map: Default::default(),
     }
 }

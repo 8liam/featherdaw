@@ -2,7 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::{DEFAULT_DENOMINATOR, DEFAULT_NUMERATOR, DEFAULT_TEMPO, TEMPO_MAX, TEMPO_MIN};
+use crate::config::{
+    DEFAULT_DENOMINATOR, DEFAULT_NUMERATOR, DEFAULT_TEMPO, TEMPO_MAX, TEMPO_MIN,
+    TIME_SIGNATURE_DENOMINATOR_MAX, TIME_SIGNATURE_NUMERATOR_MAX,
+};
 
 /// A position or length in PPQ ticks.
 #[derive(
@@ -55,6 +58,16 @@ pub struct TimeSignature {
     pub denominator: u8,
 }
 
+impl TimeSignature {
+    /// Whether the numerator is 1 to `TIME_SIGNATURE_NUMERATOR_MAX` and the
+    /// beat unit a power of two up to `TIME_SIGNATURE_DENOMINATOR_MAX`.
+    pub fn is_valid(self) -> bool {
+        (1..=TIME_SIGNATURE_NUMERATOR_MAX).contains(&self.numerator)
+            && self.denominator.is_power_of_two()
+            && self.denominator <= TIME_SIGNATURE_DENOMINATOR_MAX
+    }
+}
+
 impl Default for TimeSignature {
     fn default() -> Self {
         Self {
@@ -62,6 +75,18 @@ impl Default for TimeSignature {
             denominator: DEFAULT_DENOMINATOR,
         }
     }
+}
+
+/// A position as whole bars, whole beats of the time signature and the
+/// ticks left over. All three count from zero.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct BarBeat {
+    /// Whole bars.
+    pub bar: u64,
+    /// Whole beats inside the bar, below the numerator.
+    pub beat: u64,
+    /// Ticks inside the beat.
+    pub tick: u64,
 }
 
 /// Grid that edits snap to.
@@ -78,7 +103,7 @@ pub enum Snap {
     /// One step.
     #[default]
     Step,
-    /// One beat.
+    /// One quarter note.
     Beat,
     /// One bar.
     Bar,

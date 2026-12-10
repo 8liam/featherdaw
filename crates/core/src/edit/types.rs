@@ -13,7 +13,7 @@ use crate::ids::{
     PlaylistTrackId, SampleId,
 };
 use crate::project::{
-    Channel, ChannelKind, Clip, EffectSlot, Note, PanelLayout, Pattern, PatternLength,
+    Channel, ChannelKind, Clip, EffectSlot, MixerSend, Note, PanelLayout, Pattern, PatternLength,
     PlaylistTrack, ProcessorKey, SampleRef, TrackHeight,
 };
 use crate::time::{Bpm, TimeSignature};
@@ -156,6 +156,14 @@ pub enum Edit {
         index: MixerTrackIndex,
         /// New value.
         field: MixerTrackField,
+    },
+    /// Replace a mixer track's post-fader sends. Fails if the result breaks a
+    /// routing rule, such as a loop.
+    SetMixerSends {
+        /// Strip to change.
+        index: MixerTrackIndex,
+        /// New sends, sorted by destination when applied.
+        sends: Vec<MixerSend>,
     },
     /// Insert an effect into a mixer track's chain.
     AddEffect {
@@ -343,6 +351,7 @@ impl Edit {
             Self::RemoveAutomation { .. } => labels::REMOVE_AUTOMATION,
             Self::SetAutomation { .. } => labels::SET_AUTOMATION,
             Self::SetMixerTrack { .. } => labels::SET_MIXER_TRACK,
+            Self::SetMixerSends { .. } => labels::SET_MIXER_SENDS,
             Self::AddEffect { .. } => labels::ADD_EFFECT,
             Self::RemoveEffect { .. } => labels::REMOVE_EFFECT,
             Self::MoveEffect { .. } => labels::MOVE_EFFECT,

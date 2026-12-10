@@ -256,6 +256,18 @@ pub struct MixerTrack {
     /// Effect chain, processed in order before the fader.
     #[serde(default)]
     pub effects: Vec<EffectSlot>,
+    /// Extra post-fader outputs, sorted by destination, one per destination.
+    #[serde(default)]
+    pub sends: Vec<MixerSend>,
+}
+
+/// A post-fader copy of a mixer track's output into another track.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct MixerSend {
+    /// Track that receives the copy.
+    pub to: MixerTrackIndex,
+    /// Linear gain of the copy, 0.0 to `MIXER_SEND_LEVEL_MAX`.
+    pub level: f32,
 }
 
 /// One effect in a mixer track's chain.

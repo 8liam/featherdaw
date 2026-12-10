@@ -270,6 +270,9 @@ impl Processor for Vst3Processor {
                 EventKind::NoteOn(note) => self.note(note, true, event.offset),
                 EventKind::NoteOff(note) => self.note(note, false, event.offset),
                 EventKind::AllNotesOff => self.release_all(event.offset),
+                // VST3 has no MIDI events; pitch bend needs the plugin's
+                // IMidiMapping parameter, which is not wired up yet.
+                EventKind::PitchBend { .. } => {}
             }
         }
         self.buses.fill_inputs(block, frames);

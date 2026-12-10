@@ -7,10 +7,10 @@ use serde::{Deserialize, Serialize};
 use studio_plugin::{ParamId, Processor};
 
 use crate::automation::{AutomationPoint, AutomationScale, value_at};
-use crate::config::{MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_TRACKS};
+use crate::config::{MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MAX_MIXER_TRACKS};
 use crate::error::EngineSendError;
 use crate::ids::SampleId;
-use crate::time::{Bpm, PlayMode, Tick};
+use crate::time::{Bpm, PlayMode, TempoMap, Tick, TimeSignature};
 
 /// Decoded audio at the engine rate, planar.
 #[derive(Debug, Clone, PartialEq)]
@@ -65,8 +65,8 @@ pub struct MinMax {
 pub struct RenderSong {
     /// Playback tempo.
     pub tempo: Bpm,
-    /// Beats in a bar, for the metronome accent. 0 means 4.
-    pub beats_per_bar: u8,
+    /// Beats per bar and beat unit, for the metronome and plugins.
+    pub time_signature: TimeSignature,
     /// Channels, referenced by index.
     pub channels: Vec<RenderChannel>,
     /// Index is the position in `Project::patterns`.
@@ -79,6 +79,8 @@ pub struct RenderSong {
     pub song_length: Tick,
     /// One lane per automated target. Plays in song mode only.
     pub automation: Vec<RenderAutomation>,
+    /// Song seconds for each tick, following the tempo lane in `automation`.
+    pub tempo_map: TempoMap,
 }
 
 /// A channel as the audio thread sees it.
@@ -247,6 +249,17 @@ pub struct RenderMixerTrack {
     pub route_to: u16,
     /// Enabled effects in chain order, packed at the front.
     pub effects: [Option<RenderEffect>; MAX_EFFECT_SLOTS],
+    /// Post-fader sends, packed at the front.
+    pub sends: [Option<RenderSend>; MAX_MIXER_SENDS],
+}
+
+/// A post-fader send as the audio thread sees it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RenderSend {
+    /// Destination mixer track index.
+    pub to: u16,
+    /// Linear gain.
+    pub level: f32,
 }
 
 /// A processor moving to or from the audio thread. Compares by identity.
@@ -307,6 +320,15 @@ pub enum EngineCommand {
         /// New value. Booleans are 0.0 or 1.0.
         value: f32,
     },
+    /// Live send level. A send that does not exist is ignored.
+    SetMixerSendLevel {
+        /// Source mixer track index.
+        track: u16,
+        /// Destination mixer track index.
+        to: u16,
+        /// Linear gain.
+        level: f32,
+    },
     /// Start an audition note.
     NoteOn {
         /// Channel index.
@@ -322,6 +344,14 @@ pub enum EngineCommand {
         channel: u32,
         /// MIDI key.
         key: u8,
+    },
+    /// Live pitch bend from a MIDI controller, for every note of a channel.
+    /// Instruments get it as an event; sampler channels bend their voices.
+    PitchBend {
+        /// Channel index.
+        channel: u32,
+        /// -1.0 (full down) to 1.0 (full up); 0.0 is centered.
+        value: f32,
     },
     /// Play a browser preview.
     Preview(PreviewRequest),
@@ -409,6 +439,11 @@ pub struct EngineState {
     pub mode: PlayMode,
     /// Current position.
     pub playhead: Tick,
+    /// Seconds from the song or pattern start to the playhead. In song mode
+    /// it follows tempo automation.
+    pub position_seconds: f64,
+    /// Tempo playing now, after tempo automation.
+    pub tempo: Bpm,
     /// Active recording or count-in.
     pub recording: Option<RecordingPosition>,
     /// Render time divided by buffer time.
@@ -427,6 +462,8 @@ impl Default for EngineState {
             playing: false,
             mode: PlayMode::default(),
             playhead: Tick::ZERO,
+            position_seconds: 0.0,
+            tempo: Bpm::default(),
             recording: None,
             cpu_load: 0.0,
             xruns: 0,

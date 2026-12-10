@@ -16,6 +16,8 @@ use super::types::ProjectStore;
 mod audio_clip;
 mod automation;
 mod files;
+mod mixer;
+mod song;
 use crate::error::StateError;
 use crate::types::{ChangeScope, ProjectEvent};
 pub use automation::{automation_source, create_automation_clip, free_track};
@@ -245,6 +247,7 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
         | Edit::RemoveAutomation { .. }
         | Edit::SetAutomation { .. } => ChangeScope::Playlist,
         Edit::SetMixerTrack { .. }
+        | Edit::SetMixerSends { .. }
         | Edit::AddEffect { .. }
         | Edit::RemoveEffect { .. }
         | Edit::MoveEffect { .. }

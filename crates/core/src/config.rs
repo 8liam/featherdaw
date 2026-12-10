@@ -20,6 +20,12 @@ pub const MAX_EFFECT_SLOTS: usize = 10;
 /// Processor instances the engine can hold: one instrument per channel plus
 /// every effect slot.
 pub const MAX_PROCESSORS: usize = MAX_CHANNELS + MAX_MIXER_TRACKS * MAX_EFFECT_SLOTS;
+/// Sends on one mixer track: one per other track.
+pub const MAX_MIXER_SENDS: usize = MAX_MIXER_TRACKS - 1;
+/// Loudest linear gain of a mixer send, about +6 dB like the fader.
+pub const MIXER_SEND_LEVEL_MAX: f32 = 2.0;
+/// Linear gain of a new mixer send.
+pub const DEFAULT_MIXER_SEND_LEVEL: f32 = 1.0;
 /// Wet share of a new effect slot.
 pub const DEFAULT_EFFECT_MIX: f32 = 1.0;
 /// Most sampler voices sounding at once.
@@ -34,6 +40,10 @@ pub const DEFAULT_TEMPO: f64 = 130.0;
 pub const DEFAULT_NUMERATOR: u8 = 4;
 /// Beat unit of a new project.
 pub const DEFAULT_DENOMINATOR: u8 = 4;
+/// Most beats in a bar.
+pub const TIME_SIGNATURE_NUMERATOR_MAX: u8 = 32;
+/// Shortest beat unit (a 32nd note). Beat units are powers of two.
+pub const TIME_SIGNATURE_DENOMINATOR_MAX: u8 = 32;
 /// Loudest linear gain of a channel (about +2 dB).
 pub const CHANNEL_VOLUME_MAX: f32 = 1.25;
 /// Linear gain of a new channel.
@@ -43,7 +53,7 @@ pub const DEFAULT_MIXER_VOLUME: f32 = 1.0;
 /// MIDI key at which a sample plays at its own pitch.
 pub const DEFAULT_ROOT_KEY: u8 = 60;
 /// Version written into project files.
-pub const PROJECT_FORMAT_VERSION: u32 = 3;
+pub const PROJECT_FORMAT_VERSION: u32 = 4;
 /// Playlist tracks in a new project.
 pub const DEFAULT_PLAYLIST_TRACKS: usize = 16;
 
@@ -132,6 +142,8 @@ pub const CHANNEL_PITCH_RANGE: f64 = 12.0;
 pub const TEMPO_AUTOMATION_MIN: f64 = 60.0;
 /// Tempo at envelope value 1.0.
 pub const TEMPO_AUTOMATION_MAX: f64 = 180.0;
+/// Spacing of the samples `TempoMap` takes of a tempo automation lane.
+pub const TEMPO_MAP_STEP_TICKS: u64 = 4;
 /// Color of new automation clips.
 pub const DEFAULT_AUTOMATION_COLOR: Rgb = Rgb(0x9c6ad0);
 /// Most automation envelopes the engine plays at once.
@@ -173,6 +185,8 @@ pub mod labels {
     pub const REPLACE_CLIPS: &str = "Edit clips";
     /// Change a mixer setting.
     pub const SET_MIXER_TRACK: &str = "Change mixer";
+    /// Change a mixer track's sends.
+    pub const SET_MIXER_SENDS: &str = "Change sends";
     /// Change the tempo.
     pub const SET_TEMPO: &str = "Change tempo";
     /// Change the time signature.

@@ -48,7 +48,7 @@ fn song() -> RenderSong {
         .collect();
     RenderSong {
         tempo: Bpm(120.0),
-        beats_per_bar: 4,
+        time_signature: studio_core::TimeSignature::default(),
         channels: (0..CHANNELS)
             .map(|index| RenderChannel {
                 sample: Some(sample.clone()),
@@ -71,10 +71,12 @@ fn song() -> RenderSong {
                 solo: false,
                 route_to: 0,
                 effects: Default::default(),
+                sends: [None; studio_core::MAX_MIXER_SENDS],
             })
             .collect(),
         song_length: Tick::ZERO,
         automation: Vec::new(),
+        tempo_map: Default::default(),
     }
 }
 

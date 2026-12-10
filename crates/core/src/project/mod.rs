@@ -2,6 +2,7 @@
 
 mod defaults;
 mod query;
+mod routing;
 mod types;
 
 pub use types::*;

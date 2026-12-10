@@ -12,12 +12,15 @@ use crate::mixer::smoothing::{Smoothed, ramp_frames};
 use crate::renderer::renderer::trash::Trash;
 
 use super::notes::{FIRST_SCHEDULED_ID, HeldNote};
+use super::run::guarded;
 
 /// An installed processor.
 pub(crate) struct Installed {
     pub(crate) processor: ProcessorBox,
     /// Read once at install, so the call is not repeated every block.
     pub(crate) realtime_safe: bool,
+    /// Frames of delay reported at install, for delay compensation.
+    pub(crate) latency: u32,
 }
 
 pub(super) struct SlotEvents {
@@ -60,6 +63,9 @@ pub(crate) struct ProcessorRack {
     /// Events dropped because a queue was full.
     pub(crate) dropped: u64,
     pub(crate) non_finite_output: Arc<AtomicBool>,
+    /// Counts installs, removals and latency changes, so the mixer knows when
+    /// to work out delay compensation again.
+    pub(crate) revision: u64,
 }
 
 impl ProcessorRack {
@@ -83,6 +89,7 @@ impl ProcessorRack {
             ramp: ramp_frames(sample_rate),
             dropped: 0,
             non_finite_output: Arc::new(AtomicBool::new(false)),
+            revision: 0,
         }
     }
 
@@ -93,10 +100,13 @@ impl ProcessorRack {
             return;
         };
         let realtime_safe = processor.0.realtime_safe();
+        let latency = guarded(realtime_safe, || processor.0.latency());
         let old = target.replace(Installed {
             processor,
             realtime_safe,
+            latency,
         });
+        self.revision = self.revision.wrapping_add(1);
         self.forget(slot);
         if let Some(old) = old {
             trash.discard(Garbage::Processor(old.processor));
@@ -106,6 +116,7 @@ impl ProcessorRack {
     /// Empties a slot. Needs `trash.has_room()`.
     pub(crate) fn remove(&mut self, slot: u32, trash: &mut Trash) {
         let old = self.slots.get_mut(slot as usize).and_then(Option::take);
+        self.revision = self.revision.wrapping_add(1);
         self.forget(slot);
         if let Some(old) = old {
             trash.discard(Garbage::Processor(old.processor));
@@ -157,6 +168,14 @@ impl ProcessorRack {
         self.slot_events[slot as usize].reserved -= 1;
         self.reserved -= 1;
         self.queue(slot, offset, kind);
+    }
+
+    /// Frames of delay the processor in a slot adds. Empty slots add none.
+    pub(crate) fn latency(&self, slot: u32) -> u32 {
+        self.slots
+            .get(slot as usize)
+            .and_then(Option::as_ref)
+            .map_or(0, |installed| installed.latency)
     }
 
     /// Queues a parameter change at the start of the next block.

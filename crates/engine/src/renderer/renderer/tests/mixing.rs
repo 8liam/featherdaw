@@ -181,3 +181,55 @@ fn a_preview_stops_at_its_limit_or_on_request() {
     rig.send(EngineCommand::StopPreview);
     assert_eq!(first_sound(&rig.left(1_000)[200..]), None);
 }
+
+/// Insert 1 holds a hard-left note and sends to insert 2, a bus whose
+/// output is scaled by `bus_volume` so its share of the sum is known.
+fn sent_to_bus(level: f32) -> studio_core::RenderSong {
+    let mut sent = song(vec![note(0, 300, 0)]);
+    sent.channels[0].pan = -1.0;
+    sent.mixer[1].sends[0] = Some(studio_core::RenderSend { to: 2, level });
+    sent
+}
+
+#[test]
+fn a_send_adds_a_post_fader_copy() {
+    let mut rig = Rig::playing(sent_to_bus(0.5));
+    // Direct route plus half of it through the bus.
+    assert_sides(sides(&mut rig), (LEVEL * 1.5, 0.0));
+    rig.send(EngineCommand::SetMixerParam {
+        track: 1,
+        param: MixerParam::Volume,
+        value: 0.5,
+    });
+    assert_sides(sides(&mut rig), (LEVEL * 0.75, 0.0));
+    rig.send(EngineCommand::SetMixerSendLevel {
+        track: 1,
+        to: 2,
+        level: 1.0,
+    });
+    assert_sides(sides(&mut rig), (LEVEL, 0.0));
+    rig.send(EngineCommand::SetMixerParam {
+        track: 2,
+        param: MixerParam::Mute,
+        value: 1.0,
+    });
+    assert_sides(sides(&mut rig), (LEVEL * 0.5, 0.0));
+}
+
+#[test]
+fn muting_the_source_silences_its_sends() {
+    let mut rig = Rig::playing(sent_to_bus(1.0));
+    rig.send(EngineCommand::SetMixerParam {
+        track: 1,
+        param: MixerParam::Mute,
+        value: 1.0,
+    });
+    assert_sides(sides(&mut rig), (0.0, 0.0));
+}
+
+#[test]
+fn soloing_a_send_bus_keeps_its_source() {
+    let mut sent = sent_to_bus(1.0);
+    sent.mixer[2].solo = true;
+    assert_sides(sides(&mut Rig::playing(sent)), (LEVEL * 2.0, 0.0));
+}

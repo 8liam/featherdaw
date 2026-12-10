@@ -59,6 +59,7 @@ pub(super) fn track(route_to: u16) -> RenderMixerTrack {
         solo: false,
         route_to,
         effects: Default::default(),
+        sends: [None; studio_core::MAX_MIXER_SENDS],
     }
 }
 
@@ -67,7 +68,7 @@ pub(super) fn track(route_to: u16) -> RenderMixerTrack {
 pub(super) fn song(notes: Vec<RenderNote>) -> RenderSong {
     RenderSong {
         tempo: Bpm(120.0),
-        beats_per_bar: 4,
+        time_signature: studio_core::TimeSignature::default(),
         channels: vec![channel(1)],
         patterns: vec![RenderPattern {
             length: Tick(BAR),
@@ -84,6 +85,7 @@ pub(super) fn song(notes: Vec<RenderNote>) -> RenderSong {
         mixer: vec![track(0), track(0), track(0)],
         song_length: Tick(BAR),
         automation: Vec::new(),
+        tempo_map: Default::default(),
     }
 }
 

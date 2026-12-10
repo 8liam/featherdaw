@@ -46,6 +46,8 @@ struct Patch {
     velocity: f64,
     gain: f64,
     rate: f64,
+    /// Pitch bend as a frequency ratio.
+    bend: f64,
 }
 
 impl Patch {
@@ -89,6 +91,7 @@ impl Patch {
             velocity,
             gain,
             rate,
+            bend: 1.0,
         }
     }
 }
@@ -137,7 +140,7 @@ impl Voice {
         let mut mix = [0.0; CHANNELS];
         for (oscillators, phases) in patch.oscillators.iter().zip(self.phase.iter_mut()) {
             for (osc, phase) in oscillators[..patch.unison].iter().zip(phases) {
-                let step = (self.frequency * osc.tuning).min(0.45);
+                let step = (self.frequency * osc.tuning * patch.bend).min(0.45);
                 let sample = oscillator(
                     osc.wave,
                     (*phase + osc.phase).fract(),
@@ -206,6 +209,8 @@ struct TriOsc {
     voices: Voices<Voice>,
     held: HeldNotes,
     last_key: Option<f64>,
+    /// Pitch bend in semitones.
+    bend: f64,
 }
 
 impl Default for TriOsc {
@@ -216,6 +221,7 @@ impl Default for TriOsc {
             voices: Voices::default(),
             held: HeldNotes::default(),
             last_key: None,
+            bend: 0.0,
         }
     }
 }
@@ -288,11 +294,13 @@ impl Segmented for TriOsc {
                 self.voices.release(None);
             }
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::PitchBend { value, .. } => self.bend = bend_semitones(value),
         }
     }
 
     fn render(&mut self, _inputs: [&[f32]; CHANNELS], [left, right]: [&mut [f32]; CHANNELS]) {
-        let patch = Patch::new(&self.params, self.rate);
+        let mut patch = Patch::new(&self.params, self.rate);
+        patch.bend = ratio(self.bend);
         left.fill(0.0);
         right.fill(0.0);
         for slot in &mut self.voices.slots {
@@ -326,6 +334,7 @@ impl Processor for TriOsc {
         self.voices = Voices::default();
         self.held.len = 0;
         self.last_key = None;
+        self.bend = 0.0;
     }
 
     fn process(&mut self, block: &mut ProcessBlock<'_>) {

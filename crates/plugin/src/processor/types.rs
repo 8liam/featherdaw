@@ -1,6 +1,9 @@
 //! The `Processor` trait and its block, event and setup types.
 
-use crate::config::{CHANNELS, SECONDS_PER_MINUTE};
+use crate::config::{
+    CHANNELS, MIDI_DATA_BITS, MIDI_DATA_MASK, MIDI_PITCH_BEND_CENTER, MIDI_PITCH_BEND_MAX,
+    SECONDS_PER_MINUTE,
+};
 use crate::param::ParamId;
 
 /// Fixed facts a processor is prepared for.
@@ -43,6 +46,35 @@ impl TransportInfo {
     }
 }
 
+/// A MIDI pitch bend's two data bytes as -1.0 to 1.0, centered at 0.0.
+pub fn pitch_bend_from_midi(lsb: u8, msb: u8) -> f32 {
+    let value =
+        (u16::from(msb) & MIDI_DATA_MASK) << MIDI_DATA_BITS | u16::from(lsb) & MIDI_DATA_MASK;
+    let offset = f32::from(value) - f32::from(MIDI_PITCH_BEND_CENTER);
+    let span = if offset < 0.0 {
+        f32::from(MIDI_PITCH_BEND_CENTER)
+    } else {
+        f32::from(MIDI_PITCH_BEND_MAX - MIDI_PITCH_BEND_CENTER)
+    };
+    (offset / span).clamp(-1.0, 1.0)
+}
+
+/// A -1.0 to 1.0 bend as MIDI pitch bend data bytes, least significant first.
+pub fn pitch_bend_to_midi(value: f32) -> [u8; 2] {
+    let value = value.clamp(-1.0, 1.0);
+    let center = f32::from(MIDI_PITCH_BEND_CENTER);
+    let span = if value < 0.0 {
+        center
+    } else {
+        f32::from(MIDI_PITCH_BEND_MAX - MIDI_PITCH_BEND_CENTER)
+    };
+    let raw = (center + value * span).round() as u16;
+    [
+        (raw & MIDI_DATA_MASK) as u8,
+        (raw >> MIDI_DATA_BITS & MIDI_DATA_MASK) as u8,
+    ]
+}
+
 /// A note start or end.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NoteEvent {
@@ -65,6 +97,13 @@ pub enum EventKind {
     NoteOff(NoteEvent),
     /// Release every note, for stop and panic.
     AllNotesOff,
+    /// Bend the pitch of every note on a channel from this frame on.
+    PitchBend {
+        /// MIDI channel, 0 to 15. The engine sends 0.
+        channel: u8,
+        /// -1.0 (full down) to 1.0 (full up); 0.0 is centered.
+        value: f32,
+    },
     /// Set a parameter to a plain value from this frame on.
     Param {
         /// Which parameter.

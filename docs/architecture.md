@@ -546,7 +546,8 @@ pub enum ClipSource {
 }
 
 pub struct Mixer { pub tracks: Vec<MixerTrack> }   // index 0 is master
-pub struct MixerTrack { pub name: String, pub color: Rgb, pub volume: f32, pub pan: f32, pub muted: bool, pub solo: bool, pub route_to: MixerTrackIndex }
+pub struct MixerTrack { pub name: String, pub color: Rgb, pub volume: f32, pub pan: f32, pub muted: bool, pub solo: bool, pub route_to: MixerTrackIndex, pub effects: Vec<EffectSlot>, pub sends: Vec<MixerSend> }
+pub struct MixerSend { pub to: MixerTrackIndex, pub level: f32 }   // post-fader, sorted by `to`
 
 pub struct SampleRef { pub id: SampleId, pub path: PathBuf, pub relative_path: Option<PathBuf> }
 ```
@@ -574,6 +575,7 @@ pub enum Edit {
     RemoveClips { ids: Vec<ClipId> },
     ReplaceClips { clips: Vec<Clip> },
     SetMixerTrack { index: MixerTrackIndex, field: MixerTrackField },
+    SetMixerSends { index: MixerTrackIndex, sends: Vec<MixerSend> },   // rejects loops
     SetTempo { tempo: Bpm },
     SetTimeSignature { signature: TimeSignature },
     AddSample { sample: SampleRef },
@@ -629,7 +631,7 @@ pub struct MinMax { pub min: f32, pub max: f32 }
 
 pub struct RenderSong {                  // immutable, compiled from Project, sent to the audio thread
     pub tempo: Bpm,
-    pub beats_per_bar: u8,               // for the metronome; 0 means 4
+    pub time_signature: TimeSignature,   // metronome beat unit and bar accent
     pub channels: Vec<RenderChannel>,
     pub patterns: Vec<RenderPattern>,    // index = position in Project::patterns
     pub clips: Vec<RenderClip>,          // sorted by start, muted clips removed
@@ -653,6 +655,7 @@ pub enum EngineCommand {
     SwapSong(Box<RenderSong>),
     SetChannelParam { channel: u32, param: ChannelParam, value: f32 },
     SetMixerParam { track: u16, param: MixerParam, value: f32 },
+    SetMixerSendLevel { track: u16, to: u16, level: f32 },
     NoteOn { channel: u32, key: u8, velocity: f32 },
     NoteOff { channel: u32, key: u8 },
     Preview(PreviewRequest),             // browser preview: Arc<SampleBuffer> plus max length
@@ -672,6 +675,8 @@ pub struct EngineState {                 // published every callback through tri
     pub playing: bool,
     pub mode: PlayMode,
     pub playhead: Tick,
+    pub position_seconds: f64,           // song mode follows tempo automation
+    pub tempo: Bpm,                      // after tempo automation
     pub cpu_load: f32,                   // render time / buffer time
     pub xruns: u32,
     pub meters: [StereoPeak; MAX_MIXER_TRACKS],
@@ -686,7 +691,7 @@ pub trait EngineControl {
 }
 ```
 
-Limits live in `crates/core/src/config.rs`: `PPQ = 96`, `STEPS_PER_BEAT = 4`, `DEFAULT_PATTERN_STEPS = 16`, `MAX_CHANNELS = 128`, `MAX_MIXER_TRACKS = 33`, `MAX_VOICES = 128`, `TEMPO_MIN = 10.0`, `TEMPO_MAX = 522.0`, `DEFAULT_TEMPO = 130.0` (an openstudio choice, not taken from the FL manual), `CHANNEL_VOLUME_MAX`, `MAX_EFFECT_SLOTS = 10`, `PROJECT_FORMAT_VERSION = 2`. Version 1 files load through `crates/project/src/io/migrate.rs`: the new fields (instrument channels, mixer effect slots) take their serde defaults.
+Limits live in `crates/core/src/config.rs`: `PPQ = 96`, `STEPS_PER_BEAT = 4`, `DEFAULT_PATTERN_STEPS = 16`, `MAX_CHANNELS = 128`, `MAX_MIXER_TRACKS = 33`, `MAX_VOICES = 128`, `TEMPO_MIN = 10.0`, `TEMPO_MAX = 522.0`, `DEFAULT_TEMPO = 130.0` (an openstudio choice, not taken from the FL manual), `CHANNEL_VOLUME_MAX`, `MAX_EFFECT_SLOTS = 10`, `MAX_MIXER_SENDS = 32`, `PROJECT_FORMAT_VERSION = 4`. Older files load through `crates/project/src/io/migrate.rs`: the new fields (instrument channels and effect slots in v2, automation in v3, mixer sends in v4) take their serde defaults.
 
 ### Crate interfaces
 
@@ -928,8 +933,12 @@ Rules:
 - Transport converts ticks to frames as `frames_per_tick = sample_rate * 60 / (bpm * PPQ)`, kept as f64 to avoid drift.
 - Song mode walks `RenderSong::clips` with a cursor. Pattern mode loops `RenderPattern` at `current_pattern`. A cursor per active clip finds the next note with a binary search on `start`, so seeking is O(log n).
 - Voices: fixed pool of `MAX_VOICES` (128), allocated at `Renderer::new`. Voice stealing takes the oldest released voice, then the oldest voice. Each voice reads its `Arc<SampleBuffer>` with linear interpolation at `2^((key - root_key) / 12)`.
-- Mixer: per-track stereo scratch buffers preallocated for `MAX_MIXER_TRACKS`. `RenderSong::mixer` is indexed by track number with master at 0, and `compile_song` keeps that order. Channels sum into their track; the engine processes inserts before the tracks they feed, master last. Pan law: constant power (-3 dB at center). Solo follows FL: soloing a track mutes every other insert except tracks routed to or from it.
+- Mixer: per-track stereo scratch buffers preallocated for `MAX_MIXER_TRACKS`. `RenderSong::mixer` is indexed by track number with master at 0, and `compile_song` keeps that order. Channels sum into their track; the engine processes inserts before the tracks they feed, master last. Each insert also has post-fader sends (`MixerTrack::sends`, at most one per destination). The engine orders tracks with a topological sort over routes and sends. Edits that would close a loop fail with `EditError::MixerCycle`, loading repairs loops, and the engine drops any send that still closes one. Pan law: constant power (-3 dB at center). Solo follows FL: soloing a track mutes every other insert except tracks that reach it or that it reaches, through routes or sends.
+- Delay compensation: each processor's `latency()` is read when it is installed and again after it receives a parameter change, so a lookahead knob moves the compensation. Per track, the mixer adds up the latency of its effects with a mix above zero and walks the track order: a track's output is late by its input delay plus that latency, and each track's input delay is the latest arrival among everything feeding it. Each track has two preallocated stereo delay lines of `MAX_DELAY_COMPENSATION_FRAMES` plus one block. One holds back what channels write into the bus by the input delay. The other holds the post-fader output, read once per route or send at that path's own delay, so every path reaches master on the same frame. Delays are worked out again when a song is loaded, a processor is installed or removed, or a latency changes, and the lines are not cleared, so a change can jump. Not covered: instrument latency, the dry part of an effect mixed below 100%, and the metronome, which is added after master.
 - Parameter smoothing: volume and pan changes ramp over `PARAM_SMOOTHING_MS` (10 ms) to avoid zipper noise.
+- Song time: `TempoMap` (`crates/core/src/time/tempo_map.rs`) converts ticks to seconds and back, following the tempo automation lane the way the engine plays it in song mode: base tempo before the first clip, the envelope inside clips, the last value held after. It samples the lane every `TEMPO_MAP_STEP_TICKS` and lookups do not allocate. `compile_song` stores one in `RenderSong::tempo_map`, `studio_project::tempo_map(&project)` builds one for the UI, and the engine publishes `EngineState::position_seconds` and the automated `EngineState::tempo`.
+- Pitch bend: `EngineCommand::PitchBend { channel, value }` with `value` from -1.0 to 1.0. Instrument channels get `EventKind::PitchBend`; the built-in synth, TriOsc, FM and sampler bend by `PITCH_BEND_RANGE_SEMITONES` (2), the sampler through its Bend Range parameter. Sampler channels bend their voices by the same range. CLAP plugins get a MIDI pitch bend or, in the CLAP note dialect, a tuning note expression; AU instruments get a MIDI pitch bend; VST3 ignores it until `IMidiMapping` is wired up. `pitch_bend_from_midi` turns the two MIDI data bytes into the -1.0 to 1.0 value.
+- Time signature: `Project::time_signature` (default 4/4, numerator 1 to 32, beat unit a power of two up to 32). Bars and beats come from `ticks_per_bar`, `ticks_per_signature_beat` and `tick_to_bar_beat`. `Snap::Beat` stays a quarter note. The metronome clicks on each beat of the beat unit and accents the first beat of each bar, and the count-in lasts one bar.
 - Metering: per-track peak with `METER_DECAY_DB_PER_SECOND` falloff, written to `EngineState` each callback.
 - CPU load: measured with `std::time::Instant` around `render`, smoothed, published in `EngineState::cpu_load`. FL's CPU meter has the same meaning (time to fill the buffer over buffer length).
 - Xruns: cpal does not report CoreAudio underruns, so the renderer counts one when the time since the previous callback exceeds `XRUN_GAP_FACTOR` (1.5) times the buffer period, or when a render takes longer than the buffer duration. Published in `EngineState::xruns`.

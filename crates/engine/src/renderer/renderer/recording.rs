@@ -2,10 +2,10 @@
 
 use std::time::Instant;
 
-use studio_core::{PPQ, Tick};
+use studio_core::Tick;
 
 use super::Renderer;
-use crate::renderer::scheduler::playhead;
+use crate::renderer::scheduler::{beat_ticks, playhead};
 
 pub(super) struct Recording {
     pub(super) origin: Tick,
@@ -27,14 +27,15 @@ impl Renderer {
             origin: playhead(&self.transport, &self.song),
             unwrapped_start: self.transport.tick().0 + self.transport.wrapped_ticks,
             started_at: None,
-            beats_left: if count_in {
-                self.song.beats_per_bar.max(1)
-            } else {
-                0
-            },
-            beat_frames: (self.transport.frames_per_tick() * f64::from(PPQ)).round() as usize,
+            beats_left: if count_in { self.beats_per_bar() } else { 0 },
+            beat_frames: (self.transport.frames_per_tick() * beat_ticks(&self.song) as f64).round()
+                as usize,
             frames_left: 0,
         });
+    }
+
+    fn beats_per_bar(&self) -> u8 {
+        self.song.time_signature.numerator.max(1)
     }
 
     pub(super) fn end_recording(&mut self) {
@@ -50,6 +51,7 @@ impl Renderer {
 
     /// Returns the number of frames to render before the next count-in beat.
     pub(super) fn advance_count_in(&mut self, length: usize, time: Instant) -> usize {
+        let beats_per_bar = self.beats_per_bar();
         let Some(recording) = self.recording.as_mut() else {
             return length;
         };
@@ -66,7 +68,7 @@ impl Renderer {
                 return length;
             }
             self.metronome
-                .trigger_count_in(recording.beats_left == self.song.beats_per_bar);
+                .trigger_count_in(recording.beats_left == beats_per_bar);
             recording.beats_left -= 1;
             recording.frames_left = recording.beat_frames.max(1);
         }

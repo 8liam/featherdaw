@@ -5,4 +5,4 @@ mod automation;
 pub(crate) mod compile;
 
 pub use automation::automation_scale;
-pub use compile::compile_song;
+pub use compile::{compile_song, tempo_map};
