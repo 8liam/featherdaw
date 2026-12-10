@@ -334,6 +334,8 @@ The mode is picked on the first tool call (section 2). `connection_status` repor
 
 ### Tools
 
+Changes from the table in section 4: `status` is `connection_status` (it also reports the mode), `search_library` is `search_samples` (with analysis filters), and `sample_info` is folded into `sample_analysis`. The compose, bulk and `analyze_folder` tools are new.
+
 | Group | Tools |
 | --- | --- |
 | Project | `connection_status`, `new_project`, `open_project`, `save_project`, `undo`, `redo`, `project_info`, `project_snapshot`, `get_pattern`, `get_mixer_track`, `get_automation` |

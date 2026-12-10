@@ -35,6 +35,12 @@ pub enum ToolError {
          call open_project (or new_project) before editing again"
     )]
     Disconnected,
+    /// The request reached the app but no reply came back.
+    #[error(
+        "the openstudio app stopped answering after the request was sent ({0}); it may have \
+         been applied. Check project_snapshot or connection_status before retrying"
+    )]
+    Unanswered(std::io::Error),
     /// Headless after a lost live session, with no project opened yet.
     #[error(
         "no project is open since the app connection was lost; call open_project or new_project first"

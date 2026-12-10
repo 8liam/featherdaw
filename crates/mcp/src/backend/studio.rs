@@ -126,8 +126,15 @@ impl Studio {
             Backend::Live(client) => match client.send(payload.clone()) {
                 Ok(result) => Ok(result?),
                 Err(ToolError::Io(error)) => {
-                    tracing::warn!(%error, "live connection broken; reconnecting once");
-                    self.reconnect(payload)
+                    tracing::warn!(%error, "live request not delivered; reconnecting once");
+                    self.reconnect(Some(payload))
+                }
+                Err(ToolError::Unanswered(error)) => {
+                    tracing::warn!(%error, "live request unanswered; reconnecting without resend");
+                    match self.reconnect(None) {
+                        Ok(_) => Err(ToolError::Unanswered(error)),
+                        Err(lost) => Err(lost),
+                    }
                 }
                 Err(error) => Err(error),
             },
@@ -157,14 +164,22 @@ impl Studio {
         }
     }
 
-    fn reconnect(&mut self, payload: RequestPayload) -> Result<Response, ToolError> {
+    /// Reconnects once. With a payload that never reached the app, resends
+    /// it; without one, only restores the connection. When the app is gone,
+    /// switches to headless and requires a project to be opened.
+    fn reconnect(&mut self, payload: Option<RequestPayload>) -> Result<Response, ToolError> {
         if let Some(path) = socket()
             && let SocketState::Accepting(stream) = socket_state(&path)
             && let Ok(mut client) = LiveClient::handshake(stream)
-            && let Ok(result) = client.send(payload)
         {
-            self.backend = Some(Backend::Live(client));
-            return Ok(result?);
+            let Some(payload) = payload else {
+                self.backend = Some(Backend::Live(client));
+                return Ok(Response::Done);
+            };
+            if let Ok(result) = client.send(payload) {
+                self.backend = Some(Backend::Live(client));
+                return Ok(result?);
+            }
         }
         self.backend = Some(Backend::Headless {
             session: new_session(),

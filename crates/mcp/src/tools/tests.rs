@@ -122,3 +122,19 @@ fn composed_notes_parse_as_write_notes_arguments() {
     let first: &NoteSpec = &parsed[0];
     assert_eq!(first.key, notes[0].key);
 }
+
+#[test]
+fn song_plan_sections_parse_as_arrange_sections() {
+    let plan = studio_compose::song_plan(
+        studio_compose::Genre::House,
+        studio_core::time::TimeSignature::default(),
+    );
+    let value = serde_json::to_value(&plan.sections).unwrap();
+    let parsed: Vec<super::bulk::SectionArg> = serde_json::from_value(value).unwrap();
+    assert_eq!(parsed.len(), plan.sections.len());
+    for (arg, section) in parsed.iter().zip(&plan.sections) {
+        assert_eq!(arg.start, section.start.0);
+        assert_eq!(arg.length, section.length.0);
+        assert_eq!(arg.elements, section.elements);
+    }
+}

@@ -52,7 +52,9 @@ impl LiveClient {
     }
 
     /// Sends one request and waits for its response. The outer error is a
-    /// broken connection; the inner one is the app refusing the request.
+    /// broken connection: `ToolError::Io` when the request was not written,
+    /// `ToolError::Unanswered` when it was written but no reply came. The
+    /// inner error is the app refusing the request.
     pub fn send(
         &mut self,
         payload: RequestPayload,
@@ -65,9 +67,16 @@ impl LiveClient {
         loop {
             let mut line = String::new();
             let limit = u64::try_from(MAX_LINE_BYTES).unwrap_or(u64::MAX) + 1;
-            let read = (&mut self.reader).take(limit).read_line(&mut line)?;
+            // Past this point the app may have applied the request, so a
+            // failure must not lead to a resend.
+            let read = (&mut self.reader)
+                .take(limit)
+                .read_line(&mut line)
+                .map_err(ToolError::Unanswered)?;
             if read == 0 {
-                return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into());
+                return Err(ToolError::Unanswered(std::io::Error::from(
+                    std::io::ErrorKind::UnexpectedEof,
+                )));
             }
             let envelope = decode_response(&line)?;
             if envelope.id != id {
