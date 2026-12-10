@@ -5,8 +5,8 @@ use gpui::{
     Context, DispatchPhase, IntoElement, MouseButton, MouseUpEvent, ParentElement as _, Render,
     Styled as _, Window, canvas, div,
 };
-use studio_core::{AutomationTarget, Bpm, Edit, EngineCommand};
-use studio_state::{AppState, ChangeScope, ProjectEvent, create_automation_clip};
+use studio_core::{AutomationTarget, Bpm, Edit, EngineCommand, EngineState};
+use studio_state::{AppState, ChangeScope, EngineEvent, ProjectEvent, create_automation_clip};
 
 use crate::automation_menu::CREATE_AUTOMATION;
 use studio_ui::Lcd;
@@ -15,6 +15,8 @@ use super::config::TEMPO_PRECISION;
 
 pub(crate) struct TempoDisplay {
     preview: Option<Bpm>,
+    /// Tempo playing now, after tempo automation. Empty while stopped.
+    live: Option<Bpm>,
 }
 
 impl TempoDisplay {
@@ -30,7 +32,25 @@ impl TempoDisplay {
             }
         })
         .detach();
-        Self { preview: None }
+        let engine = AppState::global(cx).engine.clone();
+        cx.subscribe(&engine, |this, engine, event, cx| {
+            if matches!(
+                event,
+                EngineEvent::PlayheadMoved | EngineEvent::TransportChanged
+            ) {
+                let live = live_tempo(engine.read(cx).state());
+                if live.map(millibpm) != this.live.map(millibpm) {
+                    this.live = live;
+                    cx.notify();
+                }
+            }
+        })
+        .detach();
+        let live = live_tempo(engine.read(cx).state());
+        Self {
+            preview: None,
+            live,
+        }
     }
 
     fn adjust(&mut self, ticks: i64, cx: &mut Context<Self>) {
@@ -84,6 +104,7 @@ impl Render for TempoDisplay {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tempo = self
             .preview
+            .or(self.live)
             .unwrap_or_else(|| AppState::global(cx).project.read(cx).project().tempo);
         let tempo = millibpm(tempo);
         let whole = tempo / TEMPO_PRECISION;
@@ -128,6 +149,10 @@ impl Render for TempoDisplay {
                 }))
             })
     }
+}
+
+fn live_tempo(state: &EngineState) -> Option<Bpm> {
+    (state.playing || state.recording.is_some()).then_some(state.tempo)
 }
 
 fn millibpm(bpm: Bpm) -> i64 {

@@ -15,6 +15,7 @@ use super::config::*;
 use super::pattern_selector::pattern_selector;
 use super::snap_selector::snap_selector;
 use super::tempo::TempoDisplay;
+use super::time_signature::TimeSignatureDisplay;
 use super::transport::transport;
 use super::types::{Cpu, Position, Toolbar, ToolbarControls};
 use crate::HintBar;
@@ -65,6 +66,7 @@ impl Toolbar {
             controls,
             playing,
             tempo: cx.new(TempoDisplay::new),
+            time_signature: cx.new(TimeSignatureDisplay::new),
             hint: cx.new(|cx| HintBar::new(window, cx)),
             position: cx.new(Position::new),
             cpu: cx.new(Cpu::new),
@@ -124,6 +126,7 @@ impl Render for Toolbar {
                 self.controls.record_armed,
             ))
             .child(self.tempo.clone())
+            .child(self.time_signature.clone())
             .child(
                 self.position.clone().cached(
                     StyleRefinement::default()

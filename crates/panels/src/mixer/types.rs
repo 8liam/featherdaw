@@ -27,6 +27,8 @@ pub(crate) struct TrackControls {
     pub mixer: WeakEntity<Mixer>,
     pub focus: FocusHandle,
     pub chosen: bool,
+    /// The mixer's selected track, for the incoming send badge.
+    pub selected: MixerTrackIndex,
     /// Gain shown while the fader is dragged, before it is committed.
     pub live_volume: Option<f32>,
     /// The inline name field while renaming.

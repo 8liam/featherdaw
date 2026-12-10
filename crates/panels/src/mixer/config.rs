@@ -42,3 +42,15 @@ pub(crate) const MIX_LABEL: &str = "Mix";
 pub(crate) const MOVE_UP_LABEL: &str = "Move up";
 pub(crate) const MOVE_DOWN_LABEL: &str = "Move down";
 pub(crate) const REMOVE_EFFECT_LABEL: &str = "Remove effect";
+
+pub(crate) const SENDS_TITLE: &str = "Sends";
+pub(crate) const NO_SENDS_LABEL: &str = "No sends";
+pub(crate) const ADD_SEND_LABEL: &str = "Add send";
+pub(crate) const REMOVE_SEND_LABEL: &str = "Remove send";
+pub(crate) const SEND_LEVEL_LABEL: &str = "Send level";
+pub(crate) const SEND_ARROW: &str = "→";
+/// Strip badge on a track that sends elsewhere, followed by the count.
+pub(crate) const SENDS_BADGE: &str = "Sends";
+/// Strip badge on a track that receives a send from the selected track.
+pub(crate) const RECEIVES_BADGE: &str = "From";
+pub(crate) const SENDS_BADGE_HINT: &str = "Sends to";

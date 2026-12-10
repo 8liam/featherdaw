@@ -14,10 +14,11 @@ use gpui::{
 };
 use studio_core::{MixerTrackField as Field, MixerTrackIndex, Project};
 use studio_state::{AppState, ChangeScope, ProjectEvent};
-use studio_ui::{Theme, format_db, theme};
+use studio_ui::{Theme, format_db, labeled, theme};
 
 use super::component::edits::{apply_field, rename};
 use super::config::*;
+use super::sends::incoming_send;
 use super::types::{Mixer, TrackControls};
 
 mod controls;
@@ -44,6 +45,7 @@ impl TrackControls {
             mixer,
             focus,
             chosen: index == MixerTrackIndex::MASTER,
+            selected: MixerTrackIndex::MASTER,
             live_volume: None,
             rename: None,
         }
@@ -122,7 +124,7 @@ impl Render for TrackControls {
                 colors.panel
             })
             .capture_any_mouse_down(select)
-            .child(self.name_field(chosen, title, &palette, track.color))
+            .child(self.name_field(chosen, title, &palette, track.color, project))
             .child(
                 div()
                     .w_full()
@@ -186,10 +188,12 @@ impl TrackControls {
         title: String,
         palette: &Theme,
         color: studio_core::Rgb,
+        project: &Project,
     ) -> AnyElement {
         let colors = palette.colors;
         let index = self.index;
         let mixer = self.mixer.clone();
+        let badge = send_badge(project, self.selected, index);
         let header = div()
             .id("name")
             .w_full()
@@ -206,13 +210,32 @@ impl TrackControls {
             })
             .child(
                 div()
+                    .flex()
+                    .justify_between()
+                    .gap_1()
                     .text_xs()
-                    .text_color(if chosen {
-                        colors.accent
-                    } else {
-                        colors.text_muted
-                    })
-                    .child(index.0.to_string()),
+                    .child(
+                        div()
+                            .text_color(if chosen {
+                                colors.accent
+                            } else {
+                                colors.text_muted
+                            })
+                            .child(index.0.to_string()),
+                    )
+                    .children(badge.map(|badge| {
+                        div()
+                            .id("send-badge")
+                            .px_1()
+                            .rounded_sm()
+                            .truncate()
+                            .bg(colors.accent)
+                            .text_color(colors.panel)
+                            .tooltip(move |window, cx| {
+                                Tooltip::new(badge.hint.clone()).build(window, cx)
+                            })
+                            .child(badge.text)
+                    })),
             );
         if let Some((input, _)) = &self.rename {
             return header.child(Input::new(input).xsmall()).into_any_element();
@@ -231,6 +254,39 @@ impl TrackControls {
             .child(div().truncate().text_xs().child(title))
             .into_any_element()
     }
+}
+
+struct SendBadge {
+    text: String,
+    hint: String,
+}
+
+/// "From N" on a track the selected track sends to, otherwise "Sends N" on a
+/// track with sends of its own.
+fn send_badge(
+    project: &Project,
+    selected: MixerTrackIndex,
+    index: MixerTrackIndex,
+) -> Option<SendBadge> {
+    if let Some(level) = incoming_send(project, selected, index) {
+        return Some(SendBadge {
+            text: format!("{RECEIVES_BADGE} {}", selected.0),
+            hint: labeled(SEND_LEVEL_LABEL, &format_db(level)).to_string(),
+        });
+    }
+    let sends = &project.mixer_track(index)?.sends;
+    if sends.is_empty() {
+        return None;
+    }
+    let targets = sends
+        .iter()
+        .map(|send| send.to.0.to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(SendBadge {
+        text: format!("{SENDS_BADGE} {}", sends.len()),
+        hint: format!("{SENDS_BADGE_HINT} {targets}"),
+    })
 }
 
 fn route_control(index: MixerTrackIndex, target: MixerTrackIndex) -> impl IntoElement {
@@ -275,23 +331,10 @@ fn route(index: MixerTrackIndex, destination: MixerTrackIndex, cx: &mut App) {
     }
 }
 
-fn can_route(project: &Project, source: MixerTrackIndex, mut destination: MixerTrackIndex) -> bool {
-    if source == MixerTrackIndex::MASTER || project.mixer_track(source).is_none() {
-        return false;
-    }
-    for _ in &project.mixer.tracks {
-        if destination == MixerTrackIndex::MASTER {
-            return true;
-        }
-        if source == destination {
-            return false;
-        }
-        let Some(track) = project.mixer_track(destination) else {
-            return false;
-        };
-        destination = track.route_to;
-    }
-    false
+fn can_route(project: &Project, source: MixerTrackIndex, destination: MixerTrackIndex) -> bool {
+    source != MixerTrackIndex::MASTER
+        && source != destination
+        && project.can_route(source, destination)
 }
 
 #[cfg(test)]
@@ -311,5 +354,11 @@ mod tests {
         assert!(!can_route(&project, source, end));
         assert!(!can_route(&project, source, source));
         assert!(!can_route(&project, master, end));
+        // A send from 4 into 1 makes routing 1 into 4 a loop.
+        project.mixer.tracks[4].sends.push(studio_core::MixerSend {
+            to: source,
+            level: 1.0,
+        });
+        assert!(!can_route(&project, source, MixerTrackIndex(4)));
     }
 }
