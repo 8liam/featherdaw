@@ -131,8 +131,10 @@ impl ProcessorRack {
     }
 
     /// Runs an effect in place on an interleaved bus, blending `mix` of the
-    /// result with the dry signal. An empty slot passes audio unchanged.
-    pub(crate) fn run_effect(&mut self, slot: u32, mix: f32, bus: &mut [f32]) {
+    /// result with the dry signal: `dry` when given, which lines the dry
+    /// signal up with a latent effect, or else the bus as it came in. An
+    /// empty slot passes audio unchanged.
+    pub(crate) fn run_effect(&mut self, slot: u32, mix: f32, bus: &mut [f32], dry: Option<&[f32]>) {
         let frames = bus.len() / OUTPUT_CHANNELS;
         let frames_in = bus.as_chunks::<OUTPUT_CHANNELS>().0;
         let [left, right] = &mut self.inputs;
@@ -142,6 +144,9 @@ impl ProcessorRack {
         }
         if !self.run(slot, frames, true) || mix == 0.0 {
             return;
+        }
+        if let Some(dry) = dry {
+            bus.copy_from_slice(dry);
         }
         let dry = 1.0 - mix;
         let [left, right] = &self.outputs;

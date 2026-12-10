@@ -27,6 +27,9 @@ struct Strip {
     route_delay: Tap,
     /// How long the output waits on its way to each send destination.
     send_delays: [Tap; MAX_MIXER_SENDS],
+    /// How long the dry signal of each effect waits, so it lines up with
+    /// the wet signal of an effect mixed below 100%.
+    dry_delays: [Tap; MAX_EFFECT_SLOTS],
 }
 
 const UNITY: RenderMixerTrack = RenderMixerTrack {
@@ -72,6 +75,8 @@ pub(crate) struct Mixer {
     instruments: [Option<Instrument>; MAX_CHANNELS],
     /// One instrument's output on its way to the bus.
     instrument_out: Vec<f32>,
+    /// The delayed dry signal of the effect running now.
+    dry: Vec<f32>,
 }
 
 /// Delay line holding a track's output, after the input lines.
@@ -86,8 +91,14 @@ const fn channel_line(channel: usize) -> usize {
     CLICK_LINE + 1 + channel
 }
 
+/// Delay line holding the dry signal of a partly mixed effect, after the
+/// channels.
+const fn dry_line(track: usize, effect: usize) -> usize {
+    channel_line(MAX_CHANNELS) + track * MAX_EFFECT_SLOTS + effect
+}
+
 /// Everything that can use a delay line.
-const DELAY_USERS: usize = channel_line(MAX_CHANNELS);
+const DELAY_USERS: usize = dry_line(MAX_MIXER_TRACKS, 0);
 
 /// A channel played by an instrument processor.
 #[derive(Clone, Copy)]
@@ -115,6 +126,7 @@ impl Mixer {
                 input_delay: Tap::default(),
                 route_delay: Tap::default(),
                 send_delays: [Tap::default(); MAX_MIXER_SENDS],
+                dry_delays: [Tap::default(); MAX_EFFECT_SLOTS],
             }; MAX_MIXER_TRACKS],
             buses: vec![0.0; bus_len * MAX_MIXER_TRACKS],
             bus_len,
@@ -130,6 +142,7 @@ impl Mixer {
             snap_delays: true,
             instruments: [None; MAX_CHANNELS],
             instrument_out: vec![0.0; bus_len],
+            dry: vec![0.0; bus_len],
         };
         mixer.load(&[], &[], true);
         (mixer, feeder)
@@ -306,8 +319,28 @@ impl Mixer {
             let mut peak = StereoPeak::default();
             let start = track * self.bus_len + offset * OUTPUT_CHANNELS;
             let bus = &mut self.buses[start..start + len];
-            for effect in effects.iter().flatten() {
-                processors.run_effect(effect.slot, effect.mix, bus);
+            for (index, effect) in effects.iter().enumerate() {
+                let Some(effect) = effect else {
+                    continue;
+                };
+                let user = dry_line(track, index);
+                if !self.delays.has_line(user) {
+                    processors.run_effect(effect.slot, effect.mix, bus, None);
+                    continue;
+                }
+                self.delays.write(user, bus);
+                let tap = &mut strip.dry_delays[index];
+                let delayed = self.delays.read_tap(user, tap, frames, self.fade);
+                let dry = &mut self.dry[..len];
+                for (frame, delayed) in dry
+                    .as_chunks_mut::<OUTPUT_CHANNELS>()
+                    .0
+                    .iter_mut()
+                    .zip(delayed)
+                {
+                    *frame = delayed;
+                }
+                processors.run_effect(effect.slot, effect.mix, bus, Some(dry));
             }
             for frame in bus.as_chunks_mut::<OUTPUT_CHANNELS>().0 {
                 frame[0] *= strip.left.tick();
@@ -463,6 +496,11 @@ impl Mixer {
                 strip.route_delay.clear();
                 strip.send_delays.iter_mut().for_each(Tap::clear);
             }
+            for (index, tap) in strip.dry_delays.iter_mut().enumerate() {
+                if !self.delays.has_line(dry_line(track, index)) {
+                    tap.clear();
+                }
+            }
         }
         if !self.delays.has_line(CLICK_LINE) {
             self.click_delay.clear();
@@ -485,6 +523,11 @@ impl Mixer {
                 wait(track, usize::from(strip.settings.route_to))
             };
             strip.route_delay.set(route, fade, snap);
+            for (tap, effect) in strip.dry_delays.iter_mut().zip(strip.settings.effects) {
+                let dry = effect.filter(|effect| effect.mix > 0.0 && effect.mix < 1.0);
+                let latency = dry.map_or(0, |effect| processors.latency(effect.slot) as usize);
+                tap.set(latency.min(MAX_DELAY_COMPENSATION_FRAMES), fade, snap);
+            }
             for (delay, send) in strip.send_delays.iter_mut().zip(strip.settings.sends) {
                 delay.set(
                     send.map_or(0, |send| wait(track, usize::from(send.to))),
@@ -496,6 +539,9 @@ impl Mixer {
         self.click_delay.set(self.latency, fade, snap);
         let mut needs = [0_usize; DELAY_USERS];
         for (track, strip) in self.strips.iter().enumerate().take(self.count) {
+            for (index, tap) in strip.dry_delays.iter().enumerate() {
+                needs[dry_line(track, index)] = tap.reach();
+            }
             needs[track] = strip.input_delay.reach();
             needs[output_line(track)] = strip
                 .send_delays

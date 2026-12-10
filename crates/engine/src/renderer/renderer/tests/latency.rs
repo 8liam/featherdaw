@@ -379,3 +379,21 @@ fn a_latent_instrument_lines_up_with_sampler_channels() {
             .all(|sample| (sample - out[DELAY]).abs() < 1e-5)
     );
 }
+
+#[test]
+fn the_dry_half_of_a_latent_effect_waits_for_the_wet_half() {
+    const DELAY: usize = 90;
+    let mut source = two_inserts();
+    source.mixer[2].effects[0] = Some(RenderEffect { slot: 10, mix: 0.5 });
+    let mut rig = Rig::new(source);
+    install(&mut rig, 10, Latent::boxed(DELAY));
+    rig.send(EngineCommand::Play);
+    let out = rig.left(1_000);
+    // Dry and wet halves of insert 2 and the plain insert 1 all start on
+    // the same frame, at full level.
+    let note = LEVEL * std::f32::consts::FRAC_1_SQRT_2;
+    assert!(out[..DELAY].iter().all(|sample| *sample == 0.0), "{out:?}");
+    for (frame, sample) in out.iter().enumerate().skip(DELAY) {
+        assert!((sample - 2.0 * note).abs() < 1e-5, "{frame}: {sample}");
+    }
+}

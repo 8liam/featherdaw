@@ -339,9 +339,10 @@ fn growing_and_shrinking_delay_lines_does_not_allocate_on_the_audio_thread() {
     let (mut renderer, mut handle) = Renderer::new(DEFAULT_SAMPLE_RATE, MAX_BLOCK_FRAMES);
     let mut block = vec![0.0_f32; DEFAULT_BUFFER_FRAMES as usize * 2];
     let mut song = song(4, 0);
+    // Half wet, so the dry signal gets a delay line too.
     song.mixer[1].effects[0] = Some(RenderEffect {
         slot: EFFECT_SLOT,
-        mix: 1.0,
+        mix: 0.5,
     });
     for command in [
         EngineCommand::InstallProcessor {
