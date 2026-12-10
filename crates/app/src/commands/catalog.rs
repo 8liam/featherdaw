@@ -246,8 +246,26 @@ mod tests {
         assert_eq!(playlist.label.as_ref(), "Playlist");
         assert_eq!(playlist.shortcut.as_deref(), Some("F5"));
         let plugins = find(&list, &menus::ShowPlugins);
-        assert_eq!(plugins.label.as_ref(), "Plugins");
+        assert_eq!(plugins.label.as_ref(), "Manage plugins");
+        assert_eq!(plugins.area.as_ref(), "Add");
         assert_eq!(plugins.shortcut, None);
+        // F10 and F11 open the settings window on their own tabs.
+        let midi = find(
+            &list,
+            &actions::OpenSettings {
+                tab: studio_state::SettingsTab::Midi,
+            },
+        );
+        assert_eq!(midi.label.as_ref(), "MIDI settings");
+        assert_eq!(midi.shortcut.as_deref(), Some("F10"));
+        let info = find(
+            &list,
+            &actions::OpenSettings {
+                tab: studio_state::SettingsTab::Info,
+            },
+        );
+        assert_eq!(info.label.as_ref(), "Project info");
+        assert_eq!(info.shortcut.as_deref(), Some("F11"));
     }
 
     #[test]
@@ -275,7 +293,7 @@ mod tests {
         );
         assert!(list.iter().all(|c| !c.action.partial_eq(&actions::Save)));
         let recent = find(&list, &actions::OpenRecent { index: 0 });
-        assert_eq!(recent.label.as_ref(), "Open recent > song.osp");
+        assert_eq!(recent.label.as_ref(), "Recent projects > song.osp");
         assert!(recent.disabled);
         // Key-only recent entries do not repeat the menu's.
         assert!(

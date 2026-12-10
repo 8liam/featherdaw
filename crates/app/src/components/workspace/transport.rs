@@ -183,7 +183,6 @@ impl Workspace {
                 state.count_in = !state.count_in;
                 cx.notify();
             }),
-            AudioMidiSettings => |this, window, cx| this.audio_midi_settings(window, cx),
             ToggleSongMode => |this, window, cx| this.toggle_song_mode(window, cx),
             ToggleMetronome => |this, _window, cx| this.toggle_metronome(cx),
             Panic => |this, _window, cx| this.panic(cx),
@@ -203,6 +202,9 @@ impl Workspace {
             menus::Hide => |_this, _window, cx| cx.hide(),
             menus::Minimize => |_this, window, _cx| window.minimize_window(),
         )
+        .on_action(cx.listener(|this, action: &OpenSettings, window, cx| {
+            this.open_settings(action.tab, window, cx);
+        }))
     }
 
     fn listen_windows(&self, element: Div, cx: &mut Context<Self>) -> Div {

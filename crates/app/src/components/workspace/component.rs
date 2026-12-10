@@ -83,6 +83,7 @@ impl Workspace {
                 this.project_changed(*event, window, cx);
             }),
             cx.observe_in(&workspace, window, |this, state, window, cx| {
+                crate::menus::refresh_toggles(cx);
                 if !state.read(cx).typing_piano {
                     this.release_notes(cx);
                 }

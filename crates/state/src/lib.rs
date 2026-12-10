@@ -5,6 +5,7 @@ mod app_state;
 mod engine_bridge;
 mod error;
 mod library_store;
+pub mod menu;
 mod project_store;
 mod sample_store;
 pub mod types;

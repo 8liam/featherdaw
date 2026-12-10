@@ -69,7 +69,7 @@ v1 is a usable app: you can import sample folders, build drum patterns and melod
 - Export: offline render of the song to 16-bit or 24-bit WAV.
 - Undo and redo for every project edit.
 - Typing keyboard to piano (Cmd+T) for auditioning the selected channel.
-- macOS app menu with File, Edit, Add, Patterns, View, Options, Help.
+- macOS app menu with File, Edit, Add, Patterns, View, Options, Tools, Help.
 
 ### v1: out
 
@@ -136,7 +136,7 @@ Decisions:
 - The Playlist fills the workspace and is always present behind floating panels, as in FL. Enter maximizes or restores it.
 - Channel rack, Piano roll and Mixer are floating panels inside the main window. openstudio implements them as a `floating_panel` component: title bar with drag to move, close button, resize from the bottom-right corner, click to raise. F6, F7 and F9 toggle visibility. Escape closes the focused panel. F12 closes all. Tab cycles focus between open panels. Panel geometry persists per project, like FL.
 - Panels do not snap to each other in v1. That is a deliberate deviation.
-- The macOS native menu bar carries File, Edit, Add, Patterns, View, Options and Help, set with `cx.set_menus`. The toolbar also has a compact menu button at its left for FL muscle memory. Both dispatch the same actions.
+- The macOS native menu bar carries File, Edit, Add, Patterns, View, Options, Tools and Help in FL's order, set with `cx.set_menus`. The toolbar also has a compact menu button at its left for FL muscle memory. Both build from one spec, `studio_state::menu::MAIN_MENU`, so items, labels and check marks match.
 - Dark theme only in v1, with FL-like colors: dark slate background, orange accent, green step buttons. All colors live in `crates/ui/src/theme/config.rs`.
 
 ### Mapping to GPUI views
@@ -168,7 +168,7 @@ FL Studio's own Mac build sets the precedent: the manual remaps quick quantize f
 
 - Cmd+Q quits. FL's Mac column also avoids it.
 - Cmd+H is panic (stop all sound), as in FL. The app menu keeps "Hide openstudio" without a shortcut.
-- Cmd+M toggles the metronome, as in FL. The Window menu keeps "Minimize" without a shortcut.
+- Cmd+M toggles the metronome, as in FL. View keeps "Minimize" without a shortcut.
 - Cmd+Space is play/pause, as in FL. macOS Spotlight takes it first unless the user changes the Spotlight shortcut. Documented in Help; no alternative binding.
 - Cmd+Z toggles undo and redo of the last edit (FL behavior). Cmd+Opt+Z steps back through history (FL). openstudio adds Cmd+Shift+Z as redo, which macOS users expect.
 - F-keys need fn on Mac laptops unless "Use F1, F2, etc. keys as standard function keys" is on in System Settings. Help says so.
@@ -971,6 +971,8 @@ Workspace behaviour that no other section states:
 - Menu items whose key has no Cmd dispatch a wrapper action (`menus::FromMenu`). macOS would otherwise bind the key as a menu shortcut and take it from a text input.
 - F5 focuses the playlist before it hides it. F6, F7, F9 and Opt+F8 show or hide. Return maximizes the playlist and restores.
 - A panel drag or resize records `Edit::SetPanelLayout` once, on release, so it is one undo step. Panel visibility is copied into the project just before a save without an undo step.
+- One settings window has FL's tab strip: MIDI, Audio, General, File, Project, Info, About. F10 opens it on MIDI and F11 on Info; each Options settings item opens its tab. Project and Info changes are undoable project edits.
+- The native menu bar is a snapshot, so the workspace rebuilds it when metronome, typing keyboard, precount, song mode or snap change, to keep the check marks right.
 - Settings keep the open panels and browser width for the next new session. An opened project brings its own panel layout.
 
 ## 7. Performance

@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use gpui::{Action, App};
 
+use crate::types::SettingsTab;
+
 gpui::actions!(
     studio,
     [
@@ -12,7 +14,6 @@ gpui::actions!(
         StopPlayback,
         ToggleRecord,
         ToggleCountIn,
-        AudioMidiSettings,
         ToggleSongMode,
         ToggleMetronome,
         Panic,
@@ -46,8 +47,21 @@ gpui::actions!(
         CyclePanels,
         OpenHelp,
         OpenDemo,
+        ShowPlugins,
+        OpenCommandPalette,
+        ToggleDebugOverlay,
+        ClearRecent,
+        Minimize,
     ]
 );
+
+/// Opens the settings window on one tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = studio, no_json)]
+pub struct OpenSettings {
+    /// The tab shown first.
+    pub tab: SettingsTab,
+}
 
 /// Opens an entry of the recent files list.
 #[derive(Debug, Clone, PartialEq, Eq, Action)]
