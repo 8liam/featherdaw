@@ -387,4 +387,6 @@ impl Editor {
 }
 
 #[cfg(test)]
+mod bench;
+#[cfg(test)]
 mod tests;
