@@ -1,0 +1,69 @@
+//! Analyze every audio file under a folder.
+
+use std::path::{Path, PathBuf};
+
+use super::store::AnalysisCache;
+use crate::config::AUDIO_EXTENSIONS;
+use crate::error::AnalysisError;
+use crate::types::{BatchOutcome, BatchProgress, BatchReport};
+
+/// Analyzes every audio file under `root`, skipping unchanged cached ones.
+///
+/// Files are visited in sorted path order. A file that fails is recorded in
+/// the report and the batch goes on. `progress` runs after each file.
+/// Fails only when `root` cannot be walked at all.
+pub fn analyze_folder(
+    cache: &AnalysisCache,
+    root: &Path,
+    mut progress: impl FnMut(BatchProgress<'_>),
+) -> Result<BatchReport, AnalysisError> {
+    let files = audio_files(root)?;
+    let total = files.len();
+    let mut report = BatchReport::default();
+    for (index, path) in files.iter().enumerate() {
+        let outcome = match cache.get_or_analyze(path) {
+            Ok((_, true)) => {
+                report.cached += 1;
+                BatchOutcome::Cached
+            }
+            Ok((_, false)) => {
+                report.analyzed += 1;
+                BatchOutcome::Analyzed
+            }
+            Err(error) => {
+                tracing::debug!(%error, path = %path.display(), "analysis failed");
+                report.failed.push((path.clone(), error.to_string()));
+                BatchOutcome::Failed
+            }
+        };
+        progress(BatchProgress {
+            done: index + 1,
+            total,
+            path,
+            outcome,
+        });
+    }
+    Ok(report)
+}
+
+fn audio_files(root: &Path) -> Result<Vec<PathBuf>, AnalysisError> {
+    std::fs::metadata(root).map_err(|error| AnalysisError::io(root, error))?;
+    let mut files: Vec<PathBuf> = walkdir::WalkDir::new(root)
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_file() && is_audio(entry.path()))
+        .map(walkdir::DirEntry::into_path)
+        .collect();
+    files.sort();
+    Ok(files)
+}
+
+fn is_audio(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            AUDIO_EXTENSIONS
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(extension))
+        })
+}

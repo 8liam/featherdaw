@@ -26,6 +26,7 @@ studio-host-clap = { path = "crates/host-clap" }
 studio-host-vst3 = { path = "crates/host-vst3" }
 studio-host-au = { path = "crates/host-au" }
 studio-hosting = { path = "crates/hosting" }
+studio-analysis = { path = "crates/analysis" }
 
 gpui = { package = "gpui-kit", version = "=0.13.0", default-features = false, features = ["gpui-pre", "component", "assets", "x11"] }
 async-channel = "=2.5.0"
@@ -59,6 +60,7 @@ triple_buffer = "=9.0.1"
 vst3 = "=0.3.0"
 libloading = "=0.8.9"
 walkdir = "=2.5.1"
+realfft = "=3.5.1"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
