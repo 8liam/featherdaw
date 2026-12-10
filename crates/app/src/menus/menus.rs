@@ -116,7 +116,12 @@ fn options_menu() -> Menu {
 
 /// Registers the menu bar. Call again when the recent files change.
 pub(crate) fn install(recent: &[PathBuf], cx: &mut App) {
-    cx.set_menus([
+    cx.set_menus(bar(recent));
+}
+
+/// The menu bar. The command palette and the shortcuts sheet read it too.
+pub(crate) fn bar(recent: &[PathBuf]) -> Vec<Menu> {
+    vec![
         menu(
             APP_MENU,
             vec![
@@ -157,9 +162,10 @@ pub(crate) fn install(recent: &[PathBuf], cx: &mut App) {
         menu(
             HELP,
             vec![
+                MenuItem::action(COMMAND_PALETTE, OpenCommandPalette),
                 plain(SHORTCUTS, MenuCommand::Help),
                 plain(OPEN_DEMO, MenuCommand::Demo),
             ],
         ),
-    ]);
+    ]
 }

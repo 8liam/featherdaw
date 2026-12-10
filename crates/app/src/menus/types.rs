@@ -32,5 +32,11 @@ pub(crate) struct FromMenu(pub(crate) MenuCommand);
 
 gpui::actions!(
     openstudio,
-    [Hide, Minimize, ToggleDebugOverlay, ShowPlugins]
+    [
+        Hide,
+        Minimize,
+        ToggleDebugOverlay,
+        ShowPlugins,
+        OpenCommandPalette
+    ]
 );

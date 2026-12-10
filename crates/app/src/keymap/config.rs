@@ -79,6 +79,8 @@ pub(crate) const CLOSE_PANEL: &str = "escape";
 pub(crate) const CLOSE_ALL: &str = "f12";
 /// Focus the next panel.
 pub(crate) const CYCLE: &str = "tab";
+/// Command palette.
+pub(crate) const COMMAND_PALETTE: &str = studio_ui::primary_shortcut!("k");
 /// Shortcut list.
 pub(crate) const HELP: &str = "f1";
 

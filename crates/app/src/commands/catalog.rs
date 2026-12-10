@@ -1,0 +1,225 @@
+//! Builds the command list from the menu bar and the keymap, so neither the
+//! palette nor the sheet keeps a list of its own.
+
+use gpui::{Action, KeyBinding, Keymap, Menu, MenuItem, SharedString};
+
+use super::config::*;
+use super::keys::binding_label;
+use super::types::CommandInfo;
+use crate::menus::FromMenu;
+
+/// The action a menu item stands for. Keys bind the inner action of a
+/// `FromMenu`, so lookups and dispatch use that one.
+fn unwrap_menu(action: &dyn Action) -> Box<dyn Action> {
+    action
+        .as_any()
+        .downcast_ref::<FromMenu>()
+        .map_or_else(|| action.boxed_clone(), FromMenu::action)
+}
+
+/// A menu label without its trailing dots and hand-written key.
+fn clean_label(name: &str) -> &str {
+    let name = name.split(MENU_KEY_SUFFIX).next().unwrap_or(name);
+    name.trim_end_matches(MENU_ELLIPSIS).trim_end()
+}
+
+fn walk(items: &[MenuItem], area: &SharedString, path: &[&str], out: &mut Vec<CommandInfo>) {
+    for item in items {
+        match item {
+            MenuItem::Action {
+                name,
+                action,
+                disabled,
+                ..
+            } => {
+                let mut label: Vec<&str> = path.to_vec();
+                label.push(clean_label(name));
+                out.push(CommandInfo {
+                    label: label.join(PATH_SEPARATOR).into(),
+                    area: area.clone(),
+                    action: unwrap_menu(action.as_ref()),
+                    shortcut: None,
+                    disabled: *disabled,
+                });
+            }
+            MenuItem::Submenu(menu) => {
+                let mut deeper = path.to_vec();
+                deeper.push(clean_label(&menu.name));
+                walk(&menu.items, area, &deeper, out);
+            }
+            MenuItem::Separator | MenuItem::SystemMenu(_) => {}
+        }
+    }
+}
+
+fn menu_commands(menus: &[Menu]) -> Vec<CommandInfo> {
+    let mut out = Vec::new();
+    for menu in menus {
+        let area = SharedString::from(clean_label(&menu.name).to_owned());
+        walk(&menu.items, &area, &[], &mut out);
+    }
+    out
+}
+
+fn namespace(action: &dyn Action) -> &'static str {
+    let name = action.name();
+    name.split_once(NAMESPACE_SEPARATOR)
+        .map_or(name, |(namespace, _)| namespace)
+}
+
+/// `SelectDrawTool` reads as `Select draw tool`.
+fn humanize(type_name: &str) -> String {
+    let mut out = String::new();
+    for (index, c) in type_name.chars().enumerate() {
+        if c == '_' {
+            out.push(' ');
+        } else if index > 0 && c.is_uppercase() {
+            out.push(' ');
+            out.extend(c.to_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn area_of(action: &dyn Action) -> SharedString {
+    let namespace = namespace(action);
+    AREAS
+        .iter()
+        .find(|(name, _)| *name == namespace)
+        .map_or_else(|| humanize(namespace).into(), |(_, area)| (*area).into())
+}
+
+fn label_of(action: &dyn Action) -> SharedString {
+    let name = action.name();
+    let debug = format!("{action:?}");
+    LABELS
+        .iter()
+        .find(|(action_name, variant, _)| *action_name == name && debug.starts_with(variant))
+        .map_or_else(
+            || {
+                let type_name = name
+                    .rsplit_once(NAMESPACE_SEPARATOR)
+                    .map_or(name, |(_, type_name)| type_name);
+                humanize(type_name).into()
+            },
+            |(_, _, label)| (*label).into(),
+        )
+}
+
+fn keys_for(keymap: &Keymap, action: &dyn Action) -> Option<SharedString> {
+    let mut keys: Vec<String> = Vec::new();
+    for binding in keymap.bindings_for_action(action) {
+        let label = binding_label(binding);
+        if !keys.contains(&label) {
+            keys.push(label);
+        }
+    }
+    (!keys.is_empty()).then(|| keys.join(KEY_SEPARATOR).into())
+}
+
+/// Every command: the menu items first, then the bound actions no menu lists.
+/// `skip` leaves out actions that make no sense to run from the palette.
+pub(crate) fn commands(
+    menus: &[Menu],
+    bindings: Vec<KeyBinding>,
+    skip: &[&str],
+) -> Vec<CommandInfo> {
+    let mut list = menu_commands(menus);
+    let in_menus: Vec<&'static str> = list.iter().map(|command| command.action.name()).collect();
+    let keymap = Keymap::new(bindings);
+    for binding in keymap.bindings() {
+        let action = binding.action();
+        let known = in_menus.contains(&action.name())
+            || list.iter().any(|command| command.action.partial_eq(action));
+        if !known {
+            list.push(CommandInfo {
+                label: label_of(action),
+                area: area_of(action),
+                action: action.boxed_clone(),
+                shortcut: None,
+                disabled: false,
+            });
+        }
+    }
+    list.retain(|command| !skip.contains(&command.action.name()));
+    for command in &mut list {
+        command.shortcut = keys_for(&keymap, command.action.as_ref());
+    }
+    list
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use studio_state::actions;
+
+    use super::*;
+    use crate::{keymap, menus};
+
+    fn primary(key: &str) -> String {
+        let modifier = if cfg!(target_os = "macos") {
+            "Cmd"
+        } else {
+            "Ctrl"
+        };
+        format!("{modifier}+{key}")
+    }
+
+    fn find<'a>(list: &'a [CommandInfo], action: &dyn Action) -> &'a CommandInfo {
+        list.iter()
+            .find(|command| command.action.partial_eq(action))
+            .unwrap()
+    }
+
+    #[test]
+    fn menu_items_carry_their_keymap_shortcut() {
+        let list = commands(&menus::bar(&[]), keymap::key_bindings(), &[]);
+        let save = find(&list, &actions::Save);
+        assert_eq!(save.label.as_ref(), "Save");
+        assert_eq!(save.area.as_ref(), "File");
+        assert_eq!(save.shortcut.as_deref(), Some(primary("S").as_str()));
+        // A FromMenu item runs and shows the inner action.
+        let playlist = find(&list, &actions::TogglePlaylist);
+        assert_eq!(playlist.label.as_ref(), "Playlist");
+        assert_eq!(playlist.shortcut.as_deref(), Some("F5"));
+        let plugins = find(&list, &menus::ShowPlugins);
+        assert_eq!(plugins.label.as_ref(), "Plugins");
+        assert_eq!(plugins.shortcut, None);
+    }
+
+    #[test]
+    fn bound_actions_without_a_menu_item_are_listed_once() {
+        let list = commands(&menus::bar(&[]), keymap::key_bindings(), &[]);
+        let record = find(&list, &actions::ToggleRecord);
+        assert_eq!(record.label.as_ref(), "Arm recording");
+        assert_eq!(record.area.as_ref(), "General");
+        assert_eq!(
+            list.iter()
+                .filter(|command| command.action.partial_eq(&actions::Save))
+                .count(),
+            1
+        );
+        assert!(list.iter().all(|command| !command.label.is_empty()));
+    }
+
+    #[test]
+    fn skipped_actions_are_left_out_and_recent_files_are_listed() {
+        let missing = PathBuf::from("/no/such/folder/song.osp");
+        let list = commands(
+            &menus::bar(std::slice::from_ref(&missing)),
+            keymap::key_bindings(),
+            &[actions::Save.name()],
+        );
+        assert!(list.iter().all(|c| !c.action.partial_eq(&actions::Save)));
+        let recent = find(&list, &actions::OpenRecent { index: 0 });
+        assert_eq!(recent.label.as_ref(), "Open recent > song.osp");
+        // Key-only recent entries do not repeat the menu's.
+        assert!(
+            list.iter()
+                .all(|c| c.label.as_ref() != "Open a recent project")
+        );
+    }
+}

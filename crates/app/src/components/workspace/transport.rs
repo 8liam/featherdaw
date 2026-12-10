@@ -1,5 +1,6 @@
 //! Global actions: transport, history, modes and panel keys.
 
+use gpui::component::WindowExt as _;
 use gpui::{App, Context, Div, InteractiveElement as _, Window};
 use studio_core::{Channel, Edit, EngineCommand, PanelKind, PlayMode, PlaylistTrack, Snap};
 use studio_engine::BitDepth;
@@ -8,7 +9,7 @@ use studio_state::{AppState, WorkspaceState};
 
 use super::config::{ADDED_CHANNEL_PREFIX, TYPING_OFF, TYPING_ON};
 use super::types::{Pending, SaveTarget, Workspace};
-use crate::components::{dialogs, plugins_dialog};
+use crate::components::{command_palette, dialogs, plugins_dialog};
 use crate::menus;
 
 /// Binds each action type to a method call.
@@ -154,6 +155,16 @@ impl Workspace {
         cx.notify();
     }
 
+    fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if window.has_active_dialog(cx) {
+            return;
+        }
+        let target = window
+            .focused(cx)
+            .unwrap_or_else(|| self.focus_handle.clone());
+        command_palette::open(target, window, cx);
+    }
+
     fn history(
         &mut self,
         step: fn(&mut studio_state::ProjectStore, &mut Context<studio_state::ProjectStore>),
@@ -210,6 +221,7 @@ impl Workspace {
             menus::ToggleDebugOverlay => |this, _window, cx| this.toggle_overlay(cx),
             OpenHelp => |_this, window, cx| dialogs::help(window, cx),
             menus::ShowPlugins => |_this, window, cx| plugins_dialog::open(window, cx),
+            menus::OpenCommandPalette => |this, window, cx| this.open_palette(window, cx),
         )
     }
 

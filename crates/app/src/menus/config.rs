@@ -56,5 +56,6 @@ pub(super) const WINDOW: &str = "Window";
 pub(super) const MINIMIZE: &str = "Minimize";
 
 pub(super) const HELP: &str = "Help";
+pub(super) const COMMAND_PALETTE: &str = "Command palette";
 pub(super) const SHORTCUTS: &str = "Keyboard shortcuts  (F1)";
 pub(super) const OPEN_DEMO: &str = "Open demo song";
