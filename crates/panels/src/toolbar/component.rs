@@ -22,12 +22,6 @@ use super::transport::transport;
 use super::types::{Cpu, OutputMonitor, Position, Toolbar, ToolbarControls};
 use crate::HintBar;
 
-// The text menu in `menu_bar` replaces the compact menu button. `menu.rs` is
-// being rewritten into a shared menu definition that `menu_bar` will read.
-#[expect(
-    dead_code,
-    reason = "replaced by menu_bar until the shared menu definition lands"
-)]
 mod menu;
 mod menu_bar;
 
@@ -197,13 +191,14 @@ impl Focusable for Toolbar {
 
 impl Render for Toolbar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = theme(cx).colors;
+        let palette = theme(cx);
+        let colors = palette.colors;
         div()
             .id("studio-toolbar")
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
             .w_full()
-            .h(px(TOOLBAR_HEIGHT))
+            .h(palette.sizes.toolbar_height)
             .flex_shrink_0()
             .flex()
             .flex_col()

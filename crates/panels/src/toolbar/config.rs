@@ -11,8 +11,6 @@ pub(crate) const KEY_CONTEXT: &str = "Toolbar";
 pub(crate) const ROW_HEIGHT: f32 = 30.0;
 pub(crate) const ROW_GAP: f32 = 2.0;
 pub(crate) const TOOLBAR_PADDING: f32 = 2.0;
-/// Two rows, the gap between them and the padding above and below.
-pub(crate) const TOOLBAR_HEIGHT: f32 = ROW_HEIGHT * 2.0 + ROW_GAP + TOOLBAR_PADDING * 2.0;
 /// Space between panels of a row.
 pub(crate) const PANEL_GAP: f32 = 8.0;
 /// Space between buttons inside a panel.
@@ -21,50 +19,7 @@ pub(crate) const BUTTON_GAP: f32 = 2.0;
 pub(crate) const LEFT_PANEL_WIDTH: f32 = 292.0;
 pub(crate) const RECESS_CORNER: f32 = 2.0;
 pub(crate) const MENU_HEIGHT: f32 = 320.0;
-/// Items that openstudio lacks are drawn faded.
-pub(crate) const UNAVAILABLE_OPACITY: f32 = 0.35;
 pub(crate) const UNAVAILABLE: &str = "Not available yet";
-
-// Text menu words. Each opens the menu of the same name.
-pub(crate) const MENU_FILE: &str = "FILE";
-pub(crate) const MENU_EDIT: &str = "EDIT";
-pub(crate) const MENU_ADD: &str = "ADD";
-pub(crate) const MENU_PATTERNS: &str = "PATTERNS";
-pub(crate) const MENU_VIEW: &str = "VIEW";
-pub(crate) const MENU_OPTIONS: &str = "OPTIONS";
-/// openstudio has no Tools menu yet, so the word is drawn faded.
-pub(crate) const MENU_TOOLS: &str = "TOOLS";
-pub(crate) const MENU_HELP: &str = "HELP";
-
-// Text menu items. They mirror `component/menu.rs` until the shared menu lands.
-pub(crate) const ITEM_OPEN: &str = "Open…";
-pub(crate) const ITEM_SAVE: &str = "Save";
-pub(crate) const ITEM_SAVE_AS: &str = "Save as…";
-pub(crate) const ITEM_SAVE_NEW_VERSION: &str = "Save new version";
-pub(crate) const ITEM_EXPORT_WAV: &str = "Export WAV…";
-pub(crate) const ITEM_EXPORT_WAV24: &str = "Export WAV (24-bit)…";
-pub(crate) const ITEM_UNDO: &str = "Undo / redo";
-pub(crate) const ITEM_UNDO_STEP: &str = "Step back";
-pub(crate) const ITEM_REDO: &str = "Redo";
-pub(crate) const ITEM_ADD_CHANNEL: &str = "Channel";
-pub(crate) const ITEM_ADD_PLAYLIST_TRACK: &str = "Playlist track";
-pub(crate) const ITEM_NEXT_EMPTY_PATTERN: &str = "Empty pattern";
-pub(crate) const ITEM_NEXT_PATTERN: &str = "Next pattern";
-pub(crate) const ITEM_PREV_PATTERN: &str = "Previous pattern";
-pub(crate) const ITEM_CLONE_PATTERN: &str = "Clone pattern";
-pub(crate) const ITEM_RENAME_PATTERN: &str = "Rename pattern…";
-pub(crate) const ITEM_TOGGLE_PLAYLIST: &str = "Playlist";
-pub(crate) const ITEM_TOGGLE_CHANNEL_RACK: &str = "Channel rack";
-pub(crate) const ITEM_TOGGLE_PIANO_ROLL: &str = "Piano roll";
-pub(crate) const ITEM_TOGGLE_BROWSER: &str = "Browser";
-pub(crate) const ITEM_TOGGLE_MIXER: &str = "Mixer";
-pub(crate) const ITEM_CLOSE_ALL_PANELS: &str = "Close all panels";
-pub(crate) const ITEM_TOGGLE_METRONOME: &str = "Metronome";
-pub(crate) const ITEM_TOGGLE_TYPING_PIANO: &str = "Typing keyboard to piano";
-pub(crate) const ITEM_TOGGLE_SNAP: &str = "Toggle snap";
-pub(crate) const ITEM_AUDIO_MIDI_SETTINGS: &str = "Audio and MIDI settings";
-pub(crate) const ITEM_RESTART_AUDIO: &str = "Restart audio";
-pub(crate) const ITEM_OPEN_HELP: &str = "Keyboard shortcuts";
 
 /// A toolbar button: element id, glyph and tooltip.
 pub(crate) type ButtonSpec = (&'static str, FlIcon, &'static str);
@@ -105,11 +60,6 @@ pub(crate) const PAUSE: ButtonSpec = ("play", FlIcon::Pause, "Pause");
 pub(crate) const STOP: ButtonSpec = ("stop", FlIcon::Stop, "Stop");
 pub(crate) const RECORD_ID: &str = "record";
 pub(crate) const RECORD_HINT: &str = "Arm recording";
-/// Face and glyph of the record button. Matches the tool button face.
-pub(crate) const RECORD_SIZE: f32 = 26.0;
-pub(crate) const RECORD_GLYPH: f32 = 15.0;
-pub(crate) const RECORD_CORNER: f32 = 3.0;
-pub(crate) const RECORD_BEVEL: f32 = 1.0;
 
 // Time panel.
 /// Bar, beat and tick. FL shows B:S:T when its middle digits count steps.

@@ -1,15 +1,11 @@
-//! Compact toolbar access to the workspace actions, built from the same spec
-//! as the native menu bar.
+//! Fills a toolbar dropdown from the main menu spec, as the native menu bar
+//! does: same items, check marks and recent projects.
 
 use std::path::{Path, PathBuf};
 
-use gpui::component::{
-    IconName, Sizable as _,
-    button::Button,
-    menu::{DropdownMenu as _, PopupMenu},
-};
-use gpui::{Context, IntoElement, Window};
-use studio_state::menu::{CLEAR_RECENT, MAIN_MENU, MenuCommand, MenuEntry, ToggleState};
+use gpui::component::menu::PopupMenu;
+use gpui::{Context, Window};
+use studio_state::menu::{CLEAR_RECENT, MenuCommand, MenuEntry, ToggleState};
 
 fn recent_files() -> Vec<PathBuf> {
     studio_project::load_settings()
@@ -41,7 +37,7 @@ fn fill_recent(mut menu: PopupMenu) -> PopupMenu {
     )
 }
 
-fn fill(
+pub(super) fn fill(
     mut menu: PopupMenu,
     entries: &'static [MenuEntry],
     toggles: ToggleState,
@@ -69,21 +65,4 @@ fn fill(
         };
     }
     menu
-}
-
-pub(super) fn main_menu() -> impl IntoElement {
-    Button::new("studio-menu")
-        .small()
-        .icon(IconName::Menu)
-        .tooltip("Open menu")
-        .dropdown_menu(|mut menu, window, cx| {
-            let toggles = ToggleState::read(cx);
-            for spec in &MAIN_MENU {
-                let entries = spec.entries;
-                menu = menu.submenu(spec.label, window, cx, move |menu, window, cx| {
-                    fill(menu, entries, toggles, window, cx)
-                });
-            }
-            menu
-        })
 }
