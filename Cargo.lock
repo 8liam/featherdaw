@@ -7731,6 +7731,7 @@ dependencies = [
  "studio-mixassist",
  "studio-plugin",
  "studio-project",
+ "studio-utils",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

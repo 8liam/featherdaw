@@ -10,11 +10,11 @@ use std::sync::Arc;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use studio_control::{RequestPayload, SessionCommand};
+use studio_control::{RequestPayload, Response, SessionCommand};
 use studio_core::Project;
 use studio_mixassist::config::tools::{MIX_ANALYZE, MIX_APPLY, SET_BUILD, SET_PLAN, SET_RENDER};
 use studio_mixassist::{
-    ApplyResponse, CommandPlan, MixAnalyzeRequest, MixApplyRequest, SetBuildRequest,
+    ApplyResponse, CommandPlan, MixAnalyzeRequest, MixApplyRequest, PlanStage, SetBuildRequest,
     SetBuildResponse, SetPlanRequest, SetRenderRequest, tool_specs,
 };
 use studio_plugin::Registry;
@@ -158,11 +158,11 @@ fn run_plan(
         match studio.request(payload) {
             Ok(response) if response == planned.response => stages.push(response),
             Ok(_) => {
-                undo(studio, stages.len() + 1)?;
+                undo(studio, &plan.stages[..=stages.len()])?;
                 return Err(ToolError::PlanDrift(stage.label.clone()));
             }
             Err(refused @ ToolError::Control { .. }) => {
-                undo(studio, stages.len())?;
+                undo(studio, &plan.stages[..stages.len()])?;
                 return Err(refused);
             }
             // The connection broke: the state is unknown, so nothing is undone.
@@ -172,9 +172,79 @@ fn run_plan(
     Ok(ApplyResponse { stages })
 }
 
-fn undo(studio: &mut Studio, steps: usize) -> Result<(), ToolError> {
-    for _ in 0..steps {
-        studio.request(RequestPayload::Session(SessionCommand::Undo))?;
+/// Undoes `applied`, last stage first. History is shared with the user, so
+/// each undo must report the stage's label. On another label the step was
+/// not ours: it is redone and the rollback stops.
+fn undo(studio: &mut Studio, applied: &[PlanStage]) -> Result<(), ToolError> {
+    for stage in applied.iter().rev() {
+        if stage.commands.is_empty() {
+            continue;
+        }
+        let found = match studio.request(RequestPayload::Session(SessionCommand::Undo))? {
+            Response::History { label } => label,
+            other => return Err(ToolError::Unexpected(format!("{other:?}"))),
+        };
+        if found.as_deref() != Some(stage.label.as_str()) {
+            if found.is_some() {
+                studio.request(RequestPayload::Session(SessionCommand::Redo))?;
+            }
+            return Err(ToolError::RollbackStopped {
+                stage: stage.label.clone(),
+                found,
+            });
+        }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::panic, reason = "test")]
+
+    use studio_control::{Command, RequestPayload, Response, SessionCommand};
+    use studio_mixassist::PlanStage;
+
+    use super::undo;
+    use crate::backend::Studio;
+    use crate::error::ToolError;
+
+    fn tempo(studio: &mut Studio) -> f64 {
+        match studio.project_copy() {
+            Ok(project) => project.tempo.0,
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    #[test]
+    fn rollback_stops_at_a_step_that_is_not_a_stage() {
+        studio_utils::paths::isolate_config_dir();
+        let mut studio = Studio::default();
+        let stage = PlanStage {
+            label: "Stage A".into(),
+            commands: vec![Command::SetTempo { bpm: 100.0 }],
+        };
+        studio
+            .request(RequestPayload::Batch {
+                label: Some(stage.label.clone()),
+                commands: stage.commands.clone(),
+            })
+            .unwrap();
+        // The user edits after the stage; that step is on top of history.
+        studio
+            .request(RequestPayload::Command(Command::SetTempo { bpm: 120.0 }))
+            .unwrap();
+
+        let stopped = undo(&mut studio, std::slice::from_ref(&stage));
+        assert!(matches!(
+            stopped,
+            Err(ToolError::RollbackStopped { stage, found: Some(_) }) if stage == "Stage A"
+        ));
+        assert_eq!(tempo(&mut studio), 120.0);
+        // The stage is still there to undo by hand.
+        let undone = studio
+            .request(RequestPayload::Session(SessionCommand::Undo))
+            .unwrap();
+        assert!(matches!(undone, Response::History { .. }));
+        assert_eq!(tempo(&mut studio), 100.0);
+    }
 }

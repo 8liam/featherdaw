@@ -94,6 +94,17 @@ pub enum ToolError {
          plan was made for. The applied stages were undone; run the planner again"
     )]
     PlanDrift(String),
+    /// Rolling back a plan met an undo step that was not one of its stages.
+    #[error(
+        "rolling back the plan stopped at stage {stage:?}: the last undo step was {found:?}, \
+         not this stage, so it was left in place. Check project_snapshot and undo by hand"
+    )]
+    RollbackStopped {
+        /// Stage the rollback expected to undo.
+        stage: String,
+        /// Label of the undo step found instead.
+        found: Option<String>,
+    },
     /// A socket or file operation failed.
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
