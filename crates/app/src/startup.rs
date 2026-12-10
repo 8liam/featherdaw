@@ -12,7 +12,7 @@ use crate::autosave::Autosave;
 use crate::components::workspace::{Launch, Workspace};
 use crate::plugins::PluginLibrary;
 use crate::utils::LaunchOptions;
-use crate::{audio, config, keymap, menus};
+use crate::{audio, config, control_server, keymap, menus};
 
 /// A centered window of the default size.
 fn window_options(cx: &App) -> WindowOptions {
@@ -48,6 +48,7 @@ pub(crate) fn run(options: LaunchOptions, started: Instant, cx: &mut App) {
         .project
         .clone()
         .update(cx, ProjectStore::load_starter_kit);
+    control_server::start(cx);
     cx.bind_keys(keymap::key_bindings());
     menus::install(&settings.recent_files, cx);
     cx.on_window_closed(|cx, _| cx.quit()).detach();

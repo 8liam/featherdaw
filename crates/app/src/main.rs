@@ -8,6 +8,7 @@ mod autosave;
 mod commands;
 mod components;
 mod config;
+mod control_server;
 mod keymap;
 mod menus;
 mod plugins;

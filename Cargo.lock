@@ -5641,6 +5641,8 @@ dependencies = [
  "hound",
  "midir",
  "rtrb",
+ "serde_json",
+ "studio-control",
  "studio-core",
  "studio-editors",
  "studio-engine",
@@ -5655,6 +5657,7 @@ dependencies = [
  "studio-ui",
  "studio-utils",
  "tempfile",
+ "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
 ]
