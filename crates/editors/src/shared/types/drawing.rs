@@ -1,8 +1,8 @@
 //! Timeline painting and text pass.
 
 use gpui::{
-    App, Bounds, ContentMask, Hsla, Pixels, SharedString, TextAlign, TextRun, Window, fill, point,
-    px, size,
+    App, Bounds, ContentMask, Hsla, PathBuilder, Pixels, SharedString, TextAlign, TextRun, Window,
+    fill, point, px, size,
 };
 use studio_core::Tick;
 use studio_core::time::{frames_per_tick, ticks_per_bar};
@@ -10,7 +10,9 @@ use studio_state::AppState;
 use studio_ui::{Theme, theme};
 
 use super::{Editor, Item, Kind, Layout};
-use crate::piano_roll::config::{GHOST_ALPHA, SCALE_OUT_ALPHA, SCALE_ROOT_ALPHA};
+use crate::piano_roll::config::{
+    GHOST_ALPHA, SCALE_OUT_ALPHA, SCALE_ROOT_ALPHA, key_black, key_white,
+};
 use crate::playlist::ruler::{RulerMode, format_time, time_marks, time_step};
 use crate::shared::{
     config::*,
@@ -82,6 +84,21 @@ pub(crate) fn quad(window: &mut Window, bounds: Bounds<Pixels>, color: Hsla) {
     }
 }
 
+/// Green downward triangle on the ruler at the play position.
+pub(crate) fn paint_play_marker(ruler: Bounds<Pixels>, x: f32, color: Hsla, window: &mut Window) {
+    let tip = point(ruler.left() + px(x.floor() + LINE / 2.0), ruler.bottom());
+    let half = px(PLAY_MARKER_WIDTH / 2.0);
+    let top = tip.y - px(PLAY_MARKER_HEIGHT);
+    let mut path = PathBuilder::fill();
+    path.move_to(point(tip.x - half, top));
+    path.line_to(point(tip.x + half, top));
+    path.line_to(tip);
+    path.close();
+    if let Ok(path) = path.build() {
+        window.paint_path(path, color);
+    }
+}
+
 pub(crate) fn paint_playhead(grid: Bounds<Pixels>, x: f32, color: Hsla, window: &mut Window) {
     let origin = grid.origin + point(px(x.floor()), px(0.0));
     quad(
@@ -92,6 +109,24 @@ pub(crate) fn paint_playhead(grid: Bounds<Pixels>, x: f32, color: Hsla, window: 
 }
 
 impl Editor {
+    /// Start and end of the selected items, shown as the timeline selection.
+    fn selection_extent(&self) -> Option<(Tick, Tick)> {
+        if self.selection.is_empty() {
+            return None;
+        }
+        self.model
+            .items
+            .iter()
+            .filter(|item| self.selection.contains(&item.id()))
+            .fold(None, |extent, item| {
+                Some(
+                    extent.map_or((item.start(), item.end()), |(start, end): (Tick, Tick)| {
+                        (start.min(item.start()), end.max(item.end()))
+                    }),
+                )
+            })
+    }
+
     pub(super) fn paint(&self, window: &mut Window, cx: &mut App) {
         let palette = *theme(cx);
         let layout = self.layout.get();
@@ -162,37 +197,42 @@ impl Editor {
                         } else {
                             palette.colors.panel
                         };
-                        let header_text = Bounds::new(
-                            point(left + px(ITEM_PADDING), y),
-                            size(layout.header - px(TRACK_MUTE_WIDTH), height),
-                        );
+                        let track_color = Theme::project_color(track.color);
                         quad(window, header, color);
+                        quad(window, header, track_color.opacity(TRACK_TINT_ALPHA));
                         quad(
                             window,
                             Bounds::new(header.origin, size(px(ITEM_PADDING), height)),
-                            Theme::project_color(track.color),
+                            track_color,
                         );
-                        let mute = if track.muted {
-                            palette.colors.muted
+                        let led = if track.muted {
+                            palette.colors.led_off
                         } else {
-                            palette.colors.step_on
+                            palette.colors.led_on
                         };
-                        let indicator = px(TRACK_MUTE_WIDTH / 3.0);
+                        let led_size = px(TRACK_LED_SIZE);
                         quad(
                             window,
                             Bounds::new(
                                 point(
-                                    header.right() - px(TRACK_MUTE_WIDTH) / 2.0 - indicator / 2.0,
-                                    header.center().y - indicator / 2.0,
+                                    header.right() - px(TRACK_LED_INSET) - led_size,
+                                    header.bottom() - px(TRACK_LED_INSET) - px(LINE) - led_size,
                                 ),
-                                size(indicator, indicator),
+                                size(led_size, led_size),
                             ),
-                            mute,
+                            led,
                         );
                         if let Some(name) = self.model.track_names.get(row) {
+                            let name_bounds = Bounds::new(
+                                point(left + px(ITEM_PADDING), y),
+                                size(
+                                    layout.header - px(ITEM_PADDING),
+                                    height.min(px(TRACK_NAME_HEIGHT)),
+                                ),
+                            );
                             labels.push(Label::new(
                                 name.clone(),
-                                header_text.intersect(&all_rows),
+                                name_bounds.intersect(&all_rows),
                                 palette.colors.text,
                             ));
                         }
@@ -200,11 +240,11 @@ impl Editor {
                     Kind::PianoRoll => {
                         let key = MAX_KEY - row as u8;
                         let black = keyboard::black(key);
-                        let key_color = keyboard::key_color(key, palette.colors);
+                        let key_color = keyboard::key_color(key);
                         let background = if black {
-                            palette.colors.grid_beat
+                            palette.colors.grid_row_alt
                         } else {
-                            palette.colors.background
+                            palette.colors.grid_row
                         };
                         let lane =
                             Bounds::new(point(grid.left(), y), size(grid.size.width, height));
@@ -220,11 +260,11 @@ impl Editor {
                             );
                         }
                         let keyboard_width = if black {
-                            layout.header * 0.68
+                            layout.header * BLACK_KEY_SHARE
                         } else {
                             layout.header
                         };
-                        quad(window, header, palette.colors.panel_header);
+                        quad(window, header, key_white());
                         quad(
                             window,
                             Bounds::new(header.origin, size(keyboard_width, height)),
@@ -234,7 +274,7 @@ impl Editor {
                             labels.push(Label::new(
                                 label,
                                 header.intersect(&all_rows),
-                                palette.colors.border,
+                                key_black(),
                             ));
                         }
                     }
@@ -256,7 +296,21 @@ impl Editor {
             layout.bounds.origin,
             size(layout.bounds.size.width, layout.ruler),
         );
-        quad(window, ruler, palette.colors.panel_header);
+        quad(window, ruler, palette.colors.ruler);
+        if let Some((start, end)) = self.selection_extent() {
+            let left = grid.left() + px(self.viewport.x(start).max(0.0));
+            let right = grid.left() + px(self.viewport.x(end).min(layout.width()));
+            if right > left {
+                quad(
+                    window,
+                    Bounds::new(
+                        point(left, ruler.top()),
+                        size(right - left, ruler.size.height),
+                    ),
+                    palette.colors.timeline_selection,
+                );
+            }
+        }
         if self.kind == Kind::PianoRoll && self.model.pattern_end != Tick::ZERO {
             let end = self.viewport.x(self.model.pattern_end);
             if end < layout.width() {
@@ -265,7 +319,11 @@ impl Editor {
                     point(x, grid.top()),
                     size(grid.right() - x, grid.size.height),
                 );
-                quad(window, after, palette.colors.border.opacity(0.28));
+                quad(
+                    window,
+                    after,
+                    palette.colors.border.opacity(PATTERN_END_ALPHA),
+                );
                 if end >= 0.0 {
                     paint_playhead(grid, end, palette.colors.text_muted, window);
                 }
