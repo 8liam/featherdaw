@@ -23,7 +23,7 @@ use super::config::*;
 use super::types::{Pending, SaveTarget, Workspace};
 use crate::components::dialogs::{self, UnsavedChoice};
 use crate::keymap::Quit;
-use crate::utils::{next_version, with_extension};
+use crate::utils::{clear_recent_files, next_version, with_extension};
 use crate::{config::APP_TITLE, menus};
 
 /// Identifies export notifications, so the result replaces the progress.
@@ -59,7 +59,14 @@ impl Workspace {
             return;
         }
         if window.has_active_dialog(cx) {
-            return;
+            // The palette or the sheet gives way. Any other dialog stays and
+            // the request is dropped.
+            if let Some(id) = self.transient.take() {
+                window.close_dialog_by_id(id, cx);
+            }
+            if window.has_active_dialog(cx) {
+                return;
+            }
         }
         let workspace = cx.weak_entity();
         dialogs::unsaved(
@@ -138,6 +145,13 @@ impl Workspace {
             Ok(settings) => menus::install(&settings.recent_files, cx),
             Err(error) => tracing::warn!(%error, "could not read recent files"),
         }
+    }
+
+    pub(super) fn clear_recent(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(error) = clear_recent_files() {
+            notify_error(format!("{CLEAR_RECENT_FAILED}: {error}"), window, cx);
+        }
+        self.refresh_recent(cx);
     }
 
     pub(super) fn update_title(&self, window: &mut Window, cx: &mut Context<Self>) {

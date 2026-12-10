@@ -7,6 +7,7 @@ pub(super) const QUIT: &str = "Quit openstudio";
 pub(super) const FILE: &str = "File";
 pub(super) const OPEN: &str = "Open...";
 pub(super) const OPEN_RECENT: &str = "Open recent";
+pub(super) const CLEAR_RECENT: &str = "Clear list";
 pub(super) const SAVE: &str = "Save";
 pub(super) const SAVE_AS: &str = "Save as...";
 pub(super) const SAVE_NEW_VERSION: &str = "Save new version";
@@ -56,5 +57,6 @@ pub(super) const WINDOW: &str = "Window";
 pub(super) const MINIMIZE: &str = "Minimize";
 
 pub(super) const HELP: &str = "Help";
+pub(super) const COMMAND_PALETTE: &str = "Command palette";
 pub(super) const SHORTCUTS: &str = "Keyboard shortcuts  (F1)";
 pub(super) const OPEN_DEMO: &str = "Open demo song";

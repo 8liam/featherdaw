@@ -4,6 +4,7 @@ use gpui::KeyBinding;
 use studio_state::actions::*;
 
 use super::config::*;
+use crate::menus::OpenCommandPalette;
 
 gpui::actions!(openstudio, [Quit]);
 
@@ -30,6 +31,7 @@ fn command_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(EXPORT, ExportWav, context),
         KeyBinding::new(NEXT_EMPTY_PATTERN, NextEmptyPattern, context),
         KeyBinding::new(CLONE_PATTERN, ClonePattern, context),
+        KeyBinding::new(COMMAND_PALETTE, OpenCommandPalette, context),
         KeyBinding::new(QUIT, Quit, None),
     ]
 }
@@ -57,6 +59,11 @@ fn plain_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(CYCLE, CyclePanels, context),
         KeyBinding::new(HELP, OpenHelp, context),
     ];
+    bindings.extend(
+        HELP_KEYS
+            .iter()
+            .map(|key| KeyBinding::new(key, OpenHelp, context)),
+    );
     bindings.extend(
         OPEN_RECENT
             .iter()

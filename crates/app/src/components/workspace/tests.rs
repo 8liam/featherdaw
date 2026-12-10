@@ -164,6 +164,74 @@ fn audio_and_midi_settings_open_from_f10(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_command_palette_runs_the_best_match_and_escape_closes_it(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    let dialog = |app: &mut Harness| app.cx.update(|window, cx| window.has_active_dialog(cx));
+    app.keys("secondary-k");
+    assert!(dialog(&mut app));
+    app.cx.simulate_input("metro");
+    app.settle();
+    app.keys("enter");
+    assert!(!dialog(&mut app));
+    assert_eq!(app.sent(&EngineCommand::SetMetronome(true)), 1);
+    // Panel commands reach the panel that had the focus.
+    app.keys("f9");
+    app.keys("secondary-k");
+    app.cx.simulate_input("close the focused");
+    app.settle();
+    app.keys("enter");
+    assert!(!app.visible(PanelKind::Mixer));
+    // Editor commands reach the focused editor.
+    let playlist = app.workspace.clone();
+    app.cx.update(|window, cx| {
+        let focus = playlist.read(cx).playlist.focus_handle(cx);
+        window.focus(&focus, cx);
+    });
+    app.keys("secondary-k");
+    app.cx.simulate_input("playlist select delete tool");
+    app.settle();
+    app.keys("enter");
+    let tool = app
+        .cx
+        .update(|_, cx| AppState::global(cx).workspace.read(cx).tool);
+    assert_eq!(tool, EditTool::Delete);
+    app.keys("secondary-k");
+    app.cx.simulate_input("xyz");
+    app.keys("escape");
+    assert!(!dialog(&mut app));
+}
+
+#[gpui::test]
+fn question_mark_opens_the_shortcuts_sheet(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    app.keys("shift-/");
+    assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
+}
+
+#[gpui::test]
+fn quitting_with_unsaved_changes_replaces_the_shortcuts_sheet_with_the_question(
+    cx: &mut TestAppContext,
+) {
+    let mut app = launch(cx);
+    app.keys("secondary-shift-c");
+    app.keys("f1");
+    let workspace = app.workspace.clone();
+    let sheet_open = |app: &mut Harness| {
+        app.cx
+            .update(|_, cx| workspace.read(cx).transient.is_some())
+    };
+    assert!(sheet_open(&mut app));
+    app.keys("secondary-q");
+    assert!(!sheet_open(&mut app));
+    // The unsaved changes question took its place: Return saves, which asks
+    // for a file because the project has none.
+    app.keys("enter");
+    assert!(app.cx.did_prompt_for_new_path());
+    app.cx.simulate_new_path_selection(|_| None);
+    app.settle();
+}
+
+#[gpui::test]
 fn a_new_window_shows_the_default_panels(cx: &mut TestAppContext) {
     let mut app = launch(cx);
     for default in DEFAULT_PANELS {

@@ -48,6 +48,7 @@ pub(super) const SAVE_FAILED: &str = "Could not save the project";
 pub(super) const DIALOG_FAILED: &str = "The file dialog failed";
 pub(super) const NO_DEMO: &str = "The demo song is not installed.";
 pub(super) const NO_RECENT: &str = "There is no such recent project.";
+pub(super) const CLEAR_RECENT_FAILED: &str = "Could not clear the recent projects";
 pub(super) const NO_AUDIO: &str = "Running without audio";
 pub(super) const AUDIO_FAILED: &str = "Could not restart audio";
 pub(super) const RESTART_AUDIO: &str = "Restart audio";
