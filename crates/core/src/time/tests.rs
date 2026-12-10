@@ -46,6 +46,46 @@ fn snap_grids() {
     assert_eq!(floor(Snap::Bar), 384);
 }
 
+const SIX_EIGHT: TimeSignature = TimeSignature {
+    numerator: 6,
+    denominator: 8,
+};
+
+#[test]
+fn signature_beats_bars_and_positions() {
+    assert_eq!(ticks_per_signature_beat(FOUR_FOUR), Tick(96));
+    assert_eq!(ticks_per_signature_beat(SIX_EIGHT), Tick(48));
+    let seven_four = TimeSignature {
+        numerator: 7,
+        denominator: 4,
+    };
+    assert_eq!(ticks_per_bar(seven_four), Tick(672));
+    let position = tick_to_bar_beat(Tick(288 * 2 + 48 * 5 + 7), SIX_EIGHT);
+    assert_eq!(
+        position,
+        BarBeat {
+            bar: 2,
+            beat: 5,
+            tick: 7
+        }
+    );
+    assert_eq!(bar_beat_to_tick(position, SIX_EIGHT), Tick(823));
+    assert!(is_downbeat(Tick(576), SIX_EIGHT));
+    assert!(!is_downbeat(Tick(384), SIX_EIGHT));
+}
+
+#[test]
+fn signature_validity() {
+    assert!(FOUR_FOUR.is_valid() && SIX_EIGHT.is_valid());
+    for (numerator, denominator) in [(0, 4), (4, 0), (4, 6), (4, 64), (33, 4)] {
+        let signature = TimeSignature {
+            numerator,
+            denominator,
+        };
+        assert!(!signature.is_valid(), "{numerator}/{denominator}");
+    }
+}
+
 #[test]
 fn frames_per_tick_at_120_bpm() {
     assert!((frames_per_tick(48_000, Bpm(120.0)) - 250.0).abs() < 1e-9);

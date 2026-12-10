@@ -2,15 +2,14 @@
 
 use std::sync::Arc;
 
+use studio_core::time::ticks_per_signature_beat;
 use studio_core::{
-    PPQ, PlayMode, RenderClip, RenderClipKind, RenderNote, RenderPattern, RenderSong, Tick,
+    PlayMode, RenderClip, RenderClipKind, RenderNote, RenderPattern, RenderSong, Tick,
 };
 
 use super::renderer::trash::Trash;
 use super::transport::Transport;
-use crate::config::{
-    EMPTY_PATTERN_TICKS, FRAME_EPSILON, MAX_ACTIVE_CLIPS, METRONOME_BEATS_PER_BAR,
-};
+use crate::config::{EMPTY_PATTERN_TICKS, FRAME_EPSILON, MAX_ACTIVE_CLIPS};
 use crate::metronome::click::Metronome;
 use crate::processors::rack::ProcessorRack;
 use crate::voice::pool::VoicePool;
@@ -46,6 +45,11 @@ pub(crate) struct Scheduler {
     clip: usize,
     active: Vec<ActiveClip>,
     beat: u64,
+}
+
+/// Length of a metronome beat: the time signature's beat unit.
+pub(crate) fn beat_ticks(song: &RenderSong) -> u64 {
+    ticks_per_signature_beat(song.time_signature).0
 }
 
 /// Loop length of a pattern, never zero.
@@ -96,7 +100,7 @@ impl Scheduler {
     /// playing, audio clips under the playhead start partway through.
     pub(crate) fn seek(&mut self, transport: &mut Transport, stage: &mut Stage<'_>) {
         self.active.clear();
-        let ppq = u64::from(PPQ);
+        let beat = beat_ticks(stage.song);
         match transport.mode {
             PlayMode::Pattern => {
                 let pattern = stage.song.patterns.get(transport.pattern as usize);
@@ -114,8 +118,8 @@ impl Scheduler {
             }
             PlayMode::Song => self.seek_song(transport, stage),
         }
-        self.beat = (transport.position().max(0.0) as u64) / ppq;
-        while transport.passed(self.beat * ppq) {
+        self.beat = (transport.position().max(0.0) as u64) / beat;
+        while transport.passed(self.beat * beat) {
             self.beat += 1;
         }
     }
@@ -176,12 +180,9 @@ impl Scheduler {
                 self.dispatch_song(transport, stage);
             }
         }
-        let ppq = u64::from(PPQ);
-        let beats = match stage.song.beats_per_bar {
-            0 => METRONOME_BEATS_PER_BAR,
-            beats => u64::from(beats),
-        };
-        while transport.due(self.beat * ppq) {
+        let beat = beat_ticks(stage.song);
+        let beats = u64::from(stage.song.time_signature.numerator.max(1));
+        while transport.due(self.beat * beat) {
             stage.metronome.trigger(self.beat.is_multiple_of(beats));
             self.beat += 1;
         }
@@ -276,7 +277,7 @@ impl Scheduler {
 
     /// Frames until the next event after a `dispatch`, at least one.
     pub(crate) fn next_event_in(&self, transport: &Transport, song: &RenderSong) -> usize {
-        let mut next = transport.frames_until(self.beat * u64::from(PPQ));
+        let mut next = transport.frames_until(self.beat * beat_ticks(song));
         let mut consider = |tick: u64| next = next.min(transport.frames_until(tick));
         match transport.mode {
             PlayMode::Pattern => {

@@ -88,9 +88,7 @@ fn apply_one(project: &mut Project, edit: Edit) -> Result<Edit, EditError> {
         } => effects::set_param(project, target, param, value),
         Edit::SetProcessor { target, config } => effects::set_processor(project, target, config),
         Edit::SetTempo { tempo } => Ok(settings::set_tempo(project, tempo)),
-        Edit::SetTimeSignature { signature } => {
-            Ok(settings::set_time_signature(project, signature))
-        }
+        Edit::SetTimeSignature { signature } => settings::set_time_signature(project, signature),
         Edit::AddSample { sample } => settings::add_sample(project, sample),
         Edit::RemoveSample { id } => settings::remove_sample(project, id),
         Edit::SetPanelLayout { layout } => Ok(settings::set_panel_layout(project, layout)),

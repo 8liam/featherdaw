@@ -48,7 +48,7 @@ fn song() -> RenderSong {
         .collect();
     RenderSong {
         tempo: Bpm(120.0),
-        beats_per_bar: 4,
+        time_signature: studio_core::TimeSignature::default(),
         channels: (0..CHANNELS)
             .map(|index| RenderChannel {
                 sample: Some(sample.clone()),

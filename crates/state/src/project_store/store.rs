@@ -17,6 +17,7 @@ mod audio_clip;
 mod automation;
 mod files;
 mod mixer;
+mod song;
 use crate::error::StateError;
 use crate::types::{ChangeScope, ProjectEvent};
 pub use automation::{automation_source, create_automation_clip, free_track};

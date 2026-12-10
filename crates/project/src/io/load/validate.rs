@@ -19,7 +19,7 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         return Err(InvalidProject("tempo is out of range"));
     }
     let signature = project.time_signature;
-    if signature.numerator == 0 || !signature.denominator.is_power_of_two() {
+    if !signature.is_valid() {
         return Err(InvalidProject("invalid time signature"));
     }
     let track_count = project.mixer.tracks.len();

@@ -244,7 +244,7 @@ impl Renderer {
             playing: self.transport.playing,
             tempo: self.transport.tempo().0,
             position_beats: playhead(&self.transport, &self.song).0 as f64 / f64::from(PPQ),
-            beats_per_bar: self.song.beats_per_bar,
+            beats_per_bar: self.song.time_signature.numerator,
         }
     }
 

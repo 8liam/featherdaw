@@ -66,7 +66,7 @@ pub fn song(channels: u32, seed: u64) -> RenderSong {
     clips.sort_by_key(|clip| clip.start);
     RenderSong {
         tempo: Bpm(128.0),
-        beats_per_bar: 4,
+        time_signature: studio_core::TimeSignature::default(),
         channels: (0..channels)
             .map(|index| RenderChannel {
                 sample: Some(sample(20_000)),

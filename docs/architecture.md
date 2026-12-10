@@ -631,7 +631,7 @@ pub struct MinMax { pub min: f32, pub max: f32 }
 
 pub struct RenderSong {                  // immutable, compiled from Project, sent to the audio thread
     pub tempo: Bpm,
-    pub beats_per_bar: u8,               // for the metronome; 0 means 4
+    pub time_signature: TimeSignature,   // metronome beat unit and bar accent
     pub channels: Vec<RenderChannel>,
     pub patterns: Vec<RenderPattern>,    // index = position in Project::patterns
     pub clips: Vec<RenderClip>,          // sorted by start, muted clips removed
@@ -933,6 +933,7 @@ Rules:
 - Voices: fixed pool of `MAX_VOICES` (128), allocated at `Renderer::new`. Voice stealing takes the oldest released voice, then the oldest voice. Each voice reads its `Arc<SampleBuffer>` with linear interpolation at `2^((key - root_key) / 12)`.
 - Mixer: per-track stereo scratch buffers preallocated for `MAX_MIXER_TRACKS`. `RenderSong::mixer` is indexed by track number with master at 0, and `compile_song` keeps that order. Channels sum into their track; the engine processes inserts before the tracks they feed, master last. Each insert also has post-fader sends (`MixerTrack::sends`, at most one per destination). The engine orders tracks with a topological sort over routes and sends. Edits that would close a loop fail with `EditError::MixerCycle`, loading repairs loops, and the engine drops any send that still closes one. Pan law: constant power (-3 dB at center). Solo follows FL: soloing a track mutes every other insert except tracks that reach it or that it reaches, through routes or sends.
 - Parameter smoothing: volume and pan changes ramp over `PARAM_SMOOTHING_MS` (10 ms) to avoid zipper noise.
+- Time signature: `Project::time_signature` (default 4/4, numerator 1 to 32, beat unit a power of two up to 32). Bars and beats come from `ticks_per_bar`, `ticks_per_signature_beat` and `tick_to_bar_beat`. `Snap::Beat` stays a quarter note. The metronome clicks on each beat of the beat unit and accents the first beat of each bar, and the count-in lasts one bar.
 - Metering: per-track peak with `METER_DECAY_DB_PER_SECOND` falloff, written to `EngineState` each callback.
 - CPU load: measured with `std::time::Instant` around `render`, smoothed, published in `EngineState::cpu_load`. FL's CPU meter has the same meaning (time to fill the buffer over buffer length).
 - Xruns: cpal does not report CoreAudio underruns, so the renderer counts one when the time since the previous callback exceeds `XRUN_GAP_FACTOR` (1.5) times the buffer period, or when a render takes longer than the buffer duration. Published in `EngineState::xruns`.

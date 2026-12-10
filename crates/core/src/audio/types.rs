@@ -10,7 +10,7 @@ use crate::automation::{AutomationPoint, AutomationScale, value_at};
 use crate::config::{MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MAX_MIXER_TRACKS};
 use crate::error::EngineSendError;
 use crate::ids::SampleId;
-use crate::time::{Bpm, PlayMode, Tick};
+use crate::time::{Bpm, PlayMode, Tick, TimeSignature};
 
 /// Decoded audio at the engine rate, planar.
 #[derive(Debug, Clone, PartialEq)]
@@ -65,8 +65,8 @@ pub struct MinMax {
 pub struct RenderSong {
     /// Playback tempo.
     pub tempo: Bpm,
-    /// Beats in a bar, for the metronome accent. 0 means 4.
-    pub beats_per_bar: u8,
+    /// Beats per bar and beat unit, for the metronome and plugins.
+    pub time_signature: TimeSignature,
     /// Channels, referenced by index.
     pub channels: Vec<RenderChannel>,
     /// Index is the position in `Project::patterns`.

@@ -281,3 +281,41 @@ fn recording_clock_counts_loop_wraps_and_song_recording_keeps_running() {
     rig.left(1);
     assert!(!rig.state().playing);
 }
+
+#[test]
+fn the_metronome_follows_the_beat_unit_and_accents_each_bar() {
+    let mut six_eight = song(Vec::new());
+    six_eight.time_signature = studio_core::TimeSignature {
+        numerator: 6,
+        denominator: 8,
+    };
+    let mut rig = Rig::new(six_eight);
+    rig.send(EngineCommand::SetMetronome(true));
+    rig.send(EngineCommand::Play);
+    // Eighth-note clicks, accented every six.
+    let beat = 48 * TICK;
+    let out = rig.left(beat * 7);
+    for index in 0..7 {
+        assert!(out[index * beat].abs() > 0.4, "beat {index}");
+    }
+    let accent = &out[..64];
+    assert_ne!(accent, &out[beat..beat + 64]);
+    assert_ne!(accent, &out[beat * 5..beat * 5 + 64]);
+    assert_eq!(accent, &out[beat * 6..beat * 6 + 64]);
+}
+
+#[test]
+fn count_in_lasts_one_bar_of_the_signature() {
+    let mut three_four = song(vec![note(0, 24, 0)]);
+    three_four.time_signature = studio_core::TimeSignature {
+        numerator: 3,
+        denominator: 4,
+    };
+    let mut rig = Rig::new(three_four);
+    rig.send(EngineCommand::StartRecording { count_in: true });
+    // Three quarter-note clicks, then the transport starts on the next frame.
+    rig.left(3 * 96 * TICK);
+    assert!(!rig.state().playing);
+    rig.left(1);
+    assert!(rig.state().playing);
+}

@@ -49,6 +49,9 @@ pub enum EditError {
     /// The routing would feed a track's output back into itself.
     #[error("mixer routing loops through track {0:?}")]
     MixerCycle(MixerTrackIndex),
+    /// The time signature fails `TimeSignature::is_valid`.
+    #[error("invalid time signature")]
+    InvalidTimeSignature,
     /// The insert position is past the end of the list.
     #[error("index {0} is out of range")]
     IndexOutOfRange(usize),

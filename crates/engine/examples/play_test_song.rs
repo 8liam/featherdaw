@@ -99,7 +99,7 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
     };
     RenderSong {
         tempo: Bpm(120.0),
-        beats_per_bar: 4,
+        time_signature: studio_core::TimeSignature::default(),
         channels: vec![channel(kick, 1), channel(clap, 2), channel(hat, 3)],
         patterns: vec![RenderPattern {
             length: Tick(length * STEP),

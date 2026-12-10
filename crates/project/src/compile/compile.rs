@@ -131,7 +131,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
 
     RenderSong {
         tempo: project.tempo,
-        beats_per_bar: project.time_signature.numerator,
+        time_signature: project.time_signature,
         channels,
         patterns,
         clips,

@@ -40,6 +40,10 @@ pub const DEFAULT_TEMPO: f64 = 130.0;
 pub const DEFAULT_NUMERATOR: u8 = 4;
 /// Beat unit of a new project.
 pub const DEFAULT_DENOMINATOR: u8 = 4;
+/// Most beats in a bar.
+pub const TIME_SIGNATURE_NUMERATOR_MAX: u8 = 32;
+/// Shortest beat unit (a 32nd note). Beat units are powers of two.
+pub const TIME_SIGNATURE_DENOMINATOR_MAX: u8 = 32;
 /// Loudest linear gain of a channel (about +2 dB).
 pub const CHANNEL_VOLUME_MAX: f32 = 1.25;
 /// Linear gain of a new channel.

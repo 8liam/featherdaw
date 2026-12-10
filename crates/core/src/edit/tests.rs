@@ -327,3 +327,19 @@ fn a_batch_may_pass_through_a_loop_but_not_end_in_one() {
     ));
     assert_eq!(looped, before);
 }
+
+#[test]
+fn invalid_time_signatures_are_rejected() {
+    let mut project = Project::new_default();
+    for (numerator, denominator) in [(0, 4), (4, 3), (4, 0)] {
+        let signature = crate::time::TimeSignature {
+            numerator,
+            denominator,
+        };
+        assert_eq!(
+            apply(&mut project, Edit::SetTimeSignature { signature }),
+            Err(EditError::InvalidTimeSignature)
+        );
+    }
+    assert_eq!(project, Project::new_default());
+}

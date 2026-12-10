@@ -83,10 +83,16 @@ pub(super) fn set_tempo(project: &mut Project, tempo: Bpm) -> Edit {
     }
 }
 
-pub(super) fn set_time_signature(project: &mut Project, signature: TimeSignature) -> Edit {
-    Edit::SetTimeSignature {
-        signature: std::mem::replace(&mut project.time_signature, signature),
+pub(super) fn set_time_signature(
+    project: &mut Project,
+    signature: TimeSignature,
+) -> Result<Edit, EditError> {
+    if !signature.is_valid() {
+        return Err(EditError::InvalidTimeSignature);
     }
+    Ok(Edit::SetTimeSignature {
+        signature: std::mem::replace(&mut project.time_signature, signature),
+    })
 }
 
 pub(super) fn add_sample(project: &mut Project, sample: SampleRef) -> Result<Edit, EditError> {
