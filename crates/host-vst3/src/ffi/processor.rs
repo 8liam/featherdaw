@@ -16,7 +16,7 @@ use crate::config::{
     NO_NOTE_ID, NOTE_OFF, NOTE_ON, PARAM_QUEUES, PROCESS_REALTIME, QUEUE_POINTS, SAMPLE_32,
     TIME_SIGNATURE_DENOMINATOR,
 };
-use crate::params::to_normalized;
+use crate::params::{BendParams, bend_normalized, to_normalized};
 
 /// Planar scratch buffers for every audio bus.
 pub(crate) struct Buses {
@@ -112,6 +112,7 @@ pub(crate) struct Vst3Processor {
     edits: rtrb::Consumer<(u32, f64)>,
     /// Normalized values sent with the next block.
     pending: Vec<(u32, f64)>,
+    bends: BendParams,
     held: Box<HeldNotes>,
     latency: u32,
     setup: ProcessSetup,
@@ -128,6 +129,7 @@ impl Vst3Processor {
         steps: Vec<(u32, i32)>,
         edits: rtrb::Consumer<(u32, f64)>,
         mut pending: Vec<(u32, f64)>,
+        bends: BendParams,
         latency: u32,
         setup: ProcessSetup,
     ) -> Self {
@@ -141,6 +143,7 @@ impl Vst3Processor {
             steps,
             edits,
             pending,
+            bends,
             held: Box::new(HeldNotes([[false; MIDI_KEYS]; MIDI_CHANNELS])),
             latency,
             setup,
@@ -270,9 +273,15 @@ impl Processor for Vst3Processor {
                 EventKind::NoteOn(note) => self.note(note, true, event.offset),
                 EventKind::NoteOff(note) => self.note(note, false, event.offset),
                 EventKind::AllNotesOff => self.release_all(event.offset),
-                // VST3 has no MIDI events; pitch bend needs the plugin's
-                // IMidiMapping parameter, which is not wired up yet.
-                EventKind::PitchBend { .. } => {}
+                // VST3 has no pitch bend event: it moves the parameter the
+                // plugin maps to MIDI pitch bend, if any.
+                EventKind::PitchBend { channel, value } => {
+                    let channel = usize::from(channel) % MIDI_CHANNELS;
+                    if let Some(id) = self.bends[channel] {
+                        let offset = i32::try_from(event.offset).unwrap_or(0);
+                        self.changes.add(id, offset, bend_normalized(value));
+                    }
+                }
             }
         }
         self.buses.fill_inputs(block, frames);
