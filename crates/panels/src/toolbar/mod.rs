@@ -6,6 +6,7 @@ mod config;
 pub(crate) mod pattern_selector;
 pub(crate) mod snap_selector;
 pub(crate) mod tempo;
+pub(crate) mod time_signature;
 pub(crate) mod transport;
 mod types;
 

@@ -5,6 +5,7 @@ use studio_core::{PatternId, PlayMode, Snap};
 use studio_state::{PanelVisibility, WorkspaceState};
 
 use super::tempo::TempoDisplay;
+use super::time_signature::TimeSignatureDisplay;
 use crate::HintBar;
 
 /// The top toolbar.
@@ -12,6 +13,7 @@ pub struct Toolbar {
     pub(crate) focus_handle: FocusHandle,
     pub(crate) controls: ToolbarControls,
     pub(crate) tempo: Entity<TempoDisplay>,
+    pub(crate) time_signature: Entity<TimeSignatureDisplay>,
     pub(crate) hint: Entity<HintBar>,
     pub(crate) position: Entity<Position>,
     pub(crate) cpu: Entity<Cpu>,

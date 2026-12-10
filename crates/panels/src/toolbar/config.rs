@@ -17,6 +17,12 @@ pub(crate) const CPU_REFRESH: Duration = Duration::from_millis(250);
 pub(crate) const CPU_WIDTH: f32 = 52.0;
 pub(crate) const CPU_HEIGHT: f32 = 28.0;
 pub(crate) const TEMPO_PRECISION: i64 = 1_000;
+pub(crate) const TIME_SIGNATURE_SEPARATOR: &str = "/";
+pub(crate) const NUMERATOR_HINT: &str = "Beats per bar. Drag or click to change.";
+pub(crate) const DENOMINATOR_HINT: &str = "Beat unit. Drag or click to change.";
+/// Common signatures offered on right-click, as `numerator/denominator`.
+pub(crate) const TIME_SIGNATURE_PRESETS: [&str; 8] =
+    ["2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "9/8", "12/8"];
 pub(crate) const NO_PATTERN: &str = "No pattern";
 pub(crate) const SNAP_OPTIONS: [(Snap, &str); 7] = [
     (Snap::None, "None"),
