@@ -10,7 +10,8 @@ use studio_plugin::{
 use vst3::Steinberg::Vst::{
     BusInfo, IAudioProcessor, IAudioProcessorTrait, IComponent, IComponentHandler, IComponentTrait,
     IConnectionPoint, IConnectionPointTrait, IEditController, IEditControllerTrait,
-    IHostApplication, ParameterInfo, SpeakerArrangement, String128,
+    IHostApplication, IMidiMapping, IMidiMappingTrait, ParameterInfo, SpeakerArrangement,
+    String128,
 };
 use vst3::Steinberg::{FUnknown, IBStream, IPluginBaseTrait, kResultOk, kResultTrue};
 use vst3::{ComPtr, ComWrapper};
@@ -21,10 +22,10 @@ use super::module::Module;
 use super::processor::{Buses, Vst3Processor};
 use super::strings::{from_utf16, parse_cid};
 use crate::config::{
-    BLOB_MAGIC, DIR_INPUT, DIR_OUTPUT, EDIT_QUEUE, MEDIA_AUDIO, MEDIA_EVENT, PROCESS_REALTIME,
-    SAMPLE_32, STEREO,
+    BLOB_MAGIC, DIR_INPUT, DIR_OUTPUT, EDIT_QUEUE, MAPPING_BUS, MEDIA_AUDIO, MEDIA_EVENT,
+    PITCH_BEND_CONTROLLER, PROCESS_REALTIME, SAMPLE_32, STEREO,
 };
-use crate::params::{self, Vst3Param};
+use crate::params::{self, BendParams, Vst3Param};
 
 /// The plugin objects. Shared by the processor and the controller; the last
 /// one dropped shuts the plugin down.
@@ -173,6 +174,27 @@ impl Plugin {
                 })
                 .collect()
         }
+    }
+
+    /// The parameters pitch bend drives, from the controller's
+    /// `IMidiMapping`. VST3 has no pitch bend event, so this is how bend
+    /// reaches the processor.
+    fn bend_params(&self) -> BendParams {
+        let mapping = self.controller.cast::<IMidiMapping>();
+        params::bend_params(|channel| {
+            let mapping = mapping.as_ref()?;
+            let mut id = 0;
+            // SAFETY: a plain query on a live controller with a writable id.
+            let found = unsafe {
+                mapping.getMidiControllerAssignment(
+                    MAPPING_BUS,
+                    channel,
+                    PITCH_BEND_CONTROLLER,
+                    &mut id,
+                )
+            } == kResultOk;
+            found.then_some(id)
+        })
     }
 
     /// The plugin's text for a normalized value.
@@ -418,6 +440,7 @@ pub(crate) fn instantiate(
         plugin.processor.getLatencySamples()
     };
 
+    let bends = plugin.bend_params();
     let buses = Buses::new(&active.inputs, &active.outputs, setup.max_block_frames);
     let processor = Vst3Processor::new(
         Arc::clone(&plugin),
@@ -426,6 +449,7 @@ pub(crate) fn instantiate(
         step_table,
         edits_out,
         initial,
+        bends,
         latency,
         *setup,
     );

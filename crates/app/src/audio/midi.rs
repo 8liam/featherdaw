@@ -6,13 +6,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use midir::{Ignore, MidiInput, MidiInputConnection};
+use studio_plugin::pitch_bend_from_midi;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Message {
-    NoteOn { key: u8, velocity: f32 },
+    NoteOn {
+        key: u8,
+        velocity: f32,
+    },
     NoteOff(u8),
     Sustain(bool),
     AllNotesOff,
+    /// -1.0 (full down) to 1.0 (full up); 0.0 is centered.
+    PitchBend(f32),
 }
 
 pub(crate) fn parse(data: &[u8]) -> Option<(u8, Message)> {
@@ -30,6 +36,8 @@ pub(crate) fn parse(data: &[u8]) -> Option<(u8, Message)> {
         },
         (0xb0, 64, _) => Message::Sustain(value >= 64),
         (0xb0, 120 | 123, _) => Message::AllNotesOff,
+        // The first data byte is the least significant seven bits.
+        (0xe0, lsb, msb) => Message::PitchBend(pitch_bend_from_midi(lsb, msb)),
         _ => return None,
     };
     Some((status & 0x0f, message))
@@ -168,7 +176,30 @@ mod tests {
         assert_eq!(parse(&[0xb1, 64, 63]), Some((1, Message::Sustain(false))));
         assert_eq!(parse(&[0x91, 60]), None);
         assert_eq!(parse(&[0x91, 60, 255]), None);
-        assert_eq!(parse(&[0xe1, 0, 64]), None);
         assert_eq!(parse(&[0xf0, 0, 0]), None);
+    }
+
+    fn bend(data: &[u8]) -> (u8, f32) {
+        let parsed = parse(data);
+        let Some((channel, Message::PitchBend(value))) = parsed else {
+            assert_eq!(parsed, None, "{data:?} is not a pitch bend");
+            return (u8::MAX, f32::NAN);
+        };
+        (channel, value)
+    }
+
+    #[test]
+    fn pitch_bend_reads_fourteen_bits_least_significant_first() {
+        assert_eq!(bend(&[0xe0, 0x00, 0x40]), (0, 0.0));
+        assert_eq!(bend(&[0xe5, 0x00, 0x40]), (5, 0.0));
+        assert_eq!(bend(&[0xe0, 0x00, 0x00]).1, -1.0);
+        assert_eq!(bend(&[0xe0, 0x7f, 0x7f]).1, 1.0);
+        // Swapped bytes would read these the other way round.
+        assert!(bend(&[0xe0, 0x7f, 0x00]).1 < -0.98);
+        assert!(bend(&[0xe0, 0x00, 0x7f]).1 > 0.98);
+        // One step of the low byte moves the value off center.
+        let fine = bend(&[0xe0, 0x01, 0x40]).1;
+        assert!(fine > 0.0 && fine < 0.001);
+        assert_eq!(parse(&[0xe0, 0x80, 0x40]), None);
     }
 }

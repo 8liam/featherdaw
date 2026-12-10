@@ -1,6 +1,7 @@
 //! VST3 host constants.
 
 use studio_plugin::ProcessSetup;
+use vst3::Steinberg::Vst::ControllerNumbers_::kPitchBend;
 
 /// Environment variable with extra VST3 folders, separated like `PATH`.
 pub const PATH_ENV: &str = "VST3_PATH";
@@ -62,5 +63,9 @@ pub(crate) const SAMPLE_32: i32 = 0;
 /// MIDI channels and keys tracked for releasing held notes.
 pub(crate) const MIDI_CHANNELS: usize = 16;
 pub(crate) const MIDI_KEYS: usize = 128;
+/// `IMidiMapping` controller number of pitch bend. 129 fits an `i16`.
+pub(crate) const PITCH_BEND_CONTROLLER: i16 = kPitchBend as i16;
+/// Event bus whose MIDI mapping is asked for.
+pub(crate) const MAPPING_BUS: i32 = 0;
 /// Note id that tells the plugin to match by key and channel.
 pub(crate) const NO_NOTE_ID: i32 = -1;

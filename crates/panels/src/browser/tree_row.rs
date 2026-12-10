@@ -93,7 +93,11 @@ impl Browser {
                     this.cursor = Some(ix);
                     if project {
                         this.selected = Some(id);
-                        Self::hint(PROJECT_HINT, cx);
+                        if event.click_count() == 2 {
+                            studio_state::actions::request_open(path.clone(), cx);
+                        } else {
+                            Self::hint(PROJECT_HINT, cx);
+                        }
                         cx.notify();
                     } else if folder {
                         if !this.expanded.remove(&id) {

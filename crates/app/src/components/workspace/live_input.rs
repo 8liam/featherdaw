@@ -1,4 +1,5 @@
-//! Routes keyboard and MIDI notes through the same live-note commands.
+//! Routes keyboard and MIDI notes through the same live-note commands, and
+//! MIDI pitch bend to the channel that plays them.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -38,6 +39,9 @@ pub(super) struct LiveInput {
     held: HashMap<Source, LiveChannel>,
     pedal: HashSet<Pedal>,
     deferred: HashSet<Source>,
+    /// The channel the wheel last moved off center, to recenter it when
+    /// the selection moves elsewhere.
+    bent: Option<LiveChannel>,
     midi: Option<Inputs>,
     _receive: Option<Task<()>>,
     _discover: Option<Task<()>>,
@@ -137,7 +141,58 @@ impl Workspace {
                     cx,
                 );
             }
+            Message::PitchBend(value) => self.live_bend(value, cx),
         }
+    }
+
+    /// The first selected channel, unless it plays audio clips.
+    fn live_target(cx: &mut Context<Self>) -> Option<LiveChannel> {
+        let app = AppState::global(cx);
+        let project = app.project.read(cx).project();
+        let index = app
+            .workspace
+            .read(cx)
+            .selected_channels
+            .first()
+            .and_then(|id| project.channel_index(*id))
+            .filter(|&index| {
+                !matches!(project.channels[index].kind, ChannelKind::AudioClip { .. })
+            })?;
+        Some(LiveChannel {
+            id: project.channels[index].id,
+            index: index as u32,
+        })
+    }
+
+    /// Bends the live channel. A channel left bent by an earlier selection
+    /// is recentered first.
+    fn live_bend(&mut self, value: f32, cx: &mut Context<Self>) {
+        let target = Self::live_target(cx);
+        if let Some(old) = self.live.bent.take()
+            && Some(old) != target
+        {
+            let project = AppState::global(cx).project.read(cx).project();
+            if let Some(index) = project.channel_index(old.id) {
+                self.send(
+                    EngineCommand::PitchBend {
+                        channel: index as u32,
+                        value: 0.0,
+                    },
+                    cx,
+                );
+            }
+        }
+        let Some(target) = target else {
+            return;
+        };
+        self.send(
+            EngineCommand::PitchBend {
+                channel: target.index,
+                value,
+            },
+            cx,
+        );
+        self.live.bent = (value != 0.0).then_some(target);
     }
 
     pub(super) fn live_down(&mut self, source: Source, velocity: f32, cx: &mut Context<Self>) {
@@ -154,23 +209,8 @@ impl Workspace {
         if self.live.held.contains_key(&source) {
             return;
         }
-        let app = AppState::global(cx);
-        let project = app.project.read(cx).project();
-        let Some(channel) = app
-            .workspace
-            .read(cx)
-            .selected_channels
-            .first()
-            .and_then(|id| project.channel_index(*id))
-            .filter(|&index| {
-                !matches!(project.channels[index].kind, ChannelKind::AudioClip { .. })
-            })
-        else {
+        let Some(target) = Self::live_target(cx) else {
             return;
-        };
-        let target = LiveChannel {
-            id: project.channels[channel].id,
-            index: channel as u32,
         };
         let key = source.key();
         let already_sounding = self
@@ -183,7 +223,7 @@ impl Workspace {
         if !already_sounding {
             self.send(
                 EngineCommand::NoteOn {
-                    channel: channel as u32,
+                    channel: target.index,
                     key,
                     velocity,
                 },

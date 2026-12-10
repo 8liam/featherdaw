@@ -8,7 +8,29 @@ use std::borrow::Cow;
 
 use studio_plugin::{ParamCurve, ParamDescriptor, ParamId, ParamKind, ParamUnit};
 
-use crate::config::{FLAG_HIDDEN, FLAG_LIST, FLAG_READ_ONLY, MAX_CHOICES};
+use crate::config::{FLAG_HIDDEN, FLAG_LIST, FLAG_READ_ONLY, MAX_CHOICES, MIDI_CHANNELS};
+
+/// The parameter each MIDI channel's pitch bend drives, if the plugin maps it.
+pub(crate) type BendParams = [Option<u32>; MIDI_CHANNELS];
+
+/// Fills a [`BendParams`] by asking `lookup` about each MIDI channel.
+pub(crate) fn bend_params(mut lookup: impl FnMut(i16) -> Option<u32>) -> BendParams {
+    let mut params = [None; MIDI_CHANNELS];
+    for (channel, param) in (0..).zip(&mut params) {
+        *param = lookup(channel);
+    }
+    params
+}
+
+/// A -1.0 to 1.0 bend as a normalized parameter value, exactly 0.5 at rest.
+pub(crate) fn bend_normalized(value: f32) -> f64 {
+    let value = if value.is_finite() {
+        f64::from(value).clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+    (value + 1.0) / 2.0
+}
 
 /// What the plugin reports about a parameter.
 pub(crate) struct Vst3Param {
@@ -73,6 +95,22 @@ pub(crate) fn descriptor(param: &Vst3Param, label: impl Fn(f64) -> String) -> Pa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pitch_bend_maps_to_a_normalized_parameter_centered_at_one_half() {
+        assert_eq!(bend_normalized(0.0), 0.5);
+        assert_eq!(bend_normalized(-1.0), 0.0);
+        assert_eq!(bend_normalized(1.0), 1.0);
+        assert_eq!(bend_normalized(2.0), 1.0);
+        assert_eq!(bend_normalized(f32::NAN), 0.5);
+        let params = bend_params(|channel| (channel % 2 == 0).then(|| 100 + channel as u32));
+        assert_eq!(params[0], Some(100));
+        assert_eq!(params[1], None);
+        assert_eq!(
+            params[MIDI_CHANNELS - 2],
+            Some(100 + MIDI_CHANNELS as u32 - 2)
+        );
+    }
 
     #[test]
     fn stepped_values_round_trip() {
