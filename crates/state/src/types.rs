@@ -33,6 +33,8 @@ pub enum ChangeScope {
     Tempo,
     /// Sample pool.
     Samples,
+    /// Author, title, genre and notes. Nothing plays differently.
+    Info,
     /// Several areas, or one without its own scope.
     All,
 }

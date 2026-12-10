@@ -26,6 +26,31 @@ fn project_round_trips_and_save_removes_the_temp_file() {
 }
 
 #[test]
+fn files_without_project_info_load_and_info_round_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.osp");
+    let mut project = Project::new_default();
+    project.meta.author = "Someone".into();
+    save_project(&project, &path).unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(!saved.contains("\"info\""), "empty info is not written");
+    let loaded = load_project(&path).unwrap().project;
+    assert_eq!(loaded.meta.info, studio_core::ProjectInfo::default());
+    assert_eq!(loaded.meta.author, "Someone");
+
+    project.meta.info = studio_core::ProjectInfo {
+        title: "Night drive".into(),
+        genre: "Synthwave".into(),
+        text: "Second draft.".into(),
+    };
+    save_project(&project, &path).unwrap();
+    assert_eq!(
+        load_project(&path).unwrap().project.meta.info,
+        project.meta.info
+    );
+}
+
+#[test]
 fn versions_are_checked_before_current_schema() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("song.osp");
