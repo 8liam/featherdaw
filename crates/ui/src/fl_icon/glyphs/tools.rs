@@ -109,5 +109,6 @@ pub(super) const SCALE_NOTE: &[Shape] = &[
 
 pub(super) const WRENCH: &[Shape] = &[
     Shape::Line(&[[2.5, 13.5], [8.25, 7.75]]),
-    Shape::Arc([10.5, 5.5], 3.25, 100.0, 350.0),
+    // The jaw opens away from the handle.
+    Shape::Arc([10.5, 5.5], 3.25, 350.0, 640.0),
 ];

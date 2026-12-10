@@ -27,11 +27,11 @@ pub(super) const COUNT_IN: &[Shape] = &[
 ];
 
 pub(super) const STEP_EDIT: &[Shape] = &[
-    Shape::Rect([1.5, 5.5], [4.0, 10.5], Ink::Stroke),
-    Shape::Rect([5.0, 5.5], [7.5, 10.5], Ink::Fill),
-    Shape::Rect([8.5, 5.5], [11.0, 10.5], Ink::Stroke),
-    Shape::Rect([12.0, 5.5], [14.5, 10.5], Ink::Stroke),
-    Shape::Line(&[[5.0, 13.0], [7.5, 13.0]]),
+    Shape::Rect([1.0, 5.0], [4.0, 10.5], Ink::Stroke),
+    Shape::Rect([4.75, 5.0], [7.75, 10.5], Ink::Fill),
+    Shape::Rect([8.5, 5.0], [11.5, 10.5], Ink::Stroke),
+    Shape::Rect([12.25, 5.0], [15.25, 10.5], Ink::Stroke),
+    Shape::Line(&[[4.75, 13.0], [7.75, 13.0]]),
 ];
 
 pub(super) const BLEND_RECORD: &[Shape] = &[
