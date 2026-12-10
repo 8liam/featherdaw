@@ -10,8 +10,15 @@ pub(crate) const HINT_WIDTH: f32 = 120.0;
 pub(crate) const PATTERN_WIDTH: f32 = 130.0;
 pub(crate) const SNAP_WIDTH: f32 = 108.0;
 pub(crate) const MENU_HEIGHT: f32 = 320.0;
-pub(crate) const POSITION_CHARS: usize = 9;
-pub(crate) const POSITION_WIDTH: f32 = 110.0;
+pub(crate) const POSITION_CHARS: usize = 10;
+pub(crate) const TIME_CHARS: usize = 8;
+/// Fits the bar and time displays side by side.
+pub(crate) const POSITION_WIDTH: f32 = 196.0;
+pub(crate) const POSITION_HINT: &str = "Song position in bars, beats and ticks";
+pub(crate) const TIME_HINT: &str = "Song time in minutes and seconds";
+/// Song time shows hundredths of a second.
+pub(crate) const TIME_PRECISION: u64 = 100;
+pub(crate) const SECONDS_PER_MINUTE: u64 = 60;
 pub(crate) const POSITION_HEIGHT: f32 = 26.0;
 pub(crate) const CPU_REFRESH: Duration = Duration::from_millis(250);
 pub(crate) const CPU_WIDTH: f32 = 52.0;

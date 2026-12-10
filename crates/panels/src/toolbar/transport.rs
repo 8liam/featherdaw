@@ -5,7 +5,7 @@ use gpui::{
     App, Context, IntoElement, ParentElement as _, Render, Styled as _, Window, assets::IconName,
     div, px,
 };
-use studio_core::{PPQ, PlayMode, STEPS_PER_BEAT, ticks_per_bar, ticks_per_step};
+use studio_core::{PlayMode, Tick, TimeSignature, tick_to_bar_beat};
 use studio_state::{
     AppState, ChangeScope, EngineEvent, ProjectEvent,
     actions::{
@@ -13,9 +13,11 @@ use studio_state::{
     },
 };
 use studio_ui::{Lcd, theme};
-use studio_utils::time_format::format_bars_steps_ticks;
 
-use super::config::{CPU_REFRESH, CPU_WIDTH, POSITION_CHARS};
+use super::config::{
+    CPU_REFRESH, CPU_WIDTH, POSITION_CHARS, POSITION_HINT, SECONDS_PER_MINUTE, TIME_CHARS,
+    TIME_HINT, TIME_PRECISION,
+};
 use super::types::{Cpu, Position};
 
 pub(crate) fn transport(mode: PlayMode, playing: bool, armed: bool) -> impl IntoElement {
@@ -111,23 +113,54 @@ impl Position {
 impl Render for Position {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppState::global(cx);
-        let tick = app.engine.read(cx).state().playhead.0;
+        let state = app.engine.read(cx).state();
         let signature = app.project.read(cx).project().time_signature;
-        let text = if signature.denominator == 4 {
-            format_bars_steps_ticks(tick, PPQ, STEPS_PER_BEAT, u32::from(signature.numerator))
-        } else {
-            let bar = ticks_per_bar(signature).0;
-            let step = ticks_per_step().0;
-            let within_bar = tick % bar;
-            format!(
-                "{:03}:{:02}:{:02}",
-                tick / bar + 1,
-                within_bar / step + 1,
-                within_bar % step
+        div()
+            .flex()
+            .gap_1()
+            .child(
+                Lcd::new(
+                    "position",
+                    format_bar_beat_tick(state.playhead, signature).into(),
+                )
+                .min_chars(POSITION_CHARS)
+                .tooltip(POSITION_HINT),
             )
-        };
-        Lcd::new("position", text.into()).min_chars(POSITION_CHARS)
+            .child(
+                Lcd::new("song-time", format_song_time(state.position_seconds).into())
+                    .min_chars(TIME_CHARS)
+                    .tooltip(TIME_HINT),
+            )
     }
+}
+
+/// Formats `tick` as `bar:beat:tick` in the signature's beats, for example
+/// `001:01:000`. Bars and beats count from one, ticks from zero.
+pub(crate) fn format_bar_beat_tick(tick: Tick, signature: TimeSignature) -> String {
+    let position = tick_to_bar_beat(tick, signature);
+    format!(
+        "{:03}:{:02}:{:03}",
+        position.bar + 1,
+        position.beat + 1,
+        position.tick
+    )
+}
+
+/// Formats song seconds as `minutes:seconds.hundredths`, for example
+/// `1:05.25`. Negative or invalid values show as zero.
+pub(crate) fn format_song_time(seconds: f64) -> String {
+    let hundredths = if seconds.is_finite() && seconds > 0.0 {
+        (seconds * TIME_PRECISION as f64).floor() as u64
+    } else {
+        0
+    };
+    let whole = hundredths / TIME_PRECISION;
+    format!(
+        "{}:{:02}.{:02}",
+        whole / SECONDS_PER_MINUTE,
+        whole % SECONDS_PER_MINUTE,
+        hundredths % TIME_PRECISION
+    )
 }
 
 impl Cpu {
@@ -192,5 +225,43 @@ impl Render for Cpu {
                         }),
                 ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn signature(numerator: u8, denominator: u8) -> TimeSignature {
+        TimeSignature {
+            numerator,
+            denominator,
+        }
+    }
+
+    #[test]
+    fn bar_beat_tick_follows_the_signature() {
+        let common = signature(4, 4);
+        assert_eq!(format_bar_beat_tick(Tick(0), common), "001:01:000");
+        assert_eq!(format_bar_beat_tick(Tick(95), common), "001:01:095");
+        assert_eq!(format_bar_beat_tick(Tick(96), common), "001:02:000");
+        assert_eq!(format_bar_beat_tick(Tick(384), common), "002:01:000");
+        // An eighth-note beat is 48 ticks and a 6/8 bar is 288.
+        let compound = signature(6, 8);
+        assert_eq!(format_bar_beat_tick(Tick(48), compound), "001:02:000");
+        assert_eq!(format_bar_beat_tick(Tick(288), compound), "002:01:000");
+        assert_eq!(
+            format_bar_beat_tick(Tick(383), signature(1, 1)),
+            "001:01:383"
+        );
+    }
+
+    #[test]
+    fn song_time_shows_minutes_seconds_and_hundredths() {
+        assert_eq!(format_song_time(0.0), "0:00.00");
+        assert_eq!(format_song_time(65.257), "1:05.25");
+        assert_eq!(format_song_time(3600.0), "60:00.00");
+        assert_eq!(format_song_time(-1.0), "0:00.00");
+        assert_eq!(format_song_time(f64::NAN), "0:00.00");
     }
 }
