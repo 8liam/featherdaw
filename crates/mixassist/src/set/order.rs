@@ -124,7 +124,10 @@ fn greedy(
             }
         }
         let total = path_cost(items, &path, cost);
-        if best.as_ref().is_none_or(|(best_cost, _)| total < *best_cost) {
+        if best
+            .as_ref()
+            .is_none_or(|(best_cost, _)| total < *best_cost)
+        {
             best = Some((total, path));
         }
     }
@@ -164,8 +167,14 @@ mod tests {
             item(124.0, 9, false, -10.0),
         ];
         assert_eq!(order_indices(&items, OrderStrategy::AsGiven), [0, 1, 2]);
-        assert_eq!(order_indices(&items, OrderStrategy::BpmAscending), [1, 2, 0]);
-        assert_eq!(order_indices(&items, OrderStrategy::EnergyRising), [1, 2, 0]);
+        assert_eq!(
+            order_indices(&items, OrderStrategy::BpmAscending),
+            [1, 2, 0]
+        );
+        assert_eq!(
+            order_indices(&items, OrderStrategy::EnergyRising),
+            [1, 2, 0]
+        );
     }
 
     #[test]

@@ -155,7 +155,12 @@ pub(crate) fn measure(
     listen: Listen,
 ) -> Result<(Rendered, LevelView), MixError> {
     let (copy, gain_db) = measurement_copy(project, listen);
-    let rendered = render(&copy, registry, dir.join(format!("{name}.wav")), sample_rate)?;
+    let rendered = render(
+        &copy,
+        registry,
+        dir.join(format!("{name}.wav")),
+        sample_rate,
+    )?;
     let level = rendered.level(gain_db);
     Ok((rendered, level))
 }

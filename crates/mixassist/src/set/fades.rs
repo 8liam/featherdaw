@@ -104,8 +104,14 @@ mod tests {
     #[test]
     fn volume_covers_the_clip_and_fades_at_both_ends() {
         let points = volume_points(SPAN, 0.5, CrossfadeCurve::EqualPower);
-        assert_eq!(points.first().map(|p| (p.time, p.value)), Some((Tick(0), 0.0)));
-        assert_eq!(points.last().map(|p| (p.time, p.value)), Some((Tick(1_000), 0.0)));
+        assert_eq!(
+            points.first().map(|p| (p.time, p.value)),
+            Some((Tick(0), 0.0))
+        );
+        assert_eq!(
+            points.last().map(|p| (p.time, p.value)),
+            Some((Tick(1_000), 0.0))
+        );
         let held = points.iter().find(|p| p.time == Tick(200)).map(|p| p.value);
         assert_eq!(held, Some(0.5));
         assert!(points.windows(2).all(|pair| pair[0].time < pair[1].time));
@@ -120,10 +126,7 @@ mod tests {
 
     #[test]
     fn first_track_starts_at_full_level() {
-        let span = FadeSpan {
-            fade_in: 0,
-            ..SPAN
-        };
+        let span = FadeSpan { fade_in: 0, ..SPAN };
         let points = volume_points(span, 0.4, CrossfadeCurve::Linear);
         assert_eq!(points[0].value, 0.4);
     }

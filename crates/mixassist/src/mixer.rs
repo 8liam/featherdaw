@@ -17,7 +17,8 @@ pub(crate) fn free_inserts(project: &Project) -> Vec<MixerTrackIndex> {
                 .any(|channel| channel.mixer_track == *index);
             let targeted = tracks.iter().enumerate().any(|(other, track)| {
                 other != usize::from(index.0)
-                    && (track.route_to == *index || track.sends.iter().any(|send| send.to == *index))
+                    && (track.route_to == *index
+                        || track.sends.iter().any(|send| send.to == *index))
             });
             let busy = project
                 .mixer_track(*index)

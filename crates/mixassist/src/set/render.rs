@@ -6,9 +6,7 @@ use studio_core::Project;
 use studio_plugin::Registry;
 
 use super::ticks_to_secs;
-use crate::config::{
-    CLIP_LEVEL, DEFAULT_RENDER_SAMPLE_RATE, GAP_WINDOW_SECS, SILENCE_DBFS,
-};
+use crate::config::{CLIP_LEVEL, DEFAULT_RENDER_SAMPLE_RATE, GAP_WINDOW_SECS, SILENCE_DBFS};
 use crate::error::MixError;
 use crate::measure::{render, to_db};
 use crate::types::{GapView, SetRenderRequest, SetRenderResponse};
@@ -46,7 +44,11 @@ fn song_end_secs(project: &Project) -> f64 {
 }
 
 /// Windows of `GAP_WINDOW_SECS` quieter than `SILENCE_DBFS`, merged.
-pub(crate) fn silent_gaps(channels: &[Vec<f32>], sample_rate: u32, until_secs: f64) -> Vec<GapView> {
+pub(crate) fn silent_gaps(
+    channels: &[Vec<f32>],
+    sample_rate: u32,
+    until_secs: f64,
+) -> Vec<GapView> {
     let window = ((GAP_WINDOW_SECS * f64::from(sample_rate)) as usize).max(1);
     let frames = channels.first().map_or(0, Vec::len);
     let end = ((until_secs * f64::from(sample_rate)) as usize).min(frames);

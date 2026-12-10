@@ -27,7 +27,11 @@ pub(super) fn sound_class(class: SampleClass) -> SoundClass {
 pub(super) fn spread(class: SoundClass) -> bool {
     matches!(
         class,
-        SoundClass::Hat | SoundClass::Cymbal | SoundClass::Perc | SoundClass::Tonal | SoundClass::Fx
+        SoundClass::Hat
+            | SoundClass::Cymbal
+            | SoundClass::Perc
+            | SoundClass::Tonal
+            | SoundClass::Fx
     )
 }
 
@@ -74,7 +78,9 @@ pub(super) fn masking_hints(tracks: &[(u16, &str, &SpectralFeatures)]) -> Vec<Ma
     let mut hints = Vec::new();
     for (position, (a, a_name, a_features)) in tracks.iter().enumerate() {
         for (b, b_name, b_features) in &tracks[position + 1..] {
-            for ((band, a_share), (_, b_share)) in bands(a_features).into_iter().zip(bands(b_features)) {
+            for ((band, a_share), (_, b_share)) in
+                bands(a_features).into_iter().zip(bands(b_features))
+            {
                 if a_share > MASKING_BAND_SHARE && b_share > MASKING_BAND_SHARE {
                     hints.push(MaskingHint {
                         band,

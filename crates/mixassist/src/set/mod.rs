@@ -24,9 +24,7 @@ pub use render::set_render;
 use self::fades::{FadeSpan, bass_swap_points, volume_points};
 use crate::camelot::Camelot;
 use crate::config::order::{ENERGY_PER_BPM, UNKNOWN_LOUDNESS_LUFS};
-use crate::config::param_names::{
-    FILTER_CUTOFF, FILTER_MODE, FILTER_RESONANCE, LIMITER_CEILING,
-};
+use crate::config::param_names::{FILTER_CUTOFF, FILTER_MODE, FILTER_RESONANCE, LIMITER_CEILING};
 use crate::config::{
     BASS_OPEN_HZ, BASS_SWAP_CUTOFF_HZ, BPM_FOLD_MAX, BPM_FOLD_MIN, BPM_MISMATCH_PCT, DEFAULT_BPM,
     DEFAULT_OVERLAP_BARS, FILTER_HIGH_PASS, FILTER_RESONANCE_FLAT, LIMITER_CEILING_DBFS,
@@ -92,7 +90,10 @@ fn analyze(index: usize, path: &Path, bpm: Option<f32>) -> Result<Analyzed, MixE
 }
 
 fn energy(track: &Analyzed) -> f32 {
-    track.analysis.loudness_lufs.unwrap_or(UNKNOWN_LOUDNESS_LUFS)
+    track
+        .analysis
+        .loudness_lufs
+        .unwrap_or(UNKNOWN_LOUDNESS_LUFS)
         + (track.bpm - DEFAULT_BPM) * ENERGY_PER_BPM
 }
 
@@ -197,7 +198,12 @@ pub fn set_plan(
     };
     recorder.next_stage("Set: fades");
     if let (Some(params), Some(slot)) = (&limiter, limiter_slot) {
-        set_param(&mut recorder, slot, params.id(LIMITER_CEILING)?, LIMITER_CEILING_DBFS)?;
+        set_param(
+            &mut recorder,
+            slot,
+            params.id(LIMITER_CEILING)?,
+            LIMITER_CEILING_DBFS,
+        )?;
     }
     for (position, track) in tracks.iter().enumerate() {
         let span = FadeSpan {
@@ -222,7 +228,12 @@ pub fn set_plan(
         })?;
         if let (Some(filter), Some(slot)) = (&filter, layout.filters[position]) {
             let cutoff = filter.params.id(FILTER_CUTOFF)?;
-            set_param(&mut recorder, slot, filter.params.id(FILTER_MODE)?, FILTER_HIGH_PASS)?;
+            set_param(
+                &mut recorder,
+                slot,
+                filter.params.id(FILTER_MODE)?,
+                FILTER_HIGH_PASS,
+            )?;
             set_param(
                 &mut recorder,
                 slot,
@@ -305,7 +316,10 @@ fn overlap_secs(project: &Project, tracks: &[&Analyzed], bars: f32) -> Vec<f64> 
         .collect()
 }
 
-fn swap_filter(registry: &Registry, notes: &mut Vec<String>) -> Result<Option<SwapFilter>, MixError> {
+fn swap_filter(
+    registry: &Registry,
+    notes: &mut Vec<String>,
+) -> Result<Option<SwapFilter>, MixError> {
     let Some(params) = Params::of(registry, FILTER_ID)? else {
         notes.push("No built-in filter: the bass swap uses volume fades only.".to_owned());
         return Ok(None);
@@ -330,7 +344,10 @@ fn add_lanes(recorder: &mut Recorder, names: &[&str; 2]) -> Result<[PlaylistTrac
     Ok([add(names[0])?, add(names[1])?])
 }
 
-#[allow(clippy::too_many_arguments, reason = "one call site, all inputs differ")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one call site, all inputs differ"
+)]
 fn lay_out(
     recorder: &mut Recorder,
     tracks: &[&Analyzed],

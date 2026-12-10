@@ -126,6 +126,9 @@ pub fn apply_plan_in_session(
 /// Responses of applied stages.
 pub(crate) fn responses(applied: Vec<Applied>) -> ApplyResponse {
     ApplyResponse {
-        stages: applied.into_iter().map(|applied| applied.response).collect(),
+        stages: applied
+            .into_iter()
+            .map(|applied| applied.response)
+            .collect(),
     }
 }

@@ -29,8 +29,7 @@ pub use error::MixError;
 pub use mix::{mix_analyze, mix_apply_suggestions};
 pub use plan::{apply_plan, apply_plan_in_session};
 pub use set::{
-    OrderItem, bpm_diff_pct, fold_bpm, key_distance, order_indices, set_build, set_plan,
-    set_render,
+    OrderItem, bpm_diff_pct, fold_bpm, key_distance, order_indices, set_build, set_plan, set_render,
 };
 pub use types::*;
 

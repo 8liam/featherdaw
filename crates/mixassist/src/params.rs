@@ -15,7 +15,10 @@ pub(crate) struct Params {
 
 impl Params {
     /// The parameters of `processor`, or `None` when the registry lacks it.
-    pub(crate) fn of(registry: &Registry, processor: &'static str) -> Result<Option<Self>, MixError> {
+    pub(crate) fn of(
+        registry: &Registry,
+        processor: &'static str,
+    ) -> Result<Option<Self>, MixError> {
         let id = ProcessorId::new(processor);
         if registry.get(&id).is_none() {
             return Ok(None);

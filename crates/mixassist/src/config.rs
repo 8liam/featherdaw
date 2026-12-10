@@ -180,7 +180,9 @@ pub mod tools {
     /// `set_plan` description.
     pub const SET_PLAN_DESCRIPTION: &str = "Analyze finished audio tracks (tempo, key, loudness), order them, and plan a prerecorded set: alternating playlist tracks, loudness matching, crossfade automation. No time-stretch: tempo mismatches are reported. Changes nothing.";
     /// `set_build` description.
-    pub const SET_BUILD_DESCRIPTION: &str = "Plan a set like set_plan and apply it to the open project.";
+    pub const SET_BUILD_DESCRIPTION: &str =
+        "Plan a set like set_plan and apply it to the open project.";
     /// `set_render` description.
-    pub const SET_RENDER_DESCRIPTION: &str = "Render the project to a WAV file and check it for clipping and silent gaps.";
+    pub const SET_RENDER_DESCRIPTION: &str =
+        "Render the project to a WAV file and check it for clipping and silent gaps.";
 }
