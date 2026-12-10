@@ -2,26 +2,26 @@
 
 use gpui::component::{Icon, tooltip::Tooltip};
 use gpui::{
-    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    RenderOnce, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
 use super::{
     config::*,
     paint::look,
-    types::{ToolButton, ToolGlyph},
+    types::{ToolButton, ToolGlyph, ToolStyle},
 };
 use crate::fl_icon::FlGlyph;
 use crate::theme::theme;
 
-fn glyph(glyph: ToolGlyph, color: Hsla) -> AnyElement {
+fn glyph(glyph: ToolGlyph, color: Hsla, size: Pixels) -> AnyElement {
     match glyph {
         ToolGlyph::Lucide(icon) => Icon::new(icon)
-            .size(px(ICON_SIZE))
+            .size(size)
             .text_color(color)
             .into_any_element(),
         ToolGlyph::Fl(icon) => FlGlyph::new(icon)
-            .size(px(ICON_SIZE))
+            .size(size)
             .color(color)
             .into_any_element(),
     }
@@ -31,9 +31,14 @@ impl RenderOnce for ToolButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = *theme(cx);
         let look = look(palette.colors, self.style, self.active);
+        let (side, icon_size) = match self.style {
+            ToolStyle::Face => (palette.sizes.step_height, px(ICON_SIZE)),
+            ToolStyle::Flat => (px(FLAT_SIZE), px(FLAT_ICON_SIZE)),
+        };
         let mut element = div()
             .id(self.id.clone())
-            .size(palette.sizes.step_height)
+            .flex_shrink_0()
+            .size(side)
             .rounded(px(CORNER))
             .cursor_pointer()
             .flex()
@@ -64,7 +69,7 @@ impl RenderOnce for ToolButton {
                 });
             });
         }
-        element = element.child(glyph(self.glyph, color));
+        element = element.child(glyph(self.glyph, color, icon_size));
         if let Some(text) = self.tooltip {
             element =
                 element.tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx));
