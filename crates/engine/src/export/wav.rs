@@ -75,6 +75,7 @@ fn export_wav_inner(
     for command in setup.into_iter().chain(start) {
         handle.send(command).map_err(|_| EngineError::QueueFull)?;
     }
+    renderer.settle_offline();
 
     let tail = u64::from(sample_rate) * u64::from(EXPORT_TAIL_SECONDS);
     let (bits_per_sample, full_scale) = format_of(options.bit_depth);
@@ -87,28 +88,38 @@ fn export_wav_inner(
     let mut writer = hound::WavWriter::create(path, spec)?;
     let mut block = vec![0.0_f32; MAX_BLOCK_FRAMES * OUTPUT_CHANNELS];
     let mut peak = 0.0_f32;
+    // Frames written, and frames rendered. The first `latency` rendered
+    // frames are the plugin delay before the song starts, so they are
+    // dropped and the same amount is rendered past the end.
     let mut frames = 0;
+    let mut rendered = 0;
+    let mut latency: Option<u64> = None;
     let mut end: Option<u64> = None;
-    while end.is_none_or(|end| frames < end) {
+    while end.is_none_or(|end| rendered < end) {
         let now = end.map_or(MAX_BLOCK_FRAMES, |end| {
-            (end - frames).min(MAX_BLOCK_FRAMES as u64) as usize
+            (end - rendered).min(MAX_BLOCK_FRAMES as u64) as usize
         });
-        if let Some(offset) = renderer.render_export_block(&mut block[..now * OUTPUT_CHANNELS]) {
-            end = Some(frames + offset as u64 + tail);
+        let song_end = renderer.render_export_block(&mut block[..now * OUTPUT_CHANNELS]);
+        let latency = *latency.get_or_insert(renderer.output_latency() as u64);
+        if let Some(offset) = song_end {
+            end = Some(rendered + offset as u64 + tail + latency);
         }
-        let written = end.map_or(now, |end| (end - frames).min(now as u64) as usize);
-        for &sample in &block[..written * OUTPUT_CHANNELS] {
+        let kept = end.map_or(now, |end| (end - rendered).min(now as u64) as usize);
+        let skipped = latency.saturating_sub(rendered).min(kept as u64) as usize;
+        for &sample in &block[skipped * OUTPUT_CHANNELS..kept * OUTPUT_CHANNELS] {
             peak = peak.max(sample.abs());
             writer.write_sample((sample.clamp(-1.0, 1.0) * full_scale).round() as i32)?;
         }
         handle.collect_garbage();
-        frames += written as u64;
+        rendered += kept as u64;
+        frames += (kept - skipped) as u64;
         if let Some(progress) = &mut progress {
             // Use musical position while tempo automation can change the frame count.
             // Reserve the final part of the bar for the fixed render tail.
             const SONG_SHARE: f32 = 0.95;
             let fraction = if let Some(end) = end {
-                let remaining = end.saturating_sub(frames);
+                let remaining = end.saturating_sub(rendered);
+                let tail = tail + latency;
                 1.0 - (1.0 - SONG_SHARE) * (remaining as f32 / tail.max(1) as f32)
             } else {
                 let tick = handle.latest_state().playhead.0;

@@ -50,7 +50,7 @@ pub struct Renderer {
     automated: Vec<AppliedAutomation>,
     preview: Preview,
     metronome: Metronome,
-    /// Mono click bus, added after the master strip.
+    /// Mono click bus, added after the master strip and its latency.
     clicks: Vec<f32>,
     /// Live pitch bend of each sampler channel, in semitones.
     bends: [f32; MAX_CHANNELS],
@@ -71,6 +71,7 @@ impl Renderer {
         let (command_tx, command_rx) = rtrb::RingBuffer::new(COMMAND_QUEUE_CAPACITY);
         let (garbage_tx, garbage_rx) = rtrb::RingBuffer::new(GARBAGE_QUEUE_CAPACITY);
         let (state_in, state_out) = triple_buffer::triple_buffer(&EngineState::default());
+        let (mixer, delay_feeder) = Mixer::new(sample_rate, max_block);
         let renderer = Renderer {
             sample_rate,
             max_block,
@@ -82,7 +83,7 @@ impl Renderer {
             scheduler: Scheduler::new(),
             recording: None,
             voices: VoicePool::new(sample_rate),
-            mixer: Mixer::new(sample_rate, max_block),
+            mixer,
             processors: ProcessorRack::new(sample_rate, max_block),
             automated: Vec::with_capacity(MAX_AUTOMATION_LANES),
             preview: Preview::new(sample_rate),
@@ -99,6 +100,7 @@ impl Renderer {
             command_tx,
             state_out,
             garbage_rx,
+            delay_feeder,
             Arc::clone(&renderer.processors.non_finite_output),
         );
         (renderer, handle)
@@ -112,6 +114,20 @@ impl Renderer {
     /// Renders an offline block and reports the frame where the arrangement ended.
     pub(crate) fn render_export_block(&mut self, out: &mut [f32]) -> Option<usize> {
         self.render_blocks_at(out, Instant::now())
+    }
+
+    /// Applies queued commands and sizes the delay lines for them on this
+    /// thread. For offline rendering, where allocating is allowed.
+    pub(crate) fn settle_offline(&mut self) {
+        self.trash.flush();
+        self.drain_commands();
+        self.mixer.fit_delays(&self.processors);
+    }
+
+    /// Frames the output trails the song because of plugin latency, as of
+    /// the last block.
+    pub(crate) fn output_latency(&self) -> usize {
+        self.mixer.latency()
     }
 
     pub(crate) fn render_at(&mut self, out: &mut [f32], playback: Instant) {
@@ -209,11 +225,6 @@ impl Renderer {
         if !split_gains {
             self.mix(out, 0);
         }
-        let frames_out = out.as_chunks_mut::<OUTPUT_CHANNELS>().0;
-        for (frame, click) in frames_out.iter_mut().zip(&self.clicks) {
-            frame[0] += click;
-            frame[1] += click;
-        }
         let decay = decay_over(frames, self.sample_rate);
         for (level, block) in self.activity.iter_mut().zip(&self.block_activity) {
             *level = fall(*level, *block, decay);
@@ -222,21 +233,25 @@ impl Renderer {
     }
 
     fn mix(&mut self, out: &mut [f32], offset: usize) {
-        self.render_instruments(offset, out.len() / OUTPUT_CHANNELS);
-        self.mixer.process(out, offset, &mut self.processors);
+        let frames = out.len() / OUTPUT_CHANNELS;
+        self.mixer.prepare(offset, frames, &self.processors);
+        self.render_instruments(offset, frames);
+        let clicks = &self.clicks[offset..offset + frames];
+        self.mixer
+            .process(out, clicks, offset, &mut self.processors);
         self.processors.finish_block();
     }
 
     /// Runs every instrument channel's processor into its mixer bus.
     fn render_instruments(&mut self, offset: usize, frames: usize) {
-        for (index, channel) in self.song.channels.iter().enumerate() {
-            let Some(slot) = channel.instrument else {
+        for index in 0..self.song.channels.len() {
+            let Some(slot) = self.mixer.instrument(index) else {
                 continue;
             };
-            let bus = self.mixer.bus_index(channel.mixer_track);
             let peak = self
                 .processors
-                .run_instrument(slot, self.mixer.bus(bus, offset, frames));
+                .run_instrument(slot, self.mixer.instrument_out(frames));
+            self.mixer.add_instrument(index, offset, frames);
             if let Some(level) = self.block_activity.get_mut(index) {
                 *level = level.max(peak.left).max(peak.right);
             }
