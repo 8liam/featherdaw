@@ -97,3 +97,13 @@ pub(super) const TIME_STEPS: [TimeStep; 13] = [
 pub(crate) const RULER_BUTTON_ID: &str = "playlist-ruler-time";
 pub(crate) const RULER_TIME_LABEL: &str = "Time";
 pub(crate) const RULER_TOOLTIP: &str = "Show minutes and seconds in the ruler";
+/// Clips whose drawing data one editor keeps before starting over.
+pub(super) const MAX_CACHED_CLIPS: usize = 4096;
+/// Widest envelope, in samples, cached whole. Wider clips sample what is visible.
+pub(super) const MAX_ENVELOPE_SAMPLES: usize = 8192;
+/// Widest waveform, in pixel columns, cached whole.
+pub(super) const MAX_WAVE_COLUMNS: usize = 8192;
+/// Waveform lanes drawn: left and right.
+pub(super) const MAX_WAVE_LANES: usize = 2;
+/// Thinnest waveform mark, in pixels.
+pub(super) const WAVE_MIN_MARK: f32 = 1.0;

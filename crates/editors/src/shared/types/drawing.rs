@@ -407,6 +407,7 @@ impl Editor {
                             clip,
                             project,
                             preview.as_deref(),
+                            &self.clips,
                             palette.colors,
                         );
                         playlist::surface(
@@ -441,17 +442,16 @@ impl Editor {
                                 window,
                             );
                         }
-                        if let studio_core::ClipSource::Automation { automation, offset } =
-                            clip.source
+                        if let studio_core::ClipSource::Automation { automation, .. } = clip.source
                             && let Some(automation) = project.automation(automation)
                         {
                             playlist::envelope(
-                                &automation.points,
-                                offset,
-                                clip.length,
+                                clip,
+                                automation,
                                 body,
                                 visible,
                                 ink,
+                                &self.clips,
                                 window,
                             );
                         }
@@ -467,6 +467,7 @@ impl Editor {
                                 &peaks,
                                 frame_scale,
                                 ink,
+                                &self.clips,
                                 window,
                             );
                         }

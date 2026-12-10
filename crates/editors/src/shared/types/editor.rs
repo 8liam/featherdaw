@@ -18,6 +18,7 @@ use super::{
     EditorParts, Gesture, Item, Kind, Layout, Model, Preview, Properties, Settings, SharedLayout,
 };
 use crate::piano_roll::view::PianoView;
+use crate::playlist::cache::ClipCache;
 use crate::playlist::preview::PreviewCache;
 use crate::playlist::ruler::RulerMode;
 use crate::{piano_roll, playlist};
@@ -35,6 +36,7 @@ pub(crate) struct Editor {
     pub(in crate::shared) selection: Selection,
     pub(in crate::shared) clipboard: Vec<Item>,
     pub(in crate::shared) previews: PreviewCache,
+    pub(in crate::shared) clips: ClipCache,
     pub(in crate::shared) preview_peaks: std::collections::HashMap<
         studio_core::SampleId,
         std::sync::Arc<studio_core::WaveformPeaks>,
@@ -74,6 +76,7 @@ impl Editor {
             selection: Selection::new(),
             clipboard: Vec::new(),
             previews: PreviewCache::default(),
+            clips: ClipCache::default(),
             preview_peaks: Default::default(),
             gesture: None,
             preview: Preview::default(),
@@ -107,6 +110,7 @@ impl Editor {
         let subscriptions = vec![
             cx.subscribe(&project, |this, _, event, cx| {
                 this.previews.invalidate(*event);
+                this.clips.invalidate(*event);
                 if this.affects_model(*event) {
                     if *event == ProjectEvent::Loaded {
                         this.generation = this.generation.wrapping_add(1);

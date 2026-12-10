@@ -1,6 +1,7 @@
 //! The song arrangement editor.
 
 pub mod actions;
+pub(crate) mod cache;
 mod component;
 pub(crate) mod config;
 pub(crate) mod interaction;
