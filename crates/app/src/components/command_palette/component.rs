@@ -19,11 +19,16 @@ use crate::utils::rank;
 use crate::{keymap, menus};
 
 /// The commands in the order `query` ranks them.
-fn ranked<'a>(list: &'a [CommandInfo], texts: &[String], query: &str) -> Vec<&'a CommandInfo> {
-    rank(query, texts.iter().map(String::as_str))
-        .into_iter()
-        .map(|index| &list[index])
-        .collect()
+fn ranked<'a>(list: &'a [CommandInfo], texts: &[[String; 2]], query: &str) -> Vec<&'a CommandInfo> {
+    rank(
+        query,
+        texts
+            .iter()
+            .map(|wordings| wordings.each_ref().map(String::as_str)),
+    )
+    .into_iter()
+    .map(|index| &list[index])
+    .collect()
 }
 
 fn item(command: &CommandInfo, cx: &App) -> CommandItem {
@@ -60,9 +65,15 @@ pub(crate) fn open(target: FocusHandle, window: &mut Window, cx: &mut App) -> Di
         keymap::key_bindings(),
         &skip,
     ));
-    let texts: Rc<Vec<String>> = Rc::new(
+    // Searchable by label then area, or area then label.
+    let texts: Rc<Vec<[String; 2]>> = Rc::new(
         list.iter()
-            .map(|command| format!("{} {}", command.label, command.area))
+            .map(|command| {
+                [
+                    format!("{} {}", command.label, command.area),
+                    format!("{} {}", command.area, command.label),
+                ]
+            })
             .collect(),
     );
     let state = cx.new(|cx| CommandState::new(window, cx));

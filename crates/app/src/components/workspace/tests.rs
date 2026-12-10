@@ -188,7 +188,7 @@ fn the_command_palette_runs_the_best_match_and_escape_closes_it(cx: &mut TestApp
         window.focus(&focus, cx);
     });
     app.keys("secondary-k");
-    app.cx.simulate_input("select delete tool playlist");
+    app.cx.simulate_input("playlist select delete tool");
     app.settle();
     app.keys("enter");
     let tool = app

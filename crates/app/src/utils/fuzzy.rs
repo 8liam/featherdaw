@@ -60,14 +60,25 @@ pub(crate) fn score(query: &str, text: &str) -> Option<i32> {
     Some(total.saturating_sub(length.saturating_mul(FUZZY_LENGTH)))
 }
 
-/// Indices of the texts that match `query`, best first. Equal scores keep
-/// their original order. An empty query keeps every text in order.
-pub(crate) fn rank<'a>(query: &str, texts: impl IntoIterator<Item = &'a str>) -> Vec<usize> {
+/// Indices of the items that match `query`, best first. Each item is scored
+/// by its best matching wording, so one command can be found by label first
+/// or area first. Equal scores keep their original order. An empty query keeps
+/// every item in order.
+pub(crate) fn rank<'a, W>(query: &str, items: impl IntoIterator<Item = W>) -> Vec<usize>
+where
+    W: IntoIterator<Item = &'a str>,
+{
     let keep_order = query.trim().is_empty();
-    let mut scored: Vec<(usize, i32)> = texts
+    let mut scored: Vec<(usize, i32)> = items
         .into_iter()
         .enumerate()
-        .filter_map(|(index, text)| score(query, text).map(|score| (index, score)))
+        .filter_map(|(index, wordings)| {
+            wordings
+                .into_iter()
+                .filter_map(|text| score(query, text))
+                .max()
+                .map(|score| (index, score))
+        })
         .collect();
     if !keep_order {
         scored.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -80,7 +91,7 @@ mod tests {
     use super::*;
 
     fn ranked<'a>(query: &str, texts: &[&'a str]) -> Vec<&'a str> {
-        rank(query, texts.iter().copied())
+        rank(query, texts.iter().map(|text| [*text]))
             .into_iter()
             .map(|index| texts[index])
             .collect()
@@ -127,7 +138,19 @@ mod tests {
 
     #[test]
     fn ties_keep_the_original_order_and_an_empty_query_keeps_all() {
-        assert_eq!(rank("mute", ["Mute", "Mute", "Mute"]), [0, 1, 2]);
-        assert_eq!(rank("  ", ["b", "a", "c"]), [0, 1, 2]);
+        assert_eq!(rank("mute", [["Mute"], ["Mute"], ["Mute"]]), [0, 1, 2]);
+        assert_eq!(rank("  ", [["b"], ["a"], ["c"]]), [0, 1, 2]);
+    }
+
+    #[test]
+    fn an_item_matches_by_any_of_its_wordings() {
+        let items = [
+            ["Solo track Mixer", "Mixer Solo track"],
+            ["Mute channel Channel rack", "Channel rack Mute channel"],
+        ];
+        assert_eq!(rank("mixer solo", items), [0]);
+        assert_eq!(rank("solo mixer", items), [0]);
+        assert_eq!(rank("solo mixer", [["Solo track Mixer"]]), [0]);
+        assert!(rank("mixer solo", [["Solo track Mixer"]]).is_empty());
     }
 }
