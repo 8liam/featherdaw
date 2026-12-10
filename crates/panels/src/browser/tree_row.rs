@@ -1,6 +1,7 @@
 //! Browser tree rows and drag sources.
 
 use gpui::component::menu::{ContextMenuExt as _, PopupMenuItem};
+use gpui::component::tooltip::Tooltip;
 use gpui::{
     AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
@@ -10,7 +11,7 @@ use studio_state::{AppState, DraggedSample};
 use studio_ui::theme;
 
 use super::config::*;
-use super::types::Browser;
+use super::types::{Browser, BrowserRow, Section};
 
 impl Browser {
     pub(super) fn render_row(
@@ -19,13 +20,20 @@ impl Browser {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let row = *self.rows.get(ix)?;
+        let row = match *self.rows.get(ix)? {
+            BrowserRow::Header(section) => return Some(self.render_header(section, cx)),
+            BrowserRow::Entry(row) => row,
+        };
         let library = AppState::global(cx).library.read(cx);
         let entry = library.index().entry(row.entry)?;
         let id = entry.id;
         let folder = entry.kind == EntryKind::Folder;
         let preset = entry.kind == EntryKind::Preset;
+        let project = entry.kind == EntryKind::Project;
+        let file = entry.kind.is_file();
         let path = entry.path.clone();
+        let favorite = file && self.is_favorite(&path);
+        let star_path = path.clone();
         let root = library.index().root_folder(id);
         let name = SharedString::from(if preset {
             entry.path.file_stem().map_or_else(
@@ -43,6 +51,8 @@ impl Browser {
         let colors = palette.colors;
         let icon = if preset {
             PRESET
+        } else if project {
+            PROJECT
         } else if !folder {
             AUDIO
         } else if row.expanded {
@@ -51,7 +61,7 @@ impl Browser {
             CLOSED
         };
         let mut element = div()
-            .id(("browser-row", id.0 as usize))
+            .id(("browser-row", ix))
             .debug_selector({
                 let name = name.clone();
                 move || format!("browser-row-{name}")
@@ -72,12 +82,20 @@ impl Browser {
                 colors.text
             })
             .hover(|style| style.bg(colors.panel_header))
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                this.hover(id, *hovered, cx);
+            }))
             .child(div().flex_none().child(icon))
-            .child(div().min_w_0().truncate().child(name))
+            .child(div().flex_1().min_w_0().truncate().child(name))
             .on_click(
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                     window.focus(&this.focus_handle, cx);
-                    if folder {
+                    this.cursor = Some(ix);
+                    if project {
+                        this.selected = Some(id);
+                        Self::hint(PROJECT_HINT, cx);
+                        cx.notify();
+                    } else if folder {
                         if !this.expanded.remove(&id) {
                             this.expanded.insert(id);
                         }
@@ -94,11 +112,40 @@ impl Browser {
                     }
                 }),
             );
+        if file {
+            element = element.child(
+                div()
+                    .id("favorite")
+                    .flex_none()
+                    .w(px(STAR_WIDTH))
+                    .text_color(if favorite {
+                        colors.accent
+                    } else {
+                        colors.text_muted
+                    })
+                    .child(if favorite { STAR_ON } else { STAR_OFF })
+                    .tooltip(move |window, cx| {
+                        let label = if favorite {
+                            REMOVE_FAVORITE
+                        } else {
+                            ADD_FAVORITE
+                        };
+                        Tooltip::new(label).build(window, cx)
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_favorite(&star_path, cx);
+                    })),
+            );
+        }
         if self.selected == Some(id) {
             element = element.bg(colors.selection);
         }
         if let Some(sample) = sample {
-            element = element.on_drag(sample, |sample, _, _, cx| {
+            let browser = cx.weak_entity();
+            element = element.on_drag(sample, move |sample, _, _, cx| {
+                let path = sample.path.clone();
+                let _ = browser.update(cx, |browser, cx| browser.remember(&path, cx));
                 cx.new(|_| DragPreview(sample.name.clone()))
             });
         }
@@ -121,6 +168,25 @@ impl Browser {
             );
         }
         Some(element.into_any_element())
+    }
+}
+
+impl Browser {
+    fn render_header(&self, section: Section, cx: &mut Context<Self>) -> AnyElement {
+        let palette = *theme(cx);
+        let label = match section {
+            Section::Favorites => FAVORITES,
+            Section::Recent => RECENT,
+        };
+        div()
+            .flex()
+            .items_end()
+            .h(palette.sizes.browser_row_height)
+            .px(px(PADDING))
+            .text_xs()
+            .text_color(palette.colors.text_muted)
+            .child(label)
+            .into_any_element()
     }
 }
 

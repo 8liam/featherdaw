@@ -2,72 +2,29 @@
 
 use std::borrow::Cow;
 
-use gpui::component::{
-    Sizable as _, WindowExt as _,
-    button::{Button, ButtonVariants as _},
-    input::{Input, InputEvent, InputState},
-};
-use gpui::{
-    App, AppContext as _, Context, Entity, Focusable as _, ParentElement as _, Styled as _, Window,
-    div, px,
-};
+use gpui::component::input::InputState;
+use gpui::{App, Context, Entity, Window};
 use studio_core::{
     ChannelField, Edit, EditLabel, MixerTrackField as Field, MixerTrackIndex, Project,
 };
 use studio_state::{AppState, ProjectStore};
 
 use crate::mixer::{
-    config::{LINK_LABEL, MOVE_LABEL, RENAME_LABEL, RENAME_WIDTH},
+    config::{LINK_LABEL, MOVE_LABEL},
     types::Mixer,
 };
 
 impl Mixer {
+    /// Turns the selected track's name into a text field.
     pub(in crate::mixer) fn rename(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let project = AppState::global(cx).project.clone();
-        let index = self.selected;
-        let Some(track) = project.read(cx).project().mixer_track(index) else {
-            return;
-        };
-        let name = track.name.clone();
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(name));
-        cx.subscribe_in(&input, window, move |_, input, event, window, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) && rename(index, input, cx) {
-                window.close_dialog(cx);
-            }
-        })
-        .detach();
-        let focus = input.read(cx).focus_handle(cx);
-        window.open_dialog(cx, move |dialog, _, _| {
-            let input_for_save = input.clone();
-            dialog
-                .title(RENAME_LABEL)
-                .w(px(RENAME_WIDTH))
-                .child(Input::new(&input).small())
-                .footer(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap_2()
-                        .child(
-                            Button::new("cancel-track-name")
-                                .small()
-                                .label("Cancel")
-                                .on_click(|_, window, cx| window.close_dialog(cx)),
-                        )
-                        .child(
-                            Button::new("save-track-name")
-                                .small()
-                                .primary()
-                                .label("Save")
-                                .on_click(move |_, window, cx| {
-                                    if rename(index, &input_for_save, cx) {
-                                        window.close_dialog(cx);
-                                    }
-                                }),
-                        ),
-                )
-        });
-        window.defer(cx, move |window, cx| focus.focus(window, cx));
+        let strip = self
+            .strips
+            .iter()
+            .find(|strip| strip.read(cx).index == self.selected)
+            .cloned();
+        if let Some(strip) = strip {
+            strip.update(cx, |strip, cx| strip.start_rename(window, cx));
+        }
     }
 
     pub(super) fn toggle_solo(&self, cx: &mut Context<Self>) {
@@ -127,7 +84,12 @@ impl Mixer {
     }
 }
 
-fn rename(index: MixerTrackIndex, input: &Entity<InputState>, cx: &mut App) -> bool {
+/// Saves a non-empty name typed into `input`.
+pub(in crate::mixer) fn rename(
+    index: MixerTrackIndex,
+    input: &Entity<InputState>,
+    cx: &mut App,
+) -> bool {
     let input = input.read(cx).value();
     let name = input.trim();
     if name.is_empty() {

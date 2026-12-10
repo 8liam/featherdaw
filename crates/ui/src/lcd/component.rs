@@ -3,9 +3,11 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use gpui::component::tooltip::Tooltip;
 use gpui::{
     App, DispatchPhase, InteractiveElement as _, IntoElement, MouseButton, MouseMoveEvent,
-    MouseUpEvent, ParentElement as _, Pixels, RenderOnce, Styled as _, Window, canvas,
+    MouseUpEvent, ParentElement as _, Pixels, RenderOnce, StatefulInteractiveElement as _,
+    Styled as _, Window, canvas,
 };
 
 use super::{config::*, paint::face, types::Lcd};
@@ -33,6 +35,10 @@ impl RenderOnce for Lcd {
             .clone();
         let colors = theme(cx).colors;
         let mut element = face(self.min_chars, self.text, colors).id(self.id);
+        if let Some(tooltip) = self.tooltip {
+            element =
+                element.tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx));
+        }
         if self.on_drag.is_none() && self.on_step.is_none() {
             return element;
         }

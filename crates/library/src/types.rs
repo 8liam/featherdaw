@@ -60,6 +60,15 @@ pub enum EntryKind {
     Audio(AudioFormat),
     /// A `.ospreset` file.
     Preset,
+    /// A `.osp` project file.
+    Project,
+}
+
+impl EntryKind {
+    /// Whether the entry is a file rather than a folder.
+    pub fn is_file(self) -> bool {
+        self != Self::Folder
+    }
 }
 
 /// Recognized audio file types.
@@ -100,7 +109,8 @@ pub struct ScanSummary {
 /// Folders open in the tree.
 pub type ExpandedSet = HashSet<EntryId>;
 
-/// Text typed into the browser search field.
+/// Text typed into the browser search field. Matching ignores case, and
+/// every word must appear in the file name or in a folder of its path.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SearchQuery {
     /// Raw query text.
@@ -126,5 +136,24 @@ pub struct LibraryIndex {
     pub(crate) roots: Vec<EntryId>,
     pub(crate) root_folders: HashMap<EntryId, LibraryFolderId>,
     pub(crate) children: HashMap<EntryId, BTreeSet<Child>>,
-    pub(crate) audio_names: Vec<(EntryId, Arc<str>)>,
+    pub(crate) files: Vec<SearchEntry>,
+    pub(crate) folder_keys: HashMap<EntryId, Arc<str>>,
+    pub(crate) paths: HashMap<PathBuf, EntryId>,
+}
+
+/// A file as the search sees it: lowercase name and lowercase path from its root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SearchEntry {
+    pub(crate) id: EntryId,
+    pub(crate) name: Arc<str>,
+    pub(crate) path: Arc<str>,
+}
+
+/// Starred and recently used files, persisted in the config directory.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrowserLists {
+    /// Starred files in the order they were added.
+    pub favorites: Vec<PathBuf>,
+    /// Recently used files, newest first.
+    pub recent: Vec<PathBuf>,
 }

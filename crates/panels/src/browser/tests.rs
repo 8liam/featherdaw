@@ -32,6 +32,48 @@ fn browser_search_keeps_text_input_shortcuts(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn arrow_keys_walk_rows_and_open_folders(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
+        AppState::init_demo(cx);
+        cx.bind_keys(crate::key_bindings());
+    });
+    let (browser, cx) = cx.add_window_view(|window, cx| {
+        let browser = Browser::new(window, cx);
+        window.focus(&browser.focus_handle, cx);
+        browser
+    });
+    let first_folder = |browser: &Browser, cx: &App| {
+        let index = AppState::global(cx).library.read(cx).index();
+        browser.rows.iter().position(|row| {
+            row.entry()
+                .and_then(|row| index.entry(row.entry))
+                .is_some_and(|entry| entry.kind == EntryKind::Folder)
+        })
+    };
+    let folder = cx
+        .update(|_, cx| first_folder(browser.read(cx), cx))
+        .expect("the bundled packs add a folder");
+    for _ in 0..=folder {
+        cx.simulate_keystrokes("down");
+    }
+    let before = cx.update(|_, cx| browser.read(cx).rows.len());
+    cx.update(|_, cx| assert_eq!(browser.read(cx).cursor, Some(folder)));
+    cx.simulate_keystrokes("right");
+    let opened = cx.update(|_, cx| browser.read(cx).rows.len());
+    assert!(opened > before);
+    cx.simulate_keystrokes("enter");
+    cx.update(|_, cx| assert_eq!(browser.read(cx).rows.len(), before));
+    cx.simulate_keystrokes("up");
+    cx.update(|_, cx| {
+        let browser = browser.read(cx);
+        assert_eq!(browser.cursor_row(), folder.checked_sub(1).or(Some(folder)));
+    });
+}
+
+#[gpui::test]
 #[ignore = "requires OPENSTUDIO_BROWSER_TEST_ROOT and its own config directory"]
 fn browser_folder_import_restarts(cx: &mut TestAppContext) {
     let root = PathBuf::from(std::env::var_os("OPENSTUDIO_BROWSER_TEST_ROOT").unwrap());

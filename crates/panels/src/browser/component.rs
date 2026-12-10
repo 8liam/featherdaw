@@ -8,14 +8,14 @@ use gpui::{
     ScrollStrategy, SharedString, Styled as _, UniformListScrollHandle, Window, div, px,
     uniform_list,
 };
-use studio_library::{EntryKind, VisibleRow};
+use studio_library::{BrowserLists, EntryKind, load_lists};
 use studio_state::{AppState, ChangeScope, ProjectEvent, ScanProgress};
 use studio_ui::theme;
 
 use super::actions;
 use super::config::*;
+use super::rows::build_rows;
 use super::types::Browser;
-use crate::channel_rack::channel_row::assign_sample;
 
 impl Browser {
     /// Creates the view.
@@ -50,6 +50,7 @@ impl Browser {
                     InputEvent::Change => {
                         this.query.text = input.read(cx).value().to_string();
                         this.selected = None;
+                        this.cursor = None;
                         this.scroll.scroll_to_item(0, ScrollStrategy::Top);
                         this.refresh_rows(cx);
                     }
@@ -58,15 +59,28 @@ impl Browser {
                 },
             ),
         ];
+        let lists = load_lists().unwrap_or_else(|error| {
+            tracing::warn!(%error, "could not load the browser lists");
+            BrowserLists::default()
+        });
         let state = library.read(cx);
         Self {
             focus_handle: cx.focus_handle(),
             search,
             query: Default::default(),
-            rows: state.index().visible_rows(&Default::default(), None),
+            rows: build_rows(
+                state.index(),
+                &Default::default(),
+                &Default::default(),
+                &lists,
+            ),
+            lists,
+            cursor: None,
             expanded: Default::default(),
             selected: None,
             last_preview: None,
+            hovered: None,
+            peaks: Default::default(),
             revision: state.index_revision(),
             scroll: UniformListScrollHandle::new(),
             _subscriptions: subscriptions,
@@ -79,10 +93,9 @@ impl Browser {
             self.revision = library.index_revision();
             self.expanded.clear();
             self.selected = None;
+            self.cursor = None;
         }
-        self.rows = library
-            .index()
-            .visible_rows(&self.expanded, Some(&self.query));
+        self.rows = build_rows(library.index(), &self.expanded, &self.query, &self.lists);
         cx.notify();
     }
 
@@ -119,14 +132,12 @@ impl Browser {
 
     fn move_selection(&mut self, forward: bool, wrap: bool, cx: &mut Context<Self>) {
         let index = AppState::global(cx).library.read(cx).index();
-        let is_audio = |row: &&VisibleRow| {
-            index
-                .entry(row.entry)
+        let is_audio = |row: &&super::types::BrowserRow| {
+            row.entry()
+                .and_then(|row| index.entry(row.entry))
                 .is_some_and(|entry| matches!(entry.kind, EntryKind::Audio(_)))
         };
-        let position = self
-            .selected
-            .and_then(|id| self.rows.iter().position(|row| row.entry == id));
+        let position = self.cursor_row();
         let rows = self.rows.iter().enumerate();
         let next = if forward {
             rows.skip(position.map_or(0, |ix| ix + 1))
@@ -140,35 +151,18 @@ impl Browser {
                 .rev()
                 .find(|(_, row)| is_audio(row))
         };
-        if let Some((ix, row)) = next {
+        if let Some((ix, row)) = next.and_then(|(ix, row)| Some((ix, row.entry()?))) {
+            self.cursor = Some(ix);
             self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
             self.preview(row.entry, false, cx);
         }
     }
 
-    fn replace(&mut self, cx: &mut Context<Self>) {
-        let app = AppState::global(cx);
-        let Some(entry) = self
-            .selected
-            .filter(|id| self.rows.iter().any(|row| row.entry == *id))
-            .and_then(|id| app.library.read(cx).index().entry(id))
-            .filter(|entry| matches!(entry.kind, EntryKind::Audio(_)))
-        else {
-            return;
-        };
-        let Some(&channel) = app.workspace.read(cx).selected_channels.first() else {
-            Self::hint(NO_CHANNEL, cx);
-            return;
-        };
-        let path = entry.path.clone();
-        let name = SharedString::from(entry.name.clone());
-        assign_sample(Some(channel), path, name, cx);
-    }
-
     /// Adds an instrument with the preset, or applies it to the selected channel.
     pub(super) fn open_preset(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
-        if let Err(error) = crate::presets::open_in_project(path, cx) {
-            Self::hint(error, cx);
+        match crate::presets::open_in_project(path, cx) {
+            Ok(_) => self.remember(path, cx),
+            Err(error) => Self::hint(error, cx),
         }
     }
 
@@ -268,7 +262,21 @@ impl Render for Browser {
             .on_action(cx.listener(|this, _: &actions::NextSample, _, cx| {
                 this.move_selection(true, false, cx)
             }))
-            .on_action(cx.listener(|this, _: &actions::ReplaceSample, _, cx| this.replace(cx)))
+            .on_action(
+                cx.listener(|this, _: &actions::SelectPrevious, _, cx| this.move_cursor(false, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &actions::SelectNext, _, cx| this.move_cursor(true, cx)),
+            )
+            .on_action(cx.listener(|this, _: &actions::CollapseFolder, _, cx| {
+                this.set_folder_open(false, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &actions::ExpandFolder, _, cx| {
+                    this.set_folder_open(true, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &actions::Activate, _, cx| this.activate(cx)))
             .on_action(cx.listener(|this, _: &actions::CollapseAll, _, cx| {
                 this.expanded.clear();
                 this.refresh_rows(cx);

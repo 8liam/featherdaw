@@ -15,5 +15,15 @@ pub const MAX_LIBRARY_FOLDERS: usize = 64;
 /// Maximum matches displayed in the browser.
 pub const SEARCH_RESULT_LIMIT: usize = 2_000;
 
+/// Extension of a project file, without the dot.
+pub const PROJECT_EXTENSION: &str = "osp";
+/// Recently used files kept in the browser.
+pub const MAX_RECENT: usize = 20;
+/// Starred files kept in the browser.
+pub const MAX_FAVORITES: usize = 1_000;
+
+pub(crate) const PATH_SEPARATOR: char = '/';
 pub(crate) const CONFIG_FILE: &str = "library.json";
+pub(crate) const LISTS_FILE: &str = "browser-lists.json";
+pub(crate) const LISTS_VERSION: u32 = 1;
 pub(crate) const CONFIG_VERSION: u32 = 1;

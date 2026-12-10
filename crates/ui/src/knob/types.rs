@@ -7,6 +7,9 @@ use gpui::{App, ElementId, IntoElement, SharedString, Window};
 /// Called with a value in 0.0 to 1.0.
 pub type ValueHandler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
 
+/// Turns a value in 0.0 to 1.0 into readable text, such as `-3.2 dB`.
+pub type ValueText = Rc<dyn Fn(f32) -> SharedString>;
+
 /// Called when a context menu entry is chosen.
 pub type ActionHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -49,6 +52,7 @@ pub struct Knob {
     pub(crate) bipolar: bool,
     pub(crate) size: KnobSize,
     pub(crate) label: Option<SharedString>,
+    pub(crate) value_text: Option<ValueText>,
     pub(crate) on_change: Option<ValueHandler>,
     pub(crate) on_commit: Option<ValueHandler>,
     pub(crate) context: Vec<ContextAction>,
@@ -64,6 +68,7 @@ impl Knob {
             bipolar: false,
             size: KnobSize::default(),
             label: None,
+            value_text: None,
             on_change: None,
             on_commit: None,
             context: Vec::new(),
@@ -97,6 +102,12 @@ impl Knob {
     /// Name used in hints.
     pub fn label(mut self, label: SharedString) -> Self {
         self.label = Some(label);
+        self
+    }
+
+    /// Adds the value to the hover tooltip, as in `Volume: -3.2 dB`.
+    pub fn value_text(mut self, text: impl Fn(f32) -> SharedString + 'static) -> Self {
+        self.value_text = Some(Rc::new(text));
         self
     }
 

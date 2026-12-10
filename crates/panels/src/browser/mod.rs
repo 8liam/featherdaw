@@ -3,7 +3,9 @@
 pub mod actions;
 mod component;
 mod config;
+mod peaks;
 pub(crate) mod preview;
+mod rows;
 pub(crate) mod tree_row;
 mod types;
 

@@ -90,7 +90,7 @@ impl ChannelRack {
         }
     }
 
-    pub(super) fn solo_index(&mut self, index: usize, cx: &mut Context<Self>) {
+    pub(in crate::channel_rack) fn solo_index(&mut self, index: usize, cx: &mut Context<Self>) {
         let project = AppState::global(cx).project.read(cx).project();
         let Some(target) = project.channels.get(index).map(|channel| channel.id) else {
             return;

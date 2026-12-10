@@ -10,7 +10,7 @@ use gpui::component::{
 };
 use gpui::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div, px,
+    StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
 };
 use studio_core::{Edit, EffectField, EffectSlot, MAX_EFFECT_SLOTS, MixerTrackIndex, ProcessorKey};
 use studio_plugin::{ProcessorConfig, ProcessorId, ProcessorKind, Registry};
@@ -36,7 +36,7 @@ pub(super) fn effect_column(index: MixerTrackIndex, cx: &App) -> AnyElement {
             Some(slot) => {
                 let name = effect_name(&registry, &slot.processor.processor);
                 let title = format!("{}: {name}", track.name);
-                effect_row(slot, name, title, position, count)
+                effect_row(slot, name, title, position, count, colors)
             }
             None if position == count => add_row(index, position, &registry),
             None => empty_row(colors),
@@ -79,6 +79,7 @@ fn effect_row(
     title: String,
     position: usize,
     count: usize,
+    colors: ThemeColors,
 ) -> AnyElement {
     let id = slot.id;
     let enabled = slot.enabled;
@@ -93,23 +94,41 @@ fn effect_row(
         .child(
             Button::new("enabled")
                 .xsmall()
-                .label(ENABLED_LABEL)
-                .tooltip(BYPASS_LABEL)
+                .label(if enabled {
+                    ENABLED_LABEL
+                } else {
+                    BYPASSED_LABEL
+                })
+                .tooltip(if enabled { ENABLED_HINT } else { BYPASSED_HINT })
                 .toggled(enabled)
                 .on_click(move |_, _, cx| {
                     apply_edit(bypass.clone(), cx);
                 }),
         )
         .child(
-            Button::new("name")
-                .xsmall()
-                .ghost()
+            div()
+                .flex_none()
+                .w(px(SLOT_NUMBER_WIDTH))
+                .text_xs()
+                .text_color(colors.text_muted)
+                .child((position + 1).to_string()),
+        )
+        .child(
+            div()
                 .flex_1()
                 .min_w_0()
-                .label(name)
-                .on_click(move |_, window, cx| {
-                    ParamEditor::open(ProcessorKey::Effect(id), title.clone(), window, cx);
-                }),
+                .when(!enabled, |name| name.opacity(BYPASSED_OPACITY))
+                .child(
+                    Button::new("name")
+                        .xsmall()
+                        .ghost()
+                        .w_full()
+                        .label(name)
+                        .tooltip(title.clone())
+                        .on_click(move |_, window, cx| {
+                            ParamEditor::open(ProcessorKey::Effect(id), title.clone(), window, cx);
+                        }),
+                ),
         )
         .child(
             Knob::new("mix", slot.mix)
