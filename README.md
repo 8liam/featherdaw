@@ -76,7 +76,7 @@ Help > Open demo song loads Night drive, an 83 second song at 140 BPM that uses 
 
 ### Automate
 
-- Right-click a mixer fader or pan knob, a channel's volume or pan knob, a knob in an instrument's or effect's parameter editor, or the tempo display, and choose "Create automation clip". The channel volume knob also offers pitch. The clip covers four bars from the playhead (or the song start) on the first free playlist track.
+- Right-click a mixer fader or pan knob, a channel's volume or pan knob, a knob in an instrument's or effect's parameter editor, or the tempo display, and choose "Create automation clip". On sample channels, the volume knob also offers pitch. The clip covers four bars from the playhead (or the song start) on the first free playlist track.
 - The clip draws its envelope. Double-click it to edit: click to add a point, drag to move it (Alt turns off snapping), right-click to delete, and drag the small handle between two points to bend the curve. Each segment can be a single curve, hold, smooth or stairs.
 - Move, resize, slice and duplicate automation clips like pattern clips.
 - Where two clips overlap on the same target, the later one wins. Outside every clip the target keeps the last value it was given.
@@ -99,6 +99,7 @@ Help > Open demo song loads Night drive, an 83 second song at 140 BPM that uses 
 ### Save and export
 
 - Projects are `.osp` files. Save, save as, save a numbered new version, and reopen recent ones.
+- File > Open recent lists the last 10 projects. A project that is gone from disk shows greyed out, and Clear list empties the list.
 - openstudio asks before throwing away unsaved changes.
 - Projects point to your samples and do not copy them. If a sample has moved, openstudio looks for it next to the project and then in your browser folders.
 - Projects find Packs samples in the installed copy of openstudio, even after you move the app.
@@ -135,10 +136,11 @@ The builds are not signed, so your system will warn you the first time:
 
 ## Shortcuts
 
-Keys are written for macOS. On Windows and Linux, use Ctrl for Cmd and Alt for Opt, except where a row says otherwise. F1 opens the full list in the app. Mac laptops need fn for the F-keys unless System Settings treats them as standard function keys.
+Keys are written for macOS. On Windows and Linux, use Ctrl for Cmd and Alt for Opt, except where a row says otherwise. F1 or ? opens the full list in the app, grouped by area and read from the same bindings the app uses. Cmd+K opens the command palette: type part of any menu command or key action, then press Return to run it or Esc to close. Mac laptops need fn for the F-keys unless System Settings treats them as standard function keys.
 
 | Keys | Action |
 | --- | --- |
+| Cmd+K | Command palette |
 | Space | Play or stop |
 | Cmd+Space | Play or pause (on a Mac, Spotlight takes this unless you change its shortcut) |
 | L | Pattern or song mode |
