@@ -327,6 +327,34 @@ fn connections_over_the_cap_are_closed() {
 }
 
 #[test]
+fn placing_never_replaces_a_live_socket() {
+    use std::os::unix::fs::MetadataExt as _;
+    use std::os::unix::net::UnixListener;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("control.sock");
+    let _live = UnixListener::bind(&path).unwrap();
+    let inode = std::fs::metadata(&path).unwrap().ino();
+    let temp = dir.path().join(".1.tmp");
+    let _ours = UnixListener::bind(&temp).unwrap();
+    assert!(matches!(
+        super::server::place(&temp, &path),
+        Err(super::types::StartError::InUse(_))
+    ));
+    assert_eq!(std::fs::metadata(&path).unwrap().ino(), inode);
+
+    // A stale file is replaced.
+    let stale = dir.path().join("stale.sock");
+    drop(UnixListener::bind(&stale).unwrap());
+    super::server::place(&temp, &stale).unwrap();
+    assert_eq!(
+        std::fs::metadata(&stale).unwrap().ino(),
+        std::fs::metadata(&temp).unwrap().ino()
+    );
+    UnixStream::connect(&stale).unwrap();
+}
+
+#[test]
 fn second_server_does_not_take_over() {
     let (dir, _server, _queue) = start();
     let (jobs, _queue) = async_channel::bounded(1);

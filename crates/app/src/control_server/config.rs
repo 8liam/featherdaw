@@ -13,8 +13,8 @@ pub(crate) const DISABLED_VALUE: &str = "0";
 pub(crate) const MAX_LINE_BYTES: usize = studio_control::protocol_config::MAX_LINE_BYTES;
 /// Requests waiting for the main thread before clients block.
 pub(crate) const JOB_QUEUE: usize = 64;
-/// Suffix of the socket file while its permissions are set, before it is
-/// renamed into place.
+/// Suffix of the socket's temporary name while its permissions are set,
+/// before it is linked into place.
 pub(crate) const TEMP_SUFFIX: &str = "tmp";
 /// Connections served at once. Further ones are closed at accept.
 pub(crate) const MAX_CONNECTIONS: usize = 16;

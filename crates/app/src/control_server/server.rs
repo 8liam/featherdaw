@@ -1,8 +1,7 @@
 //! The Unix socket listener and connection threads.
 
-use std::ffi::OsString;
 use std::fs;
-use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
+use std::io::{self, BufRead as _, BufReader, ErrorKind, Read as _, Write as _};
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -54,22 +53,21 @@ impl ControlServer {
             fs::remove_file(&path).map_err(io)?;
         }
         // Bind under a temporary name and restrict it before it appears at the
-        // real path, so no other user can connect in between.
+        // real path, so no other user can connect in between. The name holds
+        // the process id, so two instances starting together never share it.
         let temp = temp_path(&path);
         if temp.exists() {
             fs::remove_file(&temp).map_err(io)?;
         }
         let listener = UnixListener::bind(&temp).map_err(io)?;
         let placed = fs::set_permissions(&temp, fs::Permissions::from_mode(SOCKET_MODE))
-            .and_then(|()| fs::rename(&temp, &path))
-            .and_then(|()| fs::metadata(&path));
-        let inode = match placed {
-            Ok(metadata) => metadata.ino(),
-            Err(source) => {
-                let _ = fs::remove_file(&temp);
-                return Err(io(source));
-            }
-        };
+            .map_err(io)
+            .and_then(|()| place(&temp, &path))
+            .and_then(|()| fs::metadata(&path).map_err(io));
+        // After a hard link the temporary name is a second name for the
+        // socket; on failure it is all that is left. Either way it goes.
+        let _ = fs::remove_file(&temp);
+        let inode = placed?.ino();
         let stop = Arc::new(AtomicBool::new(false));
         let accept_stop = Arc::clone(&stop);
         thread::Builder::new()
@@ -92,11 +90,35 @@ impl Drop for ControlServer {
     }
 }
 
+/// `.<pid>.tmp` next to `path`: unique per process, and no longer than
+/// the socket's own name, so it fits the socket address limit too.
 fn temp_path(path: &Path) -> PathBuf {
-    let mut name = OsString::from(path.as_os_str());
-    name.push(".");
-    name.push(TEMP_SUFFIX);
-    PathBuf::from(name)
+    path.with_file_name(format!(".{}.{TEMP_SUFFIX}", std::process::id()))
+}
+
+/// Gives the socket bound at `temp` the name `path`. A hard link fails when
+/// `path` exists, so a socket another instance placed meanwhile is never
+/// replaced; a stale file left by a crash is removed once.
+pub(super) fn place(temp: &Path, path: &Path) -> Result<(), StartError> {
+    let io = |source| StartError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    let in_use = |error: io::Error| match error.kind() {
+        ErrorKind::AlreadyExists => StartError::InUse(path.to_path_buf()),
+        _ => io(error),
+    };
+    match fs::hard_link(temp, path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+            if UnixStream::connect(path).is_ok() {
+                return Err(StartError::InUse(path.to_path_buf()));
+            }
+            fs::remove_file(path).map_err(io)?;
+            fs::hard_link(temp, path).map_err(in_use)
+        }
+        Err(error) => Err(io(error)),
+    }
 }
 
 /// One live connection. Dropping it frees the slot, also when the
