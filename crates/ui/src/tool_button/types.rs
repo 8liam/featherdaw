@@ -25,6 +25,12 @@ impl From<IconName> for ToolGlyph {
     }
 }
 
+impl From<gpui::component::IconName> for ToolGlyph {
+    fn from(icon: gpui::component::IconName) -> Self {
+        Self::Lucide(icon.into())
+    }
+}
+
 impl From<FlIcon> for ToolGlyph {
     fn from(icon: FlIcon) -> Self {
         Self::Fl(icon)

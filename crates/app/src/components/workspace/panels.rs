@@ -74,6 +74,8 @@ impl Workspace {
                 }
             }
             FloatingPanelEvent::CloseRequested => self.set_panel(kind, false, window, cx),
+            // Minimize and maximize live in the frame; persisting them is not wired yet.
+            FloatingPanelEvent::StateChanged(_) => self.raise(kind, cx),
             FloatingPanelEvent::Moved(_) | FloatingPanelEvent::Resized(_) => {
                 self.save_geometry(frame.read(cx).geometry(), cx);
             }
