@@ -296,3 +296,76 @@ Set builder:
 - Commands in one batch cannot refer to ids created earlier in the same batch, since the client does not know them yet. Clients run the creating command first, then batch the rest.
 - The project name can be set only when a project is created (`new_project`).
 - Audio clip lengths default to the whole file at the tempo when the clip is placed. Changing the tempo later does not resize the clip, as in the app.
+
+## 10. Using openstudio-mcp
+
+### Build and register
+
+```sh
+cargo build --release -p studio-mcp
+# binary: target/release/openstudio-mcp
+```
+
+Claude Code:
+
+```sh
+claude mcp add openstudio -- /path/to/openstudio/target/release/openstudio-mcp
+```
+
+Claude Desktop, in `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "openstudio": {
+      "command": "/path/to/openstudio/target/release/openstudio-mcp"
+    }
+  }
+}
+```
+
+The server speaks MCP over stdio through the official Rust SDK (`rmcp`). Logs go to stderr only; set `OPENSTUDIO_MCP_LOG=debug` for more. `OPENSTUDIO_CONFIG_DIR` and `OPENSTUDIO_CACHE_DIR` move the config dir (library folders, control socket) and the cache dir (analysis results), as they do for the app.
+
+Before the first session, add at least one sample folder in the openstudio browser. Sample paths outside the library folders are refused.
+
+### Mode
+
+The mode is picked on the first tool call (section 2). `connection_status` reports it. In headless mode the server starts with a new project from the default template; use `open_project` to edit a file and `save_project` to keep the work. Library tools (`library_folders`, `browse_library`, `search_samples`, `analyze_folder`, `sample_analysis`) always read the library locally, in both modes, since it is the same folder list on the same machine.
+
+### Tools
+
+| Group | Tools |
+| --- | --- |
+| Project | `connection_status`, `new_project`, `open_project`, `save_project`, `undo`, `redo`, `project_info`, `project_snapshot`, `get_pattern`, `get_mixer_track`, `get_automation` |
+| Library | `library_folders`, `browse_library`, `search_samples`, `analyze_folder`, `sample_analysis` |
+| Compose (pure, no edits) | `scale_info`, `genre_profile`, `chord_progression`, `voice_chords`, `drum_groove`, `bassline`, `arpeggio`, `motif`, `song_plan` |
+| Build | `set_tempo`, `set_time_signature`, `add_sampler_channel`, `add_instrument_channel`, `set_channel`, `delete_channel`, `create_pattern`, `set_pattern`, `delete_pattern`, `set_steps`, `write_notes`, `clear_notes`, `add_playlist_track`, `set_playlist_track`, `place_pattern_clips`, `place_audio_clip`, `move_clips`, `delete_clips` |
+| Bulk (one undo step each) | `write_drum_groove`, `arrange_sections`, `apply_batch` |
+| Mix | `set_mixer_track`, `set_mixer_send`, `list_processors`, `get_processor_params`, `add_effect`, `remove_effect`, `set_effect`, `set_processor_param`, `create_automation`, `set_automation_points`, `delete_automation` |
+| Render | `render_wav` (returns path, duration, peak, RMS and approximate loudness) |
+| Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern` |
+
+`search_samples` filters by name words and by analysis: class, one-shot or loop, tempo range and key. Analysis filters only see files that `analyze_folder` has analyzed; results are cached by path, size and modification time.
+
+The compose helpers return `notes` arrays in the shape `write_notes` takes, so a client passes them through unchanged.
+
+### Example session
+
+A client asked for "a dark 4-bar house groove" might call:
+
+1. `connection_status` returns `{"mode": "headless", ...}`.
+2. `analyze_folder {}`, then `search_samples {"class": "kick"}` and `search_samples {"class": "bass"}` to pick sample paths.
+3. `genre_profile {"genre": "house"}` for a tempo, then `set_tempo {"bpm": 124}`.
+4. `chord_progression {"key": {"root": "A", "scale": "minor"}, "vibe": "dark", "genre": "house"}` returns `chords` and block-chord `notes`.
+5. `bassline {"chords": <chords>, "rhythm": "offbeat"}` returns `notes`.
+6. `add_sampler_channel {"sample": "<kick path>"}` and the same for the bass sample return channel ids.
+7. `create_pattern {"name": "Groove", "length_steps": 64}` returns a pattern id.
+8. `write_drum_groove {"pattern": 5, "genre": "house", "steps": 64, "channels": [{"lane": "kick", "channel": 6}]}`.
+9. `write_notes {"pattern": 5, "channel": 7, "notes": <bassline notes>}`.
+10. `project_snapshot` for a playlist track id, then `arrange_sections {"sections": [{"start": 0, "length": 1536}], "parts": [{"element": "drums", "pattern": 5, "track": 1}]}`.
+11. `set_mixer_track {"track": 0, "setting": {"setting": "volume", "value": 0.9}}`.
+12. `render_wav {"path": "/Users/me/Music/groove.wav"}` returns the duration and levels; `save_project {"path": "/Users/me/Music/groove.osp"}`.
+
+### Extension point
+
+`crates/mcp/src/extension.rs` defines `ToolProvider` and `registered()`. The mix assistant and set builder (`crates/mixassist`) expose pure functions over `studio-control` types. An adapter in `crates/mcp` implements `ToolProvider` for them and is added to `registered()`. `studio-mcp` depends on `mixassist`, never the reverse, so there is no package cycle.
