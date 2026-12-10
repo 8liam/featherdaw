@@ -120,7 +120,9 @@ fn options_menu(rack: WeakEntity<ChannelRack>, color: gpui::Hsla) -> impl IntoEl
                 (MENU_SHIFT_RIGHT, RackCommand::Shift(1)),
             ]
             .into_iter()
-            .fold(menu.separator(), |menu, item| command_item(menu, &rack, item))
+            .fold(menu.separator(), |menu, item| {
+                command_item(menu, &rack, item)
+            })
         })
 }
 

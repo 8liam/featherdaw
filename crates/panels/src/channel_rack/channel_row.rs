@@ -334,13 +334,19 @@ fn select_led(
         .p(px(SELECT_INSET))
         .rounded(px(SELECT_CORNER))
         .border_1()
-        .border_color(if selected { colors.led_on } else { colors.border })
+        .border_color(if selected {
+            colors.led_on
+        } else {
+            colors.border
+        })
         .cursor_pointer()
         .tooltip(|window, cx| Tooltip::new(SELECT_HINT).build(window, cx))
-        .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-            window.focus(&this.focus_handle, cx);
-            this.select_channel(id, event.modifiers().secondary(cx), cx);
-        }))
+        .on_click(
+            cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                window.focus(&this.focus_handle, cx);
+                this.select_channel(id, event.modifiers().secondary(cx), cx);
+            }),
+        )
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, _, window, cx| {
