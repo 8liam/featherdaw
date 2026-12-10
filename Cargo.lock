@@ -7503,6 +7503,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-compose"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "studio-core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "studio-core"
 version = "0.1.0-alpha.3"
 dependencies = [
