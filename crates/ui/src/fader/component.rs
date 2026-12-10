@@ -15,6 +15,7 @@ impl RenderOnce for Fader {
         let state = ValueGesture::state(self.id.clone(), window, cx);
         let value = self.value.clamp(0.0, 1.0);
         let shown = state.read(cx).displayed(value);
+        let selected = self.selected;
         let control = ValueControl {
             state,
             value,
@@ -32,7 +33,7 @@ impl RenderOnce for Fader {
                     canvas(
                         |_, _, _| (),
                         move |bounds, (), window, _| {
-                            paint(bounds, shown, palette.colors, window);
+                            paint(bounds, shown, selected, palette.colors, window);
                             drag.watch_drag(window);
                         },
                     )

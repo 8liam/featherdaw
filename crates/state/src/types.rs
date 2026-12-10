@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use gpui::SharedString;
 use studio_core::{PanelKind, PatternId};
 
+use crate::menu;
+
 /// Emitted by `ProjectStore`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectEvent {
@@ -33,6 +35,8 @@ pub enum ChangeScope {
     Tempo,
     /// Sample pool.
     Samples,
+    /// Author, title, genre and notes. Nothing plays differently.
+    Info,
     /// Several areas, or one without its own scope.
     All,
 }
@@ -153,4 +157,55 @@ pub struct DraggedSample {
 pub struct DraggedPattern {
     /// Pattern to place.
     pub pattern: PatternId,
+}
+
+/// A tab of the settings window, in FL's order.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum SettingsTab {
+    /// MIDI inputs and note recording.
+    #[default]
+    Midi,
+    /// Audio devices, rate and buffer.
+    Audio,
+    /// App-wide preferences.
+    General,
+    /// Library folders and backups.
+    File,
+    /// Tempo, time signature and timebase.
+    Project,
+    /// Title, genre, author and notes.
+    Info,
+    /// Name and version.
+    About,
+}
+
+impl SettingsTab {
+    /// Every tab in strip order.
+    pub const ALL: [Self; 7] = [
+        Self::Midi,
+        Self::Audio,
+        Self::General,
+        Self::File,
+        Self::Project,
+        Self::Info,
+        Self::About,
+    ];
+
+    /// The tab's name in the strip.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Midi => menu::TAB_MIDI,
+            Self::Audio => menu::TAB_AUDIO,
+            Self::General => menu::TAB_GENERAL,
+            Self::File => menu::TAB_FILE,
+            Self::Project => menu::TAB_PROJECT,
+            Self::Info => menu::TAB_INFO,
+            Self::About => menu::TAB_ABOUT,
+        }
+    }
+
+    /// Position in the strip.
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|tab| *tab == self).unwrap_or(0)
+    }
 }

@@ -1,5 +1,9 @@
 //! Shared editor metrics and labels.
 
+use studio_core::Snap;
+
+use super::types::ToolbarPlacement;
+
 pub(super) const INITIAL_SCALE: f64 = 0.9;
 pub(super) const MIN_SCALE: f64 = 0.00001;
 pub(super) const MAX_SCALE: f64 = 20.0;
@@ -17,8 +21,52 @@ pub(super) const LABEL_SIZE: f32 = 11.0;
 pub(super) const MIN_TITLE_WIDTH: f32 = 16.0;
 pub(super) const ITEM_MIN_WIDTH: f32 = 2.0;
 pub(super) const ITEM_PADDING: f32 = 2.0;
-pub(super) const TOOLBAR_HEIGHT: f32 = 34.0;
-pub(super) const TOOL_GAP: f32 = 4.0;
+pub(super) const TOOLBAR_HEIGHT: f32 = 24.0;
+pub(super) const TOOL_GAP: f32 = 2.0;
+/// Where each editor shows its toolbar. The workspace mounts
+/// `header_controls()` in the panel title bar, so the in-editor row is off.
+pub const TOOLBAR_PLACEMENT: ToolbarPlacement = ToolbarPlacement::PanelHeader;
+/// Side of a glyph menu button, matching the 18 px flat tool buttons.
+pub(super) const GLYPH_BUTTON_SIZE: f32 = 18.0;
+/// Glyph inside a menu button, matching the flat tool button glyph.
+pub(super) const GLYPH_SIZE: f32 = 13.0;
+/// Space between tool groups in the header.
+pub(super) const GROUP_GAP: f32 = 6.0;
+pub(super) const HEADER_TEXT_SIZE: f32 = 12.0;
+pub(super) const MENU_BUTTON_ID: &str = "editor-menu";
+pub(super) const WRENCH_BUTTON_ID: &str = "editor-wrench";
+pub(super) const SNAP_BUTTON_ID: &str = "editor-snap";
+pub(super) const SCALE_BUTTON_ID: &str = "editor-scale";
+pub(super) const CHORD_BUTTON_ID: &str = "editor-chord";
+pub(super) const TITLE_BUTTON_ID: &str = "editor-title";
+pub(super) const PIANO_MENU_TIP: &str = "Piano roll menu";
+pub(super) const PLAYLIST_MENU_TIP: &str = "Playlist menu";
+pub(super) const WRENCH_TIP: &str = "Note tools";
+pub(super) const SNAP_TIP: &str = "Snap to grid";
+pub(super) const SCALE_TIP: &str = "Snap to scale";
+pub(super) const CHORD_TIP: &str = "Chord stamp";
+pub(super) const CHANNEL_TIP: &str = "Target channel";
+pub(super) const PIANO_TITLE: &str = "Piano roll";
+pub(super) const PLAYLIST_TITLE: &str = "Playlist - Arrangement";
+pub(super) const TITLE_SEPARATOR: &str = " - ";
+pub(super) const NOTES_SUBMENU: &str = "Notes";
+pub(super) const SCALE_SUBMENU: &str = "Scale";
+pub(super) const CHORD_SUBMENU: &str = "Chord";
+pub(super) const SNAP_SUBMENU: &str = "Snap";
+pub(super) const GHOSTS_ITEM: &str = "Ghost notes";
+pub(super) const VELOCITY_ITEM: &str = "Velocity lane";
+pub(super) const TIME_RULER_ITEM: &str = "Show time in ruler";
+pub(super) const SHOW_ALL_ITEM: &str = "Show all";
+/// Snap choices of the magnet menu, in FL order.
+pub(super) const SNAP_CHOICES: [(Snap, &str); 7] = [
+    (Snap::Line, "Line"),
+    (Snap::QuarterStep, "1/4 step"),
+    (Snap::HalfStep, "1/2 step"),
+    (Snap::Step, "Step"),
+    (Snap::Beat, "Beat"),
+    (Snap::Bar, "Bar"),
+    (Snap::None, "None"),
+];
 pub(super) const VELOCITY_DEFAULT: f32 = 0.78;
 pub(super) const VELOCITY_WHEEL: f32 = 0.035;
 pub(super) const MAX_KEY: u8 = 127;
@@ -26,6 +74,23 @@ pub(super) const PATTERN_PICKER_WIDTH: f32 = 104.0;
 pub(super) const PIANO_ROW_HEIGHT: f32 = 14.0;
 pub(super) const VELOCITY_LANE_HEIGHT: f32 = 76.0;
 pub(super) const TRACK_MUTE_WIDTH: f32 = 24.0;
+/// Height of the name strip at the top of a track header.
+pub(super) const TRACK_NAME_HEIGHT: f32 = 16.0;
+/// Side of the mute LED at the bottom right of a track header.
+pub(super) const TRACK_LED_SIZE: f32 = 6.0;
+/// Inset of the mute LED from the header's bottom right corner.
+pub(super) const TRACK_LED_INSET: f32 = 4.0;
+/// Opacity of the track color over the header.
+pub(super) const TRACK_TINT_ALPHA: f32 = 0.22;
+/// Width of the black keys as a share of the keyboard.
+pub(super) const BLACK_KEY_SHARE: f32 = 0.68;
+/// Opacity of the shade after the pattern end.
+pub(super) const PATTERN_END_ALPHA: f32 = 0.28;
+/// Width of the play position triangle on the ruler.
+pub(super) const PLAY_MARKER_WIDTH: f32 = 9.0;
+/// Height of the play position triangle on the ruler.
+pub(super) const PLAY_MARKER_HEIGHT: f32 = 7.0;
+
 pub(super) const PLAYHEAD_FOLLOW_INSET: f64 = 0.2;
 pub(super) const PLAYHEAD_FOLLOW_EDGE: f64 = 0.9;
 pub(super) const DRAW: &str = "Draw";
@@ -36,7 +101,6 @@ pub(super) const SLICE: &str = "Slice";
 pub(super) const MUTE: &str = "Mute";
 pub(super) const ZOOM: &str = "Zoom";
 pub(super) const VELOCITY: &str = "Velocity";
-pub(super) const PATTERNS: &str = "Patterns";
 pub(super) const ADD_NOTES: &str = "Draw notes";
 pub(super) const ADD_CLIPS: &str = "Draw clips";
 pub(super) const MOVE: &str = "Move selection";

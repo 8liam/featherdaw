@@ -1,0 +1,267 @@
+//! Entry points: plan, apply, apply a batch, apply and record.
+
+use std::borrow::Cow;
+
+use studio_core::{Edit, EditLabel, Project};
+use studio_project::History;
+
+use super::config::labels;
+use super::types::{Applied, AudioProbes, Built, Planned, UndoStep};
+use super::{automation, channels, mixer, notes, patterns, playlist, song};
+use crate::command::Command;
+use crate::config::BATCH_LABEL;
+use crate::error::ControlError;
+use crate::view::Response;
+
+/// Validates `command` against `project` and turns it into one labelled
+/// `Edit::Batch` without applying it. Only the id counter changes.
+///
+/// The app applies the edit through its own store so the change is recorded
+/// and announced like any other edit.
+pub fn plan(project: &mut Project, command: Command) -> Result<Planned, ControlError> {
+    plan_probed(project, command, &AudioProbes::new())
+}
+
+fn plan_probed(
+    project: &mut Project,
+    command: Command,
+    probes: &AudioProbes,
+) -> Result<Planned, ControlError> {
+    let label = label_of(&command);
+    let Built { edits, response } = build(project, command, probes)?;
+    Ok(Planned {
+        edit: Edit::Batch {
+            label: EditLabel(Cow::Borrowed(label)),
+            edits,
+        },
+        response,
+    })
+}
+
+/// Plans and applies one command. On error the project is unchanged.
+pub fn apply(project: &mut Project, command: Command) -> Result<Applied, ControlError> {
+    apply_probed(project, command, &AudioProbes::new())
+}
+
+/// `apply` with audio files read ahead by `probe_audio_clips`.
+pub fn apply_probed(
+    project: &mut Project,
+    command: Command,
+    probes: &AudioProbes,
+) -> Result<Applied, ControlError> {
+    let ids = project.id_counter();
+    let result = plan_probed(project, command, probes)
+        .and_then(|Planned { edit, response }| Ok((response, apply_edit(project, edit)?)));
+    match result {
+        Ok((response, undo)) => Ok(Applied { response, undo }),
+        Err(error) => {
+            project.restore_id_counter(ids);
+            Err(error)
+        }
+    }
+}
+
+/// Applies commands in order as one undo step. Later commands see the
+/// changes of earlier ones. If any fails, the earlier ones are rolled back
+/// and the project is unchanged.
+pub fn apply_batch(
+    project: &mut Project,
+    label: Option<String>,
+    commands: Vec<Command>,
+) -> Result<Applied, ControlError> {
+    apply_batch_probed(project, label, commands, &AudioProbes::new())
+}
+
+/// `apply_batch` with audio files read ahead by `probe_audio_clips`.
+pub fn apply_batch_probed(
+    project: &mut Project,
+    label: Option<String>,
+    commands: Vec<Command>,
+    probes: &AudioProbes,
+) -> Result<Applied, ControlError> {
+    let ids = project.id_counter();
+    let mut inverses = Vec::with_capacity(commands.len());
+    let mut responses = Vec::with_capacity(commands.len());
+    for command in commands {
+        match apply_probed(project, command, probes) {
+            Ok(applied) => {
+                inverses.extend(applied.undo.map(|undo| undo.inverse));
+                responses.push(applied.response);
+            }
+            Err(error) => {
+                roll_back(project, inverses);
+                project.restore_id_counter(ids);
+                return Err(error);
+            }
+        }
+    }
+    let label = EditLabel(label.map_or(Cow::Borrowed(BATCH_LABEL), Cow::Owned));
+    let undo = (!inverses.is_empty()).then(|| {
+        inverses.reverse();
+        UndoStep {
+            label: label.clone(),
+            inverse: Edit::Batch {
+                label,
+                edits: inverses,
+            },
+        }
+    });
+    Ok(Applied {
+        response: Response::Batch { responses },
+        undo,
+    })
+}
+
+/// Applies one command and records it in `history` as one undo step.
+pub fn apply_recorded(
+    project: &mut Project,
+    history: &mut History,
+    command: Command,
+) -> Result<Response, ControlError> {
+    let applied = apply(project, command)?;
+    if let Some(undo) = applied.undo {
+        history.record(undo.label, undo.inverse);
+    }
+    Ok(applied.response)
+}
+
+fn apply_edit(project: &mut Project, edit: Edit) -> Result<Option<UndoStep>, ControlError> {
+    if matches!(&edit, Edit::Batch { edits, .. } if edits.is_empty()) {
+        return Ok(None);
+    }
+    let label = edit.label();
+    let inverse = studio_core::apply(project, edit)?;
+    Ok(Some(UndoStep { label, inverse }))
+}
+
+fn roll_back(project: &mut Project, inverses: Vec<Edit>) {
+    for inverse in inverses.into_iter().rev() {
+        // The inverse of an edit that just succeeded applies to the same state.
+        if let Err(error) = studio_core::apply(project, inverse) {
+            tracing::error!(%error, "could not roll back part of a failed batch");
+        }
+    }
+}
+
+// One arm per command, so the compiler checks that every command is handled.
+fn build(
+    project: &mut Project,
+    command: Command,
+    probes: &AudioProbes,
+) -> Result<Built, ControlError> {
+    match command {
+        Command::SetTempo { bpm } => song::set_tempo(bpm),
+        Command::SetTimeSignature {
+            numerator,
+            denominator,
+        } => song::set_time_signature(numerator, denominator),
+        Command::AddSamplerChannel {
+            name,
+            sample,
+            mixer_track,
+            root_key,
+        } => channels::add_sampler(project, name, &sample, mixer_track, root_key),
+        Command::AddInstrumentChannel {
+            name,
+            processor,
+            mixer_track,
+        } => channels::add_instrument(project, name, processor, mixer_track),
+        Command::SetChannel { channel, setting } => channels::set(project, channel, setting),
+        Command::DeleteChannel { channel } => channels::delete(project, channel),
+        Command::CreatePattern {
+            name,
+            color,
+            length_steps,
+        } => patterns::create(project, name, color, length_steps),
+        Command::SetPattern { pattern, setting } => patterns::set(project, pattern, setting),
+        Command::DeletePattern { pattern } => patterns::delete(project, pattern),
+        Command::SetSteps {
+            pattern,
+            channel,
+            steps,
+            velocity,
+        } => notes::set_steps(project, pattern, channel, &steps, velocity),
+        Command::WriteNotes {
+            pattern,
+            channel,
+            notes,
+            mode,
+        } => notes::write(project, pattern, channel, &notes, mode),
+        Command::ClearNotes {
+            pattern,
+            channel,
+            selection,
+        } => notes::clear(project, pattern, channel, selection),
+        Command::AddPlaylistTrack { name } => playlist::add_track(project, name),
+        Command::SetPlaylistTrack { track, setting } => {
+            playlist::set_track(project, track, setting)
+        }
+        Command::PlacePatternClips { clips } => playlist::place_patterns(project, &clips),
+        Command::PlaceAudioClip {
+            track,
+            sample,
+            start,
+            length,
+            mixer_track,
+        } => playlist::place_audio(project, track, &sample, start, length, mixer_track, probes),
+        Command::MoveClips { moves } => playlist::move_clips(project, &moves),
+        Command::DeleteClips { clips } => playlist::delete_clips(project, clips),
+        Command::SetMixerTrack { track, setting } => mixer::set_track(project, track, setting),
+        Command::SetMixerSend { track, to, level } => mixer::set_send(project, track, to, level),
+        Command::AddEffect {
+            track,
+            processor,
+            index,
+        } => mixer::add_effect(project, track, processor, index),
+        Command::RemoveEffect { slot } => mixer::remove_effect(project, slot),
+        Command::SetEffect { slot, setting } => mixer::set_effect(project, slot, setting),
+        Command::SetProcessorParam {
+            owner,
+            param,
+            value,
+        } => mixer::set_param(project, owner, param, value),
+        Command::CreateAutomation {
+            name,
+            target,
+            points,
+            place,
+        } => automation::create(project, name, target, &points, place),
+        Command::SetAutomationPoints { automation, points } => {
+            automation::set_points(project, automation, &points)
+        }
+        Command::DeleteAutomation { automation } => automation::delete(project, automation),
+    }
+}
+
+fn label_of(command: &Command) -> &'static str {
+    match command {
+        Command::SetTempo { .. } => labels::SET_TEMPO,
+        Command::SetTimeSignature { .. } => labels::SET_TIME_SIGNATURE,
+        Command::AddSamplerChannel { .. } | Command::AddInstrumentChannel { .. } => {
+            labels::ADD_CHANNEL
+        }
+        Command::SetChannel { .. } => labels::SET_CHANNEL,
+        Command::DeleteChannel { .. } => labels::DELETE_CHANNEL,
+        Command::CreatePattern { .. } => labels::CREATE_PATTERN,
+        Command::SetPattern { .. } => labels::SET_PATTERN,
+        Command::DeletePattern { .. } => labels::DELETE_PATTERN,
+        Command::SetSteps { .. } => labels::SET_STEPS,
+        Command::WriteNotes { .. } => labels::WRITE_NOTES,
+        Command::ClearNotes { .. } => labels::CLEAR_NOTES,
+        Command::AddPlaylistTrack { .. } => labels::ADD_TRACK,
+        Command::SetPlaylistTrack { .. } => labels::SET_TRACK,
+        Command::PlacePatternClips { .. } => labels::PLACE_CLIPS,
+        Command::PlaceAudioClip { .. } => labels::PLACE_AUDIO_CLIP,
+        Command::MoveClips { .. } => labels::MOVE_CLIPS,
+        Command::DeleteClips { .. } => labels::DELETE_CLIPS,
+        Command::SetMixerTrack { .. } => labels::SET_MIXER_TRACK,
+        Command::SetMixerSend { .. } => labels::SET_MIXER_SEND,
+        Command::AddEffect { .. } => labels::ADD_EFFECT,
+        Command::RemoveEffect { .. } => labels::REMOVE_EFFECT,
+        Command::SetEffect { .. } => labels::SET_EFFECT,
+        Command::SetProcessorParam { .. } => labels::SET_PARAM,
+        Command::CreateAutomation { .. } => labels::CREATE_AUTOMATION,
+        Command::SetAutomationPoints { .. } => labels::SET_AUTOMATION,
+        Command::DeleteAutomation { .. } => labels::DELETE_AUTOMATION,
+    }
+}

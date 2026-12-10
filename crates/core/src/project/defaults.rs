@@ -58,6 +58,18 @@ impl Project {
         id
     }
 
+    /// The next id `allocate_id` hands out. Save it before planning a change
+    /// and pass it to `restore_id_counter` if the change is refused.
+    pub fn id_counter(&self) -> u64 {
+        self.next_id
+    }
+
+    /// Puts the id counter back to a value from `id_counter`, so a refused
+    /// change leaves no gap that a saved file would keep.
+    pub fn restore_id_counter(&mut self, saved: u64) {
+        self.next_id = saved;
+    }
+
     /// A new automation id.
     pub fn allocate_automation_id(&mut self) -> AutomationId {
         AutomationId(self.allocate_u32_id())

@@ -1,26 +1,29 @@
 //! Toolbar view.
 
 use gpui::{
-    Action, App, AppContext as _, Context, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement,
-    Styled as _, Window, div, px,
+    Action, AnyView, App, AppContext as _, Context, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, div, px,
 };
 use studio_state::actions::{
-    ToggleBrowser, ToggleChannelRack, ToggleMixer, TogglePianoRoll, TogglePlaylist,
+    ExportWav, Save, ToggleBrowser, ToggleChannelRack, ToggleCountIn, ToggleMetronome, ToggleMixer,
+    TogglePianoRoll, TogglePlaylist, ToggleTypingPiano, Undo,
 };
 use studio_state::{AppState, ChangeScope, EngineEvent, ProjectEvent};
 use studio_ui::{ToolButton, theme};
 
+use super::buttons::{action_button, unavailable};
 use super::config::*;
 use super::pattern_selector::pattern_selector;
 use super::snap_selector::snap_selector;
 use super::tempo::TempoDisplay;
 use super::time_signature::TimeSignatureDisplay;
 use super::transport::transport;
-use super::types::{Cpu, Position, Toolbar, ToolbarControls};
+use super::types::{Cpu, OutputMonitor, Position, Toolbar, ToolbarControls};
 use crate::HintBar;
 
 mod menu;
+mod menu_bar;
 
 impl Toolbar {
     /// Creates the view.
@@ -69,24 +72,115 @@ impl Toolbar {
             time_signature: cx.new(TimeSignatureDisplay::new),
             hint: cx.new(|cx| HintBar::new(window, cx)),
             position: cx.new(Position::new),
+            monitor: cx.new(OutputMonitor::new),
             cpu: cx.new(Cpu::new),
         }
     }
 
-    fn shortcut(
-        &self,
-        shortcut: (
-            studio_core::PanelKind,
-            &'static str,
-            gpui::component::IconName,
-        ),
-        action: impl Action + Clone + 'static,
-    ) -> ToolButton {
-        let (panel, label, icon) = shortcut;
+    fn window_button(&self, spec: WindowSpec, action: impl Action + Clone + 'static) -> ToolButton {
+        let (panel, icon, label) = spec;
         ToolButton::new(label, icon, self.controls.panels.is_visible(panel))
             .tooltip(label.into())
-            .on_click(move |_, window, cx| window.dispatch_action(Box::new(action.clone()), cx))
+            .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
     }
+
+    /// Menu words, recording panel, time, output, CPU, then undo, save and render.
+    fn top_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let controls = self.controls;
+        row()
+            .child(menu_bar::menu_bar(cx))
+            .child(
+                group()
+                    .child(action_button(
+                        METRONOME,
+                        controls.metronome,
+                        ToggleMetronome,
+                    ))
+                    .child(unavailable(WAIT_FOR_INPUT))
+                    .child(action_button(COUNT_IN, controls.count_in, ToggleCountIn))
+                    .child(unavailable(STEP_EDIT))
+                    .child(unavailable(BLEND))
+                    .child(action_button(
+                        TYPING_KEYBOARD,
+                        controls.typing_piano,
+                        ToggleTypingPiano,
+                    )),
+            )
+            .child(cached(self.position.clone().into(), TIME_PANEL_WIDTH))
+            .child(cached(self.monitor.clone().into(), MONITOR_WIDTH))
+            .child(cached(self.cpu.clone().into(), CPU_WIDTH))
+            .child(
+                group()
+                    .child(action_button(UNDO, false, Undo))
+                    .child(action_button(SAVE, false, Save))
+                    .child(action_button(RENDER, false, ExportWav)),
+            )
+    }
+
+    /// Hint panel, transport, tempo, snap, pattern and the window buttons.
+    fn bottom_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let controls = self.controls;
+        row()
+            .child(
+                div()
+                    .w(px(LEFT_PANEL_WIDTH))
+                    .flex_shrink_0()
+                    .rounded(px(RECESS_CORNER))
+                    .overflow_hidden()
+                    .child(self.hint.clone()),
+            )
+            .child(transport(
+                controls.mode,
+                self.playing,
+                controls.record_armed,
+                cx,
+            ))
+            .child(
+                group()
+                    .child(self.tempo.clone())
+                    .child(self.time_signature.clone()),
+            )
+            .child(snap_selector(controls.snap))
+            .child(pattern_selector(controls.pattern, cx))
+            .child(
+                group()
+                    .child(self.window_button(PLAYLIST, TogglePlaylist))
+                    .child(self.window_button(CHANNEL_RACK, ToggleChannelRack))
+                    .child(self.window_button(PIANO_ROLL, TogglePianoRoll))
+                    .child(self.window_button(BROWSER, ToggleBrowser))
+                    .child(self.window_button(MIXER, ToggleMixer))
+                    .child(unavailable(PLUGIN_PICKER)),
+            )
+    }
+}
+
+/// One toolbar row.
+fn row() -> gpui::Div {
+    div()
+        .h(px(ROW_HEIGHT))
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(PANEL_GAP))
+}
+
+/// Buttons packed together inside a row.
+fn group() -> gpui::Div {
+    div()
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(BUTTON_GAP))
+}
+
+/// A live readout that re-renders without the rest of the toolbar.
+fn cached(view: AnyView, width: f32) -> impl IntoElement {
+    view.cached(
+        StyleRefinement::default()
+            .w(px(width))
+            .h(px(ROW_HEIGHT))
+            .flex_shrink_0(),
+    )
 }
 
 impl Focusable for Toolbar {
@@ -97,66 +191,24 @@ impl Focusable for Toolbar {
 
 impl Render for Toolbar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = theme(cx);
+        let palette = theme(cx);
+        let colors = palette.colors;
         div()
             .id("studio-toolbar")
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
             .w_full()
-            .h(theme.sizes.toolbar_height)
+            .h(palette.sizes.toolbar_height)
             .flex_shrink_0()
             .flex()
-            .gap_2()
-            .px_2()
-            .items_center()
+            .flex_col()
+            .gap(px(ROW_GAP))
+            .px(px(PANEL_GAP))
+            .py(px(TOOLBAR_PADDING))
             .overflow_x_scroll()
-            .bg(theme.colors.panel_header)
-            .text_color(theme.colors.text)
-            .child(menu::main_menu())
-            .child(
-                div()
-                    .max_w(px(HINT_WIDTH))
-                    .min_w_0()
-                    .flex_1()
-                    .child(self.hint.clone()),
-            )
-            .child(transport(
-                self.controls.mode,
-                self.playing,
-                self.controls.record_armed,
-            ))
-            .child(self.tempo.clone())
-            .child(self.time_signature.clone())
-            .child(
-                self.position.clone().cached(
-                    StyleRefinement::default()
-                        .w(px(POSITION_WIDTH))
-                        .h(px(POSITION_HEIGHT))
-                        .flex_shrink_0(),
-                ),
-            )
-            .child(pattern_selector(self.controls.pattern, cx))
-            .child(snap_selector(self.controls.snap))
-            .child(super::transport::metronome(self.controls.metronome))
-            .child(super::transport::count_in(self.controls.count_in))
-            .child(
-                self.cpu.clone().cached(
-                    StyleRefinement::default()
-                        .w(px(CPU_WIDTH))
-                        .h(px(CPU_HEIGHT))
-                        .flex_shrink_0(),
-                ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_shrink_0()
-                    .gap_1()
-                    .child(self.shortcut(PLAYLIST_SHORTCUT, TogglePlaylist))
-                    .child(self.shortcut(PIANO_ROLL_SHORTCUT, TogglePianoRoll))
-                    .child(self.shortcut(CHANNEL_RACK_SHORTCUT, ToggleChannelRack))
-                    .child(self.shortcut(MIXER_SHORTCUT, ToggleMixer))
-                    .child(self.shortcut(BROWSER_SHORTCUT, ToggleBrowser)),
-            )
+            .bg(colors.panel_header)
+            .text_color(colors.text)
+            .child(self.top_row(cx))
+            .child(self.bottom_row(cx))
     }
 }

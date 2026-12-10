@@ -1,4 +1,5 @@
-//! Step pad face dimensions.
+//! Step pad face dimensions and grouping.
 
-pub(super) const CORNER: f32 = 3.0;
-pub(super) const ALT_HIGHLIGHT: f32 = 0.75;
+pub(super) const CORNER: f32 = 2.0;
+/// Pads alternate grey-blue and red-brown in groups of this many, as in FL.
+pub(super) const STEP_GROUP: u32 = 4;

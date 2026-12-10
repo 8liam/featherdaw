@@ -51,6 +51,31 @@ pub struct ProjectMeta {
     pub author: String,
     /// Creation time in seconds since the Unix epoch.
     pub created_unix_secs: u64,
+    /// Title, genre and notes from the project info settings. Older files
+    /// have none.
+    #[serde(default, skip_serializing_if = "ProjectInfo::is_empty")]
+    pub info: ProjectInfo,
+}
+
+/// Song details the user types in the project info settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectInfo {
+    /// Song title.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    /// Genre.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub genre: String,
+    /// Free text notes.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+}
+
+impl ProjectInfo {
+    /// Whether every field is empty.
+    pub fn is_empty(&self) -> bool {
+        self.title.is_empty() && self.genre.is_empty() && self.text.is_empty()
+    }
 }
 
 /// A sound source in the channel rack.

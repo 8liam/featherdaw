@@ -1,0 +1,487 @@
+#![allow(clippy::panic, reason = "test")]
+
+use studio_core::time::ticks_per_step;
+use studio_core::{ChannelKind, ClipSource, EditError, MixerTrackIndex, Project, TEMPO_MAX, Tick};
+use studio_project::History;
+
+use super::*;
+use crate::command::*;
+use crate::error::{ControlError, Invalid};
+use crate::model::{AutomationTargetSpec, ProcessorOwner};
+use crate::query::{Query, query};
+use crate::test_support::*;
+use crate::view::Response;
+
+fn snapshot(project: &Project) -> Response {
+    query(project, Query::Snapshot).unwrap()
+}
+
+#[test]
+fn sampler_channel_reuses_pool_sample() {
+    let dir = tempfile::tempdir().unwrap();
+    let kick = write_wav(dir.path(), "kick.wav", 4_800);
+    let mut project = Project::new_default();
+    let first = add_sampler(&mut project, &kick);
+    let second = add_sampler(&mut project, &kick);
+    assert_ne!(first, second);
+    assert_eq!(project.samples.len(), 1);
+    let channel = project.channel(first).unwrap();
+    assert_eq!(channel.name, "kick");
+    assert!(matches!(
+        channel.kind,
+        ChannelKind::Sampler {
+            sample: Some(_),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn rejects_missing_or_relative_sample_paths() {
+    let mut project = Project::new_default();
+    let before = project.clone();
+    for path in ["relative.wav", "/no/such/file.wav"] {
+        let result = apply(
+            &mut project,
+            Command::AddSamplerChannel {
+                name: None,
+                sample: path.into(),
+                mixer_track: None,
+                root_key: None,
+            },
+        );
+        assert!(matches!(
+            result,
+            Err(ControlError::Invalid(Invalid::SamplePath(_)))
+        ));
+    }
+    assert_eq!(project.channels, before.channels);
+}
+
+#[test]
+fn out_of_range_values_leave_the_project_unchanged() {
+    let mut project = Project::new_default();
+    let before = snapshot(&project);
+    let channel = project.channels[0].id;
+    let bad = [
+        Command::SetTempo {
+            bpm: TEMPO_MAX + 1.0,
+        },
+        Command::SetTempo { bpm: f64::NAN },
+        Command::SetTimeSignature {
+            numerator: 4,
+            denominator: 3,
+        },
+        Command::SetChannel {
+            channel,
+            setting: ChannelSetting::Volume(2.0),
+        },
+        Command::SetChannel {
+            channel,
+            setting: ChannelSetting::Pan(f32::INFINITY),
+        },
+        Command::SetMixerTrack {
+            track: MixerTrackIndex(1),
+            setting: MixerSetting::Volume(-0.5),
+        },
+        Command::SetMixerTrack {
+            track: MixerTrackIndex(200),
+            setting: MixerSetting::Muted(true),
+        },
+    ];
+    for command in bad {
+        assert!(apply(&mut project, command.clone()).is_err(), "{command:?}");
+    }
+    assert_eq!(snapshot(&project), before);
+}
+
+#[test]
+fn steps_toggle_root_key_notes() {
+    let mut project = Project::new_default();
+    let pattern = project.patterns[0].id;
+    let channel = project.channels[0].id;
+    let steps = [true, false, false, false, true, false, false, false];
+    let response = run(
+        &mut project,
+        Command::SetSteps {
+            pattern,
+            channel,
+            steps: steps.to_vec(),
+            velocity: None,
+        },
+    );
+    let Response::StepsSet { added, removed } = response else {
+        panic!("unexpected {response:?}");
+    };
+    assert_eq!((added.len(), removed), (2, 0));
+    let again = run(
+        &mut project,
+        Command::SetSteps {
+            pattern,
+            channel,
+            steps: vec![true, false, false, false, false],
+            velocity: Some(1.0),
+        },
+    );
+    assert_eq!(
+        again,
+        Response::StepsSet {
+            added: Vec::new(),
+            removed: 1
+        }
+    );
+    let lane = project.pattern(pattern).unwrap().lane(channel).unwrap();
+    assert_eq!(lane.notes.len(), 1);
+    assert_eq!(lane.notes[0].length, ticks_per_step());
+}
+
+#[test]
+fn write_notes_replace_lane_and_clear_range() {
+    let mut project = Project::new_default();
+    let pattern = project.patterns[0].id;
+    let channel = project.channels[1].id;
+    let note = |start, key| NoteSpec {
+        start: Tick(start),
+        length: Tick(48),
+        key,
+        velocity: None,
+        pan: None,
+    };
+    let write = |notes: Vec<NoteSpec>, mode| Command::WriteNotes {
+        pattern,
+        channel,
+        notes,
+        mode,
+    };
+    run(
+        &mut project,
+        write(vec![note(0, 60), note(96, 64)], WriteMode::Add),
+    );
+    let replaced = run(
+        &mut project,
+        write(
+            vec![note(0, 67), note(192, 69), note(384, 71)],
+            WriteMode::ReplaceLane,
+        ),
+    );
+    assert!(
+        matches!(replaced, Response::NotesWritten { removed: 2, ref notes } if notes.len() == 3)
+    );
+    let cleared = run(
+        &mut project,
+        Command::ClearNotes {
+            pattern,
+            channel,
+            selection: NoteSelection::Range {
+                start: Tick(100),
+                end: Tick(400),
+            },
+        },
+    );
+    assert_eq!(cleared, Response::NotesCleared { removed: 2 });
+    let lane = project.pattern(pattern).unwrap().lane(channel).unwrap();
+    assert_eq!(lane.notes.iter().map(|n| n.key).collect::<Vec<_>>(), [67]);
+}
+
+#[test]
+fn recorded_command_undoes_as_one_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let kick = write_wav(dir.path(), "kick.wav", 4_800);
+    let mut project = Project::new_default();
+    let mut history = History::default();
+    let before = snapshot(&project);
+    let command = Command::AddSamplerChannel {
+        name: Some("Kick 2".into()),
+        sample: kick,
+        mixer_track: Some(MixerTrackIndex(3)),
+        root_key: None,
+    };
+    apply_recorded(&mut project, &mut history, command).unwrap();
+    assert_eq!(history.undo_len(), 1);
+    assert_eq!(project.samples.len(), 1);
+    history.undo(&mut project).unwrap();
+    assert_eq!(snapshot(&project), before);
+    assert!(project.samples.is_empty());
+}
+
+#[test]
+fn plan_only_allocates_ids() {
+    let mut project = Project::new_default();
+    let before = snapshot(&project);
+    let planned = plan(
+        &mut project,
+        Command::CreatePattern {
+            name: Some("Verse".into()),
+            color: None,
+            length_steps: Some(32),
+        },
+    )
+    .unwrap();
+    assert_eq!(snapshot(&project), before);
+    studio_core::apply(&mut project, planned.edit).unwrap();
+    assert_eq!(project.patterns.last().unwrap().name, "Verse");
+}
+
+#[test]
+fn failed_batch_rolls_back_earlier_commands() {
+    let mut project = Project::new_default();
+    let before = snapshot(&project);
+    let result = apply_batch(
+        &mut project,
+        None,
+        vec![
+            Command::SetTempo { bpm: 140.0 },
+            Command::DeletePattern {
+                pattern: studio_core::PatternId(9_999),
+            },
+        ],
+    );
+    assert!(matches!(
+        result,
+        Err(ControlError::Edit(EditError::PatternNotFound(_)))
+    ));
+    assert_eq!(snapshot(&project), before);
+}
+
+#[test]
+fn batch_undoes_as_one_step() {
+    let mut project = Project::new_default();
+    let mut history = History::default();
+    let before = snapshot(&project);
+    let applied = apply_batch(
+        &mut project,
+        Some("Arrange".into()),
+        vec![
+            Command::SetTempo { bpm: 128.0 },
+            Command::AddPlaylistTrack { name: None },
+        ],
+    )
+    .unwrap();
+    let undo = applied.undo.unwrap();
+    assert_eq!(undo.label.0, "Arrange");
+    history.record(undo.label, undo.inverse);
+    history.undo(&mut project).unwrap();
+    assert_eq!(snapshot(&project), before);
+}
+
+#[test]
+fn pattern_clips_default_to_pattern_length() {
+    let mut project = Project::new_default();
+    let pattern = create_pattern(&mut project);
+    run(
+        &mut project,
+        Command::SetPattern {
+            pattern,
+            setting: PatternSetting::LengthSteps(Some(32)),
+        },
+    );
+    let track = first_track(&project);
+    let placed = run(
+        &mut project,
+        Command::PlacePatternClips {
+            clips: vec![PatternClipSpec {
+                track,
+                pattern,
+                start: Tick(0),
+                length: None,
+            }],
+        },
+    );
+    let Response::ClipsPlaced { clips } = placed else {
+        panic!("unexpected {placed:?}");
+    };
+    let clip = project.clip(clips[0]).unwrap();
+    assert_eq!(clip.length, Tick(32 * ticks_per_step().0));
+    assert!(matches!(clip.source, ClipSource::Pattern { .. }));
+    let second = project.playlist.tracks[1].id;
+    run(
+        &mut project,
+        Command::MoveClips {
+            moves: vec![ClipMove {
+                clip: clips[0],
+                start: Tick(384),
+                track: Some(second),
+            }],
+        },
+    );
+    let moved = project.clip(clips[0]).unwrap();
+    assert_eq!((moved.start, moved.track), (Tick(384), second));
+}
+
+#[test]
+fn sends_effects_and_params() {
+    let mut project = Project::new_default();
+    let one = MixerTrackIndex(1);
+    let two = MixerTrackIndex(2);
+    run(
+        &mut project,
+        Command::SetMixerSend {
+            track: one,
+            to: two,
+            level: 0.5,
+        },
+    );
+    assert_eq!(project.mixer.tracks[1].sends.len(), 1);
+    let looped = apply(
+        &mut project,
+        Command::SetMixerSend {
+            track: two,
+            to: one,
+            level: 0.5,
+        },
+    );
+    assert!(matches!(
+        looped,
+        Err(ControlError::Edit(EditError::MixerCycle(_)))
+    ));
+    run(
+        &mut project,
+        Command::SetMixerSend {
+            track: one,
+            to: two,
+            level: 0.0,
+        },
+    );
+    assert!(project.mixer.tracks[1].sends.is_empty());
+
+    let added = run(
+        &mut project,
+        Command::AddEffect {
+            track: one,
+            processor: studio_plugin::builtin::REVERB_ID.into(),
+            index: None,
+        },
+    );
+    let Response::EffectAdded { slot } = added else {
+        panic!("unexpected {added:?}");
+    };
+    run(
+        &mut project,
+        Command::SetEffect {
+            slot,
+            setting: EffectSetting::Mix(0.25),
+        },
+    );
+    run(
+        &mut project,
+        Command::SetProcessorParam {
+            owner: ProcessorOwner::Effect { slot },
+            param: 0,
+            value: Some(0.5),
+        },
+    );
+    let effect = project.effect(slot).unwrap();
+    assert_eq!(effect.mix, 0.25);
+    assert_eq!(effect.processor.state.params.len(), 1);
+}
+
+#[test]
+fn automation_with_clip() {
+    let mut project = Project::new_default();
+    let channel = project.channels[0].id;
+    let track = first_track(&project);
+    let point = |time, value| PointSpec {
+        time: Tick(time),
+        value,
+        curve: None,
+        tension: None,
+    };
+    let too_few = apply(
+        &mut project,
+        Command::CreateAutomation {
+            name: None,
+            target: AutomationTargetSpec::ChannelVolume { channel },
+            points: vec![point(0, 0.5)],
+            place: None,
+        },
+    );
+    assert!(matches!(
+        too_few,
+        Err(ControlError::Invalid(Invalid::TooFewPoints))
+    ));
+    let created = run(
+        &mut project,
+        Command::CreateAutomation {
+            name: Some("Fade".into()),
+            target: AutomationTargetSpec::ChannelVolume { channel },
+            points: vec![point(768, 0.0), point(0, 1.0)],
+            place: Some(ClipPlacement {
+                track,
+                start: Tick(0),
+            }),
+        },
+    );
+    let Response::AutomationCreated {
+        automation,
+        clip: Some(clip),
+    } = created
+    else {
+        panic!("unexpected {created:?}");
+    };
+    assert_eq!(project.clip(clip).unwrap().length, Tick(768));
+    assert_eq!(
+        project.automation(automation).unwrap().points[0].time,
+        Tick(0)
+    );
+}
+
+#[test]
+fn refused_batch_restores_the_id_counter() {
+    let mut project = Project::new_default();
+    let ids = project.id_counter();
+    let result = apply_batch(
+        &mut project,
+        None,
+        vec![
+            Command::CreatePattern {
+                name: Some("Verse".into()),
+                color: None,
+                length_steps: None,
+            },
+            Command::DeletePattern {
+                pattern: studio_core::PatternId(9_999),
+            },
+        ],
+    );
+    assert!(result.is_err());
+    assert_eq!(project.id_counter(), ids);
+}
+
+#[test]
+fn audio_clips_use_probes_read_ahead() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_wav(dir.path(), "loop.wav", RATE);
+    let place = || Command::PlaceAudioClip {
+        track: first_track(&Project::new_default()),
+        sample: path.clone(),
+        start: Tick(0),
+        length: None,
+        mixer_track: None,
+    };
+    let length = |response: Response| match response {
+        Response::AudioClipPlaced { length, .. } => length,
+        other => panic!("{other:?}"),
+    };
+
+    let mut probes = probe_audio_clips(&[place()]);
+    let real = probes.get(&path).unwrap().clone();
+    let mut project = Project::new_default();
+    let read_ahead = length(
+        apply_probed(&mut project, place(), &probes)
+            .unwrap()
+            .response,
+    );
+    let mut project = Project::new_default();
+    let inline = length(apply(&mut project, place()).unwrap().response);
+    assert_eq!(read_ahead, inline);
+
+    // A doctored probe proves the main thread does not read the file again.
+    probes.get_mut(&path).unwrap().duration_secs = real.duration_secs * 2.0;
+    let mut project = Project::new_default();
+    let doctored = length(
+        apply_probed(&mut project, place(), &probes)
+            .unwrap()
+            .response,
+    );
+    assert!(doctored.0 > inline.0 * 3 / 2, "{doctored:?} vs {inline:?}");
+}

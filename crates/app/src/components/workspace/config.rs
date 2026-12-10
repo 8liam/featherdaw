@@ -28,8 +28,6 @@ pub(super) const CYCLE: [PanelKind; 4] = [
 ];
 
 pub(super) const CHANNEL_RACK_TITLE: &str = "Channel rack";
-pub(super) const PIANO_ROLL_TITLE: &str = "Piano roll";
-pub(super) const MIXER_TITLE: &str = "Mixer";
 
 /// Project file extension.
 pub(super) const PROJECT_EXTENSION: &str = "osp";

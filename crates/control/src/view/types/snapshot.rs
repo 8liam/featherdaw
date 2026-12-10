@@ -1,0 +1,258 @@
+//! Project overview and compact snapshot.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use studio_core::{
+    AutomationId, ChannelId, ClipId, EffectSlotId, MixerTrackIndex, PatternId, PlaylistTrackId,
+    Tick,
+};
+
+use crate::model::AutomationTargetSpec;
+
+/// Song settings and item counts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectInfo {
+    /// Project name.
+    pub name: String,
+    /// Beats per minute.
+    pub tempo_bpm: f64,
+    /// Beats per bar.
+    pub numerator: u8,
+    /// Beat unit.
+    pub denominator: u8,
+    /// Ticks per quarter note.
+    pub ppq: u32,
+    /// Ticks per step (a sixteenth note).
+    #[schemars(with = "u64")]
+    pub ticks_per_step: Tick,
+    /// Ticks per bar at the current time signature.
+    #[schemars(with = "u64")]
+    pub ticks_per_bar: Tick,
+    /// End of the last clip in ticks.
+    #[schemars(with = "u64")]
+    pub song_length: Tick,
+    /// Number of channels.
+    pub channels: usize,
+    /// Number of patterns.
+    pub patterns: usize,
+    /// Number of playlist clips.
+    pub clips: usize,
+    /// Number of automation envelopes.
+    pub automation: usize,
+}
+
+/// A compact project summary meant for a language model to read.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Snapshot {
+    /// Song settings.
+    pub info: ProjectInfo,
+    /// Channels in rack order.
+    pub channels: Vec<ChannelSummary>,
+    /// Patterns in selector order.
+    pub patterns: Vec<PatternSummary>,
+    /// Playlist tracks, top to bottom.
+    pub tracks: Vec<TrackSummary>,
+    /// Playlist clips by start.
+    pub clips: Vec<ClipSummary>,
+    /// Master plus every insert that is used or changed from its defaults.
+    pub mixer: Vec<MixerSummary>,
+    /// Automation envelopes. Values are knob positions from 0 to 1.
+    pub automation: Vec<AutomationSummary>,
+}
+
+/// One channel.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ChannelSummary {
+    /// Channel id.
+    #[schemars(with = "u32")]
+    pub id: ChannelId,
+    /// Display name.
+    pub name: String,
+    /// What it plays.
+    pub source: ChannelSource,
+    /// Linear gain.
+    pub volume: f32,
+    /// -1 to 1.
+    pub pan: f32,
+    /// Silenced or not.
+    pub muted: bool,
+    /// Mixer track it feeds.
+    #[schemars(with = "u16")]
+    pub mixer_track: MixerTrackIndex,
+}
+
+/// What a channel plays.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ChannelSource {
+    /// One-shot sampler.
+    Sampler {
+        /// File name of the sample, if one is loaded.
+        sample: Option<String>,
+        /// Key that plays it unpitched.
+        root_key: u8,
+    },
+    /// Source of audio clips.
+    AudioClip {
+        /// File name of the sample.
+        sample: Option<String>,
+    },
+    /// Instrument processor.
+    Instrument {
+        /// Processor id.
+        processor: String,
+    },
+}
+
+/// One pattern.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PatternSummary {
+    /// Pattern id.
+    #[schemars(with = "u32")]
+    pub id: PatternId,
+    /// Display name.
+    pub name: String,
+    /// Length in ticks.
+    #[schemars(with = "u64")]
+    pub length: Tick,
+    /// One lane per channel with notes.
+    pub lanes: Vec<LaneSummary>,
+}
+
+/// The notes of one channel in a pattern.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LaneSummary {
+    /// Channel id.
+    #[schemars(with = "u32")]
+    pub channel: ChannelId,
+    /// Number of notes.
+    pub notes: usize,
+    /// Step grid as "x" (on) and "." (off) when every note is a plain step.
+    pub steps: Option<String>,
+    /// Lowest and highest key.
+    pub key_range: Option<(u8, u8)>,
+}
+
+/// One playlist track.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TrackSummary {
+    /// Playlist track id.
+    #[schemars(with = "u32")]
+    pub id: PlaylistTrackId,
+    /// Display name.
+    pub name: String,
+    /// Silenced or not.
+    pub muted: bool,
+    /// Number of clips on it.
+    pub clips: usize,
+}
+
+/// One playlist clip.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ClipSummary {
+    /// Clip id.
+    #[schemars(with = "u64")]
+    pub id: ClipId,
+    /// Playlist track id.
+    #[schemars(with = "u32")]
+    pub track: PlaylistTrackId,
+    /// Start in ticks.
+    #[schemars(with = "u64")]
+    pub start: Tick,
+    /// Length in ticks.
+    #[schemars(with = "u64")]
+    pub length: Tick,
+    /// Silenced or not.
+    pub muted: bool,
+    /// What it plays.
+    pub source: ClipSourceView,
+}
+
+/// What a clip plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ClipSourceView {
+    /// A pattern.
+    Pattern {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Ticks skipped at the pattern start.
+        #[schemars(with = "u64")]
+        offset: Tick,
+    },
+    /// An audio clip channel's sample.
+    Audio {
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Frames skipped at the sample start.
+        offset_frames: u64,
+    },
+    /// An automation envelope.
+    Automation {
+        /// Automation id.
+        #[schemars(with = "u32")]
+        automation: AutomationId,
+        /// Ticks skipped at the envelope start.
+        #[schemars(with = "u64")]
+        offset: Tick,
+    },
+}
+
+/// One mixer track.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MixerSummary {
+    /// Mixer track index, 0 is master.
+    #[schemars(with = "u16")]
+    pub index: MixerTrackIndex,
+    /// Display name.
+    pub name: String,
+    /// Linear gain.
+    pub volume: f32,
+    /// -1 to 1.
+    pub pan: f32,
+    /// Silenced or not.
+    pub muted: bool,
+    /// Soloed or not.
+    pub solo: bool,
+    /// Track it outputs to.
+    #[schemars(with = "u16")]
+    pub route_to: MixerTrackIndex,
+    /// Effects in chain order.
+    pub effects: Vec<EffectSummary>,
+    /// Post-fader sends as (destination, level).
+    #[schemars(with = "Vec<(u16, f32)>")]
+    pub sends: Vec<(MixerTrackIndex, f32)>,
+}
+
+/// One effect slot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct EffectSummary {
+    /// Effect slot id.
+    #[schemars(with = "u64")]
+    pub slot: EffectSlotId,
+    /// Processor id.
+    pub processor: String,
+    /// Whether it runs.
+    pub enabled: bool,
+    /// Wet share.
+    pub mix: f32,
+}
+
+/// One automation envelope.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AutomationSummary {
+    /// Automation id.
+    #[schemars(with = "u32")]
+    pub id: AutomationId,
+    /// Display name.
+    pub name: String,
+    /// What it drives.
+    pub target: AutomationTargetSpec,
+    /// Number of points.
+    pub points: usize,
+    /// Time of the last point in ticks.
+    #[schemars(with = "u64")]
+    pub length: Tick,
+}

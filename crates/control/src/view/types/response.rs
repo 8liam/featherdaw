@@ -1,0 +1,168 @@
+//! The `Response` enum.
+
+use std::path::PathBuf;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use studio_core::{
+    AutomationId, ChannelId, ClipId, EffectSlotId, NoteId, PatternId, PlaylistTrackId, SampleId,
+    Tick,
+};
+
+use super::detail::*;
+use super::snapshot::{ProjectInfo, Snapshot};
+
+/// The result of a command, query or session request. Every id the request
+/// created is returned so the client can refer to it next.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Response {
+    /// The request succeeded and created nothing.
+    Done,
+    /// A channel was added.
+    ChannelAdded {
+        /// New channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Sample it plays, if any.
+        #[schemars(with = "Option<u64>")]
+        sample: Option<SampleId>,
+    },
+    /// A pattern was created.
+    PatternCreated {
+        /// New pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+    },
+    /// Steps were turned on or off.
+    StepsSet {
+        /// Ids of the notes added for steps turned on.
+        #[schemars(with = "Vec<u64>")]
+        added: Vec<NoteId>,
+        /// Number of notes removed for steps turned off.
+        removed: usize,
+    },
+    /// Notes were written.
+    NotesWritten {
+        /// New note ids, in the order given.
+        #[schemars(with = "Vec<u64>")]
+        notes: Vec<NoteId>,
+        /// Number of notes deleted first.
+        removed: usize,
+    },
+    /// Notes were deleted.
+    NotesCleared {
+        /// Number of notes deleted.
+        removed: usize,
+    },
+    /// A playlist track was added.
+    TrackAdded {
+        /// New playlist track id.
+        #[schemars(with = "u32")]
+        track: PlaylistTrackId,
+    },
+    /// Pattern clips were placed.
+    ClipsPlaced {
+        /// New clip ids, in the order given.
+        #[schemars(with = "Vec<u64>")]
+        clips: Vec<ClipId>,
+    },
+    /// An audio clip was placed.
+    AudioClipPlaced {
+        /// New clip id.
+        #[schemars(with = "u64")]
+        clip: ClipId,
+        /// Audio clip channel that plays it.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Sample id in the project pool.
+        #[schemars(with = "u64")]
+        sample: SampleId,
+        /// Clip length in ticks.
+        #[schemars(with = "u64")]
+        length: Tick,
+    },
+    /// An effect was added.
+    EffectAdded {
+        /// New effect slot id.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+    },
+    /// An automation envelope was created.
+    AutomationCreated {
+        /// New automation id.
+        #[schemars(with = "u32")]
+        automation: AutomationId,
+        /// Its playlist clip, if one was placed.
+        #[schemars(with = "Option<u64>")]
+        clip: Option<ClipId>,
+    },
+    /// Results of a batch, in order.
+    Batch {
+        /// One response per command.
+        responses: Vec<Response>,
+    },
+    /// Project overview.
+    Info(ProjectInfo),
+    /// Compact project summary.
+    Snapshot(Snapshot),
+    /// Every note of a pattern.
+    Pattern(PatternDetail),
+    /// One mixer track with its effects.
+    MixerTrack(MixerTrackDetail),
+    /// One automation envelope with its points.
+    Automation(AutomationDetail),
+    /// Processor kinds that can be added.
+    Processors {
+        /// Catalog entries.
+        processors: Vec<ProcessorView>,
+    },
+    /// Parameters of a processor.
+    Params {
+        /// Parameters in display order.
+        params: Vec<ParamView>,
+    },
+    /// Library folders.
+    LibraryFolders {
+        /// Folders in browser order.
+        folders: Vec<FolderView>,
+    },
+    /// Library files and folders.
+    LibraryEntries {
+        /// Matching entries.
+        entries: Vec<EntryView>,
+        /// Whether more matched than were returned.
+        truncated: bool,
+    },
+    /// Audio file properties.
+    SampleInfo(SampleInfoView),
+    /// A project was opened.
+    Opened {
+        /// File read.
+        path: PathBuf,
+        /// Samples whose files were not found.
+        #[schemars(with = "Vec<u64>")]
+        missing_samples: Vec<SampleId>,
+    },
+    /// The project was saved.
+    Saved {
+        /// File written.
+        path: PathBuf,
+    },
+    /// A WAV file was rendered.
+    Rendered(RenderReport),
+    /// An undo or redo step ran.
+    History {
+        /// Label of the step, or null when there was nothing to do.
+        label: Option<String>,
+    },
+    /// Session state.
+    Status(SessionStatus),
+    /// Handshake reply.
+    Hello {
+        /// Protocol version the server speaks.
+        protocol_version: u32,
+        /// Whether the server is the running app.
+        live: bool,
+    },
+}

@@ -1,0 +1,37 @@
+//! Undo labels of commands and audio clip length rules.
+
+/// Undo label per command.
+pub(super) mod labels {
+    pub const SET_TEMPO: &str = "Change tempo";
+    pub const SET_TIME_SIGNATURE: &str = "Change time signature";
+    pub const ADD_CHANNEL: &str = "Add channel";
+    pub const SET_CHANNEL: &str = "Change channel";
+    pub const DELETE_CHANNEL: &str = "Delete channel";
+    pub const CREATE_PATTERN: &str = "Add pattern";
+    pub const SET_PATTERN: &str = "Change pattern";
+    pub const DELETE_PATTERN: &str = "Delete pattern";
+    pub const SET_STEPS: &str = "Edit steps";
+    pub const WRITE_NOTES: &str = "Add notes";
+    pub const CLEAR_NOTES: &str = "Delete notes";
+    pub const ADD_TRACK: &str = "Add track";
+    pub const SET_TRACK: &str = "Change track";
+    pub const PLACE_CLIPS: &str = "Add clips";
+    pub const PLACE_AUDIO_CLIP: &str = "Add audio clip";
+    pub const MOVE_CLIPS: &str = "Move clips";
+    pub const DELETE_CLIPS: &str = "Delete clips";
+    pub const SET_MIXER_TRACK: &str = "Change mixer";
+    pub const SET_MIXER_SEND: &str = "Change sends";
+    pub const ADD_EFFECT: &str = "Add effect";
+    pub const REMOVE_EFFECT: &str = "Delete effect";
+    pub const SET_EFFECT: &str = "Change effect";
+    pub const SET_PARAM: &str = "Change parameter";
+    pub const CREATE_AUTOMATION: &str = "Add automation";
+    pub const SET_AUTOMATION: &str = "Edit automation";
+    pub const DELETE_AUTOMATION: &str = "Delete automation";
+}
+
+/// A clip covers every frame of its file: the last frame starts this many
+/// frames after the first.
+pub(super) const LAST_FRAME_OFFSET: f64 = 1.0;
+/// Shortest audio clip in ticks.
+pub(super) const MIN_CLIP_TICKS: u64 = 1;

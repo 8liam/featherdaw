@@ -14,7 +14,7 @@ use super::super::types::{
 };
 
 impl ChannelRack {
-    pub(super) fn add_channel(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::channel_rack) fn add_channel(&mut self, cx: &mut Context<Self>) {
         self.add_with(
             |id, index| Channel::sampler(id, format!("{CHANNEL_PREFIX} {}", index + 1)),
             cx,

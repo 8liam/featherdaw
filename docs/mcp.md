@@ -1,0 +1,399 @@
+# openstudio MCP design
+
+An MCP server lets an AI client edit openstudio projects. The client composes music from primitives: it creates patterns, writes notes, adds channels with samples from the user's library, arranges clips, sets mixer levels, pan and effects, draws automation and renders WAV files. openstudio has no built-in one-shot generator. Sounds come only from the user's local library. Nothing is fetched from the network and no API keys are involved.
+
+"Mix with AI" is offline work in two forms:
+
+- Mixing a song's channels: gain staging, pan, EQ and other effects, automation.
+- Building a prerecorded set from finished audio tracks: order them in the playlist, crossfade them with volume automation, render. There is no live DJ mode and no time-stretching.
+
+## Contents
+
+1. Crates
+2. Live and headless modes
+3. Conventions for clients
+4. MCP tools
+5. Wire protocol
+6. Undo
+7. Security
+8. Work for later delegates
+9. Known limits
+
+## 1. Crates
+
+```
+crates/control  studio-control   commands, queries, apply, headless session, protocol types (done)
+crates/mcp      openstudio-mcp   MCP server binary over stdio (later)
+crates/app      openstudio       gains a control socket server (later)
+```
+
+Dependency graph:
+
+```
+mcp     -> control
+app     -> control (new edge), state, ...
+control -> project, engine, library, media, plugin, core, utils
+```
+
+`studio-control` has no gpui dependency and no socket code. It holds:
+
+| Module | Public items | Purpose |
+| --- | --- | --- |
+| `command` | `Command`, settings and specs | Every project mutation, one enum variant each |
+| `apply` | `plan`, `apply`, `apply_batch`, `apply_recorded`, `Planned`, `Applied`, `UndoStep` | Turns a command into one labelled `Edit::Batch` and applies it |
+| `query` | `Query`, `query` | Reads of the open project, including the compact snapshot |
+| `catalog` | `CatalogQuery`, `query_catalog`, `check_processors` | Processor kinds, their parameters, registry checks |
+| `library` | `LibraryQuery`, `Library`, `query_library` | Library folders, search, browse, audio file info |
+| `render` | `RenderSettings`, `render_wav` | Offline WAV export, same path as the app's export |
+| `session` | `Session`, `SessionCommand`, `LiveCommand` | Headless session: project, file, history, registry, library |
+| `protocol` | `Request`, `RequestPayload`, `ResponseEnvelope`, `Outcome`, `WireError`, `ErrorCode`, `socket_path`, `encode_line`, `decode_request`, `decode_response`, `protocol_config` | Live mode wire format |
+| `view` | `Response` and the view structs | Everything a request returns |
+| `schema` | `request_schema`, `command_schema`, `response_schema` | JSON Schemas for MCP tool definitions |
+
+Each request kind has one handler that matches all of its variants:
+
+| Request kind | Handler | Needs |
+| --- | --- | --- |
+| `Command` | `apply` (or `plan` in the app) | `&mut Project` |
+| `Query` | `query` | `&Project` |
+| `CatalogQuery` | `query_catalog` | `&Registry`, `&Project` |
+| `LibraryQuery` | `query_library` | `&Library` |
+| `SessionCommand` | `Session::handle` in headless mode, the app in live mode | file IO, history |
+| `LiveCommand` | the app only | transport and workspace state |
+
+## 2. Live and headless modes
+
+Live mode: the app is running. The MCP server connects to the app's Unix socket and sends requests. Edits go through the app's project store, show up in the UI at once and can be undone with Cmd+Z.
+
+Headless mode: no app is running. The MCP server holds a `studio_control::Session` in process. It edits `.osp` files and renders WAV files without a window.
+
+Both modes run the same `apply` and `query` code, so a command behaves the same either way.
+
+### Fallback rule
+
+1. On its first tool call, the MCP server calls `socket_path()`, connects and sends `hello`. If the reply is `hello` with the same `protocol_version`, the server is in live mode.
+2. If the socket file is missing or the connection is refused, the server is in headless mode with a new project from the default template (four channels, one pattern, 16 playlist tracks). A refused connection to an existing socket file means a stale socket from a crashed app; headless mode is allowed.
+3. A version mismatch is an error, not a fallback. The tool result tells the user to update openstudio or the MCP server.
+4. The mode is fixed for the rest of the MCP session. If the app quits while the server is live, the next call fails with a clear error. The server then probes again, switches to headless, and requires the client to call `open_project` before it edits anything. Edits are never silently redirected to a different project.
+5. While the app runs, headless mode must not write a file the app has open, and must not switch to live mid-session. Before every headless edit, session command, `save_project` or `render_wav`, the server checks the socket again. If it accepts a connection, the server refuses the call and keeps the headless project in memory, unsaved. It stays headless: a retried `save_project` never goes to the app. Once the app quits, calls work again. After a lost live session (step 4), no headless work exists, so the refusal asks the client to retry and the retry goes to the app.
+
+## 3. Conventions for clients
+
+These are repeated in the tool descriptions and in the `Command` schema docs.
+
+- Time is in ticks: 96 per quarter note, 24 per step (a sixteenth), 384 per bar in 4/4. `project_info` returns `ppq`, `ticks_per_step` and `ticks_per_bar` for the current time signature.
+- Volumes are linear gain. Channels go from 0 to 1.25, mixer tracks from 0 to 2 (about +6 dB). Pan goes from -1 (left) to 1 (right).
+- Mixer track 0 is master. Inserts are 1 to 32. New channels feed master unless the command names an insert.
+- Automation values are knob positions from 0 to 1, mapped onto the target's range.
+- A step is a note one step long at the channel's root key, as in FL Studio. `set_steps` and `write_notes` edit the same notes.
+- Colors are `#rrggbb` strings.
+- Every response returns the ids a command created. Clients chain calls with them.
+- Processor parameters use plain units. `get_processor_params` lists each parameter's id and range with its current value, so the client never guesses.
+- Sample paths are absolute paths to audio files (wav, aiff, flac, mp3, ogg). Clients get them from the library tools.
+
+## 4. MCP tools
+
+The MCP server exposes one tool per row. Tool input schemas come from `command_schema()` and the other schema functions, narrowed to the variant. "Live" marks tools that fail with `live_only` in headless mode.
+
+### Session and project
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `status` | Mode, file, unsaved changes, undo depth | `RequestPayload::Status` |
+| `new_project` | Start a new project from the default template | `SessionCommand::New` |
+| `open_project` | Open a `.osp` file | `SessionCommand::Open` |
+| `save_project` | Save to the current file or a new path | `SessionCommand::Save` |
+| `project_info` | Tempo, time signature, tick sizes, counts | `Query::Info` |
+| `project_snapshot` | Compact summary of channels, patterns, clips, mixer, automation | `Query::Snapshot` |
+| `undo` | Undo one step | `SessionCommand::Undo` |
+| `redo` | Redo one step | `SessionCommand::Redo` |
+| `render_wav` | Render the song to a WAV file | `SessionCommand::Render` |
+| `apply_batch` | Run several commands as one undo step, all or nothing | `RequestPayload::Batch` |
+
+### Song
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `set_tempo` | Set beats per minute | `Command::SetTempo` |
+| `set_time_signature` | Set beats per bar and beat unit | `Command::SetTimeSignature` |
+
+### Channels
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `add_sampler_channel` | Add a channel that plays a library sample | `Command::AddSamplerChannel` |
+| `add_instrument_channel` | Add a channel played by a synth or other instrument | `Command::AddInstrumentChannel` |
+| `set_channel` | Change name, color, volume, pan, mute, mixer insert, sample or root key | `Command::SetChannel` |
+| `delete_channel` | Delete a channel with its notes and audio clips | `Command::DeleteChannel` |
+
+### Patterns and notes
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `create_pattern` | Create an empty pattern | `Command::CreatePattern` |
+| `set_pattern` | Rename, recolor or set the length in steps | `Command::SetPattern` |
+| `delete_pattern` | Delete a pattern with its clips | `Command::DeletePattern` |
+| `select_pattern` | Show a pattern in the channel rack and piano roll (live) | `LiveCommand::SelectPattern` |
+| `set_steps` | Turn step sequencer steps on or off | `Command::SetSteps` |
+| `write_notes` | Add piano roll notes or replace a lane | `Command::WriteNotes` |
+| `clear_notes` | Delete all notes, a time range or notes by id | `Command::ClearNotes` |
+| `get_pattern` | Every note of a pattern | `Query::Pattern` |
+
+### Playlist
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `add_playlist_track` | Add a playlist track | `Command::AddPlaylistTrack` |
+| `set_playlist_track` | Rename, recolor or mute a track | `Command::SetPlaylistTrack` |
+| `place_pattern_clips` | Place pattern clips, many per call | `Command::PlacePatternClips` |
+| `place_audio_clip` | Place an audio file; length defaults to the whole file | `Command::PlaceAudioClip` |
+| `move_clips` | Move clips in time or to other tracks | `Command::MoveClips` |
+| `delete_clips` | Delete clips | `Command::DeleteClips` |
+
+### Mixer and effects
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `set_mixer_track` | Change name, color, volume, pan, mute, solo or output route | `Command::SetMixerTrack` |
+| `set_mixer_send` | Set or remove a post-fader send | `Command::SetMixerSend` |
+| `get_mixer_track` | One track with the channels that feed it and its effects | `Query::MixerTrack` |
+| `list_processors` | Instruments and effects that can be added | `CatalogQuery::Processors` |
+| `get_processor_params` | Parameters of a processor kind or of an existing slot or channel | `CatalogQuery::ProcessorParams`, `CatalogQuery::OwnerParams` |
+| `add_effect` | Add an effect to a track's chain | `Command::AddEffect` |
+| `remove_effect` | Remove an effect slot | `Command::RemoveEffect` |
+| `set_effect` | Enable, bypass or set the wet mix | `Command::SetEffect` |
+| `set_processor_param` | Set an instrument or effect parameter | `Command::SetProcessorParam` |
+
+### Automation
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `create_automation` | Create an envelope and optionally place its clip | `Command::CreateAutomation` |
+| `set_automation_points` | Replace an envelope's points | `Command::SetAutomationPoints` |
+| `delete_automation` | Delete an envelope with its clips | `Command::DeleteAutomation` |
+| `get_automation` | An envelope with its points | `Query::Automation` |
+
+### Library
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `library_folders` | Folders the user added to the browser | `LibraryQuery::Folders` |
+| `search_library` | Files whose name or folder path contains every word | `LibraryQuery::Search` |
+| `browse_library` | Subfolders and audio files of a library folder | `LibraryQuery::Browse` |
+| `sample_info` | Duration and format of an audio file | `LibraryQuery::SampleInfo` |
+
+### Transport (live)
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `play` | Start playback | `LiveCommand::Play` |
+| `stop` | Stop playback | `LiveCommand::Stop` |
+| `set_play_mode` | Pattern or song playback | `LiveCommand::SetPlayMode` |
+| `set_position` | Move the playhead | `LiveCommand::SetPosition` |
+
+## 5. Wire protocol
+
+Live mode uses newline-delimited JSON over a Unix stream socket at `socket_path()`: `<config dir>/control.sock`. The config dir is `OPENSTUDIO_CONFIG_DIR` when set, otherwise the platform config dir plus `openstudio` (see `crates/utils/src/paths.rs`).
+
+Rules:
+
+- Each request and each response is one JSON object on one line, ended by `\n`. `encode_line` never emits a raw newline inside a message.
+- A line is at most `MAX_LINE_BYTES` (16 MiB). Longer lines fail with `protocol`.
+- The client sends `hello` first. The server answers with its `protocol_version` and `live: true`.
+- The client picks `id`. The server echoes it. The app answers requests on one connection in order.
+- A failed request changes nothing and returns `error` with a code and message.
+- `PROTOCOL_VERSION` is 1. Any breaking change to the request or response shape bumps it.
+
+Request:
+
+```json
+{"id": 1, "payload": {"hello": {"protocol_version": 1}}}
+{"id": 2, "payload": {"command": {"op": "add_sampler_channel", "sample": "/Users/me/Samples/kick.wav", "mixer_track": 1}}}
+{"id": 3, "payload": {"command": {"op": "set_steps", "pattern": 5, "channel": 6, "steps": [true, false, false, false, true, false, false, false]}}}
+{"id": 4, "payload": {"command": {"op": "set_channel", "channel": 6, "setting": {"setting": "volume", "value": 0.8}}}}
+{"id": 5, "payload": {"batch": {"label": "Drop", "commands": [{"op": "set_tempo", "bpm": 128}, {"op": "add_playlist_track"}]}}}
+{"id": 6, "payload": {"query": {"query": "snapshot"}}}
+{"id": 7, "payload": {"library": {"query": "search", "text": "kick 808"}}}
+{"id": 8, "payload": {"session": {"op": "render", "path": "/Users/me/Music/song.wav"}}}
+{"id": 9, "payload": {"live": {"op": "play"}}}
+```
+
+Response:
+
+```json
+{"id": 2, "result": {"ok": {"kind": "channel_added", "channel": 6, "sample": 7}}}
+{"id": 9, "result": {"error": {"code": "live_only", "message": "this request needs the running app"}}}
+```
+
+Error codes: `not_found`, `invalid_argument`, `live_only`, `io`, `invalid_project`, `protocol`, `unavailable`, `internal`. `ControlError::code()` maps every error to one.
+
+Unknown fields in commands and queries are rejected, so a misspelled field fails instead of being ignored.
+
+## 6. Undo
+
+`studio_core::apply` returns the inverse of every edit, and `History::record` stores it. The control layer builds on that without changing `crates/project`:
+
+- `plan(&mut Project, Command)` validates the command, allocates the ids it needs and returns one `Edit::Batch` labelled after the command, plus the `Response`. Only the id counter changes.
+- `apply(&mut Project, Command)` plans and applies, and returns `Applied { response, undo: Option<UndoStep> }`. `UndoStep` holds the label and the inverse edit, ready for `History::record`.
+- `apply_batch` applies several commands as one undo step. Later commands see the effects of earlier ones. If one fails, the earlier ones are rolled back.
+- `apply_recorded(&mut Project, &mut History, Command)` applies and records in one call. The headless session calls `apply` and records the step itself, so it can also mark the project dirty.
+
+In the app, one command becomes one undo step, labelled like "Undo: Add channel".
+
+## 7. Security
+
+- The socket is local only. There is no TCP listener and no network access anywhere in the control path.
+- The app creates the socket with mode `SOCKET_MODE` (0600), so only the user can connect. It sets the mode before it accepts connections: bind with a restrictive umask, then `chmod` as a second check. The config dir itself stays user-owned.
+- On startup the app removes a stale socket file only after a connection attempt to it fails. If another instance answers, the new app does not take over the socket.
+- `socket_path()` rejects paths of 104 bytes or more, the macOS limit for Unix socket addresses.
+- The MCP server talks to its client over stdio only.
+- Sample paths must be absolute paths to existing audio files with a known extension. `browse_library` lists only folders inside a library folder. The MCP server also rejects sample paths outside the library folders, since sounds come only from the user's library. `apply` itself does not enforce this, because the app accepts samples dropped from anywhere.
+- Render and save paths come from the client. The MCP server requires absolute paths, a `.wav` or `.osp` extension, and an existing parent folder, and never overwrites the file the app has open (see the fallback rule).
+- No API keys, accounts or online sources.
+
+## 8. Work for later delegates
+
+### a. `crates/mcp` (binary `openstudio-mcp`)
+
+- New crate depending on `studio-control`. Add an MCP server library with stdio transport to the workspace, pinned like every other dependency.
+- One tool per row in section 4. Build input schemas from `command_schema()` and the other schema functions, one variant per tool. Descriptions repeat the conventions in section 3.
+- Mode selection per section 2. Headless mode owns a `Session` with `Registry::with_builtins()`; the library is scanned on the first library tool call.
+- Live client: connect, `hello`, then one request per tool call, matched by id. Reconnect once on a broken pipe, then follow the fallback rule.
+- Enforce the path rules in section 7 before a request leaves the server.
+- Long work (render, library scan) runs off the stdio reader so the server keeps answering cancellation.
+- Tests: tool list matches section 4; headless end-to-end over an in-memory stdio pair; live mode against a fake socket server that answers with `Session`.
+
+### b. App socket server (`crates/app`, plus a small `crates/state` addition)
+
+- Start a listener at `socket_path()` with the permissions in section 7, on a background thread. Remove the socket on exit.
+- Read lines with a bounded reader (`MAX_LINE_BYTES`), decode with `decode_request`, and hand each request to the UI thread. Answer with `ResponseEnvelope::new` and `encode_line`.
+- Commands: add a `ProjectStore` method that runs `studio_control::plan` (or `apply_batch` for batches) on its project, applies the edit through its normal path so `History` records it and `ProjectEvent::Changed` fires, and returns the `Response`. Call `check_processors` first with the app's registry, which includes hosted plugins.
+- Queries and catalog reads use the store's project and the app's registry. Library reads use `LibraryStore`'s config and index through `Library { config, index }`.
+- Session commands map to the app's existing file, export and history paths, including the unsaved-changes prompt for `new` and `open`. Prefer refusing with an error over a modal dialog the client cannot answer.
+- Live commands map to the transport actions and `WorkspaceState::current_pattern`.
+- `hello` replies with `live: true`.
+- Tests: a scenario test that sends lines through the handler and checks the UI state and undo.
+
+### c. Mix assistant and set builder tools
+
+Done in `crates/mixassist` with other tool names; see "Mix assistant and set builder" in section 10. The plan below is the original design.
+
+Both run offline and compose existing commands. They live in `studio-control` (pure functions that return `Vec<Command>` plus analysis types) so both modes share them, and the MCP server exposes them as tools.
+
+Mix assistant:
+
+- `measure_mix`: render each mixer insert solo through `render_wav` into a temp folder and report peak and integrated loudness per insert and for master. Needs a solo render helper and a loudness meter in `studio-engine` or `studio-media`.
+- `suggest_gain_staging`: from `measure_mix`, propose `set_mixer_track` volume commands that bring inserts to a target loudness with headroom on master. The client reviews and applies them with `apply_batch`.
+- EQ and effects stay client-driven through `list_processors`, `get_processor_params` and `set_processor_param`.
+
+Set builder:
+
+- `build_set`: input is an ordered list of library audio files and a crossfade length in bars. It places each file with `place_audio_clip` on alternating playlist tracks, overlapping by the crossfade, gives each its own mixer insert, and adds volume automation that fades out the outgoing track and fades in the incoming one. All of it goes out as one `apply_batch`, so it is one undo step.
+- Tracks keep their own tempo. Without time-stretching, beat alignment across the crossfade is not guaranteed, and the tool says so in its result.
+- `render_wav` produces the finished set.
+
+## 9. Known limits
+
+- Headless rendering uses the built-in processors only. Hosted CLAP, VST3 and AU plugins play silent in headless renders. Live mode renders through the app and has them.
+- Commands in one batch cannot refer to ids created earlier in the same batch, since the client does not know them yet. Clients run the creating command first, then batch the rest.
+- The project name can be set only when a project is created (`new_project`).
+- Audio clip lengths default to the whole file at the tempo when the clip is placed. Changing the tempo later does not resize the clip, as in the app.
+
+## 10. Using openstudio-mcp
+
+### Build and register
+
+```sh
+cargo build --release -p studio-mcp
+# binary: target/release/openstudio-mcp
+```
+
+Claude Code:
+
+```sh
+claude mcp add openstudio -- /path/to/openstudio/target/release/openstudio-mcp
+```
+
+Claude Desktop, in `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "openstudio": {
+      "command": "/path/to/openstudio/target/release/openstudio-mcp"
+    }
+  }
+}
+```
+
+The server speaks MCP over stdio through the official Rust SDK (`rmcp`). Logs go to stderr only; set `OPENSTUDIO_MCP_LOG=debug` for more. `OPENSTUDIO_CONFIG_DIR` and `OPENSTUDIO_CACHE_DIR` move the config dir (library folders, control socket) and the cache dir (analysis results), as they do for the app.
+
+Before the first session, add at least one sample folder in the openstudio browser. Sample paths outside the library folders are refused.
+
+### Mode
+
+The mode is picked on the first tool call (section 2). `connection_status` reports it. In headless mode the server starts with a new project from the default template; use `open_project` to edit a file and `save_project` to keep the work. Library tools (`library_folders`, `browse_library`, `search_samples`, `analyze_folder`, `sample_analysis`) always read the library locally, in both modes, since it is the same folder list on the same machine.
+
+### Tools
+
+Changes from the table in section 4: `status` is `connection_status` (it also reports the mode), `search_library` is `search_samples` (with analysis filters), and `sample_info` is folded into `sample_analysis`. The compose, bulk and `analyze_folder` tools are new.
+
+| Group | Tools |
+| --- | --- |
+| Project | `connection_status`, `new_project`, `open_project`, `save_project`, `undo`, `redo`, `project_info`, `project_snapshot`, `get_pattern`, `get_mixer_track`, `get_automation` |
+| Library | `library_folders`, `browse_library`, `search_samples`, `analyze_folder`, `sample_analysis` |
+| Compose (pure, no edits) | `scale_info`, `genre_profile`, `chord_progression`, `voice_chords`, `drum_groove`, `bassline`, `arpeggio`, `motif`, `song_plan` |
+| Build | `set_tempo`, `set_time_signature`, `add_sampler_channel`, `add_instrument_channel`, `set_channel`, `delete_channel`, `create_pattern`, `set_pattern`, `delete_pattern`, `set_steps`, `write_notes`, `clear_notes`, `add_playlist_track`, `set_playlist_track`, `place_pattern_clips`, `place_audio_clip`, `move_clips`, `delete_clips` |
+| Bulk (one undo step each) | `write_drum_groove`, `arrange_sections`, `apply_batch` |
+| Mix | `set_mixer_track`, `set_mixer_send`, `list_processors`, `get_processor_params`, `add_effect`, `remove_effect`, `set_effect`, `set_processor_param`, `create_automation`, `set_automation_points`, `delete_automation` |
+| Render | `render_wav` (returns path, duration, peak, RMS and approximate loudness) |
+| Mix assistant and set builder | `mix_analyze`, `mix_apply_suggestions`, `set_plan`, `set_build`, `set_render` |
+| Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern` |
+
+`search_samples` filters by name words and by analysis: class, one-shot or loop, tempo range and key. Analysis filters only see files that `analyze_folder` has analyzed; results are cached by path, size and modification time.
+
+The compose helpers return `notes` arrays in the shape `write_notes` takes, so a client passes them through unchanged.
+
+### Mix assistant and set builder
+
+These tools come from `crates/mixassist` through the adapter in `crates/mcp/src/tools/mixassist.rs`, which is listed in `extension::registered()`. Names, descriptions and input schemas come from `studio_mixassist::tool_specs()`.
+
+| Tool | What it does | Changes the project |
+| --- | --- | --- |
+| `mix_analyze` | Renders each mixer insert offline, measures it and returns a plan of routing, pan, EQ, compression, fader and master limiter commands, with a report and a text summary | No |
+| `mix_apply_suggestions` | Applies a plan from `mix_analyze` or `set_plan` | Yes, one undo step per stage |
+| `set_plan` | Analyzes library audio files, orders them and plans a set with loudness matching and crossfade automation | No |
+| `set_build` | Plans like `set_plan` and applies the plan | Yes, one undo step per stage |
+| `set_render` | Renders the project to a WAV file and reports peak, clipping and silent gaps | No (writes the WAV) |
+
+A plan is a list of stages, each a list of commands with an undo label. Later stages use ids that earlier stages create, predicted from the project's id counter. The apply tools first apply the whole plan to a copy of the project, so a bad plan fails before anything changes. Then each stage goes out as one `Batch` request through the same path as `apply_batch`, so path rules apply and each stage is one undo step. If a stage is refused, or returns other ids than planned, the stages before it are undone and the tool fails. If the connection to the app breaks, nothing is undone, since the state is unknown.
+
+Set tracks must be inside the library folders, as for `place_audio_clip`. `set_render` follows the render path rules: an absolute `.wav` path in an existing folder.
+
+Mode rules:
+
+- Headless: the tools read the session's project directly.
+- Live: the wire protocol has no full project read, so the tools load the project from its file. They fail while the app's project has no file or has unsaved changes, and when the file names missing samples. Call `save_project` first, and again after `set_build` or `mix_apply_suggestions` before the next tool of this group. Applying still goes to the app, one batch per stage.
+- Plans, measurements and `set_render` use the built-in processors only, in both modes. Channels that play hosted plugins measure as silent, and `set_render` does not include them; use `render_wav` in live mode for a render through the app.
+- Processor checks run against the project as it is before each batch, in the session and in the app. The planner already splits plans so that a stage never sets a parameter of an effect added in the same stage.
+
+### Example session
+
+A client asked for "a dark 4-bar house groove" might call:
+
+1. `connection_status` returns `{"mode": "headless", ...}`.
+2. `analyze_folder {}`, then `search_samples {"class": "kick"}` and `search_samples {"class": "bass"}` to pick sample paths.
+3. `genre_profile {"genre": "house"}` for a tempo, then `set_tempo {"bpm": 124}`.
+4. `chord_progression {"key": {"root": "A", "scale": "minor"}, "vibe": "dark", "genre": "house"}` returns `chords` and block-chord `notes`.
+5. `bassline {"chords": <chords>, "rhythm": "offbeat"}` returns `notes`.
+6. `add_sampler_channel {"sample": "<kick path>"}` and the same for the bass sample return channel ids.
+7. `create_pattern {"name": "Groove", "length_steps": 64}` returns a pattern id.
+8. `write_drum_groove {"pattern": 5, "genre": "house", "steps": 64, "channels": [{"lane": "kick", "channel": 6}]}`.
+9. `write_notes {"pattern": 5, "channel": 7, "notes": <bassline notes>}`.
+10. `project_snapshot` for a playlist track id, then `arrange_sections {"sections": [{"start": 0, "length": 1536}], "parts": [{"element": "drums", "pattern": 5, "track": 1}]}`.
+11. `set_mixer_track {"track": 0, "setting": {"setting": "volume", "value": 0.9}}`.
+12. `render_wav {"path": "/Users/me/Music/groove.wav"}` returns the duration and levels; `save_project {"path": "/Users/me/Music/groove.osp"}`.
+
+### Extension point
+
+`crates/mcp/src/extension.rs` defines `ToolProvider` and `registered()`. The mix assistant and set builder (`crates/mixassist`) expose pure functions over `studio-control` types. An adapter in `crates/mcp` implements `ToolProvider` for them and is added to `registered()`. `studio-mcp` depends on `mixassist`, never the reverse, so there is no package cycle.

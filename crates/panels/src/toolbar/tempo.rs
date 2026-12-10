@@ -9,7 +9,7 @@ use studio_core::{AutomationTarget, Bpm, Edit, EngineCommand, EngineState};
 use studio_state::{AppState, ChangeScope, EngineEvent, ProjectEvent, create_automation_clip};
 
 use crate::automation_menu::CREATE_AUTOMATION;
-use studio_ui::Lcd;
+use studio_ui::{Lcd, LcdStyle};
 
 use super::config::TEMPO_PRECISION;
 
@@ -87,6 +87,7 @@ impl TempoDisplay {
         let drag = cx.weak_entity();
         let step = drag.clone();
         Lcd::new(id, text.into())
+            .style(LcdStyle::Pale)
             .min_chars(3)
             .on_drag(move |delta, _, cx| {
                 let _ = drag.update(cx, |this, cx| this.adjust(i64::from(delta) * scale, cx));

@@ -1,5 +1,7 @@
 //! Piano roll view identities, scale metrics and menu labels.
 
+use gpui::{Hsla, rgb};
+
 pub(crate) const KEY_CONTEXT: &str = "PianoRoll";
 pub(crate) const TYPING_CONTEXT: &str = "PianoRoll TypingPiano";
 
@@ -20,12 +22,9 @@ pub(crate) const GHOST_BUTTON_ID: &str = "piano-ghosts";
 pub(crate) const GHOST_LABEL: &str = "Ghosts";
 pub(crate) const GHOST_TOOLTIP: &str = "Show other channels' notes in this pattern";
 
-pub(crate) const SCALE_MENU_ID: &str = "piano-scale-menu";
-pub(crate) const SCALE_TOOLTIP: &str = "Scale highlight and snap";
 pub(crate) const SCALE_SNAP: &str = "Snap notes to scale";
 pub(crate) const SCALE_PREFIX: &str = "Scale";
 pub(crate) const ROOT_PREFIX: &str = "Root";
-pub(crate) const MENU_WIDTH: f32 = 168.0;
 
 pub(crate) const DEFAULT_QUANTIZE_STRENGTH: u8 = 100;
 pub(crate) const DEFAULT_HUMANIZE_TIMING: u8 = 10;
@@ -34,15 +33,8 @@ pub(crate) const PERCENT: u64 = 100;
 pub(crate) const STRENGTH_PRESETS: [u8; 5] = [100, 75, 50, 25, 10];
 pub(crate) const HUMANIZE_PRESETS: [u8; 5] = [0, 5, 10, 25, 50];
 
-pub(crate) const CHORD_MENU_ID: &str = "piano-chord-menu";
-pub(crate) const CHORD_PREFIX: &str = "Chord";
-pub(crate) const CHORD_OFF: &str = "Chord off";
-pub(crate) const CHORD_TOOLTIP: &str = "Draw tool places this chord";
 pub(crate) const CHORD_NONE_ITEM: &str = "Single notes";
 
-pub(crate) const NOTES_MENU_ID: &str = "piano-notes-menu";
-pub(crate) const NOTES_LABEL: &str = "Notes";
-pub(crate) const NOTES_TOOLTIP: &str = "Quantize, humanize, chop and glue (selection or all)";
 pub(crate) const QUANTIZE_ITEM: &str = "Quantize";
 pub(crate) const STRENGTH_MENU: &str = "Quantize strength";
 pub(crate) const HUMANIZE_ITEM: &str = "Humanize";
@@ -56,3 +48,13 @@ pub(crate) const CHOP_LABEL: &str = "Chop notes";
 pub(crate) const GLUE_LABEL: &str = "Glue notes";
 /// Upper bound on pieces from one chopped note.
 pub(crate) const MAX_CHOP_PIECES: u64 = 256;
+
+/// Preview keyboard white key, FL reference section 6.
+pub(crate) fn key_white() -> Hsla {
+    rgb(0xe6edf4).into()
+}
+
+/// Preview keyboard black key and C label ink, FL reference section 6.
+pub(crate) fn key_black() -> Hsla {
+    rgb(0x47484b).into()
+}

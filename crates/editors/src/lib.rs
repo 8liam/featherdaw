@@ -10,6 +10,7 @@ use gpui::KeyBinding;
 pub use automation::AutomationEditor;
 pub use piano_roll::PianoRoll;
 pub use playlist::Playlist;
+pub use shared::{config::TOOLBAR_PLACEMENT, types::ToolbarPlacement};
 
 /// Bindings of every editor.
 pub fn key_bindings() -> Vec<KeyBinding> {

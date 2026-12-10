@@ -191,6 +191,8 @@ pub mod labels {
     pub const SET_TEMPO: &str = "Change tempo";
     /// Change the time signature.
     pub const SET_TIME_SIGNATURE: &str = "Change time signature";
+    /// Change the project info.
+    pub const SET_PROJECT_INFO: &str = "Change project info";
     /// Add a sample to the project.
     pub const ADD_SAMPLE: &str = "Add sample";
     /// Remove a sample from the project.

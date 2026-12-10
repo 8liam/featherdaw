@@ -1,16 +1,18 @@
 //! Floating panel interactions and frame.
 
+use std::rc::Rc;
+
 use gpui::{
-    AnyView, Context, DispatchPhase, EventEmitter, InteractiveElement as _, IntoElement,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
+    AnyView, App, ClickEvent, Context, DispatchPhase, EventEmitter, InteractiveElement as _,
+    IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
+    Render, SharedString, Styled as _, Window, canvas, div, px,
 };
 use studio_core::PanelGeometry;
 
 use super::{
     config::*,
     paint::grip,
-    types::{FloatingPanel, FloatingPanelEvent, Gesture},
+    types::{FloatingPanel, FloatingPanelEvent, Gesture, PanelWindowState},
 };
 use crate::theme::theme;
 
@@ -28,8 +30,52 @@ impl FloatingPanel {
             title,
             content,
             geometry,
+            header: None,
+            on_menu: None,
+            state: PanelWindowState::Normal,
             gesture: None,
         }
+    }
+
+    /// Replaces the title text.
+    pub fn set_title(&mut self, title: SharedString, cx: &mut Context<Self>) {
+        if self.title != title {
+            self.title = title;
+            cx.notify();
+        }
+    }
+
+    /// Puts a view between the menu triangle and the title, such as a panel's tool buttons.
+    pub fn set_header_controls(&mut self, header: Option<AnyView>, cx: &mut Context<Self>) {
+        self.header = header;
+        cx.notify();
+    }
+
+    /// Shows the menu triangle at the left of the title bar and calls `handler` on click.
+    pub fn set_menu_handler(
+        &mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.on_menu = Some(Rc::new(handler));
+        cx.notify();
+    }
+
+    /// Normal, minimized or maximized.
+    pub fn window_state(&self) -> PanelWindowState {
+        self.state
+    }
+
+    /// Enters `state`, or returns to normal when already in it.
+    pub(super) fn toggle(&mut self, state: PanelWindowState, cx: &mut Context<Self>) {
+        self.state = if self.state == state {
+            PanelWindowState::Normal
+        } else {
+            state
+        };
+        self.gesture = None;
+        cx.emit(FloatingPanelEvent::StateChanged(self.state));
+        cx.notify();
     }
 
     /// Current panel geometry.
@@ -45,7 +91,15 @@ impl FloatingPanel {
         }
     }
 
-    fn begin(&mut self, event: &MouseDownEvent, resize: bool, cx: &mut Context<Self>) {
+    pub(super) fn begin(&mut self, event: &MouseDownEvent, resize: bool, cx: &mut Context<Self>) {
+        let allowed = match self.state {
+            PanelWindowState::Normal => true,
+            PanelWindowState::Minimized => !resize,
+            PanelWindowState::Maximized => false,
+        };
+        if !allowed {
+            return;
+        }
         self.gesture = Some(Gesture {
             at: event.position,
             geometry: self.geometry,
@@ -61,44 +115,7 @@ impl Render for FloatingPanel {
         let colors = theme(cx).colors;
         let move_entity = cx.entity().downgrade();
         let up_entity = move_entity.clone();
-        let title = div()
-            .relative()
-            .flex()
-            .items_center()
-            .justify_between()
-            .flex_shrink_0()
-            .h(px(TITLE_HEIGHT))
-            .px(px(TITLE_PADDING))
-            .bg(colors.panel_header)
-            .border_b_1()
-            .border_color(colors.border)
-            .child(
-                div()
-                    .flex_1()
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .cursor_move()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, event, _, cx| this.begin(event, false, cx)),
-                    )
-                    .child(self.title.clone()),
-            )
-            .child(
-                div()
-                    .id("close")
-                    .size(px(CLOSE_SIZE))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .hover(|style| style.text_color(colors.accent))
-                    .on_click(
-                        cx.listener(|_, _, _, cx| cx.emit(FloatingPanelEvent::CloseRequested)),
-                    )
-                    .child(CLOSE),
-            );
+        let title = self.title_bar(cx);
         let resize = div()
             .absolute()
             .right_0()
@@ -164,12 +181,19 @@ impl Render for FloatingPanel {
         )
         .absolute()
         .size_full();
-        div()
-            .absolute()
-            .left(px(self.geometry.x))
-            .top(px(self.geometry.y))
-            .w(px(self.geometry.width.max(MIN_WIDTH)))
-            .h(px(self.geometry.height.max(MIN_HEIGHT)))
+        let mut frame = div().absolute();
+        frame = match self.state {
+            PanelWindowState::Maximized => frame.inset_0(),
+            PanelWindowState::Normal | PanelWindowState::Minimized => frame
+                .left(px(self.geometry.x))
+                .top(px(self.geometry.y))
+                .w(px(self.geometry.width.max(MIN_WIDTH))),
+        };
+        frame = match self.state {
+            PanelWindowState::Normal => frame.h(px(self.geometry.height.max(MIN_HEIGHT))),
+            PanelWindowState::Minimized | PanelWindowState::Maximized => frame,
+        };
+        let frame = frame
             .flex()
             .flex_col()
             .overflow_hidden()
@@ -182,15 +206,21 @@ impl Render for FloatingPanel {
             .shadow_lg()
             .bg(colors.panel)
             .text_color(colors.text)
-            .child(title)
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_hidden()
-                    .child(self.content.clone()),
-            )
-            .child(resize)
-            .child(capture)
+            .child(title);
+        if self.state == PanelWindowState::Minimized {
+            return frame.child(capture);
+        }
+        let frame = frame.child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .overflow_hidden()
+                .child(self.content.clone()),
+        );
+        if self.state == PanelWindowState::Normal {
+            frame.child(resize).child(capture)
+        } else {
+            frame.child(capture)
+        }
     }
 }

@@ -1,0 +1,129 @@
+//! Conversions between wire forms and model types.
+
+use studio_core::{
+    AutomationTarget, ChannelAutomation, CurveShape, MixerAutomation, PlayMode, ProcessorKey,
+};
+use studio_engine::BitDepth;
+use studio_plugin::{ParamId, ProcessorKind};
+
+use super::types::*;
+
+impl From<ProcessorOwner> for ProcessorKey {
+    fn from(owner: ProcessorOwner) -> Self {
+        match owner {
+            ProcessorOwner::Channel { channel } => Self::Channel(channel),
+            ProcessorOwner::Effect { slot } => Self::Effect(slot),
+        }
+    }
+}
+
+impl From<ProcessorKey> for ProcessorOwner {
+    fn from(key: ProcessorKey) -> Self {
+        match key {
+            ProcessorKey::Channel(channel) => Self::Channel { channel },
+            ProcessorKey::Effect(slot) => Self::Effect { slot },
+        }
+    }
+}
+
+impl From<AutomationTargetSpec> for AutomationTarget {
+    fn from(spec: AutomationTargetSpec) -> Self {
+        let channel = |channel, param| Self::Channel { channel, param };
+        let mixer = |track, param| Self::MixerTrack { track, param };
+        match spec {
+            AutomationTargetSpec::ChannelVolume { channel: id } => {
+                channel(id, ChannelAutomation::Volume)
+            }
+            AutomationTargetSpec::ChannelPan { channel: id } => channel(id, ChannelAutomation::Pan),
+            AutomationTargetSpec::ChannelPitch { channel: id } => {
+                channel(id, ChannelAutomation::Pitch)
+            }
+            AutomationTargetSpec::MixerVolume { track } => mixer(track, MixerAutomation::Volume),
+            AutomationTargetSpec::MixerPan { track } => mixer(track, MixerAutomation::Pan),
+            AutomationTargetSpec::ProcessorParam { owner, param } => Self::Processor {
+                owner: owner.into(),
+                param: ParamId(param),
+            },
+            AutomationTargetSpec::Tempo => Self::Tempo,
+        }
+    }
+}
+
+impl From<AutomationTarget> for AutomationTargetSpec {
+    fn from(target: AutomationTarget) -> Self {
+        match target {
+            AutomationTarget::Channel { channel, param } => match param {
+                ChannelAutomation::Volume => Self::ChannelVolume { channel },
+                ChannelAutomation::Pan => Self::ChannelPan { channel },
+                ChannelAutomation::Pitch => Self::ChannelPitch { channel },
+            },
+            AutomationTarget::MixerTrack { track, param } => match param {
+                MixerAutomation::Volume => Self::MixerVolume { track },
+                MixerAutomation::Pan => Self::MixerPan { track },
+            },
+            AutomationTarget::Processor { owner, param } => Self::ProcessorParam {
+                owner: owner.into(),
+                param: param.0,
+            },
+            AutomationTarget::Tempo => Self::Tempo,
+        }
+    }
+}
+
+impl From<CurveSpec> for CurveShape {
+    fn from(spec: CurveSpec) -> Self {
+        match spec {
+            CurveSpec::Single => Self::Single,
+            CurveSpec::Hold => Self::Hold,
+            CurveSpec::Smooth => Self::Smooth,
+            CurveSpec::Stairs => Self::Stairs,
+        }
+    }
+}
+
+impl From<CurveShape> for CurveSpec {
+    fn from(shape: CurveShape) -> Self {
+        match shape {
+            CurveShape::Single => Self::Single,
+            CurveShape::Hold => Self::Hold,
+            CurveShape::Smooth => Self::Smooth,
+            CurveShape::Stairs => Self::Stairs,
+        }
+    }
+}
+
+impl From<PlayModeSpec> for PlayMode {
+    fn from(spec: PlayModeSpec) -> Self {
+        match spec {
+            PlayModeSpec::Pattern => Self::Pattern,
+            PlayModeSpec::Song => Self::Song,
+        }
+    }
+}
+
+impl From<BitDepthSpec> for BitDepth {
+    fn from(spec: BitDepthSpec) -> Self {
+        match spec {
+            BitDepthSpec::Pcm16 => Self::Sixteen,
+            BitDepthSpec::Pcm24 => Self::TwentyFour,
+        }
+    }
+}
+
+impl From<ProcessorKind> for ProcessorKindSpec {
+    fn from(kind: ProcessorKind) -> Self {
+        match kind {
+            ProcessorKind::Instrument => Self::Instrument,
+            ProcessorKind::Effect => Self::Effect,
+        }
+    }
+}
+
+impl From<ProcessorKindSpec> for ProcessorKind {
+    fn from(spec: ProcessorKindSpec) -> Self {
+        match spec {
+            ProcessorKindSpec::Instrument => Self::Instrument,
+            ProcessorKindSpec::Effect => Self::Effect,
+        }
+    }
+}

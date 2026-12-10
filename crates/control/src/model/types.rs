@@ -1,0 +1,115 @@
+//! Wire forms of model enums whose own serde shape is not friendly to clients.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use studio_core::{ChannelId, EffectSlotId, MixerTrackIndex};
+
+/// The project item that owns a processor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "owner", rename_all = "snake_case")]
+pub enum ProcessorOwner {
+    /// An instrument channel.
+    Channel {
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+    },
+    /// An effect slot on a mixer track.
+    Effect {
+        /// Effect slot id.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+    },
+}
+
+/// What an automation envelope drives. Envelope values are knob positions
+/// from 0 to 1, mapped onto the target's range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "target", rename_all = "snake_case")]
+pub enum AutomationTargetSpec {
+    /// Channel volume.
+    ChannelVolume {
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+    },
+    /// Channel pan.
+    ChannelPan {
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+    },
+    /// Channel pitch.
+    ChannelPitch {
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+    },
+    /// Mixer track volume.
+    MixerVolume {
+        /// Mixer track index, 0 is master.
+        #[schemars(with = "u16")]
+        track: MixerTrackIndex,
+    },
+    /// Mixer track pan.
+    MixerPan {
+        /// Mixer track index, 0 is master.
+        #[schemars(with = "u16")]
+        track: MixerTrackIndex,
+    },
+    /// A parameter of an instrument or effect.
+    ProcessorParam {
+        /// Instrument channel or effect slot.
+        owner: ProcessorOwner,
+        /// Parameter id.
+        param: u32,
+    },
+    /// Song tempo.
+    Tempo,
+}
+
+/// Shape of the automation segment that starts at a point.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CurveSpec {
+    /// One curve; tension bends it, zero tension is a straight line.
+    #[default]
+    Single,
+    /// Keeps the start value until the next point.
+    Hold,
+    /// S-curve that eases in and out.
+    Smooth,
+    /// Equal steps; tension sets how many.
+    Stairs,
+}
+
+/// Transport play mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayModeSpec {
+    /// Loop the selected pattern.
+    Pattern,
+    /// Play the playlist.
+    Song,
+}
+
+/// WAV sample format.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BitDepthSpec {
+    /// 16-bit integer.
+    #[default]
+    Pcm16,
+    /// 24-bit integer.
+    Pcm24,
+}
+
+/// Whether a processor plays notes or processes audio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ProcessorKindSpec {
+    /// Plays notes on an instrument channel.
+    Instrument,
+    /// Processes audio in a mixer insert slot.
+    Effect,
+}

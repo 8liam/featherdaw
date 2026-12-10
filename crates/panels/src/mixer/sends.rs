@@ -33,22 +33,31 @@ pub(crate) fn send_targets(
     project: &Project,
     from: MixerTrackIndex,
 ) -> Vec<(MixerTrackIndex, SendTarget)> {
-    let Some(track) = project.mixer_track(from) else {
+    if project.mixer_track(from).is_none() {
         return Vec::new();
-    };
+    }
     (0..project.mixer.tracks.len())
-        .map(|index| {
+        .filter_map(|index| {
             let to = MixerTrackIndex(index as u16);
-            let state = if track.send(to).is_some() {
-                SendTarget::Existing
-            } else if to != from && project.can_send(from, to) {
-                SendTarget::Available
-            } else {
-                SendTarget::Blocked
-            };
-            (to, state)
+            send_target(project, from, to).map(|state| (to, state))
         })
         .collect()
+}
+
+/// Whether `from` can send to `to`, or `None` when `from` does not exist.
+pub(crate) fn send_target(
+    project: &Project,
+    from: MixerTrackIndex,
+    to: MixerTrackIndex,
+) -> Option<SendTarget> {
+    let track = project.mixer_track(from)?;
+    Some(if track.send(to).is_some() {
+        SendTarget::Existing
+    } else if to != from && project.can_send(from, to) {
+        SendTarget::Available
+    } else {
+        SendTarget::Blocked
+    })
 }
 
 /// Level of the send from `from` into `to`, if there is one.
@@ -203,14 +212,14 @@ fn add_send_button(from: MixerTrackIndex) -> impl IntoElement {
         })
 }
 
-fn set_send(from: MixerTrackIndex, to: MixerTrackIndex, level: f32, cx: &mut App) {
+pub(super) fn set_send(from: MixerTrackIndex, to: MixerTrackIndex, level: f32, cx: &mut App) {
     let project = AppState::global(cx).project.clone();
     if let Err(error) = project.update(cx, |store, cx| store.set_mixer_send(from, to, level, cx)) {
         tracing::warn!(%error, "setting a mixer send failed");
     }
 }
 
-fn remove_send(from: MixerTrackIndex, to: MixerTrackIndex, cx: &mut App) {
+pub(super) fn remove_send(from: MixerTrackIndex, to: MixerTrackIndex, cx: &mut App) {
     let project = AppState::global(cx).project.clone();
     if let Err(error) = project.update(cx, |store, cx| store.remove_mixer_send(from, to, cx)) {
         tracing::warn!(%error, "removing a mixer send failed");

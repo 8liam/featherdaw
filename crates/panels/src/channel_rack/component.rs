@@ -12,7 +12,7 @@ use studio_core::config::DEFAULT_PATTERN_STEPS;
 use studio_core::{Edit, PatternField, PatternLength};
 use studio_plugin::ProcessorKind;
 use studio_state::{AppState, ChangeScope, DraggedSample, ProjectEvent};
-use studio_ui::{Lcd, theme};
+use studio_ui::theme;
 
 use super::actions::RackCommand;
 use super::channel_row::assign_sample;
@@ -77,7 +77,12 @@ impl ChannelRack {
         }
     }
 
-    fn command(&mut self, command: &RackCommand, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn command(
+        &mut self,
+        command: &RackCommand,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match *command {
             RackCommand::Mute(index) => self.mute_index(index, cx),
             RackCommand::Solo(index) => self.solo_index(index, cx),
@@ -93,7 +98,17 @@ impl ChannelRack {
         }
     }
 
-    fn change_length(&mut self, delta: i32, cx: &mut Context<Self>) {
+    /// Steps in the current pattern.
+    pub(super) fn steps(&self, cx: &App) -> u32 {
+        let project = AppState::global(cx).project.read(cx).project();
+        project
+            .pattern(self.selection.0)
+            .map_or(DEFAULT_PATTERN_STEPS, |pattern| {
+                pattern_steps(pattern, project.time_signature)
+            })
+    }
+
+    pub(super) fn change_length(&mut self, delta: i32, cx: &mut Context<Self>) {
         let project = AppState::global(cx).project.read(cx).project();
         let Some(pattern) = project.pattern(self.selection.0) else {
             return;
@@ -124,10 +139,7 @@ impl Render for ChannelRack {
         let colors = palette.colors;
         let app = AppState::global(cx);
         let project = app.project.read(cx).project();
-        let pattern = project.pattern(self.selection.0);
-        let steps = pattern.map_or(DEFAULT_PATTERN_STEPS, |pattern| {
-            pattern_steps(pattern, project.time_signature)
-        });
+        let steps = self.steps(cx);
         let channels = project.channels.clone();
         let engine = app.engine.clone();
         self.views
@@ -137,26 +149,13 @@ impl Render for ChannelRack {
             .enumerate()
             .map(|(index, channel)| self.render_channel(channel, index, steps, &engine, cx))
             .collect::<Vec<_>>();
-        let length_drag = cx.weak_entity();
-        let length_step = cx.weak_entity();
         let footer = div()
             .flex()
             .items_center()
-            .gap(px(PADDING))
+            .justify_center()
             .p(px(PADDING))
             .bg(colors.panel_header)
-            .child(add_menu(cx.weak_entity()))
-            .child(div().text_xs().text_color(colors.text_muted).child(STEPS))
-            .child(
-                Lcd::new("pattern-steps", steps.to_string().into())
-                    .min_chars(3)
-                    .on_drag(move |delta, _, cx| {
-                        let _ = length_drag.update(cx, |this, cx| this.change_length(delta, cx));
-                    })
-                    .on_step(move |delta, _, cx| {
-                        let _ = length_step.update(cx, |this, cx| this.change_length(delta, cx));
-                    }),
-            );
+            .child(add_menu(cx.weak_entity()));
         let mouse_rack = cx.weak_entity();
 
         div()

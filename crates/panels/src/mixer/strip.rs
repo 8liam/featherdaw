@@ -9,16 +9,18 @@ use gpui::component::{
 };
 use gpui::{
     AnyElement, App, AppContext as _, Context, FocusHandle, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div, px,
+    MouseButton, ParentElement as _, PathBuilder, Pixels, Render, StatefulInteractiveElement as _,
+    Styled as _, WeakEntity, Window, canvas, div, point, prelude::FluentBuilder as _, px,
 };
-use studio_core::{MixerTrackField as Field, MixerTrackIndex, Project};
+use studio_core::{
+    DEFAULT_MIXER_SEND_LEVEL, MixerTrack, MixerTrackField as Field, MixerTrackIndex, Project,
+};
 use studio_state::{AppState, ChangeScope, ProjectEvent};
 use studio_ui::{Theme, format_db, labeled, theme};
 
 use super::component::edits::{apply_field, rename};
 use super::config::*;
-use super::sends::incoming_send;
+use super::sends::{SendTarget, incoming_send, remove_send, send_target, set_send};
 use super::types::{Mixer, TrackControls};
 
 mod controls;
@@ -45,9 +47,36 @@ impl TrackControls {
             mixer,
             focus,
             chosen: index == MixerTrackIndex::MASTER,
+            current: false,
             selected: MixerTrackIndex::MASTER,
             live_volume: None,
             rename: None,
+        }
+    }
+
+    /// Height of a strip, from the number cell down to the send switch.
+    pub(crate) fn height(palette: &Theme) -> Pixels {
+        px(NUMBER_HEIGHT
+            + NAME_HEIGHT
+            + METER_PAD * 2.0
+            + CLIP_HEIGHT
+            + CLIP_GAP
+            + METER_LENGTH
+            + LED_ROW_HEIGHT
+            + PAN_ROW_HEIGHT
+            + FADER_PAD
+            + READOUT_HEIGHT
+            + SEND_ROW_HEIGHT)
+            + palette.sizes.fader_height
+    }
+
+    /// Shows another track, as the docked "C" strip does. Ends a rename.
+    pub(crate) fn set_index(&mut self, index: MixerTrackIndex, cx: &mut Context<Self>) {
+        if self.index != index {
+            self.index = index;
+            self.rename = None;
+            self.live_volume = None;
+            cx.notify();
         }
     }
 
@@ -92,10 +121,7 @@ impl Render for TrackControls {
             return div().into_any_element();
         };
         let chosen = self.chosen;
-        let title = track.name.clone();
         let shown_volume = self.live_volume.unwrap_or(track.volume);
-        let muted = !track.muted;
-        let solo = !track.solo;
         let focus = self.focus.clone();
         let mixer = self.mixer.clone();
         // Moving focus away would end a rename the pointer is editing.
@@ -108,6 +134,7 @@ impl Render for TrackControls {
                 let _ = mixer.update(cx, |mixer, cx| mixer.select(index, cx));
             }
         };
+        let meter_space = METER_PAD * 2.0 + CLIP_HEIGHT + CLIP_GAP + METER_LENGTH;
         div()
             .id(("mixer-track", u64::from(index.0)))
             .w_full()
@@ -124,17 +151,34 @@ impl Render for TrackControls {
                 colors.panel
             })
             .capture_any_mouse_down(select)
-            .child(self.name_field(chosen, title, &palette, track.color, project))
+            .child(self.number_cell(chosen, &palette))
+            .child(self.name_field(track))
+            .child(div().h(px(meter_space)).flex_none())
             .child(
                 div()
-                    .w_full()
-                    .h(px(FADER_AREA))
+                    .h(px(LED_ROW_HEIGHT))
                     .flex()
                     .items_center()
-                    .justify_center()
-                    .gap(px(FADER_GAP))
-                    .child(div().w(palette.sizes.meter_width))
-                    .child(controls::volume(index, track.volume, cx.weak_entity())),
+                    .child(mute_led(index, track, &palette)),
+            )
+            .child(
+                div()
+                    .h(px(PAN_ROW_HEIGHT))
+                    .flex()
+                    .items_center()
+                    .child(controls::pan(index, track.pan)),
+            )
+            .child(
+                div()
+                    .h(palette.sizes.fader_height + px(FADER_PAD))
+                    .flex()
+                    .items_center()
+                    .child(controls::volume(
+                        index,
+                        track.volume,
+                        chosen,
+                        cx.weak_entity(),
+                    )),
             )
             .child(
                 div()
@@ -147,96 +191,67 @@ impl Render for TrackControls {
                     })
                     .child(format_db(shown_volume)),
             )
-            .child(controls::pan(index, track.pan))
             .child(
                 div()
+                    .h(px(SEND_ROW_HEIGHT))
                     .flex()
-                    .gap_1()
-                    .my_1()
-                    .child(
-                        Button::new("mute")
-                            .xsmall()
-                            .label("M")
-                            .tooltip(MUTE_LABEL)
-                            .toggled(track.muted)
-                            .on_click(move |_, _, cx| {
-                                apply_field(index, Field::Muted(muted), cx);
-                            }),
-                    )
-                    .child(
-                        Button::new("solo")
-                            .xsmall()
-                            .label("S")
-                            .tooltip(SOLO_LABEL)
-                            .toggled(track.solo)
-                            .on_click(move |_, _, cx| {
-                                apply_field(index, Field::Solo(solo), cx);
-                            }),
-                    ),
+                    .items_center()
+                    .children(send_switch(project, self.selected, index, &palette)),
             )
-            .child(route_control(index, track.route_to))
             .into_any_element()
     }
 }
 
 impl TrackControls {
-    /// Track number and name, or the rename field. A click selects the track
-    /// and a double click renames it.
-    fn name_field(
-        &self,
-        chosen: bool,
-        title: String,
-        palette: &Theme,
-        color: studio_core::Rgb,
-        project: &Project,
-    ) -> AnyElement {
+    /// "M" for master, "C" for the current strip, otherwise the track number.
+    fn number_cell(&self, chosen: bool, palette: &Theme) -> impl IntoElement + use<> {
         let colors = palette.colors;
+        let text = if self.current {
+            CURRENT_CELL.to_owned()
+        } else if self.index == MixerTrackIndex::MASTER {
+            MASTER_CELL.to_owned()
+        } else {
+            self.index.0.to_string()
+        };
+        div()
+            .w_full()
+            .h(px(NUMBER_HEIGHT))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_xs()
+            .bg(if chosen {
+                colors.fader_cap_selected
+            } else {
+                colors.panel_header
+            })
+            .text_color(if chosen {
+                colors.accent_ink
+            } else {
+                colors.text_muted
+            })
+            .child(text)
+    }
+
+    /// Track name, or the rename field. A double click renames.
+    ///
+    /// FL draws the name rotated; GPUI cannot rotate text, so it is a compact
+    /// horizontal line.
+    fn name_field(&self, track: &MixerTrack) -> AnyElement {
         let index = self.index;
         let mixer = self.mixer.clone();
-        let badge = send_badge(project, self.selected, index);
         let header = div()
             .id("name")
             .w_full()
-            .h(px(STRIP_TOP))
+            .h(px(NAME_HEIGHT))
+            .flex_none()
             .px_1()
             .flex()
-            .flex_col()
+            .items_center()
             .justify_center()
             .border_t_2()
-            .border_color(if chosen {
-                colors.accent
-            } else {
-                Theme::project_color(color)
-            })
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .gap_1()
-                    .text_xs()
-                    .child(
-                        div()
-                            .text_color(if chosen {
-                                colors.accent
-                            } else {
-                                colors.text_muted
-                            })
-                            .child(index.0.to_string()),
-                    )
-                    .children(badge.map(|badge| {
-                        div()
-                            .id("send-badge")
-                            .px_1()
-                            .rounded_sm()
-                            .truncate()
-                            .bg(colors.accent)
-                            .text_color(colors.panel)
-                            .tooltip(move |window, cx| {
-                                Tooltip::new(badge.hint.clone()).build(window, cx)
-                            })
-                            .child(badge.text)
-                    })),
-            );
+            .border_color(Theme::project_color(track.color));
         if let Some((input, _)) = &self.rename {
             return header.child(Input::new(input).xsmall()).into_any_element();
         }
@@ -251,59 +266,135 @@ impl TrackControls {
                     }
                 });
             })
-            .child(div().truncate().text_xs().child(title))
+            .child(div().truncate().text_xs().child(track.name.clone()))
             .into_any_element()
     }
 }
 
-struct SendBadge {
-    text: String,
-    hint: String,
+/// Round green LED: click mutes, right-click solos. A solo adds a ring.
+fn mute_led(index: MixerTrackIndex, track: &MixerTrack, palette: &Theme) -> impl IntoElement {
+    let colors = palette.colors;
+    let (muted, solo) = (track.muted, track.solo);
+    let hint = if solo {
+        SOLOED_HINT
+    } else if muted {
+        MUTED_HINT
+    } else {
+        UNMUTED_HINT
+    };
+    div()
+        .id("mute")
+        .size(px(MUTE_SIZE))
+        .rounded_full()
+        .border(px(if solo { SOLO_RING } else { 1.0 }))
+        .border_color(if solo { colors.accent } else { colors.border })
+        .bg(if muted { colors.led_off } else { colors.led_on })
+        .cursor_pointer()
+        .tooltip(move |window, cx| Tooltip::new(hint).build(window, cx))
+        .on_click(move |_, _, cx| {
+            apply_field(index, Field::Muted(!muted), cx);
+        })
+        .on_mouse_down(MouseButton::Right, move |_, _, cx| {
+            apply_field(index, Field::Solo(!solo), cx);
+            cx.stop_propagation();
+        })
 }
 
-/// "From N" on a track the selected track sends to, otherwise "Sends N" on a
-/// track with sends of its own.
-fn send_badge(
+/// The upward arrow under the fader: toggles a send from the selected track
+/// into this one. Hidden on the selected track and while master is selected.
+fn send_switch(
     project: &Project,
     selected: MixerTrackIndex,
     index: MixerTrackIndex,
-) -> Option<SendBadge> {
-    if let Some(level) = incoming_send(project, selected, index) {
-        return Some(SendBadge {
-            text: format!("{RECEIVES_BADGE} {}", selected.0),
-            hint: labeled(SEND_LEVEL_LABEL, &format_db(level)).to_string(),
-        });
-    }
-    let sends = &project.mixer_track(index)?.sends;
-    if sends.is_empty() {
+    palette: &Theme,
+) -> Option<AnyElement> {
+    if selected == index || selected == MixerTrackIndex::MASTER {
         return None;
     }
-    let targets = sends
-        .iter()
-        .map(|send| send.to.0.to_string())
-        .collect::<Vec<_>>()
-        .join(", ");
-    Some(SendBadge {
-        text: format!("{SENDS_BADGE} {}", sends.len()),
-        hint: format!("{SENDS_BADGE_HINT} {targets}"),
-    })
+    let state = send_target(project, selected, index)?;
+    let colors = palette.colors;
+    let hint = match state {
+        SendTarget::Existing => incoming_send(project, selected, index).map_or_else(
+            || SENDING_HINT.to_owned(),
+            |level| {
+                format!(
+                    "{SENDING_HINT} {}",
+                    labeled(SEND_LEVEL_LABEL, &format_db(level))
+                )
+            },
+        ),
+        SendTarget::Available => SEND_HINT.to_owned(),
+        SendTarget::Blocked => SEND_BLOCKED_HINT.to_owned(),
+    };
+    Some(
+        div()
+            .id("send")
+            .size(px(SEND_SIZE))
+            .rounded(px(SEND_CORNER))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(if state == SendTarget::Existing {
+                colors.accent
+            } else {
+                colors.tool_face
+            })
+            .when(state == SendTarget::Blocked, |send| {
+                send.opacity(BLOCKED_OPACITY)
+            })
+            .when(state != SendTarget::Blocked, |send| send.cursor_pointer())
+            .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
+            .on_click(move |_, _, cx| match state {
+                SendTarget::Available => set_send(selected, index, DEFAULT_MIXER_SEND_LEVEL, cx),
+                SendTarget::Existing => remove_send(selected, index, cx),
+                SendTarget::Blocked => {}
+            })
+            .child(send_arrow(if state == SendTarget::Existing {
+                colors.accent_ink
+            } else {
+                colors.text
+            }))
+            .into_any_element(),
+    )
 }
 
-fn route_control(index: MixerTrackIndex, target: MixerTrackIndex) -> impl IntoElement {
+/// Upward arrowhead painted inside the send switch.
+fn send_arrow(color: gpui::Hsla) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            let inset = px(SEND_ARROW_INSET);
+            let (left, right) = (bounds.left() + inset, bounds.right() - inset);
+            let (top, bottom) = (bounds.top() + inset, bounds.bottom() - inset);
+            let mut arrow = PathBuilder::fill();
+            arrow.add_polygon(
+                &[
+                    point((left + right) / 2.0, top),
+                    point(right, bottom),
+                    point(left, bottom),
+                ],
+                true,
+            );
+            if let Ok(arrow) = arrow.build() {
+                window.paint_path(arrow, color);
+            }
+        },
+    )
+    .size_full()
+}
+
+/// The output picker of the track inspector.
+pub(super) fn route_control(index: MixerTrackIndex, target: MixerTrackIndex) -> impl IntoElement {
     let master = index == MixerTrackIndex::MASTER;
     Button::new("route")
         .xsmall()
         .w_full()
         .label(if master {
-            "Output".to_owned()
+            MASTER_OUTPUT.to_owned()
         } else {
-            format!("To {}", target.0)
+            format!("{ROUTE_PREFIX} {}", target.0)
         })
-        .tooltip(if master {
-            "Master output"
-        } else {
-            "Route track"
-        })
+        .tooltip(if master { MASTER_OUTPUT } else { ROUTE_HINT })
         .dropdown_caret(!master)
         .disabled(master)
         .dropdown_menu(move |menu, _, cx| {

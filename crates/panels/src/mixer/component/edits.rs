@@ -17,17 +17,12 @@ use crate::mixer::{
 impl Mixer {
     /// Turns the selected track's name into a text field.
     pub(in crate::mixer) fn rename(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let strip = self
-            .strips
-            .iter()
-            .find(|strip| strip.read(cx).index == self.selected)
-            .cloned();
-        if let Some(strip) = strip {
-            strip.update(cx, |strip, cx| strip.start_rename(window, cx));
-        }
+        // The docked "C" strip always shows the selected track.
+        self.current_strip
+            .update(cx, |strip, cx| strip.start_rename(window, cx));
     }
 
-    pub(super) fn toggle_solo(&self, cx: &mut Context<Self>) {
+    pub(in crate::mixer) fn toggle_solo(&self, cx: &mut Context<Self>) {
         let project = AppState::global(cx).project.clone();
         let index = self.selected;
         if let Some(track) = project.read(cx).project().mixer_track(index) {
@@ -42,7 +37,7 @@ impl Mixer {
         }
     }
 
-    pub(super) fn link_channels(&self, cx: &mut Context<Self>) {
+    pub(in crate::mixer) fn link_channels(&self, cx: &mut Context<Self>) {
         let app = AppState::global(cx);
         let workspace = app.workspace.read(cx);
         let project = app.project.read(cx).project();
@@ -69,7 +64,7 @@ impl Mixer {
         }
     }
 
-    pub(super) fn move_track(&mut self, delta: i16, cx: &mut Context<Self>) {
+    pub(in crate::mixer) fn move_track(&mut self, delta: i16, cx: &mut Context<Self>) {
         let from = self.selected;
         let Some(index) = from.0.checked_add_signed(delta) else {
             return;

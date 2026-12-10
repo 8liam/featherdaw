@@ -2,27 +2,95 @@
 
 use std::time::Duration;
 
-use gpui::component::IconName;
 use studio_core::{PanelKind, Snap};
+use studio_ui::FlIcon;
 
 pub(crate) const KEY_CONTEXT: &str = "Toolbar";
-pub(crate) const HINT_WIDTH: f32 = 120.0;
-pub(crate) const PATTERN_WIDTH: f32 = 130.0;
-pub(crate) const SNAP_WIDTH: f32 = 108.0;
+
+// Layout. Two rows like FL's default toolbar.
+pub(crate) const ROW_HEIGHT: f32 = 30.0;
+pub(crate) const ROW_GAP: f32 = 2.0;
+pub(crate) const TOOLBAR_PADDING: f32 = 2.0;
+/// Space between panels of a row.
+pub(crate) const PANEL_GAP: f32 = 8.0;
+/// Space between buttons inside a panel.
+pub(crate) const BUTTON_GAP: f32 = 2.0;
+/// The menu words above and the hint panel below share this width.
+pub(crate) const LEFT_PANEL_WIDTH: f32 = 292.0;
+pub(crate) const RECESS_CORNER: f32 = 2.0;
 pub(crate) const MENU_HEIGHT: f32 = 320.0;
+pub(crate) const UNAVAILABLE: &str = "Not available yet";
+
+/// A toolbar button: element id, glyph and tooltip.
+pub(crate) type ButtonSpec = (&'static str, FlIcon, &'static str);
+
+// Recording panel.
+pub(crate) const METRONOME: ButtonSpec = ("metronome", FlIcon::Metronome, "Metronome");
+pub(crate) const WAIT_FOR_INPUT: ButtonSpec = (
+    "wait-for-input",
+    FlIcon::WaitForInput,
+    "Wait for input to start playing",
+);
+pub(crate) const COUNT_IN: ButtonSpec = (
+    "count-in",
+    FlIcon::CountIn,
+    "Count-in before recording (one bar)",
+);
+pub(crate) const STEP_EDIT: ButtonSpec = ("step-edit", FlIcon::StepEdit, "Step editing");
+pub(crate) const BLEND: ButtonSpec = ("blend", FlIcon::BlendRecord, "Blend recording");
+pub(crate) const TYPING_KEYBOARD: ButtonSpec = (
+    "typing-keyboard",
+    FlIcon::TypingKeyboard,
+    "Typing keyboard to piano",
+);
+
+// Undo, save and render.
+pub(crate) const UNDO: ButtonSpec = ("undo", FlIcon::Undo, "Undo / redo");
+pub(crate) const SAVE: ButtonSpec = ("save", FlIcon::Save, "Save");
+pub(crate) const RENDER: ButtonSpec = ("render", FlIcon::Render, "Export WAV");
+
+// Transport.
+pub(crate) const PAT_LABEL: &str = "PAT";
+pub(crate) const SONG_LABEL: &str = "SONG";
+pub(crate) const PLAY_MODE_HINT: &str = "Switch pattern / song mode";
+pub(crate) const PLAY_MODE_WIDTH: f32 = 36.0;
+pub(crate) const PLAY_MODE_TEXT: f32 = 9.0;
+pub(crate) const PLAY: ButtonSpec = ("play", FlIcon::Play, "Play");
+pub(crate) const PAUSE: ButtonSpec = ("play", FlIcon::Pause, "Pause");
+pub(crate) const STOP: ButtonSpec = ("stop", FlIcon::Stop, "Stop");
+pub(crate) const RECORD_ID: &str = "record";
+pub(crate) const RECORD_HINT: &str = "Arm recording";
+
+// Time panel.
+/// Bar, beat and tick. FL shows B:S:T when its middle digits count steps.
+pub(crate) const BARS_LABEL: &str = "B:B:T";
+pub(crate) const TIME_LABEL: &str = "M:S:CS";
+pub(crate) const TIME_PANEL_HINT: &str = "Song position. Click to switch bars and time.";
+/// Fits `001:01:000` and `0:00.00`.
 pub(crate) const POSITION_CHARS: usize = 10;
-pub(crate) const TIME_CHARS: usize = 8;
-/// Fits the bar and time displays side by side.
-pub(crate) const POSITION_WIDTH: f32 = 196.0;
-pub(crate) const POSITION_HINT: &str = "Song position in bars, beats and ticks";
-pub(crate) const TIME_HINT: &str = "Song time in minutes and seconds";
+pub(crate) const TIME_PANEL_WIDTH: f32 = 128.0;
+pub(crate) const TIME_LABEL_TEXT: f32 = 8.0;
 /// Song time shows hundredths of a second.
 pub(crate) const TIME_PRECISION: u64 = 100;
 pub(crate) const SECONDS_PER_MINUTE: u64 = 60;
-pub(crate) const POSITION_HEIGHT: f32 = 26.0;
+
+// Output monitor.
+pub(crate) const MONITOR_WIDTH: f32 = 120.0;
+pub(crate) const MONITOR_HINT: &str = "Master output peak, left and right";
+pub(crate) const MONITOR_BAR_LENGTH: f32 = 108.0;
+
+// CPU panel.
 pub(crate) const CPU_REFRESH: Duration = Duration::from_millis(250);
-pub(crate) const CPU_WIDTH: f32 = 52.0;
-pub(crate) const CPU_HEIGHT: f32 = 28.0;
+pub(crate) const CPU_WIDTH: f32 = 96.0;
+pub(crate) const CPU_HINT: &str = "Audio render time as a share of the buffer time";
+pub(crate) const CPU_BAR_HEIGHT: f32 = 3.0;
+/// Samples kept for the scrolling CPU graph.
+pub(crate) const CPU_HISTORY: usize = 24;
+pub(crate) const CPU_GRAPH_HEIGHT: f32 = 8.0;
+pub(crate) const PERCENT: f32 = 100.0;
+pub(crate) const CPU_LABEL: &str = "CPU";
+
+// Tempo and time signature.
 pub(crate) const TEMPO_PRECISION: i64 = 1_000;
 pub(crate) const TIME_SIGNATURE_SEPARATOR: &str = "/";
 pub(crate) const NUMERATOR_HINT: &str = "Beats per bar. Drag or click to change.";
@@ -30,9 +98,13 @@ pub(crate) const DENOMINATOR_HINT: &str = "Beat unit. Drag or click to change.";
 /// Common signatures offered on right-click, as `numerator/denominator`.
 pub(crate) const TIME_SIGNATURE_PRESETS: [&str; 8] =
     ["2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "9/8", "12/8"];
-pub(crate) const NO_PATTERN: &str = "No pattern";
+
+// Snap.
+pub(crate) const SNAP_WIDTH: f32 = 84.0;
+pub(crate) const SNAP_HINT: &str = "Global snap";
+pub(crate) const MAGNET: ButtonSpec = ("snap-toggle", FlIcon::Magnet, "Toggle snap");
 pub(crate) const SNAP_OPTIONS: [(Snap, &str); 7] = [
-    (Snap::None, "None"),
+    (Snap::None, "(none)"),
     (Snap::Line, "Line"),
     (Snap::QuarterStep, "1/4 step"),
     (Snap::HalfStep, "1/2 step"),
@@ -41,30 +113,34 @@ pub(crate) const SNAP_OPTIONS: [(Snap, &str); 7] = [
     (Snap::Bar, "Bar"),
 ];
 
-pub(crate) const PLAYLIST_SHORTCUT: (PanelKind, &str, IconName) = (
-    PanelKind::Playlist,
-    "Playlist (F5)",
-    IconName::GalleryVerticalEnd,
-);
-pub(crate) const PIANO_ROLL_SHORTCUT: (PanelKind, &str, IconName) = (
-    PanelKind::PianoRoll,
-    "Piano roll (F7)",
-    IconName::PanelRight,
-);
-pub(crate) const CHANNEL_RACK_SHORTCUT: (PanelKind, &str, IconName) = (
-    PanelKind::ChannelRack,
-    "Channel rack (F6)",
-    IconName::LayoutDashboard,
-);
-pub(crate) const MIXER_SHORTCUT: (PanelKind, &str, IconName) =
-    (PanelKind::Mixer, "Mixer (F9)", IconName::Settings2);
-#[cfg(target_os = "macos")]
-pub(crate) const BROWSER_SHORTCUT: (PanelKind, &str, IconName) =
-    (PanelKind::Browser, "Browser (Opt+F8)", IconName::FolderOpen);
+// Pattern selector.
+pub(crate) const NO_PATTERN: &str = "No pattern";
+pub(crate) const PATTERN_WIDTH: f32 = 120.0;
+pub(crate) const PATTERN_HINT: &str = "Select pattern";
+pub(crate) const PATTERN_MENU_HINT: &str = "Pattern options";
+pub(crate) const PATTERN_ADD_LABEL: &str = "+";
+pub(crate) const PATTERN_ADD_HINT: &str = "Next empty pattern";
+pub(crate) const PATTERN_NEXT: &str = "Next pattern";
+pub(crate) const PATTERN_PREVIOUS: &str = "Previous pattern";
+pub(crate) const PATTERN_CLONE: &str = "Clone pattern";
+pub(crate) const PATTERN_RENAME: &str = "Rename pattern…";
 
+// Window buttons in FL order.
+pub(crate) type WindowSpec = (PanelKind, FlIcon, &'static str);
+pub(crate) const PLAYLIST: WindowSpec = (PanelKind::Playlist, FlIcon::Playlist, "Playlist (F5)");
+pub(crate) const CHANNEL_RACK: WindowSpec = (
+    PanelKind::ChannelRack,
+    FlIcon::ChannelRack,
+    "Channel rack (F6)",
+);
+pub(crate) const PIANO_ROLL: WindowSpec =
+    (PanelKind::PianoRoll, FlIcon::PianoRoll, "Piano roll (F7)");
+#[cfg(target_os = "macos")]
+pub(crate) const BROWSER: WindowSpec = (PanelKind::Browser, FlIcon::Browser, "Browser (Opt+F8)");
 #[cfg(target_os = "linux")]
-pub(crate) const BROWSER_SHORTCUT: (PanelKind, &str, IconName) =
-    (PanelKind::Browser, "Browser (F8)", IconName::FolderOpen);
+pub(crate) const BROWSER: WindowSpec = (PanelKind::Browser, FlIcon::Browser, "Browser (F8)");
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub(crate) const BROWSER_SHORTCUT: (PanelKind, &str, IconName) =
-    (PanelKind::Browser, "Browser (Alt+F8)", IconName::FolderOpen);
+pub(crate) const BROWSER: WindowSpec = (PanelKind::Browser, FlIcon::Browser, "Browser (Alt+F8)");
+pub(crate) const MIXER: WindowSpec = (PanelKind::Mixer, FlIcon::Mixer, "Mixer (F9)");
+pub(crate) const PLUGIN_PICKER: ButtonSpec =
+    ("plugin-picker", FlIcon::PluginPicker, "Plugin picker");

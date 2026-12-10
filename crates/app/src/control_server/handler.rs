@@ -1,0 +1,261 @@
+//! Requests applied on the main thread through the app's stores.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use gpui::App;
+use studio_control::{
+    Applied, AudioProbes, ControlError, Library, LiveCommand, RenderSettings, RequestPayload,
+    Response, SessionCommand, SessionStatus, WireError, apply_batch_probed, apply_probed,
+    check_processors, query, query_catalog, query_library, render_wav,
+};
+use studio_core::{EngineCommand, PlayMode};
+use studio_library::LibraryConfig;
+use studio_plugin::Registry;
+use studio_state::AppState;
+
+use super::config::{
+    HINT_PREFIX, NEW_UNSUPPORTED, NO_PATTERN, REDO_HINT_PREFIX, TASK_DROPPED, UNDO_HINT_PREFIX,
+    UNSAVED,
+};
+use super::server::wire;
+use super::types::{Change, Handled, Reply};
+
+/// Handles one request. Hello is answered by the connection thread.
+/// `probes` holds the audio files the payload places, read ahead.
+pub(crate) fn handle(payload: RequestPayload, probes: &AudioProbes, cx: &mut App) -> Handled {
+    match payload {
+        // The connection thread answers hello itself; status is the closest reply.
+        RequestPayload::Hello { .. } | RequestPayload::Status => Handled::Ready(Ok(status(cx))),
+        RequestPayload::Command(command) => Handled::Ready(edit(Change::One(command), probes, cx)),
+        RequestPayload::Batch { label, commands } => {
+            Handled::Ready(edit(Change::Batch { label, commands }, probes, cx))
+        }
+        RequestPayload::Query(read) => {
+            let project = AppState::global(cx).project.read(cx).project();
+            Handled::Ready(query(project, read).map_err(wire))
+        }
+        RequestPayload::Catalog(read) => {
+            let app = AppState::global(cx);
+            let project = app.project.read(cx).project();
+            let registry = app.engine.read(cx).processors().registry();
+            Handled::Ready(query_catalog(registry, project, read).map_err(wire))
+        }
+        RequestPayload::Library(read) => {
+            let store = AppState::global(cx).library.read(cx);
+            let library = Library {
+                config: LibraryConfig {
+                    folders: store.folders().to_vec(),
+                },
+                index: store.index().clone(),
+            };
+            Handled::Ready(query_library(&library, read).map_err(wire))
+        }
+        RequestPayload::Session(command) => session(command, cx),
+        RequestPayload::Live(command) => Handled::Ready(live(command, cx)),
+    }
+}
+
+fn status(cx: &App) -> Response {
+    let store = AppState::global(cx).project.read(cx);
+    Response::Status(SessionStatus {
+        path: store.path().map(PathBuf::from),
+        dirty: store.is_dirty(),
+        undo_steps: store.history_len(),
+        live: true,
+    })
+}
+
+fn registry(cx: &App) -> Arc<Registry> {
+    Arc::clone(AppState::global(cx).engine.read(cx).processors().registry())
+}
+
+fn show_hint(text: String, cx: &mut App) {
+    AppState::global(cx)
+        .workspace
+        .clone()
+        .update(cx, |workspace, cx| workspace.set_hint(text, cx));
+}
+
+/// Applies a command or batch as one undo step through the project store,
+/// so history, the dirty flag, the engine and the UI all follow.
+fn edit(change: Change, probes: &AudioProbes, cx: &mut App) -> Reply {
+    let registry = registry(cx);
+    let store = AppState::global(cx).project.clone();
+    // Processor checks run against the project before the batch, as in the
+    // headless session.
+    for command in change.commands() {
+        check_processors(&registry, store.read(cx).project(), command).map_err(wire)?;
+    }
+    let (response, label) = store
+        .update(cx, |store, cx| {
+            store.apply_with(
+                |project| {
+                    let applied = match change {
+                        Change::One(command) => apply_probed(project, command, probes)?,
+                        Change::Batch { label, commands } => {
+                            apply_batch_probed(project, label, commands, probes)?
+                        }
+                    };
+                    let Applied { response, undo } = applied;
+                    let label = undo.as_ref().map(|undo| undo.label.0.to_string());
+                    let undo = undo.map(|undo| (undo.label, undo.inverse));
+                    Ok::<_, ControlError>(((response, label), undo))
+                },
+                cx,
+            )
+        })
+        .map_err(wire)?;
+    if let Some(label) = label {
+        show_hint(format!("{HINT_PREFIX} {label}"), cx);
+    }
+    Ok(response)
+}
+
+fn session(command: SessionCommand, cx: &mut App) -> Handled {
+    match command {
+        SessionCommand::Undo => Handled::Ready(Ok(history(false, cx))),
+        SessionCommand::Redo => Handled::Ready(Ok(history(true, cx))),
+        SessionCommand::Save { path } => save(path, cx),
+        SessionCommand::Open { path } => open(path, cx),
+        SessionCommand::New { .. } => Handled::Ready(Err(NEW_UNSUPPORTED.into())),
+        SessionCommand::Render {
+            path,
+            sample_rate,
+            bit_depth,
+        } => render(
+            RenderSettings {
+                path,
+                sample_rate: sample_rate.unwrap_or(studio_core::DEFAULT_SAMPLE_RATE),
+                bit_depth: bit_depth.unwrap_or_default(),
+            },
+            cx,
+        ),
+    }
+}
+
+fn history(redo: bool, cx: &mut App) -> Response {
+    let store = AppState::global(cx).project.clone();
+    let label = store.update(cx, |store, cx| {
+        if redo {
+            store.redo_labelled(cx)
+        } else {
+            store.undo_labelled(cx)
+        }
+    });
+    if let Some(label) = &label {
+        let prefix = if redo {
+            REDO_HINT_PREFIX
+        } else {
+            UNDO_HINT_PREFIX
+        };
+        show_hint(format!("{prefix} {label}"), cx);
+    }
+    Response::History { label }
+}
+
+/// Saves like the File menu: panel layout and plugin state first, no dialog.
+fn save(path: Option<PathBuf>, cx: &mut App) -> Handled {
+    let app = AppState::global(cx);
+    let store = app.project.clone();
+    let engine = app.engine.clone();
+    let panels = app.workspace.read(cx).panels;
+    if path.is_none() && store.read(cx).path().is_none() {
+        return Handled::Ready(Err(wire(ControlError::NoPath)));
+    }
+    let task = store.update(cx, |store, cx| {
+        store.sync_panel_visibility(|kind| panels.is_visible(kind));
+        engine.update(cx, |bridge, _| {
+            store.sync_processor_blobs(bridge.processors_mut());
+        });
+        store.save(path, cx)
+    });
+    Handled::Later(cx.spawn(async move |cx| {
+        task.await.map_err(state_error)?;
+        let path = cx.update(|cx| store.read(cx).path().map(PathBuf::from));
+        path.map(|path| Response::Saved { path })
+            .ok_or_else(|| TASK_DROPPED.into())
+    }))
+}
+
+/// Opens a file only when nothing unsaved would be lost; never asks.
+fn open(path: PathBuf, cx: &mut App) -> Handled {
+    let store = AppState::global(cx).project.clone();
+    if store.read(cx).is_dirty() {
+        return Handled::Ready(Err(UNSAVED.into()));
+    }
+    let task = store.update(cx, |store, cx| store.open(path, cx));
+    Handled::Later(cx.spawn(async move |cx| {
+        task.await.map_err(state_error)?;
+        let opened = cx.update(|cx| {
+            let store = store.read(cx);
+            let missing = store
+                .project()
+                .samples
+                .iter()
+                .filter(|sample| !sample.path.is_file())
+                .map(|sample| sample.id)
+                .collect();
+            store.path().map(|path| (PathBuf::from(path), missing))
+        });
+        opened
+            .map(|(path, missing_samples)| Response::Opened {
+                path,
+                missing_samples,
+            })
+            .ok_or_else(|| TASK_DROPPED.into())
+    }))
+}
+
+/// Renders the song as it is now on a background thread, with the built-in
+/// processors only, like a headless render.
+fn render(settings: RenderSettings, cx: &mut App) -> Handled {
+    let project = AppState::global(cx).project.read(cx).project().clone();
+    let registry = Arc::new(Registry::with_builtins());
+    let task = cx
+        .background_executor()
+        .spawn(async move { render_wav(&project, registry, &settings) });
+    Handled::Later(cx.spawn(async move |_| task.await.map(Response::Rendered).map_err(wire)))
+}
+
+fn state_error(error: studio_state::StateError) -> WireError {
+    match error {
+        studio_state::StateError::Project(error) => wire(ControlError::Project(error)),
+        studio_state::StateError::NoPath => wire(ControlError::NoPath),
+        error => WireError {
+            code: studio_control::ErrorCode::Internal,
+            message: error.to_string(),
+        },
+    }
+}
+
+fn live(command: LiveCommand, cx: &mut App) -> Reply {
+    let app = AppState::global(cx);
+    let engine = app.engine.clone();
+    let workspace = app.workspace.clone();
+    match command {
+        LiveCommand::Play => engine.update(cx, |bridge, cx| bridge.play(cx)),
+        LiveCommand::Stop => engine.update(cx, |bridge, _| bridge.send(EngineCommand::Stop)),
+        LiveCommand::SetPosition { position } => engine.update(cx, |bridge, _| {
+            bridge.send(EngineCommand::SetPosition(position));
+        }),
+        LiveCommand::SetPlayMode { mode } => {
+            workspace.update(cx, |state, cx| {
+                state.set_play_mode(PlayMode::from(mode), cx)
+            });
+        }
+        LiveCommand::SelectPattern { pattern } => {
+            if app
+                .project
+                .read(cx)
+                .project()
+                .pattern_index(pattern)
+                .is_none()
+            {
+                return Err(NO_PATTERN.into());
+            }
+            workspace.update(cx, |state, cx| state.set_current_pattern(pattern, cx));
+        }
+    }
+    Ok(Response::Done)
+}
