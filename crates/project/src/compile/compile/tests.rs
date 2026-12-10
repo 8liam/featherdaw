@@ -159,6 +159,39 @@ fn preserves_track_number_and_repairs_bad_routes() {
 }
 
 #[test]
+fn sends_are_compiled_and_dropped_when_the_routing_is_invalid() {
+    use studio_core::MixerSend;
+
+    let mut project = Project::new_default();
+    project.mixer.tracks[1].sends = vec![
+        MixerSend {
+            to: MixerTrackIndex(2),
+            level: 0.5,
+        },
+        MixerSend {
+            to: MixerTrackIndex(3),
+            level: 0.25,
+        },
+    ];
+    let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
+    let sends: Vec<_> = song.mixer[1].sends.iter().flatten().copied().collect();
+    assert_eq!(
+        sends,
+        [
+            RenderSend { to: 2, level: 0.5 },
+            RenderSend { to: 3, level: 0.25 }
+        ]
+    );
+
+    project.mixer.tracks[2].sends = vec![MixerSend {
+        to: MixerTrackIndex(1),
+        level: 1.0,
+    }];
+    let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
+    assert!(song.mixer.iter().all(|track| track.sends[0].is_none()));
+}
+
+#[test]
 fn instruments_and_enabled_effects_get_their_slots() {
     use studio_core::{Channel, EffectSlot, ProcessorKey};
     use studio_plugin::{ProcessSetup, ProcessorConfig, ProcessorId, Registry, builtin};

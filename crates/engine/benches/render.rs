@@ -71,6 +71,7 @@ fn song() -> RenderSong {
                 solo: false,
                 route_to: 0,
                 effects: Default::default(),
+                sends: [None; studio_core::MAX_MIXER_SENDS],
             })
             .collect(),
         song_length: Tick::ZERO,

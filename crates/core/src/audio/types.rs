@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use studio_plugin::{ParamId, Processor};
 
 use crate::automation::{AutomationPoint, AutomationScale, value_at};
-use crate::config::{MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_TRACKS};
+use crate::config::{MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MAX_MIXER_TRACKS};
 use crate::error::EngineSendError;
 use crate::ids::SampleId;
 use crate::time::{Bpm, PlayMode, Tick};
@@ -247,6 +247,17 @@ pub struct RenderMixerTrack {
     pub route_to: u16,
     /// Enabled effects in chain order, packed at the front.
     pub effects: [Option<RenderEffect>; MAX_EFFECT_SLOTS],
+    /// Post-fader sends, packed at the front.
+    pub sends: [Option<RenderSend>; MAX_MIXER_SENDS],
+}
+
+/// A post-fader send as the audio thread sees it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RenderSend {
+    /// Destination mixer track index.
+    pub to: u16,
+    /// Linear gain.
+    pub level: f32,
 }
 
 /// A processor moving to or from the audio thread. Compares by identity.
@@ -306,6 +317,15 @@ pub enum EngineCommand {
         param: MixerParam,
         /// New value. Booleans are 0.0 or 1.0.
         value: f32,
+    },
+    /// Live send level. A send that does not exist is ignored.
+    SetMixerSendLevel {
+        /// Source mixer track index.
+        track: u16,
+        /// Destination mixer track index.
+        to: u16,
+        /// Linear gain.
+        level: f32,
     },
     /// Start an audition note.
     NoteOn {

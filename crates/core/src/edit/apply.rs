@@ -12,11 +12,37 @@ mod util;
 use crate::error::EditError;
 use crate::project::Project;
 
-use super::types::{Edit, EditLabel};
+use super::types::{Edit, EditLabel, MixerTrackField};
 
 /// Applies `edit` and returns the edit that undoes it.
 /// On error the project is left as it was.
+///
+/// Mixer routing is checked once the whole edit is applied, so a batch may
+/// pass through a loop on its way to a valid routing.
 pub fn apply(project: &mut Project, edit: Edit) -> Result<Edit, EditError> {
+    let routing = changes_routing(&edit);
+    let inverse = apply_one(project, edit)?;
+    if routing && let Err(error) = project.mixer.check_routing() {
+        roll_back(project, vec![inverse]);
+        return Err(error);
+    }
+    Ok(inverse)
+}
+
+/// Whether `edit` changes where a mixer track's output goes.
+fn changes_routing(edit: &Edit) -> bool {
+    match edit {
+        Edit::SetMixerTrack {
+            field: MixerTrackField::RouteTo(_),
+            ..
+        }
+        | Edit::SetMixerSends { .. } => true,
+        Edit::Batch { edits, .. } => edits.iter().any(changes_routing),
+        _ => false,
+    }
+}
+
+fn apply_one(project: &mut Project, edit: Edit) -> Result<Edit, EditError> {
     match edit {
         Edit::AddChannel { channel, index } => channels::add(project, channel, index),
         Edit::RemoveChannel { id } => channels::remove(project, id),
@@ -50,6 +76,7 @@ pub fn apply(project: &mut Project, edit: Edit) -> Result<Edit, EditError> {
         Edit::RemoveAutomation { id } => automation::remove(project, id),
         Edit::SetAutomation { id, field } => automation::set(project, id, field),
         Edit::SetMixerTrack { index, field } => settings::set_mixer_track(project, index, field),
+        Edit::SetMixerSends { index, sends } => settings::set_mixer_sends(project, index, sends),
         Edit::AddEffect { track, slot, index } => effects::add(project, track, slot, index),
         Edit::RemoveEffect { id } => effects::remove(project, id),
         Edit::MoveEffect { id, to } => effects::reorder(project, id, to),
@@ -74,7 +101,7 @@ pub fn apply(project: &mut Project, edit: Edit) -> Result<Edit, EditError> {
 fn batch(project: &mut Project, label: EditLabel, edits: Vec<Edit>) -> Result<Edit, EditError> {
     let mut inverses = Vec::with_capacity(edits.len());
     for edit in edits {
-        match apply(project, edit) {
+        match apply_one(project, edit) {
             Ok(inverse) => inverses.push(inverse),
             Err(error) => {
                 roll_back(project, inverses);
@@ -92,8 +119,8 @@ fn batch(project: &mut Project, label: EditLabel, edits: Vec<Edit>) -> Result<Ed
 fn roll_back(project: &mut Project, inverses: Vec<Edit>) {
     for inverse in inverses.into_iter().rev() {
         // The inverse of an edit that just succeeded applies to the same state.
-        if let Err(error) = apply(project, inverse) {
-            tracing::error!(%error, "could not roll back part of a failed batch");
+        if let Err(error) = apply_one(project, inverse) {
+            tracing::error!(%error, "could not roll back part of a failed edit");
         }
     }
 }

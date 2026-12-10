@@ -59,6 +59,7 @@ pub(super) fn track(route_to: u16) -> RenderMixerTrack {
         solo: false,
         route_to,
         effects: Default::default(),
+        sends: [None; studio_core::MAX_MIXER_SENDS],
     }
 }
 

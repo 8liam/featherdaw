@@ -101,6 +101,14 @@ impl Renderer {
                     MixerParam::Solo => strip.solo = value > TRUE_THRESHOLD,
                 });
             }
+            EngineCommand::SetMixerSendLevel { track, to, level } => {
+                self.mixer.edit(usize::from(track), |strip| {
+                    let send = strip.sends.iter_mut().flatten().find(|send| send.to == to);
+                    if let Some(send) = send {
+                        send.level = level;
+                    }
+                });
+            }
             EngineCommand::NoteOn {
                 channel,
                 key,

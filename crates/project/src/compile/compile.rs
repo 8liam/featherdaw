@@ -3,9 +3,9 @@
 use std::collections::{HashMap, HashSet};
 
 use studio_core::{
-    ChannelKind, ClipSource, DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS, MixerTrackIndex, ProcessorKey,
-    Project, RenderChannel, RenderClip, RenderClipKind, RenderEffect, RenderMixerTrack, RenderNote,
-    RenderPattern, RenderSong, SamplePool, Tick,
+    ChannelKind, ClipSource, DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MixerTrackIndex,
+    ProcessorKey, Project, RenderChannel, RenderClip, RenderClipKind, RenderEffect,
+    RenderMixerTrack, RenderNote, RenderPattern, RenderSend, RenderSong, SamplePool, Tick,
 };
 
 use super::automation::compile_automation;
@@ -160,6 +160,24 @@ fn compile_effects(
     effects
 }
 
+/// Copies the sends, or drops them all if the routing breaks a rule. Edits and
+/// loading keep the routing valid, so this only guards against bugs.
+fn compile_sends(project: &Project, mixer: &mut [RenderMixerTrack]) {
+    if let Err(error) = project.mixer.check_routing() {
+        tracing::warn!(%error, "invalid mixer routing: sends dropped");
+        return;
+    }
+    for (track, compiled) in project.mixer.tracks.iter().zip(mixer.iter_mut()) {
+        let sends = track.sends.iter().map(|send| RenderSend {
+            to: send.to.0,
+            level: send.level,
+        });
+        for (target, send) in compiled.sends.iter_mut().zip(sends) {
+            *target = Some(send);
+        }
+    }
+}
+
 fn compile_mixer(project: &Project, slots: &ProcessorSlots) -> Vec<RenderMixerTrack> {
     // Track numbers are used by channels, meters, and live controls.
     let mut mixer: Vec<_> = project
@@ -173,8 +191,10 @@ fn compile_mixer(project: &Project, slots: &ProcessorSlots) -> Vec<RenderMixerTr
             solo: track.solo,
             route_to: track.route_to.0,
             effects: compile_effects(track, slots),
+            sends: [None; MAX_MIXER_SENDS],
         })
         .collect();
+    compile_sends(project, &mut mixer);
     let master = MixerTrackIndex::MASTER.0;
     if let Some(track) = mixer.first_mut() {
         track.route_to = master;

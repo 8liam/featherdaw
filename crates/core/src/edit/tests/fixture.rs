@@ -305,5 +305,12 @@ fn field_edits(f: &Fixture) -> Vec<Edit> {
         .chain(patterns)
         .chain(tracks)
         .chain(mixer)
+        .chain([Edit::SetMixerSends {
+            index: MixerTrackIndex(1),
+            sends: vec![MixerSend {
+                to: MixerTrackIndex(3),
+                level: 0.5,
+            }],
+        }])
         .collect()
 }

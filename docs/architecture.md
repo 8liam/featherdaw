@@ -546,7 +546,8 @@ pub enum ClipSource {
 }
 
 pub struct Mixer { pub tracks: Vec<MixerTrack> }   // index 0 is master
-pub struct MixerTrack { pub name: String, pub color: Rgb, pub volume: f32, pub pan: f32, pub muted: bool, pub solo: bool, pub route_to: MixerTrackIndex }
+pub struct MixerTrack { pub name: String, pub color: Rgb, pub volume: f32, pub pan: f32, pub muted: bool, pub solo: bool, pub route_to: MixerTrackIndex, pub effects: Vec<EffectSlot>, pub sends: Vec<MixerSend> }
+pub struct MixerSend { pub to: MixerTrackIndex, pub level: f32 }   // post-fader, sorted by `to`
 
 pub struct SampleRef { pub id: SampleId, pub path: PathBuf, pub relative_path: Option<PathBuf> }
 ```
@@ -574,6 +575,7 @@ pub enum Edit {
     RemoveClips { ids: Vec<ClipId> },
     ReplaceClips { clips: Vec<Clip> },
     SetMixerTrack { index: MixerTrackIndex, field: MixerTrackField },
+    SetMixerSends { index: MixerTrackIndex, sends: Vec<MixerSend> },   // rejects loops
     SetTempo { tempo: Bpm },
     SetTimeSignature { signature: TimeSignature },
     AddSample { sample: SampleRef },
@@ -653,6 +655,7 @@ pub enum EngineCommand {
     SwapSong(Box<RenderSong>),
     SetChannelParam { channel: u32, param: ChannelParam, value: f32 },
     SetMixerParam { track: u16, param: MixerParam, value: f32 },
+    SetMixerSendLevel { track: u16, to: u16, level: f32 },
     NoteOn { channel: u32, key: u8, velocity: f32 },
     NoteOff { channel: u32, key: u8 },
     Preview(PreviewRequest),             // browser preview: Arc<SampleBuffer> plus max length
@@ -686,7 +689,7 @@ pub trait EngineControl {
 }
 ```
 
-Limits live in `crates/core/src/config.rs`: `PPQ = 96`, `STEPS_PER_BEAT = 4`, `DEFAULT_PATTERN_STEPS = 16`, `MAX_CHANNELS = 128`, `MAX_MIXER_TRACKS = 33`, `MAX_VOICES = 128`, `TEMPO_MIN = 10.0`, `TEMPO_MAX = 522.0`, `DEFAULT_TEMPO = 130.0` (an openstudio choice, not taken from the FL manual), `CHANNEL_VOLUME_MAX`, `MAX_EFFECT_SLOTS = 10`, `PROJECT_FORMAT_VERSION = 2`. Version 1 files load through `crates/project/src/io/migrate.rs`: the new fields (instrument channels, mixer effect slots) take their serde defaults.
+Limits live in `crates/core/src/config.rs`: `PPQ = 96`, `STEPS_PER_BEAT = 4`, `DEFAULT_PATTERN_STEPS = 16`, `MAX_CHANNELS = 128`, `MAX_MIXER_TRACKS = 33`, `MAX_VOICES = 128`, `TEMPO_MIN = 10.0`, `TEMPO_MAX = 522.0`, `DEFAULT_TEMPO = 130.0` (an openstudio choice, not taken from the FL manual), `CHANNEL_VOLUME_MAX`, `MAX_EFFECT_SLOTS = 10`, `MAX_MIXER_SENDS = 32`, `PROJECT_FORMAT_VERSION = 4`. Older files load through `crates/project/src/io/migrate.rs`: the new fields (instrument channels and effect slots in v2, automation in v3, mixer sends in v4) take their serde defaults.
 
 ### Crate interfaces
 
@@ -928,7 +931,7 @@ Rules:
 - Transport converts ticks to frames as `frames_per_tick = sample_rate * 60 / (bpm * PPQ)`, kept as f64 to avoid drift.
 - Song mode walks `RenderSong::clips` with a cursor. Pattern mode loops `RenderPattern` at `current_pattern`. A cursor per active clip finds the next note with a binary search on `start`, so seeking is O(log n).
 - Voices: fixed pool of `MAX_VOICES` (128), allocated at `Renderer::new`. Voice stealing takes the oldest released voice, then the oldest voice. Each voice reads its `Arc<SampleBuffer>` with linear interpolation at `2^((key - root_key) / 12)`.
-- Mixer: per-track stereo scratch buffers preallocated for `MAX_MIXER_TRACKS`. `RenderSong::mixer` is indexed by track number with master at 0, and `compile_song` keeps that order. Channels sum into their track; the engine processes inserts before the tracks they feed, master last. Pan law: constant power (-3 dB at center). Solo follows FL: soloing a track mutes every other insert except tracks routed to or from it.
+- Mixer: per-track stereo scratch buffers preallocated for `MAX_MIXER_TRACKS`. `RenderSong::mixer` is indexed by track number with master at 0, and `compile_song` keeps that order. Channels sum into their track; the engine processes inserts before the tracks they feed, master last. Each insert also has post-fader sends (`MixerTrack::sends`, at most one per destination). The engine orders tracks with a topological sort over routes and sends. Edits that would close a loop fail with `EditError::MixerCycle`, loading repairs loops, and the engine drops any send that still closes one. Pan law: constant power (-3 dB at center). Solo follows FL: soloing a track mutes every other insert except tracks that reach it or that it reaches, through routes or sends.
 - Parameter smoothing: volume and pan changes ramp over `PARAM_SMOOTHING_MS` (10 ms) to avoid zipper noise.
 - Metering: per-track peak with `METER_DECAY_DB_PER_SECOND` falloff, written to `EngineState` each callback.
 - CPU load: measured with `std::time::Instant` around `render`, smoothed, published in `EngineState::cpu_load`. FL's CPU meter has the same meaning (time to fill the buffer over buffer length).

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use studio_core::{
     AutomationPoint, AutomationScale, Bpm, ChannelParam, CurveShape, EngineCommand, EngineControl,
     MixerParam, PlayMode, PreviewRequest, ProcessorBox, RenderAutomation, RenderAutomationSpan,
-    RenderAutomationTarget, RenderEffect, RenderSong, Tick,
+    RenderAutomationTarget, RenderEffect, RenderSend, RenderSong, Tick,
 };
 use studio_engine::Renderer;
 use studio_engine::config::{DEFAULT_BUFFER_FRAMES, DEFAULT_SAMPLE_RATE, MAX_BLOCK_FRAMES};
@@ -125,6 +125,11 @@ fn hosted(seed: u64) -> RenderSong {
             mix: 0.5,
         });
     }
+    // Sends, including a send into a track that routes elsewhere.
+    song.mixer[1].sends[0] = Some(RenderSend { to: 5, level: 0.5 });
+    song.mixer[2].sends[0] = Some(RenderSend { to: 5, level: 0.3 });
+    song.mixer[2].sends[1] = Some(RenderSend { to: 6, level: 0.3 });
+    song.mixer[5].route_to = 6;
     song.automation = automation();
     song
 }
@@ -187,6 +192,11 @@ fn command(step: usize) -> Vec<EngineCommand> {
             vec![EngineCommand::SetPlayMode(mode), EngineCommand::Play]
         }
         14 if step % 60 == 14 => vec![EngineCommand::SetCurrentPattern(step as u32 % 2)],
+        14 => vec![EngineCommand::SetMixerSendLevel {
+            track: 2,
+            to: 5,
+            level: (step % 10) as f32 / 10.0,
+        }],
         15 => vec![EngineCommand::SetProcessorParam {
             slot: step as u32 % INSTRUMENTS,
             param: ParamId(5),
