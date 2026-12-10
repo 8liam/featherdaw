@@ -17,6 +17,16 @@ pub enum LcdStyle {
     Pale,
 }
 
+/// Height of an LCD.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LcdSize {
+    /// Toolbar and panel body size.
+    #[default]
+    Regular,
+    /// Fits a 20 px panel title bar.
+    Compact,
+}
+
 /// An FL-style display that can be dragged or clicked to change its value.
 #[derive(IntoElement)]
 pub struct Lcd {
@@ -24,6 +34,7 @@ pub struct Lcd {
     pub(crate) text: SharedString,
     pub(crate) min_chars: usize,
     pub(crate) style: LcdStyle,
+    pub(crate) size: LcdSize,
     pub(crate) tooltip: Option<SharedString>,
     pub(crate) on_drag: Option<StepHandler>,
     pub(crate) on_step: Option<StepHandler>,
@@ -37,6 +48,7 @@ impl Lcd {
             text,
             min_chars: 0,
             style: LcdStyle::default(),
+            size: LcdSize::default(),
             tooltip: None,
             on_drag: None,
             on_step: None,
@@ -52,6 +64,12 @@ impl Lcd {
     /// Slate or pale face.
     pub fn style(mut self, style: LcdStyle) -> Self {
         self.style = style;
+        self
+    }
+
+    /// Regular or compact height.
+    pub fn size(mut self, size: LcdSize) -> Self {
+        self.size = size;
         self
     }
 
