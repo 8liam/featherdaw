@@ -1,0 +1,107 @@
+//! Editor tool glyphs.
+
+use crate::fl_icon::types::{Ink, Shape};
+
+const SPEAKER: Shape = Shape::Polygon(
+    &[
+        [1.5, 6.0],
+        [4.5, 6.0],
+        [8.0, 3.0],
+        [8.0, 13.0],
+        [4.5, 10.0],
+        [1.5, 10.0],
+    ],
+    Ink::Fill,
+);
+
+pub(super) const MAGNET: &[Shape] = &[
+    Shape::Line(&[[4.0, 4.5], [4.0, 9.0]]),
+    Shape::Arc([8.0, 9.0], 4.0, 0.0, 180.0),
+    Shape::Line(&[[12.0, 9.0], [12.0, 4.5]]),
+    Shape::Rect([2.75, 2.0], [5.25, 4.5], Ink::Fill),
+    Shape::Rect([10.75, 2.0], [13.25, 4.5], Ink::Fill),
+];
+
+pub(super) const PENCIL: &[Shape] = &[
+    Shape::Polygon(
+        &[[2.5, 13.5], [3.25, 10.25], [11.0, 2.5], [13.5, 5.0], [5.75, 12.75]],
+        Ink::Stroke,
+    ),
+    Shape::Line(&[[9.5, 4.0], [12.0, 6.5]]),
+];
+
+pub(super) const PAINT_BRUSH: &[Shape] = &[
+    Shape::Line(&[[13.5, 2.5], [8.5, 7.5]]),
+    Shape::Polygon(
+        &[[7.0, 7.0], [9.0, 9.0], [7.0, 12.5], [2.5, 13.5], [3.5, 9.0]],
+        Ink::Fill,
+    ),
+];
+
+pub(super) const DELETE: &[Shape] = &[
+    Shape::Circle([8.0, 8.0], 5.5, Ink::Stroke),
+    Shape::Line(&[[4.1, 11.9], [11.9, 4.1]]),
+];
+
+pub(super) const MUTE: &[Shape] = &[
+    SPEAKER,
+    Shape::Line(&[[10.5, 6.0], [14.0, 10.0]]),
+    Shape::Line(&[[14.0, 6.0], [10.5, 10.0]]),
+];
+
+pub(super) const SPEAKER_PLAY: &[Shape] = &[
+    SPEAKER,
+    Shape::Polygon(&[[10.0, 5.0], [14.5, 8.0], [10.0, 11.0]], Ink::Fill),
+];
+
+pub(super) const PLAY_SELECTED: &[Shape] = &[
+    SPEAKER,
+    Shape::Arc([8.5, 8.0], 2.75, 300.0, 420.0),
+    Shape::Arc([8.5, 8.0], 5.25, 305.0, 415.0),
+];
+
+pub(super) const SLIP: &[Shape] = &[
+    Shape::Line(&[[2.0, 8.0], [14.0, 8.0]]),
+    Shape::Line(&[[5.0, 5.0], [2.0, 8.0], [5.0, 11.0]]),
+    Shape::Line(&[[11.0, 5.0], [14.0, 8.0], [11.0, 11.0]]),
+];
+
+pub(super) const SLICE: &[Shape] = &[
+    Shape::Polygon(&[[1.5, 14.5], [9.5, 4.5], [11.5, 6.5]], Ink::Fill),
+    Shape::Line(&[[11.0, 5.0], [14.0, 2.0]]),
+];
+
+pub(super) const SELECT: &[Shape] = &[Shape::Dashed(&[
+    [2.5, 2.5],
+    [13.5, 2.5],
+    [13.5, 13.5],
+    [2.5, 13.5],
+])];
+
+pub(super) const ZOOM: &[Shape] = &[
+    Shape::Circle([6.5, 6.5], 4.5, Ink::Stroke),
+    Shape::Line(&[[9.75, 9.75], [14.0, 14.0]]),
+];
+
+pub(super) const GRAPH_EDITOR: &[Shape] = &[
+    Shape::Line(&[[2.0, 2.0], [2.0, 14.0], [14.0, 14.0]]),
+    Shape::Line(&[[4.0, 11.0], [6.5, 6.0], [9.5, 9.0], [13.0, 3.5]]),
+    Shape::Circle([6.5, 6.0], 1.0, Ink::Fill),
+    Shape::Circle([9.5, 9.0], 1.0, Ink::Fill),
+];
+
+pub(super) const CHORD_STAMP: &[Shape] = &[
+    Shape::Rect([2.5, 2.5], [10.0, 4.75], Ink::Fill),
+    Shape::Rect([6.0, 6.75], [13.5, 9.0], Ink::Fill),
+    Shape::Rect([2.5, 11.0], [10.0, 13.25], Ink::Fill),
+];
+
+pub(super) const SCALE_NOTE: &[Shape] = &[
+    Shape::Circle([6.0, 12.0], 2.25, Ink::Fill),
+    Shape::Line(&[[8.0, 12.0], [8.0, 2.5], [12.5, 5.0]]),
+];
+
+pub(super) const WRENCH: &[Shape] = &[
+    Shape::Line(&[[2.5, 13.5], [8.25, 7.75]]),
+    Shape::Arc([10.5, 5.5], 3.25, 100.0, 350.0),
+];
