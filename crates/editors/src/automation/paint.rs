@@ -1,31 +1,36 @@
 //! Envelope canvas painting.
 
 use gpui::{Bounds, PathBuilder, Pixels, Window, fill, point, px, size};
-use studio_core::{AutomationPoint, PPQ, value_at};
+use studio_core::{AutomationPoint, TimeSignature, value_at};
 use studio_ui::ThemeColors;
 
 use super::config::*;
-use super::model::{Frame, handle};
+use super::model::{Frame, grid_lines, handle};
+use crate::shared::snap::LineKind;
 
-/// Paints the beat grid, the envelope line, the points and their handles.
+/// Paints the bar and beat grid, the envelope line, the points and their handles.
 pub(super) fn paint(
     bounds: Bounds<Pixels>,
     points: &[AutomationPoint],
     frame: Frame,
+    signature: TimeSignature,
     selected: Option<usize>,
     colors: ThemeColors,
     window: &mut Window,
 ) {
     window.paint_quad(fill(bounds, colors.panel));
     let origin = bounds.origin;
-    let beats = (frame.span / f64::from(PPQ)).floor() as u64;
-    for beat in 1..=beats {
-        let x = frame.x((beat * u64::from(PPQ)) as f64);
+    for (tick, kind) in grid_lines(frame, signature) {
+        let x = frame.x(tick as f64);
         let line = Bounds::new(
             origin + point(px(x), px(0.0)),
             size(px(1.0), bounds.size.height),
         );
-        window.paint_quad(fill(line, colors.grid_beat.opacity(GRID_ALPHA)));
+        let color = match kind {
+            LineKind::Bar => colors.grid_bar,
+            LineKind::Beat | LineKind::Step => colors.grid_beat,
+        };
+        window.paint_quad(fill(line, color.opacity(GRID_ALPHA)));
     }
     if points.is_empty() {
         return;

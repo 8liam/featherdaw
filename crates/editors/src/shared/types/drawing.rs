@@ -5,13 +5,16 @@ use gpui::{
     px, size,
 };
 use studio_core::Tick;
-use studio_core::time::{frames_per_tick, ticks_per_bar, ticks_per_beat};
+use studio_core::time::{frames_per_tick, ticks_per_bar};
 use studio_state::AppState;
 use studio_ui::{Theme, theme};
 
 use super::{Editor, Item, Kind, Layout};
 use crate::piano_roll::config::{GHOST_ALPHA, SCALE_OUT_ALPHA, SCALE_ROOT_ALPHA};
-use crate::shared::{config::*, snap::grid_spacing};
+use crate::shared::{
+    config::*,
+    snap::{LineKind, grid_spacing, line_kind},
+};
 use crate::{
     piano_roll::{keyboard, paint as piano, velocity_lane},
     playlist::paint as playlist,
@@ -269,18 +272,16 @@ impl Editor {
         }
         let range = self.viewport.visible(layout.width());
         let bar = ticks_per_bar(self.model.signature).0;
-        let beat = ticks_per_beat().0;
         let spacing = grid_spacing(self.viewport.scale, self.model.signature);
         let first = range.start.0.div_ceil(spacing).saturating_mul(spacing);
         for tick in (first..range.end.0).step_by(spacing as usize) {
             let x = grid.left() + px(self.viewport.x(Tick(tick)).floor());
-            let bar_line = tick.is_multiple_of(bar);
-            let color = if bar_line {
-                palette.colors.grid_bar
-            } else if tick.is_multiple_of(beat) {
-                palette.colors.grid_beat
-            } else {
-                palette.colors.grid_step
+            let kind = line_kind(tick, self.model.signature);
+            let bar_line = kind == LineKind::Bar;
+            let color = match kind {
+                LineKind::Bar => palette.colors.grid_bar,
+                LineKind::Beat => palette.colors.grid_beat,
+                LineKind::Step => palette.colors.grid_step,
             };
             let line = Bounds::new(point(x, grid.top()), size(px(LINE), grid.size.height));
             quad(window, line.intersect(&grid), color);

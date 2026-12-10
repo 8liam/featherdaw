@@ -6,13 +6,14 @@ use gpui::{
 };
 use studio_core::{
     Clip, ClipId, ClipSource, Edit, EngineCommand, Note, NoteId, PlaylistTrackField, Snap,
-    SnapRound, Tick, time::snap_tick,
+    SnapRound, Tick,
 };
 use studio_state::{AppState, EditTool};
 
 use super::{Editor, edits::apply_batch};
 use crate::piano_roll::chord::stamp;
 use crate::piano_roll::velocity_lane;
+use crate::shared::snap::snap_tick;
 use crate::shared::{
     config::*,
     types::{Change, Gesture, Item, Kind, Mode, Preview, pattern_length},

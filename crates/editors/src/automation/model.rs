@@ -1,7 +1,10 @@
 //! Pure envelope edits and geometry, kept apart from the view so they can be
 //! tested without a window.
 
-use studio_core::{AutomationPoint, CurveShape, Tick, envelope_length, value_at};
+use studio_core::time::ticks_per_signature_beat;
+use studio_core::{AutomationPoint, CurveShape, Tick, TimeSignature, envelope_length, value_at};
+
+use crate::shared::snap::{LineKind, grid_spacing, line_kind};
 
 /// Maps between ticks and values and a canvas of `width` by `height` pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -36,6 +39,29 @@ impl Frame {
         }
         (1.0 - y / self.height).clamp(0.0, 1.0)
     }
+}
+
+/// Grid lines inside the frame after its start, at least one beat of the
+/// signature apart, with how strongly each is drawn.
+pub(super) fn grid_lines(
+    frame: Frame,
+    signature: TimeSignature,
+) -> impl Iterator<Item = (u64, LineKind)> {
+    let scale = if frame.span > 0.0 {
+        f64::from(frame.width) / frame.span
+    } else {
+        0.0
+    };
+    let spacing = if scale > 0.0 {
+        grid_spacing(scale, signature).max(ticks_per_signature_beat(signature).0)
+    } else {
+        u64::MAX
+    };
+    let last = frame.span.max(0.0) as u64;
+    (1..)
+        .map(move |index: u64| index.saturating_mul(spacing))
+        .take_while(move |tick| *tick <= last)
+        .map(move |tick| (tick, line_kind(tick, signature)))
 }
 
 /// Ticks shown for these points: past the last point, at least `min`.
@@ -193,5 +219,31 @@ mod tests {
         assert_eq!(hit_handle(&points, FRAME, 48.0, 25.0, 4.0), Some(0));
         assert_eq!(FRAME.value(FRAME.y(0.3)), 0.3);
         assert_eq!(FRAME.tick(f64::from(FRAME.x(60.0)) as f32), 60.0);
+    }
+
+    #[test]
+    fn grid_lines_mark_bars_and_beats_of_the_signature() {
+        // Two bars of 3/4 or 6/8 across 576 px, one pixel per tick.
+        let frame = Frame {
+            span: 576.0,
+            width: 576.0,
+            height: 100.0,
+        };
+        let lines = |numerator, denominator| {
+            let signature = TimeSignature {
+                numerator,
+                denominator,
+            };
+            grid_lines(frame, signature).collect::<Vec<_>>()
+        };
+        let three_four = lines(3, 4);
+        assert_eq!(three_four.len(), 6);
+        assert_eq!(three_four[1], (192, LineKind::Beat));
+        assert_eq!(three_four[2], (288, LineKind::Bar));
+        let six_eight = lines(6, 8);
+        assert_eq!(six_eight.len(), 12);
+        assert_eq!(six_eight[0], (48, LineKind::Beat));
+        assert_eq!(six_eight[5], (288, LineKind::Bar));
+        assert_eq!(six_eight[11], (576, LineKind::Bar));
     }
 }

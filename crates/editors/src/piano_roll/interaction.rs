@@ -2,8 +2,9 @@
 
 use std::collections::HashSet;
 
-use studio_core::{Snap, SnapRound, Tick, TimeSignature, time::snap_tick};
+use studio_core::{Snap, SnapRound, Tick, TimeSignature};
 
+use crate::shared::snap::snap_tick;
 use crate::shared::types::Item;
 
 pub(crate) fn quantize(

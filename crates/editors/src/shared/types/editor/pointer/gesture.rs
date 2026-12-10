@@ -50,7 +50,7 @@ impl Editor {
                 let target = if modifiers.alt || position.x == origin.x {
                     raw
                 } else {
-                    studio_core::time::snap_tick(
+                    crate::shared::snap::snap_tick(
                         raw,
                         self.snap(),
                         self.model.signature,
@@ -91,7 +91,7 @@ impl Editor {
                     } else {
                         self.snap()
                     };
-                    studio_core::time::snap_tick(
+                    crate::shared::snap::snap_tick(
                         end,
                         snap,
                         self.model.signature,

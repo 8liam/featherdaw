@@ -3,7 +3,6 @@
 use std::borrow::Cow;
 
 use gpui::{App, Context, Window};
-use studio_core::time::snap_tick;
 use studio_core::{ClipId, Edit, EditLabel, EngineCommand, Note, NoteId, Snap, SnapRound, Tick};
 use studio_state::{AppState, ProjectStore, types::EditTool};
 
@@ -15,7 +14,7 @@ use crate::piano_roll::transform::{Humanize, chop, glue, humanize, quantize_stre
 use crate::shared::{
     actions::Command,
     config::*,
-    snap::{cell_size, line_snap, resolved},
+    snap::{cell_size, line_snap, resolved, snap_tick},
     types::{Change, Item, Kind},
 };
 
