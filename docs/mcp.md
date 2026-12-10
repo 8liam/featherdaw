@@ -276,6 +276,8 @@ In the app, one command becomes one undo step, labelled like "Undo: Add channel"
 
 ### c. Mix assistant and set builder tools
 
+Done in `crates/mixassist` with other tool names; see "Mix assistant and set builder" in section 10. The plan below is the original design.
+
 Both run offline and compose existing commands. They live in `studio-control` (pure functions that return `Vec<Command>` plus analysis types) so both modes share them, and the MCP server exposes them as tools.
 
 Mix assistant:
@@ -345,11 +347,35 @@ Changes from the table in section 4: `status` is `connection_status` (it also re
 | Bulk (one undo step each) | `write_drum_groove`, `arrange_sections`, `apply_batch` |
 | Mix | `set_mixer_track`, `set_mixer_send`, `list_processors`, `get_processor_params`, `add_effect`, `remove_effect`, `set_effect`, `set_processor_param`, `create_automation`, `set_automation_points`, `delete_automation` |
 | Render | `render_wav` (returns path, duration, peak, RMS and approximate loudness) |
+| Mix assistant and set builder | `mix_analyze`, `mix_apply_suggestions`, `set_plan`, `set_build`, `set_render` |
 | Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern` |
 
 `search_samples` filters by name words and by analysis: class, one-shot or loop, tempo range and key. Analysis filters only see files that `analyze_folder` has analyzed; results are cached by path, size and modification time.
 
 The compose helpers return `notes` arrays in the shape `write_notes` takes, so a client passes them through unchanged.
+
+### Mix assistant and set builder
+
+These tools come from `crates/mixassist` through the adapter in `crates/mcp/src/tools/mixassist.rs`, which is listed in `extension::registered()`. Names, descriptions and input schemas come from `studio_mixassist::tool_specs()`.
+
+| Tool | What it does | Changes the project |
+| --- | --- | --- |
+| `mix_analyze` | Renders each mixer insert offline, measures it and returns a plan of routing, pan, EQ, compression, fader and master limiter commands, with a report and a text summary | No |
+| `mix_apply_suggestions` | Applies a plan from `mix_analyze` or `set_plan` | Yes, one undo step per stage |
+| `set_plan` | Analyzes library audio files, orders them and plans a set with loudness matching and crossfade automation | No |
+| `set_build` | Plans like `set_plan` and applies the plan | Yes, one undo step per stage |
+| `set_render` | Renders the project to a WAV file and reports peak, clipping and silent gaps | No (writes the WAV) |
+
+A plan is a list of stages, each a list of commands with an undo label. Later stages use ids that earlier stages create, predicted from the project's id counter. The apply tools first apply the whole plan to a copy of the project, so a bad plan fails before anything changes. Then each stage goes out as one `Batch` request through the same path as `apply_batch`, so path rules apply and each stage is one undo step. If a stage is refused, or returns other ids than planned, the stages before it are undone and the tool fails. If the connection to the app breaks, nothing is undone, since the state is unknown.
+
+Set tracks must be inside the library folders, as for `place_audio_clip`. `set_render` follows the render path rules: an absolute `.wav` path in an existing folder.
+
+Mode rules:
+
+- Headless: the tools read the session's project directly.
+- Live: the wire protocol has no full project read, so the tools load the project from its file. They fail while the app's project has no file or has unsaved changes, and when the file names missing samples. Call `save_project` first, and again after `set_build` or `mix_apply_suggestions` before the next tool of this group. Applying still goes to the app, one batch per stage.
+- Plans, measurements and `set_render` use the built-in processors only, in both modes. Channels that play hosted plugins measure as silent, and `set_render` does not include them; use `render_wav` in live mode for a render through the app.
+- Processor checks run against the project as it is before each batch, in the session and in the app. The planner already splits plans so that a stage never sets a parameter of an effect added in the same stage.
 
 ### Example session
 
