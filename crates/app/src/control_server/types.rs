@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use gpui::Task;
-use studio_control::{Command, RequestPayload, Response, WireError};
+use studio_control::{AudioProbes, Command, RequestPayload, Response, WireError};
 
 /// What a request produced.
 pub(crate) type Reply = Result<Response, WireError>;
@@ -14,6 +14,9 @@ pub(crate) type Reply = Result<Response, WireError>;
 pub(crate) struct Job {
     /// What to do.
     pub(crate) payload: RequestPayload,
+    /// Audio files the payload places, read on the connection thread so
+    /// the main thread does no file IO for them.
+    pub(crate) probes: AudioProbes,
     /// Where the answer goes. The connection thread waits on it.
     pub(crate) reply: async_channel::Sender<Reply>,
 }

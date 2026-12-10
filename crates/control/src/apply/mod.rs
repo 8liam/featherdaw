@@ -14,9 +14,10 @@ mod song;
 mod types;
 mod validate;
 
-pub use apply::{apply, apply_batch, apply_recorded, plan};
+pub use apply::{apply, apply_batch, apply_batch_probed, apply_probed, apply_recorded, plan};
 pub(crate) use samples::check_sample_path;
-pub use types::{Applied, Planned, UndoStep};
+pub use samples::probe_audio_clips;
+pub use types::{Applied, AudioProbes, Planned, UndoStep};
 
 #[cfg(test)]
 mod tests;

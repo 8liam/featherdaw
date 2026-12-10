@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use gpui::App;
 use studio_control::{
-    Applied, ControlError, Library, LiveCommand, RenderSettings, RequestPayload, Response,
-    SessionCommand, SessionStatus, WireError, apply, apply_batch, check_processors, query,
-    query_catalog, query_library, render_wav,
+    Applied, AudioProbes, ControlError, Library, LiveCommand, RenderSettings, RequestPayload,
+    Response, SessionCommand, SessionStatus, WireError, apply_batch_probed, apply_probed,
+    check_processors, query, query_catalog, query_library, render_wav,
 };
 use studio_core::{EngineCommand, PlayMode};
 use studio_library::LibraryConfig;
@@ -22,13 +22,14 @@ use super::server::wire;
 use super::types::{Change, Handled, Reply};
 
 /// Handles one request. Hello is answered by the connection thread.
-pub(crate) fn handle(payload: RequestPayload, cx: &mut App) -> Handled {
+/// `probes` holds the audio files the payload places, read ahead.
+pub(crate) fn handle(payload: RequestPayload, probes: &AudioProbes, cx: &mut App) -> Handled {
     match payload {
         // The connection thread answers hello itself; status is the closest reply.
         RequestPayload::Hello { .. } | RequestPayload::Status => Handled::Ready(Ok(status(cx))),
-        RequestPayload::Command(command) => Handled::Ready(edit(Change::One(command), cx)),
+        RequestPayload::Command(command) => Handled::Ready(edit(Change::One(command), probes, cx)),
         RequestPayload::Batch { label, commands } => {
-            Handled::Ready(edit(Change::Batch { label, commands }, cx))
+            Handled::Ready(edit(Change::Batch { label, commands }, probes, cx))
         }
         RequestPayload::Query(read) => {
             let project = AppState::global(cx).project.read(cx).project();
@@ -78,7 +79,7 @@ fn show_hint(text: String, cx: &mut App) {
 
 /// Applies a command or batch as one undo step through the project store,
 /// so history, the dirty flag, the engine and the UI all follow.
-fn edit(change: Change, cx: &mut App) -> Reply {
+fn edit(change: Change, probes: &AudioProbes, cx: &mut App) -> Reply {
     let registry = registry(cx);
     let store = AppState::global(cx).project.clone();
     // Processor checks run against the project before the batch, as in the
@@ -91,8 +92,10 @@ fn edit(change: Change, cx: &mut App) -> Reply {
             store.apply_with(
                 |project| {
                     let applied = match change {
-                        Change::One(command) => apply(project, command)?,
-                        Change::Batch { label, commands } => apply_batch(project, label, commands)?,
+                        Change::One(command) => apply_probed(project, command, probes)?,
+                        Change::Batch { label, commands } => {
+                            apply_batch_probed(project, label, commands, probes)?
+                        }
                     };
                     let Applied { response, undo } = applied;
                     let label = undo.as_ref().map(|undo| undo.label.0.to_string());

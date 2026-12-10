@@ -17,7 +17,10 @@ mod session;
 mod test_support;
 mod view;
 
-pub use apply::{Applied, Planned, UndoStep, apply, apply_batch, apply_recorded, plan};
+pub use apply::{
+    Applied, AudioProbes, Planned, UndoStep, apply, apply_batch, apply_batch_probed, apply_probed,
+    apply_recorded, plan, probe_audio_clips,
+};
 pub use catalog::{CatalogQuery, check_processors, query_catalog};
 pub use command::*;
 pub use error::{ControlError, Invalid};

@@ -8,7 +8,7 @@ use studio_core::{
 };
 
 use super::samples::{audio_length, sample_for};
-use super::types::Built;
+use super::types::{AudioProbes, Built};
 use super::validate;
 use crate::command::{ClipMove, PatternClipSpec, PlaylistTrackSetting};
 use crate::error::ControlError;
@@ -119,13 +119,14 @@ pub(super) fn place_audio(
     start: Tick,
     length: Option<Tick>,
     route: Option<MixerTrackIndex>,
+    probes: &AudioProbes,
 ) -> Result<Built, ControlError> {
     validate::track(project, track)?;
     let length = match length {
         Some(length) => validate::length(length)?,
         None => {
             crate::apply::check_sample_path(path)?;
-            audio_length(project, path)?
+            audio_length(project, path, probes)?
         }
     };
     let mut edits = Vec::new();

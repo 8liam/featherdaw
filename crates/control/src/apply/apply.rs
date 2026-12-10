@@ -6,7 +6,7 @@ use studio_core::{Edit, EditLabel, Project};
 use studio_project::History;
 
 use super::config::labels;
-use super::types::{Applied, Built, Planned, UndoStep};
+use super::types::{Applied, AudioProbes, Built, Planned, UndoStep};
 use super::{automation, channels, mixer, notes, patterns, playlist, song};
 use crate::command::Command;
 use crate::config::BATCH_LABEL;
@@ -19,8 +19,16 @@ use crate::view::Response;
 /// The app applies the edit through its own store so the change is recorded
 /// and announced like any other edit.
 pub fn plan(project: &mut Project, command: Command) -> Result<Planned, ControlError> {
+    plan_probed(project, command, &AudioProbes::new())
+}
+
+fn plan_probed(
+    project: &mut Project,
+    command: Command,
+    probes: &AudioProbes,
+) -> Result<Planned, ControlError> {
     let label = label_of(&command);
-    let Built { edits, response } = build(project, command)?;
+    let Built { edits, response } = build(project, command, probes)?;
     Ok(Planned {
         edit: Edit::Batch {
             label: EditLabel(Cow::Borrowed(label)),
@@ -32,8 +40,17 @@ pub fn plan(project: &mut Project, command: Command) -> Result<Planned, ControlE
 
 /// Plans and applies one command. On error the project is unchanged.
 pub fn apply(project: &mut Project, command: Command) -> Result<Applied, ControlError> {
+    apply_probed(project, command, &AudioProbes::new())
+}
+
+/// `apply` with audio files read ahead by `probe_audio_clips`.
+pub fn apply_probed(
+    project: &mut Project,
+    command: Command,
+    probes: &AudioProbes,
+) -> Result<Applied, ControlError> {
     let ids = project.id_counter();
-    let result = plan(project, command)
+    let result = plan_probed(project, command, probes)
         .and_then(|Planned { edit, response }| Ok((response, apply_edit(project, edit)?)));
     match result {
         Ok((response, undo)) => Ok(Applied { response, undo }),
@@ -52,11 +69,21 @@ pub fn apply_batch(
     label: Option<String>,
     commands: Vec<Command>,
 ) -> Result<Applied, ControlError> {
+    apply_batch_probed(project, label, commands, &AudioProbes::new())
+}
+
+/// `apply_batch` with audio files read ahead by `probe_audio_clips`.
+pub fn apply_batch_probed(
+    project: &mut Project,
+    label: Option<String>,
+    commands: Vec<Command>,
+    probes: &AudioProbes,
+) -> Result<Applied, ControlError> {
     let ids = project.id_counter();
     let mut inverses = Vec::with_capacity(commands.len());
     let mut responses = Vec::with_capacity(commands.len());
     for command in commands {
-        match apply(project, command) {
+        match apply_probed(project, command, probes) {
             Ok(applied) => {
                 inverses.extend(applied.undo.map(|undo| undo.inverse));
                 responses.push(applied.response);
@@ -117,7 +144,11 @@ fn roll_back(project: &mut Project, inverses: Vec<Edit>) {
 }
 
 // One arm per command, so the compiler checks that every command is handled.
-fn build(project: &mut Project, command: Command) -> Result<Built, ControlError> {
+fn build(
+    project: &mut Project,
+    command: Command,
+    probes: &AudioProbes,
+) -> Result<Built, ControlError> {
     match command {
         Command::SetTempo { bpm } => song::set_tempo(bpm),
         Command::SetTimeSignature {
@@ -172,7 +203,7 @@ fn build(project: &mut Project, command: Command) -> Result<Built, ControlError>
             start,
             length,
             mixer_track,
-        } => playlist::place_audio(project, track, &sample, start, length, mixer_track),
+        } => playlist::place_audio(project, track, &sample, start, length, mixer_track, probes),
         Command::MoveClips { moves } => playlist::move_clips(project, &moves),
         Command::DeleteClips { clips } => playlist::delete_clips(project, clips),
         Command::SetMixerTrack { track, setting } => mixer::set_track(project, track, setting),

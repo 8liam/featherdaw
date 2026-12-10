@@ -12,8 +12,8 @@ use std::thread;
 
 use studio_control::protocol_config::{LINE_TERMINATOR, PROTOCOL_VERSION, SOCKET_MODE};
 use studio_control::{
-    ControlError, Outcome, Request, RequestId, RequestPayload, Response, ResponseEnvelope,
-    WireError, decode_request, encode_line,
+    AudioProbes, ControlError, Outcome, Request, RequestId, RequestPayload, Response,
+    ResponseEnvelope, WireError, decode_request, encode_line, probe_audio_clips,
 };
 
 use super::config::{
@@ -185,8 +185,20 @@ fn answer(payload: RequestPayload, greeted: &mut bool, jobs: &async_channel::Sen
         }
         _ if !*greeted => Err(NOT_GREETED.into()),
         payload => {
+            let probes = match &payload {
+                RequestPayload::Command(command) => {
+                    probe_audio_clips(std::slice::from_ref(command))
+                }
+                RequestPayload::Batch { commands, .. } => probe_audio_clips(commands),
+                _ => AudioProbes::new(),
+            };
             let (reply, answer) = async_channel::bounded(1);
-            if jobs.send_blocking(Job { payload, reply }).is_err() {
+            let job = Job {
+                payload,
+                probes,
+                reply,
+            };
+            if jobs.send_blocking(job).is_err() {
                 return Err(APP_GONE.into());
             }
             answer

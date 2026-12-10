@@ -446,3 +446,42 @@ fn refused_batch_restores_the_id_counter() {
     assert!(result.is_err());
     assert_eq!(project.id_counter(), ids);
 }
+
+#[test]
+fn audio_clips_use_probes_read_ahead() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_wav(dir.path(), "loop.wav", RATE);
+    let place = || Command::PlaceAudioClip {
+        track: first_track(&Project::new_default()),
+        sample: path.clone(),
+        start: Tick(0),
+        length: None,
+        mixer_track: None,
+    };
+    let length = |response: Response| match response {
+        Response::AudioClipPlaced { length, .. } => length,
+        other => panic!("{other:?}"),
+    };
+
+    let mut probes = probe_audio_clips(&[place()]);
+    let real = probes.get(&path).unwrap().clone();
+    let mut project = Project::new_default();
+    let read_ahead = length(
+        apply_probed(&mut project, place(), &probes)
+            .unwrap()
+            .response,
+    );
+    let mut project = Project::new_default();
+    let inline = length(apply(&mut project, place()).unwrap().response);
+    assert_eq!(read_ahead, inline);
+
+    // A doctored probe proves the main thread does not read the file again.
+    probes.get_mut(&path).unwrap().duration_secs = real.duration_secs * 2.0;
+    let mut project = Project::new_default();
+    let doctored = length(
+        apply_probed(&mut project, place(), &probes)
+            .unwrap()
+            .response,
+    );
+    assert!(doctored.0 > inline.0 * 3 / 2, "{doctored:?} vs {inline:?}");
+}

@@ -84,7 +84,11 @@ fn exchange(
         }
         assert!(started.elapsed() < DEADLINE, "client timed out");
         match queue.try_recv() {
-            Ok(Job { payload, reply }) => match cx.update(|cx| handle(payload, cx)) {
+            Ok(Job {
+                payload,
+                probes,
+                reply,
+            }) => match cx.update(|cx| handle(payload, &probes, cx)) {
                 Handled::Ready(answer) => reply.try_send(answer).unwrap(),
                 Handled::Later(_) => panic!("only immediate requests are tested here"),
             },

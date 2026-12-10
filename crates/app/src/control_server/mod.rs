@@ -53,8 +53,13 @@ pub(crate) fn start(cx: &mut App) {
 /// Applies queued requests on the main thread, one at a time.
 fn pump(queue: async_channel::Receiver<Job>, cx: &mut App) {
     cx.spawn(async move |cx| {
-        while let Ok(Job { payload, reply }) = queue.recv().await {
-            match cx.update(|cx| handle(payload, cx)) {
+        while let Ok(Job {
+            payload,
+            probes,
+            reply,
+        }) = queue.recv().await
+        {
+            match cx.update(|cx| handle(payload, &probes, cx)) {
                 Handled::Ready(answer) => {
                     let _ = reply.try_send(answer);
                 }

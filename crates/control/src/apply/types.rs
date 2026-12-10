@@ -1,6 +1,10 @@
 //! Results of planning and applying commands.
 
+use std::collections::HashMap;
+use std::path::PathBuf;
+
 use studio_core::{Edit, EditLabel};
+use studio_media::AudioFileInfo;
 
 use crate::view::Response;
 
@@ -14,6 +18,10 @@ pub struct Planned {
     /// What to tell the client once the edit is applied.
     pub response: Response,
 }
+
+/// Audio files probed ahead of `apply_probed`, by path. A path that is
+/// missing is probed when the command runs.
+pub type AudioProbes = HashMap<PathBuf, AudioFileInfo>;
 
 /// How to undo an applied command, ready for `History::record`.
 #[derive(Debug, Clone, PartialEq)]
