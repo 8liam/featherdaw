@@ -1,17 +1,8 @@
 //! Amplitude envelope: decay time and tail level.
 
 use super::level::to_db;
+use super::types::EnvelopeFeatures;
 use crate::config::{DECAY_DROP_DB, ENVELOPE_WINDOW_SECS, EPSILON, TAIL_FRACTION};
-
-/// Decay and tail of the RMS envelope.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct EnvelopeFeatures {
-    /// Seconds from the loudest window until the level falls by `DECAY_DROP_DB`,
-    /// or until the end when it never does.
-    pub decay_secs: f32,
-    /// Mean level over the final `TAIL_FRACTION` against the peak, 0 to 1.
-    pub tail_ratio: f32,
-}
 
 /// RMS envelope over 10 ms windows, then decay and tail from it.
 ///

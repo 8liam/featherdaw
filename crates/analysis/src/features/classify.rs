@@ -4,19 +4,16 @@ use crate::config::{
     BASS_MIN_LOW_RATIO, HAT_MAX_DECAY_SECS, KICK_MAX_CENTROID_HZ, KICK_MIN_LOW_RATIO,
     LOOP_BEAT_TOLERANCE, LOOP_MIN_ONSETS, LOOP_MIN_SECS, LOOP_MIN_TAIL_RATIO,
     LOOP_MIN_TEMPO_CONFIDENCE, METAL_MIN_CENTROID_HZ, NOISY_MIN_FLATNESS,
-    PERCUSSIVE_MAX_DECAY_SECS, SNARE_MIN_BODY_RATIO, SNARE_MIN_CENTROID_HZ, TONAL_MIN_PEAKINESS,
-    VOCAL_MAX_CENTROID_HZ, VOCAL_MAX_FLATNESS, VOCAL_MIN_CENTROID_HZ,
+    PERCUSSIVE_MAX_DECAY_SECS, SECS_PER_MINUTE, SNARE_MIN_BODY_RATIO, SNARE_MIN_CENTROID_HZ,
+    TONAL_MIN_PEAKINESS, VOCAL_MAX_CENTROID_HZ, VOCAL_MAX_FLATNESS, VOCAL_MIN_CENTROID_HZ,
 };
 use crate::types::{Playback, SampleClass, SpectralFeatures, TempoEstimate};
 
-/// Seconds per minute.
-const SECS_PER_MINUTE: f64 = 60.0;
-
 /// One-shot or loop.
 ///
-/// A loop is at least 1 s long with 4 or more onsets, and either lasts a
-/// whole number of beats (within 10 % of a beat) at a confident tempo, or
-/// still sounds at its end (tail ratio over 0.2). A long one-shot phrase
+/// A loop is at least 1 s long with 4 or more onsets and a tempo, and either
+/// lasts a whole number of beats (within 10 % of a beat) at a confident
+/// tempo, or still sounds at its end (tail ratio over 0.2). A long one-shot phrase
 /// with a steady pulse can pass as a loop; a loop with a fade-out or an
 /// unusual length can read as a one-shot.
 pub fn guess_playback(
@@ -29,11 +26,12 @@ pub fn guess_playback(
         return Playback::OneShot;
     }
     let beat_aligned = tempo.is_some_and(|tempo| {
-        let beats = duration_secs * f64::from(tempo.bpm) / SECS_PER_MINUTE;
+        let beats = duration_secs * f64::from(tempo.bpm) / f64::from(SECS_PER_MINUTE);
         tempo.confidence >= LOOP_MIN_TEMPO_CONFIDENCE
             && (beats - beats.round()).abs() <= LOOP_BEAT_TOLERANCE
     });
-    if beat_aligned || features.tail_ratio >= LOOP_MIN_TAIL_RATIO {
+    let sounds_to_end = tempo.is_some() && features.tail_ratio >= LOOP_MIN_TAIL_RATIO;
+    if beat_aligned || sounds_to_end {
         Playback::Loop
     } else {
         Playback::OneShot

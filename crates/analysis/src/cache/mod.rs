@@ -2,6 +2,7 @@
 
 mod batch;
 mod store;
+mod types;
 
 pub use batch::analyze_folder;
-pub use store::AnalysisCache;
+pub use types::AnalysisCache;

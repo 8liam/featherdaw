@@ -1,5 +1,6 @@
 //! Duration, peak, RMS and integrated loudness.
 
+use super::types::Biquad;
 use crate::config::{
     DB_FLOOR, EPSILON, K_HIGHPASS_HZ, K_HIGHPASS_Q, K_SHELF_BAND_EXPONENT, K_SHELF_GAIN_DB,
     K_SHELF_HZ, K_SHELF_Q, LUFS_ABSOLUTE_GATE, LUFS_BLOCK_SECS, LUFS_OFFSET, LUFS_RELATIVE_GATE,
@@ -48,11 +49,11 @@ pub fn integrated_loudness(samples: &[f32], sample_rate: u32) -> Option<f32> {
     if block == 0 || step == 0 || samples.len() < block {
         return None;
     }
-    let weighted = k_weight(samples, sample_rate);
-    let powers: Vec<f64> = (0..=(weighted.len() - block) / step)
+    let squares = k_weighted_squares(samples, sample_rate);
+    let powers: Vec<f64> = (0..=(squares.len() - block) / step)
         .map(|index| {
-            let slice = &weighted[index * step..index * step + block];
-            slice.iter().map(|value| value * value).sum::<f64>() / block as f64
+            let slice = &squares[index * step..index * step + block];
+            slice.iter().map(|value| f64::from(*value)).sum::<f64>() / block as f64
         })
         .collect();
     let gated_mean = |threshold: f64| {
@@ -79,13 +80,8 @@ fn loudness(power: f64) -> f64 {
     LUFS_OFFSET + 10.0 * power.max(f64::from(EPSILON)).log10()
 }
 
-/// Biquad coefficients, normalized so a0 = 1.
-struct Biquad {
-    b: [f64; 3],
-    a: [f64; 2],
-}
-
-fn k_weight(samples: &[f32], sample_rate: u32) -> Vec<f64> {
+/// Squared K-weighted signal, filtered in f64 and stored as f32 to halve memory.
+fn k_weighted_squares(samples: &[f32], sample_rate: u32) -> Vec<f32> {
     let rate = f64::from(sample_rate);
     let shelf = {
         let k = (std::f64::consts::PI * K_SHELF_HZ / rate).tan();
@@ -112,20 +108,20 @@ fn k_weight(samples: &[f32], sample_rate: u32) -> Vec<f64> {
             ],
         }
     };
-    let first = filter(samples.iter().map(|sample| f64::from(*sample)), &shelf);
-    filter(first.into_iter(), &highpass)
+    let first = filter(samples.iter().map(|sample| f64::from(*sample)), shelf);
+    filter(first, highpass)
+        .map(|value| (value * value) as f32)
+        .collect()
 }
 
 /// Direct form I.
-fn filter(input: impl Iterator<Item = f64>, coefficients: &Biquad) -> Vec<f64> {
+fn filter(input: impl Iterator<Item = f64>, coefficients: Biquad) -> impl Iterator<Item = f64> {
     let (mut x1, mut x2, mut y1, mut y2) = (0.0, 0.0, 0.0, 0.0);
-    input
-        .map(|x0| {
-            let [b0, b1, b2] = coefficients.b;
-            let [a1, a2] = coefficients.a;
-            let y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-            (x2, x1, y2, y1) = (x1, x0, y1, y0);
-            y0
-        })
-        .collect()
+    input.map(move |x0| {
+        let [b0, b1, b2] = coefficients.b;
+        let [a1, a2] = coefficients.a;
+        let y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        (x2, x1, y2, y1) = (x1, x0, y1, y0);
+        y0
+    })
 }

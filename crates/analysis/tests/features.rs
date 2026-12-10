@@ -19,7 +19,7 @@ fn click_track_reads_120_bpm() {
         tempo.bpm, tempo.confidence, analysis.onset_count, analysis.playback
     );
     assert!((tempo.bpm - 120.0).abs() <= 1.0, "bpm {}", tempo.bpm);
-    assert!((19..=21).contains(&analysis.onset_count));
+    assert_eq!(analysis.onset_count, 20);
     assert_eq!(analysis.playback, Playback::Loop);
     assert_eq!(analysis.class, SampleClass::Loop);
 }

@@ -1,8 +1,8 @@
 //! Spectral shape: centroid, rolloff, band shares, flatness.
 
-use super::envelope::EnvelopeFeatures;
 use super::key::chroma_peakiness;
-use super::spectrum::{FrameLayout, for_each_frame};
+use super::spectrum::for_each_frame;
+use super::types::{EnvelopeFeatures, FrameLayout};
 use crate::config::{
     BODY_BAND_HZ, EPSILON, HIGH_BAND_HZ, LOW_BAND_HZ, ONSET_FRAME_SECS, ONSET_HOP_FRACTION,
     ROLLOFF_FRACTION,

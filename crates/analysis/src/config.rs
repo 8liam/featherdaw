@@ -14,6 +14,17 @@ pub const AUDIO_EXTENSIONS: [&str; 9] = [
     "wav", "wave", "aif", "aiff", "flac", "mp3", "ogg", "m4a", "caf",
 ];
 
+/// Asks the decoder to keep the file's own sample rate.
+pub const NATIVE_SAMPLE_RATE: u32 = 0;
+/// Folder names a batch never enters (macOS zip residue). Dot names are skipped too.
+pub const SKIPPED_DIR_NAMES: [&str; 1] = ["__MACOSX"];
+/// Seconds per minute.
+pub const SECS_PER_MINUTE: f32 = 60.0;
+/// Pitch classes in an octave.
+pub const PITCH_CLASSES: usize = 12;
+/// Semitones per octave, as a float.
+pub const SEMITONES: f32 = 12.0;
+
 /// Lowest level reported in dB. Silence reads as this instead of minus infinity.
 pub const DB_FLOOR: f32 = -120.0;
 /// Guards divisions and logarithms against zero.

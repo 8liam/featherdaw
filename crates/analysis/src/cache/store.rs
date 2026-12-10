@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
-use serde::{Deserialize, Serialize};
 use studio_utils::paths::cache_dir;
 
+use super::types::{AnalysisCache, Entry, FileKey};
 use crate::analyze::analyze_file;
 use crate::config::{
     ANALYSIS_CACHE_DIR, ANALYSIS_VERSION, CACHE_FILE_EXTENSION, CACHE_TEMP_EXTENSION,
@@ -17,29 +17,6 @@ use crate::types::Analysis;
 
 /// Keeps concurrent writers of one entry off each other's temp file.
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// Analysis results keyed by canonical path, size and modification time.
-#[derive(Debug, Clone)]
-pub struct AnalysisCache {
-    dir: PathBuf,
-}
-
-/// What a cache file holds. The key fields are checked on every read.
-#[derive(Debug, Serialize, Deserialize)]
-struct Entry {
-    version: u32,
-    path: PathBuf,
-    size: u64,
-    modified_nanos: u128,
-    analysis: Analysis,
-}
-
-/// Identity of a file on disk at one moment.
-struct FileKey {
-    path: PathBuf,
-    size: u64,
-    modified_nanos: u128,
-}
 
 impl AnalysisCache {
     /// Uses `analysis/` inside the app cache directory.

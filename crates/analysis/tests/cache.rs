@@ -57,9 +57,17 @@ fn folder_batch_skips_cached_files_and_reports_failures() {
     write_wav(&audio.path().join("loop.wav"), &click_track(120.0, 4.0)).unwrap();
     std::fs::write(audio.path().join("broken.wav"), b"not audio").unwrap();
     std::fs::write(audio.path().join("notes.txt"), b"skip me").unwrap();
+    std::fs::write(audio.path().join("._kick.wav"), b"apple double").unwrap();
+    let residue = audio.path().join("__MACOSX");
+    std::fs::create_dir(&residue).unwrap();
+    std::fs::write(residue.join("kick.wav"), b"apple double").unwrap();
 
     let mut seen = Vec::new();
     let first = analyze_folder(&cache, audio.path(), |progress| {
+        assert_eq!(
+            progress.analysis.is_some(),
+            progress.outcome != BatchOutcome::Failed
+        );
         seen.push((progress.done, progress.total, progress.outcome));
     })
     .unwrap();

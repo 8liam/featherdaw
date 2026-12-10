@@ -1,22 +1,12 @@
 //! Onset envelope and transient detection.
 
-use super::spectrum::{FrameLayout, for_each_frame};
+use super::spectrum::for_each_frame;
+use super::types::{FrameLayout, OnsetAnalysis};
 use crate::config::{
     FLUX_LOG_GAIN, FLUX_MAGNITUDE_FLOOR, ONSET_DELTA, ONSET_FRAME_SECS, ONSET_HOP_FRACTION,
     ONSET_MEAN_RADIUS, ONSET_MIN_GAP_SECS, ONSET_PEAK_RADIUS,
 };
 use crate::error::AnalysisError;
-
-/// Onset strength over time and the onsets picked from it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct OnsetAnalysis {
-    /// Spectral flux per STFT frame.
-    pub envelope: Vec<f32>,
-    /// Seconds between envelope values.
-    pub hop_secs: f32,
-    /// Onset times in seconds.
-    pub onset_times: Vec<f32>,
-}
 
 impl OnsetAnalysis {
     /// Number of onsets, saturating at `u32::MAX`.

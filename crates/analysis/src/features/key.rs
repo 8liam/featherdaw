@@ -1,17 +1,13 @@
 //! Chromagram and key estimate.
 
-use super::spectrum::{FrameLayout, for_each_frame};
+use super::spectrum::for_each_frame;
+use super::types::FrameLayout;
 use crate::config::{
     A4_HZ, A4_MIDI, CHROMA_FRAME_SECS, CHROMA_HOP_FRACTION, CHROMA_MAX_HZ, CHROMA_MIN_HZ, EPSILON,
-    KEY_MIN_PEAKINESS, KRUMHANSL_MAJOR, KRUMHANSL_MINOR,
+    KEY_MIN_PEAKINESS, KRUMHANSL_MAJOR, KRUMHANSL_MINOR, PITCH_CLASSES, SEMITONES,
 };
 use crate::error::AnalysisError;
 use crate::types::{KeyEstimate, Mode, PitchClass};
-
-/// Pitch classes in an octave.
-const PITCH_CLASSES: usize = 12;
-/// Semitones per octave, as a float.
-const SEMITONES: f32 = 12.0;
 
 /// Magnitude summed per pitch class over the whole signal, C first.
 ///

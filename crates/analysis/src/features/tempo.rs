@@ -1,13 +1,12 @@
 //! Tempo from the autocorrelation of the onset envelope.
 
+use super::types::Autocorrelation;
 use crate::config::{
     BPM_PRIOR_CENTER, BPM_PRIOR_OCTAVES, BPM_SECOND_PERIOD_WEIGHT, BPM_STEP, EPSILON, MAX_BPM,
-    MIN_BPM, TEMPO_MIN_CONFIDENCE, TEMPO_REFINE_PERIODS, TEMPO_REFINE_SEARCH, TEMPO_SMOOTH_RADIUS,
+    MIN_BPM, SECS_PER_MINUTE, TEMPO_MIN_CONFIDENCE, TEMPO_REFINE_PERIODS, TEMPO_REFINE_SEARCH,
+    TEMPO_SMOOTH_RADIUS,
 };
 use crate::types::TempoEstimate;
-
-/// Seconds per minute.
-const SECS_PER_MINUTE: f32 = 60.0;
 
 /// Tempo guess from an onset envelope sampled every `hop_secs`.
 ///
@@ -76,9 +75,6 @@ fn prior(bpm: f32) -> f32 {
     let octaves = (bpm / BPM_PRIOR_CENTER).log2() / BPM_PRIOR_OCTAVES;
     (-0.5 * octaves * octaves).exp()
 }
-
-/// Autocorrelation normalized by lag zero, for lags `0..=max_lag`.
-struct Autocorrelation(Vec<f32>);
 
 impl Autocorrelation {
     fn new(signal: &[f32], max_lag: usize) -> Option<Autocorrelation> {

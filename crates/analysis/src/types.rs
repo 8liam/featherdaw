@@ -195,4 +195,6 @@ pub struct BatchProgress<'a> {
     pub path: &'a std::path::Path,
     /// What happened to it.
     pub outcome: BatchOutcome,
+    /// Its result, so a caller can build an index in one pass. `None` on failure.
+    pub analysis: Option<&'a Analysis>,
 }

@@ -2,14 +2,16 @@
 
 use std::path::{Path, PathBuf};
 
-use super::store::AnalysisCache;
-use crate::config::AUDIO_EXTENSIONS;
+use super::types::AnalysisCache;
+use crate::config::{AUDIO_EXTENSIONS, SKIPPED_DIR_NAMES};
 use crate::error::AnalysisError;
 use crate::types::{BatchOutcome, BatchProgress, BatchReport};
 
 /// Analyzes every audio file under `root`, skipping unchanged cached ones.
 ///
-/// Files are visited in sorted path order. A file that fails is recorded in
+/// Files are visited in sorted path order. Names starting with a dot (and
+/// macOS `._` sidecars) and `__MACOSX` folders are skipped, as the library
+/// scanner does. A file that fails is recorded in
 /// the report and the batch goes on. `progress` runs after each file.
 /// Fails only when `root` cannot be walked at all.
 pub fn analyze_folder(
@@ -21,7 +23,8 @@ pub fn analyze_folder(
     let total = files.len();
     let mut report = BatchReport::default();
     for (index, path) in files.iter().enumerate() {
-        let outcome = match cache.get_or_analyze(path) {
+        let result = cache.get_or_analyze(path);
+        let outcome = match &result {
             Ok((_, true)) => {
                 report.cached += 1;
                 BatchOutcome::Cached
@@ -41,6 +44,7 @@ pub fn analyze_folder(
             total,
             path,
             outcome,
+            analysis: result.as_ref().ok().map(|(analysis, _)| analysis),
         });
     }
     Ok(report)
@@ -50,12 +54,19 @@ fn audio_files(root: &Path) -> Result<Vec<PathBuf>, AnalysisError> {
     std::fs::metadata(root).map_err(|error| AnalysisError::io(root, error))?;
     let mut files: Vec<PathBuf> = walkdir::WalkDir::new(root)
         .into_iter()
+        .filter_entry(|entry| entry.depth() == 0 || visible(entry))
         .filter_map(Result::ok)
         .filter(|entry| entry.file_type().is_file() && is_audio(entry.path()))
         .map(walkdir::DirEntry::into_path)
         .collect();
     files.sort();
     Ok(files)
+}
+
+fn visible(entry: &walkdir::DirEntry) -> bool {
+    let name = entry.file_name();
+    !name.as_encoded_bytes().starts_with(b".")
+        && !SKIPPED_DIR_NAMES.iter().any(|skipped| name == *skipped)
 }
 
 fn is_audio(path: &Path) -> bool {

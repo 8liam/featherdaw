@@ -3,17 +3,9 @@
 use realfft::RealFftPlanner;
 use realfft::num_complex::Complex;
 
+use super::types::FrameLayout;
 use crate::config::EPSILON;
 use crate::error::AnalysisError;
-
-/// Window and hop sizes for one STFT pass.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct FrameLayout {
-    /// FFT length, a power of two.
-    pub size: usize,
-    /// Samples between frame starts.
-    pub hop: usize,
-}
 
 impl FrameLayout {
     /// Window of about `secs` rounded up to a power of two, hop `size / hop_fraction`.
@@ -42,9 +34,10 @@ impl FrameLayout {
 /// Magnitudes are scaled to amplitude units: a full-scale sine centred on a
 /// bin reads about 1.0.
 ///
-/// Frames start at 0 and step by `hop` while they start inside the audio;
-/// partial frames are zero padded.
-/// Audio shorter than one window still yields one frame.
+/// Frame `i` is centred on sample `i * hop`, with zeros outside the audio,
+/// so a transient at time zero is not lost under the window taper. Frames
+/// continue while their centre lies inside the audio; empty audio still
+/// yields one frame.
 pub(crate) fn for_each_frame(
     samples: &[f32],
     layout: FrameLayout,
@@ -56,12 +49,16 @@ pub(crate) fn for_each_frame(
     let mut output: Vec<Complex<f32>> = fft.make_output_vec();
     let mut magnitudes = vec![0.0; output.len()];
     let scale = 2.0 / window.iter().sum::<f32>().max(EPSILON);
-    let mut start = 0;
+    let half = layout.size / 2;
+    let mut centre = 0;
     loop {
-        let end = (start + layout.size).min(samples.len());
-        let chunk = samples.get(start..end).unwrap_or_default();
         for (index, slot) in input.iter_mut().enumerate() {
-            *slot = chunk.get(index).copied().unwrap_or(0.0) * window[index];
+            let sample = (centre + index)
+                .checked_sub(half)
+                .and_then(|position| samples.get(position))
+                .copied()
+                .unwrap_or(0.0);
+            *slot = sample * window[index];
         }
         fft.process(&mut input, &mut output)
             .map_err(|error| AnalysisError::Fft(error.to_string()))?;
@@ -69,8 +66,8 @@ pub(crate) fn for_each_frame(
             *magnitude = bin.norm() * scale;
         }
         visit(&magnitudes);
-        start += layout.hop;
-        if start >= samples.len() {
+        centre += layout.hop;
+        if centre >= samples.len() {
             return Ok(());
         }
     }

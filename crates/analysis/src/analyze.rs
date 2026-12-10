@@ -4,16 +4,13 @@ use std::path::Path;
 
 use studio_core::SampleBuffer;
 
-use crate::config::{TEMPO_MIN_ONSETS, TEMPO_MIN_SECS};
+use crate::config::{NATIVE_SAMPLE_RATE, TEMPO_MIN_ONSETS, TEMPO_MIN_SECS};
 use crate::error::AnalysisError;
 use crate::features::{
     chromagram, classify, duration_secs, envelope_features, estimate_key, estimate_tempo,
     guess_playback, integrated_loudness, onset_analysis, peak_dbfs, rms_dbfs, spectral_summary,
 };
 use crate::types::Analysis;
-
-/// Asks the decoder to keep the file's own sample rate.
-const NATIVE_SAMPLE_RATE: u32 = 0;
 
 /// Decodes `path` at its own sample rate, folds it to mono and analyzes it.
 pub fn analyze_file(path: &Path) -> Result<Analysis, AnalysisError> {
