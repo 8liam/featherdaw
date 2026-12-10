@@ -72,7 +72,7 @@ Both modes run the same `apply` and `query` code, so a command behaves the same 
 ### Fallback rule
 
 1. On its first tool call, the MCP server calls `socket_path()`, connects and sends `hello`. If the reply is `hello` with the same `protocol_version`, the server is in live mode.
-2. If the socket file is missing or the connection is refused, the server is in headless mode with a new empty project. A refused connection to an existing socket file means a stale socket from a crashed app; headless mode is allowed.
+2. If the socket file is missing or the connection is refused, the server is in headless mode with a new project from the default template (four channels, one pattern, 16 playlist tracks). A refused connection to an existing socket file means a stale socket from a crashed app; headless mode is allowed.
 3. A version mismatch is an error, not a fallback. The tool result tells the user to update openstudio or the MCP server.
 4. The mode is fixed for the rest of the MCP session. If the app quits while the server is live, the next call fails with a clear error. The server then probes again, switches to headless, and requires the client to call `open_project` before it edits anything. Edits are never silently redirected to a different project.
 5. While the app runs, headless mode must not write a file the app has open. Since step 1 always picks live mode when the app answers, the only risk is an app that is running but not answering. Before a headless `save_project` or `render_wav`, the server checks the socket again. If the socket file exists and accepts a connection, it refuses the write and asks the client to retry, which then goes to the app.
@@ -236,7 +236,7 @@ Unknown fields in commands and queries are rejected, so a misspelled field fails
 - `plan(&mut Project, Command)` validates the command, allocates the ids it needs and returns one `Edit::Batch` labelled after the command, plus the `Response`. Only the id counter changes.
 - `apply(&mut Project, Command)` plans and applies, and returns `Applied { response, undo: Option<UndoStep> }`. `UndoStep` holds the label and the inverse edit, ready for `History::record`.
 - `apply_batch` applies several commands as one undo step. Later commands see the effects of earlier ones. If one fails, the earlier ones are rolled back.
-- `apply_recorded(&mut Project, &mut History, Command)` applies and records in one call. The headless session uses it.
+- `apply_recorded(&mut Project, &mut History, Command)` applies and records in one call. The headless session calls `apply` and records the step itself, so it can also mark the project dirty.
 
 In the app, one command becomes one undo step, labelled like "Undo: Add channel".
 

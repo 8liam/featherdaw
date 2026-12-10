@@ -123,10 +123,37 @@ fn overlong_lines_are_rejected() {
 
 #[test]
 fn socket_lives_in_the_config_dir() {
+    studio_utils::paths::isolate_config_dir();
     let path = socket_path().unwrap();
     assert_eq!(path.file_name().unwrap(), config::SOCKET_FILE_NAME);
     assert_eq!(
         path.parent().unwrap(),
         studio_utils::paths::config_dir().unwrap()
     );
+}
+
+#[test]
+fn rich_responses_round_trip() {
+    let mut project = studio_core::Project::new_default();
+    let added = crate::apply::apply(
+        &mut project,
+        Command::AddEffect {
+            track: studio_core::MixerTrackIndex(1),
+            processor: studio_plugin::builtin::REVERB_ID.into(),
+            index: None,
+        },
+    )
+    .unwrap();
+    assert!(matches!(added.response, Response::EffectAdded { .. }));
+    for read in [
+        Query::Snapshot,
+        Query::MixerTrack {
+            track: studio_core::MixerTrackIndex(1),
+        },
+    ] {
+        let response = crate::query::query(&project, read).unwrap();
+        let envelope = ResponseEnvelope::new(RequestId(3), Ok(response));
+        let line = encode_line(&envelope).unwrap();
+        assert_eq!(decode_response(&line).unwrap(), envelope);
+    }
 }
