@@ -17,6 +17,8 @@ pub(super) const CAPTION_SHADE_ALPHA: f32 = 0.22;
 pub(super) const MINI_NOTE_MIN_HEIGHT: f32 = 2.0;
 /// Thickest miniature note.
 pub(super) const MINI_NOTE_MAX_HEIGHT: f32 = 4.0;
+/// Largest screen gap, in pixels, between miniature notes that merge into one quad.
+pub(super) const MINI_MERGE_GAP: f32 = 1.0;
 /// Upper bound on miniature notes drawn per clip.
 pub(super) const MAX_MINI_NOTES: usize = 512;
 /// Opacity of miniature notes and waveforms.

@@ -13,6 +13,8 @@ pub(super) const DRAG_THRESHOLD: f32 = 3.0;
 pub(super) const LINE: f32 = 1.0;
 pub(super) const LABEL_INSET: f32 = 5.0;
 pub(super) const LABEL_SIZE: f32 = 11.0;
+/// Narrowest clip that shows its title.
+pub(super) const MIN_TITLE_WIDTH: f32 = 16.0;
 pub(super) const ITEM_MIN_WIDTH: f32 = 2.0;
 pub(super) const ITEM_PADDING: f32 = 2.0;
 pub(super) const TOOLBAR_HEIGHT: f32 = 34.0;

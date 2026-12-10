@@ -5,7 +5,7 @@ use gpui::{
     px, size,
 };
 use studio_core::Tick;
-use studio_core::time::{ticks_per_bar, ticks_per_beat};
+use studio_core::time::{frames_per_tick, ticks_per_bar, ticks_per_beat};
 use studio_state::AppState;
 use studio_ui::{Theme, theme};
 
@@ -185,11 +185,13 @@ impl Editor {
                             ),
                             mute,
                         );
-                        labels.push(Label::new(
-                            track.name.clone(),
-                            header_text.intersect(&all_rows),
-                            palette.colors.text,
-                        ));
+                        if let Some(name) = self.model.track_names.get(row) {
+                            labels.push(Label::new(
+                                name.clone(),
+                                header_text.intersect(&all_rows),
+                                palette.colors.text,
+                            ));
+                        }
                     }
                     Kind::PianoRoll => {
                         let key = MAX_KEY - row as u8;
@@ -311,6 +313,7 @@ impl Editor {
         let state = AppState::global(cx);
         let project = state.project.read(cx).project();
         let samples = state.samples.read(cx);
+        let frame_scale = frames_per_tick(state.engine.read(cx).sample_rate(), project.tempo);
         let items = &self.model.items;
         let candidates = self.model.spans.candidates(items, ticks.clone());
         let rest = items[candidates]
@@ -350,8 +353,18 @@ impl Editor {
                     }
                     Item::Clip { clip, row } => {
                         let muted = clip.muted || project.playlist.tracks[row].muted;
-                        let (title, base, sample) =
-                            playlist::title_color(clip, project, palette.colors);
+                        let preview = match clip.source {
+                            studio_core::ClipSource::Pattern { pattern, .. } => {
+                                self.previews.pattern(project, pattern)
+                            }
+                            _ => None,
+                        };
+                        let (title, base, sample) = playlist::title_color(
+                            clip,
+                            project,
+                            preview.as_deref(),
+                            palette.colors,
+                        );
                         playlist::surface(
                             bounds,
                             playlist::face(base, muted, selected, palette.colors),
@@ -360,7 +373,9 @@ impl Editor {
                         );
                         let ink = playlist::ink(muted, palette.colors);
                         let visible = bounds.intersect(&grid);
-                        if let Some(title) = title {
+                        if let Some(title) = title
+                            && visible.size.width > px(MIN_TITLE_WIDTH)
+                        {
                             let label_bounds = Bounds::new(
                                 visible.origin,
                                 size(visible.size.width, visible.size.height.min(px(14.0))),
@@ -369,11 +384,11 @@ impl Editor {
                         }
                         let body = playlist::body(bounds);
                         let visible = body.intersect(&grid);
-                        if let studio_core::ClipSource::Pattern { pattern, offset } = clip.source
-                            && let Some(pattern) = project.pattern(pattern)
+                        if let studio_core::ClipSource::Pattern { offset, .. } = clip.source
+                            && let Some(preview) = &preview
                         {
                             playlist::miniature(
-                                pattern,
+                                preview,
                                 offset,
                                 clip.length,
                                 body,
@@ -401,7 +416,15 @@ impl Editor {
                                 .peaks(id)
                                 .or_else(|| self.preview_peaks.get(&id).cloned())
                         {
-                            playlist::waveform(clip, body, visible, &peaks, ink, window, cx);
+                            playlist::waveform(
+                                clip,
+                                body,
+                                visible,
+                                &peaks,
+                                frame_scale,
+                                ink,
+                                window,
+                            );
                         }
                     }
                 }
@@ -441,17 +464,35 @@ impl Editor {
             .copied()
             .filter(|item| !self.preview.hidden.contains(&item.id()));
         window.with_content_mask(Some(ContentMask { bounds: lane }), |window| {
-            for item in items.chain(self.preview.items.iter().copied()) {
-                if let Item::Note(note) = item {
-                    let x = lane.left() + px(self.viewport.x(note.start));
-                    let color = piano::note_color(
-                        note,
-                        self.selection.contains(&item.id()),
-                        palette.colors,
+            // Bars on the same pixel column overlap, so only the tallest is painted.
+            let mut column: Option<(f32, studio_core::Note, bool)> = None;
+            let flush = |column: Option<(f32, studio_core::Note, bool)>, window: &mut Window| {
+                if let Some((x, note, selected)) = column {
+                    let color = piano::note_color(note, selected, palette.colors);
+                    quad(
+                        window,
+                        velocity_lane::bar(lane, lane.left() + px(x), note.velocity),
+                        color,
                     );
-                    quad(window, velocity_lane::bar(lane, x, note.velocity), color);
+                }
+            };
+            for item in items.chain(self.preview.items.iter().copied()) {
+                let Item::Note(note) = item else {
+                    continue;
+                };
+                let x = self.viewport.x(note.start).floor();
+                let selected = !self.selection.is_empty() && self.selection.contains(&item.id());
+                match &mut column {
+                    Some((at, tallest, any_selected)) if *at == x => {
+                        if note.velocity > tallest.velocity {
+                            *tallest = note;
+                        }
+                        *any_selected |= selected;
+                    }
+                    _ => flush(column.replace((x, note, selected)), window),
                 }
             }
+            flush(column, window);
         });
     }
 }

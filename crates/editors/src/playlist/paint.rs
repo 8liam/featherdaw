@@ -1,36 +1,28 @@
 //! Clip surface, miniature notes and sample waveform.
 
 use gpui::{
-    App, Bounds, ContentMask, Hsla, PathBuilder, Pixels, SharedString, Window, fill, point, px,
-    size,
+    Bounds, ContentMask, Hsla, PathBuilder, Pixels, SharedString, Window, fill, point, px, size,
 };
-use studio_core::time::frames_per_tick;
 use studio_core::{
-    AutomationPoint, Clip, ClipSource, Note, Pattern, Project, SampleId, Tick, WaveformPeaks,
-    value_at,
+    AutomationPoint, Clip, ClipSource, Project, SampleId, Tick, WaveformPeaks, value_at,
 };
 use studio_ui::{Theme, ThemeColors, Waveform};
 
 use super::config::*;
+use super::preview::PatternPreview;
 use crate::shared::types::quad;
 
 pub(crate) fn title_color(
     clip: Clip,
     project: &Project,
+    preview: Option<&PatternPreview>,
     colors: ThemeColors,
 ) -> (Option<SharedString>, Hsla, Option<SampleId>) {
     match clip.source {
-        ClipSource::Pattern { pattern, .. } => {
-            project
-                .pattern(pattern)
-                .map_or((None, colors.clip_pattern, None), |pattern| {
-                    (
-                        Some(pattern.name.clone().into()),
-                        Theme::project_color(pattern.color),
-                        None,
-                    )
-                })
-        }
+        ClipSource::Pattern { .. } => preview
+            .map_or((None, colors.clip_pattern, None), |preview| {
+                (Some(preview.title.clone()), preview.color, None)
+            }),
         ClipSource::Audio { channel, .. } => {
             project
                 .channel(channel)
@@ -161,15 +153,11 @@ pub(crate) fn body(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
     )
 }
 
-fn audible(note: &&Note) -> bool {
-    !note.muted
-}
-
 /// Draws the pattern's notes with one band per channel lane. Inside a band,
 /// notes spread over the lane's own key range, so a drum lane on one key
 /// draws a centered line and a melody keeps its shape.
 pub(crate) fn miniature(
-    pattern: &Pattern,
+    preview: &PatternPreview,
     offset: Tick,
     length: Tick,
     body: Bounds<Pixels>,
@@ -177,15 +165,13 @@ pub(crate) fn miniature(
     color: Hsla,
     window: &mut Window,
 ) {
-    if length == Tick::ZERO || body.size.width <= px(0.0) || body.size.height <= px(0.0) {
-        return;
-    }
-    let bands = pattern
-        .lanes
-        .iter()
-        .filter(|lane| lane.notes.iter().any(|note| !note.muted))
-        .count();
-    if bands == 0 {
+    let bands = preview.lanes.len();
+    if length == Tick::ZERO
+        || bands == 0
+        || body.size.width <= px(0.0)
+        || body.size.height <= px(0.0)
+        || visible.size.width <= px(0.0)
+    {
         return;
     }
     let band_height = body.size.height / bands as f32;
@@ -198,45 +184,40 @@ pub(crate) fn miniature(
     ));
     let mut count = 0;
     window.with_content_mask(Some(ContentMask { bounds: visible }), |window| {
-        let lanes = pattern
-            .lanes
-            .iter()
-            .filter(|lane| lane.notes.iter().any(|note| !note.muted));
-        for (band, lane) in lanes.enumerate() {
-            let (low, high) = lane
-                .notes
-                .iter()
-                .filter(audible)
-                .fold((u8::MAX, u8::MIN), |(low, high), note| {
-                    (low.min(note.key), high.max(note.key))
-                });
-            let span = f32::from(high.saturating_sub(low));
+        for (band, lane) in preview.lanes.iter().enumerate() {
+            let span = lane.span;
             let top = body.top() + band_height * band as f32;
             let note_height = (band_height / (span + 1.0))
                 .clamp(px(MINI_NOTE_MIN_HEIGHT), px(MINI_NOTE_MAX_HEIGHT))
                 .min(band_height);
             let room = band_height - note_height;
             let end = lane.notes.partition_point(|note| note.start < right);
-            for note in lane.notes[..end]
-                .iter()
-                .filter(audible)
-                .filter(|note| note.start.saturating_add(note.length) > left)
-            {
+            // Notes on one level that touch on screen merge into one quad.
+            let mut run: Option<Bounds<Pixels>> = None;
+            for note in lane.notes[..end].iter().filter(|note| note.end > left) {
                 let start = note.start.max(left);
-                let end = note.start.saturating_add(note.length).min(right);
+                let end = note.end.min(right);
                 let x = body.left() + px(((start.0 - offset.0) as f64 * scale) as f32);
-                let level = if span == 0.0 {
-                    0.5
-                } else {
-                    1.0 - f32::from(note.key - low) / span
-                };
-                let y = top + room * level;
+                let y = top + room * note.level;
                 let width = px(((end.0 - start.0) as f64 * scale) as f32).max(note_height);
-                quad(
-                    window,
-                    Bounds::new(point(x, y), size(width, note_height)),
-                    color,
-                );
+                let bounds = Bounds::new(point(x, y), size(width, note_height));
+                if let Some(current) = &mut run
+                    && current.origin.y == y
+                    && x <= current.right() + px(MINI_MERGE_GAP)
+                {
+                    current.size.width = current.size.width.max(bounds.right() - current.left());
+                    continue;
+                }
+                if let Some(done) = run.replace(bounds) {
+                    quad(window, done, color);
+                    count += 1;
+                    if count == MAX_MINI_NOTES {
+                        return;
+                    }
+                }
+            }
+            if let Some(done) = run {
+                quad(window, done, color);
                 count += 1;
                 if count == MAX_MINI_NOTES {
                     return;
@@ -251,9 +232,9 @@ pub(crate) fn waveform(
     body: Bounds<Pixels>,
     visible: Bounds<Pixels>,
     peaks: &WaveformPeaks,
+    frame_scale: f64,
     color: Hsla,
     window: &mut Window,
-    cx: &App,
 ) {
     let ClipSource::Audio { offset_frames, .. } = clip.source else {
         return;
@@ -261,11 +242,6 @@ pub(crate) fn waveform(
     if body.size.width <= px(0.0) || body.size.height <= px(0.0) {
         return;
     }
-    let state = studio_state::AppState::global(cx);
-    let frame_scale = frames_per_tick(
-        state.engine.read(cx).sample_rate(),
-        state.project.read(cx).project().tempo,
-    );
     let length = clip.length.0 as f64 * frame_scale;
     let start_ratio = f64::from((visible.left() - body.left()) / body.size.width);
     let end_ratio = f64::from((visible.right() - body.left()) / body.size.width);

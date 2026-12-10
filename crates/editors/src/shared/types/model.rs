@@ -34,6 +34,7 @@ impl Model {
         let sizes = theme(cx).sizes;
         let mut rows = vec![0.0];
         let mut tracks = Vec::new();
+        let mut track_names = Vec::new();
         let mut pattern_end = Tick::ZERO;
         let mut ghosts = Vec::new();
         let items: Vec<Item> = match kind {
@@ -52,6 +53,7 @@ impl Model {
                         });
                         rows.push(y);
                         tracks.push(track.id);
+                        track_names.push(track.name.clone().into());
                         (track.id, row)
                     })
                     .collect();
@@ -98,6 +100,7 @@ impl Model {
             ghost_spans,
             rows,
             tracks,
+            track_names,
             signature: project.time_signature,
             pattern_end,
         }
