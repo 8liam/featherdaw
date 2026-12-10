@@ -32,6 +32,8 @@ pub const DEFAULT_DELAY_FRAMES: usize = 2_048;
 /// Delay line counts are rounded up to a multiple of this, so adding or
 /// removing one latent plugin rarely reallocates.
 pub const DELAY_LINE_STEP: usize = 8;
+/// Length of the crossfade when a compensation delay changes.
+pub const DELAY_CROSSFADE_SECONDS: f64 = 0.010;
 /// Delay line pools in flight between the UI and audio threads, each way.
 pub const DELAY_RING_CAPACITY: usize = 4;
 /// Interleaved output channels of `Renderer::render`.

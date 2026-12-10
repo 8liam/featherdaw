@@ -130,7 +130,8 @@ fn a_latency_change_from_a_parameter_moves_the_compensation() {
         param: ParamId(0),
         value: 20.0,
     });
-    rig.left(1_024);
+    // Long enough for the change to crossfade in.
+    rig.left(2_048);
     rig.send(EngineCommand::Play);
     let out = rig.left(1_000);
     let note = LEVEL * std::f32::consts::FRAC_1_SQRT_2;
@@ -263,4 +264,51 @@ fn recording_starts_when_the_first_frame_is_heard() {
         error.is_some_and(|error| error.as_nanos() < 1_000),
         "{error:?}"
     );
+}
+
+/// Insert 1 plays a sine to master; insert 2 is silent behind slot 10.
+fn sine_beside_latent() -> RenderSong {
+    let frames = RATE as usize;
+    let sine: Vec<f32> = (0..frames)
+        .map(|frame| LEVEL * (frame as f32 * 220.0 * std::f32::consts::TAU / RATE as f32).sin())
+        .collect();
+    let mut source = two_inserts();
+    source.patterns[0].notes = vec![note(0, 300, 0)];
+    source.channels[0].sample = Some(std::sync::Arc::new(studio_core::SampleBuffer {
+        sample_rate: RATE,
+        channels: 1,
+        frames,
+        data: sine.into_boxed_slice(),
+    }));
+    source
+}
+
+/// The largest step between neighbouring frames after a latency change.
+fn largest_step_across_a_change(from: usize, to: usize) -> f32 {
+    let mut rig = Rig::new(sine_beside_latent());
+    install(&mut rig, 10, Latent::boxed(from));
+    rig.send(EngineCommand::Play);
+    let mut out = rig.left(4_096);
+    rig.send(EngineCommand::SetProcessorParam {
+        slot: 10,
+        param: ParamId(0),
+        value: to as f64,
+    });
+    out.extend(rig.left(4_096));
+    out.windows(2)
+        .map(|pair| (pair[1] - pair[0]).abs())
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn a_shorter_compensation_crossfades_instead_of_jumping() {
+    // A 220 Hz sine moves at most about 0.01 per frame here.
+    let step = largest_step_across_a_change(100, 20);
+    assert!(step < 0.02, "{step}");
+}
+
+#[test]
+fn a_new_compensation_crossfades_in_once_the_line_has_history() {
+    let step = largest_step_across_a_change(0, 100);
+    assert!(step < 0.02, "{step}");
 }

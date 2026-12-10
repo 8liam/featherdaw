@@ -9,11 +9,62 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::config::{
-    DEFAULT_DELAY_FRAMES, DEFAULT_DELAY_LINES, DELAY_LINE_STEP, DELAY_RING_CAPACITY,
-    MAX_DELAY_COMPENSATION_FRAMES, OUTPUT_CHANNELS,
+    DEFAULT_DELAY_FRAMES, DEFAULT_DELAY_LINES, DELAY_CROSSFADE_SECONDS, DELAY_LINE_STEP,
+    DELAY_RING_CAPACITY, MAX_DELAY_COMPENSATION_FRAMES, OUTPUT_CHANNELS,
 };
 
 type Frame = [f32; OUTPUT_CHANNELS];
+
+/// Frames a delay change crossfades over at `sample_rate`.
+pub(crate) fn crossfade_frames(sample_rate: u32) -> u32 {
+    ((f64::from(sample_rate) * DELAY_CROSSFADE_SECONDS).round() as u32).max(1)
+}
+
+/// Where a path reads a delay line. A new delay fades in over the old one,
+/// so a change does not click.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Tap {
+    delay: usize,
+    /// The delay being faded out.
+    from: usize,
+    /// Frames of the fade still to play.
+    left: u32,
+}
+
+impl Tap {
+    /// The longest delay read, the old one included while it fades out.
+    pub(crate) fn reach(self) -> usize {
+        if self.left > 0 {
+            self.delay.max(self.from)
+        } else {
+            self.delay
+        }
+    }
+
+    /// Forgets the delay, for a path that played undelayed for want of a
+    /// line.
+    pub(crate) fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Moves to `delay`, over `fade` frames unless `snap`. A change during a
+    /// fade starts again from the newest delay.
+    pub(crate) fn set(&mut self, delay: usize, fade: u32, snap: bool) {
+        if snap {
+            *self = Self {
+                delay,
+                from: delay,
+                left: 0,
+            };
+        } else if delay != self.delay {
+            *self = Self {
+                delay,
+                from: self.delay,
+                left: fade,
+            };
+        }
+    }
+}
 
 /// Lines in a pool and the longest delay each can hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,6 +163,10 @@ pub(super) struct DelayLines {
     max_block: usize,
     /// Frame of every line where the current block starts.
     position: usize,
+    /// Frames advanced so far.
+    clock: u64,
+    /// `clock` when each user got its line.
+    born: Box<[u64]>,
     /// The line each user writes to.
     line_of: Box<[Option<usize>]>,
     /// The user each line belongs to.
@@ -134,6 +189,8 @@ impl DelayLines {
             memory: DelayMemory::new(size, max_block),
             max_block,
             position: 0,
+            clock: 0,
+            born: vec![0; users].into_boxed_slice(),
             line_of: vec![None; users].into_boxed_slice(),
             owner: vec![None; users].into_boxed_slice(),
             scratch: vec![[0.0; OUTPUT_CHANNELS]; max_block].into_boxed_slice(),
@@ -216,9 +273,52 @@ impl DelayLines {
         stored[start..].iter().chain(&stored[..start]).take(frames)
     }
 
+    /// Whether a user's line holds `delay` frames of history. A new line
+    /// starts empty.
+    fn holds(&self, user: usize, delay: usize) -> bool {
+        self.line_of[user].is_none() || self.clock - self.born[user] >= delay as u64
+    }
+
+    /// `frames` frames read through `tap`, crossfading from its old delay
+    /// to the new one while a fade of `fade` frames is under way. The fade
+    /// waits until the line holds the new delay, so it never fades into
+    /// silence that was never played.
+    pub(super) fn read_tap(
+        &self,
+        user: usize,
+        tap: &mut Tap,
+        frames: usize,
+        fade: u32,
+    ) -> impl Iterator<Item = Frame> {
+        let waiting = tap.left > 0 && !self.holds(user, tap.delay);
+        let left = if waiting { u32::MAX } else { tap.left };
+        if !waiting {
+            tap.left = left.saturating_sub(u32::try_from(frames).unwrap_or(u32::MAX));
+        }
+        let fade = if waiting {
+            1.0
+        } else {
+            fade.max(left).max(1) as f32
+        };
+        self.read(user, tap.from, frames)
+            .zip(self.read(user, tap.delay, frames))
+            .zip(0_u32..)
+            .map(move |((old, new), index)| {
+                let remaining = left.saturating_sub(index);
+                if remaining == 0 {
+                    return *new;
+                }
+                let old_gain = (remaining as f32 / fade).min(1.0);
+                std::array::from_fn(|channel| {
+                    old[channel] * old_gain + new[channel] * (1.0 - old_gain)
+                })
+            })
+    }
+
     /// Moves every line past a block of `frames`.
     pub(super) fn advance(&mut self, frames: usize) {
         self.position = (self.position + frames) % self.memory.frames;
+        self.clock += frames as u64;
     }
 
     /// Gives a line to every user with a delay in `delays` and takes back
@@ -251,6 +351,7 @@ impl DelayLines {
             }
             self.owner[free] = Some(user);
             self.line_of[user] = Some(free);
+            self.born[user] = self.clock;
             self.memory.line_mut(free).fill([0.0; OUTPUT_CHANNELS]);
         }
     }
@@ -347,6 +448,28 @@ mod tests {
         lines.write(0, &[1.0, 2.0, 3.0, 4.0]);
         let frames: Vec<_> = lines.read(0, 0, 2).copied().collect();
         assert_eq!(frames, [[1.0, 2.0], [3.0, 4.0]]);
+    }
+
+    #[test]
+    fn a_tap_fades_from_the_old_delay_to_the_new() {
+        let (mut lines, _feeder) = DelayLines::new(1, 4);
+        lines.assign(&[8]);
+        let mut tap = Tap::default();
+        tap.set(8, 4, true);
+        // Frame `n` holds `n`, so a read shows its delay.
+        for block in 0..4 {
+            let values: Vec<f32> = (0..4)
+                .flat_map(|frame| [(block * 4 + frame) as f32; 2])
+                .collect();
+            lines.write(0, &values);
+            lines.advance(4);
+        }
+        lines.write(0, &[16.0, 16.0, 17.0, 17.0, 18.0, 18.0, 19.0, 19.0]);
+        tap.set(0, 4, false);
+        let faded: Vec<f32> = lines.read_tap(0, &mut tap, 4, 4).map(|f| f[0]).collect();
+        // From 8 frames late (8, 9, 10, 11) to none (16, 17, 18, 19).
+        assert_eq!(faded, [8.0, 11.0, 14.0, 17.0]);
+        assert_eq!(tap.reach(), 0);
     }
 
     #[test]
