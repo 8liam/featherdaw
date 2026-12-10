@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use gpui::assets::IconName;
-use gpui::{App, ClickEvent, ElementId, IntoElement, SharedString, Window};
+use gpui::{App, ClickEvent, ElementId, Hsla, IntoElement, SharedString, Window};
 
 use crate::fl_icon::FlIcon;
 
@@ -54,6 +54,8 @@ pub struct ToolButton {
     pub(crate) glyph: ToolGlyph,
     pub(crate) active: bool,
     pub(crate) style: ToolStyle,
+    pub(crate) disabled: bool,
+    pub(crate) glyph_color: Option<Hsla>,
     pub(crate) tooltip: Option<SharedString>,
     pub(crate) on_click: Option<ClickHandler>,
 }
@@ -66,6 +68,8 @@ impl ToolButton {
             glyph: glyph.into(),
             active,
             style: ToolStyle::default(),
+            disabled: false,
+            glyph_color: None,
             tooltip: None,
             on_click: None,
         }
@@ -74,6 +78,18 @@ impl ToolButton {
     /// Face or flat drawing.
     pub fn style(mut self, style: ToolStyle) -> Self {
         self.style = style;
+        self
+    }
+
+    /// Faded and inert: no hover, no pointer, clicks ignored. The tooltip still shows.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Paints the glyph in `color` instead of the style's glyph color.
+    pub fn glyph_color(mut self, color: Hsla) -> Self {
+        self.glyph_color = Some(color);
         self
     }
 

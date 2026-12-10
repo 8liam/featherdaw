@@ -40,7 +40,6 @@ impl RenderOnce for ToolButton {
             .flex_shrink_0()
             .size(side)
             .rounded(px(CORNER))
-            .cursor_pointer()
             .flex()
             .items_center()
             .justify_center();
@@ -50,15 +49,21 @@ impl RenderOnce for ToolButton {
         if let Some(bevel) = look.bevel {
             element = element.border_t(px(BEVEL)).border_color(bevel);
         }
-        if let Some(hover) = look.hover {
-            element = element.hover(move |style| style.bg(hover));
+        if self.disabled {
+            element = element.opacity(DISABLED_OPACITY);
+        } else {
+            element = element.cursor_pointer();
+            if let Some(hover) = look.hover {
+                element = element.hover(move |style| style.bg(hover));
+            }
         }
-        let mut color = look.glyph;
+        let mut color = self.glyph_color.unwrap_or(look.glyph);
+        let hover_glyph = self.glyph_color.unwrap_or(look.hover_glyph);
         // Glyphs paint with a fixed color, so a hover tint needs its own state.
-        if look.hover_glyph != look.glyph {
+        if !self.disabled && hover_glyph != color {
             let hovered = window.use_keyed_state(self.id, cx, |_, _| false);
             if *hovered.read(cx) {
-                color = look.hover_glyph;
+                color = hover_glyph;
             }
             element = element.on_hover(move |over, _, cx| {
                 hovered.update(cx, |state, cx| {
@@ -74,7 +79,7 @@ impl RenderOnce for ToolButton {
             element =
                 element.tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx));
         }
-        if let Some(click) = self.on_click {
+        if let Some(click) = self.on_click.filter(|_| !self.disabled) {
             element = element.on_click(move |event, window, cx| click(event, window, cx));
         }
         element

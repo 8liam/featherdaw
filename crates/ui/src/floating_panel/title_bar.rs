@@ -1,8 +1,9 @@
 //! The 20 px title bar: menu triangle, header controls, title, window buttons.
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, AnyView, App, ClickEvent, Context, Div, ElementId, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
 };
 
 use super::{
@@ -36,40 +37,60 @@ fn button(
         .into_any_element()
 }
 
+/// An empty 20 px title bar row in the panel chrome colors. Floating panels
+/// fill it with their controls; a docked view such as the playlist uses it
+/// for its own title bar.
+pub fn title_bar_row(cx: &App) -> Div {
+    let colors = theme(cx).colors;
+    div()
+        .flex()
+        .items_center()
+        .flex_shrink_0()
+        .gap(px(TITLE_GAP))
+        .h(px(TITLE_HEIGHT))
+        .px(px(TITLE_PADDING))
+        .bg(colors.title_bar)
+        .border_b_1()
+        .border_color(colors.border)
+        .text_color(colors.text)
+        .text_size(px(TITLE_TEXT_SIZE))
+}
+
+/// The header controls slot. It takes the free width and stretches the view
+/// across it, so items the view pushes right reach the right edge.
+pub fn header_slot(header: AnyView) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .overflow_hidden()
+        .flex()
+        .flex_col()
+        .justify_center()
+        // Clicks on the controls must not start a panel move.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(header)
+}
+
 impl FloatingPanel {
     pub(super) fn title_bar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let colors = theme(cx).colors;
-        let mut bar = div()
-            .flex()
-            .items_center()
-            .flex_shrink_0()
-            .gap(px(TITLE_GAP))
-            .h(px(TITLE_HEIGHT))
-            .px(px(TITLE_PADDING))
-            .bg(colors.title_bar)
-            .border_b_1()
-            .border_color(colors.border)
-            .text_size(px(TITLE_TEXT_SIZE));
+        let mut bar = title_bar_row(cx);
         if let Some(menu) = self.on_menu.clone() {
             bar = bar.child(button(MENU_ID, MENU_ICON, cx, move |event, window, cx| {
                 menu(event, window, cx)
             }));
         }
+        let has_header = self.header.is_some();
         if let Some(header) = self.header.clone() {
-            bar = bar.child(
-                div()
-                    .min_w_0()
-                    .h_full()
-                    .overflow_hidden()
-                    .flex()
-                    .items_center()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(header),
-            );
+            bar = bar.child(header_slot(header));
         }
-        let mut title = div()
-            .flex_1()
-            .min_w_0()
+        let title = div();
+        let title = if has_header {
+            title.flex_shrink_0().min_w(px(TITLE_DRAG_MIN))
+        } else {
+            title.flex_1().min_w_0()
+        };
+        let mut title = title
             .h_full()
             .flex()
             .items_center()
