@@ -17,6 +17,8 @@ pub struct Browser {
     pub(super) expanded: ExpandedSet,
     pub(super) selected: Option<EntryId>,
     pub(super) last_preview: Option<Preview>,
+    pub(super) hovered: Option<EntryId>,
+    pub(super) peaks: super::peaks::HoverPeaks,
     pub(super) revision: u64,
     pub(super) scroll: UniformListScrollHandle,
     pub(super) _subscriptions: Vec<Subscription>,

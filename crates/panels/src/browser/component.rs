@@ -79,6 +79,8 @@ impl Browser {
             expanded: Default::default(),
             selected: None,
             last_preview: None,
+            hovered: None,
+            peaks: Default::default(),
             revision: state.index_revision(),
             scroll: UniformListScrollHandle::new(),
             _subscriptions: subscriptions,

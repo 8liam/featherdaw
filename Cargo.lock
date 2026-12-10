@@ -7655,6 +7655,7 @@ dependencies = [
  "studio-core",
  "studio-host-common",
  "studio-library",
+ "studio-media",
  "studio-plugin",
  "studio-project",
  "studio-state",

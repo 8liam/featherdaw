@@ -27,3 +27,8 @@ pub(super) const PADDING: f32 = 8.0;
 pub(super) const INDENT: f32 = 12.0;
 pub(super) const PREVIEW_HEIGHT: f32 = 42.0;
 pub(super) const STAR_WIDTH: f32 = 16.0;
+
+/// Waveforms of hovered files kept in memory.
+pub(super) const HOVER_PEAKS_CACHED: usize = 32;
+/// Hover time before a file is decoded for its waveform.
+pub(super) const HOVER_DECODE_DELAY: std::time::Duration = std::time::Duration::from_millis(150);

@@ -82,6 +82,9 @@ impl Browser {
                 colors.text
             })
             .hover(|style| style.bg(colors.panel_header))
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                this.hover(id, *hovered, cx);
+            }))
             .child(div().flex_none().child(icon))
             .child(div().flex_1().min_w_0().truncate().child(name))
             .on_click(
