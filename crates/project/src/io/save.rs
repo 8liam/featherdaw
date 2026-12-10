@@ -1,14 +1,15 @@
 //! Writing `.osp` files.
 
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 use studio_core::Project;
 use studio_library::packs;
 
-use crate::config::TEMP_SUFFIX;
+use crate::config::{TEMP_ATTEMPTS, TEMP_SUFFIX};
 use crate::error::ProjectError;
 
 /// Writes a project atomically.
@@ -42,10 +43,29 @@ pub fn save_project(project: &Project, path: &Path) -> Result<(), ProjectError> 
     write_json(path, &snapshot)
 }
 
+/// Counts temporary files, so writers in one process never share a name.
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Creates `<path>.<pid>.<n>.tmp`. Exclusive creation keeps a stale file
+/// from a crashed process with the same pid from being reused; the next
+/// number is tried instead.
+fn create_temp(path: &Path) -> std::io::Result<(PathBuf, File)> {
+    let mut last = None;
+    for _ in 0..TEMP_ATTEMPTS {
+        let mut name = path.as_os_str().to_owned();
+        let count = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        name.push(format!(".{}.{count}{TEMP_SUFFIX}", std::process::id()));
+        let temp = PathBuf::from(name);
+        match File::create_new(&temp) {
+            Ok(file) => return Ok((temp, file)),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => last = Some(error),
+            Err(error) => return Err(error),
+        }
+    }
+    Err(last.unwrap_or_else(|| ErrorKind::AlreadyExists.into()))
+}
+
 pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> Result<(), ProjectError> {
-    let mut name = path.as_os_str().to_owned();
-    name.push(TEMP_SUFFIX);
-    let temp = PathBuf::from(name);
     let io_error = |source| ProjectError::Io {
         path: path.to_path_buf(),
         source,
@@ -54,8 +74,9 @@ pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> Result<(), Proj
         path: path.to_path_buf(),
         source,
     })?;
-    // Exclusive creation keeps concurrent saves from truncating one another's output.
-    let mut file = File::create_new(&temp).map_err(io_error)?;
+    // Each writer gets its own temporary file, and the rename replaces the
+    // target atomically, so concurrent saves never see half a file.
+    let (temp, mut file) = create_temp(path).map_err(io_error)?;
     let written = file.write_all(&bytes).and_then(|()| file.sync_all());
     drop(file);
     let result = written
@@ -146,6 +167,45 @@ fn portable_relative_path(path: &Path) -> PathBuf {
         portable.push(part.as_os_str());
     }
     portable.into()
+}
+
+#[cfg(test)]
+mod write_tests {
+    use std::sync::{Arc, Barrier};
+
+    use super::*;
+
+    const WRITERS: usize = 8;
+    const WRITES: usize = 50;
+
+    #[test]
+    fn concurrent_writers_all_succeed_and_leave_no_temp_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let barrier = Arc::new(Barrier::new(WRITERS));
+        let writers: Vec<_> = (0..WRITERS)
+            .map(|writer| {
+                let path = path.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    for write in 0..WRITES {
+                        write_json(&path, &(writer * WRITES + write)).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+        let value: usize = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(value < WRITERS * WRITES);
+        let names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["settings.json"]);
+    }
 }
 
 #[cfg(all(test, unix))]

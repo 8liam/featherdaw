@@ -10,4 +10,6 @@ pub const RECENT_FILES_LIMIT: usize = 10;
 pub const MIXER_VOLUME_MAX: f32 = 2.0;
 pub(crate) const SETTINGS_FILE: &str = "settings.json";
 pub(crate) const TEMP_SUFFIX: &str = ".tmp";
+/// Fresh temporary names tried before a save gives up.
+pub(crate) const TEMP_ATTEMPTS: u32 = 16;
 pub(crate) const MIDI_KEY_MAX: u8 = 127;
