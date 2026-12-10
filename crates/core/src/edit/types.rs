@@ -14,7 +14,7 @@ use crate::ids::{
 };
 use crate::project::{
     Channel, ChannelKind, Clip, EffectSlot, MixerSend, Note, PanelLayout, Pattern, PatternLength,
-    PlaylistTrack, ProcessorKey, SampleRef, TrackHeight,
+    PlaylistTrack, ProcessorKey, ProjectInfo, SampleRef, TrackHeight,
 };
 use crate::time::{Bpm, TimeSignature};
 
@@ -219,6 +219,13 @@ pub enum Edit {
         /// New signature.
         signature: TimeSignature,
     },
+    /// Change the author and the song details.
+    SetProjectInfo {
+        /// New author.
+        author: String,
+        /// New title, genre and notes.
+        info: ProjectInfo,
+    },
     /// Add a sample to the pool.
     AddSample {
         /// The new reference.
@@ -360,6 +367,7 @@ impl Edit {
             Self::SetProcessor { .. } => labels::SET_PROCESSOR,
             Self::SetTempo { .. } => labels::SET_TEMPO,
             Self::SetTimeSignature { .. } => labels::SET_TIME_SIGNATURE,
+            Self::SetProjectInfo { .. } => labels::SET_PROJECT_INFO,
             Self::AddSample { .. } => labels::ADD_SAMPLE,
             Self::RemoveSample { .. } => labels::REMOVE_SAMPLE,
             Self::SetPanelLayout { .. } => labels::SET_PANEL_LAYOUT,

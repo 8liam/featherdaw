@@ -3,7 +3,7 @@
 use crate::edit::types::{Edit, MixerTrackField};
 use crate::error::EditError;
 use crate::ids::{MixerTrackIndex, SampleId};
-use crate::project::{MixerSend, PanelLayout, Project, SampleRef};
+use crate::project::{MixerSend, PanelLayout, Project, ProjectInfo, SampleRef};
 use crate::time::{Bpm, TimeSignature};
 
 pub(super) fn set_mixer_track(
@@ -93,6 +93,13 @@ pub(super) fn set_time_signature(
     Ok(Edit::SetTimeSignature {
         signature: std::mem::replace(&mut project.time_signature, signature),
     })
+}
+
+pub(super) fn set_project_info(project: &mut Project, author: String, info: ProjectInfo) -> Edit {
+    Edit::SetProjectInfo {
+        author: std::mem::replace(&mut project.meta.author, author),
+        info: std::mem::replace(&mut project.meta.info, info),
+    }
 }
 
 pub(super) fn add_sample(project: &mut Project, sample: SampleRef) -> Result<Edit, EditError> {

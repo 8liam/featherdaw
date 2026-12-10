@@ -11,6 +11,10 @@ pub(crate) const QUIT: &str = studio_ui::primary_shortcut!("q");
 pub(crate) const TOGGLE_PLAY: &str = "space";
 /// Start or pause playback.
 pub(crate) const PLAY_PAUSE: &str = studio_ui::primary_shortcut!("space");
+/// Settings window on the MIDI tab.
+pub(crate) const MIDI_SETTINGS: &str = "f10";
+/// Settings window on the project info tab.
+pub(crate) const PROJECT_INFO: &str = "f11";
 /// Pattern or song mode.
 pub(crate) const SONG_MODE: &str = "l";
 /// Metronome.

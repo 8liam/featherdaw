@@ -725,6 +725,21 @@ fn export_writes_a_wav_with_the_current_plugin_blob(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn f10_and_f11_open_the_settings_window(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    for key in ["f10", "f11"] {
+        app.keys(key);
+        assert!(
+            app.cx.update(|window, cx| window.has_active_dialog(cx)),
+            "{key}"
+        );
+        app.keys("escape");
+        app.settle();
+        assert!(!app.cx.update(|window, cx| window.has_active_dialog(cx)));
+    }
+}
+
+#[gpui::test]
 fn help_opens_and_every_menu_item_reaches_its_action(cx: &mut TestAppContext) {
     let mut app = launch(cx);
     app.keys("f1");

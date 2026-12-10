@@ -1,6 +1,7 @@
 //! Collects bindings from every UI crate and adds the global ones.
 
 use gpui::KeyBinding;
+use studio_state::SettingsTab;
 use studio_state::actions::*;
 
 use super::config::*;
@@ -42,7 +43,20 @@ fn plain_bindings() -> Vec<KeyBinding> {
     let mut bindings = vec![
         KeyBinding::new(TOGGLE_PLAY, TogglePlay, context),
         KeyBinding::new("r", ToggleRecord, context),
-        KeyBinding::new("f10", AudioMidiSettings, context),
+        KeyBinding::new(
+            MIDI_SETTINGS,
+            OpenSettings {
+                tab: SettingsTab::Midi,
+            },
+            context,
+        ),
+        KeyBinding::new(
+            PROJECT_INFO,
+            OpenSettings {
+                tab: SettingsTab::Info,
+            },
+            context,
+        ),
         KeyBinding::new(SONG_MODE, ToggleSongMode, context),
         KeyBinding::new(TOGGLE_SNAP, ToggleSnap, context),
         KeyBinding::new(NEXT_PATTERN, NextPattern, context),

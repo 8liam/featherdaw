@@ -16,7 +16,7 @@ use super::config::{
 use super::types::EngineBridge;
 use crate::app_state::AppState;
 use crate::project_store::ProjectStore;
-use crate::types::{EngineEvent, ProjectEvent};
+use crate::types::{ChangeScope, EngineEvent, ProjectEvent};
 use crate::workspace_state::WorkspaceState;
 
 impl EventEmitter<EngineEvent> for EngineBridge {}
@@ -38,6 +38,8 @@ impl EngineBridge {
     ) -> Self {
         let subscriptions = [
             cx.subscribe(project, |bridge, _, event, cx| match event {
+                // Song details do not change the sound.
+                ProjectEvent::Changed(ChangeScope::Info) | ProjectEvent::Saved => {}
                 // Compiled on the next tick, once for any number of edits.
                 ProjectEvent::Changed(_) | ProjectEvent::Loaded => {
                     bridge.mark_song_dirty();
@@ -47,7 +49,6 @@ impl EngineBridge {
                         bridge.sync_processors(cx);
                     }
                 }
-                ProjectEvent::Saved => {}
             }),
             cx.observe(workspace, |bridge, _, cx| {
                 // A pending song may renumber patterns, so it goes first.
