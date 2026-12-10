@@ -16,6 +16,7 @@ use super::config::{
     CLIP_GAP, CLIP_HEIGHT, FADER_AREA, FADER_GAP, KEY_CONTEXT, STRIP_HEIGHT, STRIP_TOP, STRIP_WIDTH,
 };
 use super::effects::effect_column;
+use super::sends::incoming_send;
 use super::types::{Mixer, TrackControls, TrackMeter};
 
 pub(in crate::mixer) mod edits;
@@ -81,14 +82,34 @@ impl Mixer {
         self.all_selected = all;
         // The effect column follows the selection.
         cx.notify();
+        let project = AppState::global(cx).project.read(cx).project();
+        let previous = self
+            .strips
+            .first()
+            .map_or(MixerTrackIndex::MASTER, |strip| strip.read(cx).selected);
+        // Strips that gain or lose the incoming send badge redraw too.
+        let badged = |strip: MixerTrackIndex| {
+            incoming_send(project, previous, strip).is_some()
+                || incoming_send(project, index, strip).is_some()
+        };
+        let changed = self
+            .strips
+            .iter()
+            .filter_map(|strip| {
+                let strip_index = strip.read(cx).index;
+                let chosen = all || strip_index == index;
+                (strip.read(cx).chosen != chosen || badged(strip_index))
+                    .then(|| (strip.clone(), chosen))
+            })
+            .collect::<Vec<_>>();
         for strip in &self.strips {
-            let chosen = all || strip.read(cx).index == index;
-            if strip.read(cx).chosen != chosen {
-                strip.update(cx, |strip, cx| {
-                    strip.chosen = chosen;
-                    cx.notify();
-                });
-            }
+            strip.update(cx, |strip, _| strip.selected = index);
+        }
+        for (strip, chosen) in changed {
+            strip.update(cx, |strip, cx| {
+                strip.chosen = chosen;
+                cx.notify();
+            });
         }
     }
 }

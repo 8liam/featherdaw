@@ -64,6 +64,7 @@ pub(super) fn effect_column(index: MixerTrackIndex, cx: &App) -> AnyElement {
                 .child(format!("{EFFECTS_TITLE}: {}", track.name)),
         )
         .children(rows.into_iter().map(|row| div().flex_shrink_0().child(row)))
+        .child(super::sends::send_section(index, cx))
         .into_any_element()
 }
 
