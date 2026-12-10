@@ -33,6 +33,7 @@ pub(crate) enum Command {
     ScaleKind(ScaleKind),
     ScaleSnap,
     Ghosts,
+    RulerMode,
     QuantizeStrength(u8),
     QuantizeNotes,
     HumanizeTiming(u8),

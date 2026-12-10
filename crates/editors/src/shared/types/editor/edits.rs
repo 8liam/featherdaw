@@ -155,6 +155,7 @@ impl Editor {
             Command::ScaleKind(kind) => self.piano.scale.kind = kind,
             Command::ScaleSnap => self.piano.snap_to_scale = !self.piano.snap_to_scale,
             Command::Ghosts => self.piano.ghosts = !self.piano.ghosts,
+            Command::RulerMode => self.ruler = self.ruler.toggled(),
             Command::Chord(chord) => self.piano.chord = chord,
             Command::QuantizeStrength(strength) => self.piano.quantize_strength = strength,
             Command::HumanizeTiming(amount) => self.piano.humanize_timing = amount,

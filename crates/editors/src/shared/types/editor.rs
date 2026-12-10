@@ -19,6 +19,7 @@ use super::{
 };
 use crate::piano_roll::view::PianoView;
 use crate::playlist::preview::PreviewCache;
+use crate::playlist::ruler::RulerMode;
 use crate::{piano_roll, playlist};
 mod controls;
 pub(crate) mod edits;
@@ -43,6 +44,7 @@ pub(crate) struct Editor {
     pub(super) properties: Option<Properties>,
     pub(in crate::shared) velocity: bool,
     pub(crate) piano: PianoView,
+    pub(in crate::shared) ruler: RulerMode,
     pub(in crate::shared) last_length: Tick,
     pub(in crate::shared) selected_row: usize,
     pub(in crate::shared) audition: Option<(u32, u8)>,
@@ -78,6 +80,7 @@ impl Editor {
             properties: None,
             velocity: kind == Kind::PianoRoll,
             piano: PianoView::default(),
+            ruler: RulerMode::default(),
             last_length: ticks_per_step(),
             selected_row: 0,
             audition: None,
