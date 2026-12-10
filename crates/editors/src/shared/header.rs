@@ -40,6 +40,7 @@ pub(crate) struct HeaderState {
     settings: Settings,
     piano: PianoView,
     ruler: RulerMode,
+    velocity: bool,
     focus: FocusHandle,
     editor: WeakEntity<Editor>,
 }
@@ -51,6 +52,7 @@ impl Editor {
             settings: self.settings,
             piano: self.piano,
             ruler: self.ruler,
+            velocity: self.velocity,
             focus: self.focus.clone(),
             editor,
         }
@@ -131,6 +133,7 @@ fn channel_menu(settings: Settings, cx: &App) -> AnyElement {
         .ghost()
         .compact()
         .xsmall()
+        .h(px(GLYPH_BUTTON_SIZE))
         .label(piano_title(settings, cx))
         .tooltip(CHANNEL_TIP)
         .dropdown_caret(true)
@@ -164,6 +167,7 @@ fn piano_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
     let wrench_editor = state.editor.clone();
     let scale_editor = state.editor.clone();
     let chord_editor = state.editor.clone();
+    let velocity = state.velocity;
     let mut items = vec![
         glyph_menu(
             MENU_BUTTON_ID,
@@ -196,7 +200,7 @@ fn piano_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
                 ))
                 .item(item(
                     VELOCITY_ITEM,
-                    false,
+                    velocity,
                     &menu_editor,
                     Command::VelocityLane,
                 ))
@@ -239,7 +243,13 @@ fn piano_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
     items.extend(tool_buttons(state));
     items.push(gap());
     items.push(channel_menu(settings, cx));
-    items.push(ghost_toggle(view, state.editor.clone()).into_any_element());
+    // Pushes ghost to the right in the full-width editor row; collapses in the panel header.
+    items.push(div().flex_1().into_any_element());
+    items.push(
+        ghost_toggle(view, state.editor.clone())
+            .h(px(GLYPH_BUTTON_SIZE))
+            .into_any_element(),
+    );
     items
 }
 
@@ -291,6 +301,7 @@ fn playlist_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
     items.push(
         Button::new(RULER_BUTTON_ID)
             .xsmall()
+            .h(px(GLYPH_BUTTON_SIZE))
             .label(RULER_TIME_LABEL)
             .tooltip(RULER_TOOLTIP)
             .selected(time)
@@ -368,8 +379,12 @@ mod tests {
 
     #[test]
     fn magnet_menu_offers_every_snap_once() {
-        let mut snaps: Vec<_> = SNAP_CHOICES.iter().map(|(snap, _)| *snap).collect();
-        snaps.dedup();
-        assert_eq!(snaps.len(), SNAP_CHOICES.len());
+        for (snap, _) in SNAP_CHOICES {
+            let count = SNAP_CHOICES
+                .iter()
+                .filter(|(other, _)| *other == snap)
+                .count();
+            assert_eq!(count, 1, "{snap:?}");
+        }
     }
 }

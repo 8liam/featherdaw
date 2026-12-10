@@ -71,7 +71,7 @@ fn row(name: SharedString, color: gpui::Hsla, cx: &App) -> gpui::Div {
         .child(name)
 }
 
-/// Audio clip channels used in the playlist, then automation envelopes.
+/// Audio clip channels or automation envelopes of the project.
 fn listed(tab: ClipTab, cx: &App) -> Vec<(SharedString, gpui::Hsla)> {
     let project = AppState::global(cx).project.read(cx).project();
     match tab {

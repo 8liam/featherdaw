@@ -5,7 +5,7 @@ use gpui::component::{
     button::Button,
     menu::{PopupMenu, PopupMenuItem},
 };
-use gpui::{Context, IntoElement, SharedString, WeakEntity, Window};
+use gpui::{Context, SharedString, WeakEntity, Window};
 
 use super::chord::ChordKind;
 use super::config::*;
@@ -157,7 +157,7 @@ pub(crate) fn scale_items(
 }
 
 /// Toggles ghost notes.
-pub(crate) fn ghost_toggle(view: PianoView, editor: WeakEntity<Editor>) -> impl IntoElement {
+pub(crate) fn ghost_toggle(view: PianoView, editor: WeakEntity<Editor>) -> Button {
     Button::new(GHOST_BUTTON_ID)
         .xsmall()
         .label(GHOST_LABEL)
