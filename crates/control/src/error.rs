@@ -59,6 +59,9 @@ pub enum ControlError {
     /// The request needs the running app.
     #[error("this request needs the running app")]
     LiveOnly,
+    /// Open or new would discard unsaved changes.
+    #[error("the open project has unsaved changes; save it first")]
+    Unsaved,
     /// Save was asked for a project that has no file yet.
     #[error("the project has no file; pass a path")]
     NoPath,

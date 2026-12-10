@@ -16,7 +16,7 @@ impl ControlError {
             Self::Project(error) => project_code(error),
             Self::Library(_) | Self::Media(_) | Self::Io { .. } => ErrorCode::Io,
             Self::Engine(_) => ErrorCode::Internal,
-            Self::Paths(_) | Self::SocketPathTooLong(_) => ErrorCode::Unavailable,
+            Self::Paths(_) | Self::SocketPathTooLong(_) | Self::Unsaved => ErrorCode::Unavailable,
             Self::Json(_) | Self::ProtocolVersion { .. } | Self::LineTooLong(_) => {
                 ErrorCode::Protocol
             }

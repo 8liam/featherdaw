@@ -115,6 +115,9 @@ impl Session {
 
     fn session(&mut self, command: SessionCommand) -> Result<Response, ControlError> {
         match command {
+            SessionCommand::New { .. } | SessionCommand::Open { .. } if self.dirty => {
+                Err(ControlError::Unsaved)
+            }
             SessionCommand::New { name } => Ok(self.new_project(name)),
             SessionCommand::Open { path } => self.open(path),
             SessionCommand::Save { path } => self.save(path),

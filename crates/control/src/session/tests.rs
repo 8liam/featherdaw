@@ -194,3 +194,19 @@ fn library_search_and_browse_stay_inside_folders() {
     }));
     assert!(matches!(outside, Err(ControlError::OutsideLibrary(_))));
 }
+
+#[test]
+fn open_and_new_refuse_unsaved_changes() {
+    let mut session = session();
+    session
+        .handle(RequestPayload::Command(Command::SetTempo { bpm: 100.0 }))
+        .unwrap();
+    let new = session.handle(RequestPayload::Session(SessionCommand::New { name: None }));
+    assert!(matches!(new, Err(ControlError::Unsaved)));
+    let open = session.handle(RequestPayload::Session(SessionCommand::Open {
+        path: "/nowhere/song.osp".into(),
+    }));
+    let error = open.unwrap_err();
+    assert_eq!(error.code(), crate::ErrorCode::Unavailable);
+    assert_eq!(session.project().tempo.0, 100.0);
+}
