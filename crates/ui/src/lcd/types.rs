@@ -13,6 +13,7 @@ pub struct Lcd {
     pub(crate) id: ElementId,
     pub(crate) text: SharedString,
     pub(crate) min_chars: usize,
+    pub(crate) tooltip: Option<SharedString>,
     pub(crate) on_drag: Option<StepHandler>,
     pub(crate) on_step: Option<StepHandler>,
 }
@@ -24,6 +25,7 @@ impl Lcd {
             id: id.into(),
             text,
             min_chars: 0,
+            tooltip: None,
             on_drag: None,
             on_step: None,
         }
@@ -32,6 +34,12 @@ impl Lcd {
     /// Reserves width for this many characters.
     pub fn min_chars(mut self, min_chars: usize) -> Self {
         self.min_chars = min_chars;
+        self
+    }
+
+    /// Text shown on hover.
+    pub fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(tooltip.into());
         self
     }
 

@@ -46,7 +46,11 @@ impl RenderOnce for Knob {
                     .size_full(),
                 ),
         );
-        let element = if let Some(label) = self.label.filter(|_| !menu_open.get()) {
+        let tooltip = self.label.map(|label| match &self.value_text {
+            Some(text) => crate::format::labeled(&label, &text(value)),
+            None => label,
+        });
+        let element = if let Some(label) = tooltip.filter(|_| !menu_open.get()) {
             element.tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
         } else {
             element

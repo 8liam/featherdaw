@@ -2,8 +2,10 @@
 
 pub mod assets;
 pub mod bindings;
+pub mod clip_indicator;
 pub mod fader;
 pub mod floating_panel;
+pub mod format;
 pub mod knob;
 pub mod lcd;
 pub mod meter;
@@ -14,8 +16,10 @@ pub mod waveform;
 
 pub use assets::Assets;
 pub use bindings::key_bindings;
+pub use clip_indicator::*;
 pub use fader::*;
 pub use floating_panel::*;
+pub use format::{format_db, format_pan, labeled};
 pub use knob::*;
 pub use lcd::*;
 pub use meter::*;
