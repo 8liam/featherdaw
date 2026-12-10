@@ -3,8 +3,10 @@
 use gpui::component::tooltip::Tooltip;
 use gpui::{
     App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
 };
+
+use super::config::COMPACT_DIAMETER;
 
 use super::paint::paint;
 use super::types::{Knob, KnobSize, ValueControl, ValueGesture, with_context_menu};
@@ -16,6 +18,7 @@ impl RenderOnce for Knob {
         let diameter = match self.size {
             KnobSize::Small => palette.sizes.knob_small,
             KnobSize::Large => palette.sizes.knob_large,
+            KnobSize::Compact => px(COMPACT_DIAMETER),
         };
         let state = ValueGesture::state(self.id.clone(), window, cx);
         let value = self.value.clamp(0.0, 1.0);

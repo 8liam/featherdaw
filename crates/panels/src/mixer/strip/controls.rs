@@ -28,10 +28,12 @@ const MAX_GAIN: f32 = ProjectStore::MIXER_VOLUME_MAX;
 pub(super) fn volume(
     index: MixerTrackIndex,
     volume: f32,
+    selected: bool,
     strip: WeakEntity<TrackControls>,
 ) -> Fader {
     let release = strip.clone();
     Fader::new("fader", volume / MAX_GAIN)
+        .selected(selected)
         .default_value(DEFAULT_MIXER_VOLUME / MAX_GAIN)
         .context_action(automate(index, MixerAutomation::Volume))
         .on_change(move |value, _, cx| {
