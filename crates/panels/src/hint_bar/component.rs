@@ -2,12 +2,12 @@
 
 use gpui::{
     App, Context, FocusHandle, Focusable, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, Styled as _, Window, div,
+    Render, Styled as _, Window, div, px,
 };
 use studio_state::AppState;
 use studio_ui::theme;
 
-use super::config::KEY_CONTEXT;
+use super::config::{KEY_CONTEXT, PADDING};
 use super::types::HintBar;
 
 impl HintBar {
@@ -41,14 +41,14 @@ impl Render for HintBar {
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
-            .w_full()
-            .h(theme.sizes.hint_bar_height)
+            .size_full()
+            .min_h(theme.sizes.hint_bar_height)
             .flex()
             .items_center()
-            .bg(theme.colors.panel_header)
+            .bg(theme.colors.panel)
             .text_color(theme.colors.text_muted)
             .text_xs()
-            .px_2()
+            .px(px(PADDING))
             .child(div().w_full().truncate().child(self.hint.clone()))
     }
 }
