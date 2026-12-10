@@ -36,6 +36,8 @@ pub const DEFAULT_STEPS_PER_CHORD: u32 = 16;
 pub const DEFAULT_STEP_KEY: u8 = studio_core::DEFAULT_ROOT_KEY;
 /// Undo label of `write_drum_groove`.
 pub const GROOVE_UNDO_LABEL: &str = "Write drum groove";
+/// Most pattern clips one `arrange_sections` call places.
+pub const ARRANGE_MAX_CLIPS: usize = 10_000;
 /// Undo label of `arrange_sections`.
 pub const ARRANGE_UNDO_LABEL: &str = "Arrange sections";
 

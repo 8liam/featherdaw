@@ -14,7 +14,8 @@ use studio_core::{ChannelId, PatternId, PlaylistTrackId, Tick};
 use super::registry::{Effect, ToolRegistry, ToolResult};
 use crate::backend::Studio;
 use crate::config::{
-    ARRANGE_UNDO_LABEL, DEFAULT_GROOVE_STEPS, DEFAULT_STEP_KEY, EDIT_CONVENTIONS, GROOVE_UNDO_LABEL,
+    ARRANGE_MAX_CLIPS, ARRANGE_UNDO_LABEL, DEFAULT_GROOVE_STEPS, DEFAULT_STEP_KEY,
+    EDIT_CONVENTIONS, GROOVE_UNDO_LABEL,
 };
 use crate::error::ToolError;
 
@@ -191,13 +192,22 @@ fn arrange(studio: &mut Studio, args: ArrangeArgs) -> ToolResult {
             let length = if length == 0 { bar } else { length };
             let mut start = section.start;
             while start < end {
+                if clips.len() >= ARRANGE_MAX_CLIPS {
+                    return Err(ToolError::Arguments(format!(
+                        "the sections would place more than {ARRANGE_MAX_CLIPS} clips; \
+                         shorten them or use longer patterns"
+                    )));
+                }
                 clips.push(PatternClipSpec {
                     track: PlaylistTrackId(part.track),
                     pattern,
                     start: Tick(start),
                     length: Some(Tick(length.min(end - start))),
                 });
-                start += length;
+                let Some(next) = start.checked_add(length) else {
+                    break;
+                };
+                start = next;
             }
         }
     }

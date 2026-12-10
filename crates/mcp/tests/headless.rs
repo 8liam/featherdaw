@@ -141,3 +141,35 @@ fn builds_and_renders_a_drum_and_bass_song() {
     let live = client.try_call("play", json!({}));
     assert!(live.unwrap_err().contains("live_only"));
 }
+
+#[test]
+fn arrange_sections_refuses_huge_or_overflowing_sections() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let pattern =
+        client.call("create_pattern", json!({"name": "P", "length_steps": 16}))["pattern"]
+            .as_u64()
+            .unwrap();
+    let snapshot = client.call("project_snapshot", json!({}));
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    let parts = json!([{"element": "drums", "pattern": pattern, "track": track}]);
+
+    let huge = client.try_call(
+        "arrange_sections",
+        json!({"sections": [{"start": 0, "length": u64::MAX}], "parts": parts}),
+    );
+    assert!(huge.unwrap_err().contains("more than"));
+
+    // Near the end of the tick range: the loop must stop, not wrap around.
+    let edge = client.try_call(
+        "arrange_sections",
+        json!({"sections": [{"start": u64::MAX - 10, "length": 100}], "parts": parts}),
+    );
+    match edge {
+        Ok(placed) => assert_eq!(placed["clips_placed"], 1),
+        Err(error) => assert!(
+            !error.contains("panicked") && !error.contains("more than"),
+            "{error}"
+        ),
+    }
+}
