@@ -162,7 +162,7 @@ impl Workspace {
         let target = window
             .focused(cx)
             .unwrap_or_else(|| self.focus_handle.clone());
-        command_palette::open(target, window, cx);
+        self.transient = Some(command_palette::open(target, window, cx));
     }
 
     fn history(
@@ -219,7 +219,7 @@ impl Workspace {
             studio_panels::channel_rack::actions::FocusPlaylist =>
                 |this, window, cx| this.set_panel(PanelKind::Playlist, true, window, cx),
             menus::ToggleDebugOverlay => |this, _window, cx| this.toggle_overlay(cx),
-            OpenHelp => |_this, window, cx| dialogs::help(window, cx),
+            OpenHelp => |this, window, cx| this.transient = Some(dialogs::help(window, cx)),
             menus::ShowPlugins => |_this, window, cx| plugins_dialog::open(window, cx),
             menus::OpenCommandPalette => |this, window, cx| this.open_palette(window, cx),
         )

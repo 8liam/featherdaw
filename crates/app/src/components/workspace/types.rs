@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
+use gpui::component::dialog::DialogId;
 use gpui::component::resizable::ResizableState;
 use gpui::{Entity, FocusHandle, Subscription};
 use studio_core::PanelKind;
@@ -78,5 +79,8 @@ pub(crate) struct Workspace {
     pub(super) recording_options: super::recording::RecordingOptions,
     pub(super) exporting: bool,
     pub(super) overlay: DebugOverlay,
+    /// The command palette or shortcuts sheet last opened. It closes when a
+    /// quit or open asks about unsaved changes.
+    pub(super) transient: Option<DialogId>,
     pub(super) _subscriptions: Vec<Subscription>,
 }

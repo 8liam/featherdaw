@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use gpui::component::WindowExt as _;
 use gpui::component::button::{Button, ButtonVariants as _};
-use gpui::component::dialog::DialogFooter;
+use gpui::component::dialog::{DialogFooter, DialogId};
 use gpui::component::input::{Input, InputState};
 use gpui::{
     App, AppContext as _, Focusable as _, InteractiveElement as _, ParentElement as _,
@@ -17,7 +17,7 @@ use super::types::UnsavedChoice;
 use crate::{commands, keymap, menus};
 
 /// Lists every key binding, grouped by area, as the keymap has them.
-pub(crate) fn help(window: &mut Window, cx: &mut App) {
+pub(crate) fn help(window: &mut Window, cx: &mut App) -> DialogId {
     let groups = commands::shortcut_groups(&menus::bar(&[]), &keymap::key_bindings());
     window.open_dialog(cx, move |dialog, _, cx| {
         let colors = theme(cx).colors;
@@ -52,7 +52,7 @@ pub(crate) fn help(window: &mut Window, cx: &mut App) {
                 .children(HELP_NOTES.map(|note| div().text_color(colors.text_muted).child(note)))
                 .children(sections),
         )
-    });
+    })
 }
 
 /// Asks for a new name. `apply` runs with a name that is not empty.

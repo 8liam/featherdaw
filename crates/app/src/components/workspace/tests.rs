@@ -209,6 +209,29 @@ fn question_mark_opens_the_shortcuts_sheet(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn quitting_with_unsaved_changes_replaces_the_shortcuts_sheet_with_the_question(
+    cx: &mut TestAppContext,
+) {
+    let mut app = launch(cx);
+    app.keys("secondary-shift-c");
+    app.keys("f1");
+    let workspace = app.workspace.clone();
+    let sheet_open = |app: &mut Harness| {
+        app.cx
+            .update(|_, cx| workspace.read(cx).transient.is_some())
+    };
+    assert!(sheet_open(&mut app));
+    app.keys("secondary-q");
+    assert!(!sheet_open(&mut app));
+    // The unsaved changes question took its place: Return saves, which asks
+    // for a file because the project has none.
+    app.keys("enter");
+    assert!(app.cx.did_prompt_for_new_path());
+    app.cx.simulate_new_path_selection(|_| None);
+    app.settle();
+}
+
+#[gpui::test]
 fn a_new_window_shows_the_default_panels(cx: &mut TestAppContext) {
     let mut app = launch(cx);
     for default in DEFAULT_PANELS {

@@ -5,7 +5,7 @@ use std::rc::Rc;
 use gpui::component::Disableable as _;
 use gpui::component::WindowExt as _;
 use gpui::component::command::{Command, CommandItem, CommandState};
-use gpui::component::dialog::Cancel;
+use gpui::component::dialog::{Cancel, DialogId};
 use gpui::{
     Action as _, App, AppContext as _, FocusHandle, InteractiveElement as _, ParentElement as _,
     Styled as _, Window, div, px,
@@ -50,7 +50,7 @@ fn item(command: &CommandInfo, cx: &App) -> CommandItem {
 
 /// Opens the palette. The chosen command runs with `target` focused, where
 /// panel commands find their handlers.
-pub(crate) fn open(target: FocusHandle, window: &mut Window, cx: &mut App) {
+pub(crate) fn open(target: FocusHandle, window: &mut Window, cx: &mut App) -> DialogId {
     let recent = load_settings()
         .map(|settings| settings.recent_files)
         .unwrap_or_default();
@@ -67,7 +67,7 @@ pub(crate) fn open(target: FocusHandle, window: &mut Window, cx: &mut App) {
     );
     let state = cx.new(|cx| CommandState::new(window, cx));
     let palette = state.clone();
-    window.open_dialog(cx, move |dialog, _, cx| {
+    let id = window.open_dialog(cx, move |dialog, _, cx| {
         let query = palette.read(cx).query(cx);
         let items: Vec<CommandItem> = ranked(&list, &texts, &query)
             .into_iter()
@@ -107,4 +107,5 @@ pub(crate) fn open(target: FocusHandle, window: &mut Window, cx: &mut App) {
         )
     });
     state.update(cx, |state, cx| state.focus(window, cx));
+    id
 }

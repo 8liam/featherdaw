@@ -59,7 +59,14 @@ impl Workspace {
             return;
         }
         if window.has_active_dialog(cx) {
-            return;
+            // The palette or the sheet gives way. Any other dialog stays and
+            // the request is dropped.
+            if let Some(id) = self.transient.take() {
+                window.close_dialog_by_id(id, cx);
+            }
+            if window.has_active_dialog(cx) {
+                return;
+            }
         }
         let workspace = cx.weak_entity();
         dialogs::unsaved(

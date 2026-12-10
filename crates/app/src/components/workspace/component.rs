@@ -58,6 +58,7 @@ impl Workspace {
             recording_options: Default::default(),
             exporting: false,
             overlay: DebugOverlay::new(launch.started),
+            transient: None,
             _subscriptions: Vec::new(),
         };
         this.build_floating(window, cx);
@@ -67,6 +68,8 @@ impl Workspace {
         }
         this.focus_first(window, cx);
         this.apply_launch(launch, window, cx);
+        // The starter kit loaded before the window existed.
+        this.update_title(window, cx);
         this
     }
 
