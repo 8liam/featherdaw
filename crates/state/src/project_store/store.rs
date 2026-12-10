@@ -104,6 +104,27 @@ impl ProjectStore {
         Ok(())
     }
 
+    /// Runs `change` on the project for callers that build and apply edits
+    /// themselves, such as the control socket. When `change` returns an
+    /// inverse, it is recorded as one undo step and the change is announced
+    /// like `apply`. On error the project must be unchanged.
+    pub fn apply_with<T, E>(
+        &mut self,
+        change: impl FnOnce(&mut Project) -> Result<(T, Option<(EditLabel, Edit)>), E>,
+        cx: &mut Context<Self>,
+    ) -> Result<T, E> {
+        let ids = self.project.id_counter();
+        let (value, undo) = change(&mut self.project).inspect_err(|_| {
+            self.project.restore_id_counter(ids);
+        })?;
+        if let Some((label, inverse)) = undo {
+            let scope = change_scope(&inverse);
+            self.history.record(label, inverse);
+            self.changed(scope, cx);
+        }
+        Ok(value)
+    }
+
     /// Undoes one step.
     pub fn undo(&mut self, cx: &mut Context<Self>) {
         self.step_history(History::undo, UNDO_HINT, cx);
@@ -112,6 +133,16 @@ impl ProjectStore {
     /// Redoes one step.
     pub fn redo(&mut self, cx: &mut Context<Self>) {
         self.step_history(History::redo, REDO_HINT, cx);
+    }
+
+    /// Undoes one step and returns its label, or `None` when there was none.
+    pub fn undo_labelled(&mut self, cx: &mut Context<Self>) -> Option<String> {
+        self.step_history(History::undo, UNDO_HINT, cx)
+    }
+
+    /// Redoes one step and returns its label, or `None` when there was none.
+    pub fn redo_labelled(&mut self, cx: &mut Context<Self>) -> Option<String> {
+        self.step_history(History::redo, REDO_HINT, cx)
     }
 
     /// FL's Cmd+Z toggle.
@@ -215,14 +246,23 @@ impl ProjectStore {
         cx.notify();
     }
 
-    fn step_history(&mut self, step: HistoryStep, hint: &str, cx: &mut Context<Self>) {
+    fn step_history(
+        &mut self,
+        step: HistoryStep,
+        hint: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         match step(&mut self.history, &mut self.project) {
             Ok(Some(label)) => {
                 files::set_hint(format!("{hint} {}", label.0), cx);
                 self.changed(ChangeScope::All, cx);
+                Some(label.0.into_owned())
             }
-            Ok(None) => {}
-            Err(error) => tracing::warn!(%error, "history step failed"),
+            Ok(None) => None,
+            Err(error) => {
+                tracing::warn!(%error, "history step failed");
+                None
+            }
         }
     }
 }
@@ -322,6 +362,25 @@ mod tests {
                 .unwrap();
             assert!(store.is_dirty());
             assert_eq!(store.project().tempo, Bpm(100.0));
+        });
+    }
+
+    #[gpui::test]
+    fn refused_apply_with_restores_the_id_counter(cx: &mut gpui::TestAppContext) {
+        use gpui::AppContext as _;
+
+        let store = cx.new(ProjectStore::new);
+        store.update(cx, |store, cx| {
+            let ids = store.project().id_counter();
+            let refused = store.apply_with(
+                |project| {
+                    project.allocate_id();
+                    Err::<((), Option<(EditLabel, Edit)>), ()>(())
+                },
+                cx,
+            );
+            assert!(refused.is_err());
+            assert_eq!(store.project().id_counter(), ids);
         });
     }
 }

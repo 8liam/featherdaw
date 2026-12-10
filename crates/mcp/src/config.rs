@@ -1,0 +1,69 @@
+//! Server-wide constants.
+
+use std::time::Duration;
+
+/// Name the server reports in `initialize`.
+pub const SERVER_NAME: &str = "openstudio-mcp";
+/// Version the server reports in `initialize`.
+pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Environment variable holding the tracing filter, such as `debug`.
+pub const LOG_ENV: &str = "OPENSTUDIO_MCP_LOG";
+/// Tracing filter when `LOG_ENV` is unset.
+pub const DEFAULT_LOG_FILTER: &str = "info";
+/// How long a live request may wait for the app. Renders take the longest.
+pub const LIVE_READ_TIMEOUT: Duration = Duration::from_secs(600);
+/// How long a live request may wait to be written.
+pub const LIVE_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Project file extension.
+pub const PROJECT_EXTENSION: &str = "osp";
+/// Render file extension.
+pub const RENDER_EXTENSION: &str = "wav";
+/// Results `search_samples` returns when the client gives no limit.
+pub const SEARCH_DEFAULT_LIMIT: usize = 50;
+/// Most results `search_samples` returns.
+pub const SEARCH_MAX_LIMIT: usize = 200;
+/// Library entries `search_samples` looks at before filtering.
+pub const SEARCH_CANDIDATE_LIMIT: usize = 1_000_000;
+/// `analyze_folder` logs progress every this many files.
+pub const ANALYZE_LOG_EVERY: usize = 25;
+/// Failed files listed in an `analyze_folder` result.
+pub const ANALYZE_FAILED_SHOWN: usize = 10;
+/// Steps of a drum groove when the client gives none (one 4/4 bar).
+pub const DEFAULT_GROOVE_STEPS: u32 = 16;
+/// Steps each chord lasts when the client gives none (one 4/4 bar).
+pub const DEFAULT_STEPS_PER_CHORD: u32 = 16;
+/// Key a step plays when a channel is not a sampler.
+pub const DEFAULT_STEP_KEY: u8 = studio_core::DEFAULT_ROOT_KEY;
+/// Undo label of `write_drum_groove`.
+pub const GROOVE_UNDO_LABEL: &str = "Write drum groove";
+/// Most pattern clips one `arrange_sections` call places.
+pub const ARRANGE_MAX_CLIPS: usize = 10_000;
+/// Undo label of `arrange_sections`.
+pub const ARRANGE_UNDO_LABEL: &str = "Arrange sections";
+
+/// Sent to the client in `initialize`.
+pub const INSTRUCTIONS: &str = "openstudio is a DAW in the style of FL Studio. \
+These tools edit the open project: in the running app when it is up (live mode), \
+otherwise in a project held by this server (headless mode). Call connection_status first. \
+Sounds come only from the user's local sample library: find them with search_samples \
+(run analyze_folder once so class, tempo and key filters work). \
+Workflow for a song: pick a genre and key (genre_profile, scale_info), get chords \
+(chord_progression), drums (drum_groove), bass (bassline), melody (motif, arpeggio) and a \
+structure (song_plan). Then add sampler channels, create patterns, write the compose notes \
+straight into them (write_notes, write_drum_groove), place clips (arrange_sections), mix \
+(set_mixer_track, add_effect, create_automation) and render_wav. \
+Time is in ticks: 96 per quarter note, 24 per step, 384 per 4/4 bar. Volumes are linear gain, \
+pan runs -1 to 1, mixer track 0 is master. Every edit returns the ids it created.";
+
+/// Conventions appended to every editing tool description.
+pub const EDIT_CONVENTIONS: &str = " Ticks: 96 per quarter note, 24 per step, 384 per 4/4 bar. \
+Channel volume 0 to 1.25, mixer volume 0 to 2, pan -1 to 1, mixer track 0 is master. \
+Colors are #rrggbb. One call is one undo step.";
+
+/// Log name of the mix assistant and set builder tools.
+pub const MIXASSIST_PROVIDER: &str = "mixassist";
+/// Appended to every mix assistant and set builder tool description.
+pub const MIXASSIST_MODE_NOTE: &str = " Plans use built-in processors only; channels \
+playing third-party plugins measure as silent. In live mode the tool reads the project from its \
+file: it fails while the app's project has unsaved changes or no file, so call save_project \
+first (again after set_build or mix_apply_suggestions).";

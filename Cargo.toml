@@ -26,6 +26,8 @@ studio-host-clap = { path = "crates/host-clap" }
 studio-host-vst3 = { path = "crates/host-vst3" }
 studio-host-au = { path = "crates/host-au" }
 studio-hosting = { path = "crates/hosting" }
+studio-analysis = { path = "crates/analysis" }
+studio-compose = { path = "crates/compose" }
 
 gpui = { package = "gpui-kit", version = "=0.13.0", default-features = false, features = ["gpui-pre", "component", "assets", "x11"] }
 async-channel = "=2.5.0"
@@ -59,6 +61,12 @@ triple_buffer = "=9.0.1"
 vst3 = "=0.3.0"
 libloading = "=0.8.9"
 walkdir = "=2.5.1"
+schemars = "=1.2.3"
+studio-control = { path = "crates/control" }
+realfft = "=3.5.1"
+rmcp = { version = "=3.13.0", default-features = false, features = ["server", "transport-io"] }
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "io-std", "sync"] }
+studio-mixassist = { path = "crates/mixassist" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

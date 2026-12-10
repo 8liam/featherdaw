@@ -1,0 +1,399 @@
+#![allow(clippy::panic, reason = "test")]
+
+//! Drives the real socket server and handler against the app's stores.
+
+use std::io::{BufRead as _, BufReader, Write as _};
+use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::net::UnixStream;
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use gpui::TestAppContext;
+use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_MODE};
+use studio_control::{
+    Command, ErrorCode, Outcome, Query, Request, RequestId, RequestPayload, Response,
+    ResponseEnvelope, SessionCommand, decode_response, encode_line,
+};
+use studio_core::ChannelId;
+use studio_plugin::builtin::SYNTH_ID;
+use studio_state::AppState;
+
+use super::config::MAX_CONNECTIONS;
+use super::handler::handle;
+use super::types::{ControlServer, Handled, Job};
+
+const DEADLINE: Duration = Duration::from_secs(20);
+const IDLE: Duration = Duration::from_millis(1);
+const CHANNEL_NAME: &str = "Remote synth";
+
+fn init(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
+        AppState::init_demo(cx);
+    });
+}
+
+fn add_synth() -> Command {
+    Command::AddInstrumentChannel {
+        name: Some(CHANNEL_NAME.into()),
+        processor: SYNTH_ID.into(),
+        mixer_track: None,
+    }
+}
+
+fn request(id: u64, payload: RequestPayload) -> Request {
+    Request {
+        id: RequestId(id),
+        payload,
+    }
+}
+
+/// Sends each request in order and collects the replies.
+fn client(stream: UnixStream, requests: Vec<Request>) -> Vec<ResponseEnvelope> {
+    let mut writer = stream.try_clone().unwrap();
+    let mut reader = BufReader::new(stream);
+    requests
+        .into_iter()
+        .map(|request| {
+            writer
+                .write_all(encode_line(&request).unwrap().as_bytes())
+                .unwrap();
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            decode_response(&line).unwrap()
+        })
+        .collect()
+}
+
+/// Runs a client on its own thread while this thread plays the main thread.
+fn exchange(
+    server: &ControlServer,
+    queue: &async_channel::Receiver<Job>,
+    requests: Vec<Request>,
+    cx: &mut TestAppContext,
+) -> Vec<ResponseEnvelope> {
+    let stream = UnixStream::connect(&server.path).unwrap();
+    let (done, replies) = mpsc::channel();
+    thread::spawn(move || done.send(client(stream, requests)));
+    let started = Instant::now();
+    loop {
+        if let Ok(replies) = replies.try_recv() {
+            return replies;
+        }
+        assert!(started.elapsed() < DEADLINE, "client timed out");
+        match queue.try_recv() {
+            Ok(Job {
+                payload,
+                probes,
+                reply,
+            }) => match cx.update(|cx| handle(payload, &probes, cx)) {
+                Handled::Ready(answer) => reply.try_send(answer).unwrap(),
+                Handled::Later(_) => panic!("only immediate requests are tested here"),
+            },
+            Err(_) => thread::sleep(IDLE),
+        }
+    }
+}
+
+fn ok(envelope: &ResponseEnvelope) -> &Response {
+    match &envelope.result {
+        Outcome::Ok(response) => response,
+        Outcome::Error(error) => panic!("request {:?} failed: {error:?}", envelope.id),
+    }
+}
+
+fn error_code(envelope: &ResponseEnvelope) -> ErrorCode {
+    match &envelope.result {
+        Outcome::Error(error) => error.code,
+        Outcome::Ok(response) => panic!("expected an error, got {response:?}"),
+    }
+}
+
+fn has_channel(id: ChannelId, cx: &mut TestAppContext) -> bool {
+    cx.update(|cx| {
+        AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .channel_index(id)
+            .is_some()
+    })
+}
+
+fn undo_steps(cx: &mut TestAppContext) -> usize {
+    cx.update(|cx| AppState::global(cx).project.read(cx).history_len())
+}
+
+fn start() -> (
+    tempfile::TempDir,
+    ControlServer,
+    async_channel::Receiver<Job>,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let (jobs, queue) = async_channel::bounded(1);
+    let server = ControlServer::start(dir.path().join("control.sock"), jobs).unwrap();
+    (dir, server, queue)
+}
+
+#[gpui::test]
+fn command_query_and_undo_over_the_socket(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let mode = std::fs::metadata(&server.path)
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, SOCKET_MODE);
+    let before = undo_steps(cx);
+
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(2, RequestPayload::Command(add_synth())),
+            request(3, RequestPayload::Query(Query::Snapshot)),
+        ],
+        cx,
+    );
+    assert_eq!(
+        ok(&replies[0]),
+        &Response::Hello {
+            protocol_version: PROTOCOL_VERSION,
+            live: true
+        }
+    );
+    let Response::ChannelAdded { channel, .. } = ok(&replies[1]) else {
+        panic!("expected channel_added, got {:?}", replies[1]);
+    };
+    let channel = *channel;
+    assert_eq!(replies[1].id, RequestId(2));
+    let Response::Snapshot(snapshot) = ok(&replies[2]) else {
+        panic!("expected a snapshot, got {:?}", replies[2]);
+    };
+    assert!(
+        snapshot
+            .channels
+            .iter()
+            .any(|summary| summary.id == channel && summary.name == CHANNEL_NAME)
+    );
+    assert!(has_channel(channel, cx));
+    assert_eq!(undo_steps(cx), before + 1);
+    cx.update(|cx| {
+        let state = AppState::global(cx);
+        assert!(state.project.read(cx).is_dirty());
+        assert!(state.workspace.read(cx).hint.starts_with("Remote:"));
+    });
+
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                4,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(5, RequestPayload::Session(SessionCommand::Undo)),
+        ],
+        cx,
+    );
+    let Response::History { label } = ok(&replies[1]) else {
+        panic!("expected history, got {:?}", replies[1]);
+    };
+    assert!(label.is_some());
+    assert!(!has_channel(channel, cx));
+    assert_eq!(undo_steps(cx), before);
+}
+
+#[gpui::test]
+fn batch_is_one_undo_step(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let before = undo_steps(cx);
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                2,
+                RequestPayload::Batch {
+                    label: Some("Two synths".into()),
+                    commands: vec![add_synth(), add_synth()],
+                },
+            ),
+        ],
+        cx,
+    );
+    let Response::Batch { responses } = ok(&replies[1]) else {
+        panic!("expected a batch, got {:?}", replies[1]);
+    };
+    assert_eq!(responses.len(), 2);
+    assert_eq!(undo_steps(cx), before + 1);
+    cx.update(|cx| {
+        let hint = AppState::global(cx).workspace.read(cx).hint.clone();
+        assert_eq!(hint.as_ref(), "Remote: Two synths");
+    });
+}
+
+#[gpui::test]
+fn refuses_requests_before_hello_and_bad_versions(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(1, RequestPayload::Status),
+            request(
+                2,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION + 1,
+                },
+            ),
+        ],
+        cx,
+    );
+    assert_eq!(error_code(&replies[0]), ErrorCode::Protocol);
+    assert_eq!(error_code(&replies[1]), ErrorCode::Protocol);
+}
+
+#[test]
+fn malformed_line_keeps_its_id_and_drop_removes_the_socket() {
+    let (_dir, server, _queue) = start();
+    let path = server.path.clone();
+    let stream = UnixStream::connect(&path).unwrap();
+    let mut writer = stream.try_clone().unwrap();
+    writer.write_all(b"{\"id\": 7, \"payload\": 12}\n").unwrap();
+    let mut line = String::new();
+    BufReader::new(stream).read_line(&mut line).unwrap();
+    let reply = decode_response(&line).unwrap();
+    assert_eq!(reply.id, RequestId(7));
+    assert_eq!(error_code(&reply), ErrorCode::Protocol);
+    drop(server);
+    assert!(!path.exists());
+}
+
+#[test]
+fn connections_over_the_cap_are_closed() {
+    let (_dir, server, _queue) = start();
+    let open: Vec<UnixStream> = (0..MAX_CONNECTIONS)
+        .map(|_| UnixStream::connect(&server.path).unwrap())
+        .collect();
+    let extra = UnixStream::connect(&server.path).unwrap();
+    extra.set_read_timeout(Some(DEADLINE)).unwrap();
+    let mut line = String::new();
+    let read = BufReader::new(&extra).read_line(&mut line).unwrap();
+    assert_eq!(read, 0, "the extra connection got {line:?}");
+
+    // Closing one frees its slot for a new client.
+    drop(open);
+    let started = Instant::now();
+    loop {
+        let stream = UnixStream::connect(&server.path).unwrap();
+        stream.set_read_timeout(Some(DEADLINE)).unwrap();
+        let mut writer = stream.try_clone().unwrap();
+        let hello = request(
+            1,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        );
+        writer
+            .write_all(encode_line(&hello).unwrap().as_bytes())
+            .unwrap();
+        let mut line = String::new();
+        if BufReader::new(stream).read_line(&mut line).unwrap_or(0) > 0 {
+            break;
+        }
+        assert!(started.elapsed() < DEADLINE, "no slot came free");
+        thread::sleep(IDLE);
+    }
+}
+
+#[test]
+fn placing_never_replaces_a_live_socket() {
+    use std::os::unix::fs::MetadataExt as _;
+    use std::os::unix::net::UnixListener;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("control.sock");
+    let _live = UnixListener::bind(&path).unwrap();
+    let inode = std::fs::metadata(&path).unwrap().ino();
+    let temp = dir.path().join(".1.tmp");
+    let _ours = UnixListener::bind(&temp).unwrap();
+    assert!(matches!(
+        super::server::place(&temp, &path),
+        Err(super::types::StartError::InUse(_))
+    ));
+    assert_eq!(std::fs::metadata(&path).unwrap().ino(), inode);
+
+    // A stale file is replaced.
+    let stale = dir.path().join("stale.sock");
+    drop(UnixListener::bind(&stale).unwrap());
+    super::server::place(&temp, &stale).unwrap();
+    assert_eq!(
+        std::fs::metadata(&stale).unwrap().ino(),
+        std::fs::metadata(&temp).unwrap().ino()
+    );
+    UnixStream::connect(&stale).unwrap();
+}
+
+#[test]
+fn second_server_does_not_take_over() {
+    let (dir, _server, _queue) = start();
+    let (jobs, _queue) = async_channel::bounded(1);
+    assert!(ControlServer::start(dir.path().join("control.sock"), jobs).is_err());
+}
+
+#[gpui::test]
+fn main_thread_pump_answers_requests(cx: &mut TestAppContext) {
+    init(cx);
+    // Connection threads wake the main thread task from outside the test
+    // scheduler, as in the app.
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    let (jobs, queue) = async_channel::bounded(1);
+    let server = ControlServer::start(dir.path().join("control.sock"), jobs).unwrap();
+    cx.update(|cx| super::pump(queue, cx));
+    let stream = UnixStream::connect(&server.path).unwrap();
+    let requests = vec![
+        request(
+            1,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        ),
+        request(2, RequestPayload::Command(add_synth())),
+    ];
+    let (done, replies) = mpsc::channel();
+    thread::spawn(move || done.send(client(stream, requests)));
+    let started = Instant::now();
+    let replies = loop {
+        cx.run_until_parked();
+        if let Ok(replies) = replies.try_recv() {
+            break replies;
+        }
+        assert!(started.elapsed() < DEADLINE, "pump timed out");
+        thread::sleep(IDLE);
+    };
+    let Response::ChannelAdded { channel, .. } = ok(&replies[1]) else {
+        panic!("expected channel_added, got {:?}", replies[1]);
+    };
+    assert!(has_channel(*channel, cx));
+}

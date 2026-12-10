@@ -1,0 +1,23 @@
+//! Turns commands into model edits and applies them.
+
+#[allow(clippy::module_inception)]
+mod apply;
+mod automation;
+mod channels;
+mod config;
+mod mixer;
+mod notes;
+mod patterns;
+mod playlist;
+mod samples;
+mod song;
+mod types;
+mod validate;
+
+pub use apply::{apply, apply_batch, apply_batch_probed, apply_probed, apply_recorded, plan};
+pub(crate) use samples::check_sample_path;
+pub use samples::probe_audio_clips;
+pub use types::{Applied, AudioProbes, Planned, UndoStep};
+
+#[cfg(test)]
+mod tests;
