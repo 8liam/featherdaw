@@ -8,7 +8,7 @@ use studio_library::{
 };
 use studio_state::AppState;
 
-use super::config::{NO_CHANNEL, PROJECT_HINT};
+use super::config::NO_CHANNEL;
 use super::types::{Browser, BrowserRow, Section};
 
 /// Favorites and recent files above the tree, or the search results alone
@@ -164,7 +164,7 @@ impl Browser {
                 );
             }
             EntryKind::Preset => self.open_preset(&path, cx),
-            EntryKind::Project => Self::hint(PROJECT_HINT, cx),
+            EntryKind::Project => studio_state::actions::request_open(path, cx),
         }
     }
 

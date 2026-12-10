@@ -21,7 +21,7 @@ pub(super) const FAVORITES: &str = "Favorites";
 pub(super) const RECENT: &str = "Recent";
 pub(super) const ADD_FAVORITE: &str = "Add to favorites";
 pub(super) const REMOVE_FAVORITE: &str = "Remove from favorites";
-pub(super) const PROJECT_HINT: &str = "Open project files with File, Open.";
+pub(super) const PROJECT_HINT: &str = "Double-click a project or press Enter to open it.";
 
 pub(super) const PADDING: f32 = 8.0;
 pub(super) const INDENT: f32 = 12.0;
