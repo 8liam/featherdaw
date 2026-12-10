@@ -220,6 +220,10 @@ fn command(step: usize) -> Vec<EngineCommand> {
                 processor: builtin(builtin::DELAY_ID),
             },
         ],
+        19 => vec![EngineCommand::PitchBend {
+            channel: step as u32 % CHANNELS,
+            value: (step % 21) as f32 / 10.0 - 1.0,
+        }],
         _ => Vec::new(),
     }
 }

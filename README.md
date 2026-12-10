@@ -123,7 +123,7 @@ The builds are not signed, so your system will warn you the first time:
 - Plugin hosting is new and only tested on macOS. Plugin windows open on macOS. On Windows and Linux only CLAP plugins with their own floating window open one, and other plugins get the knob editor.
 - Plugin latency is not compensated, and plugins get stereo audio only, with no sidechain.
 - A plugin that crashes while playing takes openstudio down with it. Scanning runs in a separate process, so a crash there is safe.
-- MIDI pitch bend is not supported.
+- Pitch bend from a MIDI keyboard is not read yet. The engine, built-in instruments, CLAP and AU plugins handle it, VST3 plugins do not.
 - Automation plays in Song mode only. Pattern mode ignores it.
 - Automated plugin parameters and tempo update every 64 samples, not every sample. Mixer and channel volume and pan are smoothed between updates.
 - Pitch automation only affects sample channels.

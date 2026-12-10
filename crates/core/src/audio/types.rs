@@ -345,6 +345,14 @@ pub enum EngineCommand {
         /// MIDI key.
         key: u8,
     },
+    /// Live pitch bend from a MIDI controller, for every note of a channel.
+    /// Instruments get it as an event; sampler channels bend their voices.
+    PitchBend {
+        /// Channel index.
+        channel: u32,
+        /// -1.0 (full down) to 1.0 (full up); 0.0 is centered.
+        value: f32,
+    },
     /// Play a browser preview.
     Preview(PreviewRequest),
     /// Stop the preview.

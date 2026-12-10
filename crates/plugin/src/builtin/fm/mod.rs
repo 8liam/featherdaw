@@ -38,6 +38,7 @@ pub(super) fn factory() -> BuiltinFactory {
                 rate: DEFAULT_RATE,
                 params: defaults(&SPECS),
                 voices: Voices::default(),
+                bend: 0.0,
             })
         },
     }
@@ -54,6 +55,8 @@ struct Fm {
     rate: f64,
     params: [f64; SPECS.len()],
     voices: Voices<Voice>,
+    /// Pitch bend in semitones.
+    bend: f64,
 }
 
 impl Segmented for Fm {
@@ -63,6 +66,7 @@ impl Segmented for Fm {
             EventKind::NoteOff(note) => self.voices.release(Some(note)),
             EventKind::AllNotesOff => self.voices.release(None),
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::PitchBend { value, .. } => self.bend = bend_semitones(value),
         }
     }
 
@@ -88,7 +92,7 @@ impl Segmented for Fm {
         for slot in &mut self.voices.slots {
             let Some(note) = slot.note else { continue };
             let velocity = f64::from(note.velocity.clamp(0.0, 1.0));
-            let base = hz(f64::from(note.key)) / self.rate;
+            let base = hz(f64::from(note.key) + self.bend) / self.rate;
             let carrier_step = (base * carrier_ratio).min(0.45);
             let mod_step = (base * mod_ratio).min(0.45);
             // Fade the modulation at high pitches as its sidebands approach Nyquist.
@@ -123,6 +127,7 @@ impl Processor for Fm {
 
     fn reset(&mut self) {
         self.voices = Voices::default();
+        self.bend = 0.0;
     }
 
     fn process(&mut self, block: &mut ProcessBlock<'_>) {

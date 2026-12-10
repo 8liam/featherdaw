@@ -7,7 +7,7 @@ use super::params::params;
 use super::voice::{EnvelopeTimes, FilterCoefficients, Voice, WAVES, Wave};
 use crate::builtin::dsp::{SmoothedParam, control_block};
 use crate::builtin::factory::BuiltinFactory;
-use crate::builtin::instrument::matches_note;
+use crate::builtin::instrument::{bend_ratio, matches_note};
 use crate::builtin::segments::{self, Segmented};
 use crate::config::CHANNELS;
 use crate::param::ParamId;
@@ -50,6 +50,8 @@ pub(super) struct Synth {
     gain: SmoothedParam,
     voices: [Voice; VOICES],
     started: u64,
+    /// Pitch bend as a frequency ratio.
+    bend: f64,
 }
 
 impl Synth {
@@ -70,6 +72,7 @@ impl Synth {
             gain: SmoothedParam::new(db_to_linear(GAIN_DEFAULT as f32)),
             voices: [Voice::default(); VOICES],
             started: 0,
+            bend: 1.0,
         };
         synth.update();
         synth
@@ -133,13 +136,14 @@ impl Segmented for Synth {
                     .for_each(|voice| voice.release(&times));
             }
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::PitchBend { value, .. } => self.bend = bend_ratio(value),
         }
     }
 
     fn render(&mut self, _inputs: [&[f32]; CHANNELS], outputs: [&mut [f32]; CHANNELS]) {
         let [left, right] = outputs;
         left.fill(0.0);
-        let (wave, times) = (self.settings.wave, self.times);
+        let (wave, times, bend) = (self.settings.wave, self.times, self.bend);
         let mut start = 0;
         while start < left.len() {
             let ramping = self.cutoff.is_ramping();
@@ -151,7 +155,7 @@ impl Segmented for Synth {
             let chunk = &mut left[start..start + len];
             let filter = self.filter;
             for voice in &mut self.voices {
-                voice.render(chunk, wave, &times, &filter);
+                voice.render(chunk, wave, &times, &filter, bend);
             }
             start += len;
         }
@@ -175,6 +179,7 @@ impl Processor for Synth {
 
     fn reset(&mut self) {
         self.voices.iter_mut().for_each(Voice::silence);
+        self.bend = 1.0;
     }
 
     fn process(&mut self, block: &mut ProcessBlock<'_>) {

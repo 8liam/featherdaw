@@ -365,3 +365,64 @@ fn sampler_plays_the_sample_a_pack_reference_names() {
         Err(PluginError::CreateFailed { .. })
     ));
 }
+
+fn bend(value: f32, offset: u32) -> Event {
+    Event {
+        offset,
+        kind: EventKind::PitchBend { channel: 0, value },
+    }
+}
+
+#[test]
+fn pitch_bend_moves_built_in_instruments_two_semitones() {
+    let up = 440.0 * 2.0_f64.powf(2.0 / 12.0);
+    let down = 440.0 * 2.0_f64.powf(-2.0 / 12.0);
+    for id in [super::SYNTH_ID, TRIOSC_ID, FM_ID] {
+        let mut instance = instrument(id);
+        if id == FM_ID {
+            set(&mut instance, "FM Depth", 0.0);
+        }
+        let processor = instance.processor.as_mut();
+        let window = frames(0.05)..frames(0.15);
+        let audio = render(processor, frames(0.2), &[bend(1.0, 0), on(69, 0)]);
+        assert_pitch(pitch(&audio[0][window.clone()]), up);
+        processor.reset();
+        let audio = render(processor, frames(0.2), &[on(69, 0), bend(-1.0, 10)]);
+        assert_pitch(pitch(&audio[0][window]), down);
+    }
+}
+
+#[test]
+fn live_pitch_bend_adds_to_the_sampler_bend_parameter() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/packs/Instruments/Synth/Pluck - Glass [C4].wav");
+    let mut config = ProcessorConfig::new(ProcessorId::new(SAMPLER_ID));
+    config.state.blob = StateBlob(path.to_str().expect("UTF-8").as_bytes().to_vec());
+    let mut instance = Registry::with_builtins()
+        .instantiate(&config, &SETUP)
+        .expect("sampler");
+    set(&mut instance, "Root Key (MIDI)", 60.0);
+    set(&mut instance, "Bend Range", 2.0);
+    let audio = render(
+        instance.processor.as_mut(),
+        frames(0.12),
+        &[bend(1.0, 0), on(60, 0)],
+    );
+    assert_pitch(pitch(&audio[0][frames(0.03)..frames(0.1)]), 293.665);
+}
+
+#[test]
+fn midi_pitch_bend_bytes_map_to_the_unit_range() {
+    use crate::{pitch_bend_from_midi, pitch_bend_to_midi};
+
+    assert_eq!(pitch_bend_from_midi(0x00, 0x40), 0.0);
+    assert_eq!(pitch_bend_from_midi(0x00, 0x00), -1.0);
+    assert_eq!(pitch_bend_from_midi(0x7F, 0x7F), 1.0);
+    assert_eq!(pitch_bend_to_midi(0.0), [0x00, 0x40]);
+    assert_eq!(pitch_bend_to_midi(-1.0), [0x00, 0x00]);
+    assert_eq!(pitch_bend_to_midi(1.0), [0x7F, 0x7F]);
+    for value in [-0.75_f32, -0.1, 0.33, 0.9] {
+        let [lsb, msb] = pitch_bend_to_midi(value);
+        assert!((pitch_bend_from_midi(lsb, msb) - value).abs() < 1e-3);
+    }
+}

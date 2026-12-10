@@ -46,7 +46,7 @@ pub trait ProcessorFactory: Send + Sync {
 
 `ProcessBlock` carries `frames`, planar stereo `inputs` and `outputs` (separate buffers, `CHANNELS = 2`), the block's `events` sorted by `offset`, and `TransportInfo` (playing, tempo, position in beats, beats per bar). Instruments overwrite the outputs and get silent inputs. Effects read the inputs and write the outputs.
 
-Events are `NoteOn` and `NoteOff` (key, velocity, MIDI channel, optional note id), `AllNotesOff` and `Param { id, value }`, each at a frame offset inside the block. Inside the crate, `builtin/segments.rs` splits a block at event offsets so the built-ins get sample-accurate changes without writing that loop each time.
+Events are `NoteOn` and `NoteOff` (key, velocity, MIDI channel, optional note id), `AllNotesOff`, `PitchBend { channel, value }` (value from -1 to 1, centre 0) and `Param { id, value }`, each at a frame offset inside the block. Inside the crate, `builtin/segments.rs` splits a block at event offsets so the built-ins get sample-accurate changes without writing that loop each time.
 
 ## Parameters and state
 
@@ -132,7 +132,7 @@ Hidden parameters are left out, and read-only ones too for VST3 and AU. VST3 lis
 
 ### Events, latency and threads
 
-Notes reach plugins with their sample offsets: CLAP note events (or MIDI for plugins that only take MIDI), VST3 note events and AU MIDI events. `AllNotesOff` becomes a CLAP note off that matches every key, MIDI all notes off for MIDI-only CLAP plugins and Audio Units, and a note off per held key for VST3. Parameter events are sent at their offsets too. Latency is read once at activation and reported through `Processor::latency`. Hosted processors return `false` from `realtime_safe`.
+Notes reach plugins with their sample offsets: CLAP note events (or MIDI for plugins that only take MIDI), VST3 note events and AU MIDI events. `AllNotesOff` becomes a CLAP note off that matches every key, MIDI all notes off for MIDI-only CLAP plugins and Audio Units, and a note off per held key for VST3. `PitchBend` becomes MIDI pitch bend for MIDI-only CLAP plugins and Audio Units and a CLAP tuning expression (in semitones, at the built-in 2 semitone range) for CLAP note plugins. VST3 drops it for now, since VST3 maps it through `IMidiMapping` to a parameter. Parameter events are sent at their offsets too. Latency is read once at activation and reported through `Processor::latency`. Hosted processors return `false` from `realtime_safe`.
 
 The processor and controller of one instance share the plugin object. CLAP instances shut down when the last half is dropped; VST3 and AU instances hold it in an `Arc`. Plugins are created and destroyed on the UI thread, except during export, where the processors drop on the render thread first.
 
@@ -153,7 +153,7 @@ While an editor is open, an idle timer runs every 16 ms (every 250 ms otherwise)
 - Latency is reported but not compensated.
 - Stereo only, with no sidechain inputs. Plugin buses beyond the first get silence and are ignored.
 - Plugin windows open on macOS for every format, and on Windows and Linux only for CLAP plugins with a floating window. They float next to the main window instead of sitting inside it.
-- No MIDI CC, pitch bend or note expression is sent to plugins, and plugin output events other than parameter changes are dropped.
+- No MIDI CC or per-note expression is sent to plugins, VST3 plugins get no pitch bend, and plugin output events other than parameter changes are dropped.
 - Plugins are tested on macOS only. The Windows and Linux builds compile but have not loaded a plugin.
 - A plugin that crashes after it was scanned, while it plays or in its editor, takes the app down with it.
 - If the command ring drops an install, the bridge reinstalls every processor on the next tick. Removals are sent again until a whole batch is delivered, and only then is the slot reused.

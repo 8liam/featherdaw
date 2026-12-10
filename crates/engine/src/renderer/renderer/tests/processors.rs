@@ -50,6 +50,7 @@ impl Processor for Probe {
                     EventKind::NoteOff(_) => self.held = self.held.saturating_sub(1),
                     EventKind::AllNotesOff => self.held = 0,
                     EventKind::Param { id, value } => self.set_param(id, value),
+                    EventKind::PitchBend { .. } => {}
                 }
             }
             for side in 0..2 {
@@ -94,6 +95,7 @@ fn kinds(log: &Log) -> Vec<(u64, &'static str)> {
                 EventKind::NoteOff(_) => "off",
                 EventKind::AllNotesOff => "all off",
                 EventKind::Param { .. } => "param",
+                EventKind::PitchBend { .. } => "bend",
             };
             (*frame, name)
         })
@@ -157,7 +159,11 @@ fn stop_and_panic_end_instrument_notes() {
     rig.left(512);
     rig.send(EngineCommand::Panic);
     rig.left(512);
-    assert_eq!(kinds(&log), [(0, "on"), (512, "off"), (1024, "all off")]);
+    // Panic also recentres the pitch bend before silencing notes.
+    assert_eq!(
+        kinds(&log),
+        [(0, "on"), (512, "off"), (1024, "bend"), (1024, "all off")]
+    );
 }
 
 #[test]
@@ -279,4 +285,57 @@ fn non_finite_effect_output_preserves_the_dry_signal() {
             );
         }
     }
+}
+
+#[test]
+fn pitch_bend_reaches_the_instrument_and_bends_sampler_voices() {
+    let log = Log::default();
+    let mut rig = Rig::new(instrument_song(Vec::new()));
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    rig.send(EngineCommand::PitchBend {
+        channel: 0,
+        value: 0.5,
+    });
+    rig.left(64);
+    let sent: Vec<_> = log.lock().unwrap().clone();
+    assert_eq!(
+        sent,
+        [(
+            0,
+            EventKind::PitchBend {
+                channel: 0,
+                value: 0.5
+            }
+        )]
+    );
+
+    // A 480 Hz sine on a sampler channel, bent a full two semitones up.
+    let wave: Vec<f32> = (0..RATE as usize)
+        .map(|frame| (frame as f32 * std::f32::consts::TAU * 480.0 / RATE as f32).sin())
+        .collect();
+    let mut sampled = super::fixture::song(Vec::new());
+    sampled.channels[0].sample = Some(std::sync::Arc::new(studio_core::SampleBuffer {
+        sample_rate: RATE,
+        channels: 1,
+        frames: wave.len(),
+        data: wave.into_boxed_slice(),
+    }));
+    let crossings = |bend: f32| {
+        let mut rig = Rig::new(sampled.clone());
+        rig.send(EngineCommand::PitchBend {
+            channel: 0,
+            value: bend,
+        });
+        rig.send(EngineCommand::NoteOn {
+            channel: 0,
+            key: 60,
+            velocity: 1.0,
+        });
+        let out = rig.left(RATE as usize / 2);
+        out.windows(2)
+            .filter(|pair| pair[0] < 0.0 && pair[1] >= 0.0)
+            .count() as f64
+    };
+    let ratio = crossings(1.0) / crossings(0.0);
+    assert!((ratio - 2.0_f64.powf(2.0 / 12.0)).abs() < 0.01, "{ratio}");
 }

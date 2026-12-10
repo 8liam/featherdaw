@@ -8,6 +8,18 @@ pub const MAX_EVENTS_PER_BLOCK: usize = 512;
 pub const SECONDS_PER_MINUTE: f64 = 60.0;
 /// Largest MIDI key.
 pub const MIDI_KEY_MAX: u8 = 127;
+/// Semitones a full pitch bend moves built-in instruments, each way.
+pub const PITCH_BEND_RANGE_SEMITONES: f64 = 2.0;
+/// Status byte of a MIDI pitch bend on channel 0.
+pub const MIDI_PITCH_BEND: u8 = 0xE0;
+/// 14-bit MIDI pitch bend value of the centered wheel.
+pub const MIDI_PITCH_BEND_CENTER: u16 = 8_192;
+/// Largest 14-bit MIDI pitch bend value.
+pub const MIDI_PITCH_BEND_MAX: u16 = 16_383;
+/// Bits in each of the two 7-bit halves of a MIDI pitch bend.
+pub const MIDI_DATA_BITS: u32 = 7;
+/// Mask of one 7-bit MIDI data byte.
+pub const MIDI_DATA_MASK: u16 = 0x7F;
 /// Prefix of the ids of built-in processors.
 pub const BUILTIN_PREFIX: &str = "openstudio.";
 /// Prefix reserved for CLAP plugins, followed by the CLAP plugin id.

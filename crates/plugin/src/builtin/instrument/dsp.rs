@@ -6,6 +6,16 @@ pub(in crate::builtin) fn ratio(semitones: f64) -> f64 {
     (semitones / 12.0).exp2()
 }
 
+/// A -1.0 to 1.0 pitch bend in semitones, over the default bend range.
+pub(in crate::builtin) fn bend_semitones(value: f32) -> f64 {
+    f64::from(value.clamp(-1.0, 1.0)) * crate::config::PITCH_BEND_RANGE_SEMITONES
+}
+
+/// A -1.0 to 1.0 pitch bend as a frequency ratio.
+pub(in crate::builtin) fn bend_ratio(value: f32) -> f64 {
+    ratio(bend_semitones(value))
+}
+
 pub(in crate::builtin) fn hz(key: f64) -> f64 {
     440.0 * ratio(key - 69.0)
 }

@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use studio_plugin::{EventKind, NoteEvent, ParamId, ProcessBlock, ProcessSetup, Processor};
+use studio_plugin::config::MIDI_PITCH_BEND;
+use studio_plugin::{
+    EventKind, NoteEvent, ParamId, ProcessBlock, ProcessSetup, Processor, pitch_bend_to_midi,
+};
 
 use super::config::{
     MIDI_ALL_NOTES_OFF, MIDI_CONTROL_CHANGE, MIDI_DATA_MAX, MIDI_NOTE_OFF, MIDI_NOTE_ON,
@@ -76,6 +79,17 @@ impl Processor for AuProcessor {
                 }
                 EventKind::NoteOn(note) => self.note(note, true, event.offset),
                 EventKind::NoteOff(note) => self.note(note, false, event.offset),
+                EventKind::PitchBend { channel, value } => {
+                    if self.notes {
+                        let [lsb, msb] = pitch_bend_to_midi(value);
+                        self.unit.midi(
+                            u32::from(MIDI_PITCH_BEND | (channel & 0x0F)),
+                            u32::from(lsb),
+                            u32::from(msb),
+                            event.offset,
+                        );
+                    }
+                }
                 EventKind::AllNotesOff => {
                     if self.notes {
                         self.unit

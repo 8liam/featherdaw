@@ -52,6 +52,8 @@ pub struct Renderer {
     metronome: Metronome,
     /// Mono click bus, added after the master strip.
     clicks: Vec<f32>,
+    /// Live pitch bend of each sampler channel, in semitones.
+    bends: [f32; MAX_CHANNELS],
     /// Peak per channel in the current block.
     block_activity: [f32; MAX_CHANNELS],
     activity: [f32; MAX_CHANNELS],
@@ -86,6 +88,7 @@ impl Renderer {
             preview: Preview::new(sample_rate),
             metronome: Metronome::new(sample_rate),
             clicks: vec![0.0; max_block],
+            bends: [0.0; MAX_CHANNELS],
             block_activity: [0.0; MAX_CHANNELS],
             activity: [0.0; MAX_CHANNELS],
             cpu_load: 0.0,
@@ -180,6 +183,7 @@ impl Renderer {
             }
             self.voices.render(
                 &self.song.channels,
+                &self.bends,
                 &mut self.mixer,
                 offset,
                 length,

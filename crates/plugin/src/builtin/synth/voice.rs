@@ -145,33 +145,35 @@ impl Voice {
         *self = Self::default();
     }
 
-    fn oscillator(&self, wave: Wave) -> f64 {
+    fn oscillator(&self, wave: Wave, step: f64) -> f64 {
         let phase = self.phase;
         match wave {
-            Wave::Saw => 2.0 * phase - 1.0 - blep(phase, self.step),
+            Wave::Saw => 2.0 * phase - 1.0 - blep(phase, step),
             Wave::Square => {
                 let raw = if phase < 0.5 { 1.0 } else { -1.0 };
-                raw + blep(phase, self.step) - blep((phase + 0.5).fract(), self.step)
+                raw + blep(phase, step) - blep((phase + 0.5).fract(), step)
             }
             Wave::Sine => (TAU * phase).sin(),
         }
     }
 
-    /// Adds this voice into `out`.
+    /// Adds this voice into `out`, its pitch scaled by `bend`.
     pub(super) fn render(
         &mut self,
         out: &mut [f32],
         wave: Wave,
         times: &EnvelopeTimes,
         filter: &FilterCoefficients,
+        bend: f64,
     ) {
+        let step = self.step * bend;
         for sample in out.iter_mut() {
             if self.is_idle() {
                 return;
             }
             let level = self.envelope.next(times) * self.velocity;
-            let input = self.oscillator(wave);
-            self.phase = (self.phase + self.step).fract();
+            let input = self.oscillator(wave, step);
+            self.phase = (self.phase + step).fract();
             let drive = input - self.low;
             let band = filter.a1 * self.band + filter.a2 * drive;
             let low = self.low + filter.a2 * self.band + filter.a3 * drive;

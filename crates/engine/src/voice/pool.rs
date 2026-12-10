@@ -110,6 +110,7 @@ impl VoicePool {
     pub(crate) fn render(
         &mut self,
         channels: &[RenderChannel],
+        bends: &[f32; MAX_CHANNELS],
         mixer: &mut Mixer,
         offset: usize,
         frames: usize,
@@ -119,7 +120,8 @@ impl VoicePool {
             let index = voice.channel as usize;
             let channel = channels.get(index);
             let track = channel.map_or(0, |channel| channel.mixer_track);
-            let pitch = channel.map_or(0.0, |channel| f64::from(channel.pitch));
+            let bend = bends.get(index).copied().unwrap_or(0.0);
+            let pitch = channel.map_or(0.0, |channel| f64::from(channel.pitch + bend));
             voice.bend = if pitch == 0.0 {
                 1.0
             } else {
