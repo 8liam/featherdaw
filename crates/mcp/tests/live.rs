@@ -1,0 +1,174 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test"
+)]
+
+//! Live mode against a fake app: a Unix socket server in the test that
+//! answers with an in-process `Session`, the way the app's server will.
+
+mod common;
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixListener;
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+
+use common::{Client, Sandbox};
+use serde_json::json;
+use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_FILE_NAME};
+use studio_control::{
+    Library, RequestPayload, Response, ResponseEnvelope, Session, decode_request, encode_line,
+};
+use studio_plugin::Registry;
+
+/// Requests the fake app saw, by kind.
+type Seen = Arc<Mutex<Vec<String>>>;
+
+fn kind(payload: &RequestPayload) -> String {
+    match payload {
+        RequestPayload::Hello { .. } => "hello".into(),
+        RequestPayload::Status => "status".into(),
+        RequestPayload::Command(command) => format!("command:{}", op_name(command)),
+        RequestPayload::Batch { .. } => "batch".into(),
+        RequestPayload::Query(_) => "query".into(),
+        RequestPayload::Catalog(_) => "catalog".into(),
+        RequestPayload::Library(_) => "library".into(),
+        RequestPayload::Session(_) => "session".into(),
+        RequestPayload::Live(live) => format!("live:{}", op_name(live)),
+    }
+}
+
+fn op_name<T: serde::Serialize>(value: &T) -> String {
+    serde_json::to_value(value).unwrap()["op"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// Serves one connection. Live requests answer `done`; a `stop` request is
+/// answered, then the app "quits": the connection closes and the socket goes.
+fn fake_app(listener: UnixListener, socket: std::path::PathBuf, seen: Seen) -> JoinHandle<()> {
+    std::thread::spawn(move || {
+        let mut session =
+            Session::new(Arc::new(Registry::with_builtins())).with_library(Library::default());
+        let (stream, _) = listener.accept().unwrap();
+        let mut writer = stream.try_clone().unwrap();
+        for line in BufReader::new(stream).lines() {
+            let Ok(line) = line else { break };
+            let request = decode_request(&line).unwrap();
+            let label = kind(&request.payload);
+            seen.lock().unwrap().push(label.clone());
+            let result = match request.payload {
+                RequestPayload::Hello { protocol_version } => {
+                    assert_eq!(protocol_version, PROTOCOL_VERSION);
+                    Ok(Response::Hello {
+                        protocol_version: PROTOCOL_VERSION,
+                        live: true,
+                    })
+                }
+                RequestPayload::Live(_) => Ok(Response::Done),
+                payload => session.handle(payload),
+            };
+            let envelope = ResponseEnvelope::new(request.id, result);
+            writer
+                .write_all(encode_line(&envelope).unwrap().as_bytes())
+                .unwrap();
+            if label == "live:stop" {
+                break;
+            }
+        }
+        drop(listener);
+        let _ = std::fs::remove_file(socket);
+    })
+}
+
+#[test]
+fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    let status = client.call("connection_status", json!({}));
+    assert_eq!(status["mode"], "live", "{status}");
+
+    client.call("set_tempo", json!({"bpm": 140.0}));
+    let info = client.call("project_info", json!({}));
+    assert_eq!(info["tempo_bpm"], 140.0);
+    let pattern = client.call("create_pattern", json!({"name": "Live"}))["pattern"]
+        .as_u64()
+        .unwrap();
+    client.call("select_pattern", json!({"pattern": pattern}));
+    client.call("play", json!({}));
+    // Compose helpers never reach the app.
+    client.call(
+        "motif",
+        json!({"key": {"root": "C", "scale": "major"}, "seed": 7}),
+    );
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    assert_eq!(log[0], "hello");
+    for expected in [
+        "command:set_tempo",
+        "command:create_pattern",
+        "live:select_pattern",
+        "live:play",
+        "live:stop",
+    ] {
+        assert!(
+            log.iter().any(|seen| seen == expected),
+            "{expected} not in {log:?}"
+        );
+    }
+
+    // The app quit: the next edit fails clearly and the server goes headless,
+    // refusing edits until a project is opened or created.
+    let lost = client.try_call("set_tempo", json!({"bpm": 100.0}));
+    assert!(
+        lost.unwrap_err()
+            .contains("connection to the openstudio app was lost")
+    );
+    let status = client.call("connection_status", json!({}));
+    assert_eq!(status["mode"], "headless");
+    assert_eq!(status["needs_open"], true);
+    let blocked = client.try_call("project_info", json!({}));
+    assert!(blocked.unwrap_err().contains("open_project"));
+    client.call("new_project", json!({"name": "After"}));
+    let info = client.call("project_info", json!({}));
+    assert_eq!(info["name"], "After");
+}
+
+#[test]
+fn version_mismatch_is_an_error_not_a_fallback() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let app = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut writer = stream.try_clone().unwrap();
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        let request = decode_request(&line).unwrap();
+        let reply = ResponseEnvelope::new(
+            request.id,
+            Ok(Response::Hello {
+                protocol_version: PROTOCOL_VERSION + 1,
+                live: true,
+            }),
+        );
+        writer
+            .write_all(encode_line(&reply).unwrap().as_bytes())
+            .unwrap();
+    });
+    let mut client = Client::spawn(&sandbox);
+    let error = client.try_call("connection_status", json!({})).unwrap_err();
+    assert!(error.contains("Update openstudio"), "{error}");
+    app.join().unwrap();
+}
