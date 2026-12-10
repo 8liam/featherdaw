@@ -27,6 +27,7 @@ studio-host-vst3 = { path = "crates/host-vst3" }
 studio-host-au = { path = "crates/host-au" }
 studio-hosting = { path = "crates/hosting" }
 studio-analysis = { path = "crates/analysis" }
+studio-compose = { path = "crates/compose" }
 
 gpui = { package = "gpui-kit", version = "=0.13.0", default-features = false, features = ["gpui-pre", "component", "assets", "x11"] }
 async-channel = "=2.5.0"
