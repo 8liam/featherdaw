@@ -8,7 +8,6 @@ use gpui::{
     MouseMoveEvent, Pixels, Point, Render, Styled as _, WeakEntity, Window, canvas, fill, point,
     px, size,
 };
-use studio_core::config::STEPS_PER_BEAT;
 use studio_core::time::ticks_per_step;
 use studio_core::{ChannelId, Note, Pattern, TimeSignature};
 use studio_ui::{ThemeColors, theme};
@@ -200,12 +199,12 @@ fn paint_steps(
             .as_ref()
             .filter(|(range, _)| range.contains(&step))
             .map_or_else(|| pads.binary_search(&step).is_ok(), |(_, paint)| *paint);
-        let color = if on {
-            colors.step_on
-        } else if (step / STEPS_PER_BEAT).is_multiple_of(2) {
-            colors.step_off
-        } else {
-            colors.step_off_alt
+        let alternate = !(step / STEP_GROUP).is_multiple_of(2);
+        let color = match (on, alternate) {
+            (true, false) => colors.step_on,
+            (true, true) => colors.step_on_alt,
+            (false, false) => colors.step_off,
+            (false, true) => colors.step_off_alt,
         };
         let origin = point(bounds.origin.x + width * step as f32, bounds.origin.y);
         let outer = size(width - px(STEP_GAP), bounds.size.height);

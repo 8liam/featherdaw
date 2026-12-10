@@ -13,7 +13,7 @@ pub mod toolbar;
 use gpui::KeyBinding;
 
 pub use browser::Browser;
-pub use channel_rack::ChannelRack;
+pub use channel_rack::{ChannelRack, ChannelRackHeader};
 pub use hint_bar::HintBar;
 pub use mixer::Mixer;
 pub use param_editor::ParamEditor;

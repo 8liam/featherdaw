@@ -1,9 +1,7 @@
 //! Rack row controls and activity LEDs.
 
-use gpui::component::button::{Button, ButtonVariants as _};
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::component::tooltip::Tooltip;
-use gpui::component::{IconName, Sizable as _};
 use gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, div,
@@ -15,7 +13,7 @@ use studio_core::{
     ChannelParam, Edit, EngineCommand, MixerTrackIndex, ProcessorKey,
 };
 use studio_state::{AppState, DraggedSample, EngineBridge, EngineEvent};
-use studio_ui::{Knob, Lcd, format_db, format_pan, theme};
+use studio_ui::{FlGlyph, FlIcon, Knob, Lcd, LcdSize, format_db, format_pan, theme};
 
 use super::config::*;
 use super::step_grid::StepGrid;
@@ -101,9 +99,9 @@ impl ChannelRack {
             .border(px(if soloed { SOLO_RING } else { STEP_BORDER }))
             .border_color(if soloed { colors.accent } else { colors.border })
             .bg(if channel.muted {
-                colors.muted
+                colors.led_off
             } else {
-                colors.step_on
+                colors.led_on
             })
             .cursor_pointer()
             .tooltip(move |window, cx| Tooltip::new(mute_hint).build(window, cx))
@@ -132,9 +130,10 @@ impl ChannelRack {
                 MIXER_TRACK, channel.mixer_track.0
             ))
             .min_chars(2)
+            .size(LcdSize::Compact)
             .on_drag(move |delta, _, cx| change_route(id, delta, cx))
             .on_step(move |delta, _, cx| change_route(id, delta, cx));
-        let edit = edit_button(&channel);
+        let glyph = type_glyph(&channel, colors.text);
         let name = div().w(px(NAME_WIDTH)).flex_none();
         let name = if let Some((_, input, _)) = self
             .rename
@@ -149,20 +148,27 @@ impl ChannelRack {
                     .id("name")
                     .w_full()
                     .min_w_0()
+                    .h(px(NAME_HEIGHT))
                     .px(px(GAP))
-                    .truncate()
+                    .flex()
+                    .items_center()
+                    .gap(px(GAP))
                     .text_sm()
-                    .rounded_sm()
+                    .rounded(px(NAME_CORNER))
                     .border_1()
-                    .border_color(if selected {
-                        colors.accent
-                    } else {
-                        colors.border
-                    })
+                    .border_color(colors.border)
                     .bg(name_color)
                     .when(channel.muted, |name| name.opacity(MUTED_OPACITY))
                     .cursor_pointer()
-                    .child(channel.name)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_center()
+                            .child(channel.name),
+                    )
+                    .child(glyph)
                     .on_click(
                         cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                             this.select_channel(id, event.modifiers().secondary(cx), cx);
@@ -197,7 +203,6 @@ impl ChannelRack {
                     cx.stop_propagation();
                 }),
             )
-            .child(led)
             .child(mute)
             .child(knob(
                 id,
@@ -212,8 +217,8 @@ impl ChannelRack {
                 volume(channel.volume) / CHANNEL_VOLUME_MAX,
             ))
             .child(route)
-            .child(edit)
             .child(name)
+            .child(select_led(id, selected, led, colors, cx))
             .child(
                 div()
                     .flex_none()
@@ -287,24 +292,64 @@ struct KnobSpec {
     field: fn(f32) -> ChannelField,
 }
 
-/// Opens the parameter editor of an instrument channel. Other kinds keep
-/// the space so the rows line up.
-fn edit_button(channel: &Channel) -> impl IntoElement + use<> {
-    let slot = div().flex_none().w(px(EDIT_SIZE));
+/// The small type glyph at the right of the channel button. On an
+/// instrument it also opens the parameter editor.
+fn type_glyph(channel: &Channel, color: gpui::Hsla) -> gpui::AnyElement {
+    let icon = match channel.kind {
+        ChannelKind::Instrument { .. } => FlIcon::PianoRoll,
+        ChannelKind::Sampler { .. } | ChannelKind::AudioClip { .. } => FlIcon::Sample,
+    };
+    let glyph = FlGlyph::new(icon).size(px(TYPE_GLYPH_SIZE)).color(color);
     if !matches!(channel.kind, ChannelKind::Instrument { .. }) {
-        return slot;
+        return glyph.into_any_element();
     }
     let (id, title) = (channel.id, channel.name.clone());
-    slot.child(
-        Button::new("edit")
-            .xsmall()
-            .ghost()
-            .icon(IconName::Settings2)
-            .tooltip(EDIT_INSTRUMENT)
-            .on_click(move |_, window, cx| {
-                ParamEditor::open(ProcessorKey::Channel(id), title.clone(), window, cx);
+    div()
+        .id("edit")
+        .flex_none()
+        .tooltip(|window, cx| Tooltip::new(EDIT_INSTRUMENT).build(window, cx))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(move |_, window, cx| {
+            ParamEditor::open(ProcessorKey::Channel(id), title.clone(), window, cx);
+            cx.stop_propagation();
+        })
+        .child(glyph)
+        .into_any_element()
+}
+
+/// The channel selector: green outline when selected, inner light flashes on
+/// activity.
+fn select_led(
+    id: ChannelId,
+    selected: bool,
+    activity: Entity<ActivityLed>,
+    colors: studio_ui::ThemeColors,
+    cx: &mut Context<ChannelRack>,
+) -> impl IntoElement + use<> {
+    div()
+        .id("select")
+        .flex_none()
+        .w(px(SELECT_WIDTH))
+        .h(px(SELECT_HEIGHT))
+        .p(px(SELECT_INSET))
+        .rounded(px(SELECT_CORNER))
+        .border_1()
+        .border_color(if selected { colors.led_on } else { colors.border })
+        .cursor_pointer()
+        .tooltip(|window, cx| Tooltip::new(SELECT_HINT).build(window, cx))
+        .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+            window.focus(&this.focus_handle, cx);
+            this.select_channel(id, event.modifiers().secondary(cx), cx);
+        }))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, _, window, cx| {
+                window.focus(&this.focus_handle, cx);
+                this.select_channel(id, true, cx);
+                cx.stop_propagation();
             }),
-    )
+        )
+        .child(activity)
 }
 
 fn knob_automation(
@@ -453,13 +498,12 @@ impl Render for ActivityLed {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme(cx).colors;
         div()
-            .size(px(LED_SIZE))
-            .flex_none()
-            .rounded_full()
+            .size_full()
+            .rounded(px(SELECT_CORNER - SELECT_INSET / 2.0))
             .bg(if self.active {
-                colors.meter_low
+                colors.led_on
             } else {
-                colors.muted
+                colors.led_off
             })
     }
 }
