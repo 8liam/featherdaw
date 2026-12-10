@@ -184,12 +184,23 @@ fn open(path: PathBuf, cx: &mut App) -> Handled {
     let task = store.update(cx, |store, cx| store.open(path, cx));
     Handled::Later(cx.spawn(async move |cx| {
         task.await.map_err(state_error)?;
-        let path = cx.update(|cx| store.read(cx).path().map(PathBuf::from));
-        path.map(|path| Response::Opened {
-            path,
-            missing_samples: Vec::new(),
-        })
-        .ok_or_else(|| TASK_DROPPED.into())
+        let opened = cx.update(|cx| {
+            let store = store.read(cx);
+            let missing = store
+                .project()
+                .samples
+                .iter()
+                .filter(|sample| !sample.path.is_file())
+                .map(|sample| sample.id)
+                .collect();
+            store.path().map(|path| (PathBuf::from(path), missing))
+        });
+        opened
+            .map(|(path, missing_samples)| Response::Opened {
+                path,
+                missing_samples,
+            })
+            .ok_or_else(|| TASK_DROPPED.into())
     }))
 }
 

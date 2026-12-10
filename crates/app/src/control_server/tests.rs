@@ -290,3 +290,40 @@ fn second_server_does_not_take_over() {
     let (jobs, _queue) = async_channel::bounded(1);
     assert!(ControlServer::start(dir.path().join("control.sock"), jobs).is_err());
 }
+
+#[gpui::test]
+fn main_thread_pump_answers_requests(cx: &mut TestAppContext) {
+    init(cx);
+    // Connection threads wake the main thread task from outside the test
+    // scheduler, as in the app.
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    let (jobs, queue) = async_channel::bounded(1);
+    let server = ControlServer::start(dir.path().join("control.sock"), jobs).unwrap();
+    cx.update(|cx| super::pump(queue, cx));
+    let stream = UnixStream::connect(&server.path).unwrap();
+    let requests = vec![
+        request(
+            1,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        ),
+        request(2, RequestPayload::Command(add_synth())),
+    ];
+    let (done, replies) = mpsc::channel();
+    thread::spawn(move || done.send(client(stream, requests)));
+    let started = Instant::now();
+    let replies = loop {
+        cx.run_until_parked();
+        if let Ok(replies) = replies.try_recv() {
+            break replies;
+        }
+        assert!(started.elapsed() < DEADLINE, "pump timed out");
+        thread::sleep(IDLE);
+    };
+    let Response::ChannelAdded { channel, .. } = ok(&replies[1]) else {
+        panic!("expected channel_added, got {:?}", replies[1]);
+    };
+    assert!(has_channel(*channel, cx));
+}

@@ -16,9 +16,6 @@ hound.workspace = true
 midir.workspace = true
 rtrb.workspace = true
 studio-library.workspace = true
-studio-control.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
 studio-utils.workspace = true
 studio-core.workspace = true
 studio-engine.workspace = true
@@ -36,6 +33,12 @@ anyhow.workspace = true
 assert_no_alloc = { workspace = true, optional = true }
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+# The live control socket is a Unix socket.
+[target.'cfg(unix)'.dependencies]
+studio-control.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
 
 [build-dependencies]
 embed-resource.workspace = true
