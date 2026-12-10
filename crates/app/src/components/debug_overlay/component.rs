@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui::{AnyElement, App, IntoElement, ParentElement as _, Styled as _, canvas, div, px};
 use studio_state::AppState;
@@ -17,39 +17,40 @@ impl FrameStats {
             return;
         };
         self.total += 1;
-        self.costs.push_back(now.duration_since(begun));
-        if self.costs.len() > SAMPLE_FRAMES {
-            self.costs.pop_front();
-        }
-        self.ends.push_back(now);
+        self.recent.push_back((now, now.duration_since(begun)));
         self.trim(now);
     }
 
     fn trim(&mut self, now: Instant) {
         while self
-            .ends
+            .recent
             .front()
-            .is_some_and(|end| now.duration_since(*end) > RATE_WINDOW)
+            .is_some_and(|(end, _)| now.duration_since(*end) > RATE_WINDOW)
         {
-            self.ends.pop_front();
+            self.recent.pop_front();
         }
     }
 
+    /// Frames of the last second. No sorting or allocation, since it runs on
+    /// every frame while the overlay is shown.
     fn summary(&mut self, now: Instant) -> Summary {
         self.trim(now);
-        let mut sorted: Vec<_> = self.costs.iter().copied().collect();
-        sorted.sort_unstable();
-        let at = |fraction: f64| {
-            let rank = (sorted.len() as f64 * fraction).ceil() as usize;
-            sorted
-                .get(rank.saturating_sub(1))
-                .copied()
-                .unwrap_or_default()
-        };
+        let fps = self.recent.len();
+        let total: Duration = self.recent.iter().map(|(_, cost)| *cost).sum();
+        let average = u32::try_from(fps)
+            .ok()
+            .filter(|count| *count > 0)
+            .map_or(Duration::ZERO, |count| total / count);
+        let slowest = self
+            .recent
+            .iter()
+            .map(|(_, cost)| *cost)
+            .max()
+            .unwrap_or_default();
         Summary {
-            fps: self.ends.len(),
-            p50: at(MEDIAN),
-            p99: at(TAIL),
+            fps,
+            average,
+            slowest,
             frames: self.total,
         }
     }
@@ -58,11 +59,11 @@ impl FrameStats {
 fn describe(summary: Summary, cx: &App) -> String {
     let engine = AppState::global(cx).engine.read(cx).state();
     format!(
-        "{} fps  p50 {:.2} ms  p99 {:.2} ms  cpu {:.1}%  xruns {}",
+        "{} fps  ui avg {:.2} ms  max {:.2} ms  audio load {:.1}%  xruns {}",
         summary.fps,
-        summary.p50.as_secs_f64() * 1000.0,
-        summary.p99.as_secs_f64() * 1000.0,
-        engine.cpu_load * 100.0,
+        summary.average.as_secs_f64() * MS_PER_SECOND,
+        summary.slowest.as_secs_f64() * MS_PER_SECOND,
+        engine.cpu_load * PERCENT,
         engine.xruns,
     )
 }
@@ -158,22 +159,31 @@ impl DebugOverlay {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
 
     use super::*;
 
     #[test]
-    fn percentiles_and_rate_cover_recent_frames() {
+    fn average_and_slowest_cover_the_last_second() {
         let mut stats = FrameStats::default();
         let start = Instant::now();
         for n in 1..=100_u64 {
-            stats.begun = Some(start);
-            stats.end(start + Duration::from_millis(n));
+            let end = start + Duration::from_millis(10 * n);
+            stats.begun = Some(end - Duration::from_millis(n % 5 + 1));
+            stats.end(end);
         }
-        let summary = stats.summary(start + Duration::from_millis(100));
-        assert_eq!(summary.p50, Duration::from_millis(50));
-        assert_eq!(summary.p99, Duration::from_millis(99));
+        let summary = stats.summary(start + Duration::from_millis(1000));
+        // Frames ended at 10 ms steps, so the last second holds all 100.
         assert_eq!(summary.fps, 100);
-        assert_eq!(stats.summary(start + Duration::from_secs(5)).fps, 0);
+        assert_eq!(summary.average, Duration::from_millis(3));
+        assert_eq!(summary.slowest, Duration::from_millis(5));
+        assert_eq!(summary.frames, 100);
+        // Half a second later only the frames from 500 ms on count.
+        let later = stats.summary(start + Duration::from_millis(1500));
+        assert_eq!(later.fps, 51);
+        let idle = stats.summary(start + Duration::from_secs(5));
+        assert_eq!(
+            (idle.fps, idle.average, idle.slowest),
+            (0, Duration::ZERO, Duration::ZERO)
+        );
     }
 }

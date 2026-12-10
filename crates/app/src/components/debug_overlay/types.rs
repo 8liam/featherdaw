@@ -12,10 +12,8 @@ use gpui::Task;
 pub(super) struct FrameStats {
     /// Start of the frame being drawn.
     pub(super) begun: Option<Instant>,
-    /// Render to paint time of the last frames.
-    pub(super) costs: VecDeque<Duration>,
-    /// When the frames of the last second ended.
-    pub(super) ends: VecDeque<Instant>,
+    /// When each frame of the last second ended, and its render to paint time.
+    pub(super) recent: VecDeque<(Instant, Duration)>,
     /// Frames drawn since launch.
     pub(super) total: u64,
 }
@@ -23,9 +21,12 @@ pub(super) struct FrameStats {
 /// What the overlay shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(super) struct Summary {
+    /// Frames drawn in the last second.
     pub(super) fps: usize,
-    pub(super) p50: Duration,
-    pub(super) p99: Duration,
+    /// Mean render to paint time over the last second.
+    pub(super) average: Duration,
+    /// Slowest frame of the last second.
+    pub(super) slowest: Duration,
     pub(super) frames: u64,
 }
 
