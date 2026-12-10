@@ -82,6 +82,11 @@ fn tool_names_are_unique_and_cover_the_design() {
         "stop",
         "select_pattern",
         "apply_batch",
+        "mix_analyze",
+        "mix_apply_suggestions",
+        "set_plan",
+        "set_build",
+        "set_render",
     ] {
         assert!(names.contains(&expected), "missing {expected}");
     }

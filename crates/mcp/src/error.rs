@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use studio_control::{ControlError, ErrorCode, WireError};
+use studio_mixassist::MixError;
 
 /// Why a tool call failed. The message is written for a language model.
 #[derive(Debug, thiserror::Error)]
@@ -61,6 +62,30 @@ pub enum ToolError {
     /// The library folder list could not be read.
     #[error("library: {0}")]
     Library(#[from] studio_library::LibraryError),
+    /// The mix assistant or set builder rejected the request.
+    #[error("mix assistant: {0}")]
+    Mix(String),
+    /// A project file could not be read.
+    #[error("project file: {0}")]
+    Project(#[from] studio_project::ProjectError),
+    /// A live tool needs the app's project as saved, but it has unsaved changes or no file.
+    #[error(
+        "this tool plans against the project file in live mode, and the app's project {0}. \
+         Save it (save_project with a path) and retry"
+    )]
+    LiveUnsaved(&'static str),
+    /// The project file names samples that are missing on disk.
+    #[error(
+        "{0} sample(s) of the project file are missing on disk, so measurements would be wrong; \
+         relink them in the app first"
+    )]
+    MissingSamples(usize),
+    /// A plan stage returned other results than planned, so later ids would be wrong.
+    #[error(
+        "stage {0:?} gave other results than planned, so the project differs from the one the \
+         plan was made for. The applied stages were undone; run the planner again"
+    )]
+    PlanDrift(String),
     /// A socket or file operation failed.
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
@@ -74,6 +99,15 @@ impl From<ControlError> for ToolError {
         Self::Control {
             code: error.code(),
             message: error.to_string(),
+        }
+    }
+}
+
+impl From<MixError> for ToolError {
+    fn from(error: MixError) -> Self {
+        match error {
+            MixError::Control(control) => control.into(),
+            other => Self::Mix(other.to_string()),
         }
     }
 }

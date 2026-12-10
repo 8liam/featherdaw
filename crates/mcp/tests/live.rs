@@ -172,3 +172,46 @@ fn version_mismatch_is_an_error_not_a_fallback() {
     assert!(error.contains("Update openstudio"), "{error}");
     app.join().unwrap();
 }
+
+#[test]
+fn set_tools_plan_against_the_saved_file_in_live_mode() {
+    let sandbox = Sandbox::new();
+    let first = sandbox.write_tone("Track A.wav", 220.0, 3.0, 0.0);
+    let second = sandbox.write_tone("Track B.wav", 330.0, 3.0, 0.0);
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let request = json!({"tracks": [{"path": first}, {"path": second}],
+                         "order": "as_given", "overlap_bars": 1.0});
+    let unsaved = client.try_call("set_plan", request.clone()).unwrap_err();
+    assert!(unsaved.contains("never been saved"), "{unsaved}");
+
+    let project = sandbox.path("live.osp");
+    client.call("save_project", json!({"path": project}));
+    let built = client.call("set_build", request);
+    let stages = built["planned"]["plan"]["stages"].as_array().unwrap().len();
+    assert_eq!(built["applied"]["stages"].as_array().unwrap().len(), stages);
+
+    let wav = sandbox.path("live.wav");
+    let dirty = client
+        .try_call("set_render", json!({"path": wav}))
+        .unwrap_err();
+    assert!(dirty.contains("unsaved changes"), "{dirty}");
+    client.call("save_project", json!({}));
+    let rendered = client.call("set_render", json!({"path": wav}));
+    assert!(
+        rendered["peak_dbfs"].as_f64().unwrap() > -40.0,
+        "{rendered}"
+    );
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    let batches = log.iter().filter(|seen| *seen == "batch").count();
+    assert_eq!(batches, stages, "one batch per stage: {log:?}");
+}

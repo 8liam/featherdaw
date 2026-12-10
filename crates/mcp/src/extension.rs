@@ -23,8 +23,7 @@ pub trait ToolProvider {
     fn register(&self, registry: &mut ToolRegistry);
 }
 
-/// Every extension provider. Add the mix assistant and set builder adapters
-/// here, for example `Box::new(mixassist::MixAssistTools)`.
+/// Every extension provider.
 pub fn registered() -> Vec<Box<dyn ToolProvider>> {
-    Vec::new()
+    vec![Box::new(crate::tools::mixassist::MixAssistTools)]
 }

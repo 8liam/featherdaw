@@ -57,3 +57,11 @@ pan runs -1 to 1, mixer track 0 is master. Every edit returns the ids it created
 pub const EDIT_CONVENTIONS: &str = " Ticks: 96 per quarter note, 24 per step, 384 per 4/4 bar. \
 Channel volume 0 to 1.25, mixer volume 0 to 2, pan -1 to 1, mixer track 0 is master. \
 Colors are #rrggbb. One call is one undo step.";
+
+/// Log name of the mix assistant and set builder tools.
+pub const MIXASSIST_PROVIDER: &str = "mixassist";
+/// Appended to every mix assistant and set builder tool description.
+pub const MIXASSIST_MODE_NOTE: &str = " Plans use built-in processors only; channels \
+playing third-party plugins measure as silent. In live mode the tool reads the project from its \
+file: it fails while the app's project has unsaved changes or no file, so call save_project \
+first (again after set_build or mix_apply_suggestions).";

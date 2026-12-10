@@ -5,6 +5,7 @@ mod compose;
 mod edit;
 mod library;
 mod live;
+pub(crate) mod mixassist;
 mod project;
 mod registry;
 mod render;

@@ -8,6 +8,7 @@ use studio_control::{
     Library, LibraryQuery, RequestPayload, Response, Session, SessionCommand, query_library,
     socket_path,
 };
+use studio_core::Project;
 use studio_library::LibraryConfig;
 use studio_plugin::Registry;
 
@@ -186,6 +187,36 @@ impl Studio {
             needs_open: true,
         });
         Err(ToolError::Disconnected)
+    }
+
+    /// A copy of the open project, for tools that plan against all of it.
+    ///
+    /// Headless: the session's project. Live: the protocol has no full
+    /// project read, so the copy is loaded from the project's file, and only
+    /// when the app reports it saved without unsaved changes. Ids predicted
+    /// from the copy then match the app, since the id counter is saved.
+    pub fn project_copy(&mut self) -> Result<Project, ToolError> {
+        match self.backend()? {
+            Backend::Headless {
+                needs_open: true, ..
+            } => return Err(ToolError::NeedsOpen),
+            Backend::Headless { session, .. } => return Ok(session.project().clone()),
+            Backend::Live(_) => {}
+        }
+        let status = match self.request(RequestPayload::Status)? {
+            Response::Status(status) => status,
+            other => return Err(ToolError::Unexpected(format!("{other:?}"))),
+        };
+        let path = match (status.path, status.dirty) {
+            (None, _) => return Err(ToolError::LiveUnsaved("has never been saved")),
+            (Some(_), true) => return Err(ToolError::LiveUnsaved("has unsaved changes")),
+            (Some(path), false) => path,
+        };
+        let loaded = studio_project::load_project(&path)?;
+        if !loaded.missing_samples.is_empty() {
+            return Err(ToolError::MissingSamples(loaded.missing_samples.len()));
+        }
+        Ok(loaded.project)
     }
 
     /// Library folder list, read fresh from the config file.
