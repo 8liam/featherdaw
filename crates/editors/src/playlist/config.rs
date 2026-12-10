@@ -40,7 +40,7 @@ pub(super) const ENVELOPE_STEP: f32 = 2.0;
 pub(super) const MIN_TIME_MARK_PX: f64 = 56.0;
 pub(super) const SECONDS_PER_MINUTE: u64 = 60;
 /// Song time ruler steps, finest first.
-pub(super) const TIME_STEPS: [TimeStep; 13] = [
+pub(super) const TIME_STEPS: [TimeStep; 15] = [
     TimeStep {
         seconds: 0.1,
         decimals: 1,
@@ -91,6 +91,14 @@ pub(super) const TIME_STEPS: [TimeStep; 13] = [
     },
     TimeStep {
         seconds: 600.0,
+        decimals: 0,
+    },
+    TimeStep {
+        seconds: 1800.0,
+        decimals: 0,
+    },
+    TimeStep {
+        seconds: 3600.0,
         decimals: 0,
     },
 ];
