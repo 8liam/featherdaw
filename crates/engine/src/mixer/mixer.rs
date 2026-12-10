@@ -147,6 +147,19 @@ impl Mixer {
         }
     }
 
+    /// Frames the master output trails the song after delay compensation.
+    pub(crate) fn latency(&self) -> usize {
+        self.latency
+    }
+
+    /// Works out the delays again if the routing or a latency changed.
+    pub(crate) fn refresh(&mut self, processors: &ProcessorRack) {
+        if self.compensated != Some(processors.revision) {
+            self.compensate(processors);
+            self.compensated = Some(processors.revision);
+        }
+    }
+
     /// Runs every strip, effects first, and writes the master into `out`.
     /// `clicks` is the mono metronome for the same frames. It is added after
     /// the master strip, held back by the master's latency so it stays on
@@ -161,10 +174,7 @@ impl Mixer {
         let frames = out.len() / OUTPUT_CHANNELS;
         let decay = decay_over(frames, self.sample_rate);
         let len = frames * OUTPUT_CHANNELS;
-        if self.compensated != Some(processors.revision) {
-            self.compensate(processors);
-            self.compensated = Some(processors.revision);
-        }
+        self.refresh(processors);
         self.delay_inputs(offset, frames);
         for position in 0..self.count {
             let track = self.order[position];

@@ -114,6 +114,12 @@ impl Renderer {
         self.render_blocks_at(out, Instant::now())
     }
 
+    /// Frames the output trails the song because of plugin latency, as of
+    /// the last block.
+    pub(crate) fn output_latency(&self) -> usize {
+        self.mixer.latency()
+    }
+
     pub(crate) fn render_at(&mut self, out: &mut [f32], playback: Instant) {
         self.render_blocks_at(out, playback);
     }

@@ -3,7 +3,7 @@
 use studio_core::{EngineCommand, ProcessorBox, RenderEffect, RenderSend, RenderSong};
 use studio_plugin::{EventKind, ParamId, ProcessBlock, ProcessSetup, Processor};
 
-use super::fixture::{LEVEL, Rig, channel, note, song, track};
+use super::fixture::{LEVEL, RATE, Rig, channel, note, song, track};
 use super::processors::install;
 
 /// Longest delay a `Latent` can be set to.
@@ -151,4 +151,59 @@ fn the_metronome_waits_for_the_master_latency() {
     // The note and the click both arrive `DELAY` frames late, together.
     assert!(late[..DELAY].iter().all(|sample| *sample == 0.0));
     assert_eq!(late[DELAY..], plain[..plain.len() - DELAY]);
+}
+
+/// The fixture song with `Latent` slot 10 on the master.
+fn latent_master() -> RenderSong {
+    let mut source = song(vec![note(0, 300, 0), note(192, 24, 0)]);
+    source.mixer[0].effects[0] = effect(10);
+    source
+}
+
+#[allow(clippy::expect_used, reason = "test")]
+fn export(setup: Vec<EngineCommand>) -> (u64, Vec<i32>) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("latent.wav");
+    let options = crate::types::ExportOptions {
+        bit_depth: crate::types::BitDepth::TwentyFour,
+    };
+    let report =
+        crate::export::export_wav(&latent_master(), setup, RATE, &options, &path).expect("export");
+    let samples = hound::WavReader::open(&path)
+        .expect("open")
+        .samples()
+        .collect::<Result<_, _>>()
+        .expect("samples");
+    (report.frames, samples)
+}
+
+#[test]
+fn an_export_drops_the_latency_so_the_file_starts_with_the_song() {
+    let (plain_frames, plain) = export(Vec::new());
+    let processor = Latent::boxed(LATENT_MAX - 1);
+    let (late_frames, late) = export(vec![EngineCommand::InstallProcessor {
+        slot: 10,
+        processor,
+    }]);
+    assert_eq!(late_frames, plain_frames);
+    assert!(plain[0] != 0, "the song starts on the first frame");
+    assert!(late == plain, "the latent export is shifted");
+}
+
+#[test]
+fn recording_starts_when_the_first_frame_is_heard() {
+    const DELAY: usize = 120;
+    let mut rig = Rig::new(latent_master());
+    install(&mut rig, 10, Latent::boxed(DELAY));
+    rig.send(EngineCommand::StartRecording { count_in: false });
+    let start = std::time::Instant::now();
+    let mut block = [0.0; 256];
+    rig.renderer.render_at(&mut block, start);
+    let started_at = rig.state().recording.and_then(|take| take.started_at);
+    let expected = start + std::time::Duration::from_secs_f64(DELAY as f64 / f64::from(RATE));
+    let error = started_at.map(|at| at.max(expected) - at.min(expected));
+    assert!(
+        error.is_some_and(|error| error.as_nanos() < 1_000),
+        "{error:?}"
+    );
 }

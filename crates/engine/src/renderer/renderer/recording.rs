@@ -1,6 +1,6 @@
 //! Starts the recording clock at the first transport frame after count-in.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use studio_core::Tick;
 
@@ -52,6 +52,10 @@ impl Renderer {
     /// Returns the number of frames to render before the next count-in beat.
     pub(super) fn advance_count_in(&mut self, length: usize, time: Instant) -> usize {
         let beats_per_bar = self.beats_per_bar();
+        // The first transport frame is heard this much later.
+        self.mixer.refresh(&self.processors);
+        let latency =
+            Duration::from_secs_f64(self.mixer.latency() as f64 / f64::from(self.sample_rate));
         let Some(recording) = self.recording.as_mut() else {
             return length;
         };
@@ -60,7 +64,7 @@ impl Renderer {
         }
         if recording.frames_left == 0 {
             if recording.beats_left == 0 {
-                recording.started_at = Some(time);
+                recording.started_at = Some(time + latency);
                 if !self.transport.playing {
                     self.transport.playing = true;
                     self.reschedule();
