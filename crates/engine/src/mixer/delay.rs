@@ -136,6 +136,8 @@ impl DelayMemory {
 /// frees the one it hands back.
 pub(crate) struct DelayFeeder {
     wanted: Arc<AtomicU64>,
+    /// The size the audio thread uses now.
+    held: Arc<AtomicU64>,
     sent: PoolSize,
     max_block: usize,
     to_audio: rtrb::Producer<DelayMemory>,
@@ -146,7 +148,12 @@ impl DelayFeeder {
     pub(crate) fn service(&mut self) {
         while self.from_audio.pop().is_ok() {}
         let wanted = PoolSize::unpack(self.wanted.load(Ordering::Acquire));
-        if wanted != self.sent && self.to_audio.slots() > 0 {
+        let held = PoolSize::unpack(self.held.load(Ordering::Acquire));
+        // A pool that arrived after the wanted size moved on was handed
+        // back unused, so an empty ring means it may need sending again.
+        let in_flight = self.to_audio.slots() < DELAY_RING_CAPACITY;
+        let resend = wanted == self.sent && !in_flight;
+        if wanted != held && (wanted != self.sent || resend) && self.to_audio.slots() > 0 {
             let memory = DelayMemory::new(wanted, self.max_block);
             if self.to_audio.push(memory).is_ok() {
                 self.sent = wanted;
@@ -174,6 +181,8 @@ pub(super) struct DelayLines {
     /// One block, for users without a line. They read back what they wrote.
     scratch: Box<[Frame]>,
     wanted: Arc<AtomicU64>,
+    /// The size of `memory`, for the feeder.
+    held: Arc<AtomicU64>,
     incoming: rtrb::Consumer<DelayMemory>,
     outgoing: rtrb::Producer<DelayMemory>,
 }
@@ -183,6 +192,7 @@ impl DelayLines {
     pub(super) fn new(users: usize, max_block: usize) -> (Self, DelayFeeder) {
         let size = PoolSize::fitting(0, 0, users);
         let wanted = Arc::new(AtomicU64::new(size.pack()));
+        let held = Arc::new(AtomicU64::new(size.pack()));
         let (to_audio, incoming) = rtrb::RingBuffer::new(DELAY_RING_CAPACITY);
         let (outgoing, from_audio) = rtrb::RingBuffer::new(DELAY_RING_CAPACITY);
         let lines = Self {
@@ -195,11 +205,13 @@ impl DelayLines {
             owner: vec![None; users].into_boxed_slice(),
             scratch: vec![[0.0; OUTPUT_CHANNELS]; max_block].into_boxed_slice(),
             wanted: Arc::clone(&wanted),
+            held: Arc::clone(&held),
             incoming,
             outgoing,
         };
         let feeder = DelayFeeder {
             wanted,
+            held,
             sent: size,
             max_block,
             to_audio,
@@ -407,6 +419,7 @@ impl DelayLines {
             next += 1;
         }
         self.position = 0;
+        self.held.store(memory.size.pack(), Ordering::Release);
         let old = std::mem::replace(&mut self.memory, memory);
         self.discard(old);
         true
@@ -501,5 +514,24 @@ mod tests {
         // The old pool comes back to the feeder to be freed.
         feeder.service();
         assert_eq!(feeder.from_audio.slots(), 0);
+    }
+
+    #[test]
+    fn a_pool_that_went_stale_is_sent_again_when_wanted_again() {
+        let (mut lines, mut feeder) = DelayLines::new(3, 1);
+        let longer = [0, 0, DEFAULT_DELAY_FRAMES + 1];
+        let longest = [0, 0, DEFAULT_DELAY_FRAMES * 4 + 1];
+        lines.assign(&longer);
+        feeder.service();
+        lines.assign(&longest);
+        // The first pool arrives too late and goes back unused.
+        assert!(!lines.adopt());
+        lines.assign(&longer);
+        feeder.service();
+        assert!(lines.adopt());
+        assert!(lines.capacity() > DEFAULT_DELAY_FRAMES);
+        // Nothing more is sent once the audio thread holds what it wants.
+        feeder.service();
+        assert!(!lines.adopt());
     }
 }
