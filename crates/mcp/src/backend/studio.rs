@@ -53,11 +53,12 @@ fn allowed_without_project(payload: &RequestPayload) -> bool {
     )
 }
 
-/// Headless requests that write a file the app could have open.
-fn writes_file(payload: &RequestPayload) -> bool {
+/// Headless requests that change the project or write a file. Before each,
+/// the server checks that the app has not started meanwhile.
+fn mutates(payload: &RequestPayload) -> bool {
     matches!(
         payload,
-        RequestPayload::Session(SessionCommand::Save { .. } | SessionCommand::Render { .. })
+        RequestPayload::Command(_) | RequestPayload::Batch { .. } | RequestPayload::Session(_)
     )
 }
 
@@ -146,9 +147,15 @@ impl Studio {
                 if *needs_open && !allowed_without_project(&payload) {
                     return Err(ToolError::NeedsOpen);
                 }
-                if writes_file(&payload) && app_answers() {
-                    self.backend = None;
-                    return Err(ToolError::AppRunning);
+                if mutates(&payload) && app_answers() {
+                    if *needs_open {
+                        // No headless work to keep: the next call goes to the app.
+                        self.backend = None;
+                        return Err(ToolError::AppRunning);
+                    }
+                    // Never switch mid-session: a save meant for the headless
+                    // project must not reach the app's project.
+                    return Err(ToolError::AppRunningHeadlessKept);
                 }
                 let opens = matches!(
                     payload,

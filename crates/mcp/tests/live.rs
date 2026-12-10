@@ -215,3 +215,34 @@ fn set_tools_plan_against_the_saved_file_in_live_mode() {
     let batches = log.iter().filter(|seen| *seen == "batch").count();
     assert_eq!(batches, stages, "one batch per stage: {log:?}");
 }
+
+#[test]
+fn headless_work_is_kept_when_the_app_starts_mid_session() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(
+        client.call("connection_status", json!({}))["mode"],
+        "headless"
+    );
+    client.call("set_tempo", json!({"bpm": 133.0}));
+
+    // The app starts: it accepts connections but never gets a request.
+    let listener = UnixListener::bind(&socket).unwrap();
+    let edit = client.try_call("set_tempo", json!({"bpm": 90.0}));
+    assert!(edit.unwrap_err().contains("headless work kept"));
+    let target = sandbox.path("agent.osp");
+    let save = client.try_call("save_project", json!({"path": target}));
+    assert!(save.unwrap_err().contains("headless work kept"));
+    assert!(!target.exists());
+    let status = client.call("connection_status", json!({}));
+    assert_eq!(status["mode"], "headless", "{status}");
+
+    // The app quits: the kept project saves with the edit made before.
+    drop(listener);
+    std::fs::remove_file(&socket).unwrap();
+    client.call("save_project", json!({"path": target}));
+    client.call("new_project", json!({}));
+    client.call("open_project", json!({"path": target}));
+    assert_eq!(client.call("project_info", json!({}))["tempo_bpm"], 133.0);
+}

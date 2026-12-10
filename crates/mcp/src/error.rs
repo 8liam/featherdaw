@@ -50,6 +50,14 @@ pub enum ToolError {
     /// A headless write was refused because the app answers again.
     #[error("the openstudio app is running again; retry the call and it will go to the app")]
     AppRunning,
+    /// A headless edit, save or render was refused because the app started
+    /// meanwhile. The headless project stays in memory.
+    #[error(
+        "the openstudio app is running; headless work kept, not saved. This server stays \
+         headless so a save never writes the app's project over your file. Quit the app and \
+         retry to continue (save_project then saves the headless project)"
+    )]
+    AppRunningHeadlessKept,
     /// The app sent something the server did not expect.
     #[error("unexpected reply from the app: {0}")]
     Unexpected(String),
