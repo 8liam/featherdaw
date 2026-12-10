@@ -10,7 +10,7 @@ use studio_state::AppState;
 use studio_ui::{Theme, theme};
 
 use super::{Editor, Item, Kind, Layout};
-use crate::piano_roll::config::{SCALE_OUT_ALPHA, SCALE_ROOT_ALPHA};
+use crate::piano_roll::config::{GHOST_ALPHA, SCALE_OUT_ALPHA, SCALE_ROOT_ALPHA};
 use crate::shared::{config::*, snap::grid_spacing};
 use crate::{
     piano_roll::{keyboard, paint as piano, velocity_lane},
@@ -318,6 +318,22 @@ impl Editor {
             .copied()
             .filter(|item| !self.preview.hidden.contains(&item.id()));
         window.with_content_mask(Some(ContentMask { bounds: grid }), |window| {
+            if self.kind == Kind::PianoRoll && self.piano.ghosts {
+                let ghost = palette.colors.text_muted.opacity(GHOST_ALPHA);
+                let candidates = self
+                    .model
+                    .ghost_spans
+                    .candidates(&self.model.ghosts, ticks.clone());
+                for item in &self.model.ghosts[candidates] {
+                    if item.end() > ticks.start && rows.contains(&item.row()) {
+                        quad(
+                            window,
+                            self.model.item_bounds(*item, layout, self.viewport),
+                            ghost,
+                        );
+                    }
+                }
+            }
             for item in rest.chain(self.preview.items.iter().copied()) {
                 if item.end() <= ticks.start
                     || item.start() >= ticks.end

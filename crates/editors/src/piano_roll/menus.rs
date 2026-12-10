@@ -1,7 +1,7 @@
 //! Piano roll toolbar menus.
 
 use gpui::component::{
-    Sizable as _,
+    Selectable as _, Sizable as _,
     button::Button,
     menu::{DropdownMenu as _, PopupMenuItem},
 };
@@ -23,6 +23,18 @@ fn item(
         .checked(checked)
         .on_click(move |_, window, cx| {
             let _ = editor.update(cx, |editor, cx| editor.command(command, window, cx));
+        })
+}
+
+/// Toggles ghost notes.
+pub(crate) fn ghost_toggle(view: PianoView, editor: WeakEntity<Editor>) -> impl IntoElement {
+    Button::new(GHOST_BUTTON_ID)
+        .small()
+        .label(GHOST_LABEL)
+        .tooltip(GHOST_TOOLTIP)
+        .selected(view.ghosts)
+        .on_click(move |_, window, cx| {
+            let _ = editor.update(cx, |editor, cx| editor.command(Command::Ghosts, window, cx));
         })
 }
 

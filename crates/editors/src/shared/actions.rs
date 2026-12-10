@@ -31,6 +31,7 @@ pub(crate) enum Command {
     ScaleRoot(u8),
     ScaleKind(ScaleKind),
     ScaleSnap,
+    Ghosts,
 }
 
 macro_rules! define_actions {

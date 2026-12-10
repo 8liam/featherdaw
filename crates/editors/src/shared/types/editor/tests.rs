@@ -319,3 +319,58 @@ fn drawing_with_scale_snap_lands_on_scale_keys(cx: &mut TestAppContext) {
         assert!(matches!(items[..], [super::Item::Note(note)] if note.key == 60));
     });
 }
+
+#[gpui::test]
+fn ghost_notes_come_from_other_channels_only(cx: &mut TestAppContext) {
+    use studio_core::Note;
+    let project = init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    cx.update(|_, cx| {
+        let selected = editor.read(cx).settings.channel;
+        project.update(cx, |store, cx| {
+            let pattern = store.project().patterns[0].id;
+            let other = store
+                .project()
+                .channels
+                .iter()
+                .map(|channel| channel.id)
+                .find(|id| Some(*id) != selected)
+                .unwrap();
+            let id = store.allocate_note_id();
+            let note = Note {
+                id,
+                start: Tick(0),
+                length: Tick(24),
+                key: 60,
+                velocity: 1.0,
+                pan: 0.0,
+                muted: false,
+            };
+            store
+                .apply(
+                    Edit::AddNotes {
+                        pattern,
+                        channel: other,
+                        notes: vec![note],
+                    },
+                    cx,
+                )
+                .unwrap();
+        });
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("secondary-a");
+    cx.update(|_, cx| {
+        let editor = editor.read(cx);
+        assert_eq!(editor.model.ghosts.len(), 1);
+        assert!(editor.model.items.is_empty());
+        assert!(editor.selection.is_empty());
+        assert!(editor.piano.ghosts);
+    });
+    cx.update(|window, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.command(crate::shared::actions::Command::Ghosts, window, cx)
+        })
+    });
+    cx.update(|_, cx| assert!(!editor.read(cx).piano.ghosts));
+}

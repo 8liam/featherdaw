@@ -152,6 +152,7 @@ impl Editor {
             Command::ScaleRoot(root) => self.piano.scale.root = root % KEYS_PER_OCTAVE,
             Command::ScaleKind(kind) => self.piano.scale.kind = kind,
             Command::ScaleSnap => self.piano.snap_to_scale = !self.piano.snap_to_scale,
+            Command::Ghosts => self.piano.ghosts = !self.piano.ghosts,
         }
         self.redraw(cx);
     }

@@ -35,6 +35,7 @@ impl Model {
         let mut rows = vec![0.0];
         let mut tracks = Vec::new();
         let mut pattern_end = Tick::ZERO;
+        let mut ghosts = Vec::new();
         let items: Vec<Item> = match kind {
             Kind::Playlist => {
                 let mut y = 0.0;
@@ -72,6 +73,13 @@ impl Model {
                     .pattern(settings.pattern)
                     .map_or_else(Vec::new, |pattern| {
                         pattern_end = pattern_length(pattern, project.time_signature);
+                        ghosts = pattern
+                            .lanes
+                            .iter()
+                            .filter(|lane| Some(lane.channel) != settings.channel)
+                            .flat_map(|lane| lane.notes.iter().copied().map(Item::Note))
+                            .collect();
+                        ghosts.sort_by_key(|item| item.start());
                         settings
                             .channel
                             .and_then(|channel| pattern.lane(channel))
@@ -82,9 +90,12 @@ impl Model {
             }
         };
         let spans = Spans::new(&items);
+        let ghost_spans = Spans::new(&ghosts);
         Self {
             items,
             spans,
+            ghosts,
+            ghost_spans,
             rows,
             tracks,
             signature: project.time_signature,

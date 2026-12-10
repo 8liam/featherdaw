@@ -12,7 +12,7 @@ use studio_state::{AppState, DraggedPattern, DraggedSample, EditTool};
 use studio_ui::{ToolButton, theme};
 
 use super::Editor;
-use crate::piano_roll::menus::scale_menu;
+use crate::piano_roll::menus::{ghost_toggle, scale_menu};
 use crate::playlist::interaction::{drop_audio, drop_pattern};
 use crate::shared::{config::*, types::Kind};
 
@@ -50,9 +50,11 @@ impl Editor {
             );
         }
         if self.kind == Kind::PianoRoll {
+            let editor = cx.entity().downgrade();
             bar = bar
                 .child(div().w(px(TOOL_GAP)))
-                .child(scale_menu(self.piano, cx.entity().downgrade()));
+                .child(scale_menu(self.piano, editor.clone()))
+                .child(ghost_toggle(self.piano, editor));
         }
         bar
     }

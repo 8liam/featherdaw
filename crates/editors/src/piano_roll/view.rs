@@ -2,11 +2,23 @@
 
 use super::scale::Scale;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PianoView {
     pub(crate) scale: Scale,
     /// Whether drawn and moved notes land on scale keys.
     pub(crate) snap_to_scale: bool,
+    /// Whether other channels' notes in the pattern show faintly.
+    pub(crate) ghosts: bool,
+}
+
+impl Default for PianoView {
+    fn default() -> Self {
+        Self {
+            scale: Scale::default(),
+            snap_to_scale: false,
+            ghosts: true,
+        }
+    }
 }
 
 impl PianoView {

@@ -14,6 +14,12 @@ pub(crate) const SCALE_OUT_ALPHA: f32 = 0.32;
 /// Tint over rows on the scale root.
 pub(crate) const SCALE_ROOT_ALPHA: f32 = 0.10;
 
+/// Opacity of other channels' notes.
+pub(crate) const GHOST_ALPHA: f32 = 0.30;
+pub(crate) const GHOST_BUTTON_ID: &str = "piano-ghosts";
+pub(crate) const GHOST_LABEL: &str = "Ghosts";
+pub(crate) const GHOST_TOOLTIP: &str = "Show other channels' notes in this pattern";
+
 pub(crate) const SCALE_MENU_ID: &str = "piano-scale-menu";
 pub(crate) const SCALE_TOOLTIP: &str = "Scale highlight and snap";
 pub(crate) const SCALE_SNAP: &str = "Snap notes to scale";
