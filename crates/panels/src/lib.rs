@@ -15,7 +15,7 @@ use gpui::KeyBinding;
 pub use browser::Browser;
 pub use channel_rack::{ChannelRack, ChannelRackHeader};
 pub use hint_bar::HintBar;
-pub use mixer::Mixer;
+pub use mixer::{Mixer, MixerHeader};
 pub use param_editor::ParamEditor;
 pub use toolbar::Toolbar;
 

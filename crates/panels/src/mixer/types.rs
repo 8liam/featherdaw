@@ -11,6 +11,9 @@ pub struct Mixer {
     pub(crate) all_selected: bool,
     pub(crate) meters: Vec<Entity<TrackMeter>>,
     pub(crate) strips: Vec<Entity<TrackControls>>,
+    /// The "C" strip, docked left, that follows the selected track.
+    pub(crate) current_strip: Entity<TrackControls>,
+    pub(crate) current_meter: Entity<TrackMeter>,
 }
 
 pub(crate) struct TrackMeter {
@@ -27,7 +30,9 @@ pub(crate) struct TrackControls {
     pub mixer: WeakEntity<Mixer>,
     pub focus: FocusHandle,
     pub chosen: bool,
-    /// The mixer's selected track, for the incoming send badge.
+    /// Whether this is the docked "C" strip that follows the selection.
+    pub current: bool,
+    /// The mixer's selected track, for the send switch.
     pub selected: MixerTrackIndex,
     /// Gain shown while the fader is dragged, before it is committed.
     pub live_volume: Option<f32>,
