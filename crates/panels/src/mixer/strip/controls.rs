@@ -1,16 +1,19 @@
 //! Continuous mixer controls preview on the engine and commit on release.
 
-use gpui::App;
+use gpui::{App, WeakEntity};
 use studio_core::{
     AutomationTarget, DEFAULT_MIXER_VOLUME, EngineCommand, MixerAutomation, MixerParam,
     MixerTrackField, MixerTrackIndex,
 };
 use studio_state::{AppState, ProjectStore};
-use studio_ui::{Fader, Knob, KnobSize};
-use studio_utils::gain::linear_to_db;
+use studio_ui::{Fader, Knob, KnobSize, format_db, format_pan, labeled};
 
 use crate::automation_menu::{CREATE_AUTOMATION, automation_action};
-use crate::mixer::{component::edits::apply_field, config::PAN_LABEL};
+use crate::mixer::types::TrackControls;
+use crate::mixer::{
+    component::edits::apply_field,
+    config::{PAN_LABEL, VOLUME_LABEL},
+};
 
 fn automate(track: MixerTrackIndex, param: MixerAutomation) -> studio_ui::ContextAction {
     automation_action(
@@ -21,19 +24,33 @@ fn automate(track: MixerTrackIndex, param: MixerAutomation) -> studio_ui::Contex
 
 const MAX_GAIN: f32 = ProjectStore::MIXER_VOLUME_MAX;
 
-pub(super) fn volume(index: MixerTrackIndex, volume: f32) -> Fader {
+/// The volume fader. `strip` shows the dragged value under the fader.
+pub(super) fn volume(
+    index: MixerTrackIndex,
+    volume: f32,
+    strip: WeakEntity<TrackControls>,
+) -> Fader {
+    let release = strip.clone();
     Fader::new("fader", volume / MAX_GAIN)
         .default_value(DEFAULT_MIXER_VOLUME / MAX_GAIN)
         .context_action(automate(index, MixerAutomation::Volume))
         .on_change(move |value, _, cx| {
             let gain = value.clamp(0.0, 1.0) * MAX_GAIN;
             send_live(index, MixerParam::Volume, gain, cx);
+            let _ = strip.update(cx, |strip, cx| {
+                strip.live_volume = Some(gain);
+                cx.notify();
+            });
             let workspace = AppState::global(cx).workspace.clone();
             workspace.update(cx, |workspace, cx| {
-                workspace.set_hint(format!("Volume {:.1} dB", linear_to_db(gain)), cx);
+                workspace.set_hint(labeled(VOLUME_LABEL, &format_db(gain)).to_string(), cx);
             });
         })
         .on_commit(move |value, _, cx| {
+            let _ = release.update(cx, |strip, cx| {
+                strip.live_volume = None;
+                cx.notify();
+            });
             apply_field(
                 index,
                 MixerTrackField::Volume(value.clamp(0.0, 1.0) * MAX_GAIN),
@@ -48,6 +65,7 @@ pub(super) fn pan(index: MixerTrackIndex, pan: f32) -> Knob {
         .bipolar(true)
         .size(KnobSize::Small)
         .label(PAN_LABEL.into())
+        .value_text(|value| format_pan(pan_value(value)).into())
         .context_action(automate(index, MixerAutomation::Pan))
         .on_change(move |value, _, cx| {
             send_live(index, MixerParam::Pan, pan_value(value), cx);

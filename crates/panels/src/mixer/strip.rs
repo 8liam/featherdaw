@@ -3,19 +3,20 @@
 use gpui::component::{
     Disableable as _, Sizable as _,
     button::Button,
+    input::{Input, InputEvent, InputState},
     menu::{DropdownMenu as _, PopupMenuItem},
     tooltip::Tooltip,
 };
 use gpui::{
-    App, Context, FocusHandle, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
-    div, px,
+    AnyElement, App, AppContext as _, Context, FocusHandle, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
+    WeakEntity, Window, div, px,
 };
 use studio_core::{MixerTrackField as Field, MixerTrackIndex, Project};
 use studio_state::{AppState, ChangeScope, ProjectEvent};
-use studio_ui::{Theme, theme};
+use studio_ui::{Theme, format_db, theme};
 
-use super::component::edits::apply_field;
+use super::component::edits::{apply_field, rename};
 use super::config::*;
 use super::types::{Mixer, TrackControls};
 
@@ -43,7 +44,39 @@ impl TrackControls {
             mixer,
             focus,
             chosen: index == MixerTrackIndex::MASTER,
+            live_volume: None,
+            rename: None,
         }
+    }
+
+    /// Replaces the name with a text field. Enter or leaving the field saves it.
+    pub(crate) fn start_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let project = AppState::global(cx).project.read(cx).project();
+        let Some(name) = project
+            .mixer_track(self.index)
+            .map(|track| track.name.clone())
+        else {
+            return;
+        };
+        let input = cx.new(|cx| {
+            let mut input = InputState::new(window, cx);
+            input.set_value(name, window, cx);
+            input.select_all(window, cx);
+            input.focus(window, cx);
+            input
+        });
+        let subscription = cx.subscribe_in(&input, window, |this, input, event, window, cx| {
+            let enter = matches!(event, InputEvent::PressEnter { .. });
+            if (enter || matches!(event, InputEvent::Blur)) && this.rename.take().is_some() {
+                rename(this.index, input, cx);
+                if enter {
+                    this.focus.focus(window, cx);
+                }
+                cx.notify();
+            }
+        });
+        self.rename = Some((input, subscription));
+        cx.notify();
     }
 }
 
@@ -58,17 +91,21 @@ impl Render for TrackControls {
         };
         let chosen = self.chosen;
         let title = track.name.clone();
+        let shown_volume = self.live_volume.unwrap_or(track.volume);
         let muted = !track.muted;
         let solo = !track.solo;
         let focus = self.focus.clone();
         let mixer = self.mixer.clone();
+        // Moving focus away would end a rename the pointer is editing.
+        let renaming = self.rename.is_some();
         let select = move |event: &gpui::MouseDownEvent, window: &mut Window, cx: &mut App| {
             if event.button == MouseButton::Left {
-                focus.focus(window, cx);
+                if !renaming {
+                    focus.focus(window, cx);
+                }
                 let _ = mixer.update(cx, |mixer, cx| mixer.select(index, cx));
             }
         };
-        let mixer = self.mixer.clone();
         div()
             .id(("mixer-track", u64::from(index.0)))
             .w_full()
@@ -80,44 +117,12 @@ impl Render for TrackControls {
             .border_r_1()
             .border_color(colors.border)
             .bg(if chosen {
-                colors.panel_header
+                colors.selection
             } else {
                 colors.panel
             })
             .capture_any_mouse_down(select)
-            .child(
-                div()
-                    .id("name")
-                    .w_full()
-                    .h(px(STRIP_TOP))
-                    .px_1()
-                    .flex()
-                    .flex_col()
-                    .justify_center()
-                    .border_t_2()
-                    .border_color(if chosen {
-                        colors.accent
-                    } else {
-                        Theme::project_color(track.color)
-                    })
-                    .cursor_pointer()
-                    .tooltip(|window, cx| Tooltip::new(NAME_HINT).build(window, cx))
-                    .on_click(move |event, window, cx| {
-                        let _ = mixer.update(cx, |mixer, cx| {
-                            mixer.select(index, cx);
-                            if event.click_count() == 2 {
-                                mixer.rename(window, cx);
-                            }
-                        });
-                    })
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(colors.text_muted)
-                            .child(index.0.to_string()),
-                    )
-                    .child(div().truncate().text_xs().child(title)),
-            )
+            .child(self.name_field(chosen, title, &palette, track.color))
             .child(
                 div()
                     .w_full()
@@ -127,7 +132,18 @@ impl Render for TrackControls {
                     .justify_center()
                     .gap(px(FADER_GAP))
                     .child(div().w(palette.sizes.meter_width))
-                    .child(controls::volume(index, track.volume)),
+                    .child(controls::volume(index, track.volume, cx.weak_entity())),
+            )
+            .child(
+                div()
+                    .h(px(READOUT_HEIGHT))
+                    .text_xs()
+                    .text_color(if chosen {
+                        colors.text
+                    } else {
+                        colors.text_muted
+                    })
+                    .child(format_db(shown_volume)),
             )
             .child(controls::pan(index, track.pan))
             .child(
@@ -157,6 +173,62 @@ impl Render for TrackControls {
                     ),
             )
             .child(route_control(index, track.route_to))
+            .into_any_element()
+    }
+}
+
+impl TrackControls {
+    /// Track number and name, or the rename field. A click selects the track
+    /// and a double click renames it.
+    fn name_field(
+        &self,
+        chosen: bool,
+        title: String,
+        palette: &Theme,
+        color: studio_core::Rgb,
+    ) -> AnyElement {
+        let colors = palette.colors;
+        let index = self.index;
+        let mixer = self.mixer.clone();
+        let header = div()
+            .id("name")
+            .w_full()
+            .h(px(STRIP_TOP))
+            .px_1()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .border_t_2()
+            .border_color(if chosen {
+                colors.accent
+            } else {
+                Theme::project_color(color)
+            })
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(if chosen {
+                        colors.accent
+                    } else {
+                        colors.text_muted
+                    })
+                    .child(index.0.to_string()),
+            );
+        if let Some((input, _)) = &self.rename {
+            return header.child(Input::new(input).xsmall()).into_any_element();
+        }
+        header
+            .cursor_pointer()
+            .tooltip(|window, cx| Tooltip::new(NAME_HINT).build(window, cx))
+            .on_click(move |event, window, cx| {
+                let _ = mixer.update(cx, |mixer, cx| {
+                    mixer.select(index, cx);
+                    if event.click_count() == 2 {
+                        mixer.rename(window, cx);
+                    }
+                });
+            })
+            .child(div().truncate().text_xs().child(title))
             .into_any_element()
     }
 }

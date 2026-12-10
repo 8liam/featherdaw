@@ -12,7 +12,9 @@ use studio_ui::theme;
 use super::actions::{
     LinkChannels, MoveTrackLeft, MoveTrackRight, RenameTrack, SelectAllTracks, SoloTrack,
 };
-use super::config::{FADER_AREA, FADER_GAP, KEY_CONTEXT, STRIP_HEIGHT, STRIP_TOP, STRIP_WIDTH};
+use super::config::{
+    CLIP_GAP, CLIP_HEIGHT, FADER_AREA, FADER_GAP, KEY_CONTEXT, STRIP_HEIGHT, STRIP_TOP, STRIP_WIDTH,
+};
 use super::effects::effect_column;
 use super::types::{Mixer, TrackControls, TrackMeter};
 
@@ -121,6 +123,8 @@ impl Render for Mixer {
                         let meter_width = theme.sizes.meter_width;
                         let fader_width = theme.sizes.fader_width;
                         let height = theme.sizes.fader_height;
+                        // The clip light sits right above the meter.
+                        let light = px(CLIP_HEIGHT + CLIP_GAP);
                         // The meter and the controls are siblings so meter events cannot
                         // invalidate the cached controls.
                         div()
@@ -138,9 +142,9 @@ impl Render for Mixer {
                                             - fader_width)
                                             / 2.0,
                                     )
-                                    .top(px(STRIP_TOP) + (px(FADER_AREA) - height) / 2.0)
+                                    .top(px(STRIP_TOP) + (px(FADER_AREA) - height) / 2.0 - light)
                                     .child(meter.clone().cached(
-                                        StyleRefinement::default().w(meter_width).h(height),
+                                        StyleRefinement::default().w(meter_width).h(height + light),
                                     )),
                             )
                     }),
