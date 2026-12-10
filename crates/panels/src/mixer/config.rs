@@ -22,6 +22,8 @@ pub(crate) const READOUT_HEIGHT: f32 = 14.0;
 pub(crate) const SEND_ROW_HEIGHT: f32 = 18.0;
 pub(crate) const SEND_SIZE: f32 = 14.0;
 pub(crate) const SEND_CORNER: f32 = 2.0;
+/// Gap between the send switch edge and its painted arrowhead.
+pub(crate) const SEND_ARROW_INSET: f32 = 3.5;
 /// Opacity of a send switch that cannot be used.
 pub(crate) const BLOCKED_OPACITY: f32 = 0.3;
 /// Space between the clip light and the top of the meter.
@@ -36,7 +38,6 @@ pub(crate) const ROUTE_MENU_HEIGHT: f32 = 320.0;
 
 pub(crate) const MASTER_CELL: &str = "M";
 pub(crate) const CURRENT_CELL: &str = "C";
-pub(crate) const SEND_GLYPH: &str = "▲";
 pub(crate) const UNMUTED_HINT: &str = "On. Click to mute, right-click to solo.";
 pub(crate) const MUTED_HINT: &str = "Muted. Click to unmute, right-click to solo.";
 pub(crate) const SOLOED_HINT: &str = "Solo. Right-click to end solo.";

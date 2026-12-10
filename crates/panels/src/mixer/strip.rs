@@ -9,8 +9,8 @@ use gpui::component::{
 };
 use gpui::{
     AnyElement, App, AppContext as _, Context, FocusHandle, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Pixels, Render, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+    MouseButton, ParentElement as _, PathBuilder, Pixels, Render, StatefulInteractiveElement as _,
+    Styled as _, WeakEntity, Window, canvas, div, point, prelude::FluentBuilder as _, px,
 };
 use studio_core::{
     DEFAULT_MIXER_SEND_LEVEL, MixerTrack, MixerTrackField as Field, MixerTrackIndex, Project,
@@ -334,16 +334,10 @@ fn send_switch(
             .flex()
             .items_center()
             .justify_center()
-            .text_xs()
             .bg(if state == SendTarget::Existing {
                 colors.accent
             } else {
                 colors.tool_face
-            })
-            .text_color(if state == SendTarget::Existing {
-                colors.accent_ink
-            } else {
-                colors.text
             })
             .when(state == SendTarget::Blocked, |send| {
                 send.opacity(BLOCKED_OPACITY)
@@ -355,9 +349,38 @@ fn send_switch(
                 SendTarget::Existing => remove_send(selected, index, cx),
                 SendTarget::Blocked => {}
             })
-            .child(SEND_GLYPH)
+            .child(send_arrow(if state == SendTarget::Existing {
+                colors.accent_ink
+            } else {
+                colors.text
+            }))
             .into_any_element(),
     )
+}
+
+/// Upward arrowhead painted inside the send switch.
+fn send_arrow(color: gpui::Hsla) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            let inset = px(SEND_ARROW_INSET);
+            let (left, right) = (bounds.left() + inset, bounds.right() - inset);
+            let (top, bottom) = (bounds.top() + inset, bounds.bottom() - inset);
+            let mut arrow = PathBuilder::fill();
+            arrow.add_polygon(
+                &[
+                    point((left + right) / 2.0, top),
+                    point(right, bottom),
+                    point(left, bottom),
+                ],
+                true,
+            );
+            if let Ok(arrow) = arrow.build() {
+                window.paint_path(arrow, color);
+            }
+        },
+    )
+    .size_full()
 }
 
 /// The output picker of the track inspector.
