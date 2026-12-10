@@ -5,8 +5,9 @@ use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::component::tooltip::Tooltip;
 use gpui::component::{IconName, Sizable as _};
 use gpui::{
-    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use studio_core::config::{CHANNEL_VOLUME_MAX, DEFAULT_CHANNEL_VOLUME, MAX_MIXER_TRACKS};
 use studio_core::{
@@ -14,7 +15,7 @@ use studio_core::{
     ChannelParam, Edit, EngineCommand, MixerTrackIndex, ProcessorKey,
 };
 use studio_state::{AppState, DraggedSample, EngineBridge, EngineEvent};
-use studio_ui::{Knob, Lcd, theme};
+use studio_ui::{Knob, Lcd, format_db, format_pan, theme};
 
 use super::config::*;
 use super::step_grid::StepGrid;
@@ -84,25 +85,52 @@ impl ChannelRack {
             .clone();
         let selected = self.selection.1.contains(&id);
         let name_color = studio_ui::Theme::project_color(channel.color);
+        let soloed = !channel.muted && self.solo.as_ref().is_some_and(|solo| solo.channel == id);
+        let mute_hint = if soloed {
+            SOLOED_HINT
+        } else if channel.muted {
+            MUTED_HINT
+        } else {
+            UNMUTED_HINT
+        };
         let mute = div()
             .id("mute")
             .flex_none()
             .size(px(MUTE_SIZE))
             .rounded_full()
-            .border_1()
-            .border_color(colors.border)
+            .border(px(if soloed { SOLO_RING } else { STEP_BORDER }))
+            .border_color(if soloed { colors.accent } else { colors.border })
             .bg(if channel.muted {
                 colors.muted
             } else {
                 colors.step_on
             })
             .cursor_pointer()
-            .tooltip(|window, cx| Tooltip::new(MUTE).build(window, cx))
+            .tooltip(move |window, cx| Tooltip::new(mute_hint).build(window, cx))
             .on_click(cx.listener(move |this, _, window, cx| {
                 window.focus(&this.focus_handle, cx);
                 this.mute_channel(id, cx);
-            }));
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _, window, cx| {
+                    window.focus(&this.focus_handle, cx);
+                    this.solo_index(index, cx);
+                    cx.stop_propagation();
+                }),
+            );
+        let track_name = AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .mixer_track(channel.mixer_track)
+            .map(|track| track.name.clone())
+            .unwrap_or_default();
         let route = Lcd::new("mixer-track", channel.mixer_track.0.to_string().into())
+            .tooltip(format!(
+                "{} {}: {track_name}. {ROUTE_HINT}",
+                MIXER_TRACK, channel.mixer_track.0
+            ))
             .min_chars(2)
             .on_drag(move |delta, _, cx| change_route(id, delta, cx))
             .on_step(move |delta, _, cx| change_route(id, delta, cx));
@@ -132,6 +160,7 @@ impl ChannelRack {
                         colors.border
                     })
                     .bg(name_color)
+                    .when(channel.muted, |name| name.opacity(MUTED_OPACITY))
                     .cursor_pointer()
                     .child(channel.name)
                     .on_click(
@@ -254,6 +283,7 @@ struct KnobSpec {
     default_value: f32,
     bipolar: bool,
     value: fn(f32) -> f32,
+    text: fn(f32) -> String,
     field: fn(f32) -> ChannelField,
 }
 
@@ -299,6 +329,7 @@ fn knob(id: ChannelId, kind: &ChannelKind, param: ChannelParam, value: f32) -> K
             default_value: 0.5,
             bipolar: true,
             value: |normalized| pan(normalized * 2.0 - 1.0),
+            text: format_pan,
             field: ChannelField::Pan,
         },
         _ => KnobSpec {
@@ -307,11 +338,13 @@ fn knob(id: ChannelId, kind: &ChannelKind, param: ChannelParam, value: f32) -> K
             default_value: DEFAULT_CHANNEL_VOLUME / CHANNEL_VOLUME_MAX,
             bipolar: false,
             value: |normalized| volume(normalized * CHANNEL_VOLUME_MAX),
+            text: format_db,
             field: ChannelField::Volume,
         },
     };
     let param = spec.param;
     let convert = spec.value;
+    let text = spec.text;
     let field = spec.field;
     let mut knob = Knob::new(spec.label, value);
     for (label, param) in knob_automation(kind, param).into_iter().flatten() {
@@ -321,6 +354,7 @@ fn knob(id: ChannelId, kind: &ChannelKind, param: ChannelParam, value: f32) -> K
         ));
     }
     knob.label(spec.label.into())
+        .value_text(move |normalized| text(convert(normalized)).into())
         .default_value(spec.default_value)
         .bipolar(spec.bipolar)
         .on_change(move |normalized, _, cx| {
