@@ -491,6 +491,57 @@ fn dragging_a_panel_is_one_undo_step_and_undo_moves_it_back(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn opening_a_path_asks_about_unsaved_changes_first(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("first.osp");
+    let second = dir.path().join("second.osp");
+    let mut app = launch(cx);
+    app.cx.executor().allow_parking();
+    // The action goes to the active window, as it does after a click.
+    app.cx.update(|window, _| window.activate_window());
+    let workspace = app.workspace.clone();
+    let write = |app: &mut Harness, path: &std::path::Path| {
+        let path = path.to_path_buf();
+        app.cx.update(|window, cx| {
+            workspace.update(cx, |this, cx| this.write(path, None, window, cx));
+        });
+        app.settle();
+    };
+    // Requested from inside the window, as a panel's click handler would.
+    let request = |app: &mut Harness, path: &std::path::Path| {
+        let path = path.to_path_buf();
+        app.cx
+            .update(|_, cx| studio_state::actions::request_open(path, cx));
+        app.settle();
+    };
+    let opened = |app: &mut Harness| {
+        app.cx.update(|_, cx| {
+            let store = AppState::global(cx).project.read(cx);
+            (
+                store.path().map(std::path::Path::to_path_buf),
+                store.project().patterns.len(),
+            )
+        })
+    };
+    write(&mut app, &first);
+    let (_, patterns) = opened(&mut app);
+
+    // Dirty: the unsaved changes question comes first and Escape keeps the
+    // project.
+    app.keys("secondary-shift-c");
+    request(&mut app, &first);
+    assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
+    app.keys("escape");
+    assert_eq!(opened(&mut app), (Some(first.clone()), patterns + 1));
+
+    // Clean: the file opens at once.
+    write(&mut app, &second);
+    request(&mut app, &first);
+    assert!(!app.cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(opened(&mut app), (Some(first), patterns));
+}
+
+#[gpui::test]
 fn save_and_open_restore_panels_and_unsaved_changes_ask_first(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("demo.osp");

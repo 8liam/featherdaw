@@ -246,6 +246,9 @@ impl Workspace {
             .on_action(cx.listener(|this, action: &OpenRecent, window, cx| {
                 this.open_recent(action.index, window, cx);
             }))
+            .on_action(cx.listener(|this, action: &OpenPath, window, cx| {
+                this.request(Pending::Open(action.path.clone()), window, cx);
+            }))
             .on_action(
                 cx.listener(|_, action: &menus::FromMenu, window: &mut Window, cx| {
                     window.dispatch_action(action.action(), cx);
