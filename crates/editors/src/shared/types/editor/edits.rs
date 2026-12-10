@@ -4,15 +4,16 @@ use std::borrow::Cow;
 
 use gpui::{App, Context, Window};
 use studio_core::time::snap_tick;
-use studio_core::{ClipId, Edit, EditLabel, EngineCommand, NoteId, SnapRound, Tick};
+use studio_core::{ClipId, Edit, EditLabel, EngineCommand, Note, NoteId, Snap, SnapRound, Tick};
 use studio_state::{AppState, ProjectStore, types::EditTool};
 
-use crate::piano_roll::config::KEYS_PER_OCTAVE;
+use crate::piano_roll::config::{HUMANIZE_LABEL, KEYS_PER_OCTAVE, PERCENT, QUANTIZE_LABEL};
 use crate::piano_roll::interaction::{legato, quantize};
+use crate::piano_roll::transform::{Humanize, humanize, quantize_strength};
 use crate::shared::{
     actions::Command,
     config::*,
-    snap::{cell_size, resolved},
+    snap::{cell_size, line_snap, resolved},
     types::{Change, Item, Kind},
 };
 
@@ -153,6 +154,27 @@ impl Editor {
             Command::ScaleKind(kind) => self.piano.scale.kind = kind,
             Command::ScaleSnap => self.piano.snap_to_scale = !self.piano.snap_to_scale,
             Command::Ghosts => self.piano.ghosts = !self.piano.ghosts,
+            Command::QuantizeStrength(strength) => self.piano.quantize_strength = strength,
+            Command::HumanizeTiming(amount) => self.piano.humanize_timing = amount,
+            Command::HumanizeVelocity(amount) => self.piano.humanize_velocity = amount,
+            Command::QuantizeNotes => {
+                let notes = quantize_strength(
+                    &self.note_targets(),
+                    self.transform_grid(),
+                    self.piano.quantize_strength,
+                );
+                self.replace_notes(QUANTIZE_LABEL, notes, cx);
+            }
+            Command::Humanize => {
+                let grid = self.transform_grid().0;
+                let amount = Humanize {
+                    timing: Tick(grid * u64::from(self.piano.humanize_timing) / PERCENT),
+                    velocity: self.piano.humanize_velocity,
+                };
+                let notes = humanize(&self.note_targets(), amount, self.piano.seed);
+                self.piano.seed = self.piano.seed.wrapping_add(1);
+                self.replace_notes(HUMANIZE_LABEL, notes, cx);
+            }
         }
         self.redraw(cx);
     }
@@ -163,6 +185,38 @@ impl Editor {
             self.viewport.scale,
             self.model.signature,
         )
+    }
+
+    /// Selected notes, or every note when nothing is selected. Empty outside the piano roll.
+    fn note_targets(&self) -> Vec<Note> {
+        if self.kind != Kind::PianoRoll {
+            return Vec::new();
+        }
+        let all = self.selection.is_empty();
+        self.model
+            .items
+            .iter()
+            .filter(|item| all || self.selection.contains(&item.id()))
+            .filter_map(|item| match item {
+                Item::Note(note) => Some(*note),
+                Item::Clip { .. } => None,
+            })
+            .collect()
+    }
+
+    /// Grid cell for note transforms. With snap off it follows the visible grid.
+    fn transform_grid(&self) -> Tick {
+        let snap = if self.settings.snap == Snap::None {
+            line_snap(self.viewport.scale, self.model.signature)
+        } else {
+            self.snap()
+        };
+        cell_size(snap, self.model.signature)
+    }
+
+    fn replace_notes(&mut self, label: &'static str, notes: Vec<Note>, cx: &mut Context<Self>) {
+        let items = notes.into_iter().map(Item::Note).collect();
+        self.apply_items(label, vec![(Change::Replace, items)], cx);
     }
 
     fn select_row(&mut self, delta: i64, cx: &mut Context<Self>) {

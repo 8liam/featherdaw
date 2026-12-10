@@ -32,6 +32,11 @@ pub(crate) enum Command {
     ScaleKind(ScaleKind),
     ScaleSnap,
     Ghosts,
+    QuantizeStrength(u8),
+    QuantizeNotes,
+    HumanizeTiming(u8),
+    HumanizeVelocity(u8),
+    Humanize,
 }
 
 macro_rules! define_actions {

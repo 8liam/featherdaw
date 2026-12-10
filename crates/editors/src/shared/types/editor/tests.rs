@@ -374,3 +374,36 @@ fn ghost_notes_come_from_other_channels_only(cx: &mut TestAppContext) {
     });
     cx.update(|_, cx| assert!(!editor.read(cx).piano.ghosts));
 }
+
+#[gpui::test]
+fn quantize_and_humanize_keys_edit_all_notes_without_selection(cx: &mut TestAppContext) {
+    init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    let plain = Modifiers::default();
+    let alt = Modifiers { alt: true, ..plain };
+    for tick in [30, 130] {
+        let place = position(&editor, tick, 63, cx);
+        cx.simulate_click(place, alt);
+    }
+    cx.update(|_, cx| editor.update(cx, |editor, _| editor.selection.clear()));
+    let starts = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            editor
+                .read(cx)
+                .model
+                .items
+                .iter()
+                .map(|item| item.start().0)
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(starts(cx), [30, 130]);
+    cx.simulate_keystrokes("alt-q");
+    let quantized = starts(cx);
+    assert!(
+        quantized.iter().all(|start| start % 24 == 0),
+        "{quantized:?}"
+    );
+    cx.simulate_keystrokes("alt-r");
+    cx.update(|_, cx| assert_eq!(editor.read(cx).piano.seed, 1));
+}

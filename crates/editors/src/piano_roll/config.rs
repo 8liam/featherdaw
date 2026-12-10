@@ -26,3 +26,21 @@ pub(crate) const SCALE_SNAP: &str = "Snap notes to scale";
 pub(crate) const SCALE_PREFIX: &str = "Scale";
 pub(crate) const ROOT_PREFIX: &str = "Root";
 pub(crate) const MENU_WIDTH: f32 = 168.0;
+
+pub(crate) const DEFAULT_QUANTIZE_STRENGTH: u8 = 100;
+pub(crate) const DEFAULT_HUMANIZE_TIMING: u8 = 10;
+pub(crate) const DEFAULT_HUMANIZE_VELOCITY: u8 = 10;
+pub(crate) const PERCENT: u64 = 100;
+pub(crate) const STRENGTH_PRESETS: [u8; 5] = [100, 75, 50, 25, 10];
+pub(crate) const HUMANIZE_PRESETS: [u8; 5] = [0, 5, 10, 25, 50];
+
+pub(crate) const NOTES_MENU_ID: &str = "piano-notes-menu";
+pub(crate) const NOTES_LABEL: &str = "Notes";
+pub(crate) const NOTES_TOOLTIP: &str = "Quantize, humanize, chop and glue (selection or all)";
+pub(crate) const QUANTIZE_ITEM: &str = "Quantize";
+pub(crate) const STRENGTH_MENU: &str = "Quantize strength";
+pub(crate) const HUMANIZE_ITEM: &str = "Humanize";
+pub(crate) const HUMANIZE_TIMING_MENU: &str = "Humanize timing (grid)";
+pub(crate) const HUMANIZE_VELOCITY_MENU: &str = "Humanize velocity";
+pub(crate) const QUANTIZE_LABEL: &str = "Quantize notes";
+pub(crate) const HUMANIZE_LABEL: &str = "Humanize notes";
