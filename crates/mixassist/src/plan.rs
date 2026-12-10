@@ -19,6 +19,8 @@ use crate::types::{ApplyResponse, CommandPlan, PlanStage};
 /// same ids when the plan is applied for real.
 pub(crate) struct Recorder {
     sim: Project,
+    /// The project before the current stage, which processor checks use.
+    base: Project,
     registry: Arc<Registry>,
     stages: Vec<PlanStage>,
     label: String,
@@ -29,6 +31,7 @@ impl Recorder {
     pub(crate) fn new(project: &Project, registry: Arc<Registry>, label: &str) -> Self {
         Self {
             sim: project.clone(),
+            base: project.clone(),
             registry,
             stages: Vec::new(),
             label: label.to_owned(),
@@ -47,7 +50,7 @@ impl Recorder {
     /// as the headless session does, so a stage cannot set a parameter of
     /// an effect it adds.
     pub(crate) fn run(&mut self, command: Command) -> Result<Response, MixError> {
-        check_processors(&self.registry, &self.sim, &command)?;
+        check_processors(&self.registry, &self.base, &command)?;
         let applied = apply(&mut self.sim, command.clone())?;
         self.current.push(command);
         Ok(applied.response)
@@ -62,6 +65,7 @@ impl Recorder {
                 label: finished,
                 commands,
             });
+            self.base = self.sim.clone();
         }
     }
 

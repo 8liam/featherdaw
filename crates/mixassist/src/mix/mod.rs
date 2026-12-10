@@ -515,7 +515,7 @@ fn with_volumes(project: &Project, inserts: &[Insert]) -> Project {
 }
 
 /// Scales every audible insert fader by one shared amount until the master
-/// input peaks at the target, then records the faders. Returns the master
+/// input peaks just under the target, then records the faders. Returns the master
 /// input level at the chosen faders.
 fn stage_gain(
     recorder: &mut Recorder,
@@ -540,10 +540,13 @@ fn stage_gain(
     };
     let mut level = measure_mix(inserts, 0)?;
     for pass in 1..=GAIN_STAGING_PASSES {
-        let delta = settings.target_peak - level.peak_dbfs;
-        if level.peak_dbfs <= SILENT_DBFS || delta.abs() < GAIN_STAGING_TOLERANCE_DB {
+        // Accept a peak just under the target, never over it.
+        let reached = level.peak_dbfs <= settings.target_peak
+            && level.peak_dbfs > settings.target_peak - GAIN_STAGING_TOLERANCE_DB;
+        if level.peak_dbfs <= SILENT_DBFS || reached {
             break;
         }
+        let delta = settings.target_peak - GAIN_STAGING_TOLERANCE_DB / 2.0 - level.peak_dbfs;
         let gain = from_db(delta);
         let mut limited = false;
         for insert in inserts

@@ -94,7 +94,7 @@ fn mix_assistant_tames_a_clipping_project() {
     assert_eq!(report.tracks.len(), 3);
     let pre = report.master_pre_limiter_after.peak_dbfs;
     assert!(
-        (pre - TARGET_MASTER_PEAK_DBFS).abs() <= 1.0,
+        pre <= TARGET_MASTER_PEAK_DBFS && pre > TARGET_MASTER_PEAK_DBFS - 1.0,
         "master input peak {pre}"
     );
 

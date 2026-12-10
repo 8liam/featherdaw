@@ -9,10 +9,11 @@ mod common;
 
 use std::sync::Arc;
 
+use studio_control::Session;
 use studio_core::{ClipSource, Project};
 use studio_mixassist::{
-    CrossfadeCurve, OrderStrategy, SetPlanRequest, SetRenderRequest, SetTrackInput, set_build,
-    set_render,
+    CrossfadeCurve, OrderStrategy, SetPlanRequest, SetRenderRequest, SetTrackInput,
+    apply_plan_in_session, set_build, set_render,
 };
 use studio_plugin::Registry;
 
@@ -76,6 +77,13 @@ fn harmonic_set_builds_and_renders_without_gaps() {
     assert_eq!(audio, 3);
     // One volume envelope and one bass swap envelope per track.
     assert_eq!(project.automation.len(), 6);
+
+    // The same plan through a headless session, as the MCP server applies it.
+    let mut session = Session::new(Arc::clone(&registry));
+    let applied = apply_plan_in_session(&mut session, &planned.plan).unwrap();
+    assert_eq!(applied.stages.len(), planned.plan.stages.len());
+    assert_eq!(session.project().automation.len(), 6);
+    assert_eq!(session.project().playlist.clips, project.playlist.clips);
 
     let path = dir.path().join("set.wav");
     let rendered = set_render(

@@ -16,7 +16,7 @@ pub const MEASURE_SAMPLE_RATE: u32 = 32_000;
 pub const MEASURE_MASTER_GAIN: f32 = 0.1;
 /// Most render passes the gain staging takes to reach its target.
 pub const GAIN_STAGING_PASSES: usize = 3;
-/// Gain staging stops once the master peak is this close to the target, in dB.
+/// Gain staging stops once the master peak is this far under the target or closer, in dB.
 pub const GAIN_STAGING_TOLERANCE_DB: f32 = 0.5;
 /// A signal whose peak is at or below this is treated as silent, in dBFS.
 pub const SILENT_DBFS: f32 = -90.0;
@@ -176,7 +176,7 @@ pub mod tools {
     /// `mix_analyze` description.
     pub const MIX_ANALYZE_DESCRIPTION: &str = "Render every mixer insert offline, report peak, loudness, clipping and masking, and suggest routing, pan, EQ, compression, fader levels and a master limiter as commands. Changes nothing.";
     /// `mix_apply_suggestions` description.
-    pub const MIX_APPLY_DESCRIPTION: &str = "Apply a plan returned by mix_analyze or set_plan, stage by stage. Edit the plan first to drop or tweak commands.";
+    pub const MIX_APPLY_DESCRIPTION: &str = "Apply a plan returned by mix_analyze or set_plan, stage by stage. Parameter, volume and pan values may be edited and set_* commands dropped first; ids in later commands are predicted, so for any other change (dropping or reordering add_*, place_*, create_* commands) run the planner again.";
     /// `set_plan` description.
     pub const SET_PLAN_DESCRIPTION: &str = "Analyze finished audio tracks (tempo, key, loudness), order them, and plan a prerecorded set: alternating playlist tracks, loudness matching, crossfade automation. No time-stretch: tempo mismatches are reported. Changes nothing.";
     /// `set_build` description.
