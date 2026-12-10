@@ -1,6 +1,7 @@
 //! The note editor.
 
 pub mod actions;
+pub(crate) mod chord;
 mod component;
 pub(crate) mod config;
 pub(crate) mod interaction;

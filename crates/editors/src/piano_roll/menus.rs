@@ -7,6 +7,7 @@ use gpui::component::{
 };
 use gpui::{IntoElement, SharedString, Styled as _, WeakEntity, px};
 
+use super::chord::ChordKind;
 use super::config::*;
 use super::scale::ScaleKind;
 use super::view::PianoView;
@@ -92,6 +93,35 @@ pub(crate) fn notes_menu(view: PianoView, editor: WeakEntity<Editor>) -> impl In
             .separator()
             .item(item(CHOP_ITEM, false, &editor, Command::Chop))
             .item(item(GLUE_ITEM, false, &editor, Command::Glue))
+        })
+}
+
+/// Chord stamp shape for the Draw tool.
+pub(crate) fn chord_menu(view: PianoView, editor: WeakEntity<Editor>) -> impl IntoElement {
+    let label = view.chord.map_or_else(
+        || CHORD_OFF.to_owned(),
+        |kind| format!("{CHORD_PREFIX} {}", kind.label()),
+    );
+    Button::new(CHORD_MENU_ID)
+        .small()
+        .label(label)
+        .tooltip(CHORD_TOOLTIP)
+        .dropdown_caret(true)
+        .dropdown_menu(move |menu, _, _| {
+            let menu = menu.item(item(
+                CHORD_NONE_ITEM,
+                view.chord.is_none(),
+                &editor,
+                Command::Chord(None),
+            ));
+            ChordKind::ALL.into_iter().fold(menu, |menu, kind| {
+                menu.item(item(
+                    kind.label(),
+                    view.chord == Some(kind),
+                    &editor,
+                    Command::Chord(Some(kind)),
+                ))
+            })
         })
 }
 

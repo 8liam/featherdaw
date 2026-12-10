@@ -34,6 +34,12 @@ pub(crate) const PERCENT: u64 = 100;
 pub(crate) const STRENGTH_PRESETS: [u8; 5] = [100, 75, 50, 25, 10];
 pub(crate) const HUMANIZE_PRESETS: [u8; 5] = [0, 5, 10, 25, 50];
 
+pub(crate) const CHORD_MENU_ID: &str = "piano-chord-menu";
+pub(crate) const CHORD_PREFIX: &str = "Chord";
+pub(crate) const CHORD_OFF: &str = "Chord off";
+pub(crate) const CHORD_TOOLTIP: &str = "Draw tool places this chord";
+pub(crate) const CHORD_NONE_ITEM: &str = "Single notes";
+
 pub(crate) const NOTES_MENU_ID: &str = "piano-notes-menu";
 pub(crate) const NOTES_LABEL: &str = "Notes";
 pub(crate) const NOTES_TOOLTIP: &str = "Quantize, humanize, chop and glue (selection or all)";

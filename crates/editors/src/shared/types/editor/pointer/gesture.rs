@@ -5,6 +5,7 @@ use studio_core::{SnapRound, Tick, time::frames_per_tick};
 use studio_state::{AppState, EditTool};
 
 use crate::piano_roll::velocity_lane;
+use crate::piano_roll::view::PianoView;
 use crate::shared::{
     config::*,
     tools::{rectangle, split},
@@ -62,7 +63,9 @@ impl Editor {
                     i128::from(target.0) - i128::from(anchor.start().0),
                     rows,
                 );
-                if self.kind == Kind::PianoRoll && (*new || rows != 0) {
+                if self.kind == Kind::PianoRoll && *new {
+                    self.preview.items = shift_to_scale(&self.preview.items, self.piano);
+                } else if self.kind == Kind::PianoRoll && rows != 0 {
                     let piano = self.piano;
                     for item in &mut self.preview.items {
                         if let Item::Note(note) = item {
@@ -343,6 +346,26 @@ impl Editor {
             cx,
         );
     }
+}
+
+/// Snaps the first note (a chord root) to the scale and shifts the rest by the
+/// same amount, so a stamped chord keeps its shape. Tones outside the key range drop.
+fn shift_to_scale(items: &[Item], piano: PianoView) -> Vec<Item> {
+    let Some(Item::Note(root)) = items.first() else {
+        return items.to_vec();
+    };
+    let shift = i16::from(piano.place_key(root.key)) - i16::from(root.key);
+    items
+        .iter()
+        .filter_map(|item| match *item {
+            Item::Note(mut note) => {
+                let key = i16::from(note.key) + shift;
+                note.key = u8::try_from(key).ok().filter(|key| *key <= MAX_KEY)?;
+                Some(Item::Note(note))
+            }
+            clip => Some(clip),
+        })
+        .collect()
 }
 
 fn moved(origin: Point<Pixels>, position: Point<Pixels>) -> bool {

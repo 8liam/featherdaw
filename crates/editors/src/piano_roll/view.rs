@@ -1,5 +1,6 @@
 //! Piano roll view state kept with the view, outside the project file.
 
+use super::chord::ChordKind;
 use super::config::{
     DEFAULT_HUMANIZE_TIMING, DEFAULT_HUMANIZE_VELOCITY, DEFAULT_QUANTIZE_STRENGTH,
 };
@@ -18,6 +19,8 @@ pub(crate) struct PianoView {
     pub(crate) humanize_timing: u8,
     /// Largest humanize velocity change, in percent of full scale.
     pub(crate) humanize_velocity: u8,
+    /// Chord drawn by the Draw tool, or single notes when `None`.
+    pub(crate) chord: Option<ChordKind>,
     /// Seed of the next humanize. It advances after each use.
     pub(crate) seed: u64,
 }
@@ -31,6 +34,7 @@ impl Default for PianoView {
             quantize_strength: DEFAULT_QUANTIZE_STRENGTH,
             humanize_timing: DEFAULT_HUMANIZE_TIMING,
             humanize_velocity: DEFAULT_HUMANIZE_VELOCITY,
+            chord: None,
             seed: 0,
         }
     }

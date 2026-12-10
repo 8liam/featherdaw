@@ -434,3 +434,42 @@ fn chop_and_glue_keys_round_trip_a_long_note(cx: &mut TestAppContext) {
     assert_eq!(count_items(&editor, cx), 1);
     cx.update(|_, cx| assert_eq!(editor.read(cx).model.items[0].length(), Tick(96)));
 }
+
+#[gpui::test]
+fn chord_stamp_draws_whole_chord_and_snaps_its_root(cx: &mut TestAppContext) {
+    use crate::piano_roll::chord::ChordKind;
+    use crate::piano_roll::scale::{Scale, ScaleKind};
+    init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    cx.update(|_, cx| {
+        editor.update(cx, |editor, _| {
+            editor.piano.chord = Some(ChordKind::Major7);
+            editor.piano.scale = Scale {
+                root: 0,
+                kind: ScaleKind::Major,
+            };
+            editor.piano.snap_to_scale = true;
+        })
+    });
+    let c_sharp = usize::from(127_u8 - 61);
+    let place = position(&editor, 24, c_sharp, cx);
+    cx.simulate_click(place, Modifiers::default());
+    let keys = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let mut keys: Vec<u8> = editor
+                .read(cx)
+                .model
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    super::Item::Note(note) => Some(note.key),
+                    super::Item::Clip { .. } => None,
+                })
+                .collect();
+            keys.sort_unstable();
+            keys
+        })
+    };
+    assert_eq!(keys(cx), [60, 64, 67, 71]);
+    cx.update(|_, cx| assert_eq!(editor.read(cx).selection.len(), 4));
+}

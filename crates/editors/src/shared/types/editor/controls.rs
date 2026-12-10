@@ -12,7 +12,7 @@ use studio_state::{AppState, DraggedPattern, DraggedSample, EditTool};
 use studio_ui::{ToolButton, theme};
 
 use super::Editor;
-use crate::piano_roll::menus::{ghost_toggle, notes_menu, scale_menu};
+use crate::piano_roll::menus::{chord_menu, ghost_toggle, notes_menu, scale_menu};
 use crate::playlist::interaction::{drop_audio, drop_pattern};
 use crate::shared::{config::*, types::Kind};
 
@@ -54,6 +54,7 @@ impl Editor {
             bar = bar
                 .child(div().w(px(TOOL_GAP)))
                 .child(scale_menu(self.piano, editor.clone()))
+                .child(chord_menu(self.piano, editor.clone()))
                 .child(notes_menu(self.piano, editor.clone()))
                 .child(ghost_toggle(self.piano, editor));
         }

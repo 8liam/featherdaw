@@ -2,6 +2,7 @@
 
 use studio_state::EditTool;
 
+use crate::piano_roll::chord::ChordKind;
 use crate::piano_roll::scale::ScaleKind;
 
 #[derive(Clone, Copy)]
@@ -39,6 +40,7 @@ pub(crate) enum Command {
     Humanize,
     Chop,
     Glue,
+    Chord(Option<ChordKind>),
 }
 
 macro_rules! define_actions {

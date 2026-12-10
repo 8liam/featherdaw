@@ -11,6 +11,7 @@ use studio_core::{
 use studio_state::{AppState, EditTool};
 
 use super::{Editor, edits::apply_batch};
+use crate::piano_roll::chord::stamp;
 use crate::piano_roll::velocity_lane;
 use crate::shared::{
     config::*,
@@ -204,9 +205,15 @@ impl Editor {
                     return;
                 };
                 self.selection.clear();
+                let originals = match (anchor, self.piano.chord) {
+                    (Item::Note(root), Some(chord)) => {
+                        stamp(root, chord).into_iter().map(Item::Note).collect()
+                    }
+                    _ => vec![anchor],
+                };
                 Mode::Move {
                     anchor,
-                    originals: vec![anchor],
+                    originals,
                     clone: false,
                     new: true,
                 }
