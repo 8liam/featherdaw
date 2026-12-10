@@ -7,7 +7,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
-use studio_core::{Edit, Tick};
+use studio_core::{
+    ChannelField, ChannelKind, Clip, ClipSource, Edit, MinMax, PeakLevel, SampleId, Tick,
+    WaveformPeaks,
+};
 use studio_state::AppState;
 use tracing::field::{Field, Visit};
 use tracing::{Event, Subscriber};
@@ -23,6 +26,15 @@ const ZOOM_OUT_STEPS: usize = 3;
 const WINDOW: (f32, f32) = (1920.0, 1080.0);
 /// Copies of the song laid end to end for the stress runs.
 const TILES: u64 = 40;
+/// Audio clips per track.
+const AUDIO_CLIPS: u64 = 8;
+/// Playlist tracks that get a row of audio clips.
+const AUDIO_TRACKS: usize = 6;
+/// Length of each audio clip.
+const AUDIO_CLIP_TICKS: u64 = 1536;
+/// Synthetic waveform: frames, and frames per bin of each peak level.
+const AUDIO_FRAMES: usize = 48_000 * 120;
+const AUDIO_LEVELS: [u32; 3] = [256, 1024, 4096];
 
 #[derive(Clone, Default)]
 struct PaintTimes(Arc<Mutex<Vec<u64>>>);
@@ -128,6 +140,85 @@ fn tile_pattern(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
+fn synthetic_peaks() -> WaveformPeaks {
+    let levels = AUDIO_LEVELS
+        .into_iter()
+        .map(|frames_per_bin| PeakLevel {
+            frames_per_bin,
+            bins: (0..AUDIO_FRAMES.div_ceil(frames_per_bin as usize))
+                .map(|bin| {
+                    let level = ((bin as f32 * 0.05).sin() * 0.5 + 0.5) * 0.9;
+                    let peak = MinMax {
+                        min: -level,
+                        max: level * 0.8,
+                    };
+                    [peak, peak]
+                })
+                .collect(),
+        })
+        .collect();
+    WaveformPeaks {
+        frames: AUDIO_FRAMES,
+        channels: 2,
+        levels,
+    }
+}
+
+/// Turns the first sampler into an audio clip channel and fills rows of
+/// audio clips with a two minute synthetic waveform.
+fn add_audio_clips(editor: &Entity<Editor>, cx: &mut VisualTestContext) {
+    cx.update(|_, cx| {
+        let project = AppState::global(cx).project.clone();
+        let sample = project.update(cx, |store, cx| {
+            let channel = store
+                .project()
+                .channels
+                .iter()
+                .find(|channel| matches!(channel.kind, ChannelKind::Sampler { .. }))?
+                .id;
+            // No loaded sample has this id, so the synthetic peaks are drawn.
+            let sample = SampleId(u64::MAX);
+            let kind = Edit::SetChannel {
+                id: channel,
+                field: ChannelField::Kind(ChannelKind::AudioClip { sample }),
+            };
+            store.apply(kind, cx).ok()?;
+            let tracks: Vec<_> = store
+                .project()
+                .playlist
+                .tracks
+                .iter()
+                .take(AUDIO_TRACKS)
+                .map(|track| track.id)
+                .collect();
+            let clips = tracks
+                .into_iter()
+                .flat_map(|track| (0..AUDIO_CLIPS).map(move |tile| (track, tile)))
+                .map(|(track, tile)| Clip {
+                    id: store.allocate_clip_id(),
+                    track,
+                    start: Tick(tile * AUDIO_CLIP_TICKS),
+                    length: Tick(AUDIO_CLIP_TICKS),
+                    source: ClipSource::Audio {
+                        channel,
+                        offset_frames: 0,
+                    },
+                    muted: false,
+                })
+                .collect();
+            store.apply(Edit::AddClips { clips }, cx).ok()?;
+            Some(sample)
+        });
+        if let Some(sample) = sample {
+            let peaks = Arc::new(synthetic_peaks());
+            editor.update(cx, |editor, _| {
+                editor.preview_peaks.insert(sample, peaks);
+            });
+        }
+    });
+    cx.run_until_parked();
+}
+
 fn measure(
     name: &str,
     editor: &Entity<Editor>,
@@ -185,6 +276,19 @@ fn paint_bench_playlist(cx: &mut TestAppContext) {
     assert!(items > 0);
     tile_playlist(cx);
     measure("playlist_tiled", &editor, &times, cx);
+}
+
+#[gpui::test]
+#[ignore = "timing bench; run in release"]
+fn paint_bench_playlist_audio(cx: &mut TestAppContext) {
+    let times = PaintTimes::default();
+    let _guard =
+        tracing::subscriber::set_default(tracing_subscriber::registry().with(times.clone()));
+    open_demo(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::Playlist, window, cx));
+    add_audio_clips(&editor, cx);
+    let (items, _, _) = measure("playlist_audio", &editor, &times, cx);
+    assert!(items > 0);
 }
 
 #[gpui::test]

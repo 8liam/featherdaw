@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use gpui::{App, Bounds, Pixels, Point, point, px, size};
-use studio_core::{Pattern, PlaylistTrackId, Tick, TimeSignature, TrackHeight};
+use studio_core::{Pattern, PlaylistTrackId, TempoMap, Tick, TimeSignature, TrackHeight};
 use studio_state::AppState;
 use studio_ui::theme;
 
@@ -30,7 +30,12 @@ pub(crate) fn pattern_length(pattern: &Pattern, signature: TimeSignature) -> Tic
 
 impl Model {
     pub(super) fn read(kind: Kind, settings: Settings, cx: &App) -> Self {
-        let project = AppState::global(cx).project.read(cx).project();
+        let store = AppState::global(cx).project.read(cx);
+        let project = store.project();
+        let tempo = match kind {
+            Kind::Playlist => store.tempo_map(),
+            Kind::PianoRoll => TempoMap::default(),
+        };
         let sizes = theme(cx).sizes;
         let mut rows = vec![0.0];
         let mut tracks = Vec::new();
@@ -102,6 +107,7 @@ impl Model {
             tracks,
             track_names,
             signature: project.time_signature,
+            tempo,
             pattern_end,
         }
     }

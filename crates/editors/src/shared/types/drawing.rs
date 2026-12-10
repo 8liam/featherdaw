@@ -5,13 +5,17 @@ use gpui::{
     px, size,
 };
 use studio_core::Tick;
-use studio_core::time::{frames_per_tick, ticks_per_bar, ticks_per_beat};
+use studio_core::time::{frames_per_tick, ticks_per_bar};
 use studio_state::AppState;
 use studio_ui::{Theme, theme};
 
 use super::{Editor, Item, Kind, Layout};
 use crate::piano_roll::config::{GHOST_ALPHA, SCALE_OUT_ALPHA, SCALE_ROOT_ALPHA};
-use crate::shared::{config::*, snap::grid_spacing};
+use crate::playlist::ruler::{RulerMode, format_time, time_marks, time_step};
+use crate::shared::{
+    config::*,
+    snap::{LineKind, grid_spacing, line_kind},
+};
 use crate::{
     piano_roll::{keyboard, paint as piano, velocity_lane},
     playlist::paint as playlist,
@@ -268,23 +272,25 @@ impl Editor {
             }
         }
         let range = self.viewport.visible(layout.width());
+        let time_ruler = self.kind == Kind::Playlist && self.ruler == RulerMode::Time;
+        if time_ruler {
+            self.paint_time_ruler(layout, ruler, palette, window, labels);
+        }
         let bar = ticks_per_bar(self.model.signature).0;
-        let beat = ticks_per_beat().0;
         let spacing = grid_spacing(self.viewport.scale, self.model.signature);
         let first = range.start.0.div_ceil(spacing).saturating_mul(spacing);
         for tick in (first..range.end.0).step_by(spacing as usize) {
             let x = grid.left() + px(self.viewport.x(Tick(tick)).floor());
-            let bar_line = tick.is_multiple_of(bar);
-            let color = if bar_line {
-                palette.colors.grid_bar
-            } else if tick.is_multiple_of(beat) {
-                palette.colors.grid_beat
-            } else {
-                palette.colors.grid_step
+            let kind = line_kind(tick, self.model.signature);
+            let bar_line = kind == LineKind::Bar;
+            let color = match kind {
+                LineKind::Bar => palette.colors.grid_bar,
+                LineKind::Beat => palette.colors.grid_beat,
+                LineKind::Step => palette.colors.grid_step,
             };
             let line = Bounds::new(point(x, grid.top()), size(px(LINE), grid.size.height));
             quad(window, line.intersect(&grid), color);
-            if bar_line {
+            if bar_line && !time_ruler {
                 let width = (grid.right() - x)
                     .min(px((spacing.max(bar) as f64 * self.viewport.scale) as f32));
                 let bounds = Bounds::new(point(x, ruler.top()), size(width, ruler.size.height));
@@ -294,6 +300,44 @@ impl Editor {
                     palette.colors.text_muted,
                 ));
             }
+        }
+    }
+
+    /// Song time labels at round seconds, placed through the tempo map.
+    fn paint_time_ruler(
+        &self,
+        layout: Layout,
+        ruler: Bounds<Pixels>,
+        palette: Theme,
+        window: &mut Window,
+        labels: &mut Vec<Label>,
+    ) {
+        let grid = layout.grid();
+        let width = layout.width();
+        let start = self.viewport.left;
+        let end = start + f64::from(width) / self.viewport.scale;
+        let map = &self.model.tempo;
+        let step = time_step(map, start, end, width);
+        let mut marks = time_marks(map, start, end, step).peekable();
+        while let Some(mark) = marks.next() {
+            let x = grid.left() + px(self.viewport.x_at(mark.tick).floor());
+            if x < grid.left() || x >= grid.right() {
+                continue;
+            }
+            let next = marks.peek().map_or(grid.right(), |next| {
+                grid.left() + px(self.viewport.x_at(next.tick).floor())
+            });
+            let tick = Bounds::new(point(x, ruler.top()), size(px(LINE), ruler.size.height));
+            quad(window, tick, palette.colors.grid_bar);
+            let bounds = Bounds::new(
+                point(x, ruler.top()),
+                size(next.min(grid.right()) - x, ruler.size.height),
+            );
+            labels.push(Label::new(
+                format_time(mark.seconds, step),
+                bounds,
+                palette.colors.text_muted,
+            ));
         }
     }
 
@@ -363,6 +407,7 @@ impl Editor {
                             clip,
                             project,
                             preview.as_deref(),
+                            &self.clips,
                             palette.colors,
                         );
                         playlist::surface(
@@ -397,17 +442,16 @@ impl Editor {
                                 window,
                             );
                         }
-                        if let studio_core::ClipSource::Automation { automation, offset } =
-                            clip.source
+                        if let studio_core::ClipSource::Automation { automation, .. } = clip.source
                             && let Some(automation) = project.automation(automation)
                         {
                             playlist::envelope(
-                                &automation.points,
-                                offset,
-                                clip.length,
+                                clip,
+                                automation,
                                 body,
                                 visible,
                                 ink,
+                                &self.clips,
                                 window,
                             );
                         }
@@ -423,6 +467,7 @@ impl Editor {
                                 &peaks,
                                 frame_scale,
                                 ink,
+                                &self.clips,
                                 window,
                             );
                         }

@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use gpui::assets::IconName;
+use gpui::component::{Selectable as _, Sizable as _, button::Button};
 use gpui::{
     Context, DispatchPhase, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, ParentElement as _, Styled as _, Window, canvas, div, px,
@@ -13,7 +14,10 @@ use studio_ui::{ToolButton, theme};
 
 use super::Editor;
 use crate::piano_roll::menus::{chord_menu, ghost_toggle, notes_menu, scale_menu};
+use crate::playlist::config::{RULER_BUTTON_ID, RULER_TIME_LABEL, RULER_TOOLTIP};
 use crate::playlist::interaction::{drop_audio, drop_pattern};
+use crate::playlist::ruler::RulerMode;
+use crate::shared::actions::Command;
 use crate::shared::{config::*, types::Kind};
 
 impl Editor {
@@ -57,6 +61,21 @@ impl Editor {
                 .child(chord_menu(self.piano, editor.clone()))
                 .child(notes_menu(self.piano, editor.clone()))
                 .child(ghost_toggle(self.piano, editor));
+        }
+        if self.kind == Kind::Playlist {
+            let editor = cx.entity().downgrade();
+            bar = bar.child(div().w(px(TOOL_GAP))).child(
+                Button::new(RULER_BUTTON_ID)
+                    .small()
+                    .label(RULER_TIME_LABEL)
+                    .tooltip(RULER_TOOLTIP)
+                    .selected(self.ruler == RulerMode::Time)
+                    .on_click(move |_, window, cx| {
+                        let _ = editor.update(cx, |editor, cx| {
+                            editor.command(Command::RulerMode, window, cx)
+                        });
+                    }),
+            );
         }
         bar
     }

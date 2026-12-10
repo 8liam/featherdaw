@@ -11,8 +11,8 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
 };
 use studio_core::{
-    AutomationField, AutomationId, AutomationPoint, CurveShape, Edit, Tick, ticks_per_bar,
-    time::{SnapRound, snap_tick},
+    AutomationField, AutomationId, AutomationPoint, CurveShape, Edit, Tick, TimeSignature,
+    ticks_per_bar, time::SnapRound,
 };
 use studio_state::{AppState, ProjectEvent};
 use studio_ui::theme;
@@ -67,13 +67,17 @@ impl AutomationEditor {
         Some(project.automation(self.id)?.points.clone())
     }
 
-    fn frame(&self, points: &[AutomationPoint], cx: &App) -> Frame {
-        let bounds = self.bounds.get();
-        let signature = AppState::global(cx)
+    fn signature(cx: &App) -> TimeSignature {
+        AppState::global(cx)
             .project
             .read(cx)
             .project()
-            .time_signature;
+            .time_signature
+    }
+
+    fn frame(&self, points: &[AutomationPoint], cx: &App) -> Frame {
+        let bounds = self.bounds.get();
+        let signature = Self::signature(cx);
         let min = ticks_per_bar(signature).0 * MIN_BARS;
         Frame {
             span: self
@@ -99,7 +103,7 @@ impl AutomationEditor {
             return tick;
         }
         let project = AppState::global(cx).project.read(cx).project();
-        snap_tick(
+        crate::shared::snap::snap_tick(
             tick,
             studio_core::Snap::Step,
             project.time_signature,
@@ -234,6 +238,7 @@ impl Render for AutomationEditor {
         };
         let selected = self.selected.filter(|index| *index < points.len());
         let frame = self.frame(&points, cx);
+        let signature = Self::signature(cx);
         let shared = self.bounds.clone();
         let shape = selected
             .and_then(|index| points.get(index))
@@ -305,7 +310,7 @@ impl Render for AutomationEditor {
                                     height: f32::from(bounds.size.height),
                                     ..frame
                                 };
-                                paint(bounds, &points, frame, selected, colors, window);
+                                paint(bounds, &points, frame, signature, selected, colors, window);
                             },
                         )
                         .size_full(),

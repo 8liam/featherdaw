@@ -26,7 +26,12 @@ impl Default for Viewport {
 
 impl Viewport {
     pub(super) fn x(self, tick: Tick) -> f32 {
-        ((tick.0 as f64 - self.left) * self.scale) as f32
+        self.x_at(tick.0 as f64)
+    }
+
+    /// `x` for a fractional tick.
+    pub(super) fn x_at(self, tick: f64) -> f32 {
+        ((tick - self.left) * self.scale) as f32
     }
 
     pub(super) fn at_x(self, x: f32) -> Tick {

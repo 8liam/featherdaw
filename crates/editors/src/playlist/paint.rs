@@ -3,11 +3,12 @@
 use gpui::{
     Bounds, ContentMask, Hsla, PathBuilder, Pixels, SharedString, Window, fill, point, px, size,
 };
-use studio_core::{
-    AutomationPoint, Clip, ClipSource, Project, SampleId, Tick, WaveformPeaks, value_at,
-};
+use std::sync::Arc;
+
+use studio_core::{Automation, Clip, ClipSource, Project, SampleId, Tick, WaveformPeaks, value_at};
 use studio_ui::{Theme, ThemeColors, Waveform};
 
+use super::cache::{ClipCache, EnvelopeShape, WaveColumns};
 use super::config::*;
 use super::preview::PatternPreview;
 use crate::shared::types::quad;
@@ -16,6 +17,7 @@ pub(crate) fn title_color(
     clip: Clip,
     project: &Project,
     preview: Option<&PatternPreview>,
+    cache: &ClipCache,
     colors: ThemeColors,
 ) -> (Option<SharedString>, Hsla, Option<SampleId>) {
     match clip.source {
@@ -32,7 +34,7 @@ pub(crate) fn title_color(
                         _ => None,
                     };
                     (
-                        Some(channel.name.clone().into()),
+                        Some(cache.channel_title(channel.id, &channel.name)),
                         Theme::project_color(channel.color),
                         sample,
                     )
@@ -43,7 +45,7 @@ pub(crate) fn title_color(
                 .automation(automation)
                 .map_or((None, colors.clip_pattern, None), |automation| {
                     (
-                        Some(automation.name.clone().into()),
+                        Some(cache.automation_title(automation.id, &automation.name)),
                         Theme::project_color(automation.color),
                         None,
                     )
@@ -53,21 +55,38 @@ pub(crate) fn title_color(
 }
 
 /// Draws an automation envelope as a line across the clip body: the top of
-/// the body is 1.0 and the bottom 0.0.
+/// the body is 1.0 and the bottom 0.0. The line comes from `cache` unless
+/// the clip is too wide to sample whole.
 pub(crate) fn envelope(
-    points: &[AutomationPoint],
-    offset: Tick,
-    length: Tick,
+    clip: Clip,
+    automation: &Automation,
     body: Bounds<Pixels>,
     visible: Bounds<Pixels>,
     color: Hsla,
+    cache: &ClipCache,
     window: &mut Window,
 ) {
+    let ClipSource::Automation { offset, .. } = clip.source else {
+        return;
+    };
+    let (points, length) = (automation.points.as_slice(), clip.length);
     if points.is_empty() || length == Tick::ZERO || visible.size.width <= px(0.0) {
         return;
     }
     let width = f32::from(body.size.width);
     if width <= 0.0 || body.size.height <= px(0.0) {
+        return;
+    }
+    let shape = EnvelopeShape {
+        automation: automation.id,
+        offset,
+        length,
+        width: width.to_bits(),
+    };
+    if let Some(path) = cache.envelope(clip.id, shape, points, body, visible) {
+        window.with_content_mask(Some(ContentMask { bounds: visible }), |window| {
+            window.paint_path(path, color);
+        });
         return;
     }
     let ticks_per_pixel = length.0 as f64 / f64::from(width);
@@ -227,13 +246,20 @@ pub(crate) fn miniature(
     });
 }
 
+/// Draws the audio of `clip`: cached outlines when the clip fits in
+/// `MAX_WAVE_COLUMNS`, otherwise the shared column painter.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one call site, in the timeline paint pass"
+)]
 pub(crate) fn waveform(
     clip: Clip,
     body: Bounds<Pixels>,
     visible: Bounds<Pixels>,
-    peaks: &WaveformPeaks,
+    peaks: &Arc<WaveformPeaks>,
     frame_scale: f64,
     color: Hsla,
+    cache: &ClipCache,
     window: &mut Window,
 ) {
     let ClipSource::Audio { offset_frames, .. } = clip.source else {
@@ -243,6 +269,25 @@ pub(crate) fn waveform(
         return;
     }
     let length = clip.length.0 as f64 * frame_scale;
+    let whole_end = offset_frames.saturating_add(length.ceil() as u64);
+    let whole_drawn = (whole_end as usize).min(peaks.frames);
+    if whole_end > offset_frames && whole_drawn > offset_frames as usize {
+        let share =
+            (whole_drawn as u64 - offset_frames) as f64 / (whole_end - offset_frames) as f64;
+        let drawn = Bounds::new(
+            body.origin,
+            size(body.size.width * share as f32, body.size.height),
+        );
+        let shown = drawn.intersect(&visible);
+        if shown.size.width <= px(0.0) {
+            return;
+        }
+        let frames = offset_frames as usize..whole_drawn;
+        if let Some(columns) = cache.waveform(clip.id, peaks, frames, f32::from(drawn.size.width)) {
+            wave_columns(&columns, drawn, shown, color, window);
+            return;
+        }
+    }
     let start_ratio = f64::from((visible.left() - body.left()) / body.size.width);
     let end_ratio = f64::from((visible.right() - body.left()) / body.size.width);
     let start = offset_frames.saturating_add((length * start_ratio).floor() as u64);
@@ -253,5 +298,34 @@ pub(crate) fn waveform(
             visible.size.width * ((range_end as u64 - start) as f64 / (end - start) as f64) as f32;
         let bounds = Bounds::new(visible.origin, size(drawn_width, visible.size.height));
         Waveform::paint(peaks, start as usize..range_end, bounds, color, window);
+    }
+}
+
+/// Paints the cached peak marks of the columns inside `visible`.
+fn wave_columns(
+    columns: &WaveColumns,
+    drawn: Bounds<Pixels>,
+    visible: Bounds<Pixels>,
+    color: Hsla,
+    window: &mut Window,
+) {
+    let lanes = columns.lanes.max(1);
+    let count = columns.marks.len() / lanes;
+    let width = f32::from(drawn.size.width);
+    let first = f32::from(visible.left() - drawn.left()).max(0.0).floor() as usize;
+    let last = (f32::from(visible.right() - drawn.left()).ceil().max(0.0) as usize).min(count);
+    let lane_height = drawn.size.height / lanes as f32;
+    for column in first..last {
+        let left = drawn.left() + px(column as f32);
+        let column_width = px((width - column as f32).min(1.0));
+        for lane in 0..lanes {
+            let (high, low) = columns.marks[column * lanes + lane];
+            let top = drawn.top() + lane_height * (lane as f32 + high);
+            let height = (lane_height * (low - high)).max(px(WAVE_MIN_MARK));
+            window.paint_quad(fill(
+                Bounds::new(point(left, top), size(column_width, height)),
+                color,
+            ));
+        }
     }
 }

@@ -18,7 +18,9 @@ use super::{
     EditorParts, Gesture, Item, Kind, Layout, Model, Preview, Properties, Settings, SharedLayout,
 };
 use crate::piano_roll::view::PianoView;
+use crate::playlist::cache::ClipCache;
 use crate::playlist::preview::PreviewCache;
+use crate::playlist::ruler::RulerMode;
 use crate::{piano_roll, playlist};
 mod controls;
 pub(crate) mod edits;
@@ -34,6 +36,7 @@ pub(crate) struct Editor {
     pub(in crate::shared) selection: Selection,
     pub(in crate::shared) clipboard: Vec<Item>,
     pub(in crate::shared) previews: PreviewCache,
+    pub(in crate::shared) clips: ClipCache,
     pub(in crate::shared) preview_peaks: std::collections::HashMap<
         studio_core::SampleId,
         std::sync::Arc<studio_core::WaveformPeaks>,
@@ -43,6 +46,7 @@ pub(crate) struct Editor {
     pub(super) properties: Option<Properties>,
     pub(in crate::shared) velocity: bool,
     pub(crate) piano: PianoView,
+    pub(in crate::shared) ruler: RulerMode,
     pub(in crate::shared) last_length: Tick,
     pub(in crate::shared) selected_row: usize,
     pub(in crate::shared) audition: Option<(u32, u8)>,
@@ -72,12 +76,14 @@ impl Editor {
             selection: Selection::new(),
             clipboard: Vec::new(),
             previews: PreviewCache::default(),
+            clips: ClipCache::default(),
             preview_peaks: Default::default(),
             gesture: None,
             preview: Preview::default(),
             properties: None,
             velocity: kind == Kind::PianoRoll,
             piano: PianoView::default(),
+            ruler: RulerMode::default(),
             last_length: ticks_per_step(),
             selected_row: 0,
             audition: None,
@@ -104,6 +110,7 @@ impl Editor {
         let subscriptions = vec![
             cx.subscribe(&project, |this, _, event, cx| {
                 this.previews.invalidate(*event);
+                this.clips.invalidate(*event);
                 if this.affects_model(*event) {
                     if *event == ProjectEvent::Loaded {
                         this.generation = this.generation.wrapping_add(1);

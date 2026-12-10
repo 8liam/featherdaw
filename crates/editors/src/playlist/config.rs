@@ -1,5 +1,7 @@
 //! Playlist view identities and clip painting metrics.
 
+use super::ruler::TimeStep;
+
 pub(crate) const KEY_CONTEXT: &str = "Playlist";
 pub(crate) const TYPING_CONTEXT: &str = "Playlist TypingPiano";
 
@@ -33,3 +35,83 @@ pub(super) const OVERVIEW_ALPHA: f32 = 0.86;
 pub(super) const ENVELOPE_WIDTH: f32 = 1.5;
 /// Horizontal distance between envelope samples, in pixels.
 pub(super) const ENVELOPE_STEP: f32 = 2.0;
+
+/// Narrowest gap, in pixels, between song time marks on the ruler.
+pub(super) const MIN_TIME_MARK_PX: f64 = 56.0;
+pub(super) const SECONDS_PER_MINUTE: u64 = 60;
+/// Song time ruler steps, finest first.
+pub(super) const TIME_STEPS: [TimeStep; 15] = [
+    TimeStep {
+        seconds: 0.1,
+        decimals: 1,
+    },
+    TimeStep {
+        seconds: 0.25,
+        decimals: 2,
+    },
+    TimeStep {
+        seconds: 0.5,
+        decimals: 1,
+    },
+    TimeStep {
+        seconds: 1.0,
+        decimals: 0,
+    },
+    TimeStep {
+        seconds: 2.0,
+        decimals: 0,
+    },
+    TimeStep {
+        seconds: 5.0,
+        decimals: 0,
+    },
+    TimeStep {
+        seconds: 10.0,
+        decimals: 0,
+    },
+    TimeStep {
+        seconds: 15.0,
+        decimals: 0,
+    },
+    TimeStep {
+        seconds: 30.0,
+        decimals: 0,
+    },
+    TimeStep {
+        seconds: 60.0,
+        decimals: 0,
+    },
+    TimeStep {
+        seconds: 120.0,
+        decimals: 0,
+    },
+    TimeStep {
+        seconds: 300.0,
+        decimals: 0,
+    },
+    TimeStep {
+        seconds: 600.0,
+        decimals: 0,
+    },
+    TimeStep {
+        seconds: 1800.0,
+        decimals: 0,
+    },
+    TimeStep {
+        seconds: 3600.0,
+        decimals: 0,
+    },
+];
+pub(crate) const RULER_BUTTON_ID: &str = "playlist-ruler-time";
+pub(crate) const RULER_TIME_LABEL: &str = "Time";
+pub(crate) const RULER_TOOLTIP: &str = "Show minutes and seconds in the ruler";
+/// Clips whose drawing data one editor keeps before starting over.
+pub(super) const MAX_CACHED_CLIPS: usize = 4096;
+/// Widest envelope, in samples, cached whole. Wider clips sample what is visible.
+pub(super) const MAX_ENVELOPE_SAMPLES: usize = 8192;
+/// Widest waveform, in pixel columns, cached whole.
+pub(super) const MAX_WAVE_COLUMNS: usize = 8192;
+/// Waveform lanes drawn: left and right.
+pub(super) const MAX_WAVE_LANES: usize = 2;
+/// Thinnest waveform mark, in pixels.
+pub(super) const WAVE_MIN_MARK: f32 = 1.0;
