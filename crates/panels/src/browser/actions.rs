@@ -8,7 +8,11 @@ gpui::actions!(
         FocusSearch,
         PreviousSample,
         NextSample,
-        ReplaceSample,
+        SelectPrevious,
+        SelectNext,
+        CollapseFolder,
+        ExpandFolder,
+        Activate,
         CollapseAll,
         NextMatch
     ]
@@ -22,7 +26,11 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(studio_ui::primary_shortcut!("f"), FocusSearch, context),
         KeyBinding::new("shift-up", PreviousSample, tree),
         KeyBinding::new("shift-down", NextSample, tree),
-        KeyBinding::new("enter", ReplaceSample, tree),
+        KeyBinding::new("up", SelectPrevious, tree),
+        KeyBinding::new("down", SelectNext, tree),
+        KeyBinding::new("left", CollapseFolder, tree),
+        KeyBinding::new("right", ExpandFolder, tree),
+        KeyBinding::new("enter", Activate, tree),
         KeyBinding::new(studio_ui::primary_shortcut!("up"), CollapseAll, tree),
         KeyBinding::new("f3", NextMatch, tree),
     ]

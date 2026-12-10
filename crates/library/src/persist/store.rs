@@ -105,13 +105,18 @@ fn load_from(path: &Path) -> Result<LibraryConfig, LibraryError> {
 }
 
 fn save_to(path: &Path, config: &LibraryConfig) -> Result<(), LibraryError> {
-    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-
     validate(&config.folders)?;
     let data = serde_json::to_vec_pretty(&ConfigFileRef {
         version: CONFIG_VERSION,
         folders: &config.folders,
     })?;
+    write_atomic(path, &data)
+}
+
+/// Writes `data` to a temporary file next to `path`, then renames it over `path`.
+pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<(), LibraryError> {
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+
     let (temporary, mut file) = loop {
         let number = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
         let temporary = path.with_extension(format!("{}.{}.tmp", std::process::id(), number));
@@ -125,7 +130,7 @@ fn save_to(path: &Path, config: &LibraryConfig) -> Result<(), LibraryError> {
             Err(error) => return Err(LibraryError::io(&temporary, error)),
         }
     };
-    let written = file.write_all(&data).and_then(|()| file.sync_all());
+    let written = file.write_all(data).and_then(|()| file.sync_all());
     drop(file);
     let result = written
         .map_err(|error| LibraryError::io(&temporary, error))

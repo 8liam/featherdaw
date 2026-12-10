@@ -3,7 +3,10 @@
 use std::cmp::Ordering;
 use std::sync::Arc;
 
-use crate::types::{EntryId, EntryKind, LibraryEntry, LibraryFolderId, LibraryIndex, ScanBatch};
+use crate::config::PATH_SEPARATOR;
+use crate::types::{
+    EntryId, EntryKind, LibraryEntry, LibraryFolderId, LibraryIndex, ScanBatch, SearchEntry,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Child {
@@ -99,8 +102,19 @@ impl LibraryIndex {
                 self.roots.push(id);
                 self.root_folders.insert(id, batch.folder);
             }
-            if !folder {
-                self.audio_names.push((id, name));
+            let key: Arc<str> = match parent.and_then(|parent| self.folder_keys.get(&parent)) {
+                Some(prefix) => format!("{prefix}{PATH_SEPARATOR}{name}").into(),
+                None => name.clone(),
+            };
+            if folder {
+                self.folder_keys.insert(id, key);
+            } else {
+                self.paths.insert(entry.path.clone(), id);
+                self.files.push(SearchEntry {
+                    id,
+                    name,
+                    path: key,
+                });
             }
             self.entries.push(entry);
         }
@@ -109,6 +123,11 @@ impl LibraryIndex {
     /// An entry by id.
     pub fn entry(&self, id: EntryId) -> Option<&LibraryEntry> {
         self.entries.get(id.0 as usize)
+    }
+
+    /// The file at `path`, if it was scanned.
+    pub fn find_path(&self, path: &std::path::Path) -> Option<EntryId> {
+        self.paths.get(path).copied()
     }
 
     /// The configuration id for a root row.
