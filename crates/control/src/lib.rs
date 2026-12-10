@@ -13,6 +13,8 @@ mod query;
 mod render;
 mod schema;
 mod session;
+#[cfg(test)]
+mod test_support;
 mod view;
 
 pub use apply::{Applied, Planned, UndoStep, apply, apply_batch, apply_recorded, plan};
