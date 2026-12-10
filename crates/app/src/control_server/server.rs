@@ -7,7 +7,7 @@ use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 
 use studio_control::protocol_config::{LINE_TERMINATOR, PROTOCOL_VERSION, SOCKET_MODE};
@@ -17,8 +17,8 @@ use studio_control::{
 };
 
 use super::config::{
-    ACCEPT_THREAD, APP_GONE, CLIENT_THREAD, ID_FIELD, MAX_LINE_BYTES, NOT_GREETED, NOT_UTF8,
-    Refusal, TEMP_SUFFIX, UNKNOWN_ID,
+    ACCEPT_THREAD, APP_GONE, CLIENT_THREAD, ID_FIELD, IDLE_TIMEOUT, MAX_CONNECTIONS,
+    MAX_LINE_BYTES, NOT_GREETED, NOT_UTF8, Refusal, TEMP_SUFFIX, UNKNOWN_ID,
 };
 use super::types::{ControlServer, Job, Reply, StartError};
 
@@ -99,7 +99,29 @@ fn temp_path(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// One live connection. Dropping it frees the slot, also when the
+/// connection thread panics or never starts.
+struct Slot(Arc<AtomicUsize>);
+
+impl Slot {
+    /// Takes a slot, or `None` when `MAX_CONNECTIONS` are live.
+    fn take(live: &Arc<AtomicUsize>) -> Option<Self> {
+        live.try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+            (count < MAX_CONNECTIONS).then_some(count + 1)
+        })
+        .ok()
+        .map(|_| Self(Arc::clone(live)))
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 fn accept(listener: &UnixListener, jobs: &async_channel::Sender<Job>, stop: &AtomicBool) {
+    let live = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming() {
         if stop.load(Ordering::Relaxed) {
             return;
@@ -111,10 +133,19 @@ fn accept(listener: &UnixListener, jobs: &async_channel::Sender<Job>, stop: &Ato
                 continue;
             }
         };
+        let Some(slot) = Slot::take(&live) else {
+            tracing::warn!(
+                MAX_CONNECTIONS,
+                "too many control connections; closing a new one"
+            );
+            drop(stream);
+            continue;
+        };
         let jobs = jobs.clone();
         let spawned = thread::Builder::new()
             .name(CLIENT_THREAD.into())
             .spawn(move || {
+                let _slot = slot;
                 if let Err(error) = serve(stream, &jobs) {
                     tracing::debug!(%error, "control connection closed");
                 }
@@ -127,6 +158,7 @@ fn accept(listener: &UnixListener, jobs: &async_channel::Sender<Job>, stop: &Ato
 
 /// Answers requests on one connection in order until it closes.
 fn serve(stream: UnixStream, jobs: &async_channel::Sender<Job>) -> io::Result<()> {
+    stream.set_read_timeout(Some(IDLE_TIMEOUT))?;
     let mut writer = stream.try_clone()?;
     let mut reader = BufReader::new(stream);
     let mut greeted = false;

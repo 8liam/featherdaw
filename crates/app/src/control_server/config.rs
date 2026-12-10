@@ -1,5 +1,7 @@
 //! Control server constants.
 
+use std::time::Duration;
+
 use studio_control::ErrorCode;
 
 /// Environment variable that turns the control socket off when set to
@@ -14,6 +16,12 @@ pub(crate) const JOB_QUEUE: usize = 64;
 /// Suffix of the socket file while its permissions are set, before it is
 /// renamed into place.
 pub(crate) const TEMP_SUFFIX: &str = "tmp";
+/// Connections served at once. Further ones are closed at accept.
+pub(crate) const MAX_CONNECTIONS: usize = 16;
+/// How long a connection may sit without sending a line before it is
+/// closed. Long, because an MCP server keeps its connection open between
+/// tool calls; it reconnects when the next write fails.
+pub(crate) const IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// Name of the thread that accepts connections.
 pub(crate) const ACCEPT_THREAD: &str = "control-accept";
 /// Name of each connection thread.

@@ -19,6 +19,7 @@ use studio_core::ChannelId;
 use studio_plugin::builtin::SYNTH_ID;
 use studio_state::AppState;
 
+use super::config::MAX_CONNECTIONS;
 use super::handler::handle;
 use super::types::{ControlServer, Handled, Job};
 
@@ -286,6 +287,43 @@ fn malformed_line_keeps_its_id_and_drop_removes_the_socket() {
     assert_eq!(error_code(&reply), ErrorCode::Protocol);
     drop(server);
     assert!(!path.exists());
+}
+
+#[test]
+fn connections_over_the_cap_are_closed() {
+    let (_dir, server, _queue) = start();
+    let open: Vec<UnixStream> = (0..MAX_CONNECTIONS)
+        .map(|_| UnixStream::connect(&server.path).unwrap())
+        .collect();
+    let extra = UnixStream::connect(&server.path).unwrap();
+    extra.set_read_timeout(Some(DEADLINE)).unwrap();
+    let mut line = String::new();
+    let read = BufReader::new(&extra).read_line(&mut line).unwrap();
+    assert_eq!(read, 0, "the extra connection got {line:?}");
+
+    // Closing one frees its slot for a new client.
+    drop(open);
+    let started = Instant::now();
+    loop {
+        let stream = UnixStream::connect(&server.path).unwrap();
+        stream.set_read_timeout(Some(DEADLINE)).unwrap();
+        let mut writer = stream.try_clone().unwrap();
+        let hello = request(
+            1,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        );
+        writer
+            .write_all(encode_line(&hello).unwrap().as_bytes())
+            .unwrap();
+        let mut line = String::new();
+        if BufReader::new(stream).read_line(&mut line).unwrap_or(0) > 0 {
+            break;
+        }
+        assert!(started.elapsed() < DEADLINE, "no slot came free");
+        thread::sleep(IDLE);
+    }
 }
 
 #[test]
