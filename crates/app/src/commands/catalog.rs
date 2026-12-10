@@ -266,7 +266,7 @@ mod tests {
     }
 
     #[test]
-    fn skipped_actions_are_left_out_and_recent_files_are_listed() {
+    fn skipped_actions_are_left_out_and_missing_recent_files_are_disabled() {
         let missing = PathBuf::from("/no/such/folder/song.osp");
         let list = commands(
             &menus::bar(std::slice::from_ref(&missing)),
@@ -276,6 +276,7 @@ mod tests {
         assert!(list.iter().all(|c| !c.action.partial_eq(&actions::Save)));
         let recent = find(&list, &actions::OpenRecent { index: 0 });
         assert_eq!(recent.label.as_ref(), "Open recent > song.osp");
+        assert!(recent.disabled);
         // Key-only recent entries do not repeat the menu's.
         assert!(
             list.iter()

@@ -1,6 +1,6 @@
 //! The macOS menu bar.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui::{Action, App, Menu, MenuItem};
 use studio_state::actions;
@@ -9,6 +9,7 @@ use studio_ui::bindings::{BROWSER_KEY_LABEL, shortcut_label};
 use super::config::*;
 use super::types::*;
 use crate::keymap::Quit;
+use crate::utils::recent_entries;
 
 impl FromMenu {
     /// The action the menu item stands for.
@@ -47,14 +48,19 @@ fn plain(name: &'static str, command: MenuCommand) -> MenuItem {
 }
 
 fn file_menu(recent: &[PathBuf]) -> Menu {
-    let recent = recent
-        .iter()
+    let mut recent: Vec<MenuItem> = recent_entries(recent, Path::exists)
+        .into_iter()
         .enumerate()
-        .map(|(index, path)| {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            MenuItem::action(name.into_owned(), FromMenu(MenuCommand::Recent(index)))
+        .map(|(index, entry)| {
+            MenuItem::action(entry.name, FromMenu(MenuCommand::Recent(index)))
+                .disabled(!entry.available)
         })
         .collect();
+    let empty = recent.is_empty();
+    recent.extend([
+        MenuItem::separator(),
+        MenuItem::action(CLEAR_RECENT, ClearRecent).disabled(empty),
+    ]);
     menu(
         FILE,
         vec![

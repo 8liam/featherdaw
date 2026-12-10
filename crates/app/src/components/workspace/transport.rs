@@ -234,6 +234,7 @@ impl Workspace {
             SaveNewVersion => |this, window, cx| this.save(SaveTarget::NewVersion, None, window, cx),
             ExportWav => |this, window, cx| this.export(BitDepth::Sixteen, window, cx),
             menus::ExportWav24 => |this, window, cx| this.export(BitDepth::TwentyFour, window, cx),
+            menus::ClearRecent => |this, window, cx| this.clear_recent(window, cx),
         )
     }
 

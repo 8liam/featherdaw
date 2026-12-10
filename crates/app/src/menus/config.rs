@@ -7,6 +7,7 @@ pub(super) const QUIT: &str = "Quit openstudio";
 pub(super) const FILE: &str = "File";
 pub(super) const OPEN: &str = "Open...";
 pub(super) const OPEN_RECENT: &str = "Open recent";
+pub(super) const CLEAR_RECENT: &str = "Clear list";
 pub(super) const SAVE: &str = "Save";
 pub(super) const SAVE_AS: &str = "Save as...";
 pub(super) const SAVE_NEW_VERSION: &str = "Save new version";

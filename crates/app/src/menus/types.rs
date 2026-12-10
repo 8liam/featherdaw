@@ -37,6 +37,7 @@ gpui::actions!(
         Minimize,
         ToggleDebugOverlay,
         ShowPlugins,
-        OpenCommandPalette
+        OpenCommandPalette,
+        ClearRecent
     ]
 );
