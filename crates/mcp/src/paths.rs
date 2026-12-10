@@ -1,0 +1,173 @@
+//! Path rules applied before a request leaves the server (docs/mcp.md section 7).
+
+use std::path::{Path, PathBuf};
+
+use studio_control::{ChannelSetting, Command, RequestPayload, SessionCommand};
+use studio_library::LibraryConfig;
+
+use crate::config::{PROJECT_EXTENSION, RENDER_EXTENSION};
+use crate::error::ToolError;
+
+fn path_error(path: &Path, reason: &'static str) -> ToolError {
+    ToolError::Path {
+        path: path.to_path_buf(),
+        reason,
+    }
+}
+
+fn has_extension(path: &Path, extension: &str) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
+}
+
+/// A file the server will write: absolute, with `extension`, in an existing folder.
+pub fn check_output(path: &Path, extension: &'static str) -> Result<(), ToolError> {
+    if !path.is_absolute() {
+        return Err(path_error(path, "must be an absolute path"));
+    }
+    if !has_extension(path, extension) {
+        return Err(path_error(
+            path,
+            if extension == RENDER_EXTENSION {
+                "must end in .wav"
+            } else {
+                "must end in .osp"
+            },
+        ));
+    }
+    match path.parent() {
+        Some(parent) if parent.is_dir() => Ok(()),
+        _ => Err(path_error(path, "its folder does not exist")),
+    }
+}
+
+/// A project file to open: absolute, `.osp`, existing.
+pub fn check_project_file(path: &Path) -> Result<(), ToolError> {
+    if !path.is_absolute() {
+        return Err(path_error(path, "must be an absolute path"));
+    }
+    if !has_extension(path, PROJECT_EXTENSION) {
+        return Err(path_error(path, "must end in .osp"));
+    }
+    if !path.is_file() {
+        return Err(path_error(path, "file does not exist"));
+    }
+    Ok(())
+}
+
+/// Canonical roots of the library folders that exist.
+pub fn library_roots(config: &LibraryConfig) -> Vec<PathBuf> {
+    config
+        .folders
+        .iter()
+        .filter_map(|folder| std::fs::canonicalize(&folder.path).ok())
+        .collect()
+}
+
+/// A path inside one of the library folders. Both sides are canonicalized,
+/// so symlinks such as macOS `/var` to `/private/var` compare equal.
+pub fn check_in_library(path: &Path, config: &LibraryConfig) -> Result<PathBuf, ToolError> {
+    if !path.is_absolute() {
+        return Err(path_error(path, "must be an absolute path"));
+    }
+    let roots = library_roots(config);
+    if roots.is_empty() {
+        return Err(path_error(
+            path,
+            "no library folders are set up; add one in the openstudio browser first",
+        ));
+    }
+    let canonical = std::fs::canonicalize(path).map_err(|_| path_error(path, "does not exist"))?;
+    if roots.iter().any(|root| canonical.starts_with(root)) {
+        Ok(canonical)
+    } else {
+        Err(path_error(
+            path,
+            "is outside the library folders; use a path from search_samples or library_folders",
+        ))
+    }
+}
+
+/// Sample paths a command loads.
+fn command_samples(command: &Command) -> Option<&Path> {
+    match command {
+        Command::AddSamplerChannel { sample, .. } | Command::PlaceAudioClip { sample, .. } => {
+            Some(sample)
+        }
+        Command::SetChannel {
+            setting: ChannelSetting::Sample(sample),
+            ..
+        } => Some(sample),
+        _ => None,
+    }
+}
+
+/// Checks every path in a request. `config` is read only when a sample appears.
+pub fn check_request(
+    payload: &RequestPayload,
+    config: impl FnOnce() -> Result<LibraryConfig, ToolError>,
+) -> Result<(), ToolError> {
+    let samples: Vec<&Path> = match payload {
+        RequestPayload::Command(command) => command_samples(command).into_iter().collect(),
+        RequestPayload::Batch { commands, .. } => {
+            commands.iter().filter_map(command_samples).collect()
+        }
+        RequestPayload::Session(SessionCommand::Open { path }) => {
+            return check_project_file(path);
+        }
+        RequestPayload::Session(SessionCommand::Save { path: Some(path) }) => {
+            return check_output(path, PROJECT_EXTENSION);
+        }
+        RequestPayload::Session(SessionCommand::Render { path, .. }) => {
+            return check_output(path, RENDER_EXTENSION);
+        }
+        _ => Vec::new(),
+    };
+    if samples.is_empty() {
+        return Ok(());
+    }
+    let config = config()?;
+    for sample in samples {
+        check_in_library(sample, &config)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "test")]
+
+    use studio_library::{LibraryFolder, LibraryFolderId};
+
+    use super::*;
+
+    #[test]
+    fn output_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(check_output(&dir.path().join("a.wav"), RENDER_EXTENSION).is_ok());
+        assert!(check_output(&dir.path().join("a.mp3"), RENDER_EXTENSION).is_err());
+        assert!(check_output(Path::new("a.wav"), RENDER_EXTENSION).is_err());
+        assert!(check_output(&dir.path().join("x/a.osp"), PROJECT_EXTENSION).is_err());
+    }
+
+    #[test]
+    fn library_rule_canonicalizes() {
+        let dir = tempfile::tempdir().unwrap();
+        let inside = dir.path().join("kick.wav");
+        std::fs::write(&inside, b"x").unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let outside = other.path().join("snare.wav");
+        std::fs::write(&outside, b"x").unwrap();
+        let config = LibraryConfig {
+            folders: vec![LibraryFolder {
+                id: LibraryFolderId(1),
+                path: dir.path().to_path_buf(),
+                display_name: "Lib".into(),
+            }],
+        };
+        assert!(check_in_library(&inside, &config).is_ok());
+        assert!(check_in_library(&outside, &config).is_err());
+        assert!(check_in_library(&inside, &LibraryConfig::default()).is_err());
+    }
+}
