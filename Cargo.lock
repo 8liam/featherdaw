@@ -7503,6 +7503,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-analysis"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "blake3",
+ "hound",
+ "realfft",
+ "serde",
+ "serde_json",
+ "studio-core",
+ "studio-media",
+ "studio-utils",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "walkdir",
+]
+
+[[package]]
 name = "studio-control"
 version = "0.1.0-alpha.3"
 dependencies = [
