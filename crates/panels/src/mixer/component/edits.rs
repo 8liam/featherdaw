@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use gpui::component::input::InputState;
 use gpui::{App, Context, Entity, Window};
 use studio_core::{
-    ChannelField, Edit, EditLabel, MixerTrackField as Field, MixerTrackIndex, Project,
+    ChannelField, Edit, EditLabel, MixerSend, MixerTrackField as Field, MixerTrackIndex, Project,
 };
 use studio_state::{AppState, ProjectStore};
 
@@ -157,18 +157,33 @@ fn reorder(project: &Project, from: MixerTrackIndex, to: MixerTrackIndex) -> Opt
                 .map(|field| Edit::SetMixerTrack { index, field }),
         );
     }
-    // Routes and channels follow the strip when its numeric index changes.
+    // Routes, sends and channels follow the strip when its numeric index changes.
     for (index, track) in project.mixer.tracks.iter().enumerate() {
         let index = MixerTrackIndex(index as u16);
         let target = mapped(track.route_to);
         let destination = mapped(index);
-        if project
-            .mixer_track(destination)
-            .is_some_and(|strip| strip.route_to != target)
-        {
+        let Some(strip) = project.mixer_track(destination) else {
+            continue;
+        };
+        if strip.route_to != target {
             edits.push(Edit::SetMixerTrack {
                 index: destination,
                 field: Field::RouteTo(target),
+            });
+        }
+        let mut sends = track
+            .sends
+            .iter()
+            .map(|send| MixerSend {
+                to: mapped(send.to),
+                ..*send
+            })
+            .collect::<Vec<_>>();
+        sends.sort_by_key(|send| send.to);
+        if strip.sends != sends {
+            edits.push(Edit::SetMixerSends {
+                index: destination,
+                sends,
             });
         }
     }
@@ -203,6 +218,14 @@ mod tests {
         project.mixer.tracks[2].route_to = third;
         project.mixer.tracks[4].route_to = second;
         project.mixer.tracks[1].volume = 0.2;
+        project.mixer.tracks[1].sends.push(MixerSend {
+            to: MixerTrackIndex(5),
+            level: 0.5,
+        });
+        project.mixer.tracks[4].sends.push(MixerSend {
+            to: first,
+            level: 0.7,
+        });
         let before = project.clone();
         let edit = reorder(&project, first, second).unwrap();
         let undo = studio_core::apply(&mut project, edit).unwrap();
@@ -212,6 +235,10 @@ mod tests {
         assert_eq!(project.mixer.tracks[2].route_to, first);
         assert_eq!(project.mixer.tracks[4].route_to, first);
         assert_eq!(project.mixer.tracks[2].volume, 0.2);
+        let send = |to, level| vec![MixerSend { to, level }];
+        assert_eq!(project.mixer.tracks[2].sends, send(MixerTrackIndex(5), 0.5));
+        assert!(project.mixer.tracks[1].sends.is_empty());
+        assert_eq!(project.mixer.tracks[4].sends, send(second, 0.7));
         studio_core::apply(&mut project, undo).unwrap();
         assert_eq!(project, before);
         assert!(reorder(&project, first, MixerTrackIndex::MASTER).is_none());
