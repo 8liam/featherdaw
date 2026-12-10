@@ -5,7 +5,7 @@ use studio_core::{
 };
 use studio_utils::gain::pan_law;
 
-use super::delay::DelayLines;
+use super::delay::{DelayFeeder, DelayLines};
 use super::meter::{decay_over, fall_stereo};
 use super::smoothing::{Smoothed, ramp_frames};
 use crate::config::{MASTER_TRACK, MAX_DELAY_COMPENSATION_FRAMES, OUTPUT_CHANNELS};
@@ -52,7 +52,8 @@ pub(crate) struct Mixer {
     order: [usize; MAX_MIXER_TRACKS],
     sample_rate: u32,
     ramp: u32,
-    /// Delay compensation lines: the input of each track, then its output.
+    /// Delay compensation lines: the input of each track, then its output,
+    /// then the metronome.
     delays: DelayLines,
     /// The `ProcessorRack::revision` value the delays were computed for, or
     /// `None` after the routing changed.
@@ -69,10 +70,14 @@ const fn output_line(track: usize) -> usize {
 
 /// Delay line holding the metronome, after the output lines.
 const CLICK_LINE: usize = MAX_MIXER_TRACKS * 2;
+/// Everything that can use a delay line.
+const DELAY_USERS: usize = CLICK_LINE + 1;
 
 impl Mixer {
-    pub(crate) fn new(sample_rate: u32, max_block_frames: usize) -> Self {
+    /// A mixer and the UI thread's end of its delay line memory.
+    pub(crate) fn new(sample_rate: u32, max_block_frames: usize) -> (Self, DelayFeeder) {
         let bus_len = max_block_frames * OUTPUT_CHANNELS;
+        let (delays, feeder) = DelayLines::new(DELAY_USERS, max_block_frames);
         let mut mixer = Self {
             strips: [Strip {
                 settings: UNITY,
@@ -90,16 +95,12 @@ impl Mixer {
             order: [MASTER_TRACK; MAX_MIXER_TRACKS],
             sample_rate,
             ramp: ramp_frames(sample_rate),
-            delays: DelayLines::new(
-                CLICK_LINE + 1,
-                MAX_DELAY_COMPENSATION_FRAMES,
-                max_block_frames,
-            ),
+            delays,
             compensated: None,
             latency: 0,
         };
         mixer.load(&[], true);
-        mixer
+        (mixer, feeder)
     }
 
     /// Takes over the strips of a new song. `snap` skips the ramps.
@@ -152,11 +153,25 @@ impl Mixer {
         self.latency
     }
 
-    /// Works out the delays again if the routing or a latency changed.
+    /// Works out the delays again if the routing or a latency changed, or
+    /// new delay memory arrived.
     pub(crate) fn refresh(&mut self, processors: &ProcessorRack) {
+        if self.delays.adopt() {
+            self.compensated = None;
+        }
         if self.compensated != Some(processors.revision) {
             self.compensate(processors);
             self.compensated = Some(processors.revision);
+        }
+    }
+
+    /// Works out the delays and allocates the memory they need right away.
+    /// For offline rendering, where allocating is allowed.
+    pub(crate) fn fit_delays(&mut self, processors: &ProcessorRack) {
+        self.refresh(processors);
+        if self.delays.fit_now() {
+            self.compensated = None;
+            self.refresh(processors);
         }
     }
 
@@ -227,10 +242,9 @@ impl Mixer {
         for track in 0..self.count {
             let start = track * self.bus_len + offset * OUTPUT_CHANNELS;
             let bus = &mut self.buses[start..start + len];
-            // Always written, so a later delay change reads real history.
-            self.delays.write(track, bus);
-            let delay = self.strips[track].input_delay;
-            if delay > 0 {
+            if self.delays.has_line(track) {
+                self.delays.write(track, bus);
+                let delay = self.strips[track].input_delay;
                 let delayed = self.delays.read(track, delay, frames);
                 for (frame, delayed) in bus
                     .as_chunks_mut::<OUTPUT_CHANNELS>()
@@ -290,6 +304,7 @@ impl Mixer {
     /// output is late by the latency of its effects on top of its input; each
     /// bus waits for its latest input, and every earlier input is held back by
     /// the difference. Delays are capped at `MAX_DELAY_COMPENSATION_FRAMES`.
+    /// Lines go to the users with a delay.
     fn compensate(&mut self, processors: &ProcessorRack) {
         let mut arrival = [0_usize; MAX_MIXER_TRACKS];
         let mut output = [0_usize; MAX_MIXER_TRACKS];
@@ -327,6 +342,16 @@ impl Mixer {
                 *delay = send.map_or(0, |send| wait(track, usize::from(send.to)));
             }
         }
+        let mut needs = [0_usize; DELAY_USERS];
+        for (track, strip) in self.strips.iter().enumerate().take(self.count) {
+            needs[track] = strip.input_delay;
+            needs[output_line(track)] = strip
+                .send_delays
+                .iter()
+                .fold(strip.route_delay, |longest, delay| longest.max(*delay));
+        }
+        needs[CLICK_LINE] = self.latency;
+        self.delays.assign(&needs);
     }
 
     pub(crate) fn meters(&self, meters: &mut [StereoPeak; MAX_MIXER_TRACKS]) {
@@ -528,8 +553,18 @@ mod tests {
     }
 
     #[test]
+    fn delay_memory_starts_small() {
+        let mixer = Mixer::new(48_000, crate::config::MAX_BLOCK_FRAMES).0;
+        assert!(
+            mixer.delays.bytes() < 512 * 1024,
+            "{}",
+            mixer.delays.bytes()
+        );
+    }
+
+    #[test]
     fn sources_run_before_destinations() {
-        let mut mixer = Mixer::new(48_000, 8);
+        let mut mixer = Mixer::new(48_000, 8).0;
         // 3 feeds 2, 2 feeds 1, 1 feeds master.
         mixer.load(
             &[
@@ -545,7 +580,7 @@ mod tests {
 
     #[test]
     fn loops_and_missing_destinations_go_to_master() {
-        let mut mixer = Mixer::new(48_000, 8);
+        let mut mixer = Mixer::new(48_000, 8).0;
         mixer.load(
             &[
                 track(0, false),
@@ -566,7 +601,7 @@ mod tests {
 
     #[test]
     fn send_sources_run_before_their_destinations() {
-        let mut mixer = Mixer::new(48_000, 8);
+        let mut mixer = Mixer::new(48_000, 8).0;
         // 1 sends to 3 and 3 sends to 2; every route is master.
         let mut tracks = [track(0, false); 4];
         tracks[1].sends[0] = send(3);
@@ -580,7 +615,7 @@ mod tests {
 
     #[test]
     fn sends_that_loop_or_point_nowhere_are_dropped() {
-        let mut mixer = Mixer::new(48_000, 8);
+        let mut mixer = Mixer::new(48_000, 8).0;
         // 1 routes to 2 and 2 sends back to 1; 3 sends to itself and to 9.
         let mut tracks = [
             track(0, false),
@@ -600,7 +635,7 @@ mod tests {
 
     #[test]
     fn solo_keeps_the_routing_chain() {
-        let mut mixer = Mixer::new(48_000, 8);
+        let mut mixer = Mixer::new(48_000, 8).0;
         // 1 -> 2 (soloed) -> 3 -> master, 4 -> master.
         mixer.load(
             &[

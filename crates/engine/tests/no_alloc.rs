@@ -316,3 +316,52 @@ fn unsafe_processors_run_inside_an_allocation_permit() {
     // The effect replaced the master's input, so its output reached the device.
     assert!(block.iter().any(|sample| *sample != 0.0));
 }
+
+/// An effect that passes audio through and reports a long latency.
+struct Reported(u32);
+
+impl studio_plugin::Processor for Reported {
+    fn prepare(&mut self, _: &ProcessSetup) {}
+    fn reset(&mut self) {}
+    fn process(&mut self, block: &mut studio_plugin::ProcessBlock<'_>) {
+        for (output, input) in block.outputs.iter_mut().zip(block.inputs) {
+            output.copy_from_slice(input);
+        }
+    }
+    fn set_param(&mut self, _: ParamId, _: f64) {}
+    fn latency(&self) -> u32 {
+        self.0
+    }
+}
+
+#[test]
+fn growing_and_shrinking_delay_lines_does_not_allocate_on_the_audio_thread() {
+    let (mut renderer, mut handle) = Renderer::new(DEFAULT_SAMPLE_RATE, MAX_BLOCK_FRAMES);
+    let mut block = vec![0.0_f32; DEFAULT_BUFFER_FRAMES as usize * 2];
+    let mut song = song(4, 0);
+    song.mixer[1].effects[0] = Some(RenderEffect {
+        slot: EFFECT_SLOT,
+        mix: 1.0,
+    });
+    for command in [
+        EngineCommand::InstallProcessor {
+            slot: EFFECT_SLOT,
+            processor: ProcessorBox(Box::new(Reported(10_000))),
+        },
+        EngineCommand::SwapSong(Box::new(song)),
+        EngineCommand::Play,
+    ] {
+        handle.send(command).expect("queue");
+    }
+    for step in 0..32 {
+        if step == 16 {
+            // Shrinks the lines again.
+            handle
+                .send(EngineCommand::RemoveProcessor { slot: EFFECT_SLOT })
+                .expect("queue");
+        }
+        assert_no_alloc(|| renderer.render(&mut block));
+        handle.collect_garbage();
+    }
+    assert!(block.iter().any(|sample| *sample != 0.0));
+}

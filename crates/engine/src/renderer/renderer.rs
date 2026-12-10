@@ -71,6 +71,7 @@ impl Renderer {
         let (command_tx, command_rx) = rtrb::RingBuffer::new(COMMAND_QUEUE_CAPACITY);
         let (garbage_tx, garbage_rx) = rtrb::RingBuffer::new(GARBAGE_QUEUE_CAPACITY);
         let (state_in, state_out) = triple_buffer::triple_buffer(&EngineState::default());
+        let (mixer, delay_feeder) = Mixer::new(sample_rate, max_block);
         let renderer = Renderer {
             sample_rate,
             max_block,
@@ -82,7 +83,7 @@ impl Renderer {
             scheduler: Scheduler::new(),
             recording: None,
             voices: VoicePool::new(sample_rate),
-            mixer: Mixer::new(sample_rate, max_block),
+            mixer,
             processors: ProcessorRack::new(sample_rate, max_block),
             automated: Vec::with_capacity(MAX_AUTOMATION_LANES),
             preview: Preview::new(sample_rate),
@@ -99,6 +100,7 @@ impl Renderer {
             command_tx,
             state_out,
             garbage_rx,
+            delay_feeder,
             Arc::clone(&renderer.processors.non_finite_output),
         );
         (renderer, handle)
@@ -112,6 +114,14 @@ impl Renderer {
     /// Renders an offline block and reports the frame where the arrangement ended.
     pub(crate) fn render_export_block(&mut self, out: &mut [f32]) -> Option<usize> {
         self.render_blocks_at(out, Instant::now())
+    }
+
+    /// Applies queued commands and sizes the delay lines for them on this
+    /// thread. For offline rendering, where allocating is allowed.
+    pub(crate) fn settle_offline(&mut self) {
+        self.trash.flush();
+        self.drain_commands();
+        self.mixer.fit_delays(&self.processors);
     }
 
     /// Frames the output trails the song because of plugin latency, as of

@@ -75,6 +75,7 @@ fn export_wav_inner(
     for command in setup.into_iter().chain(start) {
         handle.send(command).map_err(|_| EngineError::QueueFull)?;
     }
+    renderer.settle_offline();
 
     let tail = u64::from(sample_rate) * u64::from(EXPORT_TAIL_SECONDS);
     let (bits_per_sample, full_scale) = format_of(options.bit_depth);

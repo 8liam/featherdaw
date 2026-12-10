@@ -19,8 +19,13 @@ struct Latent {
 
 impl Latent {
     fn boxed(delay: usize) -> ProcessorBox {
+        Self::with_room(delay, LATENT_MAX)
+    }
+
+    /// A `Latent` that can be set up to `room - 1` frames late.
+    fn with_room(delay: usize, room: usize) -> ProcessorBox {
         ProcessorBox(Box::new(Latent {
-            history: vec![[0.0; 2]; LATENT_MAX],
+            history: vec![[0.0; 2]; room],
             delay,
             at: 0,
         }))
@@ -42,16 +47,17 @@ impl Processor for Latent {
         }
         for index in 0..block.frames {
             self.history[self.at] = [block.inputs[0][index], block.inputs[1][index]];
-            let output = self.history[(self.at + LATENT_MAX - self.delay) % LATENT_MAX];
+            let room = self.history.len();
+            let output = self.history[(self.at + room - self.delay) % room];
             block.outputs[0][index] = output[0];
             block.outputs[1][index] = output[1];
-            self.at = (self.at + 1) % LATENT_MAX;
+            self.at = (self.at + 1) % room;
         }
     }
 
     fn set_param(&mut self, id: ParamId, value: f64) {
         if id == ParamId(0) {
-            self.delay = (value as usize).min(LATENT_MAX - 1);
+            self.delay = (value as usize).min(self.history.len() - 1);
         }
     }
 
@@ -153,6 +159,58 @@ fn the_metronome_waits_for_the_master_latency() {
     assert_eq!(late[DELAY..], plain[..plain.len() - DELAY]);
 }
 
+/// Longer than the delay lines every renderer starts with.
+const LONG: usize = crate::config::DEFAULT_DELAY_FRAMES * 2 + 100;
+
+/// Insert 1 plays straight to master, insert 2 through slot 10.
+fn two_inserts() -> RenderSong {
+    let mut source = song(vec![note(0, 300, 0), note(0, 300, 1)]);
+    source.channels = vec![channel(1), channel(2)];
+    source.mixer[2].effects[0] = effect(10);
+    source
+}
+
+#[test]
+fn a_long_latency_waits_for_bigger_lines_from_the_ui_thread() {
+    use studio_core::EngineControl;
+    let mut rig = Rig::new(two_inserts());
+    install(&mut rig, 10, Latent::with_room(LONG, LONG + 1));
+    rig.left(512);
+    // The audio thread asked for longer lines; this allocates them.
+    rig.handle.collect_garbage();
+    rig.send(EngineCommand::Play);
+    let out = rig.left(LONG + 1_000);
+    let note = LEVEL * std::f32::consts::FRAC_1_SQRT_2;
+    assert!(out[..LONG].iter().all(|sample| *sample == 0.0));
+    assert!((out[LONG] - 2.0 * note).abs() < 1e-5, "{}", out[LONG]);
+}
+
+#[test]
+fn an_export_sizes_long_delay_lines_before_it_starts() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("long.wav");
+    let options = crate::types::ExportOptions {
+        bit_depth: crate::types::BitDepth::TwentyFour,
+    };
+    let processor = Latent::with_room(LONG, LONG + 1);
+    let setup = vec![EngineCommand::InstallProcessor {
+        slot: 10,
+        processor,
+    }];
+    crate::export::export_wav(&two_inserts(), setup, RATE, &options, &path).expect("export");
+    let samples: Vec<i32> = hound::WavReader::open(&path)
+        .expect("open")
+        .samples()
+        .collect::<Result<_, _>>()
+        .expect("samples");
+    // Both inserts are aligned and the latency is trimmed: the first frame
+    // already holds both notes.
+    let note = LEVEL * std::f32::consts::FRAC_1_SQRT_2 * crate::config::FULL_SCALE_24_BIT;
+    let first = samples[0] as f32;
+    assert!((first - 2.0 * note).abs() < 2.0, "{first}");
+    assert_eq!(samples[0], samples[2 * 1_000]);
+}
+
 /// The fixture song with `Latent` slot 10 on the master.
 fn latent_master() -> RenderSong {
     let mut source = song(vec![note(0, 300, 0), note(192, 24, 0)]);
@@ -160,7 +218,6 @@ fn latent_master() -> RenderSong {
     source
 }
 
-#[allow(clippy::expect_used, reason = "test")]
 fn export(setup: Vec<EngineCommand>) -> (u64, Vec<i32>) {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path().join("latent.wav");

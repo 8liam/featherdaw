@@ -23,6 +23,17 @@ pub const MAX_BLOCK_FRAMES: usize = 512;
 /// Longest delay a mixer path can get from plugin delay compensation. About
 /// 340 ms at 48 kHz. Longer plugin latencies are only partly compensated.
 pub const MAX_DELAY_COMPENSATION_FRAMES: usize = 16_384;
+/// Delay lines every renderer starts with, so common latencies need no
+/// allocation.
+pub const DEFAULT_DELAY_LINES: usize = 16;
+/// Longest delay of the lines every renderer starts with. About 43 ms at
+/// 48 kHz. Longer delays get bigger lines from the UI thread.
+pub const DEFAULT_DELAY_FRAMES: usize = 2_048;
+/// Delay line counts are rounded up to a multiple of this, so adding or
+/// removing one latent plugin rarely reallocates.
+pub const DELAY_LINE_STEP: usize = 8;
+/// Delay line pools in flight between the UI and audio threads, each way.
+pub const DELAY_RING_CAPACITY: usize = 4;
 /// Interleaved output channels of `Renderer::render`.
 pub const OUTPUT_CHANNELS: usize = 2;
 
