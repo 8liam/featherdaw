@@ -20,6 +20,9 @@ pub const MAX_HELD_NOTES: usize = 1_024;
 pub const GARBAGE_HOLD_SLOTS: usize = 4;
 /// Largest block rendered in one pass.
 pub const MAX_BLOCK_FRAMES: usize = 512;
+/// Longest delay a mixer path can get from plugin delay compensation. About
+/// 340 ms at 48 kHz. Longer plugin latencies are only partly compensated.
+pub const MAX_DELAY_COMPENSATION_FRAMES: usize = 16_384;
 /// Interleaved output channels of `Renderer::render`.
 pub const OUTPUT_CHANNELS: usize = 2;
 

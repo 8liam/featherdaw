@@ -26,6 +26,9 @@ const INSTRUMENTS: u32 = 4;
 /// Inserts with the built-in delay, in slots from `EFFECT_SLOT`.
 const DELAYS: u16 = 3;
 const EFFECT_SLOT: u32 = 100;
+/// Slot of a limiter on the send bus. Its lookahead latency turns on delay
+/// compensation for every path that does not pass through it.
+const LIMITER_SLOT: u32 = EFFECT_SLOT + DELAYS as u32 + 1;
 
 /// A built-in processor, created and prepared outside the no-allocation scope.
 #[allow(clippy::expect_used, reason = "test setup")]
@@ -130,6 +133,10 @@ fn hosted(seed: u64) -> RenderSong {
     song.mixer[2].sends[0] = Some(RenderSend { to: 5, level: 0.3 });
     song.mixer[2].sends[1] = Some(RenderSend { to: 6, level: 0.3 });
     song.mixer[5].route_to = 6;
+    song.mixer[5].effects[0] = Some(RenderEffect {
+        slot: LIMITER_SLOT,
+        mix: 1.0,
+    });
     song.automation = automation();
     song
 }
@@ -144,7 +151,11 @@ fn installs() -> Vec<EngineCommand> {
         slot: EFFECT_SLOT + u32::from(track),
         processor: builtin(builtin::DELAY_ID),
     });
-    synths.chain(delays).collect()
+    let limiter = EngineCommand::InstallProcessor {
+        slot: LIMITER_SLOT,
+        processor: builtin(builtin::LIMITER_ID),
+    };
+    synths.chain(delays).chain([limiter]).collect()
 }
 
 /// A command of every kind, chosen by callback number.

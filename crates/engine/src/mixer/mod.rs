@@ -1,5 +1,6 @@
 //! Mixer processing.
 
+mod delay;
 pub(crate) mod meter;
 #[allow(clippy::module_inception)]
 pub(crate) mod mixer;

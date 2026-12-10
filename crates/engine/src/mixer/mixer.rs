@@ -5,9 +5,10 @@ use studio_core::{
 };
 use studio_utils::gain::pan_law;
 
+use super::delay::DelayLines;
 use super::meter::{decay_over, fall_stereo};
 use super::smoothing::{Smoothed, ramp_frames};
-use crate::config::{MASTER_TRACK, OUTPUT_CHANNELS};
+use crate::config::{MASTER_TRACK, MAX_DELAY_COMPENSATION_FRAMES, OUTPUT_CHANNELS};
 use crate::processors::rack::ProcessorRack;
 
 #[derive(Clone, Copy)]
@@ -18,6 +19,13 @@ struct Strip {
     /// Gain of each entry of `settings.sends`.
     sends: [Smoothed; MAX_MIXER_SENDS],
     meter: StereoPeak,
+    /// Frames the bus input waits, so it lines up with routed signals that
+    /// went through latent effects.
+    input_delay: usize,
+    /// Frames the output waits on its way to `route_to`.
+    route_delay: usize,
+    /// Frames the output waits on its way to each send destination.
+    send_delays: [usize; MAX_MIXER_SENDS],
 }
 
 const UNITY: RenderMixerTrack = RenderMixerTrack {
@@ -44,6 +52,16 @@ pub(crate) struct Mixer {
     order: [usize; MAX_MIXER_TRACKS],
     sample_rate: u32,
     ramp: u32,
+    /// Delay compensation lines: the input of each track, then its output.
+    delays: DelayLines,
+    /// The `ProcessorRack::revision` value the delays were computed for, or
+    /// `None` after the routing changed.
+    compensated: Option<u64>,
+}
+
+/// Delay line holding a track's output, after the input lines.
+const fn output_line(track: usize) -> usize {
+    MAX_MIXER_TRACKS + track
 }
 
 impl Mixer {
@@ -56,6 +74,9 @@ impl Mixer {
                 right: Smoothed::default(),
                 sends: [Smoothed::default(); MAX_MIXER_SENDS],
                 meter: StereoPeak::default(),
+                input_delay: 0,
+                route_delay: 0,
+                send_delays: [0; MAX_MIXER_SENDS],
             }; MAX_MIXER_TRACKS],
             buses: vec![0.0; bus_len * MAX_MIXER_TRACKS],
             bus_len,
@@ -63,6 +84,12 @@ impl Mixer {
             order: [MASTER_TRACK; MAX_MIXER_TRACKS],
             sample_rate,
             ramp: ramp_frames(sample_rate),
+            delays: DelayLines::new(
+                MAX_MIXER_TRACKS * 2,
+                MAX_DELAY_COMPENSATION_FRAMES,
+                max_block_frames,
+            ),
+            compensated: None,
         };
         mixer.load(&[], true);
         mixer
@@ -75,6 +102,7 @@ impl Mixer {
             strip.settings = tracks.get(index).copied().unwrap_or(UNITY);
         }
         self.route();
+        self.compensated = None;
         self.update_targets(snap);
     }
 
@@ -122,6 +150,11 @@ impl Mixer {
         let frames = out.len() / OUTPUT_CHANNELS;
         let decay = decay_over(frames, self.sample_rate);
         let len = frames * OUTPUT_CHANNELS;
+        if self.compensated != Some(processors.revision) {
+            self.compensate(processors);
+            self.compensated = Some(processors.revision);
+        }
+        self.delay_inputs(offset, frames);
         for position in 0..self.count {
             let track = self.order[position];
             let target = usize::from(self.strips[track].settings.route_to);
@@ -140,36 +173,116 @@ impl Mixer {
                 peak.right = peak.right.max(frame[1].abs());
             }
             strip.meter = fall_stereo(strip.meter, peak, decay);
+            let delay = strip.route_delay;
+            self.delays
+                .write(output_line(track), &self.buses[start..start + len]);
             if track == MASTER_TRACK {
                 out.copy_from_slice(&self.buses[start..start + len]);
                 continue;
             }
             let destination = target * self.bus_len + offset * OUTPUT_CHANNELS;
-            for index in 0..len {
-                self.buses[destination + index] += self.buses[start + index];
+            let routed = self.delays.read(output_line(track), delay, frames);
+            let bus = self.buses[destination..destination + len]
+                .as_chunks_mut::<OUTPUT_CHANNELS>()
+                .0;
+            for (frame, delayed) in bus.iter_mut().zip(routed) {
+                for (sample, delayed) in frame.iter_mut().zip(delayed) {
+                    *sample += delayed;
+                }
             }
-            self.add_sends(track, start, offset, len);
+            self.add_sends(track, offset, frames);
         }
+        self.delays.advance(frames);
         for strip in &mut self.strips[self.count..] {
             strip.meter = fall_stereo(strip.meter, StereoPeak::default(), decay);
         }
     }
 
-    /// Adds a track's post-fader bus into each send destination.
-    fn add_sends(&mut self, track: usize, start: usize, offset: usize, len: usize) {
-        let sends = self.strips[track].settings.sends;
-        for (index, send) in sends.iter().enumerate() {
+    /// Holds back what instruments and voices wrote into each bus by the
+    /// track's input delay.
+    fn delay_inputs(&mut self, offset: usize, frames: usize) {
+        let len = frames * OUTPUT_CHANNELS;
+        for track in 0..self.count {
+            let start = track * self.bus_len + offset * OUTPUT_CHANNELS;
+            let bus = &mut self.buses[start..start + len];
+            // Always written, so a later delay change reads real history.
+            self.delays.write(track, bus);
+            let delay = self.strips[track].input_delay;
+            if delay > 0 {
+                let delayed = self.delays.read(track, delay, frames);
+                for (frame, delayed) in bus
+                    .as_chunks_mut::<OUTPUT_CHANNELS>()
+                    .0
+                    .iter_mut()
+                    .zip(delayed)
+                {
+                    *frame = *delayed;
+                }
+            }
+        }
+    }
+
+    /// Adds a track's post-fader output into each send destination.
+    fn add_sends(&mut self, track: usize, offset: usize, frames: usize) {
+        let len = frames * OUTPUT_CHANNELS;
+        let strip = &mut self.strips[track];
+        for (index, send) in strip.settings.sends.iter().enumerate() {
             let Some(send) = send else {
                 break;
             };
             let destination = usize::from(send.to) * self.bus_len + offset * OUTPUT_CHANNELS;
-            let gain = &mut self.strips[track].sends[index];
-            for frame in (0..len).step_by(OUTPUT_CHANNELS) {
+            let gain = &mut strip.sends[index];
+            let sent = self
+                .delays
+                .read(output_line(track), strip.send_delays[index], frames);
+            let bus = self.buses[destination..destination + len]
+                .as_chunks_mut::<OUTPUT_CHANNELS>()
+                .0;
+            for (frame, delayed) in bus.iter_mut().zip(sent) {
                 let level = gain.tick();
-                for channel in 0..OUTPUT_CHANNELS {
-                    self.buses[destination + frame + channel] +=
-                        self.buses[start + frame + channel] * level;
+                for (sample, delayed) in frame.iter_mut().zip(delayed) {
+                    *sample += delayed * level;
                 }
+            }
+        }
+    }
+
+    /// Works out the delays that line every path up at master. A track's
+    /// output is late by the latency of its effects on top of its input; each
+    /// bus waits for its latest input, and every earlier input is held back by
+    /// the difference. Delays are capped at `MAX_DELAY_COMPENSATION_FRAMES`.
+    fn compensate(&mut self, processors: &ProcessorRack) {
+        let mut arrival = [0_usize; MAX_MIXER_TRACKS];
+        let mut output = [0_usize; MAX_MIXER_TRACKS];
+        for position in 0..self.count {
+            let track = self.order[position];
+            let latency: usize = self.strips[track]
+                .settings
+                .effects
+                .iter()
+                .flatten()
+                .filter(|effect| effect.mix > 0.0)
+                .map(|effect| processors.latency(effect.slot) as usize)
+                .sum();
+            output[track] = (arrival[track] + latency).min(MAX_DELAY_COMPENSATION_FRAMES);
+            for destination in self.destinations(track) {
+                arrival[destination] = arrival[destination].max(output[track]);
+            }
+        }
+        let wait = |track: usize, to: usize| {
+            arrival
+                .get(to)
+                .map_or(0, |arrival| arrival.saturating_sub(output[track]))
+        };
+        for (track, strip) in self.strips.iter_mut().enumerate() {
+            strip.input_delay = arrival[track];
+            strip.route_delay = if track == MASTER_TRACK {
+                0
+            } else {
+                wait(track, usize::from(strip.settings.route_to))
+            };
+            for (delay, send) in strip.send_delays.iter_mut().zip(strip.settings.sends) {
+                *delay = send.map_or(0, |send| wait(track, usize::from(send.to)));
             }
         }
     }

@@ -6,13 +6,13 @@ use studio_core::{RenderChannel, StereoPeak};
 use studio_plugin::config::CHANNELS;
 use studio_plugin::{EventKind, ProcessBlock};
 
-use super::rack::ProcessorRack;
+use super::rack::{Installed, ProcessorRack};
 use crate::config::OUTPUT_CHANNELS;
 use crate::voice::sampler::voice_gains;
 
 /// Calls into a processor. One that is not realtime safe runs inside an
 /// allocation permit, so the `alloc-check` build does not abort on it.
-fn guarded<T>(realtime_safe: bool, call: impl FnOnce() -> T) -> T {
+pub(super) fn guarded<T>(realtime_safe: bool, call: impl FnOnce() -> T) -> T {
     #[cfg(feature = "alloc-check")]
     if !realtime_safe {
         return assert_no_alloc::permit_alloc(call);
@@ -20,6 +20,16 @@ fn guarded<T>(realtime_safe: bool, call: impl FnOnce() -> T) -> T {
     #[cfg(not(feature = "alloc-check"))]
     let _ = realtime_safe;
     call()
+}
+
+/// Reads a processor's latency again after a parameter change, such as a
+/// lookahead. Returns whether it changed.
+fn refresh_latency(installed: &mut Installed) -> bool {
+    let processor = &installed.processor.0;
+    let latency = guarded(installed.realtime_safe, || processor.latency());
+    let changed = latency != installed.latency;
+    installed.latency = latency;
+    changed
 }
 
 impl ProcessorRack {
@@ -74,6 +84,14 @@ impl ProcessorRack {
         };
         let processor = &mut installed.processor.0;
         guarded(installed.realtime_safe, || processor.process(&mut block));
+        let changed = self
+            .events
+            .as_slice()
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::Param { .. }));
+        if changed && refresh_latency(installed) {
+            self.revision = self.revision.wrapping_add(1);
+        }
         let mut invalid = false;
         for output in block.outputs {
             for sample in output {
@@ -145,6 +163,9 @@ impl ProcessorRack {
             if let Some(installed) = self.slots.get_mut(*slot as usize).and_then(Option::as_mut) {
                 let processor = &mut installed.processor.0;
                 guarded(installed.realtime_safe, || processor.set_param(id, value));
+                if refresh_latency(installed) {
+                    self.revision = self.revision.wrapping_add(1);
+                }
             }
         }
         self.pending.clear();

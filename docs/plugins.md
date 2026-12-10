@@ -150,7 +150,7 @@ While an editor is open, an idle timer runs every 16 ms (every 250 ms otherwise)
 
 ## Limits today
 
-- Latency is reported but not compensated.
+- Latency compensation covers mixer effects only. Instrument latency is not compensated, and an effect with a mix below 100% has its dry signal ahead of the wet one.
 - Stereo only, with no sidechain inputs. Plugin buses beyond the first get silence and are ignored.
 - Plugin windows open on macOS for every format, and on Windows and Linux only for CLAP plugins with a floating window. They float next to the main window instead of sitting inside it.
 - No MIDI CC or per-note expression is sent to plugins, VST3 plugins get no pitch bend, and plugin output events other than parameter changes are dropped.
