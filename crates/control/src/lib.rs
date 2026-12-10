@@ -1,0 +1,30 @@
+//! Typed commands and queries that edit openstudio projects, shared by the
+//! MCP server (headless) and the running app (live, over a local socket).
+
+mod apply;
+mod catalog;
+mod command;
+pub mod config;
+mod error;
+mod library;
+mod model;
+mod protocol;
+mod query;
+mod render;
+mod schema;
+mod session;
+mod view;
+
+pub use apply::{Applied, Planned, UndoStep, apply, apply_batch, apply_recorded, plan};
+pub use catalog::{CatalogQuery, check_processors, query_catalog};
+pub use command::*;
+pub use error::{ControlError, Invalid};
+pub use library::{Library, LibraryQuery, query_library};
+pub use model::*;
+pub use protocol::config as protocol_config;
+pub use protocol::*;
+pub use query::{Query, query};
+pub use render::{RenderSettings, render_wav};
+pub use schema::{command_schema, request_schema, response_schema};
+pub use session::{LiveCommand, Session, SessionCommand};
+pub use view::*;

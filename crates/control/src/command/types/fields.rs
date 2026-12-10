@@ -1,0 +1,204 @@
+//! Settings and specs carried by commands.
+
+use std::path::PathBuf;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use studio_core::{ClipId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, Rgb, Tick};
+
+use crate::model::CurveSpec;
+
+/// One channel setting and its value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "setting", content = "value", rename_all = "snake_case")]
+pub enum ChannelSetting {
+    /// Display name.
+    Name(String),
+    /// Color as #rrggbb.
+    Color(#[schemars(with = "String")] Rgb),
+    /// Linear gain, 0 to 1.25.
+    Volume(f32),
+    /// -1 (left) to 1 (right).
+    Pan(f32),
+    /// Silenced or not.
+    Muted(bool),
+    /// Mixer track the channel feeds.
+    MixerTrack(#[schemars(with = "u16")] MixerTrackIndex),
+    /// New audio file for a sampler channel, as an absolute path.
+    Sample(PathBuf),
+    /// MIDI key that plays a sampler's sample unpitched.
+    RootKey(u8),
+}
+
+/// One pattern setting and its value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "setting", content = "value", rename_all = "snake_case")]
+pub enum PatternSetting {
+    /// Display name.
+    Name(String),
+    /// Color as #rrggbb.
+    Color(#[schemars(with = "String")] Rgb),
+    /// Fixed length in steps, or null to follow the notes.
+    LengthSteps(Option<u32>),
+}
+
+/// One playlist track setting and its value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "setting", content = "value", rename_all = "snake_case")]
+pub enum PlaylistTrackSetting {
+    /// Display name.
+    Name(String),
+    /// Color as #rrggbb.
+    Color(#[schemars(with = "String")] Rgb),
+    /// Silenced or not.
+    Muted(bool),
+}
+
+/// One mixer track setting and its value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "setting", content = "value", rename_all = "snake_case")]
+pub enum MixerSetting {
+    /// Display name.
+    Name(String),
+    /// Color as #rrggbb.
+    Color(#[schemars(with = "String")] Rgb),
+    /// Linear gain, 0 to 2.
+    Volume(f32),
+    /// -1 (left) to 1 (right).
+    Pan(f32),
+    /// Silenced or not.
+    Muted(bool),
+    /// Soloed or not.
+    Solo(bool),
+    /// Track this one outputs to.
+    RouteTo(#[schemars(with = "u16")] MixerTrackIndex),
+}
+
+/// One effect slot setting and its value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "setting", content = "value", rename_all = "snake_case")]
+pub enum EffectSetting {
+    /// Whether the effect runs.
+    Enabled(bool),
+    /// Wet share, 0 (dry) to 1 (wet).
+    Mix(f32),
+}
+
+/// A note to write.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NoteSpec {
+    /// Start in ticks from the pattern start.
+    #[schemars(with = "u64")]
+    pub start: Tick,
+    /// Length in ticks, at least 1.
+    #[schemars(with = "u64")]
+    pub length: Tick,
+    /// MIDI key, 0 to 127; 60 is middle C.
+    pub key: u8,
+    /// 0 to 1; defaults to 0.8.
+    #[serde(default)]
+    pub velocity: Option<f32>,
+    /// -1 to 1; defaults to 0.
+    #[serde(default)]
+    pub pan: Option<f32>,
+}
+
+/// How written notes combine with a lane's existing notes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WriteMode {
+    /// Keep existing notes.
+    #[default]
+    Add,
+    /// Delete the lane's notes first.
+    ReplaceLane,
+}
+
+/// Which notes of a lane a command affects.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "select", rename_all = "snake_case")]
+pub enum NoteSelection {
+    /// Every note in the lane.
+    #[default]
+    All,
+    /// Notes that start in `start..end`.
+    Range {
+        /// First tick, included.
+        #[schemars(with = "u64")]
+        start: Tick,
+        /// Last tick, excluded.
+        #[schemars(with = "u64")]
+        end: Tick,
+    },
+    /// Notes by id.
+    Ids {
+        /// Note ids.
+        #[schemars(with = "Vec<u64>")]
+        ids: Vec<NoteId>,
+    },
+}
+
+/// A pattern clip to place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PatternClipSpec {
+    /// Playlist track id.
+    #[schemars(with = "u32")]
+    pub track: PlaylistTrackId,
+    /// Pattern id.
+    #[schemars(with = "u32")]
+    pub pattern: PatternId,
+    /// Start in ticks.
+    #[schemars(with = "u64")]
+    pub start: Tick,
+    /// Length in ticks; defaults to the pattern length.
+    #[serde(default)]
+    #[schemars(with = "Option<u64>")]
+    pub length: Option<Tick>,
+}
+
+/// New position of a clip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ClipMove {
+    /// Clip id.
+    #[schemars(with = "u64")]
+    pub clip: ClipId,
+    /// New start in ticks.
+    #[schemars(with = "u64")]
+    pub start: Tick,
+    /// New playlist track; omitted keeps the current one.
+    #[serde(default)]
+    #[schemars(with = "Option<u32>")]
+    pub track: Option<PlaylistTrackId>,
+}
+
+/// An automation envelope point.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PointSpec {
+    /// Ticks from the envelope start.
+    #[schemars(with = "u64")]
+    pub time: Tick,
+    /// Knob position, 0 to 1.
+    pub value: f32,
+    /// Shape of the segment that starts here; defaults to single.
+    #[serde(default)]
+    pub curve: Option<CurveSpec>,
+    /// Bend of that segment, -1 to 1; defaults to 0.
+    #[serde(default)]
+    pub tension: Option<f32>,
+}
+
+/// Where to place a new clip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ClipPlacement {
+    /// Playlist track id.
+    #[schemars(with = "u32")]
+    pub track: PlaylistTrackId,
+    /// Start in ticks.
+    #[schemars(with = "u64")]
+    pub start: Tick,
+}

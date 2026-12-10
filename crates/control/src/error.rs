@@ -1,0 +1,154 @@
+//! Control layer errors.
+
+use std::path::PathBuf;
+
+use studio_core::EditError;
+use studio_engine::EngineError;
+use studio_library::LibraryError;
+use studio_media::MediaError;
+use studio_project::ProjectError;
+use studio_utils::paths::PathsError;
+
+/// Why a command, query or request failed. A failed command leaves the
+/// project unchanged.
+#[derive(Debug, thiserror::Error)]
+pub enum ControlError {
+    /// The project model rejected the edit.
+    #[error(transparent)]
+    Edit(#[from] EditError),
+    /// A value in the command is out of range or malformed.
+    #[error(transparent)]
+    Invalid(#[from] Invalid),
+    /// Project file IO failed.
+    #[error(transparent)]
+    Project(#[from] ProjectError),
+    /// Library config or scanning failed.
+    #[error(transparent)]
+    Library(#[from] LibraryError),
+    /// An audio file could not be read.
+    #[error(transparent)]
+    Media(#[from] MediaError),
+    /// Offline rendering failed.
+    #[error(transparent)]
+    Engine(#[from] EngineError),
+    /// The config directory is unavailable.
+    #[error(transparent)]
+    Paths(#[from] PathsError),
+    /// A file or folder could not be read.
+    #[error("{path}: {source}")]
+    Io {
+        /// File involved.
+        path: PathBuf,
+        /// Underlying failure.
+        source: std::io::Error,
+    },
+    /// A request line was not valid JSON for the protocol.
+    #[error("malformed request: {0}")]
+    Json(#[from] serde_json::Error),
+    /// The processor id is not in the registry.
+    #[error("unknown processor {0:?}")]
+    UnknownProcessor(String),
+    /// The processor has no parameter with this id.
+    #[error("processor {processor:?} has no parameter {param}")]
+    UnknownParam {
+        /// Processor id.
+        processor: String,
+        /// Parameter id.
+        param: u32,
+    },
+    /// The request needs the running app.
+    #[error("this request needs the running app")]
+    LiveOnly,
+    /// Save was asked for a project that has no file yet.
+    #[error("the project has no file; pass a path")]
+    NoPath,
+    /// The path is not inside a library folder.
+    #[error("{0} is not inside a library folder")]
+    OutsideLibrary(PathBuf),
+    /// Client and server speak different protocol versions.
+    #[error("protocol version {client} is not supported; the server speaks {server}")]
+    ProtocolVersion {
+        /// Version the client sent.
+        client: u32,
+        /// Version this build speaks.
+        server: u32,
+    },
+    /// A request or response line is longer than the protocol allows.
+    #[error("line of {0} bytes is over the protocol limit")]
+    LineTooLong(usize),
+    /// The socket path does not fit in a Unix socket address.
+    #[error("socket path {0} is too long for a Unix socket")]
+    SocketPathTooLong(PathBuf),
+}
+
+/// A command value that is out of range or malformed.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum Invalid {
+    /// Tempo outside the supported range.
+    #[error("tempo {0} is outside {min}..={max} bpm", min = studio_core::TEMPO_MIN, max = studio_core::TEMPO_MAX)]
+    Tempo(f64),
+    /// Time signature fails the model rules.
+    #[error("time signature {0}/{1} is not supported")]
+    TimeSignature(u8, u8),
+    /// Gain outside its range or not finite.
+    #[error("volume {0} is outside 0..={1}")]
+    Volume(f32, f32),
+    /// Pan outside -1..=1 or not finite.
+    #[error("pan {0} is outside -1..=1")]
+    Pan(f32),
+    /// Velocity outside 0..=1 or not finite.
+    #[error("velocity {0} is outside 0..=1")]
+    Velocity(f32),
+    /// MIDI key above 127.
+    #[error("key {0} is above {max}", max = crate::config::MIDI_KEY_MAX)]
+    Key(u8),
+    /// A note or clip with zero length.
+    #[error("length must be at least one tick")]
+    ZeroLength,
+    /// A range whose end is not after its start.
+    #[error("range end must be after its start")]
+    EmptyRange,
+    /// Effect mix outside 0..=1 or not finite.
+    #[error("mix {0} is outside 0..=1")]
+    Mix(f32),
+    /// Send level outside its range or not finite.
+    #[error("send level {0} is outside 0..={1}")]
+    SendLevel(f32, f32),
+    /// Automation value outside 0..=1 or not finite.
+    #[error("automation value {0} is outside 0..=1")]
+    PointValue(f32),
+    /// Automation tension outside -1..=1 or not finite.
+    #[error("automation tension {0} is outside -1..=1")]
+    Tension(f32),
+    /// Too few automation points, or all at time zero.
+    #[error("automation needs at least {min} points and a last point after zero", min = crate::config::MIN_AUTOMATION_POINTS)]
+    TooFewPoints,
+    /// Processor parameter value outside its range or not finite.
+    #[error("parameter value {value} is outside {min}..={max}")]
+    ParamValue {
+        /// Value sent.
+        value: f64,
+        /// Lowest allowed.
+        min: f64,
+        /// Highest allowed.
+        max: f64,
+    },
+    /// A list longer than one command may carry.
+    #[error("{0} items is over the limit of {1}")]
+    TooMany(usize, usize),
+    /// Pattern length of zero steps.
+    #[error("pattern length must be at least one step")]
+    ZeroSteps,
+    /// The channel is not a sampler.
+    #[error("channel is not a sampler")]
+    NotASampler,
+    /// Sample path that is not an absolute path to an audio file.
+    #[error("{0} is not an absolute path to an existing audio file")]
+    SamplePath(std::path::PathBuf),
+    /// A number that is NaN or infinite.
+    #[error("value must be a finite number")]
+    NonFinite,
+    /// Render sample rate of zero.
+    #[error("sample rate must be above zero")]
+    SampleRate,
+}

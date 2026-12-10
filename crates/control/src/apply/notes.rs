@@ -1,0 +1,165 @@
+//! Step sequencer and piano roll commands.
+
+use studio_core::time::{step_to_tick, ticks_per_step};
+use studio_core::{
+    ChannelId, ChannelKind, DEFAULT_ROOT_KEY, Edit, Note, NoteId, PatternId, Project,
+};
+
+use super::types::Built;
+use super::validate;
+use crate::command::{NoteSelection, NoteSpec, WriteMode};
+use crate::config::{DEFAULT_VELOCITY, MAX_NOTES_PER_COMMAND, MAX_STEPS};
+use crate::error::{ControlError, Invalid};
+use crate::view::Response;
+
+/// The lane's notes, after checking that the pattern and channel exist.
+fn lane_notes(
+    project: &Project,
+    pattern: PatternId,
+    channel: ChannelId,
+) -> Result<Vec<Note>, ControlError> {
+    validate::channel(project, channel)?;
+    let pattern = validate::pattern(project, pattern)?;
+    Ok(pattern
+        .lane(channel)
+        .map(|lane| lane.notes.clone())
+        .unwrap_or_default())
+}
+
+fn root_key(project: &Project, channel: ChannelId) -> u8 {
+    match project.channel(channel).map(|channel| &channel.kind) {
+        Some(ChannelKind::Sampler { root_key, .. }) => *root_key,
+        _ => DEFAULT_ROOT_KEY,
+    }
+}
+
+fn add_and_remove(
+    pattern: PatternId,
+    channel: ChannelId,
+    removed: Vec<NoteId>,
+    added: Vec<Note>,
+) -> Vec<Edit> {
+    let mut edits = Vec::new();
+    if !removed.is_empty() {
+        edits.push(Edit::RemoveNotes {
+            pattern,
+            channel,
+            ids: removed,
+        });
+    }
+    if !added.is_empty() {
+        edits.push(Edit::AddNotes {
+            pattern,
+            channel,
+            notes: added,
+        });
+    }
+    edits
+}
+
+pub(super) fn set_steps(
+    project: &mut Project,
+    pattern: PatternId,
+    channel: ChannelId,
+    steps: &[bool],
+    velocity: Option<f32>,
+) -> Result<Built, ControlError> {
+    validate::count(steps.len(), MAX_STEPS)?;
+    let velocity = validate::velocity(velocity.unwrap_or(DEFAULT_VELOCITY))?;
+    let existing = lane_notes(project, pattern, channel)?;
+    let key = root_key(project, channel);
+    let mut removed = Vec::new();
+    let mut added = Vec::new();
+    for (index, on) in steps.iter().enumerate() {
+        let start = step_to_tick(index as u64);
+        let mut at_step = existing
+            .iter()
+            .filter(|note| note.start == start && note.key == key);
+        if *on {
+            if at_step.next().is_none() {
+                added.push(Note {
+                    id: project.allocate_note_id(),
+                    start,
+                    length: ticks_per_step(),
+                    key,
+                    velocity,
+                    pan: 0.0,
+                    muted: false,
+                });
+            }
+        } else {
+            removed.extend(at_step.map(|note| note.id));
+        }
+    }
+    let response = Response::StepsSet {
+        added: added.iter().map(|note| note.id).collect(),
+        removed: removed.len(),
+    };
+    let edits = add_and_remove(pattern, channel, removed, added);
+    Ok(Built::new(edits, response))
+}
+
+fn note_from(project: &mut Project, spec: &NoteSpec) -> Result<Note, Invalid> {
+    Ok(Note {
+        id: project.allocate_note_id(),
+        start: spec.start,
+        length: validate::length(spec.length)?,
+        key: validate::key(spec.key)?,
+        velocity: validate::velocity(spec.velocity.unwrap_or(DEFAULT_VELOCITY))?,
+        pan: validate::pan(spec.pan.unwrap_or(0.0))?,
+        muted: false,
+    })
+}
+
+pub(super) fn write(
+    project: &mut Project,
+    pattern: PatternId,
+    channel: ChannelId,
+    specs: &[NoteSpec],
+    mode: WriteMode,
+) -> Result<Built, ControlError> {
+    validate::count(specs.len(), MAX_NOTES_PER_COMMAND)?;
+    let existing = lane_notes(project, pattern, channel)?;
+    let notes = specs
+        .iter()
+        .map(|spec| note_from(project, spec))
+        .collect::<Result<Vec<_>, _>>()?;
+    let removed: Vec<NoteId> = match mode {
+        WriteMode::Add => Vec::new(),
+        WriteMode::ReplaceLane => existing.iter().map(|note| note.id).collect(),
+    };
+    let response = Response::NotesWritten {
+        notes: notes.iter().map(|note| note.id).collect(),
+        removed: removed.len(),
+    };
+    let edits = add_and_remove(pattern, channel, removed, notes);
+    Ok(Built::new(edits, response))
+}
+
+pub(super) fn clear(
+    project: &Project,
+    pattern: PatternId,
+    channel: ChannelId,
+    selection: NoteSelection,
+) -> Result<Built, ControlError> {
+    let existing = lane_notes(project, pattern, channel)?;
+    let removed: Vec<NoteId> = match selection {
+        NoteSelection::All => existing.iter().map(|note| note.id).collect(),
+        NoteSelection::Range { start, end } => {
+            if end <= start {
+                return Err(Invalid::EmptyRange.into());
+            }
+            existing
+                .iter()
+                .filter(|note| (start..end).contains(&note.start))
+                .map(|note| note.id)
+                .collect()
+        }
+        NoteSelection::Ids { ids } => ids,
+    };
+    let response = Response::NotesCleared {
+        removed: removed.len(),
+    };
+    let edits = add_and_remove(pattern, channel, removed, Vec::new());
+    Ok(Built::new(edits, response))
+}
