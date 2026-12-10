@@ -44,6 +44,16 @@ impl DelayLines {
         }
     }
 
+    /// Stores a mono block on both channels of a line.
+    pub(super) fn write_mono(&mut self, line: usize, block: &[f32]) {
+        let len = self.frames * OUTPUT_CHANNELS;
+        let frames = self.data[line * len..(line + 1) * len].as_chunks_mut().0;
+        let (before, after) = frames.split_at_mut(self.position);
+        for (slot, sample) in after.iter_mut().chain(before.iter_mut()).zip(block) {
+            *slot = [*sample; OUTPUT_CHANNELS];
+        }
+    }
+
     /// `frames` frames of a line, `delay` frames behind the current block.
     /// Delays longer than the line allows are shortened.
     pub(super) fn read(

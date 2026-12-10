@@ -57,12 +57,18 @@ pub(crate) struct Mixer {
     /// The `ProcessorRack::revision` value the delays were computed for, or
     /// `None` after the routing changed.
     compensated: Option<u64>,
+    /// Frames the master output trails the song: what every path waits plus
+    /// the master's own effects.
+    latency: usize,
 }
 
 /// Delay line holding a track's output, after the input lines.
 const fn output_line(track: usize) -> usize {
     MAX_MIXER_TRACKS + track
 }
+
+/// Delay line holding the metronome, after the output lines.
+const CLICK_LINE: usize = MAX_MIXER_TRACKS * 2;
 
 impl Mixer {
     pub(crate) fn new(sample_rate: u32, max_block_frames: usize) -> Self {
@@ -85,11 +91,12 @@ impl Mixer {
             sample_rate,
             ramp: ramp_frames(sample_rate),
             delays: DelayLines::new(
-                MAX_MIXER_TRACKS * 2,
+                CLICK_LINE + 1,
                 MAX_DELAY_COMPENSATION_FRAMES,
                 max_block_frames,
             ),
             compensated: None,
+            latency: 0,
         };
         mixer.load(&[], true);
         mixer
@@ -141,9 +148,13 @@ impl Mixer {
     }
 
     /// Runs every strip, effects first, and writes the master into `out`.
+    /// `clicks` is the mono metronome for the same frames. It is added after
+    /// the master strip, held back by the master's latency so it stays on
+    /// the beat.
     pub(crate) fn process(
         &mut self,
         out: &mut [f32],
+        clicks: &[f32],
         offset: usize,
         processors: &mut ProcessorRack,
     ) {
@@ -178,6 +189,7 @@ impl Mixer {
                 .write(output_line(track), &self.buses[start..start + len]);
             if track == MASTER_TRACK {
                 out.copy_from_slice(&self.buses[start..start + len]);
+                self.add_clicks(out, clicks);
                 continue;
             }
             let destination = target * self.bus_len + offset * OUTPUT_CHANNELS;
@@ -218,6 +230,23 @@ impl Mixer {
                 {
                     *frame = *delayed;
                 }
+            }
+        }
+    }
+
+    /// Adds the metronome into the master output, `latency` frames late.
+    fn add_clicks(&mut self, out: &mut [f32], clicks: &[f32]) {
+        let frames = out.len() / OUTPUT_CHANNELS;
+        self.delays.write_mono(CLICK_LINE, clicks);
+        let delayed = self.delays.read(CLICK_LINE, self.latency, frames);
+        for (frame, click) in out
+            .as_chunks_mut::<OUTPUT_CHANNELS>()
+            .0
+            .iter_mut()
+            .zip(delayed)
+        {
+            for (sample, click) in frame.iter_mut().zip(click) {
+                *sample += click;
             }
         }
     }
@@ -264,6 +293,9 @@ impl Mixer {
                 .filter(|effect| effect.mix > 0.0)
                 .map(|effect| processors.latency(effect.slot) as usize)
                 .sum();
+            if track == MASTER_TRACK {
+                self.latency = arrival[track] + latency;
+            }
             output[track] = (arrival[track] + latency).min(MAX_DELAY_COMPENSATION_FRAMES);
             for destination in self.destinations(track) {
                 arrival[destination] = arrival[destination].max(output[track]);

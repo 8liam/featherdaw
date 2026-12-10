@@ -50,7 +50,7 @@ pub struct Renderer {
     automated: Vec<AppliedAutomation>,
     preview: Preview,
     metronome: Metronome,
-    /// Mono click bus, added after the master strip.
+    /// Mono click bus, added after the master strip and its latency.
     clicks: Vec<f32>,
     /// Live pitch bend of each sampler channel, in semitones.
     bends: [f32; MAX_CHANNELS],
@@ -209,11 +209,6 @@ impl Renderer {
         if !split_gains {
             self.mix(out, 0);
         }
-        let frames_out = out.as_chunks_mut::<OUTPUT_CHANNELS>().0;
-        for (frame, click) in frames_out.iter_mut().zip(&self.clicks) {
-            frame[0] += click;
-            frame[1] += click;
-        }
         let decay = decay_over(frames, self.sample_rate);
         for (level, block) in self.activity.iter_mut().zip(&self.block_activity) {
             *level = fall(*level, *block, decay);
@@ -222,8 +217,11 @@ impl Renderer {
     }
 
     fn mix(&mut self, out: &mut [f32], offset: usize) {
-        self.render_instruments(offset, out.len() / OUTPUT_CHANNELS);
-        self.mixer.process(out, offset, &mut self.processors);
+        let frames = out.len() / OUTPUT_CHANNELS;
+        self.render_instruments(offset, frames);
+        let clicks = &self.clicks[offset..offset + frames];
+        self.mixer
+            .process(out, clicks, offset, &mut self.processors);
         self.processors.finish_block();
     }
 

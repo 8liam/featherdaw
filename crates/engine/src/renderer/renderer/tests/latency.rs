@@ -131,3 +131,24 @@ fn a_latency_change_from_a_parameter_moves_the_compensation() {
     assert!(out[..80].iter().all(|sample| *sample == 0.0));
     assert!((out[80] - 6.0 * note).abs() < 1e-5, "{}", out[80]);
 }
+
+#[test]
+fn the_metronome_waits_for_the_master_latency() {
+    const DELAY: usize = 100;
+    let clicks = |latency: Option<usize>| {
+        let mut source = song(vec![note(0, 300, 0)]);
+        source.mixer[0].effects[0] = effect(10);
+        let mut rig = Rig::new(source);
+        if let Some(latency) = latency {
+            install(&mut rig, 10, Latent::boxed(latency));
+        }
+        rig.send(EngineCommand::SetMetronome(true));
+        rig.send(EngineCommand::Play);
+        rig.left(4_000)
+    };
+    let plain = clicks(None);
+    let late = clicks(Some(DELAY));
+    // The note and the click both arrive `DELAY` frames late, together.
+    assert!(late[..DELAY].iter().all(|sample| *sample == 0.0));
+    assert_eq!(late[DELAY..], plain[..plain.len() - DELAY]);
+}
