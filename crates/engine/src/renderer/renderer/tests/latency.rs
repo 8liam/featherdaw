@@ -312,3 +312,70 @@ fn a_new_compensation_crossfades_in_once_the_line_has_history() {
     let step = largest_step_across_a_change(0, 100);
     assert!(step < 0.02, "{step}");
 }
+
+/// An instrument that sounds `delay` frames after a note starts and reports
+/// that as its latency, like a synth with lookahead.
+struct LateSynth {
+    delay: usize,
+    /// Frames until the sound starts, once a note arrived.
+    countdown: Option<usize>,
+}
+
+impl Processor for LateSynth {
+    fn prepare(&mut self, _setup: &ProcessSetup) {}
+
+    fn reset(&mut self) {}
+
+    fn process(&mut self, block: &mut ProcessBlock<'_>) {
+        for index in 0..block.frames {
+            for event in block.events {
+                if event.offset as usize == index && matches!(event.kind, EventKind::NoteOn(_)) {
+                    self.countdown.get_or_insert(self.delay);
+                }
+            }
+            let sounding = self.countdown == Some(0);
+            if let Some(left) = &mut self.countdown {
+                *left = left.saturating_sub(1);
+            }
+            let value = if sounding { LEVEL } else { 0.0 };
+            block.outputs[0][index] = value;
+            block.outputs[1][index] = value;
+        }
+    }
+
+    fn set_param(&mut self, _id: ParamId, _value: f64) {}
+
+    fn latency(&self) -> u32 {
+        self.delay as u32
+    }
+}
+
+#[test]
+fn a_latent_instrument_lines_up_with_sampler_channels() {
+    const DELAY: usize = 150;
+    let mut source = two_inserts();
+    source.channels[1].sample = None;
+    source.channels[1].instrument = Some(20);
+    // A second sampler shares the instrument's bus, so the bus input and the
+    // instrument need different delays.
+    source.channels.push(channel(2));
+    source.patterns[0].notes.push(note(0, 300, 2));
+    let mut rig = Rig::new(source);
+    install(
+        &mut rig,
+        20,
+        ProcessorBox(Box::new(LateSynth {
+            delay: DELAY,
+            countdown: None,
+        })),
+    );
+    rig.send(EngineCommand::Play);
+    let out = rig.left(1_000);
+    assert_eq!(super::fixture::first_sound(&out), Some(DELAY));
+    // Everything started together: the level is steady from there on.
+    assert!(
+        out[DELAY..]
+            .iter()
+            .all(|sample| (sample - out[DELAY]).abs() < 1e-5)
+    );
+}

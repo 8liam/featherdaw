@@ -234,6 +234,7 @@ impl Renderer {
 
     fn mix(&mut self, out: &mut [f32], offset: usize) {
         let frames = out.len() / OUTPUT_CHANNELS;
+        self.mixer.prepare(offset, frames, &self.processors);
         self.render_instruments(offset, frames);
         let clicks = &self.clicks[offset..offset + frames];
         self.mixer
@@ -243,14 +244,14 @@ impl Renderer {
 
     /// Runs every instrument channel's processor into its mixer bus.
     fn render_instruments(&mut self, offset: usize, frames: usize) {
-        for (index, channel) in self.song.channels.iter().enumerate() {
-            let Some(slot) = channel.instrument else {
+        for index in 0..self.song.channels.len() {
+            let Some(slot) = self.mixer.instrument(index) else {
                 continue;
             };
-            let bus = self.mixer.bus_index(channel.mixer_track);
             let peak = self
                 .processors
-                .run_instrument(slot, self.mixer.bus(bus, offset, frames));
+                .run_instrument(slot, self.mixer.instrument_out(frames));
+            self.mixer.add_instrument(index, offset, frames);
             if let Some(level) = self.block_activity.get_mut(index) {
                 *level = level.max(peak.left).max(peak.right);
             }

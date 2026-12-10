@@ -241,7 +241,7 @@ impl Renderer {
             self.voices.stretch(ratio);
             self.processors.stretch(ratio);
         }
-        self.mixer.load(&self.song.mixer, idle);
+        self.mixer.load(&self.song.mixer, &self.song.channels, idle);
         self.voices.refresh_gains(&self.song.channels);
         self.refresh_instrument_gains(idle);
         self.release_removed_clips();

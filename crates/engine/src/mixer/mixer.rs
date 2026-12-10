@@ -1,7 +1,8 @@
 //! Mixer strips, routing and summing.
 
 use studio_core::{
-    MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MAX_MIXER_TRACKS, RenderMixerTrack, StereoPeak,
+    MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MAX_MIXER_TRACKS, RenderChannel,
+    RenderMixerTrack, StereoPeak,
 };
 use studio_utils::gain::pan_law;
 
@@ -67,6 +68,10 @@ pub(crate) struct Mixer {
     fade: u32,
     /// Whether the next delays apply at once, with nothing to fade from.
     snap_delays: bool,
+    /// The instrument of each song channel.
+    instruments: [Option<Instrument>; MAX_CHANNELS],
+    /// One instrument's output on its way to the bus.
+    instrument_out: Vec<f32>,
 }
 
 /// Delay line holding a track's output, after the input lines.
@@ -76,8 +81,24 @@ const fn output_line(track: usize) -> usize {
 
 /// Delay line holding the metronome, after the output lines.
 const CLICK_LINE: usize = MAX_MIXER_TRACKS * 2;
+/// Delay line holding an instrument channel's output, after the metronome.
+const fn channel_line(channel: usize) -> usize {
+    CLICK_LINE + 1 + channel
+}
+
 /// Everything that can use a delay line.
-const DELAY_USERS: usize = CLICK_LINE + 1;
+const DELAY_USERS: usize = channel_line(MAX_CHANNELS);
+
+/// A channel played by an instrument processor.
+#[derive(Clone, Copy)]
+struct Instrument {
+    slot: u32,
+    /// Bus the channel writes into.
+    track: usize,
+    /// How long its output waits, so it lines up with the slowest source
+    /// of that bus.
+    delay: Tap,
+}
 
 impl Mixer {
     /// A mixer and the UI thread's end of its delay line memory.
@@ -107,16 +128,39 @@ impl Mixer {
             click_delay: Tap::default(),
             fade: crossfade_frames(sample_rate),
             snap_delays: true,
+            instruments: [None; MAX_CHANNELS],
+            instrument_out: vec![0.0; bus_len],
         };
-        mixer.load(&[], true);
+        mixer.load(&[], &[], true);
         (mixer, feeder)
     }
 
-    /// Takes over the strips of a new song. `snap` skips the ramps.
-    pub(crate) fn load(&mut self, tracks: &[RenderMixerTrack], snap: bool) {
+    /// Takes over the strips and instrument channels of a new song. `snap`
+    /// skips the ramps.
+    pub(crate) fn load(
+        &mut self,
+        tracks: &[RenderMixerTrack],
+        channels: &[RenderChannel],
+        snap: bool,
+    ) {
         self.count = tracks.len().clamp(1, MAX_MIXER_TRACKS);
         for (index, strip) in self.strips.iter_mut().enumerate() {
             strip.settings = tracks.get(index).copied().unwrap_or(UNITY);
+        }
+        for (index, instrument) in self.instruments.iter_mut().enumerate() {
+            let channel = channels.get(index);
+            let Some(slot) = channel.and_then(|channel| channel.instrument) else {
+                *instrument = None;
+                continue;
+            };
+            let track = channel.map_or(MASTER_TRACK, |channel| usize::from(channel.mixer_track));
+            let track = if track < self.count {
+                track
+            } else {
+                MASTER_TRACK
+            };
+            let delay = instrument.map(|old| old.delay).unwrap_or_default();
+            *instrument = Some(Instrument { slot, track, delay });
         }
         self.route();
         self.compensated = None;
@@ -185,10 +229,65 @@ impl Mixer {
         }
     }
 
+    /// Starts a stretch of `frames` at `offset`: brings the delays up to
+    /// date and holds back what voices wrote into each bus. Instruments are
+    /// added after this, through `add_instrument`.
+    pub(crate) fn prepare(&mut self, offset: usize, frames: usize, processors: &ProcessorRack) {
+        self.refresh(processors);
+        self.delay_inputs(offset, frames);
+    }
+
+    /// The instrument slot of a channel.
+    pub(crate) fn instrument(&self, channel: usize) -> Option<u32> {
+        self.instruments
+            .get(channel)?
+            .map(|instrument| instrument.slot)
+    }
+
+    /// A cleared buffer of `frames` for an instrument to write into before
+    /// `add_instrument`.
+    pub(crate) fn instrument_out(&mut self, frames: usize) -> &mut [f32] {
+        let out = &mut self.instrument_out[..frames * OUTPUT_CHANNELS];
+        out.fill(0.0);
+        out
+    }
+
+    /// Adds what a channel's instrument wrote into `instrument_out` to its
+    /// bus, held back by the channel's delay.
+    pub(crate) fn add_instrument(&mut self, channel: usize, offset: usize, frames: usize) {
+        let Some(Some(instrument)) = self.instruments.get_mut(channel) else {
+            return;
+        };
+        let len = frames * OUTPUT_CHANNELS;
+        let start = instrument.track * self.bus_len + offset * OUTPUT_CHANNELS;
+        let bus = self.buses[start..start + len]
+            .as_chunks_mut::<OUTPUT_CHANNELS>()
+            .0;
+        let user = channel_line(channel);
+        if !self.delays.has_line(user) {
+            for (frame, added) in bus
+                .iter_mut()
+                .zip(self.instrument_out[..len].as_chunks::<OUTPUT_CHANNELS>().0)
+            {
+                frame[0] += added[0];
+                frame[1] += added[1];
+            }
+            return;
+        }
+        self.delays.write(user, &self.instrument_out[..len]);
+        let delayed = self
+            .delays
+            .read_tap(user, &mut instrument.delay, frames, self.fade);
+        for (frame, added) in bus.iter_mut().zip(delayed) {
+            frame[0] += added[0];
+            frame[1] += added[1];
+        }
+    }
+
     /// Runs every strip, effects first, and writes the master into `out`.
     /// `clicks` is the mono metronome for the same frames. It is added after
     /// the master strip, held back by the master's latency so it stays on
-    /// the beat.
+    /// the beat. Call `prepare` first.
     pub(crate) fn process(
         &mut self,
         out: &mut [f32],
@@ -199,8 +298,6 @@ impl Mixer {
         let frames = out.len() / OUTPUT_CHANNELS;
         let decay = decay_over(frames, self.sample_rate);
         let len = frames * OUTPUT_CHANNELS;
-        self.refresh(processors);
-        self.delay_inputs(offset, frames);
         for position in 0..self.count {
             let track = self.order[position];
             let target = usize::from(self.strips[track].settings.route_to);
@@ -249,8 +346,7 @@ impl Mixer {
         }
     }
 
-    /// Holds back what instruments and voices wrote into each bus by the
-    /// track's input delay.
+    /// Holds back what voices wrote into each bus by the track's input delay.
     fn delay_inputs(&mut self, offset: usize, frames: usize) {
         let len = frames * OUTPUT_CHANNELS;
         for track in 0..self.count {
@@ -321,12 +417,19 @@ impl Mixer {
 
     /// Works out the delays that line every path up at master. A track's
     /// output is late by the latency of its effects on top of its input; each
-    /// bus waits for its latest input, and every earlier input is held back by
-    /// the difference. Delays are capped at `MAX_DELAY_COMPENSATION_FRAMES`.
+    /// bus waits for its latest input, instruments included, and every earlier
+    /// input is held back by the difference. Delays are capped at `MAX_DELAY_COMPENSATION_FRAMES`.
     /// Lines go to the users with a delay.
     fn compensate(&mut self, processors: &ProcessorRack) {
         let mut arrival = [0_usize; MAX_MIXER_TRACKS];
         let mut output = [0_usize; MAX_MIXER_TRACKS];
+        let instrument_latency = |instrument: &Instrument| {
+            (processors.latency(instrument.slot) as usize).min(MAX_DELAY_COMPENSATION_FRAMES)
+        };
+        for instrument in self.instruments.iter().flatten() {
+            arrival[instrument.track] =
+                arrival[instrument.track].max(instrument_latency(instrument));
+        }
         for position in 0..self.count {
             let track = self.order[position];
             let latency: usize = self.strips[track]
@@ -364,6 +467,16 @@ impl Mixer {
         if !self.delays.has_line(CLICK_LINE) {
             self.click_delay.clear();
         }
+        for (channel, instrument) in self.instruments.iter_mut().enumerate() {
+            let Some(instrument) = instrument else {
+                continue;
+            };
+            if !self.delays.has_line(channel_line(channel)) {
+                instrument.delay.clear();
+            }
+            let wait = arrival[instrument.track] - instrument_latency(instrument);
+            instrument.delay.set(wait, fade, snap);
+        }
         for (track, strip) in self.strips.iter_mut().enumerate() {
             strip.input_delay.set(arrival[track], fade, snap);
             let route = if track == MASTER_TRACK {
@@ -392,6 +505,10 @@ impl Mixer {
                 });
         }
         needs[CLICK_LINE] = self.click_delay.reach();
+        for (channel, instrument) in self.instruments.iter().enumerate() {
+            needs[channel_line(channel)] =
+                instrument.map_or(0, |instrument| instrument.delay.reach());
+        }
         self.delays.assign(&needs);
     }
 
@@ -614,6 +731,7 @@ mod tests {
                 track(1, false),
                 track(2, false),
             ],
+            &[],
             true,
         );
         assert_eq!(mixer.order[..4], [3, 2, 1, 0]);
@@ -629,6 +747,7 @@ mod tests {
                 track(1, false),
                 track(9, false),
             ],
+            &[],
             true,
         );
         assert_eq!(mixer.order[3], MASTER_TRACK);
@@ -647,7 +766,7 @@ mod tests {
         let mut tracks = [track(0, false); 4];
         tracks[1].sends[0] = send(3);
         tracks[3].sends[0] = send(2);
-        mixer.load(&tracks, true);
+        mixer.load(&tracks, &[], true);
         let position = |track| mixer.order.iter().position(|&at| at == track).unwrap();
         assert!(position(1) < position(3));
         assert!(position(3) < position(2));
@@ -667,7 +786,7 @@ mod tests {
         tracks[2].sends[0] = send(1);
         tracks[3].sends[0] = send(3);
         tracks[3].sends[1] = send(9);
-        mixer.load(&tracks, true);
+        mixer.load(&tracks, &[], true);
         assert_eq!(mixer.order[3], MASTER_TRACK);
         assert_eq!(mixer.strips[3].settings.sends[0], None);
         assert_eq!(mixer.strips[2].settings.sends[0], None);
@@ -686,6 +805,7 @@ mod tests {
                 track(0, false),
                 track(0, false),
             ],
+            &[],
             true,
         );
         assert_eq!(mixer.audible()[..5], [true, true, true, true, false]);
