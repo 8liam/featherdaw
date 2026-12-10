@@ -91,3 +91,65 @@ fn frames_per_tick_at_120_bpm() {
     assert!((frames_per_tick(48_000, Bpm(120.0)) - 250.0).abs() < 1e-9);
     assert!(frames_per_tick(48_000, Bpm(0.0)).is_finite());
 }
+
+mod tempo_map {
+    use std::sync::Arc;
+
+    use crate::audio::{RenderAutomation, RenderAutomationSpan, RenderAutomationTarget};
+    use crate::automation::{AutomationPoint, AutomationScale, CurveShape};
+    use crate::time::{Bpm, TempoMap, Tick};
+
+    /// 60 to 180 BPM over ticks 384 to 768, then 180 held.
+    fn ramp() -> RenderAutomation {
+        let point = |time, value| AutomationPoint {
+            time: Tick(time),
+            value,
+            shape: CurveShape::Single,
+            tension: 0.0,
+        };
+        RenderAutomation {
+            target: RenderAutomationTarget::Tempo,
+            scale: AutomationScale::Linear {
+                min: 60.0,
+                max: 180.0,
+            },
+            spans: vec![RenderAutomationSpan {
+                start: Tick(384),
+                end: Tick(768),
+                offset: Tick::ZERO,
+                points: Arc::from(vec![point(0, 0.0), point(384, 1.0)]),
+            }],
+        }
+    }
+
+    #[test]
+    fn a_constant_tempo_is_linear() {
+        let map = TempoMap::constant(Bpm(120.0));
+        assert!(!map.is_automated());
+        assert!((map.seconds_at(96.0) - 0.5).abs() < 1e-12);
+        assert!((map.tick_at(2.0) - 384.0).abs() < 1e-9);
+        assert_eq!(TempoMap::new(Bpm(120.0), None), map);
+    }
+
+    #[test]
+    fn a_tempo_ramp_integrates_and_inverts() {
+        let map = TempoMap::new(Bpm(120.0), Some(&ramp()));
+        assert!(map.is_automated());
+        // Four beats at the base tempo before the ramp.
+        assert!((map.seconds_at(384.0) - 2.0).abs() < 1e-9);
+        // A linear ramp from 60 to 180 BPM over four beats lasts
+        // 4 * 60 / (180 - 60) * ln(180 / 60) seconds.
+        let ramp_seconds = 2.0 * 3.0_f64.ln();
+        let end = map.seconds_at(768.0);
+        assert!((end - 2.0 - ramp_seconds).abs() < 1e-3, "{end}");
+        // After the clip the last value holds: one beat at 180 BPM.
+        assert!((map.seconds_at(864.0) - end - 1.0 / 3.0).abs() < 1e-3);
+        for tick in [0.0, 200.0, 384.0, 500.5, 767.0, 900.0, 5_000.0] {
+            let back = map.tick_at(map.seconds_at(tick));
+            assert!((back - tick).abs() < 1e-6, "{tick} -> {back}");
+        }
+        assert_eq!(map.tempo_at(100.0), Bpm(120.0));
+        assert!((map.tempo_at(576.0).0 - 120.0).abs() < 1.0);
+        assert!((map.tempo_at(2_000.0).0 - 180.0).abs() < 1e-9);
+    }
+}

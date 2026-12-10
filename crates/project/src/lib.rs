@@ -10,7 +10,7 @@ mod processors;
 mod settings;
 mod types;
 
-pub use compile::{automation_scale, compile_song};
+pub use compile::{automation_scale, compile_song, tempo_map};
 pub use error::ProjectError;
 pub use io::{load_project, resolve_missing_samples, save_project};
 pub use presets::*;

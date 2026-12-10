@@ -114,6 +114,7 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
         .collect(),
         song_length: Tick::ZERO,
         automation: Vec::new(),
+        tempo_map: Default::default(),
     }
 }
 

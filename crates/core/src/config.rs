@@ -142,6 +142,8 @@ pub const CHANNEL_PITCH_RANGE: f64 = 12.0;
 pub const TEMPO_AUTOMATION_MIN: f64 = 60.0;
 /// Tempo at envelope value 1.0.
 pub const TEMPO_AUTOMATION_MAX: f64 = 180.0;
+/// Spacing of the samples `TempoMap` takes of a tempo automation lane.
+pub const TEMPO_MAP_STEP_TICKS: u64 = 4;
 /// Color of new automation clips.
 pub const DEFAULT_AUTOMATION_COLOR: Rgb = Rgb(0x9c6ad0);
 /// Most automation envelopes the engine plays at once.

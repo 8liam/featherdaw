@@ -76,6 +76,7 @@ fn song() -> RenderSong {
             .collect(),
         song_length: Tick::ZERO,
         automation: Vec::new(),
+        tempo_map: Default::default(),
     }
 }
 

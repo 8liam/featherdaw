@@ -361,3 +361,49 @@ fn overlapping_clips_of_one_target_hand_over_and_others_are_skipped() {
     assert_eq!(lane.value_at(60.0), Some(1.5));
     assert!(song.clips.is_empty());
 }
+
+#[test]
+fn the_tempo_map_follows_audible_tempo_clips() {
+    use studio_core::{Automation, AutomationPoint, AutomationTarget, CurveShape};
+
+    let mut project = Project::new_default();
+    project.tempo = studio_core::Bpm(120.0);
+    assert!(!tempo_map(&project).is_automated());
+
+    let id = project.allocate_automation_id();
+    project.automation.push(Automation {
+        id,
+        name: "Tempo".into(),
+        color: studio_core::DEFAULT_AUTOMATION_COLOR,
+        target: AutomationTarget::Tempo,
+        points: vec![AutomationPoint {
+            time: Tick::ZERO,
+            value: 1.0,
+            shape: CurveShape::Hold,
+            tension: 0.0,
+        }],
+    });
+    let track = project.playlist.tracks[0].id;
+    let clip = ClipId(project.allocate_id());
+    project.playlist.clips.push(Clip {
+        id: clip,
+        track,
+        start: Tick(384),
+        length: Tick(384),
+        source: ClipSource::Automation {
+            automation: id,
+            offset: Tick::ZERO,
+        },
+        muted: false,
+    });
+    let map = tempo_map(&project);
+    assert!(map.is_automated());
+    // Two seconds of 120 BPM, then a bar at the automation maximum.
+    let bar = 4.0 * 60.0 / studio_core::TEMPO_AUTOMATION_MAX;
+    assert!((map.seconds_at(768.0) - 2.0 - bar).abs() < 1e-6);
+    let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
+    assert_eq!(song.tempo_map, map);
+
+    project.playlist.tracks[0].muted = true;
+    assert!(!tempo_map(&project).is_automated());
+}

@@ -218,3 +218,35 @@ fn seeking_before_a_lane_and_switching_to_pattern_restore_static_gain() {
         assert!(rig.left(512)[511] > 0.0);
     }
 }
+
+#[test]
+fn song_position_seconds_follow_tempo_automation() {
+    let mut ramped = song(Vec::new());
+    ramped.song_length = Tick(BAR * 4);
+    // 60 to 180 BPM over the first bar, then 180 held.
+    let scale = AutomationScale::Linear {
+        min: 60.0,
+        max: 180.0,
+    };
+    let ramp = vec![
+        point(0, 0.0, CurveShape::Single),
+        point(BAR, 1.0, CurveShape::Single),
+    ];
+    ramped.automation = vec![lane(RenderAutomationTarget::Tempo, scale, 0, BAR, ramp)];
+    ramped.tempo_map = studio_core::TempoMap::new(ramped.tempo, ramped.automation.first());
+    let mut rig = Rig::new(ramped.clone());
+    play_song(&mut rig);
+    for half in 1..=6 {
+        rig.left(RATE as usize / 2);
+        let state = rig.state();
+        let rendered = f64::from(half) * 0.5;
+        assert!(
+            (state.position_seconds - rendered).abs() < 0.005,
+            "{} vs {rendered}",
+            state.position_seconds
+        );
+        let tick = ramped.tempo_map.tick_at(state.position_seconds);
+        assert!((tick - state.playhead.0 as f64).abs() < 1.5, "{tick}");
+    }
+    assert_eq!(rig.state().tempo, studio_core::Bpm(180.0));
+}

@@ -4,8 +4,9 @@ use std::collections::{HashMap, HashSet};
 
 use studio_core::{
     ChannelKind, ClipSource, DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MixerTrackIndex,
-    ProcessorKey, Project, RenderChannel, RenderClip, RenderClipKind, RenderEffect,
-    RenderMixerTrack, RenderNote, RenderPattern, RenderSend, RenderSong, SamplePool, Tick,
+    PlaylistTrackId, ProcessorKey, Project, RenderAutomation, RenderAutomationTarget,
+    RenderChannel, RenderClip, RenderClipKind, RenderEffect, RenderMixerTrack, RenderNote,
+    RenderPattern, RenderSend, RenderSong, SamplePool, TempoMap, Tick,
 };
 
 use super::automation::compile_automation;
@@ -26,13 +27,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         .enumerate()
         .map(|(index, pattern)| (pattern.id, index as u32))
         .collect();
-    let audible_tracks: HashSet<_> = project
-        .playlist
-        .tracks
-        .iter()
-        .filter(|track| !track.muted)
-        .map(|track| track.id)
-        .collect();
+    let audible_tracks = audible_tracks(project);
     let channels = project
         .channels
         .iter()
@@ -118,6 +113,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         |clip| !clip.muted && audible_tracks.contains(&clip.track),
         slots,
     );
+    let tempo_map = tempo_map_of(project, &automation);
     let automation_end = automation
         .iter()
         .filter_map(|lane| lane.spans.last())
@@ -138,7 +134,38 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         mixer: compile_mixer(project, slots),
         song_length,
         automation,
+        tempo_map,
     }
+}
+
+/// Song seconds for each tick, following the project's tempo automation as
+/// the engine plays it in song mode. For the toolbar, ruler and exports.
+pub fn tempo_map(project: &Project) -> TempoMap {
+    let audible_tracks = audible_tracks(project);
+    let automation = compile_automation(
+        project,
+        &HashMap::new(),
+        |clip| !clip.muted && audible_tracks.contains(&clip.track),
+        &ProcessorSlots::default(),
+    );
+    tempo_map_of(project, &automation)
+}
+
+fn tempo_map_of(project: &Project, automation: &[RenderAutomation]) -> TempoMap {
+    let lane = automation
+        .iter()
+        .find(|lane| lane.target == RenderAutomationTarget::Tempo);
+    TempoMap::new(project.tempo, lane)
+}
+
+fn audible_tracks(project: &Project) -> HashSet<PlaylistTrackId> {
+    project
+        .playlist
+        .tracks
+        .iter()
+        .filter(|track| !track.muted)
+        .map(|track| track.id)
+        .collect()
 }
 
 /// Enabled effects that have an engine slot, packed in chain order.

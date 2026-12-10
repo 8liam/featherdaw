@@ -675,6 +675,8 @@ pub struct EngineState {                 // published every callback through tri
     pub playing: bool,
     pub mode: PlayMode,
     pub playhead: Tick,
+    pub position_seconds: f64,           // song mode follows tempo automation
+    pub tempo: Bpm,                      // after tempo automation
     pub cpu_load: f32,                   // render time / buffer time
     pub xruns: u32,
     pub meters: [StereoPeak; MAX_MIXER_TRACKS],
@@ -933,6 +935,7 @@ Rules:
 - Voices: fixed pool of `MAX_VOICES` (128), allocated at `Renderer::new`. Voice stealing takes the oldest released voice, then the oldest voice. Each voice reads its `Arc<SampleBuffer>` with linear interpolation at `2^((key - root_key) / 12)`.
 - Mixer: per-track stereo scratch buffers preallocated for `MAX_MIXER_TRACKS`. `RenderSong::mixer` is indexed by track number with master at 0, and `compile_song` keeps that order. Channels sum into their track; the engine processes inserts before the tracks they feed, master last. Each insert also has post-fader sends (`MixerTrack::sends`, at most one per destination). The engine orders tracks with a topological sort over routes and sends. Edits that would close a loop fail with `EditError::MixerCycle`, loading repairs loops, and the engine drops any send that still closes one. Pan law: constant power (-3 dB at center). Solo follows FL: soloing a track mutes every other insert except tracks that reach it or that it reaches, through routes or sends.
 - Parameter smoothing: volume and pan changes ramp over `PARAM_SMOOTHING_MS` (10 ms) to avoid zipper noise.
+- Song time: `TempoMap` (`crates/core/src/time/tempo_map.rs`) converts ticks to seconds and back, following the tempo automation lane the way the engine plays it in song mode: base tempo before the first clip, the envelope inside clips, the last value held after. It samples the lane every `TEMPO_MAP_STEP_TICKS` and lookups do not allocate. `compile_song` stores one in `RenderSong::tempo_map`, `studio_project::tempo_map(&project)` builds one for the UI, and the engine publishes `EngineState::position_seconds` and the automated `EngineState::tempo`.
 - Time signature: `Project::time_signature` (default 4/4, numerator 1 to 32, beat unit a power of two up to 32). Bars and beats come from `ticks_per_bar`, `ticks_per_signature_beat` and `tick_to_bar_beat`. `Snap::Beat` stays a quarter note. The metronome clicks on each beat of the beat unit and accents the first beat of each bar, and the count-in lasts one bar.
 - Metering: per-track peak with `METER_DECAY_DB_PER_SECOND` falloff, written to `EngineState` each callback.
 - CPU load: measured with `std::time::Instant` around `render`, smoothed, published in `EngineState::cpu_load`. FL's CPU meter has the same meaning (time to fill the buffer over buffer length).

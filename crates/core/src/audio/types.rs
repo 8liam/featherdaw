@@ -10,7 +10,7 @@ use crate::automation::{AutomationPoint, AutomationScale, value_at};
 use crate::config::{MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MAX_MIXER_TRACKS};
 use crate::error::EngineSendError;
 use crate::ids::SampleId;
-use crate::time::{Bpm, PlayMode, Tick, TimeSignature};
+use crate::time::{Bpm, PlayMode, TempoMap, Tick, TimeSignature};
 
 /// Decoded audio at the engine rate, planar.
 #[derive(Debug, Clone, PartialEq)]
@@ -79,6 +79,8 @@ pub struct RenderSong {
     pub song_length: Tick,
     /// One lane per automated target. Plays in song mode only.
     pub automation: Vec<RenderAutomation>,
+    /// Song seconds for each tick, following the tempo lane in `automation`.
+    pub tempo_map: TempoMap,
 }
 
 /// A channel as the audio thread sees it.
@@ -429,6 +431,11 @@ pub struct EngineState {
     pub mode: PlayMode,
     /// Current position.
     pub playhead: Tick,
+    /// Seconds from the song or pattern start to the playhead. In song mode
+    /// it follows tempo automation.
+    pub position_seconds: f64,
+    /// Tempo playing now, after tempo automation.
+    pub tempo: Bpm,
     /// Active recording or count-in.
     pub recording: Option<RecordingPosition>,
     /// Render time divided by buffer time.
@@ -447,6 +454,8 @@ impl Default for EngineState {
             playing: false,
             mode: PlayMode::default(),
             playhead: Tick::ZERO,
+            position_seconds: 0.0,
+            tempo: Bpm::default(),
             recording: None,
             cpu_load: 0.0,
             xruns: 0,

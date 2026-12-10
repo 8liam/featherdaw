@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use studio_core::audio::RecordingPosition;
 use studio_core::{
-    EngineCommand, EngineState, MAX_AUTOMATION_LANES, MAX_CHANNELS, PPQ, RenderSong, Tick,
+    EngineCommand, EngineState, MAX_AUTOMATION_LANES, MAX_CHANNELS, PPQ, PlayMode, RenderSong, Tick,
 };
 use studio_plugin::TransportInfo;
 
@@ -248,6 +248,17 @@ impl Renderer {
         }
     }
 
+    /// Seconds to the playhead. Song mode follows the tempo map; pattern mode
+    /// ignores automation, so it uses the current tempo.
+    fn position_seconds(&self, playhead: Tick) -> f64 {
+        let map = &self.song.tempo_map;
+        if self.transport.mode == PlayMode::Song && map.is_automated() {
+            map.seconds_at(self.transport.position())
+        } else {
+            studio_core::TempoMap::constant(self.transport.tempo()).seconds_at_tick(playhead)
+        }
+    }
+
     /// Splits the renderer into the scheduler, the transport and what they drive.
     fn stage(&mut self, offset: usize) -> (&mut Scheduler, &mut Transport, Stage<'_>) {
         (
@@ -289,10 +300,14 @@ impl Renderer {
 
     /// Writes every field: the buffer being reused holds an old state.
     fn publish(&mut self) {
+        let playhead = playhead(&self.transport, &self.song);
+        let position_seconds = self.position_seconds(playhead);
         let state = self.state.input_buffer_mut();
         state.playing = self.transport.playing;
         state.mode = self.transport.mode;
-        state.playhead = playhead(&self.transport, &self.song);
+        state.playhead = playhead;
+        state.position_seconds = position_seconds;
+        state.tempo = self.transport.tempo();
         state.recording = self.recording.as_ref().map(|recording| RecordingPosition {
             origin: recording.origin,
             elapsed: Tick(

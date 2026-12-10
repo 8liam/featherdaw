@@ -85,6 +85,7 @@ pub(super) fn song(notes: Vec<RenderNote>) -> RenderSong {
         mixer: vec![track(0), track(0), track(0)],
         song_length: Tick(BAR),
         automation: Vec::new(),
+        tempo_map: Default::default(),
     }
 }
 

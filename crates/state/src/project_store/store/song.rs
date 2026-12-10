@@ -1,12 +1,18 @@
 //! Song-wide settings. Each call is one undo step.
 
 use gpui::Context;
-use studio_core::{Edit, TimeSignature};
+use studio_core::{Edit, TempoMap, TimeSignature};
 
 use super::ProjectStore;
 use crate::error::StateError;
 
 impl ProjectStore {
+    /// Song seconds for each tick, following tempo automation. Compiles the
+    /// automation each call, so cache it per `ProjectEvent::Changed`.
+    pub fn tempo_map(&self) -> TempoMap {
+        studio_project::tempo_map(&self.project)
+    }
+
     /// Changes the time signature. Fails with `EditError::InvalidTimeSignature`
     /// unless `signature.is_valid()`.
     pub fn set_time_signature(
