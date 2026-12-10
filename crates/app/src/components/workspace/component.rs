@@ -10,7 +10,7 @@ use gpui::{
 };
 use studio_core::{PanelKind, PlayMode};
 use studio_editors::{PianoRoll, Playlist};
-use studio_panels::{Browser, ChannelRack, HintBar, Mixer, Toolbar};
+use studio_panels::{Browser, ChannelRack, Mixer, Toolbar};
 use studio_state::{AppState, EngineEvent, ProjectEvent};
 use studio_ui::theme;
 
@@ -47,7 +47,6 @@ impl Workspace {
             channel_rack: cx.new(|cx| ChannelRack::new(window, cx)),
             piano_roll: cx.new(|cx| PianoRoll::new(window, cx)),
             mixer: cx.new(|cx| Mixer::new(window, cx)),
-            hint_bar: cx.new(|cx| HintBar::new(window, cx)),
             floating: Vec::new(),
             stack: FLOATING.to_vec(),
             restore: None,
@@ -239,7 +238,6 @@ impl Render for Workspace {
             .on_key_up(cx.listener(Self::key_up))
             .child(self.toolbar.clone())
             .child(self.main_area(cx))
-            .child(self.hint_bar.clone())
             .children(self.overlay.element(cx))
             .child(self.overlay.probe());
         self.listen(root, cx)

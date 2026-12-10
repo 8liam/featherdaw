@@ -1,4 +1,4 @@
-//! The bottom hint line.
+//! The hint panel in the toolbar.
 
 mod component;
 mod config;
