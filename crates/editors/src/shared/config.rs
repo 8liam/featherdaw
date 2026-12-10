@@ -23,9 +23,9 @@ pub(super) const ITEM_MIN_WIDTH: f32 = 2.0;
 pub(super) const ITEM_PADDING: f32 = 2.0;
 pub(super) const TOOLBAR_HEIGHT: f32 = 24.0;
 pub(super) const TOOL_GAP: f32 = 2.0;
-/// Where each editor shows its toolbar. `InEditor` keeps the row inside the
-/// editor until the workspace mounts `header_controls()` in the panel title bar.
-pub const TOOLBAR_PLACEMENT: ToolbarPlacement = ToolbarPlacement::InEditor;
+/// Where each editor shows its toolbar. The workspace mounts
+/// `header_controls()` in the panel title bar, so the in-editor row is off.
+pub const TOOLBAR_PLACEMENT: ToolbarPlacement = ToolbarPlacement::PanelHeader;
 /// Side of a glyph menu button, matching the 18 px flat tool buttons.
 pub(super) const GLYPH_BUTTON_SIZE: f32 = 18.0;
 /// Glyph inside a menu button, matching the flat tool button glyph.

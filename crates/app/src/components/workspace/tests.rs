@@ -26,6 +26,10 @@ mod scenario;
 
 type Commands = Rc<RefCell<Vec<EngineCommand>>>;
 
+/// Distance from a panel's right edge to its title text, past the three
+/// 16 px window buttons, their gaps and the bar padding.
+const TITLE_GRAB_FROM_RIGHT: f32 = 75.0;
+
 struct Recorder {
     commands: Commands,
     state: EngineState,
@@ -456,8 +460,10 @@ fn dragging_a_panel_is_one_undo_step_and_undo_moves_it_back(cx: &mut TestAppCont
     let mut app = launch(cx);
     let start = app.geometry(PanelKind::ChannelRack);
     let desk = app.cx.debug_bounds("desk").unwrap();
+    // Header controls fill the left of the title bar; the title next to the
+    // window buttons is the drag area.
     let grab = point(
-        desk.origin.x + px(start.x + 40.0),
+        desk.origin.x + px(start.x + start.width - TITLE_GRAB_FROM_RIGHT),
         desk.origin.y + px(start.y + 12.0),
     );
     let modifiers = Modifiers::default();

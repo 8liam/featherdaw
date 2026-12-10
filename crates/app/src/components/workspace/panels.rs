@@ -1,7 +1,10 @@
 //! Showing, raising, focusing and remembering panels.
 
-use gpui::{AnyView, AppContext as _, Context, Entity, FocusHandle, Focusable as _, Window};
+use gpui::{
+    AnyView, AppContext as _, Context, Entity, FocusHandle, Focusable as _, SharedString, Window,
+};
 use studio_core::{DEFAULT_PANELS, Edit, PanelGeometry, PanelKind, PanelLayout, Project};
+use studio_panels::{ChannelRack, Mixer};
 use studio_state::AppState;
 use studio_ui::{FloatingPanel, FloatingPanelEvent};
 
@@ -21,37 +24,53 @@ fn geometry(project: &Project, kind: PanelKind) -> Option<PanelGeometry> {
 
 impl Workspace {
     pub(super) fn build_floating(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let parts: [(PanelKind, &str, AnyView, FocusHandle); 3] = [
+        // The piano roll header carries its own title, so its title text is empty.
+        let parts: [(PanelKind, SharedString, AnyView, AnyView, FocusHandle); 3] = [
             (
                 PanelKind::ChannelRack,
-                CHANNEL_RACK_TITLE,
+                CHANNEL_RACK_TITLE.into(),
                 self.channel_rack.clone().into(),
+                ChannelRack::header_controls(&self.channel_rack, cx),
                 self.channel_rack.focus_handle(cx),
             ),
             (
                 PanelKind::PianoRoll,
-                PIANO_ROLL_TITLE,
+                SharedString::default(),
                 self.piano_roll.clone().into(),
+                self.piano_roll.read(cx).header_controls(),
                 self.piano_roll.focus_handle(cx),
             ),
             (
                 PanelKind::Mixer,
-                MIXER_TITLE,
+                self.mixer.read(cx).panel_title(cx),
                 self.mixer.clone().into(),
+                Mixer::header_controls(&self.mixer, cx),
                 self.mixer.focus_handle(cx),
             ),
         ];
-        for (kind, title, content, focus) in parts {
+        for (kind, title, content, header, focus) in parts {
             let project = AppState::global(cx).project.read(cx).project();
             let Some(geometry) = geometry(project, kind) else {
                 continue;
             };
-            let frame = cx.new(|cx| FloatingPanel::new(title.into(), content, geometry, cx));
+            let frame = cx.new(|cx| {
+                let mut frame = FloatingPanel::new(title, content, geometry, cx);
+                frame.set_header_controls(Some(header), cx);
+                frame
+            });
             let subscription =
                 cx.subscribe_in(&frame, window, move |this, frame, event, window, cx| {
                     this.panel_event(kind, frame, *event, window, cx);
                 });
             self._subscriptions.push(subscription);
+            if kind == PanelKind::Mixer {
+                let titled = frame.clone();
+                self._subscriptions
+                    .push(cx.observe(&self.mixer, move |_, mixer, cx| {
+                        let title = mixer.read(cx).panel_title(cx);
+                        titled.update(cx, |frame, cx| frame.set_title(title, cx));
+                    }));
+            }
             self.floating.push(Floating { kind, frame, focus });
         }
     }
@@ -74,7 +93,8 @@ impl Workspace {
                 }
             }
             FloatingPanelEvent::CloseRequested => self.set_panel(kind, false, window, cx),
-            // Minimize and maximize live in the frame; persisting them is not wired yet.
+            // The frame draws minimized and maximized itself; the workspace
+            // raises it so a maximized panel covers the others.
             FloatingPanelEvent::StateChanged(_) => self.raise(kind, cx),
             FloatingPanelEvent::Moved(_) | FloatingPanelEvent::Resized(_) => {
                 self.save_geometry(frame.read(cx).geometry(), cx);
