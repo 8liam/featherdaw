@@ -28,6 +28,7 @@ impl Renderer {
                     | EngineCommand::Preview(_)
                     | EngineCommand::InstallProcessor { .. }
                     | EngineCommand::RemoveProcessor { .. }
+                    | EngineCommand::SetMonitorInput(_)
             );
             if creates_garbage && !self.trash.has_room() {
                 return;
@@ -152,6 +153,8 @@ impl Renderer {
                     self.processors.set_param(slot, param, value);
                 }
             }
+            EngineCommand::SetMonitorInput(input) => self.set_monitor_input(input),
+            EngineCommand::SetMonitorRoutes(routes) => self.set_monitor_routes(routes),
         }
     }
 

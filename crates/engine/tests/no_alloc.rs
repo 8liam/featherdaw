@@ -12,8 +12,10 @@ use studio_core::{
     RenderAutomationTarget, RenderControllerTarget, RenderEffect, RenderPeakController, RenderSend,
     RenderSong, Tick,
 };
+use studio_core::{MAX_MONITOR_ROUTES, MonitorInput, MonitorRoute};
 use studio_engine::Renderer;
 use studio_engine::config::{DEFAULT_BUFFER_FRAMES, DEFAULT_SAMPLE_RATE, MAX_BLOCK_FRAMES};
+use studio_engine::monitor::monitor_ring;
 use studio_plugin::{ParamId, ProcessSetup, ProcessorConfig, ProcessorId, Registry, builtin};
 use support::{sample, song};
 
@@ -313,12 +315,27 @@ fn render_does_not_allocate() {
         .send(EngineCommand::SetPlayMode(PlayMode::Song))
         .expect("queue");
     handle.send(EngineCommand::Play).expect("queue");
+    // Live input monitored through two tracks, fed between callbacks.
+    let (mut feeder, ring) = monitor_ring(2, frames * 8);
+    handle
+        .send(EngineCommand::SetMonitorInput(Some(MonitorInput(
+            Box::new(ring),
+        ))))
+        .expect("queue");
+    let mut routes = [None; MAX_MONITOR_ROUTES];
+    routes[0] = Some(MonitorRoute { track: 1, pair: 0 });
+    routes[1] = Some(MonitorRoute { track: 3, pair: 0 });
+    handle
+        .send(EngineCommand::SetMonitorRoutes(routes))
+        .expect("queue");
+    let input = vec![0.01_f32; frames * 2];
 
     let mut heard = 0_usize;
     for step in 0..SECONDS * DEFAULT_SAMPLE_RATE as usize / frames {
         for next in command(step) {
             handle.send(next).expect("queue");
         }
+        feeder.push(&input);
         assert_no_alloc(|| renderer.render(&mut block));
         heard += usize::from(block.iter().any(|sample| *sample != 0.0));
         // Drain rarely, so the ring fills up and the holding slots are used.
