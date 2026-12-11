@@ -30,3 +30,20 @@ pub(super) const LOAD_SAMPLE: &str = "Load sample";
 pub(super) const LOAD_SAMPLE_TOOLTIP: &str = "Pick an audio file for the Sampler";
 pub(super) const SAMPLE_NAME_ID: &str = "sampler-file";
 pub(super) const NEW_PRESET_FILE: &str = "My preset.ospreset";
+
+// Loop Slicer and Drum Pads rows.
+pub(super) const LOAD_LOOP: &str = "Load loop";
+pub(super) const LOAD_LOOP_TOOLTIP: &str =
+    "Pick a loop for the Loop Slicer; it is cut at its transients";
+pub(super) const DUMP_SLICES: &str = "Dump to piano roll";
+pub(super) const DUMP_SLICES_TOOLTIP: &str =
+    "Replace this channel's notes in the current pattern with one note per slice";
+pub(super) const NO_LOOP: &str = "No loop loaded";
+pub(super) const SLICES_SUFFIX: &str = "slices";
+pub(super) const SLICER_ROW_ID: &str = "slicer-file";
+pub(super) const PAD_CELL_ID: &str = "drum-pad";
+pub(super) const PAD_BUTTON_ID: &str = "drum-pad-load";
+pub(super) const PAD_TOOLTIP: &str = "Pick a sample for this pad, or drop one from the browser";
+pub(super) const EMPTY_PAD: &str = "empty";
+pub(super) const LOAD_PAD: &str = "Load pad sample";
+pub(super) const NOT_A_CHANNEL: &str = "Sample kits play on instrument channels only";

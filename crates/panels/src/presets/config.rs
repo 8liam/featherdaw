@@ -24,3 +24,12 @@ pub(crate) struct LoadedPreset {
     pub(crate) path: PathBuf,
     pub(crate) config: studio_plugin::ProcessorConfig,
 }
+
+/// Undo label of loading a Loop Slicer loop.
+pub(crate) const LOAD_LOOP: &str = "Load loop";
+/// Undo label of loading a Drum Pads sample.
+pub(crate) const LOAD_PAD: &str = "Load pad sample";
+/// Undo label of dumping slices to the piano roll.
+pub(crate) const DUMP_SLICES: &str = "Dump slices to piano roll";
+/// Hint for a sample dropped on a Drum Pads channel row.
+pub(crate) const DROP_ON_PAD: &str = "Drop the sample on a pad in the Drum Pads editor";

@@ -3,6 +3,7 @@
 
 mod apply;
 mod config;
+mod kits;
 mod sample;
 mod save;
 #[cfg(test)]
@@ -10,5 +11,6 @@ mod tests;
 
 pub(crate) use apply::{apply_to, open_in_project};
 pub(crate) use config::*;
+pub(crate) use kits::{dump_slices, load_loop, load_pad};
 pub use sample::load_sample;
 pub(crate) use save::save_from;
