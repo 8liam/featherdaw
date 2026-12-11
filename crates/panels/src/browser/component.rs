@@ -17,6 +17,7 @@ use studio_ui::{FlGlyph, FlIcon, ToolButton, ToolStyle, theme};
 
 use super::actions;
 use super::config::*;
+use super::history::Step;
 use super::rows::{Sources, all_presets, build_rows};
 use super::types::{Browser, BrowserTab};
 
@@ -88,6 +89,7 @@ impl Browser {
             tab: BrowserTab::default(),
             presets: None,
             plugins: Vec::new(),
+            history: Default::default(),
             _subscriptions: subscriptions,
         };
         browser.refresh_rows(cx);
@@ -133,7 +135,7 @@ impl Browser {
         cx.notify();
     }
 
-    fn select_tab(&mut self, tab: BrowserTab, cx: &mut Context<Self>) {
+    pub(super) fn select_tab(&mut self, tab: BrowserTab, cx: &mut Context<Self>) {
         if self.tab == tab {
             return;
         }
@@ -457,6 +459,14 @@ impl Render for Browser {
                 this.expanded.clear();
                 this.refresh_rows(cx);
             }))
+            .on_action(
+                cx.listener(|this, _: &actions::Back, _, cx| this.step_history(Step::Back, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &actions::Forward, _, cx| {
+                    this.step_history(Step::Forward, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &actions::NextMatch, _, cx| {
                 if !this.query.text.trim().is_empty() {
                     this.move_selection(true, true, cx);

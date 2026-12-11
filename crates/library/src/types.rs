@@ -139,6 +139,7 @@ pub struct LibraryIndex {
     pub(crate) files: Vec<SearchEntry>,
     pub(crate) folder_keys: HashMap<EntryId, Arc<str>>,
     pub(crate) paths: HashMap<PathBuf, EntryId>,
+    pub(crate) folder_paths: HashMap<PathBuf, EntryId>,
 }
 
 /// A file as the search sees it: lowercase name and lowercase path from its root.

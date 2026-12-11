@@ -29,23 +29,28 @@ pub(super) const FAVORITES: &str = "Favorites";
 pub(super) const RECENT: &str = "Recent";
 pub(super) const ADD_FAVORITE: &str = "Add to favorites";
 pub(super) const REMOVE_FAVORITE: &str = "Remove from favorites";
+pub(super) const SEND_TO_CHANNEL: &str = "Send to selected channel";
+pub(super) const OPEN_PRESET: &str = "Open preset";
+pub(super) const OPEN_PROJECT: &str = "Open project";
+pub(super) const REVEAL: &str = "Show in file manager";
 pub(super) const PROJECT_HINT: &str = "Double-click a project or press Enter to open it.";
 
 /// Tabs in FL order: tab, glyph and label.
 pub(super) const TABS: [(BrowserTab, FlIcon, &str); 5] = [
     (BrowserTab::All, FlIcon::Browser, "ALL"),
-    (BrowserTab::Project, FlIcon::Playlist, "PROJECT"),
+    (BrowserTab::Project, FlIcon::ProjectFile, "PROJECT"),
     (BrowserTab::Plugins, FlIcon::Plug, "PLUGINS"),
-    (BrowserTab::Presets, FlIcon::Save, "PRESETS"),
+    (BrowserTab::Presets, FlIcon::Preset, "PRESETS"),
     (BrowserTab::Starred, FlIcon::Star, "STARRED"),
 ];
 /// Carets before folder glyphs.
-pub(super) const OPEN: &str = "▾";
-pub(super) const CLOSED: &str = "▸";
+pub(super) const OPEN: FlIcon = FlIcon::TreeExpanded;
+pub(super) const CLOSED: FlIcon = FlIcon::TreeCollapsed;
 pub(super) const FOLDER_GLYPH: FlIcon = FlIcon::Folder;
+pub(super) const OPEN_FOLDER_GLYPH: FlIcon = FlIcon::FolderOpen;
 pub(super) const AUDIO_GLYPH: FlIcon = FlIcon::Sample;
-pub(super) const PRESET_GLYPH: FlIcon = FlIcon::Save;
-pub(super) const PROJECT_GLYPH: FlIcon = FlIcon::Playlist;
+pub(super) const PRESET_GLYPH: FlIcon = FlIcon::Preset;
+pub(super) const PROJECT_GLYPH: FlIcon = FlIcon::ProjectFile;
 pub(super) const PLUGIN_GLYPH: FlIcon = FlIcon::Plug;
 pub(super) const STAR_GLYPH: FlIcon = FlIcon::Star;
 
