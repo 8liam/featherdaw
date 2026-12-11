@@ -182,6 +182,18 @@ pub enum Invalid {
     /// Sample path that is not an absolute path to an audio file.
     #[error("{0} is not an absolute path to an existing audio file")]
     SamplePath(std::path::PathBuf),
+    /// The channel is not an Atlas instrument.
+    #[error("channel is not an Atlas instrument (openstudio.atlas)")]
+    NotAtlas,
+    /// Atlas layer index out of range.
+    #[error("Atlas layer {0} does not exist; layers are 0 to {max}", max = studio_plugin::builtin::ATLAS_LAYERS - 1)]
+    AtlasLayer(u8),
+    /// Patch path that is not an absolute path to an SFZ or SF2 file.
+    #[error("{0} is not an absolute path to an existing .sfz or .sf2 file")]
+    PatchPath(std::path::PathBuf),
+    /// A patch that cannot be loaded, with the reason.
+    #[error("{0}")]
+    Patch(String),
     /// A bad value inside one entry of a list argument.
     #[error("{field}[{index}]: {source}")]
     Item {

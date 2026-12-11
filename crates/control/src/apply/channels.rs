@@ -3,14 +3,16 @@
 use std::path::Path;
 
 use studio_core::{
-    Channel, ChannelField, ChannelId, ChannelKind, DEFAULT_ROOT_KEY, Edit, MixerTrackIndex, Project,
+    Channel, ChannelField, ChannelId, ChannelKind, DEFAULT_ROOT_KEY, Edit, MixerTrackIndex,
+    ProcessorKey, Project,
 };
-use studio_plugin::{ProcessorConfig, ProcessorId, ProcessorState};
+use studio_plugin::builtin::{ATLAS_ID, ATLAS_LAYERS, AtlasPatch, AtlasState, check_atlas_patch};
+use studio_plugin::{PluginError, ProcessorConfig, ProcessorId, ProcessorState};
 
-use super::samples::sample_for;
+use super::samples::{check_patch_path, sample_for};
 use super::types::Built;
 use super::validate;
-use crate::command::ChannelSetting;
+use crate::command::{AtlasLayerSpec, AtlasPatchSpec, ChannelSetting};
 use crate::error::{ControlError, Invalid};
 use crate::view::Response;
 
@@ -104,6 +106,9 @@ pub(super) fn set(
                 root_key,
             })
         }
+        ChannelSetting::AtlasLayer(spec) => {
+            return atlas_layer(id, &current, spec);
+        }
         ChannelSetting::RootKey(key) => {
             let ChannelKind::Sampler { sample, .. } = current else {
                 return Err(Invalid::NotASampler.into());
@@ -121,4 +126,56 @@ pub(super) fn set(
 pub(super) fn delete(project: &Project, id: ChannelId) -> Result<Built, ControlError> {
     validate::channel(project, id)?;
     Ok(Built::done(vec![Edit::RemoveChannel { id }]))
+}
+
+/// Points one layer of an Atlas channel at a new patch, keeping its
+/// parameters. The patch is checked here so a bad file fails the command
+/// instead of the engine rebuild.
+fn atlas_layer(
+    id: ChannelId,
+    current: &ChannelKind,
+    AtlasLayerSpec { layer, patch }: AtlasLayerSpec,
+) -> Result<Built, ControlError> {
+    let ChannelKind::Instrument { processor } = current else {
+        return Err(Invalid::NotAtlas.into());
+    };
+    if processor.processor.as_str() != ATLAS_ID {
+        return Err(Invalid::NotAtlas.into());
+    }
+    let slot = usize::from(layer);
+    if slot >= ATLAS_LAYERS {
+        return Err(Invalid::AtlasLayer(layer).into());
+    }
+    let patch = match patch {
+        None => None,
+        Some(AtlasPatchSpec::Builtin { name }) => Some(AtlasPatch::Builtin { name }),
+        Some(AtlasPatchSpec::File { path, preset }) => {
+            check_patch_path(&path)?;
+            Some(AtlasPatch::File {
+                path,
+                preset: preset.unwrap_or(0),
+            })
+        }
+    };
+    if let Some(patch) = &patch {
+        check_atlas_patch(patch).map_err(|error| Invalid::Patch(reason(error)))?;
+    }
+    let mut state = AtlasState::from_blob(&processor.state.blob)
+        .map_err(|error| Invalid::Patch(reason(error)))?;
+    state.layers[slot] = patch;
+    let mut config = processor.clone();
+    config.state.blob = state.to_blob();
+    Ok(Built::done(vec![Edit::SetProcessor {
+        target: ProcessorKey::Channel(id),
+        config,
+    }]))
+}
+
+fn reason(error: PluginError) -> String {
+    match error {
+        PluginError::CreateFailed { reason, .. } | PluginError::InvalidState { reason, .. } => {
+            reason
+        }
+        other => other.to_string(),
+    }
 }
