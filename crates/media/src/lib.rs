@@ -3,6 +3,7 @@
 
 pub mod config;
 mod decode;
+pub mod edit;
 mod encode;
 mod error;
 mod peaks;

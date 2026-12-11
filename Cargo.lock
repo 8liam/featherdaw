@@ -7842,6 +7842,7 @@ dependencies = [
  "rubato",
  "rusty_mp3",
  "serde",
+ "serde_json",
  "studio-core",
  "studio-utils",
  "symphonia",
