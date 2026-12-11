@@ -22,3 +22,43 @@ pub(super) const DC_CUTOFF: f64 = 10.0;
 pub(in crate::builtin) const PARAM_SMOOTHING_SECONDS: f64 = 0.010;
 /// Frames between coefficient updates while a filter parameter ramps.
 pub(in crate::builtin) const SMOOTHING_BLOCK: usize = 16;
+
+/// Lowest pitch the pitch detector looks for, in Hz. Sets its window.
+pub(super) const PITCH_MIN_FREQ: f64 = 55.0;
+/// Highest pitch the pitch detector looks for, in Hz.
+pub(super) const PITCH_MAX_FREQ: f64 = 2_000.0;
+/// Normalised difference below which a lag counts as the period (YIN).
+pub(super) const PITCH_THRESHOLD: f64 = 0.15;
+/// Deepest normalised difference that still counts as pitched when nothing
+/// passes `PITCH_THRESHOLD`.
+pub(super) const PITCH_UNVOICED: f64 = 0.35;
+/// RMS below which the detector reports no pitch (about -60 dBFS).
+pub(super) const PITCH_SILENCE_RMS: f64 = 1.0e-3;
+/// Semitones in an octave.
+pub(in crate::builtin) const SEMITONES_PER_OCTAVE: f64 = 12.0;
+/// Cents in a semitone.
+pub(in crate::builtin) const CENTS_PER_SEMITONE: f64 = 100.0;
+/// MIDI key of A4, the tuning reference note.
+pub(in crate::builtin) const REFERENCE_KEY: f64 = 69.0;
+/// Note names from C, for key choices and tuner readouts.
+pub(in crate::builtin) const NOTE_NAMES: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
+
+/// Length of a formant-warp transform frame, in seconds, before rounding up
+/// to a power of two.
+pub(super) const FORMANT_FRAME_SECONDS: f64 = 0.04;
+/// Frames of the formant warp that overlap at each point.
+pub(super) const FORMANT_OVERLAP: usize = 4;
+/// Highest quefrency kept as envelope, in seconds. Below the pitch period
+/// of voices and most instruments.
+pub(super) const FORMANT_LIFTER_SECONDS: f64 = 0.0015;
+/// Smoothing passes of the formant envelope estimate. Each lifts it
+/// further onto the harmonic peaks.
+pub(super) const FORMANT_ENVELOPE_PASSES: usize = 8;
+/// Added to magnitudes before the log, so silent bins stay finite.
+pub(super) const FORMANT_LOG_FLOOR: f32 = 1.0e-9;
+/// Most a warp may boost or cut one bin, as a natural log (about 24 dB).
+pub(super) const FORMANT_MAX_LOG_GAIN: f32 = 2.76;
+/// Warps this close to one pass the spectrum untouched.
+pub(super) const FORMANT_UNITY: f64 = 1.0e-6;
