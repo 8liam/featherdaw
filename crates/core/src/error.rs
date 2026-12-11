@@ -15,6 +15,15 @@ pub enum EditError {
     /// No pattern has this id.
     #[error("pattern {0:?} not found")]
     PatternNotFound(PatternId),
+    /// The channel is not played by the named instrument.
+    #[error("channel {0:?} is not a {1} channel")]
+    WrongInstrument(ChannelId, &'static str),
+    /// The Loop Slicer has no loop loaded.
+    #[error("the loop slicer on channel {0:?} has no loop loaded")]
+    NoSlices(ChannelId),
+    /// A Drum Pads pad or layer index is out of range.
+    #[error(transparent)]
+    Pad(#[from] studio_plugin::builtin::PadError),
     /// No playlist track has this id.
     #[error("playlist track {0:?} not found")]
     TrackNotFound(PlaylistTrackId),
