@@ -1,6 +1,6 @@
 //! Tempo and time signature.
 
-use studio_core::{Bpm, Edit, TEMPO_MAX, TEMPO_MIN, TimeSignature};
+use studio_core::{Bpm, Edit, SWING_MAX, TEMPO_MAX, TEMPO_MIN, TimeSignature};
 
 use super::types::Built;
 use crate::error::{ControlError, Invalid};
@@ -21,4 +21,11 @@ pub(super) fn set_time_signature(numerator: u8, denominator: u8) -> Result<Built
         return Err(Invalid::TimeSignature(numerator, denominator).into());
     }
     Ok(Built::done(vec![Edit::SetTimeSignature { signature }]))
+}
+
+pub(super) fn set_swing(amount: f32) -> Result<Built, ControlError> {
+    if !amount.is_finite() || !(0.0..=SWING_MAX).contains(&amount) {
+        return Err(Invalid::Swing(amount).into());
+    }
+    Ok(Built::done(vec![Edit::SetSwing { swing: amount }]))
 }

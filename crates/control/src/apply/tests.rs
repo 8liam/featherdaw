@@ -975,3 +975,94 @@ fn playlist_arrangement_commands_round_trip_through_undo() {
     .unwrap();
     assert!(project.track(inserted).is_none());
 }
+
+#[test]
+fn rack_commands_clone_move_fill_route_and_swing() {
+    let mut project = Project::new_default();
+    let pattern = project.patterns[0].id;
+    let first = project.channels[0].id;
+    let count = project.channels.len();
+
+    let filled = apply(
+        &mut project,
+        Command::FillSteps {
+            pattern,
+            channel: first,
+            every: 4,
+            velocity: None,
+        },
+    )
+    .unwrap();
+    let Response::StepsSet { added, removed } = filled.response else {
+        panic!("unexpected {:?}", filled.response);
+    };
+    assert_eq!((added.len(), removed), (4, 0));
+    assert!(matches!(
+        apply(
+            &mut project,
+            Command::FillSteps {
+                pattern,
+                channel: first,
+                every: 0,
+                velocity: None,
+            },
+        ),
+        Err(ControlError::Invalid(Invalid::ZeroFillSpacing))
+    ));
+
+    let cloned = apply(&mut project, Command::CloneChannel { channel: first }).unwrap();
+    let Response::ChannelAdded { channel: copy, .. } = cloned.response else {
+        panic!("unexpected {:?}", cloned.response);
+    };
+    assert_eq!(project.channels[1].id, copy);
+    assert_eq!(
+        project
+            .pattern(pattern)
+            .unwrap()
+            .lane(copy)
+            .unwrap()
+            .notes
+            .len(),
+        4
+    );
+
+    apply(
+        &mut project,
+        Command::MoveChannel {
+            channel: copy,
+            index: count,
+        },
+    )
+    .unwrap();
+    assert_eq!(project.channels.last().unwrap().id, copy);
+    assert!(matches!(
+        apply(
+            &mut project,
+            Command::MoveChannel {
+                channel: copy,
+                index: count + 1,
+            },
+        ),
+        Err(ControlError::Invalid(Invalid::RackPosition(_)))
+    ));
+
+    let routed = apply(
+        &mut project,
+        Command::AssignFreeMixerTrack { channel: copy },
+    )
+    .unwrap();
+    assert_eq!(
+        routed.response,
+        Response::MixerTrackAssigned {
+            channel: copy,
+            track: MixerTrackIndex(1),
+        }
+    );
+
+    apply(&mut project, Command::SetSwing { amount: 0.5 }).unwrap();
+    assert_eq!(project.swing, 0.5);
+    assert!(matches!(
+        apply(&mut project, Command::SetSwing { amount: 2.0 }),
+        Err(ControlError::Invalid(Invalid::Swing(_)))
+    ));
+}

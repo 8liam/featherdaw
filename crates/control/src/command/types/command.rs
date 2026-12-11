@@ -385,4 +385,44 @@ pub enum Command {
         #[schemars(with = "u32")]
         automation: AutomationId,
     },
+    /// Set the global channel rack swing. Off-beat steps play late.
+    SetSwing {
+        /// 0 (straight) to 1 (full swing, half a step late).
+        amount: f32,
+    },
+    /// Clone a channel with its notes in every pattern, right below it.
+    CloneChannel {
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+    },
+    /// Move a channel to another rack position.
+    MoveChannel {
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// New rack position, 0 is the top.
+        index: usize,
+    },
+    /// Replace a channel's steps in a pattern with one every `every` steps
+    /// from step 0, as FL's "Fill each N steps". Piano roll notes stay.
+    FillSteps {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Step spacing, 1 or more (2, 4 and 8 in FL's menu).
+        every: u32,
+        /// Velocity of the new steps, 0 to 1.
+        #[serde(default)]
+        velocity: Option<f32>,
+    },
+    /// Route a channel to the lowest mixer insert no channel feeds yet.
+    AssignFreeMixerTrack {
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+    },
 }

@@ -1,0 +1,149 @@
+//! FL's channel operations menu, opened by right-clicking a channel button.
+
+use gpui::component::menu::{PopupMenu, PopupMenuItem};
+use gpui::{App, Context, WeakEntity, Window};
+use studio_core::{ChannelField, ChannelId, Edit};
+use studio_state::AppState;
+
+use super::actions::RackCommand;
+use super::config::*;
+use super::types::{ChannelRack, apply, batch, select};
+
+impl ChannelRack {
+    /// Makes `id` part of the selection, alone when it was not selected, so
+    /// the selection commands act on the clicked channel as in FL.
+    fn target_channel(&mut self, id: ChannelId, cx: &mut Context<Self>) {
+        if !self.selection.1.contains(&id) {
+            let only = [id].into_iter().collect::<studio_state::ChannelSelection>();
+            self.selection.1 = only.clone();
+            select(only, cx);
+        }
+    }
+
+    /// Runs `command` on the selection after targeting `id`.
+    fn command_on(
+        &mut self,
+        id: ChannelId,
+        command: RackCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.target_channel(id, cx);
+        self.command(&command, window, cx);
+    }
+
+    /// Recolors the selection after targeting `id`.
+    fn color_on(&mut self, id: ChannelId, color: studio_core::Rgb, cx: &mut Context<Self>) {
+        self.target_channel(id, cx);
+        let edits = self
+            .selection
+            .1
+            .iter()
+            .map(|channel| Edit::SetChannel {
+                id: *channel,
+                field: ChannelField::Color(color),
+            })
+            .collect::<Vec<_>>();
+        if !edits.is_empty() {
+            apply(batch(SET_COLOR, edits), cx);
+        }
+    }
+}
+
+/// The channel operations menu for `id`.
+pub(super) fn channel_menu(
+    menu: PopupMenu,
+    rack: WeakEntity<ChannelRack>,
+    id: ChannelId,
+    name: String,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let rename = rack.clone();
+    let graph = rack.clone();
+    let menu = menu
+        .item(
+            PopupMenuItem::new(MENU_PIANO_ROLL).on_click(move |_, _, cx| {
+                let workspace = AppState::global(cx).workspace.clone();
+                workspace.update(cx, |state, cx| state.open_piano_roll(None, id, cx));
+            }),
+        )
+        .item(
+            PopupMenuItem::new(MENU_RENAME).on_click(move |_, window, cx| {
+                let _ = rename.update(cx, |rack, cx| {
+                    rack.start_rename(id, &name, window, cx);
+                });
+            }),
+        )
+        .item(
+            PopupMenuItem::new(MENU_GRAPH_EDITOR).on_click(move |_, _, cx| {
+                let _ = graph.update(cx, |rack, cx| {
+                    rack.selection.1 = [id].into_iter().collect();
+                    select(rack.selection.1.clone(), cx);
+                    rack.graph.visible = true;
+                    cx.notify();
+                });
+            }),
+        );
+    let colors = rack.clone();
+    let menu = menu.submenu(MENU_COLOR, window, cx, move |menu, _, _| {
+        CHANNEL_COLORS
+            .into_iter()
+            .fold(menu, |menu, (label, color)| {
+                let rack = colors.clone();
+                menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                    let _ = rack.update(cx, |rack, cx| rack.color_on(id, color, cx));
+                }))
+            })
+    });
+    let menu = [
+        (MENU_CLONE, RackCommand::Clone),
+        (MENU_DELETE, RackCommand::Delete),
+        (MENU_MOVE_UP, RackCommand::Move(-1)),
+        (MENU_MOVE_DOWN, RackCommand::Move(1)),
+        (MENU_ROUTE, RackCommand::Route),
+    ]
+    .into_iter()
+    .fold(menu.separator(), |menu, item| {
+        targeted_item(menu, &rack, id, item)
+    });
+    let menu = FILL_SPACINGS
+        .into_iter()
+        .fold(menu.separator(), |menu, every| {
+            let label = fill_label(every);
+            let rack = rack.clone();
+            menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                let _ = rack.update(cx, |this, cx| {
+                    this.command_on(id, RackCommand::Fill(every), window, cx);
+                });
+            }))
+        });
+    [
+        (MENU_CUT, RackCommand::Cut),
+        (MENU_COPY, RackCommand::Copy),
+        (MENU_PASTE, RackCommand::Paste),
+    ]
+    .into_iter()
+    .fold(menu.separator(), |menu, item| {
+        targeted_item(menu, &rack, id, item)
+    })
+}
+
+/// "Fill each N steps".
+pub(super) fn fill_label(every: u32) -> String {
+    format!("{MENU_FILL} {every} {MENU_FILL_ITEM}")
+}
+
+fn targeted_item(
+    menu: PopupMenu,
+    rack: &WeakEntity<ChannelRack>,
+    id: ChannelId,
+    (label, command): (&'static str, RackCommand),
+) -> PopupMenu {
+    let rack = rack.clone();
+    menu.item(
+        PopupMenuItem::new(label).on_click(move |_, window, cx: &mut App| {
+            let _ = rack.update(cx, |this, cx| this.command_on(id, command, window, cx));
+        }),
+    )
+}

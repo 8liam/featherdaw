@@ -8,7 +8,7 @@ Search used: `IconName::`, `svg`, non-ASCII string literals, and short `&str` co
 
 | # | Call site | Today | Use |
 |---|-----------|-------|-----|
-| 1 | `crates/panels/src/channel_rack/config.rs:4` (`ADD`, used at `channel_rack/component.rs:218`) | `"+"` text label | `FlIcon::Add` |
+| 1 | `crates/panels/src/channel_rack/component.rs` (`add_menu`) | wired: `FlIcon::Add` | done |
 | 2 | `crates/panels/src/toolbar/config.rs:121` (`PATTERN_ADD_LABEL`, used at `toolbar/pattern_selector.rs:90`) | `"+"` text label | `FlIcon::Add` |
 | 3 | `crates/panels/src/browser/config.rs:43` (`OPEN`, used at `browser/tree_row.rs:94`) | `"▾"` | `FlIcon::TreeExpanded` |
 | 4 | `crates/panels/src/browser/config.rs:44` (`CLOSED`, used at `browser/tree_row.rs:94`) | `"▸"` | `FlIcon::TreeCollapsed` |
@@ -30,7 +30,7 @@ Search used: `IconName::`, `svg`, non-ASCII string literals, and short `&str` co
 | 15 | `crates/panels/src/browser/config.rs:47` (`PRESET_GLYPH`) | `FlIcon::Save` | `FlIcon::Preset` |
 | 16 | `crates/panels/src/browser/config.rs:48` (`PROJECT_GLYPH`) | `FlIcon::Playlist` | `FlIcon::ProjectFile` |
 | 17 | `crates/panels/src/browser/config.rs:45` (`FOLDER_GLYPH`) | `FlIcon::Folder` for every folder | `FlIcon::FolderOpen` when the row is expanded, `FlIcon::Folder` otherwise |
-| 18 | `crates/panels/src/channel_rack/header.rs:84` | `FlIcon::MenuTriangle` (rack options menu) | `FlIcon::ChannelOptions` |
+| 18 | `crates/panels/src/channel_rack/header.rs` (`options_menu`) | wired: `FlIcon::ChannelOptions` | done |
 | 19 | `crates/panels/src/toolbar/config.rs:48` (`UNDO`, tooltip "Undo / redo") | `FlIcon::Undo` only | add a redo button with `FlIcon::Redo` |
 | 20 | `crates/panels/src/toolbar/config.rs:50` (`RENDER`, "Export WAV") | `FlIcon::Render` | keep, or `FlIcon::Export` for a generic export menu |
 | 21 | `crates/editors/src/playlist/pattern_picker.rs:47` (Patterns list) | `FlIcon::PatternClip` (done; `FlIcon::Slip` is also wired in the playlist toolbar) | done |
@@ -47,4 +47,4 @@ Search used: `IconName::`, `svg`, non-ASCII string literals, and short `&str` co
 
 ## Glyphs added for slots that have no UI yet
 
-`Detach`, `Memory`, `Open`, `TempoTap`, `Insert`, `ArmRecord`, `File`, `StepGrid`, `Detune`, `GhostNotes`, `Clone`. Suggested homes: panel title bars (`Detach`, next to `Minimize`/`Maximize`/`Close`), toolbar monitor (`Memory`), file menu (`Open`), tempo control (`TempoTap`), mixer track header (`Insert`, `ArmRecord`), browser unknown-file rows (`File`), channel rack step/graph toggle (`StepGrid` with `GraphEditor`), piano roll tools (`Detune`, `GhostNotes`), pattern selector clone item at `crates/panels/src/toolbar/config.rs` `PATTERN_CLONE` (`Clone`).
+`Detach`, `Memory`, `Open`, `TempoTap`, `Insert`, `ArmRecord`, `File`, `StepGrid`, `Detune`, `GhostNotes`, `Clone`. Suggested homes: panel title bars (`Detach`, next to `Minimize`/`Maximize`/`Close`), toolbar monitor (`Memory`), file menu (`Open`), tempo control (`TempoTap`), mixer track header (`Insert`, `ArmRecord`), browser unknown-file rows (`File`), channel rack step view switch (`StepGrid`; the rack's graph editor toggle now uses `GraphEditor`), piano roll tools (`Detune`, `GhostNotes`), pattern selector clone item at `crates/panels/src/toolbar/config.rs` `PATTERN_CLONE` (`Clone`).

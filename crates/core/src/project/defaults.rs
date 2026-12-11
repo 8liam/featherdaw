@@ -24,6 +24,7 @@ impl Project {
             },
             tempo: Default::default(),
             time_signature: Default::default(),
+            swing: 0.0,
             channels: Vec::new(),
             patterns: Vec::new(),
             playlist: Playlist::default(),

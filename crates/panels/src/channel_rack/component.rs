@@ -12,7 +12,7 @@ use studio_core::config::DEFAULT_PATTERN_STEPS;
 use studio_core::{Edit, PatternField, PatternLength};
 use studio_plugin::ProcessorKind;
 use studio_state::{AppState, ChangeScope, DraggedSample, ProjectEvent};
-use studio_ui::theme;
+use studio_ui::{FlGlyph, FlIcon, theme};
 
 use super::actions::RackCommand;
 use super::channel_row::assign_sample;
@@ -73,6 +73,9 @@ impl ChannelRack {
             grid_revision: 0,
             clipboard: Vec::new(),
             solo: None,
+            graph: Default::default(),
+            graph_lane: None,
+            preview: None,
             _subscriptions: subscriptions,
         }
     }
@@ -95,6 +98,8 @@ impl ChannelRack {
             RackCommand::Cut => self.copy_steps(true, cx),
             RackCommand::Paste => self.paste_steps(cx),
             RackCommand::Shift(delta) => self.shift_steps(delta, cx),
+            RackCommand::Fill(every) => self.fill_selected(every, cx),
+            RackCommand::ToggleGraph => self.toggle_graph(cx),
         }
     }
 
@@ -176,8 +181,9 @@ impl Render for ChannelRack {
                     } else {
                         offset.y
                     };
+                    // FL: Shift+wheel over the rack moves the selected channels.
                     if delta != px(0.0) {
-                        this.select_adjacent(if delta > px(0.0) { -1 } else { 1 }, cx);
+                        this.move_channels(if delta > px(0.0) { -1 } else { 1 }, cx);
                         cx.stop_propagation();
                     }
                 }
@@ -215,7 +221,7 @@ impl Render for ChannelRack {
 /// The "+" button: a sampler or any registered instrument.
 fn add_menu(rack: WeakEntity<ChannelRack>) -> impl IntoElement {
     Button::new("add-channel")
-        .label(ADD)
+        .child(FlGlyph::new(FlIcon::Add).size(px(HEADER_GLYPH_SIZE)))
         .tooltip(ADD_CHANNEL)
         .dropdown_menu(move |menu, window, cx| {
             let sampler = rack.clone();

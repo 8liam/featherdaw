@@ -121,6 +121,22 @@ fn builds_and_renders_a_drum_and_bass_song() {
     let past_end = client.try_call("move_pattern", json!({"pattern": intro, "to": last + 1}));
     assert!(past_end.is_err());
 
+    // Channel rack: swing, clone, move, fill and free mixer routing.
+    client.call("set_swing", json!({"amount": 0.5}));
+    assert_eq!(client.call("project_info", json!({}))["swing"], 0.5);
+    let kick_copy = client.call("clone_channel", json!({"channel": kick_channel}))["channel"]
+        .as_u64()
+        .unwrap();
+    client.call("move_channel", json!({"channel": kick_copy, "index": 0}));
+    let filled = client.call(
+        "fill_steps",
+        json!({"pattern": pattern, "channel": kick_copy, "every": 2}),
+    );
+    assert_eq!(filled["added"].as_array().unwrap().len() as u64, steps / 2);
+    let routed = client.call("assign_free_mixer_track", json!({"channel": kick_copy}));
+    assert!(routed["track"].as_u64().unwrap() >= 1);
+    client.call("delete_channel", json!({"channel": kick_copy}));
+
     let snapshot = client.call("project_snapshot", json!({}));
     let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
     let arranged = client.call(

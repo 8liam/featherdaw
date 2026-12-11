@@ -122,14 +122,26 @@ fn state(
     response: &Response,
 ) -> Result<Option<Value>, ToolError> {
     let value = match (command, response) {
-        (Command::SetTempo { .. } | Command::SetTimeSignature { .. }, _) => {
-            match studio.request(RequestPayload::Query(Query::Info))? {
-                Response::Info(info) => to_value(&info)?,
-                other => return unexpected(&other),
-            }
-        }
-        (_, Response::ChannelAdded { channel, .. }) | (Command::SetChannel { channel, .. }, _) => {
+        (
+            Command::SetTempo { .. } | Command::SetTimeSignature { .. } | Command::SetSwing { .. },
+            _,
+        ) => match studio.request(RequestPayload::Query(Query::Info))? {
+            Response::Info(info) => to_value(&info)?,
+            other => return unexpected(&other),
+        },
+        (_, Response::ChannelAdded { channel, .. })
+        | (Command::SetChannel { channel, .. }, _)
+        | (Command::AssignFreeMixerTrack { channel }, _) => {
             channel_state(&snapshot(studio)?, *channel)?
+        }
+        (Command::MoveChannel { .. }, _) => {
+            let snapshot = snapshot(studio)?;
+            let order: Vec<u32> = snapshot
+                .channels
+                .iter()
+                .map(|summary| summary.id.0)
+                .collect();
+            json!({"channels": order})
         }
         (_, Response::PatternCreated { pattern }) | (Command::SetPattern { pattern, .. }, _) => {
             pattern_state(&snapshot(studio)?, *pattern)?
@@ -142,6 +154,9 @@ fn state(
                 pattern, channel, ..
             }
             | Command::ClearNotes {
+                pattern, channel, ..
+            }
+            | Command::FillSteps {
                 pattern, channel, ..
             },
             _,

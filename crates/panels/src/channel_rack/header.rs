@@ -2,30 +2,45 @@
 
 use gpui::component::button::{Button, ButtonVariants as _};
 use gpui::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui::component::{Sizable as _, tooltip::Tooltip};
+use gpui::component::{Selectable as _, Sizable as _, tooltip::Tooltip};
 use gpui::{
     AnyView, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription,
-    WeakEntity, Window, div, px,
+    WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
-use studio_ui::{FlGlyph, FlIcon, Lcd, LcdSize, theme};
+use studio_core::{Edit, SWING_MAX};
+use studio_state::{AppState, ChangeScope, ProjectEvent};
+use studio_ui::{FlGlyph, FlIcon, Knob, KnobSize, Lcd, LcdSize, theme};
 
 use super::actions::RackCommand;
+use super::channel_menu::fill_label;
 use super::config::*;
-use super::types::ChannelRack;
+use super::types::{ChannelRack, GraphTarget, GraphView, apply, batch};
 
 /// Menu arrow, display filter and pattern length, shown in the panel title bar.
 pub struct ChannelRackHeader {
     rack: WeakEntity<ChannelRack>,
-    _subscription: Subscription,
+    _subscriptions: [Subscription; 2],
 }
 
 impl ChannelRackHeader {
-    /// Header controls that follow `rack`.
+    /// Header controls that follow `rack` and the project's swing.
     pub fn new(rack: &Entity<ChannelRack>, cx: &mut Context<Self>) -> Self {
+        let project = AppState::global(cx).project.clone();
         Self {
             rack: rack.downgrade(),
-            _subscription: cx.observe(rack, |_, _, cx| cx.notify()),
+            _subscriptions: [
+                cx.observe(rack, |_, _, cx| cx.notify()),
+                cx.subscribe(&project, |_, _, event, cx| {
+                    if matches!(
+                        event,
+                        ProjectEvent::Loaded
+                            | ProjectEvent::Changed(ChangeScope::Patterns | ChangeScope::All)
+                    ) {
+                        cx.notify();
+                    }
+                }),
+            ],
         }
     }
 }
@@ -40,17 +55,46 @@ impl ChannelRack {
 impl Render for ChannelRackHeader {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme(cx).colors;
-        let steps = self
+        let (steps, graph) = self
             .rack
             .upgrade()
-            .map(|rack| rack.read(cx).steps(cx))
+            .map(|rack| {
+                let rack = rack.read(cx);
+                (rack.steps(cx), rack.graph)
+            })
             .unwrap_or_default();
+        let swing = AppState::global(cx).project.read(cx).project().swing;
         let drag = self.rack.clone();
         let step = self.rack.clone();
         div()
+            .id("rack-header")
             .flex()
             .items_center()
             .gap(px(HEADER_GAP))
+            // FL: Shift+wheel on the rack title bar changes the pattern.
+            .on_scroll(|event: &gpui::ScrollEvent, _, cx| {
+                if !event.modifiers.shift {
+                    return;
+                }
+                let offset = event.delta.pixel_delta(px(HEADER_BUTTON_SIZE));
+                let delta = if offset.y == px(0.0) {
+                    offset.x
+                } else {
+                    offset.y
+                };
+                if delta == px(0.0) {
+                    return;
+                }
+                let workspace = AppState::global(cx).workspace.clone();
+                workspace.update(cx, |state, cx| {
+                    if delta > px(0.0) {
+                        state.prev_pattern(cx);
+                    } else {
+                        state.next_pattern(cx);
+                    }
+                });
+                cx.stop_propagation();
+            })
             .child(options_menu(self.rack.clone(), colors.text))
             .child(
                 Button::new("rack-filter")
@@ -64,6 +108,7 @@ impl Render for ChannelRackHeader {
                         menu.item(PopupMenuItem::new(FILTER_ALL).checked(true))
                     }),
             )
+            .child(swing_knob(swing))
             .child(
                 Lcd::new("pattern-steps", steps.to_string().into())
                     .size(LcdSize::Compact)
@@ -76,12 +121,81 @@ impl Render for ChannelRackHeader {
                         let _ = step.update(cx, |this, cx| this.change_length(delta, cx));
                     }),
             )
+            .child(graph_toggle(self.rack.clone(), graph, colors))
+            .when(graph.visible, |header| {
+                header.child(graph_target(self.rack.clone(), graph.target))
+            })
     }
+}
+
+/// The global swing knob. It commits on release as one undo step.
+fn swing_knob(swing: f32) -> Knob {
+    Knob::new("rack-swing", swing.clamp(0.0, SWING_MAX) / SWING_MAX)
+        .size(KnobSize::Compact)
+        .label(SWING.into())
+        .value_text(|normalized| format!("{:.0}%", normalized * PERCENT).into())
+        .default_value(0.0)
+        .on_commit(|normalized, _, cx| {
+            let swing = (normalized * SWING_MAX).clamp(0.0, SWING_MAX);
+            if AppState::global(cx).project.read(cx).project().swing != swing {
+                apply(batch(SET_SWING, vec![Edit::SetSwing { swing }]), cx);
+            }
+        })
+}
+
+/// Shows or hides the graph editor; lit while it is shown.
+fn graph_toggle(
+    rack: WeakEntity<ChannelRack>,
+    graph: GraphView,
+    colors: studio_ui::ThemeColors,
+) -> impl IntoElement {
+    let color = if graph.visible {
+        colors.accent
+    } else {
+        colors.text
+    };
+    Button::new("rack-graph-toggle")
+        .ghost()
+        .xsmall()
+        .size(px(HEADER_BUTTON_SIZE))
+        .selected(graph.visible)
+        .tooltip(GRAPH_TOGGLE)
+        .child(
+            FlGlyph::new(FlIcon::GraphEditor)
+                .size(px(HEADER_GLYPH_SIZE))
+                .color(color),
+        )
+        .on_click(move |_, _, cx| {
+            let _ = rack.update(cx, |this, cx| this.toggle_graph(cx));
+        })
+}
+
+/// Picks the value the graph editor edits.
+fn graph_target(rack: WeakEntity<ChannelRack>, current: GraphTarget) -> impl IntoElement {
+    Button::new("rack-graph-target")
+        .ghost()
+        .xsmall()
+        .h(px(HEADER_BUTTON_SIZE))
+        .label(current.label())
+        .dropdown_caret(true)
+        .tooltip(GRAPH_TARGET)
+        .dropdown_menu(move |menu, _, _| {
+            GraphTarget::ALL.into_iter().fold(menu, |menu, target| {
+                let rack = rack.clone();
+                menu.item(
+                    PopupMenuItem::new(target.label())
+                        .checked(target == current)
+                        .on_click(move |_, _, cx| {
+                            let _ = rack.update(cx, |this, cx| this.set_graph_target(target, cx));
+                        }),
+                )
+            })
+        })
 }
 
 /// The menu arrow: channel options built from the rack commands.
 fn options_menu(rack: WeakEntity<ChannelRack>, color: gpui::Hsla) -> impl IntoElement {
-    let glyph = FlGlyph::new(FlIcon::MenuTriangle)
+    let glyph = FlGlyph::new(FlIcon::ChannelOptions)
         .size(px(HEADER_GLYPH_SIZE))
         .color(color);
     Button::new("rack-options")
@@ -112,7 +226,7 @@ fn options_menu(rack: WeakEntity<ChannelRack>, color: gpui::Hsla) -> impl IntoEl
             ]
             .into_iter()
             .fold(menu, |menu, item| command_item(menu, &rack, item));
-            [
+            let menu = [
                 (MENU_COPY, RackCommand::Copy),
                 (MENU_CUT, RackCommand::Cut),
                 (MENU_PASTE, RackCommand::Paste),
@@ -122,7 +236,23 @@ fn options_menu(rack: WeakEntity<ChannelRack>, color: gpui::Hsla) -> impl IntoEl
             .into_iter()
             .fold(menu.separator(), |menu, item| {
                 command_item(menu, &rack, item)
-            })
+            });
+            let menu = FILL_SPACINGS
+                .into_iter()
+                .fold(menu.separator(), |menu, every| {
+                    let rack = rack.clone();
+                    let label = fill_label(every);
+                    menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                        let _ = rack.update(cx, |this, cx| {
+                            this.command(&RackCommand::Fill(every), window, cx);
+                        });
+                    }))
+                });
+            command_item(
+                menu.separator(),
+                &rack,
+                (MENU_GRAPH_EDITOR, RackCommand::ToggleGraph),
+            )
         })
 }
 

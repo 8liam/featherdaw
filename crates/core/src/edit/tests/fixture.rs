@@ -227,6 +227,7 @@ pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
             region: LoopRegion::between(Tick(384), Tick(0)),
         },
         Edit::SetTempo { tempo: Bpm(174.0) },
+        Edit::SetSwing { swing: 0.5 },
         Edit::SetTimeSignature {
             signature: TimeSignature {
                 numerator: 3,

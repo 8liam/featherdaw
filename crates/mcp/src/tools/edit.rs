@@ -286,6 +286,41 @@ const MIX: &[VariantSpec] = &[
     ),
 ];
 
+/// Channel rack tools: swing and channel operations.
+const RACK: &[VariantSpec] = &[
+    (
+        "set_swing",
+        "set_swing",
+        "Set the global channel rack swing from 0 (straight) to 1 (off-beat steps half a step late).",
+        Effect::Edit,
+    ),
+    (
+        "clone_channel",
+        "clone_channel",
+        "Clone a channel with its notes in every pattern, right below it. Returns the new channel id.",
+        Effect::Edit,
+    ),
+    (
+        "move_channel",
+        "move_channel",
+        "Move a channel to another rack position (0 is the top).",
+        Effect::Edit,
+    ),
+    (
+        "fill_steps",
+        "fill_steps",
+        "Replace a channel's steps in a pattern with one every N steps from step 0 (FL's Fill each \
+         2/4/8 steps). Piano roll notes stay.",
+        Effect::Edit,
+    ),
+    (
+        "assign_free_mixer_track",
+        "assign_free_mixer_track",
+        "Route a channel to the lowest mixer insert no channel feeds yet. Returns the insert.",
+        Effect::Edit,
+    ),
+];
+
 /// Arguments of `list_processors`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -353,6 +388,13 @@ pub fn register(registry: &mut ToolRegistry) {
         registry,
         "op",
         MIX,
+        EDIT_CONVENTIONS,
+        RequestPayload::Command,
+    );
+    add_variants::<Command>(
+        registry,
+        "op",
+        RACK,
         EDIT_CONVENTIONS,
         RequestPayload::Command,
     );

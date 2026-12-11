@@ -447,3 +447,26 @@ fn compiled_notes_carry_the_release_velocity() {
     let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
     assert_eq!(song.patterns[0].notes[0].release, 0.2);
 }
+
+#[test]
+fn swing_delays_odd_steps_inside_the_loop() {
+    let mut project = Project::new_default();
+    let channel = project.channels[0].id;
+    project.swing = studio_core::SWING_MAX;
+    project.patterns[0].length = PatternLength::Steps(2);
+    project.patterns[0].lanes = vec![PatternLane {
+        channel,
+        notes: vec![note(1, 0, false), note(2, 24, false)],
+    }];
+    let song = compile_song(&project, &SamplePool::default(), &ProcessorSlots::default());
+    let starts = song.patterns[0]
+        .notes
+        .iter()
+        .map(|note| note.start.0)
+        .collect::<Vec<_>>();
+    assert_eq!(starts, vec![0, 36]);
+
+    project.swing = 0.0;
+    let song = compile_song(&project, &SamplePool::default(), &ProcessorSlots::default());
+    assert_eq!(song.patterns[0].notes[1].start, Tick(24));
+}

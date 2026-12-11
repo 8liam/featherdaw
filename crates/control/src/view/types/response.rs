@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use studio_core::{
-    AutomationId, ChannelId, ClipId, EffectSlotId, MarkerId, NoteId, PatternId, PlaylistTrackId,
-    SampleId, Tick,
+    AutomationId, ChannelId, ClipId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId, PatternId,
+    PlaylistTrackId, SampleId, Tick,
 };
 
 use super::detail::*;
@@ -28,6 +28,15 @@ pub enum Response {
         /// Sample it plays, if any.
         #[schemars(with = "Option<u64>")]
         sample: Option<SampleId>,
+    },
+    /// A channel was routed to a free mixer insert.
+    MixerTrackAssigned {
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Mixer insert it now feeds.
+        #[schemars(with = "u16")]
+        track: MixerTrackIndex,
     },
     /// A pattern was created.
     PatternCreated {

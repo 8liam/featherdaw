@@ -16,6 +16,8 @@ pub struct ProjectInfo {
     pub name: String,
     /// Beats per minute.
     pub tempo_bpm: f64,
+    /// Global channel rack swing, 0 (straight) to 1.
+    pub swing: f32,
     /// Beats per bar.
     pub numerator: u8,
     /// Beat unit.

@@ -1,0 +1,155 @@
+//! Channel settings: a left-click on the channel button opens the plugin
+//! editor of an instrument, or this dialog for a sampler or audio channel.
+
+use gpui::component::WindowExt as _;
+use gpui::{
+    App, AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _,
+    Subscription, Window, div, px,
+};
+use studio_core::config::CHANNEL_VOLUME_MAX;
+use studio_core::{ChannelField, ChannelId, ChannelKind, ChannelParam, Edit, ProcessorKey};
+use studio_state::{AppState, ProjectEvent};
+use studio_ui::{Lcd, LcdSize, theme};
+
+use super::channel_row::{change_route, knob};
+use super::config::*;
+use super::types::{apply, batch, pan, volume};
+use crate::param_editor::ParamEditor;
+
+/// Opens the settings of `id`: the plugin editor of an instrument channel,
+/// otherwise the channel settings dialog.
+pub(super) fn open_channel_settings(id: ChannelId, window: &mut Window, cx: &mut App) {
+    let Some(channel) = AppState::global(cx).project.read(cx).project().channel(id) else {
+        return;
+    };
+    let title = channel.name.clone();
+    if matches!(channel.kind, ChannelKind::Instrument { .. }) {
+        ParamEditor::open(ProcessorKey::Channel(id), title, window, cx);
+        return;
+    }
+    let settings = cx.new(|cx| ChannelSettings::new(id, cx));
+    window.open_dialog(cx, move |dialog, _, _| {
+        dialog
+            .title(title.clone())
+            .w(px(SETTINGS_WIDTH))
+            .child(settings.clone())
+    });
+}
+
+/// Volume, pan, routing, sample and root key of a sampler or audio channel.
+pub(super) struct ChannelSettings {
+    channel: ChannelId,
+    _subscription: Subscription,
+}
+
+impl ChannelSettings {
+    fn new(channel: ChannelId, cx: &mut Context<Self>) -> Self {
+        let project = AppState::global(cx).project.clone();
+        Self {
+            channel,
+            _subscription: cx.subscribe(&project, |_, _, event, cx| {
+                if !matches!(event, ProjectEvent::Saved) {
+                    cx.notify();
+                }
+            }),
+        }
+    }
+}
+
+impl Render for ChannelSettings {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = theme(cx).colors;
+        let id = self.channel;
+        let project = AppState::global(cx).project.read(cx).project();
+        let Some(channel) = project.channel(id).cloned() else {
+            return div();
+        };
+        let sample = match channel.kind {
+            ChannelKind::Sampler { sample, .. } => sample,
+            ChannelKind::AudioClip { sample } => Some(sample),
+            ChannelKind::Instrument { .. } => None,
+        }
+        .and_then(|sample| project.sample(sample))
+        .and_then(|sample| sample.path.file_name())
+        .map_or_else(
+            || SETTINGS_NO_SAMPLE.to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        let route = Lcd::new("settings-route", channel.mixer_track.0.to_string().into())
+            .tooltip(format!("{MIXER_TRACK}. {ROUTE_HINT}"))
+            .min_chars(2)
+            .size(LcdSize::Compact)
+            .on_drag(move |delta, _, cx| change_route(id, delta, cx))
+            .on_step(move |delta, _, cx| change_route(id, delta, cx));
+        let controls = div()
+            .flex()
+            .items_center()
+            .gap(px(GAP))
+            .child(knob(
+                id,
+                &channel.kind,
+                ChannelParam::Pan,
+                (pan(channel.pan) + 1.0) / 2.0,
+            ))
+            .child(knob(
+                id,
+                &channel.kind,
+                ChannelParam::Volume,
+                volume(channel.volume) / CHANNEL_VOLUME_MAX,
+            ))
+            .child(route);
+        let controls = match channel.kind {
+            ChannelKind::Sampler { root_key, .. } => controls.child(
+                Lcd::new("settings-root", root_key.to_string().into())
+                    .tooltip(format!("{SETTINGS_ROOT_KEY}. {SETTINGS_ROOT_HINT}"))
+                    .min_chars(ROOT_KEY_CHARS)
+                    .size(LcdSize::Compact)
+                    .on_drag(move |delta, _, cx| change_root_key(id, delta, cx))
+                    .on_step(move |delta, _, cx| change_root_key(id, delta, cx)),
+            ),
+            ChannelKind::AudioClip { .. } | ChannelKind::Instrument { .. } => controls,
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(GAP))
+            .text_sm()
+            .text_color(colors.text)
+            .child(
+                div()
+                    .flex()
+                    .gap(px(GAP))
+                    .child(div().text_color(colors.muted).child(SETTINGS_SAMPLE))
+                    .child(div().truncate().child(sample)),
+            )
+            .child(controls)
+    }
+}
+
+fn change_root_key(id: ChannelId, delta: i32, cx: &mut App) {
+    let project = AppState::global(cx).project.read(cx).project();
+    let Some(ChannelKind::Sampler { sample, root_key }) =
+        project.channel(id).map(|channel| channel.kind.clone())
+    else {
+        return;
+    };
+    let key = i32::from(root_key)
+        .saturating_add(delta)
+        .clamp(0, i32::from(MIDI_MAX));
+    let Ok(key) = u8::try_from(key) else { return };
+    if key != root_key {
+        apply(
+            batch(
+                SET_ROOT_KEY,
+                vec![Edit::SetChannel {
+                    id,
+                    field: ChannelField::Kind(ChannelKind::Sampler {
+                        sample,
+                        root_key: key,
+                    }),
+                }],
+            ),
+            cx,
+        );
+    }
+}

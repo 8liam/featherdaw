@@ -249,6 +249,11 @@ pub enum Edit {
         /// New signature.
         signature: TimeSignature,
     },
+    /// Change the global channel rack swing.
+    SetSwing {
+        /// New amount, 0.0 to `SWING_MAX`.
+        swing: f32,
+    },
     /// Change the author and the song details.
     SetProjectInfo {
         /// New author.
@@ -423,6 +428,7 @@ impl Edit {
             Self::SetProcessor { .. } => labels::SET_PROCESSOR,
             Self::SetTempo { .. } => labels::SET_TEMPO,
             Self::SetTimeSignature { .. } => labels::SET_TIME_SIGNATURE,
+            Self::SetSwing { .. } => labels::SET_SWING,
             Self::SetProjectInfo { .. } => labels::SET_PROJECT_INFO,
             Self::AddSample { .. } => labels::ADD_SAMPLE,
             Self::RemoveSample { .. } => labels::REMOVE_SAMPLE,

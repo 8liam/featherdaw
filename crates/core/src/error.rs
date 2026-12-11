@@ -58,6 +58,12 @@ pub enum EditError {
     /// The time signature fails `TimeSignature::is_valid`.
     #[error("invalid time signature")]
     InvalidTimeSignature,
+    /// The swing amount is not between 0 and `SWING_MAX`.
+    #[error("invalid swing amount")]
+    InvalidSwing,
+    /// No mixer insert is free to take a channel.
+    #[error("there are too few free mixer tracks")]
+    NoFreeMixerTrack,
     /// The insert position is past the end of the list.
     #[error("index {0} is out of range")]
     IndexOutOfRange(usize),

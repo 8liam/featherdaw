@@ -26,6 +26,7 @@ pub(super) fn info(project: &Project) -> ProjectInfo {
     ProjectInfo {
         name: project.meta.name.clone(),
         tempo_bpm: project.tempo.0,
+        swing: project.swing,
         numerator: project.time_signature.numerator,
         denominator: project.time_signature.denominator,
         ppq: PPQ,

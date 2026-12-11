@@ -1,20 +1,21 @@
 //! Channel rack labels, controls and dimensions.
 
+use studio_core::Rgb;
+use studio_core::config::DEFAULT_CHANNEL_COLOR;
+
 pub(super) const KEY_CONTEXT: &str = "ChannelRack";
-pub(super) const ADD: &str = "+";
 pub(super) const PATTERN_LENGTH: &str = "Pattern length in steps. Drag to change.";
 pub(super) const PAN: &str = "Pan";
 pub(super) const VOLUME: &str = "Volume";
-pub(super) const UNMUTED_HINT: &str = "On. Click to mute, right-click to solo.";
-pub(super) const MUTED_HINT: &str = "Muted. Click to unmute, right-click to solo.";
+pub(super) const UNMUTED_HINT: &str = "On. Click to mute, Cmd/Ctrl+click or right-click to solo.";
+pub(super) const MUTED_HINT: &str =
+    "Muted. Click to unmute, Cmd/Ctrl+click or right-click to solo.";
 pub(super) const SOLOED_HINT: &str = "Solo. Right-click to restore the other channels.";
 pub(super) const MIXER_TRACK: &str = "Mixer track";
 pub(super) const ROUTE_HINT: &str = "Drag to change.";
 pub(super) const CHANNEL_PREFIX: &str = "Sampler";
 pub(super) const ADD_CHANNEL: &str = "Add channel";
 pub(super) const ADD_MENU_SAMPLER: &str = "Sampler";
-pub(super) const EDIT_INSTRUMENT: &str = "Edit instrument";
-pub(super) const CLONE_SUFFIX: &str = " copy";
 pub(super) const ADD_SAMPLE: &str = "Add sample channel";
 pub(super) const REPLACE_SAMPLE: &str = "Replace channel sample";
 pub(super) const PAINT_STEPS: &str = "Paint steps";
@@ -28,11 +29,53 @@ pub(super) const DELETE_CHANNELS: &str = "Delete channels";
 pub(super) const ROUTE_CHANNELS: &str = "Route channels";
 pub(super) const SOLO_CHANNEL: &str = "Solo channel";
 pub(super) const RESTORE_MUTES: &str = "Restore channel mutes";
-/// Channel button: FL's channel operations menu holds rename and the piano roll.
-pub(super) const NAME_HINT: &str = "Click to select, right-click for the channel menu.";
+/// Channel button: click opens the channel settings or plugin, Ctrl+click
+/// previews the sound, right-click opens FL's channel operations menu.
+pub(super) const NAME_HINT: &str =
+    "Click for channel settings, Cmd/Ctrl+click to preview, right-click for the channel menu.";
 pub(super) const MENU_PIANO_ROLL: &str = "Piano roll";
 pub(super) const MENU_RENAME: &str = "Rename...";
-pub(super) const SELECT_HINT: &str = "Click to select, right-click to toggle in the selection.";
+pub(super) const SELECT_HINT: &str =
+    "Click to select, right-click to toggle, double-click to select all.";
+pub(super) const MENU_GRAPH_EDITOR: &str = "Graph editor";
+pub(super) const MENU_COLOR: &str = "Color";
+pub(super) const MENU_FILL: &str = "Fill each";
+pub(super) const MENU_FILL_ITEM: &str = "steps";
+pub(super) const FILL_STEPS: &str = "Fill steps";
+pub(super) const SET_COLOR: &str = "Color channels";
+pub(super) const GRAPH_EDIT: &str = "Edit step values";
+/// FL's "Fill each N steps" spacings.
+pub(super) const FILL_SPACINGS: [u32; 3] = [2, 4, 8];
+/// Channel colors offered by the channel menu, with their names.
+pub(super) const CHANNEL_COLORS: [(&str, Rgb); 8] = [
+    ("Grey", DEFAULT_CHANNEL_COLOR),
+    ("Red", Rgb(0xb5_4a_4a)),
+    ("Orange", Rgb(0xc0_7a_3a)),
+    ("Yellow", Rgb(0xb8_a4_3c)),
+    ("Green", Rgb(0x5a_9a_52)),
+    ("Teal", Rgb(0x3e_94_8e)),
+    ("Blue", Rgb(0x4a_6e_b0)),
+    ("Purple", Rgb(0x8a_5a_b0)),
+];
+pub(super) const SWING: &str = "Swing";
+pub(super) const SET_SWING: &str = "Change swing";
+/// Swing knob readout scale.
+pub(super) const PERCENT: f32 = 100.0;
+pub(super) const GRAPH_TOGGLE: &str = "Graph editor (Cmd/Ctrl+K)";
+pub(super) const GRAPH_TARGET: &str = "Graph editor target";
+pub(super) const GRAPH_VELOCITY: &str = "Velocity";
+pub(super) const GRAPH_PAN: &str = "Pan";
+pub(super) const GRAPH_RELEASE: &str = "Release";
+pub(super) const GRAPH_MOD_X: &str = "Mod X";
+pub(super) const GRAPH_MOD_Y: &str = "Mod Y";
+pub(super) const GRAPH_HINT: &str =
+    "Drag to set step values, Alt+click to reset. Only plain steps have values here.";
+pub(super) const SETTINGS_SAMPLE: &str = "Sample";
+pub(super) const SETTINGS_NO_SAMPLE: &str = "No sample. Drop one on the channel.";
+pub(super) const SETTINGS_ROOT_KEY: &str = "Root key";
+pub(super) const SETTINGS_ROOT_HINT: &str =
+    "MIDI key that plays the sample unpitched. Drag to change.";
+pub(super) const SET_ROOT_KEY: &str = "Change root key";
 pub(super) const CHANNEL_OPTIONS: &str = "Channel options";
 pub(super) const DISPLAY_FILTER: &str = "Display filter";
 pub(super) const FILTER_ALL: &str = "All";
@@ -77,3 +120,11 @@ pub(super) const HEADER_GAP: f32 = 4.0;
 pub(super) const HEADER_BUTTON_SIZE: f32 = 18.0;
 pub(super) const HEADER_GLYPH_SIZE: f32 = 11.0;
 pub(super) const LENGTH_CHARS: usize = 3;
+/// Graph editor lane under the selected channel.
+pub(super) const GRAPH_HEIGHT: f32 = 56.0;
+pub(super) const GRAPH_BAR_INSET: f32 = 1.0;
+/// Velocity a reset step gets, and the pan it centers on.
+pub(super) const GRAPH_DEFAULT_PAN: f32 = 0.0;
+/// Channel settings dialog.
+pub(super) const SETTINGS_WIDTH: f32 = 320.0;
+pub(super) const ROOT_KEY_CHARS: usize = 3;

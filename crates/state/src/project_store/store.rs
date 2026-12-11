@@ -5,8 +5,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui::{Context, EventEmitter};
 use studio_core::{
-    ChannelId, ChannelKind, ClipId, Edit, EditLabel, EffectSlotId, NoteId, PanelKind, PatternId,
-    PlaylistTrackId, ProcessorKey, Project, SampleId, SampleRef,
+    ChannelId, ChannelKind, ClipId, Edit, EditError, EditLabel, EffectSlotId, NoteId, PanelKind,
+    PatternId, PlaylistTrackId, ProcessorKey, Project, SampleId, SampleRef,
 };
 use studio_project::{History, ProcessorHost, ProjectError};
 
@@ -103,6 +103,20 @@ impl ProjectStore {
         self.history.record(label, inverse);
         self.changed(scope, cx);
         Ok(())
+    }
+
+    /// Plans edits with `plan`, which may only allocate ids from the
+    /// project's counter. On error the counter is restored. Apply the
+    /// returned edits with `apply`.
+    pub fn plan_with<T>(
+        &mut self,
+        plan: impl FnOnce(&mut Project) -> Result<T, EditError>,
+    ) -> Result<T, StateError> {
+        let ids = self.project.id_counter();
+        plan(&mut self.project).map_err(|error| {
+            self.project.restore_id_counter(ids);
+            error.into()
+        })
     }
 
     /// Runs `change` on the project for callers that build and apply edits
@@ -306,6 +320,7 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
             }
         }
         Edit::SetTempo { .. } | Edit::SetTimeSignature { .. } => ChangeScope::Tempo,
+        Edit::SetSwing { .. } => ChangeScope::Patterns,
         Edit::AddSample { .. } | Edit::RemoveSample { .. } => ChangeScope::Samples,
         Edit::SetProjectInfo { .. } => ChangeScope::Info,
         // Removals cascade into notes and clips.

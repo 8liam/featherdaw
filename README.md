@@ -136,11 +136,11 @@ The builds are not signed, so your system will warn you the first time:
 
 ## Shortcuts
 
-Keys are written for macOS. On Windows and Linux, use Ctrl for Cmd and Alt for Opt, except where a row says otherwise. F1 or ? opens the full list in the app, grouped by area and read from the same bindings the app uses. Cmd+K opens the command palette: type part of any menu command or key action, then press Return to run it or Esc to close. Mac laptops need fn for the F-keys unless System Settings treats them as standard function keys.
+Keys are written for macOS. On Windows and Linux, use Ctrl for Cmd and Alt for Opt, except where a row says otherwise. F1 or ? opens the full list in the app, grouped by area and read from the same bindings the app uses. Cmd+Shift+P opens the command palette: type part of any menu command or key action, then press Return to run it or Esc to close. Mac laptops need fn for the F-keys unless System Settings treats them as standard function keys.
 
 | Keys | Action |
 | --- | --- |
-| Cmd+K | Command palette |
+| Cmd+Shift+P | Command palette |
 | Space | Play or stop |
 | Cmd+Space | Play or pause (on a Mac, Spotlight takes this unless you change its shortcut) |
 | L | Pattern or song mode |
@@ -190,6 +190,8 @@ In the channel rack, mixer and browser:
 | 1 to 9 and 0 | Mute channels 1 to 10. Add Cmd to solo |
 | Opt+C, Opt+Delete (Opt+fn+Delete on a Mac) | Clone, delete channels |
 | Cmd+L | Rack: route to free mixer tracks. Mixer: link selected channels to this track |
+| Cmd+K | Rack: show or hide the graph editor |
+| Shift+scroll | Rack: move the selected channels. Over the rack title bar: change pattern |
 | S | Solo the mixer track |
 | Cmd+F | Search samples |
 | Shift+Up, Shift+Down | Step through samples and preview |

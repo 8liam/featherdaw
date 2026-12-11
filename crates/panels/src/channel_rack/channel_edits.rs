@@ -1,17 +1,13 @@
 //! Channel creation, selection, ordering and routing.
 
 use gpui::Context;
-use studio_core::config::{MAX_CHANNELS, MAX_MIXER_TRACKS};
-use studio_core::{
-    Channel, ChannelField, ChannelId, ChannelKind, Edit, EditError, MixerTrackIndex,
-};
+use studio_core::rack::{clone_channels, free_track_routes};
+use studio_core::{Channel, ChannelField, ChannelId, Edit, EditError};
 use studio_plugin::{ProcessorConfig, ProcessorId};
 use studio_state::AppState;
 
 use super::super::config::*;
-use super::super::types::{
-    ChannelRack, Solo, apply, batch, clamp_note, edit_project, hint, pan, root_key, select, volume,
-};
+use super::super::types::{ChannelRack, Solo, apply, batch, edit_project, hint, select};
 
 impl ChannelRack {
     pub(in crate::channel_rack) fn add_channel(&mut self, cx: &mut Context<Self>) {
@@ -208,73 +204,22 @@ impl ChannelRack {
         }
     }
 
-    pub(super) fn clone_channels(&mut self, cx: &mut Context<Self>) {
-        let selected = &self.selection.1;
-        let mut cloned = studio_state::ChannelSelection::new();
+    pub(in crate::channel_rack) fn clone_channels(&mut self, cx: &mut Context<Self>) {
+        let selected = self.selection.1.clone();
         if selected.is_empty() {
             return;
         }
+        let mut cloned = Vec::new();
         let success = edit_project(cx, |store, cx| {
-            let project = store.project();
-            let sources = project
-                .channels
-                .iter()
-                .enumerate()
-                .filter(|(_, channel)| selected.contains(&channel.id))
-                .map(|(index, channel)| {
-                    let notes = project
-                        .patterns
-                        .iter()
-                        .filter_map(|pattern| {
-                            pattern
-                                .lane(channel.id)
-                                .map(|lane| (pattern.id, lane.notes.clone()))
-                        })
-                        .collect::<Vec<_>>();
-                    (index, channel.clone(), notes)
-                })
-                .collect::<Vec<_>>();
-            if project.channels.len() + sources.len() > MAX_CHANNELS {
-                return Err(EditError::LimitReached.into());
-            }
-
-            let mut edits = Vec::new();
-            for (offset, (index, mut channel, lanes)) in sources.into_iter().enumerate() {
-                let id = store.allocate_channel_id();
-                cloned.push(id);
-                channel.id = id;
-                channel.name.push_str(CLONE_SUFFIX);
-                channel.volume = volume(channel.volume);
-                channel.pan = pan(channel.pan);
-                if let ChannelKind::Sampler { sample, .. } = channel.kind {
-                    channel.kind = ChannelKind::Sampler {
-                        sample,
-                        root_key: root_key(&channel.kind),
-                    };
-                }
-                edits.push(Edit::AddChannel {
-                    channel,
-                    index: index + offset + 1,
-                });
-                for (pattern, mut notes) in lanes {
-                    for note in &mut notes {
-                        note.id = store.allocate_note_id();
-                        clamp_note(note);
-                    }
-                    edits.push(Edit::AddNotes {
-                        pattern,
-                        channel: id,
-                        notes,
-                    });
-                }
-            }
+            let (edits, ids) = store.plan_with(|project| clone_channels(project, &selected))?;
+            cloned = ids;
             if !edits.is_empty() {
                 store.apply(batch(CLONE_CHANNELS, edits), cx)?;
             }
             Ok(())
         });
         if success && !cloned.is_empty() {
-            select(cloned, cx);
+            select(cloned.into_iter().collect(), cx);
         }
     }
 
@@ -308,37 +253,27 @@ impl ChannelRack {
         }
     }
 
-    pub(super) fn route_channels(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::channel_rack) fn route_channels(&mut self, cx: &mut Context<Self>) {
         let project = AppState::global(cx).project.read(cx).project();
-        let channels = project
-            .channels
-            .iter()
-            .filter(|channel| self.selection.1.contains(&channel.id))
-            .map(|channel| channel.id)
-            .collect::<Vec<_>>();
-        if channels.is_empty() {
+        if self.selection.1.is_empty() {
             return;
         }
-        let mut used = [false; MAX_MIXER_TRACKS];
-        for channel in &project.channels {
-            if let Some(slot) = used.get_mut(usize::from(channel.mixer_track.0)) {
-                *slot = true;
+        let routes = match free_track_routes(project, &self.selection.1) {
+            Ok(routes) => routes,
+            Err(EditError::NoFreeMixerTrack) => {
+                hint(NO_FREE_MIXER_TRACKS, cx);
+                return;
             }
-        }
-        let free = (1..project.mixer.tracks.len().min(MAX_MIXER_TRACKS))
-            .filter(|&index| !used[index])
-            .take(channels.len())
-            .collect::<Vec<_>>();
-        if free.len() < channels.len() {
-            hint(NO_FREE_MIXER_TRACKS, cx);
-            return;
-        }
-        let edits = channels
+            Err(error) => {
+                hint(error, cx);
+                return;
+            }
+        };
+        let edits = routes
             .into_iter()
-            .zip(free)
             .map(|(id, track)| Edit::SetChannel {
                 id,
-                field: ChannelField::MixerTrack(MixerTrackIndex(track as u16)),
+                field: ChannelField::MixerTrack(track),
             })
             .collect();
         apply(batch(ROUTE_CHANNELS, edits), cx);
