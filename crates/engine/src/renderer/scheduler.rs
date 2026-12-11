@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use studio_core::time::ticks_per_signature_beat;
 use studio_core::{
-    PlayMode, RenderClip, RenderClipKind, RenderNote, RenderPattern, RenderSong, Tick,
+    CENTS_PER_OCTAVE, PlayMode, RenderClip, RenderClipKind, RenderNote, RenderPattern, RenderSong,
+    STRETCH_UNITY_PPM, Tick,
 };
 
 use super::renderer::trash::Trash;
@@ -13,7 +14,7 @@ use crate::config::{EMPTY_PATTERN_TICKS, FRAME_EPSILON, MAX_ACTIVE_CLIPS};
 use crate::metronome::click::Metronome;
 use crate::processors::rack::ProcessorRack;
 use crate::voice::pool::VoicePool;
-use crate::voice::sampler::{VoiceOrigin, VoiceStart, pitch_ratio};
+use crate::voice::sampler::{ClipEnvelope, VoiceOrigin, VoiceStart, pitch_ratio};
 
 /// A pattern clip under the playhead.
 #[derive(Debug, Clone, Copy)]
@@ -358,6 +359,7 @@ fn start_note(note: &RenderNote, frames: u64, stage: &mut Stage<'_>) {
             velocity: note.velocity,
             note_pan: note.pan,
             release_in: Some(frames),
+            envelope: None,
         },
         channel,
     );
@@ -368,6 +370,7 @@ fn start_audio_clip(clip: &RenderClip, transport: &Transport, stage: &mut Stage<
     let RenderClipKind::Audio {
         channel: index,
         offset_frames,
+        audio,
     } = clip.kind
     else {
         return;
@@ -375,12 +378,17 @@ fn start_audio_clip(clip: &RenderClip, transport: &Transport, stage: &mut Stage<
     let Some(channel) = stage.song.channels.get(index as usize) else {
         return;
     };
-    let Some(buffer) = &channel.sample else {
+    let buffer = match audio.buffer {
+        Some(prepared) => stage.song.clip_buffers.get(prepared as usize),
+        None => channel.sample.as_ref(),
+    };
+    let Some(buffer) = buffer else {
         return;
     };
     let origin = VoiceOrigin::Clip {
         start: clip.start.0,
         offset_frames,
+        audio: audio.identity(),
     };
     if stage.voices.plays_clip(index, origin) {
         return;
@@ -389,9 +397,20 @@ fn start_audio_clip(clip: &RenderClip, transport: &Transport, stage: &mut Stage<
     if remaining <= 0 {
         return;
     }
-    let step = f64::from(buffer.sample_rate) / f64::from(stage.sample_rate);
+    let frames_per_tick = transport.frames_per_tick();
+    let pitch = 2.0_f64.powf(f64::from(audio.pitch_cents) / CENTS_PER_OCTAVE);
+    let step = pitch * f64::from(buffer.sample_rate) / f64::from(stage.sample_rate);
+    let buffer_ratio = f64::from(audio.buffer_ppm) / f64::from(STRETCH_UNITY_PPM);
     let elapsed = (transport.position() - clip.start.0 as f64).max(0.0);
-    let elapsed_frames = (elapsed * transport.frames_per_tick()).round();
+    let elapsed_frames = (elapsed * frames_per_tick).round();
+    let envelope = ClipEnvelope {
+        played: elapsed_frames,
+        length: elapsed_frames + remaining as f64,
+        fade_in: audio.fades.fade_in.0 as f64 * frames_per_tick,
+        fade_out: audio.fades.fade_out.0 as f64 * frames_per_tick,
+        fade_in_curve: audio.fades.fade_in_curve,
+        fade_out_curve: audio.fades.fade_out_curve,
+    };
     let Some(slot) = stage.voices.reserve(stage.trash) else {
         return;
     };
@@ -402,11 +421,12 @@ fn start_audio_clip(clip: &RenderClip, transport: &Transport, stage: &mut Stage<
             origin,
             channel: index,
             key: channel.root_key,
-            position: offset_frames as f64 + elapsed_frames * step,
+            position: offset_frames as f64 * buffer_ratio + elapsed_frames * step,
             step,
             velocity: 1.0,
             note_pan: 0.0,
             release_in: Some(remaining as u64),
+            envelope: Some(envelope),
         },
         channel,
     );

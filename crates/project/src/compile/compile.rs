@@ -2,17 +2,21 @@
 
 use std::collections::{HashMap, HashSet};
 
+use std::sync::Arc;
+
 use studio_core::{
-    ChannelKind, ClipSource, DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MixerTrackIndex,
-    PlaylistTrackId, ProcessorKey, Project, RenderAutomation, RenderAutomationTarget,
-    RenderChannel, RenderClip, RenderClipKind, RenderEffect, RenderMixerTrack, RenderNote,
-    RenderPattern, RenderSend, RenderSong, RenderStereo, STEREO_SEPARATION_MAX,
-    STEREO_SEPARATION_MIN, SamplePool, TempoMap, Tick,
+    AudioClipParams, Bpm, ChannelId, ChannelKind, ClipSource, DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS,
+    MAX_MIXER_SENDS, MixerTrackIndex, PlaylistTrackId, ProcessorKey, Project, RenderAutomation,
+    RenderAutomationTarget, RenderChannel, RenderClip, RenderClipAudio, RenderClipKind,
+    RenderEffect, RenderMixerTrack, RenderNote, RenderPattern, RenderSend, RenderSong,
+    RenderStereo, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, STRETCH_UNITY_PPM, SampleBuffer,
+    SampleId, SamplePool, TempoMap, Tick, clip_fades,
 };
 
 use studio_core::rack::swung_start;
 
 use super::automation::compile_automation;
+use super::stretch_cache;
 use crate::processors::ProcessorSlots;
 
 /// Builds the render snapshot of a project. `slots` says which engine slot
@@ -85,6 +89,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
             RenderPattern { length, notes }
         })
         .collect();
+    let mut buffers = ClipBuffers::default();
     let mut clips: Vec<_> = project
         .playlist
         .clips
@@ -99,9 +104,16 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                 ClipSource::Audio {
                     channel,
                     offset_frames,
+                    audio,
                 } => RenderClipKind::Audio {
                     channel: *channel_indices.get(&channel)?,
                     offset_frames,
+                    audio: RenderClipAudio {
+                        buffer: buffers.prepare(project, pool, channel, audio),
+                        fades: clip_fades(clip, &project.playlist.clips).unwrap_or_default(),
+                        buffer_ppm: buffer_ppm(audio, project.tempo),
+                        pitch_cents: audio.pitch_cents,
+                    },
                 },
                 ClipSource::Automation { .. } => return None,
             };
@@ -141,6 +153,48 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         song_length,
         automation,
         tempo_map,
+        clip_buffers: buffers.buffers,
+    }
+}
+
+/// Prepared audio frames per sample frame, in parts per million.
+fn buffer_ppm(audio: AudioClipParams, tempo: Bpm) -> u32 {
+    (audio.buffer_ratio(tempo) * f64::from(STRETCH_UNITY_PPM)).round() as u32
+}
+
+/// Stretched clip audio of one snapshot, one buffer per sample and ratio.
+#[derive(Default)]
+struct ClipBuffers {
+    buffers: Vec<Arc<SampleBuffer>>,
+    indices: HashMap<(SampleId, u32), u32>,
+}
+
+impl ClipBuffers {
+    /// The buffer index for an audio clip of `channel`, or `None` when it
+    /// plays the sample as it is or the sample is not loaded.
+    fn prepare(
+        &mut self,
+        project: &Project,
+        pool: &SamplePool,
+        channel: ChannelId,
+        audio: AudioClipParams,
+    ) -> Option<u32> {
+        let ratio_ppm = buffer_ppm(audio, project.tempo);
+        if ratio_ppm == STRETCH_UNITY_PPM {
+            return None;
+        }
+        let ChannelKind::AudioClip { sample } = project.channel(channel)?.kind else {
+            return None;
+        };
+        if let Some(&index) = self.indices.get(&(sample, ratio_ppm)) {
+            return Some(index);
+        }
+        let source = pool.get(sample)?;
+        let index = u32::try_from(self.buffers.len()).ok()?;
+        self.buffers
+            .push(stretch_cache::stretched(sample, source, ratio_ppm));
+        self.indices.insert((sample, ratio_ppm), index);
+        Some(index)
     }
 }
 

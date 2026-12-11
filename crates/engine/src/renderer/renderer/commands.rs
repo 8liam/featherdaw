@@ -259,19 +259,26 @@ impl Renderer {
             let VoiceOrigin::Clip {
                 start,
                 offset_frames,
+                audio,
             } = voice.origin
             else {
                 return false;
             };
-            let kind = studio_core::RenderClipKind::Audio {
-                channel: voice.channel,
-                offset_frames,
+            let same = |kind: studio_core::RenderClipKind| match kind {
+                studio_core::RenderClipKind::Audio {
+                    channel,
+                    offset_frames: offset,
+                    audio: other,
+                } => {
+                    channel == voice.channel && offset == offset_frames && other.identity() == audio
+                }
+                studio_core::RenderClipKind::Pattern { .. } => false,
             };
             let first = song.clips.partition_point(|clip| clip.start.0 < start);
             !song.clips[first..]
                 .iter()
                 .take_while(|clip| clip.start.0 == start)
-                .any(|clip| clip.kind == kind)
+                .any(|clip| same(clip.kind))
         });
     }
 
@@ -324,6 +331,7 @@ impl Renderer {
                 velocity,
                 note_pan: 0.0,
                 release_in: None,
+                envelope: None,
             },
             channel,
         );

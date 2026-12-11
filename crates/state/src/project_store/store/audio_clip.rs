@@ -50,6 +50,7 @@ impl ProjectStore {
             source: ClipSource::Audio {
                 channel: channel.id,
                 offset_frames: 0,
+                audio: Default::default(),
             },
             muted: false,
         };

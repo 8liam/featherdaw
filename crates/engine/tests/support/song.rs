@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use studio_core::{
-    Bpm, PPQ, RenderChannel, RenderClip, RenderClipKind, RenderMixerTrack, RenderNote,
-    RenderPattern, RenderSong, SampleBuffer, Tick,
+    Bpm, ClipFades, FadeCurve, PPQ, RenderChannel, RenderClip, RenderClipAudio, RenderClipKind,
+    RenderMixerTrack, RenderNote, RenderPattern, RenderSong, SampleBuffer, Tick,
 };
 
 const INSERTS: u16 = 16;
@@ -62,6 +62,17 @@ pub fn song(channels: u32, seed: u64) -> RenderSong {
         kind: RenderClipKind::Audio {
             channel: 0,
             offset_frames: 100,
+            audio: RenderClipAudio {
+                buffer: Some(0),
+                fades: ClipFades {
+                    fade_in: Tick(BAR / 4),
+                    fade_out: Tick(BAR / 2),
+                    fade_in_curve: FadeCurve::EqualPower,
+                    fade_out_curve: FadeCurve::SCurve,
+                },
+                buffer_ppm: 1_500_000,
+                pitch_cents: 300,
+            },
         },
     });
     clips.sort_by_key(|clip| clip.start);
@@ -97,5 +108,7 @@ pub fn song(channels: u32, seed: u64) -> RenderSong {
         song_length: Tick(BAR * 4 + 48),
         automation: Vec::new(),
         tempo_map: Default::default(),
+        // A stretched, pitched copy with fades, as clip settings make.
+        clip_buffers: vec![sample(30_000)],
     }
 }

@@ -149,6 +149,7 @@ fn seed_clips(stress: bool, store: &mut ProjectStore) -> Vec<Edit> {
                     ClipSource::Audio {
                         channel,
                         offset_frames: 0,
+                        audio: Default::default(),
                     }
                 } else {
                     ClipSource::Pattern {

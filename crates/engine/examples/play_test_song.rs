@@ -117,6 +117,7 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
         song_length: Tick::ZERO,
         automation: Vec::new(),
         tempo_map: Default::default(),
+        clip_buffers: Vec::new(),
     }
 }
 

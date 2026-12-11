@@ -348,10 +348,8 @@ impl Editor {
         let rows = [self.clamped_row(origin), self.clamped_row(position)];
         let bounds = rows[0].min(rows[1])..=rows[0].max(rows[1]);
         let state = AppState::global(cx);
-        let frame_scale = frames_per_tick(
-            state.engine.read(cx).sample_rate(),
-            state.project.read(cx).project().tempo,
-        );
+        let tempo = state.project.read(cx).project().tempo;
+        let frame_scale = frames_per_tick(state.engine.read(cx).sample_rate(), tempo);
         let items = &self.model.items;
         let candidates = self
             .model
@@ -360,7 +358,7 @@ impl Editor {
         let (left, right) = items[candidates]
             .iter()
             .filter(|item| bounds.contains(&item.row()))
-            .filter_map(|item| split(*item, at, frame_scale))
+            .filter_map(|item| split(*item, at, frame_scale, tempo))
             .unzip();
         self.apply_items(
             SLICE,

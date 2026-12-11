@@ -1,6 +1,7 @@
 //! Project model, edits, engine protocol and render snapshot types. No IO, no gpui.
 
 pub mod audio;
+pub mod audio_clip;
 pub mod automation;
 pub mod color;
 pub mod config;
@@ -13,6 +14,7 @@ pub mod rack;
 pub mod time;
 
 pub use audio::*;
+pub use audio_clip::*;
 pub use automation::*;
 pub use color::*;
 pub use config::*;

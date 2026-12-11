@@ -268,12 +268,18 @@ impl Editor {
             (ClipSource::Pattern { offset, .. }, ClipSource::Pattern { pattern, .. }) => {
                 ClipSource::Pattern { pattern, offset }
             }
-            (ClipSource::Audio { offset_frames, .. }, ClipSource::Audio { channel, .. }) => {
+            (
                 ClipSource::Audio {
-                    channel,
                     offset_frames,
-                }
-            }
+                    audio,
+                    ..
+                },
+                ClipSource::Audio { channel, .. },
+            ) => ClipSource::Audio {
+                channel,
+                offset_frames,
+                audio,
+            },
             (ClipSource::Automation { offset, .. }, ClipSource::Automation { automation, .. }) => {
                 ClipSource::Automation { automation, offset }
             }
@@ -369,15 +375,16 @@ impl Editor {
             ClipSource::Audio {
                 channel,
                 offset_frames,
+                audio,
             } => {
                 let state = AppState::global(cx);
-                let scale = frames_per_tick(
-                    state.engine.read(cx).sample_rate(),
-                    state.project.read(cx).project().tempo,
-                );
+                let tempo = state.project.read(cx).project().tempo;
+                let scale = frames_per_tick(state.engine.read(cx).sample_rate(), tempo)
+                    / audio.time_ratio(tempo);
                 ClipSource::Audio {
                     channel,
                     offset_frames: slide(offset_frames, scale),
+                    audio,
                 }
             }
         };
@@ -458,6 +465,7 @@ impl Editor {
                     let source = ClipSource::Audio {
                         channel: c.id,
                         offset_frames,
+                        audio: Default::default(),
                     };
                     (source, c.name.clone())
                 })
@@ -714,6 +722,7 @@ impl Editor {
                     ClipSource::Audio {
                         channel,
                         offset_frames: 0,
+                        audio: Default::default(),
                     },
                 ))
             }
