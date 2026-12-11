@@ -93,6 +93,7 @@ fn patterns(project: &mut Project, kick: ChannelId, lead: ChannelId) -> PatternI
             name: Some("Drums".into()),
             color: Some("#aa3300".parse().unwrap()),
             length_steps: Some(16),
+            index: None,
         },
     ) else {
         panic!("pattern");

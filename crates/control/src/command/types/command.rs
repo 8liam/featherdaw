@@ -72,7 +72,8 @@ pub enum Command {
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
-    /// Create an empty pattern at the end of the pattern list.
+    /// Create an empty pattern, at the end of the pattern list unless
+    /// `index` says otherwise.
     CreatePattern {
         /// Pattern name; defaults to "Pattern <n>".
         #[serde(default)]
@@ -84,6 +85,18 @@ pub enum Command {
         /// Fixed length in steps; omitted means taken from the notes.
         #[serde(default)]
         length_steps: Option<u32>,
+        /// Selector position, 0 is first; defaults to the end. Patterns at and
+        /// after it move down one place.
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    /// Move a pattern to another selector position.
+    MovePattern {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// New selector position, 0 is first.
+        to: usize,
     },
     /// Change one pattern setting.
     SetPattern {

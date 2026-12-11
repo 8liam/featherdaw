@@ -215,6 +215,7 @@ fn plan_only_allocates_ids() {
             name: Some("Verse".into()),
             color: None,
             length_steps: Some(32),
+            index: None,
         },
     )
     .unwrap();
@@ -438,6 +439,7 @@ fn refused_batch_restores_the_id_counter() {
                 name: Some("Verse".into()),
                 color: None,
                 length_steps: None,
+                index: None,
             },
             Command::DeletePattern {
                 pattern: studio_core::PatternId(9_999),
@@ -567,4 +569,52 @@ fn write_notes_rejects_bad_expression() {
         };
         assert!(apply(&mut project, command).is_err(), "{spec:?}");
     }
+}
+
+#[test]
+fn patterns_insert_at_an_index_and_move() {
+    let mut project = Project::new_default();
+    let first = project.patterns[0].id;
+    let Response::PatternCreated { pattern: inserted } = run(
+        &mut project,
+        Command::CreatePattern {
+            name: None,
+            color: None,
+            length_steps: None,
+            index: Some(0),
+        },
+    ) else {
+        panic!("pattern");
+    };
+    let ids: Vec<_> = project.patterns.iter().map(|pattern| pattern.id).collect();
+    assert_eq!(ids, [inserted, first]);
+    // Numbered after the last pattern, not by position.
+    assert_eq!(project.patterns[0].name, "Pattern 2");
+
+    run(
+        &mut project,
+        Command::MovePattern {
+            pattern: inserted,
+            to: 1,
+        },
+    );
+    let ids: Vec<_> = project.patterns.iter().map(|pattern| pattern.id).collect();
+    assert_eq!(ids, [first, inserted]);
+
+    let before = snapshot(&project);
+    let past_end = apply(
+        &mut project,
+        Command::MovePattern {
+            pattern: inserted,
+            to: 2,
+        },
+    );
+    assert!(
+        matches!(
+            past_end,
+            Err(ControlError::Edit(EditError::IndexOutOfRange(2)))
+        ),
+        "{past_end:?}"
+    );
+    assert_eq!(snapshot(&project), before);
 }

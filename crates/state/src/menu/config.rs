@@ -101,9 +101,18 @@ const ADD: MenuSpec = MenuSpec {
 const PATTERNS: MenuSpec = MenuSpec {
     label: "Patterns",
     entries: &[
+        keyed("Find next empty...", "F4", C::NextEmptyPatternNamed),
         keyed("Find next empty, no naming", "Cmd+F4", C::NextEmptyPattern),
+        keyed("Find first empty", "Shift+F4", C::FirstEmptyPattern),
         keyed("Rename...", "F2", C::RenamePattern),
         item("Clone", C::ClonePattern),
+        SEP,
+        // Keyed, so the native menu takes no key equivalent: these keys must
+        // reach a focused text input.
+        keyed("Insert one", "Cmd+Shift+Insert", C::InsertPattern),
+        keyed("Delete", "Cmd+Shift+Delete", C::DeletePattern),
+        keyed("Move up", "Cmd+Shift+Up", C::MovePatternUp),
+        keyed("Move down", "Cmd+Shift+Down", C::MovePatternDown),
         SEP,
         keyed("Next pattern", "=", C::NextPattern),
         keyed("Previous pattern", "-", C::PrevPattern),

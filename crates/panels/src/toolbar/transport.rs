@@ -10,16 +10,16 @@ use gpui::{
 use studio_core::{PlayMode, Tick, TimeSignature, tick_to_bar_beat};
 use studio_state::{
     AppState, ChangeScope, EngineEvent, ProjectEvent,
-    actions::{StopPlayback, TogglePlay, ToggleSongMode},
+    actions::{Panic, StopPlayback, TogglePlay, ToggleSongMode},
 };
-use studio_ui::{Lcd, theme};
+use studio_ui::{FlGlyph, FlIcon, Lcd, ToolButton, theme};
 
 use super::buttons::{action_button, record_button};
 use super::config::{
-    BARS_LABEL, BUTTON_GAP, CPU_BAR_HEIGHT, CPU_GRAPH_HEIGHT, CPU_HINT, CPU_HISTORY, CPU_LABEL,
-    CPU_REFRESH, CPU_WIDTH, PAT_LABEL, PAUSE, PERCENT, PLAY, PLAY_MODE_HINT, PLAY_MODE_TEXT,
-    PLAY_MODE_WIDTH, POSITION_CHARS, RECESS_CORNER, ROW_HEIGHT, SECONDS_PER_MINUTE, SONG_LABEL,
-    STOP, TIME_LABEL, TIME_LABEL_TEXT, TIME_PANEL_HINT, TIME_PANEL_WIDTH, TIME_PRECISION,
+    BARS_LABEL, BUTTON_GAP, CPU_BAR_HEIGHT, CPU_GLYPH, CPU_GRAPH_HEIGHT, CPU_HINT, CPU_HISTORY,
+    CPU_REFRESH, CPU_WIDTH, DOUBLE_CLICK, PAUSE, PERCENT, PLAY, PLAY_MODE_GLYPH, PLAY_MODE_HINT,
+    PLAY_MODE_WIDTH, POSITION_CHARS, RECESS_CORNER, ROW_HEIGHT, SECONDS_PER_MINUTE, STOP,
+    TIME_LABEL, TIME_LABEL_TEXT, TIME_PANEL_HINT, TIME_PANEL_WIDTH, TIME_PRECISION,
 };
 use super::types::{Cpu, Position, TimeMode};
 
@@ -36,26 +36,39 @@ pub(crate) fn transport(mode: PlayMode, playing: bool, armed: bool, cx: &App) ->
             playing,
             TogglePlay,
         ))
-        .child(action_button(STOP, false, StopPlayback))
+        .child(stop_button())
         .child(record_button(armed, cx))
 }
 
-/// Pill split in two with PAT on top and SONG below. The active half is lit.
+/// Stop. A double-click also stops all sound, as FL's Stop does.
+fn stop_button() -> ToolButton {
+    let (id, icon, label) = STOP;
+    ToolButton::new(id, icon, false)
+        .tooltip(label.into())
+        .on_click(|event, window, cx| {
+            window.dispatch_action(Box::new(StopPlayback), cx);
+            if event.click_count() >= DOUBLE_CLICK {
+                window.dispatch_action(Box::new(Panic), cx);
+            }
+        })
+}
+
+/// Pill split in two with the pattern glyph on top and the song glyph below.
+/// The active half is lit.
 fn play_mode(mode: PlayMode, cx: &App) -> impl IntoElement {
     let colors = theme(cx).colors;
-    let half = |label: &'static str, lit: bool| {
+    let half = |icon: FlIcon, lit: bool| {
+        let tint = if lit {
+            colors.accent
+        } else {
+            colors.text_muted
+        };
         div()
             .flex_1()
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(PLAY_MODE_TEXT))
-            .text_color(if lit {
-                colors.accent
-            } else {
-                colors.text_muted
-            })
-            .child(label)
+            .child(FlGlyph::new(icon).size(px(PLAY_MODE_GLYPH)).color(tint))
     };
     div()
         .id("play-mode")
@@ -67,8 +80,8 @@ fn play_mode(mode: PlayMode, cx: &App) -> impl IntoElement {
         .rounded(px(RECESS_CORNER))
         .bg(colors.tool_face)
         .cursor_pointer()
-        .child(half(PAT_LABEL, mode == PlayMode::Pattern))
-        .child(half(SONG_LABEL, mode == PlayMode::Song))
+        .child(half(FlIcon::PatternMode, mode == PlayMode::Pattern))
+        .child(half(FlIcon::SongMode, mode == PlayMode::Song))
         .tooltip(|window, cx| Tooltip::new(PLAY_MODE_HINT).build(window, cx))
         .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSongMode), cx))
 }
@@ -239,7 +252,18 @@ impl Render for Cpu {
             .bg(colors.background)
             .text_xs()
             .text_color(colors.text_muted)
-            .child(format!("{CPU_LABEL} {percent}%"))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(BUTTON_GAP))
+                    .child(
+                        FlGlyph::new(FlIcon::Cpu)
+                            .size(px(CPU_GLYPH))
+                            .color(colors.text_muted),
+                    )
+                    .child(format!("{percent}%")),
+            )
             .child(
                 div()
                     .w_full()

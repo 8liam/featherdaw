@@ -6,8 +6,8 @@ use gpui::{
     StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, div, px,
 };
 use studio_state::actions::{
-    ExportWav, Save, ToggleBrowser, ToggleChannelRack, ToggleCountIn, ToggleMetronome, ToggleMixer,
-    TogglePianoRoll, TogglePlaylist, ToggleTypingPiano, Undo,
+    ExportWav, Redo, Save, ShowPlugins, ToggleBrowser, ToggleChannelRack, ToggleCountIn,
+    ToggleMetronome, ToggleMixer, TogglePianoRoll, TogglePlaylist, ToggleTypingPiano, Undo,
 };
 use studio_state::{AppState, ChangeScope, EngineEvent, ProjectEvent};
 use studio_ui::{ToolButton, theme};
@@ -84,7 +84,8 @@ impl Toolbar {
             .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
     }
 
-    /// Menu words, recording panel, time, output, CPU, then undo, save and render.
+    /// Menu words, recording panel, time, output, CPU, then undo, redo, save
+    /// and render.
     fn top_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let controls = self.controls;
         row()
@@ -112,6 +113,7 @@ impl Toolbar {
             .child(
                 group()
                     .child(action_button(UNDO, false, Undo))
+                    .child(action_button(REDO, false, Redo))
                     .child(action_button(SAVE, false, Save))
                     .child(action_button(RENDER, false, ExportWav)),
             )
@@ -149,7 +151,7 @@ impl Toolbar {
                     .child(self.window_button(PIANO_ROLL, TogglePianoRoll))
                     .child(self.window_button(BROWSER, ToggleBrowser))
                     .child(self.window_button(MIXER, ToggleMixer))
-                    .child(unavailable(PLUGIN_PICKER)),
+                    .child(action_button(PLUGIN_PICKER, false, ShowPlugins)),
             )
     }
 }
