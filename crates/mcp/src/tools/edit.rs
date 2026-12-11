@@ -39,13 +39,27 @@ const BUILD: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "add_layer_channel",
+        "add_layer_channel",
+        "Add a layer channel (FL's Layer): it plays each note on its children and makes no sound \
+         of its own. children are existing channel ids that are not layers; each child keeps its \
+         own voice rules. Returns the new channel id.",
+        Effect::Edit,
+    ),
+    (
         "set_channel",
         "set_channel",
         "Change one channel setting: name, color, volume (0 to 1.25), pan (-1 to 1), muted, \
          mixer_track (0 is master, inserts 1 to 32), sample (absolute library path, samplers only), \
-         root_key (0 to 127) or atlas_layer (Atlas channels only: {layer: 0-3, patch: {kind: \
-         builtin, name} | {kind: file, path: .sfz/.sf2 from browse_library, preset} | null}). \
-         project_snapshot lists each Atlas layer's patch.",
+         root_key (0 to 127), atlas_layer (Atlas channels only: {layer: 0-3, patch: {kind: \
+         builtin, name} | {kind: file, path: .sfz/.sf2 from browse_library, preset} | null}), \
+         cut and cut_by (cut groups 0-99, 0 is none: a note on a channel with cut N releases \
+         every channel with cut_by N, e.g. open and closed hats both cut 1, cut_by 1), mono, \
+         porta and slide_ms (0-5000; glide on sampler channels), arp ({direction: \
+         off|up|down|up_down|sticky|random, range: 1-4 octaves, time_ticks: 3-384 (24 is a \
+         sixteenth), gate: 0.05-1, repeat: 1-16, chord: off|major|minor|major7|minor7|power}; \
+         fields left out keep their value) or layer_children (layer channels only). \
+         project_snapshot lists each Atlas layer's patch and each channel's voice rules.",
         Effect::Edit,
     ),
     (
