@@ -8,6 +8,9 @@ pub(super) const INITIAL_SCALE: f64 = 0.9;
 pub(super) const MIN_SCALE: f64 = 0.00001;
 pub(super) const MAX_SCALE: f64 = 20.0;
 pub(super) const MIN_GRID_PX: f64 = 9.0;
+/// Narrowest gap between ruler bar numbers; closer bars skip labels, as FL
+/// thins its ruler when zoomed out.
+pub(super) const MIN_BAR_LABEL_PX: f64 = 28.0;
 pub(super) const MAX_ZOOM_SLOTS: [f64; 3] = [0.25, 0.9, 2.4];
 pub(super) const ZOOM_FACTOR: f64 = 1.4;
 pub(super) const WHEEL_ZOOM_GAIN: f64 = 0.009;
