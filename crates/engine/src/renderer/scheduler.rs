@@ -13,7 +13,8 @@ use crate::config::{EMPTY_PATTERN_TICKS, FRAME_EPSILON, MAX_ACTIVE_CLIPS};
 use crate::metronome::click::Metronome;
 use crate::processors::rack::ProcessorRack;
 use crate::voice::pool::VoicePool;
-use crate::voice::sampler::{VoiceOrigin, VoiceStart, pitch_ratio};
+use crate::voice::rules::{NotePlay, Players, VoiceRules};
+use crate::voice::sampler::{VoiceOrigin, VoiceStart};
 
 /// A pattern clip under the playhead.
 #[derive(Debug, Clone, Copy)]
@@ -32,9 +33,24 @@ pub(crate) struct Stage<'a> {
     pub(crate) metronome: &'a mut Metronome,
     pub(crate) trash: &'a mut Trash,
     pub(crate) processors: &'a mut ProcessorRack,
+    pub(crate) rules: &'a mut VoiceRules,
     pub(crate) sample_rate: u32,
     /// Frame inside the block where the current segment starts.
     pub(crate) offset: usize,
+}
+
+impl Stage<'_> {
+    /// What starting a note drives.
+    pub(crate) fn players(&mut self) -> Players<'_> {
+        Players {
+            song: self.song,
+            voices: self.voices,
+            processors: self.processors,
+            trash: self.trash,
+            rules: self.rules,
+            sample_rate: self.sample_rate,
+        }
+    }
 }
 
 /// Cursors into the song. Rebuilt by `seek` after any jump or song change.
@@ -324,43 +340,16 @@ impl Scheduler {
 }
 
 fn start_note(note: &RenderNote, frames: u64, stage: &mut Stage<'_>) {
-    let Some(channel) = stage.song.channels.get(note.channel as usize) else {
-        return;
-    };
-    if let Some(slot) = channel.instrument {
-        stage.processors.note_on(
-            slot,
-            stage.offset,
-            note.key,
-            note.velocity,
-            note.release,
-            Some(frames),
-        );
-        return;
-    }
-    let Some(buffer) = &channel.sample else {
-        return;
-    };
-    let step = pitch_ratio(note.key, channel.root_key) * f64::from(buffer.sample_rate)
-        / f64::from(stage.sample_rate);
-    let Some(slot) = stage.voices.reserve(stage.trash) else {
-        return;
-    };
-    stage.voices.start(
-        slot,
-        VoiceStart {
-            buffer: Arc::clone(buffer),
-            origin: VoiceOrigin::Note,
-            channel: note.channel,
-            key: note.key,
-            position: 0.0,
-            step,
-            velocity: note.velocity,
-            note_pan: note.pan,
-            release_in: Some(frames),
-        },
-        channel,
-    );
+    let offset = stage.offset;
+    stage.players().schedule(NotePlay {
+        channel: note.channel,
+        key: note.key,
+        velocity: note.velocity,
+        release: note.release,
+        pan: note.pan,
+        length: Some(frames),
+        offset,
+    });
 }
 
 /// Starts the voice of an audio clip at the playhead, unless it already plays.
@@ -407,6 +396,7 @@ fn start_audio_clip(clip: &RenderClip, transport: &Transport, stage: &mut Stage<
             velocity: 1.0,
             note_pan: 0.0,
             release_in: Some(remaining as u64),
+            glide: None,
         },
         channel,
     );

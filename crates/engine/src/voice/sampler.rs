@@ -35,6 +35,18 @@ pub(crate) struct VoiceStart {
     pub(crate) note_pan: f32,
     /// Output frames until the release starts. `None` waits for a release.
     pub(crate) release_in: Option<u64>,
+    /// Portamento from the previous note's pitch, if any.
+    pub(crate) glide: Option<VoiceGlide>,
+}
+
+/// A pitch glide at the start of a voice.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct VoiceGlide {
+    /// Speed factor the voice starts at: the previous key's pitch over this
+    /// one's.
+    pub(crate) from: f64,
+    /// Output frames until it reaches its own pitch.
+    pub(crate) frames: u32,
 }
 
 /// A sampler voice.
@@ -55,6 +67,11 @@ pub(crate) struct Voice {
     step: f64,
     /// Speed factor from the channel's pitch offset.
     pub(crate) bend: f64,
+    /// Speed factor of a portamento glide, 1.0 once it has arrived.
+    glide: f64,
+    /// Factor `glide` is multiplied by each frame.
+    glide_rate: f64,
+    glide_left: u32,
     left: Smoothed,
     right: Smoothed,
     finished: bool,
@@ -74,6 +91,12 @@ pub(crate) fn voice_gains(volume: f32, pan: f32) -> (f32, f32) {
 
 impl Voice {
     pub(crate) fn new(start: VoiceStart, fade_frames: u32) -> Self {
+        let (glide, glide_rate, glide_left) = match start.glide {
+            Some(VoiceGlide { from, frames }) if frames > 0 && from > 0.0 && from.is_finite() => {
+                (from, from.powf(-1.0 / f64::from(frames)), frames)
+            }
+            _ => (1.0, 1.0, 0),
+        };
         Self {
             buffer: start.buffer,
             origin: start.origin,
@@ -88,6 +111,9 @@ impl Voice {
             position: start.position,
             step: start.step,
             bend: 1.0,
+            glide,
+            glide_rate,
+            glide_left,
             left: Smoothed::default(),
             right: Smoothed::default(),
             finished: false,
@@ -182,7 +208,15 @@ impl Voice {
             frame[1] += right;
             peak.left = peak.left.max(left.abs());
             peak.right = peak.right.max(right.abs());
-            self.position += self.step * self.bend;
+            self.position += self.step * self.bend * self.glide;
+            if self.glide_left > 0 {
+                self.glide_left -= 1;
+                self.glide = if self.glide_left == 0 {
+                    1.0
+                } else {
+                    self.glide * self.glide_rate
+                };
+            }
             if let Some(remaining) = &mut self.release_in {
                 *remaining -= 1;
             }
@@ -220,6 +254,7 @@ mod tests {
                 velocity: 1.0,
                 note_pan: 0.0,
                 release_in: None,
+                glide: None,
             },
             4,
         );
@@ -229,5 +264,42 @@ mod tests {
         let left: Vec<f32> = out.iter().step_by(2).copied().collect();
         assert_eq!(left, [0.0, 0.5, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0]);
         assert!(voice.finished());
+    }
+
+    #[test]
+    fn a_glide_starts_at_the_old_pitch_and_arrives() {
+        let buffer = Arc::new(SampleBuffer {
+            sample_rate: 48_000,
+            channels: 1,
+            frames: 1_000,
+            data: vec![0.0; 1_000].into_boxed_slice(),
+        });
+        let mut voice = Voice::new(
+            VoiceStart {
+                buffer,
+                origin: VoiceOrigin::Note,
+                channel: 0,
+                key: 72,
+                position: 0.0,
+                step: 1.0,
+                velocity: 1.0,
+                note_pan: 0.0,
+                release_in: None,
+                glide: Some(VoiceGlide {
+                    from: 0.5,
+                    frames: 10,
+                }),
+            },
+            4,
+        );
+        assert!((voice.glide - 0.5).abs() < 1e-12);
+        let mut out = [0.0; 2 * 5];
+        voice.render(&mut out);
+        assert!(voice.glide > 0.5 && voice.glide < 1.0, "{}", voice.glide);
+        let mut out = [0.0; 2 * 10];
+        voice.render(&mut out);
+        assert_eq!(voice.glide, 1.0);
+        // Five frames at rising speeds from 0.5, then the rest.
+        assert!(voice.position > 5.0 * 0.5 && voice.position < 15.0);
     }
 }
