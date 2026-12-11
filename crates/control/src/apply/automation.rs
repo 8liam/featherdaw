@@ -39,7 +39,10 @@ fn points_from(specs: &[PointSpec]) -> Result<Vec<AutomationPoint>, Invalid> {
     Ok(points)
 }
 
-fn check_target(project: &Project, target: AutomationTarget) -> Result<(), ControlError> {
+pub(super) fn check_target(
+    project: &Project,
+    target: AutomationTarget,
+) -> Result<(), ControlError> {
     match target {
         AutomationTarget::Channel { channel, .. } => {
             validate::channel(project, channel).map(|_| ())

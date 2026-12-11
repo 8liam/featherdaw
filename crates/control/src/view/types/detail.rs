@@ -249,3 +249,17 @@ pub struct SessionStatus {
     /// Whether this is the running app.
     pub live: bool,
 }
+
+/// One MIDI controller link.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ControllerLinkView {
+    /// Controller number, 0 to 127.
+    pub cc: u8,
+    /// MIDI channel 0 to 15, or null for every channel.
+    pub midi_channel: Option<u8>,
+    /// The value the controller moves.
+    pub target: AutomationTargetSpec,
+    /// False when the channel, mixer track or processor it moves is gone;
+    /// such a link does nothing.
+    pub target_exists: bool,
+}

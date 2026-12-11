@@ -227,6 +227,26 @@ pub enum Invalid {
     /// Rack position past the last channel.
     #[error("rack position {0} is past the last channel")]
     RackPosition(usize),
+    /// Controller number above 127.
+    #[error("controller number {0} is above 127")]
+    ControllerNumber(u8),
+    /// MIDI channel above 15.
+    #[error("MIDI channel {0} is above 15; channels are 0 to 15")]
+    MidiChannel(u8),
+    /// No link listens to this controller.
+    #[error("no controller link on cc {cc} {channel}; list_controller_links shows the links")]
+    NoControllerLink {
+        /// Controller number.
+        cc: u8,
+        /// "on every channel" or "on channel N".
+        channel: String,
+    },
+    /// MIDI file path that is not absolute.
+    #[error("{0} is not an absolute path to a .mid file")]
+    MidiPath(std::path::PathBuf),
+    /// Notes cannot go into an audio clip channel.
+    #[error("channel plays audio clips and has no piano roll")]
+    NoPianoRoll,
     /// Render sample rate of zero.
     #[error("sample rate must be above zero")]
     SampleRate,

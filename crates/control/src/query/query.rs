@@ -6,7 +6,7 @@ use super::types::Query;
 use super::{detail, snapshot};
 use crate::error::ControlError;
 use crate::hints::explain;
-use crate::view::Response;
+use crate::view::{ControllerLinkView, Response};
 
 /// Answers one query. Never changes the project.
 pub fn query(project: &Project, query: Query) -> Result<Response, ControlError> {
@@ -22,5 +22,17 @@ fn read(project: &Project, query: Query) -> Result<Response, ControlError> {
         Query::Automation { automation } => {
             Response::Automation(detail::automation(project, automation)?)
         }
+        Query::ControllerLinks => Response::ControllerLinks {
+            links: project
+                .controller_links
+                .iter()
+                .map(|link| ControllerLinkView {
+                    cc: link.cc,
+                    midi_channel: link.midi_channel,
+                    target: link.target.into(),
+                    target_exists: detail::target_exists(project, link.target),
+                })
+                .collect(),
+        },
     })
 }

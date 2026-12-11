@@ -33,5 +33,5 @@ pub use protocol::*;
 pub use query::{Query, query};
 pub use render::{RenderSettings, render_wav};
 pub use schema::{command_schema, request_schema, response_schema};
-pub use session::{LiveCommand, Session, SessionCommand};
+pub use session::{LiveCommand, Session, SessionCommand, export_midi};
 pub use view::*;

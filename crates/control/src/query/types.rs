@@ -30,4 +30,6 @@ pub enum Query {
         #[schemars(with = "u32")]
         automation: AutomationId,
     },
+    /// Every MIDI controller link.
+    ControllerLinks,
 }

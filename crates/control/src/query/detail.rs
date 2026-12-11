@@ -107,3 +107,14 @@ pub(super) fn automation(
             .collect(),
     })
 }
+
+/// Whether the item an automation or controller target names still exists.
+pub(super) fn target_exists(project: &Project, target: studio_core::AutomationTarget) -> bool {
+    use studio_core::AutomationTarget;
+    match target {
+        AutomationTarget::Channel { channel, .. } => project.channel(channel).is_some(),
+        AutomationTarget::MixerTrack { track, .. } => project.mixer_track(track).is_some(),
+        AutomationTarget::Processor { owner, .. } => project.processor(owner).is_some(),
+        AutomationTarget::Tempo => true,
+    }
+}

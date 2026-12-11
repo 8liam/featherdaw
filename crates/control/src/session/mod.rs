@@ -5,6 +5,7 @@ mod config;
 mod session;
 mod types;
 
+pub use session::export_midi;
 pub use types::{LiveCommand, Session, SessionCommand};
 
 #[cfg(test)]

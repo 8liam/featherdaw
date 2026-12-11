@@ -12,6 +12,8 @@ pub const MAX_NOTES_PER_COMMAND: usize = 100_000;
 pub const MIN_AUTOMATION_POINTS: usize = 2;
 /// Name of a new automation envelope when the command gives none.
 pub const DEFAULT_AUTOMATION_NAME: &str = "Automation";
+/// Instrument of channels a MIDI import adds when the command names none.
+pub const DEFAULT_MIDI_INSTRUMENT: &str = studio_plugin::builtin::SYNTH_ID;
 /// Label of an undo step made from several commands.
 pub const BATCH_LABEL: &str = "Control batch";
 /// Most library search results one query returns.

@@ -5,6 +5,7 @@ mod apply;
 mod automation;
 mod channels;
 mod config;
+mod midi;
 mod mixer;
 mod notes;
 mod patterns;
