@@ -55,8 +55,10 @@ impl ProcessorRack {
     }
 
     /// Processes one slot from `inputs` into `outputs` with its queued events.
-    /// Returns false when the slot is empty.
-    fn run(&mut self, slot: u32, frames: usize, effect: bool) -> bool {
+    /// `keyed` says `sidechain` holds a key for this block; it reaches the
+    /// processor only if it has a sidechain input. Returns false when the
+    /// slot is empty.
+    fn run(&mut self, slot: u32, frames: usize, effect: bool, keyed: bool) -> bool {
         let Some(installed) = self.slots.get_mut(slot as usize).and_then(Option::as_mut) else {
             return false;
         };
@@ -74,12 +76,15 @@ impl ProcessorRack {
         } else {
             [&self.silence[..frames]; CHANNELS]
         };
+        let [key_left, key_right] = &self.sidechain;
+        let sidechain = (effect && keyed && installed.sidechain_input)
+            .then(|| [&key_left[..frames], &key_right[..frames]]);
         let [out_left, out_right] = &mut self.outputs;
         let mut block = ProcessBlock {
             frames,
             inputs,
             outputs: [&mut out_left[..frames], &mut out_right[..frames]],
-            sidechain: None,
+            sidechain,
             events: self.events.as_slice(),
             transport: self.transport,
         };
@@ -113,7 +118,7 @@ impl ProcessorRack {
     pub(crate) fn run_instrument(&mut self, slot: u32, bus: &mut [f32]) -> StereoPeak {
         let frames = bus.len() / OUTPUT_CHANNELS;
         let mut peak = StereoPeak::default();
-        if !self.run(slot, frames, false) {
+        if !self.run(slot, frames, false, false) {
             return peak;
         }
         let Some([left_gain, right_gain]) = self.gains.get_mut(slot as usize) else {
@@ -133,17 +138,23 @@ impl ProcessorRack {
 
     /// Runs an effect in place on an interleaved bus, blending `mix` of the
     /// result with the dry signal: `dry` when given, which lines the dry
-    /// signal up with a latent effect, or else the bus as it came in. An
+    /// signal up with a latent effect, or else the bus as it came in. `key`
+    /// is the track's interleaved sidechain input, if it receives any. An
     /// empty slot passes audio unchanged.
-    pub(crate) fn run_effect(&mut self, slot: u32, mix: f32, bus: &mut [f32], dry: Option<&[f32]>) {
+    pub(crate) fn run_effect(
+        &mut self,
+        slot: u32,
+        mix: f32,
+        bus: &mut [f32],
+        dry: Option<&[f32]>,
+        key: Option<&[f32]>,
+    ) {
         let frames = bus.len() / OUTPUT_CHANNELS;
-        let frames_in = bus.as_chunks::<OUTPUT_CHANNELS>().0;
-        let [left, right] = &mut self.inputs;
-        for ((frame, left), right) in frames_in.iter().zip(left.iter_mut()).zip(right.iter_mut()) {
-            *left = frame[0];
-            *right = frame[1];
+        deinterleave(bus, &mut self.inputs);
+        if let Some(key) = key {
+            deinterleave(key, &mut self.sidechain);
         }
-        if !self.run(slot, frames, true) || mix == 0.0 {
+        if !self.run(slot, frames, true, key.is_some()) || mix == 0.0 {
             return;
         }
         if let Some(dry) = dry {
@@ -175,5 +186,14 @@ impl ProcessorRack {
             }
         }
         self.pending.clear();
+    }
+}
+
+/// Copies interleaved stereo into the front of two planar buffers.
+fn deinterleave(interleaved: &[f32], [left, right]: &mut [Vec<f32>; CHANNELS]) {
+    let frames = interleaved.as_chunks::<OUTPUT_CHANNELS>().0;
+    for ((frame, left), right) in frames.iter().zip(left.iter_mut()).zip(right.iter_mut()) {
+        *left = frame[0];
+        *right = frame[1];
     }
 }

@@ -97,5 +97,6 @@ pub fn song(channels: u32, seed: u64) -> RenderSong {
         song_length: Tick(BAR * 4 + 48),
         automation: Vec::new(),
         tempo_map: Default::default(),
+        controllers: Vec::new(),
     }
 }

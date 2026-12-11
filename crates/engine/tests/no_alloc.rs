@@ -9,7 +9,8 @@ use std::sync::Arc;
 use studio_core::{
     AutomationPoint, AutomationScale, Bpm, ChannelParam, CurveShape, EngineCommand, EngineControl,
     MixerParam, PlayMode, PreviewRequest, ProcessorBox, RenderAutomation, RenderAutomationSpan,
-    RenderAutomationTarget, RenderEffect, RenderSend, RenderSong, Tick,
+    RenderAutomationTarget, RenderControllerTarget, RenderEffect, RenderPeakController, RenderSend,
+    RenderSong, Tick,
 };
 use studio_engine::Renderer;
 use studio_engine::config::{DEFAULT_BUFFER_FRAMES, DEFAULT_SAMPLE_RATE, MAX_BLOCK_FRAMES};
@@ -29,6 +30,10 @@ const EFFECT_SLOT: u32 = 100;
 /// Slot of a limiter on the send bus. Its lookahead latency turns on delay
 /// compensation for every path that does not pass through it.
 const LIMITER_SLOT: u32 = EFFECT_SLOT + DELAYS as u32 + 1;
+/// A compressor keyed by a sidechain send.
+const COMPRESSOR_SLOT: u32 = LIMITER_SLOT + 1;
+/// Insert that holds the keyed compressor.
+const KEYED_TRACK: usize = 7;
 
 /// A built-in processor, created and prepared outside the no-allocation scope.
 #[allow(clippy::expect_used, reason = "test setup")]
@@ -129,13 +134,62 @@ fn hosted(seed: u64) -> RenderSong {
         });
     }
     // Sends, including a send into a track that routes elsewhere.
-    song.mixer[1].sends[0] = Some(RenderSend { to: 5, level: 0.5 });
-    song.mixer[2].sends[0] = Some(RenderSend { to: 5, level: 0.3 });
-    song.mixer[2].sends[1] = Some(RenderSend { to: 6, level: 0.3 });
+    song.mixer[1].sends[0] = Some(RenderSend {
+        to: 5,
+        level: 0.5,
+        sidechain: false,
+    });
+    song.mixer[2].sends[0] = Some(RenderSend {
+        to: 5,
+        level: 0.3,
+        sidechain: false,
+    });
+    song.mixer[2].sends[1] = Some(RenderSend {
+        to: 6,
+        level: 0.3,
+        sidechain: false,
+    });
     song.mixer[5].route_to = 6;
     song.mixer[5].effects[0] = Some(RenderEffect {
         slot: LIMITER_SLOT,
         mix: 1.0,
+    });
+    // A sidechain send into a keyed compressor, and a peak controller that
+    // follows insert 1 and drives a mixer volume and a processor parameter.
+    song.mixer[3].sends[0] = Some(RenderSend {
+        to: KEYED_TRACK as u16,
+        level: 1.0,
+        sidechain: true,
+    });
+    song.mixer[KEYED_TRACK].effects[0] = Some(RenderEffect {
+        slot: COMPRESSOR_SLOT,
+        mix: 1.0,
+    });
+    // The compressor's threshold, in dB.
+    let threshold = AutomationScale::Linear {
+        min: -60.0,
+        max: 0.0,
+    };
+    song.controllers.push(RenderPeakController {
+        source: 1,
+        base: 0.2,
+        volume: 0.8,
+        tension: 0.3,
+        attack_ms: 2.0,
+        release_ms: 100.0,
+        targets: vec![
+            RenderControllerTarget {
+                target: RenderAutomationTarget::MixerVolume(4),
+                scale: AutomationScale::Linear { min: 0.0, max: 1.0 },
+            },
+            RenderControllerTarget {
+                target: RenderAutomationTarget::Processor {
+                    slot: COMPRESSOR_SLOT,
+                    param: ParamId(0),
+                },
+                scale: threshold,
+            },
+        ],
     });
     song.automation = automation();
     song
@@ -155,7 +209,11 @@ fn installs() -> Vec<EngineCommand> {
         slot: LIMITER_SLOT,
         processor: builtin(builtin::LIMITER_ID),
     };
-    synths.chain(delays).chain([limiter]).collect()
+    let compressor = EngineCommand::InstallProcessor {
+        slot: COMPRESSOR_SLOT,
+        processor: builtin(builtin::COMPRESSOR_ID),
+    };
+    synths.chain(delays).chain([limiter, compressor]).collect()
 }
 
 /// A command of every kind, chosen by callback number.

@@ -94,3 +94,5 @@ pub const DRIVER_SCRATCH_FRAMES: usize = 8_192;
 pub(crate) const UNITY_SIDE_GAIN: f32 = 1.0;
 /// Mid and side are the half sum and half difference of the two sides.
 pub(crate) const MID_SIDE_HALF: f32 = 0.5;
+/// Milliseconds in a second, for peak controller follower times.
+pub const MILLIS_PER_SECOND: f32 = 1_000.0;

@@ -82,7 +82,11 @@ fn latent_song() -> RenderSong {
     latent.mixer[2].effects[0] = effect(10);
     latent.mixer[3].effects[0] = effect(11);
     latent.mixer[4].effects[0] = effect(12);
-    latent.mixer[5].sends[0] = Some(RenderSend { to: 4, level: 1.0 });
+    latent.mixer[5].sends[0] = Some(RenderSend {
+        to: 4,
+        level: 1.0,
+        sidechain: false,
+    });
     latent
 }
 

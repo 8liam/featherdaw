@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use studio_core::{
     AutomationId, AutomationScale, AutomationTarget, CHANNEL_PITCH_RANGE, CHANNEL_VOLUME_MAX,
-    ChannelAutomation, ChannelId, ClipSource, MAX_AUTOMATION_LANES, MixerAutomation, Project,
-    RenderAutomation, RenderAutomationSpan, RenderAutomationTarget, TEMPO_AUTOMATION_MAX,
-    TEMPO_AUTOMATION_MIN,
+    ChannelAutomation, ChannelId, ClipSource, MAX_AUTOMATION_LANES, MAX_PEAK_CONTROLLERS,
+    MixerAutomation, Project, RenderAutomation, RenderAutomationSpan, RenderAutomationTarget,
+    RenderControllerTarget, RenderPeakController, TEMPO_AUTOMATION_MAX, TEMPO_AUTOMATION_MIN,
 };
 use studio_plugin::ParamDescriptor;
 
@@ -70,6 +70,34 @@ fn resolve(
         _ => None,
     };
     Some((engine, automation_scale(target, param)?))
+}
+
+/// The peak controllers with their targets resolved to engine targets.
+/// Targets that no longer exist are skipped, as for automation.
+pub(super) fn compile_controllers(
+    project: &Project,
+    channels: &HashMap<ChannelId, u32>,
+    slots: &ProcessorSlots,
+) -> Vec<RenderPeakController> {
+    project
+        .controllers
+        .iter()
+        .take(MAX_PEAK_CONTROLLERS)
+        .map(|controller| RenderPeakController {
+            source: controller.source.0,
+            base: controller.base,
+            volume: controller.volume,
+            tension: controller.tension,
+            attack_ms: controller.attack_ms,
+            release_ms: controller.release_ms,
+            targets: controller
+                .targets
+                .iter()
+                .filter_map(|target| resolve(project, *target, channels, slots))
+                .map(|(target, scale)| RenderControllerTarget { target, scale })
+                .collect(),
+        })
+        .collect()
 }
 
 /// One lane per target that has audible automation clips. Clips of the same
