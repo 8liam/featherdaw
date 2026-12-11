@@ -71,6 +71,12 @@ pub trait Controller {
         let _ = (id, value);
     }
 
+    /// The live audio a built-in visualizer publishes for its display, or
+    /// `None` for processors without one.
+    fn visual_tap(&self) -> Option<Arc<crate::visual::VisualTap>> {
+        None
+    }
+
     /// Whether the plugin has its own editor window.
     fn has_editor(&self) -> bool {
         false

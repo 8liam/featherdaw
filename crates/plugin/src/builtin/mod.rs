@@ -47,6 +47,7 @@ mod test_support;
 mod tests;
 mod transient;
 mod triosc;
+mod visualizer;
 mod vocoder;
 mod waveshaper;
 
@@ -92,6 +93,15 @@ pub use stereo::STEREO_ID;
 pub use synth::SYNTH_ID;
 pub use transient::TRANSIENT_ID;
 pub use triosc::TRIOSC_ID;
+pub mod visual_params {
+    //! Parameter ids and defaults of the Visualizer and Spectrum Analyzer,
+    //! for their displays.
+    pub use super::visualizer::{
+        RANGE, RANGE_DEFAULT, RELEASE, SCOPE_TIME, SCOPE_TIME_DEFAULT, SPEED, SPEED_DEFAULT, TILT,
+        TILT_DEFAULT,
+    };
+}
+pub use visualizer::{SPECTRUM_ID, VISUALIZER_ID};
 pub use vocoder::VOCODER_ID;
 pub use waveshaper::WAVESHAPER_ID;
 
@@ -131,6 +141,8 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(maximizer::factory()),
         Arc::new(soft_clipper::factory()),
         Arc::new(transient::factory()),
+        Arc::new(visualizer::visualizer_factory()),
+        Arc::new(visualizer::spectrum_factory()),
     ]
 }
 

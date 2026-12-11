@@ -46,6 +46,20 @@ impl Rig {
         }
     }
 
+    /// Prepares an already created processor at `rate`.
+    pub(super) fn from_processor(mut processor: Box<dyn Processor>, rate: u32) -> Self {
+        let setup = ProcessSetup {
+            sample_rate: rate,
+            max_block_frames: BLOCK,
+        };
+        processor.prepare(&setup);
+        Self {
+            processor,
+            setup,
+            transport: TransportInfo::default(),
+        }
+    }
+
     /// Sets a parameter as a loaded value: it applies at once, with no ramp.
     /// Re-preparing also clears the effect's state.
     pub(super) fn set(&mut self, id: u32, value: f64) {
