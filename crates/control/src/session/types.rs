@@ -5,12 +5,12 @@ use std::sync::Arc;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use studio_core::{PatternId, Project, Tick};
+use studio_core::{ChannelId, PatternId, Project, Tick};
 use studio_plugin::Registry;
 use studio_project::History;
 
 use crate::library::Library;
-use crate::model::{BitDepthSpec, PlayModeSpec};
+use crate::model::{BitDepthSpec, PanelSpec, PlayModeSpec};
 
 /// File, render and history requests. Handled by the headless session and
 /// by the app.
@@ -76,6 +76,39 @@ pub enum LiveCommand {
         /// Pattern id.
         #[schemars(with = "u32")]
         pattern: PatternId,
+    },
+    /// Open a panel, bring it to the front and focus it. An open panel stays
+    /// open.
+    ShowPanel {
+        /// Which panel.
+        panel: PanelSpec,
+    },
+    /// Make a channel the only selected one, the piano roll's target.
+    SelectChannel {
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+    },
+    /// Show a channel's notes in the piano roll, as the channel rack's
+    /// "Piano roll" menu item does.
+    OpenPianoRoll {
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Pattern to make current first; omitted keeps the current one.
+        #[serde(default)]
+        #[schemars(with = "Option<u32>")]
+        pattern: Option<PatternId>,
+    },
+    /// Open a pattern the way double-clicking its playlist clip does: the
+    /// piano roll when it holds piano roll notes, else the channel rack.
+    EditPattern {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Open the other editor, like Alt+double-click.
+        #[serde(default)]
+        alternate: bool,
     },
 }
 

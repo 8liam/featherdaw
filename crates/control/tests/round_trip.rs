@@ -294,7 +294,10 @@ fn headless_session_runs_requests_from_json_lines() {
     let kick = write_wav(dir.path(), "kick.wav", 0.1, 80.0);
     let file = dir.path().join("lines.osp");
     let lines = [
-        r#"{"id":1,"payload":{"hello":{"protocol_version":1}}}"#.to_owned(),
+        format!(
+            r#"{{"id":1,"payload":{{"hello":{{"protocol_version":{}}}}}}}"#,
+            protocol_config::PROTOCOL_VERSION
+        ),
         format!(
             r#"{{"id":2,"payload":{{"command":{{"op":"add_sampler_channel","sample":{}}}}}}}"#,
             serde_json::to_string(&kick).unwrap()
