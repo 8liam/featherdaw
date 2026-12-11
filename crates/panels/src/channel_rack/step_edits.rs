@@ -4,9 +4,10 @@ use gpui::{Context, DispatchPhase, MouseButton, MouseUpEvent, WeakEntity, Window
 use studio_core::time::{step_to_tick, ticks_per_step};
 use studio_core::{ChannelId, Edit, Note, Pattern, Project};
 use studio_state::AppState;
+use studio_state::steps::{lane_key, plain_lane, step_index};
 
 use super::super::config::*;
-use super::super::step_grid::{lane_key, pattern_steps, plain_lane, step_index};
+use super::super::step_grid::pattern_steps;
 use super::super::types::{
     ChannelRack, StepGesture, apply, batch, clamp_note, edit_project, root_key, select,
 };

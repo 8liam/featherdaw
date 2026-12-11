@@ -8,6 +8,7 @@ mod library_store;
 pub mod menu;
 mod project_store;
 mod sample_store;
+pub mod steps;
 pub mod types;
 mod workspace_state;
 
