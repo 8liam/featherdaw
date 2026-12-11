@@ -220,9 +220,10 @@ These move the app's view the way the FL Studio gestures do. They change nothing
 | `select_channel` | Make a channel the only selected one, which the piano roll shows | `LiveCommand::SelectChannel` |
 | `open_piano_roll` | Show a channel's notes in the piano roll, optionally making a pattern current first (channel menu "Piano roll") | `LiveCommand::OpenPianoRoll` |
 | `edit_pattern` | Open a pattern like double-clicking its playlist clip; `alternate` is Alt+double-click | `LiveCommand::EditPattern` |
+| `set_edit_patterns_in` | Choose where patterns open: `automatic`, `channel_rack` or `piano_roll`, like the playlist's "Edit patterns in" menu | `LiveCommand::SetEditPatternsIn` |
 | `describe_ui` | Current pattern, selected channels, open panels, play mode, play state, playhead and tempo | `LiveCommand::DescribeUi` |
 
-`edit_pattern` follows the playlist's "Edit patterns in > Automatic" rule from the FL Studio manual. A pattern with piano roll notes opens in the piano roll. The selected channel stays the target when it has piano roll notes in the pattern; otherwise the first channel that does becomes the target. An empty or step-only pattern opens in the channel rack. Unknown pattern or channel ids fail with `not_found` and list the valid ids.
+`edit_pattern` follows the playlist's "Edit patterns in > Automatic" rule from the FL Studio manual. A pattern with piano roll notes opens in the piano roll. The selected channel stays the target when it has piano roll notes in the pattern; otherwise the first channel that does becomes the target. An empty or step-only pattern opens in the channel rack. Unknown pattern or channel ids fail with `not_found` and list the valid ids. `set_edit_patterns_in` overrides the rule for double-clicks and `edit_pattern` until the app quits; it is not saved with the project.
 
 `describe_ui` returns `Response::Ui` so a client can act on what the user sees: `current_pattern` and its name, `selected_channels` (the piano roll edits the first), `open_panels`, `play_mode`, `playing`, `playhead` in ticks and `tempo_bpm` after tempo automation. `playing` and `playhead` come from the engine's last poll, a few milliseconds old. Keyboard focus is not reported, since the app state does not track which panel has it. The navigation tools (`set_play_mode`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`) return this view as `state`, read right after the change.
 
@@ -404,7 +405,7 @@ Changes from the table in section 4: `status` is `connection_status` (it also re
 | Mix | `set_mixer_track`, `set_mixer_send`, `list_processors`, `get_processor_params`, `add_effect`, `remove_effect`, `set_effect`, `move_effect`, `replace_effect`, `unmute_all_mixer_tracks`, `set_processor_param`, `create_automation`, `set_automation_points`, `delete_automation` |
 | Render | `render_wav` (returns path, duration, peak, RMS and approximate loudness) |
 | Mix assistant and set builder | `mix_analyze`, `mix_apply_suggestions`, `set_plan`, `set_build`, `set_render` |
-| Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`, `describe_ui` |
+| Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`, `set_edit_patterns_in`, `describe_ui` |
 
 `search_samples` filters by name words and by analysis: class, one-shot or loop, tempo range and key. Analysis filters only see files that `analyze_folder` has analyzed; results are cached by path, size and modification time.
 

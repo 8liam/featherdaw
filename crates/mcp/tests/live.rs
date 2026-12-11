@@ -176,6 +176,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     let detail = client.call("get_pattern", json!({"pattern": pattern}));
     assert_eq!(detail["lanes"][0]["notes"][0]["glide"], "slide", "{detail}");
     assert_eq!(detail["lanes"][0]["notes"][0]["release"], 0.25);
+    client.call("set_edit_patterns_in", json!({"editor": "channel_rack"}));
     let marker = client.call("add_time_marker", json!({"at": 384, "name": "Drop"}))["marker"]
         .as_u64()
         .unwrap();
@@ -224,6 +225,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "live:describe_ui",
         "live:open_piano_roll",
         "live:edit_pattern",
+        "live:set_edit_patterns_in",
         "command:add_time_marker",
         "command:set_time_marker",
         "command:set_loop_region",

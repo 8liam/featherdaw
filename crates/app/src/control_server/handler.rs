@@ -5,15 +5,16 @@ use std::sync::Arc;
 
 use gpui::App;
 use studio_control::{
-    Applied, AudioProbes, ControlError, Library, LiveCommand, PanelSpec, PlayModeSpec,
-    RenderSettings, RequestPayload, Response, SessionCommand, SessionStatus, UiView, WireError,
-    apply_batch_probed, apply_probed, check_processors, explain, query, query_catalog,
+    Applied, AudioProbes, ControlError, Library, LiveCommand, PanelSpec, PatternEditorSpec,
+    PlayModeSpec, RenderSettings, RequestPayload, Response, SessionCommand, SessionStatus, UiView,
+    WireError, apply_batch_probed, apply_probed, check_processors, explain, query, query_catalog,
     query_library, render_wav,
 };
 use studio_core::{EditError, EngineCommand, PanelKind, PlayMode};
 use studio_library::LibraryConfig;
 use studio_plugin::Registry;
 use studio_state::AppState;
+use studio_state::steps::PatternEditTarget;
 
 use super::config::{
     HINT_PREFIX, NEW_UNSUPPORTED, NO_EDITOR, PANEL_ORDER, REDO_HINT_PREFIX, TASK_DROPPED,
@@ -311,6 +312,14 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
                 .ok_or(WireError::from(NO_EDITOR))?;
         }
         LiveCommand::DescribeUi => return Ok(describe_ui(cx)),
+        LiveCommand::SetEditPatternsIn { editor } => {
+            let target = match editor {
+                PatternEditorSpec::Automatic => PatternEditTarget::Automatic,
+                PatternEditorSpec::ChannelRack => PatternEditTarget::ChannelRack,
+                PatternEditorSpec::PianoRoll => PatternEditTarget::PianoRoll,
+            };
+            workspace.update(cx, |state, cx| state.set_edit_patterns_in(target, cx));
+        }
     }
     Ok(Response::Done)
 }

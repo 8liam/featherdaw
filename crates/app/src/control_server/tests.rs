@@ -12,12 +12,14 @@ use std::time::{Duration, Instant};
 use gpui::TestAppContext;
 use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_MODE};
 use studio_control::{
-    Command, ErrorCode, LiveCommand, MixerSetting, Outcome, PanelSpec, Query, Request, RequestId,
-    RequestPayload, Response, ResponseEnvelope, SessionCommand, decode_response, encode_line,
+    Command, ErrorCode, LiveCommand, MixerSetting, Outcome, PanelSpec, PatternEditorSpec, Query,
+    Request, RequestId, RequestPayload, Response, ResponseEnvelope, SessionCommand,
+    decode_response, encode_line,
 };
 use studio_core::{ChannelId, PanelKind, PatternId};
 use studio_plugin::builtin::SYNTH_ID;
 use studio_state::AppState;
+use studio_state::steps::PatternEditTarget;
 
 use super::config::MAX_CONNECTIONS;
 use super::handler::handle;
@@ -717,5 +719,55 @@ fn playlist_arrangement_commands_reach_the_app_project(cx: &mut TestAppContext) 
             project.playlist.tracks[0].mode,
             studio_core::TrackMode::Normal
         );
+    });
+}
+
+#[gpui::test]
+fn live_edit_patterns_in_sets_where_patterns_open(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let pattern = cx.update(|cx| {
+        let app = AppState::global(cx);
+        let pattern = app.project.read(cx).project().patterns[0].id;
+        app.workspace.clone().update(cx, |state, cx| {
+            state.set_panel_visible(PanelKind::PianoRoll, false, cx);
+        });
+        pattern
+    });
+    let live = |id, command| request(id, RequestPayload::Live(command));
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            live(
+                2,
+                LiveCommand::SetEditPatternsIn {
+                    editor: PatternEditorSpec::PianoRoll,
+                },
+            ),
+            live(
+                3,
+                LiveCommand::EditPattern {
+                    pattern,
+                    alternate: false,
+                },
+            ),
+        ],
+        cx,
+    );
+    assert_eq!(ok(&replies[1]), &Response::Done);
+    assert_eq!(ok(&replies[2]), &Response::Done);
+    cx.update(|cx| {
+        let workspace = AppState::global(cx).workspace.read(cx);
+        assert_eq!(workspace.edit_patterns_in, PatternEditTarget::PianoRoll);
+        // The default pattern has no piano roll notes, so only the setting
+        // opens the piano roll.
+        assert!(workspace.panels.is_visible(PanelKind::PianoRoll));
     });
 }
