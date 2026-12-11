@@ -1,7 +1,7 @@
 //! Conversions between wire forms and model types.
 
 use studio_core::{
-    AutomationTarget, ChannelAutomation, CurveShape, MixerAutomation, PanelKind, PlayMode,
+    AutomationTarget, ChannelAutomation, CurveShape, Glide, MixerAutomation, PanelKind, PlayMode,
     ProcessorKey,
 };
 use studio_engine::BitDepth;
@@ -89,6 +89,26 @@ impl From<CurveShape> for CurveSpec {
             CurveShape::Hold => Self::Hold,
             CurveShape::Smooth => Self::Smooth,
             CurveShape::Stairs => Self::Stairs,
+        }
+    }
+}
+
+impl From<GlideSpec> for Glide {
+    fn from(spec: GlideSpec) -> Self {
+        match spec {
+            GlideSpec::Off => Self::Off,
+            GlideSpec::Slide => Self::Slide,
+            GlideSpec::Portamento => Self::Portamento,
+        }
+    }
+}
+
+impl From<Glide> for GlideSpec {
+    fn from(glide: Glide) -> Self {
+        match glide {
+            Glide::Off => Self::Off,
+            Glide::Slide => Self::Slide,
+            Glide::Portamento => Self::Portamento,
         }
     }
 }

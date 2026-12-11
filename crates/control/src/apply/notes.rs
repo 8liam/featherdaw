@@ -2,7 +2,8 @@
 
 use studio_core::time::{step_to_tick, ticks_per_step};
 use studio_core::{
-    ChannelId, ChannelKind, DEFAULT_ROOT_KEY, Edit, Note, NoteId, PatternId, Project,
+    ChannelId, ChannelKind, DEFAULT_ROOT_KEY, Edit, Note, NoteExpression, NoteId, PatternId,
+    Project,
 };
 
 use super::types::Built;
@@ -109,7 +110,19 @@ fn note_from(project: &mut Project, spec: &NoteSpec) -> Result<Note, Invalid> {
         velocity: validate::velocity(spec.velocity.unwrap_or(DEFAULT_VELOCITY))?,
         pan: validate::pan(spec.pan.unwrap_or(0.0))?,
         muted: false,
-        expr: Default::default(),
+        expr: expression(spec)?,
+    })
+}
+
+/// The spec's expression fields, with defaults for the ones it leaves out.
+fn expression(spec: &NoteSpec) -> Result<NoteExpression, Invalid> {
+    let base = NoteExpression::default();
+    Ok(NoteExpression {
+        release: validate::release(spec.release.unwrap_or(base.release))?,
+        mod_x: validate::modulation(spec.mod_x.unwrap_or(base.mod_x))?,
+        mod_y: validate::modulation(spec.mod_y.unwrap_or(base.mod_y))?,
+        glide: spec.glide.map_or(base.glide, Into::into),
+        color: spec.color.map_or(Ok(base.color), validate::note_color)?,
     })
 }
 

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use studio_core::{AutomationId, ChannelId, MixerTrackIndex, NoteId, PatternId, Tick};
 
 use super::snapshot::EffectSummary;
-use crate::model::{AutomationTargetSpec, CurveSpec, ProcessorKindSpec};
+use crate::model::{AutomationTargetSpec, CurveSpec, GlideSpec, ProcessorKindSpec};
 
 /// Every note of a pattern.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -54,6 +54,16 @@ pub struct NoteView {
     pub pan: f32,
     /// Silenced or not.
     pub muted: bool,
+    /// Note-off velocity, 0 to 1.
+    pub release: f32,
+    /// Modulation X, 0 to 1.
+    pub mod_x: f32,
+    /// Modulation Y, 0 to 1.
+    pub mod_y: f32,
+    /// Slide or portamento.
+    pub glide: GlideSpec,
+    /// Color group, 0 to 15.
+    pub color: u8,
 }
 
 /// One mixer track with effect parameter values.

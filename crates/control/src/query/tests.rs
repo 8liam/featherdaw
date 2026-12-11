@@ -71,6 +71,7 @@ fn step_lanes_render_as_a_grid() {
                 key: 62,
                 velocity: None,
                 pan: None,
+                ..Default::default()
             }],
             mode: WriteMode::Add,
         },

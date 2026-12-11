@@ -28,6 +28,11 @@ pub(super) fn pattern(project: &Project, id: PatternId) -> Result<PatternDetail,
                         velocity: note.velocity,
                         pan: note.pan,
                         muted: note.muted,
+                        release: note.expr.release,
+                        mod_x: note.expr.mod_x,
+                        mod_y: note.expr.mod_y,
+                        glide: note.expr.glide.into(),
+                        color: note.expr.color.0,
                     })
                     .collect(),
             })

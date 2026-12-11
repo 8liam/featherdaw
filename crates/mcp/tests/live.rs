@@ -108,6 +108,17 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     client.call("select_channel", json!({"channel": 1}));
     client.call("open_piano_roll", json!({"channel": 1, "pattern": pattern}));
     client.call("edit_pattern", json!({"pattern": pattern}));
+    let channel = client.call("project_snapshot", json!({}))["channels"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel,
+               "notes": [{"start": 0, "length": 96, "key": 60, "glide": "slide", "release": 0.25}]}),
+    );
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    assert_eq!(detail["lanes"][0]["notes"][0]["glide"], "slide", "{detail}");
+    assert_eq!(detail["lanes"][0]["notes"][0]["release"], 0.25);
     client.call("play", json!({}));
     // Compose helpers never reach the app.
     client.call(
@@ -122,6 +133,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     for expected in [
         "command:set_tempo",
         "command:create_pattern",
+        "command:write_notes",
         "live:select_pattern",
         "live:show_panel",
         "live:select_channel",

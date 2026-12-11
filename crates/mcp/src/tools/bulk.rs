@@ -149,6 +149,7 @@ fn write_groove(studio: &mut Studio, args: WriteGrooveArgs) -> ToolResult {
                     key,
                     velocity: Some(note.velocity),
                     pan: None,
+                    ..Default::default()
                 })
                 .collect(),
             mode: WriteMode::ReplaceLane,

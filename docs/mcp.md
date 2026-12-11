@@ -86,6 +86,7 @@ These are repeated in the tool descriptions and in the `Command` schema docs.
 - Mixer track 0 is master. Inserts are 1 to 32. New channels feed master unless the command names an insert.
 - Automation values are knob positions from 0 to 1, mapped onto the target's range.
 - A step is a note one step long at the channel's root key, as in FL Studio. `set_steps` and `write_notes` edit the same notes.
+- Notes carry FL's Note Properties fields. `write_notes` takes optional `release`, `mod_x` and `mod_y` (0 to 1, default 0.5), `glide` (`off`, `slide` or `portamento`, default `off`) and `color` (group 0 to 15, default 0). `get_pattern` returns every field. The engine sends `release` as the note-off velocity. Slide, portamento and Mod X/Y are stored and shown in the piano roll but not yet played: a glide over any interval needs a per-note pitch bend range the plugin API does not have.
 - Colors are `#rrggbb` strings.
 - Every response returns the ids a command created. Clients chain calls with them.
 - Processor parameters use plain units. `get_processor_params` lists each parameter's id and range with its current value, so the client never guesses.
@@ -215,12 +216,12 @@ Rules:
 - The client sends `hello` first. The server answers with its `protocol_version` and `live: true`.
 - The client picks `id`. The server echoes it. The app answers requests on one connection in order.
 - A failed request changes nothing and returns `error` with a code and message.
-- `PROTOCOL_VERSION` is 2. Any breaking change to the request or response shape bumps it.
+- `PROTOCOL_VERSION` is 3 (3 added the note expression fields to `NoteSpec` and `NoteView`). Any breaking change to the request or response shape bumps it.
 
 Request:
 
 ```json
-{"id": 1, "payload": {"hello": {"protocol_version": 2}}}
+{"id": 1, "payload": {"hello": {"protocol_version": 3}}}
 {"id": 2, "payload": {"command": {"op": "add_sampler_channel", "sample": "/Users/me/Samples/kick.wav", "mixer_track": 1}}}
 {"id": 3, "payload": {"command": {"op": "set_steps", "pattern": 5, "channel": 6, "steps": [true, false, false, false, true, false, false, false]}}}
 {"id": 4, "payload": {"command": {"op": "set_channel", "channel": 6, "setting": {"setting": "volume", "value": 0.8}}}}
