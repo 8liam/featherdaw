@@ -449,3 +449,63 @@ fn inserted_tracks_take_the_row_number() {
         Err(EditError::IndexOutOfRange(rows + 1))
     );
 }
+
+#[test]
+fn cloned_tracks_copy_settings_and_clips_below_the_source() {
+    let mut project = Project::new_default();
+    let source = project.playlist.tracks[0].id;
+    let pattern = project.patterns[0].id;
+    let clip = Clip {
+        id: project.allocate_clip_id(),
+        track: source,
+        start: Tick(96),
+        length: Tick(384),
+        source: ClipSource::Pattern {
+            pattern,
+            offset: Tick::ZERO,
+        },
+        muted: false,
+    };
+    apply(&mut project, Edit::AddClips { clips: vec![clip] }).unwrap();
+    apply(
+        &mut project,
+        Edit::SetPlaylistTrack {
+            id: source,
+            field: PlaylistTrackField::Mode(TrackMode::Audio),
+        },
+    )
+    .unwrap();
+    let (copy, edits) = clone_playlist_track(&mut project, source).unwrap();
+    let inverse = apply(
+        &mut project,
+        Edit::Batch {
+            label: EditLabel(Cow::Borrowed("clone")),
+            edits,
+        },
+    )
+    .unwrap();
+    let tracks = &project.playlist.tracks;
+    assert_eq!(tracks[1].id, copy);
+    assert_eq!(
+        (&tracks[1].name, tracks[1].mode),
+        (&tracks[0].name, TrackMode::Audio)
+    );
+    let copied: Vec<_> = project
+        .playlist
+        .clips
+        .iter()
+        .filter(|c| c.track == copy)
+        .collect();
+    assert_eq!(copied.len(), 1);
+    assert_eq!(
+        (copied[0].start, copied[0].source),
+        (clip.start, clip.source)
+    );
+    assert_ne!(copied[0].id, clip.id);
+    apply(&mut project, inverse).unwrap();
+    assert!(project.track(copy).is_none());
+    assert_eq!(
+        clone_playlist_track(&mut project, PlaylistTrackId(u32::MAX)).map(|(id, _)| id),
+        Err(EditError::TrackNotFound(PlaylistTrackId(u32::MAX)))
+    );
+}

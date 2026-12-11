@@ -170,6 +170,44 @@ pub fn insert_playlist_track(
     Ok((id, Edit::AddPlaylistTrack { track, index }))
 }
 
+/// A copy of track `id` inserted below it, as FL Studio's "Clone track":
+/// same name, color, height and mode, with copies of its clips. Returns the
+/// new track id and the edits to apply as one step.
+pub fn clone_playlist_track(
+    project: &mut Project,
+    id: PlaylistTrackId,
+) -> Result<(PlaylistTrackId, Vec<Edit>), EditError> {
+    let index = project
+        .track_index(id)
+        .ok_or(EditError::TrackNotFound(id))?;
+    let source = project.playlist.tracks[index].clone();
+    let copy = project.allocate_playlist_track_id();
+    let track = PlaylistTrack { id: copy, ..source };
+    let mut edits = vec![Edit::AddPlaylistTrack {
+        track,
+        index: index + 1,
+    }];
+    let originals: Vec<_> = project
+        .playlist
+        .clips
+        .iter()
+        .filter(|clip| clip.track == id)
+        .copied()
+        .collect();
+    let clips: Vec<_> = originals
+        .into_iter()
+        .map(|mut clip| {
+            clip.id = project.allocate_clip_id();
+            clip.track = copy;
+            clip
+        })
+        .collect();
+    if !clips.is_empty() {
+        edits.push(Edit::AddClips { clips });
+    }
+    Ok((copy, edits))
+}
+
 /// A new time marker at `at`, named `name` or numbered after the markers
 /// already there.
 pub fn new_marker(project: &mut Project, at: Tick, name: Option<String>) -> (MarkerId, Edit) {
