@@ -1,4 +1,9 @@
-#![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used, reason = "test")]
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test"
+)]
 
 use gpui::TestAppContext;
 use studio_control::{Applied, Command, PatternClipSpec, Response, TailSpec, apply};
@@ -50,12 +55,15 @@ async fn consolidate_swaps_the_clip_for_audio_in_one_undo_step(cx: &mut TestAppC
                 panic!("not placed: {placed:?}");
             };
             let project = store.project();
-            (clips[0], project.playlist.tracks[0].id, project.playlist.clips.clone())
+            (
+                clips[0],
+                project.playlist.tracks[0].id,
+                project.playlist.clips.clone(),
+            )
         })
     });
-    let task = cx.update(|cx| {
-        consolidate(vec![clip], dir.path().join("Rendered"), TailSpec::Cut, cx)
-    });
+    let task =
+        cx.update(|cx| consolidate(vec![clip], dir.path().join("Rendered"), TailSpec::Cut, cx));
     let response = task.await.expect("consolidate");
     let Response::Consolidated {
         path,
