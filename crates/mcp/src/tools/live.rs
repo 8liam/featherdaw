@@ -24,13 +24,14 @@ const LIVE: &[VariantSpec] = &[
     (
         "set_position",
         "set_position",
-        "Move the playhead, in ticks.",
+        "Move the playhead, in ticks (96 per quarter note).",
         Effect::Edit,
     ),
     (
         "select_pattern",
         "select_pattern",
-        "Show a pattern in the channel rack and piano roll.",
+        "Make a pattern current: the channel rack and piano roll show it and pattern mode loops it. \
+         Pattern ids come from project_snapshot.",
         Effect::Edit,
     ),
     (

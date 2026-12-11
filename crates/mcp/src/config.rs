@@ -69,12 +69,16 @@ structure (song_plan). Then add sampler channels, create patterns, write the com
 straight into them (write_notes, write_drum_groove), place clips (arrange_sections), mix \
 (set_mixer_track, add_effect, create_automation) and render_wav. \
 Time is in ticks: 96 per quarter note, 24 per step, 384 per 4/4 bar. Volumes are linear gain, \
-pan runs -1 to 1, mixer track 0 is master. Every edit returns the ids it created.";
+pan runs -1 to 1, mixer track 0 is master. Never guess ids: read them from project_snapshot or \
+from the result of the tool that created them. Every edit returns the ids it created plus `state`, \
+the changed item as it is now, so no follow-up query is needed. In live mode describe_ui reports \
+what the user sees (current pattern, selected channel, open panels, transport).";
 
 /// Conventions appended to every editing tool description.
 pub const EDIT_CONVENTIONS: &str = " Ticks: 96 per quarter note, 24 per step, 384 per 4/4 bar. \
 Channel volume 0 to 1.25, mixer volume 0 to 2, pan -1 to 1, mixer track 0 is master. \
-Colors are #rrggbb. One call is one undo step.";
+Colors are #rrggbb. One call is one undo step. The result holds the ids it created and `state`, \
+the changed item after the edit. Unknown ids fail with not_found and list the valid ones.";
 
 /// Log name of the mix assistant and set builder tools.
 pub const MIXASSIST_PROVIDER: &str = "mixassist";

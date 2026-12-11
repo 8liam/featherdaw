@@ -10,13 +10,13 @@ use studio_core::{ChannelId, EffectSlotId, MixerTrackIndex};
 pub enum ProcessorOwner {
     /// An instrument channel.
     Channel {
-        /// Channel id.
+        /// Channel id, from project_snapshot or the add_*_channel result.
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
     /// An effect slot on a mixer track.
     Effect {
-        /// Effect slot id.
+        /// Effect slot id, from add_effect, get_mixer_track or project_snapshot.
         #[schemars(with = "u64")]
         slot: EffectSlotId,
     },
@@ -29,31 +29,31 @@ pub enum ProcessorOwner {
 pub enum AutomationTargetSpec {
     /// Channel volume.
     ChannelVolume {
-        /// Channel id.
+        /// Channel id, from project_snapshot or the add_*_channel result.
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
     /// Channel pan.
     ChannelPan {
-        /// Channel id.
+        /// Channel id, from project_snapshot or the add_*_channel result.
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
     /// Channel pitch.
     ChannelPitch {
-        /// Channel id.
+        /// Channel id, from project_snapshot or the add_*_channel result.
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
     /// Mixer track volume.
     MixerVolume {
-        /// Mixer track index, 0 is master.
+        /// Mixer track index: 0 is master, inserts are 1 to 32.
         #[schemars(with = "u16")]
         track: MixerTrackIndex,
     },
     /// Mixer track pan.
     MixerPan {
-        /// Mixer track index, 0 is master.
+        /// Mixer track index: 0 is master, inserts are 1 to 32.
         #[schemars(with = "u16")]
         track: MixerTrackIndex,
     },
@@ -61,7 +61,7 @@ pub enum AutomationTargetSpec {
     ProcessorParam {
         /// Instrument channel or effect slot.
         owner: ProcessorOwner,
-        /// Parameter id.
+        /// Parameter id from get_processor_params.
         param: u32,
     },
     /// Song tempo.

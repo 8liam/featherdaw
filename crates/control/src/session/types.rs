@@ -67,13 +67,13 @@ pub enum LiveCommand {
     },
     /// Move the playhead.
     SetPosition {
-        /// Position in ticks.
+        /// Position in ticks (96 per quarter note) from the song or pattern start.
         #[schemars(with = "u64")]
         position: Tick,
     },
     /// Make a pattern the selected one in the channel rack and piano roll.
     SelectPattern {
-        /// Pattern id.
+        /// Pattern id, from project_snapshot or the create_pattern result.
         #[schemars(with = "u32")]
         pattern: PatternId,
     },
@@ -85,14 +85,14 @@ pub enum LiveCommand {
     },
     /// Make a channel the only selected one, the piano roll's target.
     SelectChannel {
-        /// Channel id.
+        /// Channel id, from project_snapshot or the add_*_channel result.
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
     /// Show a channel's notes in the piano roll, as the channel rack's
     /// "Piano roll" menu item does.
     OpenPianoRoll {
-        /// Channel id.
+        /// Channel id, from project_snapshot or the add_*_channel result.
         #[schemars(with = "u32")]
         channel: ChannelId,
         /// Pattern to make current first; omitted keeps the current one.
@@ -103,7 +103,7 @@ pub enum LiveCommand {
     /// Open a pattern the way double-clicking its playlist clip does: the
     /// piano roll when it holds piano roll notes, else the channel rack.
     EditPattern {
-        /// Pattern id.
+        /// Pattern id, from project_snapshot or the create_pattern result.
         #[schemars(with = "u32")]
         pattern: PatternId,
         /// Open the other editor, like Alt+double-click.

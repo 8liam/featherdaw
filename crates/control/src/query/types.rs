@@ -14,19 +14,19 @@ pub enum Query {
     Snapshot,
     /// Every note of one pattern.
     Pattern {
-        /// Pattern id.
+        /// Pattern id, from project_snapshot or the create_pattern result.
         #[schemars(with = "u32")]
         pattern: PatternId,
     },
     /// One mixer track with its effects and saved parameter values.
     MixerTrack {
-        /// Mixer track index, 0 is master.
+        /// Mixer track index: 0 is master, inserts are 1 to 32.
         #[schemars(with = "u16")]
         track: MixerTrackIndex,
     },
     /// One automation envelope with its points.
     Automation {
-        /// Automation id.
+        /// Automation id, from project_snapshot or the create_automation result.
         #[schemars(with = "u32")]
         automation: AutomationId,
     },

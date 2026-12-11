@@ -82,6 +82,8 @@ Both modes run the same `apply` and `query` code, so a command behaves the same 
 These are repeated in the tool descriptions and in the `Command` schema docs.
 
 - Time is in ticks: 96 per quarter note, 24 per step (a sixteenth), 384 per bar in 4/4. `project_info` returns `ppq`, `ticks_per_step` and `ticks_per_bar` for the current time signature.
+- Where a time counts from: note starts and `clear_notes` ranges from the pattern start, clip starts from the song start, automation point times from the envelope's clip start.
+- Ids are never guessed. Every id field says where its value comes from: `project_snapshot` or the result of the tool that created the item. An unknown id fails with `not_found` and lists valid ids.
 - Volumes are linear gain. Channels go from 0 to 1.25, mixer tracks from 0 to 2 (about +6 dB). Pan goes from -1 (left) to 1 (right).
 - Mixer track 0 is master. Inserts are 1 to 32. New channels feed master unless the command names an insert.
 - Each mixer track has stereo tools that run after its effects and before the fader, in FL's order: swap left and right, then stereo separation (-1 mono, 0 unchanged, 1 side doubled), then phase invert. The FX master switch (`effects_bypassed`) skips the whole chain and keeps each slot's own enabled state.

@@ -17,7 +17,7 @@ pub enum CatalogQuery {
     },
     /// Parameters of a processor kind at their defaults.
     ProcessorParams {
-        /// Processor id.
+        /// Processor id from list_processors, such as "openstudio.delay".
         processor: String,
     },
     /// Parameters of an instrument channel or effect slot with current values.
