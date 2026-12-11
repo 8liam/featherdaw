@@ -104,7 +104,7 @@ pub(super) fn apply(
     let recording = state.recording;
     let debug_overlay = state.debug_overlay;
     let midi_inputs = (!state.midi_all).then(|| state.midi_selected.clone());
-    if !recording.notes && !recording.audio {
+    if !recording.any() {
         error(window, NO_RECORDING, cx);
         return;
     }
@@ -136,7 +136,13 @@ pub(super) fn apply(
     audio::set_settings(audio, cx);
     window.close_dialog(cx);
     let _ = workspace.update(cx, |this, cx| {
-        this.recording_options = recording;
+        AppState::global(cx)
+            .workspace
+            .clone()
+            .update(cx, |state, cx| {
+                state.record_filter = recording;
+                cx.notify();
+            });
         this.select_midi(selected, cx);
         if this.overlay.shown() != debug_overlay {
             this.overlay.set_shown(debug_overlay, cx);

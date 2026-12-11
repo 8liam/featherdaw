@@ -8,6 +8,7 @@ mod files;
 mod layout;
 mod live_input;
 mod midi_files;
+mod monitoring;
 mod panels;
 mod patterns;
 mod project_files;

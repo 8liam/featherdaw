@@ -7,7 +7,7 @@ use crate::color::Rgb;
 use crate::config::*;
 use crate::ids::{
     AutomationId, ChannelId, ClipId, ControllerId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId,
-    PatternId, PlaylistTrackId, SampleId,
+    PatternId, PlaylistTrackId, SampleId, TakeGroupId,
 };
 
 use super::types::*;
@@ -37,6 +37,7 @@ impl Project {
                 panels: DEFAULT_PANELS.to_vec(),
             },
             controller_links: Vec::new(),
+            takes: Vec::new(),
             next_id: 1,
         };
         for name in DEFAULT_CHANNEL_NAMES {
@@ -77,6 +78,11 @@ impl Project {
     /// A new automation id.
     pub fn allocate_automation_id(&mut self) -> AutomationId {
         AutomationId(self.allocate_u32_id())
+    }
+
+    /// A new take group id.
+    pub fn allocate_take_group_id(&mut self) -> TakeGroupId {
+        TakeGroupId(self.allocate_u32_id())
     }
 
     /// A new channel id.
@@ -265,6 +271,9 @@ impl MixerTrack {
             swap_stereo: false,
             stereo_separation: DEFAULT_STEREO_SEPARATION,
             effects_bypassed: false,
+            armed: false,
+            input: None,
+            monitor: MonitorMode::Off,
         }
     }
 }

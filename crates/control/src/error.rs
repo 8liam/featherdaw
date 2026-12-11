@@ -188,6 +188,12 @@ pub enum Invalid {
     /// A list longer than one command may carry.
     #[error("{0} items is over the limit of {1}")]
     TooMany(usize, usize),
+    /// Input pair past the last one a device may have.
+    #[error("input pair {0} is not below {max}", max = studio_core::MAX_MONITOR_CHANNELS / 2)]
+    InputPair(u8),
+    /// Recording settings on master, which records and monitors nothing.
+    #[error("master cannot be armed or monitor an input; use an insert (1 to 32)")]
+    MasterRecording,
     /// Pattern length of zero steps.
     #[error("pattern length must be at least one step")]
     ZeroSteps,

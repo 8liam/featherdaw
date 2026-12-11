@@ -1,4 +1,5 @@
 use super::*;
+use crate::color::Rgb;
 use crate::config::*;
 use crate::ids::{ChannelId, MixerTrackIndex, NoteId, PatternId};
 use crate::time::{Tick, TimeSignature};
@@ -94,4 +95,58 @@ fn note_expression_round_trips() {
 #[test]
 fn note_color_wraps_into_the_sixteen_groups() {
     assert_eq!(NoteColor::new(NOTE_COLOR_GROUPS + 2), NoteColor(2));
+}
+
+#[test]
+fn monitoring_follows_mode_input_and_arm() {
+    let mut track = MixerTrack::new("Insert", Rgb(0));
+    assert!(!track.monitoring());
+    track.monitor = MonitorMode::On;
+    assert!(!track.monitoring(), "no input");
+    track.input = Some(0);
+    assert!(track.monitoring());
+    track.monitor = MonitorMode::Auto;
+    assert!(!track.monitoring(), "auto needs the arm");
+    track.armed = true;
+    assert!(track.monitoring());
+    track.monitor = MonitorMode::Off;
+    assert!(!track.monitoring());
+}
+
+#[test]
+fn recording_fields_are_left_out_of_saved_tracks_until_set() {
+    let mut track = MixerTrack::new("Insert", Rgb(0));
+    let json = serde_json::to_string(&track).unwrap();
+    assert!(!json.contains("armed") && !json.contains("input") && !json.contains("monitor"));
+    track.armed = true;
+    track.input = Some(2);
+    track.monitor = MonitorMode::Auto;
+    let json = serde_json::to_string(&track).unwrap();
+    assert_eq!(serde_json::from_str::<MixerTrack>(&json).unwrap(), track);
+}
+
+#[test]
+fn monitor_routes_list_monitoring_inserts_only() {
+    let mut project = Project::new_default();
+    let tracks = &mut project.mixer.tracks;
+    for index in [0, 2, 5] {
+        tracks[index].input = Some(index as u8);
+        tracks[index].monitor = MonitorMode::On;
+    }
+    tracks[3].input = Some(1);
+    tracks[3].monitor = MonitorMode::Auto;
+    let routes = project.mixer.monitor_routes();
+    let listed: Vec<_> = routes.iter().map_while(|route| *route).collect();
+    assert_eq!(
+        listed,
+        vec![
+            crate::audio::MonitorRoute { track: 2, pair: 2 },
+            crate::audio::MonitorRoute { track: 5, pair: 5 },
+        ]
+    );
+    project.mixer.tracks[3].armed = true;
+    assert_eq!(
+        project.mixer.monitor_routes()[1].map(|route| route.track),
+        Some(3)
+    );
 }

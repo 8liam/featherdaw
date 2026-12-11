@@ -244,8 +244,10 @@ const MIX: &[VariantSpec] = &[
         "set_mixer_track",
         "Change one mixer track setting: name, color, volume (0 to 2), pan (-1 to 1), muted, solo, \
          route_to (another mixer track index; routing must not loop), phase_inverted, swap_stereo, \
-         stereo_separation (-1 mono to 1 wide) or effects_bypassed (FX master switch). Track 0 is \
-         master, inserts are 1 to 32.",
+         stereo_separation (-1 mono to 1 wide), effects_bypassed (FX master switch), armed (record \
+         arm), input (stereo input pair 0 to 15, 0 is inputs 1 and 2, or null) or monitor (off, on, \
+         auto: hear the input through the track's effects, auto only while armed). Track 0 is \
+         master, inserts are 1 to 32; armed, input and monitor are inserts only.",
         Effect::Edit,
     ),
     (
@@ -428,6 +430,15 @@ const KITS: &[VariantSpec] = &[
         "dump_slices",
         "Replace a Loop Slicer channel's notes in a pattern with one note per slice, at the slice \
          starts converted to ticks at the current tempo, so the pattern replays the loop.",
+        Effect::Edit,
+    ),
+    (
+        "select_take",
+        "select_take",
+        "Choose the active take of a loop recording (group ids and take counts are in \
+         project_snapshot's takes). Note takes swap the recorded channels' notes in the pattern and \
+         keep edits made to the take that was active; audio takes unmute the chosen pass's clip and \
+         mute the others. One undo step.",
         Effect::Edit,
     ),
 ];

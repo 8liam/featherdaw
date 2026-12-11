@@ -59,6 +59,7 @@ pub(super) mod labels {
     pub const LOAD_SLICER_LOOP: &str = "Load loop";
     pub const LOAD_DRUM_PAD: &str = "Load pad sample";
     pub const DUMP_SLICES: &str = "Dump slices to piano roll";
+    pub const SELECT_TAKE: &str = "Choose take";
 }
 
 /// A clip covers every frame of its file: the last frame starts this many

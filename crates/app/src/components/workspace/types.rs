@@ -81,7 +81,8 @@ pub(crate) struct Workspace {
     pub(super) browser_width: f32,
     pub(super) live: super::live_input::LiveInput,
     pub(super) take: Option<super::recording::Take>,
-    pub(super) recording_options: super::recording::RecordingOptions,
+    /// The input stream live monitoring hears, while a track monitors.
+    pub(super) monitor: Option<crate::audio::monitor::MonitorStream>,
     pub(super) exporting: bool,
     pub(super) overlay: DebugOverlay,
     /// The command palette or shortcuts sheet last opened. It closes when a

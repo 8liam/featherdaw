@@ -816,6 +816,77 @@ fn mixer_stereo_tools_and_unmute_all_reach_the_store(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn recording_settings_reach_the_store_and_workspace(cx: &mut TestAppContext) {
+    use studio_control::MonitorModeSpec;
+    use studio_core::MonitorMode;
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let track = studio_core::MixerTrackIndex(1);
+    let set = |setting| RequestPayload::Command(Command::SetMixerTrack { track, setting });
+    let live = |id, command| request(id, RequestPayload::Live(command));
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(2, set(MixerSetting::Armed(true))),
+            request(3, set(MixerSetting::Input(Some(1)))),
+            request(4, set(MixerSetting::Monitor(MonitorModeSpec::Auto))),
+            live(
+                5,
+                LiveCommand::SetRecordFilter {
+                    notes: None,
+                    audio: None,
+                    automation: Some(true),
+                    quantize: None,
+                    loop_takes: Some(true),
+                },
+            ),
+            live(6, LiveCommand::DescribeUi),
+            live(
+                7,
+                LiveCommand::SetRecordFilter {
+                    notes: Some(false),
+                    audio: Some(false),
+                    automation: Some(false),
+                    quantize: None,
+                    loop_takes: None,
+                },
+            ),
+        ],
+        cx,
+    );
+    for reply in &replies[1..6] {
+        ok(reply);
+    }
+    let Response::Ui(ui) = ok(&replies[5]) else {
+        panic!("expected a ui view, got {:?}", replies[5]);
+    };
+    assert!(ui.record_filter.notes && ui.record_filter.automation);
+    assert!(ui.record_filter.loop_takes && !ui.record_filter.audio);
+    let Outcome::Error(error) = &replies[6].result else {
+        panic!("expected a refusal, got {:?}", replies[6]);
+    };
+    assert_eq!(error.code, ErrorCode::InvalidArgument, "{error:?}");
+    cx.update(|cx| {
+        let app = AppState::global(cx);
+        let strip = app.project.read(cx).project().mixer_track(track).unwrap();
+        assert!(strip.armed);
+        assert_eq!(strip.input, Some(1));
+        assert_eq!(strip.monitor, MonitorMode::Auto);
+        // The refused change left the filter as it was.
+        let filter = app.workspace.read(cx).record_filter;
+        assert!(filter.notes && filter.automation && filter.loop_takes);
+    });
+}
+
+#[gpui::test]
 fn sidechain_sends_and_peak_controllers_reach_the_store(cx: &mut TestAppContext) {
     init(cx);
     let (_dir, server, queue) = start();

@@ -1632,3 +1632,72 @@ fn arp_mono_and_layer_tools_read_back_and_play() {
     let nested = nested.unwrap_err();
     assert!(nested.contains("cannot be a layer child"), "{nested}");
 }
+
+#[test]
+fn recording_settings_and_takes_work_headless() {
+    let sandbox = Sandbox::new();
+    let path = common::project_with_note_takes(&sandbox);
+    let mut client = Client::spawn(&sandbox);
+    client.call("open_project", json!({"path": path}));
+
+    // Arm, input and monitoring are mixer track settings.
+    for (setting, value) in [
+        ("armed", json!(true)),
+        ("input", json!(1)),
+        ("monitor", json!("auto")),
+    ] {
+        client.call(
+            "set_mixer_track",
+            json!({"track": 2, "setting": {"setting": setting, "value": value}}),
+        );
+    }
+    let track = client.call("get_mixer_track", json!({"track": 2}));
+    assert_eq!(track["armed"], true, "{track}");
+    assert_eq!(track["input"], 1, "{track}");
+    assert_eq!(track["monitor"], "auto", "{track}");
+    let master = client
+        .try_call(
+            "set_mixer_track",
+            json!({"track": 0, "setting": {"setting": "armed", "value": true}}),
+        )
+        .unwrap_err();
+    assert!(master.contains("master"), "{master}");
+    let pair = client
+        .try_call(
+            "set_mixer_track",
+            json!({"track": 2, "setting": {"setting": "input", "value": 16}}),
+        )
+        .unwrap_err();
+    assert!(pair.contains("input pair 16"), "{pair}");
+    client.call(
+        "set_mixer_track",
+        json!({"track": 2, "setting": {"setting": "input", "value": null}}),
+    );
+    let track = client.call("get_mixer_track", json!({"track": 2}));
+    assert!(track.get("input").is_none(), "{track}");
+
+    // Takes: the snapshot lists them and select_take swaps the notes.
+    let snapshot = client.call("project_snapshot", json!({}));
+    let group = &snapshot["takes"][0];
+    assert_eq!(group["kind"], "notes", "{snapshot}");
+    assert_eq!(group["active"], 1);
+    assert_eq!(group["note_counts"], json!([1, 2]));
+    let id = group["id"].as_u64().unwrap();
+    let pattern = group["pattern"].as_u64().unwrap();
+    client.call("select_take", json!({"group": id, "take": 0}));
+    let notes = client.call("get_pattern", json!({"pattern": pattern}));
+    let text = notes.to_string();
+    assert!(
+        text.contains("\"key\":60") && !text.contains("\"key\":64"),
+        "{notes}"
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["takes"][0]["active"], 0);
+    let missing = client
+        .try_call("select_take", json!({"group": id, "take": 5}))
+        .unwrap_err();
+    assert!(missing.contains("take 5"), "{missing}");
+    client.call("undo", json!({}));
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["takes"][0]["active"], 1);
+}

@@ -248,6 +248,26 @@ pub enum LiveCommand {
         /// Where patterns open.
         editor: PatternEditorSpec,
     },
+    /// Change what a recording captures, as FL's record filter. Omitted
+    /// fields keep their value. Lasts for the session. Applies to the next
+    /// recording.
+    SetRecordFilter {
+        /// Record notes.
+        #[serde(default)]
+        notes: Option<bool>,
+        /// Record audio input.
+        #[serde(default)]
+        audio: Option<bool>,
+        /// Record automation from control moves during song playback.
+        #[serde(default)]
+        automation: Option<bool>,
+        /// Snap recorded note starts to the grid.
+        #[serde(default)]
+        quantize: Option<bool>,
+        /// Keep each pattern loop pass as a take.
+        #[serde(default)]
+        loop_takes: Option<bool>,
+    },
 }
 
 /// One open project with its file, undo history, processor registry and,
