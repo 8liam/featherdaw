@@ -154,6 +154,8 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         MAXIMIZER_ID => maximizer::layout(),
         SOFT_CLIPPER_ID => soft_clipper::layout(),
         TRANSIENT_ID => transient::layout(),
+        FILTER_ID => filter::layout(),
+        STEREO_ID => stereo::layout(),
         SLICER_ID => slicer::layout(),
         PADS_ID => pads::layout(),
         _ => return None,
