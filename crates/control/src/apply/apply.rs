@@ -172,7 +172,9 @@ fn build(
             name,
             color,
             length_steps,
-        } => patterns::create(project, name, color, length_steps),
+            index,
+        } => patterns::create(project, name, color, length_steps, index),
+        Command::MovePattern { pattern, to } => patterns::reorder(project, pattern, to),
         Command::SetPattern { pattern, setting } => patterns::set(project, pattern, setting),
         Command::DeletePattern { pattern } => patterns::delete(project, pattern),
         Command::SetSteps {
@@ -243,6 +245,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::SetChannel { .. } => labels::SET_CHANNEL,
         Command::DeleteChannel { .. } => labels::DELETE_CHANNEL,
         Command::CreatePattern { .. } => labels::CREATE_PATTERN,
+        Command::MovePattern { .. } => labels::MOVE_PATTERN,
         Command::SetPattern { .. } => labels::SET_PATTERN,
         Command::DeletePattern { .. } => labels::DELETE_PATTERN,
         Command::SetSteps { .. } => labels::SET_STEPS,

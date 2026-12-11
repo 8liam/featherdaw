@@ -501,6 +501,76 @@ fn pattern_keys_move_between_patterns_and_find_empty_ones(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn pattern_list_keys_name_insert_delete_and_move(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    let names = |app: &mut Harness<'_>| {
+        app.cx.update(|_, cx| {
+            let state = AppState::global(cx);
+            let project = state.project.read(cx).project();
+            let current = state.workspace.read(cx).current_pattern;
+            let names: Vec<String> = project
+                .patterns
+                .iter()
+                .map(|pattern| pattern.name.clone())
+                .collect();
+            (names, project.pattern_index(current))
+        })
+    };
+    // F4 finds the next empty pattern and asks for its name.
+    app.keys("f4");
+    assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
+    app.keys("secondary-a i n t r o enter");
+    assert_eq!(
+        names(&mut app),
+        (vec!["Pattern 1".into(), "intro".into()], Some(1))
+    );
+
+    // Insert goes before the current pattern and takes a new number.
+    app.keys("secondary-shift-insert");
+    assert_eq!(
+        names(&mut app),
+        (
+            vec!["Pattern 1".into(), "Pattern 3".into(), "intro".into()],
+            Some(1)
+        )
+    );
+    // Shift+F4 picks the first empty pattern from the top.
+    app.keys("shift-f4");
+    assert_eq!(names(&mut app).1, Some(0));
+    app.keys("= =");
+    assert_eq!(names(&mut app).1, Some(2));
+
+    // Move keeps the selection on the moved pattern and stops at the ends.
+    app.keys("secondary-shift-up");
+    assert_eq!(
+        names(&mut app),
+        (
+            vec!["Pattern 1".into(), "intro".into(), "Pattern 3".into()],
+            Some(1)
+        )
+    );
+    app.keys("secondary-shift-up secondary-shift-up");
+    assert_eq!(names(&mut app).0[0], "intro");
+    assert_eq!(names(&mut app).1, Some(0));
+    app.keys("secondary-shift-down");
+    assert_eq!(names(&mut app).1, Some(1));
+
+    // Delete selects the pattern that takes the deleted one's place.
+    app.keys("secondary-shift-delete");
+    assert_eq!(
+        names(&mut app),
+        (vec!["Pattern 1".into(), "Pattern 3".into()], Some(1))
+    );
+    app.keys("secondary-shift-delete");
+    assert_eq!(names(&mut app), (vec!["Pattern 1".into()], Some(0)));
+    // The last pattern stays.
+    app.keys("secondary-shift-delete");
+    assert_eq!(names(&mut app), (vec!["Pattern 1".into()], Some(0)));
+    app.keys("secondary-z");
+    assert_eq!(names(&mut app).0.len(), 2, "delete is one undo step");
+}
+
+#[gpui::test]
 fn dragging_a_panel_is_one_undo_step_and_undo_moves_it_back(cx: &mut TestAppContext) {
     let mut app = launch(cx);
     let start = app.geometry(PanelKind::ChannelRack);

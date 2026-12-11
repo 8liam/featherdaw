@@ -103,6 +103,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     let pattern = client.call("create_pattern", json!({"name": "Live"}))["pattern"]
         .as_u64()
         .unwrap();
+    client.call("move_pattern", json!({"pattern": pattern, "to": 0}));
     client.call("select_pattern", json!({"pattern": pattern}));
     client.call("show_panel", json!({"panel": "piano_roll"}));
     client.call("select_channel", json!({"channel": 1}));
@@ -122,6 +123,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     for expected in [
         "command:set_tempo",
         "command:create_pattern",
+        "command:move_pattern",
         "live:select_pattern",
         "live:show_panel",
         "live:select_channel",

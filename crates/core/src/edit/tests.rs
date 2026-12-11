@@ -108,6 +108,13 @@ fn failed_edits_leave_the_project_untouched() {
             EditError::IndexOutOfRange(9),
         ),
         (
+            Edit::MovePattern {
+                id: f.pattern,
+                to: 9,
+            },
+            EditError::IndexOutOfRange(9),
+        ),
+        (
             Edit::SetChannel {
                 id: f.channel,
                 field: ChannelField::MixerTrack(MixerTrackIndex(33)),

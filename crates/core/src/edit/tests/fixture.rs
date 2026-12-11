@@ -145,6 +145,20 @@ pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
             pattern: Pattern::numbered(PatternId(901), 2),
             index: 0,
         },
+        // The fixture holds one pattern, so add a second to move past it.
+        Edit::Batch {
+            label: EditLabel(Cow::Borrowed(crate::config::labels::MOVE_PATTERN)),
+            edits: vec![
+                Edit::AddPattern {
+                    pattern: Pattern::numbered(PatternId(902), 2),
+                    index: 1,
+                },
+                Edit::MovePattern {
+                    id: PatternId(902),
+                    to: 0,
+                },
+            ],
+        },
         Edit::RemovePattern { id: pattern },
         Edit::AddNotes {
             pattern,

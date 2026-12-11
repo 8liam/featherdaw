@@ -1,4 +1,5 @@
-//! Pattern selector: options arrow, pale name field with the picker, and "+".
+//! Pattern selector: options arrow, pale name field with the picker, and the
+//! add button.
 
 use gpui::component::{
     Sizable as _,
@@ -9,13 +10,15 @@ use gpui::{App, IntoElement, ParentElement as _, Styled as _, div, px};
 use studio_core::PatternId;
 use studio_state::AppState;
 use studio_state::actions::{
-    ClonePattern, NextEmptyPattern, NextPattern, PrevPattern, RenamePattern,
+    ClonePattern, DeletePattern, FirstEmptyPattern, InsertPattern, MovePatternDown, MovePatternUp,
+    NextEmptyPattern, NextPattern, PrevPattern, RenamePattern,
 };
 use studio_ui::{FlGlyph, FlIcon, theme};
 
 use super::config::{
-    BUTTON_GAP, MENU_HEIGHT, NO_PATTERN, PATTERN_ADD_HINT, PATTERN_ADD_LABEL, PATTERN_CLONE,
-    PATTERN_HINT, PATTERN_MENU_HINT, PATTERN_NEXT, PATTERN_PREVIOUS, PATTERN_RENAME, PATTERN_WIDTH,
+    BUTTON_GAP, MENU_HEIGHT, NO_PATTERN, PATTERN_ADD_HINT, PATTERN_CLONE, PATTERN_DELETE,
+    PATTERN_FIRST_EMPTY, PATTERN_HINT, PATTERN_INSERT, PATTERN_MENU_HINT, PATTERN_MOVE_DOWN,
+    PATTERN_MOVE_UP, PATTERN_NEXT, PATTERN_PREVIOUS, PATTERN_RENAME, PATTERN_WIDTH,
 };
 
 pub(crate) fn pattern_selector(current: PatternId, cx: &App) -> impl IntoElement {
@@ -47,8 +50,15 @@ pub(crate) fn pattern_selector(current: PatternId, cx: &App) -> impl IntoElement
                 .dropdown_menu(|menu, _, _| {
                     menu.menu(PATTERN_NEXT, Box::new(NextPattern))
                         .menu(PATTERN_PREVIOUS, Box::new(PrevPattern))
+                        .menu(PATTERN_FIRST_EMPTY, Box::new(FirstEmptyPattern))
+                        .separator()
                         .menu(PATTERN_CLONE, Box::new(ClonePattern))
                         .menu(PATTERN_RENAME, Box::new(RenamePattern))
+                        .menu(PATTERN_INSERT, Box::new(InsertPattern))
+                        .menu(PATTERN_DELETE, Box::new(DeletePattern))
+                        .separator()
+                        .menu(PATTERN_MOVE_UP, Box::new(MovePatternUp))
+                        .menu(PATTERN_MOVE_DOWN, Box::new(MovePatternDown))
                 }),
         )
         .child(
@@ -87,7 +97,7 @@ pub(crate) fn pattern_selector(current: PatternId, cx: &App) -> impl IntoElement
             Button::new("pattern-add")
                 .small()
                 .ghost()
-                .label(PATTERN_ADD_LABEL)
+                .child(FlGlyph::new(FlIcon::Add).color(colors.text))
                 .tooltip(PATTERN_ADD_HINT)
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(NextEmptyPattern), cx)),
         )

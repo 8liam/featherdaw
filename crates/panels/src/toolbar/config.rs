@@ -46,18 +46,20 @@ pub(crate) const TYPING_KEYBOARD: ButtonSpec = (
 
 // Undo, save and render.
 pub(crate) const UNDO: ButtonSpec = ("undo", FlIcon::Undo, "Undo / redo");
+pub(crate) const REDO: ButtonSpec = ("redo", FlIcon::Redo, "Redo");
 pub(crate) const SAVE: ButtonSpec = ("save", FlIcon::Save, "Save");
 pub(crate) const RENDER: ButtonSpec = ("render", FlIcon::Render, "Export WAV");
 
 // Transport.
-pub(crate) const PAT_LABEL: &str = "PAT";
-pub(crate) const SONG_LABEL: &str = "SONG";
-pub(crate) const PLAY_MODE_HINT: &str = "Switch pattern / song mode";
+pub(crate) const PLAY_MODE_HINT: &str = "Switch pattern (PAT) / song (SONG) mode";
 pub(crate) const PLAY_MODE_WIDTH: f32 = 36.0;
-pub(crate) const PLAY_MODE_TEXT: f32 = 9.0;
+/// Square size of the PAT and SONG glyphs, one per half of the switch.
+pub(crate) const PLAY_MODE_GLYPH: f32 = 12.0;
 pub(crate) const PLAY: ButtonSpec = ("play", FlIcon::Play, "Play");
 pub(crate) const PAUSE: ButtonSpec = ("play", FlIcon::Pause, "Pause");
-pub(crate) const STOP: ButtonSpec = ("stop", FlIcon::Stop, "Stop");
+pub(crate) const STOP: ButtonSpec = ("stop", FlIcon::Stop, "Stop. Double-click stops all sound.");
+/// Clicks that make a double-click on Stop.
+pub(crate) const DOUBLE_CLICK: usize = 2;
 pub(crate) const RECORD_ID: &str = "record";
 pub(crate) const RECORD_HINT: &str = "Arm recording";
 
@@ -88,10 +90,30 @@ pub(crate) const CPU_BAR_HEIGHT: f32 = 3.0;
 pub(crate) const CPU_HISTORY: usize = 24;
 pub(crate) const CPU_GRAPH_HEIGHT: f32 = 8.0;
 pub(crate) const PERCENT: f32 = 100.0;
-pub(crate) const CPU_LABEL: &str = "CPU";
+/// Square size of the CPU glyph before the percentage.
+pub(crate) const CPU_GLYPH: f32 = 10.0;
 
 // Tempo and time signature.
 pub(crate) const TEMPO_PRECISION: i64 = 1_000;
+pub(crate) const TAP: ButtonSpec = (
+    "tempo-tap",
+    FlIcon::TempoTap,
+    "Tap tempo. Click on the beat.",
+);
+pub(crate) const TAP_ITEM: &str = "Tap";
+/// A longer gap between taps starts a new count.
+pub(crate) const TAP_TIMEOUT: Duration = Duration::from_secs(2);
+/// Taps kept for the average.
+pub(crate) const TAP_HISTORY: usize = 8;
+/// Taps needed before a tempo is set.
+pub(crate) const TAP_MIN: usize = 2;
+pub(crate) const SECONDS_PER_MINUTE_F64: f64 = 60.0;
+/// Hint after a tap, before the tempo.
+pub(crate) const TAP_HINT_PREFIX: &str = "Tapped tempo: ";
+/// Tempos offered on right-click, in beats per minute.
+pub(crate) const TEMPO_PRESETS: [u16; 8] = [70, 85, 90, 100, 120, 128, 140, 174];
+/// Text of a preset item, after the tempo.
+pub(crate) const TEMPO_PRESET_SUFFIX: &str = " BPM";
 pub(crate) const TIME_SIGNATURE_SEPARATOR: &str = "/";
 pub(crate) const NUMERATOR_HINT: &str = "Beats per bar. Drag or click to change.";
 pub(crate) const DENOMINATOR_HINT: &str = "Beat unit. Drag or click to change.";
@@ -118,12 +140,16 @@ pub(crate) const NO_PATTERN: &str = "No pattern";
 pub(crate) const PATTERN_WIDTH: f32 = 120.0;
 pub(crate) const PATTERN_HINT: &str = "Select pattern";
 pub(crate) const PATTERN_MENU_HINT: &str = "Pattern options";
-pub(crate) const PATTERN_ADD_LABEL: &str = "+";
 pub(crate) const PATTERN_ADD_HINT: &str = "Next empty pattern";
 pub(crate) const PATTERN_NEXT: &str = "Next pattern";
 pub(crate) const PATTERN_PREVIOUS: &str = "Previous pattern";
 pub(crate) const PATTERN_CLONE: &str = "Clone pattern";
 pub(crate) const PATTERN_RENAME: &str = "Rename pattern…";
+pub(crate) const PATTERN_FIRST_EMPTY: &str = "Find first empty";
+pub(crate) const PATTERN_INSERT: &str = "Insert one";
+pub(crate) const PATTERN_DELETE: &str = "Delete";
+pub(crate) const PATTERN_MOVE_UP: &str = "Move up";
+pub(crate) const PATTERN_MOVE_DOWN: &str = "Move down";
 
 // Window buttons in FL order.
 pub(crate) type WindowSpec = (PanelKind, FlIcon, &'static str);
@@ -142,5 +168,9 @@ pub(crate) const BROWSER: WindowSpec = (PanelKind::Browser, FlIcon::Browser, "Br
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(crate) const BROWSER: WindowSpec = (PanelKind::Browser, FlIcon::Browser, "Browser (Alt+F8)");
 pub(crate) const MIXER: WindowSpec = (PanelKind::Mixer, FlIcon::Mixer, "Mixer (F9)");
+#[cfg(target_os = "linux")]
 pub(crate) const PLUGIN_PICKER: ButtonSpec =
     ("plugin-picker", FlIcon::PluginPicker, "Plugin picker");
+#[cfg(not(target_os = "linux"))]
+pub(crate) const PLUGIN_PICKER: ButtonSpec =
+    ("plugin-picker", FlIcon::PluginPicker, "Plugin picker (F8)");

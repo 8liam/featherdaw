@@ -8,6 +8,7 @@ use studio_state::actions::*;
 use studio_state::{AppState, WorkspaceState};
 
 use super::config::{ADDED_CHANNEL_PREFIX, TYPING_OFF, TYPING_ON};
+use super::patterns::{EmptySearch, PatternStep};
 use super::types::{Pending, SaveTarget, Workspace};
 use crate::components::{command_palette, dialogs, plugins_dialog};
 use crate::menus;
@@ -193,9 +194,15 @@ impl Workspace {
             Redo => |this, _window, cx| this.history(studio_state::ProjectStore::redo, cx),
             NextPattern => |_this, _window, cx| update_workspace(cx, WorkspaceState::next_pattern),
             PrevPattern => |_this, _window, cx| update_workspace(cx, WorkspaceState::prev_pattern),
-            NextEmptyPattern => |this, _window, cx| this.next_empty_pattern(cx),
+            NextEmptyPattern => |this, _window, cx| this.empty_pattern(EmptySearch::AfterCurrent, cx),
             ClonePattern => |this, _window, cx| this.clone_pattern(cx),
             RenamePattern => |this, window, cx| this.rename_pattern(window, cx),
+            NextEmptyPatternNamed => |this, window, cx| this.next_empty_pattern_named(window, cx),
+            FirstEmptyPattern => |this, _window, cx| this.empty_pattern(EmptySearch::FromStart, cx),
+            InsertPattern => |this, _window, cx| this.insert_pattern(cx),
+            DeletePattern => |this, _window, cx| this.delete_pattern(cx),
+            MovePatternUp => |this, _window, cx| this.move_pattern(PatternStep::Up, cx),
+            MovePatternDown => |this, _window, cx| this.move_pattern(PatternStep::Down, cx),
             menus::AddChannel => |this, _window, cx| this.add_channel(cx),
             menus::AddPlaylistTrack => |this, _window, cx| this.add_track(cx),
             menus::RestartAudio => |this, window, cx| this.restart_audio(window, cx),

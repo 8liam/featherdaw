@@ -99,6 +99,28 @@ fn builds_and_renders_a_drum_and_bass_song() {
         json!({"pattern": pattern, "channel": bass_channel, "notes": bassline["notes"]}),
     );
 
+    // Insert a pattern first, then move it back to the end.
+    let intro = client.call("create_pattern", json!({"name": "Intro", "index": 0}))["pattern"]
+        .as_u64()
+        .unwrap();
+    let names = |client: &mut Client| -> Vec<String> {
+        client.call("project_snapshot", json!({}))["patterns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pattern| pattern["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        names(&mut client).first().map(String::as_str),
+        Some("Intro")
+    );
+    let last = names(&mut client).len() - 1;
+    client.call("move_pattern", json!({"pattern": intro, "to": last}));
+    assert_eq!(names(&mut client).last().map(String::as_str), Some("Intro"));
+    let past_end = client.try_call("move_pattern", json!({"pattern": intro, "to": last + 1}));
+    assert!(past_end.is_err());
+
     let snapshot = client.call("project_snapshot", json!({}));
     let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
     let arranged = client.call(
