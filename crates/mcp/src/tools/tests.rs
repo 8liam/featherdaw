@@ -111,6 +111,12 @@ fn tool_names_are_unique_and_cover_the_design() {
         "move_channel",
         "fill_steps",
         "assign_free_mixer_track",
+        "export_midi",
+        "import_midi",
+        "link_controller",
+        "unlink_controller",
+        "list_controller_links",
+        "dump_score_log",
     ] {
         assert!(names.contains(&expected), "missing {expected}");
     }

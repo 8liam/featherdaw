@@ -791,3 +791,97 @@ fn atlas_loads_a_library_sfz_and_renders_it() {
     assert_eq!(rendered["silent"], false, "{rendered}");
     assert!(rendered["peak"].as_f64().unwrap() > 0.01, "{rendered}");
 }
+
+#[test]
+fn midi_files_and_controller_links_work_headless() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    client.call(
+        "write_notes",
+        json!({"pattern": 5, "channel": 1, "notes": [
+            {"start": 0, "length": 96, "key": 60, "velocity": 0.5},
+            {"start": 96, "length": 48, "key": 64, "velocity": 1.0}
+        ]}),
+    );
+    client.call("set_tempo", json!({"bpm": 128}));
+
+    // Export one pattern, then the (empty) arrangement.
+    let pattern_file = sandbox.path("pattern.mid");
+    let exported = client.call(
+        "export_midi",
+        json!({"path": pattern_file, "pattern": 5}),
+    );
+    assert_eq!(exported["notes"], 2);
+    assert_eq!(exported["tracks"], 1);
+    let song_file = sandbox.path("song.mid");
+    let song = client.call("export_midi", json!({"path": song_file}));
+    assert_eq!(song["notes"], 0);
+    let wrong = client
+        .try_call("export_midi", json!({"path": sandbox.path("x.wav")}))
+        .unwrap_err();
+    assert!(wrong.contains("must end in .mid"), "{wrong}");
+
+    // Import into new channels: one per track, tempo from the file.
+    client.call("set_tempo", json!({"bpm": 90}));
+    let imported = client.call("import_midi", json!({"path": pattern_file}));
+    let result = &imported;
+    assert_eq!(result["notes"], 2);
+    assert_eq!(result["channels"].as_array().unwrap().len(), 1);
+    assert!((result["tempo_bpm"].as_f64().unwrap() - 128.0).abs() < 0.01);
+    let new_pattern = result["pattern"].as_u64().unwrap();
+    let detail = client.call("get_pattern", json!({"pattern": new_pattern}));
+    let notes = detail["lanes"][0]["notes"].as_array().unwrap();
+    assert_eq!(notes[1]["start"], 96);
+    assert_eq!(notes[1]["length"], 48);
+    assert_eq!(notes[1]["key"], 64);
+
+    // Import into one channel's piano roll.
+    let into = client.call(
+        "import_midi",
+        json!({"path": pattern_file, "channel": 2, "pattern": 5}),
+    );
+    assert_eq!(into["channels"], json!([2]));
+    let missing = client
+        .try_call("import_midi", json!({"path": sandbox.path("none.mid")}))
+        .unwrap_err();
+    assert!(missing.contains("file does not exist"), "{missing}");
+
+    // Controller links are project data and work without the app.
+    client.call(
+        "link_controller",
+        json!({"cc": 7, "target": {"target": "channel_volume", "channel": 1}}),
+    );
+    client.call(
+        "link_controller",
+        json!({"cc": 10, "midi_channel": 3, "target": {"target": "tempo"}}),
+    );
+    let links = client.call("list_controller_links", json!({}));
+    let links = links["links"].as_array().unwrap();
+    assert_eq!(links.len(), 2);
+    assert_eq!(links[1]["midi_channel"], 3);
+    assert_eq!(links[0]["target_exists"], true);
+    let bad = client
+        .try_call(
+            "link_controller",
+            json!({"cc": 200, "target": {"target": "tempo"}}),
+        )
+        .unwrap_err();
+    assert!(bad.contains("controller number 200"), "{bad}");
+    client.call("unlink_controller", json!({"cc": 10, "midi_channel": 3}));
+    let none = client
+        .try_call("unlink_controller", json!({"cc": 10}))
+        .unwrap_err();
+    assert!(none.contains("no controller link"), "{none}");
+
+    // Links survive save and open.
+    let project = sandbox.path("links.osp");
+    client.call("save_project", json!({"path": project}));
+    client.call("open_project", json!({"path": project}));
+    let links = client.call("list_controller_links", json!({}));
+    assert_eq!(links["links"].as_array().unwrap().len(), 1);
+
+    let live = client
+        .try_call("dump_score_log", json!({"minutes": 5}))
+        .unwrap_err();
+    assert!(live.starts_with("live_only"), "{live}");
+}

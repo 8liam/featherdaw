@@ -70,6 +70,13 @@ impl FakeUi {
                 self.show(PanelSpec::PianoRoll);
             }
             LiveCommand::ShowPanel { panel } => self.show(panel),
+            LiveCommand::DumpScoreLog { .. } => {
+                return Response::ScoreLogDumped {
+                    pattern: PatternId(self.pattern),
+                    channel: ChannelId(self.channels.first().copied().unwrap_or(1)),
+                    notes: 3,
+                };
+            }
             LiveCommand::DescribeUi => {
                 return Response::Ui(UiView {
                     current_pattern: PatternId(self.pattern),
@@ -219,6 +226,22 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         json!({"pattern": pattern, "channel": copy, "every": 4}),
     );
     assert!(!filled["added"].as_array().unwrap().is_empty());
+    // MIDI files and controller links go through the app's session.
+    let midi = sandbox.path("live.mid");
+    let exported = client.call("export_midi", json!({"path": midi, "pattern": pattern}));
+    // One written note plus the filled steps.
+    assert!(exported["notes"].as_u64().unwrap() > 1, "{exported}");
+    let imported = client.call("import_midi", json!({"path": midi}));
+    assert_eq!(imported["notes"], exported["notes"], "{imported}");
+    client.call(
+        "link_controller",
+        json!({"cc": 74, "target": {"target": "channel_pan", "channel": channel}}),
+    );
+    let links = client.call("list_controller_links", json!({}));
+    assert_eq!(links["links"][0]["cc"], 74, "{links}");
+    let dumped = client.call("dump_score_log", json!({"minutes": 2}));
+    assert_eq!(dumped["notes"], 3, "{dumped}");
+    assert_eq!(dumped["channel"], 1, "{dumped}");
     client.call("play", json!({}));
     // Compose helpers never reach the app.
     client.call(
@@ -257,6 +280,9 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "command:delete_time_marker",
         "command:clone_playlist_track",
         "command:delete_playlist_track",
+        "command:import_midi",
+        "command:link_controller",
+        "live:dump_score_log",
         "live:play",
         "live:stop",
     ] {
