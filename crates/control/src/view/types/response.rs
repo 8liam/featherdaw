@@ -38,6 +38,15 @@ pub enum Response {
         #[schemars(with = "u16")]
         track: MixerTrackIndex,
     },
+    /// A loop was loaded into a Loop Slicer and sliced.
+    LoopSliced {
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Start of each slice in seconds from the loop start. Slice n plays
+        /// on the base key + n.
+        starts_secs: Vec<f64>,
+    },
     /// A pattern was created.
     PatternCreated {
         /// New pattern id.

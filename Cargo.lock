@@ -7576,6 +7576,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "studio-analysis",
  "studio-core",
  "studio-engine",
  "studio-library",
