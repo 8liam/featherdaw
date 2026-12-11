@@ -202,8 +202,10 @@ fn cell(
             div()
                 .w_full()
                 .text_xs()
+                .h(px(NAME_LINE * NAME_LINES as f32))
                 .text_center()
-                .line_clamp(2)
+                .line_height(px(NAME_LINE))
+                .line_clamp(NAME_LINES)
                 .child(name.to_string()),
         )
         .child(

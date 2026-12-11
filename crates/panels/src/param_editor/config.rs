@@ -3,6 +3,11 @@
 pub(super) const WIDTH: f32 = 460.0;
 pub(super) const CELL_WIDTH: f32 = 96.0;
 pub(super) const GAP: f32 = 8.0;
+/// Line height of a parameter name.
+pub(super) const NAME_LINE: f32 = 16.0;
+/// Lines a parameter name may take. Every name reserves them all, so the
+/// values in a row line up.
+pub(super) const NAME_LINES: usize = 2;
 pub(super) const PARAM_ID: &str = "param";
 pub(super) const REMOVED: &str = "This instrument or effect was removed.";
 pub(super) const LOADING: &str = "Loading parameters...";
