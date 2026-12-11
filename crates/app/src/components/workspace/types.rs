@@ -83,3 +83,36 @@ pub(crate) struct Workspace {
     pub(super) transient: Option<DialogId>,
     pub(super) _subscriptions: Vec<Subscription>,
 }
+
+/// File formats the export dialog offers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum ExportFormat {
+    /// 16-bit WAV.
+    #[default]
+    Wav16,
+    /// 24-bit WAV.
+    Wav24,
+    /// 32-bit float WAV.
+    WavFloat,
+    /// 16-bit FLAC.
+    Flac16,
+    /// 24-bit FLAC.
+    Flac24,
+    /// MP3.
+    Mp3,
+    /// Ogg Vorbis.
+    Ogg,
+}
+
+/// What the export dialog chose.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ExportChoice {
+    /// File format.
+    pub(crate) format: ExportFormat,
+    /// Sound past the end.
+    pub(crate) tail: studio_control::TailSpec,
+    /// Render only the playlist loop region.
+    pub(crate) loop_region: bool,
+    /// One file per mixer track plus the master, into a folder.
+    pub(crate) stems: bool,
+}

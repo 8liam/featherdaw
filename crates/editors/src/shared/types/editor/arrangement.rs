@@ -97,6 +97,16 @@ impl Editor {
         }
     }
 
+    /// FL Studio's consolidate: the clip, or the selection when it holds
+    /// the clip, rendered to one audio clip by the app.
+    fn consolidate(&mut self, clip: ClipId, cx: &mut Context<Self>) {
+        let mut clips = self.selected_clip_ids();
+        if !clips.contains(&clip) {
+            clips = vec![clip];
+        }
+        studio_state::actions::request_consolidate(clips, cx);
+    }
+
     /// Adds a numbered time marker at `at`.
     pub(in crate::shared) fn add_marker(&mut self, at: Tick, cx: &mut Context<Self>) {
         let project = AppState::global(cx).project.clone();
@@ -513,6 +523,12 @@ impl Editor {
                 PopupMenuItem::new(MAKE_UNIQUE).on_click(on(&editor, |editor, item, _, _, cx| {
                     editor.make_unique(vec![ClipId(item.id())], cx)
                 })),
+            )
+            .item(
+                PopupMenuItem::new(CONSOLIDATE_ITEM)
+                    .on_click(on(&editor, |editor, item, _, _, cx| {
+                        editor.consolidate(ClipId(item.id()), cx)
+                    })),
             )
             .item(PopupMenuItem::new(SELECT_SIMILAR_ITEM).on_click(on(
                 &editor,

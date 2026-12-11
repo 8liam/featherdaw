@@ -266,3 +266,17 @@ pub struct ClipPlacement {
     #[schemars(with = "u64")]
     pub start: Tick,
 }
+
+/// How load_slicer_loop cuts a loop.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SliceSpec {
+    /// One slice per detected transient (default).
+    #[default]
+    Onsets,
+    /// Equal parts.
+    Grid {
+        /// Number of parts, 1 to 64.
+        slices: u32,
+    },
+}

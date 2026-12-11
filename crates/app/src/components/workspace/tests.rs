@@ -734,7 +734,6 @@ fn export_writes_a_wav_with_the_current_plugin_blob(cx: &mut TestAppContext) {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU8, Ordering};
     use studio_core::{Clip, ClipSource, Edit, EffectSlot, MixerTrackIndex, Tick};
-    use studio_engine::BitDepth;
     use studio_plugin::{
         Controller, ParamDescriptor, ParamId, PluginError, ProcessBlock, ProcessSetup, Processor,
         ProcessorConfig, ProcessorFactory, ProcessorId, ProcessorInfo, ProcessorInstance,
@@ -836,7 +835,7 @@ fn export_writes_a_wav_with_the_current_plugin_blob(cx: &mut TestAppContext) {
     let target = path.clone();
     app.cx.update(|window, cx| {
         workspace.update(cx, |this, cx| {
-            this.export_to(target, BitDepth::Sixteen, window, cx);
+            this.export_to(target, Default::default(), window, cx);
         });
     });
     app.settle();

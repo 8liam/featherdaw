@@ -102,6 +102,8 @@ impl Render for ParamEditor {
         let window_state = loaded.as_ref().and_then(|(_, window)| *window);
         let bar = self.wrapper_bar(&config, window_state, colors, cx);
         let sampler = self.sampler_row(&config, colors, cx);
+        let slicer = self.slicer_row(&config, colors, cx);
+        let pads = self.pads_row(&config, cx);
         let atlas = self.atlas_rows(&config, cx);
         let column = div()
             .flex()
@@ -109,6 +111,8 @@ impl Render for ParamEditor {
             .gap(px(GAP))
             .child(bar)
             .children(sampler)
+            .children(slicer)
+            .children(pads)
             .children(atlas);
         let Some((params, _)) = loaded else {
             let text = error.unwrap_or_else(|| LOADING.to_owned());

@@ -7,6 +7,7 @@ pub mod config;
 pub mod edit;
 pub mod error;
 pub mod ids;
+pub mod kits;
 pub mod project;
 pub mod rack;
 pub mod time;

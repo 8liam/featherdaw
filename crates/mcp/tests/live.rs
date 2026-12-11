@@ -135,6 +135,7 @@ fn fake_app(listener: UnixListener, socket: std::path::PathBuf, seen: Seen) -> J
 #[test]
 fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     let sandbox = Sandbox::new();
+    let clicks = sandbox.write_clicks("Clicks.wav", 1.0, 0.25);
     sandbox.write_library_config();
     let socket = sandbox.config().join(SOCKET_FILE_NAME);
     let listener = UnixListener::bind(&socket).unwrap();
@@ -219,6 +220,37 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         json!({"pattern": pattern, "channel": copy, "every": 4}),
     );
     assert!(!filled["added"].as_array().unwrap().is_empty());
+    let slicer = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.slicer"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let sliced = client.call(
+        "load_slicer_loop",
+        json!({"channel": slicer, "sample": clicks}),
+    );
+    assert_eq!(
+        sliced["starts_secs"].as_array().unwrap().len(),
+        4,
+        "{sliced}"
+    );
+    let dumped = client.call(
+        "dump_slices",
+        json!({"pattern": pattern, "channel": slicer}),
+    );
+    assert_eq!(dumped["notes"].as_array().unwrap().len(), 4, "{dumped}");
+    let pads = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.pads"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let pad = client.call(
+        "load_drum_pad",
+        json!({"channel": pads, "pad": 0, "sample": clicks}),
+    );
+    assert_eq!(pad["state"]["id"], pads, "readback: {pad}");
     client.call("play", json!({}));
     // Compose helpers never reach the app.
     client.call(
@@ -237,6 +269,9 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "command:move_channel",
         "command:assign_free_mixer_track",
         "command:fill_steps",
+        "command:load_slicer_loop",
+        "command:dump_slices",
+        "command:load_drum_pad",
         "command:create_pattern",
         "command:write_notes",
         "command:move_pattern",
@@ -483,4 +518,97 @@ fn atlas_layer_reaches_the_app_and_reads_back() {
         log.iter().any(|seen| seen == "command:set_channel"),
         "set_channel not in {log:?}"
     );
+}
+
+#[test]
+fn convolver_impulse_reaches_the_app_as_a_command() {
+    let sandbox = Sandbox::new();
+    let impulse = sandbox.write_tone("Hall.wav", 700.0, 0.4, 8.0);
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.convolver"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let loaded = client.call(
+        "set_effect_impulse",
+        json!({"slot": slot, "file": impulse, "stretch": 1.25}),
+    );
+    let choice = loaded["state"]["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["id"] == 0)
+        .unwrap()
+        .clone();
+    assert_eq!(choice["display"], "Loaded file", "{loaded}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    assert!(
+        log.iter().any(|seen| seen == "command:set_effect_impulse"),
+        "{log:?}"
+    );
+}
+
+#[test]
+fn render_tools_reach_the_app_as_session_requests() {
+    let sandbox = Sandbox::new();
+    let first = sandbox.write_tone("Track A.wav", 220.0, 3.0, 0.0);
+    let second = sandbox.write_tone("Track B.wav", 330.0, 3.0, 0.0);
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let project = sandbox.path("live.osp");
+    client.call("save_project", json!({"path": project}));
+    client.call(
+        "set_build",
+        json!({"tracks": [{"path": first}, {"path": second}], "order": "as_given",
+               "overlap_bars": 1.0}),
+    );
+
+    let mp3 = sandbox.path("live.mp3");
+    let rendered = client.call("render_wav", json!({"path": mp3, "tail": "cut"}));
+    assert!(rendered["peak"].as_f64().unwrap() > 0.0, "{rendered}");
+    assert!(mp3.is_file());
+    let stems_dir = sandbox.path("stems");
+    std::fs::create_dir(&stems_dir).unwrap();
+    let stems = client.call(
+        "render_stems",
+        json!({"dir": stems_dir, "bit_depth": "float32"}),
+    );
+    assert!(stems["stems"].as_array().unwrap().len() >= 2, "{stems}");
+
+    let snapshot = client.call("project_snapshot", json!({}));
+    let clip = snapshot["clips"][0].clone();
+    let consolidated = client.call("consolidate_clips", json!({"clips": [clip["id"]]}));
+    assert_eq!(consolidated["start"], clip["start"], "{consolidated}");
+    let rendered_dir = sandbox.path("Rendered");
+    assert!(rendered_dir.join("Consolidated 1.wav").is_file());
+    client.call("undo", json!({}));
+    assert_eq!(
+        client.call("project_snapshot", json!({}))["clips"],
+        snapshot["clips"]
+    );
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    let sessions = log.iter().filter(|seen| *seen == "session").count();
+    // save, render, stems, consolidate, undo.
+    assert!(sessions >= 5, "{log:?}");
 }

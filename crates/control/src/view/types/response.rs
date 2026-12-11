@@ -38,6 +38,15 @@ pub enum Response {
         #[schemars(with = "u16")]
         track: MixerTrackIndex,
     },
+    /// A loop was loaded into a Loop Slicer and sliced.
+    LoopSliced {
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Start of each slice in seconds from the loop start. Slice n plays
+        /// on the base key + n.
+        starts_secs: Vec<f64>,
+    },
     /// A pattern was created.
     PatternCreated {
         /// New pattern id.
@@ -170,8 +179,33 @@ pub enum Response {
         /// File written.
         path: PathBuf,
     },
-    /// A WAV file was rendered.
+    /// An audio file was rendered.
     Rendered(RenderReport),
+    /// The master mix and one file per mixer track were rendered.
+    StemsRendered(StemsReport),
+    /// Clips were rendered to one audio file that replaced them.
+    Consolidated {
+        /// Audio file written.
+        path: PathBuf,
+        /// New audio clip.
+        #[schemars(with = "u64")]
+        clip: ClipId,
+        /// Audio clip channel that plays it.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Playlist track it sits on.
+        #[schemars(with = "u32")]
+        track: PlaylistTrackId,
+        /// Start in ticks.
+        #[schemars(with = "u64")]
+        start: Tick,
+        /// Length in ticks.
+        #[schemars(with = "u64")]
+        length: Tick,
+        /// Clips it replaced, now deleted.
+        #[schemars(with = "Vec<u64>")]
+        replaced: Vec<ClipId>,
+    },
     /// An undo or redo step ran.
     History {
         /// Label of the step, or null when there was nothing to do.
