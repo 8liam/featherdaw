@@ -4,6 +4,7 @@
 mod config;
 mod factory;
 mod format;
+mod prism;
 #[cfg(test)]
 mod tests;
 mod types;

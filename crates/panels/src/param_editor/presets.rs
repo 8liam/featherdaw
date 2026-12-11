@@ -1,4 +1,5 @@
-//! The preset bar: menu, arrows, save and load, and the Sampler's file row.
+//! The preset bar: menu, arrows, save and load, and the file row of the
+//! Sampler and of Prism.
 
 use std::path::{Path, PathBuf};
 
@@ -12,7 +13,7 @@ use gpui::{
 use studio_core::ProcessorKey;
 use studio_library::presets as preset_paths;
 use studio_plugin::ProcessorConfig;
-use studio_plugin::builtin::{SAMPLER_ID, sample_name};
+use studio_plugin::builtin::{PRISM_ID, SAMPLER_ID, sample_name, wavetable_name};
 use studio_project::{list_presets, load_preset};
 use studio_state::{AppState, DraggedSample};
 use studio_ui::ThemeColors;
@@ -105,16 +106,30 @@ impl ParamEditor {
             .into_any_element()
     }
 
-    /// The Sampler's file name and Load sample button, or nothing for other
-    /// processors. A sample dragged from the browser onto the row loads too.
+    /// The Sampler's sample or Prism's imported wavetable, with a load
+    /// button, or nothing for other processors. A sample dragged from the
+    /// browser onto the row loads too.
     pub(super) fn sampler_row(
         &self,
         config: &ProcessorConfig,
         colors: ThemeColors,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        (config.processor.as_str() == SAMPLER_ID).then(|| {
-            let key = self.key;
+        let (label, tooltip, name) = match config.processor.as_str() {
+            SAMPLER_ID => (
+                LOAD_SAMPLE,
+                LOAD_SAMPLE_TOOLTIP,
+                sample_name(&config.state.blob),
+            ),
+            PRISM_ID => (
+                LOAD_WAVETABLE,
+                LOAD_WAVETABLE_TOOLTIP,
+                wavetable_name(&config.state.blob),
+            ),
+            _ => return None,
+        };
+        let key = self.key;
+        Some(
             div()
                 .id(SAMPLE_NAME_ID)
                 .flex()
@@ -127,8 +142,8 @@ impl ParamEditor {
                 .child(
                     Button::new("sampler-load")
                         .small()
-                        .label(LOAD_SAMPLE)
-                        .tooltip(LOAD_SAMPLE_TOOLTIP)
+                        .label(label)
+                        .tooltip(tooltip)
                         .on_click(cx.listener(|this, _, window, cx| this.pick_sample(window, cx))),
                 )
                 .child(
@@ -137,10 +152,10 @@ impl ParamEditor {
                         .truncate()
                         .text_sm()
                         .text_color(colors.text_muted)
-                        .child(SharedString::from(sample_name(&config.state.blob))),
+                        .child(SharedString::from(name)),
                 )
-                .into_any_element()
-        })
+                .into_any_element(),
+        )
     }
 
     /// Loads a preset file into this editor's processor.
