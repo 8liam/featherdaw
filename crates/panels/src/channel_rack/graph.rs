@@ -37,7 +37,13 @@ pub(super) struct GraphLane {
     /// Values set by the current drag, by step.
     pending: BTreeMap<u32, f32>,
     dragging: bool,
+    /// What the lane was last synced from, so a rack render only notifies
+    /// the lane when something it shows changed.
+    synced: Option<SyncKey>,
 }
+
+/// Grid revision, pattern, channel, target and step count of the last sync.
+type SyncKey = (u64, PatternId, ChannelId, GraphTarget, u32);
 
 impl GraphLane {
     pub(super) fn new() -> Self {
@@ -49,6 +55,7 @@ impl GraphLane {
             lane: Rc::from([]),
             pending: BTreeMap::new(),
             dragging: false,
+            synced: None,
         }
     }
 
@@ -284,10 +291,14 @@ impl ChannelRack {
             .get_or_insert_with(|| cx.new(|_| GraphLane::new()))
             .clone();
         let (pattern, target) = (self.selection.0, self.graph.target);
-        lane.update(cx, |lane, cx| {
-            lane.sync(pattern, channel, target, steps, cx);
-            cx.notify();
-        });
+        let key = (self.grid_revision, pattern, channel, target, steps);
+        if lane.read(cx).synced != Some(key) {
+            lane.update(cx, |lane, cx| {
+                lane.sync(pattern, channel, target, steps, cx);
+                lane.synced = Some(key);
+                cx.notify();
+            });
+        }
         let palette = *theme(cx);
         div()
             .id("graph-editor")

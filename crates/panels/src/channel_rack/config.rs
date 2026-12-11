@@ -7,8 +7,9 @@ pub(super) const KEY_CONTEXT: &str = "ChannelRack";
 pub(super) const PATTERN_LENGTH: &str = "Pattern length in steps. Drag to change.";
 pub(super) const PAN: &str = "Pan";
 pub(super) const VOLUME: &str = "Volume";
-pub(super) const UNMUTED_HINT: &str = "On. Click to mute, Ctrl+click or right-click to solo.";
-pub(super) const MUTED_HINT: &str = "Muted. Click to unmute, Ctrl+click or right-click to solo.";
+pub(super) const UNMUTED_HINT: &str = "On. Click to mute, Cmd/Ctrl+click or right-click to solo.";
+pub(super) const MUTED_HINT: &str =
+    "Muted. Click to unmute, Cmd/Ctrl+click or right-click to solo.";
 pub(super) const SOLOED_HINT: &str = "Solo. Right-click to restore the other channels.";
 pub(super) const MIXER_TRACK: &str = "Mixer track";
 pub(super) const ROUTE_HINT: &str = "Drag to change.";
@@ -31,7 +32,7 @@ pub(super) const RESTORE_MUTES: &str = "Restore channel mutes";
 /// Channel button: click opens the channel settings or plugin, Ctrl+click
 /// previews the sound, right-click opens FL's channel operations menu.
 pub(super) const NAME_HINT: &str =
-    "Click for channel settings, Ctrl+click to preview, right-click for the channel menu.";
+    "Click for channel settings, Cmd/Ctrl+click to preview, right-click for the channel menu.";
 pub(super) const MENU_PIANO_ROLL: &str = "Piano roll";
 pub(super) const MENU_RENAME: &str = "Rename...";
 pub(super) const SELECT_HINT: &str =
@@ -60,7 +61,7 @@ pub(super) const SWING: &str = "Swing";
 pub(super) const SET_SWING: &str = "Change swing";
 /// Swing knob readout scale.
 pub(super) const PERCENT: f32 = 100.0;
-pub(super) const GRAPH_TOGGLE: &str = "Graph editor (Ctrl+K)";
+pub(super) const GRAPH_TOGGLE: &str = "Graph editor (Cmd/Ctrl+K)";
 pub(super) const GRAPH_TARGET: &str = "Graph editor target";
 pub(super) const GRAPH_VELOCITY: &str = "Velocity";
 pub(super) const GRAPH_PAN: &str = "Pan";
