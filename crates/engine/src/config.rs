@@ -85,7 +85,7 @@ pub const METRONOME_LEVEL: f32 = 0.5;
 /// Time for a click to fall to about a third of its level.
 pub const METRONOME_DECAY_SECONDS: f32 = 0.006;
 
-/// Silence appended to an export.
+/// Tail rendered past the end of an export in leave and wrap modes.
 pub const EXPORT_TAIL_SECONDS: u32 = 1;
 
 /// Device frames the driver can convert in one call when the device is not stereo.
