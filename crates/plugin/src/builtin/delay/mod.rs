@@ -1,5 +1,7 @@
 //! A stereo feedback delay.
 
+mod layout;
+pub(super) use layout::layout;
 mod config;
 #[allow(clippy::module_inception)]
 mod delay;

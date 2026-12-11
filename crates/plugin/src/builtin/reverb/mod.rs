@@ -1,5 +1,7 @@
 //! A Freeverb-style reverb with size, decay, damping, predelay and width.
 
+mod layout;
+pub(super) use layout::layout;
 mod config;
 #[allow(clippy::module_inception)]
 mod reverb;

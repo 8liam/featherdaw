@@ -19,6 +19,8 @@ mod instrument;
 #[cfg(test)]
 mod instrument_tests;
 mod kick;
+#[cfg(test)]
+mod layout_tests;
 mod limiter;
 mod phaser;
 mod prism;
@@ -36,6 +38,8 @@ mod triosc;
 
 use std::sync::Arc;
 
+use crate::layout::{LayoutSpec, ParamLayout, auto_layout, resolve};
+use crate::param::ParamDescriptor;
 use crate::registry::ProcessorFactory;
 
 pub use atlas::{
@@ -88,4 +92,29 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(stereo::factory()),
         Arc::new(shift::factory()),
     ]
+}
+
+/// The hand-written editor layout of a built-in, by processor id.
+pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
+    let spec = match processor {
+        SYNTH_ID => synth::layout(),
+        TRIOSC_ID => triosc::layout(),
+        FM_ID => fm::layout(),
+        ATLAS_ID => atlas::layout(),
+        PRISM_ID => prism::layout(),
+        DELAY_ID => delay::layout(),
+        EQ_ID => eq::layout(),
+        COMPRESSOR_ID => compressor::layout(),
+        REVERB_ID => reverb::layout(),
+        SHIFT_ID => shift::layout(),
+        _ => return None,
+    };
+    Some(spec)
+}
+
+/// The editor layout of any processor: a built-in's own, or parameters
+/// grouped by name. Every parameter appears once.
+pub fn editor_layout(processor: &str, params: &[ParamDescriptor]) -> ParamLayout {
+    let spec = layout_spec(processor).unwrap_or_else(|| auto_layout(params));
+    resolve(&spec, params).0
 }

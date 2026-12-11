@@ -36,7 +36,7 @@ impl Envelope {
         }
     }
 
-    const fn prefix(self) -> &'static str {
+    pub(super) const fn prefix(self) -> &'static str {
         match self {
             Self::Time => TIME_POINT_PREFIX,
             Self::Volume => VOLUME_POINT_PREFIX,

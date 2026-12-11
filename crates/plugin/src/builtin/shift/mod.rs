@@ -4,6 +4,8 @@
 //! points, all plain parameters, so they save with the project and can be set
 //! over MCP with `set_processor_param`.
 
+mod layout;
+pub(super) use layout::layout;
 mod config;
 mod presets;
 mod shape;

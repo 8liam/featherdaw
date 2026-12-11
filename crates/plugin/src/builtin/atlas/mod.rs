@@ -5,6 +5,8 @@
 //! the layer patches as JSON; files are read and decoded in factory creation,
 //! on the UI thread, never on the audio thread.
 
+mod layout;
+pub(super) use layout::layout;
 #[allow(clippy::module_inception)]
 mod atlas;
 mod builtin_patches;
