@@ -185,3 +185,73 @@ fn instruments_added_from_the_rack_get_an_editor_and_undo(cx: &mut TestAppContex
         });
     });
 }
+
+#[gpui::test]
+fn mini_piano_roll_clicks_show_hide_and_open_the_piano_roll(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
+        AppState::init_demo(cx);
+        let (project, workspace) = {
+            let app = AppState::global(cx);
+            (app.project.clone(), app.workspace.clone())
+        };
+        project.update(cx, |store, cx| {
+            let (pattern, channel) = (
+                store.project().patterns[0].id,
+                store.project().channels[1].id,
+            );
+            let note = studio_core::Note {
+                id: store.allocate_note_id(),
+                start: Tick::ZERO,
+                length: Tick(studio_core::time::ticks_per_step().0 * 3),
+                key: 60,
+                velocity: 1.0,
+                pan: 0.0,
+                muted: false,
+            };
+            store
+                .apply(
+                    studio_core::Edit::AddNotes {
+                        pattern,
+                        channel,
+                        notes: vec![note],
+                    },
+                    cx,
+                )
+                .unwrap();
+        });
+        workspace.update(cx, |state, cx| {
+            state.set_panel_visible(studio_core::PanelKind::PianoRoll, false, cx)
+        });
+    });
+    let (_, cx) = cx.add_window_view(ChannelRack::new);
+    cx.run_until_parked();
+    let preview = cx.debug_bounds("rack-grid-1").unwrap().center();
+    let state = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| {
+            let app = AppState::global(cx);
+            let channel = app.project.read(cx).project().channels[1].id;
+            let workspace = app.workspace.read(cx);
+            (
+                workspace
+                    .panels
+                    .is_visible(studio_core::PanelKind::PianoRoll),
+                workspace.selected_channels.first() == Some(&channel),
+            )
+        })
+    };
+    let modifiers = Modifiers::default();
+    cx.simulate_mouse_move(preview, None, modifiers);
+    cx.simulate_click(preview, modifiers);
+    assert_eq!(state(cx), (true, true));
+    cx.simulate_click(preview, modifiers);
+    assert_eq!(state(cx), (false, true));
+    cx.simulate_mouse_down(preview, MouseButton::Right, modifiers);
+    cx.simulate_mouse_up(preview, MouseButton::Right, modifiers);
+    assert_eq!(state(cx), (true, true));
+    cx.simulate_mouse_down(preview, MouseButton::Right, modifiers);
+    cx.simulate_mouse_up(preview, MouseButton::Right, modifiers);
+    assert_eq!(state(cx), (true, true), "right-click never hides");
+}

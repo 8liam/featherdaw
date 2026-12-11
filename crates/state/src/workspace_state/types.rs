@@ -44,4 +44,6 @@ pub enum WorkspaceEvent {
     /// Bring this panel to the front with the focus. It is already marked
     /// visible.
     PanelShown(PanelKind),
+    /// Close this panel and move the focus on. It is already marked hidden.
+    PanelHidden(PanelKind),
 }

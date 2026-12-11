@@ -10,6 +10,7 @@ use gpui::{
 };
 use studio_core::time::ticks_per_step;
 use studio_core::{ChannelId, Note, Pattern, TimeSignature};
+use studio_state::AppState;
 use studio_state::steps::{lane_key, plain_lane, step_index};
 use studio_ui::{ThemeColors, theme};
 
@@ -99,6 +100,24 @@ impl Render for StepGrid {
             move |bounds, hitbox, window, _| {
                 if let Some(notes) = &melody {
                     paint_melody(notes, bounds, count, palette.colors, window);
+                    // FL: click shows or hides the piano roll, right-click opens it.
+                    window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                        if phase == DispatchPhase::Bubble
+                            && hitbox.is_hovered_at(event.position, window)
+                        {
+                            let workspace = AppState::global(cx).workspace.clone();
+                            match event.button {
+                                MouseButton::Left => workspace
+                                    .update(cx, |state, cx| state.toggle_piano_roll(channel, cx)),
+                                MouseButton::Right => workspace.update(cx, |state, cx| {
+                                    state.open_piano_roll(None, channel, cx)
+                                }),
+                                _ => return,
+                            }
+                            cx.stop_propagation();
+                        }
+                    });
+                    return;
                 }
                 let Some(pads) = pads.as_ref() else { return };
                 paint_steps(

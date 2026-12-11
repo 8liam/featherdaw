@@ -148,6 +148,12 @@ impl WorkspaceState {
         cx.emit(WorkspaceEvent::PanelShown(kind));
     }
 
+    /// Closes a panel and asks the workspace to move the focus on.
+    pub fn hide_panel(&mut self, kind: PanelKind, cx: &mut Context<Self>) {
+        self.set_panel_visible(kind, false, cx);
+        cx.emit(WorkspaceEvent::PanelHidden(kind));
+    }
+
     /// Selects `channel` alone, the piano roll's target.
     pub fn select_channel(&mut self, channel: ChannelId, cx: &mut Context<Self>) {
         self.set_selected_channels(smallvec![channel], cx);
@@ -166,6 +172,18 @@ impl WorkspaceState {
         }
         self.select_channel(channel, cx);
         self.show_panel(PanelKind::PianoRoll, cx);
+    }
+
+    /// FL's mini piano roll click: hides the piano roll when it already
+    /// shows `channel`, else opens it there.
+    pub fn toggle_piano_roll(&mut self, channel: ChannelId, cx: &mut Context<Self>) {
+        let showing = self.panels.is_visible(PanelKind::PianoRoll)
+            && self.selected_channels.first() == Some(&channel);
+        if showing {
+            self.hide_panel(PanelKind::PianoRoll, cx);
+        } else {
+            self.open_piano_roll(None, channel, cx);
+        }
     }
 
     /// Makes `pattern` current and opens it where FL Studio's automatic
