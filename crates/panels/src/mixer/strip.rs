@@ -53,11 +53,13 @@ impl TrackControls {
             selected: MixerTrackIndex::MASTER,
             live_volume: None,
             rename: None,
+            fader_stretch: px(0.0),
         }
     }
 
-    /// Height of a strip, from the number cell down to the send switch.
-    pub(crate) fn height(palette: &Theme) -> Pixels {
+    /// Height of a strip, from the number cell down to the send switch, with
+    /// `stretch` added to the fader.
+    pub(crate) fn height(palette: &Theme, stretch: Pixels) -> Pixels {
         px(NUMBER_HEIGHT
             + NAME_HEIGHT
             + METER_PAD * 2.0
@@ -71,6 +73,7 @@ impl TrackControls {
             + READOUT_HEIGHT
             + SEND_ROW_HEIGHT)
             + palette.sizes.fader_height
+            + stretch
     }
 
     /// Shows another track, as the docked "C" strip does. Ends a rename.
@@ -138,6 +141,7 @@ impl Render for TrackControls {
             }
         };
         let meter_space = METER_PAD * 2.0 + CLIP_HEIGHT + CLIP_GAP + METER_LENGTH;
+        let fader_height = palette.sizes.fader_height + self.fader_stretch;
         div()
             .id(("mixer-track", u64::from(index.0)))
             .w_full()
@@ -176,15 +180,13 @@ impl Render for TrackControls {
             )
             .child(
                 div()
-                    .h(palette.sizes.fader_height + px(FADER_PAD))
+                    .h(fader_height + px(FADER_PAD))
                     .flex()
                     .items_center()
-                    .child(controls::volume(
-                        index,
-                        track.volume,
-                        chosen,
-                        cx.weak_entity(),
-                    )),
+                    .child(
+                        controls::volume(index, track.volume, chosen, cx.weak_entity())
+                            .height(fader_height),
+                    ),
             )
             .child(
                 div()
@@ -531,7 +533,11 @@ fn send_arrow(color: gpui::Hsla) -> impl IntoElement {
 }
 
 /// The output picker of the track inspector.
-pub(super) fn route_control(index: MixerTrackIndex, target: MixerTrackIndex) -> impl IntoElement {
+pub(super) fn route_control(
+    index: MixerTrackIndex,
+    target: MixerTrackIndex,
+    target_name: &str,
+) -> impl IntoElement {
     let master = index == MixerTrackIndex::MASTER;
     Button::new("route")
         .xsmall()
@@ -539,7 +545,7 @@ pub(super) fn route_control(index: MixerTrackIndex, target: MixerTrackIndex) -> 
         .label(if master {
             MASTER_OUTPUT.to_owned()
         } else {
-            format!("{ROUTE_PREFIX} {}", target.0)
+            route_label(target, target_name)
         })
         .tooltip(if master { MASTER_OUTPUT } else { ROUTE_HINT })
         .dropdown_caret(!master)
@@ -560,6 +566,16 @@ pub(super) fn route_control(index: MixerTrackIndex, target: MixerTrackIndex) -> 
                 },
             )
         })
+}
+
+/// The picker label: the target's name, as FL names the output, or its
+/// number when the name is empty.
+fn route_label(target: MixerTrackIndex, name: &str) -> String {
+    if name.is_empty() {
+        format!("{ROUTE_PREFIX} {}", target.0)
+    } else {
+        name.to_owned()
+    }
 }
 
 fn route(index: MixerTrackIndex, destination: MixerTrackIndex, cx: &mut App) {
@@ -597,5 +613,11 @@ mod tests {
             .sends
             .push(studio_core::MixerSend::audio(source, 1.0));
         assert!(!can_route(&project, source, MixerTrackIndex(4)));
+    }
+
+    #[test]
+    fn route_label_names_the_target() {
+        assert_eq!(route_label(MixerTrackIndex::MASTER, "Master"), "Master");
+        assert_eq!(route_label(MixerTrackIndex(3), ""), "To 3");
     }
 }

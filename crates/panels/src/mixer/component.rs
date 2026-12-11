@@ -3,8 +3,8 @@
 use gpui::component::input::{InputEvent, InputState};
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, div,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, canvas, div,
     prelude::FluentBuilder as _, px,
 };
 use studio_core::{EffectSlotId, MAX_MIXER_TRACKS, MixerTrackIndex};
@@ -16,7 +16,7 @@ use super::actions::{
 };
 use super::config::{
     CLIP_GAP, CLIP_HEIGHT, DOCK_GAP, KEY_CONTEXT, METER_LENGTH, METER_PAD, MIXER_TITLE,
-    NAME_HEIGHT, NUMBER_HEIGHT, STRIP_WIDTH, TITLE_SEPARATOR,
+    NAME_HEIGHT, NUMBER_HEIGHT, STRETCH_EPSILON, STRIP_WIDTH, TITLE_SEPARATOR,
 };
 use super::effects::{effect_column, effect_name, rename_slot};
 use super::types::{Mixer, SlotRename, TrackControls, TrackMeter};
@@ -72,6 +72,7 @@ impl Mixer {
             current_meter,
             inspector_visible: true,
             slot_rename: None,
+            fader_stretch: px(0.0),
         }
     }
 
@@ -172,14 +173,32 @@ impl Mixer {
         cx.notify();
     }
 
+    /// Grows or shrinks every fader so the strips fill `space`, the height
+    /// of the strip area, but never below the theme fader height.
+    fn fit_faders(&mut self, space: Pixels, palette: &Theme, cx: &mut Context<Self>) {
+        let stretch = (space - TrackControls::height(palette, px(0.0))).max(px(0.0));
+        if (stretch - self.fader_stretch).abs() < px(STRETCH_EPSILON) {
+            return;
+        }
+        self.fader_stretch = stretch;
+        for strip in self.strips.iter().chain([&self.current_strip]) {
+            strip.update(cx, |strip, cx| {
+                strip.fader_stretch = stretch;
+                cx.notify();
+            });
+        }
+        cx.notify();
+    }
+
     /// One strip with its meter laid over it. The meter and the controls are
     /// siblings so meter events cannot invalidate the cached controls.
     fn strip(
         strip: &Entity<TrackControls>,
         meter: &Entity<TrackMeter>,
         palette: &Theme,
+        stretch: Pixels,
     ) -> AnyElement {
-        let height = TrackControls::height(palette);
+        let height = TrackControls::height(palette, stretch);
         let frame = StyleRefinement::default().w(px(STRIP_WIDTH)).h(height);
         let meter_width = palette.sizes.meter_width;
         let light = px(CLIP_HEIGHT + CLIP_GAP);
@@ -217,11 +236,26 @@ impl Render for Mixer {
         let palette = *theme(cx);
         let project = AppState::global(cx).project.read(cx).project();
         let count = project.mixer.tracks.len();
+        let stretch = self.fader_stretch;
+        let mixer = cx.weak_entity();
+        // Measures the strip area after layout; a new height refits the
+        // faders on the next frame.
+        let measure = canvas(
+            move |bounds, _, cx| {
+                let space = bounds.size.height;
+                cx.defer(move |cx| {
+                    let _ = mixer.update(cx, |mixer, cx| mixer.fit_faders(space, &palette, cx));
+                });
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .size_full();
         let master = self
             .strips
             .first()
             .zip(self.meters.first())
-            .map(|(strip, meter)| Self::strip(strip, meter, &palette));
+            .map(|(strip, meter)| Self::strip(strip, meter, &palette, stretch));
         let dock = div()
             .id("mixer-dock")
             .flex_none()
@@ -233,9 +267,11 @@ impl Render for Mixer {
                 &self.current_strip,
                 &self.current_meter,
                 &palette,
+                stretch,
             ));
         let inserts = div()
             .id("mixer-strips")
+            .relative()
             .flex_1()
             .min_w_0()
             .h_full()
@@ -248,8 +284,9 @@ impl Render for Mixer {
                     .zip(&self.meters)
                     .take(count)
                     .skip(1)
-                    .map(|(strip, meter)| Self::strip(strip, meter, &palette)),
-            );
+                    .map(|(strip, meter)| Self::strip(strip, meter, &palette, stretch)),
+            )
+            .child(measure);
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)

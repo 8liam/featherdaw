@@ -54,13 +54,24 @@ fn sample_path(text: &str) -> Result<PathBuf, PluginError> {
         .ok_or_else(|| failed(format!("{text}: the sample pack file is missing")))
 }
 
-pub(super) struct Sample {
+/// Decodes the audio file at `path` to its rate and stereo frames.
+pub(in crate::builtin) fn decode_file(
+    path: &Path,
+) -> Result<(f64, Vec<[f32; CHANNELS]>), PluginError> {
+    let extension = path.extension().and_then(|value| value.to_str());
+    let source =
+        File::open(path).map_err(|error| failed(format!("{}: {error}", path.display())))?;
+    let sample = Sample::decode(Box::new(source), extension)?;
+    Ok((sample.rate, sample.frames))
+}
+
+pub(in crate::builtin) struct Sample {
     pub rate: f64,
     pub frames: Vec<[f32; CHANNELS]>,
 }
 
 impl Sample {
-    pub(super) fn load(blob: &StateBlob) -> Result<Self, PluginError> {
+    pub(in crate::builtin) fn load(blob: &StateBlob) -> Result<Self, PluginError> {
         if blob.0.is_empty() {
             return Self::decode(Box::new(Cursor::new(DEFAULT_SAMPLE)), Some("wav"));
         }

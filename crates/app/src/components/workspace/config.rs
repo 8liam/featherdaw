@@ -1,6 +1,9 @@
 //! Workspace constants and strings.
 
+use studio_control::TailSpec;
 use studio_core::PanelKind;
+
+use super::types::ExportFormat;
 
 /// Key context of the root view.
 pub(super) const KEY_CONTEXT: &str = "Workspace";
@@ -31,8 +34,6 @@ pub(super) const CHANNEL_RACK_TITLE: &str = "Channel rack";
 
 /// Project file extension.
 pub(super) const PROJECT_EXTENSION: &str = "osp";
-/// Export file extension.
-pub(super) const WAV_EXTENSION: &str = "wav";
 /// Marks unsaved changes in the window title.
 pub(super) const DIRTY_MARK: &str = " *";
 /// Between the project name and the app name in the title.
@@ -50,7 +51,33 @@ pub(super) const CLEAR_RECENT_FAILED: &str = "Could not clear the recent project
 pub(super) const NO_AUDIO: &str = "Running without audio";
 pub(super) const AUDIO_FAILED: &str = "Could not restart audio";
 pub(super) const RESTART_AUDIO: &str = "Restart audio";
-pub(super) const EXPORTING: &str = "Exporting WAV...";
+pub(super) const EXPORTING: &str = "Exporting...";
+pub(super) const EXPORT_TITLE: &str = "Export";
+pub(super) const CONSOLIDATE_UNSAVED: &str =
+    "Save the project first: consolidated audio goes next to it.";
+pub(super) const CONSOLIDATE_FAILED: &str = "Consolidate failed";
+pub(super) const EXPORT_FORMAT: &str = "Format";
+pub(super) const EXPORT_TAIL: &str = "Tail";
+pub(super) const EXPORT_LOOP_ONLY: &str = "Loop region only";
+pub(super) const EXPORT_STEMS: &str = "Split mixer tracks";
+pub(super) const EXPORT_START: &str = "Export";
+pub(super) const EXPORT_FOLDER_PROMPT: &str = "Export stems here";
+/// Export dialog formats and their labels, in the order shown.
+pub(super) const EXPORT_FORMATS: [(ExportFormat, &str); 7] = [
+    (ExportFormat::Wav16, "WAV 16"),
+    (ExportFormat::Wav24, "WAV 24"),
+    (ExportFormat::WavFloat, "WAV 32f"),
+    (ExportFormat::Flac16, "FLAC 16"),
+    (ExportFormat::Flac24, "FLAC 24"),
+    (ExportFormat::Mp3, "MP3"),
+    (ExportFormat::Ogg, "OGG"),
+];
+/// Tail modes and their labels, in the order shown.
+pub(super) const EXPORT_TAILS: [(TailSpec, &str); 3] = [
+    (TailSpec::Leave, "Leave remainder"),
+    (TailSpec::Cut, "Cut remainder"),
+    (TailSpec::Wrap, "Wrap remainder"),
+];
 pub(super) const EXPORT_CANCEL: &str = "Cancel";
 pub(super) const EXPORT_CANCELLING: &str = "Cancelling";
 pub(super) const EXPORT_CANCELLED: &str = "Export cancelled";

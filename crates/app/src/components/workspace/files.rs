@@ -1,22 +1,12 @@
-//! Open, save, export and the unsaved changes question.
+//! Open, save and the unsaved changes question.
 
-use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::time::Duration;
 
-use gpui::component::button::Button;
-use gpui::component::dialog::DialogFooter;
+use gpui::component::WindowExt as _;
 use gpui::component::notification::Notification;
-use gpui::component::progress::Progress;
-use gpui::component::{Disableable as _, WindowExt as _};
-use gpui::{App, Context, ParentElement as _, PathPromptOptions, Window};
+use gpui::{App, Context, PathPromptOptions, Window};
 use studio_core::PlayMode;
-use studio_engine::config::MAX_BLOCK_FRAMES;
-use studio_engine::{BitDepth, ExportOptions, export_wav_with_progress};
-use studio_plugin::ProcessSetup;
-use studio_project::{compile_offline_hosted, load_settings, save_settings};
+use studio_project::{load_settings, save_settings};
 use studio_state::AppState;
 
 use super::config::*;
@@ -26,16 +16,13 @@ use crate::keymap::Quit;
 use crate::utils::{clear_recent_files, next_version, with_extension};
 use crate::{config::APP_TITLE, menus};
 
-/// Identifies export notifications, so the result replaces the progress.
-struct ExportNotice;
-
-fn notify_error(message: String, window: &mut Window, cx: &mut App) {
+pub(super) fn notify_error(message: String, window: &mut Window, cx: &mut App) {
     tracing::warn!("{message}");
     window.push_notification(Notification::error(message), cx);
 }
 
 /// Folder offered by save dialogs: beside the project, else the home folder.
-fn dialog_directory(path: Option<&Path>) -> PathBuf {
+pub(super) fn dialog_directory(path: Option<&Path>) -> PathBuf {
     path.and_then(Path::parent)
         .map(Path::to_path_buf)
         .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
@@ -43,7 +30,7 @@ fn dialog_directory(path: Option<&Path>) -> PathBuf {
 }
 
 /// A file name for the project with another extension.
-fn suggested_name(path: Option<&Path>, project: &str, extension: &str) -> String {
+pub(super) fn suggested_name(path: Option<&Path>, project: &str, extension: &str) -> String {
     let stem = path
         .and_then(Path::file_stem)
         .map_or_else(|| project.into(), |stem| stem.to_string_lossy());
@@ -327,183 +314,4 @@ impl Workspace {
         })
         .detach();
     }
-
-    pub(super) fn export(
-        &mut self,
-        bit_depth: BitDepth,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.exporting {
-            window.push_notification(Notification::info(EXPORT_BUSY), cx);
-            return;
-        }
-        if AppState::global(cx)
-            .project
-            .read(cx)
-            .project()
-            .playlist
-            .clips
-            .is_empty()
-        {
-            window.push_notification(Notification::warning(EXPORT_EMPTY), cx);
-            return;
-        }
-        let store = AppState::global(cx).project.read(cx);
-        let current = store.path().map(Path::to_path_buf);
-        let name = suggested_name(
-            current.as_deref(),
-            &store.project().meta.name,
-            WAV_EXTENSION,
-        );
-        let picked = cx.prompt_for_new_path(&dialog_directory(current.as_deref()), Some(&name));
-        cx.spawn_in(window, async move |this, cx| {
-            let result = picked.await;
-            let _ = this.update_in(cx, |this, window, cx| match result {
-                Ok(Ok(Some(path))) => {
-                    let path = with_extension(path, WAV_EXTENSION);
-                    this.export_to(path, bit_depth, window, cx);
-                }
-                Ok(Err(error)) => notify_error(format!("{DIALOG_FAILED}: {error}"), window, cx),
-                _ => {}
-            });
-        })
-        .detach();
-    }
-
-    /// Renders the song as it is now to `path` in the background.
-    pub(super) fn export_to(
-        &mut self,
-        path: PathBuf,
-        bit_depth: BitDepth,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let app = AppState::global(cx);
-        let store = app.project.clone();
-        let engine = app.engine.clone();
-        store.update(cx, |store, cx| {
-            engine.update(cx, |bridge, _| {
-                store.sync_processor_blobs(bridge.processors_mut());
-            });
-        });
-        let app = AppState::global(cx);
-        let project = app.project.read(cx).project();
-        let samples = app.samples.read(cx);
-        let missing = project
-            .samples
-            .iter()
-            .filter(|sample| samples.buffer(sample.id).is_none())
-            .count();
-        let bridge = app.engine.read(cx);
-        let rate = bridge.sample_rate();
-        // The export renders on its own engine, so it gets its own instances.
-        let setup = ProcessSetup {
-            sample_rate: rate,
-            max_block_frames: MAX_BLOCK_FRAMES,
-        };
-        let registry = Arc::clone(bridge.processors().registry());
-        // The host keeps the plugin controllers on this thread until the
-        // render ends, so plugins shut down where they were created.
-        let (song, processors, host) =
-            compile_offline_hosted(project, samples.pool(), registry, setup);
-        if missing > 0 {
-            let message = format!("{EXPORT_MISSING}: {missing}");
-            window.push_notification(Notification::warning(message), cx);
-        }
-        self.exporting = true;
-        let permille = Arc::new(AtomicU32::new(0));
-        let cancel = Arc::new(AtomicBool::new(false));
-        let done = Arc::new(AtomicBool::new(false));
-        open_export_dialog(&permille, &cancel, window, cx);
-        let options = ExportOptions { bit_depth };
-        let target = path.clone();
-        let task = {
-            let (permille, cancel) = (Arc::clone(&permille), Arc::clone(&cancel));
-            cx.background_executor().spawn(async move {
-                export_wav_with_progress(&song, processors, rate, &options, &target, |fraction| {
-                    permille.store((fraction * PERMILLE_SCALE) as u32, Ordering::Relaxed);
-                    if cancel.load(Ordering::Relaxed) {
-                        ControlFlow::Break(())
-                    } else {
-                        ControlFlow::Continue(())
-                    }
-                })
-            })
-        };
-        let executor = cx.background_executor().clone();
-        let ticker_done = Arc::clone(&done);
-        cx.spawn_in(window, async move |this, cx| {
-            while !ticker_done.load(Ordering::Relaxed) {
-                executor
-                    .timer(Duration::from_millis(EXPORT_REFRESH_MS))
-                    .await;
-                if this.update_in(cx, |_, window, _| window.refresh()).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            done.store(true, Ordering::Relaxed);
-            drop(host);
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.exporting = false;
-                window.close_dialog(cx);
-                let notice = match result {
-                    Ok(Some(report)) => {
-                        tracing::info!(
-                            frames = report.frames,
-                            peak = report.peak,
-                            path = %path.display(),
-                            "exported"
-                        );
-                        Notification::success(format!("{EXPORTED} {}", path.display()))
-                    }
-                    Ok(None) => Notification::info(EXPORT_CANCELLED),
-                    Err(error) => {
-                        tracing::warn!(%error, "export failed");
-                        let _ = std::fs::remove_file(&path);
-                        Notification::error(format!("{EXPORT_FAILED}: {error}"))
-                    }
-                };
-                window.push_notification(notice.id::<ExportNotice>().autohide(true), cx);
-            });
-        })
-        .detach();
-    }
-}
-
-/// A modal progress bar with a Cancel button that sets `cancel`.
-fn open_export_dialog(
-    permille: &Arc<AtomicU32>,
-    cancel: &Arc<AtomicBool>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let (permille, cancel) = (Arc::clone(permille), Arc::clone(cancel));
-    window.open_dialog(cx, move |dialog, _, _| {
-        let cancelled = cancel.load(Ordering::Relaxed);
-        let flag = Arc::clone(&cancel);
-        let value = permille.load(Ordering::Relaxed) as f32 / PERMILLE_SCALE * 100.0;
-        dialog
-            .title(EXPORTING)
-            .child(Progress::new("export-progress").value(value))
-            .close_button(false)
-            .overlay_closable(false)
-            .keyboard(false)
-            .footer(
-                DialogFooter::new().child(
-                    Button::new("export-cancel")
-                        .label(if cancelled {
-                            EXPORT_CANCELLING
-                        } else {
-                            EXPORT_CANCEL
-                        })
-                        .disabled(cancelled)
-                        .on_click(move |_, _, _| flag.store(true, Ordering::Relaxed)),
-                ),
-            )
-    });
 }

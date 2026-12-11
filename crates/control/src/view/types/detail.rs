@@ -204,6 +204,8 @@ pub enum EntryKindView {
     Audio,
     /// A processor preset.
     Preset,
+    /// An SFZ or SF2 instrument patch, for an Atlas layer.
+    Patch,
     /// A project file.
     Project,
 }
@@ -236,6 +238,36 @@ pub struct RenderReport {
     pub seconds: f64,
     /// Highest absolute sample value; 1.0 is full scale.
     pub peak: f32,
+    /// Samples whose files could not be decoded and played silent.
+    pub skipped_samples: Vec<PathBuf>,
+}
+
+/// One file of a stem render.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct StemReport {
+    /// Mixer track rendered; 0 is the master mix.
+    #[schemars(with = "u16")]
+    pub track: MixerTrackIndex,
+    /// Track name.
+    pub name: String,
+    /// File written.
+    pub path: PathBuf,
+    /// Frames written.
+    pub frames: u64,
+    /// Length in seconds.
+    pub seconds: f64,
+    /// Highest absolute sample value; 1.0 is full scale.
+    pub peak: f32,
+}
+
+/// What a stem render wrote: the master mix first, then one file per
+/// mixer track.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct StemsReport {
+    /// Sample rate of every file.
+    pub sample_rate: u32,
+    /// Files written.
+    pub stems: Vec<StemReport>,
     /// Samples whose files could not be decoded and played silent.
     pub skipped_samples: Vec<PathBuf>,
 }

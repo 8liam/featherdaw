@@ -40,6 +40,8 @@ pub(crate) const CLIP_LEVEL: f32 = 1.0;
 /// Width of the gap between the master and current dock and the inserts.
 pub(crate) const DOCK_GAP: f32 = 4.0;
 pub(crate) const ROUTE_MENU_HEIGHT: f32 = 320.0;
+/// Smallest fader height change, in pixels, that refits the strips.
+pub(crate) const STRETCH_EPSILON: f32 = 0.5;
 
 pub(crate) const MASTER_CELL: &str = "M";
 pub(crate) const CURRENT_CELL: &str = "C";

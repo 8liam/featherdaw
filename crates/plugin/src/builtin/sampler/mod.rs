@@ -3,7 +3,7 @@
 //! access and decoding finish in factory creation, on the UI thread, never on
 //! the audio thread.
 
-mod sample;
+pub(super) mod sample;
 
 use super::factory::apply_params;
 use super::instrument::*;
@@ -17,6 +17,7 @@ use crate::{
 use crate::ParamUnit::{Hertz, Milliseconds, None as Unitless, Percent, Semitones};
 use Scale::{Choice, Linear, Log, Steps, Toggle};
 use sample::Sample;
+pub(super) use sample::decode_file;
 pub use sample::{sample_blob, sample_name};
 
 pub const SAMPLER_ID: &str = "openstudio.sampler";

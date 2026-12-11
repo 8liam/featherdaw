@@ -1,11 +1,17 @@
 //! Mixer track, send, effect and processor parameter commands.
 
+use std::path::Path;
 use studio_core::{
     Edit, EditError, EffectField, EffectSlot, EffectSlotId, MixerSend, MixerTrackField,
     MixerTrackIndex, ProcessorKey, Project,
 };
+
+use studio_plugin::builtin::{
+    CONVOLVER_ID, CONVOLVER_IMPULSE_PARAM, IMPULSE_FILE, ImpulseSettings, STRETCH_RANGE,
+};
 use studio_plugin::{ParamId, ProcessorConfig, ProcessorId, ProcessorState};
 
+use super::samples::check_sample_path;
 use super::types::Built;
 use super::validate;
 use crate::command::{EffectSetting, MixerSetting};
@@ -176,4 +182,56 @@ pub(super) fn set_param(
         param: ParamId(param),
         value,
     }]))
+}
+
+pub(super) fn set_impulse(
+    project: &Project,
+    id: EffectSlotId,
+    file: Option<&Path>,
+    stretch: Option<f64>,
+) -> Result<Built, ControlError> {
+    let config = impulse_config(project, id, file, stretch)?;
+    Ok(Built::done(vec![Edit::SetProcessor {
+        target: ProcessorKey::Effect(id),
+        config,
+    }]))
+}
+
+/// The convolver config an effect slot gets from a new impulse file, a new
+/// stretch, or both. Other parameters keep their values.
+pub(crate) fn impulse_config(
+    project: &Project,
+    id: EffectSlotId,
+    file: Option<&Path>,
+    stretch: Option<f64>,
+) -> Result<ProcessorConfig, ControlError> {
+    let current = &project
+        .effect(id)
+        .ok_or(EditError::EffectNotFound(id))?
+        .processor;
+    if current.processor.as_str() != CONVOLVER_ID {
+        return Err(Invalid::NotAConvolver(current.processor.as_str().to_owned()).into());
+    }
+    if file.is_none() && stretch.is_none() {
+        return Err(Invalid::NoImpulseChange.into());
+    }
+    // A blob the convolver cannot read is replaced, as the convolver would.
+    let mut settings = ImpulseSettings::from_blob(&current.state.blob).unwrap_or_default();
+    let mut state = current.state.clone();
+    if let Some(stretch) = stretch {
+        if !(STRETCH_RANGE.0..=STRETCH_RANGE.1).contains(&stretch) {
+            return Err(Invalid::Stretch(stretch).into());
+        }
+        settings.stretch = stretch;
+    }
+    if let Some(file) = file {
+        check_sample_path(file)?;
+        settings.file = Some(file.to_path_buf());
+        state.set_param(ParamId(CONVOLVER_IMPULSE_PARAM), Some(IMPULSE_FILE as f64));
+    }
+    state.blob = settings.to_blob();
+    Ok(ProcessorConfig {
+        processor: current.processor.clone(),
+        state,
+    })
 }

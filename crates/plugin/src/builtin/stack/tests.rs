@@ -1,0 +1,533 @@
+//! Stack tests. The checking allocator is installed for the test binary in
+//! `synth/tests.rs`, so `assert_no_alloc` fails on any audio-thread allocation.
+
+use std::time::Instant;
+
+use assert_no_alloc::assert_no_alloc;
+
+use super::arp::{Arp, Mode, Poll, Settings};
+use super::config::{MOD_DESTINATIONS, WAVES};
+use super::factory;
+use super::fx::Rack;
+use crate::registry::ProcessorFactory;
+use crate::state::ProcessorState;
+use crate::{
+    Event, EventKind, NoteEvent, ProcessBlock, ProcessSetup, ProcessorInstance, TransportInfo,
+};
+
+const RATE: u32 = 48_000;
+const BLOCK: usize = 256;
+const SETUP: ProcessSetup = ProcessSetup {
+    sample_rate: RATE,
+    max_block_frames: BLOCK,
+};
+
+fn stack() -> ProcessorInstance {
+    let mut instance = factory()
+        .create(&ProcessorState::default())
+        .expect("stack builds");
+    instance.processor.prepare(&SETUP);
+    instance
+}
+
+fn set(instance: &mut ProcessorInstance, name: &str, value: f64) {
+    let id = instance
+        .controller
+        .params()
+        .iter()
+        .find(|param| param.name == name)
+        .expect(name)
+        .id;
+    let processor = &mut instance.processor;
+    assert_no_alloc(|| processor.set_param(id, value));
+}
+
+fn note(key: u8) -> NoteEvent {
+    NoteEvent {
+        key,
+        velocity: 1.0,
+        channel: 0,
+        note_id: None,
+    }
+}
+
+fn on(key: u8, offset: usize) -> Event {
+    Event {
+        offset: offset as u32,
+        kind: EventKind::NoteOn(note(key)),
+    }
+}
+
+fn off(key: u8, offset: usize) -> Event {
+    Event {
+        offset: offset as u32,
+        kind: EventKind::NoteOff(note(key)),
+    }
+}
+
+fn frames(seconds: f64) -> usize {
+    (seconds * f64::from(RATE)) as usize
+}
+
+/// Renders in blocks. With a tempo, the transport plays from beat 0.
+fn render(
+    instance: &mut ProcessorInstance,
+    length: usize,
+    events: &[Event],
+    tempo: Option<f64>,
+) -> [Vec<f32>; 2] {
+    let mut out = [vec![f32::NAN; length], vec![f32::NAN; length]];
+    let [left, right] = &mut out;
+    let silence = [0.0; BLOCK];
+    let mut local = Vec::with_capacity(events.len());
+    for start in (0..length).step_by(BLOCK) {
+        let end = (start + BLOCK).min(length);
+        local.clear();
+        local.extend(events.iter().filter_map(|event| {
+            let offset = event.offset as usize;
+            (start..end).contains(&offset).then(|| Event {
+                offset: (offset - start) as u32,
+                kind: event.kind,
+            })
+        }));
+        let transport = tempo.map_or_else(TransportInfo::default, |tempo| TransportInfo {
+            playing: true,
+            tempo,
+            position_beats: start as f64 * tempo / 60.0 / f64::from(RATE),
+            beats_per_bar: 4,
+        });
+        let processor = &mut instance.processor;
+        let (l, r) = (&mut left[start..end], &mut right[start..end]);
+        let events = &local;
+        assert_no_alloc(|| {
+            let mut block = ProcessBlock {
+                frames: end - start,
+                inputs: [&silence[..end - start]; 2],
+                outputs: [l, r],
+                events,
+                transport,
+                sidechain: None,
+            };
+            processor.process(&mut block);
+        });
+    }
+    out
+}
+
+fn level(audio: &[Vec<f32>; 2]) -> (f64, f64) {
+    let (peak, squares) =
+        audio
+            .iter()
+            .flatten()
+            .fold((0.0_f64, 0.0), |(peak, squares), &sample| {
+                assert!(sample.is_finite(), "non-finite sample");
+                let sample = f64::from(sample);
+                (peak.max(sample.abs()), squares + sample * sample)
+            });
+    (peak, (squares / (2 * audio[0].len()).max(1) as f64).sqrt())
+}
+
+fn pitch(samples: &[f32]) -> f64 {
+    let crossings: Vec<_> = samples
+        .windows(2)
+        .enumerate()
+        .filter_map(|(index, pair)| {
+            let (a, b) = (f64::from(pair[0]), f64::from(pair[1]));
+            (a < 0.0 && b >= 0.0).then(|| index as f64 - a / (b - a))
+        })
+        .collect();
+    assert!(crossings.len() >= 4, "too few upward crossings");
+    f64::from(RATE) * (crossings.len() - 1) as f64 / (crossings[crossings.len() - 1] - crossings[0])
+}
+
+fn assert_pitch(observed: f64, expected: f64) {
+    assert!(
+        (observed / expected - 1.0).abs() < 0.03,
+        "expected {expected:.2} Hz, got {observed:.2} Hz"
+    );
+}
+
+/// One sine oscillator, no filter, a flat envelope and no effects.
+fn sine_patch(instance: &mut ProcessorInstance) {
+    for (name, value) in [
+        ("Osc 1 Wave", 0.0),
+        ("Osc 2 On", 0.0),
+        ("Filter 1 Type", 0.0),
+        ("Env 1 Attack", 0.5),
+        ("Env 1 Sustain", 1.0),
+        ("Env 1 Release", 1.0),
+    ] {
+        set(instance, name, value);
+    }
+}
+
+#[test]
+fn default_patch_renders_finite_audio_without_allocating() {
+    let mut synth = stack();
+    let audio = render(
+        &mut synth,
+        frames(0.5),
+        &[on(60, 17), off(60, frames(0.3))],
+        None,
+    );
+    assert!(
+        audio
+            .iter()
+            .all(|channel| channel[..17].iter().all(|&s| s == 0.0))
+    );
+    let (peak, rms) = level(&audio);
+    assert!(
+        (0.02..1.0).contains(&peak) && rms > 0.002,
+        "peak {peak}, RMS {rms}"
+    );
+    assert_ne!(audio[0], audio[1], "hyper saw spread is stereo");
+    // The default release is 300 ms, so the tail has ended a second later.
+    let tail = render(&mut synth, frames(1.0), &[], None);
+    assert!(tail[0][frames(0.8)..].iter().all(|&s| s == 0.0));
+    render(&mut synth, BLOCK, &[on(64, 0)], None);
+    let processor = &mut synth.processor;
+    assert_no_alloc(|| processor.reset());
+    assert_eq!(level(&render(&mut synth, BLOCK, &[], None)), (0.0, 0.0));
+}
+
+#[test]
+fn a_sine_patch_plays_in_tune_and_bends() {
+    let mut synth = stack();
+    sine_patch(&mut synth);
+    let audio = render(&mut synth, frames(0.2), &[on(69, 0)], None);
+    assert_pitch(pitch(&audio[0][frames(0.05)..frames(0.18)]), 440.0);
+    synth.processor.reset();
+    let bend = Event {
+        offset: 0,
+        kind: EventKind::PitchBend {
+            channel: 0,
+            value: 1.0,
+        },
+    };
+    let audio = render(&mut synth, frames(0.2), &[bend, on(69, 0)], None);
+    assert_pitch(
+        pitch(&audio[0][frames(0.05)..frames(0.18)]),
+        440.0 * 2.0_f64.powf(2.0 / 12.0),
+    );
+}
+
+#[test]
+fn legato_glide_moves_between_keys() {
+    let mut synth = stack();
+    sine_patch(&mut synth);
+    set(&mut synth, "Voice Mode", 2.0);
+    set(&mut synth, "Glide", 60.0);
+    let audio = render(
+        &mut synth,
+        frames(0.65),
+        &[on(69, 0), on(81, frames(0.15)), off(81, frames(0.36))],
+        None,
+    );
+    let left = &audio[0];
+    assert_pitch(pitch(&left[frames(0.05)..frames(0.14)]), 440.0);
+    assert_pitch(pitch(&left[frames(0.25)..frames(0.34)]), 880.0);
+    assert_pitch(pitch(&left[frames(0.48)..frames(0.62)]), 440.0);
+}
+
+#[test]
+fn every_wave_filter_pair_mode_and_destination_stays_finite() {
+    for wave in 0..WAVES.len() {
+        for filter in 0..6 {
+            let mut synth = stack();
+            for (name, value) in [
+                ("Osc 1 Wave", wave as f64),
+                ("Osc 2 Wave", wave as f64),
+                ("Osc 3 On", 1.0),
+                ("Osc 4 On", 1.0),
+                ("Osc 1>2 Mode", (filter % 4) as f64),
+                ("Osc 3>4 Mode", ((filter + 1) % 4) as f64),
+                ("Osc 1>2 Amount", 1.0),
+                ("Filter 1 Type", filter as f64),
+                ("Filter 1 Resonance", 1.0),
+                ("Filter 1 Drive", 1.0),
+                ("Filter 2 Type", ((filter + 2) % 6) as f64),
+                ("Filter Routing", (filter % 2) as f64),
+                ("LFO 1 Wave", filter as f64),
+                ("LFO 2 Sync", (wave + filter) as f64 % 12.0),
+                ("Unison Voices", 2.0),
+            ] {
+                set(&mut synth, name, value);
+            }
+            for slot in 0..8 {
+                let destination = 1 + (slot * 3 + wave + filter) % (MOD_DESTINATIONS.len() - 1);
+                let base = format!("Mod {}", slot + 1);
+                set(
+                    &mut synth,
+                    &format!("{base} Source"),
+                    (1 + (slot + filter) % 9) as f64,
+                );
+                set(
+                    &mut synth,
+                    &format!("{base} Destination"),
+                    destination as f64,
+                );
+                set(
+                    &mut synth,
+                    &format!("{base} Amount"),
+                    if slot % 2 == 0 { 1.0 } else { -1.0 },
+                );
+            }
+            let audio = render(
+                &mut synth,
+                frames(0.15),
+                &[on(36, 0), on(96, 5)],
+                Some(140.0),
+            );
+            let (peak, _) = level(&audio);
+            assert!(peak < 1.0, "wave {wave} filter {filter}: peak {peak}");
+        }
+    }
+}
+
+#[test]
+fn every_parameter_sets_at_its_limits_without_allocating() {
+    let mut synth = stack();
+    let params = synth.controller.params().to_vec();
+    for param in &params {
+        for value in [param.min, param.max, param.default, f64::NAN, 1.0e9] {
+            let processor = &mut synth.processor;
+            assert_no_alloc(|| processor.set_param(param.id, value));
+        }
+    }
+    let audio = render(&mut synth, frames(0.1), &[on(60, 0)], None);
+    level(&audio);
+}
+
+fn settings(mode: Mode, octaves: usize, swing: f64) -> Settings {
+    Settings {
+        mode,
+        step: 0.25,
+        octaves,
+        gate: 0.5,
+        swing,
+    }
+}
+
+/// Plays `steps` arpeggio steps and returns the frames where each one fired.
+fn fire_times(tempo: f64, settings: &Settings, steps: usize) -> Vec<usize> {
+    let per_frame = tempo / 60.0 / f64::from(RATE);
+    let mut arp = Arp::default();
+    for key in [60, 64, 67] {
+        arp.press(note(key), false);
+    }
+    assert_eq!(arp.held(), 3);
+    let mut now = 0;
+    let mut fired = Vec::new();
+    while fired.len() < steps {
+        match arp.poll(settings, per_frame) {
+            Poll::Fire => {
+                fired.push(now);
+                arp.fire(settings);
+            }
+            Poll::Release => {
+                arp.release();
+            }
+            Poll::Wait(wait) => {
+                now += wait;
+                arp.advance(per_frame * wait as f64);
+            }
+            Poll::Idle => unreachable!("notes are held"),
+        }
+    }
+    fired
+}
+
+#[test]
+fn arp_steps_follow_the_tempo_and_swing() {
+    let straight = settings(Mode::Up, 1, 0.0);
+    // A sixteenth is 6000 frames at 120 BPM and 4800 at 150.
+    assert_eq!(fire_times(120.0, &straight, 4), [0, 6_000, 12_000, 18_000]);
+    assert_eq!(fire_times(150.0, &straight, 4), [0, 4_800, 9_600, 14_400]);
+    // Full swing delays every second step by half a step.
+    let swung = settings(Mode::Up, 1, 1.0);
+    assert_eq!(fire_times(120.0, &swung, 4), [0, 9_000, 12_000, 21_000]);
+}
+
+fn sequence(mode: Mode, octaves: usize, steps: usize) -> Vec<Vec<u8>> {
+    let settings = settings(mode, octaves, 0.0);
+    let mut arp = Arp::default();
+    for key in [64, 60, 67] {
+        arp.press(note(key), false);
+    }
+    (0..steps)
+        .map(|_| {
+            let (_, started) = arp.fire(&settings);
+            arp.advance(settings.step);
+            started.notes[..started.len].iter().map(|n| n.key).collect()
+        })
+        .collect()
+}
+
+#[test]
+fn arp_modes_order_the_held_keys() {
+    let keys = |steps: Vec<Vec<u8>>| steps.into_iter().flatten().collect::<Vec<_>>();
+    assert_eq!(keys(sequence(Mode::Up, 2, 7)), [60, 64, 67, 72, 76, 79, 60]);
+    assert_eq!(keys(sequence(Mode::Down, 1, 4)), [67, 64, 60, 67]);
+    assert_eq!(keys(sequence(Mode::UpDown, 1, 6)), [60, 64, 67, 64, 60, 64]);
+    assert_eq!(
+        sequence(Mode::Chord, 2, 3),
+        [vec![60, 64, 67], vec![72, 76, 79], vec![60, 64, 67]]
+    );
+    let random = keys(sequence(Mode::Random, 1, 32));
+    assert!(random.iter().all(|key| [60, 64, 67].contains(key)));
+    assert!([60, 64, 67].iter().all(|key| random.contains(key)));
+}
+
+/// Frames where the sound starts after at least 200 frames of silence.
+fn onsets(samples: &[f32]) -> Vec<usize> {
+    let mut quiet = 0;
+    let mut found = Vec::new();
+    for (index, sample) in samples.iter().enumerate() {
+        if sample.abs() > 1.0e-3 {
+            if quiet >= 200 {
+                found.push(index);
+            }
+            quiet = 0;
+        } else {
+            quiet += 1;
+        }
+    }
+    found
+}
+
+#[test]
+fn arp_audio_follows_the_song_tempo() {
+    for (tempo, step) in [(120.0, 6_000), (150.0, 4_800)] {
+        let mut synth = stack();
+        for (name, value) in [
+            ("Arp On", 1.0),
+            ("Arp Gate", 0.5),
+            ("Env 1 Attack", 0.5),
+            ("Env 1 Sustain", 1.0),
+            ("Env 1 Release", 1.0),
+        ] {
+            set(&mut synth, name, value);
+        }
+        let chord = [on(60, 0), on(64, 0), on(67, 0)];
+        let audio = render(&mut synth, step * 8 + 100, &chord, Some(tempo));
+        let mut starts = vec![0];
+        starts.extend(onsets(&audio[0]));
+        assert!(starts.len() >= 8, "{tempo} BPM: onsets {starts:?}");
+        for pair in starts.windows(2) {
+            let gap = pair[1] - pair[0];
+            assert!(gap.abs_diff(step) <= 2, "{tempo} BPM: onsets {starts:?}");
+        }
+    }
+}
+
+#[test]
+fn the_arp_plays_steps_where_a_held_chord_sustains() {
+    let mut held = stack();
+    let mut arp = stack();
+    set(&mut arp, "Arp On", 1.0);
+    let chord = [on(60, 0), on(64, 0), on(67, 0)];
+    let plain = render(&mut held, frames(0.5), &chord, None);
+    let stepped = render(&mut arp, frames(0.5), &chord, None);
+    assert_ne!(plain[0], stepped[0]);
+    assert!(level(&stepped).0 > 0.02);
+    // Lifting every key stops the arpeggio.
+    let lifted = render(
+        &mut arp,
+        frames(1.0),
+        &[off(60, 0), off(64, 0), off(67, 0)],
+        None,
+    );
+    assert!(lifted[0][frames(0.7)..].iter().all(|&s| s == 0.0));
+}
+
+#[test]
+fn effects_reach_their_units_and_the_reverb_rings_on() {
+    assert!(Rack::new().fully_routed());
+    let tail = |reverb: f64| {
+        let mut synth = stack();
+        set(&mut synth, "Env 1 Release", 1.0);
+        set(&mut synth, "Reverb On", reverb);
+        let audio = render(
+            &mut synth,
+            frames(0.6),
+            &[on(60, 0), off(60, frames(0.1))],
+            None,
+        );
+        level(&[
+            audio[0][frames(0.3)..].to_vec(),
+            audio[1][frames(0.3)..].to_vec(),
+        ])
+        .1
+    };
+    assert_eq!(tail(0.0), 0.0);
+    assert!(tail(1.0) > 1.0e-4);
+    let mut synth = stack();
+    for name in ["Chorus On", "Phaser On", "Delay On", "EQ On", "Reverb On"] {
+        set(&mut synth, name, 1.0);
+    }
+    set(&mut synth, "EQ Low", 12.0);
+    let audio = render(&mut synth, frames(0.3), &[on(48, 0)], Some(128.0));
+    let (peak, rms) = level(&audio);
+    assert!(peak < 1.0 && rms > 0.002, "peak {peak}, RMS {rms}");
+}
+
+/// Heaviest patch: four hyper saws of nine voices, sixteen voices sounding.
+#[test]
+fn a_full_patch_renders_inside_the_cpu_budget() {
+    let mut synth = stack();
+    for osc in 1..=4 {
+        set(&mut synth, &format!("Osc {osc} On"), 1.0);
+        set(&mut synth, &format!("Osc {osc} Wave"), 5.0);
+        set(&mut synth, &format!("Osc {osc} Hyper Voices"), 9.0);
+    }
+    for (name, value) in [
+        ("Unison Voices", 2.0),
+        ("Filter 2 Type", 3.0),
+        ("Mod 1 Source", 5.0),
+        ("Mod 1 Destination", 13.0),
+        ("Mod 1 Amount", 0.3),
+        ("Reverb On", 1.0),
+        ("Delay On", 1.0),
+    ] {
+        set(&mut synth, name, value);
+    }
+    let chord: Vec<Event> = [48, 55, 60, 64, 67, 71, 72, 76]
+        .into_iter()
+        .map(|key| on(key, 0))
+        .collect();
+    let length = frames(1.0);
+    let started = Instant::now();
+    let audio = render(&mut synth, length, &chord, None);
+    let elapsed = started.elapsed().as_secs_f64();
+    level(&audio);
+    // Unoptimized test builds are far slower than release; the budget keeps
+    // headroom for a loaded machine running the whole workspace in parallel.
+    let budget = if cfg!(debug_assertions) { 12.0 } else { 0.5 };
+    println!("full Stack patch: {elapsed:.3} s per second of audio (budget {budget} s)");
+    assert!(elapsed < budget, "{elapsed:.3} s for 1 s of audio");
+}
+
+#[test]
+fn every_factory_preset_loads_and_plays_without_allocating() {
+    let registry = crate::Registry::with_builtins();
+    let presets = crate::factory_presets(&registry).expect("presets build");
+    let mut count = 0;
+    for (entry, preset) in presets
+        .iter()
+        .filter(|(entry, _)| entry.processor == super::STACK_ID)
+    {
+        let mut instance = registry
+            .instantiate(&preset.config, &SETUP)
+            .expect("preset instantiates");
+        let audio = render(
+            &mut instance,
+            frames(0.4),
+            &[on(48, 0), on(55, 0)],
+            Some(128.0),
+        );
+        let (peak, _) = level(&audio);
+        assert!((0.01..1.0).contains(&peak), "{}: peak {peak}", entry.name);
+        count += 1;
+    }
+    assert!(count >= 16, "only {count} Stack presets");
+}

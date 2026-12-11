@@ -162,6 +162,9 @@ pub enum ChannelSource {
     Instrument {
         /// Processor id.
         processor: String,
+        /// Atlas only: the patch of each layer, null for an empty layer.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        layers: Vec<Option<String>>,
     },
 }
 

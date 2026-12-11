@@ -10,8 +10,8 @@
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use studio_control::{
-    CatalogQuery, ChannelSummary, ClipSummary, Command, LiveCommand, MixerSummary, Query,
-    RequestPayload, Response, Snapshot,
+    CatalogQuery, ChannelSummary, ClipSummary, Command, LiveCommand, MixerSummary, ProcessorOwner,
+    Query, RequestPayload, Response, Snapshot,
 };
 use studio_core::{ChannelId, ClipId, MixerTrackIndex, PatternId};
 
@@ -131,9 +131,9 @@ fn state(
         },
         (_, Response::ChannelAdded { channel, .. })
         | (Command::SetChannel { channel, .. }, _)
-        | (Command::AssignFreeMixerTrack { channel }, _) => {
-            channel_state(&snapshot(studio)?, *channel)?
-        }
+        | (Command::AssignFreeMixerTrack { channel }, _)
+        | (Command::LoadSlicerLoop { channel, .. }, _)
+        | (Command::LoadDrumPad { channel, .. }, _) => channel_state(&snapshot(studio)?, *channel)?,
         (Command::MoveChannel { .. }, _) => {
             let snapshot = snapshot(studio)?;
             let order: Vec<u32> = snapshot
@@ -158,7 +158,8 @@ fn state(
             }
             | Command::FillSteps {
                 pattern, channel, ..
-            },
+            }
+            | Command::DumpSlices { pattern, channel },
             _,
         ) => lane_state(&snapshot(studio)?, *pattern, *channel)?,
         (_, Response::TrackAdded { track }) | (Command::SetPlaylistTrack { track, .. }, _) => {
@@ -219,6 +220,14 @@ fn state(
             match effect {
                 Some((track, effect)) => json!({"mixer_track": track.0, "effect": effect}),
                 None => return Ok(None),
+            }
+        }
+        (Command::SetEffectImpulse { slot, .. }, _) => {
+            let owner = ProcessorOwner::Effect { slot: *slot };
+            let read = CatalogQuery::OwnerParams { owner };
+            match studio.request(RequestPayload::Catalog(read))? {
+                Response::Params { params } => json!({"owner": owner, "params": params}),
+                other => return unexpected(&other),
             }
         }
         (Command::SetProcessorParam { owner, param, .. }, _) => {

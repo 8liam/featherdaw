@@ -361,6 +361,23 @@ pub enum Command {
         #[serde(default)]
         value: Option<f64>,
     },
+    /// Load an impulse response file into a convolver effect slot, or change
+    /// its stretch. Loading a file also selects the `Loaded file` impulse.
+    /// Other parameters keep their values.
+    SetEffectImpulse {
+        /// Effect slot id of an `openstudio.convolver`, from add_effect,
+        /// get_mixer_track or project_snapshot.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+        /// Absolute path to an audio file inside a library folder; omitted
+        /// keeps the loaded file.
+        #[serde(default)]
+        file: Option<PathBuf>,
+        /// Time factor for every impulse, 0.5 to 2; omitted keeps the current
+        /// stretch.
+        #[serde(default)]
+        stretch: Option<f64>,
+    },
     /// Create an automation envelope, optionally placed as a playlist clip.
     CreateAutomation {
         /// Envelope name; defaults to "Automation".
@@ -472,6 +489,42 @@ pub enum Command {
     /// Route a channel to the lowest mixer insert no channel feeds yet.
     AssignFreeMixerTrack {
         /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+    },
+    /// Load a loop into a Loop Slicer channel (processor openstudio.slicer)
+    /// and cut it into slices. Slice n plays on the slicer's base key + n.
+    LoadSlicerLoop {
+        /// Channel id of a Loop Slicer instrument channel.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Absolute path to an audio file, from search_samples or browse_library.
+        sample: PathBuf,
+        /// How to cut it; defaults to one slice per transient.
+        #[serde(default)]
+        slicing: SliceSpec,
+    },
+    /// Set the sample of one Drum Pads pad (processor openstudio.pads).
+    LoadDrumPad {
+        /// Channel id of a Drum Pads instrument channel.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Pad index, 0 to 15.
+        pad: u8,
+        /// Absolute path to an audio file, from search_samples or browse_library.
+        sample: PathBuf,
+        /// Velocity layer, 0 to 3, softest first; a new layer goes at the next
+        /// free index. Omitted replaces every layer with this sample.
+        #[serde(default)]
+        layer: Option<u8>,
+    },
+    /// Replace a Loop Slicer channel's notes in a pattern with one note per
+    /// slice, so the pattern replays the loop at the project tempo.
+    DumpSlices {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Channel id of a Loop Slicer instrument channel with a loop loaded.
         #[schemars(with = "u32")]
         channel: ChannelId,
     },

@@ -2,6 +2,7 @@
 
 mod component;
 mod config;
+mod kits;
 mod presets;
 mod types;
 

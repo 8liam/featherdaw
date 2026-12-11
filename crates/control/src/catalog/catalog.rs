@@ -6,6 +6,7 @@ use studio_plugin::{
 };
 
 use super::types::CatalogQuery;
+use crate::apply::impulse_config;
 use crate::command::Command;
 use crate::config::{CATALOG_BLOCK_FRAMES, CATALOG_SAMPLE_RATE, KIND_EFFECT, KIND_INSTRUMENT};
 use crate::error::{ControlError, Invalid};
@@ -125,6 +126,18 @@ fn check(registry: &Registry, project: &Project, command: &Command) -> Result<()
             let key = ProcessorKey::from(*owner);
             let config = project.processor(key).ok_or(EditError::NoProcessor(key))?;
             check_param(registry, config, *param, *value)
+        }
+        // The impulse file decodes here, so a bad file fails before the edit.
+        Command::SetEffectImpulse {
+            slot,
+            file,
+            stretch,
+        } => {
+            let config = impulse_config(project, *slot, file.as_deref(), *stretch)?;
+            registry
+                .instantiate(&config, &SETUP)
+                .map(|_| ())
+                .map_err(|error| Invalid::Impulse(error.to_string()).into())
         }
         _ => Ok(()),
     }

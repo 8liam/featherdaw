@@ -32,6 +32,30 @@ pub(crate) fn write_wav(dir: &Path, name: &str, frames: u32) -> PathBuf {
     path
 }
 
+/// Writes a one second mono loop with a short decaying click at every
+/// quarter second and returns its path.
+pub(crate) fn write_click_loop(dir: &Path, name: &str) -> PathBuf {
+    let path = dir.join(name);
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: RATE,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+    let quarter = RATE / 4;
+    for frame in 0..RATE {
+        let since = (frame % quarter) as f32;
+        let click = (-since / (0.002 * RATE as f32)).exp();
+        let sign = if frame % 2 == 0 { 1.0 } else { -1.0 };
+        writer
+            .write_sample((click * sign * 20_000.0) as i16)
+            .unwrap();
+    }
+    writer.finalize().unwrap();
+    path
+}
+
 pub(crate) fn run(project: &mut Project, command: Command) -> Response {
     apply(project, command).unwrap().response
 }
