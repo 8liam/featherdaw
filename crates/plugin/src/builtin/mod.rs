@@ -24,6 +24,8 @@ mod instrument_tests;
 mod kick;
 #[cfg(test)]
 mod layout_tests;
+#[cfg(test)]
+mod legacy_tests;
 mod limiter;
 mod maximizer;
 mod multiband;
