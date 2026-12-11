@@ -1067,6 +1067,147 @@ fn rack_commands_clone_move_fill_route_and_swing() {
     ));
 }
 
+fn add_kit_channel(project: &mut Project, processor: &str) -> ChannelId {
+    match run(
+        project,
+        Command::AddInstrumentChannel {
+            name: None,
+            processor: processor.into(),
+            mixer_track: None,
+        },
+    ) {
+        Response::ChannelAdded { channel, .. } => channel,
+        other => panic!("expected channel_added, got {other:?}"),
+    }
+}
+
+#[test]
+fn slicer_loads_a_loop_and_dumps_notes_on_the_slices() {
+    use studio_plugin::builtin::{SLICER_ID, SlicerLoop};
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_click_loop(dir.path(), "clicks.wav");
+    let mut project = Project::new_default();
+    run(&mut project, Command::SetTempo { bpm: 120.0 });
+    let pattern = create_pattern(&mut project);
+    let channel = add_kit_channel(&mut project, SLICER_ID);
+    let Response::LoopSliced { starts_secs, .. } = run(
+        &mut project,
+        Command::LoadSlicerLoop {
+            channel,
+            sample: path.clone(),
+            slicing: SliceSpec::Onsets,
+        },
+    ) else {
+        panic!("expected loop_sliced");
+    };
+    assert_eq!(starts_secs.len(), 4, "{starts_secs:?}");
+    for (index, start) in starts_secs.iter().enumerate() {
+        assert!(
+            (start - index as f64 * 0.25).abs() < 0.005,
+            "{starts_secs:?}"
+        );
+    }
+    let blob = &project
+        .channel(channel)
+        .unwrap()
+        .processor()
+        .unwrap()
+        .state
+        .blob;
+    assert_eq!(SlicerLoop::from_blob(blob).unwrap().starts.len(), 4);
+
+    let Response::NotesWritten { notes, removed } =
+        run(&mut project, Command::DumpSlices { pattern, channel })
+    else {
+        panic!("expected notes_written");
+    };
+    assert_eq!((notes.len(), removed), (4, 0));
+    let lane = project.pattern(pattern).unwrap().lane(channel).unwrap();
+    // 120 BPM: a quarter second is 48 ticks.
+    for (index, note) in lane.notes.iter().enumerate() {
+        assert!(note.start.0.abs_diff(index as u64 * 48) <= 1, "{note:?}");
+        assert_eq!(note.key, 60 + index as u8);
+    }
+
+    let grid = run(
+        &mut project,
+        Command::LoadSlicerLoop {
+            channel,
+            sample: path.clone(),
+            slicing: SliceSpec::Grid { slices: 8 },
+        },
+    );
+    assert!(matches!(grid, Response::LoopSliced { starts_secs, .. } if starts_secs.len() == 8));
+    let refused = apply(
+        &mut project,
+        Command::LoadSlicerLoop {
+            channel,
+            sample: path.clone(),
+            slicing: SliceSpec::Grid { slices: 0 },
+        },
+    );
+    assert!(matches!(
+        refused,
+        Err(ControlError::Invalid(Invalid::SliceCount(0)))
+    ));
+    let sampler = project.channels[0].id;
+    let wrong = apply(
+        &mut project,
+        Command::DumpSlices {
+            pattern,
+            channel: sampler,
+        },
+    );
+    assert!(matches!(
+        wrong,
+        Err(ControlError::Edit(EditError::WrongInstrument(..)))
+    ));
+}
+
+#[test]
+fn drum_pad_samples_load_per_pad_and_layer() {
+    use studio_plugin::builtin::{PADS_ID, PadKit};
+    let dir = tempfile::tempdir().unwrap();
+    let snare = write_wav(dir.path(), "snare.wav", 4_800);
+    let mut project = Project::new_default();
+    let channel = add_kit_channel(&mut project, PADS_ID);
+    for layer in [None, Some(1)] {
+        let done = run(
+            &mut project,
+            Command::LoadDrumPad {
+                channel,
+                pad: 2,
+                sample: snare.clone(),
+                layer,
+            },
+        );
+        assert_eq!(done, Response::Done);
+    }
+    let blob = &project
+        .channel(channel)
+        .unwrap()
+        .processor()
+        .unwrap()
+        .state
+        .blob;
+    let kit = PadKit::from_blob(blob).unwrap();
+    assert_eq!(kit.pads[2].layers.len(), 2);
+    assert_eq!(kit.pad_name(2).as_deref(), Some("snare.wav"));
+    let refused = apply(
+        &mut project,
+        Command::LoadDrumPad {
+            channel,
+            pad: 16,
+            sample: snare,
+            layer: None,
+        },
+    );
+    assert!(matches!(
+        refused,
+        Err(ControlError::Edit(EditError::Pad(_)))
+    ));
+}
+
 #[test]
 fn set_impulse_loads_a_file_and_keeps_the_other_params() {
     use studio_core::ProcessorKey;

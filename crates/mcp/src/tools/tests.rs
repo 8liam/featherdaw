@@ -112,6 +112,9 @@ fn tool_names_are_unique_and_cover_the_design() {
         "fill_steps",
         "assign_free_mixer_track",
         "set_effect_impulse",
+        "load_slicer_loop",
+        "load_drum_pad",
+        "dump_slices",
     ] {
         assert!(names.contains(&expected), "missing {expected}");
     }

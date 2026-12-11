@@ -9,3 +9,8 @@ mod tests;
 
 pub use config::REVERB_ID;
 pub(super) use reverb::factory;
+
+/// Parameter ids other built-ins drive.
+pub(super) mod ids {
+    pub(in crate::builtin) use super::config::{DECAY, MIX, SIZE};
+}

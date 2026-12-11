@@ -37,4 +37,36 @@ pub(super) const LOAD_WAVETABLE: &str = "Load wavetable";
 pub(super) const LOAD_WAVETABLE_TOOLTIP: &str =
     "Pick a wavetable file for Prism's Imported table (2048 samples per frame)";
 pub(super) const SAMPLE_NAME_ID: &str = "sampler-file";
+pub(super) const ATLAS_LAYER_ID: &str = "atlas-layer";
+pub(super) const ATLAS_MENU_WIDTH: f32 = 220.0;
+pub(super) const ATLAS_LAYER_TOOLTIP: &str = "Choose this layer's patch";
+pub(super) const ATLAS_EMPTY: &str = "Empty";
+pub(super) const ATLAS_LOAD_FILE: &str = "Load SFZ or SF2 file...";
+pub(super) const ATLAS_CLEAR: &str = "Empty layer";
+pub(super) const ATLAS_NEXT_PRESET: &str = "Next SF2 preset";
+pub(super) const ATLAS_PREVIOUS_PRESET: &str = "Previous SF2 preset";
+pub(super) const ATLAS_PICK_PROMPT: &str = "Load Atlas patch";
+pub(super) const ATLAS_NOT_PATCH: &str = "Atlas loads .sfz and .sf2 files.";
+
+/// Label of layer `index` (from 0) with its patch.
+pub(super) fn atlas_layer_label(index: usize, patch: &str) -> String {
+    format!("Layer {}: {patch}", index + 1)
+}
 pub(super) const NEW_PRESET_FILE: &str = "My preset.ospreset";
+
+// Loop Slicer and Drum Pads rows.
+pub(super) const LOAD_LOOP: &str = "Load loop";
+pub(super) const LOAD_LOOP_TOOLTIP: &str =
+    "Pick a loop for the Loop Slicer; it is cut at its transients";
+pub(super) const DUMP_SLICES: &str = "Dump to piano roll";
+pub(super) const DUMP_SLICES_TOOLTIP: &str =
+    "Replace this channel's notes in the current pattern with one note per slice";
+pub(super) const NO_LOOP: &str = "No loop loaded";
+pub(super) const SLICES_SUFFIX: &str = "slices";
+pub(super) const SLICER_ROW_ID: &str = "slicer-file";
+pub(super) const PAD_CELL_ID: &str = "drum-pad";
+pub(super) const PAD_BUTTON_ID: &str = "drum-pad-load";
+pub(super) const PAD_TOOLTIP: &str = "Pick a sample for this pad, or drop one from the browser";
+pub(super) const EMPTY_PAD: &str = "empty";
+pub(super) const LOAD_PAD: &str = "Load pad sample";
+pub(super) const NOT_A_CHANNEL: &str = "Sample kits play on instrument channels only";

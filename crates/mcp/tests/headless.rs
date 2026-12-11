@@ -674,3 +674,283 @@ fn prism_wavetable_synth_renders_written_notes() {
     assert_eq!(rendered["silent"], false, "{rendered}");
     assert!(rendered["peak"].as_f64().unwrap() > 0.01, "{rendered}");
 }
+
+#[test]
+fn stack_arpeggiates_a_written_chord_into_a_headless_render() {
+    const STACK: &str = "openstudio.stack";
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+
+    let instruments = client.call("list_processors", json!({"kind": "instrument"}));
+    assert!(
+        instruments["processors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|processor| processor["id"] == STACK),
+        "{instruments}"
+    );
+    let params = client.call("get_processor_params", json!({"processor": STACK}));
+    let param = |name: &str| {
+        params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {params}"))["id"]
+            .as_u64()
+            .unwrap()
+    };
+    let (arp_on, arp_octaves) = (param("Arp On"), param("Arp Octaves"));
+
+    client.call("set_tempo", json!({"bpm": 138.0}));
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": STACK, "name": "Stack"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    for (param, value) in [(arp_on, 1.0), (arp_octaves, 2.0)] {
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": param, "value": value}),
+        );
+    }
+    let read = client.call("get_processor_params", json!({"owner": owner}));
+    let arp = read["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["name"] == "Arp On")
+        .unwrap();
+    assert_eq!(arp["value"], 1.0, "{read}");
+
+    let pattern =
+        client.call("create_pattern", json!({"name": "Arp", "length_steps": 16}))["pattern"]
+            .as_u64()
+            .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": BAR_TICKS, "key": 57},
+            {"start": 0, "length": BAR_TICKS, "key": 60},
+            {"start": 0, "length": BAR_TICKS, "key": 64}
+        ]}),
+    );
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+
+    let wav = sandbox.path("stack.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    assert!(rendered["peak"].as_f64().unwrap() > 0.01, "{rendered}");
+    assert!(wav.is_file());
+}
+
+#[test]
+fn atlas_loads_a_library_sfz_and_renders_it() {
+    let sandbox = Sandbox::new();
+    let kit = sandbox.lib().join("Atlas Kit");
+    std::fs::create_dir_all(&kit).unwrap();
+    common::write_tone(&kit.join("low tone.wav"), 220.0, 1.0, 0.5);
+    common::write_tone(&kit.join("high.wav"), 880.0, 1.0, 0.5);
+    let sfz = kit.join("kit.sfz");
+    std::fs::write(
+        &sfz,
+        "<group> ampeg_release=0.2\n\
+         <region> sample=low tone.wav hikey=59 pitch_keycenter=57\n\
+         <region> sample=high.wav lokey=60 pitch_keycenter=81\n",
+    )
+    .unwrap();
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+
+    let processors = client.call("list_processors", json!({"kind": "instrument"}));
+    assert!(
+        processors.to_string().contains("openstudio.atlas"),
+        "{processors}"
+    );
+    let listed = client.call("browse_library", json!({"path": kit}));
+    let entry = listed["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["name"] == "kit.sfz")
+        .cloned()
+        .unwrap_or_else(|| panic!("kit.sfz not listed: {listed}"));
+    assert_eq!(entry["kind"], "patch");
+
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.atlas", "name": "Atlas"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let layer = |patch: serde_json::Value| json!({"channel": channel, "setting": {"setting": "atlas_layer", "value": {"layer": 0, "patch": patch}}});
+    client.call("set_channel", layer(json!({"kind": "file", "path": sfz})));
+    client.call(
+        "set_channel",
+        json!({"channel": channel, "setting": {"setting": "atlas_layer",
+               "value": {"layer": 1, "patch": {"kind": "builtin", "name": "Soft Pad"}}}}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let source = snapshot["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == channel)
+        .unwrap()["source"]
+        .clone();
+    assert_eq!(source["processor"], "openstudio.atlas");
+    assert_eq!(
+        source["layers"],
+        json!(["kit.sfz", "Soft Pad", null, null]),
+        "{source}"
+    );
+
+    // Bad patches fail the command with the reason.
+    let unknown = client.try_call(
+        "set_channel",
+        layer(json!({"kind": "builtin", "name": "Nope"})),
+    );
+    assert!(unknown.unwrap_err().contains("Glass Keys"));
+    let outside = sandbox.path("outside.sfz");
+    std::fs::write(&outside, "<region> sample=x.wav").unwrap();
+    let rejected = client.try_call(
+        "set_channel",
+        layer(json!({"kind": "file", "path": outside})),
+    );
+    assert!(rejected.unwrap_err().contains("outside the library"));
+    let broken = kit.join("broken.sfz");
+    std::fs::write(&broken, "<region> sample=missing.wav").unwrap();
+    let missing = client.try_call(
+        "set_channel",
+        layer(json!({"kind": "file", "path": broken})),
+    );
+    assert!(missing.unwrap_err().contains("missing.wav"));
+    let range = client.try_call(
+        "set_channel",
+        json!({"channel": channel, "setting": {"setting": "atlas_layer",
+               "value": {"layer": 4, "patch": null}}}),
+    );
+    assert!(range.unwrap_err().contains("layer 4"));
+    let first = snapshot["channels"][0]["id"].as_u64().unwrap();
+    let not_atlas = client.try_call(
+        "set_channel",
+        json!({"channel": first, "setting": {"setting": "atlas_layer",
+               "value": {"layer": 0, "patch": null}}}),
+    );
+    assert!(not_atlas.unwrap_err().contains("not an Atlas"));
+
+    // Notes on both zones, placed and rendered.
+    let pattern = client.call("create_pattern", json!({"name": "Atlas"}))["pattern"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 192, "key": 57},
+            {"start": 192, "length": 192, "key": 81}
+        ]}),
+    );
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let wav = sandbox.path("atlas.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    assert!(rendered["peak"].as_f64().unwrap() > 0.01, "{rendered}");
+}
+
+#[test]
+fn slicer_and_drum_pads_load_samples_and_dump_slices() {
+    let sandbox = Sandbox::new();
+    let clicks = sandbox.write_clicks("Clicks 120.wav", 2.0, 0.5);
+    let snare = sandbox.write_tone("Snare.wav", 200.0, 0.3, 20.0);
+    let outside = sandbox.path("outside.wav");
+    common::write_tone(&outside, 440.0, 0.2, 5.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+
+    let slicer = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.slicer", "name": "Break"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let loaded = client.call(
+        "load_slicer_loop",
+        json!({"channel": slicer, "sample": clicks}),
+    );
+    let starts = loaded["starts_secs"].as_array().unwrap();
+    assert_eq!(starts.len(), 4, "{loaded}");
+    assert_eq!(loaded["state"]["id"], slicer, "readback: {loaded}");
+    let grid = client.call(
+        "load_slicer_loop",
+        json!({"channel": slicer, "sample": clicks, "slicing": {"mode": "grid", "slices": 8}}),
+    );
+    assert_eq!(grid["starts_secs"].as_array().unwrap().len(), 8);
+    let dumped = client.call(
+        "dump_slices",
+        json!({"pattern": pattern, "channel": slicer}),
+    );
+    assert_eq!(dumped["notes"].as_array().unwrap().len(), 8, "{dumped}");
+    assert_eq!(dumped["state"]["pattern"], pattern, "readback: {dumped}");
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    let notes = detail["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|lane| lane["channel"] == slicer)
+        .unwrap()["notes"]
+        .clone();
+    // Eight grid slices over two seconds at 120 BPM: 48 ticks apart.
+    for (index, note) in notes.as_array().unwrap().iter().enumerate() {
+        assert_eq!(note["start"], index as u64 * 48, "{note}");
+        assert_eq!(note["key"], 60 + index as u64);
+    }
+
+    let pads = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.pads"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let pad = client.call(
+        "load_drum_pad",
+        json!({"channel": pads, "pad": 1, "sample": snare}),
+    );
+    assert_eq!(pad["state"]["id"], pads, "readback: {pad}");
+    client.call(
+        "load_drum_pad",
+        json!({"channel": pads, "pad": 1, "sample": snare, "layer": 1}),
+    );
+    let refused = client.try_call(
+        "load_drum_pad",
+        json!({"channel": pads, "pad": 1, "sample": snare, "layer": 3}),
+    );
+    assert!(refused.unwrap_err().contains("layer 3"));
+    let outside = client.try_call(
+        "load_drum_pad",
+        json!({"channel": pads, "pad": 0, "sample": outside}),
+    );
+    assert!(outside.unwrap_err().contains("outside the library"));
+    let wrong = client.try_call("dump_slices", json!({"pattern": pattern, "channel": pads}));
+    assert!(
+        wrong
+            .unwrap_err()
+            .contains("not played by the openstudio.slicer instrument")
+    );
+}

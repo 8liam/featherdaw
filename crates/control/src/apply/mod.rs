@@ -5,6 +5,7 @@ mod apply;
 mod automation;
 mod channels;
 mod config;
+mod kits;
 mod mixer;
 mod notes;
 mod patterns;
@@ -17,8 +18,8 @@ mod validate;
 
 pub use apply::{apply, apply_batch, apply_batch_probed, apply_probed, apply_recorded, plan};
 pub(crate) use mixer::impulse_config;
-pub(crate) use samples::check_sample_path;
 pub use samples::probe_audio_clips;
+pub(crate) use samples::{check_patch_path, check_sample_path};
 pub use types::{Applied, AudioProbes, Planned, UndoStep};
 
 #[cfg(test)]

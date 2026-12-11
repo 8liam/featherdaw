@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use super::config::HIDDEN_PREFIX;
 use super::types::Library;
-use crate::apply::check_sample_path;
+use crate::apply::{check_patch_path, check_sample_path};
 use crate::error::ControlError;
 use crate::view::{EntryKindView, EntryView, Response};
 
@@ -16,7 +16,7 @@ fn canonical(path: &Path) -> Result<PathBuf, ControlError> {
     })
 }
 
-/// Lists subfolders and audio files of `path`, which must be inside one of
+/// Lists subfolders, audio files and Atlas patches (.sfz, .sf2) of `path`, which must be inside one of
 /// the library folders. Folders come first, each group sorted by name.
 pub(super) fn browse(library: &Library, path: &Path) -> Result<Response, ControlError> {
     let folder = canonical(path)?;
@@ -55,6 +55,8 @@ fn entry_of(path: &Path) -> Option<EntryView> {
         EntryKindView::Folder
     } else if check_sample_path(path).is_ok() {
         EntryKindView::Audio
+    } else if check_patch_path(path).is_ok() {
+        EntryKindView::Patch
     } else {
         return None;
     };

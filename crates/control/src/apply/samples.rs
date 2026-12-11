@@ -5,6 +5,7 @@ use std::path::Path;
 use studio_core::time::frames_per_tick;
 use studio_core::{Edit, Project, SampleId, SampleRef, Tick};
 use studio_library::config::AUDIO_EXTENSIONS;
+use studio_plugin::builtin::ATLAS_PATCH_EXTENSIONS;
 
 use super::config::{LAST_FRAME_OFFSET, MIN_CLIP_TICKS};
 use super::types::AudioProbes;
@@ -25,6 +26,23 @@ pub(crate) fn check_sample_path(path: &Path) -> Result<(), Invalid> {
         Ok(())
     } else {
         Err(Invalid::SamplePath(path.to_path_buf()))
+    }
+}
+
+/// Checks that `path` is an absolute path to an existing `.sfz` or `.sf2` file.
+pub(crate) fn check_patch_path(path: &Path) -> Result<(), Invalid> {
+    let patch = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ATLAS_PATCH_EXTENSIONS
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(ext))
+        });
+    if path.is_absolute() && patch && path.is_file() {
+        Ok(())
+    } else {
+        Err(Invalid::PatchPath(path.to_path_buf()))
     }
 }
 

@@ -26,7 +26,7 @@ use crate::automation_menu::{CREATE_AUTOMATION, CREATE_PITCH_AUTOMATION, automat
 #[path = "sample_drop.rs"]
 mod sample_drop;
 pub(crate) use sample_drop::assign_sample;
-use sample_drop::load_into_sampler;
+use sample_drop::{load_into_kit, load_into_sampler};
 
 pub(super) struct RowViews {
     led: Entity<ActivityLed>,
@@ -259,7 +259,9 @@ impl ChannelRack {
             .on_drop(
                 cx.listener(move |this, sample: &DraggedSample, window, cx| {
                     window.focus(&this.focus_handle, cx);
-                    if !load_into_sampler(id, &sample.path, cx) {
+                    if !load_into_sampler(id, &sample.path, cx)
+                        && !load_into_kit(id, &sample.path, cx)
+                    {
                         assign_sample(Some(id), sample.path.clone(), sample.name.clone(), cx);
                     }
                     cx.stop_propagation();

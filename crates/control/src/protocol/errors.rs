@@ -17,7 +17,9 @@ impl ControlError {
             | Self::OutsideLibrary(_)
             | Self::WrongProcessorKind { .. } => ErrorCode::InvalidArgument,
             Self::Project(error) => project_code(error),
-            Self::Library(_) | Self::Media(_) | Self::Io { .. } => ErrorCode::Io,
+            Self::Library(_) | Self::Media(_) | Self::Analysis(_) | Self::Io { .. } => {
+                ErrorCode::Io
+            }
             Self::Engine(_) => ErrorCode::Internal,
             Self::Paths(_) | Self::SocketPathTooLong(_) | Self::Unsaved => ErrorCode::Unavailable,
             Self::Json(_) | Self::ProtocolVersion { .. } | Self::LineTooLong(_) => {
