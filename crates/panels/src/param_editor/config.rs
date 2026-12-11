@@ -29,6 +29,7 @@ pub(super) const TOGGLE_ID: &str = "param-toggle";
 pub(super) const ENABLE_ID: &str = "param-enable";
 pub(super) const CHOICE_ID: &str = "param-choice";
 pub(super) const LCD_ID: &str = "param-lcd";
+pub(super) const AUTOMATE_ID: &str = "param-automate";
 /// Characters an LCD reserves.
 pub(super) const LCD_CHARS: usize = 6;
 /// Steps across the range when an LCD shows a continuous parameter.

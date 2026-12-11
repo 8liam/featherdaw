@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use gpui::component::Sizable as _;
 use gpui::component::button::Button;
-use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
 use gpui::component::tab::{Tab as TabItem, TabBar};
 use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -14,7 +14,7 @@ use gpui::{
 use studio_core::{AutomationTarget, Edit, ProcessorKey};
 use studio_plugin::layout::{Control, Display, Item, Section, Tab, Widget, envelope_curve};
 use studio_plugin::{ParamDescriptor, ParamId, ParamKind, ProcessorConfig};
-use studio_state::AppState;
+use studio_state::{AppState, create_automation_clip};
 use studio_ui::{ContextAction, CurveView, Fader, Knob, KnobSize, Lcd, LcdSize, ThemeColors};
 
 use super::config::*;
@@ -212,31 +212,57 @@ fn control_element(control: &Control, values: &Values<'_>) -> AnyElement {
             CELL_WIDTH,
             colors,
         ),
-        Widget::Lcd => labeled(
-            lcd(key, param, text),
-            label,
-            String::new(),
-            CELL_WIDTH,
-            colors,
+        Widget::Lcd => automatable(
+            key,
+            param.id,
+            labeled(
+                lcd(key, param, text),
+                label,
+                String::new(),
+                CELL_WIDTH,
+                colors,
+            ),
         ),
-        Widget::Choice => labeled(
-            choice(key, param, value, text),
-            label,
-            String::new(),
-            CHOICE_WIDTH,
-            colors,
+        Widget::Choice => automatable(
+            key,
+            param.id,
+            labeled(
+                choice(key, param, value, text),
+                label,
+                String::new(),
+                CHOICE_WIDTH,
+                colors,
+            ),
         ),
         Widget::Toggle => {
             let id = param.id;
-            div()
+            let toggle = div()
                 .flex()
                 .items_center()
                 .gap(px(CONTROL_GAP))
                 .child(led((TOGGLE_ID, id.0 as usize), key, id, value, colors))
                 .child(div().text_xs().child(label))
-                .into_any_element()
+                .into_any_element();
+            automatable(key, id, toggle)
         }
     }
+}
+
+/// `element` with the "Create automation clip" right-click menu that knobs
+/// and faders carry themselves.
+fn automatable(key: ProcessorKey, param: ParamId, element: AnyElement) -> AnyElement {
+    let target = AutomationTarget::Processor { owner: key, param };
+    div()
+        .id((AUTOMATE_ID, param.0 as usize))
+        .child(element)
+        .context_menu(move |menu, _, _| {
+            menu.item(
+                PopupMenuItem::new(CREATE_AUTOMATION).on_click(move |_, _, cx| {
+                    create_automation_clip(target, cx);
+                }),
+            )
+        })
+        .into_any_element()
 }
 
 /// A control with its name under it and, for knobs and faders, its value.
