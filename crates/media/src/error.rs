@@ -23,6 +23,24 @@ pub enum MediaError {
     /// Peaks could not be serialized.
     #[error("could not encode the peak file: {0}")]
     Encode(#[from] postcard::Error),
+    /// An encoder rejected the audio.
+    #[error("could not encode {format}: {reason}")]
+    Encoder {
+        /// File format.
+        format: &'static str,
+        /// What went wrong.
+        reason: String,
+    },
+    /// The format cannot store audio at this sample rate.
+    #[error("{format} cannot store {rate} Hz audio; supported rates: {supported}")]
+    UnsupportedRate {
+        /// File format.
+        format: &'static str,
+        /// Requested rate.
+        rate: u32,
+        /// Rates the format takes.
+        supported: String,
+    },
     /// The cache directory is unavailable.
     #[error(transparent)]
     Paths(#[from] PathsError),
