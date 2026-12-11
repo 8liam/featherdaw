@@ -56,7 +56,11 @@ fn project_code(error: &ProjectError) -> ErrorCode {
             ErrorCode::Io
         }
         ProjectError::Paths(_) => ErrorCode::Unavailable,
-        ProjectError::Midi { .. } => ErrorCode::InvalidArgument,
+        ProjectError::Midi { .. }
+        | ProjectError::Package { .. }
+        | ProjectError::TemplateName(_) => ErrorCode::InvalidArgument,
+        ProjectError::Zip { .. } => ErrorCode::Io,
+        ProjectError::TemplateNotFound(_) => ErrorCode::NotFound,
         _ => ErrorCode::InvalidProject,
     }
 }
