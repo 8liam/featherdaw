@@ -91,7 +91,7 @@ These are repeated in the tool descriptions and in the `Command` schema docs.
 - A step is a note one step long at the channel's root key, as in FL Studio. `set_steps` and `write_notes` edit the same notes.
 - Notes carry FL's Note Properties fields. `write_notes` takes optional `release`, `mod_x` and `mod_y` (0 to 1, default 0.5), `glide` (`off`, `slide` or `portamento`, default `off`) and `color` (group 0 to 15, default 0). `get_pattern` returns every field. The engine sends `release` as the note-off velocity. Slide, portamento and Mod X/Y are stored and shown in the piano roll but not yet played: a glide over any interval needs a per-note pitch bend range the plugin API does not have.
 - Swing is global and saved with the project. It delays notes that start on an odd step of the step grid by up to half a step at 1, and never past the pattern's end. Notes keep their written start; only playback and renders move. FL's exact swing curve was not checked against a source.
-- The channel rack graph editor edits step velocity and pan. Clients write the same values with `write_notes` (`velocity`, `pan`) in `replace_lane` mode, so it has no tool of its own.
+- The channel rack graph editor edits step velocity, pan, release, Mod X and Mod Y. Clients write the same values with `write_notes` (`velocity`, `pan`, `release`, `mod_x`, `mod_y`) in `replace_lane` mode, so it has no tool of its own.
 - Colors are `#rrggbb` strings.
 - Every response returns the ids a command created. Clients chain calls with them.
 - Every editing tool's result also carries `state`: the resulting state of what it changed, so the client needs no follow-up query. See "Readback" in section 10.

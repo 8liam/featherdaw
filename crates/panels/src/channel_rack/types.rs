@@ -11,7 +11,7 @@ use studio_core::{ChannelId, ChannelKind, Edit, EditLabel, Note, PatternId};
 use studio_state::{AppState, ChannelSelection, ProjectStore, StateError};
 
 use super::channel_row::RowViews;
-use super::config::{GRAPH_PAN, GRAPH_VELOCITY, MIDI_MAX};
+use super::config::{GRAPH_MOD_X, GRAPH_MOD_Y, GRAPH_PAN, GRAPH_RELEASE, GRAPH_VELOCITY, MIDI_MAX};
 use super::graph::GraphLane;
 
 pub(super) type WorkspaceSelection = (PatternId, ChannelSelection);
@@ -43,18 +43,38 @@ pub enum GraphTarget {
     Velocity,
     /// Note pan, -1 to 1.
     Pan,
+    /// Note-off velocity, 0 to 1.
+    Release,
+    /// Modulation X (FL: filter cutoff), 0 to 1.
+    ModX,
+    /// Modulation Y (FL: filter resonance), 0 to 1.
+    ModY,
 }
 
 impl GraphTarget {
     /// Every target, in menu order.
-    pub const ALL: [Self; 2] = [Self::Velocity, Self::Pan];
+    pub const ALL: [Self; 5] = [
+        Self::Velocity,
+        Self::Pan,
+        Self::Release,
+        Self::ModX,
+        Self::ModY,
+    ];
 
     /// Menu label.
     pub fn label(self) -> &'static str {
         match self {
             Self::Velocity => GRAPH_VELOCITY,
             Self::Pan => GRAPH_PAN,
+            Self::Release => GRAPH_RELEASE,
+            Self::ModX => GRAPH_MOD_X,
+            Self::ModY => GRAPH_MOD_Y,
         }
+    }
+
+    /// Whether values run from -1 to 1 around a center line.
+    pub fn bipolar(self) -> bool {
+        self == Self::Pan
     }
 }
 

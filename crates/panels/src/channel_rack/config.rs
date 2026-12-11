@@ -64,6 +64,9 @@ pub(super) const GRAPH_TOGGLE: &str = "Graph editor (Ctrl+K)";
 pub(super) const GRAPH_TARGET: &str = "Graph editor target";
 pub(super) const GRAPH_VELOCITY: &str = "Velocity";
 pub(super) const GRAPH_PAN: &str = "Pan";
+pub(super) const GRAPH_RELEASE: &str = "Release";
+pub(super) const GRAPH_MOD_X: &str = "Mod X";
+pub(super) const GRAPH_MOD_Y: &str = "Mod Y";
 pub(super) const GRAPH_HINT: &str =
     "Drag to set step values, Alt+click to reset. Only plain steps have values here.";
 pub(super) const SETTINGS_SAMPLE: &str = "Sample";

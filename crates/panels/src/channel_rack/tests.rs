@@ -398,6 +398,14 @@ fn fill_and_graph_editor_set_step_velocities(cx: &mut TestAppContext) {
     cx.simulate_mouse_up(low, MouseButton::Left, modifiers);
     assert!(first_lane(cx)[0].pan < -0.5);
 
+    rack.update(cx, |rack, cx| {
+        rack.set_graph_target(super::super::types::GraphTarget::Release, cx)
+    });
+    cx.run_until_parked();
+    cx.simulate_mouse_down(low, MouseButton::Left, modifiers);
+    cx.simulate_mouse_up(low, MouseButton::Left, modifiers);
+    assert!(first_lane(cx)[0].expr.release < 0.2);
+
     cx.simulate_keystrokes("secondary-k");
     assert!(!rack.read_with(cx, |rack, _| rack.graph.visible));
 }

@@ -10,6 +10,7 @@ use gpui::{
     MouseUpEvent, ParentElement as _, Pixels, Point, Render, StatefulInteractiveElement as _,
     Styled as _, Window, canvas, div, fill, point, px, size,
 };
+use studio_core::config::{DEFAULT_NOTE_MOD, DEFAULT_NOTE_RELEASE};
 use studio_core::{ChannelId, Edit, Note, PatternId};
 use studio_state::AppState;
 use studio_state::steps::{lane_key, plain_lane, step_index};
@@ -97,6 +98,9 @@ impl GraphLane {
         match target {
             GraphTarget::Velocity => note.velocity,
             GraphTarget::Pan => note.pan,
+            GraphTarget::Release => note.expr.release,
+            GraphTarget::ModX => note.expr.mod_x,
+            GraphTarget::ModY => note.expr.mod_y,
         }
     }
 
@@ -104,6 +108,20 @@ impl GraphLane {
         match target {
             GraphTarget::Velocity => STEP_VELOCITY,
             GraphTarget::Pan => GRAPH_DEFAULT_PAN,
+            GraphTarget::Release => DEFAULT_NOTE_RELEASE,
+            GraphTarget::ModX | GraphTarget::ModY => DEFAULT_NOTE_MOD,
+        }
+    }
+
+    /// Writes `value`, clamped to the target's range, into `note`.
+    fn write(target: GraphTarget, note: &mut Note, value: f32) {
+        let unit = value.clamp(0.0, 1.0);
+        match target {
+            GraphTarget::Velocity => note.velocity = unit,
+            GraphTarget::Pan => note.pan = value.clamp(-1.0, 1.0),
+            GraphTarget::Release => note.expr.release = unit,
+            GraphTarget::ModX => note.expr.mod_x = unit,
+            GraphTarget::ModY => note.expr.mod_y = unit,
         }
     }
 
@@ -112,9 +130,10 @@ impl GraphLane {
     fn value_at(target: GraphTarget, y: Pixels, bounds: Bounds<Pixels>) -> f32 {
         let height = f32::from(bounds.size.height).max(1.0);
         let from_top = (f32::from(y - bounds.origin.y) / height).clamp(0.0, 1.0);
-        match target {
-            GraphTarget::Velocity => 1.0 - from_top,
-            GraphTarget::Pan => 1.0 - from_top * 2.0,
+        if target.bipolar() {
+            1.0 - from_top * 2.0
+        } else {
+            1.0 - from_top
         }
     }
 
@@ -138,10 +157,7 @@ impl GraphLane {
             .filter_map(|graph| {
                 let value = *pending.get(&graph.step)?;
                 let mut note = graph.note;
-                match self.target {
-                    GraphTarget::Velocity => note.velocity = value.clamp(0.0, 1.0),
-                    GraphTarget::Pan => note.pan = value.clamp(-1.0, 1.0),
-                }
+                Self::write(self.target, &mut note, value);
                 (note != graph.note).then_some(note)
             })
             .collect::<Vec<_>>();
@@ -313,7 +329,7 @@ fn paint_bars(
     let height = bounds.size.height;
     let inset = px(GRAPH_BAR_INSET);
     let middle = bounds.origin.y + height / 2.0;
-    if target == GraphTarget::Pan {
+    if target.bipolar() {
         window.paint_quad(fill(
             Bounds::new(
                 point(bounds.origin.x, middle),
@@ -325,16 +341,13 @@ fn paint_bars(
     for &(step, value) in bars.iter().filter(|(step, _)| *step < count) {
         let x = bounds.origin.x + width * step as f32 + inset;
         let bar_width = width - px(STEP_GAP) - inset * 2.0;
-        let (top, bar_height) = match target {
-            GraphTarget::Velocity => {
-                let bar = height * value.clamp(0.0, 1.0);
-                (bounds.origin.y + height - bar, bar)
-            }
-            GraphTarget::Pan => {
-                let bar = height / 2.0 * value.clamp(-1.0, 1.0).abs();
-                let top = if value >= 0.0 { middle - bar } else { middle };
-                (top, bar)
-            }
+        let (top, bar_height) = if target.bipolar() {
+            let bar = height / 2.0 * value.clamp(-1.0, 1.0).abs();
+            let top = if value >= 0.0 { middle - bar } else { middle };
+            (top, bar)
+        } else {
+            let bar = height * value.clamp(0.0, 1.0);
+            (bounds.origin.y + height - bar, bar)
         };
         window.paint_quad(fill(
             Bounds::new(
