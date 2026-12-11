@@ -220,6 +220,10 @@ pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
             id: f.effects[1],
             field: EffectField::Mix(0.5),
         },
+        Edit::SetEffect {
+            id: f.effects[1],
+            field: EffectField::Name(Some("Renamed".to_owned())),
+        },
         Edit::SetProcessorParam {
             target: ProcessorKey::Channel(f.instrument),
             param: ParamId(1),
@@ -286,6 +290,10 @@ fn field_edits(f: &Fixture) -> Vec<Edit> {
         MixerTrackField::Muted(true),
         MixerTrackField::Solo(true),
         MixerTrackField::RouteTo(MixerTrackIndex(2)),
+        MixerTrackField::PhaseInverted(true),
+        MixerTrackField::SwapStereo(true),
+        MixerTrackField::StereoSeparation(-0.5),
+        MixerTrackField::EffectsBypassed(true),
     ];
     let channels = channel_fields.map(|field| Edit::SetChannel {
         id: f.channel,

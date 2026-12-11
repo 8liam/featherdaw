@@ -106,6 +106,10 @@ pub(in crate::mixer) fn apply_field(index: MixerTrackIndex, field: Field, cx: &m
         Field::Muted(value) => *value != track.muted,
         Field::Solo(value) => *value != track.solo,
         Field::RouteTo(value) => *value != track.route_to,
+        Field::PhaseInverted(value) => *value != track.phase_inverted,
+        Field::SwapStereo(value) => *value != track.swap_stereo,
+        Field::StereoSeparation(value) => *value != track.stereo_separation,
+        Field::EffectsBypassed(value) => *value != track.effects_bypassed,
     };
     !changed || apply_edit(Edit::SetMixerTrack { index, field }, cx)
 }
@@ -145,6 +149,10 @@ fn reorder(project: &Project, from: MixerTrackIndex, to: MixerTrackIndex) -> Opt
             Field::Pan(track.pan),
             Field::Muted(track.muted),
             Field::Solo(track.solo),
+            Field::PhaseInverted(track.phase_inverted),
+            Field::SwapStereo(track.swap_stereo),
+            Field::StereoSeparation(track.stereo_separation),
+            // The effect chain stays at its index, so its FX master switch does too.
         ];
         edits.extend(
             fields
@@ -213,6 +221,9 @@ mod tests {
         project.mixer.tracks[2].route_to = third;
         project.mixer.tracks[4].route_to = second;
         project.mixer.tracks[1].volume = 0.2;
+        project.mixer.tracks[1].phase_inverted = true;
+        project.mixer.tracks[1].swap_stereo = true;
+        project.mixer.tracks[1].stereo_separation = -0.4;
         project.mixer.tracks[1].sends.push(MixerSend {
             to: MixerTrackIndex(5),
             level: 0.5,
@@ -230,6 +241,10 @@ mod tests {
         assert_eq!(project.mixer.tracks[2].route_to, first);
         assert_eq!(project.mixer.tracks[4].route_to, first);
         assert_eq!(project.mixer.tracks[2].volume, 0.2);
+        let moved = &project.mixer.tracks[2];
+        assert!(moved.phase_inverted && moved.swap_stereo);
+        assert_eq!(moved.stereo_separation, -0.4);
+        assert!(!project.mixer.tracks[1].phase_inverted);
         let send = |to, level| vec![MixerSend { to, level }];
         assert_eq!(project.mixer.tracks[2].sends, send(MixerTrackIndex(5), 0.5));
         assert!(project.mixer.tracks[1].sends.is_empty());

@@ -310,6 +310,14 @@ pub enum MixerTrackField {
     Solo(bool),
     /// Output routing.
     RouteTo(MixerTrackIndex),
+    /// Polarity flip.
+    PhaseInverted(bool),
+    /// Left and right swapped.
+    SwapStereo(bool),
+    /// Stereo image width.
+    StereoSeparation(f32),
+    /// FX master switch: skip the whole chain.
+    EffectsBypassed(bool),
 }
 
 /// A single automation setting and its value.
@@ -332,6 +340,8 @@ pub enum EffectField {
     Enabled(bool),
     /// Wet share, 0.0 to 1.0.
     Mix(f32),
+    /// Display name; `None` shows the processor's name.
+    Name(Option<String>),
 }
 
 impl Edit {

@@ -9,6 +9,7 @@ use studio_utils::gain::pan_law;
 use super::delay::{DelayFeeder, DelayLines, Tap, crossfade_frames};
 use super::meter::{decay_over, fall_stereo};
 use super::smoothing::{Smoothed, ramp_frames};
+use super::stereo;
 use crate::config::{MASTER_TRACK, MAX_DELAY_COMPENSATION_FRAMES, OUTPUT_CHANNELS};
 use crate::processors::rack::ProcessorRack;
 
@@ -40,6 +41,7 @@ const UNITY: RenderMixerTrack = RenderMixerTrack {
     route_to: 0,
     effects: [None; MAX_EFFECT_SLOTS],
     sends: [None; MAX_MIXER_SENDS],
+    stereo: studio_core::RenderStereo::NEUTRAL,
 };
 
 /// Tracks as bits of a mask, so reachability needs no allocation.
@@ -342,7 +344,12 @@ impl Mixer {
                 }
                 processors.run_effect(effect.slot, effect.mix, bus, Some(dry));
             }
+            let tools = strip.settings.stereo;
+            let neutral = stereo::is_neutral(tools);
             for frame in bus.as_chunks_mut::<OUTPUT_CHANNELS>().0 {
+                if !neutral {
+                    stereo::apply(frame, tools);
+                }
                 frame[0] *= strip.left.tick();
                 frame[1] *= strip.right.tick();
                 peak.left = peak.left.max(frame[0].abs());
@@ -751,6 +758,7 @@ mod tests {
             route_to,
             effects: Default::default(),
             sends: [None; studio_core::MAX_MIXER_SENDS],
+            stereo: studio_core::RenderStereo::NEUTRAL,
             solo,
             ..UNITY
         }

@@ -284,6 +284,25 @@ pub struct MixerTrack {
     /// Extra post-fader outputs, sorted by destination, one per destination.
     #[serde(default)]
     pub sends: Vec<MixerSend>,
+    /// Whether the polarity of both sides is flipped, before the fader.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub phase_inverted: bool,
+    /// Whether the left and right sides trade places, before the fader.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub swap_stereo: bool,
+    /// Width of the stereo image, `STEREO_SEPARATION_MIN` (mono) to
+    /// `STEREO_SEPARATION_MAX` (side doubled); 0.0 leaves it unchanged.
+    #[serde(default, skip_serializing_if = "is_neutral_separation")]
+    pub stereo_separation: f32,
+    /// FX master switch: when set, the whole effect chain is skipped while
+    /// each slot keeps its own enabled state.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub effects_bypassed: bool,
+}
+
+/// Whether `separation` leaves the image unchanged, so saving can omit it.
+fn is_neutral_separation(separation: &f32) -> bool {
+    *separation == crate::config::DEFAULT_STEREO_SEPARATION
 }
 
 /// A post-fader copy of a mixer track's output into another track.
@@ -306,6 +325,9 @@ pub struct EffectSlot {
     pub enabled: bool,
     /// Wet share, 0.0 (dry) to 1.0 (wet).
     pub mix: f32,
+    /// Name shown in the slot instead of the processor's, if set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// The project item that owns a processor instance.

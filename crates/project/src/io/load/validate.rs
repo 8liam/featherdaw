@@ -5,8 +5,8 @@ use std::hash::Hash;
 
 use studio_core::{
     CHANNEL_VOLUME_MAX, ChannelKind, ClipSource, MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS,
-    MAX_MIXER_TRACKS, MIXER_SEND_LEVEL_MAX, Mixer, MixerTrack, MixerTrackIndex, Project, TEMPO_MAX,
-    TEMPO_MIN,
+    MAX_MIXER_TRACKS, MIXER_SEND_LEVEL_MAX, Mixer, MixerTrack, MixerTrackIndex, Project,
+    STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, TEMPO_MAX, TEMPO_MIN,
 };
 
 use crate::config::{MIDI_KEY_MAX, MIXER_VOLUME_MAX};
@@ -97,10 +97,11 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         }
         if !(0.0..=MIXER_VOLUME_MAX).contains(&track.volume)
             || !(-1.0..=1.0).contains(&track.pan)
+            || !(STEREO_SEPARATION_MIN..=STEREO_SEPARATION_MAX).contains(&track.stereo_separation)
             || usize::from(track.route_to.0) >= track_count
         {
             return Err(InvalidProject(
-                "mixer gain, pan, or routing is out of range",
+                "mixer gain, pan, separation, or routing is out of range",
             ));
         }
     }
