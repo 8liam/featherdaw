@@ -19,8 +19,8 @@ use common::{Client, Sandbox};
 use serde_json::json;
 use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_FILE_NAME};
 use studio_control::{
-    Library, LiveCommand, PanelSpec, PlayModeSpec, RequestPayload, Response, ResponseEnvelope,
-    Session, UiView, decode_request, encode_line,
+    Library, LiveCommand, PanelSpec, PlayModeSpec, RecordFilterView, RequestPayload, Response,
+    ResponseEnvelope, Session, UiView, decode_request, encode_line,
 };
 use studio_core::{ChannelId, PatternId, Tick};
 use studio_plugin::Registry;
@@ -55,6 +55,7 @@ struct FakeUi {
     pattern: u32,
     channels: Vec<u32>,
     panels: Vec<PanelSpec>,
+    record_filter: RecordFilterView,
 }
 
 impl FakeUi {
@@ -70,6 +71,20 @@ impl FakeUi {
                 self.show(PanelSpec::PianoRoll);
             }
             LiveCommand::ShowPanel { panel } => self.show(panel),
+            LiveCommand::SetRecordFilter {
+                notes,
+                audio,
+                automation,
+                quantize,
+                loop_takes,
+            } => {
+                let filter = &mut self.record_filter;
+                filter.notes = notes.unwrap_or(filter.notes);
+                filter.audio = audio.unwrap_or(filter.audio);
+                filter.automation = automation.unwrap_or(filter.automation);
+                filter.quantize = quantize.unwrap_or(filter.quantize);
+                filter.loop_takes = loop_takes.unwrap_or(filter.loop_takes);
+            }
             LiveCommand::DumpScoreLog { .. } => {
                 return Response::ScoreLogDumped {
                     pattern: PatternId(self.pattern),
@@ -87,6 +102,8 @@ impl FakeUi {
                     playing: false,
                     playhead: Tick(0),
                     tempo_bpm: 140.0,
+                    record_armed: false,
+                    record_filter: self.record_filter,
                 });
             }
             _ => {}
@@ -735,4 +752,60 @@ fn package_and_template_tools_reach_the_app_as_session_requests() {
     let sessions = log.iter().filter(|seen| *seen == "session").count();
     // list, new, export, save template, save, open, list.
     assert!(sessions >= 7, "{log:?}");
+}
+
+#[test]
+fn recording_tools_reach_the_app() {
+    let sandbox = Sandbox::new();
+    let path = common::project_with_note_takes(&sandbox);
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    client.call(
+        "set_record_filter",
+        json!({"automation": true, "loop_takes": true}),
+    );
+    let ui = client.call("describe_ui", json!({}));
+    assert_eq!(ui["record_filter"]["automation"], true, "{ui}");
+    assert_eq!(ui["record_filter"]["loop_takes"], true, "{ui}");
+    assert_eq!(ui["record_filter"]["notes"], true, "{ui}");
+    assert_eq!(ui["record_armed"], false, "{ui}");
+
+    client.call("open_project", json!({"path": path}));
+    client.call(
+        "set_mixer_track",
+        json!({"track": 1, "setting": {"setting": "monitor", "value": "on"}}),
+    );
+    client.call(
+        "set_mixer_track",
+        json!({"track": 1, "setting": {"setting": "input", "value": 0}}),
+    );
+    let track = client.call("get_mixer_track", json!({"track": 1}));
+    assert_eq!(track["monitor"], "on", "{track}");
+    assert_eq!(track["input"], 0, "{track}");
+    let group = client.call("project_snapshot", json!({}))["takes"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call("select_take", json!({"group": group, "take": 0}));
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["takes"][0]["active"], 0, "{snapshot}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for expected in [
+        "live:set_record_filter",
+        "live:describe_ui",
+        "command:set_mixer_track",
+        "command:select_take",
+    ] {
+        assert!(
+            log.iter().any(|seen| seen == expected),
+            "{expected} not in {log:?}"
+        );
+    }
 }

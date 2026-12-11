@@ -63,7 +63,7 @@ const LIVE: &[VariantSpec] = &[
         "describe_ui",
         "What the user sees in the app now: current pattern (id and name), selected channel ids \
          (the piano roll edits the first), open panels, play mode, whether it is playing, the \
-         playhead in ticks and the tempo playing now. Read this before acting on \"this pattern\" \
+         playhead in ticks, the tempo playing now, the record arm and the record filter. Read this before acting on \"this pattern\" \
          or \"the selected channel\". Keyboard focus is not reported.",
         Effect::Read,
     ),
@@ -77,6 +77,16 @@ const LIVE: &[VariantSpec] = &[
         "set_edit_patterns_in",
         "set_edit_patterns_in",
         "Choose where double-clicked pattern clips and edit_pattern open, like the playlist's Edit patterns in menu: automatic, channel_rack or piano_roll. Lasts until the app quits.",
+        Effect::Edit,
+    ),
+    (
+        "set_record_filter",
+        "set_record_filter",
+        "Choose what the next recording captures, like FL's record filter: notes, audio, automation \
+         (control moves during song playback write automation clips, replacing the recorded range) \
+         and quantize; loop_takes keeps each pattern loop pass as a take (see select_take). Omitted \
+         fields keep their value; at least one of notes, audio or automation stays on. describe_ui \
+         reports the filter and the record arm. Lasts until the app quits.",
         Effect::Edit,
     ),
 ];
