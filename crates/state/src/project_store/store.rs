@@ -273,7 +273,9 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
         Edit::AddChannel { .. } | Edit::MoveChannel { .. } | Edit::SetChannel { .. } => {
             ChangeScope::Channels
         }
-        Edit::AddPattern { .. } | Edit::SetPattern { .. } => ChangeScope::Patterns,
+        Edit::AddPattern { .. } | Edit::MovePattern { .. } | Edit::SetPattern { .. } => {
+            ChangeScope::Patterns
+        }
         Edit::AddNotes { pattern, .. }
         | Edit::RemoveNotes { pattern, .. }
         | Edit::ReplaceNotes { pattern, .. } => ChangeScope::Pattern(*pattern),

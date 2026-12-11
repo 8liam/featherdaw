@@ -48,6 +48,16 @@ pub(super) fn remove(project: &mut Project, id: PatternId) -> Result<Edit, EditE
     Ok(compound(labels::REMOVE_PATTERN, restore))
 }
 
+pub(super) fn reorder(project: &mut Project, id: PatternId, to: usize) -> Result<Edit, EditError> {
+    let from = position(project, id)?;
+    if to >= project.patterns.len() {
+        return Err(EditError::IndexOutOfRange(to));
+    }
+    let pattern = project.patterns.remove(from);
+    project.patterns.insert(to, pattern);
+    Ok(Edit::MovePattern { id, to: from })
+}
+
 pub(super) fn set(
     project: &mut Project,
     id: PatternId,

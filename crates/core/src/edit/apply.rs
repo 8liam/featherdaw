@@ -50,6 +50,7 @@ fn apply_one(project: &mut Project, edit: Edit) -> Result<Edit, EditError> {
         Edit::SetChannel { id, field } => channels::set(project, id, field),
         Edit::AddPattern { pattern, index } => patterns::add(project, pattern, index),
         Edit::RemovePattern { id } => patterns::remove(project, id),
+        Edit::MovePattern { id, to } => patterns::reorder(project, id, to),
         Edit::SetPattern { id, field } => patterns::set(project, id, field),
         Edit::AddNotes {
             pattern,
