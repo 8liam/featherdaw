@@ -3938,6 +3938,14 @@
         "width": 260.0,
         "height": 820.0,
         "visible": true
+      },
+      {
+        "kind": "AudioEditor",
+        "x": 240.0,
+        "y": 140.0,
+        "width": 900.0,
+        "height": 420.0,
+        "visible": false
       }
     ]
   },

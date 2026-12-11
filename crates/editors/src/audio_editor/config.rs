@@ -88,11 +88,11 @@ pub(super) const GAP: f32 = 4.0;
 pub(super) const PADDING: f32 = 6.0;
 
 /// Key bindings.
-pub(super) const UNDO_KEY: &str = "secondary-z";
-pub(super) const REDO_KEY: &str = "secondary-shift-z";
-pub(super) const CUT_KEY: &str = "secondary-x";
-pub(super) const COPY_KEY: &str = "secondary-c";
-pub(super) const PASTE_KEY: &str = "secondary-v";
+pub(super) const UNDO_KEY: &str = studio_ui::primary_shortcut!("z");
+pub(super) const REDO_KEY: &str = studio_ui::primary_shortcut!("shift-z");
+pub(super) const CUT_KEY: &str = studio_ui::primary_shortcut!("x");
+pub(super) const COPY_KEY: &str = studio_ui::primary_shortcut!("c");
+pub(super) const PASTE_KEY: &str = studio_ui::primary_shortcut!("v");
 pub(super) const DELETE_KEY: &str = "delete";
 pub(super) const BACKSPACE_KEY: &str = "backspace";
-pub(super) const SELECT_ALL_KEY: &str = "secondary-a";
+pub(super) const SELECT_ALL_KEY: &str = studio_ui::primary_shortcut!("a");

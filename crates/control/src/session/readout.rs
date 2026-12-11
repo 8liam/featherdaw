@@ -61,6 +61,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[allow(clippy::panic, reason = "test")]
     fn a_sine_reads_back_in_its_band() {
         let tap = VisualTap::default();
         tap.set_sample_rate(48_000);
