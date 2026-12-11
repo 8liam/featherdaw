@@ -118,6 +118,12 @@ fn crusher_processes_the_render() {
 }
 
 #[test]
+fn vocoder_processes_the_render() {
+    // 24 bands, minor chord carrier.
+    assert_processes("openstudio.vocoder", &[(0, 2.0), (3, 2.0)]);
+}
+
+#[test]
 fn set_effect_impulse_loads_a_library_file_and_checks_its_input() {
     let sandbox = Sandbox::new();
     let impulse = sandbox.write_tone("Space.wav", 900.0, 0.5, 9.0);

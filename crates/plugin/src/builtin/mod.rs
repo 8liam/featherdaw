@@ -34,6 +34,7 @@ mod test_support;
 #[cfg(test)]
 mod tests;
 mod triosc;
+mod vocoder;
 mod waveshaper;
 
 use std::sync::Arc;
@@ -64,6 +65,7 @@ pub use shift::SHIFT_ID;
 pub use stereo::STEREO_ID;
 pub use synth::SYNTH_ID;
 pub use triosc::TRIOSC_ID;
+pub use vocoder::VOCODER_ID;
 pub use waveshaper::WAVESHAPER_ID;
 
 /// One factory per built-in processor, in menu order.
@@ -90,6 +92,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(convolver::factory()),
         Arc::new(waveshaper::factory()),
         Arc::new(crusher::factory()),
+        Arc::new(vocoder::factory()),
         Arc::new(stereo::factory()),
         Arc::new(shift::factory()),
     ]
