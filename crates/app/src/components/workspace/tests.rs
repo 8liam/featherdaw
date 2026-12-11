@@ -304,6 +304,15 @@ fn opening_the_piano_roll_from_state_raises_and_focuses_it(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn f2_in_the_playlist_without_a_selection_still_renames_the_pattern(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    app.keys("f5");
+    assert_eq!(app.focused(), Some(PanelKind::Playlist));
+    app.keys("f2");
+    assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
+}
+
+#[gpui::test]
 fn window_keys_open_focus_cycle_and_close_panels(cx: &mut TestAppContext) {
     let mut app = launch(cx);
     for (key, kind) in [("f7", PanelKind::PianoRoll), ("f9", PanelKind::Mixer)] {

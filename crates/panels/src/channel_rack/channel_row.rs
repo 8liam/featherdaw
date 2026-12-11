@@ -148,6 +148,7 @@ impl ChannelRack {
             name.child(
                 div()
                     .id("name")
+                    .debug_selector(move || format!("rack-name-{index}"))
                     .w_full()
                     .min_w_0()
                     .h(px(NAME_HEIGHT))

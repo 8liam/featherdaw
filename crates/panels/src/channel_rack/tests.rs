@@ -255,3 +255,58 @@ fn mini_piano_roll_clicks_show_hide_and_open_the_piano_roll(cx: &mut TestAppCont
     cx.simulate_mouse_up(preview, MouseButton::Right, modifiers);
     assert_eq!(state(cx), (true, true), "right-click never hides");
 }
+
+#[gpui::test]
+fn channel_menu_renames_and_opens_the_piano_roll(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
+        AppState::init_demo(cx);
+    });
+    let (_, cx) = cx.add_window_view(ChannelRack::new);
+    cx.run_until_parked();
+    let name = cx.debug_bounds("rack-name-1").unwrap().center();
+    let modifiers = Modifiers::default();
+    let channel = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| {
+            let project = AppState::global(cx).project.read(cx).project();
+            (project.channels[1].id, project.channels[1].name.clone())
+        })
+    };
+    let open_menu = |cx: &mut gpui::VisualTestContext| {
+        cx.simulate_mouse_move(name, None, modifiers);
+        cx.simulate_mouse_down(name, MouseButton::Right, modifiers);
+        cx.simulate_mouse_up(name, MouseButton::Right, modifiers);
+        cx.run_until_parked();
+    };
+
+    open_menu(cx);
+    cx.simulate_keystrokes("down down enter");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("secondary-a l e a d enter");
+    cx.run_until_parked();
+    assert_eq!(channel(cx).1, "lead");
+
+    cx.update(|_, cx| {
+        AppState::global(cx)
+            .workspace
+            .clone()
+            .update(cx, |state, cx| {
+                state.set_panel_visible(studio_core::PanelKind::PianoRoll, false, cx)
+            })
+    });
+    open_menu(cx);
+    cx.simulate_keystrokes("down enter");
+    cx.run_until_parked();
+    let id = channel(cx).0;
+    cx.update(|_, cx| {
+        let workspace = AppState::global(cx).workspace.read(cx);
+        assert!(
+            workspace
+                .panels
+                .is_visible(studio_core::PanelKind::PianoRoll)
+        );
+        assert_eq!(workspace.selected_channels.as_slice(), &[id]);
+    });
+}
