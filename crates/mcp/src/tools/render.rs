@@ -63,7 +63,7 @@ pub fn register(registry: &mut ToolRegistry) {
         "render_wav",
         "Render the song (the playlist) to a WAV file and measure it: duration, sample peak, \
          RMS and approximate integrated loudness. Place clips first; an empty playlist renders \
-         silence. Headless renders use built-in processors only.",
+         silence. Headless renders include hosted plugins that list_processors shows.",
         Effect::Edit,
         render,
     );

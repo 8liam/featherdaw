@@ -37,7 +37,7 @@ impl ToolProvider for MixAssistTools {
     }
 
     fn register(&self, registry: &mut ToolRegistry) {
-        // Plans use built-in processors only, as headless sessions do.
+        // Plans use built-in processors only.
         let processors = Arc::new(Registry::with_builtins());
         for spec in tool_specs() {
             let Some((effect, handler)) = handler(spec.name, &processors) else {

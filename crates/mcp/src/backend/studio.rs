@@ -1,7 +1,7 @@
 //! The state every tool runs against: backend, library and analysis cache.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use studio_analysis::AnalysisCache;
 use studio_control::{
@@ -26,8 +26,20 @@ pub struct Studio {
     cache: Option<AnalysisCache>,
 }
 
+/// Built-ins plus hosted plugins: every Audio Unit, and the CLAP and VST3
+/// plugins in the app's scan cache. Nothing is scanned here, so a plugin the
+/// app has not scanned yet is missing. Built once per process.
+fn hosted_registry() -> Arc<Registry> {
+    static REGISTRY: OnceLock<Arc<Registry>> = OnceLock::new();
+    let registry = REGISTRY.get_or_init(|| {
+        let catalog = studio_hosting::scan(&studio_hosting::ScanMode::CacheOnly);
+        Arc::new(studio_hosting::registry_with_plugins(&catalog))
+    });
+    Arc::clone(registry)
+}
+
 fn new_session() -> Box<Session> {
-    Box::new(Session::new(Arc::new(Registry::with_builtins())))
+    Box::new(Session::new(hosted_registry()))
 }
 
 fn socket() -> Option<PathBuf> {

@@ -34,8 +34,8 @@ const BUILD: &[VariantSpec] = &[
     (
         "add_instrument_channel",
         "add_instrument_channel",
-        "Add a channel played by a built-in instrument; processor ids come from list_processors with \
-         kind instrument. Returns the new channel id.",
+        "Add a channel played by an instrument, built-in or hosted plugin; processor ids come from \
+         list_processors with kind instrument. Returns the new channel id.",
         Effect::Edit,
     ),
     (
@@ -345,8 +345,9 @@ pub struct ProcessorParamsArgs {
 fn catalog(registry: &mut ToolRegistry) {
     registry.add::<ListProcessorsArgs, _>(
         "list_processors",
-        "Built-in instruments and effects that can be added, with their ids. Headless renders use \
-         built-ins only; hosted plugins play silent there.",
+        "Instruments and effects that can be added, with their ids: built-ins (openstudio.*) and \
+         hosted plugins (au:, vst3:, clap:). Headless mode lists every Audio Unit plus the VST3 and \
+         CLAP plugins the app found in its last scan.",
         Effect::Read,
         |studio, args| {
             let payload = RequestPayload::Catalog(CatalogQuery::Processors { kind: args.kind });

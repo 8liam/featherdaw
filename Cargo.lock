@@ -7727,6 +7727,7 @@ dependencies = [
  "studio-compose",
  "studio-control",
  "studio-core",
+ "studio-hosting",
  "studio-library",
  "studio-mixassist",
  "studio-plugin",

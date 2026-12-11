@@ -6,7 +6,7 @@ use studio_core::{Project, SamplePool};
 use studio_engine::config::MAX_BLOCK_FRAMES;
 use studio_engine::{ExportOptions, export_wav};
 use studio_plugin::{ProcessSetup, Registry};
-use studio_project::compile_offline;
+use studio_project::compile_offline_hosted;
 
 use super::types::RenderSettings;
 use crate::error::{ControlError, Invalid};
@@ -39,7 +39,9 @@ pub fn render_wav(
         sample_rate: settings.sample_rate,
         max_block_frames: MAX_BLOCK_FRAMES,
     };
-    let (song, processors) = compile_offline(project, &pool, registry, setup);
+    // The host keeps hosted plugins' controllers alive until the render
+    // ends, so they shut down on this thread after their processors.
+    let (song, processors, host) = compile_offline_hosted(project, &pool, registry, setup);
     let options = ExportOptions {
         bit_depth: settings.bit_depth.into(),
     };
@@ -50,6 +52,7 @@ pub fn render_wav(
         &options,
         &settings.path,
     )?;
+    drop(host);
     Ok(RenderReport {
         path: settings.path.clone(),
         sample_rate: settings.sample_rate,
