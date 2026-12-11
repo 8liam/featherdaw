@@ -107,6 +107,18 @@ pub(super) fn set(
     let channel = validate::channel(project, id)?;
     let current = channel.kind.clone();
     let mut voice = channel.voice;
+    let voice_setting = matches!(
+        setting,
+        ChannelSetting::Cut(_)
+            | ChannelSetting::CutBy(_)
+            | ChannelSetting::Mono(_)
+            | ChannelSetting::Porta(_)
+            | ChannelSetting::SlideMs(_)
+            | ChannelSetting::Arp(_)
+    );
+    if voice_setting && matches!(current, ChannelKind::Layer { .. }) {
+        return Err(Invalid::LayerVoice.into());
+    }
     let mut edits = Vec::new();
     let field = match setting {
         ChannelSetting::Name(name) => ChannelField::Name(name),

@@ -6,7 +6,7 @@
 use gpui::component::WindowExt as _;
 use gpui::{
     App, AppContext as _, Context, Hsla, IntoElement, ParentElement as _, Render, Styled as _,
-    Subscription, Window, div, px,
+    Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
 use studio_core::config::CHANNEL_VOLUME_MAX;
 use studio_core::{ChannelField, ChannelId, ChannelKind, ChannelParam, Edit, ProcessorKey};
@@ -155,8 +155,11 @@ impl Render for ChannelSettings {
             .text_color(colors.text)
             .child(source)
             .child(controls)
-            .child(misc_section(id, channel.voice, muted))
-            .child(arp_section(id, channel.voice, muted))
+            // A layer plays no notes itself; its children's rules apply.
+            .when(!matches!(channel.kind, ChannelKind::Layer { .. }), |this| {
+                this.child(misc_section(id, channel.voice, muted))
+                    .child(arp_section(id, channel.voice, muted))
+            })
     }
 }
 

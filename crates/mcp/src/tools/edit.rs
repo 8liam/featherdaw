@@ -43,7 +43,8 @@ const BUILD: &[VariantSpec] = &[
         "add_layer_channel",
         "Add a layer channel (FL's Layer): it plays each note on its children and makes no sound \
          of its own. children are existing channel ids that are not layers; each child keeps its \
-         own voice rules. Returns the new channel id.",
+         own voice rules; set cut, mono, porta and arp on the children, not the layer. Returns the \
+         new channel id.",
         Effect::Edit,
     ),
     (

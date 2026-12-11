@@ -1767,6 +1767,11 @@ fn layer_channels_take_distinct_non_layer_children() {
         nested,
         Err(ControlError::Invalid(Invalid::LayerChild(_)))
     ));
+    let voiced = set(&mut project, layer, ChannelSetting::Mono(true));
+    assert!(matches!(
+        voiced,
+        Err(ControlError::Invalid(Invalid::LayerVoice))
+    ));
     let not_layer = set(
         &mut project,
         kick,

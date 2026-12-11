@@ -194,6 +194,9 @@ pub enum Invalid {
     /// The channel is not a sampler.
     #[error("channel is not a sampler")]
     NotASampler,
+    /// Voice rules set on a layer channel, which plays no notes itself.
+    #[error("a layer channel plays no notes itself; set cut, mono, porta and arp on its children")]
+    LayerVoice,
     /// The channel is not a layer channel.
     #[error("channel is not a layer channel; add one with add_layer_channel")]
     NotALayer,
