@@ -9,10 +9,21 @@ use gpui::{
 };
 use studio_library::EntryKind;
 use studio_state::{AppState, DraggedSample};
-use studio_ui::{FlGlyph, theme};
+use studio_ui::{FlGlyph, FlIcon, theme};
 
 use super::config::*;
 use super::types::{Browser, BrowserRow, Section};
+
+/// The glyph of an entry row. Expanded folders show an open folder.
+pub(super) fn entry_glyph(kind: EntryKind, expanded: bool) -> FlIcon {
+    match kind {
+        EntryKind::Folder if expanded => OPEN_FOLDER_GLYPH,
+        EntryKind::Folder => FOLDER_GLYPH,
+        EntryKind::Audio(_) => AUDIO_GLYPH,
+        EntryKind::Preset => PRESET_GLYPH,
+        EntryKind::Project => PROJECT_GLYPH,
+    }
+}
 
 impl Browser {
     pub(super) fn render_row(
@@ -51,15 +62,7 @@ impl Browser {
         });
         let palette = *theme(cx);
         let colors = palette.colors;
-        let icon = if preset {
-            PRESET_GLYPH
-        } else if project {
-            PROJECT_GLYPH
-        } else if folder {
-            FOLDER_GLYPH
-        } else {
-            AUDIO_GLYPH
-        };
+        let icon = entry_glyph(entry.kind, row.expanded);
         // Folders the user added show in green, as in FL.
         let ink = if root.is_some() {
             colors.led_on
@@ -89,9 +92,11 @@ impl Browser {
             }))
             .when(folder, |element| {
                 element.child(
-                    div()
-                        .flex_none()
-                        .child(if row.expanded { OPEN } else { CLOSED }),
+                    div().flex_none().child(
+                        FlGlyph::new(if row.expanded { OPEN } else { CLOSED })
+                            .size(px(ROW_GLYPH))
+                            .color(ink),
+                    ),
                 )
             })
             .child(
@@ -262,5 +267,22 @@ impl Render for DragPreview {
             .bg(colors.panel_header)
             .text_color(colors.text)
             .child(self.0.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use studio_library::AudioFormat;
+
+    use super::*;
+
+    #[test]
+    fn rows_use_the_glyph_of_their_kind() {
+        assert_eq!(entry_glyph(EntryKind::Folder, false), FlIcon::Folder);
+        assert_eq!(entry_glyph(EntryKind::Folder, true), FlIcon::FolderOpen);
+        let audio = EntryKind::Audio(AudioFormat::Wav);
+        assert_eq!(entry_glyph(audio, false), FlIcon::Sample);
+        assert_eq!(entry_glyph(EntryKind::Preset, false), FlIcon::Preset);
+        assert_eq!(entry_glyph(EntryKind::Project, false), FlIcon::ProjectFile);
     }
 }
