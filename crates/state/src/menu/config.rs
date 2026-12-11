@@ -72,6 +72,14 @@ const FILE: MenuSpec = MenuSpec {
             entries: &[
                 item("Wave file...", C::ExportWav),
                 item("Wave file (24-bit)...", C::ExportWav24),
+                item("MIDI file...", C::ExportMidi),
+            ],
+        }),
+        MenuEntry::Submenu(MenuSpec {
+            label: "Import",
+            entries: &[
+                item("MIDI file...", C::ImportMidi),
+                item("MIDI file into piano roll...", C::ImportMidiPianoRoll),
             ],
         }),
         SEP,
@@ -170,6 +178,8 @@ const TOOLS: MenuSpec = MenuSpec {
     entries: &[
         item("Stop sound", C::Panic),
         item("Restart audio", C::RestartAudio),
+        SEP,
+        item("Dump score log to selected pattern", C::DumpScoreLog),
         SEP,
         item("Command palette", C::CommandPalette),
     ],

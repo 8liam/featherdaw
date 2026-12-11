@@ -27,6 +27,10 @@ gpui::actions!(
         SaveNewVersion,
         ExportWav,
         ExportWav24,
+        ExportMidi,
+        ImportMidi,
+        ImportMidiPianoRoll,
+        DumpScoreLog,
         AddChannel,
         AddPlaylistTrack,
         RestartAudio,
@@ -84,6 +88,21 @@ pub struct OpenRecent {
 pub struct OpenPath {
     /// The `.osp` file.
     pub path: PathBuf,
+}
+
+/// Imports a MIDI file into new channels and a new pattern, as File >
+/// Import > MIDI file does after its dialog.
+#[derive(Debug, Clone, PartialEq, Eq, Action)]
+#[action(namespace = studio, no_json)]
+pub struct ImportMidiPath {
+    /// The `.mid` file.
+    pub path: PathBuf,
+}
+
+/// Asks the app to import `path` through [`ImportMidiPath`], once the
+/// window is free.
+pub fn request_import_midi(path: PathBuf, cx: &mut App) {
+    cx.defer(move |cx| cx.dispatch_action(&ImportMidiPath { path }));
 }
 
 /// Asks the app to open `path` through [`OpenPath`]. Safe to call from a

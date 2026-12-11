@@ -14,7 +14,7 @@ use studio_ui::{Knob, KnobSize, ThemeColors, theme};
 
 use super::config::*;
 use super::types::ParamEditor;
-use crate::automation_menu::{CREATE_AUTOMATION, automation_action};
+use crate::automation_menu::{CREATE_AUTOMATION, automation_action, link_action};
 
 impl ParamEditor {
     /// Opens a dialog with the parameters of `key`.
@@ -168,6 +168,10 @@ fn cell(
                 param: id,
             },
         ))
+        .context_action(link_action(AutomationTarget::Processor {
+            owner: key,
+            param: id,
+        }))
         .on_change(move |position, _, cx| {
             let value = live.from_normalized(f64::from(position));
             let engine = AppState::global(cx).engine.clone();

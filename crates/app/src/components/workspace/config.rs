@@ -33,6 +33,18 @@ pub(super) const CHANNEL_RACK_TITLE: &str = "Channel rack";
 pub(super) const PROJECT_EXTENSION: &str = "osp";
 /// Export file extension.
 pub(super) const WAV_EXTENSION: &str = "wav";
+/// MIDI file extension.
+pub(super) const MIDI_EXTENSION: &str = "mid";
+pub(super) const MIDI_IMPORT_PROMPT: &str = "Import";
+pub(super) const MIDI_EXPORTED: &str = "Exported";
+pub(super) const MIDI_IMPORTED: &str = "Imported";
+pub(super) const MIDI_NOTES_SUFFIX: &str = "notes";
+pub(super) const MIDI_EXPORT_FAILED: &str = "MIDI export failed";
+pub(super) const MIDI_IMPORT_FAILED: &str = "MIDI import failed";
+pub(super) const MIDI_NO_CHANNEL: &str = "Select a channel to import into first.";
+pub(super) const SCORE_LOG_DUMPED: &str = "Dumped";
+pub(super) const SCORE_LOG_EMPTY: &str =
+    "The score log has no notes yet. Play on a MIDI keyboard first.";
 /// Marks unsaved changes in the window title.
 pub(super) const DIRTY_MARK: &str = " *";
 /// Between the project name and the app name in the title.
