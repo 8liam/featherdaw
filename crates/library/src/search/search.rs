@@ -157,4 +157,23 @@ mod tests {
         assert_eq!(kick, Some(crate::EntryId(2)));
         assert_eq!(index.find_path(std::path::Path::new("/lib/1/Drums")), None);
     }
+
+    #[test]
+    fn find_entry_returns_files_and_folders() {
+        let index = index();
+        let drums = std::path::Path::new("/lib/1/Drums");
+        assert_eq!(index.find_entry(drums), Some(crate::EntryId(1)));
+        let kick = std::path::Path::new("/lib/2/Kick 01.wav");
+        assert_eq!(index.find_entry(kick), Some(crate::EntryId(2)));
+        assert_eq!(index.find_entry(std::path::Path::new("/nowhere")), None);
+    }
+
+    #[test]
+    fn ancestors_walk_up_to_the_root() {
+        let index = index();
+        let ids = |id| index.ancestors(crate::EntryId(id));
+        assert_eq!(ids(2), [crate::EntryId(1), crate::EntryId(0)]);
+        assert!(ids(0).is_empty());
+        assert!(ids(99).is_empty());
+    }
 }
