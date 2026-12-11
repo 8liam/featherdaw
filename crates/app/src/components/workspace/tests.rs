@@ -171,7 +171,7 @@ fn audio_and_midi_settings_open_from_f10(cx: &mut TestAppContext) {
 fn the_command_palette_runs_the_best_match_and_escape_closes_it(cx: &mut TestAppContext) {
     let mut app = launch(cx);
     let dialog = |app: &mut Harness| app.cx.update(|window, cx| window.has_active_dialog(cx));
-    app.keys("secondary-k");
+    app.keys("secondary-shift-p");
     assert!(dialog(&mut app));
     app.cx.simulate_input("metro");
     app.settle();
@@ -180,7 +180,7 @@ fn the_command_palette_runs_the_best_match_and_escape_closes_it(cx: &mut TestApp
     assert_eq!(app.sent(&EngineCommand::SetMetronome(true)), 1);
     // Panel commands reach the panel that had the focus.
     app.keys("f9");
-    app.keys("secondary-k");
+    app.keys("secondary-shift-p");
     app.cx.simulate_input("close the focused");
     app.settle();
     app.keys("enter");
@@ -191,7 +191,7 @@ fn the_command_palette_runs_the_best_match_and_escape_closes_it(cx: &mut TestApp
         let focus = playlist.read(cx).playlist.focus_handle(cx);
         window.focus(&focus, cx);
     });
-    app.keys("secondary-k");
+    app.keys("secondary-shift-p");
     app.cx.simulate_input("playlist select delete tool");
     app.settle();
     app.keys("enter");
@@ -199,7 +199,7 @@ fn the_command_palette_runs_the_best_match_and_escape_closes_it(cx: &mut TestApp
         .cx
         .update(|_, cx| AppState::global(cx).workspace.read(cx).tool);
     assert_eq!(tool, EditTool::Delete);
-    app.keys("secondary-k");
+    app.keys("secondary-shift-p");
     app.cx.simulate_input("xyz");
     app.keys("escape");
     assert!(!dialog(&mut app));
