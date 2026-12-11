@@ -18,14 +18,14 @@ use studio_media::{EncodeFormat, FlacBits, encode_file};
 use studio_plugin::{ProcessSetup, Registry};
 use studio_project::compile_offline_hosted;
 
-use super::types::{Consolidation, RenderOptions, RenderSettings, StemSettings};
+use super::types::{Consolidation, RenderOptions, RenderSettings, StemJob, StemSettings};
 use crate::config::{
     CONSOLIDATE_FILE_STEM, CONSOLIDATE_MAX_FILES, FLAC_EXTENSION, MASTER_STEM_NAME, MP3_EXTENSION,
     OGG_EXTENSION, OGG_QUALITY_MAX, OGG_QUALITY_MIN, STEM_SEPARATOR, WAV_EXTENSION,
 };
 use crate::error::{ControlError, Invalid};
 use crate::model::{AudioFormatSpec, BitDepthSpec, RangeSpec};
-use crate::view::{RenderReport, StemReport, StemsReport};
+use crate::view::{RenderReport, StemsReport};
 
 /// The format a path's extension names, if any.
 pub fn format_of_path(path: &Path) -> Option<AudioFormatSpec> {
@@ -199,7 +199,7 @@ fn render_compiled(
     Ok(report?.unwrap_or_default())
 }
 
-fn seconds(frames: u64, sample_rate: u32) -> f64 {
+pub(super) fn seconds(frames: u64, sample_rate: u32) -> f64 {
     frames as f64 / f64::from(sample_rate.max(1))
 }
 
@@ -283,6 +283,48 @@ fn solo_copy(project: &Project, track: MixerTrackIndex) -> Project {
     copy
 }
 
+/// The files of a stem render: the master mix first, then every track
+/// from `stem_tracks` soloed, each with the project copy to render.
+pub fn plan_stems(project: &Project, settings: &StemSettings) -> Vec<StemJob> {
+    let extension = extension_of(settings.options.format);
+    let base = file_safe(&settings.name);
+    let file = |label: &str| {
+        settings
+            .dir
+            .join(format!("{base}{STEM_SEPARATOR}{label}.{extension}"))
+    };
+    let mut jobs = vec![StemJob {
+        track: MixerTrackIndex::MASTER,
+        name: MASTER_STEM_NAME.to_owned(),
+        path: file(MASTER_STEM_NAME),
+        project: project.clone(),
+    }];
+    for index in stem_tracks(project) {
+        let name = project
+            .mixer_track(index)
+            .map_or_else(String::new, |track| track.name.clone());
+        jobs.push(StemJob {
+            track: index,
+            path: file(&format!("{:02} {}", index.0, file_safe(&name))),
+            name,
+            project: solo_copy(project, index),
+        });
+    }
+    jobs
+}
+
+/// Checks stem settings before anything renders.
+pub fn check_stems(
+    project: &Project,
+    settings: &StemSettings,
+) -> Result<Option<RenderRange>, ControlError> {
+    check_options(&settings.options)?;
+    if !settings.dir.is_absolute() || !settings.dir.is_dir() {
+        return Err(Invalid::Folder(settings.dir.clone()).into());
+    }
+    Ok(resolve_range(project, settings.options.range)?)
+}
+
 /// Renders the master mix and one file per mixer track (FL's "split mixer
 /// tracks"). Each track file is the track soloed through the master, so on
 /// a song with flat routing and no master effects the track files sum to
@@ -293,44 +335,12 @@ pub fn render_stems(
     settings: &StemSettings,
 ) -> Result<StemsReport, ControlError> {
     let options = &settings.options;
-    check_options(options)?;
-    if !settings.dir.is_absolute() || !settings.dir.is_dir() {
-        return Err(Invalid::Folder(settings.dir.clone()).into());
-    }
-    let range = resolve_range(project, options.range)?;
+    let range = check_stems(project, settings)?;
     let (pool, skipped_samples) = decode_samples(project, options.sample_rate);
-    let extension = extension_of(options.format);
-    let base = file_safe(&settings.name);
-    let file = |label: &str| {
-        settings
-            .dir
-            .join(format!("{base}{STEM_SEPARATOR}{label}.{extension}"))
-    };
-    let mut jobs = vec![(
-        MixerTrackIndex::MASTER,
-        MASTER_STEM_NAME.to_owned(),
-        file(MASTER_STEM_NAME),
-        None,
-    )];
-    for index in stem_tracks(project) {
-        let name = project
-            .mixer_track(index)
-            .map_or_else(String::new, |track| track.name.clone());
-        let path = file(&format!("{:02} {}", index.0, file_safe(&name)));
-        jobs.push((index, name, path, Some(solo_copy(project, index))));
-    }
-    let mut stems = Vec::with_capacity(jobs.len());
-    for (track, name, path, copy) in jobs {
-        let source = copy.as_ref().unwrap_or(project);
-        let report = render_compiled(source, &pool, &registry, &path, options, range)?;
-        stems.push(StemReport {
-            track,
-            name,
-            path,
-            frames: report.frames,
-            seconds: seconds(report.frames, options.sample_rate),
-            peak: report.peak,
-        });
+    let mut stems = Vec::new();
+    for job in plan_stems(project, settings) {
+        let report = render_compiled(&job.project, &pool, &registry, &job.path, options, range)?;
+        stems.push(job.report(&report, options.sample_rate));
     }
     Ok(StemsReport {
         sample_rate: options.sample_rate,

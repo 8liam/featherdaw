@@ -2,13 +2,13 @@
 
 use std::path::PathBuf;
 
-use studio_core::{ClipId, PlaylistTrackId, Project, Tick};
-use studio_engine::RenderRange;
+use studio_core::{ClipId, MixerTrackIndex, PlaylistTrackId, Project, Tick};
+use studio_engine::{ExportReport, RenderRange};
 
 use crate::command::Command;
 use crate::config::{DEFAULT_MP3_KBPS, DEFAULT_OGG_QUALITY};
 use crate::model::{AudioFormatSpec, BitDepthSpec, RangeSpec, TailSpec};
-use crate::view::Response;
+use crate::view::{Response, StemReport};
 
 /// How to render, apart from where.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +62,34 @@ pub struct StemSettings {
     pub name: String,
     /// Format, length and quality of every file.
     pub options: RenderOptions,
+}
+
+/// One file of a stem render, before it renders.
+#[derive(Debug, Clone)]
+pub struct StemJob {
+    /// Mixer track; master for the full mix.
+    pub track: MixerTrackIndex,
+    /// Track name.
+    pub name: String,
+    /// File to write.
+    pub path: PathBuf,
+    /// Project copy with only this track soloed, or the project as it is
+    /// for the master.
+    pub project: Project,
+}
+
+impl StemJob {
+    /// The report line for this file once `report` came back.
+    pub fn report(&self, report: &ExportReport, sample_rate: u32) -> StemReport {
+        StemReport {
+            track: self.track,
+            name: self.name.clone(),
+            path: self.path.clone(),
+            frames: report.frames,
+            seconds: super::render::seconds(report.frames, sample_rate),
+            peak: report.peak,
+        }
+    }
 }
 
 /// A consolidate worked out but not yet rendered or applied: the project
