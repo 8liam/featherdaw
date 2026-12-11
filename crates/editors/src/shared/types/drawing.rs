@@ -11,7 +11,7 @@ use studio_ui::{Theme, theme};
 
 use super::{Editor, Item, Kind, Layout};
 use crate::piano_roll::config::{
-    GHOST_ALPHA, SCALE_OUT_ALPHA, SCALE_ROOT_ALPHA, key_black, key_white,
+    GHOST_ALPHA, NOTE_LABEL_MIN_WIDTH, SCALE_OUT_ALPHA, SCALE_ROOT_ALPHA, key_black, key_white,
 };
 use crate::playlist::ruler::{RulerMode, format_time, time_marks, time_step};
 use crate::shared::{
@@ -460,6 +460,14 @@ impl Editor {
                         let color = piano::note_color(note, selected, palette.colors);
                         quad(window, bounds, color);
                         piano::glide_mark(note, bounds, palette.colors.border, window);
+                        let visible = bounds.intersect(&grid);
+                        if visible.size.width >= px(NOTE_LABEL_MIN_WIDTH) {
+                            labels.push(Label::new(
+                                keyboard::note_name(note.key),
+                                visible,
+                                palette.colors.border,
+                            ));
+                        }
                     }
                     Item::Clip { clip, row } => {
                         let muted = clip.muted || project.playlist.tracks[row].muted;
@@ -592,11 +600,10 @@ impl Editor {
             let flush = |column: Option<(f32, studio_core::Note, bool)>, window: &mut Window| {
                 if let Some((x, note, selected)) = column {
                     let color = piano::note_color(note, selected, palette.colors);
-                    quad(
-                        window,
-                        velocity_lane::bar(lane, lane.left() + px(x), target.value(note)),
-                        color,
-                    );
+                    let bar = velocity_lane::bar(lane, lane.left() + px(x), target.value(note));
+                    quad(window, bar, color);
+                    let head = velocity_lane::head(bar);
+                    window.paint_quad(fill(head, color).corner_radii(head.size.width / 2.0));
                 }
             };
             for item in items.chain(self.preview.items.iter().copied()) {
