@@ -301,7 +301,7 @@ impl Renderer {
             return;
         };
         if let Some(slot) = channel.instrument {
-            self.processors.note_on(slot, 0, key, velocity, None);
+            self.processors.note_on(slot, 0, key, velocity, 0.0, None);
             return;
         }
         let Some(buffer) = &channel.sample else {

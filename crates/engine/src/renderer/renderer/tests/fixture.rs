@@ -47,6 +47,7 @@ pub(super) fn note(start: u64, length: u64, channel: u32) -> RenderNote {
         channel,
         key: 60,
         velocity: 1.0,
+        release: studio_core::DEFAULT_NOTE_RELEASE,
         pan: 0.0,
     }
 }

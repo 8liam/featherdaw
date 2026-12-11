@@ -328,9 +328,14 @@ fn start_note(note: &RenderNote, frames: u64, stage: &mut Stage<'_>) {
         return;
     };
     if let Some(slot) = channel.instrument {
-        stage
-            .processors
-            .note_on(slot, stage.offset, note.key, note.velocity, Some(frames));
+        stage.processors.note_on(
+            slot,
+            stage.offset,
+            note.key,
+            note.velocity,
+            note.release,
+            Some(frames),
+        );
         return;
     }
     let Some(buffer) = &channel.sample else {

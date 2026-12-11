@@ -127,6 +127,8 @@ pub struct RenderNote {
     pub key: u8,
     /// 0.0 to 1.0.
     pub velocity: f32,
+    /// Note-off velocity, 0.0 to 1.0.
+    pub release: f32,
     /// -1.0 to 1.0.
     pub pan: f32,
 }
