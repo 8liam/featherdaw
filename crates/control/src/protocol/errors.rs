@@ -39,6 +39,7 @@ fn edit_code(error: &EditError) -> ErrorCode {
         | EditError::ClipNotFound(_)
         | EditError::NoteNotFound(_)
         | EditError::AutomationNotFound(_)
+        | EditError::ControllerNotFound(_)
         | EditError::SampleNotFound(_)
         | EditError::EffectNotFound(_)
         | EditError::MixerTrackOutOfRange(_)

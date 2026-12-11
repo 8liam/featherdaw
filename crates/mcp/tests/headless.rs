@@ -674,3 +674,195 @@ fn prism_wavetable_synth_renders_written_notes() {
     assert_eq!(rendered["silent"], false, "{rendered}");
     assert!(rendered["peak"].as_f64().unwrap() > 0.01, "{rendered}");
 }
+
+/// Frames per beat at 120 BPM and 48 kHz.
+const BEAT_FRAMES: usize = 24_000;
+const COMPRESSOR: &str = "openstudio.compressor";
+/// Compressor parameter ids: threshold, ratio, attack, release, sidechain.
+const THRESHOLD: u32 = 0;
+const RATIO: u32 = 1;
+const ATTACK: u32 = 2;
+const RELEASE: u32 = 3;
+const SIDECHAIN: u32 = 7;
+
+/// A held pad on one insert and a kick on every beat on another. The kick
+/// insert routes to a silent bus, so only a sidechain send can let it be
+/// heard. Returns the pad and kick mixer tracks.
+fn pad_and_kick(sandbox: &Sandbox, client: &mut Client) -> (u64, u64) {
+    let pad = sandbox.write_tone("Pad A.wav", 220.0, 3.0, 0.0);
+    let kick = sandbox.write_tone("Kick 01.wav", 55.0, 0.4, 12.0);
+    sandbox.write_library_config();
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let channel = |client: &mut Client, sample: &std::path::Path| {
+        client.call("add_sampler_channel", json!({"sample": sample}))["channel"]
+            .as_u64()
+            .unwrap()
+    };
+    let (pad_channel, kick_channel) = (channel(client, &pad), channel(client, &kick));
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": pad_channel,
+               "notes": [{"start": 0, "length": BAR_TICKS, "key": 60}]}),
+    );
+    let beats: Vec<_> = (0..4)
+        .map(|beat| json!({"start": beat * 96, "length": 24, "key": 60}))
+        .collect();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": kick_channel, "notes": beats}),
+    );
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let assign = |client: &mut Client, channel: u64| {
+        client.call("assign_free_mixer_track", json!({"channel": channel}))["track"]
+            .as_u64()
+            .unwrap()
+    };
+    let (pad_track, kick_track) = (assign(client, pad_channel), assign(client, kick_channel));
+    let silent = kick_track + 1;
+    client.call(
+        "set_mixer_track",
+        json!({"track": silent, "setting": {"setting": "volume", "value": 0.0}}),
+    );
+    client.call(
+        "set_mixer_track",
+        json!({"track": kick_track, "setting": {"setting": "route_to", "value": silent}}),
+    );
+    (pad_track, kick_track)
+}
+
+/// Renders and returns the left channel.
+fn render_left(sandbox: &Sandbox, client: &mut Client, name: &str) -> Vec<f32> {
+    let wav = sandbox.path(name);
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    let mut reader = hound::WavReader::open(&wav).unwrap();
+    let channels = usize::from(reader.spec().channels);
+    let samples: Vec<f32> = reader
+        .samples::<i16>()
+        .map(|sample| f32::from(sample.unwrap()) / f32::from(i16::MAX))
+        .collect();
+    samples.chunks(channels).map(|frame| frame[0]).collect()
+}
+
+/// Pad level just after each of beats 1 to 3 over its level just before the
+/// next beat, as the worst (largest) ratio.
+fn duck_ratio(left: &[f32]) -> f32 {
+    let rms = |from: usize, to: usize| {
+        let window = &left[from..to];
+        (window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32).sqrt()
+    };
+    (1..4)
+        .map(|beat| {
+            let hit = beat * BEAT_FRAMES;
+            let ducked = rms(hit + 1_200, hit + 6_000);
+            let open = rms(hit + 18_000, hit + 23_000);
+            assert!(open > 0.002, "beat {beat}: open rms {open}");
+            ducked / open
+        })
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn a_sidechain_send_lets_the_kick_duck_the_pad_through_a_compressor() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let (pad_track, kick_track) = pad_and_kick(&sandbox, &mut client);
+    let slot = client.call(
+        "add_effect",
+        json!({"track": pad_track, "processor": COMPRESSOR}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    for (param, value) in [
+        (THRESHOLD, -40.0),
+        (RATIO, 20.0),
+        (ATTACK, 0.1),
+        (RELEASE, 40.0),
+    ] {
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": param, "value": value}),
+        );
+    }
+    let send = client.call(
+        "set_mixer_send",
+        json!({"track": kick_track, "to": pad_track, "level": 1.0, "sidechain": true}),
+    );
+    assert_eq!(
+        send["state"]["sidechain_sends"],
+        json!([pad_track]),
+        "{send}"
+    );
+
+    // Internal detection: the steady pad compresses itself evenly, no dips.
+    let even = duck_ratio(&render_left(&sandbox, &mut client, "internal.wav"));
+    assert!(even > 0.9, "internal ratio {even}");
+
+    let picked = client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": SIDECHAIN, "value": 1.0}),
+    );
+    assert_eq!(picked["state"]["param"]["display"], "External", "{picked}");
+    let ducked = duck_ratio(&render_left(&sandbox, &mut client, "keyed.wav"));
+    assert!(ducked < 0.3, "keyed ratio {ducked}");
+
+    // A level change keeps the send a sidechain send.
+    let releveled = client.call(
+        "set_mixer_send",
+        json!({"track": kick_track, "to": pad_track, "level": 0.8}),
+    );
+    assert_eq!(releveled["state"]["sidechain_sends"], json!([pad_track]));
+}
+
+#[test]
+fn a_peak_controller_ducks_the_pad_volume_with_the_kick() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let (pad_track, kick_track) = pad_and_kick(&sandbox, &mut client);
+    let created = client.call(
+        "create_peak_controller",
+        json!({"source": kick_track, "name": "Duck"}),
+    );
+    let controller = created["controller"].as_u64().unwrap();
+    let target = json!({"target": "mixer_volume", "track": pad_track});
+    let linked = client.call(
+        "link_peak_controller",
+        json!({"controller": controller, "target": target}),
+    );
+    assert_eq!(linked["state"]["controller"]["targets"], json!([target]));
+    for (setting, value) in [
+        ("base", 0.5),
+        ("volume", -0.5),
+        ("tension", -0.8),
+        ("attack_ms", 0.0),
+        ("release_ms", 30.0),
+    ] {
+        client.call(
+            "set_peak_controller",
+            json!({"controller": controller,
+                   "setting": {"setting": setting, "value": value}}),
+        );
+    }
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["controllers"][0]["volume"], -0.5, "{snapshot}");
+
+    let ducked = duck_ratio(&render_left(&sandbox, &mut client, "peak.wav"));
+    assert!(ducked < 0.6, "peak controller ratio {ducked}");
+
+    client.call(
+        "unlink_peak_controller",
+        json!({"controller": controller, "target": target}),
+    );
+    let even = duck_ratio(&render_left(&sandbox, &mut client, "unlinked.wav"));
+    assert!(even > 0.9, "unlinked ratio {even}");
+    client.call("delete_peak_controller", json!({"controller": controller}));
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert!(snapshot.get("controllers").is_none(), "{snapshot}");
+}

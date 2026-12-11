@@ -248,6 +248,20 @@ fn state(
                 .find(|summary| summary.id == *automation);
             json!({"automation": summary})
         }
+        (_, Response::PeakControllerCreated { controller })
+        | (
+            Command::SetPeakController { controller, .. }
+            | Command::LinkPeakController { controller, .. }
+            | Command::UnlinkPeakController { controller, .. },
+            _,
+        ) => {
+            let snapshot = snapshot(studio)?;
+            let view = snapshot
+                .controllers
+                .iter()
+                .find(|view| view.id == *controller);
+            json!({"controller": view})
+        }
         // Deletes leave nothing to show, and commands added later fall
         // through until they get a readback here.
         _ => return Ok(None),

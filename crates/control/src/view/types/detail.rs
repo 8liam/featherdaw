@@ -96,6 +96,11 @@ pub struct MixerTrackDetail {
     /// Post-fader sends as (destination, level).
     #[schemars(with = "Vec<(u16, f32)>")]
     pub sends: Vec<(MixerTrackIndex, f32)>,
+    /// Destinations among `sends` that are sidechain sends (FL's "Sidechain
+    /// to this track"): they key effects there and carry no audio.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(with = "Vec<u16>")]
+    pub sidechain_sends: Vec<MixerTrackIndex>,
 }
 
 /// One effect slot with saved parameter values. Parameters not listed are at

@@ -216,8 +216,46 @@ const MIX: &[VariantSpec] = &[
         "set_mixer_send",
         "set_mixer_send",
         "Set a post-fader send from an insert (not master) to another mixer track; level is linear \
-         gain 0 to 2, and 0 removes the send.",
+         gain 0 to 2, and 0 removes the send. sidechain true makes it FL's \"Sidechain to this \
+         track\": it feeds the destination's sidechain input (compressor or gate with Sidechain set \
+         to External) and carries no audio there; omit it to keep the send's current kind.",
         Effect::Edit,
+    ),
+    (
+        "create_peak_controller",
+        "create_peak_controller",
+        "Create a peak controller (FL's Fruity Peak Controller) that follows a mixer track's level \
+         (after its effects, before its fader) and drives linked targets: any automation target, \
+         such as a processor parameter or mixer volume. Optional targets link right away. Returns \
+         the controller id.",
+        Effect::Edit,
+    ),
+    (
+        "set_peak_controller",
+        "set_peak_controller",
+        "Change one peak controller setting: name, source (mixer track), base (0 to 1, knob \
+         position in silence), volume (-1 to 1 depth; negative ducks), tension (-1 to 1 curve), \
+         attack_ms or release_ms (0 to 5000).",
+        Effect::Edit,
+    ),
+    (
+        "link_peak_controller",
+        "link_peak_controller",
+        "Link a peak controller to one more target it drives (up to 16). Linking a target twice \
+         does nothing.",
+        Effect::Edit,
+    ),
+    (
+        "unlink_peak_controller",
+        "unlink_peak_controller",
+        "Stop a peak controller from driving a target.",
+        Effect::Edit,
+    ),
+    (
+        "delete_peak_controller",
+        "delete_peak_controller",
+        "Delete a peak controller and its links.",
+        Effect::Destructive,
     ),
     (
         "add_effect",

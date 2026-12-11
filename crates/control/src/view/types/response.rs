@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use studio_core::{
-    AutomationId, ChannelId, ClipId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId, PatternId,
-    PlaylistTrackId, SampleId, Tick,
+    AutomationId, ChannelId, ClipId, ControllerId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId,
+    PatternId, PlaylistTrackId, SampleId, Tick,
 };
 
 use super::detail::*;
@@ -117,6 +117,12 @@ pub enum Response {
         /// Its playlist clip, if one was placed.
         #[schemars(with = "Option<u64>")]
         clip: Option<ClipId>,
+    },
+    /// A peak controller was created.
+    PeakControllerCreated {
+        /// New peak controller id.
+        #[schemars(with = "u32")]
+        controller: ControllerId,
     },
     /// Results of a batch, in order.
     Batch {

@@ -12,9 +12,9 @@ use std::time::{Duration, Instant};
 use gpui::TestAppContext;
 use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_MODE};
 use studio_control::{
-    Command, ErrorCode, LiveCommand, MixerSetting, Outcome, PanelSpec, PatternEditorSpec, Query,
-    Request, RequestId, RequestPayload, Response, ResponseEnvelope, SessionCommand,
-    decode_response, encode_line,
+    AutomationTargetSpec, Command, ErrorCode, LiveCommand, MixerSetting, Outcome, PanelSpec,
+    PatternEditorSpec, PeakControllerSetting, Query, Request, RequestId, RequestPayload, Response,
+    ResponseEnvelope, SessionCommand, decode_response, encode_line,
 };
 use studio_core::{ChannelId, PanelKind, PatternId};
 use studio_plugin::builtin::SYNTH_ID;
@@ -717,6 +717,89 @@ fn mixer_stereo_tools_and_unmute_all_reach_the_store(cx: &mut TestAppContext) {
         assert!(strip.phase_inverted && strip.effects_bypassed);
         assert_eq!(strip.stereo_separation, -0.25);
         assert!(!strip.solo);
+    });
+}
+
+#[gpui::test]
+fn sidechain_sends_and_peak_controllers_reach_the_store(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let (kick, pad) = (
+        studio_core::MixerTrackIndex(1),
+        studio_core::MixerTrackIndex(2),
+    );
+    let target = AutomationTargetSpec::MixerVolume { track: pad };
+    let command = |command| RequestPayload::Command(command);
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                2,
+                command(Command::SetMixerSend {
+                    track: kick,
+                    to: pad,
+                    level: 1.0,
+                    sidechain: Some(true),
+                }),
+            ),
+            request(
+                3,
+                command(Command::CreatePeakController {
+                    source: kick,
+                    name: None,
+                    targets: vec![target.clone()],
+                }),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    let Response::PeakControllerCreated { controller } = ok(&replies[2]) else {
+        panic!("unexpected reply {:?}", replies[2]);
+    };
+    let controller = *controller;
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                4,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                5,
+                command(Command::SetPeakController {
+                    controller,
+                    setting: PeakControllerSetting::ReleaseMs(80.0),
+                }),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let send = project
+            .mixer_track(kick)
+            .unwrap()
+            .sends
+            .iter()
+            .find(|send| send.to == pad);
+        assert!(send.is_some_and(|send| send.sidechain));
+        let peak = project.controller(controller).unwrap();
+        assert_eq!(
+            (peak.source, peak.release_ms, peak.targets.len()),
+            (kick, 80.0, 1)
+        );
     });
 }
 
