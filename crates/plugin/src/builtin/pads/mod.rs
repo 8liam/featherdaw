@@ -3,6 +3,8 @@
 //! files; every pad setting is a parameter. Files decode in factory
 //! creation, never on the audio thread.
 
+mod layout;
+pub(super) use layout::layout;
 mod config;
 mod state;
 #[cfg(test)]

@@ -1,6 +1,8 @@
 //! A transient shaper: separate gain for the attack and the sustain of each
 //! sound, found by comparing fast and slow envelope followers.
 
+mod layout;
+pub(super) use layout::layout;
 mod config;
 #[allow(clippy::module_inception)]
 mod transient;

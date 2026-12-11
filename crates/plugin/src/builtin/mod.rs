@@ -147,6 +147,13 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         COMPRESSOR_ID => compressor::layout(),
         REVERB_ID => reverb::layout(),
         SHIFT_ID => shift::layout(),
+        STACK_ID => stack::layout(),
+        MULTIBAND_ID => multiband::layout(),
+        MAXIMIZER_ID => maximizer::layout(),
+        SOFT_CLIPPER_ID => soft_clipper::layout(),
+        TRANSIENT_ID => transient::layout(),
+        SLICER_ID => slicer::layout(),
+        PADS_ID => pads::layout(),
         _ => return None,
     };
     Some(spec)
