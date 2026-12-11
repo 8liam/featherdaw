@@ -169,6 +169,26 @@ fn state(
             Some(track) => mixer_state(studio, track)?,
             None => return Ok(None),
         },
+        (Command::MovePattern { .. }, _) => {
+            let snapshot = snapshot(studio)?;
+            let order: Vec<u32> = snapshot
+                .patterns
+                .iter()
+                .map(|summary| summary.id.0)
+                .collect();
+            json!({"patterns": order})
+        }
+        (Command::MoveEffect { slot, .. } | Command::ReplaceEffect { slot, .. }, _) => {
+            let track = snapshot(studio)?
+                .mixer
+                .iter()
+                .find(|track| track.effects.iter().any(|effect| effect.slot == *slot))
+                .map(|track| track.index);
+            match track {
+                Some(track) => mixer_state(studio, track)?,
+                None => return Ok(None),
+            }
+        }
         (Command::SetEffect { slot, .. }, _) => {
             let snapshot = snapshot(studio)?;
             let effect = snapshot

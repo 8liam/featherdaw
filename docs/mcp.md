@@ -412,11 +412,12 @@ The MCP server adds a `state` key to the result of every tool that maps to one `
 | `set_steps`, `write_notes`, `clear_notes` | `{pattern, length, lane}`; `lane` is the touched channel's lane summary, null when it has no notes left |
 | `add_playlist_track`, `set_playlist_track` | the track's snapshot entry |
 | `place_pattern_clips`, `place_audio_clip`, `move_clips` | `{clips: [...]}` with the placed or moved clips |
-| `set_mixer_track`, `set_mixer_send`, `add_effect`, `remove_effect` | the mixer track as `get_mixer_track` returns it |
+| `set_mixer_track`, `set_mixer_send`, `add_effect`, `remove_effect`, `move_effect`, `replace_effect` | the mixer track as `get_mixer_track` returns it |
+| `move_pattern` | `{patterns: [...]}`: pattern ids in selector order |
 | `set_effect` | `{mixer_track, effect}` |
 | `set_processor_param` | `{owner, param}` with the parameter's id, range and new value |
 | `create_automation`, `set_automation_points` | `{automation, clip}` with the envelope summary and its clip, if placed |
-| `delete_*`, `delete_clips` | none: the item is gone |
+| `delete_*`, `delete_clips`, `unmute_all_mixer_tracks` | none; read `project_snapshot` for the mixer after an unmute |
 
 `apply_batch`, `write_drum_groove`, `arrange_sections` and the mix assistant tools return their own results without `state`; read back with `project_snapshot`.
 

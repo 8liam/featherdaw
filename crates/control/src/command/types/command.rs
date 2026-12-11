@@ -94,7 +94,7 @@ pub enum Command {
     },
     /// Move a pattern to another selector position.
     MovePattern {
-        /// Pattern id.
+        /// Pattern id, from project_snapshot or the create_pattern result.
         #[schemars(with = "u32")]
         pattern: PatternId,
         /// New selector position, 0 is first.
@@ -246,19 +246,19 @@ pub enum Command {
     },
     /// Move an effect slot to another position in its chain.
     MoveEffect {
-        /// Effect slot id.
+        /// Effect slot id, from add_effect, get_mixer_track or project_snapshot.
         #[schemars(with = "u64")]
         slot: EffectSlotId,
-        /// New chain position, 0 is first.
+        /// New chain position, 0 is first, below the chain's effect count.
         index: usize,
     },
     /// Swap the processor of an effect slot, keeping its position, mix and
     /// enabled state. The new processor starts from its defaults.
     ReplaceEffect {
-        /// Effect slot id.
+        /// Effect slot id, from add_effect, get_mixer_track or project_snapshot.
         #[schemars(with = "u64")]
         slot: EffectSlotId,
-        /// Processor id from the processor catalog.
+        /// Effect processor id from list_processors with kind effect.
         processor: String,
     },
     /// Unmute every mixer track and end every solo.

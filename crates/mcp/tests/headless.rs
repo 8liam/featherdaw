@@ -424,3 +424,27 @@ fn edits_read_back_the_state_they_left() {
     let deleted = client.call("delete_pattern", json!({"pattern": pattern}));
     assert!(deleted.get("state").is_none(), "{deleted}");
 }
+
+#[test]
+fn moves_read_back_order_and_chain() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let pattern = client.call("create_pattern", json!({"name": "Second"}))["pattern"]
+        .as_u64()
+        .unwrap();
+    let moved = client.call("move_pattern", json!({"pattern": pattern, "to": 0}));
+    assert_eq!(moved["state"]["patterns"][0], pattern, "{moved}");
+
+    let first = client.call(
+        "add_effect",
+        json!({"track": 2, "processor": "openstudio.delay"}),
+    );
+    client.call(
+        "add_effect",
+        json!({"track": 2, "processor": "openstudio.eq"}),
+    );
+    let slot = first["slot"].as_u64().unwrap();
+    let chain = client.call("move_effect", json!({"slot": slot, "index": 1}));
+    assert_eq!(chain["state"]["index"], 2, "{chain}");
+    assert_eq!(chain["state"]["effects"][1]["slot"], slot, "{chain}");
+}
