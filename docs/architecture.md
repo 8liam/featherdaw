@@ -282,6 +282,11 @@ Tool keys P, B, D, E, C, T, Z, Delete, Cmd+A, Cmd+D, Cmd+B, Cmd+C/X/V, Shift+arr
 | Fit notes horizontally | Shift+6 | Shift+6 | `shift-6` |
 | Select channel above / below | G / K | G / K | `g`, `k` |
 | Show/hide event editor | Shift+Enter | Shift+return | `shift-enter` |
+| Select channel with notes above / below | H / J | H / J | `h`, `j` |
+| Slide / portamento draw mode | S / O | S / O | `s`, `o` |
+| Cycle event editor target | Shift+F | Shift+F | `shift-f` |
+| Ghost notes on/off | Alt+V | Opt+V | `alt-v` |
+| Strum selected chords | Alt+S | Opt+S | `alt-s` |
 
 ### Mixer (context `Mixer`)
 
