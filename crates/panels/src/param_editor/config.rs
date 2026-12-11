@@ -19,6 +19,20 @@ pub(super) const BODY_ID: &str = "param-body";
 pub(super) const TABS_ID: &str = "param-tabs";
 /// Fader height of a slider control.
 pub(super) const SLIDER_HEIGHT: f32 = 84.0;
+/// Visualizer display: log-spaced bands, panel sizes and strokes.
+pub(super) const VISUAL_BANDS: usize = 72;
+pub(super) const VISUAL_HEIGHT: f32 = 140.0;
+pub(super) const SCOPE_WIDTH: f32 = 280.0;
+pub(super) const METER_WIDTH: f32 = 48.0;
+pub(super) const METER_GAP: f32 = 4.0;
+pub(super) const PEAK_ALPHA: f32 = 0.35;
+pub(super) const ANALYZER_WIDTH: f32 = 640.0;
+pub(super) const SPECTROGRAM_HEIGHT: f32 = 180.0;
+/// Spectrogram columns kept and shown.
+pub(super) const SPECTROGRAM_COLUMNS: usize = 160;
+/// The spectrum tilt turns around this frequency.
+pub(super) const TILT_PIVOT_HZ: f32 = 1000.0;
+pub(super) const LINE_WIDTH: f32 = 1.5;
 /// Size of a curve display.
 pub(super) const DISPLAY_WIDTH: f32 = 272.0;
 pub(super) const DISPLAY_HEIGHT: f32 = 64.0;

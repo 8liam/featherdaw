@@ -47,6 +47,7 @@ impl ParamEditor {
             current: None,
             tab: 0,
             layout: None,
+            visual: None,
             _subscriptions: [
                 cx.subscribe(&project, |_, _, event, cx| {
                     if !matches!(event, ProjectEvent::Saved) {
@@ -83,7 +84,7 @@ fn dialog_width(width: LayoutWidth) -> f32 {
 }
 
 impl Render for ParamEditor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme_colors(cx);
         let app = AppState::global(cx);
         let key = self.key;
@@ -105,6 +106,7 @@ impl Render for ParamEditor {
         let slicer = self.slicer_row(&config, colors, cx);
         let pads = self.pads_row(&config, cx);
         let atlas = self.atlas_rows(&config, cx);
+        let visual = self.visual_row(&config, colors, window, cx);
         let column = div()
             .flex()
             .flex_col()
@@ -113,7 +115,8 @@ impl Render for ParamEditor {
             .children(sampler)
             .children(slicer)
             .children(pads)
-            .children(atlas);
+            .children(atlas)
+            .children(visual);
         let Some((params, _)) = loaded else {
             let text = error.unwrap_or_else(|| LOADING.to_owned());
             return column.child(message(text, colors)).into_any_element();

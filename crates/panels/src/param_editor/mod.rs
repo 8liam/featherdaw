@@ -7,5 +7,6 @@ mod kits;
 mod layout_view;
 mod presets;
 mod types;
+mod visual_view;
 
 pub use types::*;
