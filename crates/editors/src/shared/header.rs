@@ -28,16 +28,19 @@ use crate::piano_roll::menus::{
 };
 use crate::piano_roll::paint::group_color;
 use crate::piano_roll::view::PianoView;
-use crate::playlist::config::{RULER_BUTTON_ID, RULER_TIME_LABEL, RULER_TOOLTIP};
+use crate::playlist::config::{
+    EDIT_PATTERNS_IN, PATTERN_EDIT_TARGETS, RULER_BUTTON_ID, RULER_TIME_LABEL, RULER_TOOLTIP, SLIP,
+};
 use crate::playlist::ruler::RulerMode;
 
-/// Edit tools both editors show, in FL order. Slip and play selected are left
-/// out until the state crate has a slip tool and the engine plays a selection.
-const TOOLS: [(EditTool, FlIcon, &str); 7] = [
+/// Edit tools in FL order. Slip shows in the playlist only; play selected is
+/// left out until the engine plays a selection.
+const TOOLS: [(EditTool, FlIcon, &str); 8] = [
     (EditTool::Draw, FlIcon::Pencil, DRAW),
     (EditTool::Paint, FlIcon::PaintBrush, PAINT),
     (EditTool::Delete, FlIcon::Delete, DELETE),
     (EditTool::Mute, FlIcon::Mute, MUTE),
+    (EditTool::Slip, FlIcon::Slip, SLIP),
     (EditTool::Slice, FlIcon::Slice, SLICE),
     (EditTool::Select, FlIcon::Select, SELECT),
     (EditTool::Zoom, FlIcon::Zoom, ZOOM),
@@ -109,17 +112,20 @@ fn snap_items(menu: PopupMenu, settings: Settings) -> PopupMenu {
 }
 
 fn tool_buttons(state: &HeaderState) -> impl Iterator<Item = AnyElement> + '_ {
-    TOOLS.into_iter().map(move |(tool, icon, label)| {
-        let focus = state.focus.clone();
-        ToolButton::new(label, icon, state.settings.tool == tool)
-            .style(ToolStyle::Flat)
-            .tooltip(label.into())
-            .on_click(move |_, window, cx| {
-                focus.focus(window, cx);
-                Editor::set_tool(tool, cx);
-            })
-            .into_any_element()
-    })
+    TOOLS
+        .into_iter()
+        .filter(|(tool, _, _)| state.kind == Kind::Playlist || *tool != EditTool::Slip)
+        .map(move |(tool, icon, label)| {
+            let focus = state.focus.clone();
+            ToolButton::new(label, icon, state.settings.tool == tool)
+                .style(ToolStyle::Flat)
+                .tooltip(label.into())
+                .on_click(move |_, window, cx| {
+                    focus.focus(window, cx);
+                    Editor::set_tool(tool, cx);
+                })
+                .into_any_element()
+        })
 }
 
 fn gap() -> AnyElement {
@@ -329,6 +335,26 @@ fn piano_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
     items
 }
 
+/// FL Studio's "Edit patterns in" choices, checked at the current one.
+fn edit_patterns_in_items(menu: PopupMenu, cx: &App) -> PopupMenu {
+    let workspace = AppState::global(cx).workspace.clone();
+    let current = workspace.read(cx).edit_patterns_in;
+    PATTERN_EDIT_TARGETS
+        .into_iter()
+        .fold(menu, |menu, (target, label)| {
+            let workspace = workspace.clone();
+            menu.item(
+                PopupMenuItem::new(label)
+                    .checked(target == current)
+                    .on_click(move |_, _, cx| {
+                        workspace.update(cx, |workspace, cx| {
+                            workspace.set_edit_patterns_in(target, cx)
+                        })
+                    }),
+            )
+        })
+}
+
 fn playlist_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
     let settings = state.settings;
     let menu_editor = state.editor.clone();
@@ -343,6 +369,9 @@ fn playlist_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
             move |menu, window, cx| {
                 menu.submenu(SNAP_SUBMENU, window, cx, move |menu, _, _| {
                     snap_items(menu, settings)
+                })
+                .submenu(EDIT_PATTERNS_IN, window, cx, |menu, _, cx| {
+                    edit_patterns_in_items(menu, cx)
                 })
                 .separator()
                 .item(item(
@@ -446,6 +475,7 @@ mod tests {
                 EditTool::Paint,
                 EditTool::Delete,
                 EditTool::Mute,
+                EditTool::Slip,
                 EditTool::Slice,
                 EditTool::Select,
                 EditTool::Zoom,

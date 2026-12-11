@@ -33,7 +33,7 @@ Search used: `IconName::`, `svg`, non-ASCII string literals, and short `&str` co
 | 18 | `crates/panels/src/channel_rack/header.rs:84` | `FlIcon::MenuTriangle` (rack options menu) | `FlIcon::ChannelOptions` |
 | 19 | `crates/panels/src/toolbar/config.rs:48` (`UNDO`, tooltip "Undo / redo") | `FlIcon::Undo` only | add a redo button with `FlIcon::Redo` |
 | 20 | `crates/panels/src/toolbar/config.rs:50` (`RENDER`, "Export WAV") | `FlIcon::Render` | keep, or `FlIcon::Export` for a generic export menu |
-| 21 | `crates/editors/src/playlist/pattern_picker.rs:47` (Patterns list) | `FlIcon::PianoRoll` | `FlIcon::PatternClip` |
+| 21 | `crates/editors/src/playlist/pattern_picker.rs:47` (Patterns list) | `FlIcon::PatternClip` (done; `FlIcon::Slip` is also wired in the playlist toolbar) | done |
 | 22 | `crates/editors/src/piano_roll/menus.rs:96` (`GLUE_ITEM` menu entry) | text only | `FlIcon::Glue` as the item icon |
 | 23 | `crates/panels/src/mixer/effects.rs:112` (effect slot menu) | `FlIcon::MenuTriangle` | `FlIcon::FxSlot` beside the slot name; keep the triangle for the menu |
 

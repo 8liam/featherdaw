@@ -1,5 +1,7 @@
 //! Playlist view identities and clip painting metrics.
 
+use studio_state::steps::PatternEditTarget;
+
 use super::ruler::TimeStep;
 
 pub(crate) const KEY_CONTEXT: &str = "Playlist";
@@ -129,3 +131,69 @@ pub(super) const PICKER_LIST_ID: &str = "clip-picker-list";
 pub(super) const PICKER_BAR_WIDTH: f32 = 3.0;
 pub(super) const PICKER_TAB_GAP: f32 = 2.0;
 pub(super) const PICKER_TAB_PADDING: f32 = 3.0;
+
+/// Side of the clip menu glyph in a clip's top-left corner.
+pub(crate) const CLIP_MENU_SIZE: f32 = 9.0;
+/// Height of the clip menu triangle as a fraction of its width.
+pub(crate) const CLIP_MENU_GLYPH_DEPTH: f32 = 0.6;
+/// Gap between the clip edge and the clip menu glyph.
+pub(crate) const CLIP_MENU_INSET: f32 = 2.0;
+/// Narrowest clip, in pixels, that shows the clip menu glyph.
+pub(crate) const CLIP_MENU_MIN_WIDTH: f32 = 24.0;
+/// Priority of canvas menus over other deferred elements.
+pub(crate) const CLIP_MENU_PRIORITY: usize = 1;
+/// Space kept between a canvas menu and the window edge.
+pub(crate) const CLIP_MENU_MARGIN: f32 = 8.0;
+/// Element id prefix of the picker's audio and automation rows.
+pub(crate) const PICKER_ROW_ID: &str = "picker-row";
+/// Pixels either side of a time marker that a ruler click still hits.
+pub(crate) const MARKER_HIT: f32 = 6.0;
+/// Width of the flag a time marker draws on the ruler.
+pub(crate) const MARKER_FLAG_WIDTH: f32 = 6.0;
+/// Widest marker name drawn on the ruler, in pixels.
+pub(crate) const MARKER_LABEL_WIDTH: f32 = 120.0;
+/// Opacity of the time selection band on the ruler.
+pub(crate) const LOOP_RULER_ALPHA: f32 = 0.55;
+/// Opacity of the time selection shade over the clips.
+pub(crate) const LOOP_GRID_ALPHA: f32 = 0.08;
+
+/// The playlist menu's "Edit patterns in" submenu.
+pub(crate) const EDIT_PATTERNS_IN: &str = "Edit patterns in";
+/// Its choices, in FL order.
+pub(crate) const PATTERN_EDIT_TARGETS: [(PatternEditTarget, &str); 3] = [
+    (PatternEditTarget::Automatic, "Automatic"),
+    (PatternEditTarget::ChannelRack, "Channel rack"),
+    (PatternEditTarget::PianoRoll, "Piano roll"),
+];
+
+/// Undo labels and menu entries of the arrangement tools.
+pub(crate) const MAKE_UNIQUE: &str = "Make unique";
+pub(crate) const SLIP: &str = "Slip";
+pub(crate) const SELECT_SOURCE: &str = "Select source";
+pub(crate) const SET_SOURCE: &str = "Change clip source";
+pub(crate) const EDIT_PATTERN_ITEM: &str = "Edit pattern";
+pub(crate) const EDIT_CLIP_ITEM: &str = "Edit";
+pub(crate) const RENAME_CLIP_ITEM: &str = "Rename and recolor...";
+pub(crate) const SELECT_SIMILAR_ITEM: &str = "Select all similar";
+pub(crate) const DELETE_ITEM: &str = "Delete";
+pub(crate) const RENAME_TRACK_ITEM: &str = "Rename and color...";
+pub(crate) const TRACK_MODE_SUBMENU: &str = "Track mode";
+pub(crate) const TRACK_MODES: [(studio_core::TrackMode, &str); 3] = [
+    (studio_core::TrackMode::Normal, "Normal"),
+    (studio_core::TrackMode::Audio, "Audio track"),
+    (studio_core::TrackMode::Instrument, "Instrument track"),
+];
+pub(crate) const INSERT_TRACK_ITEM: &str = "Insert one";
+pub(crate) const CLONE_TRACK_ITEM: &str = "Clone";
+pub(crate) const DELETE_TRACK_ITEM: &str = "Delete track";
+pub(crate) const RENAME_MARKER_ITEM: &str = "Rename...";
+pub(crate) const LOOP_MARKER_ITEM: &str = "Loop to next marker";
+pub(crate) const INSERT_TRACK: &str = "Insert track";
+pub(crate) const CLONE_TRACK: &str = "Clone track";
+pub(crate) const DELETE_TRACK: &str = "Delete track";
+pub(crate) const TRACK_MODE: &str = "Change track mode";
+pub(crate) const ADD_MARKER: &str = "Add marker";
+pub(crate) const DELETE_MARKER: &str = "Delete marker";
+pub(crate) const TIME_SELECTION: &str = "Change time selection";
+pub(crate) const TRACK_PROPERTIES: &str = "Track";
+pub(crate) const MARKER_PROPERTIES: &str = "Marker";

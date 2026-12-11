@@ -22,6 +22,7 @@ pub(crate) use editor::{Editor, edits::apply_batch};
 use editor::{Playhead, Surface};
 pub(crate) use model::pattern_length;
 use properties::Properties;
+pub(crate) use properties::Target;
 
 /// Where an editor shows its toolbar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -188,6 +189,12 @@ pub(super) enum Mode {
     Lane {
         note: Note,
     },
+    /// Ctrl+drag on the playlist ruler: the time selection from `anchor`.
+    RulerSelect {
+        anchor: Tick,
+    },
+    /// Slip tool drag: `item`'s content slides under its fixed edges.
+    Slip(Item),
 }
 
 #[derive(Default)]
@@ -196,6 +203,8 @@ pub(super) struct Preview {
     pub(super) hidden: Selection,
     pub(super) rectangle: Option<Bounds<Pixels>>,
     pub(super) slice_x: Option<Pixels>,
+    /// Time selection while it is dragged on the ruler.
+    pub(super) loop_region: Option<studio_core::LoopRegion>,
 }
 
 #[derive(Clone, Copy)]
