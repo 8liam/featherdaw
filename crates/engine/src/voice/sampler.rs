@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use studio_core::{SampleBuffer, StereoPeak};
+use studio_core::{FadeCurve, RenderClipAudio, SampleBuffer, StereoPeak, fade_gain};
 use studio_utils::gain::pan_law;
 
 use crate::config::{OUTPUT_CHANNELS, SEMITONES_PER_OCTAVE};
@@ -15,8 +15,12 @@ pub(crate) enum VoiceOrigin {
     Note,
     /// A `NoteOn` command, ended by `NoteOff`.
     Live,
-    /// A playlist audio clip.
-    Clip { start: u64, offset_frames: u64 },
+    /// A playlist audio clip. `audio` leaves out the buffer index.
+    Clip {
+        start: u64,
+        offset_frames: u64,
+        audio: RenderClipAudio,
+    },
     /// The browser preview.
     Preview,
 }
@@ -37,6 +41,8 @@ pub(crate) struct VoiceStart {
     pub(crate) release_in: Option<u64>,
     /// Portamento from the previous note's pitch, if any.
     pub(crate) glide: Option<VoiceGlide>,
+    /// Fades of a playlist audio clip.
+    pub(crate) envelope: Option<ClipEnvelope>,
 }
 
 /// A pitch glide at the start of a voice.
@@ -47,6 +53,42 @@ pub(crate) struct VoiceGlide {
     pub(crate) from: f64,
     /// Output frames until it reaches its own pitch.
     pub(crate) frames: u32,
+}
+
+/// Fade in and fade out of a playlist audio clip, in output frames.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ClipEnvelope {
+    /// Frames since the clip start.
+    pub(crate) played: f64,
+    /// Frames from the clip start to its end.
+    pub(crate) length: f64,
+    pub(crate) fade_in: f64,
+    pub(crate) fade_out: f64,
+    pub(crate) fade_in_curve: FadeCurve,
+    pub(crate) fade_out_curve: FadeCurve,
+}
+
+impl ClipEnvelope {
+    /// Gain of the current frame, then steps one frame on.
+    fn next_gain(&mut self) -> f32 {
+        let mut gain = 1.0;
+        if self.fade_in > 0.0 && self.played < self.fade_in {
+            gain *= fade_gain(self.fade_in_curve, (self.played / self.fade_in) as f32);
+        }
+        let left = self.length - self.played;
+        if self.fade_out > 0.0 && left < self.fade_out {
+            gain *= fade_gain(self.fade_out_curve, (left / self.fade_out) as f32);
+        }
+        self.played += 1.0;
+        gain
+    }
+
+    fn stretch(&mut self, ratio: f64) {
+        self.played *= ratio;
+        self.length *= ratio;
+        self.fade_in *= ratio;
+        self.fade_out *= ratio;
+    }
 }
 
 /// A sampler voice.
@@ -72,6 +114,7 @@ pub(crate) struct Voice {
     /// Factor `glide` is multiplied by each frame.
     glide_rate: f64,
     glide_left: u32,
+    envelope: Option<ClipEnvelope>,
     left: Smoothed,
     right: Smoothed,
     finished: bool,
@@ -114,6 +157,7 @@ impl Voice {
             glide,
             glide_rate,
             glide_left,
+            envelope: start.envelope,
             left: Smoothed::default(),
             right: Smoothed::default(),
             finished: false,
@@ -153,6 +197,9 @@ impl Voice {
         {
             *frames = (*frames as f64 * ratio).round() as u64;
         }
+        if let Some(envelope) = &mut self.envelope {
+            envelope.stretch(ratio);
+        }
     }
 
     /// Adds interleaved stereo into `out` and returns the loudest values added.
@@ -189,6 +236,9 @@ impl Voice {
                 }
                 *left -= 1;
                 fade = *left as f32 / self.fade_frames as f32;
+            }
+            if let Some(envelope) = &mut self.envelope {
+                fade *= envelope.next_gain();
             }
             let index = self.position as usize;
             if index >= frames {
@@ -255,6 +305,7 @@ mod tests {
                 note_pan: 0.0,
                 release_in: None,
                 glide: None,
+                envelope: None,
             },
             4,
         );
@@ -289,6 +340,7 @@ mod tests {
                     from: 0.5,
                     frames: 10,
                 }),
+                envelope: None,
             },
             4,
         );

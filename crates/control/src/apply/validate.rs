@@ -10,6 +10,7 @@ use studio_core::{
     PatternId, PlaylistTrackId, Project, SLIDE_MS_MAX, STEREO_SEPARATION_MAX,
     STEREO_SEPARATION_MIN, Tick,
 };
+use studio_core::{TEMPO_MAX, TEMPO_MIN};
 use studio_project::config::MIXER_VOLUME_MAX;
 
 use crate::config::MIDI_KEY_MAX;
@@ -41,6 +42,14 @@ pub(super) fn mixer_volume(value: f32) -> Result<f32, Invalid> {
         0.0..=MIXER_VOLUME_MAX,
         Invalid::Volume(value, MIXER_VOLUME_MAX),
     )
+}
+
+pub(super) fn tempo(bpm: f64) -> Result<f64, Invalid> {
+    if bpm.is_finite() && (TEMPO_MIN..=TEMPO_MAX).contains(&bpm) {
+        Ok(bpm)
+    } else {
+        Err(Invalid::Tempo(bpm))
+    }
 }
 
 pub(super) fn pan(value: f32) -> Result<f32, Invalid> {

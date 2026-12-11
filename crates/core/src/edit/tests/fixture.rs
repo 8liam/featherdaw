@@ -70,6 +70,7 @@ pub(super) fn fixture() -> Fixture {
     let audio_source = ClipSource::Audio {
         channel: audio_channel,
         offset_frames: 0,
+        audio: Default::default(),
     };
     let clips = [
         clip(2001, track, 0, pattern_source),

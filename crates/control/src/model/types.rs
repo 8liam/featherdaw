@@ -149,6 +149,42 @@ pub enum TrackModeSpec {
     Instrument,
 }
 
+/// Shape of an audio clip fade, as FL Studio's fade curve options.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FadeCurveSpec {
+    /// Straight line.
+    #[default]
+    Linear,
+    /// Constant power; what automatic crossfades use.
+    EqualPower,
+    /// Starts slow and ends fast.
+    Exponential,
+    /// Starts fast and ends slow.
+    Logarithmic,
+    /// Slow at both ends.
+    SCurve,
+}
+
+/// Time stretch of an audio clip. The pitch stays the same.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum ClipStretchSpec {
+    /// Original speed.
+    #[default]
+    Off,
+    /// A fixed ratio: new length over original length, 0.25 to 4.
+    Ratio {
+        /// 2.0 doubles the length.
+        ratio: f64,
+    },
+    /// Fit a sample recorded at `source_bpm` to the project tempo.
+    Tempo {
+        /// Tempo the sample was recorded at.
+        source_bpm: f64,
+    },
+}
+
 /// WAV sample format.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

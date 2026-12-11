@@ -153,6 +153,7 @@ impl Players<'_> {
                 note_pan: note.pan,
                 release_in: note.length,
                 glide,
+                envelope: None,
             },
             channel,
         );

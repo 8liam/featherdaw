@@ -41,9 +41,17 @@ impl SourceKey {
             (ClipSource::Pattern { offset, .. }, Self::Pattern(pattern)) => {
                 ClipSource::Pattern { pattern, offset }
             }
-            (ClipSource::Audio { offset_frames, .. }, Self::Audio(channel)) => ClipSource::Audio {
+            (
+                ClipSource::Audio {
+                    offset_frames,
+                    audio,
+                    ..
+                },
+                Self::Audio(channel),
+            ) => ClipSource::Audio {
                 channel,
                 offset_frames,
+                audio,
             },
             (ClipSource::Automation { offset, .. }, Self::Automation(automation)) => {
                 ClipSource::Automation { automation, offset }

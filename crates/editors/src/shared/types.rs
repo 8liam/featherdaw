@@ -195,6 +195,11 @@ pub(super) enum Mode {
     },
     /// Slip tool drag: `item`'s content slides under its fixed edges.
     Slip(Item),
+    /// Dragging an audio clip's fade handle.
+    Fade {
+        item: Item,
+        edge: crate::playlist::fades::FadeEdge,
+    },
 }
 
 #[derive(Default)]

@@ -1368,6 +1368,114 @@ fn a_peak_controller_ducks_the_pad_volume_with_the_kick() {
     let snapshot = client.call("project_snapshot", json!({}));
     assert!(snapshot.get("controllers").is_none(), "{snapshot}");
 }
+#[test]
+fn audio_clips_fade_crossfade_stretch_and_pitch_headless() {
+    let sandbox = Sandbox::new();
+    let tone = sandbox.write_tone("Pad.wav", 220.0, 1.0, 0.5);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let snapshot = client.call("project_snapshot", json!({}));
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    let placed = client.call(
+        "place_audio_clip",
+        json!({"track": track, "sample": tone, "start": 0}),
+    );
+    let clip = placed["clip"].as_u64().unwrap();
+    // One second at 120 BPM is two beats.
+    assert_eq!(placed["length"], 192, "{placed}");
+
+    let faded = client.call(
+        "set_audio_clip_fades",
+        json!({"clip": clip, "fade_in": 24, "fade_out": 48, "fade_out_curve": "s_curve"}),
+    );
+    let audio = &faded["clip"]["audio"];
+    assert_eq!(audio["fade_in"], 24, "{faded}");
+    assert_eq!(audio["fade_out"], 48);
+    assert_eq!(audio["fade_in_curve"], "linear");
+    assert_eq!(audio["fade_out_curve"], "s_curve");
+    assert_eq!(faded["state"]["audio"]["fade_in"], 24, "readback: {faded}");
+
+    let stretched = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "stretch": {"mode": "ratio", "ratio": 2.0}, "semitones": 7, "cents": -20}),
+    );
+    assert_eq!(stretched["clip"]["length"], 384, "{stretched}");
+    let audio = &stretched["clip"]["audio"];
+    assert_eq!(audio["pitch_cents"], 680);
+    assert_eq!(audio["stretch"]["mode"], "ratio");
+    assert_eq!(audio["stretch"]["ratio"], 2.0);
+    // Fades survive a stretch.
+    assert_eq!(audio["fade_out"], 48);
+
+    let fitted = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "stretch": {"mode": "tempo", "source_bpm": 60.0}, "resize": false}),
+    );
+    assert_eq!(
+        fitted["clip"]["length"], 384,
+        "resize false keeps the length"
+    );
+    assert_eq!(fitted["clip"]["audio"]["stretch"]["source_bpm"], 60.0);
+    assert_eq!(fitted["clip"]["audio"]["pitch_cents"], 680, "pitch kept");
+    // Semitones alone keep the -20 cents of 680 (7 semitones, -20 cents).
+    let semitones = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "semitones": 5}),
+    );
+    assert_eq!(
+        semitones["clip"]["audio"]["pitch_cents"], 480,
+        "{semitones}"
+    );
+    client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "semitones": 7}),
+    );
+
+    // A second clip overlapping the first crossfades in the render.
+    client.call(
+        "place_audio_clip",
+        json!({"track": track, "sample": tone, "start": 288}),
+    );
+    let wav = sandbox.path("clips.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+
+    let too_long = client
+        .try_call(
+            "set_audio_clip_fades",
+            json!({"clip": clip, "fade_in": 5000}),
+        )
+        .unwrap_err();
+    assert!(too_long.contains("longer than the clip"), "{too_long}");
+    let pitch = client
+        .try_call(
+            "set_audio_clip_stretch",
+            json!({"clip": clip, "semitones": 13}),
+        )
+        .unwrap_err();
+    assert!(pitch.contains("pitch shift of 1280 cents"), "{pitch}");
+    let ratio = client
+        .try_call(
+            "set_audio_clip_stretch",
+            json!({"clip": clip, "stretch": {"mode": "ratio", "ratio": 9.0}}),
+        )
+        .unwrap_err();
+    assert!(ratio.contains("stretch ratio 9"), "{ratio}");
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    let placed = client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"pattern": pattern, "track": track, "start": 1536}]}),
+    );
+    let pattern_clip = placed["clips"][0].as_u64().unwrap();
+    let not_audio = client
+        .try_call(
+            "set_audio_clip_fades",
+            json!({"clip": pattern_clip, "fade_in": 1}),
+        )
+        .unwrap_err();
+    assert!(not_audio.contains("is not an audio clip"), "{not_audio}");
+}
 
 /// RMS of the left channel between two frames.
 fn window_rms(left: &[f32], from: usize, to: usize) -> f32 {

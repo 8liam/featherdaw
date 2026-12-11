@@ -254,6 +254,23 @@ pub enum Invalid {
         /// What is wrong with it.
         source: Box<Invalid>,
     },
+    /// The clip does not play audio.
+    #[error("clip {0} is not an audio clip")]
+    NotAudioClip(u64),
+    /// A fade longer than its clip.
+    #[error("fade of {fade} ticks is longer than the clip's {length} ticks")]
+    FadeLength {
+        /// Fade length sent.
+        fade: u64,
+        /// Clip length.
+        length: u64,
+    },
+    /// Pitch shift outside its range.
+    #[error("pitch shift of {0} cents is outside {min}..={max}", min = studio_core::CLIP_PITCH_CENTS_MIN, max = studio_core::CLIP_PITCH_CENTS_MAX)]
+    ClipPitch(i32),
+    /// Clip stretch ratio outside its range or not finite.
+    #[error("stretch ratio {0} is outside {min}..={max}", min = studio_core::STRETCH_RATIO_MIN, max = studio_core::STRETCH_RATIO_MAX)]
+    ClipStretch(f64),
     /// A number that is NaN or infinite.
     #[error("value must be a finite number")]
     NonFinite,

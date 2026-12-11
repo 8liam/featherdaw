@@ -211,6 +211,22 @@ impl Editor {
             return;
         }
         if event.button == MouseButton::Left
+            && !event.modifiers.secondary(cx)
+            && let Some(item) = hit
+            && let Some(edge) = self.fade_hit(item, position)
+        {
+            self.selection.clear();
+            self.selection.insert(item.id());
+            self.gesture = Some(Gesture {
+                button: event.button,
+                origin: position,
+                last: position,
+                mode: Mode::Fade { item, edge },
+            });
+            self.redraw(cx);
+            return;
+        }
+        if event.button == MouseButton::Left
             && event.click_count >= 2
             && let Some(item) = hit
         {

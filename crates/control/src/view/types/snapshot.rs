@@ -7,7 +7,7 @@ use studio_core::{
     PatternId, PlaylistTrackId, Tick,
 };
 
-use crate::model::{AutomationTargetSpec, TrackModeSpec};
+use crate::model::{AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, TrackModeSpec};
 
 /// Song settings and item counts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -225,7 +225,7 @@ pub struct TrackSummary {
 }
 
 /// One playlist clip.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ClipSummary {
     /// Clip id.
     #[schemars(with = "u64")]
@@ -243,6 +243,29 @@ pub struct ClipSummary {
     pub muted: bool,
     /// What it plays.
     pub source: ClipSourceView,
+    /// Fades, stretch and pitch of an audio clip. Left out for other clips
+    /// and for audio clips with every setting at its default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<AudioClipView>,
+}
+
+/// Fades, time stretch and pitch shift of an audio clip.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AudioClipView {
+    /// Fade in length in ticks.
+    #[schemars(with = "u64")]
+    pub fade_in: Tick,
+    /// Fade out length in ticks.
+    #[schemars(with = "u64")]
+    pub fade_out: Tick,
+    /// Fade in shape.
+    pub fade_in_curve: FadeCurveSpec,
+    /// Fade out shape.
+    pub fade_out_curve: FadeCurveSpec,
+    /// Pitch shift in cents; 100 is one semitone.
+    pub pitch_cents: i16,
+    /// Time stretch.
+    pub stretch: ClipStretchSpec,
 }
 
 /// What a clip plays.

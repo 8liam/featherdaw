@@ -1130,6 +1130,81 @@ fn templates_list_and_open_over_the_socket(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn audio_clip_fades_and_stretch_change_the_live_project(cx: &mut TestAppContext) {
+    use studio_control::{ClipStretchSpec, FadeCurveSpec};
+    use studio_core::{ClipSource, ClipStretch, FadeCurve, SampleId, Tick};
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let clip = cx.update(|cx| {
+        AppState::global(cx)
+            .project
+            .clone()
+            .update(cx, |store, cx| {
+                let track = store.project().playlist.tracks[0].id;
+                let edits = store.audio_clip_edits(
+                    SampleId(9_001),
+                    std::path::Path::new("/nowhere/take.wav"),
+                    track,
+                    Tick::ZERO,
+                    48_000,
+                    48_000,
+                );
+                for edit in edits {
+                    store.apply(edit, cx).unwrap();
+                }
+                store.project().playlist.clips.last().unwrap().id
+            })
+    });
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                2,
+                RequestPayload::Command(Command::SetAudioClipFades {
+                    clip,
+                    fade_in: Some(Tick(24)),
+                    fade_out: None,
+                    fade_in_curve: Some(FadeCurveSpec::SCurve),
+                    fade_out_curve: None,
+                }),
+            ),
+            request(
+                3,
+                RequestPayload::Command(Command::SetAudioClipStretch {
+                    clip,
+                    stretch: Some(ClipStretchSpec::Ratio { ratio: 2.0 }),
+                    semitones: Some(-3),
+                    cents: None,
+                    resize: None,
+                }),
+            ),
+        ],
+        cx,
+    );
+    assert!(matches!(ok(&replies[1]), Response::AudioClipSet { .. }));
+    assert!(matches!(ok(&replies[2]), Response::AudioClipSet { .. }));
+    let audio = cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        match project.clip(clip).unwrap().source {
+            ClipSource::Audio { audio, .. } => audio,
+            _ => panic!("still an audio clip"),
+        }
+    });
+    assert_eq!(audio.fade_in, Tick(24));
+    assert_eq!(audio.fade_in_curve, FadeCurve::SCurve);
+    assert_eq!(audio.pitch_cents, -300);
+    assert_eq!(audio.stretch, ClipStretch::Ratio { ppm: 2_000_000 });
+}
+
+#[gpui::test]
 fn voice_rules_and_layer_channels_reach_the_store(cx: &mut TestAppContext) {
     use studio_control::{ArpDirectionSpec, ArpSpec, ChannelSetting};
 

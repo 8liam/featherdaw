@@ -143,6 +143,7 @@ fn captured_audio_becomes_a_playlist_clip_and_undo_keeps_the_wav(cx: &mut TestAp
         let ClipSource::Audio {
             channel,
             offset_frames: 0,
+            ..
         } = clip.source
         else {
             unreachable!();

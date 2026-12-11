@@ -188,6 +188,25 @@ const BUILD: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "set_audio_clip_fades",
+        "set_audio_clip_fades",
+        "Set an audio clip's fade in and fade out in ticks (FL: drag the clip's top corners) and \
+         their curves: linear, equal_power, exponential, logarithmic or s_curve. Omitted fields \
+         keep their value. Overlapping audio clips on one track crossfade on their own with an \
+         equal power curve. Returns the clip with its audio settings.",
+        Effect::Edit,
+    ),
+    (
+        "set_audio_clip_stretch",
+        "set_audio_clip_stretch",
+        "Time stretch and pitch shift an audio clip independently. stretch is {mode: off}, \
+         {mode: ratio, ratio: 0.25-4} (2 doubles the length) or {mode: tempo, source_bpm} to fit \
+         a loop recorded at source_bpm to the song tempo. semitones (-12 to 12) and cents (-100 \
+         to 100) shift the pitch without changing the length. The clip length follows the \
+         stretch unless resize is false. Omitted fields keep their value.",
+        Effect::Edit,
+    ),
+    (
         "add_time_marker",
         "add_time_marker",
         "Add a named time marker to the playlist ruler. Returns the marker id.",

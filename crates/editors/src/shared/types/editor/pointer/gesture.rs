@@ -161,6 +161,15 @@ impl Editor {
                 self.preview.items = vec![self.slipped(*item, origin, position, cx)];
                 self.preview.hidden.insert(item.id());
             }
+            Mode::Fade { item, edge } => {
+                if let Item::Clip { clip, row } = *item {
+                    let delta = i128::from(self.content_tick(position).0)
+                        - i128::from(self.content_tick(origin).0);
+                    let clip = crate::playlist::fades::dragged(clip, *edge, delta);
+                    self.preview.items = vec![Item::Clip { clip, row }];
+                    self.preview.hidden.insert(item.id());
+                }
+            }
         }
         gesture.last = position;
         self.gesture = Some(gesture);
@@ -325,6 +334,14 @@ impl Editor {
                     cx,
                 );
             }
+            Mode::Fade { item: original, .. } => {
+                let items: Vec<_> = items.into_iter().filter(|item| *item != original).collect();
+                self.apply_items(
+                    crate::playlist::config::FADE,
+                    vec![(Change::Replace, items)],
+                    cx,
+                );
+            }
         }
         self.redraw(cx);
     }
@@ -348,10 +365,8 @@ impl Editor {
         let rows = [self.clamped_row(origin), self.clamped_row(position)];
         let bounds = rows[0].min(rows[1])..=rows[0].max(rows[1]);
         let state = AppState::global(cx);
-        let frame_scale = frames_per_tick(
-            state.engine.read(cx).sample_rate(),
-            state.project.read(cx).project().tempo,
-        );
+        let tempo = state.project.read(cx).project().tempo;
+        let frame_scale = frames_per_tick(state.engine.read(cx).sample_rate(), tempo);
         let items = &self.model.items;
         let candidates = self
             .model
@@ -360,7 +375,7 @@ impl Editor {
         let (left, right) = items[candidates]
             .iter()
             .filter(|item| bounds.contains(&item.row()))
-            .filter_map(|item| split(*item, at, frame_scale))
+            .filter_map(|item| split(*item, at, frame_scale, tempo))
             .unzip();
         self.apply_items(
             SLICE,

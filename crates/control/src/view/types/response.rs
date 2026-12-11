@@ -113,6 +113,11 @@ pub enum Response {
         #[schemars(with = "u64")]
         length: Tick,
     },
+    /// An audio clip's fades, stretch or pitch changed.
+    AudioClipSet {
+        /// The clip as it is now.
+        clip: ClipSummary,
+    },
     /// An effect was added.
     EffectAdded {
         /// New effect slot id.
