@@ -28,5 +28,8 @@ pub(super) const LOAD_TOOLTIP: &str = "Load a preset file for this plugin";
 pub(super) const NO_PRESETS: &str = "No presets for this plugin yet";
 pub(super) const LOAD_SAMPLE: &str = "Load sample";
 pub(super) const LOAD_SAMPLE_TOOLTIP: &str = "Pick an audio file for the Sampler";
+pub(super) const LOAD_WAVETABLE: &str = "Load wavetable";
+pub(super) const LOAD_WAVETABLE_TOOLTIP: &str =
+    "Pick a wavetable file for Prism's Imported table (2048 samples per frame)";
 pub(super) const SAMPLE_NAME_ID: &str = "sampler-file";
 pub(super) const NEW_PRESET_FILE: &str = "My preset.ospreset";
