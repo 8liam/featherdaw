@@ -5,6 +5,11 @@ use studio_core::Snap;
 use super::types::ToolbarPlacement;
 
 pub(super) const INITIAL_SCALE: f64 = 0.9;
+/// Pixels per tick of a new playlist: about 16 bars across a default panel,
+/// as FL opens its playlist zoomed out.
+pub(super) const PLAYLIST_INITIAL_SCALE: f64 = 0.15;
+/// Pixels per tick of a new piano roll: about 4 bars across a default panel.
+pub(super) const PIANO_INITIAL_SCALE: f64 = 0.45;
 pub(super) const MIN_SCALE: f64 = 0.00001;
 pub(super) const MAX_SCALE: f64 = 20.0;
 pub(super) const MIN_GRID_PX: f64 = 9.0;

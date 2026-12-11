@@ -3911,8 +3911,8 @@
         "kind": "ChannelRack",
         "x": 80.0,
         "y": 120.0,
-        "width": 640.0,
-        "height": 320.0,
+        "width": 900.0,
+        "height": 500.0,
         "visible": true
       },
       {
@@ -3928,7 +3928,7 @@
         "x": 60.0,
         "y": 420.0,
         "width": 960.0,
-        "height": 360.0,
+        "height": 400.0,
         "visible": false
       },
       {

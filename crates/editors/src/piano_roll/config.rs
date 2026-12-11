@@ -95,6 +95,8 @@ pub(crate) const SLIDE_MARK_SHARE: f32 = 0.8;
 pub(crate) const PORTA_FLAG_WIDTH: f32 = 4.0;
 /// Narrowest note that shows a slide or portamento mark.
 pub(crate) const GLIDE_MARK_MIN_WIDTH: f32 = 6.0;
+/// Narrowest note that shows its key name, as FL labels wide notes.
+pub(crate) const NOTE_LABEL_MIN_WIDTH: f32 = 26.0;
 
 /// Upper bound on pieces from one chopped note.
 pub(crate) const MAX_CHOP_PIECES: u64 = 256;
