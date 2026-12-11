@@ -166,6 +166,7 @@ fn builds_and_renders_a_drum_and_bass_song() {
         ("select_channel", json!({"channel": 1})),
         ("open_piano_roll", json!({"channel": 1, "pattern": 1})),
         ("edit_pattern", json!({"pattern": 1, "alternate": true})),
+        ("describe_ui", json!({})),
     ] {
         let live = client.try_call(tool, args);
         assert!(live.unwrap_err().contains("live_only"), "{tool}");

@@ -11,6 +11,7 @@ use studio_core::{
 
 use super::detail::*;
 use super::snapshot::{ProjectInfo, Snapshot};
+use super::ui::UiView;
 
 /// The result of a command, query or session request. Every id the request
 /// created is returned so the client can refer to it next.
@@ -158,6 +159,8 @@ pub enum Response {
     },
     /// Session state.
     Status(SessionStatus),
+    /// What the running app shows.
+    Ui(UiView),
     /// Handshake reply.
     Hello {
         /// Protocol version the server speaks.

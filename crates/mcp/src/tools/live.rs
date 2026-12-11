@@ -57,6 +57,15 @@ const LIVE: &[VariantSpec] = &[
         "Open a pattern like double-clicking its playlist clip: the piano roll when it has piano roll notes (on the selected channel if it has some, else the first channel that does), else the channel rack. alternate opens the other one.",
         Effect::Edit,
     ),
+    (
+        "describe_ui",
+        "describe_ui",
+        "What the user sees in the app now: current pattern (id and name), selected channel ids \
+         (the piano roll edits the first), open panels, play mode, whether it is playing, the \
+         playhead in ticks and the tempo playing now. Read this before acting on \"this pattern\" \
+         or \"the selected channel\". Keyboard focus is not reported.",
+        Effect::Read,
+    ),
 ];
 
 /// Registers the live tools.

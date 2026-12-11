@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use studio_control::ErrorCode;
+use studio_core::PanelKind;
 
 /// Environment variable that turns the control socket off when set to
 /// `DISABLED_VALUE`.
@@ -16,6 +17,14 @@ pub(crate) const JOB_QUEUE: usize = 64;
 /// Suffix of the socket's temporary name while its permissions are set,
 /// before it is linked into place.
 pub(crate) const TEMP_SUFFIX: &str = "tmp";
+/// Panels in the order `describe_ui` lists the open ones.
+pub(crate) const PANEL_ORDER: [PanelKind; 5] = [
+    PanelKind::Playlist,
+    PanelKind::ChannelRack,
+    PanelKind::PianoRoll,
+    PanelKind::Mixer,
+    PanelKind::Browser,
+];
 /// Connections served at once. Further ones are closed at accept.
 pub(crate) const MAX_CONNECTIONS: usize = 16;
 /// How long a connection may sit without sending a line before it is
@@ -67,16 +76,6 @@ pub(crate) const UNSAVED: Refusal = Refusal {
 pub(crate) const NEW_UNSUPPORTED: Refusal = Refusal {
     code: ErrorCode::Unavailable,
     message: "the running app cannot start a new project over the socket; use open_project",
-};
-/// A pattern selection named a pattern that does not exist.
-pub(crate) const NO_PATTERN: Refusal = Refusal {
-    code: ErrorCode::NotFound,
-    message: "pattern not found",
-};
-/// A channel selection named a channel that does not exist.
-pub(crate) const NO_CHANNEL: Refusal = Refusal {
-    code: ErrorCode::NotFound,
-    message: "channel not found",
 };
 /// The piano roll was wanted but the project has no channel to show.
 pub(crate) const NO_EDITOR: Refusal = Refusal {

@@ -110,6 +110,9 @@ pub enum LiveCommand {
         #[serde(default)]
         alternate: bool,
     },
+    /// Report the current pattern, selected channels, open panels and
+    /// transport. Changes nothing.
+    DescribeUi,
 }
 
 /// One open project with its file, undo history, processor registry and,

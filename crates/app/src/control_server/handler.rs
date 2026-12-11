@@ -5,18 +5,19 @@ use std::sync::Arc;
 
 use gpui::App;
 use studio_control::{
-    Applied, AudioProbes, ControlError, Library, LiveCommand, RenderSettings, RequestPayload,
-    Response, SessionCommand, SessionStatus, WireError, apply_batch_probed, apply_probed,
-    check_processors, query, query_catalog, query_library, render_wav,
+    Applied, AudioProbes, ControlError, Library, LiveCommand, PanelSpec, PlayModeSpec,
+    RenderSettings, RequestPayload, Response, SessionCommand, SessionStatus, UiView, WireError,
+    apply_batch_probed, apply_probed, check_processors, explain, query, query_catalog,
+    query_library, render_wav,
 };
-use studio_core::{EngineCommand, PanelKind, PlayMode};
+use studio_core::{EditError, EngineCommand, PanelKind, PlayMode};
 use studio_library::LibraryConfig;
 use studio_plugin::Registry;
 use studio_state::AppState;
 
 use super::config::{
-    HINT_PREFIX, NEW_UNSUPPORTED, NO_CHANNEL, NO_EDITOR, NO_PATTERN, REDO_HINT_PREFIX,
-    TASK_DROPPED, UNDO_HINT_PREFIX, UNSAVED,
+    HINT_PREFIX, NEW_UNSUPPORTED, NO_EDITOR, PANEL_ORDER, REDO_HINT_PREFIX, TASK_DROPPED,
+    UNDO_HINT_PREFIX, UNSAVED,
 };
 use super::server::wire;
 use super::types::{Change, Handled, Reply};
@@ -229,13 +230,51 @@ fn state_error(error: studio_state::StateError) -> WireError {
     }
 }
 
+/// What the app shows now: selection, panels and transport.
+fn describe_ui(cx: &App) -> Response {
+    let app = AppState::global(cx);
+    let workspace = app.workspace.read(cx);
+    let project = app.project.read(cx).project();
+    let engine = app.engine.read(cx).state();
+    let current_pattern_name = project
+        .pattern(workspace.current_pattern)
+        .map(|pattern| pattern.name.clone());
+    let open_panels = PANEL_ORDER
+        .into_iter()
+        .filter(|kind| workspace.panels.is_visible(*kind))
+        .map(PanelSpec::from)
+        .collect();
+    Response::Ui(UiView {
+        current_pattern: workspace.current_pattern,
+        current_pattern_name,
+        selected_channels: workspace.selected_channels.to_vec(),
+        open_panels,
+        play_mode: PlayModeSpec::from(workspace.play_mode),
+        playing: engine.playing,
+        playhead: engine.playhead,
+        tempo_bpm: engine.tempo.0,
+    })
+}
+
 fn live(command: LiveCommand, cx: &mut App) -> Reply {
     let app = AppState::global(cx);
     let engine = app.engine.clone();
     let workspace = app.workspace.clone();
     let project = app.project.read(cx).project();
-    let has_pattern = |pattern| project.pattern_index(pattern).is_some();
-    let has_channel = |channel| project.channel(channel).is_some();
+    let check_pattern = |pattern| match project.pattern_index(pattern) {
+        Some(_) => Ok(()),
+        None => Err(wire(explain(
+            project,
+            EditError::PatternNotFound(pattern).into(),
+        ))),
+    };
+    let check_channel = |channel| match project.channel(channel) {
+        Some(_) => Ok(()),
+        None => Err(wire(explain(
+            project,
+            EditError::ChannelNotFound(channel).into(),
+        ))),
+    };
     match command {
         LiveCommand::Play => engine.update(cx, |bridge, cx| bridge.play(cx)),
         LiveCommand::Stop => engine.update(cx, |bridge, _| bridge.send(EngineCommand::Stop)),
@@ -248,37 +287,30 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
             });
         }
         LiveCommand::SelectPattern { pattern } => {
-            if !has_pattern(pattern) {
-                return Err(NO_PATTERN.into());
-            }
+            check_pattern(pattern)?;
             workspace.update(cx, |state, cx| state.set_current_pattern(pattern, cx));
         }
         LiveCommand::ShowPanel { panel } => {
             workspace.update(cx, |state, cx| state.show_panel(PanelKind::from(panel), cx));
         }
         LiveCommand::SelectChannel { channel } => {
-            if !has_channel(channel) {
-                return Err(NO_CHANNEL.into());
-            }
+            check_channel(channel)?;
             workspace.update(cx, |state, cx| state.select_channel(channel, cx));
         }
         LiveCommand::OpenPianoRoll { channel, pattern } => {
-            if pattern.is_some_and(|pattern| !has_pattern(pattern)) {
-                return Err(NO_PATTERN.into());
+            if let Some(pattern) = pattern {
+                check_pattern(pattern)?;
             }
-            if !has_channel(channel) {
-                return Err(NO_CHANNEL.into());
-            }
+            check_channel(channel)?;
             workspace.update(cx, |state, cx| state.open_piano_roll(pattern, channel, cx));
         }
         LiveCommand::EditPattern { pattern, alternate } => {
-            if !has_pattern(pattern) {
-                return Err(NO_PATTERN.into());
-            }
+            check_pattern(pattern)?;
             workspace
                 .update(cx, |state, cx| state.edit_pattern(pattern, alternate, cx))
                 .ok_or(WireError::from(NO_EDITOR))?;
         }
+        LiveCommand::DescribeUi => return Ok(describe_ui(cx)),
     }
     Ok(Response::Done)
 }

@@ -515,6 +515,68 @@ fn live_navigation_selects_channels_and_opens_editors(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn describe_ui_reports_selection_panels_and_transport(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let (pattern, name, channel) = cx.update(|cx| {
+        let app = AppState::global(cx);
+        let project = app.project.read(cx).project();
+        let ids = (
+            project.patterns[0].id,
+            project.patterns[0].name.clone(),
+            project.channels[1].id,
+        );
+        app.workspace.clone().update(cx, |state, cx| {
+            state.set_panel_visible(PanelKind::Mixer, false, cx);
+            state.set_panel_visible(PanelKind::Browser, false, cx);
+        });
+        ids
+    });
+    let live = |id, command| request(id, RequestPayload::Live(command));
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            live(2, LiveCommand::SelectChannel { channel }),
+            live(
+                3,
+                LiveCommand::ShowPanel {
+                    panel: PanelSpec::Mixer,
+                },
+            ),
+            live(4, LiveCommand::DescribeUi),
+            live(
+                5,
+                LiveCommand::SelectChannel {
+                    channel: ChannelId(u32::MAX),
+                },
+            ),
+        ],
+        cx,
+    );
+    let Response::Ui(ui) = ok(&replies[3]) else {
+        panic!("expected a ui view, got {:?}", replies[3]);
+    };
+    assert_eq!(ui.current_pattern, pattern);
+    assert_eq!(ui.current_pattern_name.as_deref(), Some(name.as_str()));
+    assert_eq!(ui.selected_channels, vec![channel]);
+    assert!(ui.open_panels.contains(&PanelSpec::Mixer), "{ui:?}");
+    assert!(!ui.open_panels.contains(&PanelSpec::Browser), "{ui:?}");
+    assert!(!ui.playing);
+    let Outcome::Error(error) = &replies[4].result else {
+        panic!("expected an error, got {:?}", replies[4]);
+    };
+    assert_eq!(error.code, ErrorCode::NotFound);
+    assert!(error.message.contains("valid channel ids"), "{error:?}");
+}
+
+#[gpui::test]
 fn main_thread_pump_answers_requests(cx: &mut TestAppContext) {
     init(cx);
     // Connection threads wake the main thread task from outside the test

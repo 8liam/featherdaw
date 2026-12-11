@@ -10,8 +10,8 @@
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use studio_control::{
-    CatalogQuery, ChannelSummary, ClipSummary, Command, MixerSummary, Query, RequestPayload,
-    Response, Snapshot,
+    CatalogQuery, ChannelSummary, ClipSummary, Command, LiveCommand, MixerSummary, Query,
+    RequestPayload, Response, Snapshot,
 };
 use studio_core::{ChannelId, ClipId, MixerTrackIndex, PatternId};
 
@@ -41,6 +41,43 @@ pub fn prepare(studio: &mut Studio, command: &Command) -> Prepared {
             .map(|track: &MixerSummary| track.index)
     });
     Prepared { effect_track }
+}
+
+/// Whether a live command changes what the app shows in a way `describe_ui`
+/// reports at once. Transport commands are left out: the engine reports
+/// play state and playhead only at its next poll.
+pub fn shows_ui(command: &LiveCommand) -> bool {
+    matches!(
+        command,
+        LiveCommand::SetPlayMode { .. }
+            | LiveCommand::SelectPattern { .. }
+            | LiveCommand::ShowPanel { .. }
+            | LiveCommand::SelectChannel { .. }
+            | LiveCommand::OpenPianoRoll { .. }
+            | LiveCommand::EditPattern { .. }
+    )
+}
+
+/// Adds the app's `describe_ui` view as `state` after a navigation command.
+pub fn attach_ui(studio: &mut Studio, command: &LiveCommand, result: &mut Value) {
+    debug_assert!(shows_ui(command));
+    let Value::Object(object) = result else {
+        return;
+    };
+    let read = match studio.request(RequestPayload::Live(LiveCommand::DescribeUi)) {
+        Ok(Response::Ui(ui)) => to_value(&ui),
+        Ok(other) => unexpected(&other),
+        Err(error) => Err(error),
+    };
+    match read {
+        Ok(state) => {
+            object.insert(STATE_KEY.into(), state);
+        }
+        Err(error) => {
+            tracing::warn!(%error, "ui readback failed after a navigation command");
+            failed(object, &error);
+        }
+    }
 }
 
 /// Adds the `state` key to `result`, the serialized response of `command`.

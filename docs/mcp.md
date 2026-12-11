@@ -208,8 +208,11 @@ These move the app's view the way the FL Studio gestures do. They change nothing
 | `select_channel` | Make a channel the only selected one, which the piano roll shows | `LiveCommand::SelectChannel` |
 | `open_piano_roll` | Show a channel's notes in the piano roll, optionally making a pattern current first (channel menu "Piano roll") | `LiveCommand::OpenPianoRoll` |
 | `edit_pattern` | Open a pattern like double-clicking its playlist clip; `alternate` is Alt+double-click | `LiveCommand::EditPattern` |
+| `describe_ui` | Current pattern, selected channels, open panels, play mode, play state, playhead and tempo | `LiveCommand::DescribeUi` |
 
-`edit_pattern` follows the playlist's "Edit patterns in > Automatic" rule from the FL Studio manual. A pattern with piano roll notes opens in the piano roll. The selected channel stays the target when it has piano roll notes in the pattern; otherwise the first channel that does becomes the target. An empty or step-only pattern opens in the channel rack. Unknown pattern or channel ids fail with `not_found`.
+`edit_pattern` follows the playlist's "Edit patterns in > Automatic" rule from the FL Studio manual. A pattern with piano roll notes opens in the piano roll. The selected channel stays the target when it has piano roll notes in the pattern; otherwise the first channel that does becomes the target. An empty or step-only pattern opens in the channel rack. Unknown pattern or channel ids fail with `not_found` and list the valid ids.
+
+`describe_ui` returns `Response::Ui` so a client can act on what the user sees: `current_pattern` and its name, `selected_channels` (the piano roll edits the first), `open_panels`, `play_mode`, `playing`, `playhead` in ticks and `tempo_bpm` after tempo automation. `playing` and `playhead` come from the engine's last poll, a few milliseconds old. Keyboard focus is not reported, since the app state does not track which panel has it. The navigation tools (`set_play_mode`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`) return this view as `state`, read right after the change.
 
 ## 5. Wire protocol
 
@@ -222,12 +225,12 @@ Rules:
 - The client sends `hello` first. The server answers with its `protocol_version` and `live: true`.
 - The client picks `id`. The server echoes it. The app answers requests on one connection in order.
 - A failed request changes nothing and returns `error` with a code and message.
-- `PROTOCOL_VERSION` is 5. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`. Any breaking change to the request or response shape bumps it.
+- `PROTOCOL_VERSION` is 6. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`. Any breaking change to the request or response shape bumps it.
 
 Request:
 
 ```json
-{"id": 1, "payload": {"hello": {"protocol_version": 5}}}
+{"id": 1, "payload": {"hello": {"protocol_version": 6}}}
 {"id": 2, "payload": {"command": {"op": "add_sampler_channel", "sample": "/Users/me/Samples/kick.wav", "mixer_track": 1}}}
 {"id": 3, "payload": {"command": {"op": "set_steps", "pattern": 5, "channel": 6, "steps": [true, false, false, false, true, false, false, false]}}}
 {"id": 4, "payload": {"command": {"op": "set_channel", "channel": 6, "setting": {"setting": "volume", "value": 0.8}}}}
@@ -236,6 +239,7 @@ Request:
 {"id": 7, "payload": {"library": {"query": "search", "text": "kick 808"}}}
 {"id": 8, "payload": {"session": {"op": "render", "path": "/Users/me/Music/song.wav"}}}
 {"id": 9, "payload": {"live": {"op": "play"}}}
+{"id": 10, "payload": {"live": {"op": "describe_ui"}}}
 ```
 
 Response:
@@ -243,6 +247,7 @@ Response:
 ```json
 {"id": 2, "result": {"ok": {"kind": "channel_added", "channel": 6, "sample": 7}}}
 {"id": 9, "result": {"error": {"code": "live_only", "message": "this request needs the running app"}}}
+{"id": 10, "result": {"ok": {"kind": "ui", "current_pattern": 5, "current_pattern_name": "Pattern 1", "selected_channels": [2], "open_panels": ["channel_rack", "piano_roll"], "play_mode": "pattern", "playing": false, "playhead": 0, "tempo_bpm": 130.0}}}
 ```
 
 Error codes: `not_found`, `invalid_argument`, `live_only`, `io`, `invalid_project`, `protocol`, `unavailable`, `internal`. `ControlError::code()` maps every error to one.
@@ -387,7 +392,7 @@ Changes from the table in section 4: `status` is `connection_status` (it also re
 | Mix | `set_mixer_track`, `set_mixer_send`, `list_processors`, `get_processor_params`, `add_effect`, `remove_effect`, `set_effect`, `move_effect`, `replace_effect`, `unmute_all_mixer_tracks`, `set_processor_param`, `create_automation`, `set_automation_points`, `delete_automation` |
 | Render | `render_wav` (returns path, duration, peak, RMS and approximate loudness) |
 | Mix assistant and set builder | `mix_analyze`, `mix_apply_suggestions`, `set_plan`, `set_build`, `set_render` |
-| Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern` |
+| Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`, `describe_ui` |
 
 `search_samples` filters by name words and by analysis: class, one-shot or loop, tempo range and key. Analysis filters only see files that `analyze_folder` has analyzed; results are cached by path, size and modification time.
 

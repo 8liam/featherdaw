@@ -89,6 +89,7 @@ fn tool_names_are_unique_and_cover_the_design() {
         "select_channel",
         "open_piano_roll",
         "edit_pattern",
+        "describe_ui",
         "apply_batch",
         "mix_analyze",
         "mix_apply_suggestions",

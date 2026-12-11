@@ -19,8 +19,10 @@ use common::{Client, Sandbox};
 use serde_json::json;
 use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_FILE_NAME};
 use studio_control::{
-    Library, RequestPayload, Response, ResponseEnvelope, Session, decode_request, encode_line,
+    Library, LiveCommand, PanelSpec, PlayModeSpec, RequestPayload, Response, ResponseEnvelope,
+    Session, UiView, decode_request, encode_line,
 };
+use studio_core::{ChannelId, PatternId, Tick};
 use studio_plugin::Registry;
 
 /// Requests the fake app saw, by kind.
@@ -47,12 +49,58 @@ fn op_name<T: serde::Serialize>(value: &T) -> String {
         .to_owned()
 }
 
+/// The fake app's selection, enough to answer `describe_ui`.
+#[derive(Default)]
+struct FakeUi {
+    pattern: u32,
+    channels: Vec<u32>,
+    panels: Vec<PanelSpec>,
+}
+
+impl FakeUi {
+    fn handle(&mut self, command: LiveCommand) -> Response {
+        match command {
+            LiveCommand::SelectPattern { pattern } | LiveCommand::EditPattern { pattern, .. } => {
+                self.pattern = pattern.0;
+            }
+            LiveCommand::SelectChannel { channel } => self.channels = vec![channel.0],
+            LiveCommand::OpenPianoRoll { channel, pattern } => {
+                self.pattern = pattern.map_or(self.pattern, |pattern| pattern.0);
+                self.channels = vec![channel.0];
+                self.show(PanelSpec::PianoRoll);
+            }
+            LiveCommand::ShowPanel { panel } => self.show(panel),
+            LiveCommand::DescribeUi => {
+                return Response::Ui(UiView {
+                    current_pattern: PatternId(self.pattern),
+                    current_pattern_name: None,
+                    selected_channels: self.channels.iter().copied().map(ChannelId).collect(),
+                    open_panels: self.panels.clone(),
+                    play_mode: PlayModeSpec::Pattern,
+                    playing: false,
+                    playhead: Tick(0),
+                    tempo_bpm: 140.0,
+                });
+            }
+            _ => {}
+        }
+        Response::Done
+    }
+
+    fn show(&mut self, panel: PanelSpec) {
+        if !self.panels.contains(&panel) {
+            self.panels.push(panel);
+        }
+    }
+}
+
 /// Serves one connection. Live requests answer `done`; a `stop` request is
 /// answered, then the app "quits": the connection closes and the socket goes.
 fn fake_app(listener: UnixListener, socket: std::path::PathBuf, seen: Seen) -> JoinHandle<()> {
     std::thread::spawn(move || {
         let mut session =
             Session::new(Arc::new(Registry::with_builtins())).with_library(Library::default());
+        let mut ui = FakeUi::default();
         let (stream, _) = listener.accept().unwrap();
         let mut writer = stream.try_clone().unwrap();
         for line in BufReader::new(stream).lines() {
@@ -68,7 +116,7 @@ fn fake_app(listener: UnixListener, socket: std::path::PathBuf, seen: Seen) -> J
                         live: true,
                     })
                 }
-                RequestPayload::Live(_) => Ok(Response::Done),
+                RequestPayload::Live(live) => Ok(ui.handle(live)),
                 payload => session.handle(payload),
             };
             let envelope = ResponseEnvelope::new(request.id, result);
@@ -106,9 +154,15 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     assert_eq!(created["state"]["id"], pattern, "readback: {created}");
     assert_eq!(created["state"]["name"], "Live");
     client.call("move_pattern", json!({"pattern": pattern, "to": 0}));
-    client.call("select_pattern", json!({"pattern": pattern}));
+    let selected = client.call("select_pattern", json!({"pattern": pattern}));
+    assert_eq!(selected["state"]["current_pattern"], pattern, "{selected}");
     client.call("show_panel", json!({"panel": "piano_roll"}));
     client.call("select_channel", json!({"channel": 1}));
+    let ui = client.call("describe_ui", json!({}));
+    assert_eq!(ui["kind"], "ui", "{ui}");
+    assert_eq!(ui["current_pattern"], pattern, "{ui}");
+    assert_eq!(ui["selected_channels"], json!([1]), "{ui}");
+    assert_eq!(ui["open_panels"], json!(["piano_roll"]), "{ui}");
     client.call("open_piano_roll", json!({"channel": 1, "pattern": pattern}));
     client.call("edit_pattern", json!({"pattern": pattern}));
     let channel = client.call("project_snapshot", json!({}))["channels"][0]["id"]
@@ -141,6 +195,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "live:select_pattern",
         "live:show_panel",
         "live:select_channel",
+        "live:describe_ui",
         "live:open_piano_roll",
         "live:edit_pattern",
         "live:play",
