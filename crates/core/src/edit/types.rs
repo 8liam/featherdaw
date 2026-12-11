@@ -63,6 +63,13 @@ pub enum Edit {
         /// Pattern to delete.
         id: PatternId,
     },
+    /// Reorder a pattern in the selector.
+    MovePattern {
+        /// Pattern to move.
+        id: PatternId,
+        /// New selector position.
+        to: usize,
+    },
     /// Change one pattern setting.
     SetPattern {
         /// Pattern to change.
@@ -354,6 +361,7 @@ impl Edit {
             Self::SetChannel { .. } => labels::SET_CHANNEL,
             Self::AddPattern { .. } => labels::ADD_PATTERN,
             Self::RemovePattern { .. } => labels::REMOVE_PATTERN,
+            Self::MovePattern { .. } => labels::MOVE_PATTERN,
             Self::SetPattern { .. } => labels::SET_PATTERN,
             Self::AddNotes { .. } => labels::ADD_NOTES,
             Self::RemoveNotes { .. } => labels::REMOVE_NOTES,

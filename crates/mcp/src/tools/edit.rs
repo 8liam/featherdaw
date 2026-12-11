@@ -51,7 +51,14 @@ const BUILD: &[VariantSpec] = &[
     (
         "create_pattern",
         "create_pattern",
-        "Create an empty pattern. Give length_steps (16 per 4/4 bar) for a fixed length. Returns the pattern id.",
+        "Create an empty pattern. Give length_steps (16 per 4/4 bar) for a fixed length and index \
+         to insert it before an existing pattern instead of at the end. Returns the pattern id.",
+        Effect::Edit,
+    ),
+    (
+        "move_pattern",
+        "move_pattern",
+        "Move a pattern to another position in the pattern list; 0 is first.",
         Effect::Edit,
     ),
     (

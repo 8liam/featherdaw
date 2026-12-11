@@ -26,6 +26,7 @@ use super::types::{ControlServer, Handled, Job};
 const DEADLINE: Duration = Duration::from_secs(20);
 const IDLE: Duration = Duration::from_millis(1);
 const CHANNEL_NAME: &str = "Remote synth";
+const PATTERN_NAME: &str = "Remote pattern";
 
 fn init(cx: &mut TestAppContext) {
     cx.update(|cx| {
@@ -252,11 +253,9 @@ fn batch_is_one_undo_step(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn mixer_stereo_tools_and_unmute_all_reach_the_store(cx: &mut TestAppContext) {
+fn insert_and_move_pattern_over_the_socket(cx: &mut TestAppContext) {
     init(cx);
     let (_dir, server, queue) = start();
-    let track = studio_core::MixerTrackIndex(1);
-    let set = |setting| RequestPayload::Command(Command::SetMixerTrack { track, setting });
     let replies = exchange(
         &server,
         &queue,
@@ -267,24 +266,56 @@ fn mixer_stereo_tools_and_unmute_all_reach_the_store(cx: &mut TestAppContext) {
                     protocol_version: PROTOCOL_VERSION,
                 },
             ),
-            request(2, set(MixerSetting::PhaseInverted(true))),
-            request(3, set(MixerSetting::StereoSeparation(-0.25))),
-            request(4, set(MixerSetting::EffectsBypassed(true))),
-            request(5, set(MixerSetting::Solo(true))),
-            request(6, RequestPayload::Command(Command::UnmuteAllMixerTracks)),
+            request(
+                2,
+                RequestPayload::Command(Command::CreatePattern {
+                    name: Some(PATTERN_NAME.into()),
+                    color: None,
+                    length_steps: None,
+                    index: Some(0),
+                }),
+            ),
         ],
         cx,
     );
-    for reply in &replies[1..] {
-        ok(reply);
-    }
-    cx.update(|cx| {
-        let project = AppState::global(cx).project.read(cx).project();
-        let strip = project.mixer_track(track).unwrap();
-        assert!(strip.phase_inverted && strip.effects_bypassed);
-        assert_eq!(strip.stereo_separation, -0.25);
-        assert!(!strip.solo);
-    });
+    let Response::PatternCreated { pattern } = ok(&replies[1]) else {
+        panic!("expected pattern_created, got {:?}", replies[1]);
+    };
+    let pattern = *pattern;
+    let first = |cx: &mut TestAppContext| {
+        cx.update(|cx| AppState::global(cx).project.read(cx).project().patterns[0].id)
+    };
+    assert_eq!(first(cx), pattern);
+    let last = cx.update(|cx| {
+        AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .patterns
+            .len()
+    }) - 1;
+
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                3,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                4,
+                RequestPayload::Command(Command::MovePattern { pattern, to: last }),
+            ),
+        ],
+        cx,
+    );
+    assert_eq!(ok(&replies[1]), &Response::Done);
+    assert_ne!(first(cx), pattern);
+    let at_end = cx.update(|cx| AppState::global(cx).project.read(cx).project().patterns[last].id);
+    assert_eq!(at_end, pattern);
 }
 
 #[gpui::test]
@@ -518,4 +549,40 @@ fn main_thread_pump_answers_requests(cx: &mut TestAppContext) {
         panic!("expected channel_added, got {:?}", replies[1]);
     };
     assert!(has_channel(*channel, cx));
+}
+
+#[gpui::test]
+fn mixer_stereo_tools_and_unmute_all_reach_the_store(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let track = studio_core::MixerTrackIndex(1);
+    let set = |setting| RequestPayload::Command(Command::SetMixerTrack { track, setting });
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(2, set(MixerSetting::PhaseInverted(true))),
+            request(3, set(MixerSetting::StereoSeparation(-0.25))),
+            request(4, set(MixerSetting::EffectsBypassed(true))),
+            request(5, set(MixerSetting::Solo(true))),
+            request(6, RequestPayload::Command(Command::UnmuteAllMixerTracks)),
+        ],
+        cx,
+    );
+    for reply in &replies[1..] {
+        ok(reply);
+    }
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let strip = project.mixer_track(track).unwrap();
+        assert!(strip.phase_inverted && strip.effects_bypassed);
+        assert_eq!(strip.stereo_separation, -0.25);
+        assert!(!strip.solo);
+    });
 }

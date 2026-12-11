@@ -6,7 +6,7 @@ use gpui::{Context, Window};
 use studio_core::{Edit, EditLabel, Pattern, PatternField, PatternId};
 use studio_state::AppState;
 
-use super::config::{CLONE_PATTERN_LABEL, CLONE_SUFFIX, RENAME_PATTERN_TITLE};
+use super::config::{CLONE_PATTERN_LABEL, CLONE_SUFFIX, LAST_PATTERN_KEPT, RENAME_PATTERN_TITLE};
 use super::types::Workspace;
 use crate::components::dialogs;
 
@@ -21,21 +21,43 @@ fn apply_and_select(edit: Edit, pattern: PatternId, cx: &mut Context<Workspace>)
     }
 }
 
+/// Where the search for an empty pattern starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum EmptySearch {
+    /// After the current pattern, wrapping round (F4).
+    AfterCurrent,
+    /// At the top of the list (Shift+F4).
+    FromStart,
+}
+
+/// A step up or down the pattern list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PatternStep {
+    /// Towards the top.
+    Up,
+    /// Towards the bottom.
+    Down,
+}
+
 impl Workspace {
-    /// Selects the next pattern without notes, adding one if none is left.
-    pub(super) fn next_empty_pattern(&mut self, cx: &mut Context<Self>) {
+    /// Selects an empty pattern other than the current one, adding one at
+    /// the end if none is left.
+    pub(super) fn empty_pattern(&mut self, search: EmptySearch, cx: &mut Context<Self>) {
         let app = AppState::global(cx);
         let (project, workspace) = (app.project.clone(), app.workspace.clone());
         let current = workspace.read(cx).current_pattern;
         let patterns = &project.read(cx).project().patterns;
-        let after = patterns
-            .iter()
-            .position(|pattern| pattern.id == current)
-            .map_or(0, |index| index + 1);
+        let start = match search {
+            EmptySearch::FromStart => 0,
+            EmptySearch::AfterCurrent => patterns
+                .iter()
+                .position(|pattern| pattern.id == current)
+                .map_or(0, |index| index + 1),
+        };
         let empty = patterns
             .iter()
             .cycle()
-            .skip(after)
+            .skip(start)
             .take(patterns.len())
             .find(|pattern| pattern.lanes.is_empty() && pattern.id != current)
             .map(|pattern| pattern.id);
@@ -47,6 +69,76 @@ impl Workspace {
         let id = project.update(cx, |store, _| store.allocate_pattern_id());
         let pattern = Pattern::numbered(id, index + 1);
         apply_and_select(Edit::AddPattern { pattern, index }, id, cx);
+    }
+
+    /// FL's F4: the next empty pattern, then the rename dialog for it.
+    pub(super) fn next_empty_pattern_named(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.empty_pattern(EmptySearch::AfterCurrent, cx);
+        self.rename_pattern(window, cx);
+    }
+
+    /// Inserts an empty pattern before the current one and selects it.
+    pub(super) fn insert_pattern(&mut self, cx: &mut Context<Self>) {
+        let app = AppState::global(cx);
+        let project = app.project.clone();
+        let current = app.workspace.read(cx).current_pattern;
+        let source = project.read(cx).project();
+        let count = source.patterns.len();
+        let index = source.pattern_index(current).unwrap_or(count);
+        let id = project.update(cx, |store, _| store.allocate_pattern_id());
+        // Numbered after the last pattern, so it does not repeat the names after it.
+        let pattern = Pattern::numbered(id, count + 1);
+        apply_and_select(Edit::AddPattern { pattern, index }, id, cx);
+    }
+
+    /// Deletes the current pattern with its clips and selects the pattern
+    /// that takes its place. The last pattern stays: the rack and piano roll
+    /// always edit one.
+    pub(super) fn delete_pattern(&mut self, cx: &mut Context<Self>) {
+        let app = AppState::global(cx);
+        let (project, workspace) = (app.project.clone(), app.workspace.clone());
+        let current = workspace.read(cx).current_pattern;
+        let source = project.read(cx).project();
+        let Some(index) = source.pattern_index(current) else {
+            return;
+        };
+        if source.patterns.len() <= 1 {
+            workspace.update(cx, |state, cx| state.set_hint(LAST_PATTERN_KEPT, cx));
+            return;
+        }
+        let result = project.update(cx, |store, cx| {
+            store.apply(Edit::RemovePattern { id: current }, cx)
+        });
+        if let Err(error) = result {
+            tracing::warn!(%error, "could not delete the pattern");
+            return;
+        }
+        let patterns = &project.read(cx).project().patterns;
+        let next = patterns[index.min(patterns.len() - 1)].id;
+        workspace.update(cx, |state, cx| state.set_current_pattern(next, cx));
+    }
+
+    /// Moves the current pattern one place. Nothing happens at either end.
+    pub(super) fn move_pattern(&mut self, step: PatternStep, cx: &mut Context<Self>) {
+        let app = AppState::global(cx);
+        let project = app.project.clone();
+        let current = app.workspace.read(cx).current_pattern;
+        let source = project.read(cx).project();
+        let Some(index) = source.pattern_index(current) else {
+            return;
+        };
+        let to = match step {
+            PatternStep::Up => index.checked_sub(1),
+            PatternStep::Down => Some(index + 1).filter(|&to| to < source.patterns.len()),
+        };
+        let Some(to) = to else {
+            return;
+        };
+        project.update(cx, |store, cx| {
+            if let Err(error) = store.apply(Edit::MovePattern { id: current, to }, cx) {
+                tracing::warn!(%error, "could not move the pattern");
+            }
+        });
     }
 
     /// Copies the current pattern, with new note ids, after itself.
@@ -78,6 +170,7 @@ impl Workspace {
         apply_and_select(edit, id, cx);
     }
 
+    /// Opens the rename dialog for the current pattern.
     pub(super) fn rename_pattern(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let app = AppState::global(cx);
         let current = app.workspace.read(cx).current_pattern;

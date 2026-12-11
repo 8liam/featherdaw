@@ -10,6 +10,7 @@ pub(super) mod labels {
     pub const CREATE_PATTERN: &str = "Add pattern";
     pub const SET_PATTERN: &str = "Change pattern";
     pub const DELETE_PATTERN: &str = "Delete pattern";
+    pub const MOVE_PATTERN: &str = "Move pattern";
     pub const SET_STEPS: &str = "Edit steps";
     pub const WRITE_NOTES: &str = "Add notes";
     pub const CLEAR_NOTES: &str = "Delete notes";

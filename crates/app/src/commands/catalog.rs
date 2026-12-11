@@ -248,7 +248,9 @@ mod tests {
         let plugins = find(&list, &menus::ShowPlugins);
         assert_eq!(plugins.label.as_ref(), "Manage plugins");
         assert_eq!(plugins.area.as_ref(), "Add");
-        assert_eq!(plugins.shortcut, None);
+        // F8 is the plugin picker; Linux keeps it for the browser.
+        let picker = (!cfg!(target_os = "linux")).then_some("F8");
+        assert_eq!(plugins.shortcut.as_deref(), picker);
         // F10 and F11 open the settings window on their own tabs.
         let midi = find(
             &list,

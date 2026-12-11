@@ -131,7 +131,8 @@ The MCP server exposes one tool per row. Tool input schemas come from `command_s
 
 | Tool | Purpose | Maps to |
 | --- | --- | --- |
-| `create_pattern` | Create an empty pattern | `Command::CreatePattern` |
+| `create_pattern` | Create an empty pattern, at the end or at `index` | `Command::CreatePattern` |
+| `move_pattern` | Move a pattern to another list position | `Command::MovePattern` |
 | `set_pattern` | Rename, recolor or set the length in steps | `Command::SetPattern` |
 | `delete_pattern` | Delete a pattern with its clips | `Command::DeletePattern` |
 | `select_pattern` | Show a pattern in the channel rack and piano roll (live) | `LiveCommand::SelectPattern` |
@@ -219,12 +220,12 @@ Rules:
 - The client sends `hello` first. The server answers with its `protocol_version` and `live: true`.
 - The client picks `id`. The server echoes it. The app answers requests on one connection in order.
 - A failed request changes nothing and returns `error` with a code and message.
-- `PROTOCOL_VERSION` is 3. Version 3 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`. Any breaking change to the request or response shape bumps it.
+- `PROTOCOL_VERSION` is 4. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`. Any breaking change to the request or response shape bumps it.
 
 Request:
 
 ```json
-{"id": 1, "payload": {"hello": {"protocol_version": 3}}}
+{"id": 1, "payload": {"hello": {"protocol_version": 4}}}
 {"id": 2, "payload": {"command": {"op": "add_sampler_channel", "sample": "/Users/me/Samples/kick.wav", "mixer_track": 1}}}
 {"id": 3, "payload": {"command": {"op": "set_steps", "pattern": 5, "channel": 6, "steps": [true, false, false, false, true, false, false, false]}}}
 {"id": 4, "payload": {"command": {"op": "set_channel", "channel": 6, "setting": {"setting": "volume", "value": 0.8}}}}
@@ -360,7 +361,7 @@ Changes from the table in section 4: `status` is `connection_status` (it also re
 | Project | `connection_status`, `new_project`, `open_project`, `save_project`, `undo`, `redo`, `project_info`, `project_snapshot`, `get_pattern`, `get_mixer_track`, `get_automation` |
 | Library | `library_folders`, `browse_library`, `search_samples`, `analyze_folder`, `sample_analysis` |
 | Compose (pure, no edits) | `scale_info`, `genre_profile`, `chord_progression`, `voice_chords`, `drum_groove`, `bassline`, `arpeggio`, `motif`, `song_plan` |
-| Build | `set_tempo`, `set_time_signature`, `add_sampler_channel`, `add_instrument_channel`, `set_channel`, `delete_channel`, `create_pattern`, `set_pattern`, `delete_pattern`, `set_steps`, `write_notes`, `clear_notes`, `add_playlist_track`, `set_playlist_track`, `place_pattern_clips`, `place_audio_clip`, `move_clips`, `delete_clips` |
+| Build | `set_tempo`, `set_time_signature`, `add_sampler_channel`, `add_instrument_channel`, `set_channel`, `delete_channel`, `create_pattern`, `move_pattern`, `set_pattern`, `delete_pattern`, `set_steps`, `write_notes`, `clear_notes`, `add_playlist_track`, `set_playlist_track`, `place_pattern_clips`, `place_audio_clip`, `move_clips`, `delete_clips` |
 | Bulk (one undo step each) | `write_drum_groove`, `arrange_sections`, `apply_batch` |
 | Mix | `set_mixer_track`, `set_mixer_send`, `list_processors`, `get_processor_params`, `add_effect`, `remove_effect`, `set_effect`, `move_effect`, `replace_effect`, `unmute_all_mixer_tracks`, `set_processor_param`, `create_automation`, `set_automation_points`, `delete_automation` |
 | Render | `render_wav` (returns path, duration, peak, RMS and approximate loudness) |

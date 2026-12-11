@@ -169,6 +169,8 @@ pub mod labels {
     pub const ADD_PATTERN: &str = "Add pattern";
     /// Delete a pattern.
     pub const REMOVE_PATTERN: &str = "Delete pattern";
+    /// Reorder a pattern.
+    pub const MOVE_PATTERN: &str = "Move pattern";
     /// Change a pattern setting.
     pub const SET_PATTERN: &str = "Change pattern";
     /// Add notes.
