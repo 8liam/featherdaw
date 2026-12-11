@@ -7,7 +7,7 @@ use crate::builtin::{
     COMPRESSOR_ID, DELAY_ID, DISTORTION_ID, DRUMS_ID, EQ_ID, FM_ID, KICK_ID, REVERB_ID, SAMPLER_ID,
     SYNTH_ID, TRIOSC_ID,
 };
-use crate::builtin::{MAXIMIZER_ID, MULTIBAND_ID};
+use crate::builtin::{MAXIMIZER_ID, MULTIBAND_ID, SOFT_CLIPPER_ID};
 use crate::registry::Registry;
 use crate::state::{ParamValue, ProcessorConfig, ProcessorId, ProcessorState, StateBlob};
 
@@ -941,5 +941,28 @@ const TABLE: &[FactoryPreset] = &[
         "Effects/Loudness Maximizer",
         "Warm Weight",
         &[("Amount", 0.6), ("Style", 3.0)],
+    ),
+    effect(
+        SOFT_CLIPPER_ID,
+        "Effects/Soft Clipper",
+        "Gentle Ceiling",
+        &[("Threshold", -1.0), ("Knee", 6.0), ("Oversampling", 2.0)],
+    ),
+    effect(
+        SOFT_CLIPPER_ID,
+        "Effects/Soft Clipper",
+        "Drum Bus Clip",
+        &[
+            ("Input", 6.0),
+            ("Threshold", -6.0),
+            ("Knee", 3.0),
+            ("Oversampling", 1.0),
+        ],
+    ),
+    effect(
+        SOFT_CLIPPER_ID,
+        "Effects/Soft Clipper",
+        "Hard Edge",
+        &[("Threshold", -3.0), ("Knee", 0.0), ("Oversampling", 2.0)],
     ),
 ];

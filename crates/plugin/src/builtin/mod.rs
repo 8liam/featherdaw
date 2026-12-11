@@ -27,6 +27,7 @@ mod reverb;
 mod sampler;
 mod segments;
 mod shift;
+mod soft_clipper;
 mod stereo;
 mod synth;
 #[cfg(test)]
@@ -57,6 +58,7 @@ pub use phaser::PHASER_ID;
 pub use reverb::REVERB_ID;
 pub use sampler::{SAMPLER_ID, sample_blob, sample_name};
 pub use shift::SHIFT_ID;
+pub use soft_clipper::SOFT_CLIPPER_ID;
 pub use stereo::STEREO_ID;
 pub use synth::SYNTH_ID;
 pub use triosc::TRIOSC_ID;
@@ -85,5 +87,6 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(shift::factory()),
         Arc::new(multiband::factory()),
         Arc::new(maximizer::factory()),
+        Arc::new(soft_clipper::factory()),
     ]
 }

@@ -5,6 +5,7 @@
 mod band_engine;
 mod config;
 mod crossover;
+mod oversampler;
 mod peak_limiter;
 
 #[cfg(test)]
@@ -14,4 +15,5 @@ mod tests;
 
 pub(super) use band_engine::{BandEngine, BandSettings};
 pub(super) use config::{MAX_BANDS, MAX_CROSSOVERS};
+pub(super) use oversampler::{Factor, Oversampler};
 pub(super) use peak_limiter::PeakLimiter;

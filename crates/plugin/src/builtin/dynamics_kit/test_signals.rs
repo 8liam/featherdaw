@@ -67,6 +67,11 @@ pub(in crate::builtin) fn contrast_db(samples: &[f32]) -> f32 {
     level(loud) - level(quiet)
 }
 
+/// Peak over RMS in dB.
+pub(in crate::builtin) fn crest_db(samples: &[f32]) -> f32 {
+    db(peak(samples)) - db(rms(samples))
+}
+
 /// Renders `CPU_SECONDS` of stereo noise and checks the time against the
 /// budget for this build.
 pub(in crate::builtin) fn assert_within_cpu_budget(rig: &mut Rig) {

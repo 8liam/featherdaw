@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "name": "Gentle Ceiling",
+  "config": {
+    "processor": "openstudio.soft_clipper",
+    "state": {
+      "params": [
+        {
+          "id": 0,
+          "value": 0.0
+        },
+        {
+          "id": 1,
+          "value": -1.0
+        },
+        {
+          "id": 2,
+          "value": 6.0
+        },
+        {
+          "id": 3,
+          "value": 2.0
+        },
+        {
+          "id": 4,
+          "value": 0.0
+        }
+      ]
+    }
+  }
+}

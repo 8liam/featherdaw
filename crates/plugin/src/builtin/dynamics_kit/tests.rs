@@ -1,3 +1,4 @@
+use super::config::HALFBAND_ROUND_TRIP;
 use super::crossover::BandSplitter;
 use super::*;
 use crate::builtin::test_support::{SAMPLE_RATE, db, noise, peak, rms, sine};
@@ -56,6 +57,46 @@ fn each_band_holds_its_own_range() {
     // 1.5 kHz lies between the 700 Hz and 3 kHz splits: band 2.
     assert!(levels[2] > 0.4, "{levels:?}");
     assert!(levels[0] < 0.01 && levels[4] < 0.01, "{levels:?}");
+}
+
+fn oversampled(factor: Factor, input: &[f32]) -> Vec<f32> {
+    let mut oversampler = Oversampler::new();
+    input
+        .iter()
+        .map(|sample| oversampler.process(factor, *sample, |x| x))
+        .collect()
+}
+
+#[test]
+fn oversampling_delays_by_its_reported_latency() {
+    for factor in [Factor::One, Factor::Two, Factor::Four] {
+        let mut input = vec![0.0; 256];
+        input[10] = 1.0;
+        let output = oversampled(factor, &input);
+        let (at, _) = output
+            .iter()
+            .enumerate()
+            .fold((0, 0.0_f32), |best, (n, s)| {
+                if s.abs() > best.1 { (n, s.abs()) } else { best }
+            });
+        assert_eq!(at, 10 + factor.latency(), "{factor:?}");
+    }
+    assert_eq!(Factor::Two.latency(), HALFBAND_ROUND_TRIP);
+}
+
+#[test]
+fn oversampling_passes_the_audio_band_unchanged() {
+    for factor in [Factor::Two, Factor::Four] {
+        let latency = factor.latency();
+        for freq in [100.0, 1_000.0, 8_000.0] {
+            let input = sine(freq, 0.5, FRAMES);
+            let output = oversampled(factor, &input);
+            let drift = (SETTLE..FRAMES)
+                .map(|n| (output[n] - input[n - latency]).abs())
+                .fold(0.0, f32::max);
+            assert!(drift < 2.0e-3, "{factor:?} at {freq} Hz: {drift}");
+        }
+    }
 }
 
 #[test]
