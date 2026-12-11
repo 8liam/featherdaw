@@ -1,0 +1,202 @@
+//! Name to id resolution.
+
+use std::borrow::Cow;
+use std::collections::HashSet;
+
+use super::config::{AUTO_ROW, OTHER_TITLE};
+use super::spec::{ItemSpec, LayoutSpec, Name, SectionSpec};
+use super::types::{Control, Display, Item, ParamLayout, Section, Tab, Widget};
+use crate::param::{ParamDescriptor, ParamId, ParamKind};
+
+/// Something wrong with a layout. The editor still shows every parameter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LayoutIssue {
+    /// A name no parameter has.
+    Unknown(String),
+    /// A parameter placed more than once; later places are dropped.
+    Duplicate(String),
+    /// A parameter the layout leaves out; it goes to an "Other" section.
+    Unplaced(String),
+    /// A choice or toggle widget on a parameter of another kind.
+    WrongWidget(String),
+}
+
+/// The widget a parameter's kind suggests.
+pub fn default_widget(param: &ParamDescriptor) -> Widget {
+    match param.kind {
+        ParamKind::Toggle => Widget::Toggle,
+        ParamKind::Choice { .. } => Widget::Choice,
+        ParamKind::Stepped { .. } => Widget::Lcd,
+        ParamKind::Continuous { .. } => Widget::Knob,
+    }
+}
+
+/// Whether `widget` can show `param`.
+fn fits(widget: Widget, param: &ParamDescriptor) -> bool {
+    match widget {
+        Widget::Choice => matches!(param.kind, ParamKind::Choice { .. }),
+        Widget::Toggle => matches!(param.kind, ParamKind::Toggle),
+        Widget::Knob | Widget::Slider | Widget::Lcd => true,
+    }
+}
+
+struct Resolver<'a> {
+    params: &'a [ParamDescriptor],
+    placed: HashSet<ParamId>,
+    issues: Vec<LayoutIssue>,
+}
+
+impl<'a> Resolver<'a> {
+    fn find(&mut self, name: &str) -> Option<&'a ParamDescriptor> {
+        let Some(param) = self.params.iter().find(|param| param.name == name) else {
+            self.issues.push(LayoutIssue::Unknown(name.to_owned()));
+            return None;
+        };
+        if !self.placed.insert(param.id) {
+            self.issues.push(LayoutIssue::Duplicate(name.to_owned()));
+            return None;
+        }
+        Some(param)
+    }
+
+    /// Finds a parameter for a picture; pictures may reuse placed ones.
+    fn lookup(&mut self, name: &str) -> Option<ParamId> {
+        let found = self.params.iter().find(|param| param.name == name);
+        if found.is_none() {
+            self.issues.push(LayoutIssue::Unknown(name.to_owned()));
+        }
+        found.map(|param| param.id)
+    }
+
+    fn item(&mut self, item: &ItemSpec, prefix: Option<&str>) -> Option<Item> {
+        match item {
+            ItemSpec::Param { name, widget } => {
+                let param = self.find(name)?;
+                let widget = match widget {
+                    Some(widget) if fits(*widget, param) => *widget,
+                    Some(_) => {
+                        self.issues.push(LayoutIssue::WrongWidget(name.to_string()));
+                        default_widget(param)
+                    }
+                    None => default_widget(param),
+                };
+                Some(Item::Control(Control {
+                    param: param.id,
+                    label: label(&param.name, prefix),
+                    widget,
+                }))
+            }
+            ItemSpec::Envelope(names) => {
+                let [attack, decay, sustain, release] =
+                    names.clone().map(|name| self.lookup(&name));
+                Some(Item::Display(Display::Envelope {
+                    attack: attack?,
+                    decay: decay?,
+                    sustain: sustain?,
+                    release: release?,
+                }))
+            }
+            ItemSpec::Curve(draw) => Some(Item::Display(Display::Curve(*draw))),
+        }
+    }
+
+    fn section(&mut self, spec: &SectionSpec) -> Section {
+        let prefix = spec.prefix.as_deref();
+        let enable = spec
+            .enable
+            .as_deref()
+            .and_then(|name| self.find(name))
+            .map(|param| param.id);
+        let rows = spec
+            .rows
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .filter_map(|item| self.item(item, prefix))
+                    .collect::<Vec<_>>()
+            })
+            .filter(|row| !row.is_empty())
+            .collect();
+        Section {
+            title: spec.title.clone(),
+            enable,
+            rows,
+        }
+    }
+}
+
+/// A parameter name without the section prefix.
+fn label(name: &Name, prefix: Option<&str>) -> Name {
+    match prefix.and_then(|prefix| name.strip_prefix(prefix)) {
+        Some(rest) if !rest.trim().is_empty() => Cow::Owned(rest.trim_start().to_owned()),
+        _ => name.clone(),
+    }
+}
+
+/// Resolves `spec` against `params`. Parameters the spec leaves out are
+/// appended to an "Other" section of the last tab, so none is ever hidden.
+pub fn resolve(spec: &LayoutSpec, params: &[ParamDescriptor]) -> (ParamLayout, Vec<LayoutIssue>) {
+    let mut resolver = Resolver {
+        params,
+        placed: HashSet::new(),
+        issues: Vec::new(),
+    };
+    let mut tabs: Vec<Tab> = spec
+        .tabs
+        .iter()
+        .map(|tab| Tab {
+            title: tab.title.clone(),
+            sections: tab
+                .sections
+                .iter()
+                .map(|section| resolver.section(section))
+                .filter(|section| section.enable.is_some() || !section.rows.is_empty())
+                .collect(),
+        })
+        .collect();
+    let leftover: Vec<&ParamDescriptor> = params
+        .iter()
+        .filter(|param| !resolver.placed.contains(&param.id))
+        .collect();
+    if !leftover.is_empty() {
+        resolver.issues.extend(
+            leftover
+                .iter()
+                .map(|param| LayoutIssue::Unplaced(param.name.to_string())),
+        );
+        let rows = leftover
+            .chunks(AUTO_ROW)
+            .map(|chunk| {
+                chunk
+                    .iter()
+                    .map(|param| {
+                        Item::Control(Control {
+                            param: param.id,
+                            label: param.name.clone(),
+                            widget: default_widget(param),
+                        })
+                    })
+                    .collect()
+            })
+            .collect();
+        let other = Section {
+            title: Cow::Borrowed(OTHER_TITLE),
+            enable: None,
+            rows,
+        };
+        match tabs.last_mut() {
+            Some(tab) => tab.sections.push(other),
+            None => tabs.push(Tab {
+                title: Cow::Borrowed(OTHER_TITLE),
+                sections: vec![other],
+            }),
+        }
+    }
+    (
+        ParamLayout {
+            width: spec.width,
+            tabs,
+        },
+        resolver.issues,
+    )
+}
