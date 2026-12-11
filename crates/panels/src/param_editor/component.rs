@@ -47,6 +47,7 @@ impl ParamEditor {
             current: None,
             tab: 0,
             layout: None,
+            refresh: None,
             _subscriptions: [
                 cx.subscribe(&project, |_, _, event, cx| {
                     if !matches!(event, ProjectEvent::Saved) {
@@ -95,6 +96,9 @@ impl Render for ParamEditor {
             let window = controller.has_editor().then(|| controller.editor_open());
             (controller.params().to_vec(), window)
         });
+        let readout = host
+            .controller(key)
+            .and_then(|controller| controller.readout());
         let error = host.error(key).map(|error| match error {
             PluginError::UnknownProcessor(_) => NOT_INSTALLED.to_owned(),
             error => error.to_string(),
@@ -105,6 +109,7 @@ impl Render for ParamEditor {
         let slicer = self.slicer_row(&config, colors, cx);
         let pads = self.pads_row(&config, cx);
         let atlas = self.atlas_rows(&config, cx);
+        let readout = readout.map(|readout| self.readout_row(readout, colors, cx));
         let column = div()
             .flex()
             .flex_col()
@@ -113,7 +118,8 @@ impl Render for ParamEditor {
             .children(sampler)
             .children(slicer)
             .children(pads)
-            .children(atlas);
+            .children(atlas)
+            .children(readout);
         let Some((params, _)) = loaded else {
             let text = error.unwrap_or_else(|| LOADING.to_owned());
             return column.child(message(text, colors)).into_any_element();
