@@ -754,7 +754,7 @@ fn sidechain_sends_and_peak_controllers_reach_the_store(cx: &mut TestAppContext)
                 command(Command::CreatePeakController {
                     source: kick,
                     name: None,
-                    targets: vec![target.clone()],
+                    targets: vec![target],
                 }),
             ),
         ],

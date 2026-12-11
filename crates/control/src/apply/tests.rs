@@ -1124,7 +1124,7 @@ fn peak_controllers_are_created_linked_set_and_deleted() {
         Command::CreatePeakController {
             source: MixerTrackIndex(1),
             name: None,
-            targets: vec![volume.clone(), volume.clone()],
+            targets: vec![volume, volume],
         },
     ) else {
         panic!("expected a created controller");
