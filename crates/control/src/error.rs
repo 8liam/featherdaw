@@ -58,6 +58,17 @@ pub enum ControlError {
     /// The processor id is not in the registry.
     #[error("unknown processor {0:?}; list_processors gives the valid ids")]
     UnknownProcessor(String),
+    /// The processor is an instrument where an effect is needed, or the
+    /// other way round.
+    #[error(
+        "processor {processor:?} is not an {wanted}; list_processors with kind {wanted} gives the valid ids"
+    )]
+    WrongProcessorKind {
+        /// Processor id.
+        processor: String,
+        /// The kind the command needs, "instrument" or "effect".
+        wanted: &'static str,
+    },
     /// The processor has no parameter with this id.
     #[error("processor {processor:?} has no parameter {param}; valid parameter ids: {valid}")]
     UnknownParam {

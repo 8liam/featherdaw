@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use studio_core::ProcessorKey;
 use studio_plugin::{
-    Controller, ParamDescriptor, PluginError, ProcessSetup, ProcessorConfig, Registry,
+    Controller, ParamDescriptor, PluginError, ProcessSetup, ProcessorConfig, ProcessorId, Registry,
+    StateBlob,
 };
 
 /// The engine slot of every processor instance, keyed by its owner, with the
@@ -24,6 +25,20 @@ pub(crate) struct Live {
     /// `None` when the instance could not be created.
     pub(crate) controller: Option<Box<dyn Controller>>,
     pub(crate) error: Option<PluginError>,
+    /// State saved from an instance that `reinstall_all` dropped, so the new
+    /// instance continues where it left off instead of at the last project
+    /// save. Used only while the project still has the same processor.
+    pub(crate) carried: Option<Carried>,
+}
+
+/// A dropped instance's own state, waiting for the instance that replaces it.
+pub(crate) struct Carried {
+    /// Processor kind the state belongs to.
+    pub(crate) processor: ProcessorId,
+    /// The project's blob when the state was saved.
+    pub(crate) project_blob: StateBlob,
+    /// What the instance saved.
+    pub(crate) blob: StateBlob,
 }
 
 /// Creates processor instances on the UI thread and works out the engine

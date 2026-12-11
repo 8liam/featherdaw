@@ -12,7 +12,10 @@ impl ControlError {
     pub fn code(&self) -> ErrorCode {
         match self {
             Self::Edit(error) => edit_code(error),
-            Self::Invalid(_) | Self::NoPath | Self::OutsideLibrary(_) => ErrorCode::InvalidArgument,
+            Self::Invalid(_)
+            | Self::NoPath
+            | Self::OutsideLibrary(_)
+            | Self::WrongProcessorKind { .. } => ErrorCode::InvalidArgument,
             Self::Project(error) => project_code(error),
             Self::Library(_) | Self::Media(_) | Self::Io { .. } => ErrorCode::Io,
             Self::Engine(_) => ErrorCode::Internal,

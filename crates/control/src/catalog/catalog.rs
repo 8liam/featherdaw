@@ -7,9 +7,10 @@ use studio_plugin::{
 
 use super::types::CatalogQuery;
 use crate::command::Command;
-use crate::config::{CATALOG_BLOCK_FRAMES, CATALOG_SAMPLE_RATE};
+use crate::config::{CATALOG_BLOCK_FRAMES, CATALOG_SAMPLE_RATE, KIND_EFFECT, KIND_INSTRUMENT};
 use crate::error::{ControlError, Invalid};
 use crate::hints::explain;
+use crate::model::ProcessorKindSpec;
 use crate::view::{ParamView, ProcessorView, Response};
 
 const SETUP: ProcessSetup = ProcessSetup {
@@ -110,14 +111,11 @@ pub fn check_processors(
 
 fn check(registry: &Registry, project: &Project, command: &Command) -> Result<(), ControlError> {
     match command {
-        Command::AddInstrumentChannel { processor, .. }
-        | Command::AddEffect { processor, .. }
-        | Command::ReplaceEffect { processor, .. } => {
-            let id = ProcessorId::new(processor.clone());
-            registry
-                .get(&id)
-                .map(|_| ())
-                .ok_or_else(|| ControlError::UnknownProcessor(processor.clone()))
+        Command::AddInstrumentChannel { processor, .. } => {
+            check_kind(registry, processor, ProcessorKindSpec::Instrument)
+        }
+        Command::AddEffect { processor, .. } | Command::ReplaceEffect { processor, .. } => {
+            check_kind(registry, processor, ProcessorKindSpec::Effect)
         }
         Command::SetProcessorParam {
             owner,
@@ -130,6 +128,26 @@ fn check(registry: &Registry, project: &Project, command: &Command) -> Result<()
         }
         _ => Ok(()),
     }
+}
+
+fn check_kind(
+    registry: &Registry,
+    processor: &str,
+    wanted: ProcessorKindSpec,
+) -> Result<(), ControlError> {
+    let factory = registry
+        .get(&ProcessorId::new(processor))
+        .ok_or_else(|| ControlError::UnknownProcessor(processor.to_owned()))?;
+    if ProcessorKindSpec::from(factory.info().kind) == wanted {
+        return Ok(());
+    }
+    Err(ControlError::WrongProcessorKind {
+        processor: processor.to_owned(),
+        wanted: match wanted {
+            ProcessorKindSpec::Instrument => KIND_INSTRUMENT,
+            ProcessorKindSpec::Effect => KIND_EFFECT,
+        },
+    })
 }
 
 fn check_param(

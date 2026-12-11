@@ -16,6 +16,18 @@ pub const FALLBACK_SETUP: ProcessSetup = ProcessSetup {
 pub(crate) const AUDIO_CLASS: &str = "Audio Module Class";
 /// Sub-category word marking an instrument.
 pub(crate) const INSTRUMENT_CATEGORY: &str = "Instrument";
+/// Separator between a class's subcategories, as in `Fx|Delay`.
+pub(crate) const SUB_CATEGORY_SEPARATOR: char = '|';
+/// Subcategories that name a role or channel layout, not what the plugin is.
+pub(crate) const NON_CATEGORY_TAGS: [&str; 7] = [
+    "Fx",
+    "Instrument",
+    "Mono",
+    "Stereo",
+    "Surround",
+    "Ambisonics",
+    "Up-Downmix",
+];
 /// Name of the main editor view.
 #[cfg(target_os = "macos")]
 pub(crate) const EDITOR_VIEW: &std::ffi::CStr = c"editor";

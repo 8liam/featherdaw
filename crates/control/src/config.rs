@@ -30,3 +30,8 @@ pub const CLIPS_FIELD: &str = "clips";
 pub const NEARBY_IDS_SHOWN: usize = 12;
 /// Tool that lists every id, named in not-found errors.
 pub const SNAPSHOT_TOOL: &str = "project_snapshot";
+/// Processor kind names used in error messages, as `ProcessorKindSpec`
+/// serializes them.
+pub const KIND_INSTRUMENT: &str = "instrument";
+/// See `KIND_INSTRUMENT`.
+pub const KIND_EFFECT: &str = "effect";
