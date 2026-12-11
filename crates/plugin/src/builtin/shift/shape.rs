@@ -13,11 +13,7 @@ pub(super) struct Point {
 
 impl Point {
     pub(super) const fn new(x: f32, y: f32) -> Self {
-        Self {
-            x,
-            y,
-            tension: 0.0,
-        }
+        Self { x, y, tension: 0.0 }
     }
 
     pub(super) const fn bent(x: f32, y: f32, tension: f32) -> Self {

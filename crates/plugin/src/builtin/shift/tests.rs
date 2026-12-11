@@ -63,7 +63,10 @@ fn each_envelope_has_at_least_36_presets_that_span_the_cycle() {
         assert_eq!(points[0].x, 0.0, "{name}");
         // A dropped point past the capacity would cut the cycle short.
         assert!((points[points.len() - 1].x - 1.0).abs() < 1.0e-5, "{name}");
-        assert!(points.windows(2).all(|pair| pair[0].x <= pair[1].x), "{name}");
+        assert!(
+            points.windows(2).all(|pair| pair[0].x <= pair[1].x),
+            "{name}"
+        );
         for step in 0..=1_000 {
             let value = shape.value(step as f32 / 1_000.0, 0.0);
             assert!((0.0..=1.0).contains(&value), "{name}: {value}");
@@ -147,7 +150,11 @@ fn custom_points_draw_the_volume_shape() {
     }
     let output = rig.mono(&vec![1.0; 2 * BEAT]);
     assert!(output[EDGE..BEAT / 2 - EDGE].iter().all(|s| *s == 1.0));
-    assert!(output[BEAT / 2 + EDGE..BEAT - EDGE].iter().all(|s| *s == 0.0));
+    assert!(
+        output[BEAT / 2 + EDGE..BEAT - EDGE]
+            .iter()
+            .all(|s| *s == 0.0)
+    );
 }
 
 /// Renders block by block with a playing transport that starts at `tempo`
@@ -189,7 +196,8 @@ fn gate_and_buffer_follow_the_host_through_a_tempo_change() {
     let mut gate = hard_rig();
     gate.set(VOLUME_LENGTH, BAR);
     gate.set(VOLUME_PRESET, slot(Envelope::Volume, "Gate 4"));
-    let (output, beats) = play_with_tempo_change(&mut gate, &vec![1.0; frames], 120.0, 150.0, switch);
+    let (output, beats) =
+        play_with_tempo_change(&mut gate, &vec![1.0; frames], 120.0, 150.0, switch);
     let mut checked = 0;
     for (n, (out, beat)) in output.iter().zip(&beats).enumerate() {
         let into = beat.rem_euclid(1.0);
@@ -209,7 +217,11 @@ fn gate_and_buffer_follow_the_host_through_a_tempo_change() {
     let input = ramp(frames);
     let (output, beats) = play_with_tempo_change(&mut stutter, &input, 120.0, 150.0, switch);
     for (n, (out, beat)) in output.iter().zip(&beats).enumerate() {
-        let bpm = if n / BLOCK * BLOCK < switch { 120.0 } else { 150.0 };
+        let bpm = if n / BLOCK * BLOCK < switch {
+            120.0
+        } else {
+            150.0
+        };
         let cycle = f64::from(SAMPLE_RATE) * 60.0 / bpm;
         let phase = beat.rem_euclid(1.0);
         let into_slice = (phase * 4.0).fract();
@@ -249,7 +261,10 @@ fn smoothing_keeps_corners_free_of_clicks() {
         hard.set(VOLUME_LENGTH, QUARTER);
         hard.set(id, slot(envelope, preset));
         let output = hard.mono(&input);
-        assert!(max_step(&output) > limit, "{preset} never clicks unsmoothed");
+        assert!(
+            max_step(&output) > limit,
+            "{preset} never clicks unsmoothed"
+        );
     }
 }
 
@@ -287,5 +302,8 @@ fn renders_ten_seconds_well_inside_real_time() {
     let elapsed = started.elapsed().as_secs_f64();
     assert_finite(&output);
     // Debug builds are slow; even so the effect must run faster than real time.
-    assert!(elapsed < seconds, "took {elapsed} s for {seconds} s of audio");
+    assert!(
+        elapsed < seconds,
+        "took {elapsed} s for {seconds} s of audio"
+    );
 }

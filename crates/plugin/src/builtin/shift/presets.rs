@@ -23,7 +23,11 @@ pub(super) enum TimeRecipe {
     ReverseSteps(u8),
     /// Plays the first of `swings` slices, then in each later one rocks back
     /// by `depth` and forward again to catch up.
-    Scratch { swings: u8, depth: f32, tension: f32 },
+    Scratch {
+        swings: u8,
+        depth: f32,
+        tension: f32,
+    },
     /// Plays through until `from`, then repeats the 1/n slice before it.
     Roll { from: f32, n: u8 },
     /// Restarts at each boundary, so slices repeat their own first part.

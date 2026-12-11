@@ -610,6 +610,9 @@ fn shift_gate_preset_chops_a_held_note() {
         let open = rms(start + margin, half - margin);
         let closed = rms(half + margin, start + BEAT_FRAMES - margin);
         assert!(open > 0.01, "beat {beat}: open rms {open}");
-        assert!(closed < open * 0.01, "beat {beat}: closed {closed} vs open {open}");
+        assert!(
+            closed < open * 0.01,
+            "beat {beat}: closed {closed} vs open {open}"
+        );
     }
 }

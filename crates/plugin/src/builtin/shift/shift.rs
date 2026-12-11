@@ -88,7 +88,12 @@ fn params() -> Vec<ParamDescriptor> {
         ParamDescriptor::choice(VOLUME_LENGTH, VOLUME_LENGTH_NAME, &lengths, LENGTH_DEFAULT),
         ms_linear_param(ATTACK, ATTACK_NAME, ATTACK_RANGE, ATTACK_DEFAULT),
         ms_linear_param(RELEASE, RELEASE_NAME, RELEASE_RANGE, RELEASE_DEFAULT),
-        ms_linear_param(CROSSFADE, CROSSFADE_NAME, CROSSFADE_RANGE, CROSSFADE_DEFAULT),
+        ms_linear_param(
+            CROSSFADE,
+            CROSSFADE_NAME,
+            CROSSFADE_RANGE,
+            CROSSFADE_DEFAULT,
+        ),
         number_param(
             TIME_TENSION,
             TIME_TENSION_NAME,
