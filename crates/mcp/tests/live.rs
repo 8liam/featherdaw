@@ -135,6 +135,7 @@ fn fake_app(listener: UnixListener, socket: std::path::PathBuf, seen: Seen) -> J
 #[test]
 fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     let sandbox = Sandbox::new();
+    let clicks = sandbox.write_clicks("Clicks.wav", 1.0, 0.25);
     sandbox.write_library_config();
     let socket = sandbox.config().join(SOCKET_FILE_NAME);
     let listener = UnixListener::bind(&socket).unwrap();
@@ -219,6 +220,37 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         json!({"pattern": pattern, "channel": copy, "every": 4}),
     );
     assert!(!filled["added"].as_array().unwrap().is_empty());
+    let slicer = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.slicer"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let sliced = client.call(
+        "load_slicer_loop",
+        json!({"channel": slicer, "sample": clicks}),
+    );
+    assert_eq!(
+        sliced["starts_secs"].as_array().unwrap().len(),
+        4,
+        "{sliced}"
+    );
+    let dumped = client.call(
+        "dump_slices",
+        json!({"pattern": pattern, "channel": slicer}),
+    );
+    assert_eq!(dumped["notes"].as_array().unwrap().len(), 4, "{dumped}");
+    let pads = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.pads"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let pad = client.call(
+        "load_drum_pad",
+        json!({"channel": pads, "pad": 0, "sample": clicks}),
+    );
+    assert_eq!(pad["state"]["id"], pads, "readback: {pad}");
     client.call("play", json!({}));
     // Compose helpers never reach the app.
     client.call(
@@ -237,6 +269,9 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "command:move_channel",
         "command:assign_free_mixer_track",
         "command:fill_steps",
+        "command:load_slicer_loop",
+        "command:dump_slices",
+        "command:load_drum_pad",
         "command:create_pattern",
         "command:write_notes",
         "command:move_pattern",

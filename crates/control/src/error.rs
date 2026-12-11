@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use studio_analysis::AnalysisError;
 use studio_core::EditError;
 use studio_engine::EngineError;
 use studio_library::LibraryError;
@@ -28,6 +29,9 @@ pub enum ControlError {
     /// An audio file could not be read.
     #[error(transparent)]
     Media(#[from] MediaError),
+    /// A loop could not be decoded or sliced.
+    #[error(transparent)]
+    Analysis(#[from] AnalysisError),
     /// Offline rendering failed.
     #[error(transparent)]
     Engine(#[from] EngineError),
@@ -224,6 +228,9 @@ pub enum Invalid {
     /// Fill spacing of zero steps.
     #[error("fill spacing must be at least one step")]
     ZeroFillSpacing,
+    /// Grid slice count outside 1 to 64.
+    #[error("slice count {0} is outside 1..={max}", max = studio_plugin::builtin::MAX_SLICES)]
+    SliceCount(u32),
     /// Rack position past the last channel.
     #[error("rack position {0} is past the last channel")]
     RackPosition(usize),

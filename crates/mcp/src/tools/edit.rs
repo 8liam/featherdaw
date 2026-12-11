@@ -323,6 +323,34 @@ const RACK: &[VariantSpec] = &[
     ),
 ];
 
+/// Sample kit tools: Loop Slicer loops and dumps, Drum Pads samples.
+const KITS: &[VariantSpec] = &[
+    (
+        "load_slicer_loop",
+        "load_slicer_loop",
+        "Load an audio file into a Loop Slicer channel (add_instrument_channel with processor \
+         openstudio.slicer) and cut it into slices: one per transient (slicing {mode: onsets}, the \
+         default) or equal parts ({mode: grid, slices: 1 to 64}). Slice n plays on the base key \
+         (parameter 0, default 60) + n. Returns each slice start in seconds.",
+        Effect::Edit,
+    ),
+    (
+        "load_drum_pad",
+        "load_drum_pad",
+        "Set the sample of one Drum Pads pad (processor openstudio.pads), pad 0 to 15. Omit layer to \
+         replace every velocity layer; give layer 0 to 3 to replace that layer or add the next one. \
+         Pad keys, tune, gain, pan, ADSR and choke group are parameters (get_processor_params).",
+        Effect::Edit,
+    ),
+    (
+        "dump_slices",
+        "dump_slices",
+        "Replace a Loop Slicer channel's notes in a pattern with one note per slice, at the slice \
+         starts converted to ticks at the current tempo, so the pattern replays the loop.",
+        Effect::Edit,
+    ),
+];
+
 /// Arguments of `list_processors`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -398,6 +426,13 @@ pub fn register(registry: &mut ToolRegistry) {
         registry,
         "op",
         RACK,
+        EDIT_CONVENTIONS,
+        RequestPayload::Command,
+    );
+    add_variants::<Command>(
+        registry,
+        "op",
+        KITS,
         EDIT_CONVENTIONS,
         RequestPayload::Command,
     );

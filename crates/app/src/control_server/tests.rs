@@ -13,7 +13,7 @@ use gpui::TestAppContext;
 use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_MODE};
 use studio_control::{
     Command, ErrorCode, LiveCommand, MixerSetting, Outcome, PanelSpec, PatternEditorSpec, Query,
-    Request, RequestId, RequestPayload, Response, ResponseEnvelope, SessionCommand,
+    Request, RequestId, RequestPayload, Response, ResponseEnvelope, SessionCommand, SliceSpec,
     decode_response, encode_line,
 };
 use studio_core::{ChannelId, PanelKind, PatternId};
@@ -386,6 +386,101 @@ fn rack_commands_change_the_live_project(cx: &mut TestAppContext) {
         assert_eq!(project.channels[0].id, copy);
         assert_eq!(project.channels[1].id, source);
         assert_ne!(project.channels[1].mixer_track.0, 0);
+    });
+}
+
+#[gpui::test]
+fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
+    use studio_plugin::builtin::{PADS_ID, PadKit, SLICER_ID, SlicerLoop};
+    init(cx);
+    let (_dir, server, queue) = start();
+    let pattern = cx.update(|cx| AppState::global(cx).project.read(cx).project().patterns[0].id);
+    let loop_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/packs/Loops/Break - 140 BPM.wav")
+        .canonicalize()
+        .unwrap();
+    let add = |id: u64, processor: &str| {
+        request(
+            id,
+            RequestPayload::Command(Command::AddInstrumentChannel {
+                name: None,
+                processor: processor.into(),
+                mixer_track: None,
+            }),
+        )
+    };
+    let hello = request(
+        1,
+        RequestPayload::Hello {
+            protocol_version: PROTOCOL_VERSION,
+        },
+    );
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![hello, add(2, SLICER_ID), add(3, PADS_ID)],
+        cx,
+    );
+    let (
+        Response::ChannelAdded {
+            channel: slicer, ..
+        },
+        Response::ChannelAdded { channel: pads, .. },
+    ) = (ok(&replies[1]), ok(&replies[2]))
+    else {
+        panic!("expected two channels, got {replies:?}");
+    };
+    let (slicer, pads) = (*slicer, *pads);
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                4,
+                RequestPayload::Command(Command::LoadSlicerLoop {
+                    channel: slicer,
+                    sample: loop_path.clone(),
+                    slicing: SliceSpec::Grid { slices: 8 },
+                }),
+            ),
+            request(
+                5,
+                RequestPayload::Command(Command::DumpSlices {
+                    pattern,
+                    channel: slicer,
+                }),
+            ),
+            request(
+                6,
+                RequestPayload::Command(Command::LoadDrumPad {
+                    channel: pads,
+                    pad: 3,
+                    sample: loop_path.clone(),
+                    layer: None,
+                }),
+            ),
+        ],
+        cx,
+    );
+    assert!(
+        matches!(ok(&replies[1]), Response::LoopSliced { starts_secs, .. } if starts_secs.len() == 8)
+    );
+    assert!(matches!(ok(&replies[2]), Response::NotesWritten { notes, .. } if notes.len() == 8));
+    assert!(matches!(ok(&replies[3]), Response::Done));
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let blob = |id| &project.channel(id).unwrap().processor().unwrap().state.blob;
+        assert_eq!(SlicerLoop::from_blob(blob(slicer)).unwrap().starts.len(), 8);
+        let kit = PadKit::from_blob(blob(pads)).unwrap();
+        assert_eq!(kit.pad_name(3).as_deref(), Some("Break - 140 BPM.wav"));
+        let lane = project.pattern(pattern).unwrap().lane(slicer).unwrap();
+        assert_eq!(lane.notes.len(), 8);
     });
 }
 

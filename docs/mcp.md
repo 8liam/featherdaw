@@ -92,6 +92,11 @@ These are repeated in the tool descriptions and in the `Command` schema docs.
 - Notes carry FL's Note Properties fields. `write_notes` takes optional `release`, `mod_x` and `mod_y` (0 to 1, default 0.5), `glide` (`off`, `slide` or `portamento`, default `off`) and `color` (group 0 to 15, default 0). `get_pattern` returns every field. The engine sends `release` as the note-off velocity. Slide, portamento and Mod X/Y are stored and shown in the piano roll but not yet played: a glide over any interval needs a per-note pitch bend range the plugin API does not have.
 - Swing is global and saved with the project. It delays notes that start on an odd step of the step grid by up to half a step at 1, and never past the pattern's end. Notes keep their written start; only playback and renders move. FL's exact swing curve was not checked against a source.
 - The channel rack graph editor edits step velocity, pan, release, Mod X and Mod Y. Clients write the same values with `write_notes` (`velocity`, `pan`, `release`, `mod_x`, `mod_y`) in `replace_lane` mode, so it has no tool of its own.
+- The Loop Slicer (`openstudio.slicer`) and Drum Pads (`openstudio.pads`) are instrument processors added with `add_instrument_channel`. Their sample files live in the processor's saved state; every other setting is a parameter, set with `set_processor_param`.
+- `load_slicer_loop` decodes the loop and cuts it at its transients (spectral-flux onsets moved to the steepest 2 ms energy rise, so each start is within a few ms of the hit) or into 1 to 64 equal parts. At most 64 slices; later transients are dropped. Slice n plays on the base key (parameter 0, default 60) + n, from its start to the next slice's start, at the loop's own speed. Each slice has Pitch, Gain, Pan and Reverse parameters ("Slice 3 Pitch"). With Cut Itself on (the default), a new slice fades the sounding one out over 5 ms.
+- `dump_slices` replaces the slicer channel's lane in a pattern with one note per slice: start and length are the slice's frames converted to ticks at the current tempo, key is base key + n, velocity 1. At the tempo the loop was made for, the pattern replays the loop. Slices past key 127 are left out.
+- Drum Pads has 16 pads. Each pad has Key (default 36 + pad index), Tune, Gain, Pan, Attack, Decay, Sustain, Release and Choke Group parameters ("Pad 4 Choke Group"). A pad that triggers fades out every sounding pad in its nonzero choke group over 5 ms; pads 3, 4 and 15 (the hi-hats of the default kit) share group 1. With One Shot on (the default), note-offs are ignored and samples play to their end. `load_drum_pad` sets a pad's sample: without `layer` it replaces every velocity layer; with `layer` 0 to 3 it replaces that layer or adds the next one. Velocity splits evenly between a pad's layers, softest first.
+- In live mode `load_slicer_loop` decodes and slices the file on the app's main thread before the edit; a long loop stalls the UI for that time. The audio thread never decodes.
 - Colors are `#rrggbb` strings.
 - Every response returns the ids a command created. Clients chain calls with them.
 - Every editing tool's result also carries `state`: the resulting state of what it changed, so the client needs no follow-up query. See "Readback" in section 10.
@@ -156,6 +161,16 @@ Built-in instruments are registry data, so `list_processors` and `get_processor_
 | `write_notes` | Add piano roll notes or replace a lane | `Command::WriteNotes` |
 | `clear_notes` | Delete all notes, a time range or notes by id | `Command::ClearNotes` |
 | `get_pattern` | Every note of a pattern | `Query::Pattern` |
+
+### Sample kits
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `load_slicer_loop` | Load a loop into a Loop Slicer and slice it by transients or grid | `Command::LoadSlicerLoop` |
+| `dump_slices` | Replace a slicer lane with one note per slice, replaying the loop | `Command::DumpSlices` |
+| `load_drum_pad` | Set a Drum Pads pad's sample or one velocity layer | `Command::LoadDrumPad` |
+
+Kits save and load as processor presets in the app (the preset holds the sample paths and every pad parameter). There is no preset tool over MCP yet, for any processor.
 
 ### Playlist
 
@@ -253,12 +268,12 @@ Rules:
 - The client sends `hello` first. The server answers with its `protocol_version` and `live: true`.
 - The client picks `id`. The server echoes it. The app answers requests on one connection in order.
 - A failed request changes nothing and returns `error` with a code and message.
-- `PROTOCOL_VERSION` is 9. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`; 7 added `set_swing`, `clone_channel`, `move_channel`, `fill_steps`, `assign_free_mixer_track`, the `mixer_track_assigned` response and `swing` in `project_info`; 8 added time markers, the loop region, track modes, make unique, clip sources, track insert and delete, and `set_edit_patterns_in`; 9 added the `atlas_layer` channel setting, the `patch` library entry kind and `layers` in instrument channel sources. Any breaking change to the request or response shape bumps it.
+- `PROTOCOL_VERSION` is 10. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`; 7 added `set_swing`, `clone_channel`, `move_channel`, `fill_steps`, `assign_free_mixer_track`, the `mixer_track_assigned` response and `swing` in `project_info`; 8 added time markers, the loop region, track modes, make unique, clip sources, track insert and delete, and `set_edit_patterns_in`; 9 added the `atlas_layer` channel setting, the `patch` library entry kind and `layers` in instrument channel sources; 10 added `load_slicer_loop`, `load_drum_pad`, `dump_slices` and the `loop_sliced` response. Any breaking change to the request or response shape bumps it.
 
 Request:
 
 ```json
-{"id": 1, "payload": {"hello": {"protocol_version": 8}}}
+{"id": 1, "payload": {"hello": {"protocol_version": 10}}}
 {"id": 2, "payload": {"command": {"op": "add_sampler_channel", "sample": "/Users/me/Samples/kick.wav", "mixer_track": 1}}}
 {"id": 3, "payload": {"command": {"op": "set_steps", "pattern": 5, "channel": 6, "steps": [true, false, false, false, true, false, false, false]}}}
 {"id": 4, "payload": {"command": {"op": "set_channel", "channel": 6, "setting": {"setting": "volume", "value": 0.8}}}}
@@ -417,7 +432,7 @@ Changes from the table in section 4: `status` is `connection_status` (it also re
 | Project | `connection_status`, `new_project`, `open_project`, `save_project`, `undo`, `redo`, `project_info`, `project_snapshot`, `get_pattern`, `get_mixer_track`, `get_automation` |
 | Library | `library_folders`, `browse_library`, `search_samples`, `analyze_folder`, `sample_analysis` |
 | Compose (pure, no edits) | `scale_info`, `genre_profile`, `chord_progression`, `voice_chords`, `drum_groove`, `bassline`, `arpeggio`, `motif`, `song_plan` |
-| Build | `set_tempo`, `set_time_signature`, `set_swing`, `add_sampler_channel`, `add_instrument_channel`, `set_channel`, `delete_channel`, `clone_channel`, `move_channel`, `assign_free_mixer_track`, `create_pattern`, `move_pattern`, `set_pattern`, `delete_pattern`, `set_steps`, `fill_steps`, `write_notes`, `clear_notes`, `add_playlist_track`, `set_playlist_track`, `place_pattern_clips`, `place_audio_clip`, `move_clips`, `delete_clips` |
+| Build | `set_tempo`, `set_time_signature`, `set_swing`, `add_sampler_channel`, `add_instrument_channel`, `set_channel`, `delete_channel`, `clone_channel`, `move_channel`, `assign_free_mixer_track`, `create_pattern`, `move_pattern`, `set_pattern`, `delete_pattern`, `set_steps`, `fill_steps`, `write_notes`, `clear_notes`, `load_slicer_loop`, `load_drum_pad`, `dump_slices`, `add_playlist_track`, `set_playlist_track`, `place_pattern_clips`, `place_audio_clip`, `move_clips`, `delete_clips` |
 | Bulk (one undo step each) | `write_drum_groove`, `arrange_sections`, `apply_batch` |
 | Mix | `set_mixer_track`, `set_mixer_send`, `list_processors`, `get_processor_params`, `add_effect`, `remove_effect`, `set_effect`, `move_effect`, `replace_effect`, `unmute_all_mixer_tracks`, `set_processor_param`, `create_automation`, `set_automation_points`, `delete_automation` |
 | Render | `render_wav` (returns path, duration, peak, RMS and approximate loudness) |
@@ -435,10 +450,10 @@ The MCP server adds a `state` key to the result of every tool that maps to one `
 | Tools | `state` |
 | --- | --- |
 | `set_tempo`, `set_time_signature`, `set_swing` | the `project_info` view |
-| `add_sampler_channel`, `add_instrument_channel`, `set_channel`, `clone_channel`, `assign_free_mixer_track` | the channel's snapshot entry (the clone's for `clone_channel`) |
+| `add_sampler_channel`, `add_instrument_channel`, `set_channel`, `clone_channel`, `assign_free_mixer_track`, `load_slicer_loop`, `load_drum_pad` | the channel's snapshot entry (the clone's for `clone_channel`) |
 | `move_channel` | `{channels: [...]}`: channel ids in rack order |
 | `create_pattern`, `set_pattern` | the pattern's snapshot entry with its lanes |
-| `set_steps`, `fill_steps`, `write_notes`, `clear_notes` | `{pattern, length, lane}`; `lane` is the touched channel's lane summary, null when it has no notes left |
+| `set_steps`, `fill_steps`, `write_notes`, `clear_notes`, `dump_slices` | `{pattern, length, lane}`; `lane` is the touched channel's lane summary, null when it has no notes left |
 | `add_playlist_track`, `set_playlist_track` | the track's snapshot entry |
 | `place_pattern_clips`, `place_audio_clip`, `move_clips` | `{clips: [...]}` with the placed or moved clips |
 | `set_mixer_track`, `set_mixer_send`, `add_effect`, `remove_effect`, `move_effect`, `replace_effect` | the mixer track as `get_mixer_track` returns it |

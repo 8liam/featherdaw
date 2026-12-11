@@ -870,3 +870,87 @@ fn atlas_loads_a_library_sfz_and_renders_it() {
     assert_eq!(rendered["silent"], false, "{rendered}");
     assert!(rendered["peak"].as_f64().unwrap() > 0.01, "{rendered}");
 }
+
+#[test]
+fn slicer_and_drum_pads_load_samples_and_dump_slices() {
+    let sandbox = Sandbox::new();
+    let clicks = sandbox.write_clicks("Clicks 120.wav", 2.0, 0.5);
+    let snare = sandbox.write_tone("Snare.wav", 200.0, 0.3, 20.0);
+    let outside = sandbox.path("outside.wav");
+    common::write_tone(&outside, 440.0, 0.2, 5.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+
+    let slicer = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.slicer", "name": "Break"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let loaded = client.call(
+        "load_slicer_loop",
+        json!({"channel": slicer, "sample": clicks}),
+    );
+    let starts = loaded["starts_secs"].as_array().unwrap();
+    assert_eq!(starts.len(), 4, "{loaded}");
+    assert_eq!(loaded["state"]["id"], slicer, "readback: {loaded}");
+    let grid = client.call(
+        "load_slicer_loop",
+        json!({"channel": slicer, "sample": clicks, "slicing": {"mode": "grid", "slices": 8}}),
+    );
+    assert_eq!(grid["starts_secs"].as_array().unwrap().len(), 8);
+    let dumped = client.call(
+        "dump_slices",
+        json!({"pattern": pattern, "channel": slicer}),
+    );
+    assert_eq!(dumped["notes"].as_array().unwrap().len(), 8, "{dumped}");
+    assert_eq!(dumped["state"]["pattern"], pattern, "readback: {dumped}");
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    let notes = detail["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|lane| lane["channel"] == slicer)
+        .unwrap()["notes"]
+        .clone();
+    // Eight grid slices over two seconds at 120 BPM: 48 ticks apart.
+    for (index, note) in notes.as_array().unwrap().iter().enumerate() {
+        assert_eq!(note["start"], index as u64 * 48, "{note}");
+        assert_eq!(note["key"], 60 + index as u64);
+    }
+
+    let pads = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.pads"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let pad = client.call(
+        "load_drum_pad",
+        json!({"channel": pads, "pad": 1, "sample": snare}),
+    );
+    assert_eq!(pad["state"]["id"], pads, "readback: {pad}");
+    client.call(
+        "load_drum_pad",
+        json!({"channel": pads, "pad": 1, "sample": snare, "layer": 1}),
+    );
+    let refused = client.try_call(
+        "load_drum_pad",
+        json!({"channel": pads, "pad": 1, "sample": snare, "layer": 3}),
+    );
+    assert!(refused.unwrap_err().contains("layer 3"));
+    let outside = client.try_call(
+        "load_drum_pad",
+        json!({"channel": pads, "pad": 0, "sample": outside}),
+    );
+    assert!(outside.unwrap_err().contains("outside the library"));
+    let wrong = client.try_call("dump_slices", json!({"pattern": pattern, "channel": pads}));
+    assert!(
+        wrong
+            .unwrap_err()
+            .contains("not played by the openstudio.slicer instrument")
+    );
+}

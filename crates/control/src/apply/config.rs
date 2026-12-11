@@ -45,6 +45,9 @@ pub(super) mod labels {
     pub const MOVE_CHANNEL: &str = "Move channel";
     pub const FILL_STEPS: &str = "Fill steps";
     pub const ASSIGN_FREE_MIXER_TRACK: &str = "Assign free mixer track";
+    pub const LOAD_SLICER_LOOP: &str = "Load loop";
+    pub const LOAD_DRUM_PAD: &str = "Load pad sample";
+    pub const DUMP_SLICES: &str = "Dump slices to piano roll";
 }
 
 /// A clip covers every frame of its file: the last frame starts this many

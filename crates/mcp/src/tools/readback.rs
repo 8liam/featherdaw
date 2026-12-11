@@ -131,9 +131,9 @@ fn state(
         },
         (_, Response::ChannelAdded { channel, .. })
         | (Command::SetChannel { channel, .. }, _)
-        | (Command::AssignFreeMixerTrack { channel }, _) => {
-            channel_state(&snapshot(studio)?, *channel)?
-        }
+        | (Command::AssignFreeMixerTrack { channel }, _)
+        | (Command::LoadSlicerLoop { channel, .. }, _)
+        | (Command::LoadDrumPad { channel, .. }, _) => channel_state(&snapshot(studio)?, *channel)?,
         (Command::MoveChannel { .. }, _) => {
             let snapshot = snapshot(studio)?;
             let order: Vec<u32> = snapshot
@@ -158,7 +158,8 @@ fn state(
             }
             | Command::FillSteps {
                 pattern, channel, ..
-            },
+            }
+            | Command::DumpSlices { pattern, channel },
             _,
         ) => lane_state(&snapshot(studio)?, *pattern, *channel)?,
         (_, Response::TrackAdded { track }) | (Command::SetPlaylistTrack { track, .. }, _) => {

@@ -7576,6 +7576,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "studio-analysis",
  "studio-core",
  "studio-engine",
  "studio-library",
@@ -7781,6 +7782,7 @@ version = "0.1.0-alpha.4"
 dependencies = [
  "gpui-kit",
  "smallvec",
+ "studio-analysis",
  "studio-core",
  "studio-host-common",
  "studio-library",
