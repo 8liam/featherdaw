@@ -218,6 +218,24 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "set_clip_source",
         json!({"clip": clip, "source": {"type": "pattern", "pattern": pattern, "offset": 24}}),
     );
+    let audio = client.call(
+        "place_audio_clip",
+        json!({"track": track, "sample": clicks, "start": 768}),
+    )["clip"]
+        .as_u64()
+        .unwrap();
+    let faded = client.call(
+        "set_audio_clip_fades",
+        json!({"clip": audio, "fade_in": 12, "fade_in_curve": "equal_power"}),
+    );
+    assert_eq!(faded["clip"]["audio"]["fade_in"], 12, "{faded}");
+    assert_eq!(faded["state"]["audio"]["fade_in_curve"], "equal_power");
+    let stretched = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": audio, "stretch": {"mode": "ratio", "ratio": 1.5}, "cents": 50}),
+    );
+    assert_eq!(stretched["clip"]["audio"]["pitch_cents"], 50, "{stretched}");
+    assert_eq!(stretched["clip"]["audio"]["stretch"]["ratio"], 1.5);
     client.call("delete_time_marker", json!({"marker": marker}));
     client.call("clone_playlist_track", json!({"track": track}));
     client.call("delete_playlist_track", json!({"track": track}));
@@ -312,6 +330,9 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "command:add_playlist_track",
         "command:make_clips_unique",
         "command:set_clip_source",
+        "command:place_audio_clip",
+        "command:set_audio_clip_fades",
+        "command:set_audio_clip_stretch",
         "command:delete_time_marker",
         "command:clone_playlist_track",
         "command:delete_playlist_track",

@@ -97,6 +97,8 @@ fn tool_names_are_unique_and_cover_the_design() {
         "delete_playlist_track",
         "make_clips_unique",
         "set_clip_source",
+        "set_audio_clip_fades",
+        "set_audio_clip_stretch",
         "add_time_marker",
         "set_time_marker",
         "delete_time_marker",

@@ -171,6 +171,7 @@ fn state(
         (_, Response::AudioClipPlaced { clip, .. }) => {
             clips_state(&snapshot(studio)?, std::slice::from_ref(clip))?
         }
+        (_, Response::AudioClipSet { clip }) => to_value(clip)?,
         (Command::MoveClips { moves }, _) => {
             let ids: Vec<ClipId> = moves.iter().map(|change| change.clip).collect();
             clips_state(&snapshot(studio)?, &ids)?
