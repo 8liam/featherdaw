@@ -9,7 +9,7 @@ use gpui::{
     ParentElement as _, Render, Styled as _, Window, div,
 };
 use studio_core::{PanelKind, PlayMode};
-use studio_editors::{PianoRoll, Playlist};
+use studio_editors::{AudioEditor, PianoRoll, Playlist};
 use studio_panels::{Browser, ChannelRack, Mixer, Toolbar};
 use studio_state::{AppState, EngineEvent, ProjectEvent, WorkspaceEvent};
 use studio_ui::theme;
@@ -48,6 +48,7 @@ impl Workspace {
             channel_rack: cx.new(|cx| ChannelRack::new(window, cx)),
             piano_roll: cx.new(|cx| PianoRoll::new(window, cx)),
             mixer: cx.new(|cx| Mixer::new(window, cx)),
+            audio_editor: cx.new(|cx| AudioEditor::new(window, cx)),
             floating: Vec::new(),
             stack: FLOATING.to_vec(),
             restore: None,

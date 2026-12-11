@@ -24,7 +24,12 @@ pub(super) fn submenus(
 ) -> PopupMenu {
     let curves = editor.clone();
     let stretches = editor.clone();
-    menu.submenu(FADE_CURVE_SUBMENU, window, cx, move |menu, _, _| {
+    menu.item(
+        PopupMenuItem::new(EDIT_AUDIO_ITEM).on_click(move |_, _, cx| {
+            open_in_audio_editor(item, cx);
+        }),
+    )
+    .submenu(FADE_CURVE_SUBMENU, window, cx, move |menu, _, _| {
         FADE_CURVES.into_iter().fold(menu, |menu, (curve, label)| {
             let editor = curves.clone();
             menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
@@ -52,6 +57,29 @@ pub(super) fn submenus(
         menu.item(entry(FIT_TO_TEMPO_ITEM, AudioChange::FitTempo))
             .item(entry(RESET_STRETCH_ITEM, AudioChange::Reset))
     })
+}
+
+/// Opens the file the audio clip `item` plays in the audio editor.
+fn open_in_audio_editor(item: Item, cx: &mut gpui::App) {
+    let Item::Clip { clip, .. } = item else {
+        return;
+    };
+    let ClipSource::Audio { channel, .. } = clip.source else {
+        return;
+    };
+    let app = AppState::global(cx);
+    let project = app.project.read(cx).project();
+    let path = project
+        .channel(channel)
+        .and_then(|channel| match channel.kind {
+            ChannelKind::AudioClip { sample } => project.sample(sample),
+            _ => None,
+        })
+        .map(|sample| sample.path.clone());
+    if let Some(path) = path {
+        let workspace = app.workspace.clone();
+        workspace.update(cx, |state, cx| state.open_audio_editor(path, cx));
+    }
 }
 
 /// One clip menu stretch or pitch entry.

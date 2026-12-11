@@ -9,9 +9,9 @@ use studio_control::{
     Applied, AudioEditSpec, AudioProbes, ConsolidateSpec, ControlError, Library, LiveCommand,
     PanelSpec, PatternEditorSpec, PlayModeSpec, RecordFilterView, RenderSettings, RequestPayload,
     Response, SessionCommand, SessionStatus, StemSettings, TemplateSpec, UiView, WireError,
-    apply_batch_probed, apply_probed, check_processors, check_sample_path, edit_audio_file, explain, export_midi,
-    export_package, list_templates, query, query_catalog, query_library, render_wav, save_template,
-    template_project, unpack_package,
+    apply_batch_probed, apply_probed, check_processors, check_sample_path, edit_audio_file,
+    explain, export_midi, export_package, list_templates, query, query_catalog, query_library,
+    render_wav, save_template, template_project, unpack_package,
 };
 use studio_core::{EditError, EngineCommand, PanelKind, PlayMode};
 use studio_library::LibraryConfig;

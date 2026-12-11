@@ -83,7 +83,7 @@ pub use phaser::PHASER_ID;
 pub use pitch_shifter::PITCH_SHIFTER_ID;
 pub use prism::{PRISM_ID, wavetable_name};
 pub use reverb::REVERB_ID;
-pub use sampler::{SAMPLER_ID, sample_blob, sample_name};
+pub use sampler::{SAMPLER_ID, sample_blob, sample_file, sample_name};
 pub use shift::SHIFT_ID;
 pub use slicer::{MAX_SLICES, SLICER_BASE_KEY, SLICER_ID, SlicerLoop, slicer_base_key};
 pub use soft_clipper::SOFT_CLIPPER_ID;

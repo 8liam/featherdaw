@@ -7695,9 +7695,11 @@ dependencies = [
  "gpui-kit",
  "smallvec",
  "studio-core",
+ "studio-media",
  "studio-state",
  "studio-ui",
  "studio-utils",
+ "tempfile",
  "tracing",
  "tracing-subscriber",
 ]

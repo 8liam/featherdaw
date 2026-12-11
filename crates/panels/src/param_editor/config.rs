@@ -71,6 +71,9 @@ pub(super) const LOAD_WAVETABLE: &str = "Load wavetable";
 pub(super) const LOAD_WAVETABLE_TOOLTIP: &str =
     "Pick a wavetable file for Prism's Imported table (2048 samples per frame)";
 pub(super) const SAMPLE_NAME_ID: &str = "sampler-file";
+pub(super) const EDIT_SAMPLE_ID: &str = "sampler-edit";
+pub(super) const EDIT_SAMPLE: &str = "Edit";
+pub(super) const EDIT_SAMPLE_TOOLTIP: &str = "Open the sample in the audio editor";
 pub(super) const ATLAS_LAYER_ID: &str = "atlas-layer";
 pub(super) const ATLAS_MENU_WIDTH: f32 = 220.0;
 pub(super) const ATLAS_LAYER_TOOLTIP: &str = "Choose this layer's patch";

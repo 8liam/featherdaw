@@ -4,8 +4,7 @@ use std::path::{Path, PathBuf};
 
 use studio_control::{
     AtlasLayerSpec, AtlasPatchSpec, ChannelSetting, Command, LiveCommand, RequestPayload,
-    SessionCommand,
-    format_of_path,
+    SessionCommand, format_of_path,
 };
 use studio_library::LibraryConfig;
 

@@ -25,26 +25,39 @@ fn geometry(project: &Project, kind: PanelKind) -> Option<PanelGeometry> {
 impl Workspace {
     pub(super) fn build_floating(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The piano roll header carries its own title, so its title text is empty.
-        let parts: [(PanelKind, SharedString, AnyView, AnyView, FocusHandle); 3] = [
+        let parts: [(
+            PanelKind,
+            SharedString,
+            AnyView,
+            Option<AnyView>,
+            FocusHandle,
+        ); 4] = [
+            (
+                PanelKind::AudioEditor,
+                self.audio_editor.read(cx).panel_title(),
+                self.audio_editor.clone().into(),
+                None,
+                self.audio_editor.focus_handle(cx),
+            ),
             (
                 PanelKind::ChannelRack,
                 CHANNEL_RACK_TITLE.into(),
                 self.channel_rack.clone().into(),
-                ChannelRack::header_controls(&self.channel_rack, cx),
+                Some(ChannelRack::header_controls(&self.channel_rack, cx)),
                 self.channel_rack.focus_handle(cx),
             ),
             (
                 PanelKind::PianoRoll,
                 SharedString::default(),
                 self.piano_roll.clone().into(),
-                self.piano_roll.read(cx).header_controls(),
+                Some(self.piano_roll.read(cx).header_controls()),
                 self.piano_roll.focus_handle(cx),
             ),
             (
                 PanelKind::Mixer,
                 self.mixer.read(cx).panel_title(cx),
                 self.mixer.clone().into(),
-                Mixer::header_controls(&self.mixer, cx),
+                Some(Mixer::header_controls(&self.mixer, cx)),
                 self.mixer.focus_handle(cx),
             ),
         ];
@@ -55,7 +68,7 @@ impl Workspace {
             };
             let frame = cx.new(|cx| {
                 let mut frame = FloatingPanel::new(title, content, geometry, cx);
-                frame.set_header_controls(Some(header), cx);
+                frame.set_header_controls(header, cx);
                 frame
             });
             let subscription =
@@ -68,6 +81,14 @@ impl Workspace {
                 self._subscriptions
                     .push(cx.observe(&self.mixer, move |_, mixer, cx| {
                         let title = mixer.read(cx).panel_title(cx);
+                        titled.update(cx, |frame, cx| frame.set_title(title, cx));
+                    }));
+            }
+            if kind == PanelKind::AudioEditor {
+                let titled = frame.clone();
+                self._subscriptions
+                    .push(cx.observe(&self.audio_editor, move |_, editor, cx| {
+                        let title = editor.read(cx).panel_title();
                         titled.update(cx, |frame, cx| frame.set_title(title, cx));
                     }));
             }
