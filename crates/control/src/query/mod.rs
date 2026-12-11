@@ -8,6 +8,7 @@ mod snapshot;
 mod types;
 
 pub use query::query;
+pub(crate) use snapshot::clip_summary;
 pub use types::Query;
 
 #[cfg(test)]

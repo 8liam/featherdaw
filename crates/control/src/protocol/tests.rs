@@ -78,7 +78,10 @@ fn every_payload_kind_round_trips() {
         RequestPayload::Command(Command::SetTempo { bpm: 128.0 }),
         RequestPayload::Batch {
             label: Some("Drop".into()),
-            commands: vec![Command::AddPlaylistTrack { name: None }],
+            commands: vec![Command::AddPlaylistTrack {
+                name: None,
+                index: None,
+            }],
         },
         RequestPayload::Query(Query::Snapshot),
         RequestPayload::Catalog(crate::catalog::CatalogQuery::Processors { kind: None }),

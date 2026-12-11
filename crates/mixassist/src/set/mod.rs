@@ -338,6 +338,7 @@ fn add_lanes(recorder: &mut Recorder, names: &[&str; 2]) -> Result<[PlaylistTrac
     let mut add = |name: &str| {
         let response = recorder.run(Command::AddPlaylistTrack {
             name: Some(name.to_owned()),
+            index: None,
         })?;
         track_added(response)
     };

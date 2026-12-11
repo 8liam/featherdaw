@@ -648,3 +648,74 @@ fn mixer_stereo_tools_and_unmute_all_reach_the_store(cx: &mut TestAppContext) {
         assert!(!strip.solo);
     });
 }
+
+#[gpui::test]
+fn playlist_arrangement_commands_reach_the_app_project(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let track = cx.update(|cx| {
+        AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .playlist
+            .tracks[0]
+            .id
+    });
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                2,
+                RequestPayload::Command(Command::AddTimeMarker {
+                    at: studio_core::Tick(384),
+                    name: Some("Drop".into()),
+                }),
+            ),
+            request(
+                3,
+                RequestPayload::Command(Command::SetLoopRegion {
+                    start: studio_core::Tick(0),
+                    end: studio_core::Tick(768),
+                }),
+            ),
+            request(
+                4,
+                RequestPayload::Command(Command::SetPlaylistTrack {
+                    track,
+                    setting: studio_control::PlaylistTrackSetting::Mode(
+                        studio_control::TrackModeSpec::Instrument,
+                    ),
+                }),
+            ),
+            request(5, RequestPayload::Session(SessionCommand::Undo)),
+        ],
+        cx,
+    );
+    let Response::MarkerAdded { marker } = ok(&replies[1]) else {
+        panic!("expected marker_added, got {:?}", replies[1]);
+    };
+    ok(&replies[2]);
+    ok(&replies[3]);
+    ok(&replies[4]);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        assert_eq!(project.playlist.markers[0].id, *marker);
+        assert_eq!(
+            project.playlist.loop_region.map(|region| region.end),
+            Some(studio_core::Tick(768))
+        );
+        // The undo reverted only the track mode.
+        assert_eq!(
+            project.playlist.tracks[0].mode,
+            studio_core::TrackMode::Normal
+        );
+    });
+}

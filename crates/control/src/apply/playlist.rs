@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use studio_core::{
-    Channel, ChannelField, ChannelKind, Clip, ClipId, ClipSource, Edit, MixerTrackIndex,
-    PlaylistTrack, PlaylistTrackField, PlaylistTrackId, Project, Tick,
+    Channel, ChannelField, ChannelKind, Clip, ClipId, ClipSource, Edit, EditError, LoopRegion,
+    MarkerField, MarkerId, MixerTrackIndex, PlaylistTrackField, PlaylistTrackId, Project, Tick,
 };
 
 use super::samples::{audio_length, sample_for};
@@ -12,21 +12,23 @@ use super::types::{AudioProbes, Built};
 use super::validate;
 use crate::command::{ClipMove, PatternClipSpec, PlaylistTrackSetting};
 use crate::config::CLIPS_FIELD;
-use crate::error::ControlError;
-use crate::view::Response;
+use crate::error::{ControlError, Invalid};
+use crate::query::clip_summary;
+use crate::view::{ClipSourceView, Response};
 
 pub(super) fn add_track(
     project: &mut Project,
     name: Option<String>,
+    index: Option<usize>,
 ) -> Result<Built, ControlError> {
-    let id = project.allocate_playlist_track_id();
-    let index = project.playlist.tracks.len();
-    let mut track = PlaylistTrack::numbered(id, index + 1);
-    if let Some(name) = name {
-        track.name = name;
-    }
-    let edits = vec![Edit::AddPlaylistTrack { track, index }];
-    Ok(Built::new(edits, Response::TrackAdded { track: id }))
+    let index = index.unwrap_or(project.playlist.tracks.len());
+    let (track, edit) = studio_core::insert_playlist_track(project, index, name)?;
+    Ok(Built::new(vec![edit], Response::TrackAdded { track }))
+}
+
+pub(super) fn delete_track(project: &Project, id: PlaylistTrackId) -> Result<Built, ControlError> {
+    validate::track(project, id)?;
+    Ok(Built::done(vec![Edit::RemovePlaylistTrack { id }]))
 }
 
 pub(super) fn set_track(
@@ -39,6 +41,7 @@ pub(super) fn set_track(
         PlaylistTrackSetting::Name(name) => PlaylistTrackField::Name(name),
         PlaylistTrackSetting::Color(color) => PlaylistTrackField::Color(color),
         PlaylistTrackSetting::Muted(muted) => PlaylistTrackField::Muted(muted),
+        PlaylistTrackSetting::Mode(mode) => PlaylistTrackField::Mode(mode.into()),
     };
     Ok(Built::done(vec![Edit::SetPlaylistTrack { id, field }]))
 }
@@ -176,4 +179,114 @@ pub(super) fn delete_clips(project: &Project, ids: Vec<ClipId>) -> Result<Built,
         return Err(studio_core::EditError::ClipNotFound(*missing).into());
     }
     Ok(Built::done(vec![Edit::RemoveClips { ids }]))
+}
+
+pub(super) fn make_unique(project: &mut Project, ids: &[ClipId]) -> Result<Built, ControlError> {
+    let edits = studio_core::make_unique(project, ids)?;
+    let copies: std::collections::HashMap<ClipId, Clip> = edits
+        .iter()
+        .filter_map(|edit| match edit {
+            Edit::ReplaceClips { clips } => Some(clips),
+            _ => None,
+        })
+        .flatten()
+        .map(|clip| (clip.id, *clip))
+        .collect();
+    let clips = ids
+        .iter()
+        .filter_map(|id| copies.get(id))
+        .map(clip_summary)
+        .collect();
+    Ok(Built::new(edits, Response::ClipsMadeUnique { clips }))
+}
+
+pub(super) fn set_source(
+    project: &Project,
+    id: ClipId,
+    source: ClipSourceView,
+) -> Result<Built, ControlError> {
+    let mut clip = *project.clip(id).ok_or(EditError::ClipNotFound(id))?;
+    clip.source = match source {
+        ClipSourceView::Pattern { pattern, offset } => {
+            validate::pattern(project, pattern)?;
+            ClipSource::Pattern { pattern, offset }
+        }
+        ClipSourceView::Audio {
+            channel,
+            offset_frames,
+        } => {
+            let audio = project
+                .channel(channel)
+                .is_some_and(|found| matches!(found.kind, ChannelKind::AudioClip { .. }));
+            if !audio {
+                return Err(EditError::ChannelNotFound(channel).into());
+            }
+            ClipSource::Audio {
+                channel,
+                offset_frames,
+            }
+        }
+        ClipSourceView::Automation { automation, offset } => {
+            project
+                .automation(automation)
+                .ok_or(EditError::AutomationNotFound(automation))?;
+            ClipSource::Automation { automation, offset }
+        }
+    };
+    Ok(Built::done(vec![Edit::ReplaceClips { clips: vec![clip] }]))
+}
+
+pub(super) fn add_marker(project: &mut Project, at: Tick, name: Option<String>) -> Built {
+    let (marker, edit) = studio_core::new_marker(project, at, name);
+    Built::new(vec![edit], Response::MarkerAdded { marker })
+}
+
+fn check_marker(project: &Project, id: MarkerId) -> Result<(), ControlError> {
+    if project
+        .playlist
+        .markers
+        .iter()
+        .any(|marker| marker.id == id)
+    {
+        Ok(())
+    } else {
+        Err(EditError::MarkerNotFound(id).into())
+    }
+}
+
+pub(super) fn set_marker(
+    project: &Project,
+    id: MarkerId,
+    name: Option<String>,
+    at: Option<Tick>,
+) -> Result<Built, ControlError> {
+    check_marker(project, id)?;
+    let edits = name
+        .map(MarkerField::Name)
+        .into_iter()
+        .chain(at.map(MarkerField::At))
+        .map(|field| Edit::SetMarker { id, field })
+        .collect();
+    Ok(Built::done(edits))
+}
+
+pub(super) fn delete_marker(project: &Project, id: MarkerId) -> Result<Built, ControlError> {
+    check_marker(project, id)?;
+    Ok(Built::done(vec![Edit::RemoveMarker { id }]))
+}
+
+pub(super) fn set_loop_region(start: Tick, end: Tick) -> Result<Built, ControlError> {
+    if end <= start {
+        return Err(Invalid::EmptyRange {
+            start: start.0,
+            end: end.0,
+        }
+        .into());
+    }
+    let region = LoopRegion::between(start, end);
+    Ok(Built::done(vec![Edit::SetLoopRegion { region }]))
+}
+
+pub(super) fn clear_loop_region() -> Built {
+    Built::done(vec![Edit::SetLoopRegion { region: None }])
 }

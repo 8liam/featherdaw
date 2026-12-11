@@ -122,6 +122,19 @@ pub enum PanelSpec {
     Browser,
 }
 
+/// What a playlist track is set up for, as FL Studio's Track Mode.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackModeSpec {
+    /// Any clip type.
+    #[default]
+    Normal,
+    /// Audio recording and audio clips.
+    Audio,
+    /// An instrument played from the track.
+    Instrument,
+}
+
 /// WAV sample format.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

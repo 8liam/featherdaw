@@ -195,7 +195,8 @@ fn build(
             channel,
             selection,
         } => notes::clear(project, pattern, channel, selection),
-        Command::AddPlaylistTrack { name } => playlist::add_track(project, name),
+        Command::AddPlaylistTrack { name, index } => playlist::add_track(project, name, index),
+        Command::DeletePlaylistTrack { track } => playlist::delete_track(project, track),
         Command::SetPlaylistTrack { track, setting } => {
             playlist::set_track(project, track, setting)
         }
@@ -209,6 +210,15 @@ fn build(
         } => playlist::place_audio(project, track, &sample, start, length, mixer_track, probes),
         Command::MoveClips { moves } => playlist::move_clips(project, &moves),
         Command::DeleteClips { clips } => playlist::delete_clips(project, clips),
+        Command::MakeClipsUnique { clips } => playlist::make_unique(project, &clips),
+        Command::SetClipSource { clip, source } => playlist::set_source(project, clip, source),
+        Command::AddTimeMarker { at, name } => Ok(playlist::add_marker(project, at, name)),
+        Command::SetTimeMarker { marker, name, at } => {
+            playlist::set_marker(project, marker, name, at)
+        }
+        Command::DeleteTimeMarker { marker } => playlist::delete_marker(project, marker),
+        Command::SetLoopRegion { start, end } => playlist::set_loop_region(start, end),
+        Command::ClearLoopRegion => Ok(playlist::clear_loop_region()),
         Command::SetMixerTrack { track, setting } => mixer::set_track(project, track, setting),
         Command::SetMixerSend { track, to, level } => mixer::set_send(project, track, to, level),
         Command::AddEffect {
@@ -263,6 +273,13 @@ fn label_of(command: &Command) -> &'static str {
         Command::PlaceAudioClip { .. } => labels::PLACE_AUDIO_CLIP,
         Command::MoveClips { .. } => labels::MOVE_CLIPS,
         Command::DeleteClips { .. } => labels::DELETE_CLIPS,
+        Command::DeletePlaylistTrack { .. } => labels::DELETE_TRACK,
+        Command::MakeClipsUnique { .. } => labels::MAKE_UNIQUE,
+        Command::SetClipSource { .. } => labels::SET_CLIP_SOURCE,
+        Command::AddTimeMarker { .. } => labels::ADD_MARKER,
+        Command::SetTimeMarker { .. } => labels::SET_MARKER,
+        Command::DeleteTimeMarker { .. } => labels::DELETE_MARKER,
+        Command::SetLoopRegion { .. } | Command::ClearLoopRegion => labels::SET_LOOP_REGION,
         Command::SetMixerTrack { .. } => labels::SET_MIXER_TRACK,
         Command::SetMixerSend { .. } => labels::SET_MIXER_SEND,
         Command::AddEffect { .. } => labels::ADD_EFFECT,
