@@ -8,6 +8,12 @@ pub(crate) const TYPE_EFFECT: u32 = u32::from_be_bytes(*b"aufx");
 pub(crate) const TYPE_INSTRUMENT: u32 = u32::from_be_bytes(*b"aumu");
 /// Component type of effects that also take notes, `aumf`. Hosted as effects.
 pub(crate) const TYPE_MUSIC_EFFECT: u32 = u32::from_be_bytes(*b"aumf");
+/// Category shown for each listed type; the system gives no finer one.
+pub(crate) const TYPE_CATEGORIES: [(u32, &str); 3] = [
+    (TYPE_INSTRUMENT, "Instrument"),
+    (TYPE_EFFECT, "Effect"),
+    (TYPE_MUSIC_EFFECT, "Music effect"),
+];
 /// Types listed by a scan.
 pub(crate) const LISTED_TYPES: [u32; 3] = [TYPE_INSTRUMENT, TYPE_EFFECT, TYPE_MUSIC_EFFECT];
 /// Setup used when a factory is asked for an instance without one.

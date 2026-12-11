@@ -2,9 +2,14 @@
 
 use std::path::{Path, PathBuf};
 
-use studio_host_common::{PluginDescriptor, PluginFormat, PluginKind, ScanError, find_bundles};
+use studio_host_common::{
+    PluginDescriptor, PluginFormat, PluginKind, ScanError, category_from_tags, find_bundles,
+};
 
-use crate::config::{AUDIO_CLASS, EXTENSION, INSTRUMENT_CATEGORY, PATH_ENV};
+use crate::config::{
+    AUDIO_CLASS, EXTENSION, INSTRUMENT_CATEGORY, NON_CATEGORY_TAGS, PATH_ENV,
+    SUB_CATEGORY_SEPARATOR,
+};
 use crate::ffi::Module;
 
 /// Folders searched for VST3 plugins: `VST3_PATH`, then the standard ones.
@@ -51,13 +56,17 @@ pub fn scan_file(path: &Path) -> Result<Vec<PluginDescriptor>, ScanError> {
             format_id: class.cid_hex(),
             kind: if class
                 .sub_categories
-                .split('|')
+                .split(SUB_CATEGORY_SEPARATOR)
                 .any(|part| part == INSTRUMENT_CATEGORY)
             {
                 PluginKind::Instrument
             } else {
                 PluginKind::Effect
             },
+            category: category_from_tags(
+                class.sub_categories.split(SUB_CATEGORY_SEPARATOR),
+                &NON_CATEGORY_TAGS,
+            ),
             name: class.name,
             vendor: class.vendor,
             version: class.version,

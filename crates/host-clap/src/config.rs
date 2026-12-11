@@ -17,6 +17,17 @@ pub(crate) const FEATURE_INSTRUMENT: &str = "instrument";
 pub(crate) const FEATURE_EFFECT: &str = "audio-effect";
 /// CLAP feature naming an analyzer, hosted as an effect.
 pub(crate) const FEATURE_ANALYZER: &str = "analyzer";
+/// Features that name a role or channel layout, not what the plugin is.
+pub(crate) const NON_CATEGORY_FEATURES: [&str; 8] = [
+    "instrument",
+    "audio-effect",
+    "note-effect",
+    "note-detector",
+    "mono",
+    "stereo",
+    "surround",
+    "ambisonic",
+];
 /// Events a block can hold on top of the saved values sent with the first
 /// block. Further input events are dropped so the buffer never grows.
 pub(crate) const EVENT_CAPACITY: usize = 1024;
