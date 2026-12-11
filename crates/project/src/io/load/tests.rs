@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
-use studio_core::{Bpm, Note, PatternLane, Project, SampleRef, Tick};
+use studio_core::{
+    Bpm, Glide, Note, NoteColor, NoteExpression, PatternLane, Project, SampleRef, Tick,
+};
 
 use super::*;
 use crate::{resolve_missing_samples, save_project};
@@ -433,4 +435,67 @@ fn bad_sends_and_routing_loops_are_repaired_on_load() {
     assert_eq!(tracks[5].route_to, MixerTrackIndex::MASTER);
     assert!(tracks[2].route_to != MixerTrackIndex(4) || tracks[4].sends.is_empty());
     assert_eq!(project.mixer.check_routing(), Ok(()));
+}
+
+fn with_note(project: &mut Project, expr: NoteExpression) {
+    let note = Note {
+        id: project.allocate_note_id(),
+        start: Tick::ZERO,
+        length: Tick(24),
+        key: 60,
+        velocity: 0.8,
+        pan: 0.0,
+        muted: false,
+        expr,
+    };
+    project.patterns[0].lanes.push(PatternLane {
+        channel: project.channels[0].id,
+        notes: vec![note],
+    });
+}
+
+#[test]
+fn note_expression_survives_save_and_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("glide.osp");
+    let mut project = Project::new_default();
+    with_note(
+        &mut project,
+        NoteExpression {
+            release: 0.2,
+            mod_x: 0.1,
+            mod_y: 0.9,
+            glide: Glide::Slide,
+            color: NoteColor::new(3),
+        },
+    );
+    save_project(&project, &path).unwrap();
+    assert_eq!(load_project(&path).unwrap().project, project);
+}
+
+#[test]
+fn out_of_range_note_expression_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bad.osp");
+    let base = NoteExpression::default();
+    for expr in [
+        NoteExpression {
+            release: 1.5,
+            ..base
+        },
+        NoteExpression {
+            mod_y: -0.5,
+            ..base
+        },
+        NoteExpression {
+            color: NoteColor(studio_core::NOTE_COLOR_GROUPS),
+            ..base
+        },
+    ] {
+        write_invalid(&path, |project| with_note(project, expr));
+        assert!(matches!(
+            load_project(&path),
+            Err(ProjectError::InvalidProject(_))
+        ));
+    }
 }
