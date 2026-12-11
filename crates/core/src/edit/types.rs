@@ -14,8 +14,8 @@ use crate::ids::{
 };
 use crate::project::{
     Channel, ChannelKind, ChannelVoice, Clip, ControllerLink, EffectSlot, LoopRegion, MixerSend,
-    MonitorMode, Note, PanelLayout, Pattern, PatternLength, PeakController, PlaylistTrack,
-    ProcessorKey, ProjectInfo, SampleRef, TakeGroup, TimeMarker, TrackHeight, TrackMode,
+    MonitorMode, Note, PanelLayout, Pattern, PatternLength, PlaylistTrack, ProcessorKey,
+    ProjectInfo, SampleRef, TakeGroup, TimeMarker, TrackHeight, TrackMode,
 };
 use crate::time::{Bpm, Tick, TimeSignature};
 
@@ -217,19 +217,19 @@ pub enum Edit {
         /// New sends, sorted by destination when applied.
         sends: Vec<MixerSend>,
     },
-    /// Insert a peak controller.
+    /// Insert an internal controller.
     AddController {
         /// The new controller.
-        controller: PeakController,
+        controller: crate::controller::Controller,
         /// List position.
         index: usize,
     },
-    /// Delete a peak controller and its links.
+    /// Delete an internal controller and its links.
     RemoveController {
         /// Controller to delete.
         id: ControllerId,
     },
-    /// Change one peak controller setting or its links.
+    /// Change one internal controller setting or its links.
     SetController {
         /// Controller to change.
         id: ControllerId,
@@ -433,7 +433,8 @@ pub enum AutomationField {
     Points(Vec<AutomationPoint>),
 }
 
-/// A single peak controller setting and its value.
+/// A single internal controller setting and its value. The peak settings
+/// apply to peak controllers only.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ControllerField {
     /// Display name.
@@ -451,7 +452,11 @@ pub enum ControllerField {
     /// Follower fall time in milliseconds.
     ReleaseMs(f32),
     /// What the controller drives, each target once.
-    Targets(Vec<AutomationTarget>),
+    Targets(Vec<crate::controller::TargetLink>),
+    /// The LFO of a peak or envelope controller.
+    Lfo(crate::controller::Lfo),
+    /// Every setting of the kind, which may change the kind.
+    Kind(crate::controller::ControllerKind),
 }
 
 /// A single effect slot setting and its value.

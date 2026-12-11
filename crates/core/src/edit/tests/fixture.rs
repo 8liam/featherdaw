@@ -7,6 +7,7 @@ use studio_plugin::{ParamId, ProcessorConfig, ProcessorId};
 
 use super::super::*;
 use crate::color::Rgb;
+use crate::controller::Controller;
 use crate::ids::*;
 use crate::project::*;
 use crate::time::{Bpm, Tick, TimeSignature};
@@ -115,7 +116,7 @@ pub(super) fn fixture() -> Fixture {
             },
         },
         Edit::AddController {
-            controller: PeakController::new(ControllerId(6001), "Peak", MixerTrackIndex(1)),
+            controller: Controller::peak(ControllerId(6001), "Peak", MixerTrackIndex(1)),
             index: 0,
         },
     ] {
@@ -257,7 +258,7 @@ pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
             index: 1,
         },
         Edit::AddController {
-            controller: PeakController::new(ControllerId(904), "Peak 2", MixerTrackIndex(2)),
+            controller: Controller::peak(ControllerId(904), "Peak 2", MixerTrackIndex(2)),
             index: 1,
         },
         Edit::RemoveController { id: f.controller },
@@ -361,7 +362,17 @@ fn field_edits(f: &Fixture) -> Vec<Edit> {
         ControllerField::Tension(0.3),
         ControllerField::AttackMs(20.0),
         ControllerField::ReleaseMs(400.0),
-        ControllerField::Targets(vec![crate::automation::AutomationTarget::Tempo]),
+        ControllerField::Targets(vec![crate::controller::TargetLink::full(
+            crate::automation::AutomationTarget::Tempo,
+        )]),
+        ControllerField::Lfo(crate::controller::Lfo {
+            amount: 0.5,
+            sync_beats: Some(1.0),
+            ..crate::controller::Lfo::default()
+        }),
+        ControllerField::Kind(crate::controller::ControllerKind::Xy(
+            crate::controller::XySettings { x: 0.2, y: 0.8 },
+        )),
     ];
     let controllers = controller_fields.map(|field| Edit::SetController {
         id: f.controller,

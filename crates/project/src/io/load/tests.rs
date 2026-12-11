@@ -489,7 +489,7 @@ fn bad_sends_and_routing_loops_are_repaired_on_load() {
 #[test]
 fn sidechain_sends_and_peak_controllers_round_trip_and_stay_optional() {
     use studio_core::{
-        AutomationTarget, MixerAutomation, MixerSend, MixerTrackIndex, PeakController,
+        AutomationTarget, Controller, MixerAutomation, MixerSend, MixerTrackIndex, TargetLink,
     };
 
     let dir = tempfile::tempdir().unwrap();
@@ -507,27 +507,46 @@ fn sidechain_sends_and_peak_controllers_round_trip_and_stay_optional() {
 
     project.mixer.tracks[1].sends[0].sidechain = true;
     let id = project.allocate_controller_id();
-    let mut controller = PeakController::new(id, "Peak", MixerTrackIndex(1));
-    controller.volume = -0.5;
-    controller.targets.push(AutomationTarget::MixerTrack {
-        track: MixerTrackIndex(3),
-        param: MixerAutomation::Volume,
-    });
+    let mut controller = Controller::peak(id, "Peak", MixerTrackIndex(1));
+    if let Some(peak) = controller.as_peak_mut() {
+        peak.volume = -0.5;
+    }
+    controller
+        .targets
+        .push(TargetLink::full(AutomationTarget::MixerTrack {
+            track: MixerTrackIndex(3),
+            param: MixerAutomation::Volume,
+        }));
     project.controllers.push(controller);
     save_project(&project, &path).unwrap();
     assert_eq!(load_project(&path).unwrap().project, project);
 
-    let broken = |change: fn(&mut PeakController)| {
+    // A file saved before controllers had kinds and links had ranges.
+    let mut value: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    value["controllers"] = serde_json::json!([{
+        "id": id.0, "name": "Peak", "source": 1, "base": 0.0, "volume": -0.5,
+        "tension": 0.0, "attack_ms": 5.0, "release_ms": 150.0,
+        "targets": [{"MixerTrack": {"track": 3, "param": "Volume"}}]
+    }]);
+    fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
+    assert_eq!(load_project(&path).unwrap().project, project);
+
+    let broken = |change: fn(&mut studio_core::PeakSettings)| {
         move |project: &mut Project| {
             let id = project.allocate_controller_id();
-            let mut controller = PeakController::new(id, "Peak", MixerTrackIndex(1));
-            change(&mut controller);
+            let mut controller = Controller::peak(id, "Peak", MixerTrackIndex(1));
+            if let Some(peak) = controller.as_peak_mut() {
+                change(peak);
+            }
             project.controllers.push(controller);
         }
     };
     write_invalid(&path, broken(|c| c.source = MixerTrackIndex(999)));
     assert!(load_project(&path).is_err());
     write_invalid(&path, broken(|c| c.base = 2.0));
+    assert!(load_project(&path).is_err());
+    write_invalid(&path, broken(|c| c.lfo.speed_hz = -1.0));
     assert!(load_project(&path).is_err());
 }
 

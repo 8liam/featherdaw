@@ -1,8 +1,8 @@
 //! Sidechain sends, keyed effects and peak controllers.
 
 use studio_core::{
-    AutomationScale, EngineCommand, ProcessorBox, RenderAutomationTarget, RenderControllerTarget,
-    RenderEffect, RenderPeakController, RenderSend, RenderSong,
+    AutomationScale, EngineCommand, ProcessorBox, RenderAutomationTarget, RenderController,
+    RenderControllerKind, RenderControllerTarget, RenderEffect, RenderSend, RenderSong,
 };
 use studio_plugin::{ProcessBlock, ProcessSetup, Processor};
 
@@ -83,16 +83,23 @@ fn only_effects_with_a_sidechain_input_hear_the_key() {
 #[test]
 fn a_peak_controller_follows_the_source_level_with_its_release() {
     let mut controlled = song(vec![note(0, 100, 0)]);
-    controlled.controllers.push(RenderPeakController {
-        source: 1,
-        base: 0.0,
-        volume: 1.0,
-        tension: 0.0,
-        attack_ms: 0.0,
-        release_ms: 50.0,
+    controlled.controllers.push(RenderController {
+        kind: RenderControllerKind::Peak {
+            source: 1,
+            base: 0.0,
+            volume: 1.0,
+            tension: 0.0,
+            attack_ms: 0.0,
+            release_ms: 50.0,
+        },
+        lfo: studio_core::Lfo::default(),
         targets: vec![RenderControllerTarget {
+            output: 0,
             target: RenderAutomationTarget::MixerVolume(2),
             scale: AutomationScale::Linear { min: 0.0, max: 1.0 },
+            min: 0.0,
+            max: 1.0,
+            curve: 0.0,
         }],
     });
     let mut rig = Rig::playing(controlled);

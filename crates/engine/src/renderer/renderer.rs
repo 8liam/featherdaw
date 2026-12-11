@@ -54,8 +54,10 @@ pub struct Renderer {
     mixer: Mixer,
     processors: ProcessorRack,
     automated: Vec<AppliedAutomation>,
-    /// Follower level of each peak controller, 0.0 to 1.0.
-    peaks: [f32; MAX_PEAK_CONTROLLERS],
+    /// What each internal controller remembers between stretches.
+    controller_state: [controllers::ControllerState; MAX_PEAK_CONTROLLERS],
+    /// Seconds rendered since the engine started, for formula controllers.
+    clock: f64,
     preview: Preview,
     /// Live input and the tracks that hear it.
     monitor: monitor::Monitor,
@@ -99,7 +101,8 @@ impl Renderer {
             automated: Vec::with_capacity(
                 MAX_AUTOMATION_LANES + MAX_PEAK_CONTROLLERS * MAX_PEAK_CONTROLLER_TARGETS,
             ),
-            peaks: [0.0; MAX_PEAK_CONTROLLERS],
+            controller_state: [controllers::ControllerState::default(); MAX_PEAK_CONTROLLERS],
+            clock: 0.0,
             preview: Preview::new(sample_rate),
             monitor: monitor::Monitor::new(max_block),
             metronome: Metronome::new(sample_rate),

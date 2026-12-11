@@ -331,6 +331,8 @@ impl Renderer {
             for &child in &channel.children {
                 players.play(note(child));
             }
+            // Controllers may follow the layer itself.
+            players.rules.tap(index, key, velocity, None);
         }
     }
 
@@ -345,7 +347,9 @@ impl Renderer {
         } else {
             &channel.children[..]
         };
+        self.rules.release_tap(index, key);
         for &target in targets {
+            self.rules.release_tap(target, key);
             if let Some(slot) = self
                 .song
                 .channels

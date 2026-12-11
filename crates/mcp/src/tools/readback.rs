@@ -258,11 +258,18 @@ fn state(
                 .find(|summary| summary.id == *automation);
             json!({"automation": summary})
         }
-        (_, Response::PeakControllerCreated { controller })
+        (
+            _,
+            Response::PeakControllerCreated { controller }
+            | Response::ControllerCreated { controller },
+        )
         | (
             Command::SetPeakController { controller, .. }
             | Command::LinkPeakController { controller, .. }
-            | Command::UnlinkPeakController { controller, .. },
+            | Command::UnlinkPeakController { controller, .. }
+            | Command::SetInternalController { controller, .. }
+            | Command::LinkInternalController { controller, .. }
+            | Command::UnlinkInternalController { controller, .. },
             _,
         ) => {
             let snapshot = snapshot(studio)?;

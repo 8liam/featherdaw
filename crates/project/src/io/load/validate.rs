@@ -4,11 +4,10 @@ use std::collections::HashSet;
 use std::hash::Hash;
 
 use studio_core::{
-    CHANNEL_VOLUME_MAX, ChannelKind, ClipSource, MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS,
-    MAX_MIXER_TRACKS, MAX_PEAK_CONTROLLER_TARGETS, MAX_PEAK_CONTROLLERS, MIDI_CHANNELS,
+    CHANNEL_VOLUME_MAX, ChannelKind, ClipSource, Controller, ControllerKind, MAX_CHANNELS,
+    MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MAX_MIXER_TRACKS, MAX_PEAK_CONTROLLERS, MIDI_CHANNELS,
     MIDI_DATA_MAX, MIXER_SEND_LEVEL_MAX, Mixer, MixerTrack, MixerTrackIndex, NOTE_COLOR_GROUPS,
-    PEAK_TENSION_RANGE, PEAK_TIME_RANGE_MS, PEAK_VOLUME_RANGE, PeakController, Project,
-    STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, TEMPO_MAX, TEMPO_MIN,
+    Project, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, TEMPO_MAX, TEMPO_MIN,
 };
 
 use crate::config::{MIDI_KEY_MAX, MIXER_VOLUME_MAX};
@@ -73,7 +72,7 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
     )?;
     let controllers = unique(
         project.controllers.iter().map(|controller| controller.id),
-        "duplicate peak controller id",
+        "duplicate controller id",
     )?;
     if project.controllers.len() > MAX_PEAK_CONTROLLERS
         || project
@@ -82,7 +81,7 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
             .any(|controller| !controller_in_range(controller, track_count))
     {
         return Err(InvalidProject(
-            "peak controller source, setting or target count is out of range",
+            "controller source, setting or target is out of range",
         ));
     }
     project
@@ -253,20 +252,14 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
 /// Whether a peak controller's source exists, its settings are in range and
 /// each target appears once. Targets that no longer exist are kept: they are
 /// skipped when the song is compiled, like automation targets.
-fn controller_in_range(controller: &PeakController, track_count: usize) -> bool {
-    let within = |value: f32, (min, max): (f32, f32)| (min..=max).contains(&value);
-    let targets = &controller.targets;
-    usize::from(controller.source.0) < track_count
-        && within(controller.base, (0.0, 1.0))
-        && within(controller.volume, PEAK_VOLUME_RANGE)
-        && within(controller.tension, PEAK_TENSION_RANGE)
-        && within(controller.attack_ms, PEAK_TIME_RANGE_MS)
-        && within(controller.release_ms, PEAK_TIME_RANGE_MS)
-        && targets.len() <= MAX_PEAK_CONTROLLER_TARGETS
-        && !targets
-            .iter()
-            .enumerate()
-            .any(|(index, target)| targets[..index].contains(target))
+fn controller_in_range(controller: &Controller, track_count: usize) -> bool {
+    let source_ok = match &controller.kind {
+        ControllerKind::Peak(peak) => usize::from(peak.source.0) < track_count,
+        _ => true,
+    };
+    source_ok
+        && controller.kind.is_valid()
+        && studio_core::targets_valid(controller.kind.tag(), &controller.targets)
 }
 
 /// Drops sends a hand-edited or damaged file should not have, and clamps levels.

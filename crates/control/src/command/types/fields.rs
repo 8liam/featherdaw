@@ -8,7 +8,7 @@ use studio_core::{
     ChannelId, ClipId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, Rgb, Tick,
 };
 
-use crate::model::{ArpSpec, CurveSpec, GlideSpec, TrackModeSpec};
+use crate::model::{ArpSpec, AutomationTargetSpec, CurveSpec, GlideSpec, TrackModeSpec};
 
 /// One channel setting and its value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -363,4 +363,122 @@ pub enum SliceSpec {
         /// Number of parts, 1 to 64.
         slices: u32,
     },
+}
+
+/// Kind of internal controller to create, with what it reads.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ControllerKindSpec {
+    /// Follows a mixer track's level (after its effects, before its fader).
+    Peak {
+        /// Mixer track: 0 is master, inserts are 1 to 32.
+        #[schemars(with = "u16")]
+        source: MixerTrackIndex,
+    },
+    /// A drawn envelope restarted by each note of a channel.
+    Envelope {
+        /// Channel id whose notes restart it.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+    },
+    /// Pitch (output 0) and velocity (output 1) of a channel's last note.
+    Keyboard {
+        /// Channel id whose notes it follows.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+    },
+    /// An expression of knobs a, b, c, time and beat.
+    Formula {
+        /// The expression; defaults to a sine at one cycle per beat.
+        #[serde(default)]
+        expression: Option<String>,
+    },
+    /// A two-axis pad: X is output 0, Y is output 1.
+    Xy,
+}
+
+/// Waveform of a controller LFO.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LfoShapeSpec {
+    /// Sine.
+    #[default]
+    Sine,
+    /// Triangle.
+    Triangle,
+    /// Rising saw.
+    Saw,
+    /// Square.
+    Square,
+}
+
+/// A controller LFO, replaced as a whole.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LfoSpec {
+    /// Waveform; defaults to sine.
+    #[serde(default)]
+    pub shape: LfoShapeSpec,
+    /// Free-running speed, 0.01 to 40 cycles per second; defaults to 1.
+    #[serde(default)]
+    pub speed_hz: Option<f32>,
+    /// Cycle length in beats, 1/16 to 64, to sync to the tempo; while the
+    /// song plays the phase follows the playhead. Omit to run free.
+    #[serde(default)]
+    pub sync_beats: Option<f32>,
+    /// Depth, -1 to 1, as a share of the knob range; 0 turns it off.
+    pub amount: f32,
+}
+
+/// One internal controller setting and its value. Each applies to the
+/// kinds named; peak settings are changed with set_peak_controller.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "setting", content = "value", rename_all = "snake_case")]
+pub enum ControllerSetting {
+    /// Display name. Any kind.
+    Name(String),
+    /// LFO added to the output. Peak and envelope.
+    Lfo(LfoSpec),
+    /// Channel whose notes it follows. Envelope and keyboard.
+    Channel(#[schemars(with = "u32")] ChannelId),
+    /// The drawn envelope, times in ticks from the note start, at most 64
+    /// points. Envelope.
+    Points(Vec<PointSpec>),
+    /// Index of the point held while the note is held, or null for none.
+    /// Envelope.
+    Sustain(Option<u16>),
+    /// Key at pitch output 0. Keyboard.
+    KeyLow(u8),
+    /// Key at pitch output 1, above key_low. Keyboard.
+    KeyHigh(u8),
+    /// The expression. Formula.
+    Expression(String),
+    /// Input knob a, 0 to 1. Formula.
+    A(f32),
+    /// Input knob b, 0 to 1. Formula.
+    B(f32),
+    /// Input knob c, 0 to 1. Formula.
+    C(f32),
+    /// Horizontal position, 0 to 1. X-Y.
+    X(f32),
+    /// Vertical position, 0 to 1. X-Y.
+    Y(f32),
+}
+
+/// A controller output linked to a target, with the knob range it sweeps.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ControllerLinkSpec {
+    /// What it drives.
+    pub target: AutomationTargetSpec,
+    /// Output index: 0, or 1 for the Y axis of xy or the velocity of keyboard.
+    #[serde(default)]
+    pub output: u8,
+    /// Knob position at output 0, 0 to 1; defaults to 0.
+    #[serde(default)]
+    pub min: Option<f32>,
+    /// Knob position at output 1, 0 to 1; defaults to 1. Below min inverts.
+    #[serde(default)]
+    pub max: Option<f32>,
+    /// Bend of the output-to-knob curve, -1 to 1; defaults to 0 (linear).
+    #[serde(default)]
+    pub curve: Option<f32>,
 }

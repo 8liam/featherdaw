@@ -36,11 +36,12 @@ pub enum EditError {
     /// No automation envelope has this id.
     #[error("automation {0:?} not found")]
     AutomationNotFound(AutomationId),
-    /// No peak controller has this id.
-    #[error("peak controller {0:?} not found")]
+    /// No internal controller has this id.
+    #[error("controller {0:?} not found")]
     ControllerNotFound(ControllerId),
-    /// A peak controller setting is out of range or not a number.
-    #[error("invalid peak controller setting")]
+    /// A controller setting is out of range, not a number or does not
+    /// apply to the controller's kind.
+    #[error("invalid controller setting")]
     InvalidController,
     /// No time marker has this id.
     #[error("marker {0:?} not found")]
