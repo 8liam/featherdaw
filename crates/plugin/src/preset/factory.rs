@@ -89,6 +89,7 @@ impl FactoryPreset {
 pub fn factory_presets(registry: &Registry) -> Result<Vec<(FactoryPreset, Preset)>, PresetError> {
     TABLE
         .iter()
+        .chain(super::stack::STACK_PRESETS)
         .map(|entry| Ok((*entry, entry.build(registry)?)))
         .collect()
 }
