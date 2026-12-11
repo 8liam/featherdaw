@@ -144,7 +144,7 @@ impl Render for ParamEditor {
             .children(slicer)
             .children(pads)
             .children(atlas)
-            .children(visual);
+            .children(visual)
             .children(readout);
         let Some((params, _)) = loaded else {
             let text = error.unwrap_or_else(|| LOADING.to_owned());

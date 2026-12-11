@@ -181,7 +181,7 @@ impl Frame {
             Kind::Visualizer => row
                 .child(panel(SCOPE_WIDTH, VISUAL_HEIGHT, paint_scope))
                 .child(panel(SCOPE_WIDTH, VISUAL_HEIGHT, paint_spectrum))
-                .child(panel(METER_WIDTH, VISUAL_HEIGHT, paint_meters))
+                .child(panel(LEVEL_METER_WIDTH, VISUAL_HEIGHT, paint_meters))
                 .into_any_element(),
             Kind::Spectrum => div()
                 .flex()
