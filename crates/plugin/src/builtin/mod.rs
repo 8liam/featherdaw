@@ -25,6 +25,7 @@ mod reverb;
 mod sampler;
 mod segments;
 mod shift;
+mod stack;
 mod stereo;
 mod synth;
 #[cfg(test)]
@@ -54,6 +55,7 @@ pub use prism::{PRISM_ID, wavetable_name};
 pub use reverb::REVERB_ID;
 pub use sampler::{SAMPLER_ID, sample_blob, sample_name};
 pub use shift::SHIFT_ID;
+pub use stack::STACK_ID;
 pub use stereo::STEREO_ID;
 pub use synth::SYNTH_ID;
 pub use triosc::TRIOSC_ID;
@@ -63,6 +65,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
     vec![
         Arc::new(synth::factory()),
         Arc::new(triosc::factory()),
+        Arc::new(stack::factory()),
         Arc::new(kick::factory()),
         Arc::new(drums::factory()),
         Arc::new(sampler::factory()),

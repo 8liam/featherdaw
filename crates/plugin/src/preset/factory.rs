@@ -90,6 +90,7 @@ pub fn factory_presets(registry: &Registry) -> Result<Vec<(FactoryPreset, Preset
     TABLE
         .iter()
         .chain(super::prism::PRISM)
+        .chain(super::stack::STACK_PRESETS)
         .map(|entry| Ok((*entry, entry.build(registry)?)))
         .collect()
 }
