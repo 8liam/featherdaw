@@ -104,11 +104,73 @@ pub enum FlIcon {
     Plug,
     /// Lock.
     Lock,
+    /// Add an item, a plus sign.
+    Add,
+    /// Step to the previous item, a left chevron.
+    Previous,
+    /// Step to the next item, a right chevron.
+    Next,
+    /// Detach a panel into its own window.
+    Detach,
+    /// CPU load meter, a chip.
+    Cpu,
+    /// Memory use meter, a RAM stick.
+    Memory,
+    /// Redo.
+    Redo,
+    /// Open a project, an open folder with a filled front.
+    Open,
+    /// Export, an arrow leaving a tray.
+    Export,
+    /// Pattern play mode, one step row in a frame.
+    PatternMode,
+    /// Song play mode, staggered clips on lanes.
+    SongMode,
+    /// Tap tempo, a dot with ripples.
+    TempoTap,
+    /// Mixer insert track, a fader beside a meter.
+    Insert,
+    /// Mixer send, a bent arrow.
+    Send,
+    /// Route to a mixer track, a straight arrow.
+    Route,
+    /// Effect slot, a slot with an LED.
+    FxSlot,
+    /// Solo, headphones.
+    Solo,
+    /// Arm a track for recording, a ringed dot.
+    ArmRecord,
+    /// Collapsed tree node, a right triangle.
+    TreeCollapsed,
+    /// Expanded tree node, a down triangle.
+    TreeExpanded,
+    /// Open folder in the browser tree.
+    FolderOpen,
+    /// Generic file, a page with a folded corner.
+    File,
+    /// Preset file, a page with a knob.
+    Preset,
+    /// Project file, a page with clips.
+    ProjectFile,
+    /// Step sequencer view, two rows of steps.
+    StepGrid,
+    /// Channel rack options menu, lines with a triangle.
+    ChannelOptions,
+    /// Detune tool, a note with a wavy pitch line.
+    Detune,
+    /// Glue notes, two notes pinched together.
+    Glue,
+    /// Ghost notes, a dashed note behind a solid one.
+    GhostNotes,
+    /// Pattern clip, a titled block with notes.
+    PatternClip,
+    /// Clone, two stacked squares.
+    Clone,
 }
 
 impl FlIcon {
-    /// Every glyph, in the order of the W1-A list.
-    pub const ALL: [FlIcon; 48] = [
+    /// Every glyph: the W1-A list, then the W2 additions.
+    pub const ALL: [FlIcon; 79] = [
         FlIcon::MenuTriangle,
         FlIcon::Metronome,
         FlIcon::WaitForInput,
@@ -157,6 +219,37 @@ impl FlIcon {
         FlIcon::Sample,
         FlIcon::Plug,
         FlIcon::Lock,
+        FlIcon::Add,
+        FlIcon::Previous,
+        FlIcon::Next,
+        FlIcon::Detach,
+        FlIcon::Cpu,
+        FlIcon::Memory,
+        FlIcon::Redo,
+        FlIcon::Open,
+        FlIcon::Export,
+        FlIcon::PatternMode,
+        FlIcon::SongMode,
+        FlIcon::TempoTap,
+        FlIcon::Insert,
+        FlIcon::Send,
+        FlIcon::Route,
+        FlIcon::FxSlot,
+        FlIcon::Solo,
+        FlIcon::ArmRecord,
+        FlIcon::TreeCollapsed,
+        FlIcon::TreeExpanded,
+        FlIcon::FolderOpen,
+        FlIcon::File,
+        FlIcon::Preset,
+        FlIcon::ProjectFile,
+        FlIcon::StepGrid,
+        FlIcon::ChannelOptions,
+        FlIcon::Detune,
+        FlIcon::Glue,
+        FlIcon::GhostNotes,
+        FlIcon::PatternClip,
+        FlIcon::Clone,
     ];
 }
 

@@ -112,3 +112,63 @@ pub(super) const WRENCH: &[Shape] = &[
     // The jaw opens away from the handle.
     Shape::Arc([10.5, 5.5], 3.25, 350.0, 640.0),
 ];
+
+pub(super) const STEP_GRID: &[Shape] = &[
+    Shape::Rect([1.5, 4.0], [4.0, 7.0], Ink::Fill),
+    Shape::Rect([5.0, 4.0], [7.5, 7.0], Ink::Stroke),
+    Shape::Rect([8.5, 4.0], [11.0, 7.0], Ink::Fill),
+    Shape::Rect([12.0, 4.0], [14.5, 7.0], Ink::Stroke),
+    Shape::Rect([1.5, 9.0], [4.0, 12.0], Ink::Stroke),
+    Shape::Rect([5.0, 9.0], [7.5, 12.0], Ink::Fill),
+    Shape::Rect([8.5, 9.0], [11.0, 12.0], Ink::Stroke),
+    Shape::Rect([12.0, 9.0], [14.5, 12.0], Ink::Fill),
+];
+
+pub(super) const CHANNEL_OPTIONS: &[Shape] = &[
+    Shape::Line(&[[2.0, 4.0], [10.0, 4.0]]),
+    Shape::Line(&[[2.0, 8.0], [10.0, 8.0]]),
+    Shape::Line(&[[2.0, 12.0], [10.0, 12.0]]),
+    Shape::Polygon(&[[11.0, 7.0], [15.0, 7.0], [13.0, 10.0]], Ink::Fill),
+];
+
+pub(super) const DETUNE: &[Shape] = &[
+    Shape::Rect([1.5, 6.5], [7.5, 9.5], Ink::Fill),
+    Shape::Line(&[
+        [9.0, 8.0],
+        [10.5, 5.0],
+        [12.0, 11.0],
+        [13.5, 5.0],
+        [14.5, 8.0],
+    ]),
+];
+
+pub(super) const GLUE: &[Shape] = &[
+    Shape::Rect([1.5, 6.5], [7.0, 9.5], Ink::Fill),
+    Shape::Rect([9.0, 6.5], [14.5, 9.5], Ink::Fill),
+    Shape::Line(&[[5.5, 2.5], [8.0, 5.0], [10.5, 2.5]]),
+    Shape::Line(&[[5.5, 13.5], [8.0, 11.0], [10.5, 13.5]]),
+];
+
+pub(super) const GHOST_NOTES: &[Shape] = &[
+    Shape::Dashed(&[[2.0, 3.0], [9.5, 3.0], [9.5, 6.5], [2.0, 6.5]]),
+    Shape::Rect([6.0, 9.5], [14.0, 13.0], Ink::Fill),
+];
+
+pub(super) const PATTERN_CLIP: &[Shape] = &[
+    Shape::Rect([1.5, 3.0], [14.5, 13.0], Ink::Stroke),
+    Shape::Rect([1.5, 3.0], [14.5, 5.5], Ink::Fill),
+    Shape::Rect([3.5, 7.5], [6.5, 8.75], Ink::Fill),
+    Shape::Rect([9.5, 7.5], [12.5, 8.75], Ink::Fill),
+    Shape::Rect([6.5, 10.0], [9.5, 11.25], Ink::Fill),
+];
+
+pub(super) const CLONE: &[Shape] = &[
+    Shape::Rect([2.0, 5.0], [11.0, 14.0], Ink::Stroke),
+    Shape::Line(&[
+        [5.0, 5.0],
+        [5.0, 2.0],
+        [14.0, 2.0],
+        [14.0, 11.0],
+        [11.0, 11.0],
+    ]),
+];

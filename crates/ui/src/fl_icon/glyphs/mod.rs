@@ -1,6 +1,8 @@
 //! Glyph geometry on a 16-unit grid, drawn by openstudio.
 
+mod browser;
 mod chrome;
+mod mixer;
 mod record;
 mod tools;
 mod transport;
@@ -60,6 +62,37 @@ impl FlIcon {
             FlIcon::Sample => chrome::SAMPLE,
             FlIcon::Plug => chrome::PLUG,
             FlIcon::Lock => chrome::LOCK,
+            FlIcon::Add => chrome::ADD,
+            FlIcon::Previous => chrome::PREVIOUS,
+            FlIcon::Next => chrome::NEXT,
+            FlIcon::Detach => chrome::DETACH,
+            FlIcon::Cpu => chrome::CPU,
+            FlIcon::Memory => chrome::MEMORY,
+            FlIcon::Redo => transport::REDO,
+            FlIcon::Open => transport::OPEN,
+            FlIcon::Export => transport::EXPORT,
+            FlIcon::PatternMode => transport::PATTERN_MODE,
+            FlIcon::SongMode => transport::SONG_MODE,
+            FlIcon::TempoTap => transport::TEMPO_TAP,
+            FlIcon::Insert => mixer::INSERT,
+            FlIcon::Send => mixer::SEND,
+            FlIcon::Route => mixer::ROUTE,
+            FlIcon::FxSlot => mixer::FX_SLOT,
+            FlIcon::Solo => mixer::SOLO,
+            FlIcon::ArmRecord => mixer::ARM_RECORD,
+            FlIcon::TreeCollapsed => browser::TREE_COLLAPSED,
+            FlIcon::TreeExpanded => browser::TREE_EXPANDED,
+            FlIcon::FolderOpen => browser::FOLDER_OPEN,
+            FlIcon::File => browser::FILE,
+            FlIcon::Preset => browser::PRESET,
+            FlIcon::ProjectFile => browser::PROJECT_FILE,
+            FlIcon::StepGrid => tools::STEP_GRID,
+            FlIcon::ChannelOptions => tools::CHANNEL_OPTIONS,
+            FlIcon::Detune => tools::DETUNE,
+            FlIcon::Glue => tools::GLUE,
+            FlIcon::GhostNotes => tools::GHOST_NOTES,
+            FlIcon::PatternClip => tools::PATTERN_CLIP,
+            FlIcon::Clone => tools::CLONE,
         }
     }
 }

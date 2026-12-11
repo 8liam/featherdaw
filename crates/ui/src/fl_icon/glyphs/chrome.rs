@@ -104,3 +104,47 @@ pub(super) const LOCK: &[Shape] = &[
     Shape::Line(&[[10.5, 5.0], [10.5, 7.5]]),
     Shape::Circle([8.0, 10.75], 1.1, Ink::Fill),
 ];
+
+pub(super) const ADD: &[Shape] = &[
+    Shape::Line(&[[8.0, 3.0], [8.0, 13.0]]),
+    Shape::Line(&[[3.0, 8.0], [13.0, 8.0]]),
+];
+
+pub(super) const PREVIOUS: &[Shape] = &[Shape::Line(&[[10.0, 3.0], [5.0, 8.0], [10.0, 13.0]])];
+
+pub(super) const NEXT: &[Shape] = &[Shape::Line(&[[6.0, 3.0], [11.0, 8.0], [6.0, 13.0]])];
+
+pub(super) const DETACH: &[Shape] = &[
+    Shape::Line(&[
+        [7.0, 5.5],
+        [1.5, 5.5],
+        [1.5, 14.5],
+        [10.5, 14.5],
+        [10.5, 9.0],
+    ]),
+    Shape::Line(&[[7.0, 9.0], [14.0, 2.0]]),
+    Shape::Line(&[[9.5, 2.0], [14.0, 2.0], [14.0, 6.5]]),
+];
+
+pub(super) const CPU: &[Shape] = &[
+    Shape::Rect([4.0, 4.0], [12.0, 12.0], Ink::Stroke),
+    Shape::Rect([6.5, 6.5], [9.5, 9.5], Ink::Fill),
+    Shape::Line(&[[6.0, 1.5], [6.0, 4.0]]),
+    Shape::Line(&[[10.0, 1.5], [10.0, 4.0]]),
+    Shape::Line(&[[6.0, 12.0], [6.0, 14.5]]),
+    Shape::Line(&[[10.0, 12.0], [10.0, 14.5]]),
+    Shape::Line(&[[1.5, 6.0], [4.0, 6.0]]),
+    Shape::Line(&[[1.5, 10.0], [4.0, 10.0]]),
+    Shape::Line(&[[12.0, 6.0], [14.5, 6.0]]),
+    Shape::Line(&[[12.0, 10.0], [14.5, 10.0]]),
+];
+
+pub(super) const MEMORY: &[Shape] = &[
+    Shape::Rect([1.5, 4.5], [14.5, 10.5], Ink::Stroke),
+    Shape::Rect([3.5, 6.5], [5.5, 8.5], Ink::Fill),
+    Shape::Rect([7.0, 6.5], [9.0, 8.5], Ink::Fill),
+    Shape::Rect([10.5, 6.5], [12.5, 8.5], Ink::Fill),
+    Shape::Line(&[[4.0, 10.5], [4.0, 13.0]]),
+    Shape::Line(&[[8.0, 10.5], [8.0, 13.0]]),
+    Shape::Line(&[[12.0, 10.5], [12.0, 13.0]]),
+];
