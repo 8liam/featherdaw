@@ -3,7 +3,7 @@
 
 use gpui::component::WindowExt as _;
 use gpui::{
-    App, AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _,
+    App, AppContext as _, Context, Hsla, IntoElement, ParentElement as _, Render, Styled as _,
     Subscription, Window, div, px,
 };
 use studio_core::config::CHANNEL_VOLUME_MAX;
@@ -81,32 +81,43 @@ impl Render for ChannelSettings {
             .size(LcdSize::Compact)
             .on_drag(move |delta, _, cx| change_route(id, delta, cx))
             .on_step(move |delta, _, cx| change_route(id, delta, cx));
+        let muted = colors.text_muted;
         let controls = div()
             .flex()
-            .items_center()
-            .gap(px(GAP))
-            .child(knob(
-                id,
-                &channel.kind,
-                ChannelParam::Pan,
-                (pan(channel.pan) + 1.0) / 2.0,
+            .items_end()
+            .gap(px(SETTINGS_CONTROL_GAP))
+            .child(captioned(
+                knob(
+                    id,
+                    &channel.kind,
+                    ChannelParam::Pan,
+                    (pan(channel.pan) + 1.0) / 2.0,
+                ),
+                PAN,
+                muted,
             ))
-            .child(knob(
-                id,
-                &channel.kind,
-                ChannelParam::Volume,
-                volume(channel.volume) / CHANNEL_VOLUME_MAX,
+            .child(captioned(
+                knob(
+                    id,
+                    &channel.kind,
+                    ChannelParam::Volume,
+                    volume(channel.volume) / CHANNEL_VOLUME_MAX,
+                ),
+                VOLUME,
+                muted,
             ))
-            .child(route);
+            .child(captioned(route, SETTINGS_TRACK_CAPTION, muted));
         let controls = match channel.kind {
-            ChannelKind::Sampler { root_key, .. } => controls.child(
+            ChannelKind::Sampler { root_key, .. } => controls.child(captioned(
                 Lcd::new("settings-root", root_key.to_string().into())
                     .tooltip(format!("{SETTINGS_ROOT_KEY}. {SETTINGS_ROOT_HINT}"))
                     .min_chars(ROOT_KEY_CHARS)
                     .size(LcdSize::Compact)
                     .on_drag(move |delta, _, cx| change_root_key(id, delta, cx))
                     .on_step(move |delta, _, cx| change_root_key(id, delta, cx)),
-            ),
+                SETTINGS_ROOT_KEY,
+                muted,
+            )),
             ChannelKind::AudioClip { .. } | ChannelKind::Instrument { .. } => controls,
         };
         div()
@@ -119,11 +130,23 @@ impl Render for ChannelSettings {
                 div()
                     .flex()
                     .gap(px(GAP))
-                    .child(div().text_color(colors.muted).child(SETTINGS_SAMPLE))
+                    .child(div().text_color(colors.text_muted).child(SETTINGS_SAMPLE))
                     .child(div().truncate().child(sample)),
             )
             .child(controls)
     }
+}
+
+/// A control with its name under it, as FL captions the channel settings
+/// knobs.
+fn captioned(control: impl IntoElement, caption: &'static str, color: Hsla) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(SETTINGS_CAPTION_GAP))
+        .child(control)
+        .child(div().text_xs().text_color(color).child(caption))
 }
 
 fn change_root_key(id: ChannelId, delta: i32, cx: &mut App) {

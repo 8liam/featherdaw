@@ -42,6 +42,13 @@ pub(super) fn effect_column(
     let Some(track) = app.project.read(cx).project().mixer_track(index) else {
         return div().into_any_element();
     };
+    let target_name = app
+        .project
+        .read(cx)
+        .project()
+        .mixer_track(track.route_to)
+        .map(|target| target.name.clone())
+        .unwrap_or_default();
     let registry = app.engine.read(cx).processors().registry().clone();
     let count = track.effects.len();
     let rows = (0..MAX_EFFECT_SLOTS)
@@ -95,7 +102,11 @@ pub(super) fn effect_column(
                         .text_color(colors.text_muted)
                         .child(OUTPUT_LABEL),
                 )
-                .child(div().flex_1().child(route_control(index, track.route_to))),
+                .child(
+                    div()
+                        .flex_1()
+                        .child(route_control(index, track.route_to, &target_name)),
+                ),
         )
         .child(super::sends::send_section(index, cx))
         .into_any_element()

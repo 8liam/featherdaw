@@ -1,12 +1,51 @@
 //! Parameter editor labels and layout constants.
 
-pub(super) const WIDTH: f32 = 460.0;
-pub(super) const CELL_WIDTH: f32 = 96.0;
+/// Dialog widths for each layout width hint.
+pub(super) const NARROW_WIDTH: f32 = 460.0;
+pub(super) const MEDIUM_WIDTH: f32 = 680.0;
+pub(super) const WIDE_WIDTH: f32 = 900.0;
+/// Width of one knob, fader or step display with its name.
+pub(super) const CELL_WIDTH: f32 = 68.0;
+/// Width of a choice dropdown.
+pub(super) const CHOICE_WIDTH: f32 = 118.0;
 pub(super) const GAP: f32 = 8.0;
+/// Gap between controls inside a section.
+pub(super) const CONTROL_GAP: f32 = 4.0;
+pub(super) const SECTION_PADDING: f32 = 6.0;
+pub(super) const SECTION_CORNER: f32 = 3.0;
+/// Most height of the controls before they scroll.
+pub(super) const BODY_MAX_HEIGHT: f32 = 600.0;
+pub(super) const BODY_ID: &str = "param-body";
+pub(super) const TABS_ID: &str = "param-tabs";
+/// Fader height of a slider control.
+pub(super) const SLIDER_HEIGHT: f32 = 84.0;
+/// Size of a curve display.
+pub(super) const DISPLAY_WIDTH: f32 = 272.0;
+pub(super) const DISPLAY_HEIGHT: f32 = 64.0;
+/// On and off switch.
+pub(super) const LED_SIZE: f32 = 10.0;
+pub(super) const LED_CORNER: f32 = 2.0;
+pub(super) const TOGGLE_ID: &str = "param-toggle";
+pub(super) const ENABLE_ID: &str = "param-enable";
+pub(super) const CHOICE_ID: &str = "param-choice";
+pub(super) const LCD_ID: &str = "param-lcd";
+pub(super) const AUTOMATE_ID: &str = "param-automate";
+/// Characters an LCD reserves.
+pub(super) const LCD_CHARS: usize = 6;
+/// Steps across the range when an LCD shows a continuous parameter.
+pub(super) const LCD_CONTINUOUS_STEPS: f64 = 100.0;
+/// Wrapper bar: height, glyph buttons and title.
+pub(super) const BAR_HEIGHT: f32 = 26.0;
+pub(super) const BAR_PADDING: f32 = 4.0;
+pub(super) const GLYPH_BUTTON: f32 = 20.0;
+pub(super) const GLYPH_SIZE: f32 = 12.0;
+pub(super) const GLYPH_CORNER: f32 = 2.0;
+pub(super) const DETACH_ID: &str = "plugin-detach";
+pub(super) const CLOSE_ID: &str = "plugin-close";
+pub(super) const CLOSE_TOOLTIP: &str = "Close";
 /// Line height of a parameter name.
 pub(super) const NAME_LINE: f32 = 16.0;
-/// Lines a parameter name may take. Every name reserves them all, so the
-/// values in a row line up.
+/// Most lines a parameter name may wrap to.
 pub(super) const NAME_LINES: usize = 2;
 pub(super) const PARAM_ID: &str = "param";
 pub(super) const REMOVED: &str = "This instrument or effect was removed.";
@@ -14,22 +53,17 @@ pub(super) const LOADING: &str = "Loading parameters...";
 pub(super) const NO_PARAMS: &str = "This plugin has no parameters.";
 pub(super) const NOT_INSTALLED: &str =
     "This plugin is not installed. Its settings stay in the project and load again once it is.";
-pub(super) const PLUGIN_WINDOW: &str = "Plugin window";
 pub(super) const PLUGIN_WINDOW_TOOLTIP: &str = "Open or close the plugin's own editor";
 pub(super) const PRESET_MENU: &str = "preset-menu";
 pub(super) const PRESET_MENU_WIDTH: f32 = 168.0;
 pub(super) const PRESET_MENU_HEIGHT: f32 = 320.0;
 pub(super) const PRESETS_LABEL: &str = "Presets";
 pub(super) const MODIFIED_MARK: &str = " *";
-pub(super) const PREVIOUS: &str = "‹";
-pub(super) const NEXT: &str = "›";
 pub(super) const PREVIOUS_TOOLTIP: &str = "Previous preset";
 pub(super) const NEXT_TOOLTIP: &str = "Next preset";
 pub(super) const MENU_TOOLTIP: &str = "Choose a preset";
-pub(super) const SAVE: &str = "Save preset";
-pub(super) const SAVE_TOOLTIP: &str = "Save this setup as a preset file";
-pub(super) const LOAD: &str = "Load preset";
-pub(super) const LOAD_TOOLTIP: &str = "Load a preset file for this plugin";
+pub(super) const SAVE: &str = "Save preset as...";
+pub(super) const LOAD: &str = "Load preset file...";
 pub(super) const NO_PRESETS: &str = "No presets for this plugin yet";
 pub(super) const LOAD_SAMPLE: &str = "Load sample";
 pub(super) const LOAD_SAMPLE_TOOLTIP: &str = "Pick an audio file for the Sampler";

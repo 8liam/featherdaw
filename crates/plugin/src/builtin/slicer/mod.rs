@@ -3,6 +3,8 @@
 //! loaded (the app or the control crate), decoding in factory creation, never
 //! on the audio thread.
 
+mod layout;
+pub(super) use layout::layout;
 mod config;
 mod state;
 #[cfg(test)]

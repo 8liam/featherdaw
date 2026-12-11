@@ -1,5 +1,7 @@
 //! Two-operator FM with independent carrier and modulation envelopes.
 
+mod layout;
+pub(super) use layout::layout;
 use std::f64::consts::TAU;
 
 use super::factory::BuiltinFactory;

@@ -3,6 +3,8 @@
 //! modulation matrix and an effect chain. Its tables are generated from
 //! formulas; the blob may name one of the user's own wavetable files.
 
+mod layout;
+pub(super) use layout::layout;
 mod config;
 mod fx;
 mod params;
