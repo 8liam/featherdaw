@@ -2,15 +2,135 @@
 
 use std::path::PathBuf;
 
-use crate::model::BitDepthSpec;
+use studio_core::{ClipId, PlaylistTrackId, Project, Tick};
+use studio_engine::RenderRange;
+
+use crate::command::Command;
+use crate::config::{DEFAULT_MP3_KBPS, DEFAULT_OGG_QUALITY};
+use crate::model::{AudioFormatSpec, BitDepthSpec, RangeSpec, TailSpec};
+use crate::view::Response;
+
+/// How to render, apart from where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderOptions {
+    /// Frames per second of the file.
+    pub sample_rate: u32,
+    /// File format.
+    pub format: AudioFormatSpec,
+    /// Sample format of WAV and FLAC files.
+    pub bit_depth: BitDepthSpec,
+    /// What happens to the sound past the end.
+    pub tail: TailSpec,
+    /// Stretch of the song to render.
+    pub range: RangeSpec,
+    /// MP3 bitrate in kbps.
+    pub mp3_kbps: u32,
+    /// Ogg Vorbis quality, -1 to 10.
+    pub ogg_quality: i8,
+}
+
+impl RenderOptions {
+    /// 16-bit WAV of the whole song at `sample_rate`, with a one second tail.
+    pub fn new(sample_rate: u32) -> Self {
+        Self {
+            sample_rate,
+            format: AudioFormatSpec::default(),
+            bit_depth: BitDepthSpec::default(),
+            tail: TailSpec::default(),
+            range: RangeSpec::default(),
+            mp3_kbps: DEFAULT_MP3_KBPS,
+            ogg_quality: DEFAULT_OGG_QUALITY,
+        }
+    }
+}
 
 /// Where and how to render.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenderSettings {
-    /// WAV file to write.
+    /// File to write. Its extension must match `options.format`.
     pub path: PathBuf,
-    /// Frames per second of the file.
-    pub sample_rate: u32,
-    /// Sample format.
-    pub bit_depth: BitDepthSpec,
+    /// Format, length and quality.
+    pub options: RenderOptions,
+}
+
+/// Where and how to render one file per mixer track plus the master.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StemSettings {
+    /// Existing folder the files go into.
+    pub dir: PathBuf,
+    /// Start of every file name.
+    pub name: String,
+    /// Format, length and quality of every file.
+    pub options: RenderOptions,
+}
+
+/// A consolidate worked out but not yet rendered or applied: the project
+/// to render, the stretch, the file and the edits that swap the clips for
+/// the rendered audio.
+#[derive(Debug, Clone)]
+pub struct Consolidation {
+    /// Copy of the project with only the chosen clips (and automation) and
+    /// a neutral master.
+    pub project: Project,
+    /// Stretch covered by the chosen clips.
+    pub range: RenderRange,
+    /// File to render into. Nothing exists there yet.
+    pub path: PathBuf,
+    /// Track of the earliest chosen clip, where the audio clip goes.
+    pub track: PlaylistTrackId,
+    /// Clips replaced by the audio clip.
+    pub clips: Vec<ClipId>,
+}
+
+impl Consolidation {
+    /// Start of the audio clip.
+    pub fn start(&self) -> Tick {
+        self.range.start
+    }
+
+    /// The reply to a consolidate, built from the batch reply to
+    /// `commands()`. Any other reply is passed through.
+    pub fn response(&self, applied: Response) -> Response {
+        let placed = match &applied {
+            Response::Batch { responses } => responses.iter().find_map(|response| match response {
+                Response::AudioClipPlaced {
+                    clip,
+                    channel,
+                    length,
+                    ..
+                } => Some((*clip, *channel, *length)),
+                _ => None,
+            }),
+            _ => None,
+        };
+        match placed {
+            Some((clip, channel, length)) => Response::Consolidated {
+                path: self.path.clone(),
+                clip,
+                channel,
+                track: self.track,
+                start: self.range.start,
+                length,
+                replaced: self.clips.clone(),
+            },
+            None => applied,
+        }
+    }
+
+    /// Commands that delete the chosen clips and place the rendered file,
+    /// to apply as one batch once the file exists.
+    pub fn commands(&self) -> Vec<Command> {
+        vec![
+            Command::DeleteClips {
+                clips: self.clips.clone(),
+            },
+            Command::PlaceAudioClip {
+                track: self.track,
+                sample: self.path.clone(),
+                start: self.range.start,
+                length: None,
+                mixer_track: None,
+            },
+        ]
+    }
 }
