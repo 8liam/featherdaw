@@ -2,7 +2,7 @@
 
 use crate::ids::{
     AutomationId, ChannelId, ClipId, ControllerId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId,
-    PatternId, PlaylistTrackId, SampleId,
+    PatternId, PlaylistTrackId, SampleId, TakeGroupId,
 };
 use crate::project::ProcessorKey;
 
@@ -86,6 +86,12 @@ pub enum EditError {
     /// The insert position is past the end of the list.
     #[error("index {0} is out of range")]
     IndexOutOfRange(usize),
+    /// No take group has this id.
+    #[error("take group {id} not found", id = .0.0)]
+    TakeGroupNotFound(TakeGroupId),
+    /// The take group has no take at this index.
+    #[error("take {take} of group {id} not found", take = .1, id = .0.0)]
+    TakeNotFound(TakeGroupId, u32),
     /// A fixed limit such as the channel count would be exceeded.
     #[error("limit reached")]
     LimitReached,

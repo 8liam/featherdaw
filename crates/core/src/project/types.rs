@@ -52,6 +52,9 @@ pub struct Project {
     /// Older files have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub controller_links: Vec<ControllerLink>,
+    /// Loop recording takes. Older files have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub takes: Vec<super::takes::TakeGroup>,
     pub(super) next_id: u64,
 }
 
@@ -474,6 +477,72 @@ pub struct MixerTrack {
     /// each slot keeps its own enabled state.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub effects_bypassed: bool,
+    /// Whether the track is armed for recording.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub armed: bool,
+    /// Stereo input pair of the audio input device the track records and
+    /// monitors (0 is inputs 1 and 2), or none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<u8>,
+    /// When the track's input is heard through its effects.
+    #[serde(default, skip_serializing_if = "MonitorMode::is_off")]
+    pub monitor: MonitorMode,
+}
+
+/// When a mixer track plays its live input through its effects.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MonitorMode {
+    /// Never.
+    #[default]
+    Off,
+    /// Always.
+    On,
+    /// While the track is armed.
+    Auto,
+}
+
+impl MonitorMode {
+    /// Whether this is `Off`, so saving can omit it.
+    pub fn is_off(&self) -> bool {
+        *self == Self::Off
+    }
+}
+
+impl Mixer {
+    /// The inserts that play their live input now, packed at the front.
+    /// Master never monitors.
+    pub fn monitor_routes(&self) -> crate::audio::MonitorRoutes {
+        let mut routes = [None; crate::config::MAX_MONITOR_ROUTES];
+        let monitored = self
+            .tracks
+            .iter()
+            .enumerate()
+            .skip(1)
+            .filter(|(_, track)| track.monitoring())
+            .filter_map(|(index, track)| {
+                Some(crate::audio::MonitorRoute {
+                    track: u16::try_from(index).ok()?,
+                    pair: track.input?,
+                })
+            });
+        for (slot, route) in routes.iter_mut().zip(monitored) {
+            *slot = Some(route);
+        }
+        routes
+    }
+}
+
+impl MixerTrack {
+    /// Whether the track plays its input now: it has an input, and
+    /// monitoring is on, or automatic while the track is armed.
+    pub fn monitoring(&self) -> bool {
+        self.input.is_some()
+            && match self.monitor {
+                MonitorMode::Off => false,
+                MonitorMode::On => true,
+                MonitorMode::Auto => self.armed,
+            }
+    }
 }
 
 /// Whether `separation` leaves the image unchanged, so saving can omit it.

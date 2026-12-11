@@ -480,6 +480,10 @@ pub enum EngineCommand {
         /// Plain value.
         value: f64,
     },
+    /// Replace the live input source. The old one is handed back as garbage.
+    SetMonitorInput(Option<super::monitor::MonitorInput>),
+    /// Which mixer tracks hear which live input pairs.
+    SetMonitorRoutes(super::monitor::MonitorRoutes),
 }
 
 /// A live channel value.
@@ -515,6 +519,8 @@ pub enum Garbage {
     Sample(Arc<SampleBuffer>),
     /// A replaced or removed processor.
     Processor(ProcessorBox),
+    /// A replaced live input source.
+    Monitor(super::monitor::MonitorInput),
 }
 
 /// Positions from the audio callback while recording.

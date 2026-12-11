@@ -593,3 +593,33 @@ fn out_of_range_note_expression_is_rejected() {
         ));
     }
 }
+
+#[test]
+fn recording_settings_and_takes_round_trip_and_takes_are_checked() {
+    use studio_core::{MonitorMode, TakeGroup, TakeSource};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("takes.osp");
+    let mut project = Project::new_default();
+    let track = &mut project.mixer.tracks[1];
+    track.armed = true;
+    track.input = Some(3);
+    track.monitor = MonitorMode::Auto;
+    let group = TakeGroup {
+        id: project.allocate_take_group_id(),
+        active: 0,
+        source: TakeSource::Audio { clips: Vec::new() },
+    };
+    // An empty group is refused: its active take does not exist.
+    project.takes.push(group.clone());
+    save_project(&project, &path).unwrap();
+    assert!(matches!(
+        load_project(&path),
+        Err(ProjectError::InvalidProject(_))
+    ));
+    project.takes[0].source = TakeSource::Audio {
+        clips: vec![studio_core::ClipId(1)],
+    };
+    save_project(&project, &path).unwrap();
+    assert_eq!(load_project(&path).unwrap().project, project);
+}

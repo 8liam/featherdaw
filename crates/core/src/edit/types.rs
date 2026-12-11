@@ -10,12 +10,12 @@ use crate::color::Rgb;
 use crate::config::labels;
 use crate::ids::{
     AutomationId, ChannelId, ClipId, ControllerId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId,
-    PatternId, PlaylistTrackId, SampleId,
+    PatternId, PlaylistTrackId, SampleId, TakeGroupId,
 };
 use crate::project::{
-    Channel, ChannelKind, Clip, ControllerLink, EffectSlot, LoopRegion, MixerSend, Note,
-    PanelLayout, Pattern, PatternLength, PeakController, PlaylistTrack, ProcessorKey, ProjectInfo,
-    SampleRef, TimeMarker, TrackHeight, TrackMode,
+    Channel, ChannelKind, Clip, ControllerLink, EffectSlot, LoopRegion, MixerSend, MonitorMode,
+    Note, PanelLayout, Pattern, PatternLength, PeakController, PlaylistTrack, ProcessorKey,
+    ProjectInfo, SampleRef, TakeGroup, TimeMarker, TrackHeight, TrackMode,
 };
 use crate::time::{Bpm, Tick, TimeSignature};
 
@@ -179,6 +179,28 @@ pub enum Edit {
         id: AutomationId,
         /// New value.
         field: AutomationField,
+    },
+    /// Insert a group of loop recording takes.
+    AddTakeGroup {
+        /// The new group.
+        group: TakeGroup,
+        /// List position.
+        index: usize,
+    },
+    /// Delete a take group. Its notes and clips stay as they are.
+    RemoveTakeGroup {
+        /// Group to delete.
+        id: TakeGroupId,
+    },
+    /// Make another take of a group the active one: its notes replace the
+    /// recorded channels' notes in the pattern, or its clip is unmuted and
+    /// the others muted. The notes in the pattern go back into the take
+    /// that was active.
+    SelectTake {
+        /// The group.
+        group: TakeGroupId,
+        /// Take index.
+        take: u32,
     },
     /// Change one mixer setting.
     SetMixerTrack {
@@ -388,6 +410,12 @@ pub enum MixerTrackField {
     StereoSeparation(f32),
     /// FX master switch: skip the whole chain.
     EffectsBypassed(bool),
+    /// Armed for recording.
+    Armed(bool),
+    /// Input pair, or none.
+    Input(Option<u8>),
+    /// When the input is heard.
+    Monitor(MonitorMode),
 }
 
 /// A single automation setting and its value.
@@ -463,6 +491,9 @@ impl Edit {
             Self::AddAutomation { .. } => labels::ADD_AUTOMATION,
             Self::RemoveAutomation { .. } => labels::REMOVE_AUTOMATION,
             Self::SetAutomation { .. } => labels::SET_AUTOMATION,
+            Self::AddTakeGroup { .. } => labels::ADD_TAKE_GROUP,
+            Self::RemoveTakeGroup { .. } => labels::REMOVE_TAKE_GROUP,
+            Self::SelectTake { .. } => labels::SELECT_TAKE,
             Self::SetMixerTrack { .. } => labels::SET_MIXER_TRACK,
             Self::SetMixerSends { .. } => labels::SET_MIXER_SENDS,
             Self::AddController { .. } => labels::ADD_CONTROLLER,
