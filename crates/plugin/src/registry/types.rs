@@ -90,30 +90,6 @@ pub trait Controller {
     fn editor_open(&self) -> bool {
         false
     }
-
-    /// A live value the processor reports for its editor, such as the
-    /// pitch a tuner hears. `None` for processors that report nothing.
-    fn readout(&self) -> Option<Readout> {
-        None
-    }
-}
-
-/// A live value a processor reports to its editor.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Readout {
-    /// The pitch a tuner hears, or `None` while the input has no clear pitch.
-    Pitch(Option<PitchReading>),
-}
-
-/// A detected pitch, against the nearest equal-tempered note.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PitchReading {
-    /// Frequency in Hz.
-    pub frequency: f32,
-    /// Nearest MIDI key.
-    pub key: u8,
-    /// Cents from that key, -50 to 50.
-    pub cents: f32,
 }
 
 /// Where a parameter change made by the plugin sits in a user gesture.

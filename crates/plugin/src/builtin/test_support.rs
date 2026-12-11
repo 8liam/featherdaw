@@ -46,18 +46,6 @@ impl Rig {
         }
     }
 
-    /// Wraps a processor that is already prepared at `SAMPLE_RATE`.
-    pub(super) fn with_processor(processor: Box<dyn Processor>) -> Self {
-        Self {
-            processor,
-            setup: ProcessSetup {
-                sample_rate: SAMPLE_RATE,
-                max_block_frames: BLOCK,
-            },
-            transport: TransportInfo::default(),
-        }
-    }
-
     /// Sets a parameter as a loaded value: it applies at once, with no ramp.
     /// Re-preparing also clears the effect's state.
     pub(super) fn set(&mut self, id: u32, value: f64) {
@@ -192,38 +180,4 @@ pub(super) fn assert_finite(samples: &[f32]) {
 /// Level of `output` against `input` in dB over the same range.
 pub(super) fn gain_db(input: &[f32], output: &[f32]) -> f32 {
     db(rms(output)) - db(rms(input))
-}
-
-/// Power of one frequency in `samples` under a Hann window (Goertzel).
-pub(super) fn tone_power(samples: &[f32], freq: f64) -> f64 {
-    let length = samples.len() as f64;
-    let omega = std::f64::consts::TAU * freq / f64::from(SAMPLE_RATE);
-    let coeff = 2.0 * omega.cos();
-    let (mut s1, mut s2) = (0.0_f64, 0.0_f64);
-    for (index, sample) in samples.iter().enumerate() {
-        let weight = 0.5 - 0.5 * (std::f64::consts::TAU * index as f64 / length).cos();
-        let s0 = f64::from(*sample) * weight + coeff * s1 - s2;
-        s2 = s1;
-        s1 = s0;
-    }
-    (s1 * s1 + s2 * s2 - coeff * s1 * s2) / length
-}
-
-/// The loudest frequency in `samples` within `cents` of `around`, to a
-/// tenth of a cent.
-pub(super) fn peak_frequency(samples: &[f32], around: f64, cents: i32) -> f64 {
-    let at = |offset: f64| around * 2.0_f64.powf(offset / 1_200.0);
-    let mut best = (-cents..=cents)
-        .map(f64::from)
-        .max_by(|a, b| tone_power(samples, at(*a)).total_cmp(&tone_power(samples, at(*b))))
-        .unwrap_or(0.0);
-    let mut step = 0.5;
-    while step >= 0.1 {
-        best = [best - step, best, best + step]
-            .into_iter()
-            .max_by(|a, b| tone_power(samples, at(*a)).total_cmp(&tone_power(samples, at(*b))))
-            .unwrap_or(best);
-        step /= 2.0;
-    }
-    at(best)
 }

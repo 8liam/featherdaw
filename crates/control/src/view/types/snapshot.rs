@@ -7,7 +7,7 @@ use studio_core::{
     PatternId, PlaylistTrackId, Tick,
 };
 
-use crate::command::MonitorModeSpec;
+use crate::command::{ControllerLinkSpec, LfoSpec, MonitorModeSpec, PointSpec};
 use crate::model::{AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, TrackModeSpec};
 
 /// Song settings and item counts.
@@ -67,9 +67,9 @@ pub struct Snapshot {
     /// The playlist timeline selection, if any.
     #[serde(default)]
     pub loop_region: Option<LoopRegionView>,
-    /// Peak controllers; left out when there are none.
+    /// Internal controllers of every kind; left out when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub controllers: Vec<PeakControllerView>,
+    pub controllers: Vec<ControllerView>,
     /// Loop recording take groups; left out when there are none. Choose a
     /// take with select_take.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -108,30 +108,83 @@ pub enum TakeSourceView {
     },
 }
 
-/// A peak controller: follows the level of a mixer track and drives its
-/// targets. Values are knob positions from 0 to 1.
+/// An internal controller. Outputs and values are knob positions from 0 to 1.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct PeakControllerView {
+pub struct ControllerView {
     /// Stable id.
     #[schemars(with = "u32")]
     pub id: ControllerId,
     /// Display name.
     pub name: String,
-    /// Mixer track whose level is followed, after its effects, before its fader.
-    #[schemars(with = "u16")]
-    pub source: MixerTrackIndex,
-    /// Knob position in silence.
-    pub base: f32,
-    /// Depth, -1 to 1; negative values duck.
-    pub volume: f32,
-    /// Curve bend, -1 to 1.
-    pub tension: f32,
-    /// Follower rise time in milliseconds.
-    pub attack_ms: f32,
-    /// Follower fall time in milliseconds.
-    pub release_ms: f32,
+    /// Kind and its settings.
+    #[serde(flatten)]
+    pub kind: ControllerKindView,
+    /// LFO of a peak or envelope controller.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lfo: Option<LfoSpec>,
     /// What it drives.
-    pub targets: Vec<AutomationTargetSpec>,
+    pub targets: Vec<ControllerLinkSpec>,
+}
+
+/// An internal controller's kind and settings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ControllerKindView {
+    /// Follows a mixer track's level.
+    Peak {
+        /// Mixer track whose level is followed, after its effects, before its fader.
+        #[schemars(with = "u16")]
+        source: MixerTrackIndex,
+        /// Knob position in silence.
+        base: f32,
+        /// Depth, -1 to 1; negative values duck.
+        volume: f32,
+        /// Curve bend, -1 to 1.
+        tension: f32,
+        /// Follower rise time in milliseconds.
+        attack_ms: f32,
+        /// Follower fall time in milliseconds.
+        release_ms: f32,
+    },
+    /// A drawn envelope restarted by each note of a channel.
+    Envelope {
+        /// Channel id whose notes restart it.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// The envelope, times in ticks from the note start.
+        points: Vec<PointSpec>,
+        /// Point held while the note is held.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sustain: Option<u16>,
+    },
+    /// Pitch (output 0) and velocity (output 1) of a channel's last note.
+    Keyboard {
+        /// Channel id it follows.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Key at pitch output 0.
+        key_low: u8,
+        /// Key at pitch output 1.
+        key_high: u8,
+    },
+    /// An expression of a, b, c, time and beat.
+    Formula {
+        /// The expression.
+        expression: String,
+        /// Knob a.
+        a: f32,
+        /// Knob b.
+        b: f32,
+        /// Knob c.
+        c: f32,
+    },
+    /// A two-axis pad: X is output 0, Y output 1.
+    Xy {
+        /// Horizontal position.
+        x: f32,
+        /// Vertical position.
+        y: f32,
+    },
 }
 
 /// One playlist time marker.

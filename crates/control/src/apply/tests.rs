@@ -1156,7 +1156,13 @@ fn peak_controllers_are_created_linked_set_and_deleted() {
             setting: PeakControllerSetting::Volume(-0.5),
         },
     );
-    assert_eq!(project.controller(controller).unwrap().volume, -0.5);
+    assert_eq!(
+        project
+            .controller(controller)
+            .and_then(|c| c.as_peak())
+            .map(|peak| peak.volume),
+        Some(-0.5)
+    );
     let out_of_range = apply(
         &mut project,
         Command::SetPeakController {
@@ -1188,14 +1194,222 @@ fn peak_controllers_are_created_linked_set_and_deleted() {
     let Response::Snapshot(snapshot) = snapshot(&project) else {
         panic!("expected a snapshot");
     };
-    assert_eq!(
-        snapshot.controllers[0].targets,
-        vec![AutomationTargetSpec::Tempo]
-    );
+    let targets: Vec<_> = snapshot.controllers[0]
+        .targets
+        .iter()
+        .map(|link| link.target)
+        .collect();
+    assert_eq!(targets, vec![AutomationTargetSpec::Tempo]);
     run(&mut project, Command::DeletePeakController { controller });
     assert!(project.controllers.is_empty());
     let gone = apply(&mut project, Command::DeletePeakController { controller });
     assert!(matches!(gone, Err(ControlError::NotFound { .. })));
+}
+
+fn create_internal(project: &mut Project, kind: ControllerKindSpec) -> studio_core::ControllerId {
+    match run(
+        project,
+        Command::CreateInternalController {
+            kind,
+            name: None,
+            targets: Vec::new(),
+        },
+    ) {
+        Response::ControllerCreated { controller }
+        | Response::PeakControllerCreated { controller } => controller,
+        other => panic!("expected a created controller, got {other:?}"),
+    }
+}
+
+fn set_internal(
+    project: &mut Project,
+    controller: studio_core::ControllerId,
+    setting: ControllerSetting,
+) -> Result<Response, ControlError> {
+    apply(
+        project,
+        Command::SetInternalController {
+            controller,
+            setting,
+        },
+    )
+    .map(|applied| applied.response)
+}
+
+#[test]
+fn internal_controllers_of_every_kind_are_created_set_and_linked() {
+    use studio_core::ControllerKind;
+
+    let mut project = Project::new_default();
+    let channel = project.channels[0].id;
+    let xy = create_internal(&mut project, ControllerKindSpec::Xy);
+    assert_eq!(project.controller(xy).unwrap().name, "X-Y Controller 1");
+    set_internal(&mut project, xy, ControllerSetting::X(0.2)).unwrap();
+    // Y links to master volume over half the knob range.
+    run(
+        &mut project,
+        Command::LinkInternalController {
+            controller: xy,
+            target: AutomationTargetSpec::MixerVolume {
+                track: MixerTrackIndex(0),
+            },
+            output: 1,
+            min: Some(0.25),
+            max: Some(0.75),
+            curve: None,
+        },
+    );
+    let link = project.controller(xy).unwrap().targets[0];
+    assert_eq!((link.output, link.min, link.max), (1, 0.25, 0.75));
+    // Linking again changes the range in place.
+    run(
+        &mut project,
+        Command::LinkInternalController {
+            controller: xy,
+            target: AutomationTargetSpec::MixerVolume {
+                track: MixerTrackIndex(0),
+            },
+            output: 0,
+            min: None,
+            max: Some(0.5),
+            curve: Some(0.5),
+        },
+    );
+    let targets = &project.controller(xy).unwrap().targets;
+    assert_eq!(targets.len(), 1);
+    assert_eq!(
+        (targets[0].output, targets[0].max, targets[0].curve),
+        (0, 0.5, 0.5)
+    );
+    let no_output = apply(
+        &mut project,
+        Command::LinkInternalController {
+            controller: xy,
+            target: AutomationTargetSpec::Tempo,
+            output: 2,
+            min: None,
+            max: None,
+            curve: None,
+        },
+    );
+    assert!(matches!(
+        no_output,
+        Err(ControlError::Invalid(Invalid::ControllerOutput {
+            output: 2,
+            outputs: 2
+        }))
+    ));
+    let wrong = set_internal(
+        &mut project,
+        xy,
+        ControllerSetting::Expression("a".to_owned()),
+    );
+    assert!(matches!(
+        wrong,
+        Err(ControlError::Invalid(Invalid::ControllerSetting {
+            setting: "expression",
+            kind: "xy"
+        }))
+    ));
+
+    let formula = create_internal(
+        &mut project,
+        ControllerKindSpec::Formula {
+            expression: Some("a * b".to_owned()),
+        },
+    );
+    set_internal(&mut project, formula, ControllerSetting::B(0.5)).unwrap();
+    let broken = set_internal(
+        &mut project,
+        formula,
+        ControllerSetting::Expression("a +".to_owned()),
+    );
+    assert!(matches!(
+        broken,
+        Err(ControlError::Invalid(Invalid::Formula(_)))
+    ));
+    let lfo_on_formula = set_internal(
+        &mut project,
+        formula,
+        ControllerSetting::Lfo(LfoSpec {
+            shape: LfoShapeSpec::Saw,
+            speed_hz: None,
+            sync_beats: Some(1.0),
+            amount: 0.5,
+        }),
+    );
+    assert!(lfo_on_formula.is_err());
+
+    let envelope = create_internal(&mut project, ControllerKindSpec::Envelope { channel });
+    set_internal(
+        &mut project,
+        envelope,
+        ControllerSetting::Points(vec![
+            PointSpec {
+                time: Tick(96),
+                value: 0.0,
+                curve: None,
+                tension: None,
+            },
+            PointSpec {
+                time: Tick(0),
+                value: 1.0,
+                curve: None,
+                tension: None,
+            },
+        ]),
+    )
+    .unwrap();
+    let ControllerKind::Envelope(settings) = &project.controller(envelope).unwrap().kind else {
+        panic!("expected an envelope");
+    };
+    // Points are sorted, and the old sustain index past the end is dropped.
+    assert_eq!(settings.points[0].value, 1.0);
+    assert_eq!(settings.sustain, None);
+    assert!(set_internal(&mut project, envelope, ControllerSetting::Sustain(Some(5))).is_err());
+    set_internal(
+        &mut project,
+        envelope,
+        ControllerSetting::Lfo(LfoSpec {
+            shape: LfoShapeSpec::Triangle,
+            speed_hz: Some(4.0),
+            sync_beats: None,
+            amount: 0.25,
+        }),
+    )
+    .unwrap();
+
+    let keyboard = create_internal(&mut project, ControllerKindSpec::Keyboard { channel });
+    set_internal(&mut project, keyboard, ControllerSetting::KeyLow(48)).unwrap();
+    let empty = set_internal(&mut project, keyboard, ControllerSetting::KeyHigh(40));
+    assert!(matches!(
+        empty,
+        Err(ControlError::Invalid(Invalid::KeyRange {
+            low: 48,
+            high: 40
+        }))
+    ));
+
+    let Response::Snapshot(snapshot) = snapshot(&project) else {
+        panic!("expected a snapshot");
+    };
+    let kinds: Vec<_> = snapshot
+        .controllers
+        .iter()
+        .map(|view| serde_json::to_value(view).unwrap()["kind"].clone())
+        .collect();
+    assert_eq!(kinds, ["xy", "formula", "envelope", "keyboard"]);
+    assert_eq!(
+        snapshot.controllers[2].lfo.map(|lfo| lfo.amount),
+        Some(0.25)
+    );
+    run(
+        &mut project,
+        Command::DeleteInternalController {
+            controller: formula,
+        },
+    );
+    assert_eq!(project.controllers.len(), 3);
 }
 
 fn add_kit_channel(project: &mut Project, processor: &str) -> ChannelId {

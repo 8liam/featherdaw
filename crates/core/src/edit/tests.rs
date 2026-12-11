@@ -7,6 +7,7 @@ use fixture::{every_edit, fixture, note};
 
 use super::*;
 use crate::config::{MAX_CHANNELS, MAX_EFFECT_SLOTS, MIXER_SEND_LEVEL_MAX, labels};
+use crate::controller::*;
 use crate::error::EditError;
 use crate::ids::*;
 use crate::project::*;
@@ -229,7 +230,7 @@ fn effect_and_processor_edits_check_their_targets() {
 fn controller_edits_check_ranges_sources_and_targets() {
     let mut project = Project::new_default();
     let id = project.allocate_controller_id();
-    let controller = PeakController::new(id, "Peak", MixerTrackIndex(1));
+    let controller = Controller::peak(id, "Peak", MixerTrackIndex(1));
     apply(
         &mut project,
         Edit::AddController {
@@ -255,7 +256,28 @@ fn controller_edits_check_ranges_sources_and_targets() {
             EditError::InvalidController,
         ),
         (
-            ControllerField::Targets(vec![tempo, tempo]),
+            ControllerField::Targets(vec![TargetLink::full(tempo), TargetLink::full(tempo)]),
+            EditError::InvalidController,
+        ),
+        (
+            ControllerField::Targets(vec![TargetLink {
+                output: 1,
+                ..TargetLink::full(tempo)
+            }]),
+            EditError::InvalidController,
+        ),
+        (
+            ControllerField::Lfo(Lfo {
+                speed_hz: 0.0,
+                ..Lfo::default()
+            }),
+            EditError::InvalidController,
+        ),
+        (
+            ControllerField::Kind(ControllerKind::Formula(FormulaSettings {
+                expression: "1 +".to_owned(),
+                ..FormulaSettings::default()
+            })),
             EditError::InvalidController,
         ),
     ] {
@@ -288,17 +310,70 @@ fn controller_edits_check_ranges_sources_and_targets() {
 
 #[test]
 fn peak_output_follows_base_volume_and_tension() {
-    let mut controller = PeakController::new(ControllerId(1), "Peak", MixerTrackIndex(1));
-    assert_eq!(controller.output(0.0), 0.0);
-    assert_eq!(controller.output(1.0), 1.0);
-    assert!((controller.output(0.5) - 0.5).abs() < 1e-6);
-    controller.base = 1.0;
-    controller.volume = -1.0;
-    assert_eq!(controller.output(1.0), 0.0);
-    controller.base = 0.0;
-    controller.volume = 1.0;
-    controller.tension = 1.0;
-    assert!(controller.output(0.5) < 0.1, "{}", controller.output(0.5));
+    let mut peak = PeakSettings::new(MixerTrackIndex(1));
+    assert_eq!(peak.output(0.0), 0.0);
+    assert_eq!(peak.output(1.0), 1.0);
+    assert!((peak.output(0.5) - 0.5).abs() < 1e-6);
+    peak.base = 1.0;
+    peak.volume = -1.0;
+    assert_eq!(peak.output(1.0), 0.0);
+    peak.base = 0.0;
+    peak.volume = 1.0;
+    peak.tension = 1.0;
+    assert!(peak.output(0.5) < 0.1, "{}", peak.output(0.5));
+}
+
+#[test]
+fn peak_settings_reject_other_kinds_and_xy_links_take_two_outputs() {
+    let mut project = Project::new_default();
+    let id = project.allocate_controller_id();
+    let mut xy = Controller::new(id, "XY", ControllerKind::Xy(XySettings::default()));
+    let tempo = crate::automation::AutomationTarget::Tempo;
+    xy.targets.push(TargetLink {
+        output: 1,
+        min: 0.2,
+        max: 0.8,
+        ..TargetLink::full(tempo)
+    });
+    apply(
+        &mut project,
+        Edit::AddController {
+            controller: xy,
+            index: 0,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        apply(
+            &mut project,
+            Edit::SetController {
+                id,
+                field: ControllerField::Base(0.5)
+            }
+        ),
+        Err(EditError::InvalidController)
+    );
+    // A keyboard controller also has two outputs, so the link survives;
+    // a formula has one, so it does not.
+    let keyboard = ControllerKind::Keyboard(KeyboardSettings::new(project.channels[0].id));
+    apply(
+        &mut project,
+        Edit::SetController {
+            id,
+            field: ControllerField::Kind(keyboard),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        apply(
+            &mut project,
+            Edit::SetController {
+                id,
+                field: ControllerField::Kind(ControllerKind::Formula(FormulaSettings::default())),
+            }
+        ),
+        Err(EditError::InvalidController)
+    );
 }
 
 fn send(to: u16, level: f32) -> MixerSend {

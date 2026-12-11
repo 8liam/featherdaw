@@ -547,8 +547,9 @@ fn swing_delays_odd_steps_inside_the_loop() {
 #[test]
 fn sidechain_flags_and_peak_controllers_are_compiled() {
     use studio_core::{
-        AutomationScale, AutomationTarget, ChannelAutomation, MixerAutomation, MixerSend,
-        PeakController, RenderAutomationTarget,
+        AutomationScale, AutomationTarget, ChannelAutomation, Controller, ControllerKind,
+        FormulaSettings, MixerAutomation, MixerSend, RenderAutomationTarget, RenderControllerKind,
+        TargetLink,
     };
 
     let mut project = Project::new_default();
@@ -558,19 +559,28 @@ fn sidechain_flags_and_peak_controllers_are_compiled() {
         sidechain: true,
     }];
     let id = project.allocate_controller_id();
-    let mut controller = PeakController::new(id, "Peak", MixerTrackIndex(1));
+    let mut controller = Controller::peak(id, "Peak", MixerTrackIndex(1));
     controller.targets = vec![
-        AutomationTarget::MixerTrack {
-            track: MixerTrackIndex(3),
-            param: MixerAutomation::Pan,
+        TargetLink {
+            min: 0.25,
+            ..TargetLink::full(AutomationTarget::MixerTrack {
+                track: MixerTrackIndex(3),
+                param: MixerAutomation::Pan,
+            })
         },
         // A channel that does not exist is skipped.
-        AutomationTarget::Channel {
+        TargetLink::full(AutomationTarget::Channel {
             channel: ChannelId(999),
             param: ChannelAutomation::Volume,
-        },
+        }),
     ];
     project.controllers.push(controller);
+    let formula = project.allocate_controller_id();
+    project.controllers.push(Controller::new(
+        formula,
+        "Formula",
+        ControllerKind::Formula(FormulaSettings::default()),
+    ));
     let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
     assert_eq!(
         song.mixer[1].sends[0],
@@ -581,8 +591,16 @@ fn sidechain_flags_and_peak_controllers_are_compiled() {
         })
     );
     let compiled = &song.controllers[0];
-    assert_eq!(compiled.source, 1);
+    assert!(matches!(
+        compiled.kind,
+        RenderControllerKind::Peak { source: 1, .. }
+    ));
     assert_eq!(compiled.targets.len(), 1);
+    assert_eq!(compiled.targets[0].min, 0.25);
+    assert!(matches!(
+        &song.controllers[1].kind,
+        RenderControllerKind::Formula { ops, .. } if !ops.is_empty()
+    ));
     assert_eq!(
         compiled.targets[0].target,
         RenderAutomationTarget::MixerPan(3)

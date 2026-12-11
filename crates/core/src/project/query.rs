@@ -36,15 +36,15 @@ impl Project {
             .find(|automation| automation.id == id)
     }
 
-    /// Position of a peak controller in the project list.
+    /// Position of an internal controller in the project list.
     pub fn controller_index(&self, id: ControllerId) -> Option<usize> {
         self.controllers
             .iter()
             .position(|controller| controller.id == id)
     }
 
-    /// A peak controller by id.
-    pub fn controller(&self, id: ControllerId) -> Option<&PeakController> {
+    /// An internal controller by id.
+    pub fn controller(&self, id: ControllerId) -> Option<&crate::controller::Controller> {
         self.controllers
             .iter()
             .find(|controller| controller.id == id)

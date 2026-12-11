@@ -6,7 +6,6 @@ mod config;
 mod kits;
 mod layout_view;
 mod presets;
-mod readout;
 mod types;
 
 pub use types::*;

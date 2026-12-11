@@ -639,4 +639,62 @@ pub enum Command {
         /// Take index, from 0 (the first pass).
         take: u32,
     },
+    /// Create an internal controller: peak (mixer track level), envelope
+    /// (drawn envelope restarted by a channel's notes), keyboard (a channel's
+    /// note pitch and velocity), formula (expression of a, b, c, time and
+    /// beat) or xy (two-axis pad). Returns its id.
+    CreateInternalController {
+        /// Kind and what it reads.
+        kind: ControllerKindSpec,
+        /// Display name; defaults to the kind's name and a number.
+        #[serde(default)]
+        name: Option<String>,
+        /// Targets to drive right away, as for link_internal_controller.
+        #[serde(default)]
+        targets: Vec<ControllerLinkSpec>,
+    },
+    /// Change one internal controller setting.
+    SetInternalController {
+        /// Controller id, from project_snapshot or the create result.
+        #[schemars(with = "u32")]
+        controller: ControllerId,
+        /// Setting and value.
+        setting: ControllerSetting,
+    },
+    /// Link an internal controller output to a target, with the knob range
+    /// it sweeps. Linking a linked target again changes its range. At most
+    /// 16 targets per controller.
+    LinkInternalController {
+        /// Controller id, from project_snapshot or the create result.
+        #[schemars(with = "u32")]
+        controller: ControllerId,
+        /// What it drives.
+        target: AutomationTargetSpec,
+        /// Output index: 0, or 1 for the Y axis of xy or the velocity of keyboard.
+        #[serde(default)]
+        output: u8,
+        /// Knob position at output 0, 0 to 1; defaults to 0.
+        #[serde(default)]
+        min: Option<f32>,
+        /// Knob position at output 1, 0 to 1; defaults to 1. Below min inverts.
+        #[serde(default)]
+        max: Option<f32>,
+        /// Bend of the output-to-knob curve, -1 to 1; defaults to 0 (linear).
+        #[serde(default)]
+        curve: Option<f32>,
+    },
+    /// Remove a target from an internal controller.
+    UnlinkInternalController {
+        /// Controller id, from project_snapshot or the create result.
+        #[schemars(with = "u32")]
+        controller: ControllerId,
+        /// A target it drives.
+        target: AutomationTargetSpec,
+    },
+    /// Delete an internal controller of any kind and its links.
+    DeleteInternalController {
+        /// Controller id, from project_snapshot or the create result.
+        #[schemars(with = "u32")]
+        controller: ControllerId,
+    },
 }

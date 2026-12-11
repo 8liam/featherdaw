@@ -1,4 +1,5 @@
 mod automation;
+mod controllers;
 mod fixture;
 mod latency;
 mod memory;

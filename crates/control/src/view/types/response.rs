@@ -139,6 +139,12 @@ pub enum Response {
         #[schemars(with = "u32")]
         controller: ControllerId,
     },
+    /// An internal controller other than a peak controller was created.
+    ControllerCreated {
+        /// New controller id.
+        #[schemars(with = "u32")]
+        controller: ControllerId,
+    },
     /// A MIDI file was imported.
     MidiImported {
         /// Pattern that got the notes.

@@ -123,7 +123,7 @@ pub(super) fn channel_menu(
                 });
             }))
         });
-    [
+    let menu = [
         (MENU_CUT, RackCommand::Cut),
         (MENU_COPY, RackCommand::Copy),
         (MENU_PASTE, RackCommand::Paste),
@@ -131,7 +131,8 @@ pub(super) fn channel_menu(
     .into_iter()
     .fold(menu.separator(), |menu, item| {
         targeted_item(menu, &rack, id, item)
-    })
+    });
+    crate::controllers::channel_items(menu, id, window, cx)
 }
 
 /// "Fill each N steps".
