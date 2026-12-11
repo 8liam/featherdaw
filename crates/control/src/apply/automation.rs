@@ -8,7 +8,7 @@ use studio_core::{
 use super::types::Built;
 use super::validate;
 use crate::command::{ClipPlacement, PointSpec};
-use crate::config::{DEFAULT_AUTOMATION_NAME, MIN_AUTOMATION_POINTS};
+use crate::config::{DEFAULT_AUTOMATION_NAME, MIN_AUTOMATION_POINTS, POINTS_FIELD};
 use crate::error::{ControlError, Invalid};
 use crate::model::AutomationTargetSpec;
 use crate::view::Response;
@@ -18,19 +18,23 @@ use crate::view::Response;
 fn points_from(specs: &[PointSpec]) -> Result<Vec<AutomationPoint>, Invalid> {
     let mut points = specs
         .iter()
-        .map(|spec| {
-            Ok(AutomationPoint {
-                time: spec.time,
-                value: validate::point_value(spec.value)?,
-                shape: spec.curve.unwrap_or_default().into(),
-                tension: validate::tension(spec.tension.unwrap_or(0.0))?,
-            })
+        .enumerate()
+        .map(|(index, spec)| {
+            let point = || -> Result<AutomationPoint, Invalid> {
+                Ok(AutomationPoint {
+                    time: spec.time,
+                    value: validate::point_value(spec.value)?,
+                    shape: spec.curve.unwrap_or_default().into(),
+                    tension: validate::tension(spec.tension.unwrap_or(0.0))?,
+                })
+            };
+            point().map_err(|error| error.at(POINTS_FIELD, index))
         })
         .collect::<Result<Vec<_>, Invalid>>()?;
     points.sort_by_key(|point| point.time);
     let last = points.last().map_or(Tick::ZERO, |point| point.time);
     if points.len() < MIN_AUTOMATION_POINTS || last == Tick::ZERO {
-        return Err(Invalid::TooFewPoints);
+        return Err(Invalid::TooFewPoints(points.len()));
     }
     Ok(points)
 }

@@ -6,6 +6,7 @@ mod catalog;
 mod command;
 pub mod config;
 mod error;
+mod hints;
 mod library;
 mod model;
 mod protocol;

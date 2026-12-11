@@ -72,7 +72,12 @@ pub(super) fn add_effect(
     let strip = project
         .mixer_track(track)
         .ok_or(EditError::MixerTrackOutOfRange(track))?;
-    let index = index.unwrap_or(strip.effects.len());
+    let len = strip.effects.len();
+    let index = match index {
+        None => len,
+        Some(index) if index <= len => index,
+        Some(index) => return Err(Invalid::EffectIndex(index, len).into()),
+    };
     let id = project.allocate_effect_slot_id();
     let slot = EffectSlot::new(
         id,

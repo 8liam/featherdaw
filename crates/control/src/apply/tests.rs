@@ -1,7 +1,9 @@
 #![allow(clippy::panic, reason = "test")]
 
 use studio_core::time::ticks_per_step;
-use studio_core::{ChannelKind, ClipSource, EditError, MixerTrackIndex, Project, TEMPO_MAX, Tick};
+use studio_core::{
+    ChannelId, ChannelKind, ClipSource, EditError, MixerTrackIndex, Project, TEMPO_MAX, Tick,
+};
 use studio_project::History;
 
 use super::*;
@@ -248,9 +250,67 @@ fn failed_batch_rolls_back_earlier_commands() {
     );
     assert!(matches!(
         result,
-        Err(ControlError::Edit(EditError::PatternNotFound(_)))
+        Err(ControlError::NotFound {
+            kind: "pattern",
+            id: 9_999,
+            ..
+        })
     ));
     assert_eq!(snapshot(&project), before);
+}
+
+#[test]
+fn unknown_ids_list_the_valid_ones() {
+    let mut project = Project::new_default();
+    let channels: Vec<String> = project
+        .channels
+        .iter()
+        .map(|channel| channel.id.0.to_string())
+        .collect();
+    let error = apply(
+        &mut project,
+        Command::DeleteChannel {
+            channel: ChannelId(9_999),
+        },
+    )
+    .err()
+    .map(|error| error.to_string())
+    .unwrap_or_default();
+    assert_eq!(
+        error,
+        format!(
+            "channel 9999 not found; valid channel ids: {}",
+            channels.join(", ")
+        )
+    );
+}
+
+#[test]
+fn a_bad_list_entry_names_its_index_and_value() {
+    let mut project = Project::new_default();
+    let pattern = project.patterns[0].id;
+    let channel = project.channels[0].id;
+    let note = |velocity| NoteSpec {
+        start: Tick(0),
+        length: Tick(24),
+        key: 60,
+        velocity: Some(velocity),
+        pan: None,
+        ..Default::default()
+    };
+    let error = apply(
+        &mut project,
+        Command::WriteNotes {
+            pattern,
+            channel,
+            notes: vec![note(0.5), note(1.5)],
+            mode: WriteMode::Add,
+        },
+    )
+    .err()
+    .map(|error| error.to_string())
+    .unwrap_or_default();
+    assert_eq!(error, "notes[1]: velocity 1.5 is outside 0..=1");
 }
 
 #[test]
@@ -535,7 +595,7 @@ fn automation_with_clip() {
     );
     assert!(matches!(
         too_few,
-        Err(ControlError::Invalid(Invalid::TooFewPoints))
+        Err(ControlError::Invalid(Invalid::TooFewPoints(_)))
     ));
     let created = run(
         &mut project,

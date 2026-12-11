@@ -20,3 +20,13 @@ pub const LIBRARY_SEARCH_LIMIT: usize = 200;
 pub const CATALOG_SAMPLE_RATE: u32 = studio_core::DEFAULT_SAMPLE_RATE;
 /// Block size used to read processor parameter lists.
 pub const CATALOG_BLOCK_FRAMES: usize = studio_engine::config::MAX_BLOCK_FRAMES;
+/// List argument names used in per-entry errors.
+pub const NOTES_FIELD: &str = "notes";
+/// See `NOTES_FIELD`.
+pub const POINTS_FIELD: &str = "points";
+/// See `NOTES_FIELD`.
+pub const CLIPS_FIELD: &str = "clips";
+/// Most valid ids a not-found error lists, the ones closest to the bad id.
+pub const NEARBY_IDS_SHOWN: usize = 12;
+/// Tool that lists every id, named in not-found errors.
+pub const SNAPSHOT_TOOL: &str = "project_snapshot";

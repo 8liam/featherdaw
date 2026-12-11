@@ -11,6 +11,7 @@ use super::{automation, channels, mixer, notes, patterns, playlist, song};
 use crate::command::Command;
 use crate::config::BATCH_LABEL;
 use crate::error::ControlError;
+use crate::hints::explain;
 use crate::view::Response;
 
 /// Validates `command` against `project` and turns it into one labelled
@@ -56,7 +57,7 @@ pub fn apply_probed(
         Ok((response, undo)) => Ok(Applied { response, undo }),
         Err(error) => {
             project.restore_id_counter(ids);
-            Err(error)
+            Err(explain(project, error))
         }
     }
 }

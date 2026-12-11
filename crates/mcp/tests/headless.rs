@@ -292,3 +292,49 @@ fn mixer_tools_set_stereo_tools_and_edit_effect_slots() {
     let track = client.call("get_mixer_track", json!({"track": 1}));
     assert_eq!(track["muted"], false);
 }
+
+#[test]
+fn errors_name_the_field_value_and_valid_ids() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let missing = client
+        .try_call(
+            "set_channel",
+            json!({"channel": 999, "setting": {"setting": "volume", "value": 0.5}}),
+        )
+        .unwrap_err();
+    assert_eq!(
+        missing,
+        "not_found: channel 999 not found; valid channel ids: 1, 2, 3, 4"
+    );
+
+    let range = client
+        .try_call(
+            "set_mixer_track",
+            json!({"track": 0, "setting": {"setting": "volume", "value": 3.0}}),
+        )
+        .unwrap_err();
+    assert!(range.contains("volume 3 is outside 0..=2"), "{range}");
+
+    let entry = client
+        .try_call(
+            "write_notes",
+            json!({"pattern": 5, "channel": 1, "notes": [
+                {"start": 0, "length": 24, "key": 60},
+                {"start": 24, "length": 0, "key": 60}
+            ]}),
+        )
+        .unwrap_err();
+    assert!(entry.contains("notes[1]: length"), "{entry}");
+
+    let field = client
+        .try_call("set_tempo", json!({"tempo": 120}))
+        .unwrap_err();
+    assert!(
+        field.contains("set_tempo: unknown field `tempo`"),
+        "{field}"
+    );
+
+    let tool = client.try_call("set_chanel", json!({})).unwrap_err();
+    assert!(tool.contains("did you mean set_channel"), "{tool}");
+}

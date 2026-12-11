@@ -25,6 +25,11 @@ pub const LIVE_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 pub const PROJECT_EXTENSION: &str = "osp";
 /// Render file extension.
 pub const RENDER_EXTENSION: &str = "wav";
+/// Tool names an unknown-tool error suggests.
+pub const SIMILAR_TOOLS_SHOWN: usize = 5;
+/// A tool name is similar when its edit distance is at most the unknown
+/// name's length divided by this.
+pub const SIMILAR_TOOL_DISTANCE_DIVISOR: usize = 3;
 /// Results `search_samples` returns when the client gives no limit.
 pub const SEARCH_DEFAULT_LIMIT: usize = 50;
 /// Most results `search_samples` returns.

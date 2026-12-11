@@ -248,6 +248,12 @@ Error codes: `not_found`, `invalid_argument`, `live_only`, `io`, `invalid_projec
 
 Unknown fields in commands and queries are rejected, so a misspelled field fails instead of being ignored.
 
+Error messages are written so a client can fix the call without another query:
+
+- An unknown id names the kind, the bad id and the valid ids, up to `NEARBY_IDS_SHOWN` (12) closest to the bad one: `channel 99 not found; valid channel ids: 1, 2, 3, 4`. Mixer tracks give the valid range, unknown parameters list the processor's parameter ids, and unknown note ids point at `get_pattern`.
+- A value out of range names the field, the value and the range: `volume 3 is outside 0..=2`. A bad entry in a list argument names the list and the index: `notes[1]: length must be at least one tick`.
+- In the MCP server, argument errors start with the tool name (``set_tempo: unknown field `tempo`, expected `bpm` ``), and an unknown tool name suggests close names.
+
 ## 6. Undo
 
 `studio_core::apply` returns the inverse of every edit, and `History::record` stores it. The control layer builds on that without changing `crates/project`:
