@@ -14,5 +14,10 @@ pub use shared::{config::TOOLBAR_PLACEMENT, types::ToolbarPlacement};
 
 /// Bindings of every editor.
 pub fn key_bindings() -> Vec<KeyBinding> {
-    [playlist::key_bindings(), piano_roll::key_bindings()].concat()
+    [
+        playlist::key_bindings(),
+        playlist::clip_properties::key_bindings(),
+        piano_roll::key_bindings(),
+    ]
+    .concat()
 }

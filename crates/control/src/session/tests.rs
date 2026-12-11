@@ -10,7 +10,7 @@ use crate::catalog::CatalogQuery;
 use crate::command::Command;
 use crate::error::ControlError;
 use crate::library::{Library, LibraryQuery};
-use crate::model::{ProcessorKindSpec, ProcessorOwner};
+use crate::model::{PanelSpec, ProcessorKindSpec, ProcessorOwner};
 use crate::protocol::RequestPayload;
 use crate::protocol::config::PROTOCOL_VERSION;
 use crate::test_support::write_wav;
@@ -22,8 +22,27 @@ fn session() -> Session {
 
 #[test]
 fn live_requests_need_the_app() {
-    let result = session().handle(RequestPayload::Live(LiveCommand::Play));
-    assert!(matches!(result, Err(ControlError::LiveOnly)));
+    let mut session = session();
+    for live in [
+        LiveCommand::Play,
+        LiveCommand::ShowPanel {
+            panel: PanelSpec::PianoRoll,
+        },
+        LiveCommand::SelectChannel {
+            channel: studio_core::ChannelId(1),
+        },
+        LiveCommand::OpenPianoRoll {
+            channel: studio_core::ChannelId(1),
+            pattern: None,
+        },
+        LiveCommand::EditPattern {
+            pattern: studio_core::PatternId(1),
+            alternate: false,
+        },
+    ] {
+        let result = session.handle(RequestPayload::Live(live));
+        assert!(matches!(result, Err(ControlError::LiveOnly)));
+    }
 }
 
 #[test]

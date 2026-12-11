@@ -9,14 +9,14 @@ use studio_control::{
     Response, SessionCommand, SessionStatus, WireError, apply_batch_probed, apply_probed,
     check_processors, query, query_catalog, query_library, render_wav,
 };
-use studio_core::{EngineCommand, PlayMode};
+use studio_core::{EngineCommand, PanelKind, PlayMode};
 use studio_library::LibraryConfig;
 use studio_plugin::Registry;
 use studio_state::AppState;
 
 use super::config::{
-    HINT_PREFIX, NEW_UNSUPPORTED, NO_PATTERN, REDO_HINT_PREFIX, TASK_DROPPED, UNDO_HINT_PREFIX,
-    UNSAVED,
+    HINT_PREFIX, NEW_UNSUPPORTED, NO_CHANNEL, NO_EDITOR, NO_PATTERN, REDO_HINT_PREFIX,
+    TASK_DROPPED, UNDO_HINT_PREFIX, UNSAVED,
 };
 use super::server::wire;
 use super::types::{Change, Handled, Reply};
@@ -233,6 +233,9 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
     let app = AppState::global(cx);
     let engine = app.engine.clone();
     let workspace = app.workspace.clone();
+    let project = app.project.read(cx).project();
+    let has_pattern = |pattern| project.pattern_index(pattern).is_some();
+    let has_channel = |channel| project.channel(channel).is_some();
     match command {
         LiveCommand::Play => engine.update(cx, |bridge, cx| bridge.play(cx)),
         LiveCommand::Stop => engine.update(cx, |bridge, _| bridge.send(EngineCommand::Stop)),
@@ -245,16 +248,36 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
             });
         }
         LiveCommand::SelectPattern { pattern } => {
-            if app
-                .project
-                .read(cx)
-                .project()
-                .pattern_index(pattern)
-                .is_none()
-            {
+            if !has_pattern(pattern) {
                 return Err(NO_PATTERN.into());
             }
             workspace.update(cx, |state, cx| state.set_current_pattern(pattern, cx));
+        }
+        LiveCommand::ShowPanel { panel } => {
+            workspace.update(cx, |state, cx| state.show_panel(PanelKind::from(panel), cx));
+        }
+        LiveCommand::SelectChannel { channel } => {
+            if !has_channel(channel) {
+                return Err(NO_CHANNEL.into());
+            }
+            workspace.update(cx, |state, cx| state.select_channel(channel, cx));
+        }
+        LiveCommand::OpenPianoRoll { channel, pattern } => {
+            if pattern.is_some_and(|pattern| !has_pattern(pattern)) {
+                return Err(NO_PATTERN.into());
+            }
+            if !has_channel(channel) {
+                return Err(NO_CHANNEL.into());
+            }
+            workspace.update(cx, |state, cx| state.open_piano_roll(pattern, channel, cx));
+        }
+        LiveCommand::EditPattern { pattern, alternate } => {
+            if !has_pattern(pattern) {
+                return Err(NO_PATTERN.into());
+            }
+            workspace
+                .update(cx, |state, cx| state.edit_pattern(pattern, alternate, cx))
+                .ok_or(WireError::from(NO_EDITOR))?;
         }
     }
     Ok(Response::Done)

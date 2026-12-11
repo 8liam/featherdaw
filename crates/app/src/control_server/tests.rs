@@ -12,10 +12,10 @@ use std::time::{Duration, Instant};
 use gpui::TestAppContext;
 use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_MODE};
 use studio_control::{
-    Command, ErrorCode, Outcome, Query, Request, RequestId, RequestPayload, Response,
-    ResponseEnvelope, SessionCommand, decode_response, encode_line,
+    Command, ErrorCode, LiveCommand, Outcome, PanelSpec, Query, Request, RequestId, RequestPayload,
+    Response, ResponseEnvelope, SessionCommand, decode_response, encode_line,
 };
-use studio_core::ChannelId;
+use studio_core::{ChannelId, PanelKind, PatternId};
 use studio_plugin::builtin::SYNTH_ID;
 use studio_state::AppState;
 
@@ -426,6 +426,92 @@ fn second_server_does_not_take_over() {
     let (dir, _server, _queue) = start();
     let (jobs, _queue) = async_channel::bounded(1);
     assert!(ControlServer::start(dir.path().join("control.sock"), jobs).is_err());
+}
+
+#[gpui::test]
+fn live_navigation_selects_channels_and_opens_editors(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let (pattern, channel) = cx.update(|cx| {
+        let app = AppState::global(cx);
+        let project = app.project.read(cx).project();
+        let ids = (project.patterns[0].id, project.channels[1].id);
+        app.workspace.clone().update(cx, |state, cx| {
+            state.set_panel_visible(PanelKind::PianoRoll, false, cx);
+            state.set_panel_visible(PanelKind::Mixer, false, cx);
+        });
+        ids
+    });
+    let live = |id, command| request(id, RequestPayload::Live(command));
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            live(
+                2,
+                LiveCommand::ShowPanel {
+                    panel: PanelSpec::Mixer,
+                },
+            ),
+            live(3, LiveCommand::SelectChannel { channel }),
+            live(
+                4,
+                LiveCommand::OpenPianoRoll {
+                    channel,
+                    pattern: Some(pattern),
+                },
+            ),
+            live(
+                5,
+                LiveCommand::SelectChannel {
+                    channel: ChannelId(u32::MAX),
+                },
+            ),
+            live(
+                6,
+                LiveCommand::OpenPianoRoll {
+                    channel,
+                    pattern: Some(PatternId(u32::MAX)),
+                },
+            ),
+            live(
+                7,
+                LiveCommand::EditPattern {
+                    pattern,
+                    alternate: true,
+                },
+            ),
+            live(
+                8,
+                LiveCommand::EditPattern {
+                    pattern: PatternId(u32::MAX),
+                    alternate: false,
+                },
+            ),
+        ],
+        cx,
+    );
+    for reply in &replies[1..4] {
+        assert_eq!(ok(reply), &Response::Done);
+    }
+    assert_eq!(error_code(&replies[4]), ErrorCode::NotFound);
+    assert_eq!(error_code(&replies[5]), ErrorCode::NotFound);
+    assert_eq!(ok(&replies[6]), &Response::Done);
+    assert_eq!(error_code(&replies[7]), ErrorCode::NotFound);
+    cx.update(|cx| {
+        let workspace = AppState::global(cx).workspace.read(cx);
+        assert!(workspace.panels.is_visible(PanelKind::Mixer));
+        assert!(workspace.panels.is_visible(PanelKind::PianoRoll));
+        assert!(workspace.panels.is_visible(PanelKind::ChannelRack));
+        assert_eq!(workspace.current_pattern, pattern);
+        assert_eq!(workspace.selected_channels.as_slice(), &[channel]);
+    });
 }
 
 #[gpui::test]

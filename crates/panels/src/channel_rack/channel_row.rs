@@ -1,6 +1,7 @@
 //! Rack row controls and activity LEDs.
 
 use gpui::component::input::{Input, InputEvent, InputState};
+use gpui::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui::component::tooltip::Tooltip;
 use gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, MouseButton,
@@ -143,9 +144,11 @@ impl ChannelRack {
             name.child(Input::new(input))
         } else {
             let initial_name = channel.name.clone();
+            let rack = cx.entity().downgrade();
             name.child(
                 div()
                     .id("name")
+                    .debug_selector(move || format!("rack-name-{index}"))
                     .w_full()
                     .min_w_0()
                     .h(px(NAME_HEIGHT))
@@ -169,16 +172,31 @@ impl ChannelRack {
                             .child(channel.name),
                     )
                     .child(glyph)
+                    .tooltip(|window, cx| Tooltip::new(NAME_HINT).build(window, cx))
                     .on_click(
                         cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                             this.select_channel(id, event.modifiers().secondary(cx), cx);
-                            if event.click_count() == 2 {
-                                this.start_rename(id, &initial_name, window, cx);
-                            } else {
-                                window.focus(&this.focus_handle, cx);
-                            }
+                            window.focus(&this.focus_handle, cx);
                         }),
-                    ),
+                    )
+                    .context_menu(move |menu, _, _| {
+                        let rename = rack.clone();
+                        let name = initial_name.clone();
+                        menu.item(
+                            PopupMenuItem::new(MENU_PIANO_ROLL).on_click(move |_, _, cx| {
+                                let workspace = AppState::global(cx).workspace.clone();
+                                workspace
+                                    .update(cx, |state, cx| state.open_piano_roll(None, id, cx));
+                            }),
+                        )
+                        .item(
+                            PopupMenuItem::new(MENU_RENAME).on_click(move |_, window, cx| {
+                                let _ = rename.update(cx, |rack, cx| {
+                                    rack.start_rename(id, &name, window, cx);
+                                });
+                            }),
+                        )
+                    }),
             )
         };
 

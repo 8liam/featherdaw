@@ -160,8 +160,16 @@ fn builds_and_renders_a_drum_and_bass_song() {
     assert!(project.is_file());
     let bad = client.try_call("render_wav", json!({"path": "relative.wav"}));
     assert!(bad.unwrap_err().contains("absolute"));
-    let live = client.try_call("play", json!({}));
-    assert!(live.unwrap_err().contains("live_only"));
+    for (tool, args) in [
+        ("play", json!({})),
+        ("show_panel", json!({"panel": "piano_roll"})),
+        ("select_channel", json!({"channel": 1})),
+        ("open_piano_roll", json!({"channel": 1, "pattern": 1})),
+        ("edit_pattern", json!({"pattern": 1, "alternate": true})),
+    ] {
+        let live = client.try_call(tool, args);
+        assert!(live.unwrap_err().contains("live_only"), "{tool}");
+    }
 }
 
 #[test]

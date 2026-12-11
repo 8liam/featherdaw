@@ -5,8 +5,8 @@ use gpui::{
     px,
 };
 use studio_core::{
-    Clip, ClipId, ClipSource, Edit, EngineCommand, Note, NoteId, PlaylistTrackField, Snap,
-    SnapRound, Tick,
+    Clip, ClipId, ClipSource, Edit, EngineCommand, Note, NoteId, PatternId, PlaylistTrackField,
+    Snap, SnapRound, Tick,
 };
 use studio_state::{AppState, EditTool};
 
@@ -22,6 +22,15 @@ use crate::shared::{
 mod gesture;
 
 impl Editor {
+    /// Makes `pattern` current and opens it in the piano roll or channel
+    /// rack, as FL Studio's "Edit patterns in > Automatic" does.
+    fn edit_pattern(pattern: PatternId, alternate: bool, cx: &mut Context<Self>) {
+        let workspace = AppState::global(cx).workspace.clone();
+        workspace.update(cx, |workspace, cx| {
+            workspace.edit_pattern(pattern, alternate, cx);
+        });
+    }
+
     fn content_tick(&self, position: Point<Pixels>) -> Tick {
         let grid = self.layout.get().grid();
         self.viewport.at_x(f32::from(position.x - grid.left()))
@@ -164,7 +173,19 @@ impl Editor {
             && event.click_count >= 2
             && let Some(item) = hit
         {
-            self.open_properties(item, position, window, cx);
+            // FL: a pattern clip opens its pattern for editing; Alt picks
+            // the other editor. Other items open their properties.
+            match item {
+                Item::Clip {
+                    clip:
+                        Clip {
+                            source: ClipSource::Pattern { pattern, .. },
+                            ..
+                        },
+                    ..
+                } => Self::edit_pattern(pattern, event.modifiers.alt, cx),
+                _ => self.open_properties(item, position, window, cx),
+            }
             return;
         }
         let control = event.modifiers.secondary(cx) && event.button == MouseButton::Left;

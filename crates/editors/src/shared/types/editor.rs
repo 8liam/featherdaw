@@ -291,7 +291,9 @@ impl Render for Editor {
                     .child(self.render_timeline(window, cx)),
             );
         match self.kind {
-            Kind::Playlist => playlist::actions::listen(element, cx),
+            Kind::Playlist => {
+                playlist::clip_properties::listen(playlist::actions::listen(element, cx), cx)
+            }
             Kind::PianoRoll => piano_roll::actions::listen(element, cx),
         }
     }

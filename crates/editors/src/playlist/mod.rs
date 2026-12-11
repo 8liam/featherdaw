@@ -2,6 +2,7 @@
 
 pub mod actions;
 pub(crate) mod cache;
+pub(crate) mod clip_properties;
 mod component;
 pub(crate) mod config;
 pub(crate) mod interaction;

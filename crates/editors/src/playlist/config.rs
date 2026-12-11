@@ -4,6 +4,8 @@ use super::ruler::TimeStep;
 
 pub(crate) const KEY_CONTEXT: &str = "Playlist";
 pub(crate) const TYPING_CONTEXT: &str = "Playlist TypingPiano";
+/// Opens the selected clip's properties.
+pub(crate) const CLIP_PROPERTIES_KEY: &str = "f2";
 
 /// Inset of the clip body from the clip edges.
 pub(super) const CLIP_INSET: f32 = 4.0;

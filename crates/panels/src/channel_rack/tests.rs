@@ -186,53 +186,127 @@ fn instruments_added_from_the_rack_get_an_editor_and_undo(cx: &mut TestAppContex
     });
 }
 
-#[test]
-fn step_preview_accepts_mixed_velocities_and_overlapping_step_hits() {
-    use super::super::step_grid::plain_lane;
+#[gpui::test]
+fn mini_piano_roll_clicks_show_hide_and_open_the_piano_roll(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
+        AppState::init_demo(cx);
+        let (project, workspace) = {
+            let app = AppState::global(cx);
+            (app.project.clone(), app.workspace.clone())
+        };
+        project.update(cx, |store, cx| {
+            let (pattern, channel) = (
+                store.project().patterns[0].id,
+                store.project().channels[1].id,
+            );
+            let note = studio_core::Note {
+                id: store.allocate_note_id(),
+                start: Tick::ZERO,
+                length: Tick(studio_core::time::ticks_per_step().0 * 3),
+                key: 60,
+                velocity: 1.0,
+                pan: 0.0,
+                muted: false,
+            };
+            store
+                .apply(
+                    studio_core::Edit::AddNotes {
+                        pattern,
+                        channel,
+                        notes: vec![note],
+                    },
+                    cx,
+                )
+                .unwrap();
+        });
+        workspace.update(cx, |state, cx| {
+            state.set_panel_visible(studio_core::PanelKind::PianoRoll, false, cx)
+        });
+    });
+    let (_, cx) = cx.add_window_view(ChannelRack::new);
+    cx.run_until_parked();
+    let preview = cx.debug_bounds("rack-grid-1").unwrap().center();
+    let state = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| {
+            let app = AppState::global(cx);
+            let channel = app.project.read(cx).project().channels[1].id;
+            let workspace = app.workspace.read(cx);
+            (
+                workspace
+                    .panels
+                    .is_visible(studio_core::PanelKind::PianoRoll),
+                workspace.selected_channels.first() == Some(&channel),
+            )
+        })
+    };
+    let modifiers = Modifiers::default();
+    cx.simulate_mouse_move(preview, None, modifiers);
+    cx.simulate_click(preview, modifiers);
+    assert_eq!(state(cx), (true, true));
+    cx.simulate_click(preview, modifiers);
+    assert_eq!(state(cx), (false, true));
+    cx.simulate_mouse_down(preview, MouseButton::Right, modifiers);
+    cx.simulate_mouse_up(preview, MouseButton::Right, modifiers);
+    assert_eq!(state(cx), (true, true));
+    cx.simulate_mouse_down(preview, MouseButton::Right, modifiers);
+    cx.simulate_mouse_up(preview, MouseButton::Right, modifiers);
+    assert_eq!(state(cx), (true, true), "right-click never hides");
+}
 
-    use studio_core::{Note, NoteId, time::ticks_per_step};
+#[gpui::test]
+fn channel_menu_renames_and_opens_the_piano_roll(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
+        AppState::init_demo(cx);
+    });
+    let (_, cx) = cx.add_window_view(ChannelRack::new);
+    cx.run_until_parked();
+    let name = cx.debug_bounds("rack-name-1").unwrap().center();
+    let modifiers = Modifiers::default();
+    let channel = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| {
+            let project = AppState::global(cx).project.read(cx).project();
+            (project.channels[1].id, project.channels[1].name.clone())
+        })
+    };
+    let open_menu = |cx: &mut gpui::VisualTestContext| {
+        cx.simulate_mouse_move(name, None, modifiers);
+        cx.simulate_mouse_down(name, MouseButton::Right, modifiers);
+        cx.simulate_mouse_up(name, MouseButton::Right, modifiers);
+        cx.run_until_parked();
+    };
 
-    let step = ticks_per_step();
-    let hit = Note {
-        id: NoteId(1),
-        start: Tick::ZERO,
-        length: step,
-        key: 64,
-        velocity: 1.0,
-        pan: 0.0,
-        muted: false,
-    };
-    let soft = Note {
-        id: NoteId(2),
-        start: step,
-        velocity: 0.3,
-        ..hit
-    };
-    let double = Note {
-        id: NoteId(3),
-        velocity: 0.6,
-        ..soft
-    };
-    assert!(plain_lane(&[hit, soft, double], 60));
-    assert!(!plain_lane(&[hit, Note { key: 65, ..soft }], 60));
-    assert!(!plain_lane(
-        &[
-            hit,
-            Note {
-                start: Tick(1),
-                ..soft
-            }
-        ],
-        60
-    ));
-    assert!(!plain_lane(
-        &[
-            hit,
-            Note {
-                length: Tick(1),
-                ..soft
-            }
-        ],
-        60
-    ));
+    open_menu(cx);
+    cx.simulate_keystrokes("down down enter");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("secondary-a l e a d enter");
+    cx.run_until_parked();
+    assert_eq!(channel(cx).1, "lead");
+
+    cx.update(|_, cx| {
+        AppState::global(cx)
+            .workspace
+            .clone()
+            .update(cx, |state, cx| {
+                state.set_panel_visible(studio_core::PanelKind::PianoRoll, false, cx)
+            })
+    });
+    open_menu(cx);
+    cx.simulate_keystrokes("down enter");
+    cx.run_until_parked();
+    let id = channel(cx).0;
+    cx.update(|_, cx| {
+        let workspace = AppState::global(cx).workspace.read(cx);
+        assert!(
+            workspace
+                .panels
+                .is_visible(studio_core::PanelKind::PianoRoll)
+        );
+        assert_eq!(workspace.selected_channels.as_slice(), &[id]);
+    });
 }

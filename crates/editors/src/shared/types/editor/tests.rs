@@ -6,7 +6,7 @@ use gpui::{
     AppContext as _, Entity, Modifiers, MouseButton, MouseDownEvent, Pixels, Point, TestAppContext,
     VisualTestContext, point, px,
 };
-use studio_core::{Edit, PatternField, PatternLength, Tick};
+use studio_core::{Edit, PanelKind, PatternField, PatternLength, Tick};
 use studio_state::{AppState, EditTool, ProjectEvent, ProjectStore};
 
 use super::{Editor, Kind};
@@ -122,6 +122,107 @@ fn piano_roll_mouse_gestures_emit_one_project_edit_and_keys_dispatch(cx: &mut Te
         })
     });
     cx.update(|_, cx| assert_eq!(editor.read(cx).model.pattern_end, Tick(192)));
+}
+
+fn double_click(position: Point<Pixels>, modifiers: Modifiers, cx: &mut VisualTestContext) {
+    cx.simulate_click(position, modifiers);
+    cx.simulate_event(MouseDownEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers,
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_mouse_up(position, MouseButton::Left, modifiers);
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn double_clicking_a_pattern_clip_opens_its_editor_and_f2_its_properties(cx: &mut TestAppContext) {
+    let project = init(cx);
+    // A long note makes the pattern a piano roll pattern for the second channel.
+    let (pattern, channel) = project.update(cx, |store, cx| {
+        let (pattern, channel) = (
+            store.project().patterns[0].id,
+            store.project().channels[1].id,
+        );
+        let note = studio_core::Note {
+            id: store.allocate_note_id(),
+            start: Tick::ZERO,
+            length: Tick(studio_core::time::ticks_per_step().0 * 3),
+            key: 60,
+            velocity: 1.0,
+            pan: 0.0,
+            muted: false,
+        };
+        store
+            .apply(
+                Edit::AddNotes {
+                    pattern,
+                    channel,
+                    notes: vec![note],
+                },
+                cx,
+            )
+            .unwrap();
+        (pattern, channel)
+    });
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::Playlist, window, cx));
+    let plain = Modifiers::default();
+    let place = position(&editor, 50, 0, cx);
+    cx.simulate_click(place, plain);
+    assert_eq!(count_items(&editor, cx), 1);
+    let clip = position(&editor, 60, 0, cx);
+    let visible = |kind, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            AppState::global(cx)
+                .workspace
+                .read(cx)
+                .panels
+                .is_visible(kind)
+        })
+    };
+    let hide = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            AppState::global(cx)
+                .workspace
+                .clone()
+                .update(cx, |state, cx| {
+                    state.set_panel_visible(PanelKind::PianoRoll, false, cx);
+                    state.set_panel_visible(PanelKind::ChannelRack, false, cx);
+                })
+        })
+    };
+
+    hide(cx);
+    double_click(clip, plain, cx);
+    cx.update(|_, cx| {
+        let workspace = AppState::global(cx).workspace.read(cx);
+        assert_eq!(workspace.current_pattern, pattern);
+        assert_eq!(workspace.selected_channels.first(), Some(&channel));
+        assert!(editor.read(cx).properties.is_none());
+    });
+    assert!(visible(PanelKind::PianoRoll, cx));
+    assert!(!visible(PanelKind::ChannelRack, cx));
+
+    hide(cx);
+    let alt = Modifiers { alt: true, ..plain };
+    double_click(clip, alt, cx);
+    assert!(visible(PanelKind::ChannelRack, cx));
+    assert!(!visible(PanelKind::PianoRoll, cx));
+
+    // F2 with nothing selected leaves the properties closed for the app.
+    cx.update(|_, cx| editor.update(cx, |editor, _| editor.selection.clear()));
+    cx.simulate_keystrokes("f2");
+    cx.update(|_, cx| assert!(editor.read(cx).properties.is_none()));
+    cx.update(|_, cx| {
+        editor.update(cx, |editor, _| {
+            let id = editor.model.items[0].id();
+            editor.selection.insert(id);
+        })
+    });
+    cx.simulate_keystrokes("f2");
+    cx.update(|_, cx| assert!(editor.read(cx).properties.is_some()));
 }
 
 #[gpui::test]

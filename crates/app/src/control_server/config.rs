@@ -73,6 +73,16 @@ pub(crate) const NO_PATTERN: Refusal = Refusal {
     code: ErrorCode::NotFound,
     message: "pattern not found",
 };
+/// A channel selection named a channel that does not exist.
+pub(crate) const NO_CHANNEL: Refusal = Refusal {
+    code: ErrorCode::NotFound,
+    message: "channel not found",
+};
+/// The piano roll was wanted but the project has no channel to show.
+pub(crate) const NO_EDITOR: Refusal = Refusal {
+    code: ErrorCode::NotFound,
+    message: "no channel can show this pattern in the piano roll",
+};
 /// A save or open task ended without a result.
 pub(crate) const TASK_DROPPED: Refusal = Refusal {
     code: ErrorCode::Internal,

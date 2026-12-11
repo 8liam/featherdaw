@@ -105,6 +105,10 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         .unwrap();
     client.call("move_pattern", json!({"pattern": pattern, "to": 0}));
     client.call("select_pattern", json!({"pattern": pattern}));
+    client.call("show_panel", json!({"panel": "piano_roll"}));
+    client.call("select_channel", json!({"channel": 1}));
+    client.call("open_piano_roll", json!({"channel": 1, "pattern": pattern}));
+    client.call("edit_pattern", json!({"pattern": pattern}));
     client.call("play", json!({}));
     // Compose helpers never reach the app.
     client.call(
@@ -121,6 +125,10 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "command:create_pattern",
         "command:move_pattern",
         "live:select_pattern",
+        "live:show_panel",
+        "live:select_channel",
+        "live:open_piano_roll",
+        "live:edit_pattern",
         "live:play",
         "live:stop",
     ] {

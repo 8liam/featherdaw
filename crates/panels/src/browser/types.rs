@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use gpui::component::input::InputState;
 use gpui::{Entity, FocusHandle, SharedString, Subscription, UniformListScrollHandle};
-use studio_library::{BrowserLists, EntryId, ExpandedSet, SearchQuery, VisibleRow};
+use studio_library::{BrowseHistory, BrowserLists, EntryId, ExpandedSet, SearchQuery, VisibleRow};
 use studio_plugin::ProcessorKind;
 
 /// The sample browser.
@@ -27,6 +27,8 @@ pub struct Browser {
     pub(super) presets: Option<(u64, Vec<EntryId>)>,
     /// Plugin names in the Plugins tab, with their kind.
     pub(super) plugins: Vec<(SharedString, ProcessorKind)>,
+    /// Visited locations for Backspace and Shift+Backspace.
+    pub(super) history: BrowseHistory,
     pub(super) _subscriptions: Vec<Subscription>,
 }
 
