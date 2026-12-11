@@ -1,7 +1,7 @@
 //! Rack row controls and activity LEDs.
 
 use gpui::component::input::{Input, InputEvent, InputState};
-use gpui::component::menu::{ContextMenuExt as _, PopupMenuItem};
+use gpui::component::menu::ContextMenuExt as _;
 use gpui::component::tooltip::Tooltip;
 use gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, MouseButton,
@@ -11,16 +11,17 @@ use gpui::{
 use studio_core::config::{CHANNEL_VOLUME_MAX, DEFAULT_CHANNEL_VOLUME, MAX_MIXER_TRACKS};
 use studio_core::{
     AutomationTarget, Channel, ChannelAutomation, ChannelField, ChannelId, ChannelKind,
-    ChannelParam, Edit, EngineCommand, MixerTrackIndex, ProcessorKey,
+    ChannelParam, Edit, EngineCommand, MixerTrackIndex,
 };
 use studio_state::{AppState, DraggedSample, EngineBridge, EngineEvent};
 use studio_ui::{FlGlyph, FlIcon, Knob, Lcd, LcdSize, format_db, format_pan, theme};
 
+use super::channel_menu::channel_menu;
 use super::config::*;
+use super::settings::open_channel_settings;
 use super::step_grid::StepGrid;
 use super::types::{ChannelRack, apply, pan, root_key, select, volume};
 use crate::automation_menu::{CREATE_AUTOMATION, CREATE_PITCH_AUTOMATION, automation_action};
-use crate::param_editor::ParamEditor;
 
 #[path = "sample_drop.rs"]
 mod sample_drop;
@@ -94,6 +95,7 @@ impl ChannelRack {
         };
         let mute = div()
             .id("mute")
+            .debug_selector(move || format!("rack-mute-{index}"))
             .flex_none()
             .size(px(MUTE_SIZE))
             .rounded_full()
@@ -106,10 +108,18 @@ impl ChannelRack {
             })
             .cursor_pointer()
             .tooltip(move |window, cx| Tooltip::new(mute_hint).build(window, cx))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                window.focus(&this.focus_handle, cx);
-                this.mute_channel(id, cx);
-            }))
+            .on_click(
+                cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                    window.focus(&this.focus_handle, cx);
+                    // FL: Ctrl+click or Alt+click solos.
+                    let modifiers = event.modifiers();
+                    if modifiers.secondary(cx) || modifiers.alt {
+                        this.solo_index(index, cx);
+                    } else {
+                        this.mute_channel(id, cx);
+                    }
+                }),
+            )
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, _, window, cx| {
@@ -163,6 +173,7 @@ impl ChannelRack {
                     .bg(name_color)
                     .when(channel.muted, |name| name.opacity(MUTED_OPACITY))
                     .cursor_pointer()
+                    .child(glyph)
                     .child(
                         div()
                             .flex_1()
@@ -171,56 +182,48 @@ impl ChannelRack {
                             .text_center()
                             .child(channel.name),
                     )
-                    .child(glyph)
                     .tooltip(|window, cx| Tooltip::new(NAME_HINT).build(window, cx))
-                    .on_click(
-                        cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                            this.select_channel(id, event.modifiers().secondary(cx), cx);
-                            window.focus(&this.focus_handle, cx);
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                            if event.modifiers.secondary(cx) {
+                                window.focus(&this.focus_handle, cx);
+                                this.start_preview(id, cx);
+                                cx.stop_propagation();
+                            }
                         }),
                     )
-                    .context_menu(move |menu, _, _| {
-                        let rename = rack.clone();
-                        let name = initial_name.clone();
-                        menu.item(
-                            PopupMenuItem::new(MENU_PIANO_ROLL).on_click(move |_, _, cx| {
-                                let workspace = AppState::global(cx).workspace.clone();
-                                workspace
-                                    .update(cx, |state, cx| state.open_piano_roll(None, id, cx));
-                            }),
-                        )
-                        .item(
-                            PopupMenuItem::new(MENU_RENAME).on_click(move |_, window, cx| {
-                                let _ = rename.update(cx, |rack, cx| {
-                                    rack.start_rename(id, &name, window, cx);
-                                });
-                            }),
-                        )
+                    .on_click(
+                        cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                            window.focus(&this.focus_handle, cx);
+                            // Ctrl+click previews on mouse down instead.
+                            if event.modifiers().secondary(cx) {
+                                return;
+                            }
+                            this.select_channel(id, false, cx);
+                            open_channel_settings(id, window, cx);
+                        }),
+                    )
+                    .context_menu(move |menu, window, cx| {
+                        channel_menu(menu, rack.clone(), id, initial_name.clone(), window, cx)
                     }),
             )
         };
-
-        div()
-            .id(("rack-channel", id.0 as usize))
+        let grid_cell = div()
+            .flex_none()
+            .h(height)
             .flex()
+            .items_center()
+            .debug_selector(move || format!("rack-grid-{index}"))
+            .child(grid.cached(grid_style));
+        let graph = (self.graph.visible && self.selection.1.first() == Some(&id))
+            .then(|| self.graph_lane(id, steps, cx));
+        let controls = div()
+            .flex()
+            .flex_none()
             .items_center()
             .gap(px(GAP))
             .h(height)
-            .px(px(PADDING))
-            .bg(if selected {
-                colors.selection
-            } else {
-                colors.panel
-            })
-            .on_drop(
-                cx.listener(move |this, sample: &DraggedSample, window, cx| {
-                    window.focus(&this.focus_handle, cx);
-                    if !load_into_sampler(id, &sample.path, cx) {
-                        assign_sample(Some(id), sample.path.clone(), sample.name.clone(), cx);
-                    }
-                    cx.stop_propagation();
-                }),
-            )
             .child(mute)
             .child(knob(
                 id,
@@ -236,13 +239,74 @@ impl ChannelRack {
             ))
             .child(route)
             .child(name)
-            .child(select_led(id, selected, led, colors, cx))
             .child(
                 div()
-                    .flex_none()
-                    .debug_selector(move || format!("rack-grid-{index}"))
-                    .child(grid.cached(grid_style)),
+                    .debug_selector(move || format!("rack-select-{index}"))
+                    .child(select_led(id, selected, led, colors, cx)),
+            );
+
+        div()
+            .id(("rack-channel", id.0 as usize))
+            .flex()
+            .items_start()
+            .gap(px(GAP))
+            .px(px(PADDING))
+            .bg(if selected {
+                colors.selection
+            } else {
+                colors.panel
+            })
+            .on_drop(
+                cx.listener(move |this, sample: &DraggedSample, window, cx| {
+                    window.focus(&this.focus_handle, cx);
+                    if !load_into_sampler(id, &sample.path, cx) {
+                        assign_sample(Some(id), sample.path.clone(), sample.name.clone(), cx);
+                    }
+                    cx.stop_propagation();
+                }),
             )
+            .child(controls)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .child(grid_cell)
+                    .children(graph),
+            )
+    }
+
+    /// Ctrl+click on a channel button: sound the channel at its root key
+    /// until the mouse is released.
+    fn start_preview(&mut self, id: ChannelId, cx: &mut Context<Self>) {
+        self.stop_preview(cx);
+        let app = AppState::global(cx);
+        let project = app.project.read(cx).project();
+        let (Some(index), Some(channel)) = (project.channel_index(id), project.channel(id)) else {
+            return;
+        };
+        let (Ok(channel_index), key) = (u32::try_from(index), root_key(&channel.kind)) else {
+            return;
+        };
+        let engine = app.engine.clone();
+        engine.update(cx, |engine, _| {
+            engine.send(EngineCommand::NoteOn {
+                channel: channel_index,
+                key,
+                velocity: STEP_VELOCITY,
+            })
+        });
+        self.preview = Some((channel_index, key));
+    }
+
+    /// Ends a Ctrl+click preview.
+    pub(super) fn stop_preview(&mut self, cx: &mut Context<Self>) {
+        if let Some((channel, key)) = self.preview.take() {
+            let engine = AppState::global(cx).engine.clone();
+            engine.update(cx, |engine, _| {
+                engine.send(EngineCommand::NoteOff { channel, key })
+            });
+        }
     }
 
     fn select_channel(&mut self, id: ChannelId, extend: bool, cx: &mut Context<Self>) {
@@ -259,7 +323,20 @@ impl ChannelRack {
         select(channels, cx);
     }
 
-    fn start_rename(
+    /// FL: double-click a channel selector to select every channel.
+    fn select_all(&mut self, cx: &mut Context<Self>) {
+        let all = AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .channels
+            .iter()
+            .map(|channel| channel.id)
+            .collect();
+        select(all, cx);
+    }
+
+    pub(super) fn start_rename(
         &mut self,
         id: ChannelId,
         name: &str,
@@ -310,29 +387,14 @@ struct KnobSpec {
     field: fn(f32) -> ChannelField,
 }
 
-/// The small type glyph at the right of the channel button. On an
-/// instrument it also opens the parameter editor.
-fn type_glyph(channel: &Channel, color: gpui::Hsla) -> gpui::AnyElement {
+/// The track-mode glyph at the left of the channel button: piano roll for
+/// an instrument, waveform for a sampler or audio channel.
+fn type_glyph(channel: &Channel, color: gpui::Hsla) -> FlGlyph {
     let icon = match channel.kind {
         ChannelKind::Instrument { .. } => FlIcon::PianoRoll,
         ChannelKind::Sampler { .. } | ChannelKind::AudioClip { .. } => FlIcon::Sample,
     };
-    let glyph = FlGlyph::new(icon).size(px(TYPE_GLYPH_SIZE)).color(color);
-    if !matches!(channel.kind, ChannelKind::Instrument { .. }) {
-        return glyph.into_any_element();
-    }
-    let (id, title) = (channel.id, channel.name.clone());
-    div()
-        .id("edit")
-        .flex_none()
-        .tooltip(|window, cx| Tooltip::new(EDIT_INSTRUMENT).build(window, cx))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(move |_, window, cx| {
-            ParamEditor::open(ProcessorKey::Channel(id), title.clone(), window, cx);
-            cx.stop_propagation();
-        })
-        .child(glyph)
-        .into_any_element()
+    FlGlyph::new(icon).size(px(TYPE_GLYPH_SIZE)).color(color)
 }
 
 /// The channel selector: green outline when selected, inner light flashes on
@@ -362,7 +424,11 @@ fn select_led(
         .on_click(
             cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                 window.focus(&this.focus_handle, cx);
-                this.select_channel(id, event.modifiers().secondary(cx), cx);
+                if event.click_count() >= 2 {
+                    this.select_all(cx);
+                } else {
+                    this.select_channel(id, event.modifiers().secondary(cx), cx);
+                }
             }),
         )
         .on_mouse_down(
@@ -390,7 +456,7 @@ fn knob_automation(
     }
 }
 
-fn knob(id: ChannelId, kind: &ChannelKind, param: ChannelParam, value: f32) -> Knob {
+pub(super) fn knob(id: ChannelId, kind: &ChannelKind, param: ChannelParam, value: f32) -> Knob {
     let spec = match param {
         ChannelParam::Pan => KnobSpec {
             param,
@@ -459,7 +525,7 @@ fn knob(id: ChannelId, kind: &ChannelKind, param: ChannelParam, value: f32) -> K
         })
 }
 
-fn change_route(id: ChannelId, delta: i32, cx: &mut App) {
+pub(super) fn change_route(id: ChannelId, delta: i32, cx: &mut App) {
     let song = AppState::global(cx).project.read(cx).project();
     let Some(channel) = song.channel(id) else {
         return;

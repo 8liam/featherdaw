@@ -7,7 +7,7 @@ use studio_project::History;
 
 use super::config::labels;
 use super::types::{Applied, AudioProbes, Built, Planned, UndoStep};
-use super::{automation, channels, mixer, notes, patterns, playlist, song};
+use super::{automation, channels, mixer, notes, patterns, playlist, rack, song};
 use crate::command::Command;
 use crate::config::BATCH_LABEL;
 use crate::error::ControlError;
@@ -238,6 +238,16 @@ fn build(
             automation::set_points(project, automation, &points)
         }
         Command::DeleteAutomation { automation } => automation::delete(project, automation),
+        Command::SetSwing { amount } => song::set_swing(amount),
+        Command::CloneChannel { channel } => rack::clone(project, channel),
+        Command::MoveChannel { channel, index } => rack::move_to(project, channel, index),
+        Command::FillSteps {
+            pattern,
+            channel,
+            every,
+            velocity,
+        } => rack::fill(project, pattern, channel, every, velocity),
+        Command::AssignFreeMixerTrack { channel } => rack::assign_free_track(project, channel),
     }
 }
 
@@ -275,5 +285,10 @@ fn label_of(command: &Command) -> &'static str {
         Command::CreateAutomation { .. } => labels::CREATE_AUTOMATION,
         Command::SetAutomationPoints { .. } => labels::SET_AUTOMATION,
         Command::DeleteAutomation { .. } => labels::DELETE_AUTOMATION,
+        Command::SetSwing { .. } => labels::SET_SWING,
+        Command::CloneChannel { .. } => labels::CLONE_CHANNEL,
+        Command::MoveChannel { .. } => labels::MOVE_CHANNEL,
+        Command::FillSteps { .. } => labels::FILL_STEPS,
+        Command::AssignFreeMixerTrack { .. } => labels::ASSIGN_FREE_MIXER_TRACK,
     }
 }

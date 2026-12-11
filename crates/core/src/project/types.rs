@@ -24,6 +24,10 @@ pub struct Project {
     pub tempo: Bpm,
     /// Song time signature.
     pub time_signature: TimeSignature,
+    /// Global channel rack swing, 0.0 (straight) to `SWING_MAX`. Older files
+    /// have none and play straight; straight projects leave it out.
+    #[serde(default, skip_serializing_if = "is_straight")]
+    pub swing: f32,
     /// Channels in channel rack order.
     pub channels: Vec<Channel>,
     /// Patterns in selector order.
@@ -69,6 +73,12 @@ pub struct ProjectInfo {
     /// Free text notes.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
+}
+
+/// Whether `swing` is exactly zero, so files of straight projects keep
+/// their old layout.
+fn is_straight(swing: &f32) -> bool {
+    swing.to_bits() == 0
 }
 
 impl ProjectInfo {

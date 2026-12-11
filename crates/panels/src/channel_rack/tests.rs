@@ -311,3 +311,149 @@ fn channel_menu_renames_and_opens_the_piano_roll(cx: &mut TestAppContext) {
         assert_eq!(workspace.selected_channels.as_slice(), &[id]);
     });
 }
+
+fn rack_window(
+    cx: &mut TestAppContext,
+) -> (gpui::Entity<ChannelRack>, &mut gpui::VisualTestContext) {
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
+        AppState::init_demo(cx);
+        cx.bind_keys(super::super::actions::key_bindings());
+    });
+    let (rack, cx) = cx.add_window_view(|window, cx| {
+        let rack = ChannelRack::new(window, cx);
+        window.focus(&rack.focus_handle, cx);
+        rack
+    });
+    cx.run_until_parked();
+    (rack, cx)
+}
+
+fn first_lane(cx: &mut gpui::VisualTestContext) -> Vec<studio_core::Note> {
+    cx.update(|_, cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let channel = project.channels[0].id;
+        project.patterns[0]
+            .lane(channel)
+            .map(|lane| lane.notes.clone())
+            .unwrap_or_default()
+    })
+}
+
+#[gpui::test]
+fn fill_and_graph_editor_set_step_velocities(cx: &mut TestAppContext) {
+    let (rack, cx) = rack_window(cx);
+    cx.update(|_, cx| {
+        let app = AppState::global(cx);
+        let first = app.project.read(cx).project().channels[0].id;
+        let pattern = app.project.read(cx).project().patterns[0].id;
+        app.workspace.clone().update(cx, |state, cx| {
+            state.set_current_pattern(pattern, cx);
+            state.set_selected_channels([first].into_iter().collect(), cx);
+        });
+    });
+    cx.run_until_parked();
+    rack.update(cx, |rack, cx| rack.fill_selected(4, cx));
+    let step = studio_core::time::ticks_per_step().0;
+    assert_eq!(
+        first_lane(cx)
+            .iter()
+            .map(|note| note.start.0)
+            .collect::<Vec<_>>(),
+        [0, 4 * step, 8 * step, 12 * step]
+    );
+
+    cx.simulate_keystrokes("secondary-k");
+    cx.run_until_parked();
+    assert!(rack.read_with(cx, |rack, _| rack.graph.visible));
+    let graph = cx.debug_bounds("rack-graph").unwrap();
+    let width = graph.size.width / DEFAULT_PATTERN_STEPS as f32;
+    let low = point(
+        graph.origin.x + width * 0.5,
+        graph.origin.y + graph.size.height * 0.9,
+    );
+    let modifiers = Modifiers::default();
+    cx.simulate_mouse_move(low, None, modifiers);
+    cx.simulate_mouse_down(low, MouseButton::Left, modifiers);
+    cx.simulate_mouse_up(low, MouseButton::Left, modifiers);
+    let notes = first_lane(cx);
+    assert!(notes[0].velocity < 0.2, "{}", notes[0].velocity);
+    assert_eq!(notes[1].velocity, STEP_VELOCITY);
+
+    let alt = Modifiers {
+        alt: true,
+        ..Modifiers::default()
+    };
+    cx.simulate_mouse_down(low, MouseButton::Left, alt);
+    cx.simulate_mouse_up(low, MouseButton::Left, alt);
+    assert_eq!(first_lane(cx)[0].velocity, STEP_VELOCITY);
+
+    rack.update(cx, |rack, cx| {
+        rack.set_graph_target(super::super::types::GraphTarget::Pan, cx)
+    });
+    cx.run_until_parked();
+    cx.simulate_mouse_down(low, MouseButton::Left, modifiers);
+    cx.simulate_mouse_up(low, MouseButton::Left, modifiers);
+    assert!(first_lane(cx)[0].pan < -0.5);
+
+    rack.update(cx, |rack, cx| {
+        rack.set_graph_target(super::super::types::GraphTarget::Release, cx)
+    });
+    cx.run_until_parked();
+    cx.simulate_mouse_down(low, MouseButton::Left, modifiers);
+    cx.simulate_mouse_up(low, MouseButton::Left, modifiers);
+    assert!(first_lane(cx)[0].expr.release < 0.2);
+
+    cx.simulate_keystrokes("secondary-k");
+    assert!(!rack.read_with(cx, |rack, _| rack.graph.visible));
+}
+
+#[gpui::test]
+fn channel_button_previews_and_leds_solo_and_select_all(cx: &mut TestAppContext) {
+    let (rack, cx) = rack_window(cx);
+    let name = cx.debug_bounds("rack-name-1").unwrap().center();
+    let secondary = cx.update(|_, cx| Modifiers::secondary_key(cx));
+    cx.simulate_mouse_move(name, None, secondary);
+    cx.simulate_mouse_down(name, MouseButton::Left, secondary);
+    assert!(rack.read_with(cx, |rack, _| rack.preview.is_some()));
+    cx.simulate_mouse_up(name, MouseButton::Left, secondary);
+    assert!(rack.read_with(cx, |rack, _| rack.preview.is_none()));
+
+    let mute = cx.debug_bounds("rack-mute-2").unwrap().center();
+    cx.simulate_mouse_move(mute, None, secondary);
+    cx.simulate_click(mute, secondary);
+    cx.update(|_, cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        assert!(
+            project
+                .channels
+                .iter()
+                .enumerate()
+                .all(|(index, channel)| channel.muted == (index != 2))
+        );
+    });
+
+    let selector = cx.debug_bounds("rack-select-0").unwrap().center();
+    let modifiers = Modifiers::default();
+    cx.simulate_mouse_move(selector, None, modifiers);
+    cx.simulate_event(gpui::MouseDownEvent {
+        position: selector,
+        button: MouseButton::Left,
+        modifiers,
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_event(gpui::MouseUpEvent {
+        position: selector,
+        button: MouseButton::Left,
+        modifiers,
+        click_count: 2,
+    });
+    cx.update(|_, cx| {
+        let app = AppState::global(cx);
+        let count = app.project.read(cx).project().channels.len();
+        assert_eq!(app.workspace.read(cx).selected_channels.len(), count);
+    });
+}

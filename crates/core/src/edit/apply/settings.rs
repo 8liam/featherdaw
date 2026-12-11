@@ -1,5 +1,6 @@
 //! Mixer, tempo, sample pool and panel layout edits.
 
+use crate::config::SWING_MAX;
 use crate::edit::types::{Edit, MixerTrackField};
 use crate::error::EditError;
 use crate::ids::{MixerTrackIndex, SampleId};
@@ -104,6 +105,15 @@ pub(super) fn set_time_signature(
     }
     Ok(Edit::SetTimeSignature {
         signature: std::mem::replace(&mut project.time_signature, signature),
+    })
+}
+
+pub(super) fn set_swing(project: &mut Project, swing: f32) -> Result<Edit, EditError> {
+    if !swing.is_finite() || !(0.0..=SWING_MAX).contains(&swing) {
+        return Err(EditError::InvalidSwing);
+    }
+    Ok(Edit::SetSwing {
+        swing: std::mem::replace(&mut project.swing, swing),
     })
 }
 

@@ -195,6 +195,15 @@ pub enum Invalid {
     /// A number that is NaN or infinite.
     #[error("value must be a finite number")]
     NonFinite,
+    /// Swing outside its range or not finite.
+    #[error("swing {0} is outside 0..={max}", max = studio_core::SWING_MAX)]
+    Swing(f32),
+    /// Fill spacing of zero steps.
+    #[error("fill spacing must be at least one step")]
+    ZeroFillSpacing,
+    /// Rack position past the last channel.
+    #[error("rack position {0} is past the last channel")]
+    RackPosition(usize),
     /// Render sample rate of zero.
     #[error("sample rate must be above zero")]
     SampleRate,

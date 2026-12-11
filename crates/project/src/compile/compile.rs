@@ -10,6 +10,8 @@ use studio_core::{
     STEREO_SEPARATION_MIN, SamplePool, TempoMap, Tick,
 };
 
+use studio_core::rack::swung_start;
+
 use super::automation::compile_automation;
 use crate::processors::ProcessorSlots;
 
@@ -57,6 +59,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         .patterns
         .iter()
         .map(|pattern| {
+            let length = pattern.length_ticks(project.time_signature);
             let mut notes = Vec::new();
             for lane in &pattern.lanes {
                 let Some(&channel) = channel_indices.get(&lane.channel) else {
@@ -64,8 +67,10 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                 };
                 for note in &lane.notes {
                     if !note.muted {
+                        let swung = swung_start(note.start, project.swing);
                         notes.push(RenderNote {
-                            start: note.start,
+                            // Swing never pushes a step out of the loop.
+                            start: if swung < length { swung } else { note.start },
                             length: note.length,
                             channel,
                             key: note.key,
@@ -77,7 +82,6 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                 }
             }
             notes.sort_by_key(|note| note.start);
-            let length = pattern.length_ticks(project.time_signature);
             RenderPattern { length, notes }
         })
         .collect();

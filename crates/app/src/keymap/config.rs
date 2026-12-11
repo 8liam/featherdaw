@@ -99,8 +99,9 @@ pub(crate) const CLOSE_PANEL: &str = "escape";
 pub(crate) const CLOSE_ALL: &str = "f12";
 /// Focus the next panel.
 pub(crate) const CYCLE: &str = "tab";
-/// Command palette.
-pub(crate) const COMMAND_PALETTE: &str = studio_ui::primary_shortcut!("k");
+/// Command palette. FL has none; Ctrl+K is FL's channel rack graph editor,
+/// so the palette takes a key FL leaves free.
+pub(crate) const COMMAND_PALETTE: &str = studio_ui::primary_shortcut!("shift-p");
 /// Shortcut list.
 pub(crate) const HELP: &str = "f1";
 /// Shortcut list, as `?` on keyboards that report Shift and as the symbol on

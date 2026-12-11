@@ -32,6 +32,11 @@ pub(super) mod labels {
     pub const CREATE_AUTOMATION: &str = "Add automation";
     pub const SET_AUTOMATION: &str = "Edit automation";
     pub const DELETE_AUTOMATION: &str = "Delete automation";
+    pub const SET_SWING: &str = "Change swing";
+    pub const CLONE_CHANNEL: &str = "Clone channel";
+    pub const MOVE_CHANNEL: &str = "Move channel";
+    pub const FILL_STEPS: &str = "Fill steps";
+    pub const ASSIGN_FREE_MIXER_TRACK: &str = "Assign free mixer track";
 }
 
 /// A clip covers every frame of its file: the last frame starts this many

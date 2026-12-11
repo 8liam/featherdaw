@@ -201,6 +201,7 @@ pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
             clips: vec![moved_clip],
         },
         Edit::SetTempo { tempo: Bpm(174.0) },
+        Edit::SetSwing { swing: 0.5 },
         Edit::SetTimeSignature {
             signature: TimeSignature {
                 numerator: 3,
