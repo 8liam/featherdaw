@@ -482,12 +482,13 @@ impl Editor {
                         );
                         let ink = playlist::ink(muted, palette.colors);
                         let visible = bounds.intersect(&grid);
+                        // Drawn whenever `clip_menu_hit` answers, title or not.
+                        let glyph = (bounds.left() + self.clip_menu_glyph(bounds, ink, window)
+                            - visible.left())
+                        .max(px(0.0));
                         if let Some(title) = title
                             && visible.size.width > px(MIN_TITLE_WIDTH)
                         {
-                            let glyph = (bounds.left() + self.clip_menu_glyph(bounds, ink, window)
-                                - visible.left())
-                            .max(px(0.0));
                             let label_bounds = Bounds::new(
                                 visible.origin + point(glyph, px(0.0)),
                                 size(

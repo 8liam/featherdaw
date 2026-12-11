@@ -195,41 +195,7 @@ impl Editor {
         project.update(cx, |store, cx| {
             let result = store.apply_with(
                 |project| {
-                    let index = project
-                        .track_index(id)
-                        .ok_or(studio_core::EditError::TrackNotFound(id))?;
-                    let source = project.playlist.tracks[index].clone();
-                    let (copy, edit) = studio_core::insert_playlist_track(
-                        project,
-                        index + 1,
-                        Some(source.name.clone()),
-                    )?;
-                    let mut edits = vec![edit];
-                    for field in [
-                        PlaylistTrackField::Color(source.color),
-                        PlaylistTrackField::Height(source.height),
-                        PlaylistTrackField::Mode(source.mode),
-                    ] {
-                        edits.push(Edit::SetPlaylistTrack { id: copy, field });
-                    }
-                    let clips: Vec<_> = project
-                        .playlist
-                        .clips
-                        .iter()
-                        .filter(|clip| clip.track == id)
-                        .copied()
-                        .collect();
-                    let clips = clips
-                        .into_iter()
-                        .map(|mut clip| {
-                            clip.id = project.allocate_clip_id();
-                            clip.track = copy;
-                            clip
-                        })
-                        .collect::<Vec<_>>();
-                    if !clips.is_empty() {
-                        edits.push(Edit::AddClips { clips });
-                    }
+                    let (_, edits) = studio_core::clone_playlist_track(project, id)?;
                     let label = EditLabel(Cow::Borrowed(CLONE_TRACK));
                     let inverse = studio_core::apply(
                         project,
