@@ -22,12 +22,16 @@ gpui::actions!(
         UndoStep,
         Redo,
         Open,
+        OpenPackage,
+        NewFromUserTemplate,
+        SaveAsTemplate,
         Save,
         SaveAs,
         SaveNewVersion,
         ExportWav,
         ExportWav24,
         ExportMidi,
+        ExportPackage,
         ImportMidi,
         ImportMidiPianoRoll,
         DumpScoreLog,
@@ -71,6 +75,15 @@ gpui::actions!(
 pub struct OpenSettings {
     /// The tab shown first.
     pub tab: SettingsTab,
+}
+
+/// Replaces the project with a new one from a built-in template, asking
+/// about unsaved changes first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Action)]
+#[action(namespace = studio, no_json)]
+pub struct NewFromTemplate {
+    /// The template.
+    pub template: studio_project::BuiltinTemplate,
 }
 
 /// Opens an entry of the recent files list.

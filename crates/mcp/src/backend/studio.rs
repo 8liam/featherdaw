@@ -61,7 +61,13 @@ fn allowed_without_project(payload: &RequestPayload) -> bool {
             | RequestPayload::Catalog(_)
             | RequestPayload::Library(_)
             | RequestPayload::Live(_)
-            | RequestPayload::Session(SessionCommand::New { .. } | SessionCommand::Open { .. })
+            | RequestPayload::Session(
+                SessionCommand::New { .. }
+                    | SessionCommand::Open { .. }
+                    | SessionCommand::OpenPackage { .. }
+                    | SessionCommand::NewFromTemplate { .. }
+                    | SessionCommand::ListTemplates
+            )
     )
 }
 
@@ -172,7 +178,10 @@ impl Studio {
                 let opens = matches!(
                     payload,
                     RequestPayload::Session(
-                        SessionCommand::New { .. } | SessionCommand::Open { .. }
+                        SessionCommand::New { .. }
+                            | SessionCommand::Open { .. }
+                            | SessionCommand::OpenPackage { .. }
+                            | SessionCommand::NewFromTemplate { .. }
                     )
                 );
                 let response = session.handle(payload)?;

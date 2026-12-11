@@ -8,12 +8,14 @@ use gpui::App;
 use studio_control::{
     Applied, AudioProbes, ConsolidateSpec, ControlError, Library, LiveCommand, PanelSpec,
     PatternEditorSpec, PlayModeSpec, RenderSettings, RequestPayload, Response, SessionCommand,
-    SessionStatus, StemSettings, UiView, WireError, apply_batch_probed, apply_probed,
-    check_processors, explain, export_midi, query, query_catalog, query_library, render_wav,
+    SessionStatus, StemSettings, TemplateSpec, UiView, WireError, apply_batch_probed, apply_probed,
+    check_processors, explain, export_midi, export_package, list_templates, query, query_catalog,
+    query_library, render_wav, save_template, template_project, unpack_package,
 };
 use studio_core::{EditError, EngineCommand, PanelKind, PlayMode};
 use studio_library::LibraryConfig;
 use studio_plugin::Registry;
+use studio_project::user_templates_dir;
 use studio_state::steps::PatternEditTarget;
 use studio_state::{AppState, ScoreDumpError};
 
@@ -23,6 +25,7 @@ use super::config::{
 };
 use super::server::wire;
 use super::types::{Change, Handled, Reply};
+use crate::project_files::{open_untitled, synced_project};
 
 /// Handles one request. Hello is answered by the connection thread.
 /// `probes` holds the audio files the payload places, read ahead.
@@ -144,7 +147,82 @@ fn session(command: SessionCommand, cx: &mut App) -> Handled {
             render_stems(spec.settings(&name, studio_core::DEFAULT_SAMPLE_RATE), cx)
         }
         SessionCommand::Consolidate(spec) => consolidate(spec, cx),
+        SessionCommand::ExportPackage { path } => {
+            let project = synced_project(cx);
+            let task = cx
+                .background_executor()
+                .spawn(async move { export_package(&project, path) });
+            Handled::Later(cx.spawn(async move |_| task.await.map_err(wire)))
+        }
+        SessionCommand::OpenPackage { path, dir } => open_package(path, dir, cx),
+        SessionCommand::NewFromTemplate { template } => {
+            Handled::Ready(new_from_template(&template, cx))
+        }
+        SessionCommand::SaveTemplate { name } => {
+            let dir = match user_templates_dir() {
+                Ok(dir) => dir,
+                Err(error) => return Handled::Ready(Err(wire(error.into()))),
+            };
+            let project = synced_project(cx);
+            let task = cx
+                .background_executor()
+                .spawn(async move { save_template(&project, &dir, name) });
+            Handled::Later(cx.spawn(async move |_| task.await.map_err(wire)))
+        }
+        SessionCommand::ListTemplates => Handled::Ready(
+            user_templates_dir()
+                .map(|dir| list_templates(&dir))
+                .map_err(|error| wire(error.into())),
+        ),
     }
+}
+
+/// Replaces the project with a template only when nothing unsaved would
+/// be lost; never asks.
+fn new_from_template(template: &TemplateSpec, cx: &mut App) -> Reply {
+    if AppState::global(cx).project.read(cx).is_dirty() {
+        return Err(UNSAVED.into());
+    }
+    let dir = user_templates_dir().map_err(|error| wire(error.into()))?;
+    let project = template_project(template, &dir).map_err(wire)?;
+    open_untitled(project, cx);
+    Ok(Response::Done)
+}
+
+/// Unpacks on a background thread, then opens the project like `open`.
+fn open_package(path: PathBuf, dir: Option<PathBuf>, cx: &mut App) -> Handled {
+    let store = AppState::global(cx).project.clone();
+    if store.read(cx).is_dirty() {
+        return Handled::Ready(Err(UNSAVED.into()));
+    }
+    let unpack = cx
+        .background_executor()
+        .spawn(async move { unpack_package(&path, dir.as_deref()) });
+    Handled::Later(cx.spawn(async move |cx| {
+        let project = unpack.await.map_err(wire)?;
+        let task = cx.update(|cx| store.update(cx, |store, cx| store.open(project, cx)));
+        task.await.map_err(state_error)?;
+        cx.update(|cx| opened(&store, cx))
+    }))
+}
+
+/// The reply to a finished open: the file and the samples not found.
+fn opened(store: &gpui::Entity<studio_state::ProjectStore>, cx: &App) -> Reply {
+    let store = store.read(cx);
+    let missing_samples = store
+        .project()
+        .samples
+        .iter()
+        .filter(|sample| !sample.path.is_file())
+        .map(|sample| sample.id)
+        .collect();
+    store
+        .path()
+        .map(|path| Response::Opened {
+            path: PathBuf::from(path),
+            missing_samples,
+        })
+        .ok_or_else(|| TASK_DROPPED.into())
 }
 
 fn history(redo: bool, cx: &mut App) -> Response {
@@ -200,23 +278,7 @@ fn open(path: PathBuf, cx: &mut App) -> Handled {
     let task = store.update(cx, |store, cx| store.open(path, cx));
     Handled::Later(cx.spawn(async move |cx| {
         task.await.map_err(state_error)?;
-        let opened = cx.update(|cx| {
-            let store = store.read(cx);
-            let missing = store
-                .project()
-                .samples
-                .iter()
-                .filter(|sample| !sample.path.is_file())
-                .map(|sample| sample.id)
-                .collect();
-            store.path().map(|path| (PathBuf::from(path), missing))
-        });
-        opened
-            .map(|(path, missing_samples)| Response::Opened {
-                path,
-                missing_samples,
-            })
-            .ok_or_else(|| TASK_DROPPED.into())
+        cx.update(|cx| opened(&store, cx))
     }))
 }
 

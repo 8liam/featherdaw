@@ -35,5 +35,6 @@ pub use render::*;
 pub use schema::{command_schema, request_schema, response_schema};
 pub use session::{
     ConsolidateSpec, LiveCommand, RenderSpec, Session, SessionCommand, StemSpec, export_midi,
+    export_package, list_templates, save_template, template_project, unpack_package,
 };
 pub use view::*;

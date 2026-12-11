@@ -12,6 +12,7 @@ use studio_core::{
 use super::detail::*;
 use super::snapshot::{ClipSummary, ProjectInfo, Snapshot};
 use super::ui::UiView;
+use crate::model::TemplateView;
 
 /// The result of a command, query or session request. Every id the request
 /// created is returned so the client can refer to it next.
@@ -154,6 +155,29 @@ pub enum Response {
         tracks: usize,
         /// Notes written.
         notes: usize,
+    },
+    /// A zipped project package was written.
+    PackageExported {
+        /// File written.
+        path: PathBuf,
+        /// Sample, impulse and patch files bundled with the project.
+        files: usize,
+        /// Referenced files that were not found, so the package lacks them.
+        missing: Vec<PathBuf>,
+    },
+    /// The built-in and user templates.
+    Templates {
+        /// Built-in templates, in menu order.
+        builtin: Vec<TemplateView>,
+        /// User template names, sorted.
+        user: Vec<String>,
+    },
+    /// The project was saved as a user template.
+    TemplateSaved {
+        /// Template name.
+        name: String,
+        /// File written.
+        path: PathBuf,
     },
     /// Every MIDI controller link.
     ControllerLinks {

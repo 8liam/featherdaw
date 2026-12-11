@@ -162,6 +162,24 @@ fn load_sfz(path: &Path) -> Result<Patch, String> {
     Ok(Patch { samples, regions })
 }
 
+/// The sample files an SFZ file at `path` plays, each once, in region
+/// order. Any other file has none. Audio is not decoded.
+pub fn sfz_sample_files(path: &Path) -> Result<Vec<PathBuf>, PluginError> {
+    if !is_sfz(path) {
+        return Ok(Vec::new());
+    }
+    let bytes = read(path).map_err(failed)?;
+    let text = String::from_utf8_lossy(&bytes);
+    let base = path.parent().unwrap_or(Path::new(""));
+    let mut files: Vec<PathBuf> = Vec::new();
+    for region in sfz::parse(&text, base).map_err(failed)? {
+        if !files.contains(&region.path) {
+            files.push(region.path);
+        }
+    }
+    Ok(files)
+}
+
 /// Preset names of the SF2 file at `path`, in file order.
 pub fn sf2_presets(path: &Path) -> Result<Vec<String>, PluginError> {
     let bytes = fs::read(path).map_err(|e| failed(format!("{}: {e}", path.display())))?;

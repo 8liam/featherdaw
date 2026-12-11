@@ -34,6 +34,17 @@ pub(super) const CHANNEL_RACK_TITLE: &str = "Channel rack";
 
 /// Project file extension.
 pub(super) const PROJECT_EXTENSION: &str = "osp";
+/// Zipped project package extension.
+pub(super) const PACKAGE_EXTENSION: &str = "zip";
+pub(super) const PACKAGE_EXPORTED: &str = "Packaged";
+pub(super) const PACKAGE_FILES_SUFFIX: &str = "files";
+pub(super) const PACKAGE_MISSING: &str = "Files not found:";
+pub(super) const PACKAGE_EXPORT_FAILED: &str = "Could not export the zipped package";
+pub(super) const PACKAGE_OPEN_FAILED: &str = "Could not open the zipped project";
+pub(super) const TEMPLATE_PROMPT: &str = "Use template";
+pub(super) const TEMPLATE_FAILED: &str = "Could not open the template";
+pub(super) const TEMPLATE_SAVED: &str = "Saved template";
+pub(super) const TEMPLATE_SAVE_FAILED: &str = "Could not save the template";
 /// MIDI file extension.
 pub(super) const MIDI_EXTENSION: &str = "mid";
 pub(super) const MIDI_IMPORT_PROMPT: &str = "Import";

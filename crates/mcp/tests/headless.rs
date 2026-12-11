@@ -1095,6 +1095,88 @@ fn slicer_and_drum_pads_load_samples_and_dump_slices() {
     );
 }
 
+#[test]
+fn packages_and_templates_work_headless() {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let tone = sandbox.write_tone("tone.wav", 220.0, 0.5, 4.0);
+    let mut client = Client::spawn(&sandbox);
+
+    let templates = client.call("list_templates", json!({}));
+    let builtin = templates["builtin"].as_array().unwrap();
+    assert_eq!(builtin.len(), 5, "{templates}");
+    assert_eq!(builtin[3]["id"], "house", "{templates}");
+    assert_eq!(templates["user"], json!([]), "{templates}");
+    client.call(
+        "new_from_template",
+        json!({"template": {"kind": "builtin", "name": "trap"}}),
+    );
+    let info = client.call("project_info", json!({}));
+    assert!(
+        (info["tempo_bpm"].as_f64().unwrap() - 140.0).abs() < 0.01,
+        "{info}"
+    );
+    client.call("add_sampler_channel", json!({"sample": tone}));
+
+    // Package the project with its sample.
+    let zip = sandbox.path("song.zip");
+    let exported = client.call("export_package", json!({"path": zip}));
+    assert_eq!(exported["files"], 1, "{exported}");
+    assert_eq!(exported["missing"], json!([]), "{exported}");
+    let wrong = client
+        .try_call("export_package", json!({"path": sandbox.path("song.osp")}))
+        .unwrap_err();
+    assert!(wrong.contains("must end in .zip"), "{wrong}");
+
+    // Save as a template; the project keeps its unsaved state.
+    let saved = client.call("save_template", json!({"name": "Mine"}));
+    assert_eq!(
+        saved["path"],
+        json!(sandbox.config().join("templates/Mine.osp")),
+        "{saved}"
+    );
+    let bad = client
+        .try_call("save_template", json!({"name": "../escape"}))
+        .unwrap_err();
+    assert!(bad.contains("template name"), "{bad}");
+    let unsaved = client
+        .try_call("open_package", json!({"path": zip}))
+        .unwrap_err();
+    assert!(unsaved.contains("unsaved"), "{unsaved}");
+    client.call("save_project", json!({"path": sandbox.path("song.osp")}));
+
+    // Open the package into its own folder; the sample comes from there.
+    let unpacked = sandbox.path("unpacked");
+    let opened = client.call("open_package", json!({"path": zip, "dir": unpacked}));
+    assert_eq!(opened["path"], json!(unpacked.join("song.osp")), "{opened}");
+    assert_eq!(opened["missing_samples"], json!([]), "{opened}");
+    // The original sample is gone; the render still plays the packaged one.
+    std::fs::remove_file(&tone).unwrap();
+    let rendered = client.call("render_wav", json!({"path": sandbox.path("unpacked.wav")}));
+    assert_eq!(rendered["skipped_samples"], json!([]), "{rendered}");
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    let relative = client
+        .try_call("open_package", json!({"path": "song.zip"}))
+        .unwrap_err();
+    assert!(relative.contains("absolute"), "{relative}");
+
+    // The user template is listed and opens.
+    let templates = client.call("list_templates", json!({}));
+    assert_eq!(templates["user"], json!(["Mine"]), "{templates}");
+    client.call(
+        "new_from_template",
+        json!({"template": {"kind": "user", "name": "Mine"}}),
+    );
+    let status = client.call("connection_status", json!({}));
+    assert_eq!(status["path"], json!(null), "{status}");
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(
+        snapshot["channels"].as_array().unwrap().len(),
+        3,
+        "{snapshot}"
+    );
+}
+
 /// Frames per beat at 120 BPM and 48 kHz.
 const BEAT_FRAMES: usize = 24_000;
 const COMPRESSOR: &str = "openstudio.compressor";

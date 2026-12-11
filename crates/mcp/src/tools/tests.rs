@@ -123,6 +123,11 @@ fn tool_names_are_unique_and_cover_the_design() {
         "load_slicer_loop",
         "load_drum_pad",
         "dump_slices",
+        "export_package",
+        "open_package",
+        "new_from_template",
+        "save_template",
+        "list_templates",
     ] {
         assert!(names.contains(&expected), "missing {expected}");
     }

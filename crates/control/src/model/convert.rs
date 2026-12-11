@@ -6,6 +6,7 @@ use studio_core::{
 };
 use studio_engine::{BitDepth, TailMode};
 use studio_plugin::{ParamId, ProcessorKind};
+use studio_project::BuiltinTemplate;
 
 use super::types::*;
 
@@ -209,6 +210,30 @@ impl From<TrackModeSpec> for TrackMode {
             TrackModeSpec::Normal => Self::Normal,
             TrackModeSpec::Audio => Self::Audio,
             TrackModeSpec::Instrument => Self::Instrument,
+        }
+    }
+}
+
+impl From<BuiltinTemplateSpec> for BuiltinTemplate {
+    fn from(spec: BuiltinTemplateSpec) -> Self {
+        match spec {
+            BuiltinTemplateSpec::Empty => Self::Empty,
+            BuiltinTemplateSpec::Basic => Self::Basic,
+            BuiltinTemplateSpec::Trap => Self::Trap,
+            BuiltinTemplateSpec::House => Self::House,
+            BuiltinTemplateSpec::HipHop => Self::HipHop,
+        }
+    }
+}
+
+impl From<BuiltinTemplate> for BuiltinTemplateSpec {
+    fn from(template: BuiltinTemplate) -> Self {
+        match template {
+            BuiltinTemplate::Empty => Self::Empty,
+            BuiltinTemplate::Basic => Self::Basic,
+            BuiltinTemplate::Trap => Self::Trap,
+            BuiltinTemplate::House => Self::House,
+            BuiltinTemplate::HipHop => Self::HipHop,
         }
     }
 }

@@ -10,6 +10,7 @@ mod live_input;
 mod midi_files;
 mod panels;
 mod patterns;
+mod project_files;
 mod recording;
 mod settings;
 mod transport;
