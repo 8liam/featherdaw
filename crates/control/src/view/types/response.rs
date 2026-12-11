@@ -167,6 +167,45 @@ pub enum Response {
         /// Notes written.
         notes: usize,
     },
+    /// What a visualizer effect shows now.
+    VisualizerReadout {
+        /// Effect slot read.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+        /// Rate the effect runs at.
+        sample_rate: u32,
+        /// Decaying peak in dBFS, left then right.
+        peak_db: [f32; 2],
+        /// Smoothed RMS in dBFS, left then right.
+        rms_db: [f32; 2],
+        /// Spectrum of the mono mix of the last frames, low to high.
+        bands: Vec<SpectrumBandView>,
+    },
+    /// An audio file was edited and written, and placed when asked.
+    AudioFileEdited {
+        /// File written.
+        path: PathBuf,
+        /// Frames per channel.
+        frames: usize,
+        /// Frames per second, the source's own.
+        sample_rate: u32,
+        /// Channel count.
+        channels: u16,
+        /// Largest absolute sample.
+        peak: f32,
+        /// New audio clip id, when the file was placed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<u64>")]
+        clip: Option<ClipId>,
+        /// Audio clip channel that plays it, when placed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<u32>")]
+        channel: Option<ChannelId>,
+        /// Clip length in ticks, when placed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<u64>")]
+        length: Option<Tick>,
+    },
     /// A zipped project package was written.
     PackageExported {
         /// File written.

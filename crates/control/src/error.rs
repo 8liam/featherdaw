@@ -29,6 +29,9 @@ pub enum ControlError {
     /// An audio file could not be read.
     #[error(transparent)]
     Media(#[from] MediaError),
+    /// An audio file edit failed.
+    #[error(transparent)]
+    AudioEdit(#[from] studio_media::edit::AudioEditError),
     /// A loop could not be decoded or sliced.
     #[error(transparent)]
     Analysis(#[from] AnalysisError),
@@ -114,6 +117,12 @@ pub enum ControlError {
 /// A command value that is out of range or malformed.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum Invalid {
+    /// The effect slot holds no Visualizer or Spectrum Analyzer.
+    #[error("effect slot {0} is not a Visualizer or Spectrum Analyzer")]
+    NotVisualizer(u64),
+    /// Readout band count outside 1..=max.
+    #[error("bands {0} is outside 1..={max}", max = 128)]
+    ReadoutBands(usize),
     /// Tempo outside the supported range.
     #[error("tempo {0} is outside {min}..={max} bpm", min = studio_core::TEMPO_MIN, max = studio_core::TEMPO_MAX)]
     Tempo(f64),

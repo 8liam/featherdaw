@@ -11,6 +11,7 @@ studio-core.workspace = true
 studio-utils.workspace = true
 blake3.workspace = true
 flacenc.workspace = true
+hound.workspace = true
 oxivorbis.workspace = true
 rusty_mp3.workspace = true
 postcard.workspace = true
@@ -22,7 +23,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
-hound.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
 
 [[bench]]

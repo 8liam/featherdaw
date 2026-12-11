@@ -141,6 +141,7 @@ impl From<PanelKind> for PanelSpec {
             PanelKind::PianoRoll => Self::PianoRoll,
             PanelKind::Mixer => Self::Mixer,
             PanelKind::Browser => Self::Browser,
+            PanelKind::AudioEditor => Self::AudioEditor,
         }
     }
 }
@@ -153,6 +154,7 @@ impl From<PanelSpec> for PanelKind {
             PanelSpec::PianoRoll => Self::PianoRoll,
             PanelSpec::Mixer => Self::Mixer,
             PanelSpec::Browser => Self::Browser,
+            PanelSpec::AudioEditor => Self::AudioEditor,
         }
     }
 }

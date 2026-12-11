@@ -137,7 +137,7 @@ pub const DEFAULT_PLAYLIST_TRACK_COLOR: Rgb = Rgb(0x485056);
 pub const DEFAULT_MIXER_TRACK_COLOR: Rgb = Rgb(0x485056);
 
 /// Floating panel geometry of a new project, in pixels.
-pub const DEFAULT_PANELS: [PanelGeometry; 5] = [
+pub const DEFAULT_PANELS: [PanelGeometry; 6] = [
     panel(PanelKind::Playlist, [0.0, 0.0, 1180.0, 820.0], true),
     panel(PanelKind::ChannelRack, [80.0, 120.0, 900.0, 500.0], true),
     panel(PanelKind::PianoRoll, [200.0, 160.0, 800.0, 480.0], false),
@@ -147,6 +147,7 @@ pub const DEFAULT_PANELS: [PanelGeometry; 5] = [
         [0.0, 0.0, DEFAULT_BROWSER_WIDTH, 820.0],
         true,
     ),
+    panel(PanelKind::AudioEditor, [240.0, 140.0, 900.0, 420.0], false),
 ];
 
 const fn panel(kind: PanelKind, rect: [f32; 4], visible: bool) -> PanelGeometry {

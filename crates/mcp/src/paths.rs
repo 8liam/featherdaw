@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use studio_control::{
-    AtlasLayerSpec, AtlasPatchSpec, ChannelSetting, Command, RequestPayload, SessionCommand,
-    format_of_path,
+    AtlasLayerSpec, AtlasPatchSpec, ChannelSetting, Command, LiveCommand, RequestPayload,
+    SessionCommand, format_of_path,
 };
 use studio_library::LibraryConfig;
 
@@ -234,6 +234,11 @@ pub fn check_request(
         }
         RequestPayload::Session(SessionCommand::OpenPackage { path, dir }) => {
             return check_package(path, dir.as_deref());
+        }
+        RequestPayload::Live(LiveCommand::OpenAudioEditor { path }) => vec![path.as_path()],
+        RequestPayload::Session(SessionCommand::EditAudioFile(spec)) => {
+            check_output(&spec.output, RENDER_EXTENSION)?;
+            vec![spec.source.as_path()]
         }
         RequestPayload::Session(SessionCommand::SaveTemplate { name }) => {
             return Ok(studio_project::check_template_name(name)?);

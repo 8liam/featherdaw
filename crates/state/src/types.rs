@@ -90,6 +90,8 @@ pub struct PanelVisibility {
     pub mixer: bool,
     /// Browser shown.
     pub browser: bool,
+    /// Audio editor shown.
+    pub audio_editor: bool,
 }
 
 impl PanelVisibility {
@@ -101,6 +103,7 @@ impl PanelVisibility {
             PanelKind::PianoRoll => self.piano_roll,
             PanelKind::Mixer => self.mixer,
             PanelKind::Browser => self.browser,
+            PanelKind::AudioEditor => self.audio_editor,
         }
     }
 
@@ -112,6 +115,7 @@ impl PanelVisibility {
             PanelKind::PianoRoll => &mut self.piano_roll,
             PanelKind::Mixer => &mut self.mixer,
             PanelKind::Browser => &mut self.browser,
+            PanelKind::AudioEditor => &mut self.audio_editor,
         };
         *flag = visible;
     }
@@ -125,6 +129,7 @@ impl Default for PanelVisibility {
             piano_roll: false,
             mixer: false,
             browser: true,
+            audio_editor: false,
         }
     }
 }

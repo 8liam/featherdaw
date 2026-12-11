@@ -6,12 +6,12 @@ use std::time::Instant;
 
 use gpui::App;
 use studio_control::{
-    Applied, AudioProbes, ConsolidateSpec, ControlError, Library, LiveCommand, PanelSpec,
-    PatternEditorSpec, PlayModeSpec, RecordFilterView, RenderSettings, RequestPayload, Response,
-    SessionCommand, SessionStatus, StemSettings, TemplateSpec, UiView, WireError,
-    apply_batch_probed, apply_probed, check_processors, explain, export_midi, export_package,
-    list_templates, query, query_catalog, query_library, render_wav, save_template,
-    template_project, unpack_package,
+    Applied, AudioEditSpec, AudioProbes, ConsolidateSpec, ControlError, Library, LiveCommand,
+    PanelSpec, PatternEditorSpec, PlayModeSpec, RecordFilterView, RenderSettings, RequestPayload,
+    Response, SessionCommand, SessionStatus, StemSettings, TemplateSpec, UiView, WireError,
+    apply_batch_probed, apply_probed, check_processors, check_sample_path, edit_audio_file,
+    explain, export_midi, export_package, list_templates, query, query_catalog, query_library,
+    render_wav, save_template, template_project, unpack_package, visualizer_readout,
 };
 use studio_core::{EditError, EngineCommand, PanelKind, PlayMode};
 use studio_library::LibraryConfig;
@@ -148,6 +148,7 @@ fn session(command: SessionCommand, cx: &mut App) -> Handled {
             render_stems(spec.settings(&name, studio_core::DEFAULT_SAMPLE_RATE), cx)
         }
         SessionCommand::Consolidate(spec) => consolidate(spec, cx),
+        SessionCommand::EditAudioFile(spec) => edit_audio(spec, cx),
         SessionCommand::ExportPackage { path } => {
             let project = synced_project(cx);
             let task = cx
@@ -321,6 +322,34 @@ fn consolidate(spec: ConsolidateSpec, cx: &mut App) -> Handled {
     Handled::Later(cx.spawn(async move |_| task.await.map_err(wire)))
 }
 
+/// Writes the edited file on a background thread, then places it through
+/// the project store as one undo step when asked. A new file is removed
+/// again if the placement fails.
+fn edit_audio(spec: AudioEditSpec, cx: &mut App) -> Handled {
+    let task = cx
+        .background_executor()
+        .spawn(async move { edit_audio_file(&spec) });
+    Handled::Later(cx.spawn(async move |cx| {
+        let edit = task.await.map_err(wire)?;
+        let Some(place) = edit.place.clone() else {
+            return Ok(edit.response(None));
+        };
+        let placed = cx.update(|cx| edit_one(place, cx));
+        match placed {
+            Ok(response) => Ok(edit.response(Some(&response))),
+            Err(error) => {
+                edit.discard();
+                Err(error)
+            }
+        }
+    }))
+}
+
+/// Applies one command through the store, with no probes read ahead.
+fn edit_one(command: studio_control::Command, cx: &mut App) -> Reply {
+    edit(Change::One(command), &AudioProbes::new(), cx)
+}
+
 fn state_error(error: studio_state::StateError) -> WireError {
     match error {
         studio_state::StateError::Project(error) => wire(ControlError::Project(error)),
@@ -363,6 +392,7 @@ fn describe_ui(cx: &App) -> Response {
             quantize: workspace.record_filter.quantize,
             loop_takes: workspace.record_filter.loop_takes,
         },
+        audio_editor_file: workspace.audio_editor_file.clone(),
     })
 }
 
@@ -421,6 +451,26 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
                 .ok_or(WireError::from(NO_EDITOR))?;
         }
         LiveCommand::DescribeUi => return Ok(describe_ui(cx)),
+        LiveCommand::ReadVisualizer { slot, bands } => {
+            let tap = app
+                .engine
+                .read(cx)
+                .processors()
+                .controller(studio_core::ProcessorKey::Effect(slot))
+                .and_then(|controller| controller.visual_tap());
+            return match tap {
+                Some(tap) => visualizer_readout(slot, &tap, bands).map_err(wire),
+                None if project.effect(slot).is_none() => Err(wire(explain(
+                    project,
+                    EditError::EffectNotFound(slot).into(),
+                ))),
+                None => Err(wire(studio_control::Invalid::NotVisualizer(slot.0).into())),
+            };
+        }
+        LiveCommand::OpenAudioEditor { path } => {
+            check_sample_path(&path).map_err(|error| wire(error.into()))?;
+            workspace.update(cx, |state, cx| state.open_audio_editor(path, cx));
+        }
         LiveCommand::DumpScoreLog { minutes } => {
             return match studio_state::dump_score_log(minutes, Instant::now(), cx) {
                 Ok((pattern, channel, notes)) => Ok(Response::ScoreLogDumped {

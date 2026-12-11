@@ -120,6 +120,8 @@ pub enum PanelSpec {
     Mixer,
     /// Sample browser.
     Browser,
+    /// Audio editor: waveform, selection edits, save as a new WAV.
+    AudioEditor,
 }
 
 /// Where the playlist opens patterns, as FL Studio's "Edit patterns in".

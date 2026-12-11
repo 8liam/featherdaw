@@ -44,6 +44,10 @@ pub struct WorkspaceState {
     pub controller_learn: Option<studio_core::AutomationTarget>,
     /// Notes played on MIDI inputs, for "Dump score log to selected pattern".
     pub score_log: studio_project::midi::ScoreLog,
+    /// The file the audio editor was last asked to open.
+    pub audio_editor_file: Option<std::path::PathBuf>,
+    /// Counts open requests, so asking for the same file again reloads it.
+    pub audio_editor_request: u64,
 }
 
 /// What a recording captures, as FL's record filter.

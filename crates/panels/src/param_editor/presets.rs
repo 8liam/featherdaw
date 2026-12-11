@@ -18,7 +18,7 @@ use studio_library::presets as preset_paths;
 use studio_plugin::ProcessorConfig;
 use studio_plugin::builtin::{
     ATLAS_BUILTIN_PATCHES, ATLAS_ID, ATLAS_PATCH_EXTENSIONS, AtlasPatch, AtlasState, GRAIN_ID,
-    PRISM_ID, SAMPLER_ID, sample_name, wavetable_name,
+    PRISM_ID, SAMPLER_ID, sample_file, sample_name, wavetable_name,
 };
 use studio_project::{list_presets, load_preset};
 use studio_state::{AppState, DraggedSample};
@@ -168,6 +168,20 @@ impl ParamEditor {
             _ => return None,
         };
         let key = self.key;
+        let editable = (config.processor.as_str() == SAMPLER_ID)
+            .then(|| sample_file(&config.state.blob))
+            .flatten();
+        let edit = editable.map(|path| {
+            Button::new(EDIT_SAMPLE_ID)
+                .small()
+                .label(EDIT_SAMPLE)
+                .tooltip(EDIT_SAMPLE_TOOLTIP)
+                .on_click(move |_, window, cx| {
+                    let workspace = AppState::global(cx).workspace.clone();
+                    workspace.update(cx, |state, cx| state.open_audio_editor(path.clone(), cx));
+                    window.close_dialog(cx);
+                })
+        });
         Some(
             div()
                 .id(SAMPLE_NAME_ID)
@@ -185,6 +199,7 @@ impl ParamEditor {
                         .tooltip(tooltip)
                         .on_click(cx.listener(|this, _, window, cx| this.pick_sample(window, cx))),
                 )
+                .children(edit)
                 .child(
                     div()
                         .min_w_0()

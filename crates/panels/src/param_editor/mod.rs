@@ -8,5 +8,6 @@ mod layout_view;
 mod presets;
 mod readout;
 mod types;
+mod visual_view;
 
 pub use types::*;

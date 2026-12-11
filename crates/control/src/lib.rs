@@ -20,7 +20,7 @@ mod view;
 
 pub use apply::{
     Applied, AudioProbes, Planned, UndoStep, apply, apply_batch, apply_batch_probed, apply_probed,
-    apply_recorded, plan, probe_audio_clips,
+    apply_recorded, check_sample_path, plan, probe_audio_clips,
 };
 pub use catalog::{CatalogQuery, check_processors, query_catalog};
 pub use command::*;
@@ -34,7 +34,9 @@ pub use query::{Query, query};
 pub use render::*;
 pub use schema::{command_schema, request_schema, response_schema};
 pub use session::{
-    ConsolidateSpec, LiveCommand, RenderSpec, Session, SessionCommand, StemSpec, export_midi,
+    AudioEdit, AudioEditOpSpec, AudioEditSpec, AudioPlaceSpec, ConsolidateSpec, FrameRangeSpec,
+    LiveCommand, RenderSpec, Session, SessionCommand, StemSpec, edit_audio_file, export_midi,
     export_package, list_templates, save_template, template_project, unpack_package,
+    visualizer_readout,
 };
 pub use view::*;

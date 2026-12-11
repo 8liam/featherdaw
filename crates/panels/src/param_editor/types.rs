@@ -19,6 +19,8 @@ pub struct ParamEditor {
     /// The layout, built once the parameter list is known, with the
     /// parameter count it was built for.
     pub(crate) layout: Option<(usize, ParamLayout)>,
+    /// Buffers of the live display, for visualizer effects.
+    pub(crate) visual: Option<Box<super::visual_view::VisualState>>,
     pub(crate) _subscriptions: [Subscription; 2],
     /// The pending repaint while a live readout is shown.
     pub(crate) refresh: Option<Task<()>>,

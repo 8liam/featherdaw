@@ -213,6 +213,8 @@ pub(crate) const FADE_STEP: f32 = 2.0;
 pub(crate) const FADE: &str = "Fade";
 pub(crate) const STRETCH: &str = "Stretch clip";
 pub(crate) const FADE_CURVE_SUBMENU: &str = "Fade curve";
+/// Opens the clip's file in the audio editor.
+pub(crate) const EDIT_AUDIO_ITEM: &str = "Edit audio...";
 pub(crate) const FADE_CURVES: [(studio_core::FadeCurve, &str); 5] = [
     (studio_core::FadeCurve::Linear, "Linear"),
     (studio_core::FadeCurve::EqualPower, "Equal power"),

@@ -18,7 +18,7 @@ use crate::ParamUnit::{Hertz, Milliseconds, None as Unitless, Percent, Semitones
 use Scale::{Choice, Linear, Log, Steps, Toggle};
 use sample::Sample;
 pub(super) use sample::decode_file;
-pub use sample::{sample_blob, sample_name};
+pub use sample::{sample_blob, sample_file, sample_name};
 
 pub const SAMPLER_ID: &str = "openstudio.sampler";
 

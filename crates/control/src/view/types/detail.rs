@@ -174,6 +174,15 @@ pub struct ParamView {
     pub display: String,
 }
 
+/// One spectrum band of a visualizer readout.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SpectrumBandView {
+    /// Centre frequency in hertz (geometric mean of the band edges).
+    pub hz: f32,
+    /// Loudest bin in the band, in dBFS; a full-scale sine reads about 0.
+    pub db: f32,
+}
+
 /// A library folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FolderView {

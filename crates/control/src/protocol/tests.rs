@@ -169,7 +169,10 @@ fn ui_view_round_trips() {
         current_pattern: studio_core::PatternId(5),
         current_pattern_name: Some("Pattern 1".into()),
         selected_channels: vec![ChannelId(2)],
-        open_panels: vec![crate::model::PanelSpec::PianoRoll],
+        open_panels: vec![
+            crate::model::PanelSpec::PianoRoll,
+            crate::model::PanelSpec::AudioEditor,
+        ],
         play_mode: crate::model::PlayModeSpec::Song,
         playing: true,
         playhead: studio_core::Tick(384),
@@ -179,6 +182,7 @@ fn ui_view_round_trips() {
             automation: true,
             ..Default::default()
         },
+        audio_editor_file: Some("/tmp/take.wav".into()),
     };
     let envelope = ResponseEnvelope::new(RequestId(4), Ok(Response::Ui(view)));
     let line = encode_line(&envelope).unwrap();

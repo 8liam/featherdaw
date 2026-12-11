@@ -57,6 +57,7 @@ mod tests;
 mod transient;
 mod triosc;
 mod tuner;
+mod visualizer;
 mod vocoder;
 mod waveshaper;
 
@@ -96,7 +97,7 @@ pub use pitch_corrector::PITCH_CORRECTOR_ID;
 pub use pitch_shifter::PITCH_SHIFTER_ID;
 pub use prism::{PRISM_ID, wavetable_name};
 pub use reverb::REVERB_ID;
-pub use sampler::{SAMPLER_ID, sample_blob, sample_name};
+pub use sampler::{SAMPLER_ID, sample_blob, sample_file, sample_name};
 pub use shift::SHIFT_ID;
 pub use slicer::{MAX_SLICES, SLICER_BASE_KEY, SLICER_ID, SlicerLoop, slicer_base_key};
 pub use soft_clipper::SOFT_CLIPPER_ID;
@@ -108,6 +109,15 @@ pub use synth::SYNTH_ID;
 pub use transient::TRANSIENT_ID;
 pub use triosc::TRIOSC_ID;
 pub use tuner::{TUNER_ID, note_name};
+pub mod visual_params {
+    //! Parameter ids and defaults of the Visualizer and Spectrum Analyzer,
+    //! for their displays.
+    pub use super::visualizer::{
+        RANGE, RANGE_DEFAULT, RELEASE, SCOPE_TIME, SCOPE_TIME_DEFAULT, SPEED, SPEED_DEFAULT, TILT,
+        TILT_DEFAULT,
+    };
+}
+pub use visualizer::{SPECTRUM_ID, VISUALIZER_ID};
 pub use vocoder::VOCODER_ID;
 pub use waveshaper::WAVESHAPER_ID;
 
@@ -149,6 +159,8 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(maximizer::factory()),
         Arc::new(soft_clipper::factory()),
         Arc::new(transient::factory()),
+        Arc::new(visualizer::visualizer_factory()),
+        Arc::new(visualizer::spectrum_factory()),
         Arc::new(hexfm::factory()),
         Arc::new(strand::factory()),
         Arc::new(grain::factory()),

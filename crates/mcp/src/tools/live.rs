@@ -37,7 +37,7 @@ const LIVE: &[VariantSpec] = &[
     (
         "show_panel",
         "show_panel",
-        "Open a panel (playlist, channel_rack, piano_roll, mixer, browser) in front with the focus. An open panel stays open.",
+        "Open a panel (playlist, channel_rack, piano_roll, mixer, browser, audio_editor) in front with the focus. An open panel stays open.",
         Effect::Edit,
     ),
     (
@@ -66,6 +66,26 @@ const LIVE: &[VariantSpec] = &[
          playhead in ticks, the tempo playing now, the record arm and the record filter. Read this before acting on \"this pattern\" \
          or \"the selected channel\". Keyboard focus is not reported.",
         Effect::Read,
+    ),
+    (
+        "read_visualizer",
+        "read_visualizer",
+        "What a Visualizer or Spectrum Analyzer effect in the running app shows now, while audio \
+         plays through it: decaying peak and smoothed RMS per channel in dBFS and the spectrum \
+         of the last 4096 frames in bands log-spaced bands from 20 Hz to 20 kHz (default 16, at \
+         most 128; a full-scale sine reads about 0 dB). Add the effect with add_effect \
+         (openstudio.visualizer or openstudio.spectrum) and play first; silence reads -160.",
+        Effect::Read,
+    ),
+    (
+        "open_audio_editor",
+        "open_audio_editor",
+        "Open an audio file from a library folder in the app's audio editor panel and show it: \
+         waveform with zoom and selection, cut, copy, paste, delete, trim, silence, normalize, \
+         reverse, fades, gain, insert silence, undo, save as a new WAV and send to playlist. \
+         describe_ui reports the open file as audio_editor_file. For scripted edits use \
+         edit_audio_file, which works headless too.",
+        Effect::Edit,
     ),
     (
         "dump_score_log",

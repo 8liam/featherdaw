@@ -46,6 +46,20 @@ impl Rig {
         }
     }
 
+    /// Prepares an already created processor at `rate`.
+    pub(super) fn from_processor(mut processor: Box<dyn Processor>, rate: u32) -> Self {
+        let setup = ProcessSetup {
+            sample_rate: rate,
+            max_block_frames: BLOCK,
+        };
+        processor.prepare(&setup);
+        Self {
+            processor,
+            setup,
+            transport: TransportInfo::default(),
+        }
+    }
+
     /// Wraps a processor that is already prepared at `SAMPLE_RATE`.
     pub(super) fn with_processor(processor: Box<dyn Processor>) -> Self {
         Self {

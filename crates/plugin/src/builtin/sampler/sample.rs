@@ -44,6 +44,16 @@ pub fn sample_name(blob: &StateBlob) -> String {
     )
 }
 
+/// The audio file a Sampler blob plays, with a `pack:/` reference
+/// resolved; `None` for the built-in default sound.
+pub fn sample_file(blob: &StateBlob) -> Option<PathBuf> {
+    let text = std::str::from_utf8(&blob.0).ok()?;
+    if text.is_empty() {
+        return None;
+    }
+    sample_path(text).ok()
+}
+
 /// The file a blob names, with a `pack:/` reference resolved.
 fn sample_path(text: &str) -> Result<PathBuf, PluginError> {
     let Some(relative) = packs::relative_reference(Path::new(text)) else {
