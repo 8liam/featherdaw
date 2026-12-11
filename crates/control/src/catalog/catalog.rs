@@ -112,9 +112,12 @@ pub fn check_processors(
 
 fn check(registry: &Registry, project: &Project, command: &Command) -> Result<(), ControlError> {
     match command {
-        Command::AddInstrumentChannel { processor, .. } => {
-            check_kind(registry, processor, ProcessorKindSpec::Instrument)
-        }
+        Command::AddInstrumentChannel { processor, .. }
+        | Command::ImportMidi {
+            processor: Some(processor),
+            channel: None,
+            ..
+        } => check_kind(registry, processor, ProcessorKindSpec::Instrument),
         Command::AddEffect { processor, .. } | Command::ReplaceEffect { processor, .. } => {
             check_kind(registry, processor, ProcessorKindSpec::Effect)
         }

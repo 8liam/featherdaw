@@ -7,6 +7,7 @@ mod export;
 mod files;
 mod layout;
 mod live_input;
+mod midi_files;
 mod panels;
 mod patterns;
 mod recording;

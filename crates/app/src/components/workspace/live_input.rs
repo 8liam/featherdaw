@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{Context, Task};
 use studio_core::{ChannelId, ChannelKind, EngineCommand};
+use studio_project::midi::ScoreLog;
 use studio_state::AppState;
 
 use super::types::Workspace;
@@ -103,6 +104,7 @@ impl Workspace {
         let received_at = Some(event.received_at);
         match event.message {
             Message::NoteOn { key, velocity } => {
+                Self::log_score(|log| log.note_on(key, velocity, event.received_at), cx);
                 let source = Source::Midi(pedal, key);
                 if self.live.held.contains_key(&source) {
                     self.live_up_at(source, received_at, cx);
@@ -110,6 +112,7 @@ impl Workspace {
                 self.live_down_at(source, velocity, received_at, cx);
             }
             Message::NoteOff(key) => {
+                Self::log_score(|log| log.note_off(key, event.received_at), cx);
                 let source = Source::Midi(pedal, key);
                 if self.live.pedal.contains(&pedal) && self.live.held.contains_key(&source) {
                     self.live.deferred.insert(source);
@@ -142,7 +145,16 @@ impl Workspace {
                 );
             }
             Message::PitchBend(value) => self.live_bend(value, cx),
+            Message::Controller { cc, value } => {
+                studio_state::control_change(event.channel, cc, value, event.received_at, cx);
+            }
         }
+    }
+
+    /// Adds a played note to the score log behind "Dump score log".
+    fn log_score(log: impl FnOnce(&mut ScoreLog), cx: &mut Context<Self>) {
+        let workspace = AppState::global(cx).workspace.clone();
+        workspace.update(cx, |state, _| log(&mut state.score_log));
     }
 
     /// The first selected channel, unless it plays audio clips.

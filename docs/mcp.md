@@ -225,6 +225,23 @@ Shift (`openstudio.shift`) needs no tool of its own. Its time and volume envelop
 | `delete_automation` | Delete an envelope with its clips | `Command::DeleteAutomation` |
 | `get_automation` | An envelope with its points | `Query::Automation` |
 
+### MIDI files and controllers
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `export_midi` | Write a pattern, or the arrangement, to a type 1 `.mid` file at 96 PPQ with the tempo and time signature | `SessionCommand::ExportMidi` |
+| `import_midi` | Import a type 0 or 1 `.mid` file into new instrument channels and a new pattern, or into one channel's piano roll | `Command::ImportMidi` |
+| `link_controller` | Link a MIDI CC (optionally on one MIDI channel) to an automation target; saved with the project | `Command::LinkController` |
+| `unlink_controller` | Remove the link on one CC and channel | `Command::UnlinkController` |
+| `list_controller_links` | Every controller link with its target and whether the target still exists | `Query::ControllerLinks` |
+| `dump_score_log` (live) | Write the notes played on MIDI inputs in the last minutes into the current pattern for the selected channel | `LiveCommand::DumpScoreLog` |
+
+`export_midi` writes one track per channel with notes, after a tempo track holding the time signature and tempo. Without `pattern` it exports the playlist: pattern clips loop over their length, clip offsets and ends apply, and muted clips, tracks and notes are left out. The file is written by the server in headless mode and by the app in live mode, on a background thread. `import_midi` rescales any PPQ to 96 ticks with rounding and ends overlapping notes of one key first-in first-out. Without `channel`, each type 1 track (split further by MIDI channel when a track uses several) or each type 0 MIDI channel becomes a new channel playing `openstudio.synth` unless `processor` names another instrument, and the song takes the file's first tempo and time signature (`set_tempo` overrides this). Later tempo changes are read but not imported, since the project has one tempo. With `channel`, every note goes into that channel's lane; `replace` clears the lane first. The import is one undo step.
+
+Controller links (`Project.controller_links`) store a CC number, an optional MIDI channel and an `AutomationTarget`. A link on the same CC and channel replaces the old one. In the running app a moving control maps 0 to 127 onto the target's whole range with the same scale as automation clips (`automation_scale`); changes from one control less than 750 ms apart are one undo step. Links whose channel, mixer track or processor was deleted stay saved, do nothing, and report `target_exists: false`. Learning a link from hardware (right-click a control > "Link to controller...", then move a control) needs a physical controller, so MCP clients set links with `link_controller`. Global (all-project) links are not implemented.
+
+`dump_score_log` is live only: the app keeps every note played on its MIDI inputs for 30 minutes (at most 100000 presses and releases), whether or not it records. The dump times notes at the song tempo, puts the first note on the pattern start, ends keys still held at the moment of the dump, and is one undo step. It fails with `invalid_argument` when no selected channel can take notes.
+
 ### Library
 
 | Tool | Purpose | Maps to |
@@ -271,7 +288,7 @@ Rules:
 - The client sends `hello` first. The server answers with its `protocol_version` and `live: true`.
 - The client picks `id`. The server echoes it. The app answers requests on one connection in order.
 - A failed request changes nothing and returns `error` with a code and message.
-- `PROTOCOL_VERSION` is 12. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`; 7 added `set_swing`, `clone_channel`, `move_channel`, `fill_steps`, `assign_free_mixer_track`, the `mixer_track_assigned` response and `swing` in `project_info`; 8 added time markers, the loop region, track modes, make unique, clip sources, track insert and delete, and `set_edit_patterns_in`; 9 added the `atlas_layer` channel setting, the `patch` library entry kind and `layers` in instrument channel sources; 10 added `load_slicer_loop`, `load_drum_pad`, `dump_slices` and the `loop_sliced` response; 11 added `set_effect_impulse`; 12 made `SessionCommand::Render` take a format, float32, a tail mode, a range and encoder settings, and added `render_stems`, `consolidate`, `Response::StemsRendered` and `Response::Consolidated`. Any breaking change to the request or response shape bumps it.
+- `PROTOCOL_VERSION` is 13. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`; 7 added `set_swing`, `clone_channel`, `move_channel`, `fill_steps`, `assign_free_mixer_track`, the `mixer_track_assigned` response and `swing` in `project_info`; 8 added time markers, the loop region, track modes, make unique, clip sources, track insert and delete, and `set_edit_patterns_in`; 9 added the `atlas_layer` channel setting, the `patch` library entry kind and `layers` in instrument channel sources; 10 added `load_slicer_loop`, `load_drum_pad`, `dump_slices` and the `loop_sliced` response; 11 added `set_effect_impulse`; 12 made `SessionCommand::Render` take a format, float32, a tail mode, a range and encoder settings, and added `render_stems`, `consolidate`, `Response::StemsRendered` and `Response::Consolidated`. Any breaking change to the request or response shape bumps it; 13 added `export_midi`, `import_midi`, the controller link commands and query, `dump_score_log` and their responses.
 
 Request:
 
@@ -326,7 +343,8 @@ In the app, one command becomes one undo step, labelled like "Undo: Add channel"
 - The MCP server talks to its client over stdio only.
 - Sample paths must be absolute paths to existing audio files with a known extension. `browse_library` lists only folders inside a library folder. The MCP server also rejects sample and Atlas patch paths outside the library folders, since sounds come only from the user's library. `apply` itself does not enforce this, because the app accepts samples dropped from anywhere.
 - The convolver keeps its impulse file and stretch in the processor blob, not in parameters, because changing either rebuilds the kernels. That work happens when the processor is created, off the audio thread, so `set_effect_impulse` replaces the slot's processor state through `Edit::SetProcessor` and keeps every parameter. Loading a file also selects the `Loaded file` impulse. Before the edit, the command creates a convolver from the new state, so a file that does not decode fails with `invalid_argument` and leaves the project unchanged.
-- Render and save paths come from the client. The MCP server requires absolute paths, a `.wav` or `.osp` extension, and an existing parent folder, and never overwrites the file the app has open (see the fallback rule).
+- Render, save and MIDI export paths come from the client. The MCP server requires absolute paths, a `.wav`, `.osp` or `.mid` extension, and an existing parent folder, and never overwrites the file the app has open (see the fallback rule).
+- MIDI import paths must be absolute paths to existing `.mid` or `.midi` files. They may be outside the library folders, since a MIDI file adds notes, not sounds.
 - No API keys, accounts or online sources.
 
 ## 8. Work for later delegates
@@ -440,8 +458,9 @@ Changes from the table in section 4: `status` is `connection_status` (it also re
 | Bulk (one undo step each) | `write_drum_groove`, `arrange_sections`, `apply_batch` |
 | Mix | `set_mixer_track`, `set_mixer_send`, `list_processors`, `get_processor_params`, `add_effect`, `remove_effect`, `set_effect`, `move_effect`, `replace_effect`, `unmute_all_mixer_tracks`, `set_processor_param`, `set_effect_impulse`, `create_automation`, `set_automation_points`, `delete_automation` |
 | Render | `render_wav` (returns path, duration, peak, RMS and approximate loudness), `render_stems`, `consolidate_clips` |
+| MIDI | `export_midi`, `import_midi`, `link_controller`, `unlink_controller`, `list_controller_links` |
 | Mix assistant and set builder | `mix_analyze`, `mix_apply_suggestions`, `set_plan`, `set_build`, `set_render` |
-| Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`, `set_edit_patterns_in`, `describe_ui` |
+| Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`, `set_edit_patterns_in`, `describe_ui`, `dump_score_log` |
 
 `search_samples` filters by name words and by analysis: class, one-shot or loop, tempo range and key. Analysis filters only see files that `analyze_folder` has analyzed; results are cached by path, size and modification time.
 

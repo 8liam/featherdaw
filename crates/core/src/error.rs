@@ -67,6 +67,10 @@ pub enum EditError {
     /// The time signature fails `TimeSignature::is_valid`.
     #[error("invalid time signature")]
     InvalidTimeSignature,
+    /// A controller link has a controller number above 127, a MIDI channel
+    /// above 15, or listens to the same control as another link.
+    #[error("invalid controller link")]
+    InvalidControllerLink,
     /// The swing amount is not between 0 and `SWING_MAX`.
     #[error("invalid swing amount")]
     InvalidSwing,

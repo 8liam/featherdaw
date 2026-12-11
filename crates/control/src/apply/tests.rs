@@ -1283,3 +1283,202 @@ fn set_impulse_loads_a_file_and_keeps_the_other_params() {
     assert_eq!(project, with_reverb);
     assert_ne!(project, before);
 }
+
+fn midi_file(dir: &std::path::Path) -> std::path::PathBuf {
+    let mut project = Project::new_default();
+    let channel = project.channels[0].id;
+    let second = project.channels[1].id;
+    let pattern = project.patterns[0].id;
+    for (lane, key) in [(channel, 60), (second, 36)] {
+        apply(
+            &mut project,
+            Command::WriteNotes {
+                pattern,
+                channel: lane,
+                notes: vec![NoteSpec {
+                    start: Tick(96),
+                    length: Tick(96),
+                    key,
+                    velocity: None,
+                    pan: None,
+                    release: None,
+                    mod_x: None,
+                    mod_y: None,
+                    glide: None,
+                    color: None,
+                }],
+                mode: WriteMode::Add,
+            },
+        )
+        .unwrap();
+    }
+    project.tempo = studio_core::Bpm(150.0);
+    let path = dir.join("two.mid");
+    studio_project::midi::save_midi(
+        &project,
+        studio_project::midi::MidiScope::Pattern(pattern),
+        &path,
+    )
+    .unwrap();
+    path
+}
+
+#[test]
+fn midi_import_adds_channels_or_fills_one_piano_roll() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = midi_file(dir.path());
+    let mut project = Project::new_default();
+    let channels_before = project.channels.len();
+    let response = apply(
+        &mut project,
+        Command::ImportMidi {
+            path: path.clone(),
+            channel: None,
+            pattern: None,
+            processor: None,
+            replace: false,
+            set_tempo: None,
+        },
+    )
+    .unwrap()
+    .response;
+    let Response::MidiImported {
+        channels,
+        notes,
+        tempo_bpm,
+        ..
+    } = response
+    else {
+        panic!("unexpected {response:?}");
+    };
+    assert_eq!((channels.len(), notes), (2, 2));
+    assert_eq!(project.channels.len(), channels_before + 2);
+    assert!((tempo_bpm - 150.0).abs() < 0.01);
+    assert!((project.tempo.0 - 150.0).abs() < 0.01);
+    assert!(matches!(
+        project.channel(channels[0]).unwrap().kind,
+        ChannelKind::Instrument { .. }
+    ));
+
+    // Into one channel's piano roll, replacing what is there; tempo stays.
+    let target = project.channels[0].id;
+    let pattern = project.patterns[0].id;
+    project.tempo = studio_core::Bpm(100.0);
+    for _ in 0..2 {
+        apply(
+            &mut project,
+            Command::ImportMidi {
+                path: path.clone(),
+                channel: Some(target),
+                pattern: Some(pattern),
+                processor: None,
+                replace: true,
+                set_tempo: None,
+            },
+        )
+        .unwrap();
+    }
+    let lane = project.pattern(pattern).unwrap().lane(target).unwrap();
+    assert_eq!(lane.notes.len(), 2, "replace kept the lane at one copy");
+    assert_eq!(project.tempo.0, 100.0);
+
+    let before = project.clone();
+    for bad in [
+        Command::ImportMidi {
+            path: "relative.mid".into(),
+            channel: None,
+            pattern: None,
+            processor: None,
+            replace: false,
+            set_tempo: None,
+        },
+        Command::ImportMidi {
+            path: dir.path().join("missing.mid"),
+            channel: None,
+            pattern: None,
+            processor: None,
+            replace: false,
+            set_tempo: None,
+        },
+        Command::ImportMidi {
+            path: path.clone(),
+            channel: Some(ChannelId(9999)),
+            pattern: None,
+            processor: None,
+            replace: false,
+            set_tempo: None,
+        },
+    ] {
+        assert!(apply(&mut project, bad).is_err());
+    }
+    assert_eq!(project, before);
+}
+
+#[test]
+fn controller_links_are_made_replaced_listed_and_removed() {
+    let mut project = Project::new_default();
+    let channel = project.channels[0].id;
+    let link = |cc, midi_channel, target| Command::LinkController {
+        cc,
+        midi_channel,
+        target,
+    };
+    apply(
+        &mut project,
+        link(7, None, AutomationTargetSpec::ChannelVolume { channel }),
+    )
+    .unwrap();
+    apply(&mut project, link(7, None, AutomationTargetSpec::Tempo)).unwrap();
+    apply(
+        &mut project,
+        link(7, Some(1), AutomationTargetSpec::ChannelPan { channel }),
+    )
+    .unwrap();
+    let Response::ControllerLinks { links } = query(&project, Query::ControllerLinks).unwrap()
+    else {
+        panic!("not links");
+    };
+    assert_eq!(links.len(), 2);
+    assert_eq!(links[0].target, AutomationTargetSpec::Tempo);
+    assert_eq!(links[1].midi_channel, Some(1));
+    assert!(links.iter().all(|link| link.target_exists));
+
+    for bad in [
+        link(128, None, AutomationTargetSpec::Tempo),
+        link(1, Some(16), AutomationTargetSpec::Tempo),
+        link(
+            1,
+            None,
+            AutomationTargetSpec::ChannelVolume {
+                channel: ChannelId(9999),
+            },
+        ),
+        Command::UnlinkController {
+            cc: 9,
+            midi_channel: None,
+        },
+    ] {
+        assert!(apply(&mut project, bad).is_err());
+    }
+    let mut history = History::default();
+    apply_recorded(
+        &mut project,
+        &mut history,
+        Command::UnlinkController {
+            cc: 7,
+            midi_channel: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(project.controller_links.len(), 1);
+    history.undo(&mut project).unwrap();
+    assert_eq!(project.controller_links.len(), 2);
+
+    // Deleting the channel leaves its link, which reports a missing target.
+    apply(&mut project, Command::DeleteChannel { channel }).unwrap();
+    let Response::ControllerLinks { links } = query(&project, Query::ControllerLinks).unwrap()
+    else {
+        panic!("not links");
+    };
+    assert!(!links[1].target_exists);
+}

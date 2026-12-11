@@ -3,6 +3,9 @@
 /// Undo label per command.
 pub(super) mod labels {
     pub const SET_TEMPO: &str = "Change tempo";
+    pub const IMPORT_MIDI: &str = "Import MIDI file";
+    pub const LINK_CONTROLLER: &str = "Link controller";
+    pub const UNLINK_CONTROLLER: &str = "Unlink controller";
     pub const SET_TIME_SIGNATURE: &str = "Change time signature";
     pub const ADD_CHANNEL: &str = "Add channel";
     pub const SET_CHANNEL: &str = "Change channel";

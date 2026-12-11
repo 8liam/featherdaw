@@ -442,6 +442,52 @@ pub enum Command {
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
+    /// Import a Standard MIDI File (type 0 or 1), as FL's File > Import >
+    /// MIDI file. Without `channel`, each track (type 1) or MIDI channel
+    /// (type 0) becomes a new instrument channel. With `channel`, every
+    /// note goes into that channel's piano roll.
+    ImportMidi {
+        /// Absolute path to a .mid file.
+        path: PathBuf,
+        /// Channel that gets every note; omitted adds one channel per part.
+        #[serde(default)]
+        #[schemars(with = "Option<u32>")]
+        channel: Option<ChannelId>,
+        /// Pattern to write into; omitted creates a pattern named after the file.
+        #[serde(default)]
+        #[schemars(with = "Option<u32>")]
+        pattern: Option<PatternId>,
+        /// Instrument processor id of new channels; defaults to openstudio.synth.
+        #[serde(default)]
+        processor: Option<String>,
+        /// With `channel` and `pattern`: delete the lane's notes first.
+        #[serde(default)]
+        replace: bool,
+        /// Take the song tempo and time signature from the file; defaults to
+        /// true without `channel` and false with it.
+        #[serde(default)]
+        set_tempo: Option<bool>,
+    },
+    /// Link a MIDI controller to a value, as FL's "Link to controller". A
+    /// link on the same controller and channel is replaced.
+    LinkController {
+        /// Controller number, 0 to 127.
+        cc: u8,
+        /// MIDI channel, 0 to 15; omitted listens on every channel.
+        #[serde(default)]
+        midi_channel: Option<u8>,
+        /// The value the controller moves.
+        target: AutomationTargetSpec,
+    },
+    /// Remove the link of one controller.
+    UnlinkController {
+        /// Controller number, 0 to 127.
+        cc: u8,
+        /// MIDI channel as given to link_controller; omitted means the link
+        /// that listens on every channel.
+        #[serde(default)]
+        midi_channel: Option<u8>,
+    },
     /// Load a loop into a Loop Slicer channel (processor openstudio.slicer)
     /// and cut it into slices. Slice n plays on the slicer's base key + n.
     LoadSlicerLoop {

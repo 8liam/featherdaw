@@ -7,7 +7,7 @@ use studio_project::History;
 
 use super::config::labels;
 use super::types::{Applied, AudioProbes, Built, Planned, UndoStep};
-use super::{automation, channels, kits, mixer, notes, patterns, playlist, rack, song};
+use super::{automation, channels, kits, midi, mixer, notes, patterns, playlist, rack, song};
 use crate::command::Command;
 use crate::config::BATCH_LABEL;
 use crate::error::ControlError;
@@ -264,6 +264,30 @@ fn build(
             velocity,
         } => rack::fill(project, pattern, channel, every, velocity),
         Command::AssignFreeMixerTrack { channel } => rack::assign_free_track(project, channel),
+        Command::ImportMidi {
+            path,
+            channel,
+            pattern,
+            processor,
+            replace,
+            set_tempo,
+        } => midi::import(
+            project,
+            &path,
+            midi::ImportInto {
+                channel,
+                pattern,
+                processor,
+                replace,
+                set_tempo,
+            },
+        ),
+        Command::LinkController {
+            cc,
+            midi_channel,
+            target,
+        } => midi::link(project, cc, midi_channel, target),
+        Command::UnlinkController { cc, midi_channel } => midi::unlink(project, cc, midi_channel),
         Command::LoadSlicerLoop {
             channel,
             sample,
@@ -327,6 +351,9 @@ fn label_of(command: &Command) -> &'static str {
         Command::MoveChannel { .. } => labels::MOVE_CHANNEL,
         Command::FillSteps { .. } => labels::FILL_STEPS,
         Command::AssignFreeMixerTrack { .. } => labels::ASSIGN_FREE_MIXER_TRACK,
+        Command::ImportMidi { .. } => labels::IMPORT_MIDI,
+        Command::LinkController { .. } => labels::LINK_CONTROLLER,
+        Command::UnlinkController { .. } => labels::UNLINK_CONTROLLER,
         Command::LoadSlicerLoop { .. } => labels::LOAD_SLICER_LOOP,
         Command::LoadDrumPad { .. } => labels::LOAD_DRUM_PAD,
         Command::DumpSlices { .. } => labels::DUMP_SLICES,

@@ -65,6 +65,8 @@ impl WorkspaceState {
             edit_patterns_in: PatternEditTarget::default(),
             hint: SharedString::default(),
             panels: panel_visibility(model),
+            controller_learn: None,
+            score_log: Default::default(),
         }
     }
 

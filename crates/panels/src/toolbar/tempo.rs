@@ -10,9 +10,12 @@ use gpui::{
     Styled as _, Window, canvas, div,
 };
 use studio_core::{AutomationTarget, Bpm, Edit, EngineCommand, EngineState};
-use studio_state::{AppState, ChangeScope, EngineEvent, ProjectEvent, create_automation_clip};
+use studio_state::{
+    AppState, ChangeScope, EngineEvent, ProjectEvent, create_automation_clip,
+    start_controller_learn,
+};
 
-use crate::automation_menu::CREATE_AUTOMATION;
+use crate::automation_menu::{CREATE_AUTOMATION, LINK_CONTROLLER};
 use studio_ui::{Lcd, LcdStyle, ToolButton};
 
 use super::config::{
@@ -218,6 +221,9 @@ impl Render for TempoDisplay {
                 let menu = menu
                     .item(PopupMenuItem::new(CREATE_AUTOMATION).on_click(|_, _, cx| {
                         create_automation_clip(AutomationTarget::Tempo, cx);
+                    }))
+                    .item(PopupMenuItem::new(LINK_CONTROLLER).on_click(|_, _, cx| {
+                        start_controller_learn(AutomationTarget::Tempo, cx);
                     }))
                     .item(PopupMenuItem::new(TAP_ITEM).on_click(move |_, _, cx| {
                         let _ = tap.update(cx, Self::tap);

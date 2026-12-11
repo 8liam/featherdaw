@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use studio_core::{EditLabel, Project};
+use studio_core::{EditError, EditLabel, PatternId, Project};
 use studio_plugin::Registry;
+use studio_project::midi::{MidiScope, save_midi};
 use studio_project::{History, ProjectError, load_project, save_project};
 
 use super::config::DEFAULT_RENDER_SAMPLE_RATE;
@@ -14,7 +15,8 @@ use crate::apply::{Applied, apply, apply_batch};
 use crate::catalog::{check_processors, query_catalog};
 use crate::command::Command;
 use crate::config::CONSOLIDATE_LABEL;
-use crate::error::ControlError;
+use crate::error::{ControlError, Invalid};
+use crate::hints::explain;
 use crate::library::{Library, query_library};
 use crate::protocol::RequestPayload;
 use crate::protocol::config::PROTOCOL_VERSION;
@@ -127,6 +129,9 @@ impl Session {
                 let report = render_wav(&self.project, Arc::clone(&self.registry), &settings)?;
                 Ok(Response::Rendered(report))
             }
+            SessionCommand::ExportMidi { path, pattern } => {
+                export_midi(&self.project, path, pattern)
+            }
             SessionCommand::RenderStems(spec) => {
                 let settings = spec.settings(&self.project.meta.name, DEFAULT_RENDER_SAMPLE_RATE);
                 let report = render_stems(&self.project, Arc::clone(&self.registry), &settings)?;
@@ -209,6 +214,29 @@ impl Session {
         Ok(Response::History {
             label: label.map(|label| label.0.into_owned()),
         })
+    }
+}
+
+/// Writes a pattern, or the arrangement when `pattern` is `None`, to a
+/// `.mid` file. Shared by the headless session and the app.
+pub fn export_midi(
+    project: &Project,
+    path: PathBuf,
+    pattern: Option<PatternId>,
+) -> Result<Response, ControlError> {
+    if !path.is_absolute() {
+        return Err(Invalid::MidiPath(path).into());
+    }
+    let scope = pattern.map_or(MidiScope::Song, MidiScope::Pattern);
+    let song = save_midi(project, scope, &path)?;
+    match (song, pattern) {
+        (Some(song), _) => Ok(Response::MidiExported {
+            path,
+            tracks: song.parts.len(),
+            notes: song.note_count(),
+        }),
+        (None, Some(id)) => Err(explain(project, EditError::PatternNotFound(id).into())),
+        (None, None) => Err(ControlError::Invalid(Invalid::MidiPath(path))),
     }
 }
 

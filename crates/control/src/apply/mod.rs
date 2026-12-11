@@ -6,6 +6,7 @@ mod automation;
 mod channels;
 mod config;
 mod kits;
+mod midi;
 mod mixer;
 mod notes;
 mod patterns;

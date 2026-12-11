@@ -13,9 +13,9 @@ use crate::ids::{
     PlaylistTrackId, SampleId,
 };
 use crate::project::{
-    Channel, ChannelKind, Clip, EffectSlot, LoopRegion, MixerSend, Note, PanelLayout, Pattern,
-    PatternLength, PlaylistTrack, ProcessorKey, ProjectInfo, SampleRef, TimeMarker, TrackHeight,
-    TrackMode,
+    Channel, ChannelKind, Clip, ControllerLink, EffectSlot, LoopRegion, MixerSend, Note,
+    PanelLayout, Pattern, PatternLength, PlaylistTrack, ProcessorKey, ProjectInfo, SampleRef,
+    TimeMarker, TrackHeight, TrackMode,
 };
 use crate::time::{Bpm, Tick, TimeSignature};
 
@@ -249,6 +249,11 @@ pub enum Edit {
         /// New signature.
         signature: TimeSignature,
     },
+    /// Replace every controller link.
+    SetControllerLinks {
+        /// New links; no two listen to the same control.
+        links: Vec<ControllerLink>,
+    },
     /// Change the global channel rack swing.
     SetSwing {
         /// New amount, 0.0 to `SWING_MAX`.
@@ -429,6 +434,7 @@ impl Edit {
             Self::SetTempo { .. } => labels::SET_TEMPO,
             Self::SetTimeSignature { .. } => labels::SET_TIME_SIGNATURE,
             Self::SetSwing { .. } => labels::SET_SWING,
+            Self::SetControllerLinks { .. } => labels::SET_CONTROLLER_LINKS,
             Self::SetProjectInfo { .. } => labels::SET_PROJECT_INFO,
             Self::AddSample { .. } => labels::ADD_SAMPLE,
             Self::RemoveSample { .. } => labels::REMOVE_SAMPLE,

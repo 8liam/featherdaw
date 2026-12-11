@@ -127,6 +127,44 @@ pub enum Response {
         #[schemars(with = "Option<u64>")]
         clip: Option<ClipId>,
     },
+    /// A MIDI file was imported.
+    MidiImported {
+        /// Pattern that got the notes.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Channels that got notes: the new ones in file order, or the one named.
+        #[schemars(with = "Vec<u32>")]
+        channels: Vec<ChannelId>,
+        /// Notes added.
+        notes: usize,
+        /// Song tempo after the import.
+        tempo_bpm: f64,
+    },
+    /// A MIDI file was written.
+    MidiExported {
+        /// File written.
+        path: PathBuf,
+        /// Tracks with notes, one per channel.
+        tracks: usize,
+        /// Notes written.
+        notes: usize,
+    },
+    /// Every MIDI controller link.
+    ControllerLinks {
+        /// Links in the order they were made.
+        links: Vec<ControllerLinkView>,
+    },
+    /// Played notes from the score log were written into a pattern.
+    ScoreLogDumped {
+        /// Pattern that got the notes.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Channel that got the notes.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Notes added; 0 when nothing was played in the window.
+        notes: usize,
+    },
     /// Results of a batch, in order.
     Batch {
         /// One response per command.

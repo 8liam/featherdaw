@@ -19,6 +19,11 @@ pub(crate) enum Message {
     AllNotesOff,
     /// -1.0 (full down) to 1.0 (full up); 0.0 is centered.
     PitchBend(f32),
+    /// Any control change except sustain and the all-notes-off messages.
+    Controller {
+        cc: u8,
+        value: u8,
+    },
 }
 
 pub(crate) fn parse(data: &[u8]) -> Option<(u8, Message)> {
@@ -36,6 +41,7 @@ pub(crate) fn parse(data: &[u8]) -> Option<(u8, Message)> {
         },
         (0xb0, 64, _) => Message::Sustain(value >= 64),
         (0xb0, 120 | 123, _) => Message::AllNotesOff,
+        (0xb0, cc, value) => Message::Controller { cc, value },
         // The first data byte is the least significant seven bits.
         (0xe0, lsb, msb) => Message::PitchBend(pitch_bend_from_midi(lsb, msb)),
         _ => return None,
@@ -174,6 +180,11 @@ mod tests {
         assert_eq!(parse(&[0x83, 60, 100]), Some((3, Message::NoteOff(60))));
         assert_eq!(parse(&[0xb1, 64, 127]), Some((1, Message::Sustain(true))));
         assert_eq!(parse(&[0xb1, 64, 63]), Some((1, Message::Sustain(false))));
+        assert_eq!(
+            parse(&[0xb2, 7, 100]),
+            Some((2, Message::Controller { cc: 7, value: 100 }))
+        );
+        assert_eq!(parse(&[0xb2, 123, 0]), Some((2, Message::AllNotesOff)));
         assert_eq!(parse(&[0x91, 60]), None);
         assert_eq!(parse(&[0x91, 60, 255]), None);
         assert_eq!(parse(&[0xf0, 0, 0]), None);

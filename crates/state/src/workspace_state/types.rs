@@ -37,6 +37,11 @@ pub struct WorkspaceState {
     pub panels: PanelVisibility,
     /// Where double-clicked pattern clips open, for this session.
     pub edit_patterns_in: crate::steps::PatternEditTarget,
+    /// The value the next moved MIDI controller links to, after "Link to
+    /// controller".
+    pub controller_learn: Option<studio_core::AutomationTarget>,
+    /// Notes played on MIDI inputs, for "Dump score log to selected pattern".
+    pub score_log: studio_project::midi::ScoreLog,
 }
 
 /// Requests the workspace view acts on. The state cannot raise or focus a

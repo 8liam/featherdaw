@@ -33,5 +33,7 @@ pub use protocol::*;
 pub use query::{Query, query};
 pub use render::*;
 pub use schema::{command_schema, request_schema, response_schema};
-pub use session::{ConsolidateSpec, LiveCommand, RenderSpec, Session, SessionCommand, StemSpec};
+pub use session::{
+    ConsolidateSpec, LiveCommand, RenderSpec, Session, SessionCommand, StemSpec, export_midi,
+};
 pub use view::*;
