@@ -16,7 +16,7 @@ pub enum EditError {
     #[error("pattern {0:?} not found")]
     PatternNotFound(PatternId),
     /// The channel is not played by the named instrument.
-    #[error("channel {0:?} is not a {1} channel")]
+    #[error("channel {0:?} is not played by the {1} instrument")]
     WrongInstrument(ChannelId, &'static str),
     /// The Loop Slicer has no loop loaded.
     #[error("the loop slicer on channel {0:?} has no loop loaded")]
