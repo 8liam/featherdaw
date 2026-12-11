@@ -3,7 +3,7 @@
 //! access and decoding finish in factory creation, on the UI thread, never on
 //! the audio thread.
 
-mod sample;
+pub(super) mod sample;
 
 use super::factory::apply_params;
 use super::instrument::*;

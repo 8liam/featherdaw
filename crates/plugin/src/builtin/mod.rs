@@ -19,11 +19,14 @@ mod instrument;
 mod instrument_tests;
 mod kick;
 mod limiter;
+mod pads;
 mod phaser;
 mod reverb;
+mod sample_kit;
 mod sampler;
 mod segments;
 mod shift;
+mod slicer;
 mod stereo;
 mod synth;
 #[cfg(test)]
@@ -48,10 +51,12 @@ pub use fm::FM_ID;
 pub use gate::GATE_ID;
 pub use kick::KICK_ID;
 pub use limiter::LIMITER_ID;
+pub use pads::{MAX_PAD_LAYERS, PAD_COUNT, PADS_ID, PadError, PadKit, PadSamples, pad_param};
 pub use phaser::PHASER_ID;
 pub use reverb::REVERB_ID;
 pub use sampler::{SAMPLER_ID, sample_blob, sample_name};
 pub use shift::SHIFT_ID;
+pub use slicer::{MAX_SLICES, SLICER_BASE_KEY, SLICER_ID, SlicerLoop, slicer_base_key};
 pub use stereo::STEREO_ID;
 pub use synth::SYNTH_ID;
 pub use triosc::TRIOSC_ID;
@@ -64,6 +69,8 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(kick::factory()),
         Arc::new(drums::factory()),
         Arc::new(sampler::factory()),
+        Arc::new(slicer::factory()),
+        Arc::new(pads::factory()),
         Arc::new(fm::factory()),
         Arc::new(delay::factory()),
         Arc::new(eq::factory()),

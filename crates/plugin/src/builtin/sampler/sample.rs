@@ -54,13 +54,13 @@ fn sample_path(text: &str) -> Result<PathBuf, PluginError> {
         .ok_or_else(|| failed(format!("{text}: the sample pack file is missing")))
 }
 
-pub(super) struct Sample {
+pub(in crate::builtin) struct Sample {
     pub rate: f64,
     pub frames: Vec<[f32; CHANNELS]>,
 }
 
 impl Sample {
-    pub(super) fn load(blob: &StateBlob) -> Result<Self, PluginError> {
+    pub(in crate::builtin) fn load(blob: &StateBlob) -> Result<Self, PluginError> {
         if blob.0.is_empty() {
             return Self::decode(Box::new(Cursor::new(DEFAULT_SAMPLE)), Some("wav"));
         }
