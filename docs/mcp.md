@@ -191,6 +191,8 @@ These mirror the playlist's clip menu (Make unique, Select source), the Slip too
 | `unmute_all_mixer_tracks` | Unmute every track and end every solo | `Command::UnmuteAllMixerTracks` |
 | `set_processor_param` | Set an instrument or effect parameter | `Command::SetProcessorParam` |
 
+Shift (`openstudio.shift`) needs no tool of its own. Its time and volume envelopes are plain parameters: `Time Shape` (id 1) and `Volume Shape` (id 2) pick a preset, where value 0 is Custom and 1 is the neutral shape. Custom plays eight breakpoints per envelope: X, Y and Tension of time point n (1 to 8) are ids `16 + 3(n-1)` to `18 + 3(n-1)`, and volume points start at id 48 in the same layout. `Time Points` (10) and `Volume Points` (11) set how many are used. `get_processor_params` shows the selected preset's name in `display`; it does not list the choice labels.
+
 ### Automation
 
 | Tool | Purpose | Maps to |
