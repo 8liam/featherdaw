@@ -172,6 +172,7 @@ fn progress_rises_to_one_and_finishes() {
     assert!(*seen.last().unwrap() > 0.99);
 }
 
+#[allow(clippy::expect_used, reason = "test helper")]
 fn read_float(path: &std::path::Path) -> Vec<f32> {
     let mut reader = hound::WavReader::open(path).expect("open");
     assert_eq!(reader.spec().sample_format, hound::SampleFormat::Float);
@@ -179,6 +180,7 @@ fn read_float(path: &std::path::Path) -> Vec<f32> {
     reader.samples().collect::<Result<_, _>>().expect("samples")
 }
 
+#[allow(clippy::expect_used, reason = "test helper")]
 fn float_export(tail: TailMode, range: Option<RenderRange>) -> (u64, Vec<f32>) {
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path().join("song.wav");
