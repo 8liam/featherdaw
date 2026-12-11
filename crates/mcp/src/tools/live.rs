@@ -24,13 +24,14 @@ const LIVE: &[VariantSpec] = &[
     (
         "set_position",
         "set_position",
-        "Move the playhead, in ticks.",
+        "Move the playhead, in ticks (96 per quarter note).",
         Effect::Edit,
     ),
     (
         "select_pattern",
         "select_pattern",
-        "Show a pattern in the channel rack and piano roll.",
+        "Make a pattern current: the channel rack and piano roll show it and pattern mode loops it. \
+         Pattern ids come from project_snapshot.",
         Effect::Edit,
     ),
     (
@@ -56,6 +57,15 @@ const LIVE: &[VariantSpec] = &[
         "edit_pattern",
         "Open a pattern like double-clicking its playlist clip: the piano roll when it has piano roll notes (on the selected channel if it has some, else the first channel that does), else the channel rack. alternate opens the other one.",
         Effect::Edit,
+    ),
+    (
+        "describe_ui",
+        "describe_ui",
+        "What the user sees in the app now: current pattern (id and name), selected channel ids \
+         (the piano roll edits the first), open panels, play mode, whether it is playing, the \
+         playhead in ticks and the tempo playing now. Read this before acting on \"this pattern\" \
+         or \"the selected channel\". Keyboard focus is not reported.",
+        Effect::Read,
     ),
 ];
 

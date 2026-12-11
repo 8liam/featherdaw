@@ -20,7 +20,9 @@ impl ControlError {
             Self::Json(_) | Self::ProtocolVersion { .. } | Self::LineTooLong(_) => {
                 ErrorCode::Protocol
             }
-            Self::UnknownProcessor(_) | Self::UnknownParam { .. } => ErrorCode::NotFound,
+            Self::NotFound { .. } | Self::UnknownProcessor(_) | Self::UnknownParam { .. } => {
+                ErrorCode::NotFound
+            }
             Self::LiveOnly => ErrorCode::LiveOnly,
         }
     }

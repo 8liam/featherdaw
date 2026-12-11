@@ -82,6 +82,8 @@ Both modes run the same `apply` and `query` code, so a command behaves the same 
 These are repeated in the tool descriptions and in the `Command` schema docs.
 
 - Time is in ticks: 96 per quarter note, 24 per step (a sixteenth), 384 per bar in 4/4. `project_info` returns `ppq`, `ticks_per_step` and `ticks_per_bar` for the current time signature.
+- Where a time counts from: note starts and `clear_notes` ranges from the pattern start, clip starts from the song start, automation point times from the envelope's clip start.
+- Ids are never guessed. Every id field says where its value comes from: `project_snapshot` or the result of the tool that created the item. An unknown id fails with `not_found` and lists valid ids.
 - Volumes are linear gain. Channels go from 0 to 1.25, mixer tracks from 0 to 2 (about +6 dB). Pan goes from -1 (left) to 1 (right).
 - Mixer track 0 is master. Inserts are 1 to 32. New channels feed master unless the command names an insert.
 - Each mixer track has stereo tools that run after its effects and before the fader, in FL's order: swap left and right, then stereo separation (-1 mono, 0 unchanged, 1 side doubled), then phase invert. The FX master switch (`effects_bypassed`) skips the whole chain and keeps each slot's own enabled state.
@@ -90,6 +92,7 @@ These are repeated in the tool descriptions and in the `Command` schema docs.
 - Notes carry FL's Note Properties fields. `write_notes` takes optional `release`, `mod_x` and `mod_y` (0 to 1, default 0.5), `glide` (`off`, `slide` or `portamento`, default `off`) and `color` (group 0 to 15, default 0). `get_pattern` returns every field. The engine sends `release` as the note-off velocity. Slide, portamento and Mod X/Y are stored and shown in the piano roll but not yet played: a glide over any interval needs a per-note pitch bend range the plugin API does not have.
 - Colors are `#rrggbb` strings.
 - Every response returns the ids a command created. Clients chain calls with them.
+- Every editing tool's result also carries `state`: the resulting state of what it changed, so the client needs no follow-up query. See "Readback" in section 10.
 - Processor parameters use plain units. `get_processor_params` lists each parameter's id and range with its current value, so the client never guesses.
 - Sample paths are absolute paths to audio files (wav, aiff, flac, mp3, ogg). Clients get them from the library tools.
 
@@ -207,8 +210,11 @@ These move the app's view the way the FL Studio gestures do. They change nothing
 | `select_channel` | Make a channel the only selected one, which the piano roll shows | `LiveCommand::SelectChannel` |
 | `open_piano_roll` | Show a channel's notes in the piano roll, optionally making a pattern current first (channel menu "Piano roll") | `LiveCommand::OpenPianoRoll` |
 | `edit_pattern` | Open a pattern like double-clicking its playlist clip; `alternate` is Alt+double-click | `LiveCommand::EditPattern` |
+| `describe_ui` | Current pattern, selected channels, open panels, play mode, play state, playhead and tempo | `LiveCommand::DescribeUi` |
 
-`edit_pattern` follows the playlist's "Edit patterns in > Automatic" rule from the FL Studio manual. A pattern with piano roll notes opens in the piano roll. The selected channel stays the target when it has piano roll notes in the pattern; otherwise the first channel that does becomes the target. An empty or step-only pattern opens in the channel rack. Unknown pattern or channel ids fail with `not_found`.
+`edit_pattern` follows the playlist's "Edit patterns in > Automatic" rule from the FL Studio manual. A pattern with piano roll notes opens in the piano roll. The selected channel stays the target when it has piano roll notes in the pattern; otherwise the first channel that does becomes the target. An empty or step-only pattern opens in the channel rack. Unknown pattern or channel ids fail with `not_found` and list the valid ids.
+
+`describe_ui` returns `Response::Ui` so a client can act on what the user sees: `current_pattern` and its name, `selected_channels` (the piano roll edits the first), `open_panels`, `play_mode`, `playing`, `playhead` in ticks and `tempo_bpm` after tempo automation. `playing` and `playhead` come from the engine's last poll, a few milliseconds old. Keyboard focus is not reported, since the app state does not track which panel has it. The navigation tools (`set_play_mode`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`) return this view as `state`, read right after the change.
 
 ## 5. Wire protocol
 
@@ -221,12 +227,12 @@ Rules:
 - The client sends `hello` first. The server answers with its `protocol_version` and `live: true`.
 - The client picks `id`. The server echoes it. The app answers requests on one connection in order.
 - A failed request changes nothing and returns `error` with a code and message.
-- `PROTOCOL_VERSION` is 5. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`. Any breaking change to the request or response shape bumps it.
+- `PROTOCOL_VERSION` is 6. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`. Any breaking change to the request or response shape bumps it.
 
 Request:
 
 ```json
-{"id": 1, "payload": {"hello": {"protocol_version": 5}}}
+{"id": 1, "payload": {"hello": {"protocol_version": 6}}}
 {"id": 2, "payload": {"command": {"op": "add_sampler_channel", "sample": "/Users/me/Samples/kick.wav", "mixer_track": 1}}}
 {"id": 3, "payload": {"command": {"op": "set_steps", "pattern": 5, "channel": 6, "steps": [true, false, false, false, true, false, false, false]}}}
 {"id": 4, "payload": {"command": {"op": "set_channel", "channel": 6, "setting": {"setting": "volume", "value": 0.8}}}}
@@ -235,6 +241,7 @@ Request:
 {"id": 7, "payload": {"library": {"query": "search", "text": "kick 808"}}}
 {"id": 8, "payload": {"session": {"op": "render", "path": "/Users/me/Music/song.wav"}}}
 {"id": 9, "payload": {"live": {"op": "play"}}}
+{"id": 10, "payload": {"live": {"op": "describe_ui"}}}
 ```
 
 Response:
@@ -242,11 +249,18 @@ Response:
 ```json
 {"id": 2, "result": {"ok": {"kind": "channel_added", "channel": 6, "sample": 7}}}
 {"id": 9, "result": {"error": {"code": "live_only", "message": "this request needs the running app"}}}
+{"id": 10, "result": {"ok": {"kind": "ui", "current_pattern": 5, "current_pattern_name": "Pattern 1", "selected_channels": [2], "open_panels": ["channel_rack", "piano_roll"], "play_mode": "pattern", "playing": false, "playhead": 0, "tempo_bpm": 130.0}}}
 ```
 
 Error codes: `not_found`, `invalid_argument`, `live_only`, `io`, `invalid_project`, `protocol`, `unavailable`, `internal`. `ControlError::code()` maps every error to one.
 
 Unknown fields in commands and queries are rejected, so a misspelled field fails instead of being ignored.
+
+Error messages are written so a client can fix the call without another query:
+
+- An unknown id names the kind, the bad id and the valid ids, up to `NEARBY_IDS_SHOWN` (12) closest to the bad one: `channel 99 not found; valid channel ids: 1, 2, 3, 4`. Mixer tracks give the valid range, unknown parameters list the processor's parameter ids, and unknown note ids point at `get_pattern`.
+- A value out of range names the field, the value and the range: `volume 3 is outside 0..=2`. A bad entry in a list argument names the list and the index: `notes[1]: length must be at least one tick`.
+- In the MCP server, argument errors start with the tool name (``set_tempo: unknown field `tempo`, expected `bpm` ``), and an unknown tool name suggests close names.
 
 ## 6. Undo
 
@@ -349,6 +363,19 @@ The server speaks MCP over stdio through the official Rust SDK (`rmcp`). Logs go
 
 Before the first session, add at least one sample folder in the openstudio browser. Sample paths outside the library folders are refused.
 
+### One tool from a shell
+
+`openstudio-mcp call <tool> '<json>'` runs one tool and prints its result as one line of JSON on stdout, for shell scripts. It uses the same tool table, backend and path rules as the MCP server. The JSON argument is optional and defaults to `{}`.
+
+```sh
+openstudio-mcp call project_info '{}'
+openstudio-mcp call set_tempo '{"bpm": 124}'
+```
+
+A failed tool prints its error on stderr and exits 1; wrong arguments to `call` itself exit 2. Logs go to stderr at `warn` unless `OPENSTUDIO_MCP_LOG` says otherwise.
+
+Each `call` is its own process with its own mode probe. With the app running, every call goes to the app, so edits add up there. In headless mode nothing carries over between calls: each starts from a new template project, so a script that edits headless must chain the work inside one `apply_batch` call.
+
 ### Mode
 
 The mode is picked on the first tool call (section 2). `connection_status` reports it. In headless mode the server starts with a new project from the default template; use `open_project` to edit a file and `save_project` to keep the work. Library tools (`library_folders`, `browse_library`, `search_samples`, `analyze_folder`, `sample_analysis`) always read the library locally, in both modes, since it is the same folder list on the same machine.
@@ -367,11 +394,34 @@ Changes from the table in section 4: `status` is `connection_status` (it also re
 | Mix | `set_mixer_track`, `set_mixer_send`, `list_processors`, `get_processor_params`, `add_effect`, `remove_effect`, `set_effect`, `move_effect`, `replace_effect`, `unmute_all_mixer_tracks`, `set_processor_param`, `create_automation`, `set_automation_points`, `delete_automation` |
 | Render | `render_wav` (returns path, duration, peak, RMS and approximate loudness) |
 | Mix assistant and set builder | `mix_analyze`, `mix_apply_suggestions`, `set_plan`, `set_build`, `set_render` |
-| Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern` |
+| Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`, `describe_ui` |
 
 `search_samples` filters by name words and by analysis: class, one-shot or loop, tempo range and key. Analysis filters only see files that `analyze_folder` has analyzed; results are cached by path, size and modification time.
 
 The compose helpers return `notes` arrays in the shape `write_notes` takes, so a client passes them through unchanged.
+
+### Readback
+
+The MCP server adds a `state` key to the result of every tool that maps to one `Command`. It reads it right after the edit with the same queries a client would send (`project_snapshot`, `project_info`, `get_mixer_track`, `get_processor_params`), so it looks the same in live and headless mode. The wire protocol does not change.
+
+| Tools | `state` |
+| --- | --- |
+| `set_tempo`, `set_time_signature` | the `project_info` view |
+| `add_sampler_channel`, `add_instrument_channel`, `set_channel` | the channel's snapshot entry |
+| `create_pattern`, `set_pattern` | the pattern's snapshot entry with its lanes |
+| `set_steps`, `write_notes`, `clear_notes` | `{pattern, length, lane}`; `lane` is the touched channel's lane summary, null when it has no notes left |
+| `add_playlist_track`, `set_playlist_track` | the track's snapshot entry |
+| `place_pattern_clips`, `place_audio_clip`, `move_clips` | `{clips: [...]}` with the placed or moved clips |
+| `set_mixer_track`, `set_mixer_send`, `add_effect`, `remove_effect`, `move_effect`, `replace_effect` | the mixer track as `get_mixer_track` returns it |
+| `move_pattern` | `{patterns: [...]}`: pattern ids in selector order |
+| `set_effect` | `{mixer_track, effect}` |
+| `set_processor_param` | `{owner, param}` with the parameter's id, range and new value |
+| `create_automation`, `set_automation_points` | `{automation, clip}` with the envelope summary and its clip, if placed |
+| `delete_*`, `delete_clips`, `unmute_all_mixer_tracks` | none; read `project_snapshot` for the mixer after an unmute |
+
+`apply_batch`, `write_drum_groove`, `arrange_sections` and the mix assistant tools return their own results without `state`; read back with `project_snapshot`.
+
+A failed readback never fails the tool, since the edit is already applied and a retry would apply it twice. The result then has `state: null` and a `state_error` message.
 
 ### Mix assistant and set builder
 

@@ -36,13 +36,14 @@ pub enum Command {
         /// Channel name; defaults to the file name.
         #[serde(default)]
         name: Option<String>,
-        /// Absolute path to the audio file.
+        /// Absolute path to an audio file inside a library folder, from
+        /// search_samples or browse_library.
         sample: PathBuf,
-        /// Mixer insert the channel feeds; defaults to master.
+        /// Mixer track index the channel feeds (0 is master, inserts 1 to 32); defaults to 0.
         #[serde(default)]
         #[schemars(with = "Option<u16>")]
         mixer_track: Option<MixerTrackIndex>,
-        /// MIDI key that plays the sample unpitched; defaults to 60.
+        /// MIDI key, 0 to 127, that plays the sample unpitched; defaults to 60 (middle C).
         #[serde(default)]
         root_key: Option<u8>,
     },
@@ -51,16 +52,16 @@ pub enum Command {
         /// Channel name; defaults to the processor id.
         #[serde(default)]
         name: Option<String>,
-        /// Processor id from the processor catalog.
+        /// Instrument processor id from list_processors with kind instrument.
         processor: String,
-        /// Mixer insert the channel feeds; defaults to master.
+        /// Mixer track index the channel feeds (0 is master, inserts 1 to 32); defaults to 0.
         #[serde(default)]
         #[schemars(with = "Option<u16>")]
         mixer_track: Option<MixerTrackIndex>,
     },
     /// Change one channel setting.
     SetChannel {
-        /// Channel id.
+        /// Channel id, from project_snapshot or the add_*_channel result.
         #[schemars(with = "u32")]
         channel: ChannelId,
         /// Setting and value.
@@ -68,7 +69,7 @@ pub enum Command {
     },
     /// Delete a channel with its notes and audio clips.
     DeleteChannel {
-        /// Channel id.
+        /// Channel id, from project_snapshot or the add_*_channel result.
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
@@ -82,7 +83,8 @@ pub enum Command {
         #[serde(default)]
         #[schemars(with = "Option<String>")]
         color: Option<Rgb>,
-        /// Fixed length in steps; omitted means taken from the notes.
+        /// Fixed length in steps of 24 ticks (16 per 4/4 bar); omitted means
+        /// the length follows the notes.
         #[serde(default)]
         length_steps: Option<u32>,
         /// Selector position, 0 is first; defaults to the end. Patterns at and
@@ -92,7 +94,7 @@ pub enum Command {
     },
     /// Move a pattern to another selector position.
     MovePattern {
-        /// Pattern id.
+        /// Pattern id, from project_snapshot or the create_pattern result.
         #[schemars(with = "u32")]
         pattern: PatternId,
         /// New selector position, 0 is first.
@@ -100,7 +102,7 @@ pub enum Command {
     },
     /// Change one pattern setting.
     SetPattern {
-        /// Pattern id.
+        /// Pattern id, from project_snapshot or the create_pattern result.
         #[schemars(with = "u32")]
         pattern: PatternId,
         /// Setting and value.
@@ -108,48 +110,50 @@ pub enum Command {
     },
     /// Delete a pattern with its playlist clips.
     DeletePattern {
-        /// Pattern id.
+        /// Pattern id, from project_snapshot or the create_pattern result.
         #[schemars(with = "u32")]
         pattern: PatternId,
     },
     /// Turn step sequencer steps on or off for one channel, from step 0.
     /// A step is a one-step note at the channel's root key.
     SetSteps {
-        /// Pattern id.
+        /// Pattern id, from project_snapshot or the create_pattern result.
         #[schemars(with = "u32")]
         pattern: PatternId,
-        /// Channel id.
+        /// Channel id, from project_snapshot or the add_*_channel result.
         #[schemars(with = "u32")]
         channel: ChannelId,
-        /// One entry per step; steps past the end are left alone.
+        /// One entry per step from step 0: true turns it on, false off. Step n
+        /// starts at tick n * 24. Steps past the end of the list are left alone.
         steps: Vec<bool>,
-        /// Velocity of new steps, 0 to 1.
+        /// Velocity of new steps, 0 to 1; defaults to 0.8.
         #[serde(default)]
         velocity: Option<f32>,
     },
     /// Write piano roll notes for one channel in a pattern.
     WriteNotes {
-        /// Pattern id.
+        /// Pattern id, from project_snapshot or the create_pattern result.
         #[schemars(with = "u32")]
         pattern: PatternId,
-        /// Channel id.
+        /// Channel id, from project_snapshot or the add_*_channel result.
         #[schemars(with = "u32")]
         channel: ChannelId,
-        /// Notes to write.
+        /// Notes to write; starts are ticks from the pattern start.
         notes: Vec<NoteSpec>,
-        /// Add to the lane or replace it.
+        /// add (default) keeps the lane's notes; replace_lane deletes them first.
         #[serde(default)]
         mode: WriteMode,
     },
     /// Delete notes of one channel in a pattern.
     ClearNotes {
-        /// Pattern id.
+        /// Pattern id, from project_snapshot or the create_pattern result.
         #[schemars(with = "u32")]
         pattern: PatternId,
-        /// Channel id.
+        /// Channel id, from project_snapshot or the add_*_channel result.
         #[schemars(with = "u32")]
         channel: ChannelId,
-        /// Which notes; defaults to all.
+        /// Which notes: all (default), a tick range from the pattern start, or
+        /// note ids from get_pattern.
         #[serde(default)]
         selection: NoteSelection,
     },
@@ -161,7 +165,7 @@ pub enum Command {
     },
     /// Change one playlist track setting.
     SetPlaylistTrack {
-        /// Playlist track id.
+        /// Playlist track id, from project_snapshot or the add_playlist_track result.
         #[schemars(with = "u32")]
         track: PlaylistTrackId,
         /// Setting and value.
@@ -174,19 +178,20 @@ pub enum Command {
     },
     /// Place an audio file in the playlist as an audio clip.
     PlaceAudioClip {
-        /// Playlist track id.
+        /// Playlist track id, from project_snapshot or the add_playlist_track result.
         #[schemars(with = "u32")]
         track: PlaylistTrackId,
-        /// Absolute path to the audio file.
+        /// Absolute path to an audio file inside a library folder, from
+        /// search_samples or browse_library.
         sample: PathBuf,
-        /// Start in ticks.
+        /// Start in ticks from the song start.
         #[schemars(with = "u64")]
         start: Tick,
         /// Length in ticks; defaults to the whole file at the current tempo.
         #[serde(default)]
         #[schemars(with = "Option<u64>")]
         length: Option<Tick>,
-        /// Mixer insert of the clip's channel; defaults to master.
+        /// Mixer track index the clip's new audio channel feeds; defaults to 0 (master).
         #[serde(default)]
         #[schemars(with = "Option<u16>")]
         mixer_track: Option<MixerTrackIndex>,
@@ -198,13 +203,13 @@ pub enum Command {
     },
     /// Delete clips.
     DeleteClips {
-        /// Clip ids.
+        /// Clip ids, from project_snapshot or the placing tool's result.
         #[schemars(with = "Vec<u64>")]
         clips: Vec<ClipId>,
     },
     /// Change one mixer track setting.
     SetMixerTrack {
-        /// Mixer track index, 0 is master.
+        /// Mixer track index: 0 is master, inserts are 1 to 32.
         #[schemars(with = "u16")]
         track: MixerTrackIndex,
         /// Setting and value.
@@ -212,54 +217,55 @@ pub enum Command {
     },
     /// Set a post-fader send from one mixer track to another. Level 0 removes it.
     SetMixerSend {
-        /// Source mixer track, not master.
+        /// Source mixer track index, 1 to 32 (master has no sends).
         #[schemars(with = "u16")]
         track: MixerTrackIndex,
-        /// Destination mixer track.
+        /// Destination mixer track index; not the source, and the route must not loop.
         #[schemars(with = "u16")]
         to: MixerTrackIndex,
-        /// Linear gain, 0 to 2.
+        /// Linear gain, 0 to 2 (1 is unity); 0 removes the send.
         level: f32,
     },
     /// Add an effect to a mixer track's chain.
     AddEffect {
-        /// Mixer track index.
+        /// Mixer track index: 0 is master, inserts are 1 to 32.
         #[schemars(with = "u16")]
         track: MixerTrackIndex,
-        /// Processor id from the processor catalog.
+        /// Effect processor id from list_processors with kind effect.
         processor: String,
-        /// Chain position; defaults to the end.
+        /// Chain position from 0, at most the current effect count; defaults
+        /// to the end.
         #[serde(default)]
         index: Option<usize>,
     },
     /// Remove an effect slot.
     RemoveEffect {
-        /// Effect slot id.
+        /// Effect slot id, from add_effect, get_mixer_track or project_snapshot.
         #[schemars(with = "u64")]
         slot: EffectSlotId,
     },
     /// Move an effect slot to another position in its chain.
     MoveEffect {
-        /// Effect slot id.
+        /// Effect slot id, from add_effect, get_mixer_track or project_snapshot.
         #[schemars(with = "u64")]
         slot: EffectSlotId,
-        /// New chain position, 0 is first.
+        /// New chain position, 0 is first, below the chain's effect count.
         index: usize,
     },
     /// Swap the processor of an effect slot, keeping its position, mix and
     /// enabled state. The new processor starts from its defaults.
     ReplaceEffect {
-        /// Effect slot id.
+        /// Effect slot id, from add_effect, get_mixer_track or project_snapshot.
         #[schemars(with = "u64")]
         slot: EffectSlotId,
-        /// Processor id from the processor catalog.
+        /// Effect processor id from list_processors with kind effect.
         processor: String,
     },
     /// Unmute every mixer track and end every solo.
     UnmuteAllMixerTracks,
     /// Change one effect slot setting.
     SetEffect {
-        /// Effect slot id.
+        /// Effect slot id, from add_effect, get_mixer_track or project_snapshot.
         #[schemars(with = "u64")]
         slot: EffectSlotId,
         /// Setting and value.
@@ -269,9 +275,10 @@ pub enum Command {
     SetProcessorParam {
         /// Instrument channel or effect slot.
         owner: ProcessorOwner,
-        /// Parameter id from the processor's parameter list.
+        /// Parameter id from get_processor_params.
         param: u32,
-        /// Plain value; omitted returns it to the default.
+        /// Value in the parameter's plain units, inside the min..max that
+        /// get_processor_params lists; omitted returns it to the default.
         #[serde(default)]
         value: Option<f64>,
     },
@@ -282,23 +289,26 @@ pub enum Command {
         name: Option<String>,
         /// What it drives.
         target: AutomationTargetSpec,
-        /// At least two points; the clip ends at the last one.
+        /// At least two points, times in ticks from the envelope start, the
+        /// last after tick 0; values are knob positions 0 to 1. The clip ends
+        /// at the last point.
         points: Vec<PointSpec>,
-        /// Where to place its clip; omitted creates no clip.
+        /// Playlist track and song tick for its clip; omitted creates no clip,
+        /// and the envelope does nothing until a clip plays it.
         #[serde(default)]
         place: Option<ClipPlacement>,
     },
     /// Replace the points of an automation envelope.
     SetAutomationPoints {
-        /// Automation id.
+        /// Automation id, from project_snapshot or the create_automation result.
         #[schemars(with = "u32")]
         automation: AutomationId,
-        /// At least two points.
+        /// At least two points, as for create_automation.
         points: Vec<PointSpec>,
     },
     /// Delete an automation envelope with its clips.
     DeleteAutomation {
-        /// Automation id.
+        /// Automation id, from project_snapshot or the create_automation result.
         #[schemars(with = "u32")]
         automation: AutomationId,
     },

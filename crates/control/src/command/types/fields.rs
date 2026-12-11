@@ -16,17 +16,18 @@ pub enum ChannelSetting {
     Name(String),
     /// Color as #rrggbb.
     Color(#[schemars(with = "String")] Rgb),
-    /// Linear gain, 0 to 1.25.
+    /// Linear gain, 0 to 1.25 (1 is unity).
     Volume(f32),
     /// -1 (left) to 1 (right).
     Pan(f32),
     /// Silenced or not.
     Muted(bool),
-    /// Mixer track the channel feeds.
+    /// Mixer track index the channel feeds: 0 is master, inserts 1 to 32.
     MixerTrack(#[schemars(with = "u16")] MixerTrackIndex),
-    /// New audio file for a sampler channel, as an absolute path.
+    /// New audio file for a sampler channel: an absolute path inside a
+    /// library folder.
     Sample(PathBuf),
-    /// MIDI key that plays a sampler's sample unpitched.
+    /// MIDI key, 0 to 127, that plays a sampler's sample unpitched.
     RootKey(u8),
 }
 
@@ -38,7 +39,8 @@ pub enum PatternSetting {
     Name(String),
     /// Color as #rrggbb.
     Color(#[schemars(with = "String")] Rgb),
-    /// Fixed length in steps, or null to follow the notes.
+    /// Fixed length in steps of 24 ticks (16 per 4/4 bar), or null to
+    /// follow the notes.
     LengthSteps(Option<u32>),
 }
 
@@ -62,7 +64,7 @@ pub enum MixerSetting {
     Name(String),
     /// Color as #rrggbb.
     Color(#[schemars(with = "String")] Rgb),
-    /// Linear gain, 0 to 2.
+    /// Linear gain, 0 to 2 (1 is unity, 2 is about +6 dB).
     Volume(f32),
     /// -1 (left) to 1 (right).
     Pan(f32),
@@ -70,7 +72,8 @@ pub enum MixerSetting {
     Muted(bool),
     /// Soloed or not.
     Solo(bool),
-    /// Track this one outputs to.
+    /// Mixer track index this one outputs to; not itself, and the routing
+    /// must not loop. Inserts output to 0 (master) by default.
     RouteTo(#[schemars(with = "u16")] MixerTrackIndex),
     /// Polarity of both sides flipped or not.
     PhaseInverted(bool),
@@ -99,7 +102,7 @@ pub enum EffectSetting {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NoteSpec {
-    /// Start in ticks from the pattern start.
+    /// Start in ticks from the pattern start (not the song start).
     #[schemars(with = "u64")]
     pub start: Tick,
     /// Length in ticks, at least 1.
@@ -148,7 +151,7 @@ pub enum NoteSelection {
     /// Every note in the lane.
     #[default]
     All,
-    /// Notes that start in `start..end`.
+    /// Notes that start in `start..end`, ticks from the pattern start.
     Range {
         /// First tick, included.
         #[schemars(with = "u64")]
@@ -159,7 +162,7 @@ pub enum NoteSelection {
     },
     /// Notes by id.
     Ids {
-        /// Note ids.
+        /// Note ids from get_pattern.
         #[schemars(with = "Vec<u64>")]
         ids: Vec<NoteId>,
     },
@@ -169,13 +172,13 @@ pub enum NoteSelection {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PatternClipSpec {
-    /// Playlist track id.
+    /// Playlist track id from project_snapshot.
     #[schemars(with = "u32")]
     pub track: PlaylistTrackId,
-    /// Pattern id.
+    /// Pattern id, from project_snapshot or the create_pattern result.
     #[schemars(with = "u32")]
     pub pattern: PatternId,
-    /// Start in ticks.
+    /// Start in ticks from the song start.
     #[schemars(with = "u64")]
     pub start: Tick,
     /// Length in ticks; defaults to the pattern length.
@@ -188,13 +191,13 @@ pub struct PatternClipSpec {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ClipMove {
-    /// Clip id.
+    /// Clip id from project_snapshot.
     #[schemars(with = "u64")]
     pub clip: ClipId,
-    /// New start in ticks.
+    /// New start in ticks from the song start.
     #[schemars(with = "u64")]
     pub start: Tick,
-    /// New playlist track; omitted keeps the current one.
+    /// New playlist track id; omitted keeps the current one.
     #[serde(default)]
     #[schemars(with = "Option<u32>")]
     pub track: Option<PlaylistTrackId>,
@@ -204,7 +207,7 @@ pub struct ClipMove {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PointSpec {
-    /// Ticks from the envelope start.
+    /// Ticks from the envelope start (its clip's start), not the song start.
     #[schemars(with = "u64")]
     pub time: Tick,
     /// Knob position, 0 to 1.
@@ -221,10 +224,10 @@ pub struct PointSpec {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ClipPlacement {
-    /// Playlist track id.
+    /// Playlist track id from project_snapshot.
     #[schemars(with = "u32")]
     pub track: PlaylistTrackId,
-    /// Start in ticks.
+    /// Start in ticks from the song start.
     #[schemars(with = "u64")]
     pub start: Tick,
 }

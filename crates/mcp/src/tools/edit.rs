@@ -14,13 +14,14 @@ const BUILD: &[VariantSpec] = &[
     (
         "set_tempo",
         "set_tempo",
-        "Set the song tempo in beats per minute.",
+        "Set the song tempo, 10 to 522 beats per minute.",
         Effect::Edit,
     ),
     (
         "set_time_signature",
         "set_time_signature",
-        "Set beats per bar and the beat unit.",
+        "Set beats per bar (numerator, 1 to 32) and the beat unit (denominator, a power of two up to \
+         32). project_info then reports the new ticks_per_bar.",
         Effect::Edit,
     ),
     (
@@ -33,19 +34,22 @@ const BUILD: &[VariantSpec] = &[
     (
         "add_instrument_channel",
         "add_instrument_channel",
-        "Add a channel played by a built-in instrument; ids come from list_processors.",
+        "Add a channel played by a built-in instrument; processor ids come from list_processors with \
+         kind instrument. Returns the new channel id.",
         Effect::Edit,
     ),
     (
         "set_channel",
         "set_channel",
-        "Change one channel setting: name, color, volume, pan, muted, mixer_track, sample or root_key.",
+        "Change one channel setting: name, color, volume (0 to 1.25), pan (-1 to 1), muted, \
+         mixer_track (0 is master, inserts 1 to 32), sample (absolute library path, samplers only) or \
+         root_key (0 to 127).",
         Effect::Edit,
     ),
     (
         "delete_channel",
         "delete_channel",
-        "Delete a channel with its notes and audio clips.",
+        "Delete a channel with its notes in every pattern and its audio clips. Other ids stay the same.",
         Effect::Destructive,
     ),
     (
@@ -64,7 +68,8 @@ const BUILD: &[VariantSpec] = &[
     (
         "set_pattern",
         "set_pattern",
-        "Rename, recolor or set the length of a pattern.",
+        "Rename, recolor or set length_steps of a pattern (16 steps per 4/4 bar; null makes the \
+         length follow the notes).",
         Effect::Edit,
     ),
     (
@@ -77,7 +82,8 @@ const BUILD: &[VariantSpec] = &[
         "set_steps",
         "set_steps",
         "Turn step-sequencer steps on or off for one channel from step 0. A step is a one-step \
-         note at the channel's root key. For per-step velocities use write_drum_groove or write_notes.",
+         note at the channel's root key; step n starts at tick n * 24 from the pattern start. For \
+         per-step velocities use write_drum_groove or write_notes.",
         Effect::Edit,
     ),
     (
@@ -85,19 +91,21 @@ const BUILD: &[VariantSpec] = &[
         "write_notes",
         "Write piano-roll notes for one channel in a pattern. The notes array of chord_progression, \
          voice_chords, bassline, arpeggio, motif and drum_groove lanes can be passed unchanged. \
-         mode replace_lane clears the lane first.",
+         Note starts are ticks from the pattern start, not the song. mode replace_lane clears the \
+         lane first; add (default) keeps it.",
         Effect::Edit,
     ),
     (
         "clear_notes",
         "clear_notes",
-        "Delete all notes of a channel in a pattern, a tick range, or notes by id.",
+        "Delete all notes of a channel in a pattern, the notes starting in a tick range (from the \
+         pattern start), or notes by id (from get_pattern).",
         Effect::Destructive,
     ),
     (
         "add_playlist_track",
         "add_playlist_track",
-        "Add a playlist track at the bottom.",
+        "Add a playlist track at the bottom. Returns the new track id.",
         Effect::Edit,
     ),
     (
@@ -109,19 +117,24 @@ const BUILD: &[VariantSpec] = &[
     (
         "place_pattern_clips",
         "place_pattern_clips",
-        "Place pattern clips in the playlist, many per call. Track ids come from project_snapshot.",
+        "Place pattern clips in the playlist, many per call. start is in ticks from the song start; \
+         length defaults to the pattern length. Track ids come from project_snapshot. Returns the \
+         clip ids.",
         Effect::Edit,
     ),
     (
         "place_audio_clip",
         "place_audio_clip",
-        "Place a library audio file in the playlist as an audio clip; length defaults to the whole file.",
+        "Place a library audio file in the playlist as an audio clip on a new audio channel. start \
+         is in ticks from the song start; length defaults to the whole file at the current tempo. \
+         Returns the clip, channel and sample ids.",
         Effect::Edit,
     ),
     (
         "move_clips",
         "move_clips",
-        "Move clips in time or to other tracks.",
+        "Move clips to a new start (ticks from the song start) and optionally another track. Clip \
+         ids come from project_snapshot.",
         Effect::Edit,
     ),
     (
@@ -136,15 +149,17 @@ const MIX: &[VariantSpec] = &[
     (
         "set_mixer_track",
         "set_mixer_track",
-        "Change one mixer track setting: name, color, volume (0 to 2), pan, muted, solo, route_to, \
-         phase_inverted, swap_stereo, stereo_separation (-1 mono to 1 wide) or effects_bypassed \
-         (FX master switch).",
+        "Change one mixer track setting: name, color, volume (0 to 2), pan (-1 to 1), muted, solo, \
+         route_to (another mixer track index; routing must not loop), phase_inverted, swap_stereo, \
+         stereo_separation (-1 mono to 1 wide) or effects_bypassed (FX master switch). Track 0 is \
+         master, inserts are 1 to 32.",
         Effect::Edit,
     ),
     (
         "set_mixer_send",
         "set_mixer_send",
-        "Set a post-fader send from one mixer track to another; level 0 removes it.",
+        "Set a post-fader send from an insert (not master) to another mixer track; level is linear \
+         gain 0 to 2, and 0 removes the send.",
         Effect::Edit,
     ),
     (
@@ -162,8 +177,9 @@ const MIX: &[VariantSpec] = &[
     (
         "set_effect",
         "set_effect",
-        "Enable or bypass an effect slot, set its wet mix, or rename it (empty name restores the \
-         processor's name).",
+        "Enable or bypass an effect slot (enabled true or false), set its wet mix (0 dry to 1 wet), \
+         or rename it (empty name restores the processor's name). Slot ids come from add_effect or \
+         get_mixer_track.",
         Effect::Edit,
     ),
     (
@@ -201,7 +217,8 @@ const MIX: &[VariantSpec] = &[
     (
         "set_automation_points",
         "set_automation_points",
-        "Replace the points of an automation envelope.",
+        "Replace all points of an automation envelope: times in ticks from the envelope start, values \
+         0 to 1, at least two points with the last after tick 0.",
         Effect::Edit,
     ),
     (

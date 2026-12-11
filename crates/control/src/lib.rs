@@ -6,6 +6,7 @@ mod catalog;
 mod command;
 pub mod config;
 mod error;
+mod hints;
 mod library;
 mod model;
 mod protocol;
@@ -24,6 +25,7 @@ pub use apply::{
 pub use catalog::{CatalogQuery, check_processors, query_catalog};
 pub use command::*;
 pub use error::{ControlError, Invalid};
+pub use hints::explain;
 pub use library::{Library, LibraryQuery, query_library};
 pub use model::*;
 pub use protocol::config as protocol_config;

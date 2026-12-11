@@ -52,7 +52,8 @@ const QUERIES: &[VariantSpec] = &[
     (
         "get_pattern",
         "pattern",
-        "Every note of one pattern, grouped by channel, with note ids.",
+        "Every note of one pattern, grouped by channel, with note ids. Note starts are ticks from the \
+         pattern start.",
         Effect::Read,
     ),
     (

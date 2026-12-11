@@ -122,6 +122,27 @@ impl From<PlayModeSpec> for PlayMode {
     }
 }
 
+impl From<PlayMode> for PlayModeSpec {
+    fn from(mode: PlayMode) -> Self {
+        match mode {
+            PlayMode::Pattern => Self::Pattern,
+            PlayMode::Song => Self::Song,
+        }
+    }
+}
+
+impl From<PanelKind> for PanelSpec {
+    fn from(kind: PanelKind) -> Self {
+        match kind {
+            PanelKind::Playlist => Self::Playlist,
+            PanelKind::ChannelRack => Self::ChannelRack,
+            PanelKind::PianoRoll => Self::PianoRoll,
+            PanelKind::Mixer => Self::Mixer,
+            PanelKind::Browser => Self::Browser,
+        }
+    }
+}
+
 impl From<PanelSpec> for PanelKind {
     fn from(spec: PanelSpec) -> Self {
         match spec {

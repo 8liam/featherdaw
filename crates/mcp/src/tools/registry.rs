@@ -9,6 +9,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::backend::Studio;
+use crate::config::{SIMILAR_TOOL_DISTANCE_DIVISOR, SIMILAR_TOOLS_SHOWN};
 use crate::error::ToolError;
 
 /// What a handler returns: JSON shown to the client.
@@ -164,11 +165,58 @@ impl ToolRegistry {
         self.entries.iter().find(|entry| entry.tool.name == name)
     }
 
-    /// Runs tool `name` with `args`.
+    /// Runs tool `name` with `args`. Argument errors name the tool and point
+    /// at its input schema; an unknown name lists similar tool names.
     pub fn call(&self, studio: &mut Studio, name: &str, args: Value) -> ToolResult {
-        let entry = self
-            .get(name)
-            .ok_or_else(|| ToolError::Arguments(format!("unknown tool {name:?}")))?;
-        (entry.handler)(studio, args)
+        let entry = self.get(name).ok_or_else(|| self.unknown(name))?;
+        (entry.handler)(studio, args).map_err(|error| match error {
+            ToolError::Arguments(message) => ToolError::Arguments(format!(
+                "{name}: {message}. Check the field names, types and ranges in the {name} input schema"
+            )),
+            other => other,
+        })
     }
+
+    fn unknown(&self, name: &str) -> ToolError {
+        let mut ranked: Vec<(usize, &str)> = self
+            .names()
+            .into_iter()
+            .map(|tool| (edit_distance(name, tool), tool))
+            .filter(|&(distance, tool)| {
+                distance <= name.len() / SIMILAR_TOOL_DISTANCE_DIVISOR
+                    || tool.contains(name)
+                    || name.contains(tool)
+            })
+            .collect();
+        ranked.sort_unstable();
+        let similar: Vec<&str> = ranked
+            .into_iter()
+            .take(SIMILAR_TOOLS_SHOWN)
+            .map(|(_, tool)| tool)
+            .collect();
+        let hint = if similar.is_empty() {
+            "see tools/list for every tool".to_owned()
+        } else {
+            format!("did you mean {}", similar.join(", "))
+        };
+        ToolError::Arguments(format!("unknown tool {name:?}; {hint}"))
+    }
+}
+
+/// Levenshtein distance over bytes; tool names are ASCII.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b = b.as_bytes();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, &left) in a.as_bytes().iter().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, &right) in b.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = (above + 1)
+                .min(row[j] + 1)
+                .min(diagonal + usize::from(left != right));
+            diagonal = above;
+        }
+    }
+    row[b.len()]
 }

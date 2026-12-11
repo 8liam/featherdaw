@@ -89,6 +89,7 @@ fn tool_names_are_unique_and_cover_the_design() {
         "select_channel",
         "open_piano_roll",
         "edit_pattern",
+        "describe_ui",
         "apply_batch",
         "mix_analyze",
         "mix_apply_suggestions",
@@ -150,4 +151,20 @@ fn song_plan_sections_parse_as_arrange_sections() {
         assert_eq!(arg.length, section.length.0);
         assert_eq!(arg.elements, section.elements);
     }
+}
+
+#[test]
+fn unknown_tools_suggest_close_names() {
+    let tools = all_tools();
+    let mut studio = crate::backend::Studio::default();
+    let error = tools
+        .call(&mut studio, "snapshot", Value::Null)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("did you mean project_snapshot"), "{error}");
+    let error = tools
+        .call(&mut studio, "zzzzzzzz", Value::Null)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("tools/list"), "{error}");
 }

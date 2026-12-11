@@ -85,6 +85,7 @@ fn every_payload_kind_round_trips() {
         RequestPayload::Library(crate::library::LibraryQuery::Folders),
         RequestPayload::Session(crate::session::SessionCommand::Undo),
         RequestPayload::Live(LiveCommand::Play),
+        RequestPayload::Live(LiveCommand::DescribeUi),
     ];
     for (id, payload) in payloads.into_iter().enumerate() {
         let request = Request {
@@ -157,4 +158,22 @@ fn rich_responses_round_trip() {
         let line = encode_line(&envelope).unwrap();
         assert_eq!(decode_response(&line).unwrap(), envelope);
     }
+}
+
+#[test]
+fn ui_view_round_trips() {
+    let view = crate::view::UiView {
+        current_pattern: studio_core::PatternId(5),
+        current_pattern_name: Some("Pattern 1".into()),
+        selected_channels: vec![ChannelId(2)],
+        open_panels: vec![crate::model::PanelSpec::PianoRoll],
+        play_mode: crate::model::PlayModeSpec::Song,
+        playing: true,
+        playhead: studio_core::Tick(384),
+        tempo_bpm: 128.0,
+    };
+    let envelope = ResponseEnvelope::new(RequestId(4), Ok(Response::Ui(view)));
+    let line = encode_line(&envelope).unwrap();
+    assert!(line.contains(r#""kind":"ui""#), "{line}");
+    assert_eq!(decode_response(&line).unwrap(), envelope);
 }

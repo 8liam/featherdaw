@@ -45,16 +45,28 @@ pub enum ControlError {
     /// A request line was not valid JSON for the protocol.
     #[error("malformed request: {0}")]
     Json(#[from] serde_json::Error),
+    /// An id that does not exist, with the ids that do.
+    #[error("{kind} {id} not found; {hint}")]
+    NotFound {
+        /// What kind of item, such as "channel".
+        kind: &'static str,
+        /// The id the request named.
+        id: u64,
+        /// Valid ids or where to find them.
+        hint: String,
+    },
     /// The processor id is not in the registry.
-    #[error("unknown processor {0:?}")]
+    #[error("unknown processor {0:?}; list_processors gives the valid ids")]
     UnknownProcessor(String),
     /// The processor has no parameter with this id.
-    #[error("processor {processor:?} has no parameter {param}")]
+    #[error("processor {processor:?} has no parameter {param}; valid parameter ids: {valid}")]
     UnknownParam {
         /// Processor id.
         processor: String,
         /// Parameter id.
         param: u32,
+        /// Valid parameter ids, comma separated.
+        valid: String,
     },
     /// The request needs the running app.
     #[error("this request needs the running app")]
@@ -91,7 +103,7 @@ pub enum Invalid {
     #[error("tempo {0} is outside {min}..={max} bpm", min = studio_core::TEMPO_MIN, max = studio_core::TEMPO_MAX)]
     Tempo(f64),
     /// Time signature fails the model rules.
-    #[error("time signature {0}/{1} is not supported")]
+    #[error("time signature {0}/{1} is not supported; numerator 1 to {nmax}, denominator a power of two up to {dmax}", nmax = studio_core::TIME_SIGNATURE_NUMERATOR_MAX, dmax = studio_core::TIME_SIGNATURE_DENOMINATOR_MAX)]
     TimeSignature(u8, u8),
     /// Gain outside its range or not finite.
     #[error("volume {0} is outside 0..={1}")]
@@ -118,8 +130,13 @@ pub enum Invalid {
     #[error("length must be at least one tick")]
     ZeroLength,
     /// A range whose end is not after its start.
-    #[error("range end must be after its start")]
-    EmptyRange,
+    #[error("range end {end} must be after its start {start}")]
+    EmptyRange {
+        /// First tick sent.
+        start: u64,
+        /// Last tick sent.
+        end: u64,
+    },
     /// Stereo separation outside its range or not finite.
     #[error("stereo separation {0} is outside {min}..={max}", min = studio_core::STEREO_SEPARATION_MIN, max = studio_core::STEREO_SEPARATION_MAX)]
     Separation(f32),
@@ -139,11 +156,13 @@ pub enum Invalid {
     #[error("automation tension {0} is outside -1..=1")]
     Tension(f32),
     /// Too few automation points, or all at time zero.
-    #[error("automation needs at least {min} points and a last point after zero", min = crate::config::MIN_AUTOMATION_POINTS)]
-    TooFewPoints,
+    #[error("automation needs at least {min} points and a last point after tick 0; got {0} points", min = crate::config::MIN_AUTOMATION_POINTS)]
+    TooFewPoints(usize),
     /// Processor parameter value outside its range or not finite.
-    #[error("parameter value {value} is outside {min}..={max}")]
+    #[error("parameter {param} value {value} is outside {min}..={max}")]
     ParamValue {
+        /// Parameter id.
+        param: u32,
         /// Value sent.
         value: f64,
         /// Lowest allowed.
@@ -163,10 +182,31 @@ pub enum Invalid {
     /// Sample path that is not an absolute path to an audio file.
     #[error("{0} is not an absolute path to an existing audio file")]
     SamplePath(std::path::PathBuf),
+    /// A bad value inside one entry of a list argument.
+    #[error("{field}[{index}]: {source}")]
+    Item {
+        /// List argument, such as "notes".
+        field: &'static str,
+        /// Position of the entry, from 0.
+        index: usize,
+        /// What is wrong with it.
+        source: Box<Invalid>,
+    },
     /// A number that is NaN or infinite.
     #[error("value must be a finite number")]
     NonFinite,
     /// Render sample rate of zero.
     #[error("sample rate must be above zero")]
     SampleRate,
+}
+
+impl Invalid {
+    /// Marks this error as coming from entry `index` of list argument `field`.
+    pub fn at(self, field: &'static str, index: usize) -> Self {
+        Self::Item {
+            field,
+            index,
+            source: Box::new(self),
+        }
+    }
 }

@@ -9,7 +9,7 @@ use studio_core::{
 use super::types::Built;
 use super::validate;
 use crate::command::{NoteSelection, NoteSpec, WriteMode};
-use crate::config::{DEFAULT_VELOCITY, MAX_NOTES_PER_COMMAND, MAX_STEPS};
+use crate::config::{DEFAULT_VELOCITY, MAX_NOTES_PER_COMMAND, MAX_STEPS, NOTES_FIELD};
 use crate::error::{ControlError, Invalid};
 use crate::view::Response;
 
@@ -137,7 +137,8 @@ pub(super) fn write(
     let existing = lane_notes(project, pattern, channel)?;
     let notes = specs
         .iter()
-        .map(|spec| note_from(project, spec))
+        .enumerate()
+        .map(|(index, spec)| note_from(project, spec).map_err(|error| error.at(NOTES_FIELD, index)))
         .collect::<Result<Vec<_>, _>>()?;
     let removed: Vec<NoteId> = match mode {
         WriteMode::Add => Vec::new(),
@@ -162,7 +163,11 @@ pub(super) fn clear(
         NoteSelection::All => existing.iter().map(|note| note.id).collect(),
         NoteSelection::Range { start, end } => {
             if end <= start {
-                return Err(Invalid::EmptyRange.into());
+                return Err(Invalid::EmptyRange {
+                    start: start.0,
+                    end: end.0,
+                }
+                .into());
             }
             existing
                 .iter()

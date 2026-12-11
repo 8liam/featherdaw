@@ -11,6 +11,7 @@ use super::samples::{audio_length, sample_for};
 use super::types::{AudioProbes, Built};
 use super::validate;
 use crate::command::{ClipMove, PatternClipSpec, PlaylistTrackSetting};
+use crate::config::CLIPS_FIELD;
 use crate::error::ControlError;
 use crate::view::Response;
 
@@ -47,11 +48,13 @@ pub(super) fn place_patterns(
     specs: &[PatternClipSpec],
 ) -> Result<Built, ControlError> {
     let mut clips = Vec::with_capacity(specs.len());
-    for spec in specs {
+    for (index, spec) in specs.iter().enumerate() {
         validate::track(project, spec.track)?;
         let pattern = validate::pattern(project, spec.pattern)?;
         let length = match spec.length {
-            Some(length) => validate::length(length)?,
+            Some(length) => {
+                validate::length(length).map_err(|error| error.at(CLIPS_FIELD, index))?
+            }
             None => pattern.length_ticks(project.time_signature),
         };
         clips.push(Clip {

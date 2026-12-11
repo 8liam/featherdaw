@@ -3,6 +3,7 @@
 //! render, against the running app (live) or a project file (headless).
 
 pub mod backend;
+pub mod cli;
 pub mod config;
 pub mod error;
 pub mod extension;

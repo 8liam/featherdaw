@@ -9,6 +9,7 @@ use super::types::CatalogQuery;
 use crate::command::Command;
 use crate::config::{CATALOG_BLOCK_FRAMES, CATALOG_SAMPLE_RATE};
 use crate::error::{ControlError, Invalid};
+use crate::hints::explain;
 use crate::view::{ParamView, ProcessorView, Response};
 
 const SETUP: ProcessSetup = ProcessSetup {
@@ -18,6 +19,14 @@ const SETUP: ProcessSetup = ProcessSetup {
 
 /// Answers one catalog query. Parameter lists come from a temporary instance.
 pub fn query_catalog(
+    registry: &Registry,
+    project: &Project,
+    query: CatalogQuery,
+) -> Result<Response, ControlError> {
+    read(registry, project, query).map_err(|error| explain(project, error))
+}
+
+fn read(
     registry: &Registry,
     project: &Project,
     query: CatalogQuery,
@@ -96,6 +105,10 @@ pub fn check_processors(
     project: &Project,
     command: &Command,
 ) -> Result<(), ControlError> {
+    check(registry, project, command).map_err(|error| explain(project, error))
+}
+
+fn check(registry: &Registry, project: &Project, command: &Command) -> Result<(), ControlError> {
     match command {
         Command::AddInstrumentChannel { processor, .. }
         | Command::AddEffect { processor, .. }
@@ -126,18 +139,28 @@ fn check_param(
     value: f64,
 ) -> Result<(), ControlError> {
     let instance = instantiate(registry, config)?;
-    let (min, max) = instance
-        .controller
-        .params()
+    let descriptors = instance.controller.params();
+    let (min, max) = descriptors
         .iter()
         .find(|descriptor| descriptor.id == ParamId(param))
         .map(|descriptor| (descriptor.min, descriptor.max))
         .ok_or_else(|| ControlError::UnknownParam {
             processor: config.processor.0.clone(),
             param,
+            valid: descriptors
+                .iter()
+                .map(|descriptor| descriptor.id.0.to_string())
+                .collect::<Vec<_>>()
+                .join(", "),
         })?;
     if !value.is_finite() || !(min..=max).contains(&value) {
-        return Err(Invalid::ParamValue { value, min, max }.into());
+        return Err(Invalid::ParamValue {
+            param,
+            value,
+            min,
+            max,
+        }
+        .into());
     }
     Ok(())
 }
