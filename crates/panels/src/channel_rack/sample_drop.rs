@@ -112,11 +112,13 @@ pub(crate) fn assign_sample(
                                 root_key: root_key.min(MIDI_MAX),
                             },
                             ChannelKind::AudioClip { .. } => ChannelKind::AudioClip { sample: id },
-                            // As in FL, a sample dropped on a plugin channel replaces the plugin.
-                            ChannelKind::Instrument { .. } => ChannelKind::Sampler {
-                                sample: Some(id),
-                                root_key: DEFAULT_ROOT_KEY,
-                            },
+                            // As in FL, a sample dropped on a plugin or layer channel replaces it.
+                            ChannelKind::Instrument { .. } | ChannelKind::Layer { .. } => {
+                                ChannelKind::Sampler {
+                                    sample: Some(id),
+                                    root_key: DEFAULT_ROOT_KEY,
+                                }
+                            }
                         };
                         if target.kind == kind && edits.is_empty() {
                             return Ok(None);

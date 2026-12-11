@@ -1,5 +1,7 @@
 //! Channel settings: a left-click on the channel button opens the plugin
-//! editor of an instrument, or this dialog for a sampler or audio channel.
+//! editor of an instrument, or this dialog for a sampler, audio or layer
+//! channel. The channel menu opens the dialog for any channel, for its Misc
+//! and Arp sections.
 
 use gpui::component::WindowExt as _;
 use gpui::{
@@ -14,6 +16,7 @@ use studio_ui::{Lcd, LcdSize, theme};
 use super::channel_row::{change_route, knob};
 use super::config::*;
 use super::types::{apply, batch, pan, volume};
+use super::voice_settings::{arp_section, children_section, misc_section};
 use crate::param_editor::ParamEditor;
 
 /// Opens the settings of `id`: the plugin editor of an instrument channel,
@@ -27,6 +30,15 @@ pub(super) fn open_channel_settings(id: ChannelId, window: &mut Window, cx: &mut
         ParamEditor::open(ProcessorKey::Channel(id), title, window, cx);
         return;
     }
+    open_settings_dialog(id, window, cx);
+}
+
+/// Opens the channel settings dialog of `id`, whatever its kind.
+pub(super) fn open_settings_dialog(id: ChannelId, window: &mut Window, cx: &mut App) {
+    let Some(channel) = AppState::global(cx).project.read(cx).project().channel(id) else {
+        return;
+    };
+    let title = channel.name.clone();
     let settings = cx.new(|cx| ChannelSettings::new(id, cx));
     window.open_dialog(cx, move |dialog, _, _| {
         dialog
@@ -36,7 +48,8 @@ pub(super) fn open_channel_settings(id: ChannelId, window: &mut Window, cx: &mut
     });
 }
 
-/// Volume, pan, routing, sample and root key of a sampler or audio channel.
+/// Volume, pan, routing, sample or children, root key, and the voice rules
+/// of a channel.
 pub(super) struct ChannelSettings {
     channel: ChannelId,
     _subscription: Subscription,
@@ -67,7 +80,7 @@ impl Render for ChannelSettings {
         let sample = match channel.kind {
             ChannelKind::Sampler { sample, .. } => sample,
             ChannelKind::AudioClip { sample } => Some(sample),
-            ChannelKind::Instrument { .. } => None,
+            ChannelKind::Instrument { .. } | ChannelKind::Layer { .. } => None,
         }
         .and_then(|sample| project.sample(sample))
         .and_then(|sample| sample.path.file_name())
@@ -75,6 +88,18 @@ impl Render for ChannelSettings {
             || SETTINGS_NO_SAMPLE.to_owned(),
             |name| name.to_string_lossy().into_owned(),
         );
+        let source = match &channel.kind {
+            ChannelKind::Layer { children } => {
+                children_section(id, project, children, colors.text_muted).into_any_element()
+            }
+            ChannelKind::Instrument { .. } => div().into_any_element(),
+            ChannelKind::Sampler { .. } | ChannelKind::AudioClip { .. } => div()
+                .flex()
+                .gap(px(GAP))
+                .child(div().text_color(colors.text_muted).child(SETTINGS_SAMPLE))
+                .child(div().truncate().child(sample))
+                .into_any_element(),
+        };
         let route = Lcd::new("settings-route", channel.mixer_track.0.to_string().into())
             .tooltip(format!("{MIXER_TRACK}. {ROUTE_HINT}"))
             .min_chars(2)
@@ -118,7 +143,9 @@ impl Render for ChannelSettings {
                 SETTINGS_ROOT_KEY,
                 muted,
             )),
-            ChannelKind::AudioClip { .. } | ChannelKind::Instrument { .. } => controls,
+            ChannelKind::AudioClip { .. }
+            | ChannelKind::Instrument { .. }
+            | ChannelKind::Layer { .. } => controls,
         };
         div()
             .flex()
@@ -126,14 +153,10 @@ impl Render for ChannelSettings {
             .gap(px(GAP))
             .text_sm()
             .text_color(colors.text)
-            .child(
-                div()
-                    .flex()
-                    .gap(px(GAP))
-                    .child(div().text_color(colors.text_muted).child(SETTINGS_SAMPLE))
-                    .child(div().truncate().child(sample)),
-            )
+            .child(source)
             .child(controls)
+            .child(misc_section(id, channel.voice, muted))
+            .child(arp_section(id, channel.voice, muted))
     }
 }
 

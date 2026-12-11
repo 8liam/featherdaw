@@ -225,14 +225,24 @@ fn add_menu(rack: WeakEntity<ChannelRack>) -> impl IntoElement {
         .tooltip(ADD_CHANNEL)
         .dropdown_menu(move |menu, window, cx| {
             let sampler = rack.clone();
-            let menu = menu.item(PopupMenuItem::new(ADD_MENU_SAMPLER).on_click(
-                move |_, window, cx| {
-                    let _ = sampler.update(cx, |this, cx| {
-                        window.focus(&this.focus_handle, cx);
-                        this.add_channel(cx);
-                    });
-                },
-            ));
+            let layer = rack.clone();
+            let menu = menu
+                .item(
+                    PopupMenuItem::new(ADD_MENU_SAMPLER).on_click(move |_, window, cx| {
+                        let _ = sampler.update(cx, |this, cx| {
+                            window.focus(&this.focus_handle, cx);
+                            this.add_channel(cx);
+                        });
+                    }),
+                )
+                .item(
+                    PopupMenuItem::new(ADD_MENU_LAYER).on_click(move |_, window, cx| {
+                        let _ = layer.update(cx, |this, cx| {
+                            window.focus(&this.focus_handle, cx);
+                            this.add_layer(cx);
+                        });
+                    }),
+                );
             let registry = AppState::global(cx)
                 .engine
                 .read(cx)
