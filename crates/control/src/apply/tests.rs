@@ -88,6 +88,14 @@ fn out_of_range_values_leave_the_project_unchanged() {
             track: MixerTrackIndex(200),
             setting: MixerSetting::Muted(true),
         },
+        Command::SetMixerTrack {
+            track: MixerTrackIndex(1),
+            setting: MixerSetting::StereoSeparation(1.5),
+        },
+        Command::SetMixerTrack {
+            track: MixerTrackIndex(1),
+            setting: MixerSetting::StereoSeparation(f32::NAN),
+        },
     ];
     for command in bad {
         assert!(apply(&mut project, command.clone()).is_err(), "{command:?}");
@@ -375,6 +383,134 @@ fn sends_effects_and_params() {
     let effect = project.effect(slot).unwrap();
     assert_eq!(effect.mix, 0.25);
     assert_eq!(effect.processor.state.params.len(), 1);
+}
+
+#[test]
+fn stereo_tools_fx_master_and_unmute_all() {
+    let mut project = Project::new_default();
+    let one = MixerTrackIndex(1);
+    for setting in [
+        MixerSetting::PhaseInverted(true),
+        MixerSetting::SwapStereo(true),
+        MixerSetting::StereoSeparation(-1.0),
+        MixerSetting::EffectsBypassed(true),
+        MixerSetting::Muted(true),
+    ] {
+        run(
+            &mut project,
+            Command::SetMixerTrack {
+                track: one,
+                setting,
+            },
+        );
+    }
+    run(
+        &mut project,
+        Command::SetMixerTrack {
+            track: MixerTrackIndex(2),
+            setting: MixerSetting::Solo(true),
+        },
+    );
+    let track = &project.mixer.tracks[1];
+    assert!(track.phase_inverted && track.swap_stereo && track.effects_bypassed);
+    assert_eq!(track.stereo_separation, -1.0);
+    run(&mut project, Command::UnmuteAllMixerTracks);
+    assert!(
+        project
+            .mixer
+            .tracks
+            .iter()
+            .all(|track| !track.muted && !track.solo)
+    );
+    // Nothing left to clear is still a valid command.
+    run(&mut project, Command::UnmuteAllMixerTracks);
+}
+
+#[test]
+fn effect_slots_move_replace_and_rename() {
+    let mut project = Project::new_default();
+    let one = MixerTrackIndex(1);
+    let add = |project: &mut Project, processor: &str| {
+        let added = run(
+            project,
+            Command::AddEffect {
+                track: one,
+                processor: processor.into(),
+                index: None,
+            },
+        );
+        let Response::EffectAdded { slot } = added else {
+            panic!("unexpected {added:?}");
+        };
+        slot
+    };
+    let reverb = add(&mut project, studio_plugin::builtin::REVERB_ID);
+    let delay = add(&mut project, studio_plugin::builtin::DELAY_ID);
+    run(
+        &mut project,
+        Command::MoveEffect {
+            slot: delay,
+            index: 0,
+        },
+    );
+    let order = |project: &Project| {
+        project.mixer.tracks[1]
+            .effects
+            .iter()
+            .map(|slot| slot.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(order(&project), [delay, reverb]);
+    assert!(matches!(
+        apply(
+            &mut project,
+            Command::MoveEffect {
+                slot: delay,
+                index: 2,
+            },
+        ),
+        Err(ControlError::Invalid(Invalid::EffectIndex(2, 2)))
+    ));
+    run(
+        &mut project,
+        Command::SetEffect {
+            slot: reverb,
+            setting: EffectSetting::Mix(0.4),
+        },
+    );
+    run(
+        &mut project,
+        Command::ReplaceEffect {
+            slot: reverb,
+            processor: studio_plugin::builtin::DELAY_ID.into(),
+        },
+    );
+    let replaced = project.effect(reverb).unwrap();
+    assert_eq!(
+        replaced.processor.processor.0,
+        studio_plugin::builtin::DELAY_ID
+    );
+    assert_eq!(replaced.mix, 0.4);
+    assert_eq!(order(&project), [delay, reverb]);
+    run(
+        &mut project,
+        Command::SetEffect {
+            slot: reverb,
+            setting: EffectSetting::Name("  Echo  ".into()),
+        },
+    );
+    assert_eq!(
+        project.effect(reverb).unwrap().name.as_deref(),
+        Some("Echo")
+    );
+    run(
+        &mut project,
+        Command::SetEffect {
+            slot: reverb,
+            setting: EffectSetting::Name(String::new()),
+        },
+    );
+    assert_eq!(project.effect(reverb).unwrap().name, None);
 }
 
 #[test]

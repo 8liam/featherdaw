@@ -26,6 +26,12 @@ pub const MAX_MIXER_SENDS: usize = MAX_MIXER_TRACKS - 1;
 pub const MIXER_SEND_LEVEL_MAX: f32 = 2.0;
 /// Linear gain of a new mixer send.
 pub const DEFAULT_MIXER_SEND_LEVEL: f32 = 1.0;
+/// Narrowest stereo separation of a mixer track: the side signal is gone (mono).
+pub const STEREO_SEPARATION_MIN: f32 = -1.0;
+/// Widest stereo separation of a mixer track: the side signal is doubled.
+pub const STEREO_SEPARATION_MAX: f32 = 1.0;
+/// Stereo separation that leaves the image unchanged.
+pub const DEFAULT_STEREO_SEPARATION: f32 = 0.0;
 /// Wet share of a new effect slot.
 pub const DEFAULT_EFFECT_MIX: f32 = 1.0;
 /// Most sampler voices sounding at once.

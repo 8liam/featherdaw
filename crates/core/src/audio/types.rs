@@ -253,6 +253,28 @@ pub struct RenderMixerTrack {
     pub effects: [Option<RenderEffect>; MAX_EFFECT_SLOTS],
     /// Post-fader sends, packed at the front.
     pub sends: [Option<RenderSend>; MAX_MIXER_SENDS],
+    /// Stereo tools applied after the effects, before the fader.
+    pub stereo: RenderStereo,
+}
+
+/// A mixer track's phase, swap and separation, as the audio thread sees them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RenderStereo {
+    /// Flip the polarity of both sides.
+    pub phase_inverted: bool,
+    /// Trade the left and right sides.
+    pub swap: bool,
+    /// Image width, `STEREO_SEPARATION_MIN` to `STEREO_SEPARATION_MAX`.
+    pub separation: f32,
+}
+
+impl RenderStereo {
+    /// Leaves the signal untouched.
+    pub const NEUTRAL: Self = Self {
+        phase_inverted: false,
+        swap: false,
+        separation: crate::config::DEFAULT_STEREO_SEPARATION,
+    };
 }
 
 /// A post-fader send as the audio thread sees it.

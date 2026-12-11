@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 use gpui::TestAppContext;
 use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_MODE};
 use studio_control::{
-    Command, ErrorCode, LiveCommand, Outcome, PanelSpec, Query, Request, RequestId, RequestPayload,
-    Response, ResponseEnvelope, SessionCommand, decode_response, encode_line,
+    Command, ErrorCode, LiveCommand, MixerSetting, Outcome, PanelSpec, Query, Request, RequestId,
+    RequestPayload, Response, ResponseEnvelope, SessionCommand, decode_response, encode_line,
 };
 use studio_core::{ChannelId, PanelKind, PatternId};
 use studio_plugin::builtin::SYNTH_ID;
@@ -549,4 +549,40 @@ fn main_thread_pump_answers_requests(cx: &mut TestAppContext) {
         panic!("expected channel_added, got {:?}", replies[1]);
     };
     assert!(has_channel(*channel, cx));
+}
+
+#[gpui::test]
+fn mixer_stereo_tools_and_unmute_all_reach_the_store(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let track = studio_core::MixerTrackIndex(1);
+    let set = |setting| RequestPayload::Command(Command::SetMixerTrack { track, setting });
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(2, set(MixerSetting::PhaseInverted(true))),
+            request(3, set(MixerSetting::StereoSeparation(-0.25))),
+            request(4, set(MixerSetting::EffectsBypassed(true))),
+            request(5, set(MixerSetting::Solo(true))),
+            request(6, RequestPayload::Command(Command::UnmuteAllMixerTracks)),
+        ],
+        cx,
+    );
+    for reply in &replies[1..] {
+        ok(reply);
+    }
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let strip = project.mixer_track(track).unwrap();
+        assert!(strip.phase_inverted && strip.effects_bypassed);
+        assert_eq!(strip.stereo_separation, -0.25);
+        assert!(!strip.solo);
+    });
 }

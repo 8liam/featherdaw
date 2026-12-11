@@ -97,6 +97,7 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
         route_to: 0,
         effects: Default::default(),
         sends: [None; studio_core::MAX_MIXER_SENDS],
+        stereo: studio_core::RenderStereo::NEUTRAL,
     };
     RenderSong {
         tempo: Bpm(120.0),

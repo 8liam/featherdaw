@@ -28,6 +28,28 @@ fn project_round_trips_and_save_removes_the_temp_file() {
 }
 
 #[test]
+fn mixer_stereo_tools_and_slot_names_round_trip_and_separation_is_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("stereo.osp");
+    let mut project = Project::new_default();
+    let track = &mut project.mixer.tracks[1];
+    track.phase_inverted = true;
+    track.swap_stereo = true;
+    track.stereo_separation = -0.5;
+    track.effects_bypassed = true;
+    save_project(&project, &path).unwrap();
+    assert_eq!(load_project(&path).unwrap().project, project);
+
+    write_invalid(&path, |project| {
+        project.mixer.tracks[1].stereo_separation = 1.5;
+    });
+    assert!(matches!(
+        load_project(&path),
+        Err(ProjectError::InvalidProject(_))
+    ));
+}
+
+#[test]
 fn files_without_project_info_load_and_info_round_trips() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("song.osp");

@@ -4,8 +4,8 @@ use std::path::Path;
 
 use studio_core::time::{ticks_per_bar, ticks_per_step};
 use studio_core::{
-    ChannelKind, ClipSource, DEFAULT_MIXER_VOLUME, INSERT_NAME_PREFIX, MixerTrack, MixerTrackIndex,
-    PPQ, Pattern, PatternLane, Project, SampleId, Tick,
+    ChannelKind, ClipSource, DEFAULT_MIXER_VOLUME, DEFAULT_STEREO_SEPARATION, INSERT_NAME_PREFIX,
+    MixerTrack, MixerTrackIndex, PPQ, Pattern, PatternLane, Project, SampleId, Tick,
 };
 
 use super::config::{STEP_OFF, STEP_ON};
@@ -217,6 +217,10 @@ fn is_unused(project: &Project, index: usize, track: &MixerTrack) -> bool {
         && track.route_to == MixerTrackIndex::MASTER
         && track.effects.is_empty()
         && track.sends.is_empty()
+        && !track.phase_inverted
+        && !track.swap_stereo
+        && track.stereo_separation == DEFAULT_STEREO_SEPARATION
+        && !track.effects_bypassed
 }
 
 pub(super) fn effect_summary(slot: &studio_core::EffectSlot) -> EffectSummary {
@@ -225,6 +229,7 @@ pub(super) fn effect_summary(slot: &studio_core::EffectSlot) -> EffectSummary {
         processor: slot.processor.processor.0.clone(),
         enabled: slot.enabled,
         mix: slot.mix,
+        name: slot.name.clone(),
     }
 }
 
@@ -243,6 +248,7 @@ fn mixer(project: &Project) -> Vec<MixerSummary> {
             muted: track.muted,
             solo: track.solo,
             route_to: track.route_to,
+            tools: MixerTrackTools::from(track),
             effects: track.effects.iter().map(effect_summary).collect(),
             sends: track
                 .sends

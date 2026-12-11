@@ -216,6 +216,11 @@ fn build(
             index,
         } => mixer::add_effect(project, track, processor, index),
         Command::RemoveEffect { slot } => mixer::remove_effect(project, slot),
+        Command::MoveEffect { slot, index } => mixer::move_effect(project, slot, index),
+        Command::ReplaceEffect { slot, processor } => {
+            mixer::replace_effect(project, slot, processor)
+        }
+        Command::UnmuteAllMixerTracks => Ok(mixer::unmute_all(project)),
         Command::SetEffect { slot, setting } => mixer::set_effect(project, slot, setting),
         Command::SetProcessorParam {
             owner,
@@ -261,6 +266,9 @@ fn label_of(command: &Command) -> &'static str {
         Command::SetMixerSend { .. } => labels::SET_MIXER_SEND,
         Command::AddEffect { .. } => labels::ADD_EFFECT,
         Command::RemoveEffect { .. } => labels::REMOVE_EFFECT,
+        Command::MoveEffect { .. } => labels::MOVE_EFFECT,
+        Command::ReplaceEffect { .. } => labels::REPLACE_EFFECT,
+        Command::UnmuteAllMixerTracks => labels::UNMUTE_ALL,
         Command::SetEffect { .. } => labels::SET_EFFECT,
         Command::SetProcessorParam { .. } => labels::SET_PARAM,
         Command::CreateAutomation { .. } => labels::CREATE_AUTOMATION,

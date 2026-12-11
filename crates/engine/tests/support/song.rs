@@ -91,6 +91,7 @@ pub fn song(channels: u32, seed: u64) -> RenderSong {
                 route_to: 0,
                 effects: Default::default(),
                 sends: [None; studio_core::MAX_MIXER_SENDS],
+                stereo: studio_core::RenderStereo::NEUTRAL,
             })
             .collect(),
         song_length: Tick(BAR * 4 + 48),

@@ -4,7 +4,7 @@ use gpui::component::{
     Disableable as _, Sizable as _,
     button::Button,
     input::{Input, InputEvent, InputState},
-    menu::{DropdownMenu as _, PopupMenuItem},
+    menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
     tooltip::Tooltip,
 };
 use gpui::{
@@ -13,12 +13,12 @@ use gpui::{
     Styled as _, WeakEntity, Window, canvas, div, point, prelude::FluentBuilder as _, px,
 };
 use studio_core::{
-    DEFAULT_MIXER_SEND_LEVEL, MixerTrack, MixerTrackField as Field, MixerTrackIndex, Project,
+    DEFAULT_MIXER_SEND_LEVEL, MixerTrack, MixerTrackField as Field, MixerTrackIndex, Project, Rgb,
 };
 use studio_state::{AppState, ChangeScope, ProjectEvent};
-use studio_ui::{Theme, format_db, labeled, theme};
+use studio_ui::{FlGlyph, FlIcon, Theme, format_db, labeled, theme};
 
-use super::component::edits::{apply_field, rename};
+use super::component::edits::{apply_field, rename, unmute_all};
 use super::config::*;
 use super::sends::{SendTarget, incoming_send, remove_send, send_target, set_send};
 use super::types::{Mixer, TrackControls};
@@ -62,6 +62,7 @@ impl TrackControls {
             + CLIP_HEIGHT
             + CLIP_GAP
             + METER_LENGTH
+            + TOOLS_ROW_HEIGHT
             + LED_ROW_HEIGHT
             + PAN_ROW_HEIGHT
             + FADER_PAD
@@ -154,6 +155,7 @@ impl Render for TrackControls {
             .child(self.number_cell(chosen, &palette))
             .child(self.name_field(track))
             .child(div().h(px(meter_space)).flex_none())
+            .child(tools_row(index, track, &palette))
             .child(
                 div()
                     .h(px(LED_ROW_HEIGHT))
@@ -166,7 +168,9 @@ impl Render for TrackControls {
                     .h(px(PAN_ROW_HEIGHT))
                     .flex()
                     .items_center()
-                    .child(controls::pan(index, track.pan)),
+                    .gap(px(TOOL_GAP))
+                    .child(controls::pan(index, track.pan))
+                    .child(controls::separation(index, track.stereo_separation)),
             )
             .child(
                 div()
@@ -255,6 +259,9 @@ impl TrackControls {
         if let Some((input, _)) = &self.rename {
             return header.child(Input::new(input).xsmall()).into_any_element();
         }
+        let middle = mixer.clone();
+        let menu = mixer.clone();
+        let current = track.color;
         header
             .cursor_pointer()
             .tooltip(|window, cx| Tooltip::new(NAME_HINT).build(window, cx))
@@ -266,12 +273,128 @@ impl TrackControls {
                     }
                 });
             })
+            .on_mouse_down(MouseButton::Middle, move |_, window, cx| {
+                let _ = middle.update(cx, |mixer, cx| {
+                    mixer.select(index, cx);
+                    mixer.rename(window, cx);
+                });
+                cx.stop_propagation();
+            })
+            .context_menu(move |popup, _, _| name_menu(popup, &menu, index, current))
             .child(div().truncate().text_xs().child(track.name.clone()))
             .into_any_element()
     }
 }
 
-/// Round green LED: click mutes, right-click solos. A solo adds a ring.
+/// The name's right-click menu: rename, then the color presets.
+fn name_menu(
+    menu: PopupMenu,
+    mixer: &WeakEntity<Mixer>,
+    index: MixerTrackIndex,
+    current: Rgb,
+) -> PopupMenu {
+    let rename = mixer.clone();
+    let menu = menu
+        .item(
+            PopupMenuItem::new(RENAME_LABEL).on_click(move |_, window, cx| {
+                let _ = rename.update(cx, |mixer, cx| {
+                    mixer.select(index, cx);
+                    mixer.rename(window, cx);
+                });
+            }),
+        )
+        .separator()
+        .label(COLOR_LABEL);
+    TRACK_COLORS.iter().fold(menu, |menu, &(label, value)| {
+        let color = Rgb(value);
+        menu.item(
+            PopupMenuItem::new(label)
+                .checked(color == current)
+                .on_click(move |_, _, cx| {
+                    apply_field(index, Field::Color(color), cx);
+                }),
+        )
+    })
+}
+
+/// Phase invert, stereo swap and the FX master switch, left to right.
+fn tools_row(index: MixerTrackIndex, track: &MixerTrack, palette: &Theme) -> impl IntoElement {
+    let colors = palette.colors;
+    let (phase, swap, bypassed) = (
+        track.phase_inverted,
+        track.swap_stereo,
+        track.effects_bypassed,
+    );
+    let toggle = |id: &'static str, on: bool, hint: &'static str, field: Field| {
+        div()
+            .id(id)
+            .size(px(TOOL_SIZE))
+            .rounded(px(SEND_CORNER))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_xs()
+            .bg(if on { colors.accent } else { colors.tool_face })
+            .text_color(if on {
+                colors.accent_ink
+            } else {
+                colors.text_muted
+            })
+            .cursor_pointer()
+            .tooltip(move |window, cx| Tooltip::new(hint).build(window, cx))
+            .on_click(move |_, _, cx| {
+                apply_field(index, field.clone(), cx);
+            })
+    };
+    let fx_color = if bypassed {
+        colors.led_off
+    } else {
+        colors.led_on
+    };
+    div()
+        .h(px(TOOLS_ROW_HEIGHT))
+        .flex()
+        .items_center()
+        .gap(px(TOOL_GAP))
+        .child(
+            toggle(
+                "phase",
+                phase,
+                if phase { PHASE_ON_HINT } else { PHASE_HINT },
+                Field::PhaseInverted(!phase),
+            )
+            .child(PHASE_GLYPH),
+        )
+        .child(
+            toggle(
+                "swap",
+                swap,
+                if swap { SWAP_ON_HINT } else { SWAP_HINT },
+                Field::SwapStereo(!swap),
+            )
+            .child(SWAP_GLYPH),
+        )
+        .child(
+            toggle(
+                "fx",
+                false,
+                if bypassed {
+                    FX_BYPASSED_HINT
+                } else {
+                    FX_ON_HINT
+                },
+                Field::EffectsBypassed(!bypassed),
+            )
+            .child(
+                FlGlyph::new(FlIcon::FxSlot)
+                    .size(px(TOOL_GLYPH_SIZE))
+                    .color(fx_color),
+            ),
+        )
+}
+
+/// Round green LED: click mutes, right-click or Ctrl/Alt+click solos,
+/// Ctrl+right-click unmutes every track. A solo adds a ring.
 fn mute_led(index: MixerTrackIndex, track: &MixerTrack, palette: &Theme) -> impl IntoElement {
     let colors = palette.colors;
     let (muted, solo) = (track.muted, track.solo);
@@ -291,11 +414,20 @@ fn mute_led(index: MixerTrackIndex, track: &MixerTrack, palette: &Theme) -> impl
         .bg(if muted { colors.led_off } else { colors.led_on })
         .cursor_pointer()
         .tooltip(move |window, cx| Tooltip::new(hint).build(window, cx))
-        .on_click(move |_, _, cx| {
-            apply_field(index, Field::Muted(!muted), cx);
+        .on_click(move |event, _, cx| {
+            let modifiers = event.modifiers();
+            if modifiers.secondary(cx) || modifiers.alt {
+                apply_field(index, Field::Solo(!solo), cx);
+            } else {
+                apply_field(index, Field::Muted(!muted), cx);
+            }
         })
-        .on_mouse_down(MouseButton::Right, move |_, _, cx| {
-            apply_field(index, Field::Solo(!solo), cx);
+        .on_mouse_down(MouseButton::Right, move |event, _, cx| {
+            if event.modifiers.secondary(cx) {
+                unmute_all(cx);
+            } else {
+                apply_field(index, Field::Solo(!solo), cx);
+            }
             cx.stop_propagation();
         })
 }

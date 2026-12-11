@@ -120,6 +120,12 @@ pub enum Invalid {
     /// A range whose end is not after its start.
     #[error("range end must be after its start")]
     EmptyRange,
+    /// Stereo separation outside its range or not finite.
+    #[error("stereo separation {0} is outside {min}..={max}", min = studio_core::STEREO_SEPARATION_MIN, max = studio_core::STEREO_SEPARATION_MAX)]
+    Separation(f32),
+    /// Effect chain position past the end of the chain.
+    #[error("effect position {0} is past the chain of {1}")]
+    EffectIndex(usize, usize),
     /// Effect mix outside 0..=1 or not finite.
     #[error("mix {0} is outside 0..=1")]
     Mix(f32),

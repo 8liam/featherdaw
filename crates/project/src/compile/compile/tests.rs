@@ -239,6 +239,31 @@ fn instruments_and_enabled_effects_get_their_slots() {
             .map(|slot| (slot, 0.25))
     );
     assert!(chain[2..].iter().all(Option::is_none));
+
+    // The FX master switch empties the chain but leaves each slot enabled.
+    project.mixer.tracks[2].effects_bypassed = true;
+    let song = compile_song(&project, &SamplePool::new(), host.slots());
+    assert!(song.mixer[2].effects.iter().all(Option::is_none));
+    assert!(project.mixer.tracks[2].effects[0].enabled);
+}
+
+#[test]
+fn stereo_tools_reach_the_render_track() {
+    let mut project = Project::new_default();
+    let track = &mut project.mixer.tracks[3];
+    track.phase_inverted = true;
+    track.swap_stereo = true;
+    track.stereo_separation = -0.5;
+    let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
+    assert_eq!(
+        song.mixer[3].stereo,
+        studio_core::RenderStereo {
+            phase_inverted: true,
+            swap: true,
+            separation: -0.5,
+        }
+    );
+    assert_eq!(song.mixer[1].stereo, studio_core::RenderStereo::NEUTRAL);
 }
 
 fn automation_clip(

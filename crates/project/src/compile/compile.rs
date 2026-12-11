@@ -6,7 +6,8 @@ use studio_core::{
     ChannelKind, ClipSource, DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MixerTrackIndex,
     PlaylistTrackId, ProcessorKey, Project, RenderAutomation, RenderAutomationTarget,
     RenderChannel, RenderClip, RenderClipKind, RenderEffect, RenderMixerTrack, RenderNote,
-    RenderPattern, RenderSend, RenderSong, SamplePool, TempoMap, Tick,
+    RenderPattern, RenderSend, RenderSong, RenderStereo, STEREO_SEPARATION_MAX,
+    STEREO_SEPARATION_MIN, SamplePool, TempoMap, Tick,
 };
 
 use super::automation::compile_automation;
@@ -175,7 +176,11 @@ fn compile_effects(
     slots: &ProcessorSlots,
 ) -> [Option<RenderEffect>; MAX_EFFECT_SLOTS] {
     let mut effects = [None; MAX_EFFECT_SLOTS];
-    let enabled = track.effects.iter().filter(|effect| effect.enabled);
+    // The FX master switch skips the chain but keeps each slot's own state.
+    let enabled = track
+        .effects
+        .iter()
+        .filter(|effect| effect.enabled && !track.effects_bypassed);
     let live = enabled.filter_map(|effect| {
         Some(RenderEffect {
             slot: slots.get(ProcessorKey::Effect(effect.id))?,
@@ -220,6 +225,13 @@ fn compile_mixer(project: &Project, slots: &ProcessorSlots) -> Vec<RenderMixerTr
             route_to: track.route_to.0,
             effects: compile_effects(track, slots),
             sends: [None; MAX_MIXER_SENDS],
+            stereo: RenderStereo {
+                phase_inverted: track.phase_inverted,
+                swap: track.swap_stereo,
+                separation: track
+                    .stereo_separation
+                    .clamp(STEREO_SEPARATION_MIN, STEREO_SEPARATION_MAX),
+            },
         })
         .collect();
     compile_sends(project, &mut mixer);

@@ -1,7 +1,7 @@
 //! Post-fader sends of the selected mixer track.
 
 use gpui::component::{
-    IconName, Sizable as _,
+    Sizable as _,
     button::{Button, ButtonVariants as _},
     menu::{DropdownMenu as _, PopupMenuItem},
 };
@@ -13,7 +13,7 @@ use studio_core::{
     DEFAULT_MIXER_SEND_LEVEL, MIXER_SEND_LEVEL_MAX, MixerSend, MixerTrackIndex, Project,
 };
 use studio_state::AppState;
-use studio_ui::{Knob, KnobSize, ThemeColors, format_db, labeled};
+use studio_ui::{FlGlyph, FlIcon, Knob, KnobSize, ThemeColors, format_db, labeled};
 
 use super::config::*;
 
@@ -117,7 +117,7 @@ pub(super) fn send_section(index: MixerTrackIndex, cx: &App) -> AnyElement {
             )
         })
         .children(rows)
-        .child(add_send_button(index))
+        .child(add_send_button(index, colors))
         .into_any_element()
 }
 
@@ -137,9 +137,17 @@ fn send_row(
         .child(
             div()
                 .flex_none()
+                .flex()
+                .items_center()
+                .gap_1()
                 .text_xs()
                 .text_color(colors.accent)
-                .child(format!("{SEND_ARROW} {}", to.0)),
+                .child(
+                    FlGlyph::new(FlIcon::Route)
+                        .size(px(SEND_GLYPH_SIZE))
+                        .color(colors.accent),
+                )
+                .child(to.0.to_string()),
         )
         .child(div().flex_1().min_w_0().truncate().text_xs().child(name))
         .child(level_knob(from, to, send.level))
@@ -147,7 +155,11 @@ fn send_row(
             Button::new("remove-send")
                 .xsmall()
                 .ghost()
-                .icon(IconName::Close)
+                .child(
+                    FlGlyph::new(FlIcon::Close)
+                        .size(px(SEND_GLYPH_SIZE))
+                        .color(colors.text),
+                )
                 .tooltip(REMOVE_SEND_LABEL)
                 .on_click(move |_, _, cx| remove_send(from, to, cx)),
         )
@@ -178,11 +190,15 @@ fn send_level(normalized: f32) -> f32 {
     normalized.clamp(0.0, 1.0) * MIXER_SEND_LEVEL_MAX
 }
 
-fn add_send_button(from: MixerTrackIndex) -> impl IntoElement {
+fn add_send_button(from: MixerTrackIndex, colors: ThemeColors) -> impl IntoElement {
     Button::new("add-send")
         .xsmall()
         .w_full()
-        .icon(IconName::Plus)
+        .child(
+            FlGlyph::new(FlIcon::Send)
+                .size(px(SEND_GLYPH_SIZE))
+                .color(colors.text),
+        )
         .label(ADD_SEND_LABEL)
         .dropdown_menu(move |menu, _, cx| {
             let project = AppState::global(cx).project.read(cx).project();

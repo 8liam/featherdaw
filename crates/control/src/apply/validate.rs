@@ -5,7 +5,8 @@ use std::ops::RangeInclusive;
 
 use studio_core::{
     CHANNEL_VOLUME_MAX, ChannelId, MIXER_SEND_LEVEL_MAX, MixerTrackIndex, NOTE_COLOR_GROUPS,
-    NoteColor, PatternId, PlaylistTrackId, Project, Tick,
+    NoteColor, PatternId, PlaylistTrackId, Project, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN,
+    Tick,
 };
 use studio_project::config::MIXER_VOLUME_MAX;
 
@@ -41,6 +42,14 @@ pub(super) fn mixer_volume(value: f32) -> Result<f32, Invalid> {
 
 pub(super) fn pan(value: f32) -> Result<f32, Invalid> {
     within(value, BIPOLAR, Invalid::Pan(value))
+}
+
+pub(super) fn separation(value: f32) -> Result<f32, Invalid> {
+    within(
+        value,
+        STEREO_SEPARATION_MIN..=STEREO_SEPARATION_MAX,
+        Invalid::Separation(value),
+    )
 }
 
 pub(super) fn velocity(value: f32) -> Result<f32, Invalid> {
