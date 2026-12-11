@@ -80,6 +80,7 @@ impl Editor {
                     velocity: VELOCITY_DEFAULT,
                     pan: 0.0,
                     muted: false,
+                    expr: Default::default(),
                 }))
             }
             Kind::Playlist => {

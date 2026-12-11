@@ -85,6 +85,7 @@ pub(super) fn set_steps(
                     velocity,
                     pan: 0.0,
                     muted: false,
+                    expr: Default::default(),
                 });
             }
         } else {
@@ -108,6 +109,7 @@ fn note_from(project: &mut Project, spec: &NoteSpec) -> Result<Note, Invalid> {
         velocity: validate::velocity(spec.velocity.unwrap_or(DEFAULT_VELOCITY))?,
         pan: validate::pan(spec.pan.unwrap_or(0.0))?,
         muted: false,
+        expr: Default::default(),
     })
 }
 

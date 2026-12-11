@@ -154,6 +154,7 @@ fn double_clicking_a_pattern_clip_opens_its_editor_and_f2_its_properties(cx: &mu
             velocity: 1.0,
             pan: 0.0,
             muted: false,
+            expr: Default::default(),
         };
         store
             .apply(
@@ -446,6 +447,7 @@ fn ghost_notes_come_from_other_channels_only(cx: &mut TestAppContext) {
                 velocity: 1.0,
                 pan: 0.0,
                 muted: false,
+                expr: Default::default(),
             };
             store
                 .apply(

@@ -30,6 +30,7 @@ pub fn into_lane(
                 velocity: note.velocity,
                 pan: 0.0,
                 muted: false,
+                expr: Default::default(),
             })
             .collect(),
     }

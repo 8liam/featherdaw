@@ -98,6 +98,7 @@ fn validates_tempo_pan_gain_and_note_values() {
                 velocity,
                 pan: 0.0,
                 muted: false,
+                expr: Default::default(),
             };
             project.patterns[0].lanes.push(PatternLane {
                 channel: project.channels[0].id,

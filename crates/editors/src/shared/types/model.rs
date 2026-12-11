@@ -219,6 +219,7 @@ mod tests {
                 velocity: 1.0,
                 pan: 0.0,
                 muted: false,
+                expr: Default::default(),
             })
         };
         let items = vec![note(1, 4, 40), note(2, 20, 8)];

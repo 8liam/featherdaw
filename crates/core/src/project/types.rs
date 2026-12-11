@@ -173,6 +173,69 @@ pub struct Note {
     pub pan: f32,
     /// Whether the note is silenced.
     pub muted: bool,
+    /// Per-note expression beyond velocity and pan.
+    #[serde(default, skip_serializing_if = "NoteExpression::is_default")]
+    pub expr: NoteExpression,
+}
+
+/// How a note glides in pitch, FL's Slide and Porta note flags.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Glide {
+    /// A plain note.
+    #[default]
+    Off,
+    /// Bends the notes already sounding on the channel to this key instead of
+    /// starting a voice.
+    Slide,
+    /// Starts a voice that glides from the previous note's key.
+    Portamento,
+}
+
+/// One of the sixteen note color groups, 0 to 15.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct NoteColor(pub u8);
+
+impl NoteColor {
+    /// The group index wrapped into range.
+    pub fn new(index: u8) -> Self {
+        Self(index % crate::config::NOTE_COLOR_GROUPS)
+    }
+}
+
+/// Note properties past velocity and pan, as in FL's Note Properties dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NoteExpression {
+    /// Note-off velocity, 0.0 to 1.0.
+    pub release: f32,
+    /// Modulation X (FL: filter cutoff), 0.0 to 1.0.
+    pub mod_x: f32,
+    /// Modulation Y (FL: filter resonance), 0.0 to 1.0.
+    pub mod_y: f32,
+    /// Slide or portamento.
+    pub glide: Glide,
+    /// Color group.
+    pub color: NoteColor,
+}
+
+impl Default for NoteExpression {
+    fn default() -> Self {
+        Self {
+            release: crate::config::DEFAULT_NOTE_RELEASE,
+            mod_x: crate::config::DEFAULT_NOTE_MOD,
+            mod_y: crate::config::DEFAULT_NOTE_MOD,
+            glide: Glide::Off,
+            color: NoteColor::default(),
+        }
+    }
+}
+
+impl NoteExpression {
+    /// Whether every field holds its default, so files can leave it out.
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// The song arrangement.

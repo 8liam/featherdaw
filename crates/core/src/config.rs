@@ -52,6 +52,12 @@ pub const DEFAULT_CHANNEL_VOLUME: f32 = 1.0;
 pub const DEFAULT_MIXER_VOLUME: f32 = 1.0;
 /// MIDI key at which a sample plays at its own pitch.
 pub const DEFAULT_ROOT_KEY: u8 = 60;
+/// Note-off velocity of a new note (FL's default release).
+pub const DEFAULT_NOTE_RELEASE: f32 = 0.5;
+/// Mod X and Mod Y of a new note (centered).
+pub const DEFAULT_NOTE_MOD: f32 = 0.5;
+/// Note color groups (FL has 16, one per MIDI channel).
+pub const NOTE_COLOR_GROUPS: u8 = 16;
 /// Version written into project files.
 pub const PROJECT_FORMAT_VERSION: u32 = 4;
 /// Playlist tracks in a new project.

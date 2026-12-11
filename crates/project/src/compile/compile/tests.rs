@@ -16,6 +16,7 @@ fn note(id: u64, tick: u64, muted: bool) -> Note {
         velocity: 0.8,
         pan: -0.3,
         muted,
+        expr: Default::default(),
     }
 }
 
