@@ -69,7 +69,7 @@ fn db(amplitude: f32) -> f32 {
 
 impl ParamEditor {
     /// The live display for a visualizer, or nothing for other processors.
-    /// It asks for the next frame, so it animates while open.
+    /// It re-renders on the next frame, so it animates while open.
     pub(super) fn visual_row(
         &mut self,
         config: &ProcessorConfig,
@@ -89,7 +89,8 @@ impl ParamEditor {
             .processors()
             .controller(self.key)?
             .visual_tap()?;
-        window.request_animation_frame();
+        // Render again next frame; a cached view would otherwise stay still.
+        cx.on_next_frame(window, |_, _, cx| cx.notify());
         let rate = tap.sample_rate().max(1);
         let state = self.visual.get_or_insert_with(Box::default);
         let scope_ms = param(config, SCOPE_TIME, SCOPE_TIME_DEFAULT);
