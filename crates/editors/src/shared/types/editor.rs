@@ -65,7 +65,10 @@ impl Editor {
         let layout = Rc::new(Cell::new(Layout::default()));
         let (surface, playhead, subscriptions, focus) = Self::connect(window, cx);
         let settings = Settings::read(cx);
-        let mut viewport = Viewport::default();
+        let mut viewport = Viewport {
+            scale: initial_scale(kind),
+            ..Viewport::default()
+        };
         if kind == Kind::PianoRoll {
             viewport.scroll_y = (f32::from(MAX_KEY - studio_core::config::DEFAULT_ROOT_KEY) - 9.0)
                 * PIANO_ROW_HEIGHT;
@@ -417,6 +420,14 @@ impl Editor {
                     .left_0()
                     .child(self.playhead.clone()),
             )
+    }
+}
+
+/// Starting zoom of a new editor, in pixels per tick.
+fn initial_scale(kind: Kind) -> f64 {
+    match kind {
+        Kind::Playlist => PLAYLIST_INITIAL_SCALE,
+        Kind::PianoRoll => PIANO_INITIAL_SCALE,
     }
 }
 

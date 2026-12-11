@@ -128,3 +128,9 @@ pub(super) const GRAPH_DEFAULT_PAN: f32 = 0.0;
 /// Channel settings dialog.
 pub(super) const SETTINGS_WIDTH: f32 = 320.0;
 pub(super) const ROOT_KEY_CHARS: usize = 3;
+/// Space between the captioned controls of the channel settings dialog.
+pub(super) const SETTINGS_CONTROL_GAP: f32 = 12.0;
+/// Space between a channel settings control and its caption.
+pub(super) const SETTINGS_CAPTION_GAP: f32 = 2.0;
+/// Caption under the mixer track display of the channel settings dialog.
+pub(super) const SETTINGS_TRACK_CAPTION: &str = "Track";

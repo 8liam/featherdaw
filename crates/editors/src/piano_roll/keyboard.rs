@@ -23,6 +23,33 @@ pub(crate) fn label(key: u8) -> Option<&'static str> {
     }
 }
 
+/// Names of the twelve keys of an octave, from C.
+const KEY_NAMES: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
+
+/// Name of `key`, such as "C4" or "F#3", matching the keyboard labels
+/// (MIDI key 60 is C4).
+pub(crate) fn note_name(key: u8) -> String {
+    let name = KEY_NAMES[usize::from(key % KEYS_PER_OCTAVE)];
+    let octave = i32::from(key / KEYS_PER_OCTAVE) - 1;
+    format!("{name}{octave}")
+}
+
 pub(crate) fn key_color(key: u8) -> gpui::Hsla {
     if black(key) { key_black() } else { key_white() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn note_names_match_the_keyboard_labels() {
+        assert_eq!(note_name(60), "C4");
+        assert_eq!(Some(note_name(60).as_str()), label(60));
+        assert_eq!(note_name(0), "C-1");
+        assert_eq!(note_name(54), "F#3");
+        assert_eq!(note_name(127), "G9");
+    }
 }

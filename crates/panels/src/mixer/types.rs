@@ -1,7 +1,7 @@
 //! Mixer view state.
 
 use gpui::component::input::InputState;
-use gpui::{Entity, FocusHandle, Subscription, WeakEntity};
+use gpui::{Entity, FocusHandle, Pixels, Subscription, WeakEntity};
 use studio_core::{EffectSlotId, MixerTrackIndex, StereoPeak};
 
 /// The mixer.
@@ -18,6 +18,9 @@ pub struct Mixer {
     pub(crate) inspector_visible: bool,
     /// The effect slot whose name is being edited.
     pub(crate) slot_rename: Option<SlotRename>,
+    /// Height added to every fader so the strips fill a tall panel, as FL
+    /// stretches its faders when the mixer is maximized.
+    pub(crate) fader_stretch: Pixels,
 }
 
 /// An effect slot's inline name field.
@@ -49,4 +52,6 @@ pub(crate) struct TrackControls {
     pub live_volume: Option<f32>,
     /// The inline name field while renaming.
     pub rename: Option<(Entity<InputState>, Subscription)>,
+    /// Height added to the fader, from `Mixer::fader_stretch`.
+    pub fader_stretch: Pixels,
 }
