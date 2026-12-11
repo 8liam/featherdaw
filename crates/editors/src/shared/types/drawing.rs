@@ -452,6 +452,7 @@ impl Editor {
                     Item::Note(note) => {
                         let color = piano::note_color(note, selected, palette.colors);
                         quad(window, bounds, color);
+                        piano::glide_mark(note, bounds, palette.colors.border, window);
                     }
                     Item::Clip { clip, row } => {
                         let muted = clip.muted || project.playlist.tracks[row].muted;
@@ -552,7 +553,12 @@ impl Editor {
         );
         quad(window, header, palette.colors.panel_header);
         quad(window, lane, palette.colors.panel);
-        labels.push(Label::new(VELOCITY, header, palette.colors.text_muted));
+        labels.push(Label::new(
+            self.piano.lane.label(),
+            header,
+            palette.colors.text_muted,
+        ));
+        let target = self.piano.lane;
         let ticks = self.viewport.visible(layout.width());
         let start = self
             .model
@@ -574,7 +580,7 @@ impl Editor {
                     let color = piano::note_color(note, selected, palette.colors);
                     quad(
                         window,
-                        velocity_lane::bar(lane, lane.left() + px(x), note.velocity),
+                        velocity_lane::bar(lane, lane.left() + px(x), target.value(note)),
                         color,
                     );
                 }
@@ -587,7 +593,7 @@ impl Editor {
                 let selected = !self.selection.is_empty() && self.selection.contains(&item.id());
                 match &mut column {
                     Some((at, tallest, any_selected)) if *at == x => {
-                        if note.velocity > tallest.velocity {
+                        if target.value(note) > target.value(*tallest) {
                             *tallest = note;
                         }
                         *any_selected |= selected;

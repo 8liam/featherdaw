@@ -4,6 +4,7 @@ use gpui::{App, Context, Modifiers, MouseButton, MouseUpEvent, Pixels, Point, px
 use studio_core::{SnapRound, Tick, time::frames_per_tick};
 use studio_state::{AppState, EditTool};
 
+use crate::piano_roll::config::LANE_EDIT_LABEL;
 use crate::piano_roll::velocity_lane;
 use crate::piano_roll::view::PianoView;
 use crate::shared::{
@@ -148,9 +149,9 @@ impl Editor {
                 self.preview.slice_x = Some(layout.grid().left() + px(self.viewport.x(at)));
             }
             Mode::Zoom => self.preview.rectangle = Some(rectangle(origin, position)),
-            Mode::Velocity { note } => {
-                let velocity = velocity_lane::from_position(layout, position);
-                self.preview.items = vec![Item::Note(velocity_lane::change(*note, velocity))];
+            Mode::Lane { note } => {
+                let value = velocity_lane::from_position(layout, position);
+                self.preview.items = vec![Item::Note(self.piano.lane.with_value(*note, value))];
                 self.preview.hidden.insert(note.id.0);
             }
         }
@@ -296,12 +297,12 @@ impl Editor {
                     self.viewport.zoom_at(x, self.viewport.scale * factor);
                 }
             }
-            Mode::Velocity { note, .. } => {
+            Mode::Lane { note, .. } => {
                 let items = items
                     .into_iter()
                     .filter(|item| *item != Item::Note(note))
                     .collect();
-                self.apply_items(EDIT_VELOCITY, vec![(Change::Replace, items)], cx);
+                self.apply_items(LANE_EDIT_LABEL, vec![(Change::Replace, items)], cx);
             }
         }
         self.redraw(cx);

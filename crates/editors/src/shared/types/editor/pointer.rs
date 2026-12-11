@@ -12,6 +12,7 @@ use studio_state::{AppState, EditTool};
 
 use super::{Editor, edits::apply_batch};
 use crate::piano_roll::chord::stamp;
+use crate::piano_roll::config::LANE_EDIT_LABEL;
 use crate::piano_roll::velocity_lane;
 use crate::shared::snap::snap_tick;
 use crate::shared::{
@@ -80,7 +81,7 @@ impl Editor {
                     velocity: VELOCITY_DEFAULT,
                     pan: 0.0,
                     muted: false,
-                    expr: Default::default(),
+                    expr: self.piano.new_expression(),
                 }))
             }
             Kind::Playlist => {
@@ -144,7 +145,11 @@ impl Editor {
             && position.y < grid.bottom()
         {
             if let Some(row) = self.row_at(position) {
-                self.press_header(row, position, cx);
+                if self.kind == Kind::PianoRoll && event.modifiers.secondary(cx) {
+                    self.select_key(MAX_KEY - row as u8, event.modifiers.shift);
+                } else {
+                    self.press_header(row, position, cx);
+                }
             }
             self.redraw(cx);
             return;
@@ -158,7 +163,7 @@ impl Editor {
                     button: event.button,
                     origin: position,
                     last: position,
-                    mode: Mode::Velocity { note },
+                    mode: Mode::Lane { note },
                 });
                 self.update_gesture(position, event.modifiers, cx);
             }
@@ -170,6 +175,19 @@ impl Editor {
             return;
         }
         let hit = self.model.hit(position, layout, self.viewport);
+        if self.kind == Kind::PianoRoll
+            && event.button == MouseButton::Right
+            && event.click_count >= 2
+            && hit.is_none()
+            && self.piano.ghosts
+            && let Some(channel) = self.model.ghost_hit(position, layout, self.viewport)
+        {
+            let workspace = AppState::global(cx).workspace.clone();
+            workspace.update(cx, |workspace, cx| {
+                workspace.set_selected_channels(smallvec::smallvec![channel], cx)
+            });
+            return;
+        }
         if event.button == MouseButton::Left
             && event.click_count >= 2
             && let Some(item) = hit
@@ -317,6 +335,21 @@ impl Editor {
         }
     }
 
+    /// Selects every note on `key` (FL: Ctrl+click on the keyboard), adding to
+    /// the selection with `extend`.
+    fn select_key(&mut self, key: u8, extend: bool) {
+        if !extend {
+            self.selection.clear();
+        }
+        self.selection.extend(
+            self.model
+                .items
+                .iter()
+                .filter(|item| matches!(item, Item::Note(note) if note.key == key))
+                .map(|item| item.id()),
+        );
+    }
+
     fn velocity_hit(&self, position: Point<Pixels>) -> Option<Note> {
         let lane = velocity_lane::bounds(self.layout.get());
         let x = f32::from(position.x - lane.left());
@@ -346,7 +379,7 @@ impl Editor {
                     let bar = velocity_lane::bar(
                         lane,
                         lane.left() + px(self.viewport.x(note.start)),
-                        note.velocity,
+                        self.piano.lane.value(note),
                     );
                     let dy = f32::from(bar.top() - position.y).max(0.0);
                     dx.hypot(dy)
@@ -379,10 +412,11 @@ impl Editor {
             && event.modifiers.alt
             && let Some(Item::Note(note)) = self.model.hit(event.position, layout, self.viewport)
         {
-            let updated = velocity_lane::change(note, note.velocity + y.signum() * VELOCITY_WHEEL);
+            let target = self.piano.lane;
+            let updated = target.with_value(note, target.value(note) + y.signum() * VELOCITY_WHEEL);
             if updated != note {
                 self.apply_items(
-                    EDIT_VELOCITY,
+                    LANE_EDIT_LABEL,
                     vec![(Change::Replace, vec![Item::Note(updated)])],
                     cx,
                 );
