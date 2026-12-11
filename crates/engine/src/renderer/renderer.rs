@@ -2,6 +2,7 @@
 
 mod automation;
 mod commands;
+mod controllers;
 mod recording;
 pub(crate) mod trash;
 
@@ -13,7 +14,8 @@ use std::time::{Duration, Instant};
 
 use studio_core::audio::RecordingPosition;
 use studio_core::{
-    EngineCommand, EngineState, MAX_AUTOMATION_LANES, MAX_CHANNELS, PPQ, PlayMode, RenderSong, Tick,
+    EngineCommand, EngineState, MAX_AUTOMATION_LANES, MAX_CHANNELS, MAX_PEAK_CONTROLLER_TARGETS,
+    MAX_PEAK_CONTROLLERS, PPQ, PlayMode, RenderSong, Tick,
 };
 use studio_plugin::TransportInfo;
 
@@ -48,6 +50,8 @@ pub struct Renderer {
     mixer: Mixer,
     processors: ProcessorRack,
     automated: Vec<AppliedAutomation>,
+    /// Follower level of each peak controller, 0.0 to 1.0.
+    peaks: [f32; MAX_PEAK_CONTROLLERS],
     preview: Preview,
     metronome: Metronome,
     /// Mono click bus, added after the master strip and its latency.
@@ -85,7 +89,10 @@ impl Renderer {
             voices: VoicePool::new(sample_rate),
             mixer,
             processors: ProcessorRack::new(sample_rate, max_block),
-            automated: Vec::with_capacity(MAX_AUTOMATION_LANES),
+            automated: Vec::with_capacity(
+                MAX_AUTOMATION_LANES + MAX_PEAK_CONTROLLERS * MAX_PEAK_CONTROLLER_TARGETS,
+            ),
+            peaks: [0.0; MAX_PEAK_CONTROLLERS],
             preview: Preview::new(sample_rate),
             metronome: Metronome::new(sample_rate),
             clicks: vec![0.0; max_block],
@@ -240,6 +247,7 @@ impl Renderer {
         self.mixer
             .process(out, clicks, offset, &mut self.processors);
         self.processors.finish_block();
+        self.follow_controllers(frames);
     }
 
     /// Runs every instrument channel's processor into its mixer bus.

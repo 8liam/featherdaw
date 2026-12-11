@@ -392,15 +392,32 @@ fn sends_effects_and_params() {
             track: one,
             to: two,
             level: 0.5,
+            sidechain: None,
         },
     );
     assert_eq!(project.mixer.tracks[1].sends.len(), 1);
+    assert!(!project.mixer.tracks[1].sends[0].sidechain);
     let looped = apply(
         &mut project,
         Command::SetMixerSend {
             track: two,
             to: one,
             level: 0.5,
+            sidechain: None,
+        },
+    );
+    assert!(matches!(
+        looped,
+        Err(ControlError::Edit(EditError::MixerCycle(_)))
+    ));
+    // A sidechain send counts as an edge too, so it cannot close a loop.
+    let looped = apply(
+        &mut project,
+        Command::SetMixerSend {
+            track: two,
+            to: one,
+            level: 0.5,
+            sidechain: Some(true),
         },
     );
     assert!(matches!(
@@ -412,7 +429,36 @@ fn sends_effects_and_params() {
         Command::SetMixerSend {
             track: one,
             to: two,
+            level: 0.8,
+            sidechain: Some(true),
+        },
+    );
+    assert!(project.mixer.tracks[1].sends[0].sidechain);
+    // A level change without the flag keeps the send a sidechain send.
+    run(
+        &mut project,
+        Command::SetMixerSend {
+            track: one,
+            to: two,
+            level: 0.6,
+            sidechain: None,
+        },
+    );
+    assert_eq!(
+        project.mixer.tracks[1].sends,
+        vec![studio_core::MixerSend {
+            to: two,
+            level: 0.6,
+            sidechain: true,
+        }]
+    );
+    run(
+        &mut project,
+        Command::SetMixerSend {
+            track: one,
+            to: two,
             level: 0.0,
+            sidechain: None,
         },
     );
     assert!(project.mixer.tracks[1].sends.is_empty());
@@ -1065,6 +1111,91 @@ fn rack_commands_clone_move_fill_route_and_swing() {
         apply(&mut project, Command::SetSwing { amount: 2.0 }),
         Err(ControlError::Invalid(Invalid::Swing(_)))
     ));
+}
+
+#[test]
+fn peak_controllers_are_created_linked_set_and_deleted() {
+    let mut project = Project::new_default();
+    let volume = AutomationTargetSpec::MixerVolume {
+        track: MixerTrackIndex(3),
+    };
+    let Response::PeakControllerCreated { controller } = run(
+        &mut project,
+        Command::CreatePeakController {
+            source: MixerTrackIndex(1),
+            name: None,
+            targets: vec![volume, volume],
+        },
+    ) else {
+        panic!("expected a created controller");
+    };
+    let created = project.controller(controller).unwrap();
+    assert_eq!(created.name, "Peak Controller 1");
+    assert_eq!(created.targets.len(), 1);
+
+    run(
+        &mut project,
+        Command::LinkPeakController {
+            controller,
+            target: AutomationTargetSpec::Tempo,
+        },
+    );
+    // Linking again changes nothing.
+    run(
+        &mut project,
+        Command::LinkPeakController {
+            controller,
+            target: AutomationTargetSpec::Tempo,
+        },
+    );
+    assert_eq!(project.controller(controller).unwrap().targets.len(), 2);
+    run(
+        &mut project,
+        Command::SetPeakController {
+            controller,
+            setting: PeakControllerSetting::Volume(-0.5),
+        },
+    );
+    assert_eq!(project.controller(controller).unwrap().volume, -0.5);
+    let out_of_range = apply(
+        &mut project,
+        Command::SetPeakController {
+            controller,
+            setting: PeakControllerSetting::Base(2.0),
+        },
+    );
+    assert!(matches!(
+        out_of_range,
+        Err(ControlError::Invalid(Invalid::PeakSetting { .. }))
+    ));
+    let missing_target = apply(
+        &mut project,
+        Command::LinkPeakController {
+            controller,
+            target: AutomationTargetSpec::ChannelVolume {
+                channel: ChannelId(999),
+            },
+        },
+    );
+    assert!(missing_target.is_err());
+    run(
+        &mut project,
+        Command::UnlinkPeakController {
+            controller,
+            target: volume,
+        },
+    );
+    let Response::Snapshot(snapshot) = snapshot(&project) else {
+        panic!("expected a snapshot");
+    };
+    assert_eq!(
+        snapshot.controllers[0].targets,
+        vec![AutomationTargetSpec::Tempo]
+    );
+    run(&mut project, Command::DeletePeakController { controller });
+    assert!(project.controllers.is_empty());
+    let gone = apply(&mut project, Command::DeletePeakController { controller });
+    assert!(matches!(gone, Err(ControlError::NotFound { .. })));
 }
 
 fn add_kit_channel(project: &mut Project, processor: &str) -> ChannelId {

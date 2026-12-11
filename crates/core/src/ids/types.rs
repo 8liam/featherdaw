@@ -50,6 +50,12 @@ pub struct EffectSlotId(pub u64);
 )]
 pub struct AutomationId(pub u32);
 
+/// Identifies a peak controller.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
+pub struct ControllerId(pub u32);
+
 /// Identifies a playlist time marker.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,

@@ -139,6 +139,10 @@ pub struct ProcessBlock<'a> {
     pub inputs: [&'a [f32]; CHANNELS],
     /// Output channels. The processor writes every frame.
     pub outputs: [&'a mut [f32]; CHANNELS],
+    /// The sidechain input (key signal), `frames` long per channel, when
+    /// the processor declares one with `Processor::sidechain_input` and its
+    /// mixer track receives a sidechain send. `None` otherwise.
+    pub sidechain: Option<[&'a [f32]; CHANNELS]>,
     /// Sorted by offset. Equal offsets keep the order they were sent in.
     pub events: &'a [Event],
     /// Song position at frame 0.
@@ -174,6 +178,12 @@ pub trait Processor: Send {
     /// Frames of delay the processor adds, for delay compensation.
     fn latency(&self) -> u32 {
         0
+    }
+
+    /// Whether the processor has a sidechain input bus. The host fills
+    /// `ProcessBlock::sidechain` only for processors that return true.
+    fn sidechain_input(&self) -> bool {
+        false
     }
 
     /// Whether `process`, `reset` and `set_param` never allocate.

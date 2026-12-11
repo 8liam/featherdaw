@@ -466,10 +466,7 @@ fn version_3_projects_migrate_and_round_trip() {
 fn bad_sends_and_routing_loops_are_repaired_on_load() {
     use studio_core::{MixerSend, MixerTrackIndex};
 
-    let send = |to: u16, level: f32| MixerSend {
-        to: MixerTrackIndex(to),
-        level,
-    };
+    let send = |to: u16, level: f32| MixerSend::audio(MixerTrackIndex(to), level);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("song.osp");
     write_invalid(&path, |project| {
@@ -487,6 +484,51 @@ fn bad_sends_and_routing_loops_are_repaired_on_load() {
     assert_eq!(tracks[5].route_to, MixerTrackIndex::MASTER);
     assert!(tracks[2].route_to != MixerTrackIndex(4) || tracks[4].sends.is_empty());
     assert_eq!(project.mixer.check_routing(), Ok(()));
+}
+
+#[test]
+fn sidechain_sends_and_peak_controllers_round_trip_and_stay_optional() {
+    use studio_core::{
+        AutomationTarget, MixerAutomation, MixerSend, MixerTrackIndex, PeakController,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.osp");
+    let mut project = Project::new_default();
+    project.mixer.tracks[1]
+        .sends
+        .push(MixerSend::audio(MixerTrackIndex(3), 0.5));
+    save_project(&project, &path).unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+    for key in ["\"sidechain\"", "\"controllers\""] {
+        assert!(!saved.contains(key), "{key} is written when unused");
+    }
+    assert_eq!(load_project(&path).unwrap().project, project);
+
+    project.mixer.tracks[1].sends[0].sidechain = true;
+    let id = project.allocate_controller_id();
+    let mut controller = PeakController::new(id, "Peak", MixerTrackIndex(1));
+    controller.volume = -0.5;
+    controller.targets.push(AutomationTarget::MixerTrack {
+        track: MixerTrackIndex(3),
+        param: MixerAutomation::Volume,
+    });
+    project.controllers.push(controller);
+    save_project(&project, &path).unwrap();
+    assert_eq!(load_project(&path).unwrap().project, project);
+
+    let broken = |change: fn(&mut PeakController)| {
+        move |project: &mut Project| {
+            let id = project.allocate_controller_id();
+            let mut controller = PeakController::new(id, "Peak", MixerTrackIndex(1));
+            change(&mut controller);
+            project.controllers.push(controller);
+        }
+    };
+    write_invalid(&path, broken(|c| c.source = MixerTrackIndex(999)));
+    assert!(load_project(&path).is_err());
+    write_invalid(&path, broken(|c| c.base = 2.0));
+    assert!(load_project(&path).is_err());
 }
 
 fn with_note(project: &mut Project, expr: NoteExpression) {

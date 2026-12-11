@@ -201,7 +201,7 @@ These mirror the playlist's clip menu (Make unique, Select source), the Slip too
 | Tool | Purpose | Maps to |
 | --- | --- | --- |
 | `set_mixer_track` | Change name, color, volume, pan, mute, solo, output route, phase invert, stereo swap, stereo separation or the FX master switch | `Command::SetMixerTrack` |
-| `set_mixer_send` | Set or remove a post-fader send | `Command::SetMixerSend` |
+| `set_mixer_send` | Set or remove a post-fader send; `sidechain: true` makes it a sidechain send | `Command::SetMixerSend` |
 | `get_mixer_track` | One track with the channels that feed it and its effects | `Query::MixerTrack` |
 | `list_processors` | Built-in and hosted instruments and effects that can be added, with ids | `CatalogQuery::Processors` |
 | `get_processor_params` | Parameters of a processor kind or of an existing slot or channel | `CatalogQuery::ProcessorParams`, `CatalogQuery::OwnerParams` |
@@ -214,6 +214,8 @@ These mirror the playlist's clip menu (Make unique, Select source), the Slip too
 | `set_processor_param` | Set an instrument or effect parameter | `Command::SetProcessorParam` |
 | `set_effect_impulse` | Load an impulse response file into a convolver slot and set its stretch | `Command::SetEffectImpulse` |
 
+A sidechain send is FL's "Sidechain to this track": it feeds the destination's sidechain input and adds nothing to its audio. Effects that declare a sidechain input read it; on the compressor and gate, set the `Sidechain` parameter (id 7) to 1 (External) with `set_processor_param`. All sidechain sends into one track sum into a single key, and an External selector with no send hears silence. Sidechain sends count for loop checks, so `set_mixer_send` still rejects a route that would loop. Leaving `sidechain` out keeps an existing send's kind; a new send defaults to audio. `project_snapshot` and `get_mixer_track` list `sidechain_sends` apart from `sends`.
+
 Shift (`openstudio.shift`) needs no tool of its own. Its time and volume envelopes are plain parameters: `Time Shape` (id 1) and `Volume Shape` (id 2) pick a preset, where value 0 is Custom and 1 is the neutral shape. Custom plays eight breakpoints per envelope: X, Y and Tension of time point n (1 to 8) are ids `16 + 3(n-1)` to `18 + 3(n-1)`, and volume points start at id 48 in the same layout. `Time Points` (10) and `Volume Points` (11) set how many are used. `get_processor_params` shows the selected preset's name in `display`; it does not list the choice labels.
 
 ### Automation
@@ -224,6 +226,18 @@ Shift (`openstudio.shift`) needs no tool of its own. Its time and volume envelop
 | `set_automation_points` | Replace an envelope's points | `Command::SetAutomationPoints` |
 | `delete_automation` | Delete an envelope with its clips | `Command::DeleteAutomation` |
 | `get_automation` | An envelope with its points | `Query::Automation` |
+
+### Peak controllers
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `create_peak_controller` | Create a controller that follows a mixer track's level, optionally with targets | `Command::CreatePeakController` |
+| `set_peak_controller` | Change name, source, base, volume, tension, attack or release | `Command::SetPeakController` |
+| `link_peak_controller` | Add a target: any automation target, such as a processor parameter or a mixer volume | `Command::LinkPeakController` |
+| `unlink_peak_controller` | Remove a target | `Command::UnlinkPeakController` |
+| `delete_peak_controller` | Delete a controller | `Command::DeletePeakController` |
+
+A peak controller is FL's Fruity Peak Controller as a project object, not a plugin slot. It follows the source track's pre-fader level after its effects, with `attack_ms` and `release_ms` (0 to 5000) smoothing. Each target gets `base + volume * shaped(level)` on its 0 to 1 automation scale, clamped. `volume` runs from -1 to 1, so a negative value ducks. `tension` (-1 to 1) bends the curve as automation tension does. A project holds up to 32 controllers with up to 16 targets each. Linking a target a controller already drives is a no-op. Controllers run in song and pattern mode and in renders; when one drives a target that automation also drives, the controller wins while it runs. `project_snapshot` lists them under `controllers`.
 
 ### MIDI files and controllers
 
@@ -456,7 +470,7 @@ Changes from the table in section 4: `status` is `connection_status` (it also re
 | Compose (pure, no edits) | `scale_info`, `genre_profile`, `chord_progression`, `voice_chords`, `drum_groove`, `bassline`, `arpeggio`, `motif`, `song_plan` |
 | Build | `set_tempo`, `set_time_signature`, `set_swing`, `add_sampler_channel`, `add_instrument_channel`, `set_channel`, `delete_channel`, `clone_channel`, `move_channel`, `assign_free_mixer_track`, `create_pattern`, `move_pattern`, `set_pattern`, `delete_pattern`, `set_steps`, `fill_steps`, `write_notes`, `clear_notes`, `load_slicer_loop`, `load_drum_pad`, `dump_slices`, `add_playlist_track`, `set_playlist_track`, `place_pattern_clips`, `place_audio_clip`, `move_clips`, `delete_clips` |
 | Bulk (one undo step each) | `write_drum_groove`, `arrange_sections`, `apply_batch` |
-| Mix | `set_mixer_track`, `set_mixer_send`, `list_processors`, `get_processor_params`, `add_effect`, `remove_effect`, `set_effect`, `move_effect`, `replace_effect`, `unmute_all_mixer_tracks`, `set_processor_param`, `set_effect_impulse`, `create_automation`, `set_automation_points`, `delete_automation` |
+| Mix | `set_mixer_track`, `set_mixer_send`, `list_processors`, `get_processor_params`, `add_effect`, `remove_effect`, `set_effect`, `move_effect`, `replace_effect`, `unmute_all_mixer_tracks`, `set_processor_param`, `set_effect_impulse`, `create_automation`, `set_automation_points`, `delete_automation`, `create_peak_controller`, `set_peak_controller`, `link_peak_controller`, `unlink_peak_controller`, `delete_peak_controller` |
 | Render | `render_wav` (returns path, duration, peak, RMS and approximate loudness), `render_stems`, `consolidate_clips` |
 | MIDI | `export_midi`, `import_midi`, `link_controller`, `unlink_controller`, `list_controller_links` |
 | Mix assistant and set builder | `mix_analyze`, `mix_apply_suggestions`, `set_plan`, `set_build`, `set_render` |
@@ -485,6 +499,7 @@ The MCP server adds a `state` key to the result of every tool that maps to one `
 | `set_processor_param` | `{owner, param}` with the parameter's id, range and new value |
 | `set_effect_impulse` | `{owner, params}` with every parameter of the convolver slot |
 | `create_automation`, `set_automation_points` | `{automation, clip}` with the envelope summary and its clip, if placed |
+| `create_peak_controller`, `set_peak_controller`, `link_peak_controller`, `unlink_peak_controller` | `{controller}` with the controller's snapshot entry |
 | `delete_*`, `delete_clips`, `unmute_all_mixer_tracks` | none; read `project_snapshot` for the mixer after an unmute |
 
 `apply_batch`, `write_drum_groove`, `arrange_sections` and the mix assistant tools return their own results without `state`; read back with `project_snapshot`.

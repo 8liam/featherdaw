@@ -51,6 +51,7 @@ fn scans_and_renders() {
                     frames: 512,
                     inputs: [&input, &input],
                     outputs: [&mut left, &mut right],
+                    sidechain: None,
                     events: &events,
                     transport: TransportInfo {
                         playing: true,

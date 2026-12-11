@@ -181,6 +181,27 @@ pub const DEFAULT_AUTOMATION_COLOR: Rgb = Rgb(0x9c6ad0);
 /// Most automation envelopes the engine plays at once.
 pub const MAX_AUTOMATION_LANES: usize = 256;
 
+/// Most peak controllers a project holds.
+pub const MAX_PEAK_CONTROLLERS: usize = 32;
+/// Most targets one peak controller drives.
+pub const MAX_PEAK_CONTROLLER_TARGETS: usize = 16;
+/// Name prefix of new peak controllers, followed by a number.
+pub const PEAK_CONTROLLER_NAME: &str = "Peak Controller";
+/// Peak controller base in silence, as a knob position.
+pub const DEFAULT_PEAK_BASE: f32 = 0.0;
+/// Peak controller depth: a full-scale level reaches the top.
+pub const DEFAULT_PEAK_VOLUME: f32 = 1.0;
+/// Peak controller depth range; negative values duck.
+pub const PEAK_VOLUME_RANGE: (f32, f32) = (-1.0, 1.0);
+/// Peak controller curve bend range; 0.0 is linear.
+pub const PEAK_TENSION_RANGE: (f32, f32) = (-1.0, 1.0);
+/// Peak controller follower rise time, in milliseconds.
+pub const DEFAULT_PEAK_ATTACK_MS: f32 = 5.0;
+/// Peak controller follower fall time, in milliseconds.
+pub const DEFAULT_PEAK_RELEASE_MS: f32 = 150.0;
+/// Range of the peak controller attack and release times, in milliseconds.
+pub const PEAK_TIME_RANGE_MS: (f32, f32) = (0.0, 5_000.0);
+
 /// Undo labels, one per edit variant.
 pub mod labels {
     /// Add a channel.
@@ -263,6 +284,12 @@ pub mod labels {
     pub const REMOVE_AUTOMATION: &str = "Delete automation clip";
     /// Edit an automation envelope.
     pub const SET_AUTOMATION: &str = "Edit automation";
+    /// Add a peak controller.
+    pub const ADD_CONTROLLER: &str = "Add peak controller";
+    /// Delete a peak controller.
+    pub const REMOVE_CONTROLLER: &str = "Delete peak controller";
+    /// Change a peak controller setting or its links.
+    pub const SET_CONTROLLER: &str = "Change peak controller";
     /// Move or resize a panel.
     pub const SET_PANEL_LAYOUT: &str = "Change panel layout";
 }

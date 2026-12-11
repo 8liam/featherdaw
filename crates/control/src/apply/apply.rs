@@ -7,7 +7,9 @@ use studio_project::History;
 
 use super::config::labels;
 use super::types::{Applied, AudioProbes, Built, Planned, UndoStep};
-use super::{automation, channels, kits, midi, mixer, notes, patterns, playlist, rack, song};
+use super::{
+    automation, channels, controllers, kits, midi, mixer, notes, patterns, playlist, rack, song,
+};
 use crate::command::Command;
 use crate::config::BATCH_LABEL;
 use crate::error::ControlError;
@@ -221,7 +223,12 @@ fn build(
         Command::SetLoopRegion { start, end } => playlist::set_loop_region(start, end),
         Command::ClearLoopRegion => Ok(playlist::clear_loop_region()),
         Command::SetMixerTrack { track, setting } => mixer::set_track(project, track, setting),
-        Command::SetMixerSend { track, to, level } => mixer::set_send(project, track, to, level),
+        Command::SetMixerSend {
+            track,
+            to,
+            level,
+            sidechain,
+        } => mixer::set_send(project, track, to, level, sidechain),
         Command::AddEffect {
             track,
             processor,
@@ -254,6 +261,22 @@ fn build(
             automation::set_points(project, automation, &points)
         }
         Command::DeleteAutomation { automation } => automation::delete(project, automation),
+        Command::CreatePeakController {
+            source,
+            name,
+            targets,
+        } => controllers::create(project, source, name, targets),
+        Command::SetPeakController {
+            controller,
+            setting,
+        } => controllers::set(project, controller, setting),
+        Command::LinkPeakController { controller, target } => {
+            controllers::link(project, controller, target)
+        }
+        Command::UnlinkPeakController { controller, target } => {
+            controllers::unlink(project, controller, target)
+        }
+        Command::DeletePeakController { controller } => controllers::delete(project, controller),
         Command::SetSwing { amount } => song::set_swing(amount),
         Command::CloneChannel { channel } => rack::clone(project, channel),
         Command::MoveChannel { channel, index } => rack::move_to(project, channel, index),
@@ -346,6 +369,11 @@ fn label_of(command: &Command) -> &'static str {
         Command::CreateAutomation { .. } => labels::CREATE_AUTOMATION,
         Command::SetAutomationPoints { .. } => labels::SET_AUTOMATION,
         Command::DeleteAutomation { .. } => labels::DELETE_AUTOMATION,
+        Command::CreatePeakController { .. } => labels::CREATE_PEAK_CONTROLLER,
+        Command::SetPeakController { .. } => labels::SET_PEAK_CONTROLLER,
+        Command::LinkPeakController { .. } => labels::LINK_PEAK_CONTROLLER,
+        Command::UnlinkPeakController { .. } => labels::UNLINK_PEAK_CONTROLLER,
+        Command::DeletePeakController { .. } => labels::DELETE_PEAK_CONTROLLER,
         Command::SetSwing { .. } => labels::SET_SWING,
         Command::CloneChannel { .. } => labels::CLONE_CHANNEL,
         Command::MoveChannel { .. } => labels::MOVE_CHANNEL,

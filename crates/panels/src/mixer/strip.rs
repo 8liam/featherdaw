@@ -20,7 +20,9 @@ use studio_ui::{FlGlyph, FlIcon, Theme, format_db, labeled, theme};
 
 use super::component::edits::{apply_field, rename, unmute_all};
 use super::config::*;
-use super::sends::{SendTarget, incoming_send, remove_send, send_target, set_send};
+use super::sends::{
+    SendTarget, incoming_send, remove_send, send_target, set_send, set_sidechain, sidechain_send,
+};
 use super::types::{Mixer, TrackControls};
 
 mod controls;
@@ -446,8 +448,10 @@ fn send_switch(
         return None;
     }
     let state = send_target(project, selected, index)?;
+    let sidechain = sidechain_send(project, selected, index);
     let colors = palette.colors;
     let hint = match state {
+        SendTarget::Existing if sidechain => SIDECHAIN_HINT.to_owned(),
         SendTarget::Existing => incoming_send(project, selected, index).map_or_else(
             || SENDING_HINT.to_owned(),
             |level| {
@@ -468,10 +472,13 @@ fn send_switch(
             .flex()
             .items_center()
             .justify_center()
-            .bg(if state == SendTarget::Existing {
+            .bg(if state == SendTarget::Existing && !sidechain {
                 colors.accent
             } else {
                 colors.tool_face
+            })
+            .when(sidechain, |send| {
+                send.border_1().border_color(colors.accent)
             })
             .when(state == SendTarget::Blocked, |send| {
                 send.opacity(BLOCKED_OPACITY)
@@ -483,11 +490,19 @@ fn send_switch(
                 SendTarget::Existing => remove_send(selected, index, cx),
                 SendTarget::Blocked => {}
             })
-            .child(send_arrow(if state == SendTarget::Existing {
+            .child(send_arrow(if state == SendTarget::Existing && !sidechain {
                 colors.accent_ink
             } else {
                 colors.text
             }))
+            .context_menu(move |menu, _, _| {
+                menu.item(
+                    PopupMenuItem::new(SIDECHAIN_LABEL)
+                        .checked(sidechain)
+                        .disabled(state == SendTarget::Blocked)
+                        .on_click(move |_, _, cx| set_sidechain(selected, index, !sidechain, cx)),
+                )
+            })
             .into_any_element(),
     )
 }
@@ -594,10 +609,9 @@ mod tests {
         assert!(!can_route(&project, source, source));
         assert!(!can_route(&project, master, end));
         // A send from 4 into 1 makes routing 1 into 4 a loop.
-        project.mixer.tracks[4].sends.push(studio_core::MixerSend {
-            to: source,
-            level: 1.0,
-        });
+        project.mixer.tracks[4]
+            .sends
+            .push(studio_core::MixerSend::audio(source, 1.0));
         assert!(!can_route(&project, source, MixerTrackIndex(4)));
     }
 

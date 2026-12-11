@@ -66,3 +66,19 @@ fn lookahead_delays_the_signal_and_reports_it() {
     let output = rig.mono(&noise(0.5, 8_000, 9));
     assert_finite(&output);
 }
+
+#[test]
+fn an_external_key_opens_the_gate_on_a_quiet_signal() {
+    let mut rig = rig();
+    rig.set(SIDECHAIN, SIDECHAIN_EXTERNAL as f64);
+    let input = sine(440.0, 0.002, FRAMES);
+    let key = sine(60.0, 0.5, FRAMES);
+    let output = rig.mono_keyed(&input, &key);
+    let open = gain_db(&input[24_000..], &output[24_000..]);
+    assert!(open.abs() < 0.5, "keyed gain {open} dB");
+    // The same quiet signal stays cut when the gate listens to itself.
+    rig.reset();
+    rig.set(SIDECHAIN, 0.0);
+    let output = rig.mono_keyed(&input, &key);
+    assert!(gain_db(&input[24_000..], &output[24_000..]) < -35.0);
+}

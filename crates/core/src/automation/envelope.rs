@@ -21,6 +21,18 @@ pub fn curve(shape: CurveShape, tension: f32, x: f64) -> f64 {
     }
 }
 
+/// A peak controller's knob position, 0.0 to 1.0: `base` plus `volume`
+/// times the follower `level` (0.0 to 1.0) bent by `tension` like a single
+/// curve segment. Allocation free.
+pub fn peak_output(base: f32, volume: f32, tension: f32, level: f32) -> f32 {
+    let shaped = curve(
+        CurveShape::Single,
+        tension,
+        f64::from(level.clamp(0.0, 1.0)),
+    ) as f32;
+    (base + volume * shaped).clamp(0.0, 1.0)
+}
+
 /// Number of steps a stairs segment takes at a tension.
 fn stairs(tension: f64) -> f64 {
     let span = f64::from(AUTOMATION_STAIRS_MAX - AUTOMATION_STAIRS_MIN);

@@ -172,6 +172,7 @@ impl FxChain {
                     frames,
                     inputs: [&scratch_left[..frames], &scratch_right[..frames]],
                     outputs: [&mut *left, &mut *right],
+                    sidechain: None,
                     events: &[],
                     transport,
                 };

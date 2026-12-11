@@ -81,6 +81,12 @@ pub(super) fn mixer_track(
             .iter()
             .map(|send| (send.to, send.level))
             .collect(),
+        sidechain_sends: track
+            .sends
+            .iter()
+            .filter(|send| send.sidechain)
+            .map(|send| send.to)
+            .collect(),
     })
 }
 

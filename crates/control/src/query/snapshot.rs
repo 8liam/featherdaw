@@ -95,6 +95,25 @@ pub(super) fn snapshot(project: &Project) -> Snapshot {
             start: region.start,
             end: region.end,
         }),
+        controllers: project
+            .controllers
+            .iter()
+            .map(|controller| PeakControllerView {
+                id: controller.id,
+                name: controller.name.clone(),
+                source: controller.source,
+                base: controller.base,
+                volume: controller.volume,
+                tension: controller.tension,
+                attack_ms: controller.attack_ms,
+                release_ms: controller.release_ms,
+                targets: controller
+                    .targets
+                    .iter()
+                    .map(|&target| target.into())
+                    .collect(),
+            })
+            .collect(),
     }
 }
 
@@ -291,6 +310,12 @@ fn mixer(project: &Project) -> Vec<MixerSummary> {
                 .sends
                 .iter()
                 .map(|send| (send.to, send.level))
+                .collect(),
+            sidechain_sends: track
+                .sends
+                .iter()
+                .filter(|send| send.sidechain)
+                .map(|send| send.to)
                 .collect(),
         })
         .collect()

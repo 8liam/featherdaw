@@ -47,6 +47,7 @@ fn render(synth: &mut Synth, events: &[Event]) -> Vec<f32> {
             frames: FRAMES,
             inputs: [&silence; CHANNELS],
             outputs: [&mut left, &mut right],
+            sidechain: None,
             events,
             transport: Default::default(),
         };

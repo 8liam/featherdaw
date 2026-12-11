@@ -61,6 +61,7 @@ fn scans_and_renders() {
                     frames: 512,
                     inputs: [&input, &input],
                     outputs: [&mut left, &mut right],
+                    sidechain: None,
                     events: &events,
                     transport: TransportInfo {
                         playing: true,
@@ -127,6 +128,7 @@ fn render_bent(factory: &dyn ProcessorFactory, bend: f32) -> Vec<f32> {
             frames: 512,
             inputs: [&input, &input],
             outputs: [&mut left, &mut right],
+            sidechain: None,
             events,
             transport: TransportInfo {
                 playing: true,

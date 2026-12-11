@@ -187,7 +187,11 @@ fn a_preview_stops_at_its_limit_or_on_request() {
 fn sent_to_bus(level: f32) -> studio_core::RenderSong {
     let mut sent = song(vec![note(0, 300, 0)]);
     sent.channels[0].pan = -1.0;
-    sent.mixer[1].sends[0] = Some(studio_core::RenderSend { to: 2, level });
+    sent.mixer[1].sends[0] = Some(studio_core::RenderSend {
+        to: 2,
+        level,
+        sidechain: false,
+    });
     sent
 }
 
