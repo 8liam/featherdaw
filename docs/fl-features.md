@@ -6,7 +6,7 @@ FL facts come from the Image-Line online manual, fetched 2026-12-12. Function te
 
 Priority is a judgment, since the manual does not rank features. P0: used in most modern productions. P1: frequent. P2: niche. The effect index names EQ, reverb and compression as the three most common effects.
 
-"partial" means part of the job is covered. "in progress" means the wavetable synth, supersaw synth, SFZ/SF2 ROMpler or tempo-synced time/volume effect work, which is being built separately. Plugin equivalence is judged from parameter lists, not by listening.
+"partial" means part of the job is covered. "in progress" means the wavetable synth, supersaw synth, SFZ/SF2 ROMpler or tempo-synced time/volume effect work, which is being built separately. Plugin equivalence is judged from each builtin's purpose and parameter list, not by listening.
 
 ## Stock generators
 
@@ -54,10 +54,10 @@ Priority is a judgment, since the manual does not rank features. P0: used in mos
 | G38 | Fruity Vibrator | Use force-feedback devices as control sources | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Vibrator.htm) | missing | P2 |
 | G39 | Fruity Video Player | Play videos in sync with FL Studio Projects | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Video%20Player.htm) | missing | P2 |
 | G40 | Groove Machine | Sampler/Synthesizer Groove Box | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Groove%20Machine.htm) | missing | P2 |
-| G41 | Groove Machine Synth | FM/RM Synthesizer | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/GMS.htm) | missing | P2 |
+| G41 | Groove Machine Synth | FM/RM Synthesizer | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/GMS.htm) | `openstudio.fm` partial | P2 |
 | G42 | Harmless | Additive synthesis | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Harmless.htm) | missing | P2 |
-| G43 | Kepler | Vintage synth emulation | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Kepler.htm) | missing | P2 |
-| G44 | Kepler Exo | A vintage synth re imagined | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Kepler%20Exo.htm) | missing | P2 |
+| G43 | Kepler | Vintage synth emulation | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Kepler.htm) | `openstudio.synth` partial | P2 |
+| G44 | Kepler Exo | A vintage synth re imagined | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Kepler%20Exo.htm) | `openstudio.synth` partial | P2 |
 | G45 | MIDI Out | Control MIDI hardware and/or VST / AU plugins | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/MIDI%20Out.htm) | missing | P2 |
 | G46 | Morphine | Additive synthesis | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Morphine.htm) | missing | P2 |
 | G47 | Ogun | Additive synthesis | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Ogun.htm) | missing | P2 |
@@ -76,14 +76,14 @@ Priority is a judgment, since the manual does not rank features. P0: used in mos
 
 ## Stock effects
 
-82 entries.
+80 entries.
 
 | # | Name | Function | Src | openstudio | Pri |
 |---|---|---|---|---|---|
 | E1 | Fruity Compressor | Control volume peaks and fatten sounds | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Compressor.htm) | `openstudio.compressor` | P0 |
 | E2 | Fruity Delay 3 | Create tempo synced echoes as BPM changes, with filtering options | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Delay%203.htm) | `openstudio.delay` partial | P0 |
 | E3 | Fruity Limiter | Single-band maximizer, compressor and limiter | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Limiter.htm) | `openstudio.limiter` + `openstudio.compressor` + `openstudio.gate` partial: no sidechain | P0 |
-| E4 | Fruity Parametric EQ2 | Control bandwidth and target frequency of EQ bands in style! | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Parametric%20EQ%202.htm) | `openstudio.eq` partial: 7 bands | P0 |
+| E4 | Fruity Parametric EQ2 | Control bandwidth and target frequency of EQ bands in style! | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Parametric%20EQ%202.htm) | `openstudio.eq` partial: 7 bands, check analyzer | P0 |
 | E5 | Fruity Peak Controller | Generate controller data based on audio input and LFO settings | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Peak%20Controller.htm) | missing | P0 |
 | E6 | Fruity Reeverb 2 | An even better way to simulate acoustic spaces | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Reeverb%202.htm) | `openstudio.reverb` | P0 |
 | E7 | Fruity Soft Clipper | Easy-to-use volume limiter | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Soft%20Clipper.htm) | `openstudio.distortion` partial | P0 |
@@ -94,7 +94,7 @@ Priority is a judgment, since the manual does not rank features. P0: used in mos
 | E12 | Edison | A wave editor | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Edison.htm) | missing (section 3) | P1 |
 | E13 | Fruity Balance | Position sounds in the stereo field | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Balance.htm) | `openstudio.stereo` (pan) | P1 |
 | E14 | Fruity Chorus | Create multiple detuned copies of the original sound, adding depth and weight | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Chorus.htm) | `openstudio.chorus` | P1 |
-| E15 | Fruity Convolver | Phase linear EQ (activate from presets) | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Convolver.htm) | missing | P1 |
+| E15 | Fruity Convolver | 'Borrow' rare and exotic recording locations and use their sound as your own | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Convolver.htm) | missing | P1 |
 | E16 | Fruity Delay 2 | Create echoes with echo filtering options | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Delay%202.htm) | `openstudio.delay` | P1 |
 | E17 | Fruity Fast Dist | Easy-to-use distortion plugin | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Fast%20Dist.htm) | `openstudio.distortion` | P1 |
 | E18 | Fruity Fast LP | Easy-to-use low pass filter which cuts high frequencies | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Fast%20LP.htm) | `openstudio.filter` | P1 |
@@ -114,54 +114,52 @@ Priority is a judgment, since the manual does not rank features. P0: used in mos
 | E32 | Wave Candy | A flexible audio analysis and Visualization tool | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Wave%20Candy.htm) | missing | P1 |
 | E33 | Control Surface | Design your own internal controllers | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Control%20Surface.htm) | missing | P2 |
 | E34 | Distructor | Multi-model, multi-fx distortion | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Distructor.htm) | `openstudio.distortion` partial | P2 |
-| E35 | Edison Convolution Reverb | Apply real-space acoustic fingerprints to audio (non realtime) | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/editortool_reverb.htm) | missing | P2 |
-| E36 | Edison Equalize Function | Envelope-based EQ | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/editortool_equalize.htm) | missing | P2 |
-| E37 | Effector | 12 Multiple performance oriented effects | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Effector.htm) | missing | P2 |
-| E38 | Emphasis | Multi-stage mastering compressor/limiter | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Emphasis.htm) | missing | P2 |
-| E39 | Emphasizer | Emphasis simplified | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Emphasizer.htm) | missing | P2 |
-| E40 | EQUO | Graphic EQ | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/EQUO.htm) | missing | P2 |
-| E41 | FL Studio Mobile Rack | FL Studio Mobile effects in a rack | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/FL%20Studio%20Mobile%20Rack.htm) | missing | P2 |
-| E42 | Fruity 7 Band EQ | Seven 'tone controls' at fixed frequencies | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%207%20Band%20EQ.htm) | `openstudio.eq` partial | P2 |
-| E43 | Fruity Bass Boost | Specialized bass EQ plugin | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Bass%20Boost.htm) | missing | P2 |
-| E44 | Fruity Big Clock | Show the bar/beat/time of the song | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Big%20Clock.htm) | missing | P2 |
-| E45 | Fruity Blood Overdrive | Create distorted guitar effects | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Blood%20Overdrive.htm) | `openstudio.distortion` partial | P2 |
-| E46 | Fruity Center | Remove DC offset from waves/plugins | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Center.htm) | missing | P2 |
-| E47 | Fruity dB Meter | Show volume in a nerdy way | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20dB%20Meter.htm) | mixer meters partial | P2 |
-| E48 | Fruity Delay | Create echoes | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Delay.htm) | `openstudio.delay` | P2 |
-| E49 | Fruity Delay Bank | Create complex echoes and filtering | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Delay%20Bank.htm) | missing | P2 |
-| E50 | Fruity Flanger | A more intense version of Fruity Phaser | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Flanger.htm) | `openstudio.flanger` | P2 |
-| E51 | Fruity Flangus | Advanced flanger effect | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Flangus.htm) | `openstudio.flanger` partial | P2 |
-| E52 | Fruity Formula Controller | Define your own controller functions using mathematical formula | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Formula%20Controller.htm) | missing | P2 |
-| E53 | Fruity HTML NoteBook | Make notes in your project using HTML synced to the playback position | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20HTML%20NoteBook.htm) | missing | P2 |
-| E54 | Fruity LSD | Access the synthesizer built into your computer | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20LSD.htm) | missing | P2 |
-| E55 | Fruity Mute 2 | Turn noises off | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Mute%202.htm) | mixer mute | P2 |
-| E56 | Fruity NoteBook | Make notes in your project synced to the playback position | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20NoteBook.htm) | missing | P2 |
-| E57 | Fruity PanOMatic | Move sounds in the stereo field automatically | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20PanOMatic.htm) | missing | P2 |
-| E58 | Fruity Parametric EQ | Control bandwidth and target frequency of EQ bands | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Parametric%20EQ.htm) | `openstudio.eq` | P2 |
-| E59 | Fruity Phase Inverter | Invert the direction of a wave relative to the original | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Phase%20Inverter.htm) | `openstudio.stereo` (invert left/right) | P2 |
-| E60 | Fruity Reeverb | Simulate acoustic spaces such as a concert hall or bathroom | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Reeverb.htm) | `openstudio.reverb` | P2 |
-| E61 | Fruity Scratcher | Simulate turntables | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Scratcher.htm) | missing | P2 |
-| E62 | Fruity Send | Siphon a sound from any point in the FX chain to a 'send' track | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Send.htm) | mixer sends, see fl-parity.md MX8 | P2 |
-| E63 | Fruity Spectroman | See what your sounds look like (sonograph) | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Spectroman.htm) | missing | P2 |
-| E64 | Fruity Squeeze | A Bit-reduction and sample skipping plugin | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Squeeze.htm) | `openstudio.distortion` (bit crush, rate reduction) | P2 |
-| E65 | Fruity Vocoder | Sound like a robot or make a synth 'talk' | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Vocoder.htm) | missing | P2 |
-| E66 | Fruity X-Y Controller | Control two parameters simultaneously with your mouse | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20X-Y%20Controller.htm) | missing | P2 |
-| E67 | Hardcore | Multi-effect guitar rack | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Hardcore.htm) | missing | P2 |
-| E68 | Hyper Chorus | Extreme Chorus effects | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Hyper%20Chorus.htm) | `openstudio.chorus` partial | P2 |
-| E69 | Low Lifter | Low frequency enhancer | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Low%20Lifter.htm) | missing | P2 |
-| E70 | Multiband Delay | Delay frequency bands individually for creative effects | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Multiband%20Delay.htm) | missing | P2 |
-| E71 | Newtime | Time warping and correction | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Newtime.htm) | missing | P2 |
-| E72 | Patcher | Chain instruments & effects | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Patcher.htm) | missing (section 3) | P2 |
-| E73 | PitchHiker | Pitch correction and voice variation | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/PitchHiker.htm) | missing | P2 |
-| E74 | Pressure | Stereo compressor with selectable detector and algorithm | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Pressure.htm) | missing | P2 |
-| E75 | Spreader | Mono compatible stereo enhancer | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Spreader.htm) | missing | P2 |
-| E76 | Transmitter | Independently effect the transient and sustained parts of a sound | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Transmitter.htm) | missing | P2 |
-| E77 | Transporter | Automatic relooping and retriggering | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Transporter.htm) | missing | P2 |
-| E78 | Tuner | Instrument tuning plugin | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Tuner.htm) | missing | P2 |
-| E79 | Vintage Chorus | 'Juno 6' style chorus | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Vintage%20Chorus.htm) | `openstudio.chorus` partial | P2 |
-| E80 | Vintage Phaser | Modelled after the Electro-Harmonics™ 'Small Stone Phaser' | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Vintage%20Phaser.htm) | `openstudio.phaser` partial | P2 |
-| E81 | Vocodex | The last word in vocoding | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Vocodex.htm) | missing | P2 |
-| E82 | ZGameEditor Visualizer | Visualization effect with movie render capability | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/ZGameEditor%20Visualizer.htm) | missing | P2 |
+| E35 | Effector | 12 Multiple performance oriented effects | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Effector.htm) | several builtins, partial | P2 |
+| E36 | Emphasis | Multi-stage mastering compressor/limiter | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Emphasis.htm) | `openstudio.compressor` + `openstudio.limiter` partial: no multi-stage | P2 |
+| E37 | Emphasizer | Emphasis simplified | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Emphasizer.htm) | `openstudio.compressor` + `openstudio.limiter` partial | P2 |
+| E38 | EQUO | Graphic EQ | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/EQUO.htm) | `openstudio.eq` partial: no graphic or morphing | P2 |
+| E39 | FL Studio Mobile Rack | FL Studio Mobile effects in a rack | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/FL%20Studio%20Mobile%20Rack.htm) | missing | P2 |
+| E40 | Fruity 7 Band EQ | Seven 'tone controls' at fixed frequencies | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%207%20Band%20EQ.htm) | `openstudio.eq` partial | P2 |
+| E41 | Fruity Bass Boost | Specialized bass EQ plugin | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Bass%20Boost.htm) | `openstudio.eq` (low shelf) partial | P2 |
+| E42 | Fruity Big Clock | Show the bar/beat/time of the song | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Big%20Clock.htm) | missing | P2 |
+| E43 | Fruity Blood Overdrive | Create distorted guitar effects | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Blood%20Overdrive.htm) | `openstudio.distortion` partial | P2 |
+| E44 | Fruity Center | Remove DC offset from waves/plugins | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Center.htm) | missing | P2 |
+| E45 | Fruity dB Meter | Show volume in a nerdy way | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20dB%20Meter.htm) | mixer meters partial | P2 |
+| E46 | Fruity Delay | Create echoes | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Delay.htm) | `openstudio.delay` | P2 |
+| E47 | Fruity Delay Bank | Create complex echoes and filtering | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Delay%20Bank.htm) | `openstudio.delay` partial: one line | P2 |
+| E48 | Fruity Flanger | A more intense version of Fruity Phaser | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Flanger.htm) | `openstudio.flanger` | P2 |
+| E49 | Fruity Flangus | Advanced flanger effect | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Flangus.htm) | `openstudio.flanger` partial | P2 |
+| E50 | Fruity Formula Controller | Define your own controller functions using mathematical formula | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Formula%20Controller.htm) | missing | P2 |
+| E51 | Fruity HTML NoteBook | Make notes in your project using HTML synced to the playback position | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20HTML%20NoteBook.htm) | missing | P2 |
+| E52 | Fruity LSD | Access the synthesizer built into your computer | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20LSD.htm) | missing | P2 |
+| E53 | Fruity Mute 2 | Turn noises off | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Mute%202.htm) | mixer mute | P2 |
+| E54 | Fruity NoteBook | Make notes in your project synced to the playback position | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20NoteBook.htm) | missing | P2 |
+| E55 | Fruity PanOMatic | Move sounds in the stereo field automatically | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20PanOMatic.htm) | `openstudio.stereo` partial: no pan LFO | P2 |
+| E56 | Fruity Parametric EQ | Control bandwidth and target frequency of EQ bands | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Parametric%20EQ.htm) | `openstudio.eq` | P2 |
+| E57 | Fruity Phase Inverter | Invert the direction of a wave relative to the original | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Phase%20Inverter.htm) | `openstudio.stereo` (invert left/right) | P2 |
+| E58 | Fruity Reeverb | Simulate acoustic spaces such as a concert hall or bathroom | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Reeverb.htm) | `openstudio.reverb` | P2 |
+| E59 | Fruity Scratcher | Simulate turntables | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Scratcher.htm) | missing | P2 |
+| E60 | Fruity Send | Siphon a sound from any point in the FX chain to a 'send' track | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Send.htm) | mixer sends, see fl-parity.md MX8 | P2 |
+| E61 | Fruity Spectroman | See what your sounds look like (sonograph) | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Spectroman.htm) | missing | P2 |
+| E62 | Fruity Squeeze | A Bit-reduction and sample skipping plugin | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Squeeze.htm) | `openstudio.distortion` (bit crush, rate reduction) | P2 |
+| E63 | Fruity Vocoder | Sound like a robot or make a synth 'talk' | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Vocoder.htm) | missing | P2 |
+| E64 | Fruity X-Y Controller | Control two parameters simultaneously with your mouse | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20X-Y%20Controller.htm) | missing | P2 |
+| E65 | Hardcore | Multi-effect guitar rack | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Hardcore.htm) | `openstudio.distortion` and modulation builtins, partial | P2 |
+| E66 | Hyper Chorus | Extreme Chorus effects | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Hyper%20Chorus.htm) | `openstudio.chorus` partial | P2 |
+| E67 | Low Lifter | Low frequency enhancer | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Low%20Lifter.htm) | missing | P2 |
+| E68 | Multiband Delay | Delay frequency bands individually for creative effects | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Multiband%20Delay.htm) | `openstudio.delay` partial: one band | P2 |
+| E69 | Newtime | Time warping and correction | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Newtime.htm) | missing | P2 |
+| E70 | Patcher | Chain instruments & effects | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Patcher.htm) | missing (section 3) | P2 |
+| E71 | PitchHiker | Pitch correction and voice variation | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/PitchHiker.htm) | missing | P2 |
+| E72 | Pressure | Stereo compressor with selectable detector and algorithm | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Pressure.htm) | `openstudio.compressor` partial | P2 |
+| E73 | Spreader | Mono compatible stereo enhancer | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Spreader.htm) | `openstudio.stereo` (width) partial | P2 |
+| E74 | Transmitter | Independently effect the transient and sustained parts of a sound | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Transmitter.htm) | missing | P2 |
+| E75 | Transporter | Automatic relooping and retriggering | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Transporter.htm) | missing | P2 |
+| E76 | Tuner | Instrument tuning plugin | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Tuner.htm) | missing | P2 |
+| E77 | Vintage Chorus | 'Juno 6' style chorus | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Vintage%20Chorus.htm) | `openstudio.chorus` partial | P2 |
+| E78 | Vintage Phaser | Modelled after the Electro-Harmonics™ 'Small Stone Phaser' | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Vintage%20Phaser.htm) | `openstudio.phaser` partial | P2 |
+| E79 | Vocodex | The last word in vocoding | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Vocodex.htm) | missing | P2 |
+| E80 | ZGameEditor Visualizer | Visualization effect with movie render capability | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/ZGameEditor%20Visualizer.htm) | missing | P2 |
 
 ## Non-panel features
 
@@ -193,9 +191,9 @@ Priority is a judgment, since the manual does not rank features. P0: used in mos
 | F22 | Automation clip LFO mode | Clip acts as an LFO | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist_automationclip.htm#AutomationClip_Options) | missing | P1 |  |
 | F23 | Automation recording | Record knob moves during playback | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/recording_automation.htm) | missing | P0 | Takes record notes and audio only |
 | F24 | Event editor | Per-pattern controller data lane | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/menu_tools.htm#link) | partial | P2 | Velocity lane only, fl-parity.md PR15 |
-| F25 | Tempo automation | Automation clip on the tempo | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/toolbar_panels.htm#tempo_automation) | present | P0 | `crates/core/src/automation/types.rs:78` |
+| F25 | Tempo automation | Automation clip on the tempo | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/toolbar_panels.htm#tempo_automation) | present | P0 | `crates/core/src/automation/types.rs:78`. Tempo display: fl-parity.md TB14 |
 | F26 | Sidechain routing | Silent send from one mixer track into a plugin on another | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/mixer.htm#mixer_sidechainsends) | missing | P0 | Sends carry only a level: `crates/core/src/project/types.rs:449` |
-| F27 | Plugin delay compensation | Align tracks with latent plugins | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/mixer.htm#PDC) | present | P0 | `crates/engine/src/mixer/delay.rs:1`. Manual per-track delay offset: missing |
+| F27 | Plugin delay compensation | Align tracks with latent plugins | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/mixer.htm#PDC) | present | P0 | `crates/engine/src/mixer/delay.rs:1`. Manual per-track delay offset: missing. Mixer menu: fl-parity.md MX20 |
 | F28 | Patcher | Graph of instruments and effects in one slot | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Patcher.htm) | missing | P2 |  |
 | F29 | Wrapper and Plugin Manager | Host VST/AU/CLAP; scan, verify, favorite | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/envsettings_files.htm#pluginmanager) | partial | P0 | Hosting in `crates/hosting/src/`; rescan dialog `crates/app/src/components/plugins_dialog/component.rs:126`. No favorites or custom folders found |
 | F30 | Time stretch and pitch modes | Change audio clip length and pitch independently | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/chansettings_sampler.htm#Sampler_Beatmatching) | missing | P0 | Audio clip stores only channel and start offset: `crates/core/src/project/types.rs:381` |
@@ -271,17 +269,18 @@ One delegate per group. Each owns the code listed.
 
 ### Shared files
 
-Groups own separate code, but they cannot avoid every shared file. [AGENTS.md](../AGENTS.md) requires MCP support with each user-facing feature, so most groups also add to:
+Groups own separate features, not separate files. [AGENTS.md](../AGENTS.md) requires MCP support with each user-facing feature, so most groups add to:
 
 - `crates/control` (`Command`, and `PROTOCOL_VERSION` for wire changes)
 - `crates/app/src/control_server`
 - `crates/mcp` tools and `docs/mcp.md`
-- `crates/plugin/src/builtin/mod.rs` (groups A, F, G, J)
 
-Keep those edits additive and merge the groups one at a time. Groups A, C, E and H all change `crates/engine`, and A, C and E change `crates/core` and `crates/project`: do not run those in parallel without agreeing the model changes first.
+The conflicts that matter are in the model. A changes `MixerSend`, C changes `ClipSource` and E changes `ChannelKind`, all in `crates/core/src/project/types.rs`, with matching changes to project migrate and compile. D, H and I also work in `crates/project`, and B and H in `crates/engine`. F, G and J are plugin-side and share `crates/plugin/src/builtin/mod.rs` with each other and with A, so their edits there must stay additive.
+
+Run order: F, G and J in parallel. Run the others (A, B, C, D, E, H, I) one at a time.
 
 ## Unverified
 
 - "Comping" as a named FL feature. The recording pages describe loop-record takes and compiling them.
 - openstudio gaps marked "missing" or "not found" rest on text search of `crates/`, not on running the app.
-- Edison's individual tools (denoise, equalize, convolve) were not read page by page.
+- Edison's individual tools (denoise, equalize, convolve) were not read page by page. Its equalize and convolution reverb tools are not listed as stock effects.
