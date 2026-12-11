@@ -16,7 +16,7 @@ use crate::piano_roll::config::{
 use crate::playlist::ruler::{RulerMode, format_time, time_marks, time_step};
 use crate::shared::{
     config::*,
-    snap::{LineKind, grid_spacing, line_kind},
+    snap::{LineKind, bar_label_stride, grid_spacing, line_kind},
 };
 use crate::{
     piano_roll::{keyboard, paint as piano, velocity_lane},
@@ -341,6 +341,7 @@ impl Editor {
         }
         let bar = ticks_per_bar(self.model.signature).0;
         let spacing = grid_spacing(self.viewport.scale, self.model.signature);
+        let stride = bar_label_stride(self.viewport.scale, self.model.signature);
         let first = range.start.0.div_ceil(spacing).saturating_mul(spacing);
         for tick in (first..range.end.0).step_by(spacing as usize) {
             let x = grid.left() + px(self.viewport.x(Tick(tick)).floor());
@@ -353,9 +354,10 @@ impl Editor {
             };
             let line = Bounds::new(point(x, grid.top()), size(px(LINE), grid.size.height));
             quad(window, line.intersect(&grid), color);
-            if bar_line && !time_ruler {
-                let width = (grid.right() - x)
-                    .min(px((spacing.max(bar) as f64 * self.viewport.scale) as f32));
+            if bar_line && !time_ruler && (tick / bar).is_multiple_of(stride) {
+                let label_span = spacing.max(bar.saturating_mul(stride));
+                let width =
+                    (grid.right() - x).min(px((label_span as f64 * self.viewport.scale) as f32));
                 let bounds = Bounds::new(point(x, ruler.top()), size(width, ruler.size.height));
                 labels.push(Label::new(
                     (tick / bar + 1).to_string(),
