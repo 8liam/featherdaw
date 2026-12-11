@@ -1,8 +1,8 @@
 //! Error types of the core crate.
 
 use crate::ids::{
-    AutomationId, ChannelId, ClipId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId, PatternId,
-    PlaylistTrackId, SampleId,
+    AutomationId, ChannelId, ClipId, ControllerId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId,
+    PatternId, PlaylistTrackId, SampleId,
 };
 use crate::project::ProcessorKey;
 
@@ -27,6 +27,12 @@ pub enum EditError {
     /// No automation envelope has this id.
     #[error("automation {0:?} not found")]
     AutomationNotFound(AutomationId),
+    /// No peak controller has this id.
+    #[error("peak controller {0:?} not found")]
+    ControllerNotFound(ControllerId),
+    /// A peak controller setting is out of range or not a number.
+    #[error("invalid peak controller setting")]
+    InvalidController,
     /// No time marker has this id.
     #[error("marker {0:?} not found")]
     MarkerNotFound(MarkerId),

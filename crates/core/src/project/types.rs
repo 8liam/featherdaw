@@ -5,11 +5,11 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use studio_plugin::ProcessorConfig;
 
-use crate::automation::Automation;
+use crate::automation::{Automation, AutomationTarget};
 use crate::color::Rgb;
 use crate::ids::{
-    AutomationId, ChannelId, ClipId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId, PatternId,
-    PlaylistTrackId, SampleId,
+    AutomationId, ChannelId, ClipId, ControllerId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId,
+    PatternId, PlaylistTrackId, SampleId,
 };
 use crate::time::{Bpm, Tick, TimeSignature};
 
@@ -39,6 +39,10 @@ pub struct Project {
     pub automation: Vec<Automation>,
     /// Mixer tracks.
     pub mixer: Mixer,
+    /// Peak controllers: the level of a mixer track drives parameters.
+    /// Older files have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controllers: Vec<PeakController>,
     /// Sample pool (paths, not audio), sorted by id.
     pub samples: Vec<SampleRef>,
     /// Floating panel geometry.
@@ -451,6 +455,49 @@ pub struct MixerSend {
     pub to: MixerTrackIndex,
     /// Linear gain of the copy, 0.0 to `MIXER_SEND_LEVEL_MAX`.
     pub level: f32,
+    /// FL's "Sidechain to this track": the copy feeds the sidechain input of
+    /// the receiving track's effects instead of its audio. Older files have
+    /// none.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sidechain: bool,
+}
+
+impl MixerSend {
+    /// An audio send.
+    pub fn audio(to: MixerTrackIndex, level: f32) -> Self {
+        Self {
+            to,
+            level,
+            sidechain: false,
+        }
+    }
+}
+
+/// FL's Fruity Peak Controller: follows the level of a mixer track's output
+/// and drives parameters with it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PeakController {
+    /// Stable id.
+    pub id: ControllerId,
+    /// Display name.
+    pub name: String,
+    /// Mixer track whose post-fader level is followed.
+    pub source: MixerTrackIndex,
+    /// Knob position, 0.0 to 1.0, the targets sit at in silence.
+    pub base: f32,
+    /// How far a full-scale level moves the targets from `base`,
+    /// `-1.0` to `1.0`. Negative values duck.
+    pub volume: f32,
+    /// Bend of the level curve, -1.0 to 1.0. 0.0 is linear; positive values
+    /// respond later, negative values sooner.
+    pub tension: f32,
+    /// Rise time of the level follower in milliseconds.
+    pub attack_ms: f32,
+    /// Fall time of the level follower in milliseconds.
+    pub release_ms: f32,
+    /// What the controller drives, each target once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub targets: Vec<AutomationTarget>,
 }
 
 /// One effect in a mixer track's chain.

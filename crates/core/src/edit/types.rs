@@ -9,13 +9,13 @@ use crate::automation::{Automation, AutomationPoint, AutomationTarget};
 use crate::color::Rgb;
 use crate::config::labels;
 use crate::ids::{
-    AutomationId, ChannelId, ClipId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId, PatternId,
-    PlaylistTrackId, SampleId,
+    AutomationId, ChannelId, ClipId, ControllerId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId,
+    PatternId, PlaylistTrackId, SampleId,
 };
 use crate::project::{
     Channel, ChannelKind, Clip, EffectSlot, LoopRegion, MixerSend, Note, PanelLayout, Pattern,
-    PatternLength, PlaylistTrack, ProcessorKey, ProjectInfo, SampleRef, TimeMarker, TrackHeight,
-    TrackMode,
+    PatternLength, PeakController, PlaylistTrack, ProcessorKey, ProjectInfo, SampleRef, TimeMarker,
+    TrackHeight, TrackMode,
 };
 use crate::time::{Bpm, Tick, TimeSignature};
 
@@ -194,6 +194,25 @@ pub enum Edit {
         index: MixerTrackIndex,
         /// New sends, sorted by destination when applied.
         sends: Vec<MixerSend>,
+    },
+    /// Insert a peak controller.
+    AddController {
+        /// The new controller.
+        controller: PeakController,
+        /// List position.
+        index: usize,
+    },
+    /// Delete a peak controller and its links.
+    RemoveController {
+        /// Controller to delete.
+        id: ControllerId,
+    },
+    /// Change one peak controller setting or its links.
+    SetController {
+        /// Controller to change.
+        id: ControllerId,
+        /// New value.
+        field: ControllerField,
     },
     /// Insert an effect into a mixer track's chain.
     AddEffect {
@@ -379,6 +398,27 @@ pub enum AutomationField {
     Points(Vec<AutomationPoint>),
 }
 
+/// A single peak controller setting and its value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum ControllerField {
+    /// Display name.
+    Name(String),
+    /// Mixer track whose level is followed.
+    Source(MixerTrackIndex),
+    /// Knob position in silence, 0.0 to 1.0.
+    Base(f32),
+    /// Depth, -1.0 to 1.0.
+    Volume(f32),
+    /// Curve bend, -1.0 to 1.0.
+    Tension(f32),
+    /// Follower rise time in milliseconds.
+    AttackMs(f32),
+    /// Follower fall time in milliseconds.
+    ReleaseMs(f32),
+    /// What the controller drives, each target once.
+    Targets(Vec<AutomationTarget>),
+}
+
 /// A single effect slot setting and its value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum EffectField {
@@ -420,6 +460,9 @@ impl Edit {
             Self::SetAutomation { .. } => labels::SET_AUTOMATION,
             Self::SetMixerTrack { .. } => labels::SET_MIXER_TRACK,
             Self::SetMixerSends { .. } => labels::SET_MIXER_SENDS,
+            Self::AddController { .. } => labels::ADD_CONTROLLER,
+            Self::RemoveController { .. } => labels::REMOVE_CONTROLLER,
+            Self::SetController { .. } => labels::SET_CONTROLLER,
             Self::AddEffect { .. } => labels::ADD_EFFECT,
             Self::RemoveEffect { .. } => labels::REMOVE_EFFECT,
             Self::MoveEffect { .. } => labels::MOVE_EFFECT,

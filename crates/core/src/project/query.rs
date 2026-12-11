@@ -4,8 +4,8 @@ use studio_plugin::ProcessorConfig;
 
 use crate::automation::Automation;
 use crate::ids::{
-    AutomationId, ChannelId, ClipId, EffectSlotId, MixerTrackIndex, PatternId, PlaylistTrackId,
-    SampleId,
+    AutomationId, ChannelId, ClipId, ControllerId, EffectSlotId, MixerTrackIndex, PatternId,
+    PlaylistTrackId, SampleId,
 };
 use crate::time::{Tick, TimeSignature, step_to_tick, ticks_per_bar};
 
@@ -34,6 +34,20 @@ impl Project {
         self.automation
             .iter()
             .find(|automation| automation.id == id)
+    }
+
+    /// Position of a peak controller in the project list.
+    pub fn controller_index(&self, id: ControllerId) -> Option<usize> {
+        self.controllers
+            .iter()
+            .position(|controller| controller.id == id)
+    }
+
+    /// A peak controller by id.
+    pub fn controller(&self, id: ControllerId) -> Option<&PeakController> {
+        self.controllers
+            .iter()
+            .find(|controller| controller.id == id)
     }
 
     /// Position of a pattern in the selector.

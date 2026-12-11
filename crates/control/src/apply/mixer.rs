@@ -45,12 +45,17 @@ pub(super) fn set_send(
     index: MixerTrackIndex,
     to: MixerTrackIndex,
     level: f32,
+    sidechain: Option<bool>,
 ) -> Result<Built, ControlError> {
     let level = validate::send_level(level)?;
     validate::mixer_track(project, to)?;
     let strip = project
         .mixer_track(index)
         .ok_or(EditError::MixerTrackOutOfRange(index))?;
+    // Leaving the flag out keeps the current kind of send.
+    let sidechain = sidechain
+        .or_else(|| strip.send(to).map(|send| send.sidechain))
+        .unwrap_or(false);
     let mut sends: Vec<MixerSend> = strip
         .sends
         .iter()
@@ -58,7 +63,11 @@ pub(super) fn set_send(
         .copied()
         .collect();
     if level > 0.0 {
-        sends.push(MixerSend { to, level });
+        sends.push(MixerSend {
+            to,
+            level,
+            sidechain,
+        });
     }
     Ok(Built::done(vec![Edit::SetMixerSends { index, sends }]))
 }

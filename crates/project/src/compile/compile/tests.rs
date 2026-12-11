@@ -165,14 +165,8 @@ fn sends_are_compiled_and_dropped_when_the_routing_is_invalid() {
 
     let mut project = Project::new_default();
     project.mixer.tracks[1].sends = vec![
-        MixerSend {
-            to: MixerTrackIndex(2),
-            level: 0.5,
-        },
-        MixerSend {
-            to: MixerTrackIndex(3),
-            level: 0.25,
-        },
+        MixerSend::audio(MixerTrackIndex(2), 0.5),
+        MixerSend::audio(MixerTrackIndex(3), 0.25),
     ];
     let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
     let sends: Vec<_> = song.mixer[1].sends.iter().flatten().copied().collect();
@@ -184,10 +178,7 @@ fn sends_are_compiled_and_dropped_when_the_routing_is_invalid() {
         ]
     );
 
-    project.mixer.tracks[2].sends = vec![MixerSend {
-        to: MixerTrackIndex(1),
-        level: 1.0,
-    }];
+    project.mixer.tracks[2].sends = vec![MixerSend::audio(MixerTrackIndex(1), 1.0)];
     let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
     assert!(song.mixer.iter().all(|track| track.sends[0].is_none()));
 }

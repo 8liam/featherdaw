@@ -5,8 +5,10 @@ use std::hash::Hash;
 
 use studio_core::{
     CHANNEL_VOLUME_MAX, ChannelKind, ClipSource, MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS,
-    MAX_MIXER_TRACKS, MIXER_SEND_LEVEL_MAX, Mixer, MixerTrack, MixerTrackIndex, NOTE_COLOR_GROUPS,
-    Project, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, TEMPO_MAX, TEMPO_MIN,
+    MAX_MIXER_TRACKS, MAX_PEAK_CONTROLLER_TARGETS, MAX_PEAK_CONTROLLERS, MIXER_SEND_LEVEL_MAX,
+    Mixer, MixerTrack, MixerTrackIndex, NOTE_COLOR_GROUPS, PEAK_TENSION_RANGE, PEAK_TIME_RANGE_MS,
+    PEAK_VOLUME_RANGE, PeakController, Project, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN,
+    TEMPO_MAX, TEMPO_MIN,
 };
 
 use crate::config::{MIDI_KEY_MAX, MIXER_VOLUME_MAX};
@@ -58,6 +60,20 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         project.playlist.markers.iter().map(|marker| marker.id),
         "duplicate marker id",
     )?;
+    let controllers = unique(
+        project.controllers.iter().map(|controller| controller.id),
+        "duplicate peak controller id",
+    )?;
+    if project.controllers.len() > MAX_PEAK_CONTROLLERS
+        || project
+            .controllers
+            .iter()
+            .any(|controller| !controller_in_range(controller, track_count))
+    {
+        return Err(InvalidProject(
+            "peak controller source, setting or target count is out of range",
+        ));
+    }
     project
         .playlist
         .markers
@@ -79,6 +95,7 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         .chain(effects.iter().map(|id| id.0))
         .chain(automation.iter().map(|id| u64::from(id.0)))
         .chain(markers.iter().map(|id| id.0))
+        .chain(controllers.iter().map(|id| u64::from(id.0)))
         .max()
         .unwrap_or(0);
 
@@ -202,6 +219,25 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         return Err(InvalidProject("id counter is out of range"));
     }
     Ok(())
+}
+
+/// Whether a peak controller's source exists, its settings are in range and
+/// each target appears once. Targets that no longer exist are kept: they are
+/// skipped when the song is compiled, like automation targets.
+fn controller_in_range(controller: &PeakController, track_count: usize) -> bool {
+    let within = |value: f32, (min, max): (f32, f32)| (min..=max).contains(&value);
+    let targets = &controller.targets;
+    usize::from(controller.source.0) < track_count
+        && within(controller.base, (0.0, 1.0))
+        && within(controller.volume, PEAK_VOLUME_RANGE)
+        && within(controller.tension, PEAK_TENSION_RANGE)
+        && within(controller.attack_ms, PEAK_TIME_RANGE_MS)
+        && within(controller.release_ms, PEAK_TIME_RANGE_MS)
+        && targets.len() <= MAX_PEAK_CONTROLLER_TARGETS
+        && !targets
+            .iter()
+            .enumerate()
+            .any(|(index, target)| targets[..index].contains(target))
 }
 
 /// Drops sends a hand-edited or damaged file should not have, and clamps levels.

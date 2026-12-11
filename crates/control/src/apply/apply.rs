@@ -221,7 +221,12 @@ fn build(
         Command::SetLoopRegion { start, end } => playlist::set_loop_region(start, end),
         Command::ClearLoopRegion => Ok(playlist::clear_loop_region()),
         Command::SetMixerTrack { track, setting } => mixer::set_track(project, track, setting),
-        Command::SetMixerSend { track, to, level } => mixer::set_send(project, track, to, level),
+        Command::SetMixerSend {
+            track,
+            to,
+            level,
+            sidechain,
+        } => mixer::set_send(project, track, to, level, sidechain),
         Command::AddEffect {
             track,
             processor,

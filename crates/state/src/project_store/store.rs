@@ -312,7 +312,10 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
         | Edit::AddEffect { .. }
         | Edit::RemoveEffect { .. }
         | Edit::MoveEffect { .. }
-        | Edit::SetEffect { .. } => ChangeScope::Mixer,
+        | Edit::SetEffect { .. }
+        | Edit::AddController { .. }
+        | Edit::RemoveController { .. }
+        | Edit::SetController { .. } => ChangeScope::Mixer,
         Edit::SetProcessorParam { target, .. } | Edit::SetProcessor { target, .. } => {
             match target {
                 ProcessorKey::Channel(_) => ChangeScope::Channels,

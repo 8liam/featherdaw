@@ -243,14 +243,12 @@ mod tests {
         project.mixer.tracks[1].phase_inverted = true;
         project.mixer.tracks[1].swap_stereo = true;
         project.mixer.tracks[1].stereo_separation = -0.4;
-        project.mixer.tracks[1].sends.push(MixerSend {
-            to: MixerTrackIndex(5),
-            level: 0.5,
-        });
-        project.mixer.tracks[4].sends.push(MixerSend {
-            to: first,
-            level: 0.7,
-        });
+        project.mixer.tracks[1]
+            .sends
+            .push(MixerSend::audio(MixerTrackIndex(5), 0.5));
+        project.mixer.tracks[4]
+            .sends
+            .push(MixerSend::audio(first, 0.7));
         let before = project.clone();
         let edit = reorder(&project, first, second).unwrap();
         let undo = studio_core::apply(&mut project, edit).unwrap();
@@ -264,7 +262,7 @@ mod tests {
         assert!(moved.phase_inverted && moved.swap_stereo);
         assert_eq!(moved.stereo_separation, -0.4);
         assert!(!project.mixer.tracks[1].phase_inverted);
-        let send = |to, level| vec![MixerSend { to, level }];
+        let send = |to, level| vec![MixerSend::audio(to, level)];
         assert_eq!(project.mixer.tracks[2].sends, send(MixerTrackIndex(5), 0.5));
         assert!(project.mixer.tracks[1].sends.is_empty());
         assert_eq!(project.mixer.tracks[4].sends, send(second, 0.7));

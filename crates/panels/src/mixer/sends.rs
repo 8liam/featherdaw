@@ -255,10 +255,9 @@ mod tests {
         let mut project = Project::new_default();
         assert_eq!(state(&project, 1, 1), SendTarget::Blocked);
         assert_eq!(state(&project, 1, 2), SendTarget::Available);
-        project.mixer.tracks[2].sends.push(MixerSend {
-            to: MixerTrackIndex(1),
-            level: 1.0,
-        });
+        project.mixer.tracks[2]
+            .sends
+            .push(MixerSend::audio(MixerTrackIndex(1), 1.0));
         // 2 already feeds 1, so 1 cannot feed 2.
         assert_eq!(state(&project, 1, 2), SendTarget::Blocked);
         // A route from 3 into 1 blocks a send from 1 into 3 the same way.
@@ -272,7 +271,7 @@ mod tests {
         let (from, to) = (MixerTrackIndex(1), MixerTrackIndex(4));
         project.mixer.tracks[1]
             .sends
-            .push(MixerSend { to, level: 0.5 });
+            .push(MixerSend::audio(to, 0.5));
         assert_eq!(state(&project, 1, 4), SendTarget::Existing);
         assert_eq!(incoming_send(&project, from, to), Some(0.5));
         assert_eq!(incoming_send(&project, to, from), None);

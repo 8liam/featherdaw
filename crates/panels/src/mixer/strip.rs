@@ -578,10 +578,9 @@ mod tests {
         assert!(!can_route(&project, source, source));
         assert!(!can_route(&project, master, end));
         // A send from 4 into 1 makes routing 1 into 4 a loop.
-        project.mixer.tracks[4].sends.push(studio_core::MixerSend {
-            to: source,
-            level: 1.0,
-        });
+        project.mixer.tracks[4]
+            .sends
+            .push(studio_core::MixerSend::audio(source, 1.0));
         assert!(!can_route(&project, source, MixerTrackIndex(4)));
     }
 }

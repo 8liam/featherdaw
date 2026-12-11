@@ -298,6 +298,12 @@ pub enum Command {
         to: MixerTrackIndex,
         /// Linear gain, 0 to 2 (1 is unity); 0 removes the send.
         level: f32,
+        /// FL's "Sidechain to this track": true feeds the destination's
+        /// sidechain input (effects with a sidechain selector, such as the
+        /// compressor and gate) instead of its audio. Leave out to keep the
+        /// existing send's kind; new sends default to audio.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sidechain: Option<bool>,
     },
     /// Add an effect to a mixer track's chain.
     AddEffect {

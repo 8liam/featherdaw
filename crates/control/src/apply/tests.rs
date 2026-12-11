@@ -392,15 +392,32 @@ fn sends_effects_and_params() {
             track: one,
             to: two,
             level: 0.5,
+            sidechain: None,
         },
     );
     assert_eq!(project.mixer.tracks[1].sends.len(), 1);
+    assert!(!project.mixer.tracks[1].sends[0].sidechain);
     let looped = apply(
         &mut project,
         Command::SetMixerSend {
             track: two,
             to: one,
             level: 0.5,
+            sidechain: None,
+        },
+    );
+    assert!(matches!(
+        looped,
+        Err(ControlError::Edit(EditError::MixerCycle(_)))
+    ));
+    // A sidechain send counts as an edge too, so it cannot close a loop.
+    let looped = apply(
+        &mut project,
+        Command::SetMixerSend {
+            track: two,
+            to: one,
+            level: 0.5,
+            sidechain: Some(true),
         },
     );
     assert!(matches!(
@@ -412,7 +429,36 @@ fn sends_effects_and_params() {
         Command::SetMixerSend {
             track: one,
             to: two,
+            level: 0.8,
+            sidechain: Some(true),
+        },
+    );
+    assert!(project.mixer.tracks[1].sends[0].sidechain);
+    // A level change without the flag keeps the send a sidechain send.
+    run(
+        &mut project,
+        Command::SetMixerSend {
+            track: one,
+            to: two,
+            level: 0.6,
+            sidechain: None,
+        },
+    );
+    assert_eq!(
+        project.mixer.tracks[1].sends,
+        vec![studio_core::MixerSend {
+            to: two,
+            level: 0.6,
+            sidechain: true,
+        }]
+    );
+    run(
+        &mut project,
+        Command::SetMixerSend {
+            track: one,
+            to: two,
             level: 0.0,
+            sidechain: None,
         },
     );
     assert!(project.mixer.tracks[1].sends.is_empty());

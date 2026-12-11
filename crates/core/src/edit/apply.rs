@@ -2,6 +2,7 @@
 
 mod automation;
 mod channels;
+mod controllers;
 mod effects;
 mod notes;
 mod patterns;
@@ -82,6 +83,9 @@ fn apply_one(project: &mut Project, edit: Edit) -> Result<Edit, EditError> {
         Edit::SetAutomation { id, field } => automation::set(project, id, field),
         Edit::SetMixerTrack { index, field } => settings::set_mixer_track(project, index, field),
         Edit::SetMixerSends { index, sends } => settings::set_mixer_sends(project, index, sends),
+        Edit::AddController { controller, index } => controllers::add(project, controller, index),
+        Edit::RemoveController { id } => controllers::remove(project, id),
+        Edit::SetController { id, field } => controllers::set(project, id, field),
         Edit::AddEffect { track, slot, index } => effects::add(project, track, slot, index),
         Edit::RemoveEffect { id } => effects::remove(project, id),
         Edit::MoveEffect { id, to } => effects::reorder(project, id, to),
