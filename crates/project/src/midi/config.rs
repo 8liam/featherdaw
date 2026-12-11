@@ -70,5 +70,9 @@ pub(crate) const VLQ_MAX: u32 = 0x0fff_ffff;
 pub(crate) const TEMPO_TRACK_NAME: &str = "Tempo";
 /// Name of imported parts without a track name.
 pub const UNNAMED_PART: &str = "MIDI";
+/// How long the score log keeps played notes, as FL's score logger.
+pub const SCORE_LOG_KEEP: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+/// Most presses and releases the score log keeps.
+pub const SCORE_LOG_MAX_EVENTS: usize = 100_000;
 /// Tempo of a MIDI file without a tempo event.
 pub(crate) const DEFAULT_BPM: f64 = 120.0;
