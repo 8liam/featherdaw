@@ -6,12 +6,12 @@ pub const REVERB_ID: &str = "openstudio.reverb";
 pub(super) const NAME: &str = "Reverb";
 
 /// Parameter ids. Saved in projects: never renumber.
-pub(super) const SIZE: u32 = 0;
-pub(super) const DECAY: u32 = 1;
+pub(in crate::builtin) const SIZE: u32 = 0;
+pub(in crate::builtin) const DECAY: u32 = 1;
 pub(super) const DAMPING: u32 = 2;
 pub(super) const PREDELAY: u32 = 3;
 pub(super) const WIDTH: u32 = 4;
-pub(super) const MIX: u32 = 5;
+pub(in crate::builtin) const MIX: u32 = 5;
 
 /// Parameter names.
 pub(super) const SIZE_NAME: &str = "Size";

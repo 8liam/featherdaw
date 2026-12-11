@@ -753,3 +753,120 @@ fn stack_arpeggiates_a_written_chord_into_a_headless_render() {
     assert!(rendered["peak"].as_f64().unwrap() > 0.01, "{rendered}");
     assert!(wav.is_file());
 }
+
+#[test]
+fn atlas_loads_a_library_sfz_and_renders_it() {
+    let sandbox = Sandbox::new();
+    let kit = sandbox.lib().join("Atlas Kit");
+    std::fs::create_dir_all(&kit).unwrap();
+    common::write_tone(&kit.join("low tone.wav"), 220.0, 1.0, 0.5);
+    common::write_tone(&kit.join("high.wav"), 880.0, 1.0, 0.5);
+    let sfz = kit.join("kit.sfz");
+    std::fs::write(
+        &sfz,
+        "<group> ampeg_release=0.2\n\
+         <region> sample=low tone.wav hikey=59 pitch_keycenter=57\n\
+         <region> sample=high.wav lokey=60 pitch_keycenter=81\n",
+    )
+    .unwrap();
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+
+    let processors = client.call("list_processors", json!({"kind": "instrument"}));
+    assert!(
+        processors.to_string().contains("openstudio.atlas"),
+        "{processors}"
+    );
+    let listed = client.call("browse_library", json!({"path": kit}));
+    let entry = listed["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["name"] == "kit.sfz")
+        .cloned()
+        .unwrap_or_else(|| panic!("kit.sfz not listed: {listed}"));
+    assert_eq!(entry["kind"], "patch");
+
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.atlas", "name": "Atlas"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let layer = |patch: serde_json::Value| json!({"channel": channel, "setting": {"setting": "atlas_layer", "value": {"layer": 0, "patch": patch}}});
+    client.call("set_channel", layer(json!({"kind": "file", "path": sfz})));
+    client.call(
+        "set_channel",
+        json!({"channel": channel, "setting": {"setting": "atlas_layer",
+               "value": {"layer": 1, "patch": {"kind": "builtin", "name": "Soft Pad"}}}}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let source = snapshot["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == channel)
+        .unwrap()["source"]
+        .clone();
+    assert_eq!(source["processor"], "openstudio.atlas");
+    assert_eq!(
+        source["layers"],
+        json!(["kit.sfz", "Soft Pad", null, null]),
+        "{source}"
+    );
+
+    // Bad patches fail the command with the reason.
+    let unknown = client.try_call(
+        "set_channel",
+        layer(json!({"kind": "builtin", "name": "Nope"})),
+    );
+    assert!(unknown.unwrap_err().contains("Glass Keys"));
+    let outside = sandbox.path("outside.sfz");
+    std::fs::write(&outside, "<region> sample=x.wav").unwrap();
+    let rejected = client.try_call(
+        "set_channel",
+        layer(json!({"kind": "file", "path": outside})),
+    );
+    assert!(rejected.unwrap_err().contains("outside the library"));
+    let broken = kit.join("broken.sfz");
+    std::fs::write(&broken, "<region> sample=missing.wav").unwrap();
+    let missing = client.try_call(
+        "set_channel",
+        layer(json!({"kind": "file", "path": broken})),
+    );
+    assert!(missing.unwrap_err().contains("missing.wav"));
+    let range = client.try_call(
+        "set_channel",
+        json!({"channel": channel, "setting": {"setting": "atlas_layer",
+               "value": {"layer": 4, "patch": null}}}),
+    );
+    assert!(range.unwrap_err().contains("layer 4"));
+    let first = snapshot["channels"][0]["id"].as_u64().unwrap();
+    let not_atlas = client.try_call(
+        "set_channel",
+        json!({"channel": first, "setting": {"setting": "atlas_layer",
+               "value": {"layer": 0, "patch": null}}}),
+    );
+    assert!(not_atlas.unwrap_err().contains("not an Atlas"));
+
+    // Notes on both zones, placed and rendered.
+    let pattern = client.call("create_pattern", json!({"name": "Atlas"}))["pattern"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 192, "key": 57},
+            {"start": 192, "length": 192, "key": 81}
+        ]}),
+    );
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let wav = sandbox.path("atlas.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    assert!(rendered["peak"].as_f64().unwrap() > 0.01, "{rendered}");
+}

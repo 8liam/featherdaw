@@ -17,9 +17,9 @@ pub(super) const SECONDS_PER_MINUTE: f64 = 60.0;
 pub(super) const MS_PER_SECOND: f64 = 1_000.0;
 
 /// Parameter ids. Saved in projects: never renumber.
-pub(super) const TIME: u32 = 0;
-pub(super) const FEEDBACK: u32 = 1;
-pub(super) const MIX: u32 = 2;
+pub(in crate::builtin) const TIME: u32 = 0;
+pub(in crate::builtin) const FEEDBACK: u32 = 1;
+pub(in crate::builtin) const MIX: u32 = 2;
 pub(super) const SYNC: u32 = 3;
 pub(super) const PING_PONG: u32 = 4;
 pub(super) const FEEDBACK_LOW_PASS: u32 = 5;

@@ -10,6 +10,9 @@ pub(crate) const EFFECT_NEEDS_SLOT: &str =
     "Open the effect's editor and load the preset there. It is not an instrument.";
 pub(crate) const NOT_A_SAMPLER: &str = "Only the Sampler and Prism load audio files.";
 pub(crate) const NOT_AUDIO: &str = "That file is not a supported audio file.";
+pub(crate) const LOAD_PATCH: &str = "Load Atlas patch";
+pub(crate) const NOT_AN_ATLAS: &str = "Only the Atlas instrument plays SFZ and SF2 patches.";
+pub(crate) const NOT_AN_ATLAS_LAYER: &str = "Atlas has four layers.";
 pub(crate) const NO_FOLDER: &str = "The preset folder is not available.";
 
 /// Message for a preset that belongs to another processor.
