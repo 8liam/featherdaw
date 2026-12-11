@@ -75,3 +75,92 @@ fn extreme_settings_stay_stable() {
         }
     }
 }
+
+use super::filter::slot_id;
+
+/// RMS of `samples` in consecutive windows of `size`.
+fn windows(samples: &[f32], size: usize) -> Vec<f32> {
+    samples.chunks(size).map(rms).collect()
+}
+
+#[test]
+fn the_lfo_sweeps_the_cutoff() {
+    let mut rig = Rig::new(&factory());
+    rig.set(CUTOFF, 1_000.0);
+    rig.set(slot_id(0, LFO_AMOUNT), 2.0);
+    rig.set(slot_id(0, LFO_RATE), 2.0);
+    // A tone two octaves above the cutoff opens and closes with the LFO.
+    let output = rig.mono(&sine(4_000.0, 0.25, 48_000));
+    assert_finite(&output);
+    let levels = windows(&output, 1_200);
+    let loudest = levels.iter().copied().fold(0.0, f32::max);
+    let quietest = levels.iter().copied().fold(f32::MAX, f32::min);
+    assert!(db(loudest) - db(quietest) > 20.0, "{loudest} {quietest}");
+    // Unmodulated it stays steady.
+    let mut still = Rig::new(&factory());
+    let steady = windows(&still.mono(&sine(4_000.0, 0.25, 48_000))[6_000..], 1_200);
+    let spread = steady.iter().copied().fold(0.0, f32::max)
+        / steady.iter().copied().fold(f32::MAX, f32::min);
+    assert!(spread < 1.05, "{spread}");
+}
+
+#[test]
+fn the_envelope_opens_the_filter_on_loud_input() {
+    let mut rig = Rig::new(&factory());
+    rig.set(CUTOFF, 300.0);
+    rig.set(slot_id(0, ENV_AMOUNT), 4.0);
+    let quiet = sine(3_000.0, 0.01, 24_000);
+    let loud = sine(3_000.0, 0.5, 24_000);
+    let quiet_gain = gain_db(&quiet[SETTLE..], &rig.mono(&quiet)[SETTLE..]);
+    rig.reset();
+    let loud_gain = gain_db(&loud[SETTLE..], &rig.mono(&loud)[SETTLE..]);
+    assert!(loud_gain > quiet_gain + 15.0, "{quiet_gain} {loud_gain}");
+}
+
+#[test]
+fn slots_run_in_series() {
+    let mut rig = Rig::new(&factory());
+    rig.set(SLOTS, 2.0);
+    rig.set(MODE, f64::from(LOW_PASS));
+    rig.set(CUTOFF, 2_000.0);
+    rig.set(slot_id(1, SLOT_MODE), f64::from(HIGH_PASS));
+    rig.set(slot_id(1, SLOT_CUTOFF), 500.0);
+    let level = |rig: &mut Rig, freq: f32| {
+        rig.reset();
+        let input = sine(freq, 0.25, FRAMES);
+        gain_db(&input[SETTLE..], &rig.mono(&input)[SETTLE..])
+    };
+    // Low-pass then high-pass: a band in the middle.
+    assert!(level(&mut rig, 1_000.0).abs() < 3.0);
+    assert!(level(&mut rig, 60.0) < -30.0);
+    assert!(level(&mut rig, 16_000.0) < -30.0);
+}
+
+#[test]
+fn zero_mix_passes_the_dry_signal() {
+    let mut rig = Rig::new(&factory());
+    rig.set(MIX, 0.0);
+    let input = noise(0.5, 4_096, 3);
+    assert_eq!(rig.mono(&input), input);
+}
+
+#[test]
+fn a_synced_lfo_follows_the_tempo() {
+    let mut rig = Rig::new(&factory());
+    rig.set(CUTOFF, 1_000.0);
+    rig.set(slot_id(0, LFO_AMOUNT), 2.0);
+    let half = crate::builtin::dsp::NOTE_LABELS
+        .iter()
+        .position(|label| *label == "1/2")
+        .unwrap_or(0);
+    rig.set(slot_id(0, LFO_SYNC), half as f64);
+    rig.transport.tempo = 120.0;
+    // A half note at 120 bpm is 1 s: one cycle per second.
+    let levels = windows(&rig.mono(&sine(4_000.0, 0.25, 96_000)), 2_400);
+    let loudest = |range: std::ops::Range<usize>| {
+        range
+            .max_by(|a, b| levels[*a].total_cmp(&levels[*b]))
+            .unwrap_or(0)
+    };
+    assert_eq!(loudest(20..40) - loudest(0..20), 20);
+}

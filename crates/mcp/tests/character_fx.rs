@@ -184,3 +184,105 @@ fn set_effect_impulse_loads_a_library_file_and_checks_its_input() {
         .unwrap_err();
     assert!(error.contains("not openstudio.convolver"), "{error}");
 }
+
+/// The id of the parameter called `name` in a `get_processor_params` reply.
+fn param_id(params: &Value, name: &str) -> Option<u64> {
+    params["params"]
+        .as_array()?
+        .iter()
+        .find(|param| param["name"] == name)?["id"]
+        .as_u64()
+}
+
+/// Adds `processor`, renders at its defaults, sets the parameters added by
+/// the effect upgrades by name, and checks the render changed.
+fn assert_new_params_process(processor: &str, values: &[(&str, f64)]) {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    song(&mut client);
+    let slot = add_effect(&mut client, processor);
+    let before = render(&mut client, &sandbox, "before.wav");
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    for (name, value) in values {
+        let id = param_id(&params, name).unwrap_or_else(|| panic!("{processor} has no {name}"));
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": id, "value": value}),
+        );
+    }
+    let after = render(&mut client, &sandbox, "after.wav");
+    let changed = difference(&before, &after);
+    assert!(changed > 5.0, "{processor}: mean change {changed}");
+}
+
+#[test]
+fn delay_upgrades_process_the_render() {
+    assert_new_params_process(
+        "openstudio.delay",
+        &[
+            ("Mod depth", 8.0),
+            ("Diffusion", 1.0),
+            ("Drive", 18.0),
+            ("Stereo offset", 0.5),
+        ],
+    );
+}
+
+#[test]
+fn eq_band_types_process_the_render() {
+    // Peak 2 as a 48 dB band-pass at 1 kHz.
+    assert_new_params_process(
+        "openstudio.eq",
+        &[
+            ("Peak 2 type", 5.0),
+            ("Peak 2 freq", 1_000.0),
+            ("Peak 2 slope", 3.0),
+        ],
+    );
+}
+
+#[test]
+fn filter_slots_and_lfo_process_the_render() {
+    assert_new_params_process(
+        "openstudio.filter",
+        &[
+            ("Slots", 2.0),
+            ("Slot 1 LFO amount", 3.0),
+            ("Slot 1 LFO rate", 4.0),
+        ],
+    );
+}
+
+#[test]
+fn stereo_upgrades_process_the_render() {
+    assert_new_params_process(
+        "openstudio.stereo",
+        &[
+            ("Haas delay", 20.0),
+            ("Pan LFO depth", 1.0),
+            ("Mid gain", -12.0),
+        ],
+    );
+}
+
+#[test]
+fn reverb_upgrades_process_the_render() {
+    assert_new_params_process(
+        "openstudio.reverb",
+        &[("Early", 1.0), ("Late", 0.2), ("Mod depth", 1.0)],
+    );
+}
+
+#[test]
+fn transient_split_and_drive_process_the_render() {
+    assert_new_params_process(
+        "openstudio.transient",
+        &[
+            ("Attack", 18.0),
+            ("Band", 1.0),
+            ("Split", 2_000.0),
+            ("Drive", 18.0),
+        ],
+    );
+}

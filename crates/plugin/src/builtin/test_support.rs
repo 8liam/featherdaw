@@ -227,3 +227,25 @@ pub(super) fn peak_frequency(samples: &[f32], around: f64, cents: i32) -> f64 {
     }
     at(best)
 }
+
+impl Rig {
+    /// A prepared effect restored from saved parameter values, as a project
+    /// load would create it.
+    pub(super) fn with_state(factory: &dyn ProcessorFactory, params: &[(u32, f64)]) -> Self {
+        let mut state = ProcessorState::default();
+        for (id, value) in params {
+            state.set_param(ParamId(*id), Some(*value));
+        }
+        let mut instance = factory.create(&state).expect("built-in creates");
+        let setup = ProcessSetup {
+            sample_rate: SAMPLE_RATE,
+            max_block_frames: BLOCK,
+        };
+        instance.processor.prepare(&setup);
+        Self {
+            processor: instance.processor,
+            setup,
+            transport: TransportInfo::default(),
+        }
+    }
+}

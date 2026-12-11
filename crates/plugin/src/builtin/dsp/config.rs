@@ -22,6 +22,17 @@ pub(super) const DC_CUTOFF: f64 = 10.0;
 pub(in crate::builtin) const PARAM_SMOOTHING_SECONDS: f64 = 0.010;
 /// Frames between coefficient updates while a filter parameter ramps.
 pub(in crate::builtin) const SMOOTHING_BLOCK: usize = 16;
+/// Samples the spectrum tap keeps (a power of two).
+pub(super) const SPECTRUM_HISTORY: usize = 4_096;
+/// FFT length of the spectrum display.
+pub(super) const SPECTRUM_FFT: usize = 2_048;
+/// Points of the spectrum display, log spaced.
+pub(super) const SPECTRUM_POINTS: usize = 96;
+/// Frequency range of the spectrum display.
+pub(in crate::builtin) const SPECTRUM_MIN_HZ: f64 = 20.0;
+pub(in crate::builtin) const SPECTRUM_MAX_HZ: f64 = 20_000.0;
+/// Level at the bottom of the spectrum display; the top is 0 dBFS.
+pub(super) const SPECTRUM_FLOOR_DB: f32 = -90.0;
 
 /// Lowest pitch the pitch detector looks for, in Hz. Sets its window.
 pub(super) const PITCH_MIN_FREQ: f64 = 55.0;

@@ -437,7 +437,7 @@ Mix assistant:
 - `measure_mix`: render each mixer insert solo through `render_wav` into a temp folder and report peak and integrated loudness per insert and for master. Needs a solo render helper and a loudness meter in `studio-engine` or `studio-media`.
 - `suggest_gain_staging`: from `measure_mix`, propose `set_mixer_track` volume commands that bring inserts to a target loudness with headroom on master. The client reviews and applies them with `apply_batch`.
 - EQ and effects stay client-driven through `list_processors`, `get_processor_params` and `set_processor_param`.
-- Mastering needs no tools of its own: `openstudio.multiband`, `openstudio.maximizer`, `openstudio.soft_clipper` and `openstudio.transient` are registry processors, added with `add_effect` and set by parameter name through `get_processor_params`. `crates/mcp/tests/mastering.rs` renders each one headlessly.
+- Mastering needs no tools of its own: `openstudio.multiband`, `openstudio.maximizer`, `openstudio.soft_clipper` and `openstudio.transient` are registry processors, added with `add_effect` and set by parameter name through `get_processor_params`. `crates/mcp/tests/mastering.rs` renders each one headlessly. The same holds for the upgraded delay, EQ, filter, stereo, reverb and transient parameters (band types and slopes, filter slots and LFOs, freeze, split and so on): they are plain parameters, and `crates/mcp/tests/character_fx.rs` sets each group by name and checks the render changes. The EQ's live spectrum is editor-only: an agent gets the same information from `mix_analyze` or a render.
 
 Set builder:
 

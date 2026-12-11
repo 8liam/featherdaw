@@ -24,6 +24,8 @@ mod instrument_tests;
 mod kick;
 #[cfg(test)]
 mod layout_tests;
+#[cfg(test)]
+mod legacy_tests;
 mod limiter;
 mod maximizer;
 mod multiband;
@@ -158,6 +160,8 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         MAXIMIZER_ID => maximizer::layout(),
         SOFT_CLIPPER_ID => soft_clipper::layout(),
         TRANSIENT_ID => transient::layout(),
+        FILTER_ID => filter::layout(),
+        STEREO_ID => stereo::layout(),
         SLICER_ID => slicer::layout(),
         PADS_ID => pads::layout(),
         PITCH_SHIFTER_ID => pitch_shifter::layout(),

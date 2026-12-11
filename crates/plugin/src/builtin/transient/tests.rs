@@ -79,3 +79,68 @@ fn fits_the_cpu_budget() {
 fn ships_two_to_four_presets() {
     assert!((2..=4).contains(&preset_count(&factory())));
 }
+
+/// `samples` through a 4th-order high-pass at `freq`.
+fn high_passed(samples: &[f32], freq: f64) -> Vec<f32> {
+    use crate::builtin::dsp::{Biquad, Coeffs};
+    let mut stages = [Biquad::new(), Biquad::new()];
+    let coeffs = Coeffs::high_pass(
+        freq,
+        std::f64::consts::FRAC_1_SQRT_2,
+        f64::from(SAMPLE_RATE),
+    );
+    stages.iter_mut().for_each(|stage| stage.set(coeffs));
+    samples
+        .iter()
+        .map(|sample| stages.iter_mut().fold(*sample, |s, stage| stage.process(s)))
+        .collect()
+}
+
+#[test]
+fn a_low_band_split_leaves_the_highs_untouched() {
+    let tone = sine(8_000.0, 0.1, FRAMES);
+    let input: Vec<f32> = hits(0.25, FRAMES)
+        .iter()
+        .zip(&tone)
+        .map(|(hit, tone)| hit + tone)
+        .collect();
+    let mut rig = Rig::new(&factory());
+    rig.set(ATTACK, 12.0);
+    rig.set(BAND, BAND_LOW as f64);
+    rig.set(SPLIT, 1_000.0);
+    let output = rig.mono(&input);
+    assert_finite(&output);
+    let change: Vec<f32> = output.iter().zip(&input).map(|(o, i)| o - i).collect();
+    // The low hits were shaped...
+    assert!(rms(&change) > 0.01, "{}", rms(&change));
+    // ...but nothing changed up at the tone.
+    let high_change = rms(&high_passed(&change, 4_000.0)[1_000..]);
+    assert!(high_change < rms(&tone) * 0.01, "{high_change}");
+}
+
+#[test]
+fn a_high_band_split_ignores_low_hits() {
+    let input = hits(0.25, FRAMES);
+    let mut rig = Rig::new(&factory());
+    rig.set(ATTACK, 12.0);
+    rig.set(SUSTAIN, -12.0);
+    rig.set(BAND, BAND_HIGH as f64);
+    rig.set(SPLIT, 8_000.0);
+    let output = rig.mono(&input);
+    let full = shaped(12.0, -12.0, &input);
+    let change = |out: &[f32]| {
+        let diff: Vec<f32> = out.iter().zip(&input).map(|(o, i)| o - i).collect();
+        rms(&diff)
+    };
+    assert!(change(&output) < change(&full) * 0.1);
+}
+
+#[test]
+fn drive_saturates_loud_peaks() {
+    let input = hits(0.9, FRAMES);
+    let mut rig = Rig::new(&factory());
+    rig.set(DRIVE, 18.0);
+    let output = rig.mono(&input);
+    assert_finite(&output);
+    assert!(peak(&output) < peak(&input) * 0.6, "{}", peak(&output));
+}
