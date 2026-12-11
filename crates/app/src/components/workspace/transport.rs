@@ -243,6 +243,10 @@ impl Workspace {
             SaveNewVersion => |this, window, cx| this.save(SaveTarget::NewVersion, None, window, cx),
             ExportWav => |this, window, cx| this.export(ExportFormat::Wav16, window, cx),
             menus::ExportWav24 => |this, window, cx| this.export(ExportFormat::Wav24, window, cx),
+            ExportMidi => |this, window, cx| this.export_midi(window, cx),
+            ImportMidi => |this, window, cx| this.import_midi(false, window, cx),
+            ImportMidiPianoRoll => |this, window, cx| this.import_midi(true, window, cx),
+            DumpScoreLog => |this, window, cx| this.dump_score_log(window, cx),
             menus::ClearRecent => |this, window, cx| this.clear_recent(window, cx),
         )
     }
@@ -257,6 +261,9 @@ impl Workspace {
             }))
             .on_action(cx.listener(|this, action: &OpenPath, window, cx| {
                 this.request(Pending::Open(action.path.clone()), window, cx);
+            }))
+            .on_action(cx.listener(|this, action: &ImportMidiPath, window, cx| {
+                this.import_midi_file(action.path.clone(), false, window, cx);
             }))
             .on_action(cx.listener(|this, action: &ConsolidateClips, window, cx| {
                 this.consolidate(action.clips.clone(), window, cx);

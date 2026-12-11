@@ -43,6 +43,17 @@ pub enum SessionCommand {
     /// Render clips to one audio file and replace them with an audio clip
     /// on the earliest clip's track, as one undo step.
     Consolidate(ConsolidateSpec),
+    /// Write notes to a Standard MIDI File (type 1, one track per channel,
+    /// with the tempo and time signature), as FL's File > Export > MIDI file.
+    ExportMidi {
+        /// Absolute path of the .mid file to write.
+        path: PathBuf,
+        /// Pattern to export from its start; omitted exports the playlist
+        /// arrangement.
+        #[serde(default)]
+        #[schemars(with = "Option<u32>")]
+        pattern: Option<PatternId>,
+    },
     /// Undo the last step.
     Undo,
     /// Redo the last undone step.
@@ -192,6 +203,14 @@ pub enum LiveCommand {
     /// Report the current pattern, selected channels, open panels and
     /// transport. Changes nothing.
     DescribeUi,
+    /// Write the notes played on MIDI inputs in the last minutes into the
+    /// current pattern, for the selected channel, as FL's "Dump score log
+    /// to selected pattern". The first note lands on the pattern start.
+    DumpScoreLog {
+        /// How far back to look, in minutes; defaults to the whole log.
+        #[serde(default)]
+        minutes: Option<u32>,
+    },
     /// Choose where double-clicked pattern clips and `edit_pattern` open,
     /// as the playlist's "Edit patterns in" menu does. Lasts for the session.
     SetEditPatternsIn {

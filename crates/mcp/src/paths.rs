@@ -8,7 +8,7 @@ use studio_control::{
 };
 use studio_library::LibraryConfig;
 
-use crate::config::{PROJECT_EXTENSION, RENDER_EXTENSION};
+use crate::config::{MIDI_EXTENSION, PROJECT_EXTENSION, RENDER_EXTENSION};
 use crate::error::ToolError;
 
 fn path_error(path: &Path, reason: &'static str) -> ToolError {
@@ -32,10 +32,10 @@ pub fn check_output(path: &Path, extension: &'static str) -> Result<(), ToolErro
     if !has_extension(path, extension) {
         return Err(path_error(
             path,
-            if extension == RENDER_EXTENSION {
-                "must end in .wav"
-            } else {
-                "must end in .osp"
+            match extension {
+                RENDER_EXTENSION => "must end in .wav",
+                MIDI_EXTENSION => "must end in .mid",
+                _ => "must end in .osp",
             },
         ));
     }
@@ -83,6 +83,28 @@ pub fn check_project_file(path: &Path) -> Result<(), ToolError> {
         return Err(path_error(path, "file does not exist"));
     }
     Ok(())
+}
+
+/// A MIDI file to import: absolute, `.mid` or `.midi`, existing. It may be
+/// outside the library folders.
+pub fn check_midi_file(path: &Path) -> Result<(), ToolError> {
+    if !path.is_absolute() {
+        return Err(path_error(path, "must be an absolute path"));
+    }
+    if !studio_project::midi::is_midi_file(path) {
+        return Err(path_error(path, "must end in .mid or .midi"));
+    }
+    if !path.is_file() {
+        return Err(path_error(path, "file does not exist"));
+    }
+    Ok(())
+}
+
+fn command_midi(command: &Command) -> Option<&Path> {
+    match command {
+        Command::ImportMidi { path, .. } => Some(path),
+        _ => None,
+    }
 }
 
 /// Canonical roots of the library folders that exist.
@@ -149,6 +171,16 @@ pub fn check_request(
     payload: &RequestPayload,
     config: impl FnOnce() -> Result<LibraryConfig, ToolError>,
 ) -> Result<(), ToolError> {
+    let midi: Vec<&Path> = match payload {
+        RequestPayload::Command(command) => command_midi(command).into_iter().collect(),
+        RequestPayload::Batch { commands, .. } => {
+            commands.iter().filter_map(command_midi).collect()
+        }
+        _ => Vec::new(),
+    };
+    for path in midi {
+        check_midi_file(path)?;
+    }
     let samples: Vec<&Path> = match payload {
         RequestPayload::Command(command) => command_samples(command).into_iter().collect(),
         RequestPayload::Batch { commands, .. } => {
@@ -171,6 +203,9 @@ pub fn check_request(
                 Some(dir) if !dir.is_absolute() => Err(path_error(dir, "must be an absolute path")),
                 _ => Ok(()),
             };
+        }
+        RequestPayload::Session(SessionCommand::ExportMidi { path, .. }) => {
+            return check_output(path, MIDI_EXTENSION);
         }
         _ => Vec::new(),
     };
@@ -204,6 +239,21 @@ mod tests {
         assert!(check_render_output(Path::new("a.mp3")).is_err());
         assert!(check_folder(dir.path()).is_ok());
         assert!(check_folder(&dir.path().join("missing")).is_err());
+        assert!(check_output(&dir.path().join("a.mid"), MIDI_EXTENSION).is_ok());
+        assert!(check_output(&dir.path().join("a.wav"), MIDI_EXTENSION).is_err());
+    }
+
+    #[test]
+    fn midi_import_rule() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("song.mid");
+        std::fs::write(&file, b"x").unwrap();
+        assert!(check_midi_file(&file).is_ok());
+        assert!(check_midi_file(&dir.path().join("none.mid")).is_err());
+        assert!(check_midi_file(Path::new("song.mid")).is_err());
+        let wav = dir.path().join("song.wav");
+        std::fs::write(&wav, b"x").unwrap();
+        assert!(check_midi_file(&wav).is_err());
     }
 
     #[test]

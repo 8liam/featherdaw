@@ -19,7 +19,7 @@ use studio_ui::{ContextAction, CurveView, Fader, Knob, KnobSize, Lcd, LcdSize, T
 
 use super::config::*;
 use super::types::ParamEditor;
-use crate::automation_menu::{CREATE_AUTOMATION, automation_action};
+use crate::automation_menu::{CREATE_AUTOMATION, automation_action, link_action};
 
 /// What the controls of one render read.
 struct Values<'a> {
@@ -347,6 +347,10 @@ fn knob(key: ProcessorKey, param: ParamDescriptor, value: f64) -> Knob {
         .size(KnobSize::Large)
         .label(param.name.to_string().into())
         .context_action(automation(key, id))
+        .context_action(link_action(AutomationTarget::Processor {
+            owner: key,
+            param: id,
+        }))
         .on_change(move |position, _, cx| preview(key, &live, position, cx))
         .on_commit(move |position, _, cx| {
             set(key, id, param.from_normalized(f64::from(position)), cx);
@@ -359,6 +363,10 @@ fn slider(key: ProcessorKey, param: ParamDescriptor, value: f64) -> Fader {
         .default_value(param.to_normalized(param.default) as f32)
         .height(px(SLIDER_HEIGHT))
         .context_action(automation(key, id))
+        .context_action(link_action(AutomationTarget::Processor {
+            owner: key,
+            param: id,
+        }))
         .on_change(move |position, _, cx| preview(key, &live, position, cx))
         .on_commit(move |position, _, cx| {
             set(key, id, param.from_normalized(f64::from(position)), cx);

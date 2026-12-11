@@ -6,6 +6,7 @@ mod session;
 mod specs;
 mod types;
 
+pub use session::export_midi;
 pub use types::{ConsolidateSpec, LiveCommand, RenderSpec, Session, SessionCommand, StemSpec};
 
 #[cfg(test)]

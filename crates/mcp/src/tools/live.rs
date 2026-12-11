@@ -68,6 +68,12 @@ const LIVE: &[VariantSpec] = &[
         Effect::Read,
     ),
     (
+        "dump_score_log",
+        "dump_score_log",
+        "Write the notes played on the app's MIDI inputs into the current pattern for the selected          channel, like FL's Tools > Dump score log to selected pattern. The app keeps the last 30          minutes; minutes limits how far back to look. The first note lands on the pattern start,          timed at the song tempo. Returns the pattern, channel and note count (0 when nothing was          played).",
+        Effect::Edit,
+    ),
+    (
         "set_edit_patterns_in",
         "set_edit_patterns_in",
         "Choose where double-clicked pattern clips and edit_pattern open, like the playlist's Edit patterns in menu: automatic, channel_rack or piano_roll. Lasts until the app quits.",

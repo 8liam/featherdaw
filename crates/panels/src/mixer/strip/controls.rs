@@ -9,7 +9,7 @@ use studio_core::{
 use studio_state::{AppState, ProjectStore};
 use studio_ui::{Fader, Knob, KnobSize, format_db, format_pan, labeled};
 
-use crate::automation_menu::{CREATE_AUTOMATION, automation_action};
+use crate::automation_menu::{CREATE_AUTOMATION, automation_action, link_action};
 use crate::mixer::types::TrackControls;
 use crate::mixer::{
     component::edits::apply_field,
@@ -21,6 +21,10 @@ fn automate(track: MixerTrackIndex, param: MixerAutomation) -> studio_ui::Contex
         CREATE_AUTOMATION,
         AutomationTarget::MixerTrack { track, param },
     )
+}
+
+fn link(track: MixerTrackIndex, param: MixerAutomation) -> studio_ui::ContextAction {
+    link_action(AutomationTarget::MixerTrack { track, param })
 }
 
 const MAX_GAIN: f32 = ProjectStore::MIXER_VOLUME_MAX;
@@ -37,6 +41,7 @@ pub(super) fn volume(
         .selected(selected)
         .default_value(DEFAULT_MIXER_VOLUME / MAX_GAIN)
         .context_action(automate(index, MixerAutomation::Volume))
+        .context_action(link(index, MixerAutomation::Volume))
         .on_change(move |value, _, cx| {
             let gain = value.clamp(0.0, 1.0) * MAX_GAIN;
             send_live(index, MixerParam::Volume, gain, cx);
@@ -70,6 +75,7 @@ pub(super) fn pan(index: MixerTrackIndex, pan: f32) -> Knob {
         .label(PAN_LABEL.into())
         .value_text(|value| format_pan(pan_value(value)).into())
         .context_action(automate(index, MixerAutomation::Pan))
+        .context_action(link(index, MixerAutomation::Pan))
         .on_change(move |value, _, cx| {
             send_live(index, MixerParam::Pan, pan_value(value), cx);
         })

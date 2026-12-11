@@ -474,7 +474,17 @@ impl Render for Browser {
             }))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 window.focus(&this.focus_handle, cx);
-                Self::add_folders(paths.paths().to_vec(), cx);
+                let (midi, folders): (Vec<_>, Vec<_>) = paths
+                    .paths()
+                    .iter()
+                    .cloned()
+                    .partition(|path| studio_project::midi::is_midi_file(path));
+                for path in midi {
+                    studio_state::actions::request_import_midi(path, cx);
+                }
+                if !folders.is_empty() {
+                    Self::add_folders(folders, cx);
+                }
                 cx.stop_propagation();
             }))
             .size_full()

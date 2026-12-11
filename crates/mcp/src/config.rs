@@ -25,6 +25,8 @@ pub const LIVE_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 pub const PROJECT_EXTENSION: &str = "osp";
 /// Render file extension.
 pub const RENDER_EXTENSION: &str = "wav";
+/// MIDI file extension of exports.
+pub const MIDI_EXTENSION: &str = "mid";
 /// Result key that holds the state an edit left behind.
 pub const STATE_KEY: &str = "state";
 /// Result key that says why the readback failed after an applied edit.

@@ -63,6 +63,10 @@ pub const DEFAULT_CHANNEL_VOLUME: f32 = 1.0;
 pub const DEFAULT_MIXER_VOLUME: f32 = 1.0;
 /// Highest MIDI key.
 pub const MIDI_KEY_MAX: u8 = 127;
+/// Highest MIDI data byte, such as a controller number or value.
+pub const MIDI_DATA_MAX: u8 = 127;
+/// Number of MIDI channels.
+pub const MIDI_CHANNELS: u8 = 16;
 /// Appended to the name of a cloned channel.
 pub const CLONED_CHANNEL_SUFFIX: &str = " copy";
 /// MIDI key at which a sample plays at its own pitch.
@@ -254,6 +258,8 @@ pub mod labels {
     pub const SET_TIME_SIGNATURE: &str = "Change time signature";
     /// Change the channel rack swing.
     pub const SET_SWING: &str = "Change swing";
+    /// Change the controller links.
+    pub const SET_CONTROLLER_LINKS: &str = "Link controller";
     /// Change the project info.
     pub const SET_PROJECT_INFO: &str = "Change project info";
     /// Add a sample to the project.

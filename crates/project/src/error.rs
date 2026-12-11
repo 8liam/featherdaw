@@ -52,6 +52,14 @@ pub enum ProjectError {
     /// A newer operation or edit superseded this file operation.
     #[error("project file operation was superseded")]
     OperationSuperseded,
+    /// A MIDI file could not be read.
+    #[error("{path}: {source}")]
+    Midi {
+        /// File involved in the operation.
+        path: PathBuf,
+        /// Why it is unusable.
+        source: crate::midi::MidiError,
+    },
     /// The project contains a value outside the model's supported range.
     #[error("invalid project: {0}")]
     InvalidProject(&'static str),

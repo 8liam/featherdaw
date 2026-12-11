@@ -57,6 +57,7 @@ fn project_code(error: &ProjectError) -> ErrorCode {
             ErrorCode::Io
         }
         ProjectError::Paths(_) => ErrorCode::Unavailable,
+        ProjectError::Midi { .. } => ErrorCode::InvalidArgument,
         _ => ErrorCode::InvalidProject,
     }
 }

@@ -3,6 +3,9 @@
 /// Undo label per command.
 pub(super) mod labels {
     pub const SET_TEMPO: &str = "Change tempo";
+    pub const IMPORT_MIDI: &str = "Import MIDI file";
+    pub const LINK_CONTROLLER: &str = "Link controller";
+    pub const UNLINK_CONTROLLER: &str = "Unlink controller";
     pub const SET_TIME_SIGNATURE: &str = "Change time signature";
     pub const ADD_CHANNEL: &str = "Add channel";
     pub const SET_CHANNEL: &str = "Change channel";
@@ -42,11 +45,11 @@ pub(super) mod labels {
     pub const SET_AUTOMATION: &str = "Edit automation";
     pub const DELETE_AUTOMATION: &str = "Delete automation";
     pub const SET_SWING: &str = "Change swing";
-    pub const CREATE_CONTROLLER: &str = "Add peak controller";
-    pub const SET_CONTROLLER: &str = "Change peak controller";
-    pub const LINK_CONTROLLER: &str = "Link peak controller";
-    pub const UNLINK_CONTROLLER: &str = "Unlink peak controller";
-    pub const DELETE_CONTROLLER: &str = "Delete peak controller";
+    pub const CREATE_PEAK_CONTROLLER: &str = "Add peak controller";
+    pub const SET_PEAK_CONTROLLER: &str = "Change peak controller";
+    pub const LINK_PEAK_CONTROLLER: &str = "Link peak controller";
+    pub const UNLINK_PEAK_CONTROLLER: &str = "Unlink peak controller";
+    pub const DELETE_PEAK_CONTROLLER: &str = "Delete peak controller";
     pub const CLONE_CHANNEL: &str = "Clone channel";
     pub const MOVE_CHANNEL: &str = "Move channel";
     pub const FILL_STEPS: &str = "Fill steps";

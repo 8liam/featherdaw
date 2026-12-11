@@ -42,6 +42,7 @@ fn live_requests_need_the_app() {
         LiveCommand::SetEditPatternsIn {
             editor: crate::PatternEditorSpec::ChannelRack,
         },
+        LiveCommand::DumpScoreLog { minutes: Some(5) },
     ] {
         let result = session.handle(RequestPayload::Live(live));
         assert!(matches!(result, Err(ControlError::LiveOnly)));
@@ -244,4 +245,111 @@ fn open_and_new_refuse_unsaved_changes() {
     let error = open.unwrap_err();
     assert_eq!(error.code(), crate::ErrorCode::Unavailable);
     assert_eq!(session.project().tempo.0, 100.0);
+}
+
+#[test]
+fn midi_export_then_import_round_trips_through_the_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = session();
+    let pattern = session.project().patterns[0].id;
+    let channel = session.project().channels[0].id;
+    let notes = vec![
+        crate::NoteSpec {
+            start: studio_core::Tick(0),
+            length: studio_core::Tick(96),
+            key: 60,
+            velocity: Some(0.5),
+            pan: None,
+            release: None,
+            mod_x: None,
+            mod_y: None,
+            glide: None,
+            color: None,
+        },
+        crate::NoteSpec {
+            start: studio_core::Tick(192),
+            length: studio_core::Tick(48),
+            key: 67,
+            velocity: Some(1.0),
+            pan: None,
+            release: None,
+            mod_x: None,
+            mod_y: None,
+            glide: None,
+            color: None,
+        },
+    ];
+    session
+        .handle(RequestPayload::Command(Command::WriteNotes {
+            pattern,
+            channel,
+            notes,
+            mode: crate::WriteMode::Add,
+        }))
+        .unwrap();
+    let path = dir.path().join("out.mid");
+    let exported = session
+        .handle(RequestPayload::Session(SessionCommand::ExportMidi {
+            path: path.clone(),
+            pattern: Some(pattern),
+        }))
+        .unwrap();
+    assert_eq!(
+        exported,
+        Response::MidiExported {
+            path: path.clone(),
+            tracks: 1,
+            notes: 2
+        }
+    );
+    let missing = session.handle(RequestPayload::Session(SessionCommand::ExportMidi {
+        path: dir.path().join("x.mid"),
+        pattern: Some(studio_core::PatternId(9999)),
+    }));
+    assert!(missing.is_err());
+    let relative = session.handle(RequestPayload::Session(SessionCommand::ExportMidi {
+        path: "x.mid".into(),
+        pattern: None,
+    }));
+    assert!(relative.is_err());
+
+    let imported = session
+        .handle(RequestPayload::Command(Command::ImportMidi {
+            path,
+            channel: None,
+            pattern: None,
+            processor: None,
+            replace: false,
+            set_tempo: None,
+        }))
+        .unwrap();
+    let Response::MidiImported {
+        pattern: new_pattern,
+        channels,
+        notes,
+        ..
+    } = imported
+    else {
+        panic!("unexpected {imported:?}");
+    };
+    assert_eq!(notes, 2);
+    assert_eq!(channels.len(), 1);
+    let project = session.project();
+    let lane = project
+        .pattern(new_pattern)
+        .unwrap()
+        .lane(channels[0])
+        .unwrap();
+    let got: Vec<_> = lane
+        .notes
+        .iter()
+        .map(|note| (note.start.0, note.length.0, note.key))
+        .collect();
+    assert_eq!(got, vec![(0, 96, 60), (192, 48, 67)]);
+    assert!((lane.notes[0].velocity - 0.5).abs() < 0.01);
+    assert_eq!(project.pattern(new_pattern).unwrap().name, "out");
+    session
+        .handle(RequestPayload::Session(SessionCommand::Undo))
+        .unwrap();
+    assert!(session.project().pattern(new_pattern).is_none());
 }

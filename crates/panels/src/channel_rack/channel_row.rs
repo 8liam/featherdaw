@@ -21,7 +21,9 @@ use super::config::*;
 use super::settings::open_channel_settings;
 use super::step_grid::StepGrid;
 use super::types::{ChannelRack, apply, pan, root_key, select, volume};
-use crate::automation_menu::{CREATE_AUTOMATION, CREATE_PITCH_AUTOMATION, automation_action};
+use crate::automation_menu::{
+    CREATE_AUTOMATION, CREATE_PITCH_AUTOMATION, automation_action, link_action,
+};
 
 #[path = "sample_drop.rs"]
 mod sample_drop;
@@ -484,11 +486,14 @@ pub(super) fn knob(id: ChannelId, kind: &ChannelKind, param: ChannelParam, value
     let text = spec.text;
     let field = spec.field;
     let mut knob = Knob::new(spec.label, value);
+    let mut linkable = None;
     for (label, param) in knob_automation(kind, param).into_iter().flatten() {
-        knob = knob.context_action(automation_action(
-            label,
-            AutomationTarget::Channel { channel: id, param },
-        ));
+        let target = AutomationTarget::Channel { channel: id, param };
+        linkable.get_or_insert(target);
+        knob = knob.context_action(automation_action(label, target));
+    }
+    if let Some(target) = linkable {
+        knob = knob.context_action(link_action(target));
     }
     knob.label(spec.label.into())
         .value_text(move |normalized| text(convert(normalized)).into())

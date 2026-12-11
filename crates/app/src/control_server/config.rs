@@ -82,6 +82,11 @@ pub(crate) const NO_EDITOR: Refusal = Refusal {
     code: ErrorCode::NotFound,
     message: "no channel can show this pattern in the piano roll",
 };
+/// The score log needs a channel that takes notes.
+pub(crate) const NO_SCORE_CHANNEL: Refusal = Refusal {
+    code: ErrorCode::InvalidArgument,
+    message: "select a channel that is not an audio clip, then dump the score log again",
+};
 /// A save or open task ended without a result.
 pub(crate) const TASK_DROPPED: Refusal = Refusal {
     code: ErrorCode::Internal,

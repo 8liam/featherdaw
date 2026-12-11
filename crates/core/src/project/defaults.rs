@@ -35,6 +35,7 @@ impl Project {
             panels: PanelLayout {
                 panels: DEFAULT_PANELS.to_vec(),
             },
+            controller_links: Vec::new(),
             next_id: 1,
         };
         for name in DEFAULT_CHANNEL_NAMES {

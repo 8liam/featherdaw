@@ -5,6 +5,7 @@ mod compose;
 mod edit;
 mod library;
 mod live;
+mod midi;
 pub(crate) mod mixassist;
 mod project;
 mod readback;
@@ -28,6 +29,7 @@ pub fn all_tools() -> ToolRegistry {
     edit::register(&mut registry);
     bulk::register(&mut registry);
     render::register(&mut registry);
+    midi::register(&mut registry);
     live::register(&mut registry);
     for provider in extension::registered() {
         tracing::debug!(provider = provider.name(), "registering extension tools");

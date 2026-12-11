@@ -8,7 +8,7 @@ use studio_project::History;
 use super::config::labels;
 use super::types::{Applied, AudioProbes, Built, Planned, UndoStep};
 use super::{
-    automation, channels, controllers, kits, mixer, notes, patterns, playlist, rack, song,
+    automation, channels, controllers, kits, midi, mixer, notes, patterns, playlist, rack, song,
 };
 use crate::command::Command;
 use crate::config::BATCH_LABEL;
@@ -287,6 +287,30 @@ fn build(
             velocity,
         } => rack::fill(project, pattern, channel, every, velocity),
         Command::AssignFreeMixerTrack { channel } => rack::assign_free_track(project, channel),
+        Command::ImportMidi {
+            path,
+            channel,
+            pattern,
+            processor,
+            replace,
+            set_tempo,
+        } => midi::import(
+            project,
+            &path,
+            midi::ImportInto {
+                channel,
+                pattern,
+                processor,
+                replace,
+                set_tempo,
+            },
+        ),
+        Command::LinkController {
+            cc,
+            midi_channel,
+            target,
+        } => midi::link(project, cc, midi_channel, target),
+        Command::UnlinkController { cc, midi_channel } => midi::unlink(project, cc, midi_channel),
         Command::LoadSlicerLoop {
             channel,
             sample,
@@ -345,16 +369,19 @@ fn label_of(command: &Command) -> &'static str {
         Command::CreateAutomation { .. } => labels::CREATE_AUTOMATION,
         Command::SetAutomationPoints { .. } => labels::SET_AUTOMATION,
         Command::DeleteAutomation { .. } => labels::DELETE_AUTOMATION,
-        Command::CreatePeakController { .. } => labels::CREATE_CONTROLLER,
-        Command::SetPeakController { .. } => labels::SET_CONTROLLER,
-        Command::LinkPeakController { .. } => labels::LINK_CONTROLLER,
-        Command::UnlinkPeakController { .. } => labels::UNLINK_CONTROLLER,
-        Command::DeletePeakController { .. } => labels::DELETE_CONTROLLER,
+        Command::CreatePeakController { .. } => labels::CREATE_PEAK_CONTROLLER,
+        Command::SetPeakController { .. } => labels::SET_PEAK_CONTROLLER,
+        Command::LinkPeakController { .. } => labels::LINK_PEAK_CONTROLLER,
+        Command::UnlinkPeakController { .. } => labels::UNLINK_PEAK_CONTROLLER,
+        Command::DeletePeakController { .. } => labels::DELETE_PEAK_CONTROLLER,
         Command::SetSwing { .. } => labels::SET_SWING,
         Command::CloneChannel { .. } => labels::CLONE_CHANNEL,
         Command::MoveChannel { .. } => labels::MOVE_CHANNEL,
         Command::FillSteps { .. } => labels::FILL_STEPS,
         Command::AssignFreeMixerTrack { .. } => labels::ASSIGN_FREE_MIXER_TRACK,
+        Command::ImportMidi { .. } => labels::IMPORT_MIDI,
+        Command::LinkController { .. } => labels::LINK_CONTROLLER,
+        Command::UnlinkController { .. } => labels::UNLINK_CONTROLLER,
         Command::LoadSlicerLoop { .. } => labels::LOAD_SLICER_LOOP,
         Command::LoadDrumPad { .. } => labels::LOAD_DRUM_PAD,
         Command::DumpSlices { .. } => labels::DUMP_SLICES,

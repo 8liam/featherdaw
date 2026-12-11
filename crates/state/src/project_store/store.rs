@@ -15,6 +15,7 @@ use super::types::ProjectStore;
 
 mod audio_clip;
 mod automation;
+mod controllers;
 mod files;
 mod mixer;
 mod song;
@@ -22,6 +23,7 @@ use crate::error::StateError;
 use crate::types::{ChangeScope, ProjectEvent};
 pub use audio_clip::audio_length;
 pub use automation::{automation_source, create_automation_clip, free_track};
+pub use controllers::{ScoreDumpError, control_change, dump_score_log, start_controller_learn};
 
 type HistoryStep = fn(&mut History, &mut Project) -> Result<Option<EditLabel>, ProjectError>;
 
@@ -37,6 +39,7 @@ impl ProjectStore {
         Self {
             project,
             files: Default::default(),
+            controller_burst: None,
             history: History::default(),
             dirty: false,
             path: None,
@@ -101,6 +104,7 @@ impl ProjectStore {
         let scope = change_scope(&edit);
         let inverse = studio_core::apply(&mut self.project, edit)?;
         self.history.record(label, inverse);
+        self.controller_burst = None;
         self.changed(scope, cx);
         Ok(())
     }
@@ -135,6 +139,7 @@ impl ProjectStore {
         if let Some((label, inverse)) = undo {
             let scope = change_scope(&inverse);
             self.history.record(label, inverse);
+            self.controller_burst = None;
             self.changed(scope, cx);
         }
         Ok(value)
@@ -267,6 +272,7 @@ impl ProjectStore {
         hint: &str,
         cx: &mut Context<Self>,
     ) -> Option<String> {
+        self.controller_burst = None;
         match step(&mut self.history, &mut self.project) {
             Ok(Some(label)) => {
                 files::set_hint(format!("{hint} {}", label.0), cx);
@@ -325,7 +331,7 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
         Edit::SetTempo { .. } | Edit::SetTimeSignature { .. } => ChangeScope::Tempo,
         Edit::SetSwing { .. } => ChangeScope::Patterns,
         Edit::AddSample { .. } | Edit::RemoveSample { .. } => ChangeScope::Samples,
-        Edit::SetProjectInfo { .. } => ChangeScope::Info,
+        Edit::SetProjectInfo { .. } | Edit::SetControllerLinks { .. } => ChangeScope::Info,
         // Removals cascade into notes and clips.
         Edit::RemoveChannel { .. } | Edit::RemovePattern { .. } | Edit::SetPanelLayout { .. } => {
             ChangeScope::All

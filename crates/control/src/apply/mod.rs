@@ -7,6 +7,7 @@ mod channels;
 mod config;
 mod controllers;
 mod kits;
+mod midi;
 mod mixer;
 mod notes;
 mod patterns;

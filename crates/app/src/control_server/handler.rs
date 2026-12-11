@@ -2,23 +2,24 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use gpui::App;
 use studio_control::{
     Applied, AudioProbes, ConsolidateSpec, ControlError, Library, LiveCommand, PanelSpec,
     PatternEditorSpec, PlayModeSpec, RenderSettings, RequestPayload, Response, SessionCommand,
     SessionStatus, StemSettings, UiView, WireError, apply_batch_probed, apply_probed,
-    check_processors, explain, query, query_catalog, query_library, render_wav,
+    check_processors, explain, export_midi, query, query_catalog, query_library, render_wav,
 };
 use studio_core::{EditError, EngineCommand, PanelKind, PlayMode};
 use studio_library::LibraryConfig;
 use studio_plugin::Registry;
-use studio_state::AppState;
 use studio_state::steps::PatternEditTarget;
+use studio_state::{AppState, ScoreDumpError};
 
 use super::config::{
-    HINT_PREFIX, NEW_UNSUPPORTED, NO_EDITOR, PANEL_ORDER, REDO_HINT_PREFIX, TASK_DROPPED,
-    UNDO_HINT_PREFIX, UNSAVED,
+    HINT_PREFIX, NEW_UNSUPPORTED, NO_EDITOR, NO_SCORE_CHANNEL, PANEL_ORDER, REDO_HINT_PREFIX,
+    TASK_DROPPED, UNDO_HINT_PREFIX, UNSAVED,
 };
 use super::server::wire;
 use super::types::{Change, Handled, Reply};
@@ -121,6 +122,13 @@ fn session(command: SessionCommand, cx: &mut App) -> Handled {
         SessionCommand::Save { path } => save(path, cx),
         SessionCommand::Open { path } => open(path, cx),
         SessionCommand::New { .. } => Handled::Ready(Err(NEW_UNSUPPORTED.into())),
+        SessionCommand::ExportMidi { path, pattern } => {
+            let project = AppState::global(cx).project.read(cx).project().clone();
+            let task = cx
+                .background_executor()
+                .spawn(async move { export_midi(&project, path, pattern) });
+            Handled::Later(cx.spawn(async move |_| task.await.map_err(wire)))
+        }
         SessionCommand::Render(spec) => match spec.settings(studio_core::DEFAULT_SAMPLE_RATE) {
             Ok(settings) => render(settings, cx),
             Err(error) => Handled::Ready(Err(wire(error.into()))),
@@ -342,6 +350,17 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
                 .ok_or(WireError::from(NO_EDITOR))?;
         }
         LiveCommand::DescribeUi => return Ok(describe_ui(cx)),
+        LiveCommand::DumpScoreLog { minutes } => {
+            return match studio_state::dump_score_log(minutes, Instant::now(), cx) {
+                Ok((pattern, channel, notes)) => Ok(Response::ScoreLogDumped {
+                    pattern,
+                    channel,
+                    notes,
+                }),
+                Err(ScoreDumpError::NoChannel) => Err(NO_SCORE_CHANNEL.into()),
+                Err(ScoreDumpError::State(error)) => Err(state_error(error)),
+            };
+        }
         LiveCommand::SetEditPatternsIn { editor } => {
             let target = match editor {
                 PatternEditorSpec::Automatic => PatternEditTarget::Automatic,
