@@ -105,8 +105,11 @@ impl FakeUi {
 /// answered, then the app "quits": the connection closes and the socket goes.
 fn fake_app(listener: UnixListener, socket: std::path::PathBuf, seen: Seen) -> JoinHandle<()> {
     std::thread::spawn(move || {
-        let mut session =
-            Session::new(Arc::new(Registry::with_builtins())).with_library(Library::default());
+        // Templates stay in the sandbox, as the app's config folder would.
+        let templates = socket.with_file_name("templates");
+        let mut session = Session::new(Arc::new(Registry::with_builtins()))
+            .with_library(Library::default())
+            .with_templates_dir(templates);
         let mut ui = FakeUi::default();
         let (stream, _) = listener.accept().unwrap();
         let mut writer = stream.try_clone().unwrap();
@@ -637,4 +640,48 @@ fn render_tools_reach_the_app_as_session_requests() {
     let sessions = log.iter().filter(|seen| *seen == "session").count();
     // save, render, stems, consolidate, undo.
     assert!(sessions >= 5, "{log:?}");
+}
+
+#[test]
+fn package_and_template_tools_reach_the_app_as_session_requests() {
+    let sandbox = Sandbox::new();
+    let tone = sandbox.write_tone("Tone.wav", 220.0, 0.5, 4.0);
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let templates = client.call("list_templates", json!({}));
+    assert_eq!(templates["builtin"][4]["id"], "hip_hop", "{templates}");
+    client.call(
+        "new_from_template",
+        json!({"template": {"kind": "builtin", "name": "house"}}),
+    );
+    assert_eq!(client.call("project_info", json!({}))["tempo_bpm"], 124.0);
+    client.call("add_sampler_channel", json!({"sample": tone}));
+    let zip = sandbox.path("live.zip");
+    let exported = client.call("export_package", json!({"path": zip}));
+    assert_eq!(exported["files"], 1, "{exported}");
+    assert!(zip.is_file());
+    let saved = client.call("save_template", json!({"name": "Live house"}));
+    assert!(
+        sandbox.config().join("templates/Live house.osp").is_file(),
+        "{saved}"
+    );
+    client.call("save_project", json!({"path": sandbox.path("live.osp")}));
+    let unpacked = sandbox.path("unpacked");
+    let opened = client.call("open_package", json!({"path": zip, "dir": unpacked}));
+    assert_eq!(opened["path"], json!(unpacked.join("live.osp")), "{opened}");
+    let user = client.call("list_templates", json!({}));
+    assert_eq!(user["user"], json!(["Live house"]), "{user}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    let sessions = log.iter().filter(|seen| *seen == "session").count();
+    // list, new, export, save template, save, open, list.
+    assert!(sessions >= 7, "{log:?}");
 }
