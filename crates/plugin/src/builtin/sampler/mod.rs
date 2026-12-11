@@ -81,9 +81,10 @@ impl ProcessorFactory for SamplerFactory {
     }
 }
 
-struct SampleController {
-    params: Vec<ParamDescriptor>,
-    blob: StateBlob,
+/// Parameters plus the blob naming the sample, which a saved project keeps.
+pub(super) struct SampleController {
+    pub(super) params: Vec<ParamDescriptor>,
+    pub(super) blob: StateBlob,
 }
 
 impl Controller for SampleController {

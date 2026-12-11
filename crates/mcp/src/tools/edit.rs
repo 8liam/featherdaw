@@ -406,7 +406,8 @@ const RACK: &[VariantSpec] = &[
     ),
 ];
 
-/// Sample kit tools: Loop Slicer loops and dumps, Drum Pads samples.
+/// Sample kit tools: Loop Slicer loops and dumps, Drum Pads and Grain Cloud
+/// samples.
 const KITS: &[VariantSpec] = &[
     (
         "load_slicer_loop",
@@ -423,6 +424,15 @@ const KITS: &[VariantSpec] = &[
         "Set the sample of one Drum Pads pad (processor openstudio.pads), pad 0 to 15. Omit layer to \
          replace every velocity layer; give layer 0 to 3 to replace that layer or add the next one. \
          Pad keys, tune, gain, pan, ADSR and choke group are parameters (get_processor_params).",
+        Effect::Edit,
+    ),
+    (
+        "load_grain_sample",
+        "load_grain_sample",
+        "Set the sample a Grain Cloud channel (add_instrument_channel with processor \
+         openstudio.grain) sprays grains from. Its parameters stay: Root Key (MIDI) is the key that \
+         plays the sample at its own pitch; grain size, density, position, spread, spray, pitch, \
+         reverse and window are parameters (get_processor_params).",
         Effect::Edit,
     ),
     (

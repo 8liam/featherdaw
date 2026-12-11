@@ -124,6 +124,7 @@ fn tool_names_are_unique_and_cover_the_design() {
         "set_effect_impulse",
         "load_slicer_loop",
         "load_drum_pad",
+        "load_grain_sample",
         "dump_slices",
         "export_package",
         "open_package",

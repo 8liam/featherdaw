@@ -619,6 +619,15 @@ pub enum Command {
         #[serde(default)]
         layer: Option<u8>,
     },
+    /// Set the sample a Grain Cloud channel (processor openstudio.grain)
+    /// sprays grains from, keeping its parameters.
+    LoadGrainSample {
+        /// Channel id of a Grain Cloud instrument channel.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Absolute path to an audio file, from search_samples or browse_library.
+        sample: PathBuf,
+    },
     /// Replace a Loop Slicer channel's notes in a pattern with one note per
     /// slice, so the pattern replays the loop at the project tempo.
     DumpSlices {

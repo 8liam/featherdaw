@@ -355,6 +355,7 @@ fn build(
             sample,
             layer,
         } => kits::load_pad(project, channel, pad, &sample, layer),
+        Command::LoadGrainSample { channel, sample } => kits::load_grain(project, channel, &sample),
         Command::DumpSlices { pattern, channel } => kits::dump(project, pattern, channel),
         Command::SelectTake { group, take } => Ok(Built::done(vec![Edit::SelectTake {
             group: studio_core::TakeGroupId(group),
@@ -423,6 +424,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::UnlinkController { .. } => labels::UNLINK_CONTROLLER,
         Command::LoadSlicerLoop { .. } => labels::LOAD_SLICER_LOOP,
         Command::LoadDrumPad { .. } => labels::LOAD_DRUM_PAD,
+        Command::LoadGrainSample { .. } => labels::LOAD_GRAIN_SAMPLE,
         Command::DumpSlices { .. } => labels::DUMP_SLICES,
         Command::SelectTake { .. } => labels::SELECT_TAKE,
     }
