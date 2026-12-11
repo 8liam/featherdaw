@@ -181,7 +181,7 @@ These mirror the playlist's clip menu (Make unique, Select source), the Slip too
 | `set_mixer_track` | Change name, color, volume, pan, mute, solo, output route, phase invert, stereo swap, stereo separation or the FX master switch | `Command::SetMixerTrack` |
 | `set_mixer_send` | Set or remove a post-fader send | `Command::SetMixerSend` |
 | `get_mixer_track` | One track with the channels that feed it and its effects | `Query::MixerTrack` |
-| `list_processors` | Instruments and effects that can be added | `CatalogQuery::Processors` |
+| `list_processors` | Built-in and hosted instruments and effects that can be added, with ids | `CatalogQuery::Processors` |
 | `get_processor_params` | Parameters of a processor kind or of an existing slot or channel | `CatalogQuery::ProcessorParams`, `CatalogQuery::OwnerParams` |
 | `add_effect` | Add an effect to a track's chain | `Command::AddEffect` |
 | `remove_effect` | Remove an effect slot | `Command::RemoveEffect` |
@@ -346,7 +346,8 @@ Set builder:
 
 ## 9. Known limits
 
-- Headless rendering uses the built-in processors only. Hosted CLAP, VST3 and AU plugins play silent in headless renders. Live mode renders through the app and has them.
+- Headless sessions host plugins too: every Audio Unit, plus the CLAP and VST3 plugins in the app's scan cache (`plugin-cache.json` in the config directory). They do not scan, so a plugin the app has not scanned yet is missing until the app runs. Hosted plugins load in the server's process, so one that crashes takes the server down.
+- `add_instrument_channel` takes only instruments, and `add_effect` and `replace_effect` take only effects. The wrong kind fails with `invalid_argument`.
 - Commands in one batch cannot refer to ids created earlier in the same batch, since the client does not know them yet. Clients run the creating command first, then batch the rest.
 - The project name can be set only when a project is created (`new_project`).
 - Audio clip lengths default to the whole file at the tempo when the clip is placed. Changing the tempo later does not resize the clip, as in the app.
