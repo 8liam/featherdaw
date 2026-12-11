@@ -11,7 +11,7 @@ use studio_control::{
     Response, SessionCommand, SessionStatus, StemSettings, TemplateSpec, UiView, WireError,
     apply_batch_probed, apply_probed, check_processors, check_sample_path, edit_audio_file,
     explain, export_midi, export_package, list_templates, query, query_catalog, query_library,
-    render_wav, save_template, template_project, unpack_package,
+    render_wav, save_template, template_project, unpack_package, visualizer_readout,
 };
 use studio_core::{EditError, EngineCommand, PanelKind, PlayMode};
 use studio_library::LibraryConfig;
@@ -451,6 +451,22 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
                 .ok_or(WireError::from(NO_EDITOR))?;
         }
         LiveCommand::DescribeUi => return Ok(describe_ui(cx)),
+        LiveCommand::ReadVisualizer { slot, bands } => {
+            let tap = app
+                .engine
+                .read(cx)
+                .processors()
+                .controller(studio_core::ProcessorKey::Effect(slot))
+                .and_then(|controller| controller.visual_tap());
+            return match tap {
+                Some(tap) => visualizer_readout(slot, &tap, bands).map_err(wire),
+                None if project.effect(slot).is_none() => Err(wire(explain(
+                    project,
+                    EditError::EffectNotFound(slot).into(),
+                ))),
+                None => Err(wire(studio_control::Invalid::NotVisualizer(slot.0).into())),
+            };
+        }
         LiveCommand::OpenAudioEditor { path } => {
             check_sample_path(&path).map_err(|error| wire(error.into()))?;
             workspace.update(cx, |state, cx| state.open_audio_editor(path, cx));

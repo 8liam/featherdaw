@@ -161,6 +161,20 @@ pub enum Response {
         /// Notes written.
         notes: usize,
     },
+    /// What a visualizer effect shows now.
+    VisualizerReadout {
+        /// Effect slot read.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+        /// Rate the effect runs at.
+        sample_rate: u32,
+        /// Decaying peak in dBFS, left then right.
+        peak_db: [f32; 2],
+        /// Smoothed RMS in dBFS, left then right.
+        rms_db: [f32; 2],
+        /// Spectrum of the mono mix of the last frames, low to high.
+        bands: Vec<SpectrumBandView>,
+    },
     /// An audio file was edited and written, and placed when asked.
     AudioFileEdited {
         /// File written.

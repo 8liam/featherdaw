@@ -3,12 +3,14 @@
 mod audio_edit;
 mod config;
 mod files;
+mod readout;
 #[allow(clippy::module_inception)]
 mod session;
 mod specs;
 mod types;
 
 pub use audio_edit::{AudioEdit, edit_audio_file};
+pub use readout::visualizer_readout;
 pub use files::{export_package, list_templates, save_template, template_project, unpack_package};
 pub use session::export_midi;
 pub use types::{

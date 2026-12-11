@@ -1787,3 +1787,80 @@ fn edit_audio_file_writes_a_new_wav_and_places_it() {
             .any(|entry| entry["id"] == clip)
     );
 }
+
+#[test]
+fn visualizer_effects_are_added_tuned_and_pass_audio_through() {
+    let sandbox = Sandbox::new();
+    let tone = sandbox.write_tone("Tone.wav", 330.0, 1.0, 1.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    let processors = client.call("list_processors", json!({"kind": "effect"}));
+    let text = processors.to_string();
+    assert!(text.contains("openstudio.visualizer"), "{text}");
+    assert!(text.contains("openstudio.spectrum"), "{text}");
+
+    let channel = client.call("add_sampler_channel", json!({"sample": tone}))["channel"]
+        .as_u64()
+        .unwrap();
+    let mixer = client.call("assign_free_mixer_track", json!({"channel": channel}))["track"]
+        .as_u64()
+        .unwrap();
+    let mut slots = Vec::new();
+    for (processor, param, value, shown) in [
+        ("openstudio.visualizer", 0, 80.0, "80"),
+        ("openstudio.spectrum", 3, 4.5, "4.5"),
+    ] {
+        let slot = client.call("add_effect", json!({"track": mixer, "processor": processor}))
+            ["slot"]
+            .as_u64()
+            .unwrap();
+        let owner = json!({"owner": "effect", "slot": slot});
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": param, "value": value}),
+        );
+        let params = client.call("get_processor_params", json!({"owner": owner}));
+        let set = params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["id"] == param)
+            .unwrap_or_else(|| panic!("{params}"))
+            .clone();
+        assert!(set["display"].as_str().unwrap().contains(shown), "{set}");
+        slots.push(slot);
+    }
+
+    // Both are transparent: the render matches one without them.
+    let pattern = client.call("create_pattern", json!({"name": "Hit"}))["pattern"].clone();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel,
+               "notes": [{"key": 60, "start": 0, "length": 96}]}),
+    );
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"].clone();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"pattern": pattern, "track": track, "start": 0}]}),
+    );
+    let with = client.call("render_wav", json!({"path": sandbox.path("with.wav")}));
+    for slot in &slots {
+        client.call("remove_effect", json!({"slot": slot}));
+    }
+    let without = client.call("render_wav", json!({"path": sandbox.path("without.wav")}));
+    assert!(with["peak"].as_f64().unwrap() > 0.0, "{with}");
+    assert_eq!(with["peak"], without["peak"], "{with} vs {without}");
+    assert_eq!(
+        std::fs::read(sandbox.path("with.wav")).unwrap(),
+        std::fs::read(sandbox.path("without.wav")).unwrap()
+    );
+
+    for (tool, args) in [
+        ("read_visualizer", json!({"slot": slots[0]})),
+        ("open_audio_editor", json!({"path": tone})),
+        ("show_panel", json!({"panel": "audio_editor"})),
+    ] {
+        let live = client.try_call(tool, args);
+        assert!(live.unwrap_err().contains("live_only"), "{tool}");
+    }
+}

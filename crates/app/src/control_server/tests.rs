@@ -1337,3 +1337,59 @@ fn voice_rules_and_layer_channels_reach_the_store(cx: &mut TestAppContext) {
         assert_eq!(project.channel(layer).unwrap().layer_children().len(), 2);
     });
 }
+
+#[gpui::test]
+fn audio_editor_opens_files_and_visualizer_reads_check_the_slot(cx: &mut TestAppContext) {
+    init(cx);
+    let (dir, server, queue) = start();
+    let wav = dir.path().join("take.wav");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(&wav, spec).unwrap();
+    for frame in 0..4800_i32 {
+        writer.write_sample((frame % 200 * 100) as i16).unwrap();
+    }
+    writer.finalize().unwrap();
+    let live = |id, command| request(id, RequestPayload::Live(command));
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            live(2, LiveCommand::OpenAudioEditor { path: wav.clone() }),
+            live(3, LiveCommand::DescribeUi),
+            live(
+                4,
+                LiveCommand::OpenAudioEditor {
+                    path: dir.path().join("missing.wav"),
+                },
+            ),
+            live(
+                5,
+                LiveCommand::ReadVisualizer {
+                    slot: studio_core::EffectSlotId(u64::MAX),
+                    bands: None,
+                },
+            ),
+        ],
+        cx,
+    );
+    let Response::Ui(ui) = ok(&replies[2]) else {
+        panic!("expected a ui view, got {:?}", replies[2]);
+    };
+    assert_eq!(ui.audio_editor_file.as_deref(), Some(wav.as_path()));
+    assert!(ui.open_panels.contains(&PanelSpec::AudioEditor), "{ui:?}");
+    assert_eq!(error_code(&replies[3]), ErrorCode::InvalidArgument);
+    assert_eq!(error_code(&replies[4]), ErrorCode::NotFound);
+    let request_count = cx.update(|cx| AppState::global(cx).workspace.read(cx).audio_editor_request);
+    assert_eq!(request_count, 1);
+}

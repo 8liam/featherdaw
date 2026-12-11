@@ -68,6 +68,16 @@ const LIVE: &[VariantSpec] = &[
         Effect::Read,
     ),
     (
+        "read_visualizer",
+        "read_visualizer",
+        "What a Visualizer or Spectrum Analyzer effect in the running app shows now, while audio \
+         plays through it: decaying peak and smoothed RMS per channel in dBFS and the spectrum \
+         of the last 4096 frames in bands log-spaced bands from 20 Hz to 20 kHz (default 16, at \
+         most 128; a full-scale sine reads about 0 dB). Add the effect with add_effect \
+         (openstudio.visualizer or openstudio.spectrum) and play first; silence reads -160.",
+        Effect::Read,
+    ),
+    (
         "open_audio_editor",
         "open_audio_editor",
         "Open an audio file from a library folder in the app's audio editor panel and show it: \

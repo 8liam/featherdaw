@@ -20,7 +20,7 @@ use serde_json::json;
 use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_FILE_NAME};
 use studio_control::{
     Library, LiveCommand, PanelSpec, PlayModeSpec, RecordFilterView, RequestPayload, Response,
-    ResponseEnvelope, Session, UiView, decode_request, encode_line,
+    ResponseEnvelope, Session, SpectrumBandView, UiView, decode_request, encode_line,
 };
 use studio_core::{ChannelId, PatternId, Tick};
 use studio_plugin::Registry;
@@ -72,6 +72,21 @@ impl FakeUi {
                 self.show(PanelSpec::PianoRoll);
             }
             LiveCommand::ShowPanel { panel } => self.show(panel),
+            LiveCommand::ReadVisualizer { slot, bands } => {
+                let bands = (0..bands.unwrap_or(16))
+                    .map(|index| SpectrumBandView {
+                        hz: 20.0 * 2.0_f32.powi(index as i32),
+                        db: -12.0,
+                    })
+                    .collect();
+                return Response::VisualizerReadout {
+                    slot,
+                    sample_rate: 48_000,
+                    peak_db: [-6.0, -6.5],
+                    rms_db: [-9.0, -9.5],
+                    bands,
+                };
+            }
             LiveCommand::OpenAudioEditor { path } => {
                 self.audio_file = Some(path);
                 self.show(PanelSpec::AudioEditor);
@@ -879,5 +894,67 @@ fn recording_tools_reach_the_app() {
             log.iter().any(|seen| seen == expected),
             "{expected} not in {log:?}"
         );
+    }
+}
+
+#[test]
+fn audio_editor_and_visualizer_tools_reach_the_app() {
+    let sandbox = Sandbox::new();
+    let tone = sandbox.write_tone("Tone.wav", 220.0, 0.5, 4.0);
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    client.call("open_audio_editor", json!({"path": tone}));
+    let ui = client.call("describe_ui", json!({}));
+    assert_eq!(ui["audio_editor_file"], json!(tone), "{ui}");
+    assert!(
+        ui["open_panels"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("audio_editor")),
+        "{ui}"
+    );
+    let outside = sandbox.path("outside.wav");
+    std::fs::copy(&tone, &outside).unwrap();
+    let refused = client.try_call("open_audio_editor", json!({"path": outside}));
+    assert!(refused.is_err(), "outside the library");
+
+    let output = sandbox.path("live-edit.wav");
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"].clone();
+    let edited = client.call(
+        "edit_audio_file",
+        json!({"source": tone, "output": output,
+               "ops": [{"op": "reverse"}, {"op": "fade_in", "range": {"start": 0, "end": 4800}}],
+               "place": {"track": track, "start": 0}}),
+    );
+    assert_eq!(edited["frames"], 24000, "{edited}");
+    assert!(edited["clip"].is_u64(), "{edited}");
+    assert!(output.is_file());
+
+    let mixer = 1;
+    let slot = client.call(
+        "add_effect",
+        json!({"track": mixer, "processor": "openstudio.visualizer"}),
+    )["slot"]
+        .clone();
+    let readout = client.call("read_visualizer", json!({"slot": slot, "bands": 8}));
+    assert_eq!(readout["bands"].as_array().unwrap().len(), 8, "{readout}");
+    assert_eq!(readout["peak_db"][0], -6.0, "{readout}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for kind in [
+        "live:open_audio_editor",
+        "live:read_visualizer",
+        "session",
+        "live:describe_ui",
+    ] {
+        assert!(log.iter().any(|seen| seen == kind), "{kind}: {log:?}");
     }
 }

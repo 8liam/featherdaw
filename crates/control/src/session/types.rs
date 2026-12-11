@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use studio_core::{ChannelId, ClipId, MixerTrackIndex, PatternId, PlaylistTrackId, Project, Tick};
+use studio_core::{ChannelId, ClipId, EffectSlotId, MixerTrackIndex, PatternId, PlaylistTrackId, Project, Tick};
 use studio_plugin::Registry;
 use studio_project::History;
 
@@ -363,6 +363,17 @@ pub enum LiveCommand {
     /// Report the current pattern, selected channels, open panels and
     /// transport. Changes nothing.
     DescribeUi,
+    /// Read what a Visualizer or Spectrum Analyzer effect shows now: peak
+    /// and RMS levels and the spectrum.
+    ReadVisualizer {
+        /// Effect slot id of a Visualizer or Spectrum Analyzer.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+        /// Log-spaced spectrum bands from 20 Hz to 20 kHz; defaults to 16,
+        /// at most 128.
+        #[serde(default)]
+        bands: Option<usize>,
+    },
     /// Open an audio file in the audio editor panel and show the panel.
     OpenAudioEditor {
         /// Absolute path to an audio file inside a library folder.
