@@ -129,7 +129,9 @@ const MIX: &[VariantSpec] = &[
     (
         "set_mixer_track",
         "set_mixer_track",
-        "Change one mixer track setting: name, color, volume (0 to 2), pan, muted, solo or route_to.",
+        "Change one mixer track setting: name, color, volume (0 to 2), pan, muted, solo, route_to, \
+         phase_inverted, swap_stereo, stereo_separation (-1 mono to 1 wide) or effects_bypassed \
+         (FX master switch).",
         Effect::Edit,
     ),
     (
@@ -153,7 +155,27 @@ const MIX: &[VariantSpec] = &[
     (
         "set_effect",
         "set_effect",
-        "Enable or bypass an effect slot, or set its wet mix.",
+        "Enable or bypass an effect slot, set its wet mix, or rename it (empty name restores the \
+         processor's name).",
+        Effect::Edit,
+    ),
+    (
+        "move_effect",
+        "move_effect",
+        "Move an effect slot to another position in its track's chain.",
+        Effect::Edit,
+    ),
+    (
+        "replace_effect",
+        "replace_effect",
+        "Swap an effect slot's processor (id from list_processors), keeping its position, mix and \
+         enabled state. The new processor starts from its defaults.",
+        Effect::Destructive,
+    ),
+    (
+        "unmute_all_mixer_tracks",
+        "unmute_all_mixer_tracks",
+        "Unmute every mixer track and end every solo.",
         Effect::Edit,
     ),
     (

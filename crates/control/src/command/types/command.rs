@@ -225,6 +225,25 @@ pub enum Command {
         #[schemars(with = "u64")]
         slot: EffectSlotId,
     },
+    /// Move an effect slot to another position in its chain.
+    MoveEffect {
+        /// Effect slot id.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+        /// New chain position, 0 is first.
+        index: usize,
+    },
+    /// Swap the processor of an effect slot, keeping its position, mix and
+    /// enabled state. The new processor starts from its defaults.
+    ReplaceEffect {
+        /// Effect slot id.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+        /// Processor id from the processor catalog.
+        processor: String,
+    },
+    /// Unmute every mixer track and end every solo.
+    UnmuteAllMixerTracks,
     /// Change one effect slot setting.
     SetEffect {
         /// Effect slot id.

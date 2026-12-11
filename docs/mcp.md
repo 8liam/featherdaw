@@ -84,6 +84,7 @@ These are repeated in the tool descriptions and in the `Command` schema docs.
 - Time is in ticks: 96 per quarter note, 24 per step (a sixteenth), 384 per bar in 4/4. `project_info` returns `ppq`, `ticks_per_step` and `ticks_per_bar` for the current time signature.
 - Volumes are linear gain. Channels go from 0 to 1.25, mixer tracks from 0 to 2 (about +6 dB). Pan goes from -1 (left) to 1 (right).
 - Mixer track 0 is master. Inserts are 1 to 32. New channels feed master unless the command names an insert.
+- Each mixer track has stereo tools that run after its effects and before the fader, in FL's order: swap left and right, then stereo separation (-1 mono, 0 unchanged, 1 side doubled), then phase invert. The FX master switch (`effects_bypassed`) skips the whole chain and keeps each slot's own enabled state.
 - Automation values are knob positions from 0 to 1, mapped onto the target's range.
 - A step is a note one step long at the channel's root key, as in FL Studio. `set_steps` and `write_notes` edit the same notes.
 - Colors are `#rrggbb` strings.
@@ -154,14 +155,17 @@ The MCP server exposes one tool per row. Tool input schemas come from `command_s
 
 | Tool | Purpose | Maps to |
 | --- | --- | --- |
-| `set_mixer_track` | Change name, color, volume, pan, mute, solo or output route | `Command::SetMixerTrack` |
+| `set_mixer_track` | Change name, color, volume, pan, mute, solo, output route, phase invert, stereo swap, stereo separation or the FX master switch | `Command::SetMixerTrack` |
 | `set_mixer_send` | Set or remove a post-fader send | `Command::SetMixerSend` |
 | `get_mixer_track` | One track with the channels that feed it and its effects | `Query::MixerTrack` |
 | `list_processors` | Instruments and effects that can be added | `CatalogQuery::Processors` |
 | `get_processor_params` | Parameters of a processor kind or of an existing slot or channel | `CatalogQuery::ProcessorParams`, `CatalogQuery::OwnerParams` |
 | `add_effect` | Add an effect to a track's chain | `Command::AddEffect` |
 | `remove_effect` | Remove an effect slot | `Command::RemoveEffect` |
-| `set_effect` | Enable, bypass or set the wet mix | `Command::SetEffect` |
+| `set_effect` | Enable, bypass, set the wet mix or rename the slot | `Command::SetEffect` |
+| `move_effect` | Move a slot to another position in its chain | `Command::MoveEffect` |
+| `replace_effect` | Swap a slot's processor, keeping position, mix and enabled state | `Command::ReplaceEffect` |
+| `unmute_all_mixer_tracks` | Unmute every track and end every solo | `Command::UnmuteAllMixerTracks` |
 | `set_processor_param` | Set an instrument or effect parameter | `Command::SetProcessorParam` |
 
 ### Automation
@@ -215,12 +219,12 @@ Rules:
 - The client sends `hello` first. The server answers with its `protocol_version` and `live: true`.
 - The client picks `id`. The server echoes it. The app answers requests on one connection in order.
 - A failed request changes nothing and returns `error` with a code and message.
-- `PROTOCOL_VERSION` is 2. Any breaking change to the request or response shape bumps it.
+- `PROTOCOL_VERSION` is 3. Version 3 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`. Any breaking change to the request or response shape bumps it.
 
 Request:
 
 ```json
-{"id": 1, "payload": {"hello": {"protocol_version": 2}}}
+{"id": 1, "payload": {"hello": {"protocol_version": 3}}}
 {"id": 2, "payload": {"command": {"op": "add_sampler_channel", "sample": "/Users/me/Samples/kick.wav", "mixer_track": 1}}}
 {"id": 3, "payload": {"command": {"op": "set_steps", "pattern": 5, "channel": 6, "steps": [true, false, false, false, true, false, false, false]}}}
 {"id": 4, "payload": {"command": {"op": "set_channel", "channel": 6, "setting": {"setting": "volume", "value": 0.8}}}}
@@ -358,7 +362,7 @@ Changes from the table in section 4: `status` is `connection_status` (it also re
 | Compose (pure, no edits) | `scale_info`, `genre_profile`, `chord_progression`, `voice_chords`, `drum_groove`, `bassline`, `arpeggio`, `motif`, `song_plan` |
 | Build | `set_tempo`, `set_time_signature`, `add_sampler_channel`, `add_instrument_channel`, `set_channel`, `delete_channel`, `create_pattern`, `set_pattern`, `delete_pattern`, `set_steps`, `write_notes`, `clear_notes`, `add_playlist_track`, `set_playlist_track`, `place_pattern_clips`, `place_audio_clip`, `move_clips`, `delete_clips` |
 | Bulk (one undo step each) | `write_drum_groove`, `arrange_sections`, `apply_batch` |
-| Mix | `set_mixer_track`, `set_mixer_send`, `list_processors`, `get_processor_params`, `add_effect`, `remove_effect`, `set_effect`, `set_processor_param`, `create_automation`, `set_automation_points`, `delete_automation` |
+| Mix | `set_mixer_track`, `set_mixer_send`, `list_processors`, `get_processor_params`, `add_effect`, `remove_effect`, `set_effect`, `move_effect`, `replace_effect`, `unmute_all_mixer_tracks`, `set_processor_param`, `create_automation`, `set_automation_points`, `delete_automation` |
 | Render | `render_wav` (returns path, duration, peak, RMS and approximate loudness) |
 | Mix assistant and set builder | `mix_analyze`, `mix_apply_suggestions`, `set_plan`, `set_build`, `set_render` |
 | Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern` |
