@@ -18,12 +18,13 @@ pub(crate) const JOB_QUEUE: usize = 64;
 /// before it is linked into place.
 pub(crate) const TEMP_SUFFIX: &str = "tmp";
 /// Panels in the order `describe_ui` lists the open ones.
-pub(crate) const PANEL_ORDER: [PanelKind; 5] = [
+pub(crate) const PANEL_ORDER: [PanelKind; 6] = [
     PanelKind::Playlist,
     PanelKind::ChannelRack,
     PanelKind::PianoRoll,
     PanelKind::Mixer,
     PanelKind::Browser,
+    PanelKind::AudioEditor,
 ];
 /// Connections served at once. Further ones are closed at accept.
 pub(crate) const MAX_CONNECTIONS: usize = 16;

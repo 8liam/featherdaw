@@ -363,6 +363,11 @@ pub enum LiveCommand {
     /// Report the current pattern, selected channels, open panels and
     /// transport. Changes nothing.
     DescribeUi,
+    /// Open an audio file in the audio editor panel and show the panel.
+    OpenAudioEditor {
+        /// Absolute path to an audio file inside a library folder.
+        path: PathBuf,
+    },
     /// Write the notes played on MIDI inputs in the last minutes into the
     /// current pattern, for the selected channel, as FL's "Dump score log
     /// to selected pattern". The first note lands on the pattern start.

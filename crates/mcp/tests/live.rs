@@ -56,6 +56,7 @@ struct FakeUi {
     channels: Vec<u32>,
     panels: Vec<PanelSpec>,
     record_filter: RecordFilterView,
+    audio_file: Option<std::path::PathBuf>,
 }
 
 impl FakeUi {
@@ -71,6 +72,10 @@ impl FakeUi {
                 self.show(PanelSpec::PianoRoll);
             }
             LiveCommand::ShowPanel { panel } => self.show(panel),
+            LiveCommand::OpenAudioEditor { path } => {
+                self.audio_file = Some(path);
+                self.show(PanelSpec::AudioEditor);
+            }
             LiveCommand::SetRecordFilter {
                 notes,
                 audio,
@@ -104,6 +109,7 @@ impl FakeUi {
                     tempo_bpm: 140.0,
                     record_armed: false,
                     record_filter: self.record_filter,
+                    audio_editor_file: self.audio_file.clone(),
                 });
             }
             _ => {}

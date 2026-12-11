@@ -20,7 +20,7 @@ pub struct UiView {
     #[schemars(with = "Vec<u32>")]
     pub selected_channels: Vec<ChannelId>,
     /// Open panels, in the order playlist, channel_rack, piano_roll, mixer,
-    /// browser. Which one has the keyboard focus is not tracked.
+    /// browser, audio_editor. Which one has the keyboard focus is not tracked.
     pub open_panels: Vec<PanelSpec>,
     /// Pattern or song playback.
     pub play_mode: PlayModeSpec,
@@ -37,6 +37,9 @@ pub struct UiView {
     /// What a recording captures.
     #[serde(default)]
     pub record_filter: RecordFilterView,
+    /// File open in the audio editor, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_editor_file: Option<std::path::PathBuf>,
 }
 
 /// What a recording captures, as FL's record filter.

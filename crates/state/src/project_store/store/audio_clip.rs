@@ -4,7 +4,8 @@ use std::path::Path;
 
 use studio_core::time::frames_per_tick;
 use studio_core::{
-    Channel, ChannelKind, Clip, ClipSource, Edit, PlaylistTrackId, SampleId, SampleRef, Tick,
+    Channel, ChannelKind, Clip, ClipId, ClipSource, Edit, EditLabel, PlaylistTrackId, SampleId,
+    SampleRef, Tick,
 };
 
 use super::ProjectStore;
@@ -59,6 +60,55 @@ impl ProjectStore {
             Edit::AddClips { clips: vec![clip] },
         ]);
         edits
+    }
+}
+
+impl ProjectStore {
+    /// Places a file of `frames` frames at `start` as a new audio clip on
+    /// the first playlist track with room for it (the first track when none
+    /// has), as one undo step labelled `label`. Returns the clip, or `None`
+    /// when there is no track or the edit failed.
+    pub fn place_audio_file(
+        &mut self,
+        path: &Path,
+        frames: usize,
+        sample_rate: u32,
+        start: Tick,
+        label: &'static str,
+        cx: &mut gpui::Context<Self>,
+    ) -> Option<ClipId> {
+        let length = audio_length(frames, frames_per_tick(sample_rate, self.project.tempo));
+        let end = Tick(start.0 + length.0);
+        let playlist = &self.project.playlist;
+        let free = playlist.tracks.iter().find(|track| {
+            !playlist.clips.iter().any(|clip| {
+                clip.track == track.id && clip.start < end && start.0 < clip.start.0 + clip.length.0
+            })
+        });
+        let track = free.or(playlist.tracks.first())?.id;
+        let sample = self
+            .project
+            .samples
+            .iter()
+            .find(|sample| sample.path == path)
+            .map(|sample| sample.id);
+        let sample = sample.unwrap_or_else(|| self.allocate_sample_id());
+        let edits = self.audio_clip_edits(sample, path, track, start, frames, sample_rate);
+        let clip = edits.iter().find_map(|edit| match edit {
+            Edit::AddClips { clips } => clips.first().map(|clip| clip.id),
+            _ => None,
+        })?;
+        let batch = Edit::Batch {
+            label: EditLabel(std::borrow::Cow::Borrowed(label)),
+            edits,
+        };
+        match self.apply(batch, cx) {
+            Ok(()) => Some(clip),
+            Err(error) => {
+                tracing::warn!(%error, "could not place the audio file");
+                None
+            }
+        }
     }
 }
 

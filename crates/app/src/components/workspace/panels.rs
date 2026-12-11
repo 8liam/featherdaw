@@ -249,6 +249,7 @@ impl Workspace {
                     piano_roll: false,
                     mixer: false,
                     browser: false,
+                    audio_editor: false,
                 },
                 Some(current),
             ),

@@ -9,7 +9,7 @@ use studio_control::{
     Applied, AudioEditSpec, AudioProbes, ConsolidateSpec, ControlError, Library, LiveCommand,
     PanelSpec, PatternEditorSpec, PlayModeSpec, RecordFilterView, RenderSettings, RequestPayload,
     Response, SessionCommand, SessionStatus, StemSettings, TemplateSpec, UiView, WireError,
-    apply_batch_probed, apply_probed, check_processors, edit_audio_file, explain, export_midi,
+    apply_batch_probed, apply_probed, check_processors, check_sample_path, edit_audio_file, explain, export_midi,
     export_package, list_templates, query, query_catalog, query_library, render_wav, save_template,
     template_project, unpack_package,
 };
@@ -392,6 +392,7 @@ fn describe_ui(cx: &App) -> Response {
             quantize: workspace.record_filter.quantize,
             loop_takes: workspace.record_filter.loop_takes,
         },
+        audio_editor_file: workspace.audio_editor_file.clone(),
     })
 }
 
@@ -450,6 +451,10 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
                 .ok_or(WireError::from(NO_EDITOR))?;
         }
         LiveCommand::DescribeUi => return Ok(describe_ui(cx)),
+        LiveCommand::OpenAudioEditor { path } => {
+            check_sample_path(&path).map_err(|error| wire(error.into()))?;
+            workspace.update(cx, |state, cx| state.open_audio_editor(path, cx));
+        }
         LiveCommand::DumpScoreLog { minutes } => {
             return match studio_state::dump_score_log(minutes, Instant::now(), cx) {
                 Ok((pattern, channel, notes)) => Ok(Response::ScoreLogDumped {

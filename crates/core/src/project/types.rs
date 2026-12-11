@@ -661,6 +661,8 @@ pub enum PanelKind {
     Mixer,
     /// Sample browser.
     Browser,
+    /// Destructive editor for one audio file.
+    AudioEditor,
 }
 
 /// Position, size and visibility of one panel, in pixels.

@@ -34,6 +34,7 @@ impl Workspace {
                 PanelKind::PianoRoll,
                 PanelKind::Mixer,
                 PanelKind::Browser,
+                PanelKind::AudioEditor,
             ] {
                 state.set_panel_visible(kind, visible.contains(&kind), cx);
             }

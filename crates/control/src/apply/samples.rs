@@ -13,7 +13,7 @@ use crate::command::Command;
 use crate::error::{ControlError, Invalid};
 
 /// Checks that `path` is an absolute path to an existing audio file.
-pub(crate) fn check_sample_path(path: &Path) -> Result<(), Invalid> {
+pub fn check_sample_path(path: &Path) -> Result<(), Invalid> {
     let audio = path
         .extension()
         .and_then(|ext| ext.to_str())

@@ -127,6 +127,7 @@ fn tool_names_are_unique_and_cover_the_design() {
         "dump_slices",
         "export_package",
         "edit_audio_file",
+        "open_audio_editor",
         "open_package",
         "new_from_template",
         "save_template",
