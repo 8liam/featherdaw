@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use crate::config::{FIRST_UNIQUE_NUMBER, MARKER_NAME_PREFIX, UNIQUE_NAME_SEPARATOR};
 use crate::error::EditError;
-use crate::ids::{ClipId, MarkerId};
+use crate::ids::{ClipId, MarkerId, PlaylistTrackId};
 use crate::project::{ClipSource, PlaylistTrack, Project, TimeMarker};
 use crate::time::Tick;
 
@@ -41,12 +41,10 @@ impl SourceKey {
             (ClipSource::Pattern { offset, .. }, Self::Pattern(pattern)) => {
                 ClipSource::Pattern { pattern, offset }
             }
-            (ClipSource::Audio { offset_frames, .. }, Self::Audio(channel)) => {
-                ClipSource::Audio {
-                    channel,
-                    offset_frames,
-                }
-            }
+            (ClipSource::Audio { offset_frames, .. }, Self::Audio(channel)) => ClipSource::Audio {
+                channel,
+                offset_frames,
+            },
             (ClipSource::Automation { offset, .. }, Self::Automation(automation)) => {
                 ClipSource::Automation { automation, offset }
             }
@@ -142,7 +140,9 @@ pub fn make_unique(project: &mut Project, clips: &[ClipId]) -> Result<Vec<Edit>,
     let replaced: Vec<_> = targets
         .into_iter()
         .filter_map(|mut clip| {
-            clip.source = copies.get(&SourceKey::of(clip.source))?.retarget(clip.source);
+            clip.source = copies
+                .get(&SourceKey::of(clip.source))?
+                .retarget(clip.source);
             Some(clip)
         })
         .collect();
@@ -152,16 +152,22 @@ pub fn make_unique(project: &mut Project, clips: &[ClipId]) -> Result<Vec<Edit>,
     Ok(edits)
 }
 
-/// A new numbered playlist track inserted at row `index`.
-pub fn insert_playlist_track(project: &mut Project, index: usize) -> Result<Edit, EditError> {
+/// A new playlist track inserted at row `index`, named `name` or numbered
+/// after its row.
+pub fn insert_playlist_track(
+    project: &mut Project,
+    index: usize,
+    name: Option<String>,
+) -> Result<(PlaylistTrackId, Edit), EditError> {
     if index > project.playlist.tracks.len() {
         return Err(EditError::IndexOutOfRange(index));
     }
     let id = project.allocate_playlist_track_id();
-    Ok(Edit::AddPlaylistTrack {
-        track: PlaylistTrack::numbered(id, index + 1),
-        index,
-    })
+    let mut track = PlaylistTrack::numbered(id, index + 1);
+    if let Some(name) = name {
+        track.name = name;
+    }
+    Ok((id, Edit::AddPlaylistTrack { track, index }))
 }
 
 /// A new time marker at `at`, named `name` or numbered after the markers

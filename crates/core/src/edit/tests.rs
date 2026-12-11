@@ -415,11 +415,15 @@ fn make_unique_copies_each_shared_source_once() {
             offset: Tick::ZERO,
         }
     );
-    let ClipSource::Audio { channel, .. } = source_of(f.clips[1].id) else {
-        panic!("audio clip lost its kind");
+    let audio = match source_of(f.clips[1].id) {
+        ClipSource::Audio { channel, .. } => Some(channel),
+        _ => None,
     };
-    assert_ne!(channel, f.audio_channel);
-    assert_eq!(project.channel_index(channel), Some(2));
+    assert_ne!(audio, Some(f.audio_channel));
+    assert_eq!(
+        audio.and_then(|channel| project.channel_index(channel)),
+        Some(2)
+    );
     assert_eq!(
         make_unique(&mut project, &[ClipId(1)]),
         Err(EditError::ClipNotFound(ClipId(1)))
@@ -436,12 +440,12 @@ fn unique_names_skip_taken_numbers() {
 #[test]
 fn inserted_tracks_take_the_row_number() {
     let mut project = Project::new_default();
-    let edit = insert_playlist_track(&mut project, 2).unwrap();
+    let (_, edit) = insert_playlist_track(&mut project, 2, None).unwrap();
     apply(&mut project, edit).unwrap();
     assert_eq!(project.playlist.tracks[2].name, "Track 3");
     let rows = project.playlist.tracks.len();
     assert_eq!(
-        insert_playlist_track(&mut project, rows + 1),
+        insert_playlist_track(&mut project, rows + 1, None),
         Err(EditError::IndexOutOfRange(rows + 1))
     );
 }
