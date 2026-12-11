@@ -5,6 +5,7 @@ pub mod config;
 mod error;
 mod history;
 mod io;
+pub mod midi;
 mod presets;
 mod processors;
 mod settings;
