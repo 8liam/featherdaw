@@ -1,6 +1,6 @@
 //! Parameter editor state.
 
-use gpui::{SharedString, Subscription};
+use gpui::{SharedString, Subscription, Task};
 use studio_core::ProcessorKey;
 use studio_plugin::layout::ParamLayout;
 
@@ -20,4 +20,6 @@ pub struct ParamEditor {
     /// parameter count it was built for.
     pub(crate) layout: Option<(usize, ParamLayout)>,
     pub(crate) _subscriptions: [Subscription; 2],
+    /// Repaints while the open tab shows a live analyzer.
+    pub(crate) refresh: Option<Task<()>>,
 }

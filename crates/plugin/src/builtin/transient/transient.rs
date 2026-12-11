@@ -170,7 +170,7 @@ impl TransientShaper {
     fn render_band(&mut self, inputs: [&[f32]; CHANNELS], outputs: [&mut [f32]; CHANNELS]) {
         let [in_left, in_right] = inputs;
         let [out_left, out_right] = outputs;
-        let high = self.band == BAND_HIGH;
+        let high = self.band != BAND_LOW;
         for (frame, (left, right)) in in_left.iter().zip(in_right).enumerate() {
             let (low_left, low_right) =
                 (self.splitters[0].low(*left), self.splitters[1].low(*right));

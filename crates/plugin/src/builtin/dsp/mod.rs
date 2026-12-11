@@ -6,6 +6,7 @@ mod delay_line;
 mod follower;
 mod lfo;
 mod smoothed;
+mod spectrum;
 mod sync;
 mod util;
 
@@ -15,7 +16,8 @@ pub(super) use delay_line::DelayLine;
 pub(super) use follower::{Follower, saturate};
 pub(super) use lfo::Lfo;
 pub(super) use smoothed::{SmoothedParam, control_block};
-pub(super) use sync::{NOTE_BEATS, NOTE_LABELS, note_index, note_seconds, synced_rate};
+pub(super) use spectrum::SpectrumTap;
+pub(super) use sync::{NOTE_LABELS, note_index, note_seconds, synced_rate};
 pub(super) use util::{
     DcBlocker, db_to_lin, flush_denormal, lin_to_db, ms_to_frames, one_pole_coef, time_coef,
 };

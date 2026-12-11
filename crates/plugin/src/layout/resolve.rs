@@ -97,6 +97,7 @@ impl<'a> Resolver<'a> {
                 }))
             }
             ItemSpec::Curve(draw) => Some(Item::Display(Display::Curve(*draw))),
+            ItemSpec::Analyzer(draw) => Some(Item::Display(Display::Analyzer(*draw))),
         }
     }
 

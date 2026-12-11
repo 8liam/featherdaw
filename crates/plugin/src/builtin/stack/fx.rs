@@ -60,7 +60,7 @@ pub(super) const UNITS: [UnitSpec; 5] = [
         ],
     },
     UnitSpec {
-        build: eq::factory,
+        build: eq::rack_factory,
         on: EQ,
         params: &[
             (EQ + 1, "Low shelf gain"),

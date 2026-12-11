@@ -28,6 +28,8 @@ struct Values<'a> {
     params: HashMap<ParamId, &'a ParamDescriptor>,
     text: HashMap<ParamId, String>,
     colors: ThemeColors,
+    /// The live spectrum, read only when the page shows an analyzer.
+    spectrum: Vec<[f32; 2]>,
 }
 
 impl Values<'_> {
@@ -52,12 +54,24 @@ impl ParamEditor {
     ) -> AnyElement {
         let key = self.key;
         let text = shown_text(key, page, cx);
+        let spectrum = if has_analyzer(page) {
+            AppState::global(cx)
+                .engine
+                .read(cx)
+                .processors()
+                .controller(key)
+                .and_then(|controller| controller.spectrum())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let values = Values {
             key,
             config,
             params: params.iter().map(|param| (param.id, param)).collect(),
             text,
             colors,
+            spectrum,
         };
         let strip = (titles.len() > 1).then(|| {
             TabBar::new(TABS_ID)
@@ -96,6 +110,14 @@ impl ParamEditor {
             )
             .into_any_element()
     }
+}
+
+/// Whether `page` shows a live analyzer, which needs regular repaints.
+pub(super) fn has_analyzer(page: &Tab) -> bool {
+    page.sections
+        .iter()
+        .flat_map(|section| section.rows.iter().flatten())
+        .any(|item| matches!(item, Item::Display(Display::Analyzer(_))))
 }
 
 /// Display text of every parameter on `page`, from the controller so hosted
@@ -166,6 +188,11 @@ fn section_box(index: usize, section: &Section, values: &Values<'_>) -> AnyEleme
 fn item_element(item: &Item, values: &Values<'_>) -> AnyElement {
     match item {
         Item::Control(control) => control_element(control, values),
+        Item::Display(Display::Analyzer(draw)) => CurveView::new(draw(&|id| values.value(id)))
+            .backdrop(values.spectrum.clone())
+            .width(px(DISPLAY_WIDTH))
+            .height(px(ANALYZER_HEIGHT))
+            .into_any_element(),
         Item::Display(display) => {
             let points = match *display {
                 Display::Envelope {
@@ -179,7 +206,7 @@ fn item_element(item: &Item, values: &Values<'_>) -> AnyElement {
                     values.value(sustain),
                     values.value(release),
                 ),
-                Display::Curve(draw) => draw(&|id| values.value(id)),
+                Display::Curve(draw) | Display::Analyzer(draw) => draw(&|id| values.value(id)),
             };
             CurveView::new(points)
                 .width(px(DISPLAY_WIDTH))

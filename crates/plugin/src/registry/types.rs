@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use crate::error::PluginError;
+use crate::layout::CurvePoints;
 use crate::param::{ParamDescriptor, ParamId};
 use crate::processor::{ProcessSetup, Processor};
 use crate::state::{ProcessorId, ProcessorState, StateBlob};
@@ -50,6 +51,13 @@ pub trait Controller {
     /// not be read this time, and the host keeps the blob it saved last.
     fn save_blob(&mut self) -> Option<StateBlob> {
         Some(StateBlob::default())
+    }
+
+    /// The live spectrum of the processor's output, for an analyzer behind
+    /// its editor curve: points with `x` (log frequency) and `y` (level) in 0
+    /// to 1. `None` for processors without one.
+    fn spectrum(&self) -> Option<CurvePoints> {
+        None
     }
 
     /// Main-thread housekeeping for hosted plugins: callbacks the plugin asked

@@ -7,7 +7,7 @@ Instruments and mixer effects are processors. The API lives in `crates/plugin` (
 | Type | Thread | Role |
 |------|--------|------|
 | `Processor` | audio, after `prepare` | Renders blocks and applies events |
-| `Controller` | UI | Parameter list, value text, state chunk for saving |
+| `Controller` | UI | Parameter list, value text, state chunk for saving, live spectrum for an analyzer |
 | `ProcessorFactory` | UI | Creates a `ProcessorInstance` (processor plus controller) from saved state |
 | `Registry` | UI | Factories keyed by a stable string id |
 | `ProcessorHost` (`studio-project`) | UI | Keeps one instance per instrument channel and effect slot in step with the project |
@@ -27,6 +27,7 @@ pub trait Controller {
     fn params(&self) -> &[ParamDescriptor];
     fn format_value(&self, id: ParamId, value: f64) -> String { /* from the descriptor */ }
     fn save_blob(&mut self) -> Option<StateBlob> { Some(StateBlob::default()) }
+    fn spectrum(&self) -> Option<CurvePoints> { None }    // the EQ's analyzer
     // Hosted plugins override these; built-ins keep the defaults.
     fn idle(&mut self) {}                                  // main-thread work, timers, editor resizes
     fn drain_param_changes(&mut self, out: &mut Vec<ParamChange>) {}
@@ -54,6 +55,8 @@ Events are `NoteOn` and `NoteOff` (key, velocity, MIDI channel, optional note id
 ## Parameters and state
 
 A `ParamDescriptor` has a numeric `ParamId`, a name, `min`, `max`, `default` and a kind: `Continuous { unit, curve }`, `Stepped`, `Choice { labels }` or `Toggle`. Values are plain `f64` in the parameter's own units, as in CLAP. `to_normalized` and `from_normalized` map to a 0 to 1 knob position (logarithmic curves included), `clamp` rounds discrete kinds and `format` writes the display text.
+
+The EQ's controller returns `Some` from `spectrum`. Its processor writes each output block, summed to mono, into a ring of atomics shared with the controller (`SpectrumTap`); the editor reads the newest 2048 samples about 30 times a second while an analyzer is on screen and runs the FFT on the UI thread. The audio thread never locks or allocates for it. A layout shows it with `analyzer(curve)`, which draws the response curve over the spectrum.
 
 A project stores each processor as a `ProcessorConfig`: the processor id plus `ProcessorState`, which holds the parameter values that were set (sorted by id; unset ones use the default) and an opaque `StateBlob` (base64 in JSON). On load the factory restores the blob first, then applies the saved values with `set_param`. Before a save, `ProcessorHost::capture_blobs` asks each controller for `save_blob`.
 

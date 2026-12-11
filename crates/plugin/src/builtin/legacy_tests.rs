@@ -4,9 +4,9 @@
 //! the one the effect produced before its new parameters existed.
 
 use super::dynamics_kit::test_signals::hits;
-use super::factory::BuiltinFactory;
 use super::test_support::*;
 use crate::processor::TransportInfo;
+use crate::registry::ProcessorFactory;
 
 const FRAMES: usize = 24_000;
 const TEMPO: f64 = 120.0;
@@ -23,7 +23,7 @@ fn hash(output: &[Vec<f32>; 2]) -> u64 {
     hash
 }
 
-fn render(factory: &BuiltinFactory, params: &[(u32, f64)]) -> u64 {
+fn render(factory: &dyn ProcessorFactory, params: &[(u32, f64)]) -> u64 {
     let mut rig = Rig::with_state(factory, params);
     rig.transport = TransportInfo {
         tempo: TEMPO,
@@ -46,7 +46,7 @@ fn render(factory: &BuiltinFactory, params: &[(u32, f64)]) -> u64 {
 
 struct Case {
     name: &'static str,
-    factory: fn() -> BuiltinFactory,
+    factory: fn() -> Box<dyn ProcessorFactory>,
     params: &'static [(u32, f64)],
     expected: u64,
 }
@@ -54,13 +54,13 @@ struct Case {
 const CASES: &[Case] = &[
     Case {
         name: "delay default",
-        factory: super::delay::factory,
+        factory: || Box::new(super::delay::factory()),
         params: &[],
         expected: 0x7ff8_4d84_6851_175b,
     },
     Case {
         name: "delay old project",
-        factory: super::delay::factory,
+        factory: || Box::new(super::delay::factory()),
         params: &[
             (0, 250.0),
             (1, 0.6),
@@ -74,13 +74,13 @@ const CASES: &[Case] = &[
     },
     Case {
         name: "eq default",
-        factory: super::eq::factory,
+        factory: || Box::new(super::eq::factory()),
         params: &[],
         expected: 0x108a_07df_5171_626c,
     },
     Case {
         name: "eq old project",
-        factory: super::eq::factory,
+        factory: || Box::new(super::eq::factory()),
         params: &[
             (0, 80.0),
             (3, 1.0),
@@ -96,37 +96,37 @@ const CASES: &[Case] = &[
     },
     Case {
         name: "filter default",
-        factory: super::filter::factory,
+        factory: || Box::new(super::filter::factory()),
         params: &[],
         expected: 0x160b_14dd_b443_89f2,
     },
     Case {
         name: "filter old project",
-        factory: super::filter::factory,
+        factory: || Box::new(super::filter::factory()),
         params: &[(0, 2.0), (1, 800.0), (2, 0.7), (3, 6.0)],
         expected: 0x5b46_4de9_7e6b_0ac4,
     },
     Case {
         name: "stereo default",
-        factory: super::stereo::factory,
+        factory: || Box::new(super::stereo::factory()),
         params: &[],
         expected: 0x108a_07df_5171_626c,
     },
     Case {
         name: "stereo old project",
-        factory: super::stereo::factory,
+        factory: || Box::new(super::stereo::factory()),
         params: &[(0, 1.6), (1, 0.3), (3, 1.0), (4, 120.0), (5, -3.0)],
         expected: 0x0e3c_e0ff_91b3_2d34,
     },
     Case {
         name: "reverb default",
-        factory: super::reverb::factory,
+        factory: || Box::new(super::reverb::factory()),
         params: &[],
         expected: 0xe427_c1d6_b8c4_14b6,
     },
     Case {
         name: "reverb old project",
-        factory: super::reverb::factory,
+        factory: || Box::new(super::reverb::factory()),
         params: &[
             (0, 0.8),
             (1, 4_000.0),
@@ -139,13 +139,13 @@ const CASES: &[Case] = &[
     },
     Case {
         name: "transient default",
-        factory: super::transient::factory,
+        factory: || Box::new(super::transient::factory()),
         params: &[],
         expected: 0x108a_07df_5171_626c,
     },
     Case {
         name: "transient old project",
-        factory: super::transient::factory,
+        factory: || Box::new(super::transient::factory()),
         params: &[(0, 9.0), (1, -6.0), (2, 0.7), (3, -2.0)],
         expected: 0xf92a_b873_b21d_f971,
     },
@@ -155,7 +155,7 @@ const CASES: &[Case] = &[
 fn old_projects_render_as_before() {
     let mut failures = Vec::new();
     for case in CASES {
-        let got = render(&(case.factory)(), case.params);
+        let got = render((case.factory)().as_ref(), case.params);
         if got != case.expected {
             failures.push(format!("{}: {got:#018x}", case.name));
         }
