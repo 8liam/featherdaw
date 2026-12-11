@@ -2,6 +2,7 @@
 
 use crate::color::Rgb;
 use crate::project::{PanelGeometry, PanelKind};
+use crate::time::Tick;
 
 /// Ticks per quarter note (FL's default timebase).
 pub const PPQ: u32 = 96;
@@ -204,6 +205,18 @@ pub const TEMPO_MAP_STEP_TICKS: u64 = 4;
 pub const DEFAULT_AUTOMATION_COLOR: Rgb = Rgb(0x9c6ad0);
 /// Most automation envelopes the engine plays at once.
 pub const MAX_AUTOMATION_LANES: usize = 256;
+/// Largest envelope-value error a thinned recorded point may leave out.
+pub const RECORDED_AUTOMATION_TOLERANCE: f32 = 0.005;
+/// Closest two kept recorded automation points may be, in ticks.
+pub const RECORDED_AUTOMATION_MIN_SPACING: Tick = Tick(2);
+
+/// Most mixer tracks that monitor live input at once.
+pub const MAX_MONITOR_ROUTES: usize = MAX_MIXER_TRACKS;
+/// Most interleaved channels a live input source may have.
+pub const MAX_MONITOR_CHANNELS: usize = 32;
+/// Blocks of live input allowed to queue before older input is dropped,
+/// which keeps monitoring latency low.
+pub const MONITOR_MAX_QUEUED_BLOCKS: usize = 2;
 
 /// Most peak controllers a project holds.
 pub const MAX_PEAK_CONTROLLERS: usize = 32;
@@ -270,6 +283,12 @@ pub mod labels {
     pub const SET_MARKER: &str = "Change marker";
     /// Set or clear the timeline selection.
     pub const SET_LOOP_REGION: &str = "Change time selection";
+    /// Recording loop passes as takes.
+    pub const ADD_TAKE_GROUP: &str = "Record takes";
+    /// Deleting a take group.
+    pub const REMOVE_TAKE_GROUP: &str = "Delete takes";
+    /// Choosing the active take.
+    pub const SELECT_TAKE: &str = "Choose take";
     /// Copy clip sources so the clips no longer share them.
     pub const MAKE_UNIQUE: &str = "Make unique";
     /// Change a mixer setting.

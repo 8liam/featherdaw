@@ -128,6 +128,20 @@ fn midi(draft: &Entity<Draft>, fields: &Fields, cx: &App) -> impl IntoElement {
             state.recording.quantize,
             |draft, value| draft.recording.quantize = value,
         ))
+        .child(option(
+            draft,
+            "record-automation",
+            RECORD_AUTOMATION,
+            state.recording.automation,
+            |draft, value| draft.recording.automation = value,
+        ))
+        .child(option(
+            draft,
+            "record-loop-takes",
+            RECORD_LOOP_TAKES,
+            state.recording.loop_takes,
+            |draft, value| draft.recording.loop_takes = value,
+        ))
 }
 
 fn audio(draft: &Entity<Draft>, fields: &Fields, cx: &App) -> impl IntoElement {

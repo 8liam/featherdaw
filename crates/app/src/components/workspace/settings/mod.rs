@@ -37,9 +37,10 @@ impl Workspace {
         }
         let fields = fields(window, cx);
         let current = audio::settings(cx);
+        let recording = AppState::global(cx).workspace.read(cx).record_filter;
         let draft = cx.new(|_| Draft {
             tab,
-            recording: self.recording_options,
+            recording,
             midi_all: current.midi_inputs.is_none(),
             midi_selected: current.midi_inputs.unwrap_or_default(),
             debug_overlay: self.overlay.shown(),

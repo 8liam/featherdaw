@@ -24,6 +24,9 @@ pub(super) const MIDI_NONE: &str = "No MIDI inputs detected";
 pub(super) const MIDI_DISCONNECTED: &str = "(disconnected)";
 pub(super) const RECORD_NOTES: &str = "Record notes";
 pub(super) const RECORD_QUANTIZE: &str = "Snap recorded note starts to the toolbar grid";
+pub(super) const RECORD_AUTOMATION: &str =
+    "Record automation from control moves during song playback";
+pub(super) const RECORD_LOOP_TAKES: &str = "Keep each loop pass as a separate take";
 
 // Audio
 pub(super) const OUTPUT_DEVICE: &str = "Output device";
@@ -65,7 +68,7 @@ pub(super) const VERSION_PREFIX: &str = "Version ";
 pub(super) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 // Errors
-pub(super) const NO_RECORDING: &str = "Enable notes or audio recording.";
+pub(super) const NO_RECORDING: &str = "Enable notes, audio or automation recording.";
 pub(super) const BAD_TEMPO: &str = "Enter a tempo in BPM from";
 pub(super) const BAD_TEMPO_TO: &str = "to";
 pub(super) const SAVE_FAILED: &str = "Could not save settings.";

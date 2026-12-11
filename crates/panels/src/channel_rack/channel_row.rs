@@ -506,11 +506,15 @@ pub(super) fn knob(id: ChannelId, kind: &ChannelKind, param: ChannelParam, value
             };
             let engine = app.engine.clone();
             engine.update(cx, |engine, _| {
+                let value = convert(normalized);
                 engine.send(EngineCommand::SetChannelParam {
                     channel: index as u32,
                     param,
-                    value: convert(normalized),
-                })
+                    value,
+                });
+                if let Some(target) = linkable {
+                    engine.touch_automation(target, f64::from(value));
+                }
             });
         })
         .on_commit(move |normalized, _, cx| {

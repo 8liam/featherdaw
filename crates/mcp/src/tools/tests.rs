@@ -130,6 +130,8 @@ fn tool_names_are_unique_and_cover_the_design() {
         "new_from_template",
         "save_template",
         "list_templates",
+        "select_take",
+        "set_record_filter",
     ] {
         assert!(names.contains(&expected), "missing {expected}");
     }

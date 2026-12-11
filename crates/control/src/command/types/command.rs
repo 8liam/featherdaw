@@ -629,4 +629,14 @@ pub enum Command {
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
+    /// Make another take of a loop recording the active one, as choosing a
+    /// take after FL loop recording. Note takes swap the recorded channels'
+    /// notes in the pattern (edits to the active take are kept with it);
+    /// audio takes unmute the chosen clip and mute the others.
+    SelectTake {
+        /// Take group id, from project_snapshot's takes.
+        group: u32,
+        /// Take index, from 0 (the first pass).
+        take: u32,
+    },
 }

@@ -115,6 +115,27 @@ pub(super) fn snapshot(project: &Project) -> Snapshot {
                     .collect(),
             })
             .collect(),
+        takes: project.takes.iter().map(take_group).collect(),
+    }
+}
+
+fn take_group(group: &studio_core::TakeGroup) -> TakeGroupView {
+    let source = match &group.source {
+        studio_core::TakeSource::Notes { pattern, takes } => TakeSourceView::Notes {
+            pattern: *pattern,
+            note_counts: takes
+                .iter()
+                .map(|take| take.lanes.iter().map(|lane| lane.notes.len()).sum())
+                .collect(),
+        },
+        studio_core::TakeSource::Audio { clips } => TakeSourceView::Audio {
+            clips: clips.clone(),
+        },
+    };
+    TakeGroupView {
+        id: group.id.0,
+        active: group.active,
+        source,
     }
 }
 
@@ -297,6 +318,9 @@ fn is_unused(project: &Project, index: usize, track: &MixerTrack) -> bool {
         && !track.swap_stereo
         && track.stereo_separation == DEFAULT_STEREO_SEPARATION
         && !track.effects_bypassed
+        && !track.armed
+        && track.input.is_none()
+        && track.monitor.is_off()
 }
 
 pub(super) fn effect_summary(slot: &studio_core::EffectSlot) -> EffectSummary {

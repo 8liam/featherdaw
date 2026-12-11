@@ -31,4 +31,38 @@ pub struct UiView {
     pub playhead: Tick,
     /// Tempo playing now after tempo automation, in beats per minute.
     pub tempo_bpm: f64,
+    /// Whether playback records.
+    #[serde(default)]
+    pub record_armed: bool,
+    /// What a recording captures.
+    #[serde(default)]
+    pub record_filter: RecordFilterView,
+}
+
+/// What a recording captures, as FL's record filter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RecordFilterView {
+    /// Notes from MIDI inputs and the typing keyboard.
+    pub notes: bool,
+    /// Audio from the input device into a playlist clip.
+    pub audio: bool,
+    /// Moves of automatable controls during song playback, into automation
+    /// clips (create one if missing; the recorded range is replaced).
+    pub automation: bool,
+    /// Snap recorded note starts to the grid.
+    pub quantize: bool,
+    /// Keep each pattern loop pass as its own take.
+    pub loop_takes: bool,
+}
+
+impl Default for RecordFilterView {
+    fn default() -> Self {
+        Self {
+            notes: true,
+            audio: false,
+            automation: false,
+            quantize: false,
+            loop_takes: false,
+        }
+    }
 }

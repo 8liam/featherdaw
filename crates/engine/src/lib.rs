@@ -7,6 +7,7 @@ mod export;
 mod handle;
 mod metronome;
 mod mixer;
+pub mod monitor;
 mod preview;
 mod processors;
 mod renderer;

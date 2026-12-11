@@ -3,6 +3,7 @@
 mod automation;
 mod commands;
 mod controllers;
+mod monitor;
 mod recording;
 pub(crate) mod trash;
 
@@ -56,6 +57,8 @@ pub struct Renderer {
     /// Follower level of each peak controller, 0.0 to 1.0.
     peaks: [f32; MAX_PEAK_CONTROLLERS],
     preview: Preview,
+    /// Live input and the tracks that hear it.
+    monitor: monitor::Monitor,
     metronome: Metronome,
     /// Mono click bus, added after the master strip and its latency.
     clicks: Vec<f32>,
@@ -98,6 +101,7 @@ impl Renderer {
             ),
             peaks: [0.0; MAX_PEAK_CONTROLLERS],
             preview: Preview::new(sample_rate),
+            monitor: monitor::Monitor::new(max_block),
             metronome: Metronome::new(sample_rate),
             clicks: vec![0.0; max_block],
             bends: [0.0; MAX_CHANNELS],
@@ -255,6 +259,7 @@ impl Renderer {
         let frames = out.len() / OUTPUT_CHANNELS;
         self.mixer.prepare(offset, frames, &self.processors);
         self.render_instruments(offset, frames);
+        self.add_monitor(offset, frames);
         let clicks = &self.clicks[offset..offset + frames];
         self.mixer
             .process(out, clicks, offset, &mut self.processors);
