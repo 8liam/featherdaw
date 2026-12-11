@@ -1,12 +1,12 @@
-//! Loop Slicer and Drum Pads commands: load a loop, set a pad sample and
-//! dump slices to the piano roll.
+//! Loop Slicer, Drum Pads and Grain Cloud commands: load a loop, set a pad
+//! or grain sample and dump slices to the piano roll.
 
 use std::path::Path;
 
 use studio_analysis::slices::{SliceMode, slice_file};
 use studio_core::kits::{dump_slices, load_pad_sample, load_slicer_loop};
-use studio_core::{ChannelId, Edit, EditError, PatternId, Project};
-use studio_plugin::builtin::{MAX_SLICES, SLICER_ID, SlicerLoop};
+use studio_core::{ChannelId, Edit, EditError, PatternId, ProcessorKey, Project};
+use studio_plugin::builtin::{GRAIN_ID, MAX_SLICES, SLICER_ID, SlicerLoop, sample_blob};
 
 use super::samples::check_sample_path;
 use super::types::Built;
@@ -72,6 +72,26 @@ pub(super) fn load_pad(
         sample,
     )?;
     Ok(Built::done(vec![edit]))
+}
+
+/// Points the Grain Cloud on `channel` at a sample, keeping its parameters.
+/// The engine decodes the file when it rebuilds the processor.
+pub(super) fn load_grain(
+    project: &Project,
+    channel: ChannelId,
+    sample: &Path,
+) -> Result<Built, ControlError> {
+    let config = validate::channel(project, channel)?
+        .processor()
+        .filter(|config| config.processor.as_str() == GRAIN_ID)
+        .ok_or(EditError::WrongInstrument(channel, GRAIN_ID))?;
+    check_sample_path(sample)?;
+    let mut config = config.clone();
+    config.state.blob = sample_blob(sample);
+    Ok(Built::done(vec![Edit::SetProcessor {
+        target: ProcessorKey::Channel(channel),
+        config,
+    }]))
 }
 
 pub(super) fn dump(

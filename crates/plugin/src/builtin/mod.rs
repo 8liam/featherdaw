@@ -18,6 +18,8 @@ mod filter;
 mod flanger;
 mod fm;
 mod gate;
+mod grain;
+mod hexfm;
 mod instrument;
 #[cfg(test)]
 mod instrument_tests;
@@ -34,6 +36,8 @@ mod phaser;
 mod pitch_corrector;
 mod pitch_shifter;
 mod prism;
+#[cfg(test)]
+mod probe;
 mod reverb;
 mod sample_kit;
 mod sampler;
@@ -42,7 +46,9 @@ mod shift;
 mod slicer;
 mod soft_clipper;
 mod stack;
+mod stepbass;
 mod stereo;
+mod strand;
 mod synth;
 #[cfg(test)]
 mod test_support;
@@ -79,6 +85,8 @@ pub use filter::FILTER_ID;
 pub use flanger::FLANGER_ID;
 pub use fm::FM_ID;
 pub use gate::GATE_ID;
+pub use grain::GRAIN_ID;
+pub use hexfm::HEXFM_ID;
 pub use kick::KICK_ID;
 pub use limiter::LIMITER_ID;
 pub use maximizer::MAXIMIZER_ID;
@@ -94,7 +102,9 @@ pub use shift::SHIFT_ID;
 pub use slicer::{MAX_SLICES, SLICER_BASE_KEY, SLICER_ID, SlicerLoop, slicer_base_key};
 pub use soft_clipper::SOFT_CLIPPER_ID;
 pub use stack::STACK_ID;
+pub use stepbass::STEPBASS_ID;
 pub use stereo::STEREO_ID;
+pub use strand::STRAND_ID;
 pub use synth::SYNTH_ID;
 pub use transient::TRANSIENT_ID;
 pub use triosc::TRIOSC_ID;
@@ -151,6 +161,10 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(transient::factory()),
         Arc::new(visualizer::visualizer_factory()),
         Arc::new(visualizer::spectrum_factory()),
+        Arc::new(hexfm::factory()),
+        Arc::new(strand::factory()),
+        Arc::new(grain::factory()),
+        Arc::new(stepbass::factory()),
     ]
 }
 
@@ -176,6 +190,10 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         STEREO_ID => stereo::layout(),
         SLICER_ID => slicer::layout(),
         PADS_ID => pads::layout(),
+        HEXFM_ID => hexfm::layout(),
+        STRAND_ID => strand::layout(),
+        GRAIN_ID => grain::layout(),
+        STEPBASS_ID => stepbass::layout(),
         PITCH_SHIFTER_ID => pitch_shifter::layout(),
         PITCH_CORRECTOR_ID => pitch_corrector::layout(),
         TUNER_ID => tuner::layout(),

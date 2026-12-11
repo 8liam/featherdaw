@@ -4,8 +4,12 @@
 mod config;
 mod factory;
 mod format;
+mod grain;
+mod hexfm;
 mod prism;
 mod stack;
+mod stepbass;
+mod strand;
 #[cfg(test)]
 mod tests;
 mod types;

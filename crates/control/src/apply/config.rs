@@ -58,6 +58,7 @@ pub(super) mod labels {
     pub const ASSIGN_FREE_MIXER_TRACK: &str = "Assign free mixer track";
     pub const LOAD_SLICER_LOOP: &str = "Load loop";
     pub const LOAD_DRUM_PAD: &str = "Load pad sample";
+    pub const LOAD_GRAIN_SAMPLE: &str = "Load grain sample";
     pub const DUMP_SLICES: &str = "Dump slices to piano roll";
     pub const SELECT_TAKE: &str = "Choose take";
     pub const CREATE_CONTROLLER: &str = "Add controller";
