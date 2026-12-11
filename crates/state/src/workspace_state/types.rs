@@ -2,7 +2,7 @@
 
 use gpui::{Entity, SharedString};
 use smallvec::SmallVec;
-use studio_core::{ChannelId, PatternId, PlayMode, Snap};
+use studio_core::{ChannelId, PanelKind, PatternId, PlayMode, Snap};
 
 use crate::project_store::ProjectStore;
 use crate::types::{EditTool, PanelVisibility};
@@ -35,4 +35,13 @@ pub struct WorkspaceState {
     pub hint: SharedString,
     /// Open panels.
     pub panels: PanelVisibility,
+}
+
+/// Requests the workspace view acts on. The state cannot raise or focus a
+/// panel itself; the view does that when it hears this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkspaceEvent {
+    /// Bring this panel to the front with the focus. It is already marked
+    /// visible.
+    PanelShown(PanelKind),
 }
