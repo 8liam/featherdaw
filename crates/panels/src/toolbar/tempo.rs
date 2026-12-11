@@ -1,4 +1,8 @@
-//! Tempo editing, with separate whole and fractional controls.
+//! Tempo editing, with separate whole and fractional controls, a tap button
+//! and preset tempos on right-click.
+
+use std::collections::VecDeque;
+use std::time::Instant;
 
 use gpui::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui::{
@@ -9,14 +13,49 @@ use studio_core::{AutomationTarget, Bpm, Edit, EngineCommand, EngineState};
 use studio_state::{AppState, ChangeScope, EngineEvent, ProjectEvent, create_automation_clip};
 
 use crate::automation_menu::CREATE_AUTOMATION;
-use studio_ui::{Lcd, LcdStyle};
+use studio_ui::{Lcd, LcdStyle, ToolButton};
 
-use super::config::TEMPO_PRECISION;
+use super::config::{
+    SECONDS_PER_MINUTE_F64, TAP, TAP_HINT_PREFIX, TAP_HISTORY, TAP_ITEM, TAP_MIN, TAP_TIMEOUT,
+    TEMPO_PRECISION, TEMPO_PRESET_SUFFIX, TEMPO_PRESETS,
+};
 
 pub(crate) struct TempoDisplay {
     preview: Option<Bpm>,
     /// Tempo playing now, after tempo automation. Empty while stopped.
     live: Option<Bpm>,
+    taps: TapTempo,
+}
+
+/// Tap tempo: the average gap between recent taps.
+#[derive(Debug, Default)]
+pub(crate) struct TapTempo {
+    taps: VecDeque<Instant>,
+}
+
+impl TapTempo {
+    /// Records a tap at `now` and returns the tapped tempo once there are
+    /// enough taps. A pause longer than [`TAP_TIMEOUT`] starts a new count.
+    pub(crate) fn tap(&mut self, now: Instant) -> Option<Bpm> {
+        if self
+            .taps
+            .back()
+            .is_some_and(|last| now.saturating_duration_since(*last) > TAP_TIMEOUT)
+        {
+            self.taps.clear();
+        }
+        if self.taps.len() == TAP_HISTORY {
+            self.taps.pop_front();
+        }
+        self.taps.push_back(now);
+        let (first, last) = (self.taps.front()?, self.taps.back()?);
+        if self.taps.len() < TAP_MIN {
+            return None;
+        }
+        let gaps = (self.taps.len() - 1) as f64;
+        let beat = last.saturating_duration_since(*first).as_secs_f64() / gaps;
+        (beat > 0.0).then(|| Bpm(SECONDS_PER_MINUTE_F64 / beat).clamped())
+    }
 }
 
 impl TempoDisplay {
@@ -50,7 +89,42 @@ impl TempoDisplay {
         Self {
             preview: None,
             live,
+            taps: TapTempo::default(),
         }
+    }
+
+    /// Writes `tempo` to the project as one undo step.
+    fn set_tempo(tempo: Bpm, cx: &mut Context<Self>) {
+        let project = AppState::global(cx).project.clone();
+        project.update(cx, |store, cx| {
+            if store.project().tempo != tempo
+                && let Err(error) = store.apply(Edit::SetTempo { tempo }, cx)
+            {
+                tracing::warn!(%error, "could not set tempo");
+            }
+        });
+    }
+
+    /// Records a tap and sets the tempo once enough taps came in.
+    fn tap(&mut self, cx: &mut Context<Self>) {
+        let Some(tempo) = self.taps.tap(Instant::now()) else {
+            return;
+        };
+        let rounded = Bpm(millibpm(tempo) as f64 / TEMPO_PRECISION as f64);
+        Self::set_tempo(rounded, cx);
+        let workspace = AppState::global(cx).workspace.clone();
+        let hint = format!("{TAP_HINT_PREFIX}{:.3}", rounded.0);
+        workspace.update(cx, |state, cx| state.set_hint(hint, cx));
+    }
+
+    fn tap_button(cx: &Context<Self>) -> ToolButton {
+        let (id, icon, label) = TAP;
+        let view = cx.weak_entity();
+        ToolButton::new(id, icon, false)
+            .tooltip(label.into())
+            .on_click(move |_, _, cx| {
+                let _ = view.update(cx, Self::tap);
+            })
     }
 
     fn adjust(&mut self, ticks: i64, cx: &mut Context<Self>) {
@@ -72,14 +146,7 @@ impl TempoDisplay {
         let Some(tempo) = self.preview.take() else {
             return;
         };
-        let project = AppState::global(cx).project.clone();
-        project.update(cx, |store, cx| {
-            if store.project().tempo != tempo
-                && let Err(error) = store.apply(Edit::SetTempo { tempo }, cx)
-            {
-                tracing::warn!(%error, "could not set tempo");
-            }
-        });
+        Self::set_tempo(tempo, cx);
         cx.notify();
     }
 
@@ -111,6 +178,7 @@ impl Render for TempoDisplay {
         let whole = tempo / TEMPO_PRECISION;
         let fraction = tempo % TEMPO_PRECISION;
         let view = cx.weak_entity();
+        let menu_view = view.clone();
         div()
             .relative()
             .flex()
@@ -144,10 +212,29 @@ impl Render for TempoDisplay {
                 .absolute()
                 .size_full(),
             )
-            .context_menu(|menu, _, _| {
-                menu.item(PopupMenuItem::new(CREATE_AUTOMATION).on_click(|_, _, cx| {
-                    create_automation_clip(AutomationTarget::Tempo, cx);
-                }))
+            .child(Self::tap_button(cx))
+            .context_menu(move |menu, _, _| {
+                let tap = menu_view.clone();
+                let menu = menu
+                    .item(PopupMenuItem::new(CREATE_AUTOMATION).on_click(|_, _, cx| {
+                        create_automation_clip(AutomationTarget::Tempo, cx);
+                    }))
+                    .item(PopupMenuItem::new(TAP_ITEM).on_click(move |_, _, cx| {
+                        let _ = tap.update(cx, Self::tap);
+                    }))
+                    .separator();
+                TEMPO_PRESETS.iter().fold(menu, |menu, &bpm| {
+                    let view = menu_view.clone();
+                    menu.item(
+                        PopupMenuItem::new(format!("{bpm}{TEMPO_PRESET_SUFFIX}")).on_click(
+                            move |_, _, cx| {
+                                let _ = view.update(cx, |_, cx| {
+                                    Self::set_tempo(Bpm(f64::from(bpm)).clamped(), cx);
+                                });
+                            },
+                        ),
+                    )
+                })
             })
     }
 }
@@ -158,4 +245,54 @@ fn live_tempo(state: &EngineState) -> Option<Bpm> {
 
 fn millibpm(bpm: Bpm) -> i64 {
     (bpm.clamped().0 * TEMPO_PRECISION as f64).round() as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn taps_average_their_gaps() {
+        let mut taps = TapTempo::default();
+        let start = Instant::now();
+        assert_eq!(taps.tap(start), None, "one tap has no tempo");
+        let half_second = Duration::from_millis(500);
+        assert_eq!(taps.tap(start + half_second), Some(Bpm(120.0)));
+        assert_eq!(taps.tap(start + half_second * 2), Some(Bpm(120.0)));
+    }
+
+    #[test]
+    fn a_long_pause_starts_a_new_count() {
+        let mut taps = TapTempo::default();
+        let start = Instant::now();
+        taps.tap(start);
+        taps.tap(start + Duration::from_millis(500));
+        let later = start + Duration::from_millis(500) + TAP_TIMEOUT * 2;
+        assert_eq!(taps.tap(later), None);
+        assert_eq!(
+            taps.tap(later + Duration::from_millis(250)),
+            Some(Bpm(240.0))
+        );
+    }
+
+    #[test]
+    fn only_recent_taps_count() {
+        let mut taps = TapTempo::default();
+        let start = Instant::now();
+        let slow = Duration::from_secs(1);
+        let mut at = start;
+        for _ in 0..TAP_HISTORY {
+            taps.tap(at);
+            at += slow;
+        }
+        let fast = Duration::from_millis(500);
+        let mut tempo = None;
+        for _ in 0..TAP_HISTORY {
+            at += fast;
+            tempo = taps.tap(at);
+        }
+        assert_eq!(tempo, Some(Bpm(120.0)));
+    }
 }
