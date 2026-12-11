@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "name": "Bright Bow",
+  "config": {
+    "processor": "openstudio.strand",
+    "state": {
+      "params": [
+        {
+          "id": 0,
+          "value": 1.0
+        },
+        {
+          "id": 1,
+          "value": 6000.0
+        },
+        {
+          "id": 2,
+          "value": 0.25
+        },
+        {
+          "id": 3,
+          "value": 0.08
+        },
+        {
+          "id": 4,
+          "value": 0.6
+        },
+        {
+          "id": 5,
+          "value": 0.4
+        },
+        {
+          "id": 6,
+          "value": 0.6
+        },
+        {
+          "id": 7,
+          "value": 0.6
+        },
+        {
+          "id": 8,
+          "value": 0.7
+        },
+        {
+          "id": 9,
+          "value": 150.0
+        },
+        {
+          "id": 10,
+          "value": 250.0
+        },
+        {
+          "id": 11,
+          "value": 250.0
+        },
+        {
+          "id": 12,
+          "value": 0.6
+        },
+        {
+          "id": 13,
+          "value": 8.0
+        },
+        {
+          "id": 14,
+          "value": 0.7
+        }
+      ]
+    }
+  }
+}

@@ -6,7 +6,7 @@ use std::path::Path;
 use gpui::App;
 use studio_core::{Edit, EditLabel, ProcessorKey};
 use studio_library::config::AUDIO_EXTENSIONS;
-use studio_plugin::builtin::{PRISM_ID, SAMPLER_ID, sample_blob};
+use studio_plugin::builtin::{GRAIN_ID, PRISM_ID, SAMPLER_ID, sample_blob};
 use studio_state::AppState;
 
 use super::config::*;
@@ -33,7 +33,7 @@ pub fn load_sample(key: ProcessorKey, path: &Path, cx: &mut App) -> Result<(), S
     let project = AppState::global(cx).project.clone();
     project.update(cx, |store, cx| {
         let mut config = store.project().processor(key).cloned().ok_or(REMOVED)?;
-        if !matches!(config.processor.as_str(), SAMPLER_ID | PRISM_ID) {
+        if !matches!(config.processor.as_str(), SAMPLER_ID | PRISM_ID | GRAIN_ID) {
             return Err(NOT_A_SAMPLER.to_owned());
         }
         config.state.blob = sample_blob(path);

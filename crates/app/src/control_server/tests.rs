@@ -391,7 +391,7 @@ fn rack_commands_change_the_live_project(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
-    use studio_plugin::builtin::{PADS_ID, PadKit, SLICER_ID, SlicerLoop};
+    use studio_plugin::builtin::{GRAIN_ID, PADS_ID, PadKit, SLICER_ID, SlicerLoop, sample_name};
     init(cx);
     let (_dir, server, queue) = start();
     let pattern = cx.update(|cx| AppState::global(cx).project.read(cx).project().patterns[0].id);
@@ -418,7 +418,7 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
     let replies = exchange(
         &server,
         &queue,
-        vec![hello, add(2, SLICER_ID), add(3, PADS_ID)],
+        vec![hello, add(2, SLICER_ID), add(3, PADS_ID), add(4, GRAIN_ID)],
         cx,
     );
     let (
@@ -426,11 +426,12 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
             channel: slicer, ..
         },
         Response::ChannelAdded { channel: pads, .. },
-    ) = (ok(&replies[1]), ok(&replies[2]))
+        Response::ChannelAdded { channel: grain, .. },
+    ) = (ok(&replies[1]), ok(&replies[2]), ok(&replies[3]))
     else {
-        panic!("expected two channels, got {replies:?}");
+        panic!("expected three channels, got {replies:?}");
     };
-    let (slicer, pads) = (*slicer, *pads);
+    let (slicer, pads, grain) = (*slicer, *pads, *grain);
     let replies = exchange(
         &server,
         &queue,
@@ -465,6 +466,13 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
                     layer: None,
                 }),
             ),
+            request(
+                7,
+                RequestPayload::Command(Command::LoadGrainSample {
+                    channel: grain,
+                    sample: loop_path.clone(),
+                }),
+            ),
         ],
         cx,
     );
@@ -473,12 +481,14 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
     );
     assert!(matches!(ok(&replies[2]), Response::NotesWritten { notes, .. } if notes.len() == 8));
     assert!(matches!(ok(&replies[3]), Response::Done));
+    assert!(matches!(ok(&replies[4]), Response::Done));
     cx.update(|cx| {
         let project = AppState::global(cx).project.read(cx).project();
         let blob = |id| &project.channel(id).unwrap().processor().unwrap().state.blob;
         assert_eq!(SlicerLoop::from_blob(blob(slicer)).unwrap().starts.len(), 8);
         let kit = PadKit::from_blob(blob(pads)).unwrap();
         assert_eq!(kit.pad_name(3).as_deref(), Some("Break - 140 BPM.wav"));
+        assert_eq!(sample_name(blob(grain)), "Break - 140 BPM.wav");
         let lane = project.pattern(pattern).unwrap().lane(slicer).unwrap();
         assert_eq!(lane.notes.len(), 8);
     });

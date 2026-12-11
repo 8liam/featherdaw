@@ -93,6 +93,10 @@ pub fn factory_presets(registry: &Registry) -> Result<Vec<(FactoryPreset, Preset
         .iter()
         .chain(super::prism::PRISM)
         .chain(super::stack::STACK_PRESETS)
+        .chain(super::hexfm::HEXFM_PRESETS)
+        .chain(super::strand::STRAND_PRESETS)
+        .chain(super::grain::GRAIN_PRESETS)
+        .chain(super::stepbass::STEPBASS_PRESETS)
         .map(|entry| Ok((*entry, entry.build(registry)?)))
         .collect()
 }

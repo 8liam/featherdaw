@@ -167,7 +167,8 @@ fn command_samples(command: &Command) -> Option<&Path> {
         Command::AddSamplerChannel { sample, .. }
         | Command::PlaceAudioClip { sample, .. }
         | Command::LoadSlicerLoop { sample, .. }
-        | Command::LoadDrumPad { sample, .. } => Some(sample),
+        | Command::LoadDrumPad { sample, .. }
+        | Command::LoadGrainSample { sample, .. } => Some(sample),
         Command::SetChannel {
             setting: ChannelSetting::Sample(sample),
             ..

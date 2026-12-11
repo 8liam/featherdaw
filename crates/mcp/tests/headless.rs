@@ -1087,6 +1087,26 @@ fn slicer_and_drum_pads_load_samples_and_dump_slices() {
         json!({"channel": pads, "pad": 0, "sample": outside}),
     );
     assert!(outside.unwrap_err().contains("outside the library"));
+    let grain = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.grain"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let loaded = client.call(
+        "load_grain_sample",
+        json!({"channel": grain, "sample": snare}),
+    );
+    assert_eq!(loaded["state"]["id"], grain, "readback: {loaded}");
+    let not_grain = client.try_call(
+        "load_grain_sample",
+        json!({"channel": pads, "sample": snare}),
+    );
+    assert!(
+        not_grain
+            .unwrap_err()
+            .contains("not played by the openstudio.grain instrument")
+    );
     let wrong = client.try_call("dump_slices", json!({"pattern": pattern, "channel": pads}));
     assert!(
         wrong

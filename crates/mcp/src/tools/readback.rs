@@ -133,7 +133,10 @@ fn state(
         | (Command::SetChannel { channel, .. }, _)
         | (Command::AssignFreeMixerTrack { channel }, _)
         | (Command::LoadSlicerLoop { channel, .. }, _)
-        | (Command::LoadDrumPad { channel, .. }, _) => channel_state(&snapshot(studio)?, *channel)?,
+        | (Command::LoadDrumPad { channel, .. }, _)
+        | (Command::LoadGrainSample { channel, .. }, _) => {
+            channel_state(&snapshot(studio)?, *channel)?
+        }
         (Command::MoveChannel { .. }, _) => {
             let snapshot = snapshot(studio)?;
             let order: Vec<u32> = snapshot

@@ -144,6 +144,18 @@ fn every_built_in_has_the_promised_number_of_presets() {
         .filter(|(entry, _)| entry.processor == STACK_ID)
         .count();
     assert!(stack >= 16, "{STACK_ID} has {stack} presets");
+    for (id, least) in [
+        (HEXFM_ID, 16),
+        (STRAND_ID, 10),
+        (GRAIN_ID, 6),
+        (STEPBASS_ID, 8),
+    ] {
+        let count = presets
+            .iter()
+            .filter(|(entry, _)| entry.processor == id)
+            .count();
+        assert!(count >= least, "{id} has {count} presets");
+    }
     let mut names = HashSet::new();
     for (entry, _) in &presets {
         assert!(

@@ -17,8 +17,8 @@ use studio_core::ProcessorKey;
 use studio_library::presets as preset_paths;
 use studio_plugin::ProcessorConfig;
 use studio_plugin::builtin::{
-    ATLAS_BUILTIN_PATCHES, ATLAS_ID, ATLAS_PATCH_EXTENSIONS, AtlasPatch, AtlasState, PRISM_ID,
-    SAMPLER_ID, sample_name, wavetable_name,
+    ATLAS_BUILTIN_PATCHES, ATLAS_ID, ATLAS_PATCH_EXTENSIONS, AtlasPatch, AtlasState, GRAIN_ID,
+    PRISM_ID, SAMPLER_ID, sample_name, wavetable_name,
 };
 use studio_project::{list_presets, load_preset};
 use studio_state::{AppState, DraggedSample};
@@ -155,7 +155,7 @@ impl ParamEditor {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (label, tooltip, name) = match config.processor.as_str() {
-            SAMPLER_ID => (
+            SAMPLER_ID | GRAIN_ID => (
                 LOAD_SAMPLE,
                 LOAD_SAMPLE_TOOLTIP,
                 sample_name(&config.state.blob),

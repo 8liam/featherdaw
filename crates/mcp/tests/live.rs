@@ -358,6 +358,16 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         json!({"channel": pads, "pad": 0, "sample": clicks}),
     );
     assert_eq!(pad["state"]["id"], pads, "readback: {pad}");
+    let grain = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.grain"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "load_grain_sample",
+        json!({"channel": grain, "sample": clicks}),
+    );
     client.call("play", json!({}));
     // Compose helpers never reach the app.
     client.call(
@@ -379,6 +389,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "command:load_slicer_loop",
         "command:dump_slices",
         "command:load_drum_pad",
+        "command:load_grain_sample",
         "command:create_pattern",
         "command:write_notes",
         "command:move_pattern",

@@ -124,6 +124,16 @@ pub(in crate::builtin) struct FilterState {
 }
 
 impl FilterState {
+    /// Zeroes state that has decayed below `floor`, so it never goes denormal.
+    pub(in crate::builtin) fn flush(&mut self, floor: f64) {
+        if self.low.abs() < floor {
+            self.low = 0.0;
+        }
+        if self.band.abs() < floor {
+            self.band = 0.0;
+        }
+    }
+
     pub(in crate::builtin) fn next(&mut self, input: f64, filter: Filter, mode: usize) -> f64 {
         let drive = input - self.low;
         let band = filter.a1 * self.band + filter.a2 * drive;
