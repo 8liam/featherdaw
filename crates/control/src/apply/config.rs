@@ -35,6 +35,7 @@ pub(super) mod labels {
     pub const SET_EFFECT: &str = "Change effect";
     pub const MOVE_EFFECT: &str = "Move effect";
     pub const REPLACE_EFFECT: &str = "Replace effect";
+    pub const SET_IMPULSE: &str = "Load impulse";
     pub const UNMUTE_ALL: &str = "Unmute all tracks";
     pub const SET_PARAM: &str = "Change parameter";
     pub const CREATE_AUTOMATION: &str = "Add automation";
@@ -45,6 +46,9 @@ pub(super) mod labels {
     pub const MOVE_CHANNEL: &str = "Move channel";
     pub const FILL_STEPS: &str = "Fill steps";
     pub const ASSIGN_FREE_MIXER_TRACK: &str = "Assign free mixer track";
+    pub const LOAD_SLICER_LOOP: &str = "Load loop";
+    pub const LOAD_DRUM_PAD: &str = "Load pad sample";
+    pub const DUMP_SLICES: &str = "Dump slices to piano roll";
 }
 
 /// A clip covers every frame of its file: the last frame starts this many

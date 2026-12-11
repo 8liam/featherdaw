@@ -199,6 +199,8 @@ pub enum EntryKindView {
     Audio,
     /// A processor preset.
     Preset,
+    /// An SFZ or SF2 instrument patch, for an Atlas layer.
+    Patch,
     /// A project file.
     Project,
 }

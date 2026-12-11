@@ -29,6 +29,39 @@ pub enum ChannelSetting {
     Sample(PathBuf),
     /// MIDI key, 0 to 127, that plays a sampler's sample unpitched.
     RootKey(u8),
+    /// Patch of one layer of an Atlas (`openstudio.atlas`) instrument channel.
+    AtlasLayer(AtlasLayerSpec),
+}
+
+/// The patch one Atlas layer plays.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AtlasLayerSpec {
+    /// Layer, 0 to 3.
+    pub layer: u8,
+    /// New patch, or null to empty the layer.
+    pub patch: Option<AtlasPatchSpec>,
+}
+
+/// Where an Atlas layer's patch comes from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AtlasPatchSpec {
+    /// A built-in patch: Glass Keys, Soft Pad, Round Bass, Nylon Pluck or
+    /// Drawbar Organ.
+    Builtin {
+        /// Patch name.
+        name: String,
+    },
+    /// An .sfz or .sf2 file inside a library folder, from browse_library
+    /// (kind patch).
+    File {
+        /// Absolute path.
+        path: PathBuf,
+        /// SF2 preset index in file order, from 0; defaults to 0. Ignored for SFZ.
+        #[serde(default)]
+        preset: Option<u16>,
+    },
 }
 
 /// One pattern setting and its value.
@@ -232,4 +265,18 @@ pub struct ClipPlacement {
     /// Start in ticks from the song start.
     #[schemars(with = "u64")]
     pub start: Tick,
+}
+
+/// How load_slicer_loop cuts a loop.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SliceSpec {
+    /// One slice per detected transient (default).
+    #[default]
+    Onsets,
+    /// Equal parts.
+    Grid {
+        /// Number of parts, 1 to 64.
+        slices: u32,
+    },
 }

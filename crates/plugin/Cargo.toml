@@ -11,10 +11,12 @@ studio-library.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 symphonia.workspace = true
+realfft.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 assert_no_alloc.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

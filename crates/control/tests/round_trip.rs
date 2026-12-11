@@ -14,7 +14,7 @@ use std::sync::Arc;
 use studio_control::*;
 use studio_core::{ChannelId, MixerTrackIndex, PatternId, PlaylistTrackId, Project, Tick};
 use studio_plugin::Registry;
-use studio_plugin::builtin::{REVERB_ID, SYNTH_ID};
+use studio_plugin::builtin::{CONVOLVER_ID, REVERB_ID, SYNTH_ID};
 use studio_project::{load_project, save_project};
 
 const RATE: u32 = 48_000;
@@ -211,6 +211,28 @@ fn mix(project: &mut Project, kick: ChannelId, automation_track: PlaylistTrackId
     );
 }
 
+/// A convolver on insert 1 playing `impulse` at a longer stretch.
+fn convolve(project: &mut Project, impulse: &Path) {
+    let Response::EffectAdded { slot } = run(
+        project,
+        Command::AddEffect {
+            track: MixerTrackIndex(1),
+            processor: CONVOLVER_ID.into(),
+            index: None,
+        },
+    ) else {
+        panic!("effect");
+    };
+    run(
+        project,
+        Command::SetEffectImpulse {
+            slot,
+            file: Some(impulse.to_path_buf()),
+            stretch: Some(1.5),
+        },
+    );
+}
+
 fn build(dir: &Path) -> Song {
     let kick_wav = write_wav(dir, "kick.wav", 0.2, 60.0);
     let loop_wav = write_wav(dir, "pad loop.wav", 1.0, 220.0);
@@ -227,6 +249,7 @@ fn build(dir: &Path) -> Song {
     let drums = patterns(&mut project, kick, lead);
     let automation_track = arrange(&mut project, drums, &loop_wav);
     mix(&mut project, kick, automation_track);
+    convolve(&mut project, &kick_wav);
     Song {
         project,
         drums,
