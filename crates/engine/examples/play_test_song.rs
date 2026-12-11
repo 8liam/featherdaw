@@ -88,6 +88,8 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
         pitch: 0.0,
         mixer_track,
         instrument: None,
+        voice: Default::default(),
+        children: Vec::new(),
     };
     let strip = RenderMixerTrack {
         volume: 1.0,

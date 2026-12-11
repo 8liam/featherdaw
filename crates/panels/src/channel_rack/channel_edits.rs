@@ -33,6 +33,21 @@ impl ChannelRack {
         );
     }
 
+    /// Adds a layer channel whose children are the selected channels, as
+    /// FL's Layer channel with "Set children" right away.
+    pub(in crate::channel_rack) fn add_layer(&mut self, cx: &mut Context<Self>) {
+        let project = AppState::global(cx).project.read(cx).project();
+        let selection = self.selection.1.clone();
+        let children =
+            super::super::voice_settings::layer_children_of(project, ChannelId(u32::MAX), |id| {
+                selection.contains(&id)
+            });
+        self.add_with(
+            |id, index| Channel::layer(id, format!("{LAYER_PREFIX} {}", index + 1), children),
+            cx,
+        );
+    }
+
     fn add_with(
         &mut self,
         channel: impl FnOnce(ChannelId, usize) -> Channel,

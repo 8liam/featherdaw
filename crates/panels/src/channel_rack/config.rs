@@ -1,7 +1,7 @@
 //! Channel rack labels, controls and dimensions.
 
-use studio_core::Rgb;
 use studio_core::config::DEFAULT_CHANNEL_COLOR;
+use studio_core::{ArpChord, ArpDirection, Rgb};
 
 pub(super) const KEY_CONTEXT: &str = "ChannelRack";
 pub(super) const PATTERN_LENGTH: &str = "Pattern length in steps. Drag to change.";
@@ -134,3 +134,82 @@ pub(super) const SETTINGS_CONTROL_GAP: f32 = 12.0;
 pub(super) const SETTINGS_CAPTION_GAP: f32 = 2.0;
 /// Caption under the mixer track display of the channel settings dialog.
 pub(super) const SETTINGS_TRACK_CAPTION: &str = "Track";
+/// Channel settings Misc section: cut groups, mono and portamento.
+pub(super) const SETTINGS_MISC: &str = "Misc";
+/// Channel settings Arp section.
+pub(super) const SETTINGS_ARP: &str = "Arpeggiator";
+pub(super) const SETTINGS_CUT: &str = "Cut";
+pub(super) const SETTINGS_CUT_HINT: &str =
+    "Cut group this channel silences: channels whose Cut by matches stop. Drag to change.";
+pub(super) const SETTINGS_CUT_BY: &str = "Cut by";
+pub(super) const SETTINGS_CUT_BY_HINT: &str =
+    "Cut group that silences this channel. Drag to change.";
+/// Shown for cut group 0.
+pub(super) const SETTINGS_NO_GROUP: &str = "-";
+pub(super) const SETTINGS_MONO: &str = "Mono";
+pub(super) const SETTINGS_MONO_HINT: &str = "One note at a time. Click to toggle.";
+pub(super) const SETTINGS_PORTA: &str = "Porta";
+pub(super) const SETTINGS_PORTA_HINT: &str =
+    "Notes glide from the previous key (sampler channels). Click to toggle.";
+pub(super) const SETTINGS_SLIDE: &str = "Slide";
+pub(super) const SETTINGS_SLIDE_HINT: &str = "Glide time in milliseconds. Drag to change.";
+pub(super) const SETTINGS_ON: &str = "On";
+pub(super) const SETTINGS_OFF: &str = "Off";
+pub(super) const SETTINGS_ARP_DIRECTION: &str = "Dir";
+pub(super) const SETTINGS_ARP_DIRECTION_HINT: &str = "Arpeggio direction. Click to change.";
+pub(super) const SETTINGS_ARP_RANGE: &str = "Range";
+pub(super) const SETTINGS_ARP_RANGE_HINT: &str = "Octaves the arpeggio spans. Drag to change.";
+pub(super) const SETTINGS_ARP_TIME: &str = "Time";
+pub(super) const SETTINGS_ARP_TIME_HINT: &str = "Arpeggio step length. Drag to change.";
+pub(super) const SETTINGS_ARP_GATE: &str = "Gate";
+pub(super) const SETTINGS_ARP_GATE_HINT: &str =
+    "Share of a step each note sounds, in percent. Drag to change.";
+pub(super) const SETTINGS_ARP_REPEAT: &str = "Repeat";
+pub(super) const SETTINGS_ARP_REPEAT_HINT: &str = "Times each key plays. Drag to change.";
+pub(super) const SETTINGS_ARP_CHORD: &str = "Chord";
+pub(super) const SETTINGS_ARP_CHORD_HINT: &str = "Chord built on each held key. Click to change.";
+pub(super) const SET_VOICE: &str = "Change channel voice";
+/// Milliseconds one drag step moves the slide time.
+pub(super) const SLIDE_STEP_MS: f32 = 10.0;
+/// Gate percent one drag step moves.
+pub(super) const GATE_STEP: f32 = 0.05;
+pub(super) const VOICE_CHARS: usize = 4;
+/// Arpeggio directions in click order, with their labels.
+pub(super) const ARP_DIRECTIONS: [(ArpDirection, &str); 6] = [
+    (ArpDirection::Off, "Off"),
+    (ArpDirection::Up, "Up"),
+    (ArpDirection::Down, "Down"),
+    (ArpDirection::UpDown, "Up-dn"),
+    (ArpDirection::Sticky, "Stick"),
+    (ArpDirection::Random, "Rand"),
+];
+/// Arpeggio chords in click order, with their labels.
+pub(super) const ARP_CHORDS: [(ArpChord, &str); 6] = [
+    (ArpChord::Off, "Off"),
+    (ArpChord::Major, "Maj"),
+    (ArpChord::Minor, "Min"),
+    (ArpChord::Major7, "Maj7"),
+    (ArpChord::Minor7, "Min7"),
+    (ArpChord::Power, "5th"),
+];
+/// Arpeggio step lengths in ticks a drag walks through, with their labels.
+pub(super) const ARP_TIMES: [(u32, &str); 9] = [
+    (3, "1/128"),
+    (6, "1/64"),
+    (12, "1/32"),
+    (24, "1/16"),
+    (32, "1/12"),
+    (48, "1/8"),
+    (96, "1/4"),
+    (192, "1/2"),
+    (384, "1"),
+];
+pub(super) const SETTINGS_CHILDREN: &str = "Children";
+pub(super) const SETTINGS_NO_CHILDREN: &str = "None. Select channels, then Set children.";
+pub(super) const SETTINGS_SET_CHILDREN: &str = "Set children";
+pub(super) const SETTINGS_SET_CHILDREN_HINT: &str =
+    "Make the selected channels this layer's children.";
+pub(super) const SET_CHILDREN: &str = "Set layer children";
+pub(super) const ADD_MENU_LAYER: &str = "Layer";
+pub(super) const LAYER_PREFIX: &str = "Layer";
+pub(super) const MENU_CHANNEL_SETTINGS: &str = "Channel settings...";

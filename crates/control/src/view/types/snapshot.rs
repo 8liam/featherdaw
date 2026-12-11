@@ -177,6 +177,10 @@ pub struct ChannelSummary {
     /// Mixer track it feeds.
     #[schemars(with = "u16")]
     pub mixer_track: MixerTrackIndex,
+    /// Cut groups, mono, portamento and arpeggiator; left out while every
+    /// rule is at its default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<crate::model::VoiceView>,
 }
 
 /// What a channel plays.
@@ -202,6 +206,12 @@ pub enum ChannelSource {
         /// Atlas only: the patch of each layer, null for an empty layer.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         layers: Vec<Option<String>>,
+    },
+    /// Layer channel: plays each note on its children.
+    Layer {
+        /// Child channel ids.
+        #[schemars(with = "Vec<u32>")]
+        children: Vec<ChannelId>,
     },
 }
 

@@ -6,3 +6,4 @@ mod mixing;
 mod processors;
 mod sidechain;
 mod transport;
+mod voice;

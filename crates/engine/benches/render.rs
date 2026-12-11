@@ -60,6 +60,8 @@ fn song() -> RenderSong {
                 pitch: 0.0,
                 mixer_track: (index % u32::from(INSERTS)) as u16 + 1,
                 instrument: None,
+                voice: Default::default(),
+                children: Vec::new(),
             })
             .collect(),
         patterns: vec![RenderPattern { length, notes }],

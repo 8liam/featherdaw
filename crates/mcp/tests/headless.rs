@@ -1477,6 +1477,162 @@ fn audio_clips_fade_crossfade_stretch_and_pitch_headless() {
     assert!(not_audio.contains("is not an audio clip"), "{not_audio}");
 }
 
+/// RMS of the left channel between two frames.
+fn window_rms(left: &[f32], from: usize, to: usize) -> f32 {
+    let window = &left[from..to];
+    (window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32).sqrt()
+}
+
+/// An open hat held for the bar and a closed hat on beat 2, each on its own
+/// channel in one pattern placed at the song start. Returns both channels.
+fn hats(sandbox: &Sandbox, client: &mut Client) -> (u64, u64) {
+    let open = sandbox.write_tone("Open Hat.wav", 3_000.0, 3.0, 0.0);
+    let closed = sandbox.write_tone("Closed Hat.wav", 5_000.0, 0.02, 0.0);
+    sandbox.write_library_config();
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let channel = |client: &mut Client, sample: &std::path::Path| {
+        client.call("add_sampler_channel", json!({"sample": sample}))["channel"]
+            .as_u64()
+            .unwrap()
+    };
+    let (open_hat, closed_hat) = (channel(client, &open), channel(client, &closed));
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": open_hat,
+               "notes": [{"start": 0, "length": BAR_TICKS, "key": 60}]}),
+    );
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": closed_hat,
+               "notes": [{"start": 96, "length": 24, "key": 60}]}),
+    );
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    (open_hat, closed_hat)
+}
+
+#[test]
+fn a_cut_group_chokes_the_open_hat_in_a_headless_render() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let (open_hat, closed_hat) = hats(&sandbox, &mut client);
+    // From well after the closed hat ends to just before beat 3.
+    let after = (BEAT_FRAMES + 4_800, 2 * BEAT_FRAMES - 1_000);
+
+    let ringing = render_left(&sandbox, &mut client, "ringing.wav");
+    let open_level = window_rms(&ringing, after.0, after.1);
+    assert!(open_level > 0.1, "open hat rms {open_level}");
+
+    for (channel, setting) in [(open_hat, "cut_by"), (closed_hat, "cut")] {
+        let set = client.call(
+            "set_channel",
+            json!({"channel": channel, "setting": {"setting": setting, "value": 1}}),
+        );
+        assert_eq!(set["state"]["voice"][setting], 1, "{set}");
+    }
+    let choked = render_left(&sandbox, &mut client, "choked.wav");
+    let before = window_rms(&choked, BEAT_FRAMES / 2, BEAT_FRAMES - 1_000);
+    assert!(
+        before > 0.1,
+        "the open hat should ring until the cut: {before}"
+    );
+    let cut_level = window_rms(&choked, after.0, after.1);
+    assert!(
+        cut_level < 0.001,
+        "choked rms {cut_level} vs open {open_level}"
+    );
+}
+
+#[test]
+fn arp_mono_and_layer_tools_read_back_and_play() {
+    let sandbox = Sandbox::new();
+    let blip = sandbox.write_tone("Blip.wav", 440.0, 0.5, 40.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let lead = client.call("add_sampler_channel", json!({"sample": blip}))["channel"]
+        .as_u64()
+        .unwrap();
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    let chord: Vec<_> = [60, 64, 67]
+        .iter()
+        .map(|key| json!({"start": 0, "length": BAR_TICKS, "key": key}))
+        .collect();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": lead, "notes": chord}),
+    );
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    // Beat 3 is silent while the blips of a held chord have died away.
+    let beat3 = (2 * BEAT_FRAMES + 200, 2 * BEAT_FRAMES + 4_000);
+    let plain = render_left(&sandbox, &mut client, "plain.wav");
+    assert!(window_rms(&plain, beat3.0, beat3.1) < 0.001);
+
+    let arp = client.call(
+        "set_channel",
+        json!({"channel": lead, "setting": {"setting": "arp",
+               "value": {"direction": "up_down", "time_ticks": 96, "range": 2}}}),
+    );
+    let shown = &arp["state"]["voice"]["arp"];
+    assert_eq!(shown["direction"], "up_down", "{arp}");
+    assert_eq!(shown["range"], 2);
+    assert_eq!(shown["time_ticks"], 96);
+    assert_eq!(shown["gate"], 0.5, "untouched fields keep their default");
+    let arpeggiated = render_left(&sandbox, &mut client, "arp.wav");
+    let step = window_rms(&arpeggiated, beat3.0, beat3.1);
+    assert!(
+        step > 0.05,
+        "an arpeggio step should sound on beat 3: {step}"
+    );
+
+    for (setting, value) in [
+        ("mono", json!(true)),
+        ("porta", json!(true)),
+        ("slide_ms", json!(40.0)),
+    ] {
+        let set = client.call(
+            "set_channel",
+            json!({"channel": lead, "setting": {"setting": setting, "value": value}}),
+        );
+        assert_eq!(set["state"]["voice"][setting], value, "{set}");
+    }
+    let bad = client.try_call(
+        "set_channel",
+        json!({"channel": lead, "setting": {"setting": "cut", "value": 120}}),
+    );
+    let bad = bad.unwrap_err();
+    assert!(bad.contains("invalid_argument"), "{bad}");
+
+    let second = client.call("clone_channel", json!({"channel": lead}))["channel"]
+        .as_u64()
+        .unwrap();
+    let layer = client.call(
+        "add_layer_channel",
+        json!({"name": "Stack", "children": [lead, second]}),
+    );
+    let layer_id = layer["channel"].as_u64().unwrap();
+    assert_eq!(layer["state"]["source"]["type"], "layer", "{layer}");
+    assert_eq!(layer["state"]["source"]["children"], json!([lead, second]));
+    let reset = client.call(
+        "set_channel",
+        json!({"channel": layer_id, "setting": {"setting": "layer_children", "value": [second]}}),
+    );
+    assert_eq!(reset["state"]["source"]["children"], json!([second]));
+    let nested = client.try_call("add_layer_channel", json!({"children": [layer_id]}));
+    let nested = nested.unwrap_err();
+    assert!(nested.contains("cannot be a layer child"), "{nested}");
+}
+
 #[test]
 fn recording_settings_and_takes_work_headless() {
     let sandbox = Sandbox::new();

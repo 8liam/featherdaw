@@ -83,6 +83,32 @@ impl ProcessorRack {
         }
     }
 
+    /// Ends every note of a slot, scheduled and live, at `offset`, for cut
+    /// groups and mono.
+    pub(crate) fn release_slot(&mut self, slot: u32, offset: usize) {
+        let mut index = 0;
+        while index < self.held.len() {
+            if self.held[index].slot == slot {
+                let held = self.held.swap_remove(index);
+                self.release_scheduled(held, offset);
+            } else {
+                index += 1;
+            }
+        }
+        let Some(events) = self.slot_events.get(slot as usize) else {
+            return;
+        };
+        let live = events.live;
+        for (key, playing) in live.iter().enumerate() {
+            let Ok(key) = u8::try_from(key) else { break };
+            if *playing {
+                self.slot_events[slot as usize].live[usize::from(key)] = false;
+                let id = u32::from(key);
+                self.queue_release(slot, offset, EventKind::NoteOff(note(key, 0.0, id)));
+            }
+        }
+    }
+
     /// Ends every scheduled note now, for stop and seek.
     pub(crate) fn release_held(&mut self) {
         while let Some(held) = self.held.pop() {

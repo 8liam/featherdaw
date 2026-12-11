@@ -7,10 +7,10 @@ use assert_no_alloc::{AllocDisabler, assert_no_alloc};
 use std::sync::Arc;
 
 use studio_core::{
-    AutomationPoint, AutomationScale, Bpm, ChannelParam, CurveShape, EngineCommand, EngineControl,
-    MixerParam, PlayMode, PreviewRequest, ProcessorBox, RenderAutomation, RenderAutomationSpan,
-    RenderAutomationTarget, RenderControllerTarget, RenderEffect, RenderPeakController, RenderSend,
-    RenderSong, Tick,
+    ArpChord, ArpDirection, ArpSettings, AutomationPoint, AutomationScale, Bpm, ChannelParam,
+    CurveShape, EngineCommand, EngineControl, MixerParam, PlayMode, PreviewRequest, ProcessorBox,
+    RenderAutomation, RenderAutomationSpan, RenderAutomationTarget, RenderControllerTarget,
+    RenderEffect, RenderPeakController, RenderSend, RenderSong, Tick,
 };
 use studio_core::{MAX_MONITOR_ROUTES, MonitorInput, MonitorRoute};
 use studio_engine::Renderer;
@@ -128,6 +128,24 @@ fn hosted(seed: u64) -> RenderSong {
         let channel = &mut song.channels[index as usize];
         channel.sample = None;
         channel.instrument = Some(index);
+    }
+    // Voice rules: cut groups across samplers and an instrument, mono with
+    // portamento, and arpeggios on a sampler and an instrument.
+    for index in [0, 4, 5, 6] {
+        song.channels[index].voice.cut = 1;
+        song.channels[index].voice.cut_by = 1;
+    }
+    song.channels[1].voice.mono = true;
+    song.channels[8].voice.mono = true;
+    song.channels[8].voice.porta = true;
+    for (index, direction) in [(2, ArpDirection::Random), (9, ArpDirection::Sticky)] {
+        song.channels[index].voice.arp = ArpSettings {
+            direction,
+            range: 2,
+            time_ticks: 6,
+            chord: ArpChord::Major7,
+            ..ArpSettings::default()
+        };
     }
     for track in 1..=DELAYS {
         song.mixer[usize::from(track)].effects[0] = Some(RenderEffect {

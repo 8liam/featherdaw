@@ -11,6 +11,7 @@ use crate::ids::{
 };
 
 use super::types::*;
+use super::voice::ChannelVoice;
 use crate::time::Tick;
 
 impl Project {
@@ -151,6 +152,23 @@ impl Channel {
             pan: 0.0,
             muted: false,
             mixer_track: MixerTrackIndex::MASTER,
+            voice: ChannelVoice::default(),
+        }
+    }
+
+    /// A layer channel with default settings that plays `children`.
+    pub fn layer(id: ChannelId, name: impl Into<String>, children: Vec<ChannelId>) -> Self {
+        Self {
+            kind: ChannelKind::Layer { children },
+            ..Self::sampler(id, name)
+        }
+    }
+
+    /// The children of a layer channel; empty for any other kind.
+    pub fn layer_children(&self) -> &[ChannelId] {
+        match &self.kind {
+            ChannelKind::Layer { children } => children,
+            _ => &[],
         }
     }
 
@@ -166,7 +184,9 @@ impl Channel {
     pub fn processor(&self) -> Option<&ProcessorConfig> {
         match &self.kind {
             ChannelKind::Instrument { processor } => Some(processor),
-            ChannelKind::Sampler { .. } | ChannelKind::AudioClip { .. } => None,
+            ChannelKind::Sampler { .. }
+            | ChannelKind::AudioClip { .. }
+            | ChannelKind::Layer { .. } => None,
         }
     }
 }

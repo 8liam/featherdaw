@@ -96,3 +96,13 @@ pub(crate) const UNITY_SIDE_GAIN: f32 = 1.0;
 pub(crate) const MID_SIDE_HALF: f32 = 0.5;
 /// Milliseconds in a second, for peak controller follower times.
 pub const MILLIS_PER_SECOND: f32 = 1_000.0;
+/// Keys one channel's arpeggiator can hold at once. More are ignored.
+pub const MAX_ARP_KEYS: usize = 16;
+/// Keys an arpeggio walks before octaves: held keys times the largest chord.
+pub const MAX_ARP_POOL: usize = MAX_ARP_KEYS * 4;
+/// Highest MIDI key an arpeggio plays; keys above are skipped.
+pub(crate) const ARP_KEY_MAX: u8 = 127;
+/// Frames a held arpeggio key may have left and still count as released.
+/// Covers rounding between note and step lengths, so a chord never gets a
+/// stray step at its end.
+pub(crate) const ARP_END_SLACK_FRAMES: u64 = 16;

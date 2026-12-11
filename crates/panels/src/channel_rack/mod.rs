@@ -10,6 +10,7 @@ mod header;
 mod settings;
 pub(crate) mod step_grid;
 mod types;
+mod voice_settings;
 
 pub use actions::key_bindings;
 pub use header::ChannelRackHeader;

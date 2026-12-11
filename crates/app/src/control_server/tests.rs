@@ -1274,3 +1274,66 @@ fn audio_clip_fades_and_stretch_change_the_live_project(cx: &mut TestAppContext)
     assert_eq!(audio.pitch_cents, -300);
     assert_eq!(audio.stretch, ClipStretch::Ratio { ppm: 2_000_000 });
 }
+
+#[gpui::test]
+fn voice_rules_and_layer_channels_reach_the_store(cx: &mut TestAppContext) {
+    use studio_control::{ArpDirectionSpec, ArpSpec, ChannelSetting};
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let (kick, hat) = cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        (project.channels[0].id, project.channels[2].id)
+    });
+    let command = |command| RequestPayload::Command(command);
+    let set = |channel, setting| command(Command::SetChannel { channel, setting });
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(2, set(hat, ChannelSetting::CutBy(2))),
+            request(3, set(kick, ChannelSetting::Cut(2))),
+            request(4, set(kick, ChannelSetting::Mono(true))),
+            request(
+                5,
+                set(
+                    hat,
+                    ChannelSetting::Arp(ArpSpec {
+                        direction: Some(ArpDirectionSpec::Random),
+                        ..ArpSpec::default()
+                    }),
+                ),
+            ),
+            request(
+                6,
+                command(Command::AddLayerChannel {
+                    name: Some("Both".into()),
+                    children: vec![kick, hat],
+                }),
+            ),
+        ],
+        cx,
+    );
+    for reply in &replies[1..5] {
+        ok(reply);
+    }
+    let Response::ChannelAdded { channel: layer, .. } = ok(&replies[5]) else {
+        panic!("unexpected reply {:?}", replies[5]);
+    };
+    let layer = *layer;
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let hat = project.channel(hat).unwrap().voice;
+        assert_eq!(hat.cut_by, 2);
+        assert_eq!(hat.arp.direction, studio_core::ArpDirection::Random);
+        let kick = project.channel(kick).unwrap().voice;
+        assert!(kick.mono && kick.cut == 2);
+        assert_eq!(project.channel(layer).unwrap().layer_children().len(), 2);
+    });
+}

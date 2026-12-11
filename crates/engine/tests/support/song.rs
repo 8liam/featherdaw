@@ -89,6 +89,8 @@ pub fn song(channels: u32, seed: u64) -> RenderSong {
                 pitch: 0.0,
                 mixer_track: (index % u32::from(INSERTS)) as u16 + 1,
                 instrument: None,
+                voice: Default::default(),
+                children: Vec::new(),
             })
             .collect(),
         patterns: vec![pattern(seed % 24), pattern(12)],
