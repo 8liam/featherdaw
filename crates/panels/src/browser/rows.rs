@@ -251,7 +251,7 @@ impl Browser {
     }
 
     /// Enter: toggles a folder, loads a sample into the selected channel,
-    /// opens a preset.
+    /// opens a preset or a project.
     pub(super) fn activate(&mut self, cx: &mut Context<Self>) {
         let Some(ix) = self.cursor_row() else {
             return;
@@ -259,20 +259,33 @@ impl Browser {
         let Some(row) = self.rows[ix].entry() else {
             return;
         };
+        let index = AppState::global(cx).library.read(cx).index();
+        let Some(kind) = index.entry(row.entry).map(|entry| entry.kind) else {
+            return;
+        };
+        self.visit(row.entry, cx);
+        if kind == EntryKind::Folder {
+            if !self.expanded.remove(&row.entry) {
+                self.expanded.insert(row.entry);
+            }
+            self.cursor = Some(ix);
+            self.refresh_rows(cx);
+        } else {
+            self.load_entry(row.entry, cx);
+        }
+    }
+
+    /// Loads a file: a sample into the selected channel, a preset into the
+    /// project, or opens a project. Folders are ignored.
+    pub(super) fn load_entry(&mut self, id: EntryId, cx: &mut Context<Self>) {
         let app = AppState::global(cx);
-        let Some(entry) = app.library.read(cx).index().entry(row.entry) else {
+        let Some(entry) = app.library.read(cx).index().entry(id) else {
             return;
         };
         let (kind, path) = (entry.kind, entry.path.clone());
         let name = entry.name.clone();
         match kind {
-            EntryKind::Folder => {
-                if !self.expanded.remove(&row.entry) {
-                    self.expanded.insert(row.entry);
-                }
-                self.cursor = Some(ix);
-                self.refresh_rows(cx);
-            }
+            EntryKind::Folder => {}
             EntryKind::Audio(_) => {
                 let Some(&channel) = app.workspace.read(cx).selected_channels.first() else {
                     Self::hint(NO_CHANNEL, cx);

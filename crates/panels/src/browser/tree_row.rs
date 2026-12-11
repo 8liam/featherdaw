@@ -4,8 +4,9 @@ use gpui::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui::component::tooltip::Tooltip;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, MouseButton,
+    MouseDownEvent, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 use studio_library::EntryKind;
 use studio_state::{AppState, DraggedSample};
@@ -13,6 +14,16 @@ use studio_ui::{FlGlyph, FlIcon, theme};
 
 use super::config::*;
 use super::types::{Browser, BrowserRow, Section};
+
+/// The context menu item that loads an entry, if it can be loaded.
+fn load_label(kind: EntryKind) -> Option<&'static str> {
+    match kind {
+        EntryKind::Folder => None,
+        EntryKind::Audio(_) => Some(SEND_TO_CHANNEL),
+        EntryKind::Preset => Some(OPEN_PRESET),
+        EntryKind::Project => Some(OPEN_PROJECT),
+    }
+}
 
 /// The glyph of an entry row. Expanded folders show an open folder.
 pub(super) fn entry_glyph(kind: EntryKind, expanded: bool) -> FlIcon {
@@ -40,6 +51,7 @@ impl Browser {
         let library = AppState::global(cx).library.read(cx);
         let entry = library.index().entry(row.entry)?;
         let id = entry.id;
+        let kind = entry.kind;
         let folder = entry.kind == EntryKind::Folder;
         let preset = entry.kind == EntryKind::Preset;
         let project = entry.kind == EntryKind::Project;
@@ -47,6 +59,7 @@ impl Browser {
         let path = entry.path.clone();
         let favorite = file && self.is_favorite(&path);
         let star_path = path.clone();
+        let menu_path = path.clone();
         let root = library.index().root_folder(id);
         let name = SharedString::from(if preset {
             entry.path.file_stem().map_or_else(
@@ -109,6 +122,7 @@ impl Browser {
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                     window.focus(&this.focus_handle, cx);
                     this.cursor = Some(ix);
+                    this.visit(id, cx);
                     if project {
                         this.selected = Some(id);
                         if event.click_count() == 2 {
@@ -134,6 +148,20 @@ impl Browser {
                     }
                 }),
             );
+        // Middle-click loads a sample or preset on the selected channel, as in FL.
+        if sample.is_some() || preset {
+            element = element.on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    window.focus(&this.focus_handle, cx);
+                    this.cursor = Some(ix);
+                    this.selected = Some(id);
+                    this.visit(id, cx);
+                    this.load_entry(id, cx);
+                    cx.notify();
+                }),
+            );
+        }
         if file {
             element = element.child(
                 div()
@@ -175,24 +203,42 @@ impl Browser {
                 cx.new(|_| DragPreview(sample.name.clone()))
             });
         }
-        if let Some(root) = root
-            && library.folders().iter().any(|folder| folder.id == root)
-        {
-            return Some(
-                element
-                    .context_menu(move |menu, _, _| {
-                        menu.item(PopupMenuItem::new(REMOVE).on_click(move |_, _, cx| {
-                            let library = AppState::global(cx).library.clone();
-                            library.update(cx, |store, cx| store.remove_folder(root, cx));
-                        }))
-                        .item(PopupMenuItem::new(RESCAN).on_click(|_, _, cx| {
-                            let library = AppState::global(cx).library.clone();
-                            library.update(cx, |store, cx| store.rescan(cx));
-                        }))
-                    })
-                    .into_any_element(),
-            );
-        }
+        let root = root.filter(|root| library.folders().iter().any(|folder| folder.id == *root));
+        let browser = cx.weak_entity();
+        let element = element.context_menu(move |menu, _, _| {
+            let mut menu = menu;
+            if let Some(label) = load_label(kind) {
+                let browser = browser.clone();
+                menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                    let _ = browser.update(cx, |this, cx| this.load_entry(id, cx));
+                }));
+            }
+            if kind.is_file() {
+                let browser = browser.clone();
+                let path = menu_path.clone();
+                let label = if favorite {
+                    REMOVE_FAVORITE
+                } else {
+                    ADD_FAVORITE
+                };
+                menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                    let _ = browser.update(cx, |this, cx| this.toggle_favorite(&path, cx));
+                }));
+            }
+            if let Some(root) = root {
+                menu = menu
+                    .item(PopupMenuItem::new(REMOVE).on_click(move |_, _, cx| {
+                        let library = AppState::global(cx).library.clone();
+                        library.update(cx, |store, cx| store.remove_folder(root, cx));
+                    }))
+                    .item(PopupMenuItem::new(RESCAN).on_click(|_, _, cx| {
+                        let library = AppState::global(cx).library.clone();
+                        library.update(cx, |store, cx| store.rescan(cx));
+                    }));
+            }
+            let path = menu_path.clone();
+            menu.item(PopupMenuItem::new(REVEAL).on_click(move |_, _, cx| cx.reveal_path(&path)))
+        });
         Some(element.into_any_element())
     }
 }
@@ -284,5 +330,14 @@ mod tests {
         assert_eq!(entry_glyph(audio, false), FlIcon::Sample);
         assert_eq!(entry_glyph(EntryKind::Preset, false), FlIcon::Preset);
         assert_eq!(entry_glyph(EntryKind::Project, false), FlIcon::ProjectFile);
+    }
+
+    #[test]
+    fn only_files_offer_a_load_item() {
+        assert_eq!(load_label(EntryKind::Folder), None);
+        let audio = EntryKind::Audio(AudioFormat::Wav);
+        assert_eq!(load_label(audio), Some(SEND_TO_CHANNEL));
+        assert_eq!(load_label(EntryKind::Preset), Some(OPEN_PRESET));
+        assert_eq!(load_label(EntryKind::Project), Some(OPEN_PROJECT));
     }
 }

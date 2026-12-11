@@ -2,7 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use gpui::{ExternalPaths, FileDropEvent, Modifiers, TestAppContext, point};
+use gpui::{ExternalPaths, FileDropEvent, Modifiers, MouseButton, TestAppContext, point};
 use studio_state::LibraryStore;
 
 use super::*;
@@ -70,6 +70,112 @@ fn arrow_keys_walk_rows_and_open_folders(cx: &mut TestAppContext) {
     cx.update(|_, cx| {
         let browser = browser.read(cx);
         assert_eq!(browser.cursor_row(), folder.checked_sub(1).or(Some(folder)));
+    });
+}
+
+#[gpui::test]
+fn backspace_steps_back_and_forward_through_visits(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
+        AppState::init_demo(cx);
+        cx.bind_keys(crate::key_bindings());
+    });
+    let (browser, cx) = cx.add_window_view(|window, cx| {
+        let browser = Browser::new(window, cx);
+        window.focus(&browser.focus_handle, cx);
+        browser
+    });
+    // A root folder, and a file nested below it whose folders start closed.
+    let (root, nested) = cx.update(|_, cx| {
+        let index = AppState::global(cx).library.read(cx).index();
+        let root = browser
+            .read(cx)
+            .rows
+            .iter()
+            .filter_map(|row| row.entry())
+            .find(|row| {
+                index
+                    .entry(row.entry)
+                    .is_some_and(|entry| entry.kind == EntryKind::Folder)
+            })
+            .map(|row| row.entry)
+            .expect("the bundled packs add a folder");
+        let nested = (0..)
+            .map(studio_library::EntryId)
+            .map_while(|id| index.entry(id))
+            .find(|entry| entry.kind.is_file() && index.ancestors(entry.id).len() > 1)
+            .map(|entry| entry.id)
+            .expect("the bundled packs nest files in folders");
+        (root, nested)
+    });
+    browser.update(cx, |browser, cx| {
+        browser.visit(root, cx);
+        browser.visit(nested, cx);
+    });
+    cx.simulate_keystrokes("backspace");
+    cx.update(|_, cx| assert_eq!(browser.read(cx).selected, Some(root)));
+    cx.simulate_keystrokes("secondary-up shift-backspace");
+    cx.update(|_, cx| {
+        let browser = browser.read(cx);
+        assert_eq!(browser.selected, Some(nested));
+        let row = browser.cursor.and_then(|ix| browser.rows[ix].entry());
+        assert_eq!(row.map(|row| row.entry), Some(nested));
+        let path = AppState::global(cx)
+            .library
+            .read(cx)
+            .index()
+            .entry(nested)
+            .map(|entry| entry.path.clone());
+        assert_eq!(browser.history_location(), path.as_deref());
+    });
+    cx.simulate_keystrokes("shift-backspace");
+    cx.update(|_, cx| assert_eq!(browser.read(cx).selected, Some(nested)));
+}
+
+#[gpui::test]
+fn middle_click_sends_a_sample_to_the_selected_channel(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
+        AppState::init_demo(cx);
+        cx.bind_keys(crate::key_bindings());
+    });
+    let (browser, cx) = cx.add_window_view(Browser::new);
+    // Open the folders down to the first sample so its row is on screen.
+    let (sample, name, path) = cx.update(|_, cx| {
+        let index = AppState::global(cx).library.read(cx).index();
+        (0..)
+            .map(studio_library::EntryId)
+            .map_while(|id| index.entry(id))
+            .find(|entry| matches!(entry.kind, EntryKind::Audio(_)))
+            .map(|entry| (entry.id, entry.name.clone(), entry.path.clone()))
+            .expect("the bundled packs hold samples")
+    });
+    browser.update(cx, |browser, cx| {
+        let ancestors = AppState::global(cx)
+            .library
+            .read(cx)
+            .index()
+            .ancestors(sample);
+        browser.expanded.extend(ancestors);
+        browser.refresh_rows(cx);
+    });
+    cx.run_until_parked();
+    // Debug selectors are looked up by `&'static str`; leaking one string in a test is fine.
+    let selector: &'static str = format!("browser-row-{name}").leak();
+    let row = cx
+        .debug_bounds(selector)
+        .expect("the sample row is drawn")
+        .center();
+    cx.simulate_mouse_down(row, MouseButton::Middle, Modifiers::default());
+    cx.update(|_, cx| {
+        let browser = browser.read(cx);
+        assert_eq!(browser.selected, Some(sample));
+        assert_eq!(browser.history_location(), Some(path.as_path()));
+        assert!(browser.lists.recent.contains(&path));
     });
 }
 

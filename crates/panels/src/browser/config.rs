@@ -29,6 +29,10 @@ pub(super) const FAVORITES: &str = "Favorites";
 pub(super) const RECENT: &str = "Recent";
 pub(super) const ADD_FAVORITE: &str = "Add to favorites";
 pub(super) const REMOVE_FAVORITE: &str = "Remove from favorites";
+pub(super) const SEND_TO_CHANNEL: &str = "Send to selected channel";
+pub(super) const OPEN_PRESET: &str = "Open preset";
+pub(super) const OPEN_PROJECT: &str = "Open project";
+pub(super) const REVEAL: &str = "Show in file manager";
 pub(super) const PROJECT_HINT: &str = "Double-click a project or press Enter to open it.";
 
 /// Tabs in FL order: tab, glyph and label.

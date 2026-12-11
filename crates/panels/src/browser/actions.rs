@@ -14,7 +14,9 @@ gpui::actions!(
         ExpandFolder,
         Activate,
         CollapseAll,
-        NextMatch
+        NextMatch,
+        Back,
+        Forward
     ]
 );
 
@@ -33,5 +35,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("enter", Activate, tree),
         KeyBinding::new(studio_ui::primary_shortcut!("up"), CollapseAll, tree),
         KeyBinding::new("f3", NextMatch, tree),
+        KeyBinding::new("backspace", Back, tree),
+        KeyBinding::new("shift-backspace", Forward, tree),
     ]
 }
