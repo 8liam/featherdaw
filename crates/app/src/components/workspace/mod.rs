@@ -3,6 +3,7 @@
 mod autosave;
 mod component;
 mod config;
+mod export;
 mod files;
 mod layout;
 mod live_input;

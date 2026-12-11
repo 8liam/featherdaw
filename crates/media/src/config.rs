@@ -18,3 +18,25 @@ pub const MAX_OUTPUT_CHANNELS: usize = 2;
 pub const DOWNMIX_EXTRA_GAIN: f32 = 0.5;
 /// Input frames per resampler chunk.
 pub const RESAMPLE_CHUNK_FRAMES: usize = 1024;
+
+/// Sample rates MPEG-1, 2 and 2.5 Layer III can store.
+pub const MP3_SAMPLE_RATES: [u32; 9] = [
+    8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000,
+];
+/// Highest sample rate a Vorbis stream takes here.
+pub const OGG_MAX_SAMPLE_RATE: u32 = 200_000;
+/// Default MP3 bitrate in kbps.
+pub const DEFAULT_MP3_KBPS: u32 = 320;
+/// Default Ogg Vorbis quality, -1 to 10 as in oggenc.
+pub const DEFAULT_OGG_QUALITY: f32 = 6.0;
+/// FLAC frames per block.
+pub const FLAC_BLOCK_FRAMES: usize = 4_096;
+/// Byte offset of the minimum block size in a FLAC file: after `fLaC` and
+/// the STREAMINFO block header.
+pub const FLAC_STREAMINFO_MIN_BLOCK: usize = 8;
+/// Names used in encoder errors.
+pub const FLAC_NAME: &str = "FLAC";
+/// Names used in encoder errors.
+pub const MP3_NAME: &str = "MP3";
+/// Names used in encoder errors.
+pub const OGG_NAME: &str = "Ogg Vorbis";

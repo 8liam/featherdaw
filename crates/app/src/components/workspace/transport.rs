@@ -3,13 +3,13 @@
 use gpui::component::WindowExt as _;
 use gpui::{App, Context, Div, InteractiveElement as _, Window};
 use studio_core::{Channel, Edit, EngineCommand, PanelKind, PlayMode, PlaylistTrack, Snap};
-use studio_engine::BitDepth;
+
 use studio_state::actions::*;
 use studio_state::{AppState, WorkspaceState};
 
 use super::config::{ADDED_CHANNEL_PREFIX, TYPING_OFF, TYPING_ON};
 use super::patterns::{EmptySearch, PatternStep};
-use super::types::{Pending, SaveTarget, Workspace};
+use super::types::{ExportFormat, Pending, SaveTarget, Workspace};
 use crate::components::{command_palette, dialogs, plugins_dialog};
 use crate::menus;
 
@@ -241,8 +241,8 @@ impl Workspace {
             Save => |this, window, cx| this.save(SaveTarget::Current, None, window, cx),
             SaveAs => |this, window, cx| this.save(SaveTarget::Pick, None, window, cx),
             SaveNewVersion => |this, window, cx| this.save(SaveTarget::NewVersion, None, window, cx),
-            ExportWav => |this, window, cx| this.export(BitDepth::Sixteen, window, cx),
-            menus::ExportWav24 => |this, window, cx| this.export(BitDepth::TwentyFour, window, cx),
+            ExportWav => |this, window, cx| this.export(ExportFormat::Wav16, window, cx),
+            menus::ExportWav24 => |this, window, cx| this.export(ExportFormat::Wav24, window, cx),
             ExportMidi => |this, window, cx| this.export_midi(window, cx),
             ImportMidi => |this, window, cx| this.import_midi(false, window, cx),
             ImportMidiPianoRoll => |this, window, cx| this.import_midi(true, window, cx),
@@ -264,6 +264,9 @@ impl Workspace {
             }))
             .on_action(cx.listener(|this, action: &ImportMidiPath, window, cx| {
                 this.import_midi_file(action.path.clone(), false, window, cx);
+            }))
+            .on_action(cx.listener(|this, action: &ConsolidateClips, window, cx| {
+                this.consolidate(action.clips.clone(), window, cx);
             }))
             .on_action(
                 cx.listener(|_, action: &menus::FromMenu, window: &mut Window, cx| {

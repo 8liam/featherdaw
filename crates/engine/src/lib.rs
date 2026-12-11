@@ -15,7 +15,7 @@ mod voice;
 
 pub use driver::AudioEngine;
 pub use error::EngineError;
-pub use export::{export_wav, export_wav_with_progress};
+pub use export::{export_wav, export_wav_with_progress, render_offline, write_wav};
 pub use handle::EngineHandle;
 pub use renderer::Renderer;
 pub use types::*;

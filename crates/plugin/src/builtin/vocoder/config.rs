@@ -1,0 +1,94 @@
+//! Vocoder constants.
+
+/// Registry id.
+pub const VOCODER_ID: &str = "openstudio.vocoder";
+/// Menu name.
+pub(super) const NAME: &str = "Vocoder";
+
+/// Parameter ids. Saved in projects: never renumber.
+pub(super) const BANDS: u32 = 0;
+pub(super) const CARRIER: u32 = 1;
+pub(super) const PITCH: u32 = 2;
+pub(super) const CHORD: u32 = 3;
+pub(super) const LOW: u32 = 4;
+pub(super) const HIGH: u32 = 5;
+pub(super) const SHIFT: u32 = 6;
+pub(super) const WIDTH: u32 = 7;
+pub(super) const ATTACK: u32 = 8;
+pub(super) const RELEASE: u32 = 9;
+pub(super) const OUTPUT: u32 = 10;
+pub(super) const MIX: u32 = 11;
+
+/// Parameter names.
+pub(super) const BANDS_NAME: &str = "Bands";
+pub(super) const CARRIER_NAME: &str = "Carrier";
+pub(super) const PITCH_NAME: &str = "Pitch (MIDI)";
+pub(super) const CHORD_NAME: &str = "Chord";
+pub(super) const LOW_NAME: &str = "Low band";
+pub(super) const HIGH_NAME: &str = "High band";
+pub(super) const SHIFT_NAME: &str = "Formant shift";
+pub(super) const WIDTH_NAME: &str = "Band width";
+pub(super) const ATTACK_NAME: &str = "Attack";
+pub(super) const RELEASE_NAME: &str = "Release";
+pub(super) const OUTPUT_NAME: &str = "Output";
+pub(super) const MIX_NAME: &str = "Mix";
+
+/// Band counts, in value order.
+pub(super) const BANDS_LABELS: [&str; 3] = ["8", "16", "24"];
+pub(super) const BAND_COUNTS: [usize; 3] = [8, 16, 24];
+pub(super) const BANDS_DEFAULT: usize = 1;
+pub(super) const MAX_BANDS: usize = 24;
+
+/// Carrier waves, in value order.
+pub(super) const CARRIER_LABELS: [&str; 4] = ["Saw", "Pulse", "Noise", "Saw and noise"];
+pub(super) const SAW: u32 = 0;
+pub(super) const PULSE: u32 = 1;
+pub(super) const NOISE: u32 = 2;
+pub(super) const SAW_NOISE: u32 = 3;
+pub(super) const CARRIER_DEFAULT: usize = SAW as usize;
+/// Noise share of the `Saw and noise` carrier.
+pub(super) const NOISE_BLEND: f32 = 0.3;
+
+/// Chords as semitone offsets from the pitch, in value order.
+pub(super) const CHORD_LABELS: [&str; 5] = ["Unison", "Fifth", "Minor", "Major", "Stack"];
+pub(super) const CHORDS: [&[f64]; 5] = [
+    &[0.0],
+    &[0.0, 7.0],
+    &[0.0, 3.0, 7.0],
+    &[0.0, 4.0, 7.0],
+    &[0.0, 7.0, 12.0, 19.0],
+];
+pub(super) const MAX_VOICES: usize = 4;
+pub(super) const CHORD_DEFAULT: usize = 0;
+
+/// Ranges and defaults.
+pub(super) const PITCH_RANGE: (f64, f64) = (24.0, 84.0);
+pub(super) const PITCH_DEFAULT: f64 = 45.0;
+pub(super) const LOW_RANGE: (f64, f64) = (50.0, 1_000.0);
+pub(super) const LOW_DEFAULT: f64 = 120.0;
+pub(super) const HIGH_RANGE: (f64, f64) = (2_000.0, 16_000.0);
+pub(super) const HIGH_DEFAULT: f64 = 8_000.0;
+pub(super) const SHIFT_RANGE: (f64, f64) = (-12.0, 12.0);
+pub(super) const SHIFT_DEFAULT: f64 = 0.0;
+pub(super) const WIDTH_RANGE: (f64, f64) = (0.25, 2.0);
+pub(super) const WIDTH_DEFAULT: f64 = 1.0;
+pub(super) const ATTACK_RANGE: (f64, f64) = (0.5, 100.0);
+pub(super) const ATTACK_DEFAULT: f64 = 4.0;
+pub(super) const RELEASE_RANGE: (f64, f64) = (5.0, 1_000.0);
+pub(super) const RELEASE_DEFAULT: f64 = 60.0;
+pub(super) const OUTPUT_RANGE: (f64, f64) = (-24.0, 24.0);
+pub(super) const OUTPUT_DEFAULT: f64 = 0.0;
+pub(super) const MIX_RANGE: (f64, f64) = (0.0, 1.0);
+pub(super) const MIX_DEFAULT: f64 = 1.0;
+
+/// Highest band centre as a share of the sample rate.
+pub(super) const MAX_BAND_RATIO: f64 = 0.45;
+/// Gain on the summed bands at `MAKEUP_BANDS` bands. Narrower bands pass
+/// less, so the gain grows with the band count by `MAKEUP_POWER`.
+pub(super) const MAKEUP: f64 = 11.0;
+pub(super) const MAKEUP_BANDS: f64 = 8.0;
+pub(super) const MAKEUP_POWER: f64 = 0.8;
+/// MIDI note of 440 Hz.
+pub(super) const A4_NOTE: f64 = 69.0;
+pub(super) const A4_HZ: f64 = 440.0;
+pub(super) const NOISE_SEED: u32 = 0x00c0_ffee;

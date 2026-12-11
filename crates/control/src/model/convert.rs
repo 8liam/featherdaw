@@ -4,7 +4,7 @@ use studio_core::{
     AutomationTarget, ChannelAutomation, CurveShape, Glide, MixerAutomation, PanelKind, PlayMode,
     ProcessorKey, TrackMode,
 };
-use studio_engine::BitDepth;
+use studio_engine::{BitDepth, TailMode};
 use studio_plugin::{ParamId, ProcessorKind};
 
 use super::types::*;
@@ -160,6 +160,17 @@ impl From<BitDepthSpec> for BitDepth {
         match spec {
             BitDepthSpec::Pcm16 => Self::Sixteen,
             BitDepthSpec::Pcm24 => Self::TwentyFour,
+            BitDepthSpec::Float32 => Self::Float32,
+        }
+    }
+}
+
+impl From<TailSpec> for TailMode {
+    fn from(spec: TailSpec) -> Self {
+        match spec {
+            TailSpec::Leave => Self::Leave,
+            TailSpec::Cut => Self::Cut,
+            TailSpec::Wrap => Self::Wrap,
         }
     }
 }

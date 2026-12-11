@@ -110,3 +110,18 @@ pub fn request_import_midi(path: PathBuf, cx: &mut App) {
 pub fn request_open(path: PathBuf, cx: &mut App) {
     cx.defer(move |cx| cx.dispatch_action(&OpenPath { path }));
 }
+
+/// Renders playlist clips to one audio file and swaps them for an audio
+/// clip, as FL Studio's consolidate does.
+#[derive(Debug, Clone, PartialEq, Eq, Action)]
+#[action(namespace = studio, no_json)]
+pub struct ConsolidateClips {
+    /// Pattern or audio clips.
+    pub clips: Vec<studio_core::ClipId>,
+}
+
+/// Asks the app to consolidate `clips` through [`ConsolidateClips`]. Safe
+/// to call from a window's own event handler.
+pub fn request_consolidate(clips: Vec<studio_core::ClipId>, cx: &mut App) {
+    cx.defer(move |cx| cx.dispatch_action(&ConsolidateClips { clips }));
+}

@@ -6,10 +6,10 @@ use std::time::Instant;
 
 use gpui::App;
 use studio_control::{
-    Applied, AudioProbes, ControlError, Library, LiveCommand, PanelSpec, PatternEditorSpec,
-    PlayModeSpec, RenderSettings, RequestPayload, Response, SessionCommand, SessionStatus, UiView,
-    WireError, apply_batch_probed, apply_probed, check_processors, explain, export_midi, query,
-    query_catalog, query_library, render_wav,
+    Applied, AudioProbes, ConsolidateSpec, ControlError, Library, LiveCommand, PanelSpec,
+    PatternEditorSpec, PlayModeSpec, RenderSettings, RequestPayload, Response, SessionCommand,
+    SessionStatus, StemSettings, UiView, WireError, apply_batch_probed, apply_probed,
+    check_processors, explain, export_midi, query, query_catalog, query_library, render_wav,
 };
 use studio_core::{EditError, EngineCommand, PanelKind, PlayMode};
 use studio_library::LibraryConfig;
@@ -129,18 +129,21 @@ fn session(command: SessionCommand, cx: &mut App) -> Handled {
                 .spawn(async move { export_midi(&project, path, pattern) });
             Handled::Later(cx.spawn(async move |_| task.await.map_err(wire)))
         }
-        SessionCommand::Render {
-            path,
-            sample_rate,
-            bit_depth,
-        } => render(
-            RenderSettings {
-                path,
-                sample_rate: sample_rate.unwrap_or(studio_core::DEFAULT_SAMPLE_RATE),
-                bit_depth: bit_depth.unwrap_or_default(),
-            },
-            cx,
-        ),
+        SessionCommand::Render(spec) => match spec.settings(studio_core::DEFAULT_SAMPLE_RATE) {
+            Ok(settings) => render(settings, cx),
+            Err(error) => Handled::Ready(Err(wire(error.into()))),
+        },
+        SessionCommand::RenderStems(spec) => {
+            let name = AppState::global(cx)
+                .project
+                .read(cx)
+                .project()
+                .meta
+                .name
+                .clone();
+            render_stems(spec.settings(&name, studio_core::DEFAULT_SAMPLE_RATE), cx)
+        }
+        SessionCommand::Consolidate(spec) => consolidate(spec, cx),
     }
 }
 
@@ -226,6 +229,33 @@ fn render(settings: RenderSettings, cx: &mut App) -> Handled {
         .background_executor()
         .spawn(async move { render_wav(&project, registry, &settings) });
     Handled::Later(cx.spawn(async move |_| task.await.map(Response::Rendered).map_err(wire)))
+}
+
+/// Renders the stems as the song is now on a background thread, with the
+/// built-in processors only, like a headless render.
+fn render_stems(settings: StemSettings, cx: &mut App) -> Handled {
+    let project = AppState::global(cx).project.read(cx).project().clone();
+    let registry = Arc::new(Registry::with_builtins());
+    let task = cx
+        .background_executor()
+        .spawn(async move { studio_control::render_stems(&project, registry, &settings) });
+    Handled::Later(cx.spawn(async move |_| task.await.map(Response::StemsRendered).map_err(wire)))
+}
+
+/// Consolidates through the app's own processors and samples, as the
+/// playlist menu does.
+fn consolidate(spec: ConsolidateSpec, cx: &mut App) -> Handled {
+    let path = AppState::global(cx)
+        .project
+        .read(cx)
+        .path()
+        .map(PathBuf::from);
+    let dir = match spec.dir(path.as_deref()) {
+        Ok(dir) => dir,
+        Err(error) => return Handled::Ready(Err(wire(error))),
+    };
+    let task = crate::bounce::consolidate(spec.clips, dir, spec.tail.unwrap_or_default(), cx);
+    Handled::Later(cx.spawn(async move |_| task.await.map_err(wire)))
 }
 
 fn state_error(error: studio_state::StateError) -> WireError {

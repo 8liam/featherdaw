@@ -68,6 +68,29 @@ impl Sandbox {
         write_tone(&path, hz, secs, decay);
         path
     }
+
+    /// Writes a mono 16-bit loop of short decaying clicks every `every`
+    /// seconds into `lib`.
+    pub fn write_clicks(&self, name: &str, secs: f32, every: f32) -> PathBuf {
+        let path = self.lib().join(name);
+        let rate = 48_000u32;
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: rate,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+        let period = (every * rate as f32) as u32;
+        for frame in 0..(secs * rate as f32) as u32 {
+            let since = (frame % period) as f32;
+            let sign = if frame % 2 == 0 { 1.0 } else { -1.0 };
+            let value = (-since / (0.002 * rate as f32)).exp() * sign * 20_000.0;
+            writer.write_sample(value as i16).unwrap();
+        }
+        writer.finalize().unwrap();
+        path
+    }
 }
 
 pub fn write_tone(path: &Path, hz: f32, secs: f32, decay: f32) {

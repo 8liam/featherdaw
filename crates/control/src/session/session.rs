@@ -10,17 +10,18 @@ use studio_project::midi::{MidiScope, save_midi};
 use studio_project::{History, ProjectError, load_project, save_project};
 
 use super::config::DEFAULT_RENDER_SAMPLE_RATE;
-use super::types::{Session, SessionCommand};
+use super::types::{ConsolidateSpec, Session, SessionCommand};
 use crate::apply::{Applied, apply, apply_batch};
 use crate::catalog::{check_processors, query_catalog};
 use crate::command::Command;
+use crate::config::CONSOLIDATE_LABEL;
 use crate::error::{ControlError, Invalid};
 use crate::hints::explain;
 use crate::library::{Library, query_library};
 use crate::protocol::RequestPayload;
 use crate::protocol::config::PROTOCOL_VERSION;
 use crate::query::query;
-use crate::render::{RenderSettings, render_wav};
+use crate::render::{render_consolidation, render_stems, render_wav};
 use crate::view::{Response, SessionStatus};
 
 impl Session {
@@ -123,24 +124,44 @@ impl Session {
             SessionCommand::New { name } => Ok(self.new_project(name)),
             SessionCommand::Open { path } => self.open(path),
             SessionCommand::Save { path } => self.save(path),
-            SessionCommand::Render {
-                path,
-                sample_rate,
-                bit_depth,
-            } => {
-                let settings = RenderSettings {
-                    path,
-                    sample_rate: sample_rate.unwrap_or(DEFAULT_RENDER_SAMPLE_RATE),
-                    bit_depth: bit_depth.unwrap_or_default(),
-                };
+            SessionCommand::Render(spec) => {
+                let settings = spec.settings(DEFAULT_RENDER_SAMPLE_RATE)?;
                 let report = render_wav(&self.project, Arc::clone(&self.registry), &settings)?;
                 Ok(Response::Rendered(report))
             }
             SessionCommand::ExportMidi { path, pattern } => {
                 export_midi(&self.project, path, pattern)
             }
+            SessionCommand::RenderStems(spec) => {
+                let settings = spec.settings(&self.project.meta.name, DEFAULT_RENDER_SAMPLE_RATE);
+                let report = render_stems(&self.project, Arc::clone(&self.registry), &settings)?;
+                Ok(Response::StemsRendered(report))
+            }
+            SessionCommand::Consolidate(spec) => self.consolidate(&spec),
             SessionCommand::Undo => self.step(History::undo),
             SessionCommand::Redo => self.step(History::redo),
+        }
+    }
+
+    /// Renders the clips, then swaps them for the audio as one undo step.
+    /// The file is removed again if the swap fails.
+    fn consolidate(&mut self, spec: &ConsolidateSpec) -> Result<Response, ControlError> {
+        let dir = spec.dir(self.path.as_deref())?;
+        let (plan, _) = render_consolidation(
+            &self.project,
+            Arc::clone(&self.registry),
+            &spec.clips,
+            &dir,
+            spec.sample_rate.unwrap_or(DEFAULT_RENDER_SAMPLE_RATE),
+            spec.tail.unwrap_or_default(),
+        )?;
+        let label = Some(CONSOLIDATE_LABEL.to_owned());
+        match apply_batch(&mut self.project, label, plan.commands()) {
+            Ok(applied) => Ok(plan.response(self.record(applied))),
+            Err(error) => {
+                let _ = std::fs::remove_file(&plan.path);
+                Err(error)
+            }
         }
     }
 

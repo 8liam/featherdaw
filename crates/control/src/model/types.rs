@@ -158,6 +158,57 @@ pub enum BitDepthSpec {
     Pcm16,
     /// 24-bit integer.
     Pcm24,
+    /// 32-bit float. WAV only.
+    Float32,
+}
+
+/// Audio file format of a render.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioFormatSpec {
+    /// Uncompressed WAV.
+    #[default]
+    Wav,
+    /// Lossless FLAC, 16 or 24 bits.
+    Flac,
+    /// MP3, constant bitrate, up to 48 kHz.
+    Mp3,
+    /// Ogg Vorbis, variable bitrate.
+    Ogg,
+}
+
+/// What happens to sound that rings on past the end of a render.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TailSpec {
+    /// Keep a one second tail after the end.
+    #[default]
+    Leave,
+    /// Stop exactly at the end.
+    Cut,
+    /// Mix the tail onto the start so the file loops; the file is as long
+    /// as the rendered stretch.
+    Wrap,
+}
+
+/// Which stretch of the song to render.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RangeSpec {
+    /// The whole song, from the start to the end of the last clip.
+    #[default]
+    Song,
+    /// The playlist's loop region (the ruler time selection).
+    LoopRegion,
+    /// A stretch given in ticks (96 per quarter note).
+    Ticks {
+        /// First tick rendered.
+        #[schemars(with = "u64")]
+        start: studio_core::Tick,
+        /// First tick after the render; after `start`.
+        #[schemars(with = "u64")]
+        end: studio_core::Tick,
+    },
 }
 
 /// Whether a processor plays notes or processes audio.

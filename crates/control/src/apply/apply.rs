@@ -7,7 +7,7 @@ use studio_project::History;
 
 use super::config::labels;
 use super::types::{Applied, AudioProbes, Built, Planned, UndoStep};
-use super::{automation, channels, midi, mixer, notes, patterns, playlist, rack, song};
+use super::{automation, channels, kits, midi, mixer, notes, patterns, playlist, rack, song};
 use crate::command::Command;
 use crate::config::BATCH_LABEL;
 use crate::error::ControlError;
@@ -239,6 +239,11 @@ fn build(
             param,
             value,
         } => mixer::set_param(project, owner, param, value),
+        Command::SetEffectImpulse {
+            slot,
+            file,
+            stretch,
+        } => mixer::set_impulse(project, slot, file.as_deref(), stretch),
         Command::CreateAutomation {
             name,
             target,
@@ -283,6 +288,18 @@ fn build(
             target,
         } => midi::link(project, cc, midi_channel, target),
         Command::UnlinkController { cc, midi_channel } => midi::unlink(project, cc, midi_channel),
+        Command::LoadSlicerLoop {
+            channel,
+            sample,
+            slicing,
+        } => kits::load_loop(project, channel, &sample, slicing),
+        Command::LoadDrumPad {
+            channel,
+            pad,
+            sample,
+            layer,
+        } => kits::load_pad(project, channel, pad, &sample, layer),
+        Command::DumpSlices { pattern, channel } => kits::dump(project, pattern, channel),
     }
 }
 
@@ -325,6 +342,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::UnmuteAllMixerTracks => labels::UNMUTE_ALL,
         Command::SetEffect { .. } => labels::SET_EFFECT,
         Command::SetProcessorParam { .. } => labels::SET_PARAM,
+        Command::SetEffectImpulse { .. } => labels::SET_IMPULSE,
         Command::CreateAutomation { .. } => labels::CREATE_AUTOMATION,
         Command::SetAutomationPoints { .. } => labels::SET_AUTOMATION,
         Command::DeleteAutomation { .. } => labels::DELETE_AUTOMATION,
@@ -336,5 +354,8 @@ fn label_of(command: &Command) -> &'static str {
         Command::ImportMidi { .. } => labels::IMPORT_MIDI,
         Command::LinkController { .. } => labels::LINK_CONTROLLER,
         Command::UnlinkController { .. } => labels::UNLINK_CONTROLLER,
+        Command::LoadSlicerLoop { .. } => labels::LOAD_SLICER_LOOP,
+        Command::LoadDrumPad { .. } => labels::LOAD_DRUM_PAD,
+        Command::DumpSlices { .. } => labels::DUMP_SLICES,
     }
 }

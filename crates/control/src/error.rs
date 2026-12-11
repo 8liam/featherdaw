@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use studio_analysis::AnalysisError;
 use studio_core::EditError;
 use studio_engine::EngineError;
 use studio_library::LibraryError;
@@ -28,6 +29,9 @@ pub enum ControlError {
     /// An audio file could not be read.
     #[error(transparent)]
     Media(#[from] MediaError),
+    /// A loop could not be decoded or sliced.
+    #[error(transparent)]
+    Analysis(#[from] AnalysisError),
     /// Offline rendering failed.
     #[error(transparent)]
     Engine(#[from] EngineError),
@@ -190,6 +194,18 @@ pub enum Invalid {
     /// The channel is not a sampler.
     #[error("channel is not a sampler")]
     NotASampler,
+    /// The effect slot does not hold a convolver.
+    #[error("effect slot holds {0}, not {CONVOLVER_ID}", CONVOLVER_ID = studio_plugin::builtin::CONVOLVER_ID)]
+    NotAConvolver(String),
+    /// The convolver could not load its new impulse.
+    #[error("impulse could not be loaded: {0}")]
+    Impulse(String),
+    /// An impulse change with neither a file nor a stretch.
+    #[error("give file, stretch or both")]
+    NoImpulseChange,
+    /// Impulse stretch outside its range or not finite.
+    #[error("stretch {0} is outside {min}..={max}", min = studio_plugin::builtin::STRETCH_RANGE.0, max = studio_plugin::builtin::STRETCH_RANGE.1)]
+    Stretch(f64),
     /// Sample path that is not an absolute path to an audio file.
     #[error("{0} is not an absolute path to an existing audio file")]
     SamplePath(std::path::PathBuf),
@@ -224,6 +240,9 @@ pub enum Invalid {
     /// Fill spacing of zero steps.
     #[error("fill spacing must be at least one step")]
     ZeroFillSpacing,
+    /// Grid slice count outside 1 to 64.
+    #[error("slice count {0} is outside 1..={max}", max = studio_plugin::builtin::MAX_SLICES)]
+    SliceCount(u32),
     /// Rack position past the last channel.
     #[error("rack position {0} is past the last channel")]
     RackPosition(usize),
@@ -250,6 +269,39 @@ pub enum Invalid {
     /// Render sample rate of zero.
     #[error("sample rate must be above zero")]
     SampleRate,
+    /// Render path whose extension does not match the format.
+    #[error(
+        "{path} does not end in .{extension}, the extension of the {format:?} format; change the path or the format"
+    )]
+    FormatExtension {
+        /// Path given.
+        path: PathBuf,
+        /// Format asked for.
+        format: crate::model::AudioFormatSpec,
+        /// Extension the format uses.
+        extension: &'static str,
+    },
+    /// Render path with no extension that names a format.
+    #[error("{0} does not end in .wav, .flac, .mp3 or .ogg; pass format or fix the extension")]
+    UnknownFormat(PathBuf),
+    /// Float bit depth asked of a format that only stores integers.
+    #[error("{0:?} stores pcm16 or pcm24 only; float32 is WAV only")]
+    FloatDepth(crate::model::AudioFormatSpec),
+    /// Ogg quality outside oggenc's range.
+    #[error("ogg quality {0} is outside {min}..={max}", min = crate::config::OGG_QUALITY_MIN, max = crate::config::OGG_QUALITY_MAX)]
+    OggQuality(i8),
+    /// A loop region render with no loop region set.
+    #[error("the playlist has no loop region; set one with set_loop_region or pass a ticks range")]
+    NoLoopRegion,
+    /// A folder that is not absolute or does not exist.
+    #[error("{0} is not an absolute path to an existing folder")]
+    Folder(PathBuf),
+    /// Consolidate called with no clips.
+    #[error("pass at least one pattern or audio clip id to consolidate")]
+    NoClips,
+    /// Consolidate called on an automation clip.
+    #[error("clip {0} is an automation clip; only pattern and audio clips can be consolidated")]
+    ConsolidateAutomation(u64),
 }
 
 impl Invalid {

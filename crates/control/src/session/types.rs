@@ -5,12 +5,14 @@ use std::sync::Arc;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use studio_core::{ChannelId, PatternId, Project, Tick};
+use studio_core::{ChannelId, ClipId, PatternId, Project, Tick};
 use studio_plugin::Registry;
 use studio_project::History;
 
 use crate::library::Library;
-use crate::model::{BitDepthSpec, PanelSpec, PatternEditorSpec, PlayModeSpec};
+use crate::model::{
+    AudioFormatSpec, BitDepthSpec, PanelSpec, PatternEditorSpec, PlayModeSpec, RangeSpec, TailSpec,
+};
 
 /// File, render and history requests. Handled by the headless session and
 /// by the app.
@@ -34,17 +36,13 @@ pub enum SessionCommand {
         #[serde(default)]
         path: Option<PathBuf>,
     },
-    /// Render the song to a WAV file.
-    Render {
-        /// Absolute path of the WAV file to write.
-        path: PathBuf,
-        /// Frames per second; defaults to 48000.
-        #[serde(default)]
-        sample_rate: Option<u32>,
-        /// Sample format; defaults to 16-bit.
-        #[serde(default)]
-        bit_depth: Option<BitDepthSpec>,
-    },
+    /// Render the song, or a stretch of it, to a WAV, FLAC, MP3 or Ogg file.
+    Render(RenderSpec),
+    /// Render the master mix and one file per mixer track into a folder.
+    RenderStems(StemSpec),
+    /// Render clips to one audio file and replace them with an audio clip
+    /// on the earliest clip's track, as one undo step.
+    Consolidate(ConsolidateSpec),
     /// Write notes to a Standard MIDI File (type 1, one track per channel,
     /// with the tempo and time signature), as FL's File > Export > MIDI file.
     ExportMidi {
@@ -60,6 +58,87 @@ pub enum SessionCommand {
     Undo,
     /// Redo the last undone step.
     Redo,
+}
+
+/// A render request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RenderSpec {
+    /// Absolute path of the file to write. The extension picks the format
+    /// when `format` is omitted.
+    pub path: PathBuf,
+    /// Frames per second; defaults to 48000.
+    #[serde(default)]
+    pub sample_rate: Option<u32>,
+    /// File format; defaults to the path's extension.
+    #[serde(default)]
+    pub format: Option<AudioFormatSpec>,
+    /// Sample format of WAV and FLAC; defaults to 16-bit. float32 is WAV only.
+    #[serde(default)]
+    pub bit_depth: Option<BitDepthSpec>,
+    /// Sound past the end: leave (default, one second), cut or wrap.
+    #[serde(default)]
+    pub tail: Option<TailSpec>,
+    /// Stretch to render; defaults to the whole song.
+    #[serde(default)]
+    pub range: Option<RangeSpec>,
+    /// MP3 bitrate in kbps; defaults to 320.
+    #[serde(default)]
+    pub mp3_kbps: Option<u32>,
+    /// Ogg Vorbis quality, -1 to 10; defaults to 6.
+    #[serde(default)]
+    pub ogg_quality: Option<i8>,
+}
+
+/// A stem render request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StemSpec {
+    /// Absolute path of an existing folder for the files.
+    pub dir: PathBuf,
+    /// Start of every file name; defaults to the project name.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Frames per second; defaults to 48000.
+    #[serde(default)]
+    pub sample_rate: Option<u32>,
+    /// File format; defaults to wav.
+    #[serde(default)]
+    pub format: Option<AudioFormatSpec>,
+    /// Sample format of WAV and FLAC; defaults to 16-bit. float32 is WAV only.
+    #[serde(default)]
+    pub bit_depth: Option<BitDepthSpec>,
+    /// Sound past the end: leave (default, one second), cut or wrap.
+    #[serde(default)]
+    pub tail: Option<TailSpec>,
+    /// Stretch to render; defaults to the whole song.
+    #[serde(default)]
+    pub range: Option<RangeSpec>,
+    /// MP3 bitrate in kbps; defaults to 320.
+    #[serde(default)]
+    pub mp3_kbps: Option<u32>,
+    /// Ogg Vorbis quality, -1 to 10; defaults to 6.
+    #[serde(default)]
+    pub ogg_quality: Option<i8>,
+}
+
+/// A consolidate request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConsolidateSpec {
+    /// Pattern or audio clip ids, from project_snapshot.
+    #[schemars(with = "Vec<u64>")]
+    pub clips: Vec<ClipId>,
+    /// Absolute folder for the audio file, created if missing; defaults to
+    /// a "Rendered" folder next to the project file.
+    #[serde(default)]
+    pub dir: Option<PathBuf>,
+    /// Frames per second; defaults to 48000.
+    #[serde(default)]
+    pub sample_rate: Option<u32>,
+    /// Sound past the clips' end: leave (default, one second), cut or wrap.
+    #[serde(default)]
+    pub tail: Option<TailSpec>,
 }
 
 /// Transport and selection requests. They change what the running app plays
