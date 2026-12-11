@@ -3,7 +3,7 @@
 
 use studio_core::{ArpDirection, ArpSettings, MAX_CHANNELS};
 
-use crate::config::{ARP_KEY_MAX, MAX_ARP_KEYS, MAX_ARP_POOL};
+use crate::config::{ARP_END_SLACK_FRAMES, ARP_KEY_MAX, MAX_ARP_KEYS, MAX_ARP_POOL};
 
 /// Semitones an arpeggio moves up per octave of its range.
 const OCTAVE: u16 = 12;
@@ -77,6 +77,17 @@ impl Arpeggiator {
         if frames == 0 {
             return;
         }
+        // Keys about to end belong to the chord before: a new chord that
+        // starts as they end, such as on a pattern loop, starts over.
+        let mut index = 0;
+        while index < lane.len {
+            if lane.keys[index].remaining <= ARP_END_SLACK_FRAMES {
+                lane.len -= 1;
+                lane.keys[index] = lane.keys[lane.len];
+            } else {
+                index += 1;
+            }
+        }
         if let Some(held) = lane.keys[..lane.len]
             .iter_mut()
             .find(|held| held.note.key == note.key)
@@ -102,8 +113,9 @@ impl Arpeggiator {
     }
 
     /// The step of `channel` if it is due now. `step_frames` is the length
-    /// of a step; keys with less than half a step left count as released,
-    /// so rounding never adds a stray step at the end of a chord.
+    /// of a step. Keys with only `ARP_END_SLACK_FRAMES` left count as
+    /// released, so rounding never adds a stray step at the end of a chord;
+    /// a key shorter than a step still plays once.
     pub(crate) fn fire(
         &mut self,
         channel: u32,
@@ -118,7 +130,7 @@ impl Arpeggiator {
         let mut held = [ArpNote::default(); MAX_ARP_KEYS];
         let mut count = 0;
         for key in &lane.keys[..lane.len] {
-            if key.remaining * 2 >= step_frames {
+            if key.remaining > ARP_END_SLACK_FRAMES {
                 held[count] = key.note;
                 count += 1;
             }
@@ -398,5 +410,34 @@ mod tests {
         }
         assert_eq!(played, [60, 64, 67, 60]);
         assert!(!arp.active());
+    }
+
+    #[test]
+    fn a_note_shorter_than_a_step_plays_once() {
+        let mut arp = Arpeggiator::new();
+        let up = settings(ArpDirection::Up);
+        arp.hold(0, held(&[62])[0], 30);
+        assert_eq!(arp.fire(0, &up, 100).map(|step| step.note.key), Some(62));
+        arp.advance(30);
+        assert!(!arp.active());
+    }
+
+    #[test]
+    fn a_chord_that_starts_as_the_last_ends_starts_over() {
+        let mut arp = Arpeggiator::new();
+        let up = settings(ArpDirection::Up);
+        for note in held(&CHORD) {
+            arp.hold(0, note, 301);
+        }
+        for _ in 0..3 {
+            assert!(arp.fire(0, &up, 100).is_some());
+            arp.advance(100);
+        }
+        // One frame of the old chord is left when the loop plays it again.
+        for note in held(&CHORD) {
+            arp.hold(0, note, 300);
+        }
+        arp.advance(1);
+        assert_eq!(arp.fire(0, &up, 100).map(|step| step.note.key), Some(60));
     }
 }

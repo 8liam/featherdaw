@@ -102,3 +102,7 @@ pub const MAX_ARP_KEYS: usize = 16;
 pub const MAX_ARP_POOL: usize = MAX_ARP_KEYS * 4;
 /// Highest MIDI key an arpeggio plays; keys above are skipped.
 pub(crate) const ARP_KEY_MAX: u8 = 127;
+/// Frames a held arpeggio key may have left and still count as released.
+/// Covers rounding between note and step lengths, so a chord never gets a
+/// stray step at its end.
+pub(crate) const ARP_END_SLACK_FRAMES: u64 = 16;

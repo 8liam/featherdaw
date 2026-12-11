@@ -241,3 +241,46 @@ fn a_layer_plays_live_notes_on_its_children() {
     let out = rig.left(AFTER_FADE + 64);
     assert_eq!(out[AFTER_FADE], 0.0);
 }
+
+#[test]
+fn a_step_note_under_a_slow_arpeggio_still_plays() {
+    let log = Log::default();
+    let mut song = instrument_song(vec![note(0, 24, 0)]);
+    song.channels[0].voice.arp = ArpSettings {
+        direction: ArpDirection::Up,
+        time_ticks: 96,
+        ..ArpSettings::default()
+    };
+    let mut rig = Rig::new(song);
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    rig.send(EngineCommand::Play);
+    rig.left(200 * TICK);
+    let ons: Vec<_> = note_events(&log)
+        .into_iter()
+        .filter(|(_, kind, _)| *kind == "on")
+        .collect();
+    assert_eq!(ons, [(0, "on", 60)]);
+}
+
+#[test]
+fn an_arpeggio_starts_over_on_each_pattern_loop() {
+    let log = Log::default();
+    let chord = [60, 64, 67].map(|key| keyed(note(0, 384, 0), key));
+    let mut song = instrument_song(chord.to_vec());
+    song.channels[0].voice.arp = ArpSettings {
+        direction: ArpDirection::Up,
+        time_ticks: 96,
+        ..ArpSettings::default()
+    };
+    let mut rig = Rig::new(song);
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    rig.send(EngineCommand::SetPlayMode(studio_core::PlayMode::Pattern));
+    rig.send(EngineCommand::Play);
+    rig.left(2 * 384 * TICK + 10);
+    let keys: Vec<_> = note_events(&log)
+        .into_iter()
+        .filter(|(_, kind, _)| *kind == "on")
+        .map(|(_, _, key)| key)
+        .collect();
+    assert_eq!(keys, [60, 64, 67, 60, 60, 64, 67, 60, 60]);
+}

@@ -210,6 +210,7 @@ impl Renderer {
                 } else {
                     // Notes end with their clips, so voices are left to finish.
                     song_end = Some(offset);
+                    stage.rules.reset();
                     transport.playing = false;
                     transport.seek(0.0);
                 }
