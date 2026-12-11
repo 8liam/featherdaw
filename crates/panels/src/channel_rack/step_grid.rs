@@ -10,6 +10,8 @@ use gpui::{
 };
 use studio_core::time::ticks_per_step;
 use studio_core::{ChannelId, Note, Pattern, TimeSignature};
+use studio_state::AppState;
+use studio_state::steps::{lane_key, plain_lane, step_index};
 use studio_ui::{ThemeColors, theme};
 
 use super::config::*;
@@ -98,6 +100,24 @@ impl Render for StepGrid {
             move |bounds, hitbox, window, _| {
                 if let Some(notes) = &melody {
                     paint_melody(notes, bounds, count, palette.colors, window);
+                    // FL: click shows or hides the piano roll, right-click opens it.
+                    window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                        if phase == DispatchPhase::Bubble
+                            && hitbox.is_hovered_at(event.position, window)
+                        {
+                            let workspace = AppState::global(cx).workspace.clone();
+                            match event.button {
+                                MouseButton::Left => workspace
+                                    .update(cx, |state, cx| state.toggle_piano_roll(channel, cx)),
+                                MouseButton::Right => workspace.update(cx, |state, cx| {
+                                    state.open_piano_roll(None, channel, cx)
+                                }),
+                                _ => return,
+                            }
+                            cx.stop_propagation();
+                        }
+                    });
+                    return;
                 }
                 let Some(pads) = pads.as_ref() else { return };
                 paint_steps(
@@ -147,25 +167,6 @@ pub(super) fn pattern_steps(pattern: &Pattern, signature: TimeSignature) -> u32 
         .0
         .div_ceil(ticks_per_step().0);
     u32::try_from(steps).unwrap_or(u32::MAX)
-}
-
-pub(super) fn step_index(note: &Note, root: u8) -> Option<u32> {
-    let step = ticks_per_step();
-    if note.key == root && note.length == step && note.start.0.is_multiple_of(step.0) && !note.muted
-    {
-        u32::try_from(note.start.0 / step.0).ok()
-    } else {
-        None
-    }
-}
-
-pub(super) fn plain_lane(notes: &[Note], root: u8) -> bool {
-    let key = lane_key(notes, root);
-    notes.iter().all(|note| step_index(note, key).is_some())
-}
-
-pub(super) fn lane_key(notes: &[Note], root: u8) -> u8 {
-    notes.first().map_or(root, |note| note.key)
 }
 
 fn step_at(

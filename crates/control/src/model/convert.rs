@@ -1,7 +1,8 @@
 //! Conversions between wire forms and model types.
 
 use studio_core::{
-    AutomationTarget, ChannelAutomation, CurveShape, MixerAutomation, PlayMode, ProcessorKey,
+    AutomationTarget, ChannelAutomation, CurveShape, MixerAutomation, PanelKind, PlayMode,
+    ProcessorKey,
 };
 use studio_engine::BitDepth;
 use studio_plugin::{ParamId, ProcessorKind};
@@ -97,6 +98,18 @@ impl From<PlayModeSpec> for PlayMode {
         match spec {
             PlayModeSpec::Pattern => Self::Pattern,
             PlayModeSpec::Song => Self::Song,
+        }
+    }
+}
+
+impl From<PanelSpec> for PanelKind {
+    fn from(spec: PanelSpec) -> Self {
+        match spec {
+            PanelSpec::Playlist => Self::Playlist,
+            PanelSpec::ChannelRack => Self::ChannelRack,
+            PanelSpec::PianoRoll => Self::PianoRoll,
+            PanelSpec::Mixer => Self::Mixer,
+            PanelSpec::Browser => Self::Browser,
         }
     }
 }

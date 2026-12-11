@@ -93,6 +93,22 @@ pub enum PlayModeSpec {
     Song,
 }
 
+/// A window area of the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelSpec {
+    /// Song arrangement.
+    Playlist,
+    /// Channel rack and step sequencer.
+    ChannelRack,
+    /// Note editor for the selected channel.
+    PianoRoll,
+    /// Mixer.
+    Mixer,
+    /// Sample browser.
+    Browser,
+}
+
 /// WAV sample format.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

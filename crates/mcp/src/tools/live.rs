@@ -33,6 +33,30 @@ const LIVE: &[VariantSpec] = &[
         "Show a pattern in the channel rack and piano roll.",
         Effect::Edit,
     ),
+    (
+        "show_panel",
+        "show_panel",
+        "Open a panel (playlist, channel_rack, piano_roll, mixer, browser) in front with the focus. An open panel stays open.",
+        Effect::Edit,
+    ),
+    (
+        "select_channel",
+        "select_channel",
+        "Make a channel the only selected one; the piano roll shows the selected channel.",
+        Effect::Edit,
+    ),
+    (
+        "open_piano_roll",
+        "open_piano_roll",
+        "Show a channel's notes in the piano roll, optionally in another pattern first.",
+        Effect::Edit,
+    ),
+    (
+        "edit_pattern",
+        "edit_pattern",
+        "Open a pattern like double-clicking its playlist clip: the piano roll when it has piano roll notes (on the selected channel if it has some, else the first channel that does), else the channel rack. alternate opens the other one.",
+        Effect::Edit,
+    ),
 ];
 
 /// Registers the live tools.

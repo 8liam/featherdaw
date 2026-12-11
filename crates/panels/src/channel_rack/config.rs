@@ -28,6 +28,10 @@ pub(super) const DELETE_CHANNELS: &str = "Delete channels";
 pub(super) const ROUTE_CHANNELS: &str = "Route channels";
 pub(super) const SOLO_CHANNEL: &str = "Solo channel";
 pub(super) const RESTORE_MUTES: &str = "Restore channel mutes";
+/// Channel button: FL's channel operations menu holds rename and the piano roll.
+pub(super) const NAME_HINT: &str = "Click to select, right-click for the channel menu.";
+pub(super) const MENU_PIANO_ROLL: &str = "Piano roll";
+pub(super) const MENU_RENAME: &str = "Rename...";
 pub(super) const SELECT_HINT: &str = "Click to select, right-click to toggle in the selection.";
 pub(super) const CHANNEL_OPTIONS: &str = "Channel options";
 pub(super) const DISPLAY_FILTER: &str = "Display filter";
