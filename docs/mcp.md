@@ -210,6 +210,7 @@ These mirror the playlist's clip menu (Make unique, Select source), the Slip too
 | `replace_effect` | Swap a slot's processor, keeping position, mix and enabled state | `Command::ReplaceEffect` |
 | `unmute_all_mixer_tracks` | Unmute every track and end every solo | `Command::UnmuteAllMixerTracks` |
 | `set_processor_param` | Set an instrument or effect parameter | `Command::SetProcessorParam` |
+| `set_effect_impulse` | Load an impulse response file into a convolver slot and set its stretch | `Command::SetEffectImpulse` |
 
 Shift (`openstudio.shift`) needs no tool of its own. Its time and volume envelopes are plain parameters: `Time Shape` (id 1) and `Volume Shape` (id 2) pick a preset, where value 0 is Custom and 1 is the neutral shape. Custom plays eight breakpoints per envelope: X, Y and Tension of time point n (1 to 8) are ids `16 + 3(n-1)` to `18 + 3(n-1)`, and volume points start at id 48 in the same layout. `Time Points` (10) and `Volume Points` (11) set how many are used. `get_processor_params` shows the selected preset's name in `display`; it does not list the choice labels.
 
@@ -268,12 +269,12 @@ Rules:
 - The client sends `hello` first. The server answers with its `protocol_version` and `live: true`.
 - The client picks `id`. The server echoes it. The app answers requests on one connection in order.
 - A failed request changes nothing and returns `error` with a code and message.
-- `PROTOCOL_VERSION` is 10. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`; 7 added `set_swing`, `clone_channel`, `move_channel`, `fill_steps`, `assign_free_mixer_track`, the `mixer_track_assigned` response and `swing` in `project_info`; 8 added time markers, the loop region, track modes, make unique, clip sources, track insert and delete, and `set_edit_patterns_in`; 9 added the `atlas_layer` channel setting, the `patch` library entry kind and `layers` in instrument channel sources; 10 added `load_slicer_loop`, `load_drum_pad`, `dump_slices` and the `loop_sliced` response. Any breaking change to the request or response shape bumps it.
+- `PROTOCOL_VERSION` is 11. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`; 7 added `set_swing`, `clone_channel`, `move_channel`, `fill_steps`, `assign_free_mixer_track`, the `mixer_track_assigned` response and `swing` in `project_info`; 8 added time markers, the loop region, track modes, make unique, clip sources, track insert and delete, and `set_edit_patterns_in`; 9 added the `atlas_layer` channel setting, the `patch` library entry kind and `layers` in instrument channel sources; 10 added `load_slicer_loop`, `load_drum_pad`, `dump_slices` and the `loop_sliced` response; 11 added `set_effect_impulse`. Any breaking change to the request or response shape bumps it.
 
 Request:
 
 ```json
-{"id": 1, "payload": {"hello": {"protocol_version": 10}}}
+{"id": 1, "payload": {"hello": {"protocol_version": 11}}}
 {"id": 2, "payload": {"command": {"op": "add_sampler_channel", "sample": "/Users/me/Samples/kick.wav", "mixer_track": 1}}}
 {"id": 3, "payload": {"command": {"op": "set_steps", "pattern": 5, "channel": 6, "steps": [true, false, false, false, true, false, false, false]}}}
 {"id": 4, "payload": {"command": {"op": "set_channel", "channel": 6, "setting": {"setting": "volume", "value": 0.8}}}}
@@ -322,6 +323,7 @@ In the app, one command becomes one undo step, labelled like "Undo: Add channel"
 - `socket_path()` rejects paths of 104 bytes or more, the macOS limit for Unix socket addresses.
 - The MCP server talks to its client over stdio only.
 - Sample paths must be absolute paths to existing audio files with a known extension. `browse_library` lists only folders inside a library folder. The MCP server also rejects sample and Atlas patch paths outside the library folders, since sounds come only from the user's library. `apply` itself does not enforce this, because the app accepts samples dropped from anywhere.
+- The convolver keeps its impulse file and stretch in the processor blob, not in parameters, because changing either rebuilds the kernels. That work happens when the processor is created, off the audio thread, so `set_effect_impulse` replaces the slot's processor state through `Edit::SetProcessor` and keeps every parameter. Loading a file also selects the `Loaded file` impulse. Before the edit, the command creates a convolver from the new state, so a file that does not decode fails with `invalid_argument` and leaves the project unchanged.
 - Render and save paths come from the client. The MCP server requires absolute paths, a `.wav` or `.osp` extension, and an existing parent folder, and never overwrites the file the app has open (see the fallback rule).
 - No API keys, accounts or online sources.
 
@@ -434,7 +436,7 @@ Changes from the table in section 4: `status` is `connection_status` (it also re
 | Compose (pure, no edits) | `scale_info`, `genre_profile`, `chord_progression`, `voice_chords`, `drum_groove`, `bassline`, `arpeggio`, `motif`, `song_plan` |
 | Build | `set_tempo`, `set_time_signature`, `set_swing`, `add_sampler_channel`, `add_instrument_channel`, `set_channel`, `delete_channel`, `clone_channel`, `move_channel`, `assign_free_mixer_track`, `create_pattern`, `move_pattern`, `set_pattern`, `delete_pattern`, `set_steps`, `fill_steps`, `write_notes`, `clear_notes`, `load_slicer_loop`, `load_drum_pad`, `dump_slices`, `add_playlist_track`, `set_playlist_track`, `place_pattern_clips`, `place_audio_clip`, `move_clips`, `delete_clips` |
 | Bulk (one undo step each) | `write_drum_groove`, `arrange_sections`, `apply_batch` |
-| Mix | `set_mixer_track`, `set_mixer_send`, `list_processors`, `get_processor_params`, `add_effect`, `remove_effect`, `set_effect`, `move_effect`, `replace_effect`, `unmute_all_mixer_tracks`, `set_processor_param`, `create_automation`, `set_automation_points`, `delete_automation` |
+| Mix | `set_mixer_track`, `set_mixer_send`, `list_processors`, `get_processor_params`, `add_effect`, `remove_effect`, `set_effect`, `move_effect`, `replace_effect`, `unmute_all_mixer_tracks`, `set_processor_param`, `set_effect_impulse`, `create_automation`, `set_automation_points`, `delete_automation` |
 | Render | `render_wav` (returns path, duration, peak, RMS and approximate loudness) |
 | Mix assistant and set builder | `mix_analyze`, `mix_apply_suggestions`, `set_plan`, `set_build`, `set_render` |
 | Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`, `set_edit_patterns_in`, `describe_ui` |
@@ -460,6 +462,7 @@ The MCP server adds a `state` key to the result of every tool that maps to one `
 | `move_pattern` | `{patterns: [...]}`: pattern ids in selector order |
 | `set_effect` | `{mixer_track, effect}` |
 | `set_processor_param` | `{owner, param}` with the parameter's id, range and new value |
+| `set_effect_impulse` | `{owner, params}` with every parameter of the convolver slot |
 | `create_automation`, `set_automation_points` | `{automation, clip}` with the envelope summary and its clip, if placed |
 | `delete_*`, `delete_clips`, `unmute_all_mixer_tracks` | none; read `project_snapshot` for the mixer after an unmute |
 

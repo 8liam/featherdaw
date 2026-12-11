@@ -194,6 +194,18 @@ pub enum Invalid {
     /// The channel is not a sampler.
     #[error("channel is not a sampler")]
     NotASampler,
+    /// The effect slot does not hold a convolver.
+    #[error("effect slot holds {0}, not {CONVOLVER_ID}", CONVOLVER_ID = studio_plugin::builtin::CONVOLVER_ID)]
+    NotAConvolver(String),
+    /// The convolver could not load its new impulse.
+    #[error("impulse could not be loaded: {0}")]
+    Impulse(String),
+    /// An impulse change with neither a file nor a stretch.
+    #[error("give file, stretch or both")]
+    NoImpulseChange,
+    /// Impulse stretch outside its range or not finite.
+    #[error("stretch {0} is outside {min}..={max}", min = studio_plugin::builtin::STRETCH_RANGE.0, max = studio_plugin::builtin::STRETCH_RANGE.1)]
+    Stretch(f64),
     /// Sample path that is not an absolute path to an audio file.
     #[error("{0} is not an absolute path to an existing audio file")]
     SamplePath(std::path::PathBuf),

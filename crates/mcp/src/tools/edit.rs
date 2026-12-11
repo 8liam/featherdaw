@@ -267,6 +267,15 @@ const MIX: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "set_effect_impulse",
+        "set_effect_impulse",
+        "Load an impulse response audio file (absolute library path, from search_samples or \
+         browse_library) into an openstudio.convolver slot, which also selects its Loaded file \
+         impulse, and/or set the stretch of every impulse (0.5 to 2). Other parameters keep their \
+         values.",
+        Effect::Edit,
+    ),
+    (
         "create_automation",
         "create_automation",
         "Create an automation envelope (values are knob positions 0 to 1) for a channel, mixer \

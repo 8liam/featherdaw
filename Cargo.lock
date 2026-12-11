@@ -7801,11 +7801,13 @@ name = "studio-plugin"
 version = "0.1.0-alpha.4"
 dependencies = [
  "assert_no_alloc",
+ "realfft",
  "serde",
  "serde_json",
  "studio-library",
  "studio-utils",
  "symphonia",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 
