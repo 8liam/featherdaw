@@ -161,6 +161,14 @@ impl Editor {
                 self.preview.items = vec![self.slipped(*item, origin, position, cx)];
                 self.preview.hidden.insert(item.id());
             }
+            Mode::Fade { item, edge } => {
+                if let Item::Clip { clip, row } = *item {
+                    let at = self.content_tick(position);
+                    let clip = crate::playlist::fades::faded(clip, *edge, at);
+                    self.preview.items = vec![Item::Clip { clip, row }];
+                    self.preview.hidden.insert(item.id());
+                }
+            }
         }
         gesture.last = position;
         self.gesture = Some(gesture);
@@ -321,6 +329,14 @@ impl Editor {
                 let items: Vec<_> = items.into_iter().filter(|item| *item != original).collect();
                 self.apply_items(
                     crate::playlist::config::SLIP,
+                    vec![(Change::Replace, items)],
+                    cx,
+                );
+            }
+            Mode::Fade { item: original, .. } => {
+                let items: Vec<_> = items.into_iter().filter(|item| *item != original).collect();
+                self.apply_items(
+                    crate::playlist::config::FADE,
                     vec![(Change::Replace, items)],
                     cx,
                 );

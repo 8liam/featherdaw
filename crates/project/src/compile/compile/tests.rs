@@ -191,11 +191,12 @@ fn stretched_clips_share_prepared_audio_and_overlaps_crossfade() {
     let audio: Vec<RenderClipAudio> = song
         .clips
         .iter()
-        .map(|clip| match clip.kind {
-            RenderClipKind::Audio { audio, .. } => audio,
-            RenderClipKind::Pattern { .. } => panic!("only audio clips"),
+        .filter_map(|clip| match clip.kind {
+            RenderClipKind::Audio { audio, .. } => Some(audio),
+            RenderClipKind::Pattern { .. } => None,
         })
         .collect();
+    assert_eq!(audio.len(), 3);
     assert_eq!(audio[0].buffer, Some(0));
     assert_eq!(audio[0].buffer_ppm, 3_000_000);
     assert_eq!(audio[0].pitch_cents, 1200);

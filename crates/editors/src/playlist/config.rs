@@ -199,3 +199,37 @@ pub(crate) const DELETE_MARKER: &str = "Delete marker";
 pub(crate) const TIME_SELECTION: &str = "Change time selection";
 pub(crate) const TRACK_PROPERTIES: &str = "Track";
 pub(crate) const MARKER_PROPERTIES: &str = "Marker";
+
+/// Side of the square fade handles at an audio clip's top corners.
+pub(crate) const FADE_HANDLE_SIZE: f32 = 6.0;
+/// Extra reach around a fade handle that still grabs it.
+pub(crate) const FADE_HANDLE_SLOP: f32 = 2.0;
+/// Width of the drawn fade curve.
+pub(crate) const FADE_LINE_WIDTH: f32 = 1.25;
+/// Opacity of the shade over the faded part of a clip.
+pub(crate) const FADE_SHADE_ALPHA: f32 = 0.28;
+/// Horizontal distance between fade curve samples, in pixels.
+pub(crate) const FADE_STEP: f32 = 2.0;
+pub(crate) const FADE: &str = "Fade";
+pub(crate) const STRETCH: &str = "Stretch clip";
+pub(crate) const FADE_CURVE_SUBMENU: &str = "Fade curve";
+pub(crate) const FADE_CURVES: [(studio_core::FadeCurve, &str); 5] = [
+    (studio_core::FadeCurve::Linear, "Linear"),
+    (studio_core::FadeCurve::EqualPower, "Equal power"),
+    (studio_core::FadeCurve::Exponential, "Exponential"),
+    (studio_core::FadeCurve::Logarithmic, "Logarithmic"),
+    (studio_core::FadeCurve::SCurve, "S-curve"),
+];
+pub(crate) const STRETCH_SUBMENU: &str = "Stretch and pitch";
+/// Clip menu stretch entries: label and the ratio applied on top of the
+/// current one.
+pub(crate) const STRETCH_STEPS: [(&str, f64); 2] = [("Stretch x2", 2.0), ("Stretch x0.5", 0.5)];
+/// Clip menu pitch entries: label and cents added.
+pub(crate) const PITCH_STEPS: [(&str, i16); 4] = [
+    ("Pitch +1 semitone", 100),
+    ("Pitch -1 semitone", -100),
+    ("Pitch +10 cents", 10),
+    ("Pitch -10 cents", -10),
+];
+pub(crate) const FIT_TO_TEMPO_ITEM: &str = "Fit length to tempo grid";
+pub(crate) const RESET_STRETCH_ITEM: &str = "Reset stretch and pitch";

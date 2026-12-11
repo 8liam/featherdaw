@@ -145,11 +145,11 @@ mod tests {
                         ..
                     },
                 ..
-            } => (offset_frames, audio),
-            _ => panic!("audio clip"),
+            } => Some((offset_frames, audio)),
+            _ => None,
         };
-        let (left_offset, left_audio) = params(left);
-        let (right_offset, right_audio) = params(right);
+        let (left_offset, left_audio) = params(left).unwrap();
+        let (right_offset, right_audio) = params(right).unwrap();
         assert_eq!(left_offset, 0);
         assert_eq!(
             (left_audio.fade_in, left_audio.fade_out),
