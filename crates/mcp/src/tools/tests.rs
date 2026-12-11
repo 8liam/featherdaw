@@ -91,6 +91,7 @@ fn tool_names_are_unique_and_cover_the_design() {
         "edit_pattern",
         "describe_ui",
         "set_edit_patterns_in",
+        "clone_playlist_track",
         "delete_playlist_track",
         "make_clips_unique",
         "set_clip_source",

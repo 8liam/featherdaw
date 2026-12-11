@@ -144,6 +144,12 @@ const BUILD: &[VariantSpec] = &[
         Effect::Destructive,
     ),
     (
+        "clone_playlist_track",
+        "clone_playlist_track",
+        "Insert a copy of a playlist track below it: same name, color, height and mode, with copies of its clips. Returns the new track id.",
+        Effect::Edit,
+    ),
+    (
         "delete_playlist_track",
         "delete_playlist_track",
         "Delete a playlist track with its clips.",

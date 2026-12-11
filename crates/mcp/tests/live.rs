@@ -202,6 +202,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         json!({"clip": clip, "source": {"type": "pattern", "pattern": pattern, "offset": 24}}),
     );
     client.call("delete_time_marker", json!({"marker": marker}));
+    client.call("clone_playlist_track", json!({"track": track}));
     client.call("delete_playlist_track", json!({"track": track}));
     client.call("play", json!({}));
     // Compose helpers never reach the app.
@@ -234,6 +235,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "command:make_clips_unique",
         "command:set_clip_source",
         "command:delete_time_marker",
+        "command:clone_playlist_track",
         "command:delete_playlist_track",
         "live:play",
         "live:stop",

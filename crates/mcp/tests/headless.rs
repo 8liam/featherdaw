@@ -237,6 +237,10 @@ fn playlist_tools_edit_tracks_markers_selection_and_clip_sources() {
 
     client.call("clear_loop_region", json!({}));
     client.call("delete_time_marker", json!({"marker": marker}));
+    let clone = client.call("clone_playlist_track", json!({"track": track}))["track"].clone();
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["tracks"][1]["id"], clone, "{snapshot}");
+    assert_eq!(snapshot["tracks"][1]["mode"], "instrument");
     client.call("delete_playlist_track", json!({"track": track}));
     let snapshot = client.call("project_snapshot", json!({}));
     assert!(snapshot["markers"].as_array().unwrap().is_empty());

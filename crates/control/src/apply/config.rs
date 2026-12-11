@@ -21,6 +21,7 @@ pub(super) mod labels {
     pub const MOVE_CLIPS: &str = "Move clips";
     pub const DELETE_CLIPS: &str = "Delete clips";
     pub const DELETE_TRACK: &str = "Delete track";
+    pub const CLONE_TRACK: &str = "Clone track";
     pub const MAKE_UNIQUE: &str = "Make unique";
     pub const SET_CLIP_SOURCE: &str = "Change clip source";
     pub const ADD_MARKER: &str = "Add marker";

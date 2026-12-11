@@ -155,6 +155,7 @@ The MCP server exposes one tool per row. Tool input schemas come from `command_s
 | `place_audio_clip` | Place an audio file; length defaults to the whole file | `Command::PlaceAudioClip` |
 | `move_clips` | Move clips in time or to other tracks | `Command::MoveClips` |
 | `delete_clips` | Delete clips | `Command::DeleteClips` |
+| `clone_playlist_track` | Insert a copy of a track below it, with its settings and copies of its clips | `Command::ClonePlaylistTrack` |
 | `delete_playlist_track` | Delete a track with its clips | `Command::DeletePlaylistTrack` |
 | `make_clips_unique` | Copy the pattern, audio channel or envelope clips play, one copy per source | `Command::MakeClipsUnique` |
 | `set_clip_source` | Point a clip at another source, or change its offset (slip edit) | `Command::SetClipSource` |

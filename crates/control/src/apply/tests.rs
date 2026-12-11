@@ -956,6 +956,18 @@ fn playlist_arrangement_commands_round_trip_through_undo() {
         Err(ControlError::Edit(EditError::MarkerNotFound(_)))
     ));
     assert_eq!(project.playlist.loop_region, None);
+    let Ok(Applied {
+        response: Response::TrackAdded { track: clone },
+        ..
+    }) = apply(
+        &mut project,
+        Command::ClonePlaylistTrack { track: inserted },
+    )
+    else {
+        unreachable!("clone_playlist_track answers track_added");
+    };
+    let row = project.track_index(inserted).map(|row| row + 1);
+    assert_eq!(project.track_index(clone), row);
     apply(
         &mut project,
         Command::DeletePlaylistTrack { track: inserted },

@@ -197,6 +197,7 @@ fn build(
         } => notes::clear(project, pattern, channel, selection),
         Command::AddPlaylistTrack { name, index } => playlist::add_track(project, name, index),
         Command::DeletePlaylistTrack { track } => playlist::delete_track(project, track),
+        Command::ClonePlaylistTrack { track } => playlist::clone_track(project, track),
         Command::SetPlaylistTrack { track, setting } => {
             playlist::set_track(project, track, setting)
         }
@@ -274,6 +275,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::MoveClips { .. } => labels::MOVE_CLIPS,
         Command::DeleteClips { .. } => labels::DELETE_CLIPS,
         Command::DeletePlaylistTrack { .. } => labels::DELETE_TRACK,
+        Command::ClonePlaylistTrack { .. } => labels::CLONE_TRACK,
         Command::MakeClipsUnique { .. } => labels::MAKE_UNIQUE,
         Command::SetClipSource { .. } => labels::SET_CLIP_SOURCE,
         Command::AddTimeMarker { .. } => labels::ADD_MARKER,

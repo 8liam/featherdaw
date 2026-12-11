@@ -26,6 +26,15 @@ pub(super) fn add_track(
     Ok(Built::new(vec![edit], Response::TrackAdded { track }))
 }
 
+pub(super) fn clone_track(
+    project: &mut Project,
+    id: PlaylistTrackId,
+) -> Result<Built, ControlError> {
+    validate::track(project, id)?;
+    let (track, edits) = studio_core::clone_playlist_track(project, id)?;
+    Ok(Built::new(edits, Response::TrackAdded { track }))
+}
+
 pub(super) fn delete_track(project: &Project, id: PlaylistTrackId) -> Result<Built, ControlError> {
     validate::track(project, id)?;
     Ok(Built::done(vec![Edit::RemovePlaylistTrack { id }]))

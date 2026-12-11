@@ -167,6 +167,13 @@ pub enum Command {
         #[serde(default)]
         index: Option<usize>,
     },
+    /// Insert a copy of a playlist track below it, with its name, color,
+    /// height, mode and copies of its clips, as FL Studio's "Clone track".
+    ClonePlaylistTrack {
+        /// Playlist track id.
+        #[schemars(with = "u32")]
+        track: PlaylistTrackId,
+    },
     /// Delete a playlist track with its clips.
     DeletePlaylistTrack {
         /// Playlist track id.
