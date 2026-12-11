@@ -2,15 +2,22 @@
 
 use gpui::{SharedString, Subscription};
 use studio_core::ProcessorKey;
+use studio_plugin::layout::ParamLayout;
 
 use crate::presets::LoadedPreset;
 
-/// Knobs for every parameter of one instrument or effect.
+/// The editor of one instrument or effect: a wrapper bar, then its
+/// parameters laid out in tabs and sections.
 pub struct ParamEditor {
     pub(crate) key: ProcessorKey,
     /// Title of the plugin's own editor window.
     pub(crate) title: SharedString,
     /// The last preset loaded or saved here, for the arrows and the menu label.
     pub(crate) current: Option<LoadedPreset>,
+    /// The open tab of the layout.
+    pub(crate) tab: usize,
+    /// The layout, built once the parameter list is known, with the
+    /// parameter count it was built for.
+    pub(crate) layout: Option<(usize, ParamLayout)>,
     pub(crate) _subscriptions: [Subscription; 2],
 }

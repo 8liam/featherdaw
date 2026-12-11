@@ -1,7 +1,9 @@
-//! A generic editor built from a processor's parameter descriptors.
+//! The plugin editor: an FL-style wrapper bar over the processor's
+//! parameters, laid out in tabs and sections.
 
 mod component;
 mod config;
+mod layout_view;
 mod presets;
 mod types;
 
