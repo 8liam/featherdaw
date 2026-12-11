@@ -43,7 +43,7 @@ pub(super) const AREAS: [(&str, &str); 7] = [
 
 /// Labels for actions whose type name reads badly: action name, canonical
 /// key pattern (empty for any key), label.
-pub(super) const LABELS: [LabelOverride; 24] = [
+pub(super) const LABELS: [LabelOverride; 25] = [
     ("studio::OpenSettings", "f10", "MIDI settings"),
     ("studio::OpenSettings", "f11", "Project info"),
     ("studio::ToggleRecord", "", "Arm recording"),
@@ -66,6 +66,7 @@ pub(super) const LABELS: [LabelOverride; 24] = [
         "primary-l",
         "Route to free mixer tracks",
     ),
+    ("channel_rack::RackCommand", "primary-k", "Graph editor"),
     ("channel_rack::RackCommand", "primary-c", "Copy steps"),
     ("channel_rack::RackCommand", "primary-x", "Cut steps"),
     ("channel_rack::RackCommand", "primary-v", "Paste steps"),
