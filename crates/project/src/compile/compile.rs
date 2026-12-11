@@ -3,11 +3,11 @@
 use std::collections::{HashMap, HashSet};
 
 use studio_core::{
-    ChannelKind, ClipSource, DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MixerTrackIndex,
-    PlaylistTrackId, ProcessorKey, Project, RenderAutomation, RenderAutomationTarget,
-    RenderChannel, RenderClip, RenderClipKind, RenderEffect, RenderMixerTrack, RenderNote,
-    RenderPattern, RenderSend, RenderSong, RenderStereo, STEREO_SEPARATION_MAX,
-    STEREO_SEPARATION_MIN, SamplePool, TempoMap, Tick,
+    ChannelId, ChannelKind, ClipSource, DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS,
+    MixerTrackIndex, PlaylistTrackId, ProcessorKey, Project, RenderAutomation,
+    RenderAutomationTarget, RenderChannel, RenderClip, RenderClipKind, RenderEffect,
+    RenderMixerTrack, RenderNote, RenderPattern, RenderSend, RenderSong, RenderStereo,
+    STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, SamplePool, TempoMap, Tick,
 };
 
 use studio_core::rack::swung_start;
@@ -31,6 +31,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         .map(|(index, pattern)| (pattern.id, index as u32))
         .collect();
     let audible_tracks = audible_tracks(project);
+    let players = note_players(project, &channel_indices);
     let channels = project
         .channels
         .iter()
@@ -38,7 +39,9 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
             let (sample, root_key) = match channel.kind {
                 ChannelKind::Sampler { sample, root_key } => (sample, root_key),
                 ChannelKind::AudioClip { sample } => (Some(sample), DEFAULT_ROOT_KEY),
-                ChannelKind::Instrument { .. } => (None, DEFAULT_ROOT_KEY),
+                ChannelKind::Instrument { .. } | ChannelKind::Layer { .. } => {
+                    (None, DEFAULT_ROOT_KEY)
+                }
             };
             let instrument = matches!(channel.kind, ChannelKind::Instrument { .. })
                 .then(|| slots.get(ProcessorKey::Channel(channel.id)))
@@ -52,6 +55,13 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                 pitch: 0.0,
                 mixer_track: channel.mixer_track.0,
                 instrument,
+                voice: channel.voice.clamped(),
+                children: match channel.kind {
+                    ChannelKind::Layer { .. } => {
+                        players.get(&channel.id).cloned().unwrap_or_default()
+                    }
+                    _ => Vec::new(),
+                },
             }
         })
         .collect();
@@ -62,12 +72,15 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
             let length = pattern.length_ticks(project.time_signature);
             let mut notes = Vec::new();
             for lane in &pattern.lanes {
-                let Some(&channel) = channel_indices.get(&lane.channel) else {
+                let Some(players) = players.get(&lane.channel) else {
                     continue;
                 };
                 for note in &lane.notes {
-                    if !note.muted {
-                        let swung = swung_start(note.start, project.swing);
+                    if note.muted {
+                        continue;
+                    }
+                    let swung = swung_start(note.start, project.swing);
+                    for &channel in players {
                         notes.push(RenderNote {
                             // Swing never pushes a step out of the loop.
                             start: if swung < length { swung } else { note.start },
@@ -163,6 +176,36 @@ fn tempo_map_of(project: &Project, automation: &[RenderAutomation]) -> TempoMap 
         .iter()
         .find(|lane| lane.target == RenderAutomationTarget::Tempo);
     TempoMap::new(project.tempo, lane)
+}
+
+/// The channel indices that play the notes of each channel's lanes: the
+/// channel itself, or for a layer channel its children. A layer never plays
+/// another layer or itself, and ids of deleted children are skipped.
+fn note_players(
+    project: &Project,
+    indices: &HashMap<ChannelId, u32>,
+) -> HashMap<ChannelId, Vec<u32>> {
+    project
+        .channels
+        .iter()
+        .filter_map(|channel| {
+            let own = *indices.get(&channel.id)?;
+            let players = match &channel.kind {
+                ChannelKind::Layer { children } => children
+                    .iter()
+                    .filter(|child| **child != channel.id)
+                    .filter(|child| {
+                        project
+                            .channel(**child)
+                            .is_some_and(|child| !matches!(child.kind, ChannelKind::Layer { .. }))
+                    })
+                    .filter_map(|child| indices.get(child).copied())
+                    .collect(),
+                _ => vec![own],
+            };
+            Some((channel.id, players))
+        })
+        .collect()
 }
 
 fn audible_tracks(project: &Project) -> HashSet<PlaylistTrackId> {
