@@ -6,11 +6,11 @@ pub const CHORUS_ID: &str = "openstudio.chorus";
 pub(super) const NAME: &str = "Chorus";
 
 /// Parameter ids. Saved in projects: never renumber.
-pub(super) const RATE: u32 = 0;
-pub(super) const DEPTH: u32 = 1;
+pub(in crate::builtin) const RATE: u32 = 0;
+pub(in crate::builtin) const DEPTH: u32 = 1;
 pub(super) const DELAY: u32 = 2;
 pub(super) const SPREAD: u32 = 3;
-pub(super) const MIX: u32 = 4;
+pub(in crate::builtin) const MIX: u32 = 4;
 
 /// Parameter names.
 pub(super) const RATE_NAME: &str = "Rate";

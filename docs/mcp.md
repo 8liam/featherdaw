@@ -131,11 +131,13 @@ The MCP server exposes one tool per row. Tool input schemas come from `command_s
 | --- | --- | --- |
 | `add_sampler_channel` | Add a channel that plays a library sample | `Command::AddSamplerChannel` |
 | `add_instrument_channel` | Add a channel played by a synth or other instrument | `Command::AddInstrumentChannel` |
-| `set_channel` | Change name, color, volume, pan, mute, mixer insert, sample or root key | `Command::SetChannel` |
+| `set_channel` | Change name, color, volume, pan, mute, mixer insert, sample, root key or an Atlas layer's patch | `Command::SetChannel` |
 | `delete_channel` | Delete a channel with its notes and audio clips | `Command::DeleteChannel` |
 | `clone_channel` | Clone a channel with its notes, right below it | `Command::CloneChannel` |
 | `move_channel` | Move a channel to another rack position | `Command::MoveChannel` |
 | `assign_free_mixer_track` | Route a channel to the lowest unused mixer insert | `Command::AssignFreeMixerTrack` |
+
+Atlas (`openstudio.atlas`) is the built-in multisample instrument. It has four layers, and each plays one patch: an SFZ or SF2 file from the library, or a built-in patch (`Glass Keys`, `Soft Pad`, `Round Bass`, `Nylon Pluck`, `Drawbar Organ`). The built-ins are original sounds generated in memory when first used; nothing is bundled or fetched. A new Atlas plays `Glass Keys` on layer 0. Set a layer with `set_channel` and setting `atlas_layer`, value `{"layer": 0-3, "patch": {"kind": "builtin", "name": ...} | {"kind": "file", "path": ..., "preset": n} | null}`. `preset` picks the SF2 preset in file order and defaults to 0. The command checks the patch before it changes anything: the path must be in a library folder, an SFZ must parse and every sample it names must exist, and an SF2 must have the preset. `project_snapshot` lists each layer's patch under the channel's `source.layers`. Per-layer volume, pan, transpose, tune, key range, envelope, ADSR and filter, plus voice mode, glide, polyphony and the chorus, delay and reverb, are parameters for `get_processor_params` and `set_processor_param`. A layer whose envelope is `Patch` uses each region's own envelope (SFZ `ampeg_*`, the SF2 volume envelope, or the built-in's); `Layer` uses the layer ADSR for every region. SFZ support covers `sample`, `lokey`/`hikey`/`key`/`pitch_keycenter`, `lovel`/`hivel`, `loop_mode`/`loop_start`/`loop_end`, `offset`/`end`, `ampeg_*`, `tune`/`transpose`/`volume`/`pan`, `pitch_keytrack`, `seq_length`/`seq_position`, `group`/`off_by`, `default_path` and `#define`. `#include`, release triggers and other opcodes are ignored. SF2 modulators are ignored.
 
 ### Patterns and notes
 
@@ -208,7 +210,7 @@ Shift (`openstudio.shift`) needs no tool of its own. Its time and volume envelop
 | --- | --- | --- |
 | `library_folders` | Folders the user added to the browser | `LibraryQuery::Folders` |
 | `search_library` | Files whose name or folder path contains every word | `LibraryQuery::Search` |
-| `browse_library` | Subfolders and audio files of a library folder | `LibraryQuery::Browse` |
+| `browse_library` | Subfolders, audio files and Atlas patches (`.sfz`, `.sf2`, kind `patch`) of a library folder | `LibraryQuery::Browse` |
 | `sample_info` | Duration and format of an audio file | `LibraryQuery::SampleInfo` |
 
 ### Transport (live)
@@ -248,7 +250,7 @@ Rules:
 - The client sends `hello` first. The server answers with its `protocol_version` and `live: true`.
 - The client picks `id`. The server echoes it. The app answers requests on one connection in order.
 - A failed request changes nothing and returns `error` with a code and message.
-- `PROTOCOL_VERSION` is 8. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`; 7 added `set_swing`, `clone_channel`, `move_channel`, `fill_steps`, `assign_free_mixer_track`, the `mixer_track_assigned` response and `swing` in `project_info`; 8 added time markers, the loop region, track modes, make unique, clip sources, track insert and delete, and `set_edit_patterns_in`. Any breaking change to the request or response shape bumps it.
+- `PROTOCOL_VERSION` is 9. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`; 7 added `set_swing`, `clone_channel`, `move_channel`, `fill_steps`, `assign_free_mixer_track`, the `mixer_track_assigned` response and `swing` in `project_info`; 8 added time markers, the loop region, track modes, make unique, clip sources, track insert and delete, and `set_edit_patterns_in`; 9 added the `atlas_layer` channel setting, the `patch` library entry kind and `layers` in instrument channel sources. Any breaking change to the request or response shape bumps it.
 
 Request:
 
@@ -301,7 +303,7 @@ In the app, one command becomes one undo step, labelled like "Undo: Add channel"
 - On startup the app removes a stale socket file only after a connection attempt to it fails. If another instance answers, the new app does not take over the socket.
 - `socket_path()` rejects paths of 104 bytes or more, the macOS limit for Unix socket addresses.
 - The MCP server talks to its client over stdio only.
-- Sample paths must be absolute paths to existing audio files with a known extension. `browse_library` lists only folders inside a library folder. The MCP server also rejects sample paths outside the library folders, since sounds come only from the user's library. `apply` itself does not enforce this, because the app accepts samples dropped from anywhere.
+- Sample paths must be absolute paths to existing audio files with a known extension. `browse_library` lists only folders inside a library folder. The MCP server also rejects sample and Atlas patch paths outside the library folders, since sounds come only from the user's library. `apply` itself does not enforce this, because the app accepts samples dropped from anywhere.
 - Render and save paths come from the client. The MCP server requires absolute paths, a `.wav` or `.osp` extension, and an existing parent folder, and never overwrites the file the app has open (see the fallback rule).
 - No API keys, accounts or online sources.
 

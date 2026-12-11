@@ -2,7 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use studio_control::{ChannelSetting, Command, RequestPayload, SessionCommand};
+use studio_control::{
+    AtlasLayerSpec, AtlasPatchSpec, ChannelSetting, Command, RequestPayload, SessionCommand,
+};
 use studio_library::LibraryConfig;
 
 use crate::config::{PROJECT_EXTENSION, RENDER_EXTENSION};
@@ -89,7 +91,7 @@ pub fn check_in_library(path: &Path, config: &LibraryConfig) -> Result<PathBuf, 
     }
 }
 
-/// Sample paths a command loads.
+/// Sample and patch paths a command loads.
 fn command_samples(command: &Command) -> Option<&Path> {
     match command {
         Command::AddSamplerChannel { sample, .. } | Command::PlaceAudioClip { sample, .. } => {
@@ -99,6 +101,14 @@ fn command_samples(command: &Command) -> Option<&Path> {
             setting: ChannelSetting::Sample(sample),
             ..
         } => Some(sample),
+        Command::SetChannel {
+            setting:
+                ChannelSetting::AtlasLayer(AtlasLayerSpec {
+                    patch: Some(AtlasPatchSpec::File { path, .. }),
+                    ..
+                }),
+            ..
+        } => Some(path),
         _ => None,
     }
 }

@@ -8,6 +8,9 @@ use studio_core::{
     MixerTrack, MixerTrackIndex, PPQ, Pattern, PatternLane, Project, SampleId, Tick,
 };
 
+use studio_plugin::ProcessorConfig;
+use studio_plugin::builtin::{ATLAS_ID, AtlasPatch, AtlasState};
+
 use super::config::{STEP_OFF, STEP_ON};
 use crate::view::*;
 
@@ -112,8 +115,26 @@ fn source_of(project: &Project, kind: &ChannelKind) -> ChannelSource {
         },
         ChannelKind::Instrument { processor } => ChannelSource::Instrument {
             processor: processor.processor.0.clone(),
+            layers: atlas_layers(processor),
         },
     }
+}
+
+/// Layer patch labels of an Atlas, empty for any other processor.
+fn atlas_layers(config: &ProcessorConfig) -> Vec<Option<String>> {
+    if config.processor.as_str() != ATLAS_ID {
+        return Vec::new();
+    }
+    AtlasState::from_blob(&config.state.blob).map_or_else(
+        |_| Vec::new(),
+        |state| {
+            state
+                .layers
+                .iter()
+                .map(|layer| layer.as_ref().map(AtlasPatch::label))
+                .collect()
+        },
+    )
 }
 
 fn pattern_summary(project: &Project, pattern: &Pattern) -> PatternSummary {

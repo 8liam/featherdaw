@@ -12,7 +12,10 @@ use gpui::{
 use studio_core::ProcessorKey;
 use studio_library::presets as preset_paths;
 use studio_plugin::ProcessorConfig;
-use studio_plugin::builtin::{SAMPLER_ID, sample_name};
+use studio_plugin::builtin::{
+    ATLAS_BUILTIN_PATCHES, ATLAS_ID, ATLAS_PATCH_EXTENSIONS, AtlasPatch, AtlasState, SAMPLER_ID,
+    sample_name,
+};
 use studio_project::{list_presets, load_preset};
 use studio_state::{AppState, DraggedSample};
 use studio_ui::ThemeColors;
@@ -141,6 +144,127 @@ impl ParamEditor {
                 )
                 .into_any_element()
         })
+    }
+
+    /// One patch menu per Atlas layer, or nothing for other processors.
+    pub(super) fn atlas_rows(
+        &self,
+        config: &ProcessorConfig,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if config.processor.as_str() != ATLAS_ID {
+            return None;
+        }
+        let state = AtlasState::from_blob(&config.state.blob).unwrap_or_default();
+        let key = self.key;
+        let this = cx.entity().downgrade();
+        let rows = state
+            .layers
+            .into_iter()
+            .enumerate()
+            .map(|(index, current)| {
+                let label = current
+                    .as_ref()
+                    .map_or_else(|| ATLAS_EMPTY.to_owned(), AtlasPatch::label);
+                let this = this.clone();
+                Button::new((ATLAS_LAYER_ID, index))
+                    .small()
+                    .w(px(ATLAS_MENU_WIDTH))
+                    .label(atlas_layer_label(index, &label))
+                    .tooltip(ATLAS_LAYER_TOOLTIP)
+                    .dropdown_caret(true)
+                    .dropdown_menu(move |mut menu, _, _| {
+                        for name in ATLAS_BUILTIN_PATCHES {
+                            let patch = AtlasPatch::Builtin {
+                                name: name.to_owned(),
+                            };
+                            menu = menu.item(
+                                PopupMenuItem::new(name)
+                                    .checked(current.as_ref() == Some(&patch))
+                                    .on_click(move |_, _, cx| {
+                                        load_atlas(key, index, Some(patch.clone()), cx);
+                                    }),
+                            );
+                        }
+                        menu = menu.separator();
+                        if let Some(AtlasPatch::File { path, preset }) = &current
+                            && current.as_ref().is_some_and(AtlasPatch::is_sf2)
+                        {
+                            for (text, step) in
+                                [(ATLAS_NEXT_PRESET, 1), (ATLAS_PREVIOUS_PRESET, -1)]
+                            {
+                                let Some(preset) = preset.checked_add_signed(step) else {
+                                    continue;
+                                };
+                                let patch = AtlasPatch::File {
+                                    path: path.clone(),
+                                    preset,
+                                };
+                                menu = menu.item(PopupMenuItem::new(text).on_click(
+                                    move |_, _, cx| load_atlas(key, index, Some(patch.clone()), cx),
+                                ));
+                            }
+                        }
+                        let this = this.clone();
+                        menu.item(PopupMenuItem::new(ATLAS_LOAD_FILE).on_click(
+                            move |_, window, cx| {
+                                this.update(cx, |editor, cx| editor.pick_patch(index, window, cx))
+                                    .ok();
+                            },
+                        ))
+                        .item(
+                            PopupMenuItem::new(ATLAS_CLEAR)
+                                .on_click(move |_, _, cx| load_atlas(key, index, None, cx)),
+                        )
+                    })
+            });
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1()
+                .children(rows)
+                .into_any_element(),
+        )
+    }
+
+    fn pick_patch(&mut self, layer: usize, _: &mut Window, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(ATLAS_PICK_PROMPT.into()),
+        });
+        let key = self.key;
+        cx.spawn(async move |this, cx| {
+            let result = picked.await;
+            let _ = this.update(cx, |_, cx| match result {
+                Ok(Ok(Some(paths))) => {
+                    let Some(path) = paths.first() else { return };
+                    let known = path
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        .is_some_and(|ext| {
+                            ATLAS_PATCH_EXTENSIONS
+                                .iter()
+                                .any(|name| name.eq_ignore_ascii_case(ext))
+                        });
+                    if !known {
+                        hint(ATLAS_NOT_PATCH.to_owned(), cx);
+                        return;
+                    }
+                    let patch = AtlasPatch::File {
+                        path: path.clone(),
+                        preset: 0,
+                    };
+                    load_atlas(key, layer, Some(patch), cx);
+                }
+                Ok(Err(error)) => hint(error.to_string(), cx),
+                _ => {}
+            });
+        })
+        .detach();
     }
 
     /// Loads a preset file into this editor's processor.
@@ -280,6 +404,12 @@ impl ParamEditor {
             });
         })
         .detach();
+    }
+}
+
+fn load_atlas(key: ProcessorKey, layer: usize, patch: Option<AtlasPatch>, cx: &mut App) {
+    if let Err(error) = presets::load_atlas_layer(key, layer, patch, cx) {
+        hint(error, cx);
     }
 }
 

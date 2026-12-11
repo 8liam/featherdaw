@@ -34,4 +34,19 @@ pub(super) const NO_PRESETS: &str = "No presets for this plugin yet";
 pub(super) const LOAD_SAMPLE: &str = "Load sample";
 pub(super) const LOAD_SAMPLE_TOOLTIP: &str = "Pick an audio file for the Sampler";
 pub(super) const SAMPLE_NAME_ID: &str = "sampler-file";
+pub(super) const ATLAS_LAYER_ID: &str = "atlas-layer";
+pub(super) const ATLAS_MENU_WIDTH: f32 = 220.0;
+pub(super) const ATLAS_LAYER_TOOLTIP: &str = "Choose this layer's patch";
+pub(super) const ATLAS_EMPTY: &str = "Empty";
+pub(super) const ATLAS_LOAD_FILE: &str = "Load SFZ or SF2 file...";
+pub(super) const ATLAS_CLEAR: &str = "Empty layer";
+pub(super) const ATLAS_NEXT_PRESET: &str = "Next SF2 preset";
+pub(super) const ATLAS_PREVIOUS_PRESET: &str = "Previous SF2 preset";
+pub(super) const ATLAS_PICK_PROMPT: &str = "Load Atlas patch";
+pub(super) const ATLAS_NOT_PATCH: &str = "Atlas loads .sfz and .sf2 files.";
+
+/// Label of layer `index` (from 0) with its patch.
+pub(super) fn atlas_layer_label(index: usize, patch: &str) -> String {
+    format!("Layer {}: {patch}", index + 1)
+}
 pub(super) const NEW_PRESET_FILE: &str = "My preset.ospreset";
