@@ -3,6 +3,7 @@
 pub mod assets;
 pub mod bindings;
 pub mod clip_indicator;
+pub mod curve_view;
 pub mod fader;
 pub mod fl_icon;
 pub mod floating_panel;
@@ -18,6 +19,7 @@ pub mod waveform;
 pub use assets::Assets;
 pub use bindings::key_bindings;
 pub use clip_indicator::*;
+pub use curve_view::*;
 pub use fader::*;
 pub use fl_icon::*;
 pub use floating_panel::*;

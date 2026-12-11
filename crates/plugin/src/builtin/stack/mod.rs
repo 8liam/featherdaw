@@ -3,6 +3,8 @@
 //! four envelopes, two LFOs, an eight-slot modulation matrix, a tempo-synced
 //! arpeggiator, unison, glide and an effect rack built from the built-ins.
 
+mod layout;
+pub(super) use layout::layout;
 mod arp;
 mod config;
 mod env;

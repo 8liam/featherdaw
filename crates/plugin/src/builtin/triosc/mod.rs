@@ -1,5 +1,7 @@
 //! Three band-limited oscillators, stereo unison and per-voice subtractive synthesis.
 
+mod layout;
+pub(super) use layout::layout;
 mod params;
 
 use super::factory::BuiltinFactory;

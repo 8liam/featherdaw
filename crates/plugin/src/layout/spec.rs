@@ -1,0 +1,160 @@
+//! Layouts written by parameter name, resolved to ids against the
+//! descriptor list. Names keep the layout files readable; the tests check
+//! that every name exists and every parameter is placed once.
+
+use std::borrow::Cow;
+
+use super::types::{CurveFn, LayoutWidth, Widget};
+
+/// A name used in a layout.
+pub type Name = Cow<'static, str>;
+
+/// One entry of a row, by name.
+#[derive(Debug, Clone)]
+pub enum ItemSpec {
+    /// A parameter, with its widget, or the widget its kind suggests.
+    Param {
+        /// Parameter name.
+        name: Name,
+        /// Widget override.
+        widget: Option<Widget>,
+    },
+    /// An ADSR picture from attack, decay, sustain and release names.
+    Envelope([Name; 4]),
+    /// A curve the processor computes.
+    Curve(CurveFn),
+}
+
+/// A titled box of rows, by name.
+#[derive(Debug, Clone, Default)]
+pub struct SectionSpec {
+    /// Heading.
+    pub title: Name,
+    /// Stripped from the start of each parameter name for its label.
+    pub prefix: Option<Name>,
+    /// A toggle shown in the heading.
+    pub enable: Option<Name>,
+    /// Rows, top to bottom.
+    pub rows: Vec<Vec<ItemSpec>>,
+}
+
+/// A page of sections, by name.
+#[derive(Debug, Clone, Default)]
+pub struct TabSpec {
+    /// Tab label.
+    pub title: Name,
+    /// Sections.
+    pub sections: Vec<SectionSpec>,
+}
+
+/// A whole layout, by name.
+#[derive(Debug, Clone, Default)]
+pub struct LayoutSpec {
+    /// Window width hint.
+    pub width: LayoutWidth,
+    /// Pages.
+    pub tabs: Vec<TabSpec>,
+}
+
+impl LayoutSpec {
+    /// An empty layout of `width`.
+    pub fn new(width: LayoutWidth) -> Self {
+        Self {
+            width,
+            tabs: Vec::new(),
+        }
+    }
+
+    /// Adds a page.
+    pub fn tab(mut self, title: impl Into<Name>, sections: Vec<SectionSpec>) -> Self {
+        self.tabs.push(TabSpec {
+            title: title.into(),
+            sections,
+        });
+        self
+    }
+}
+
+impl SectionSpec {
+    /// An empty section titled `title`.
+    pub fn new(title: impl Into<Name>) -> Self {
+        Self {
+            title: title.into(),
+            ..Self::default()
+        }
+    }
+
+    /// Strips `prefix` from the labels of this section.
+    pub fn prefix(mut self, prefix: impl Into<Name>) -> Self {
+        self.prefix = Some(prefix.into());
+        self
+    }
+
+    /// Shows the toggle `name` in the heading.
+    pub fn enable(mut self, name: impl Into<Name>) -> Self {
+        self.enable = Some(name.into());
+        self
+    }
+
+    /// Adds a row.
+    pub fn row(mut self, items: impl IntoIterator<Item = ItemSpec>) -> Self {
+        self.rows.push(items.into_iter().collect());
+        self
+    }
+
+    /// Adds a row of parameters with the widgets their kinds suggest.
+    pub fn params<N: Into<Name>>(self, names: impl IntoIterator<Item = N>) -> Self {
+        self.row(names.into_iter().map(param))
+    }
+}
+
+/// A parameter with the widget its kind suggests.
+pub fn param(name: impl Into<Name>) -> ItemSpec {
+    ItemSpec::Param {
+        name: name.into(),
+        widget: None,
+    }
+}
+
+/// A parameter shown with `widget`.
+pub fn with_widget(name: impl Into<Name>, widget: Widget) -> ItemSpec {
+    ItemSpec::Param {
+        name: name.into(),
+        widget: Some(widget),
+    }
+}
+
+/// A parameter on a knob.
+pub fn knob(name: impl Into<Name>) -> ItemSpec {
+    with_widget(name, Widget::Knob)
+}
+
+/// A parameter on a fader.
+pub fn slider(name: impl Into<Name>) -> ItemSpec {
+    with_widget(name, Widget::Slider)
+}
+
+/// A parameter on a step display.
+pub fn lcd(name: impl Into<Name>) -> ItemSpec {
+    with_widget(name, Widget::Lcd)
+}
+
+/// The ADSR picture of the parameters `"{prefix}Attack"` and so on.
+pub fn envelope(prefix: &str) -> ItemSpec {
+    ItemSpec::Envelope(
+        super::config::ADSR_SUFFIXES.map(|suffix| Cow::Owned(format!("{prefix}{suffix}"))),
+    )
+}
+
+/// The four ADSR parameters `"{prefix}Attack"` and so on, as a row.
+pub fn adsr(prefix: &str) -> Vec<ItemSpec> {
+    super::config::ADSR_SUFFIXES
+        .iter()
+        .map(|suffix| param(format!("{prefix}{suffix}")))
+        .collect()
+}
+
+/// A curve the processor computes.
+pub fn curve(draw: CurveFn) -> ItemSpec {
+    ItemSpec::Curve(draw)
+}
