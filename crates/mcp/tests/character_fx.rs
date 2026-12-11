@@ -106,6 +106,12 @@ fn convolver_processes_the_render() {
 }
 
 #[test]
+fn waveshaper_processes_the_render() {
+    // Fold curve, 12 dB of drive.
+    assert_processes("openstudio.waveshaper", &[(0, 3.0), (1, 12.0)]);
+}
+
+#[test]
 fn set_effect_impulse_loads_a_library_file_and_checks_its_input() {
     let sandbox = Sandbox::new();
     let impulse = sandbox.write_tone("Space.wav", 900.0, 0.5, 9.0);
