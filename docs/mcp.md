@@ -96,6 +96,7 @@ These are repeated in the tool descriptions and in the `Command` schema docs.
 - Every response returns the ids a command created. Clients chain calls with them.
 - Every editing tool's result also carries `state`: the resulting state of what it changed, so the client needs no follow-up query. See "Readback" in section 10.
 - Processor parameters use plain units. `get_processor_params` lists each parameter's id and range with its current value, so the client never guesses.
+- Built-in processors are registry data, so `list_processors` and `get_processor_params` pick up new ones with no tool changes. The `openstudio.prism` wavetable synth has 136 parameters: two scanning oscillators with warp and unison, sub, noise, two filters, four envelopes, four LFOs (tempo sync reads the transport), an 8-row modulation matrix, voicing and an effect chain. Its choice parameters, such as tables and warp modes, take the label index as the value. Importing a user wavetable file into Prism is UI-only for now: no command sets an instrument's file blob.
 - Sample paths are absolute paths to audio files (wav, aiff, flac, mp3, ogg). Clients get them from the library tools.
 
 ## 4. MCP tools
