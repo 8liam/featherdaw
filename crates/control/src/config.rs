@@ -35,3 +35,31 @@ pub const SNAPSHOT_TOOL: &str = "project_snapshot";
 pub const KIND_INSTRUMENT: &str = "instrument";
 /// See `KIND_INSTRUMENT`.
 pub const KIND_EFFECT: &str = "effect";
+/// Lowest Ogg Vorbis quality, as oggenc's `-q`.
+pub const OGG_QUALITY_MIN: i8 = -1;
+/// Highest Ogg Vorbis quality.
+pub const OGG_QUALITY_MAX: i8 = 10;
+/// Ogg Vorbis quality when the request gives none.
+pub const DEFAULT_OGG_QUALITY: i8 = 6;
+/// MP3 bitrate in kbps when the request gives none.
+pub const DEFAULT_MP3_KBPS: u32 = 320;
+/// File extensions of the render formats, lower case.
+pub const WAV_EXTENSION: &str = "wav";
+/// See `WAV_EXTENSION`.
+pub const FLAC_EXTENSION: &str = "flac";
+/// See `WAV_EXTENSION`.
+pub const MP3_EXTENSION: &str = "mp3";
+/// See `WAV_EXTENSION`.
+pub const OGG_EXTENSION: &str = "ogg";
+/// Name of the master stem file, after the base name.
+pub const MASTER_STEM_NAME: &str = "Master";
+/// Separator between the base name and the track in stem file names.
+pub const STEM_SEPARATOR: &str = " - ";
+/// Folder next to the project file that consolidated audio goes into.
+pub const CONSOLIDATE_DIR: &str = "Rendered";
+/// File name stem of consolidated audio; a number follows.
+pub const CONSOLIDATE_FILE_STEM: &str = "Consolidated";
+/// Label of the consolidate undo step.
+pub const CONSOLIDATE_LABEL: &str = "Consolidate";
+/// Most numbered consolidate files tried before giving up on a free name.
+pub const CONSOLIDATE_MAX_FILES: u32 = 10_000;

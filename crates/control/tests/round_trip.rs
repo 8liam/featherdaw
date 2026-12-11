@@ -297,8 +297,7 @@ fn song_renders_to_an_audible_wav() {
     let song = build(dir.path());
     let settings = RenderSettings {
         path: dir.path().join("song.wav"),
-        sample_rate: RATE,
-        bit_depth: BitDepthSpec::Pcm16,
+        options: RenderOptions::new(RATE),
     };
     let report = render_wav(
         &song.project,
@@ -351,4 +350,215 @@ fn headless_session_runs_requests_from_json_lines() {
     );
     assert!(file.is_file());
     assert!(matches!(&replies[4].result, Outcome::Error(e) if e.code == ErrorCode::LiveOnly));
+}
+
+fn read_float(path: &Path) -> Vec<f32> {
+    let mut reader = hound::WavReader::open(path).unwrap();
+    assert_eq!(reader.spec().sample_format, hound::SampleFormat::Float);
+    reader.samples::<f32>().collect::<Result<_, _>>().unwrap()
+}
+
+#[test]
+fn stems_sum_to_the_master_render() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = build(dir.path());
+    let out = dir.path().join("stems");
+    std::fs::create_dir(&out).unwrap();
+    let settings = StemSettings {
+        dir: out.clone(),
+        name: "Song".into(),
+        options: RenderOptions {
+            bit_depth: BitDepthSpec::Float32,
+            ..RenderOptions::new(RATE)
+        },
+    };
+    let report = render_stems(
+        &song.project,
+        Arc::new(Registry::with_builtins()),
+        &settings,
+    )
+    .expect("stems");
+    let tracks: Vec<u16> = report.stems.iter().map(|stem| stem.track.0).collect();
+    assert_eq!(tracks, [0, 1, 2, 3]);
+    assert_eq!(report.stems[0].path, out.join("Song - Master.wav"));
+    assert_eq!(report.stems[1].path, out.join("Song - 01 Insert 1.wav"));
+    let master = read_float(&report.stems[0].path);
+    let mut sum = vec![0.0_f32; master.len()];
+    for stem in &report.stems[1..] {
+        assert!(stem.peak > 0.0, "{} is silent", stem.name);
+        let samples = read_float(&stem.path);
+        assert_eq!(samples.len(), master.len(), "{}", stem.name);
+        for (total, sample) in sum.iter_mut().zip(samples) {
+            *total += sample;
+        }
+    }
+    let worst = master
+        .iter()
+        .zip(&sum)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f32, f32::max);
+    assert!(worst < 1e-3, "stems differ from the master by {worst}");
+}
+
+#[test]
+fn render_formats_come_from_the_extension() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = build(dir.path());
+    let registry = Arc::new(Registry::with_builtins());
+    let wav = render_wav(
+        &song.project,
+        Arc::clone(&registry),
+        &RenderSettings {
+            path: dir.path().join("song.wav"),
+            options: RenderOptions::new(RATE),
+        },
+    )
+    .unwrap();
+    for name in ["song.flac", "song.mp3", "song.ogg"] {
+        let spec = RenderSpec {
+            path: dir.path().join(name),
+            sample_rate: None,
+            format: None,
+            bit_depth: None,
+            tail: None,
+            range: None,
+            mp3_kbps: None,
+            ogg_quality: None,
+        };
+        let settings = spec.settings(RATE).unwrap();
+        let report = render_wav(&song.project, Arc::clone(&registry), &settings).expect(name);
+        assert_eq!(report.frames, wav.frames, "{name}");
+        let decoded = studio_media::decode_file(&settings.path, RATE).expect(name);
+        assert!(
+            decoded.frames.abs_diff(wav.frames as usize) <= 3 * 1_152,
+            "{name}: {} vs {}",
+            decoded.frames,
+            wav.frames
+        );
+    }
+    let unknown = RenderSpec {
+        path: dir.path().join("song.aiff"),
+        sample_rate: None,
+        format: None,
+        bit_depth: None,
+        tail: None,
+        range: None,
+        mp3_kbps: None,
+        ogg_quality: None,
+    };
+    assert!(matches!(
+        unknown.settings(RATE),
+        Err(Invalid::UnknownFormat(_))
+    ));
+    let float_flac = RenderSettings {
+        path: dir.path().join("float.flac"),
+        options: RenderOptions {
+            format: AudioFormatSpec::Flac,
+            bit_depth: BitDepthSpec::Float32,
+            ..RenderOptions::new(RATE)
+        },
+    };
+    assert!(matches!(
+        render_wav(&song.project, registry, &float_flac),
+        Err(ControlError::Invalid(Invalid::FloatDepth(_)))
+    ));
+}
+
+#[test]
+fn a_loop_region_render_covers_only_the_region() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut song = build(dir.path());
+    let registry = Arc::new(Registry::with_builtins());
+    let settings = RenderSettings {
+        path: dir.path().join("region.wav"),
+        options: RenderOptions {
+            tail: TailSpec::Cut,
+            range: RangeSpec::LoopRegion,
+            ..RenderOptions::new(RATE)
+        },
+    };
+    assert!(matches!(
+        render_wav(&song.project, Arc::clone(&registry), &settings),
+        Err(ControlError::Invalid(Invalid::NoLoopRegion))
+    ));
+    run(
+        &mut song.project,
+        Command::SetLoopRegion {
+            start: Tick(BAR / 2),
+            end: Tick(BAR),
+        },
+    );
+    let report = render_wav(&song.project, registry, &settings).unwrap();
+    // Half a bar at 120 bpm is one second.
+    assert!(report.frames.abs_diff(u64::from(RATE)) <= 1, "{report:?}");
+    assert!(report.peak > 0.0);
+}
+
+#[test]
+fn consolidate_replaces_clips_with_audio_in_one_undo_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = build(dir.path());
+    let file = dir.path().join("song.osp");
+    save_project(&song.project, &file).unwrap();
+    let mut session = Session::new(Arc::new(Registry::with_builtins()));
+    session
+        .handle(RequestPayload::Session(SessionCommand::Open { path: file }))
+        .unwrap();
+    let before = snapshot(&song.project);
+    let patterns: Vec<_> = before
+        .clips
+        .iter()
+        .filter(|clip| matches!(clip.source, ClipSourceView::Pattern { .. }))
+        .collect();
+    assert_eq!(patterns.len(), 2);
+    let ids: Vec<_> = patterns.iter().map(|clip| clip.id).collect();
+    let Response::Consolidated {
+        path,
+        clip,
+        track,
+        start,
+        length,
+        replaced,
+        ..
+    } = session
+        .handle(RequestPayload::Session(SessionCommand::Consolidate(
+            ConsolidateSpec {
+                clips: ids.clone(),
+                dir: None,
+                sample_rate: None,
+                tail: None,
+            },
+        )))
+        .expect("consolidate")
+    else {
+        panic!("not consolidated");
+    };
+    assert_eq!(path, dir.path().join("Rendered").join("Consolidated 1.wav"));
+    assert!(path.is_file());
+    assert_eq!(start, Tick::ZERO);
+    assert_eq!(track, patterns[0].track);
+    assert_eq!(replaced, ids);
+    // Two bars plus the one second tail, at 120 bpm.
+    assert_eq!(length, Tick(2 * BAR + 2 * 96));
+    let Response::Snapshot(after) = session
+        .handle(RequestPayload::Query(Query::Snapshot))
+        .unwrap()
+    else {
+        panic!("snapshot");
+    };
+    let placed = after.clips.iter().find(|c| c.id == clip).expect("new clip");
+    assert_eq!((placed.start, placed.track), (Tick::ZERO, track));
+    assert!(after.clips.iter().all(|c| !ids.contains(&c.id)));
+
+    session
+        .handle(RequestPayload::Session(SessionCommand::Undo))
+        .unwrap();
+    let Response::Snapshot(undone) = session
+        .handle(RequestPayload::Query(Query::Snapshot))
+        .unwrap()
+    else {
+        panic!("snapshot");
+    };
+    assert_eq!(undone.clips, before.clips);
+    assert_eq!(undone.channels, before.channels);
 }

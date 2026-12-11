@@ -192,6 +192,7 @@ fn an_export_sizes_long_delay_lines_before_it_starts() {
     let path = dir.path().join("long.wav");
     let options = crate::types::ExportOptions {
         bit_depth: crate::types::BitDepth::TwentyFour,
+        ..Default::default()
     };
     let processor = Latent::with_room(LONG, LONG + 1);
     let setup = vec![EngineCommand::InstallProcessor {
@@ -224,6 +225,7 @@ fn export(setup: Vec<EngineCommand>) -> (u64, Vec<i32>) {
     let path = dir.path().join("latent.wav");
     let options = crate::types::ExportOptions {
         bit_depth: crate::types::BitDepth::TwentyFour,
+        ..Default::default()
     };
     let report =
         crate::export::export_wav(&latent_master(), setup, RATE, &options, &path).expect("export");

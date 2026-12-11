@@ -82,6 +82,8 @@ fn tool_names_are_unique_and_cover_the_design() {
         "unmute_all_mixer_tracks",
         "create_automation",
         "render_wav",
+        "render_stems",
+        "consolidate_clips",
         "play",
         "stop",
         "select_pattern",

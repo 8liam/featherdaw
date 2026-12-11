@@ -249,6 +249,39 @@ pub enum Invalid {
     /// Render sample rate of zero.
     #[error("sample rate must be above zero")]
     SampleRate,
+    /// Render path whose extension does not match the format.
+    #[error(
+        "{path} does not end in .{extension}, the extension of the {format:?} format; change the path or the format"
+    )]
+    FormatExtension {
+        /// Path given.
+        path: PathBuf,
+        /// Format asked for.
+        format: crate::model::AudioFormatSpec,
+        /// Extension the format uses.
+        extension: &'static str,
+    },
+    /// Render path with no extension that names a format.
+    #[error("{0} does not end in .wav, .flac, .mp3 or .ogg; pass format or fix the extension")]
+    UnknownFormat(PathBuf),
+    /// Float bit depth asked of a format that only stores integers.
+    #[error("{0:?} stores pcm16 or pcm24 only; float32 is WAV only")]
+    FloatDepth(crate::model::AudioFormatSpec),
+    /// Ogg quality outside oggenc's range.
+    #[error("ogg quality {0} is outside {min}..={max}", min = crate::config::OGG_QUALITY_MIN, max = crate::config::OGG_QUALITY_MAX)]
+    OggQuality(i8),
+    /// A loop region render with no loop region set.
+    #[error("the playlist has no loop region; set one with set_loop_region or pass a ticks range")]
+    NoLoopRegion,
+    /// A folder that is not absolute or does not exist.
+    #[error("{0} is not an absolute path to an existing folder")]
+    Folder(PathBuf),
+    /// Consolidate called with no clips.
+    #[error("pass at least one pattern or audio clip id to consolidate")]
+    NoClips,
+    /// Consolidate called on an automation clip.
+    #[error("clip {0} is an automation clip; only pattern and audio clips can be consolidated")]
+    ConsolidateAutomation(u64),
 }
 
 impl Invalid {

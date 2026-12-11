@@ -31,6 +31,8 @@ fn builds_and_renders_a_drum_and_bass_song() {
     for name in [
         "write_notes",
         "render_wav",
+        "render_stems",
+        "consolidate_clips",
         "arrange_sections",
         "connection_status",
     ] {
@@ -171,9 +173,56 @@ fn builds_and_renders_a_drum_and_bass_song() {
     assert!(rendered["measured"]["peak_dbfs"].is_number(), "{rendered}");
     assert!(wav.is_file());
 
+    // Other formats, a stretch, a tail mode, and stems.
+    let flac = sandbox.path("loop.flac");
+    let looped = client.call(
+        "render_wav",
+        json!({"path": flac, "tail": "wrap", "range": {"ticks": {"start": 0, "end": 384}}}),
+    );
+    // One bar at 124 bpm; wrap keeps the file as long as the stretch.
+    let bar_frames = 4.0 * 60.0 / 124.0 * 48_000.0;
+    let frames = looped["frames"].as_f64().unwrap();
+    assert!((frames - bar_frames).abs() <= 1.0, "{looped}");
+    assert!(flac.is_file());
+    let stems_dir = sandbox.path("stems");
+    std::fs::create_dir(&stems_dir).unwrap();
+    let insert = client.call("assign_free_mixer_track", json!({"channel": bass_channel}));
+    let stems = client.call(
+        "render_stems",
+        json!({"dir": stems_dir, "name": "Song", "format": "ogg"}),
+    );
+    let files = stems["stems"].as_array().unwrap();
+    assert_eq!(files.len(), 2, "{stems}");
+    assert_eq!(files[0]["track"], 0);
+    assert_eq!(files[1]["track"], insert["track"]);
+    assert_eq!(files[1]["silent"], false, "{stems}");
+    for file in files {
+        assert!(std::path::Path::new(file["path"].as_str().unwrap()).is_file());
+    }
+    let missing = client.try_call("render_stems", json!({"dir": sandbox.path("nope")}));
+    assert!(missing.unwrap_err().contains("folder does not exist"));
+
     let project = sandbox.path("song.osp");
     client.call("save_project", json!({"path": project}));
     assert!(project.is_file());
+
+    // Consolidate the first pattern clip into audio, then undo it.
+    let snapshot = client.call("project_snapshot", json!({}));
+    let clip = snapshot["clips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|clip| clip["source"]["type"] == "pattern")
+        .unwrap_or_else(|| panic!("no pattern clip: {snapshot}"))
+        .clone();
+    let consolidated = client.call("consolidate_clips", json!({"clips": [clip["id"]]}));
+    assert_eq!(consolidated["start"], clip["start"], "{consolidated}");
+    assert_eq!(consolidated["track"], clip["track"], "{consolidated}");
+    assert_eq!(consolidated["replaced"], json!([clip["id"]]));
+    assert!(std::path::Path::new(consolidated["path"].as_str().unwrap()).is_file());
+    client.call("undo", json!({}));
+    let restored = client.call("project_snapshot", json!({}));
+    assert_eq!(restored["clips"], snapshot["clips"]);
     let bad = client.try_call("render_wav", json!({"path": "relative.wav"}));
     assert!(bad.unwrap_err().contains("absolute"));
     for (tool, args) in [
