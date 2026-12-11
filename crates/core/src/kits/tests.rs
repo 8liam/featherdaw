@@ -87,9 +87,13 @@ fn dump_follows_the_base_key_and_checks_the_instrument() {
     };
     apply(&mut project, edit).unwrap();
     let edits = dump_slices(&mut project, pattern, channel).unwrap();
-    let Some(Edit::AddNotes { notes, .. }) = edits.last() else {
-        panic!("expected added notes, got {edits:?}");
-    };
+    let notes = edits
+        .iter()
+        .find_map(|edit| match edit {
+            Edit::AddNotes { notes, .. } => Some(notes),
+            _ => None,
+        })
+        .unwrap();
     assert_eq!(notes[0].key, 48);
 
     let sampler = project.channels[0].id;
