@@ -44,3 +44,9 @@ pub(crate) const FLAG_LOGARITHMIC: u32 = 1 << 18;
 pub(crate) const FLAG_READABLE: u32 = 1 << 30;
 /// Parameter flag: writable.
 pub(crate) const FLAG_WRITABLE: u32 = 1 << 31;
+/// Tempo reported to a unit before the first block, in beats per minute.
+pub(crate) const DEFAULT_TEMPO: f64 = 120.0;
+/// Beats per bar reported before the first block.
+pub(crate) const DEFAULT_BEATS_PER_BAR: u32 = 4;
+/// The app counts beats in quarter notes.
+pub(crate) const TIME_SIGNATURE_DENOMINATOR: u32 = 4;
