@@ -1,5 +1,8 @@
-//! A stereo tool: width, balance, polarity and mono bass.
+//! A stereo tool: width per band, mid/side gain, Haas delay, balance and
+//! a pan LFO, polarity and mono bass.
 
+mod layout;
+pub(super) use layout::layout;
 mod config;
 #[allow(clippy::module_inception)]
 mod stereo;

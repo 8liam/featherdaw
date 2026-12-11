@@ -22,6 +22,10 @@ pub(super) const SLIDER_HEIGHT: f32 = 84.0;
 /// Size of a curve display.
 pub(super) const DISPLAY_WIDTH: f32 = 272.0;
 pub(super) const DISPLAY_HEIGHT: f32 = 64.0;
+/// Height of a live analyzer, taller than other displays.
+pub(super) const ANALYZER_HEIGHT: f32 = 120.0;
+/// How often an open analyzer repaints.
+pub(super) const ANALYZER_REFRESH: std::time::Duration = std::time::Duration::from_millis(33);
 /// On and off switch.
 pub(super) const LED_SIZE: f32 = 10.0;
 pub(super) const LED_CORNER: f32 = 2.0;

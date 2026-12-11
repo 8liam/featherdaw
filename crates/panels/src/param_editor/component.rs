@@ -13,6 +13,7 @@ use studio_state::{AppState, ProjectEvent};
 use studio_ui::ThemeColors;
 
 use super::config::*;
+use super::layout_view::has_analyzer;
 use super::types::ParamEditor;
 
 impl ParamEditor {
@@ -48,6 +49,7 @@ impl ParamEditor {
             tab: 0,
             layout: None,
             refresh: None,
+            analyzer_refresh: None,
             _subscriptions: [
                 cx.subscribe(&project, |_, _, event, cx| {
                     if !matches!(event, ProjectEvent::Saved) {
@@ -72,6 +74,27 @@ impl ParamEditor {
         }
         let (_, layout) = self.layout.get_or_insert_with(Default::default);
         layout
+    }
+}
+
+impl ParamEditor {
+    /// Starts or stops the repaint timer a live analyzer needs.
+    fn keep_refreshing(&mut self, analyzer: bool, cx: &mut Context<Self>) {
+        if !analyzer {
+            self.analyzer_refresh = None;
+            return;
+        }
+        if self.analyzer_refresh.is_some() {
+            return;
+        }
+        self.analyzer_refresh = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(ANALYZER_REFRESH).await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    return;
+                }
+            }
+        }));
     }
 }
 
@@ -140,6 +163,7 @@ impl Render for ParamEditor {
         let Some(page) = layout.tabs.get(tab).cloned() else {
             return column.into_any_element();
         };
+        self.keep_refreshing(has_analyzer(&page), cx);
         let body = self.layout_body(&config, &params, titles, tab, &page, colors, cx);
         column.child(body).into_any_element()
     }

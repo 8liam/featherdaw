@@ -7,7 +7,8 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
         "Main",
         vec![
             SectionSpec::new("Shape").params(["Attack", "Sustain", "Sensitivity"]),
-            SectionSpec::new("Output").params(["Output"]),
+            SectionSpec::new("Band").params(["Band", "Split"]),
+            SectionSpec::new("Output").params(["Drive", "Output"]),
         ],
     )
 }

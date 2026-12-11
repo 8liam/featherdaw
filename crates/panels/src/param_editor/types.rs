@@ -22,4 +22,6 @@ pub struct ParamEditor {
     pub(crate) _subscriptions: [Subscription; 2],
     /// The pending repaint while a live readout is shown.
     pub(crate) refresh: Option<Task<()>>,
+    /// Repaints while the open tab shows a live analyzer.
+    pub(crate) analyzer_refresh: Option<Task<()>>,
 }
