@@ -23,6 +23,7 @@ mod phaser;
 mod reverb;
 mod sampler;
 mod segments;
+mod shift;
 mod stereo;
 mod synth;
 #[cfg(test)]
@@ -50,6 +51,7 @@ pub use limiter::LIMITER_ID;
 pub use phaser::PHASER_ID;
 pub use reverb::REVERB_ID;
 pub use sampler::{SAMPLER_ID, sample_blob, sample_name};
+pub use shift::SHIFT_ID;
 pub use stereo::STEREO_ID;
 pub use synth::SYNTH_ID;
 pub use triosc::TRIOSC_ID;
@@ -75,5 +77,6 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(phaser::factory()),
         Arc::new(reverb::factory()),
         Arc::new(stereo::factory()),
+        Arc::new(shift::factory()),
     ]
 }

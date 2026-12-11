@@ -539,3 +539,80 @@ fn moves_read_back_order_and_chain() {
     assert_eq!(chain["state"]["index"], 2, "{chain}");
     assert_eq!(chain["state"]["effects"][1]["slot"], slot, "{chain}");
 }
+
+#[test]
+fn shift_gate_preset_chops_a_held_note() {
+    const SHIFT: &str = "openstudio.shift";
+    const VOLUME_SHAPE: u32 = 2;
+    // Custom, Open, Gate 2, Gate 4: four gates per bar, open for half a beat.
+    const GATE_4: f64 = 3.0;
+    const BEAT_FRAMES: usize = 24_000;
+
+    let sandbox = Sandbox::new();
+    let tone = sandbox.write_tone("Held A.wav", 440.0, 3.0, 0.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let channel = client.call("add_sampler_channel", json!({"sample": tone}))["channel"]
+        .as_u64()
+        .unwrap();
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel,
+               "notes": [{"start": 0, "length": BAR_TICKS, "key": 60}]}),
+    );
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let mixer = client.call("assign_free_mixer_track", json!({"channel": channel}))["track"]
+        .as_u64()
+        .unwrap();
+    let slot = client.call("add_effect", json!({"track": mixer, "processor": SHIFT}))["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": VOLUME_SHAPE, "value": GATE_4}),
+    );
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let shape = params["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["id"] == VOLUME_SHAPE)
+        .unwrap();
+    assert_eq!(shape["display"], "Gate 4", "{shape}");
+
+    let wav = sandbox.path("gated.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    let mut reader = hound::WavReader::open(&wav).unwrap();
+    let channels = usize::from(reader.spec().channels);
+    let samples: Vec<f32> = reader
+        .samples::<i16>()
+        .map(|sample| f32::from(sample.unwrap()) / f32::from(i16::MAX))
+        .collect();
+    let left: Vec<f32> = samples.chunks(channels).map(|frame| frame[0]).collect();
+    let rms = |from: usize, to: usize| {
+        let window = &left[from..to];
+        (window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32).sqrt()
+    };
+    // Beats 1 to 3 of the held note: loud first half, near silence after.
+    let margin = BEAT_FRAMES / 16;
+    for beat in 1..4 {
+        let start = beat * BEAT_FRAMES;
+        let half = start + BEAT_FRAMES / 2;
+        let open = rms(start + margin, half - margin);
+        let closed = rms(half + margin, start + BEAT_FRAMES - margin);
+        assert!(open > 0.01, "beat {beat}: open rms {open}");
+        assert!(
+            closed < open * 0.01,
+            "beat {beat}: closed {closed} vs open {open}"
+        );
+    }
+}
