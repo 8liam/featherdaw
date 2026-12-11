@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use studio_control::{ChannelSetting, Command, RequestPayload, SessionCommand};
+use studio_control::{ChannelSetting, Command, RequestPayload, SessionCommand, format_of_path};
 use studio_library::LibraryConfig;
 
 use crate::config::{PROJECT_EXTENSION, RENDER_EXTENSION};
@@ -40,6 +40,32 @@ pub fn check_output(path: &Path, extension: &'static str) -> Result<(), ToolErro
         Some(parent) if parent.is_dir() => Ok(()),
         _ => Err(path_error(path, "its folder does not exist")),
     }
+}
+
+/// An audio file a render writes: absolute, with a render format's
+/// extension, in an existing folder.
+pub fn check_render_output(path: &Path) -> Result<(), ToolError> {
+    if !path.is_absolute() {
+        return Err(path_error(path, "must be an absolute path"));
+    }
+    if format_of_path(path).is_none() {
+        return Err(path_error(path, "must end in .wav, .flac, .mp3 or .ogg"));
+    }
+    match path.parent() {
+        Some(parent) if parent.is_dir() => Ok(()),
+        _ => Err(path_error(path, "its folder does not exist")),
+    }
+}
+
+/// A folder renders write into: absolute and existing.
+pub fn check_folder(path: &Path) -> Result<(), ToolError> {
+    if !path.is_absolute() {
+        return Err(path_error(path, "must be an absolute path"));
+    }
+    if !path.is_dir() {
+        return Err(path_error(path, "folder does not exist"));
+    }
+    Ok(())
 }
 
 /// A project file to open: absolute, `.osp`, existing.
@@ -119,8 +145,17 @@ pub fn check_request(
         RequestPayload::Session(SessionCommand::Save { path: Some(path) }) => {
             return check_output(path, PROJECT_EXTENSION);
         }
-        RequestPayload::Session(SessionCommand::Render { path, .. }) => {
-            return check_output(path, RENDER_EXTENSION);
+        RequestPayload::Session(SessionCommand::Render(spec)) => {
+            return check_render_output(&spec.path);
+        }
+        RequestPayload::Session(SessionCommand::RenderStems(spec)) => {
+            return check_folder(&spec.dir);
+        }
+        RequestPayload::Session(SessionCommand::Consolidate(spec)) => {
+            return match &spec.dir {
+                Some(dir) if !dir.is_absolute() => Err(path_error(dir, "must be an absolute path")),
+                _ => Ok(()),
+            };
         }
         _ => Vec::new(),
     };
@@ -149,6 +184,11 @@ mod tests {
         assert!(check_output(&dir.path().join("a.mp3"), RENDER_EXTENSION).is_err());
         assert!(check_output(Path::new("a.wav"), RENDER_EXTENSION).is_err());
         assert!(check_output(&dir.path().join("x/a.osp"), PROJECT_EXTENSION).is_err());
+        assert!(check_render_output(&dir.path().join("a.flac")).is_ok());
+        assert!(check_render_output(&dir.path().join("a.aiff")).is_err());
+        assert!(check_render_output(Path::new("a.mp3")).is_err());
+        assert!(check_folder(dir.path()).is_ok());
+        assert!(check_folder(&dir.path().join("missing")).is_err());
     }
 
     #[test]

@@ -44,7 +44,7 @@ control -> project, engine, library, media, plugin, core, utils
 | `query` | `Query`, `query` | Reads of the open project, including the compact snapshot |
 | `catalog` | `CatalogQuery`, `query_catalog`, `check_processors` | Processor kinds, their parameters, registry checks |
 | `library` | `LibraryQuery`, `Library`, `query_library` | Library folders, search, browse, audio file info |
-| `render` | `RenderSettings`, `render_wav` | Offline WAV export, same path as the app's export |
+| `render` | `RenderSettings`, `RenderOptions`, `StemSettings`, `render_wav`, `render_stems`, `render_song_file`, `plan_consolidation`, `render_consolidation` | Offline export to WAV, FLAC, MP3 or Ogg over the song or a stretch, stems, and consolidate; same path as the app's export |
 | `session` | `Session`, `SessionCommand`, `LiveCommand` | Headless session: project, file, history, registry, library |
 | `protocol` | `Request`, `RequestPayload`, `ResponseEnvelope`, `Outcome`, `WireError`, `ErrorCode`, `socket_path`, `encode_line`, `decode_request`, `decode_response`, `protocol_config` | Live mode wire format |
 | `view` | `Response` and the view structs | Everything a request returns |
@@ -115,7 +115,9 @@ The MCP server exposes one tool per row. Tool input schemas come from `command_s
 | `project_snapshot` | Compact summary of channels, patterns, clips, mixer, automation | `Query::Snapshot` |
 | `undo` | Undo one step | `SessionCommand::Undo` |
 | `redo` | Redo one step | `SessionCommand::Redo` |
-| `render_wav` | Render the song to a WAV file | `SessionCommand::Render` |
+| `render_wav` | Render the song or a stretch to WAV (16, 24 or 32-bit float), FLAC, MP3 or Ogg, with a leave, cut or wrap tail | `SessionCommand::Render` |
+| `render_stems` | Render the master and one file per mixer track into a folder | `SessionCommand::RenderStems` |
+| `consolidate_clips` | Render clips to a WAV and swap them for one audio clip, one undo step | `SessionCommand::Consolidate` |
 | `apply_batch` | Run several commands as one undo step, all or nothing | `RequestPayload::Batch` |
 
 ### Song
@@ -249,12 +251,12 @@ Rules:
 - The client sends `hello` first. The server answers with its `protocol_version` and `live: true`.
 - The client picks `id`. The server echoes it. The app answers requests on one connection in order.
 - A failed request changes nothing and returns `error` with a code and message.
-- `PROTOCOL_VERSION` is 8. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`; 7 added `set_swing`, `clone_channel`, `move_channel`, `fill_steps`, `assign_free_mixer_track`, the `mixer_track_assigned` response and `swing` in `project_info`; 8 added time markers, the loop region, track modes, make unique, clip sources, track insert and delete, and `set_edit_patterns_in`. Any breaking change to the request or response shape bumps it.
+- `PROTOCOL_VERSION` is 9. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`; 7 added `set_swing`, `clone_channel`, `move_channel`, `fill_steps`, `assign_free_mixer_track`, the `mixer_track_assigned` response and `swing` in `project_info`; 8 added time markers, the loop region, track modes, make unique, clip sources, track insert and delete, and `set_edit_patterns_in`; 9 made `SessionCommand::Render` take a format, float32, a tail mode, a range and encoder settings, and added `render_stems`, `consolidate`, `Response::StemsRendered` and `Response::Consolidated`. Any breaking change to the request or response shape bumps it.
 
 Request:
 
 ```json
-{"id": 1, "payload": {"hello": {"protocol_version": 8}}}
+{"id": 1, "payload": {"hello": {"protocol_version": 9}}}
 {"id": 2, "payload": {"command": {"op": "add_sampler_channel", "sample": "/Users/me/Samples/kick.wav", "mixer_track": 1}}}
 {"id": 3, "payload": {"command": {"op": "set_steps", "pattern": 5, "channel": 6, "steps": [true, false, false, false, true, false, false, false]}}}
 {"id": 4, "payload": {"command": {"op": "set_channel", "channel": 6, "setting": {"setting": "volume", "value": 0.8}}}}
@@ -416,7 +418,7 @@ Changes from the table in section 4: `status` is `connection_status` (it also re
 | Build | `set_tempo`, `set_time_signature`, `set_swing`, `add_sampler_channel`, `add_instrument_channel`, `set_channel`, `delete_channel`, `clone_channel`, `move_channel`, `assign_free_mixer_track`, `create_pattern`, `move_pattern`, `set_pattern`, `delete_pattern`, `set_steps`, `fill_steps`, `write_notes`, `clear_notes`, `add_playlist_track`, `set_playlist_track`, `place_pattern_clips`, `place_audio_clip`, `move_clips`, `delete_clips` |
 | Bulk (one undo step each) | `write_drum_groove`, `arrange_sections`, `apply_batch` |
 | Mix | `set_mixer_track`, `set_mixer_send`, `list_processors`, `get_processor_params`, `add_effect`, `remove_effect`, `set_effect`, `move_effect`, `replace_effect`, `unmute_all_mixer_tracks`, `set_processor_param`, `create_automation`, `set_automation_points`, `delete_automation` |
-| Render | `render_wav` (returns path, duration, peak, RMS and approximate loudness) |
+| Render | `render_wav` (returns path, duration, peak, RMS and approximate loudness), `render_stems`, `consolidate_clips` |
 | Mix assistant and set builder | `mix_analyze`, `mix_apply_suggestions`, `set_plan`, `set_build`, `set_render` |
 | Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`, `set_edit_patterns_in`, `describe_ui` |
 
@@ -447,6 +449,16 @@ The MCP server adds a `state` key to the result of every tool that maps to one `
 `apply_batch`, `write_drum_groove`, `arrange_sections` and the mix assistant tools return their own results without `state`; read back with `project_snapshot`.
 
 A failed readback never fails the tool, since the edit is already applied and a retry would apply it twice. The result then has `state: null` and a `state_error` message.
+
+### Render, stems and consolidate
+
+- `render_wav` picks the format from the path extension (`.wav`, `.flac`, `.mp3`, `.ogg`); `format` must agree with it when given. `bit_depth` is `pcm16` (default), `pcm24` or `float32`; float32 is WAV only, and FLAC takes pcm16 or pcm24. MP3 is constant bitrate (`mp3_kbps`, default 320) and stores 8 to 48 kHz only. Ogg Vorbis uses `ogg_quality` -1 to 10 (default 6). The encoders are pure Rust: flacenc, rusty_mp3 and oxivorbis.
+- `tail`: `leave` keeps one second after the end (the old behaviour), `cut` stops at the end, `wrap` mixes the tail onto the start and keeps the file as long as the stretch, for loops.
+- `range`: `song` (default), `loop_region` (the playlist time selection; an error when none is set), or `{"ticks": {"start", "end"}}`.
+- WAV with a leave or cut tail streams to disk. Wrap and the compressed formats hold the render in memory first, about 23 MB per stereo minute at 48 kHz.
+- `render_stems` writes `<name> - Master.<ext>` and `<name> - NN <track>.<ext>` into an existing folder. `name` defaults to the project name. Inserts fed by a channel get a file, plus the inserts they route or send to; muted inserts are skipped. Each track file is that insert soloed through the master, so it carries master effects, and a bus file also holds the inserts that feed it. With flat routing and no master effects the track files sum to the master.
+- `consolidate_clips` renders the chosen pattern or audio clips (plus all automation) over the stretch they cover, as 32-bit float WAV with the chosen tail, then deletes them and places one audio clip at the earliest clip's start on its track. Insert effects are baked in. The master strip is neutral in the render because the new clip plays through it. The file is `Consolidated N.wav` in `dir`, or in a `Rendered` folder next to the saved project; an unsaved project needs `dir`. The swap is one undo step; undo leaves the file on disk.
+- `render_wav` and `render_stems` use the built-in processors in both modes. `consolidate_clips` in live mode renders through the app's own processors and loaded samples at the engine rate, the same way the playlist's Consolidate menu item does, so plugin channels are not bounced to silence.
 
 ### Mix assistant and set builder
 

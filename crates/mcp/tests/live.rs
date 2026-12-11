@@ -435,3 +435,56 @@ fn mixer_tools_reach_the_app_as_commands() {
         );
     }
 }
+
+#[test]
+fn render_tools_reach_the_app_as_session_requests() {
+    let sandbox = Sandbox::new();
+    let first = sandbox.write_tone("Track A.wav", 220.0, 3.0, 0.0);
+    let second = sandbox.write_tone("Track B.wav", 330.0, 3.0, 0.0);
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let project = sandbox.path("live.osp");
+    client.call("save_project", json!({"path": project}));
+    client.call(
+        "set_build",
+        json!({"tracks": [{"path": first}, {"path": second}], "order": "as_given",
+               "overlap_bars": 1.0}),
+    );
+
+    let mp3 = sandbox.path("live.mp3");
+    let rendered = client.call("render_wav", json!({"path": mp3, "tail": "cut"}));
+    assert!(rendered["peak"].as_f64().unwrap() > 0.0, "{rendered}");
+    assert!(mp3.is_file());
+    let stems_dir = sandbox.path("stems");
+    std::fs::create_dir(&stems_dir).unwrap();
+    let stems = client.call(
+        "render_stems",
+        json!({"dir": stems_dir, "bit_depth": "float32"}),
+    );
+    assert!(stems["stems"].as_array().unwrap().len() >= 2, "{stems}");
+
+    let snapshot = client.call("project_snapshot", json!({}));
+    let clip = snapshot["clips"][0].clone();
+    let consolidated = client.call("consolidate_clips", json!({"clips": [clip["id"]]}));
+    assert_eq!(consolidated["start"], clip["start"], "{consolidated}");
+    let rendered_dir = sandbox.path("Rendered");
+    assert!(rendered_dir.join("Consolidated 1.wav").is_file());
+    client.call("undo", json!({}));
+    assert_eq!(
+        client.call("project_snapshot", json!({}))["clips"],
+        snapshot["clips"]
+    );
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    let sessions = log.iter().filter(|seen| *seen == "session").count();
+    // save, render, stems, consolidate, undo.
+    assert!(sessions >= 5, "{log:?}");
+}

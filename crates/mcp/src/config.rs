@@ -67,7 +67,8 @@ Workflow for a song: pick a genre and key (genre_profile, scale_info), get chord
 (chord_progression), drums (drum_groove), bass (bassline), melody (motif, arpeggio) and a \
 structure (song_plan). Then add sampler channels, create patterns, write the compose notes \
 straight into them (write_notes, write_drum_groove), place clips (arrange_sections), mix \
-(set_mixer_track, add_effect, create_automation) and render_wav. \
+(set_mixer_track, add_effect, create_automation) and render_wav (WAV, FLAC, MP3 or Ogg), \
+render_stems for one file per mixer track, or consolidate_clips to bounce clips to audio. \
 Time is in ticks: 96 per quarter note, 24 per step, 384 per 4/4 bar. Volumes are linear gain, \
 pan runs -1 to 1, mixer track 0 is master. Never guess ids: read them from project_snapshot or \
 from the result of the tool that created them. Every edit returns the ids it created plus `state`, \
