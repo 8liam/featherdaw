@@ -8,8 +8,9 @@ use gpui::{
     MouseMoveEvent, Pixels, Point, Render, Styled as _, WeakEntity, Window, canvas, fill, point,
     px, size,
 };
+pub(super) use studio_core::rack::pattern_steps;
 use studio_core::time::ticks_per_step;
-use studio_core::{ChannelId, Note, Pattern, TimeSignature};
+use studio_core::{ChannelId, Note};
 use studio_state::AppState;
 use studio_state::steps::{lane_key, plain_lane, step_index};
 use studio_ui::{ThemeColors, theme};
@@ -159,14 +160,6 @@ impl Render for StepGrid {
         )
         .size_full()
     }
-}
-
-pub(super) fn pattern_steps(pattern: &Pattern, signature: TimeSignature) -> u32 {
-    let steps = pattern
-        .length_ticks(signature)
-        .0
-        .div_ceil(ticks_per_step().0);
-    u32::try_from(steps).unwrap_or(u32::MAX)
 }
 
 fn step_at(

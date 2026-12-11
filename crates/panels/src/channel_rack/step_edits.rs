@@ -1,6 +1,7 @@
 //! Step gestures and keyboard editing.
 
 use gpui::{Context, DispatchPhase, MouseButton, MouseUpEvent, WeakEntity, Window};
+use studio_core::rack::{FillEvery, fill_steps};
 use studio_core::time::{step_to_tick, ticks_per_step};
 use studio_core::{ChannelId, Edit, Note, Pattern, Project};
 use studio_state::AppState;
@@ -58,6 +59,9 @@ impl ChannelRack {
         window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
             if phase == DispatchPhase::Capture {
                 let _ = rack.update(cx, |this, cx| {
+                    if event.button == MouseButton::Left {
+                        this.stop_preview(cx);
+                    }
                     if this
                         .gesture
                         .as_ref()
@@ -265,6 +269,31 @@ impl ChannelRack {
         if !edits.is_empty() {
             apply(batch(SHIFT_STEPS, edits), cx);
         }
+    }
+
+    /// FL's "Fill each N steps" on every selected channel, as one undo step.
+    pub(super) fn fill_selected(&mut self, every: u32, cx: &mut Context<Self>) {
+        let Some(every) = FillEvery::new(every) else {
+            return;
+        };
+        let pattern = self.selection.0;
+        let channels = self.selection.1.clone();
+        if channels.is_empty() {
+            return;
+        }
+        edit_project(cx, |store, cx| {
+            let edits = store.plan_with(|project| {
+                let mut edits = Vec::new();
+                for channel in channels.iter().copied() {
+                    edits.extend(fill_steps(project, pattern, channel, every, STEP_VELOCITY)?);
+                }
+                Ok(edits)
+            })?;
+            if !edits.is_empty() {
+                store.apply(batch(FILL_STEPS, edits), cx)?;
+            }
+            Ok(())
+        });
     }
 
     fn step_lanes<'a>(

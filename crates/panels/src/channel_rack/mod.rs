@@ -1,10 +1,13 @@
 //! The channel rack and step sequencer.
 
 pub mod actions;
+mod channel_menu;
 pub(crate) mod channel_row;
 mod component;
 mod config;
+mod graph;
 mod header;
+mod settings;
 pub(crate) mod step_grid;
 mod types;
 
