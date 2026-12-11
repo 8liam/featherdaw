@@ -37,15 +37,23 @@ pub(crate) fn stretched(
         frames: buffer.frames,
         ratio_ppm,
     };
-    let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
-    cache.clock += 1;
-    let clock = cache.clock;
-    if let Some((found, used)) = cache.entries.get_mut(&key) {
-        *used = clock;
-        return Arc::clone(found);
+    let lock = || CACHE.lock().unwrap_or_else(PoisonError::into_inner);
+    {
+        let mut cache = lock();
+        cache.clock += 1;
+        let clock = cache.clock;
+        if let Some((found, used)) = cache.entries.get_mut(&key) {
+            *used = clock;
+            return Arc::clone(found);
+        }
     }
+    // Stretch unlocked, so a render on another thread does not hold up the
+    // UI. Two threads may stretch the same buffer once each; the last wins.
     let ratio = f64::from(ratio_ppm) / f64::from(STRETCH_UNITY_PPM);
     let made = Arc::new(studio_media::time_stretch(buffer, ratio));
+    let mut cache = lock();
+    cache.clock += 1;
+    let clock = cache.clock;
     if cache.entries.len() >= STRETCH_CACHE_ENTRIES
         && let Some(oldest) = cache
             .entries

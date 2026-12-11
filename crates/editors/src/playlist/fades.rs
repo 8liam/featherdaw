@@ -30,6 +30,26 @@ pub(crate) fn faded(mut clip: Clip, edge: FadeEdge, at: Tick) -> Clip {
     clip
 }
 
+/// The clip with the `edge` fade boundary moved by `delta` ticks, as a
+/// handle drag does. A drag that does not move leaves the clip unchanged.
+pub(crate) fn dragged(clip: Clip, edge: FadeEdge, delta: i128) -> Clip {
+    let ClipSource::Audio { audio, .. } = clip.source else {
+        return clip;
+    };
+    if delta == 0 {
+        return clip;
+    }
+    let boundary = match edge {
+        FadeEdge::In => clip.start.saturating_add(audio.fade_in),
+        FadeEdge::Out => clip
+            .start
+            .saturating_add(clip.length)
+            .saturating_sub(audio.fade_out),
+    };
+    let at = (i128::from(boundary.0) + delta).clamp(0, i128::from(u64::MAX)) as u64;
+    faded(clip, edge, Tick(at))
+}
+
 /// Pixels of `ticks` in a clip drawn `bounds` wide.
 fn width_of(ticks: Tick, clip: &Clip, bounds: Bounds<Pixels>) -> Pixels {
     if clip.length == Tick::ZERO {
@@ -220,6 +240,22 @@ mod tests {
             Tick(200)
         );
         assert_eq!(fades_of(faded(clip(), FadeEdge::Out, Tick(0))).1, Tick(200));
+    }
+
+    #[test]
+    fn a_drag_moves_the_fade_boundary_by_its_distance() {
+        let start = faded(clip(), FadeEdge::In, Tick(124));
+        assert_eq!(
+            dragged(start, FadeEdge::In, 0),
+            start,
+            "a click changes nothing"
+        );
+        assert_eq!(fades_of(dragged(start, FadeEdge::In, 10)).0, Tick(34));
+        assert_eq!(fades_of(dragged(start, FadeEdge::In, -100)).0, Tick::ZERO);
+        let fresh = clip();
+        assert_eq!(dragged(fresh, FadeEdge::Out, 0), fresh);
+        assert_eq!(fades_of(dragged(fresh, FadeEdge::Out, -30)).1, Tick(30));
+        assert_eq!(fades_of(dragged(fresh, FadeEdge::Out, 30)).1, Tick::ZERO);
     }
 
     #[test]

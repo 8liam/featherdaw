@@ -163,8 +163,9 @@ impl Editor {
             }
             Mode::Fade { item, edge } => {
                 if let Item::Clip { clip, row } = *item {
-                    let at = self.content_tick(position);
-                    let clip = crate::playlist::fades::faded(clip, *edge, at);
+                    let delta = i128::from(self.content_tick(position).0)
+                        - i128::from(self.content_tick(origin).0);
+                    let clip = crate::playlist::fades::dragged(clip, *edge, delta);
                     self.preview.items = vec![Item::Clip { clip, row }];
                     self.preview.hidden.insert(item.id());
                 }

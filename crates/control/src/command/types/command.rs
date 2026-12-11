@@ -276,6 +276,8 @@ pub enum Command {
         #[serde(default)]
         semitones: Option<i16>,
         /// Fine pitch shift in cents, -100 to 100, added to the semitones.
+        /// When only one of semitones and cents is given, the other comes
+        /// from the current shift split at the nearest semitone.
         #[serde(default)]
         cents: Option<i16>,
         /// Scale the clip length with the stretch so the same audio stays

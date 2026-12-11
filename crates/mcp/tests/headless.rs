@@ -1145,6 +1145,19 @@ fn audio_clips_fade_crossfade_stretch_and_pitch_headless() {
     );
     assert_eq!(fitted["clip"]["audio"]["stretch"]["source_bpm"], 60.0);
     assert_eq!(fitted["clip"]["audio"]["pitch_cents"], 680, "pitch kept");
+    // Semitones alone keep the -20 cents of 680 (7 semitones, -20 cents).
+    let semitones = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "semitones": 5}),
+    );
+    assert_eq!(
+        semitones["clip"]["audio"]["pitch_cents"], 480,
+        "{semitones}"
+    );
+    client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "semitones": 7}),
+    );
 
     // A second clip overlapping the first crossfades in the render.
     client.call(
@@ -1168,7 +1181,7 @@ fn audio_clips_fade_crossfade_stretch_and_pitch_headless() {
             json!({"clip": clip, "semitones": 13}),
         )
         .unwrap_err();
-    assert!(pitch.contains("pitch shift of 1380 cents"), "{pitch}");
+    assert!(pitch.contains("pitch shift of 1280 cents"), "{pitch}");
     let ratio = client
         .try_call(
             "set_audio_clip_stretch",

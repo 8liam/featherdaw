@@ -327,12 +327,14 @@ pub(super) fn set_stretch(
 ) -> Result<Built, ControlError> {
     let (mut clip, mut audio) = audio_clip(project, id)?;
     if change.semitones.is_some() || change.cents.is_some() {
-        let semitones = change
-            .semitones
-            .map_or(audio.pitch_cents / CENTS_PER_SEMITONE, i16::from);
+        // The kept part comes from the current shift split at the nearest
+        // semitone, so 680 cents is 7 semitones and -20 cents.
+        let current = f64::from(audio.pitch_cents) / f64::from(CENTS_PER_SEMITONE);
+        let nearest = current.round() as i16;
+        let semitones = change.semitones.unwrap_or(nearest);
         let cents = change
             .cents
-            .map_or(audio.pitch_cents % CENTS_PER_SEMITONE, i16::from);
+            .unwrap_or(audio.pitch_cents - nearest * CENTS_PER_SEMITONE);
         let total = i32::from(semitones) * i32::from(CENTS_PER_SEMITONE) + i32::from(cents);
         let range = i32::from(CLIP_PITCH_CENTS_MIN)..=i32::from(CLIP_PITCH_CENTS_MAX);
         if !range.contains(&total) || cents.unsigned_abs() > CENTS_PER_SEMITONE.unsigned_abs() {
