@@ -53,3 +53,30 @@ fn every_glyph_builds_at_toolbar_sizes() {
         }
     }
 }
+
+#[test]
+fn every_glyph_has_visible_extent() {
+    // Strokes have width, so a straight line counts; a lone point does not.
+    for icon in FlIcon::ALL {
+        let all: Vec<GridPoint> = icon.shapes().iter().flat_map(points).collect();
+        let span = |axis: usize| {
+            let values = all.iter().map(|p| p[axis]);
+            values.clone().fold(f32::MIN, f32::max) - values.fold(f32::MAX, f32::min)
+        };
+        assert!(
+            span(0) > 0.0 || span(1) > 0.0,
+            "{icon:?} draws no visible area"
+        );
+    }
+}
+
+#[test]
+fn every_glyph_is_drawn_differently() {
+    let mut seen = HashSet::new();
+    for icon in FlIcon::ALL {
+        assert!(
+            seen.insert(format!("{:?}", icon.shapes())),
+            "{icon:?} repeats another glyph's shapes"
+        );
+    }
+}
