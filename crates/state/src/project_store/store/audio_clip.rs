@@ -62,7 +62,7 @@ impl ProjectStore {
 }
 
 /// A loop file is rounded to a whole sample and may run a fraction past its last bar.
-fn audio_length(frames: usize, frames_per_tick: f64) -> Tick {
+pub fn audio_length(frames: usize, frames_per_tick: f64) -> Tick {
     Tick((((frames as f64 - 1.0) / frames_per_tick).ceil() as u64).max(1))
 }
 

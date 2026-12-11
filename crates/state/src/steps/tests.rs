@@ -121,3 +121,40 @@ fn alternate_opens_the_other_editor() {
     );
     assert_eq!(pattern_editor(&empty, None, true), None);
 }
+
+#[test]
+fn edit_patterns_in_forces_one_editor() {
+    let melodic = pattern(vec![lane(2, vec![melody_note(1)])]);
+    let empty = pattern(Vec::new());
+    let rack = PatternEditTarget::ChannelRack;
+    let piano = PatternEditTarget::PianoRoll;
+    assert_eq!(
+        pattern_editor_in(&melodic, Some(ChannelId(1)), false, rack),
+        Some(PatternEditor::ChannelRack)
+    );
+    assert_eq!(
+        pattern_editor_in(&melodic, Some(ChannelId(1)), true, rack),
+        Some(PatternEditor::PianoRoll(ChannelId(2)))
+    );
+    assert_eq!(
+        pattern_editor_in(&empty, Some(ChannelId(4)), false, piano),
+        Some(PatternEditor::PianoRoll(ChannelId(4)))
+    );
+    assert_eq!(
+        pattern_editor_in(&melodic, Some(ChannelId(1)), false, piano),
+        Some(PatternEditor::PianoRoll(ChannelId(2)))
+    );
+    assert_eq!(
+        pattern_editor_in(&melodic, Some(ChannelId(1)), true, piano),
+        Some(PatternEditor::ChannelRack)
+    );
+    assert_eq!(
+        pattern_editor_in(
+            &empty,
+            Some(ChannelId(4)),
+            false,
+            PatternEditTarget::Automatic
+        ),
+        pattern_editor(&empty, Some(ChannelId(4)), false)
+    );
+}

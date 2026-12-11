@@ -35,6 +35,8 @@ pub struct WorkspaceState {
     pub hint: SharedString,
     /// Open panels.
     pub panels: PanelVisibility,
+    /// Where double-clicked pattern clips open, for this session.
+    pub edit_patterns_in: crate::steps::PatternEditTarget,
 }
 
 /// Requests the workspace view acts on. The state cannot raise or focus a

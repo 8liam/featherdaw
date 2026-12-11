@@ -20,6 +20,7 @@ mod mixer;
 mod song;
 use crate::error::StateError;
 use crate::types::{ChangeScope, ProjectEvent};
+pub use audio_clip::audio_length;
 pub use automation::{automation_source, create_automation_clip, free_track};
 
 type HistoryStep = fn(&mut History, &mut Project) -> Result<Option<EditLabel>, ProjectError>;
