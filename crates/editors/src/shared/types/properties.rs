@@ -97,6 +97,30 @@ impl Editor {
         cx.notify();
     }
 
+    /// Opens the properties of the first selected item, at its top left.
+    /// False when nothing is selected.
+    pub(crate) fn open_selected_properties(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(item) = self
+            .model
+            .items
+            .iter()
+            .copied()
+            .find(|item| self.selection.contains(&item.id()))
+        else {
+            return false;
+        };
+        let at = self
+            .model
+            .item_bounds(item, self.layout.get(), self.viewport)
+            .origin;
+        self.open_properties(item, at, window, cx);
+        true
+    }
+
     fn save_properties(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(properties) = self.properties.take() else {
             return;
