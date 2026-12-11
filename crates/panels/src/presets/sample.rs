@@ -1,4 +1,4 @@
-//! Pointing the Sampler instrument at a sample file.
+//! Pointing the Sampler at a sample file, or Prism at a wavetable file.
 
 use std::borrow::Cow;
 use std::path::Path;
@@ -6,12 +6,13 @@ use std::path::Path;
 use gpui::App;
 use studio_core::{Edit, EditLabel, ProcessorKey};
 use studio_library::config::AUDIO_EXTENSIONS;
-use studio_plugin::builtin::{SAMPLER_ID, sample_blob};
+use studio_plugin::builtin::{PRISM_ID, SAMPLER_ID, sample_blob};
 use studio_state::AppState;
 
 use super::config::*;
 
-/// Sets the sample of the Sampler at `key` to `path`, keeping its parameters,
+/// Sets the sample of the Sampler (or the imported wavetable of Prism) at
+/// `key` to `path`, keeping its parameters,
 /// as one undo step. A file inside the packs folder is saved as a `pack:/`
 /// reference. The file is decoded when the engine rebuilds the processor,
 /// on the UI thread, never on the audio thread.
@@ -32,7 +33,7 @@ pub fn load_sample(key: ProcessorKey, path: &Path, cx: &mut App) -> Result<(), S
     let project = AppState::global(cx).project.clone();
     project.update(cx, |store, cx| {
         let mut config = store.project().processor(key).cloned().ok_or(REMOVED)?;
-        if config.processor.as_str() != SAMPLER_ID {
+        if !matches!(config.processor.as_str(), SAMPLER_ID | PRISM_ID) {
             return Err(NOT_A_SAMPLER.to_owned());
         }
         config.state.blob = sample_blob(path);

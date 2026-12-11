@@ -101,6 +101,7 @@ These are repeated in the tool descriptions and in the `Command` schema docs.
 - Every response returns the ids a command created. Clients chain calls with them.
 - Every editing tool's result also carries `state`: the resulting state of what it changed, so the client needs no follow-up query. See "Readback" in section 10.
 - Processor parameters use plain units. `get_processor_params` lists each parameter's id and range with its current value, so the client never guesses.
+- Built-in processors are registry data, so `list_processors` and `get_processor_params` pick up new ones with no tool changes. The `openstudio.prism` wavetable synth has 136 parameters: two scanning oscillators with warp and unison, sub, noise, two filters, four envelopes, four LFOs (tempo sync reads the transport), an 8-row modulation matrix, voicing and an effect chain. Its choice parameters, such as tables and warp modes, take the label index as the value. Importing a user wavetable file into Prism is UI-only for now: no command sets an instrument's file blob.
 - Sample paths are absolute paths to audio files (wav, aiff, flac, mp3, ogg). Clients get them from the library tools.
 
 ## 4. MCP tools
@@ -136,11 +137,15 @@ The MCP server exposes one tool per row. Tool input schemas come from `command_s
 | --- | --- | --- |
 | `add_sampler_channel` | Add a channel that plays a library sample | `Command::AddSamplerChannel` |
 | `add_instrument_channel` | Add a channel played by a synth or other instrument | `Command::AddInstrumentChannel` |
-| `set_channel` | Change name, color, volume, pan, mute, mixer insert, sample or root key | `Command::SetChannel` |
+| `set_channel` | Change name, color, volume, pan, mute, mixer insert, sample, root key or an Atlas layer's patch | `Command::SetChannel` |
 | `delete_channel` | Delete a channel with its notes and audio clips | `Command::DeleteChannel` |
 | `clone_channel` | Clone a channel with its notes, right below it | `Command::CloneChannel` |
 | `move_channel` | Move a channel to another rack position | `Command::MoveChannel` |
 | `assign_free_mixer_track` | Route a channel to the lowest unused mixer insert | `Command::AssignFreeMixerTrack` |
+
+Atlas (`openstudio.atlas`) is the built-in multisample instrument. It has four layers, and each plays one patch: an SFZ or SF2 file from the library, or a built-in patch (`Glass Keys`, `Soft Pad`, `Round Bass`, `Nylon Pluck`, `Drawbar Organ`). The built-ins are original sounds generated in memory when first used; nothing is bundled or fetched. A new Atlas plays `Glass Keys` on layer 0. Set a layer with `set_channel` and setting `atlas_layer`, value `{"layer": 0-3, "patch": {"kind": "builtin", "name": ...} | {"kind": "file", "path": ..., "preset": n} | null}`. `preset` picks the SF2 preset in file order and defaults to 0. The command checks the patch before it changes anything: the path must be in a library folder, an SFZ must parse and every sample it names must exist, and an SF2 must have the preset. `project_snapshot` lists each layer's patch under the channel's `source.layers`. Per-layer volume, pan, transpose, tune, key range, envelope, ADSR and filter, plus voice mode, glide, polyphony and the chorus, delay and reverb, are parameters for `get_processor_params` and `set_processor_param`. A layer whose envelope is `Patch` uses each region's own envelope (SFZ `ampeg_*`, the SF2 volume envelope, or the built-in's); `Layer` uses the layer ADSR for every region. SFZ support covers `sample`, `lokey`/`hikey`/`key`/`pitch_keycenter`, `lovel`/`hivel`, `loop_mode`/`loop_start`/`loop_end`, `offset`/`end`, `ampeg_*`, `tune`/`transpose`/`volume`/`pan`, `pitch_keytrack`, `seq_length`/`seq_position`, `group`/`off_by`, `default_path` and `#define`. `#include`, release triggers and other opcodes are ignored. SF2 modulators are ignored.
+
+Built-in instruments are registry data, so `list_processors` and `get_processor_params` pick up new ones with no tool change. Stack (`openstudio.stack`) has about 150 parameters with group prefixes in their names ("Osc 2", "Filter 1", "Env 3", "Mod 5", "Arp", "Reverb"); look ids up by name, since they are positions and only grow. Its arpeggiator and synced LFOs follow the song tempo and position, so a headless `render_wav` of a pattern with a held chord and "Arp On" set plays the arpeggio in time.
 
 ### Patterns and notes
 
@@ -223,7 +228,7 @@ Shift (`openstudio.shift`) needs no tool of its own. Its time and volume envelop
 | --- | --- | --- |
 | `library_folders` | Folders the user added to the browser | `LibraryQuery::Folders` |
 | `search_library` | Files whose name or folder path contains every word | `LibraryQuery::Search` |
-| `browse_library` | Subfolders and audio files of a library folder | `LibraryQuery::Browse` |
+| `browse_library` | Subfolders, audio files and Atlas patches (`.sfz`, `.sf2`, kind `patch`) of a library folder | `LibraryQuery::Browse` |
 | `sample_info` | Duration and format of an audio file | `LibraryQuery::SampleInfo` |
 
 ### Transport (live)
@@ -263,12 +268,12 @@ Rules:
 - The client sends `hello` first. The server answers with its `protocol_version` and `live: true`.
 - The client picks `id`. The server echoes it. The app answers requests on one connection in order.
 - A failed request changes nothing and returns `error` with a code and message.
-- `PROTOCOL_VERSION` is 9. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`; 7 added `set_swing`, `clone_channel`, `move_channel`, `fill_steps`, `assign_free_mixer_track`, the `mixer_track_assigned` response and `swing` in `project_info`; 8 added time markers, the loop region, track modes, make unique, clip sources, track insert and delete, and `set_edit_patterns_in`; 9 added `load_slicer_loop`, `load_drum_pad`, `dump_slices` and the `loop_sliced` response. Any breaking change to the request or response shape bumps it.
+- `PROTOCOL_VERSION` is 10. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`; 7 added `set_swing`, `clone_channel`, `move_channel`, `fill_steps`, `assign_free_mixer_track`, the `mixer_track_assigned` response and `swing` in `project_info`; 8 added time markers, the loop region, track modes, make unique, clip sources, track insert and delete, and `set_edit_patterns_in`; 9 added the `atlas_layer` channel setting, the `patch` library entry kind and `layers` in instrument channel sources; 10 added `load_slicer_loop`, `load_drum_pad`, `dump_slices` and the `loop_sliced` response. Any breaking change to the request or response shape bumps it.
 
 Request:
 
 ```json
-{"id": 1, "payload": {"hello": {"protocol_version": 9}}}
+{"id": 1, "payload": {"hello": {"protocol_version": 10}}}
 {"id": 2, "payload": {"command": {"op": "add_sampler_channel", "sample": "/Users/me/Samples/kick.wav", "mixer_track": 1}}}
 {"id": 3, "payload": {"command": {"op": "set_steps", "pattern": 5, "channel": 6, "steps": [true, false, false, false, true, false, false, false]}}}
 {"id": 4, "payload": {"command": {"op": "set_channel", "channel": 6, "setting": {"setting": "volume", "value": 0.8}}}}
@@ -316,7 +321,7 @@ In the app, one command becomes one undo step, labelled like "Undo: Add channel"
 - On startup the app removes a stale socket file only after a connection attempt to it fails. If another instance answers, the new app does not take over the socket.
 - `socket_path()` rejects paths of 104 bytes or more, the macOS limit for Unix socket addresses.
 - The MCP server talks to its client over stdio only.
-- Sample paths must be absolute paths to existing audio files with a known extension. `browse_library` lists only folders inside a library folder. The MCP server also rejects sample paths outside the library folders, since sounds come only from the user's library. `apply` itself does not enforce this, because the app accepts samples dropped from anywhere.
+- Sample paths must be absolute paths to existing audio files with a known extension. `browse_library` lists only folders inside a library folder. The MCP server also rejects sample and Atlas patch paths outside the library folders, since sounds come only from the user's library. `apply` itself does not enforce this, because the app accepts samples dropped from anywhere.
 - Render and save paths come from the client. The MCP server requires absolute paths, a `.wav` or `.osp` extension, and an existing parent folder, and never overwrites the file the app has open (see the fallback rule).
 - No API keys, accounts or online sources.
 
@@ -354,6 +359,7 @@ Mix assistant:
 - `measure_mix`: render each mixer insert solo through `render_wav` into a temp folder and report peak and integrated loudness per insert and for master. Needs a solo render helper and a loudness meter in `studio-engine` or `studio-media`.
 - `suggest_gain_staging`: from `measure_mix`, propose `set_mixer_track` volume commands that bring inserts to a target loudness with headroom on master. The client reviews and applies them with `apply_batch`.
 - EQ and effects stay client-driven through `list_processors`, `get_processor_params` and `set_processor_param`.
+- Mastering needs no tools of its own: `openstudio.multiband`, `openstudio.maximizer`, `openstudio.soft_clipper` and `openstudio.transient` are registry processors, added with `add_effect` and set by parameter name through `get_processor_params`. `crates/mcp/tests/mastering.rs` renders each one headlessly.
 
 Set builder:
 

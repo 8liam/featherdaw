@@ -470,3 +470,52 @@ fn mixer_tools_reach_the_app_as_commands() {
         );
     }
 }
+
+#[test]
+fn atlas_layer_reaches_the_app_and_reads_back() {
+    let sandbox = Sandbox::new();
+    let kit = sandbox.lib().join("kit");
+    std::fs::create_dir_all(&kit).unwrap();
+    common::write_tone(&kit.join("tone.wav"), 440.0, 0.5, 1.0);
+    let sfz = kit.join("tone.sfz");
+    std::fs::write(&sfz, "<region> sample=tone.wav pitch_keycenter=69").unwrap();
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.atlas"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "set_channel",
+        json!({"channel": channel, "setting": {"setting": "atlas_layer",
+               "value": {"layer": 2, "patch": {"kind": "file", "path": sfz}}}}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let source = snapshot["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == channel)
+        .unwrap()["source"]
+        .clone();
+    assert_eq!(
+        source["layers"],
+        json!(["Glass Keys", null, "tone.sfz", null]),
+        "{source}"
+    );
+    client.call("stop", json!({}));
+    app.join().unwrap();
+    let log = seen.lock().unwrap().clone();
+    assert!(
+        log.iter().any(|seen| seen == "command:set_channel"),
+        "set_channel not in {log:?}"
+    );
+}

@@ -65,6 +65,7 @@ impl Render for ParamEditor {
         let sampler = self.sampler_row(&config, colors, cx);
         let slicer = self.slicer_row(&config, colors, cx);
         let pads = self.pads_row(&config, cx);
+        let atlas = self.atlas_rows(&config, cx);
         let host = AppState::global(cx).engine.read(cx).processors();
         let Some(controller) = host.controller(key) else {
             let text = match host.error(key) {
@@ -104,6 +105,7 @@ impl Render for ParamEditor {
             .children(sampler)
             .children(slicer)
             .children(pads)
+            .children(atlas)
             .children(header)
             .child(div().flex().flex_wrap().gap(px(GAP)).children(cells))
             .into_any_element()
@@ -206,8 +208,10 @@ fn cell(
             div()
                 .w_full()
                 .text_xs()
+                .h(px(NAME_LINE * NAME_LINES as f32))
                 .text_center()
-                .line_clamp(2)
+                .line_height(px(NAME_LINE))
+                .line_clamp(NAME_LINES)
                 .child(name.to_string()),
         )
         .child(
