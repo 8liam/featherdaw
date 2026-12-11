@@ -3,8 +3,10 @@
 use std::path::Path;
 
 use studio_core::{
-    Channel, ChannelField, ChannelKind, Clip, ClipId, ClipSource, Edit, EditError, LoopRegion,
-    MarkerField, MarkerId, MixerTrackIndex, PlaylistTrackField, PlaylistTrackId, Project, Tick,
+    AudioClipParams, Bpm, CENTS_PER_SEMITONE, CLIP_PITCH_CENTS_MAX, CLIP_PITCH_CENTS_MIN, Channel,
+    ChannelField, ChannelKind, Clip, ClipId, ClipSource, ClipStretch, Edit, EditError, LoopRegion,
+    MarkerField, MarkerId, MixerTrackIndex, PlaylistTrackField, PlaylistTrackId, Project,
+    STRETCH_RATIO_MAX, STRETCH_RATIO_MIN, Tick,
 };
 
 use super::samples::{audio_length, sample_for};
@@ -13,6 +15,7 @@ use super::validate;
 use crate::command::{ClipMove, PatternClipSpec, PlaylistTrackSetting};
 use crate::config::CLIPS_FIELD;
 use crate::error::{ControlError, Invalid};
+use crate::model::{ClipStretchSpec, FadeCurveSpec};
 use crate::query::clip_summary;
 use crate::view::{ClipSourceView, Response};
 
@@ -154,6 +157,7 @@ pub(super) fn place_audio(
         source: ClipSource::Audio {
             channel,
             offset_frames: 0,
+            audio: Default::default(),
         },
         muted: false,
     };
@@ -230,9 +234,15 @@ pub(super) fn set_source(
             if !audio {
                 return Err(EditError::ChannelNotFound(channel).into());
             }
+            // A new channel or offset keeps the clip's fades and stretch.
+            let audio = match clip.source {
+                ClipSource::Audio { audio, .. } => audio,
+                _ => Default::default(),
+            };
             ClipSource::Audio {
                 channel,
                 offset_frames,
+                audio,
             }
         }
         ClipSourceView::Automation { automation, offset } => {
@@ -243,6 +253,119 @@ pub(super) fn set_source(
         }
     };
     Ok(Built::done(vec![Edit::ReplaceClips { clips: vec![clip] }]))
+}
+
+/// Fields of `SetAudioClipFades`; `None` keeps the value.
+pub(super) struct FadeChange {
+    pub(super) fade_in: Option<Tick>,
+    pub(super) fade_out: Option<Tick>,
+    pub(super) fade_in_curve: Option<FadeCurveSpec>,
+    pub(super) fade_out_curve: Option<FadeCurveSpec>,
+}
+
+/// Fields of `SetAudioClipStretch`; `None` keeps the value.
+pub(super) struct StretchChange {
+    pub(super) stretch: Option<ClipStretchSpec>,
+    pub(super) semitones: Option<i16>,
+    pub(super) cents: Option<i16>,
+    pub(super) resize: bool,
+}
+
+fn audio_clip(project: &Project, id: ClipId) -> Result<(Clip, AudioClipParams), ControlError> {
+    let clip = *project.clip(id).ok_or(EditError::ClipNotFound(id))?;
+    match clip.source {
+        ClipSource::Audio { audio, .. } => Ok((clip, audio)),
+        _ => Err(Invalid::NotAudioClip(id.0).into()),
+    }
+}
+
+fn with_audio(mut clip: Clip, audio: AudioClipParams) -> Built {
+    if let ClipSource::Audio { audio: target, .. } = &mut clip.source {
+        *target = audio;
+    }
+    let response = Response::AudioClipSet {
+        clip: clip_summary(&clip),
+    };
+    Built::new(vec![Edit::ReplaceClips { clips: vec![clip] }], response)
+}
+
+pub(super) fn set_fades(
+    project: &Project,
+    id: ClipId,
+    change: FadeChange,
+) -> Result<Built, ControlError> {
+    let (clip, mut audio) = audio_clip(project, id)?;
+    let fit = |fade: Tick| {
+        if fade > clip.length {
+            Err(Invalid::FadeLength {
+                fade: fade.0,
+                length: clip.length.0,
+            })
+        } else {
+            Ok(fade)
+        }
+    };
+    if let Some(fade) = change.fade_in {
+        audio.fade_in = fit(fade)?;
+    }
+    if let Some(fade) = change.fade_out {
+        audio.fade_out = fit(fade)?;
+    }
+    if let Some(curve) = change.fade_in_curve {
+        audio.fade_in_curve = curve.into();
+    }
+    if let Some(curve) = change.fade_out_curve {
+        audio.fade_out_curve = curve.into();
+    }
+    Ok(with_audio(clip, audio))
+}
+
+pub(super) fn set_stretch(
+    project: &Project,
+    id: ClipId,
+    change: StretchChange,
+) -> Result<Built, ControlError> {
+    let (mut clip, mut audio) = audio_clip(project, id)?;
+    if change.semitones.is_some() || change.cents.is_some() {
+        // The kept part comes from the current shift split at the nearest
+        // semitone, so 680 cents is 7 semitones and -20 cents.
+        let current = f64::from(audio.pitch_cents) / f64::from(CENTS_PER_SEMITONE);
+        let nearest = current.round() as i16;
+        let semitones = change.semitones.unwrap_or(nearest);
+        let cents = change
+            .cents
+            .unwrap_or(audio.pitch_cents - nearest * CENTS_PER_SEMITONE);
+        let total = i32::from(semitones) * i32::from(CENTS_PER_SEMITONE) + i32::from(cents);
+        let range = i32::from(CLIP_PITCH_CENTS_MIN)..=i32::from(CLIP_PITCH_CENTS_MAX);
+        if !range.contains(&total) || cents.unsigned_abs() > CENTS_PER_SEMITONE.unsigned_abs() {
+            return Err(Invalid::ClipPitch(total).into());
+        }
+        audio.pitch_cents = i16::try_from(total).map_err(|_| Invalid::ClipPitch(total))?;
+    }
+    if let Some(stretch) = change.stretch {
+        let before = audio.time_ratio(project.tempo);
+        audio.stretch = match stretch {
+            ClipStretchSpec::Off => ClipStretch::Off,
+            ClipStretchSpec::Ratio { ratio } => {
+                let range = STRETCH_RATIO_MIN..=STRETCH_RATIO_MAX;
+                if !ratio.is_finite() || !range.contains(&ratio) {
+                    return Err(Invalid::ClipStretch(ratio).into());
+                }
+                ClipStretch::from_ratio(ratio)
+            }
+            ClipStretchSpec::Tempo { source_bpm } => {
+                ClipStretch::from_source_tempo(Bpm(validate::tempo(source_bpm)?))
+            }
+        };
+        let after = audio.time_ratio(project.tempo);
+        if change.resize {
+            let length = (clip.length.0 as f64 * after / before).round() as u64;
+            clip.length = Tick(length.max(1));
+            audio.fade_in = audio.fade_in.min(clip.length);
+            audio.fade_out = audio.fade_out.min(clip.length);
+        }
+    }
+    Ok(with_audio(clip, audio))
 }
 
 pub(super) fn add_marker(project: &mut Project, at: Tick, name: Option<String>) -> Built {

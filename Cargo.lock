@@ -7911,6 +7911,7 @@ dependencies = [
  "serde_json",
  "studio-core",
  "studio-library",
+ "studio-media",
  "studio-plugin",
  "studio-utils",
  "tempfile",

@@ -15,7 +15,7 @@ use studio_core::{
 };
 use studio_state::{AppState, audio_length};
 
-use super::{Editor, edits::apply_batch};
+use super::{Editor, audio_menu, edits::apply_batch};
 use crate::playlist::config::*;
 use crate::playlist::{OpenMenu, PlaceSource, PlaylistCommand};
 use crate::shared::types::{Change, Gesture, Item, Kind, Mode, Target, pattern_length};
@@ -268,12 +268,18 @@ impl Editor {
             (ClipSource::Pattern { offset, .. }, ClipSource::Pattern { pattern, .. }) => {
                 ClipSource::Pattern { pattern, offset }
             }
-            (ClipSource::Audio { offset_frames, .. }, ClipSource::Audio { channel, .. }) => {
+            (
                 ClipSource::Audio {
-                    channel,
                     offset_frames,
-                }
-            }
+                    audio,
+                    ..
+                },
+                ClipSource::Audio { channel, .. },
+            ) => ClipSource::Audio {
+                channel,
+                offset_frames,
+                audio,
+            },
             (ClipSource::Automation { offset, .. }, ClipSource::Automation { automation, .. }) => {
                 ClipSource::Automation { automation, offset }
             }
@@ -284,6 +290,24 @@ impl Editor {
             vec![(Change::Replace, vec![Item::Clip { clip, row }])],
             cx,
         );
+    }
+
+    /// The audio clip fade handle under `position`, if any.
+    pub(in crate::shared) fn fade_hit(
+        &self,
+        item: Item,
+        position: Point<Pixels>,
+    ) -> Option<crate::playlist::fades::FadeEdge> {
+        let Item::Clip { clip, .. } = item else {
+            return None;
+        };
+        if self.kind != Kind::Playlist {
+            return None;
+        }
+        let bounds = self
+            .model
+            .item_bounds(item, self.layout.get(), self.viewport);
+        crate::playlist::fades::hit(&clip, bounds, position)
     }
 
     /// Whether `position` lands on the menu glyph in `item`'s top-left corner.
@@ -369,15 +393,16 @@ impl Editor {
             ClipSource::Audio {
                 channel,
                 offset_frames,
+                audio,
             } => {
                 let state = AppState::global(cx);
-                let scale = frames_per_tick(
-                    state.engine.read(cx).sample_rate(),
-                    state.project.read(cx).project().tempo,
-                );
+                let tempo = state.project.read(cx).project().tempo;
+                let scale = frames_per_tick(state.engine.read(cx).sample_rate(), tempo)
+                    / audio.time_ratio(tempo);
                 ClipSource::Audio {
                     channel,
                     offset_frames: slide(offset_frames, scale),
+                    audio,
                 }
             }
         };
@@ -458,6 +483,7 @@ impl Editor {
                     let source = ClipSource::Audio {
                         channel: c.id,
                         offset_frames,
+                        audio: Default::default(),
                     };
                     (source, c.name.clone())
                 })
@@ -493,27 +519,32 @@ impl Editor {
                 }
             };
             let source_editor = editor.clone();
+            let menu = menu
+                .item(
+                    PopupMenuItem::new(edit_label)
+                        .on_click(on(&editor, |editor, item, at, window, cx| {
+                            editor.edit_clip(item, at, window, cx)
+                        })),
+                )
+                .submenu(SELECT_SOURCE, window, cx, move |menu, _, _| {
+                    sources.iter().cloned().fold(menu, |menu, (source, name)| {
+                        let editor = source_editor.clone();
+                        menu.item(
+                            PopupMenuItem::new(name)
+                                .checked(same_source(source, clip.source))
+                                .on_click(move |_, _, cx| {
+                                    let _ = editor.update(cx, |editor, cx| {
+                                        editor.set_clip_source(item, source, cx)
+                                    });
+                                }),
+                        )
+                    })
+                });
+            let menu = match clip.source {
+                ClipSource::Audio { .. } => audio_menu::submenus(menu, &editor, item, window, cx),
+                _ => menu,
+            };
             menu.item(
-                PopupMenuItem::new(edit_label)
-                    .on_click(on(&editor, |editor, item, at, window, cx| {
-                        editor.edit_clip(item, at, window, cx)
-                    })),
-            )
-            .submenu(SELECT_SOURCE, window, cx, move |menu, _, _| {
-                sources.iter().cloned().fold(menu, |menu, (source, name)| {
-                    let editor = source_editor.clone();
-                    menu.item(
-                        PopupMenuItem::new(name)
-                            .checked(same_source(source, clip.source))
-                            .on_click(move |_, _, cx| {
-                                let _ = editor.update(cx, |editor, cx| {
-                                    editor.set_clip_source(item, source, cx)
-                                });
-                            }),
-                    )
-                })
-            })
-            .item(
                 PopupMenuItem::new(RENAME_CLIP_ITEM)
                     .on_click(on(&editor, |editor, item, at, window, cx| {
                         editor.open_properties(item, at, window, cx)
@@ -714,6 +745,7 @@ impl Editor {
                     ClipSource::Audio {
                         channel,
                         offset_frames: 0,
+                        audio: Default::default(),
                     },
                 ))
             }

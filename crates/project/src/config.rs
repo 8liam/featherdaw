@@ -13,6 +13,8 @@ pub(crate) const TEMP_SUFFIX: &str = ".tmp";
 /// Fresh temporary names tried before a save gives up.
 pub(crate) const TEMP_ATTEMPTS: u32 = 16;
 pub(crate) const MIDI_KEY_MAX: u8 = 127;
+/// Stretched clip buffers kept between compiles.
+pub(crate) const STRETCH_CACHE_ENTRIES: usize = 32;
 /// Extension of project files.
 pub const PROJECT_EXTENSION: &str = "osp";
 /// Extension of zipped project packages.

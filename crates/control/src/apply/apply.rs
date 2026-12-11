@@ -215,6 +215,38 @@ fn build(
         Command::DeleteClips { clips } => playlist::delete_clips(project, clips),
         Command::MakeClipsUnique { clips } => playlist::make_unique(project, &clips),
         Command::SetClipSource { clip, source } => playlist::set_source(project, clip, source),
+        Command::SetAudioClipFades {
+            clip,
+            fade_in,
+            fade_out,
+            fade_in_curve,
+            fade_out_curve,
+        } => playlist::set_fades(
+            project,
+            clip,
+            playlist::FadeChange {
+                fade_in,
+                fade_out,
+                fade_in_curve,
+                fade_out_curve,
+            },
+        ),
+        Command::SetAudioClipStretch {
+            clip,
+            stretch,
+            semitones,
+            cents,
+            resize,
+        } => playlist::set_stretch(
+            project,
+            clip,
+            playlist::StretchChange {
+                stretch,
+                semitones,
+                cents,
+                resize: resize.unwrap_or(true),
+            },
+        ),
         Command::AddTimeMarker { at, name } => Ok(playlist::add_marker(project, at, name)),
         Command::SetTimeMarker { marker, name, at } => {
             playlist::set_marker(project, marker, name, at)
@@ -352,6 +384,8 @@ fn label_of(command: &Command) -> &'static str {
         Command::ClonePlaylistTrack { .. } => labels::CLONE_TRACK,
         Command::MakeClipsUnique { .. } => labels::MAKE_UNIQUE,
         Command::SetClipSource { .. } => labels::SET_CLIP_SOURCE,
+        Command::SetAudioClipFades { .. } => labels::SET_CLIP_FADES,
+        Command::SetAudioClipStretch { .. } => labels::SET_CLIP_STRETCH,
         Command::AddTimeMarker { .. } => labels::ADD_MARKER,
         Command::SetTimeMarker { .. } => labels::SET_MARKER,
         Command::DeleteTimeMarker { .. } => labels::DELETE_MARKER,

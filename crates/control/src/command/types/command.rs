@@ -10,7 +10,7 @@ use studio_core::{
 };
 
 use super::fields::*;
-use crate::model::{AutomationTargetSpec, ProcessorOwner};
+use crate::model::{AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, ProcessorOwner};
 use crate::view::ClipSourceView;
 
 /// One project mutation. Each command is one undo step in the app.
@@ -240,6 +240,50 @@ pub enum Command {
         clip: ClipId,
         /// New source and offset.
         source: ClipSourceView,
+    },
+    /// Set an audio clip's fades, as dragging its top corners in FL Studio.
+    /// Omitted fields keep their value. Overlapping audio clips on one track
+    /// also crossfade on their own.
+    SetAudioClipFades {
+        /// Audio clip id.
+        #[schemars(with = "u64")]
+        clip: ClipId,
+        /// Fade in length in ticks from the clip start, up to the clip length.
+        #[serde(default)]
+        #[schemars(with = "Option<u64>")]
+        fade_in: Option<Tick>,
+        /// Fade out length in ticks before the clip end, up to the clip length.
+        #[serde(default)]
+        #[schemars(with = "Option<u64>")]
+        fade_out: Option<Tick>,
+        /// Fade in shape.
+        #[serde(default)]
+        fade_in_curve: Option<FadeCurveSpec>,
+        /// Fade out shape.
+        #[serde(default)]
+        fade_out_curve: Option<FadeCurveSpec>,
+    },
+    /// Time stretch and pitch shift an audio clip independently. Omitted
+    /// fields keep their value.
+    SetAudioClipStretch {
+        /// Audio clip id.
+        #[schemars(with = "u64")]
+        clip: ClipId,
+        /// New time stretch.
+        #[serde(default)]
+        stretch: Option<ClipStretchSpec>,
+        /// Pitch shift in whole semitones, -12 to 12.
+        #[serde(default)]
+        semitones: Option<i16>,
+        /// Fine pitch shift in cents, -100 to 100, added to the semitones.
+        /// When only one of semitones and cents is given, the other comes
+        /// from the current shift split at the nearest semitone.
+        #[serde(default)]
+        cents: Option<i16>,
+        /// Scale the clip length with the stretch so the same audio stays
+        /// in the clip. Defaults to true.
+        #[serde(default)]
+        resize: Option<bool>,
     },
     /// Add a named time marker to the playlist.
     AddTimeMarker {

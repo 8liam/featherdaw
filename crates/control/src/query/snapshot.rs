@@ -230,6 +230,7 @@ pub(crate) fn clip_source(source: ClipSource) -> ClipSourceView {
         ClipSource::Audio {
             channel,
             offset_frames,
+            ..
         } => ClipSourceView::Audio {
             channel,
             offset_frames,
@@ -248,7 +249,22 @@ pub(crate) fn clip_summary(clip: &studio_core::Clip) -> ClipSummary {
         length: clip.length,
         muted: clip.muted,
         source: clip_source(clip.source),
+        audio: audio_view(clip.source),
     }
+}
+
+fn audio_view(source: ClipSource) -> Option<crate::view::AudioClipView> {
+    let ClipSource::Audio { audio, .. } = source else {
+        return None;
+    };
+    (!audio.is_default()).then(|| crate::view::AudioClipView {
+        fade_in: audio.fade_in,
+        fade_out: audio.fade_out,
+        fade_in_curve: audio.fade_in_curve.into(),
+        fade_out_curve: audio.fade_out_curve.into(),
+        pitch_cents: audio.pitch_cents,
+        stretch: audio.stretch.into(),
+    })
 }
 
 /// Whether an insert is untouched: default settings and nothing feeds it.

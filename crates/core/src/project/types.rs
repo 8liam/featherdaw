@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use studio_plugin::ProcessorConfig;
 
+use crate::audio_clip::AudioClipParams;
 use crate::automation::{Automation, AutomationTarget};
 use crate::color::Rgb;
 use crate::ids::{
@@ -416,6 +417,9 @@ pub enum ClipSource {
         channel: ChannelId,
         /// Frames skipped at the start of the sample.
         offset_frames: u64,
+        /// Fades, stretch and pitch.
+        #[serde(default, skip_serializing_if = "AudioClipParams::is_default")]
+        audio: AudioClipParams,
     },
     /// A window into an automation envelope.
     Automation {

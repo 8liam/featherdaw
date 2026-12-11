@@ -60,6 +60,7 @@ fn maps_sample_channel_and_pattern_ids_and_filters_muted_events() {
     let from_audio = ClipSource::Audio {
         channel: second,
         offset_frames: 8,
+        audio: Default::default(),
     };
     project.playlist.clips = vec![
         Clip {
@@ -129,10 +130,83 @@ fn maps_sample_channel_and_pattern_ids_and_filters_muted_events() {
         song.clips[1].kind,
         RenderClipKind::Audio {
             channel: 1,
-            offset_frames: 8
+            offset_frames: 8,
+            audio: Default::default(),
         }
     );
     assert_eq!(song.song_length, Tick(510));
+    assert!(song.clip_buffers.is_empty());
+}
+
+#[test]
+fn stretched_clips_share_prepared_audio_and_overlaps_crossfade() {
+    use studio_core::{AudioClipParams, ClipStretch, FadeCurve, RenderClipAudio};
+
+    let mut project = Project::new_default();
+    let channel = project.channels[1].id;
+    project.channels[1].kind = ChannelKind::AudioClip {
+        sample: SampleId(6),
+    };
+    let track = project.playlist.tracks[0].id;
+    let stretched = AudioClipParams {
+        stretch: ClipStretch::Ratio { ppm: 1_500_000 },
+        pitch_cents: 1200,
+        ..AudioClipParams::default()
+    };
+    let audio_clip = |id: u64, start: u64, audio: AudioClipParams| Clip {
+        id: ClipId(id),
+        track,
+        start: Tick(start),
+        length: Tick(100),
+        source: ClipSource::Audio {
+            channel,
+            offset_frames: 0,
+            audio,
+        },
+        muted: false,
+    };
+    project.playlist.clips = vec![
+        audio_clip(1, 0, stretched),
+        audio_clip(2, 60, stretched),
+        audio_clip(3, 500, AudioClipParams::default()),
+    ];
+    let frames = 4800;
+    let mut pool = SamplePool::new();
+    pool.insert(
+        SampleId(6),
+        Arc::new(SampleBuffer {
+            sample_rate: 48000,
+            channels: 1,
+            frames,
+            data: vec![0.25; frames].into_boxed_slice(),
+        }),
+    );
+    let song = compile_song(&project, &pool, &ProcessorSlots::default());
+    assert_eq!(
+        song.clip_buffers.len(),
+        1,
+        "one buffer per sample and ratio"
+    );
+    assert_eq!(song.clip_buffers[0].frames, frames * 3);
+    let audio: Vec<RenderClipAudio> = song
+        .clips
+        .iter()
+        .filter_map(|clip| match clip.kind {
+            RenderClipKind::Audio { audio, .. } => Some(audio),
+            RenderClipKind::Pattern { .. } => None,
+        })
+        .collect();
+    assert_eq!(audio.len(), 3);
+    assert_eq!(audio[0].buffer, Some(0));
+    assert_eq!(audio[0].buffer_ppm, 3_000_000);
+    assert_eq!(audio[0].pitch_cents, 1200);
+    assert_eq!(audio[0].fades.fade_out, Tick(40));
+    assert_eq!(audio[0].fades.fade_out_curve, FadeCurve::EqualPower);
+    assert_eq!(audio[1].fades.fade_in, Tick(40));
+    assert_eq!(audio[2], RenderClipAudio::default());
+    // A second compile reuses the stretched audio.
+    let again = compile_song(&project, &pool, &ProcessorSlots::default());
+    assert!(Arc::ptr_eq(&song.clip_buffers[0], &again.clip_buffers[0]));
 }
 
 #[test]

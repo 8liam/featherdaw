@@ -6,6 +6,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use studio_plugin::{ParamId, Processor};
 
+use crate::audio_clip::{ClipFades, STRETCH_UNITY_PPM};
 use crate::automation::{AutomationPoint, AutomationScale, value_at};
 use crate::config::{MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MAX_MIXER_TRACKS};
 use crate::error::EngineSendError;
@@ -81,6 +82,8 @@ pub struct RenderSong {
     pub automation: Vec<RenderAutomation>,
     /// Song seconds for each tick, following the tempo lane in `automation`.
     pub tempo_map: TempoMap,
+    /// Stretched or pitched audio of clips, referenced by index.
+    pub clip_buffers: Vec<Arc<SampleBuffer>>,
     /// Peak controllers, at most `MAX_PEAK_CONTROLLERS`. They play in every
     /// mode, whether or not the song is playing.
     pub controllers: Vec<RenderPeakController>,
@@ -181,7 +184,45 @@ pub enum RenderClipKind {
         channel: u32,
         /// Frames skipped at the start.
         offset_frames: u64,
+        /// Fades, stretch and pitch.
+        audio: RenderClipAudio,
     },
+}
+
+/// How an audio clip plays, resolved for the audio thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RenderClipAudio {
+    /// Index into `RenderSong::clip_buffers` of the prepared audio. `None`
+    /// plays the channel's sample.
+    pub buffer: Option<u32>,
+    /// Fades after crossfades.
+    pub fades: ClipFades,
+    /// Prepared audio frames per sample frame, in parts per million.
+    pub buffer_ppm: u32,
+    /// Pitch shift in cents, applied as playback speed.
+    pub pitch_cents: i16,
+}
+
+impl Default for RenderClipAudio {
+    fn default() -> Self {
+        Self {
+            buffer: None,
+            fades: ClipFades::default(),
+            buffer_ppm: STRETCH_UNITY_PPM,
+            pitch_cents: 0,
+        }
+    }
+}
+
+impl RenderClipAudio {
+    /// The settings without the buffer index, which changes between
+    /// snapshots even when the audio does not.
+    pub fn identity(self) -> Self {
+        Self {
+            buffer: None,
+            ..self
+        }
+    }
 }
 
 /// A clip on the song timeline.

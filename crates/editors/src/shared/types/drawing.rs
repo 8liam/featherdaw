@@ -541,6 +541,13 @@ impl Editor {
                                 .peaks(id)
                                 .or_else(|| self.preview_peaks.get(&id).cloned())
                         {
+                            // A stretched clip covers fewer sample frames per tick.
+                            let frame_scale = match clip.source {
+                                studio_core::ClipSource::Audio { audio, .. } => {
+                                    frame_scale / audio.time_ratio(project.tempo)
+                                }
+                                _ => frame_scale,
+                            };
                             playlist::waveform(
                                 clip,
                                 body,
@@ -550,6 +557,12 @@ impl Editor {
                                 ink,
                                 &self.clips,
                                 window,
+                            );
+                        }
+                        if let Some(fades) = studio_core::clip_fades(&clip, &project.playlist.clips)
+                        {
+                            crate::playlist::fades::paint(
+                                &clip, fades, bounds, body, visible, ink, window,
                             );
                         }
                     }

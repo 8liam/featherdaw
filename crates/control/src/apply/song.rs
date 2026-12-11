@@ -1,14 +1,12 @@
 //! Tempo and time signature.
 
-use studio_core::{Bpm, Edit, SWING_MAX, TEMPO_MAX, TEMPO_MIN, TimeSignature};
+use studio_core::{Bpm, Edit, SWING_MAX, TimeSignature};
 
 use super::types::Built;
 use crate::error::{ControlError, Invalid};
 
 pub(super) fn set_tempo(bpm: f64) -> Result<Built, ControlError> {
-    if !bpm.is_finite() || !(TEMPO_MIN..=TEMPO_MAX).contains(&bpm) {
-        return Err(Invalid::Tempo(bpm).into());
-    }
+    let bpm = super::validate::tempo(bpm)?;
     Ok(Built::done(vec![Edit::SetTempo { tempo: Bpm(bpm) }]))
 }
 

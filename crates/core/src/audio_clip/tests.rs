@@ -1,0 +1,192 @@
+use super::*;
+use crate::ids::{ChannelId, ClipId, PlaylistTrackId};
+use crate::project::{Clip, ClipSource};
+use crate::time::{Bpm, Tick};
+
+const CURVES: [FadeCurve; 5] = [
+    FadeCurve::Linear,
+    FadeCurve::EqualPower,
+    FadeCurve::Exponential,
+    FadeCurve::Logarithmic,
+    FadeCurve::SCurve,
+];
+
+fn audio_clip(id: u64, start: u64, length: u64, audio: AudioClipParams) -> Clip {
+    Clip {
+        id: ClipId(id),
+        track: PlaylistTrackId(1),
+        start: Tick(start),
+        length: Tick(length),
+        source: ClipSource::Audio {
+            channel: ChannelId(1),
+            offset_frames: 0,
+            audio,
+        },
+        muted: false,
+    }
+}
+
+#[test]
+fn every_curve_runs_from_silence_to_full_and_never_falls() {
+    for curve in CURVES {
+        assert_eq!(fade_gain(curve, 0.0), 0.0, "{curve:?}");
+        assert!((fade_gain(curve, 1.0) - 1.0).abs() < 1e-6, "{curve:?}");
+        let mut last = 0.0;
+        for step in 0..=100 {
+            let gain = fade_gain(curve, step as f32 / 100.0);
+            assert!(gain >= last - 1e-6, "{curve:?} falls at {step}");
+            last = gain;
+        }
+        assert_eq!(fade_gain(curve, -1.0), 0.0);
+        assert!((fade_gain(curve, 2.0) - 1.0).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn curves_have_their_shape_at_the_midpoint() {
+    assert!((fade_gain(FadeCurve::Linear, 0.5) - 0.5).abs() < 1e-6);
+    assert!((fade_gain(FadeCurve::EqualPower, 0.5) - 0.5_f32.sqrt()).abs() < 1e-6);
+    assert!((fade_gain(FadeCurve::Exponential, 0.5) - 0.25).abs() < 1e-6);
+    assert!((fade_gain(FadeCurve::Logarithmic, 0.5) - 0.75).abs() < 1e-6);
+    assert!((fade_gain(FadeCurve::SCurve, 0.5) - 0.5).abs() < 1e-6);
+}
+
+#[test]
+fn fades_gain_combines_both_ends() {
+    let fades = ClipFades {
+        fade_in: Tick(10),
+        fade_out: Tick(20),
+        ..ClipFades::default()
+    };
+    assert_eq!(fades_gain(fades, 0.0, 100.0), 0.0);
+    assert!((fades_gain(fades, 5.0, 100.0) - 0.5).abs() < 1e-6);
+    assert_eq!(fades_gain(fades, 50.0, 100.0), 1.0);
+    assert!((fades_gain(fades, 90.0, 100.0) - 0.5).abs() < 1e-6);
+    assert_eq!(fades_gain(fades, 100.0, 100.0), 0.0);
+}
+
+#[test]
+fn overlapping_clips_crossfade_with_constant_power() {
+    let first = audio_clip(1, 0, 100, AudioClipParams::default());
+    let second = audio_clip(2, 60, 100, AudioClipParams::default());
+    let clips = [first, second];
+    let a = clip_fades(&first, &clips).unwrap();
+    let b = clip_fades(&second, &clips).unwrap();
+    assert_eq!(a.fade_out, Tick(40));
+    assert_eq!(a.fade_out_curve, FadeCurve::EqualPower);
+    assert_eq!(a.fade_in, Tick::ZERO);
+    assert_eq!(b.fade_in, Tick(40));
+    assert_eq!(b.fade_in_curve, FadeCurve::EqualPower);
+    assert_eq!(b.fade_out, Tick::ZERO);
+    for song_tick in [60.0, 70.0, 80.0, 95.0, 100.0] {
+        let ga = fades_gain(a, song_tick, 100.0);
+        let gb = fades_gain(b, song_tick - 60.0, 100.0);
+        let power = ga * ga + gb * gb;
+        assert!((power - 1.0).abs() < 1e-5, "power {power} at {song_tick}");
+    }
+}
+
+#[test]
+fn crossfades_skip_other_tracks_muted_clips_and_contained_clips() {
+    let user = AudioClipParams {
+        fade_out: Tick(50),
+        fade_out_curve: FadeCurve::SCurve,
+        ..AudioClipParams::default()
+    };
+    let first = audio_clip(1, 0, 100, user);
+    let mut other_track = audio_clip(2, 60, 100, AudioClipParams::default());
+    other_track.track = PlaylistTrackId(2);
+    let mut muted = audio_clip(3, 60, 100, AudioClipParams::default());
+    muted.muted = true;
+    let inside = audio_clip(4, 10, 20, AudioClipParams::default());
+    let short_overlap = audio_clip(5, 80, 100, AudioClipParams::default());
+    let clips = [first, other_track, muted, inside, short_overlap];
+    let fades = clip_fades(&first, &clips).unwrap();
+    // The user's longer fade wins over the 20 tick overlap and keeps its curve.
+    assert_eq!(fades.fade_out, Tick(50));
+    assert_eq!(fades.fade_out_curve, FadeCurve::SCurve);
+    assert_eq!(fades.fade_in, Tick::ZERO);
+    assert_eq!(clip_fades(&inside, &clips).unwrap().fade_in, Tick::ZERO);
+}
+
+#[test]
+fn fades_never_exceed_the_clip() {
+    let clip = audio_clip(
+        1,
+        0,
+        30,
+        AudioClipParams {
+            fade_in: Tick(100),
+            fade_out: Tick(100),
+            ..AudioClipParams::default()
+        },
+    );
+    let fades = clip_fades(&clip, &[clip]).unwrap();
+    assert_eq!((fades.fade_in, fades.fade_out), (Tick(30), Tick(30)));
+}
+
+#[test]
+fn stretch_and_pitch_factors() {
+    let tempo = Bpm(140.0);
+    let plain = AudioClipParams::default();
+    assert_eq!(plain.time_ratio(tempo), 1.0);
+    assert!(plain.is_unprocessed(tempo));
+    let up = AudioClipParams {
+        pitch_cents: 1200,
+        ..plain
+    };
+    assert!((up.pitch_factor() - 2.0).abs() < 1e-12);
+    assert!((up.buffer_ratio(tempo) - 2.0).abs() < 1e-12);
+    let fifth_down = AudioClipParams {
+        pitch_cents: -700,
+        ..plain
+    };
+    assert!((fifth_down.pitch_factor() - 2.0_f64.powf(-7.0 / 12.0)).abs() < 1e-12);
+    let fit = AudioClipParams {
+        stretch: ClipStretch::from_source_tempo(Bpm(120.0)),
+        ..plain
+    };
+    assert!((fit.time_ratio(tempo) - 120.0 / 140.0).abs() < 1e-9);
+    let double = AudioClipParams {
+        stretch: ClipStretch::from_ratio(2.0),
+        pitch_cents: 1200,
+        ..plain
+    };
+    assert!((double.buffer_ratio(tempo) - 4.0).abs() < 1e-9);
+    assert_eq!(ClipStretch::from_ratio(1.0), ClipStretch::Off);
+    assert_eq!(
+        ClipStretch::from_ratio(10.0),
+        ClipStretch::Ratio { ppm: 4_000_000 }
+    );
+    let over = AudioClipParams {
+        pitch_cents: 5000,
+        ..plain
+    };
+    assert!((over.pitch_factor() - 2.0).abs() < 1e-12);
+}
+
+#[test]
+fn old_clip_json_without_settings_loads_with_defaults() {
+    let json = r#"{"Audio":{"channel":1,"offset_frames":5}}"#;
+    let source: ClipSource = serde_json::from_str(json).unwrap();
+    assert_eq!(
+        source,
+        ClipSource::Audio {
+            channel: ChannelId(1),
+            offset_frames: 5,
+            audio: AudioClipParams::default(),
+        }
+    );
+    assert_eq!(serde_json::to_string(&source).unwrap(), json);
+    let set = ClipSource::Audio {
+        channel: ChannelId(1),
+        offset_frames: 5,
+        audio: AudioClipParams {
+            fade_in: Tick(48),
+            stretch: ClipStretch::Ratio { ppm: 1_500_000 },
+            ..AudioClipParams::default()
+        },
+    };
+    let text = serde_json::to_string(&set).unwrap();
+    assert_eq!(serde_json::from_str::<ClipSource>(&text).unwrap(), set);
+}

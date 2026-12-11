@@ -1,8 +1,9 @@
 //! Conversions between wire forms and model types.
 
 use studio_core::{
-    AutomationTarget, ChannelAutomation, CurveShape, Glide, MixerAutomation, PanelKind, PlayMode,
-    ProcessorKey, TrackMode,
+    AutomationTarget, ChannelAutomation, ClipStretch, CurveShape, FadeCurve, Glide,
+    MixerAutomation, PanelKind, PlayMode, ProcessorKey, SOURCE_BPM_SCALE, STRETCH_UNITY_PPM,
+    TrackMode,
 };
 use studio_engine::{BitDepth, TailMode};
 use studio_plugin::{ParamId, ProcessorKind};
@@ -234,6 +235,44 @@ impl From<BuiltinTemplate> for BuiltinTemplateSpec {
             BuiltinTemplate::Trap => Self::Trap,
             BuiltinTemplate::House => Self::House,
             BuiltinTemplate::HipHop => Self::HipHop,
+        }
+    }
+}
+
+impl From<FadeCurve> for FadeCurveSpec {
+    fn from(curve: FadeCurve) -> Self {
+        match curve {
+            FadeCurve::Linear => Self::Linear,
+            FadeCurve::EqualPower => Self::EqualPower,
+            FadeCurve::Exponential => Self::Exponential,
+            FadeCurve::Logarithmic => Self::Logarithmic,
+            FadeCurve::SCurve => Self::SCurve,
+        }
+    }
+}
+
+impl From<FadeCurveSpec> for FadeCurve {
+    fn from(spec: FadeCurveSpec) -> Self {
+        match spec {
+            FadeCurveSpec::Linear => Self::Linear,
+            FadeCurveSpec::EqualPower => Self::EqualPower,
+            FadeCurveSpec::Exponential => Self::Exponential,
+            FadeCurveSpec::Logarithmic => Self::Logarithmic,
+            FadeCurveSpec::SCurve => Self::SCurve,
+        }
+    }
+}
+
+impl From<ClipStretch> for ClipStretchSpec {
+    fn from(stretch: ClipStretch) -> Self {
+        match stretch {
+            ClipStretch::Off => Self::Off,
+            ClipStretch::Ratio { ppm } => Self::Ratio {
+                ratio: f64::from(ppm) / f64::from(STRETCH_UNITY_PPM),
+            },
+            ClipStretch::Tempo { source_bpm_milli } => Self::Tempo {
+                source_bpm: f64::from(source_bpm_milli) / SOURCE_BPM_SCALE,
+            },
         }
     }
 }
