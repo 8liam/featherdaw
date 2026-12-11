@@ -319,6 +319,75 @@ fn insert_and_move_pattern_over_the_socket(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn rack_commands_change_the_live_project(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let (source, pattern) = cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        (project.channels[0].id, project.patterns[0].id)
+    });
+    let hello = request(
+        1,
+        RequestPayload::Hello {
+            protocol_version: PROTOCOL_VERSION,
+        },
+    );
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello,
+            request(
+                2,
+                RequestPayload::Command(Command::SetSwing { amount: 0.5 }),
+            ),
+            request(
+                3,
+                RequestPayload::Command(Command::CloneChannel { channel: source }),
+            ),
+            request(
+                4,
+                RequestPayload::Command(Command::FillSteps {
+                    pattern,
+                    channel: source,
+                    every: 4,
+                    velocity: None,
+                }),
+            ),
+            request(
+                5,
+                RequestPayload::Command(Command::AssignFreeMixerTrack { channel: source }),
+            ),
+            request(
+                6,
+                RequestPayload::Command(Command::MoveChannel {
+                    channel: source,
+                    index: 1,
+                }),
+            ),
+        ],
+        cx,
+    );
+    let Response::ChannelAdded { channel: copy, .. } = ok(&replies[2]) else {
+        panic!("expected channel_added, got {:?}", replies[2]);
+    };
+    let copy = *copy;
+    assert!(matches!(ok(&replies[3]), Response::StepsSet { .. }));
+    assert!(matches!(
+        ok(&replies[4]),
+        Response::MixerTrackAssigned { .. }
+    ));
+    assert!(matches!(ok(&replies[5]), Response::Done));
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        assert_eq!(project.swing, 0.5);
+        assert_eq!(project.channels[0].id, copy);
+        assert_eq!(project.channels[1].id, source);
+        assert_ne!(project.channels[1].mixer_track.0, 0);
+    });
+}
+
+#[gpui::test]
 fn refuses_requests_before_hello_and_bad_versions(cx: &mut TestAppContext) {
     init(cx);
     let (_dir, server, queue) = start();

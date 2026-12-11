@@ -96,6 +96,11 @@ fn tool_names_are_unique_and_cover_the_design() {
         "set_plan",
         "set_build",
         "set_render",
+        "set_swing",
+        "clone_channel",
+        "move_channel",
+        "fill_steps",
+        "assign_free_mixer_track",
     ] {
         assert!(names.contains(&expected), "missing {expected}");
     }

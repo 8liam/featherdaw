@@ -9,6 +9,7 @@ mod mixer;
 mod notes;
 mod patterns;
 mod playlist;
+mod rack;
 mod samples;
 mod song;
 mod types;

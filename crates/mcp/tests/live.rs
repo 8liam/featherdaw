@@ -147,8 +147,17 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
 
     let tempo = client.call("set_tempo", json!({"bpm": 140.0}));
     assert_eq!(tempo["state"]["tempo_bpm"], 140.0, "readback: {tempo}");
+    client.call("set_swing", json!({"amount": 0.25}));
     let info = client.call("project_info", json!({}));
     assert_eq!(info["tempo_bpm"], 140.0);
+    assert_eq!(info["swing"], 0.25);
+    let copy = client.call("clone_channel", json!({"channel": 1}))["channel"]
+        .as_u64()
+        .unwrap();
+    client.call("move_channel", json!({"channel": copy, "index": 0}));
+    let routed = client.call("assign_free_mixer_track", json!({"channel": copy}));
+    assert_eq!(routed["track"], 1);
+    assert_eq!(routed["state"]["id"], copy, "readback: {routed}");
     let created = client.call("create_pattern", json!({"name": "Live"}));
     let pattern = created["pattern"].as_u64().unwrap();
     assert_eq!(created["state"]["id"], pattern, "readback: {created}");
@@ -176,6 +185,12 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     let detail = client.call("get_pattern", json!({"pattern": pattern}));
     assert_eq!(detail["lanes"][0]["notes"][0]["glide"], "slide", "{detail}");
     assert_eq!(detail["lanes"][0]["notes"][0]["release"], 0.25);
+
+    let filled = client.call(
+        "fill_steps",
+        json!({"pattern": pattern, "channel": copy, "every": 4}),
+    );
+    assert!(!filled["added"].as_array().unwrap().is_empty());
     client.call("play", json!({}));
     // Compose helpers never reach the app.
     client.call(
@@ -189,6 +204,11 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     assert_eq!(log[0], "hello");
     for expected in [
         "command:set_tempo",
+        "command:set_swing",
+        "command:clone_channel",
+        "command:move_channel",
+        "command:assign_free_mixer_track",
+        "command:fill_steps",
         "command:create_pattern",
         "command:write_notes",
         "command:move_pattern",
