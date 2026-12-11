@@ -194,6 +194,26 @@ pub enum Invalid {
     /// The channel is not a sampler.
     #[error("channel is not a sampler")]
     NotASampler,
+    /// The channel is not a layer channel.
+    #[error("channel is not a layer channel; add one with add_layer_channel")]
+    NotALayer,
+    /// A layer child that is a layer, the layer itself or listed twice.
+    #[error(
+        "channel {0} cannot be a layer child: children must be distinct channels that are not layers"
+    )]
+    LayerChild(u32),
+    /// A channel voice setting outside its range or not finite.
+    #[error("channel {name} {value} is outside {min}..={max}")]
+    VoiceSetting {
+        /// Setting name.
+        name: &'static str,
+        /// Value sent.
+        value: f64,
+        /// Lowest allowed.
+        min: f64,
+        /// Highest allowed.
+        max: f64,
+    },
     /// The effect slot does not hold a convolver.
     #[error("effect slot holds {0}, not {CONVOLVER_ID}", CONVOLVER_ID = studio_plugin::builtin::CONVOLVER_ID)]
     NotAConvolver(String),

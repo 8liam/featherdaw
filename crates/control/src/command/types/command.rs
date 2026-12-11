@@ -60,6 +60,17 @@ pub enum Command {
         #[schemars(with = "Option<u16>")]
         mixer_track: Option<MixerTrackIndex>,
     },
+    /// Add a layer channel: it plays each note on its children and makes no
+    /// sound of its own (FL's Layer channel).
+    AddLayerChannel {
+        /// Channel name; defaults to "Layer".
+        #[serde(default)]
+        name: Option<String>,
+        /// Child channel ids, in order; none may be a layer.
+        #[serde(default)]
+        #[schemars(with = "Vec<u32>")]
+        children: Vec<ChannelId>,
+    },
     /// Change one channel setting.
     SetChannel {
         /// Channel id, from project_snapshot or the add_*_channel result.

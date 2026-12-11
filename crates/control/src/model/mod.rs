@@ -2,5 +2,7 @@
 
 mod convert;
 mod types;
+mod voice;
 
 pub use types::*;
+pub use voice::*;

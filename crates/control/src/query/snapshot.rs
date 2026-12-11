@@ -57,6 +57,7 @@ pub(super) fn snapshot(project: &Project) -> Snapshot {
                 pan: channel.pan,
                 muted: channel.muted,
                 mixer_track: channel.mixer_track,
+                voice: (!channel.voice.is_default()).then(|| channel.voice.into()),
             })
             .collect(),
         patterns: project
@@ -135,6 +136,9 @@ fn source_of(project: &Project, kind: &ChannelKind) -> ChannelSource {
         ChannelKind::Instrument { processor } => ChannelSource::Instrument {
             processor: processor.processor.0.clone(),
             layers: atlas_layers(processor),
+        },
+        ChannelKind::Layer { children } => ChannelSource::Layer {
+            children: children.clone(),
         },
     }
 }

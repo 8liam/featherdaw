@@ -13,6 +13,7 @@ use super::samples::{check_patch_path, sample_for};
 use super::types::Built;
 use super::validate;
 use crate::command::{AtlasLayerSpec, AtlasPatchSpec, ChannelSetting};
+use crate::config::LAYER_NAME;
 use crate::error::{ControlError, Invalid};
 use crate::view::Response;
 
@@ -79,12 +80,33 @@ pub(super) fn add_instrument(
     Ok(Built::new(edits, response))
 }
 
+pub(super) fn add_layer(
+    project: &mut Project,
+    name: Option<String>,
+    children: Vec<ChannelId>,
+) -> Result<Built, ControlError> {
+    let id = project.allocate_channel_id();
+    let children = validate::layer_children(project, id, children)?;
+    let channel = Channel::layer(id, name.unwrap_or_else(|| LAYER_NAME.to_owned()), children);
+    let edits = vec![Edit::AddChannel {
+        channel,
+        index: project.channels.len(),
+    }];
+    let response = Response::ChannelAdded {
+        channel: id,
+        sample: None,
+    };
+    Ok(Built::new(edits, response))
+}
+
 pub(super) fn set(
     project: &mut Project,
     id: ChannelId,
     setting: ChannelSetting,
 ) -> Result<Built, ControlError> {
-    let current = validate::channel(project, id)?.kind.clone();
+    let channel = validate::channel(project, id)?;
+    let current = channel.kind.clone();
+    let mut voice = channel.voice;
     let mut edits = Vec::new();
     let field = match setting {
         ChannelSetting::Name(name) => ChannelField::Name(name),
@@ -108,6 +130,38 @@ pub(super) fn set(
         }
         ChannelSetting::AtlasLayer(spec) => {
             return atlas_layer(id, &current, spec);
+        }
+        ChannelSetting::Cut(group) => {
+            voice.cut = validate::cut_group("cut", group)?;
+            ChannelField::Voice(voice)
+        }
+        ChannelSetting::CutBy(group) => {
+            voice.cut_by = validate::cut_group("cut_by", group)?;
+            ChannelField::Voice(voice)
+        }
+        ChannelSetting::Mono(mono) => {
+            voice.mono = mono;
+            ChannelField::Voice(voice)
+        }
+        ChannelSetting::Porta(porta) => {
+            voice.porta = porta;
+            ChannelField::Voice(voice)
+        }
+        ChannelSetting::SlideMs(ms) => {
+            voice.slide_ms = validate::slide_ms(ms)?;
+            ChannelField::Voice(voice)
+        }
+        ChannelSetting::Arp(spec) => {
+            voice.arp = validate::arp(voice.arp, spec)?;
+            ChannelField::Voice(voice)
+        }
+        ChannelSetting::LayerChildren(children) => {
+            if !matches!(current, ChannelKind::Layer { .. }) {
+                return Err(Invalid::NotALayer.into());
+            }
+            ChannelField::Kind(ChannelKind::Layer {
+                children: validate::layer_children(project, id, children)?,
+            })
         }
         ChannelSetting::RootKey(key) => {
             let ChannelKind::Sampler { sample, .. } = current else {
