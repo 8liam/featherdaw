@@ -1066,3 +1066,79 @@ fn rack_commands_clone_move_fill_route_and_swing() {
         Err(ControlError::Invalid(Invalid::Swing(_)))
     ));
 }
+
+#[test]
+fn set_impulse_loads_a_file_and_keeps_the_other_params() {
+    use studio_core::ProcessorKey;
+    use studio_plugin::ParamId;
+    use studio_plugin::builtin::{CONVOLVER_ID, IMPULSE_FILE, ImpulseSettings};
+
+    let dir = tempfile::tempdir().unwrap();
+    let impulse = write_wav(dir.path(), "space.wav", 4_800);
+    let mut project = Project::new_default();
+    let added = |project: &mut Project, processor: &str| {
+        let command = Command::AddEffect {
+            track: MixerTrackIndex(1),
+            processor: processor.into(),
+            index: None,
+        };
+        match apply(project, command).unwrap().response {
+            Response::EffectAdded { slot } => slot,
+            other => panic!("{other:?}"),
+        }
+    };
+    let slot = added(&mut project, CONVOLVER_ID);
+    let wet = Command::SetProcessorParam {
+        owner: ProcessorOwner::Effect { slot },
+        param: 3,
+        value: Some(0.9),
+    };
+    apply(&mut project, wet).unwrap();
+    let load = Command::SetEffectImpulse {
+        slot,
+        file: Some(impulse.clone()),
+        stretch: None,
+    };
+    apply(&mut project, load).unwrap();
+    let stretch = Command::SetEffectImpulse {
+        slot,
+        file: None,
+        stretch: Some(0.75),
+    };
+    apply(&mut project, stretch).unwrap();
+    let config = project.processor(ProcessorKey::Effect(slot)).unwrap();
+    let settings = ImpulseSettings::from_blob(&config.state.blob).unwrap();
+    assert_eq!(settings.file, Some(impulse.clone()));
+    assert_eq!(settings.stretch, 0.75);
+    assert_eq!(config.state.param(ParamId(0)), Some(IMPULSE_FILE as f64));
+    assert_eq!(config.state.param(ParamId(3)), Some(0.9));
+
+    let before = project.clone();
+    let reverb = added(&mut project, studio_plugin::builtin::REVERB_ID);
+    let wrong = [
+        (slot, None, None),
+        (slot, None, Some(4.0)),
+        (slot, None, Some(f64::NAN)),
+        (slot, Some(dir.path().join("missing.wav")), None),
+        (reverb, None, Some(1.0)),
+    ];
+    let with_reverb = project.clone();
+    for (slot, file, stretch) in wrong {
+        let command = Command::SetEffectImpulse {
+            slot,
+            file,
+            stretch,
+        };
+        assert!(matches!(
+            apply(&mut project, command),
+            Err(ControlError::Invalid(
+                Invalid::NoImpulseChange
+                    | Invalid::Stretch(_)
+                    | Invalid::SamplePath(_)
+                    | Invalid::NotAConvolver(_)
+            ))
+        ));
+    }
+    assert_eq!(project, with_reverb);
+    assert_ne!(project, before);
+}

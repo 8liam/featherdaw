@@ -239,6 +239,11 @@ fn build(
             param,
             value,
         } => mixer::set_param(project, owner, param, value),
+        Command::SetEffectImpulse {
+            slot,
+            file,
+            stretch,
+        } => mixer::set_impulse(project, slot, file.as_deref(), stretch),
         Command::CreateAutomation {
             name,
             target,
@@ -301,6 +306,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::UnmuteAllMixerTracks => labels::UNMUTE_ALL,
         Command::SetEffect { .. } => labels::SET_EFFECT,
         Command::SetProcessorParam { .. } => labels::SET_PARAM,
+        Command::SetEffectImpulse { .. } => labels::SET_IMPULSE,
         Command::CreateAutomation { .. } => labels::CREATE_AUTOMATION,
         Command::SetAutomationPoints { .. } => labels::SET_AUTOMATION,
         Command::DeleteAutomation { .. } => labels::DELETE_AUTOMATION,

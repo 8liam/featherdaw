@@ -840,3 +840,58 @@ fn live_edit_patterns_in_sets_where_patterns_open(cx: &mut TestAppContext) {
         assert!(workspace.panels.is_visible(PanelKind::PianoRoll));
     });
 }
+
+#[gpui::test]
+fn convolver_impulse_reaches_the_store(cx: &mut TestAppContext) {
+    use studio_core::ProcessorKey;
+    use studio_plugin::ParamId;
+    use studio_plugin::builtin::{CONVOLVER_ID, IMPULSE_FILE, ImpulseSettings};
+
+    init(cx);
+    let (dir, server, queue) = start();
+    let impulse = dir.path().join("impulse.wav");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(&impulse, spec).unwrap();
+    for sample in [20_000_i16, 9_000, -4_000, 1_000] {
+        writer.write_sample(sample).unwrap();
+    }
+    writer.finalize().unwrap();
+    let hello = || {
+        request(
+            1,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let add = RequestPayload::Command(Command::AddEffect {
+        track: studio_core::MixerTrackIndex(1),
+        processor: CONVOLVER_ID.into(),
+        index: None,
+    });
+    let replies = exchange(&server, &queue, vec![hello(), request(2, add)], cx);
+    let Response::EffectAdded { slot } = ok(&replies[1]) else {
+        panic!("expected a slot, got {:?}", replies[1]);
+    };
+    let slot = *slot;
+    let set = RequestPayload::Command(Command::SetEffectImpulse {
+        slot,
+        file: Some(impulse.clone()),
+        stretch: Some(1.5),
+    });
+    let replies = exchange(&server, &queue, vec![hello(), request(3, set)], cx);
+    ok(&replies[1]);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let config = project.processor(ProcessorKey::Effect(slot)).unwrap();
+        let settings = ImpulseSettings::from_blob(&config.state.blob).unwrap();
+        assert_eq!(settings.file.as_deref(), Some(impulse.as_path()));
+        assert_eq!(settings.stretch, 1.5);
+        assert_eq!(config.state.param(ParamId(0)), Some(IMPULSE_FILE as f64));
+    });
+}

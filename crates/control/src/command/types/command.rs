@@ -355,6 +355,23 @@ pub enum Command {
         #[serde(default)]
         value: Option<f64>,
     },
+    /// Load an impulse response file into a convolver effect slot, or change
+    /// its stretch. Loading a file also selects the `Loaded file` impulse.
+    /// Other parameters keep their values.
+    SetEffectImpulse {
+        /// Effect slot id of an `openstudio.convolver`, from add_effect,
+        /// get_mixer_track or project_snapshot.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+        /// Absolute path to an audio file inside a library folder; omitted
+        /// keeps the loaded file.
+        #[serde(default)]
+        file: Option<PathBuf>,
+        /// Time factor for every impulse, 0.5 to 2; omitted keeps the current
+        /// stretch.
+        #[serde(default)]
+        stretch: Option<f64>,
+    },
     /// Create an automation envelope, optionally placed as a playlist clip.
     CreateAutomation {
         /// Envelope name; defaults to "Automation".

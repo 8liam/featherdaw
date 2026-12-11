@@ -1,0 +1,162 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test"
+)]
+
+//! Character effects in headless mode: each is added to a mixer insert, set
+//! up and rendered, and the render must differ from the dry one.
+
+mod common;
+
+use common::{Client, Sandbox};
+use serde_json::{Value, json};
+
+/// Mixer insert the test song plays through.
+const TRACK: u64 = 1;
+
+/// A synth line on insert 1, one bar long.
+fn song(client: &mut Client) {
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.synth", "mixer_track": TRACK}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let pattern = client.call("create_pattern", json!({"length_steps": 16}))["pattern"]
+        .as_u64()
+        .unwrap();
+    let notes: Vec<Value> = [57, 60, 64, 67]
+        .iter()
+        .enumerate()
+        .map(|(index, key)| json!({"start": index * 96, "length": 72, "key": key}))
+        .collect();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": notes}),
+    );
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+}
+
+/// Renders the song and returns its samples.
+fn render(client: &mut Client, sandbox: &Sandbox, name: &str) -> Vec<i16> {
+    let path = sandbox.path(name);
+    let rendered = client.call("render_wav", json!({"path": path}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    let peak = rendered["peak"].as_f64().unwrap();
+    assert!(peak.is_finite() && peak > 0.0, "{rendered}");
+    hound::WavReader::open(&path)
+        .unwrap()
+        .samples::<i16>()
+        .map(Result::unwrap)
+        .collect()
+}
+
+/// Mean absolute difference of two renders, in 16-bit steps.
+fn difference(dry: &[i16], wet: &[i16]) -> f64 {
+    let total: f64 = dry
+        .iter()
+        .zip(wet)
+        .map(|(a, b)| f64::from((i32::from(*a) - i32::from(*b)).abs()))
+        .sum();
+    total / dry.len().min(wet.len()).max(1) as f64
+}
+
+fn add_effect(client: &mut Client, processor: &str) -> u64 {
+    client.call(
+        "add_effect",
+        json!({"track": TRACK, "processor": processor}),
+    )["slot"]
+        .as_u64()
+        .unwrap()
+}
+
+fn set_param(client: &mut Client, slot: u64, param: u32, value: f64) {
+    client.call(
+        "set_processor_param",
+        json!({"owner": {"owner": "effect", "slot": slot}, "param": param, "value": value}),
+    );
+}
+
+/// Adds `processor`, sets `params`, renders, and checks the render changed.
+fn assert_processes(processor: &str, params: &[(u32, f64)]) {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    song(&mut client);
+    let dry = render(&mut client, &sandbox, "dry.wav");
+    let slot = add_effect(&mut client, processor);
+    for (param, value) in params {
+        set_param(&mut client, slot, *param, *value);
+    }
+    let wet = render(&mut client, &sandbox, "wet.wav");
+    let changed = difference(&dry, &wet);
+    assert!(changed > 20.0, "{processor}: mean change {changed}");
+}
+
+#[test]
+fn convolver_processes_the_render() {
+    assert_processes("openstudio.convolver", &[(2, 0.2), (3, 1.0)]);
+}
+
+#[test]
+fn set_effect_impulse_loads_a_library_file_and_checks_its_input() {
+    let sandbox = Sandbox::new();
+    let impulse = sandbox.write_tone("Space.wav", 900.0, 0.5, 9.0);
+    let outside = sandbox.path("outside.wav");
+    common::write_tone(&outside, 440.0, 0.2, 5.0);
+    let broken = sandbox.lib().join("Broken.wav");
+    std::fs::write(&broken, b"not audio").unwrap();
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    song(&mut client);
+    let dry = render(&mut client, &sandbox, "dry.wav");
+    let slot = add_effect(&mut client, "openstudio.convolver");
+    set_param(&mut client, slot, 3, 1.0);
+
+    let loaded = client.call(
+        "set_effect_impulse",
+        json!({"slot": slot, "file": impulse, "stretch": 1.5}),
+    );
+    let params = loaded["state"]["params"].as_array().unwrap();
+    let choice = params.iter().find(|param| param["id"] == 0).unwrap();
+    assert_eq!(choice["display"], "Loaded file", "{loaded}");
+    let wet = params.iter().find(|param| param["id"] == 3).unwrap();
+    assert_eq!(wet["value"], 1.0, "other parameters keep their values");
+    let rendered = render(&mut client, &sandbox, "wet.wav");
+    assert!(difference(&dry, &rendered) > 20.0);
+
+    let stretch_only = client.call("set_effect_impulse", json!({"slot": slot, "stretch": 0.5}));
+    assert!(stretch_only["state"]["params"].is_array(), "{stretch_only}");
+
+    let errors = [
+        (
+            json!({"slot": slot, "file": outside}),
+            "outside the library",
+        ),
+        (
+            json!({"slot": slot, "file": broken}),
+            "impulse could not be loaded",
+        ),
+        (json!({"slot": slot, "stretch": 3.0}), "stretch 3"),
+        (json!({"slot": slot}), "give file, stretch or both"),
+    ];
+    for (args, expected) in errors {
+        let error = client.try_call("set_effect_impulse", args).unwrap_err();
+        assert!(error.contains(expected), "{error}");
+    }
+    let reverb = add_effect(&mut client, "openstudio.reverb");
+    let error = client
+        .try_call(
+            "set_effect_impulse",
+            json!({"slot": reverb, "stretch": 1.0}),
+        )
+        .unwrap_err();
+    assert!(error.contains("not openstudio.convolver"), "{error}");
+}

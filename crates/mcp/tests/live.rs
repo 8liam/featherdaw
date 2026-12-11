@@ -435,3 +435,43 @@ fn mixer_tools_reach_the_app_as_commands() {
         );
     }
 }
+
+#[test]
+fn convolver_impulse_reaches_the_app_as_a_command() {
+    let sandbox = Sandbox::new();
+    let impulse = sandbox.write_tone("Hall.wav", 700.0, 0.4, 8.0);
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.convolver"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let loaded = client.call(
+        "set_effect_impulse",
+        json!({"slot": slot, "file": impulse, "stretch": 1.25}),
+    );
+    let choice = loaded["state"]["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["id"] == 0)
+        .unwrap()
+        .clone();
+    assert_eq!(choice["display"], "Loaded file", "{loaded}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    assert!(
+        log.iter().any(|seen| seen == "command:set_effect_impulse"),
+        "{log:?}"
+    );
+}

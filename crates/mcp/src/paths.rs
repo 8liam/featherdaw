@@ -89,7 +89,7 @@ pub fn check_in_library(path: &Path, config: &LibraryConfig) -> Result<PathBuf, 
     }
 }
 
-/// Sample paths a command loads.
+/// Sample and impulse paths a command loads.
 fn command_samples(command: &Command) -> Option<&Path> {
     match command {
         Command::AddSamplerChannel { sample, .. } | Command::PlaceAudioClip { sample, .. } => {
@@ -99,6 +99,9 @@ fn command_samples(command: &Command) -> Option<&Path> {
             setting: ChannelSetting::Sample(sample),
             ..
         } => Some(sample),
+        Command::SetEffectImpulse {
+            file: Some(file), ..
+        } => Some(file),
         _ => None,
     }
 }

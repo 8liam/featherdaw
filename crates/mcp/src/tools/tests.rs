@@ -111,6 +111,7 @@ fn tool_names_are_unique_and_cover_the_design() {
         "move_channel",
         "fill_steps",
         "assign_free_mixer_track",
+        "set_effect_impulse",
     ] {
         assert!(names.contains(&expected), "missing {expected}");
     }
