@@ -3,8 +3,8 @@
 pub(crate) const KEY_CONTEXT: &str = "Mixer";
 pub(crate) const BINDING_CONTEXT: &str = "Mixer && !Input";
 
-// Strip, top to bottom: number cell, name, peak meter, mute LED, pan, fader,
-// readout, send switch.
+// Strip, top to bottom: number cell, name, peak meter, phase, swap and FX
+// switches, mute LED, pan and separation, fader, readout, send switch.
 pub(crate) const STRIP_WIDTH: f32 = 56.0;
 pub(crate) const NUMBER_HEIGHT: f32 = 16.0;
 pub(crate) const NAME_HEIGHT: f32 = 18.0;
@@ -12,6 +12,11 @@ pub(crate) const NAME_HEIGHT: f32 = 18.0;
 pub(crate) const METER_PAD: f32 = 4.0;
 /// Length of the peak meter bars.
 pub(crate) const METER_LENGTH: f32 = 56.0;
+/// Row of the phase, swap and FX master switches.
+pub(crate) const TOOLS_ROW_HEIGHT: f32 = 16.0;
+pub(crate) const TOOL_SIZE: f32 = 13.0;
+pub(crate) const TOOL_GAP: f32 = 2.0;
+pub(crate) const TOOL_GLYPH_SIZE: f32 = 9.0;
 pub(crate) const LED_ROW_HEIGHT: f32 = 16.0;
 pub(crate) const MUTE_SIZE: f32 = 10.0;
 pub(crate) const SOLO_RING: f32 = 2.0;
@@ -38,14 +43,42 @@ pub(crate) const ROUTE_MENU_HEIGHT: f32 = 320.0;
 
 pub(crate) const MASTER_CELL: &str = "M";
 pub(crate) const CURRENT_CELL: &str = "C";
-pub(crate) const UNMUTED_HINT: &str = "On. Click to mute, right-click to solo.";
-pub(crate) const MUTED_HINT: &str = "Muted. Click to unmute, right-click to solo.";
+pub(crate) const UNMUTED_HINT: &str =
+    "On. Click to mute, right-click or Ctrl+click to solo, Ctrl+right-click to unmute all.";
+pub(crate) const MUTED_HINT: &str =
+    "Muted. Click to unmute, right-click or Ctrl+click to solo, Ctrl+right-click to unmute all.";
 pub(crate) const SOLOED_HINT: &str = "Solo. Right-click to end solo.";
+pub(crate) const PHASE_GLYPH: &str = "Ø";
+pub(crate) const SWAP_GLYPH: &str = "⇄";
+pub(crate) const PHASE_HINT: &str = "Invert phase";
+pub(crate) const PHASE_ON_HINT: &str = "Phase inverted. Click to restore.";
+pub(crate) const SWAP_HINT: &str = "Swap left and right";
+pub(crate) const SWAP_ON_HINT: &str = "Left and right swapped. Click to restore.";
+pub(crate) const FX_ON_HINT: &str = "Effects on. Click to bypass the whole chain.";
+pub(crate) const FX_BYPASSED_HINT: &str = "Effects bypassed. Click to turn the chain on.";
+pub(crate) const SEPARATION_LABEL: &str = "Stereo separation";
+/// Scales a -1 to 1 value to a percentage readout.
+pub(crate) const PERCENT: f32 = 100.0;
+pub(crate) const UNMUTE_ALL_LABEL: &str = "Unmute all tracks";
 pub(crate) const SEND_HINT: &str = "Send the selected track here";
 pub(crate) const SENDING_HINT: &str = "Sending from the selected track. Click to remove.";
 pub(crate) const SEND_BLOCKED_HINT: &str = "A send here would make a loop.";
 pub(crate) const PAN_LABEL: &str = "Pan";
-pub(crate) const NAME_HINT: &str = "Double-click to rename";
+pub(crate) const NAME_HINT: &str =
+    "Double-click or middle-click to rename. Right-click to rename or color.";
+pub(crate) const RENAME_LABEL: &str = "Rename";
+pub(crate) const COLOR_LABEL: &str = "Color";
+/// Track color presets for the name menu: label and `0xRRGGBB` value.
+pub(crate) const TRACK_COLORS: [(&str, u32); 8] = [
+    ("Slate", 0x485056),
+    ("Red", 0xC0504D),
+    ("Orange", 0xD9822B),
+    ("Yellow", 0xC9B03A),
+    ("Green", 0x5E9E4A),
+    ("Teal", 0x3E9A93),
+    ("Blue", 0x4A78B5),
+    ("Purple", 0x8A5BB0),
+];
 pub(crate) const MOVE_LABEL: &str = "Move mixer track";
 pub(crate) const LINK_LABEL: &str = "Route selected channels";
 
@@ -59,6 +92,9 @@ pub(crate) const MENU_LINK: &str = "Route selected channels to this track";
 pub(crate) const MENU_MOVE_LEFT: &str = "Move track left";
 pub(crate) const MENU_MOVE_RIGHT: &str = "Move track right";
 pub(crate) const MENU_SELECT_ALL: &str = "Select all tracks";
+pub(crate) const MENU_UNMUTE_ALL: &str = UNMUTE_ALL_LABEL;
+pub(crate) const MENU_INSPECTOR: &str = "Show track inspector";
+pub(crate) const INSPECTOR_HINT: &str = "Show or hide the track inspector";
 pub(crate) const HEADER_BUTTON_SIZE: f32 = 18.0;
 pub(crate) const HEADER_GLYPH_SIZE: f32 = 11.0;
 
@@ -88,10 +124,13 @@ pub(crate) const MIX_LABEL: &str = "Mix";
 pub(crate) const MOVE_UP_LABEL: &str = "Move up";
 pub(crate) const MOVE_DOWN_LABEL: &str = "Move down";
 pub(crate) const REMOVE_EFFECT_LABEL: &str = "Remove effect";
+pub(crate) const REPLACE_EFFECT_LABEL: &str = "Replace";
+pub(crate) const RENAME_EFFECT_LABEL: &str = "Rename";
+pub(crate) const RESET_EFFECT_NAME_LABEL: &str = "Reset name";
 
 pub(crate) const SENDS_TITLE: &str = "Sends";
 pub(crate) const NO_SENDS_LABEL: &str = "No sends";
 pub(crate) const ADD_SEND_LABEL: &str = "Add send";
 pub(crate) const REMOVE_SEND_LABEL: &str = "Remove send";
 pub(crate) const SEND_LEVEL_LABEL: &str = "Send level";
-pub(crate) const SEND_ARROW: &str = "→";
+pub(crate) const SEND_GLYPH_SIZE: f32 = 10.0;

@@ -50,6 +50,7 @@ pub(super) fn mixer_track(
         muted: track.muted,
         solo: track.solo,
         route_to: track.route_to,
+        tools: MixerTrackTools::from(track),
         channels: project
             .channels
             .iter()

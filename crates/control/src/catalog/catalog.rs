@@ -97,7 +97,9 @@ pub fn check_processors(
     command: &Command,
 ) -> Result<(), ControlError> {
     match command {
-        Command::AddInstrumentChannel { processor, .. } | Command::AddEffect { processor, .. } => {
+        Command::AddInstrumentChannel { processor, .. }
+        | Command::AddEffect { processor, .. }
+        | Command::ReplaceEffect { processor, .. } => {
             let id = ProcessorId::new(processor.clone());
             registry
                 .get(&id)

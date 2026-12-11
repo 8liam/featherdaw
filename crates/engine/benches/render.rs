@@ -72,6 +72,7 @@ fn song() -> RenderSong {
                 route_to: 0,
                 effects: Default::default(),
                 sends: [None; studio_core::MAX_MIXER_SENDS],
+                stereo: studio_core::RenderStereo::NEUTRAL,
             })
             .collect(),
         song_length: Tick::ZERO,

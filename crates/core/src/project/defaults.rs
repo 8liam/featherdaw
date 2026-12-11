@@ -160,6 +160,7 @@ impl EffectSlot {
             processor,
             enabled: true,
             mix: DEFAULT_EFFECT_MIX,
+            name: None,
         }
     }
 }
@@ -203,6 +204,10 @@ impl MixerTrack {
             route_to: MixerTrackIndex::MASTER,
             effects: Vec::new(),
             sends: Vec::new(),
+            phase_inverted: false,
+            swap_stereo: false,
+            stereo_separation: DEFAULT_STEREO_SEPARATION,
+            effects_bypassed: false,
         }
     }
 }

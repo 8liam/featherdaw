@@ -72,6 +72,15 @@ pub enum MixerSetting {
     Solo(bool),
     /// Track this one outputs to.
     RouteTo(#[schemars(with = "u16")] MixerTrackIndex),
+    /// Polarity of both sides flipped or not.
+    PhaseInverted(bool),
+    /// Left and right swapped or not.
+    SwapStereo(bool),
+    /// Stereo width, -1 (mono) to 1 (side doubled); 0 leaves it unchanged.
+    StereoSeparation(f32),
+    /// FX master switch: true skips the whole effect chain, keeping each
+    /// slot's own enabled state.
+    EffectsBypassed(bool),
 }
 
 /// One effect slot setting and its value.
@@ -82,6 +91,8 @@ pub enum EffectSetting {
     Enabled(bool),
     /// Wet share, 0 (dry) to 1 (wet).
     Mix(f32),
+    /// Name shown in the slot; empty restores the processor's name.
+    Name(String),
 }
 
 /// A note to write.

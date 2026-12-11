@@ -30,6 +30,12 @@ pub(super) fn set_track(
             validate::mixer_track(project, to)?;
             MixerTrackField::RouteTo(to)
         }
+        MixerSetting::PhaseInverted(on) => MixerTrackField::PhaseInverted(on),
+        MixerSetting::SwapStereo(on) => MixerTrackField::SwapStereo(on),
+        MixerSetting::StereoSeparation(width) => {
+            MixerTrackField::StereoSeparation(validate::separation(width)?)
+        }
+        MixerSetting::EffectsBypassed(on) => MixerTrackField::EffectsBypassed(on),
     };
     Ok(Built::done(vec![Edit::SetMixerTrack { index, field }]))
 }
@@ -93,8 +99,49 @@ pub(super) fn set_effect(
     let field = match setting {
         EffectSetting::Enabled(enabled) => EffectField::Enabled(enabled),
         EffectSetting::Mix(mix) => EffectField::Mix(validate::mix(mix)?),
+        EffectSetting::Name(name) => {
+            let name = name.trim();
+            EffectField::Name((!name.is_empty()).then(|| name.to_owned()))
+        }
     };
     Ok(Built::done(vec![Edit::SetEffect { id, field }]))
+}
+
+pub(super) fn move_effect(
+    project: &Project,
+    id: EffectSlotId,
+    index: usize,
+) -> Result<Built, ControlError> {
+    let track = project
+        .mixer
+        .tracks
+        .iter()
+        .find(|track| track.effects.iter().any(|slot| slot.id == id))
+        .ok_or(EditError::EffectNotFound(id))?;
+    if index >= track.effects.len() {
+        return Err(Invalid::EffectIndex(index, track.effects.len()).into());
+    }
+    Ok(Built::done(vec![Edit::MoveEffect { id, to: index }]))
+}
+
+pub(super) fn replace_effect(
+    project: &Project,
+    id: EffectSlotId,
+    processor: String,
+) -> Result<Built, ControlError> {
+    project.effect(id).ok_or(EditError::EffectNotFound(id))?;
+    Ok(Built::done(vec![Edit::SetProcessor {
+        target: ProcessorKey::Effect(id),
+        config: ProcessorConfig {
+            processor: ProcessorId::new(processor),
+            state: ProcessorState::default(),
+        },
+    }]))
+}
+
+/// Clears mute and solo on every track that has either set.
+pub(super) fn unmute_all(project: &Project) -> Built {
+    Built::done(project.mixer.unmute_all_edits())
 }
 
 pub(super) fn set_param(

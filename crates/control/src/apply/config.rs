@@ -25,6 +25,9 @@ pub(super) mod labels {
     pub const ADD_EFFECT: &str = "Add effect";
     pub const REMOVE_EFFECT: &str = "Delete effect";
     pub const SET_EFFECT: &str = "Change effect";
+    pub const MOVE_EFFECT: &str = "Move effect";
+    pub const REPLACE_EFFECT: &str = "Replace effect";
+    pub const UNMUTE_ALL: &str = "Unmute all tracks";
     pub const SET_PARAM: &str = "Change parameter";
     pub const CREATE_AUTOMATION: &str = "Add automation";
     pub const SET_AUTOMATION: &str = "Edit automation";

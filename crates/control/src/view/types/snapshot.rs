@@ -219,11 +219,38 @@ pub struct MixerSummary {
     /// Track it outputs to.
     #[schemars(with = "u16")]
     pub route_to: MixerTrackIndex,
+    /// Phase, swap, separation and FX master switch.
+    #[serde(flatten)]
+    pub tools: MixerTrackTools,
     /// Effects in chain order.
     pub effects: Vec<EffectSummary>,
     /// Post-fader sends as (destination, level).
     #[schemars(with = "Vec<(u16, f32)>")]
     pub sends: Vec<(MixerTrackIndex, f32)>,
+}
+
+/// A mixer track's stereo tools and FX master switch.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MixerTrackTools {
+    /// Polarity flipped or not.
+    pub phase_inverted: bool,
+    /// Left and right swapped or not.
+    pub swap_stereo: bool,
+    /// Stereo width, -1 (mono) to 1 (side doubled).
+    pub stereo_separation: f32,
+    /// Whether the FX master switch skips the whole effect chain.
+    pub effects_bypassed: bool,
+}
+
+impl From<&studio_core::MixerTrack> for MixerTrackTools {
+    fn from(track: &studio_core::MixerTrack) -> Self {
+        Self {
+            phase_inverted: track.phase_inverted,
+            swap_stereo: track.swap_stereo,
+            stereo_separation: track.stereo_separation,
+            effects_bypassed: track.effects_bypassed,
+        }
+    }
 }
 
 /// One effect slot.
@@ -238,6 +265,9 @@ pub struct EffectSummary {
     pub enabled: bool,
     /// Wet share.
     pub mix: f32,
+    /// Name given to the slot, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// One automation envelope.

@@ -203,3 +203,61 @@ fn arrange_sections_refuses_huge_or_overflowing_sections() {
         ),
     }
 }
+
+#[test]
+fn mixer_tools_set_stereo_tools_and_edit_effect_slots() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    for (setting, value) in [
+        ("phase_inverted", json!(true)),
+        ("swap_stereo", json!(true)),
+        ("stereo_separation", json!(-0.5)),
+        ("effects_bypassed", json!(true)),
+        ("muted", json!(true)),
+    ] {
+        client.call(
+            "set_mixer_track",
+            json!({"track": 1, "setting": {"setting": setting, "value": value}}),
+        );
+    }
+    let wide = client.try_call(
+        "set_mixer_track",
+        json!({"track": 1, "setting": {"setting": "stereo_separation", "value": 2.0}}),
+    );
+    assert!(wide.unwrap_err().contains("separation"));
+
+    let add = |client: &mut Client, processor: &str| {
+        client.call("add_effect", json!({"track": 1, "processor": processor}))["slot"]
+            .as_u64()
+            .unwrap()
+    };
+    let reverb = add(&mut client, "openstudio.reverb");
+    let delay = add(&mut client, "openstudio.delay");
+    client.call("move_effect", json!({"slot": delay, "index": 0}));
+    client.call(
+        "replace_effect",
+        json!({"slot": reverb, "processor": "openstudio.eq"}),
+    );
+    let unknown = client.try_call(
+        "replace_effect",
+        json!({"slot": reverb, "processor": "nope.missing"}),
+    );
+    assert!(unknown.is_err());
+    client.call(
+        "set_effect",
+        json!({"slot": reverb, "setting": {"setting": "name", "value": "Tone"}}),
+    );
+
+    let track = client.call("get_mixer_track", json!({"track": 1}));
+    assert_eq!(track["phase_inverted"], true, "{track}");
+    assert_eq!(track["swap_stereo"], true);
+    assert_eq!(track["stereo_separation"], -0.5);
+    assert_eq!(track["effects_bypassed"], true);
+    assert_eq!(track["effects"][0]["slot"], delay);
+    assert_eq!(track["effects"][1]["processor"], "openstudio.eq");
+    assert_eq!(track["effects"][1]["name"], "Tone");
+
+    client.call("unmute_all_mixer_tracks", json!({}));
+    let track = client.call("get_mixer_track", json!({"track": 1}));
+    assert_eq!(track["muted"], false);
+}

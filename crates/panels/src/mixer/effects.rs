@@ -6,12 +6,14 @@ use std::sync::Arc;
 use gpui::component::{
     Sizable as _,
     button::{Button, ButtonVariants as _},
+    input::{Input, InputState},
     menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
     tooltip::Tooltip,
 };
 use gpui::{
-    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use studio_core::{
     Edit, EffectField, EffectSlot, EffectSlotId, MAX_EFFECT_SLOTS, MixerTrackIndex, ProcessorKey,
@@ -23,11 +25,18 @@ use studio_ui::{FlGlyph, FlIcon, Knob, KnobSize, ThemeColors, theme};
 use super::component::edits::apply_edit;
 use super::config::*;
 use super::strip::route_control;
+use super::types::{Mixer, SlotRename};
 use crate::param_editor::ParamEditor;
 use crate::plugin_menu::{OnPick, add_processors, missing_name};
 
-/// Ten slots, then the output picker and the sends of `index`.
-pub(super) fn effect_column(index: MixerTrackIndex, cx: &App) -> AnyElement {
+/// Ten slots, then the output picker and the sends of `index`. `rename` is
+/// the slot whose name is being edited, if any.
+pub(super) fn effect_column(
+    index: MixerTrackIndex,
+    rename: Option<&SlotRename>,
+    mixer: WeakEntity<Mixer>,
+    cx: &App,
+) -> AnyElement {
     let colors = theme(cx).colors;
     let app = AppState::global(cx);
     let Some(track) = app.project.read(cx).project().mixer_track(index) else {
@@ -38,9 +47,22 @@ pub(super) fn effect_column(index: MixerTrackIndex, cx: &App) -> AnyElement {
     let rows = (0..MAX_EFFECT_SLOTS)
         .map(|position| match track.effects.get(position) {
             Some(slot) => {
-                let name = effect_name(&registry, &slot.processor.processor);
+                let name = slot
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| effect_name(&registry, &slot.processor.processor));
                 let title = format!("{}: {name}", track.name);
-                effect_row(slot, name, title, position, count, colors)
+                let row = SlotRow {
+                    slot,
+                    name,
+                    title,
+                    position,
+                    count,
+                    rename: rename
+                        .filter(|rename| rename.slot == slot.id)
+                        .map(|rename| rename.input.clone()),
+                };
+                effect_row(row, &registry, mixer.clone(), colors)
             }
             None => empty_row(index, position, count, &registry, colors),
         })
@@ -79,7 +101,7 @@ pub(super) fn effect_column(index: MixerTrackIndex, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn effect_name(registry: &Registry, id: &ProcessorId) -> String {
+pub(super) fn effect_name(registry: &Registry, id: &ProcessorId) -> String {
     registry
         .get(id)
         .map_or_else(|| missing_name(id), |factory| factory.info().name.clone())
@@ -116,26 +138,65 @@ fn slot_menu(
         .dropdown_menu(menu)
 }
 
-fn effect_row(
-    slot: &EffectSlot,
+/// What one filled slot row shows.
+struct SlotRow<'a> {
+    slot: &'a EffectSlot,
     name: String,
     title: String,
     position: usize,
     count: usize,
+    /// The name field, while this slot is being renamed.
+    rename: Option<Entity<InputState>>,
+}
+
+fn effect_row(
+    row: SlotRow<'_>,
+    registry: &Arc<Registry>,
+    mixer: WeakEntity<Mixer>,
     colors: ThemeColors,
 ) -> AnyElement {
+    let SlotRow {
+        slot,
+        name,
+        title,
+        position,
+        count,
+        rename,
+    } = row;
     let id = slot.id;
     let enabled = slot.enabled;
+    let named = slot.name.is_some();
     let edit = move |field| Edit::SetEffect { id, field };
     let bypass = edit(EffectField::Enabled(!enabled));
     let open = title.clone();
-    let menu = move |menu: PopupMenu, _: &mut Window, _: &mut gpui::Context<PopupMenu>| {
+    let registry = Arc::clone(registry);
+    let menu = move |menu: PopupMenu, window: &mut Window, cx: &mut gpui::Context<PopupMenu>| {
         let open = open.clone();
         let menu = menu.item(PopupMenuItem::new(OPEN_EDITOR_LABEL).on_click(
             move |_, window, cx| {
                 ParamEditor::open(ProcessorKey::Effect(id), open.clone(), window, cx);
             },
         ));
+        let registry = Arc::clone(&registry);
+        let menu = menu.submenu(REPLACE_EFFECT_LABEL, window, cx, move |menu, window, cx| {
+            let on_pick: OnPick = Rc::new(move |processor, _, _, cx| replace(id, processor, cx));
+            add_processors(menu, &registry, ProcessorKind::Effect, on_pick, window, cx)
+        });
+        let rename = mixer.clone();
+        let menu = menu.item(PopupMenuItem::new(RENAME_EFFECT_LABEL).on_click(
+            move |_, window, cx| {
+                let _ = rename.update(cx, |mixer, cx| mixer.start_slot_rename(id, window, cx));
+            },
+        ));
+        let menu = if named {
+            menu.item(
+                PopupMenuItem::new(RESET_EFFECT_NAME_LABEL).on_click(move |_, _, cx| {
+                    apply_edit(edit(EffectField::Name(None)), cx);
+                }),
+            )
+        } else {
+            menu
+        };
         let menu = move_item(menu, MOVE_UP_LABEL, position.checked_sub(1), id);
         let menu = move_item(
             menu,
@@ -149,27 +210,23 @@ fn effect_row(
             }),
         )
     };
+    let label: AnyElement = match rename {
+        Some(input) => div()
+            .flex_1()
+            .min_w_0()
+            .child(Input::new(&input).xsmall())
+            .into_any_element(),
+        None => slot_name(id, name, title, enabled),
+    };
     slot_frame(colors)
         .id(("effect", id.0 as usize))
         .child(slot_menu("menu", colors, menu))
         .child(
-            div()
-                .id("name")
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_xs()
-                .cursor_pointer()
-                .when(!enabled, |name| name.opacity(BYPASSED_OPACITY))
-                .tooltip({
-                    let title = title.clone();
-                    move |window, cx| Tooltip::new(title.clone()).build(window, cx)
-                })
-                .on_click(move |_, window, cx| {
-                    ParamEditor::open(ProcessorKey::Effect(id), title.clone(), window, cx);
-                })
-                .child(name),
+            FlGlyph::new(FlIcon::FxSlot)
+                .size(px(SLOT_GLYPH_SIZE))
+                .color(colors.text_muted),
         )
+        .child(label)
         .child(
             Knob::new("mix", slot.mix)
                 .default_value(1.0)
@@ -202,6 +259,56 @@ fn effect_row(
                 }),
         )
         .into_any_element()
+}
+
+/// The slot name: a click opens the effect's editor.
+fn slot_name(id: EffectSlotId, name: String, title: String, enabled: bool) -> AnyElement {
+    div()
+        .id("name")
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .text_xs()
+        .cursor_pointer()
+        .when(!enabled, |name| name.opacity(BYPASSED_OPACITY))
+        .tooltip({
+            let title = title.clone();
+            move |window, cx| Tooltip::new(title.clone()).build(window, cx)
+        })
+        .on_click(move |_, window, cx| {
+            ParamEditor::open(ProcessorKey::Effect(id), title.clone(), window, cx);
+        })
+        .child(name)
+        .into_any_element()
+}
+
+/// Swaps the slot's processor for `processor`, starting from its defaults.
+fn replace(id: EffectSlotId, processor: ProcessorId, cx: &mut App) {
+    apply_edit(
+        Edit::SetProcessor {
+            target: ProcessorKey::Effect(id),
+            config: ProcessorConfig::new(processor),
+        },
+        cx,
+    );
+}
+
+/// Saves the name typed into `input`; an empty name restores the
+/// processor's name.
+pub(super) fn rename_slot(id: EffectSlotId, input: &Entity<InputState>, cx: &mut App) {
+    let typed = input.read(cx).value();
+    let name = typed.trim();
+    let name = (!name.is_empty()).then(|| name.to_owned());
+    let project = AppState::global(cx).project.read(cx).project();
+    if project.effect(id).is_some_and(|slot| slot.name != name) {
+        apply_edit(
+            Edit::SetEffect {
+                id,
+                field: EffectField::Name(name),
+            },
+            cx,
+        );
+    }
 }
 
 fn move_item(

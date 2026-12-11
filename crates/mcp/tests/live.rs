@@ -256,3 +256,54 @@ fn headless_work_is_kept_when_the_app_starts_mid_session() {
     client.call("open_project", json!({"path": target}));
     assert_eq!(client.call("project_info", json!({}))["tempo_bpm"], 133.0);
 }
+
+#[test]
+fn mixer_tools_reach_the_app_as_commands() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    client.call(
+        "set_mixer_track",
+        json!({"track": 2, "setting": {"setting": "stereo_separation", "value": 0.5}}),
+    );
+    let first = client.call(
+        "add_effect",
+        json!({"track": 2, "processor": "openstudio.reverb"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "add_effect",
+        json!({"track": 2, "processor": "openstudio.delay"}),
+    );
+    client.call("move_effect", json!({"slot": first, "index": 1}));
+    client.call(
+        "replace_effect",
+        json!({"slot": first, "processor": "openstudio.eq"}),
+    );
+    client.call("unmute_all_mixer_tracks", json!({}));
+    let track = client.call("get_mixer_track", json!({"track": 2}));
+    assert_eq!(track["stereo_separation"], 0.5, "{track}");
+    assert_eq!(track["effects"][1]["slot"], first);
+    assert_eq!(track["effects"][1]["processor"], "openstudio.eq");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for expected in [
+        "command:set_mixer_track",
+        "command:move_effect",
+        "command:replace_effect",
+        "command:unmute_all_mixer_tracks",
+    ] {
+        assert!(
+            log.iter().any(|seen| seen == expected),
+            "{expected} not in {log:?}"
+        );
+    }
+}

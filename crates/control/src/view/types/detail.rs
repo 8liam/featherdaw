@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use studio_core::{AutomationId, ChannelId, MixerTrackIndex, NoteId, PatternId, Tick};
 
-use super::snapshot::EffectSummary;
+use super::snapshot::{EffectSummary, MixerTrackTools};
 use crate::model::{AutomationTargetSpec, CurveSpec, ProcessorKindSpec};
 
 /// Every note of a pattern.
@@ -75,6 +75,9 @@ pub struct MixerTrackDetail {
     /// Track it outputs to.
     #[schemars(with = "u16")]
     pub route_to: MixerTrackIndex,
+    /// Phase, swap, separation and FX master switch.
+    #[serde(flatten)]
+    pub tools: MixerTrackTools,
     /// Channels that feed it.
     #[schemars(with = "Vec<u32>")]
     pub channels: Vec<ChannelId>,

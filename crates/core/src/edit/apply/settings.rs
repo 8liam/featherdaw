@@ -56,6 +56,18 @@ fn replace_field(
         MixerTrackField::RouteTo(value) => {
             MixerTrackField::RouteTo(std::mem::replace(&mut track.route_to, value))
         }
+        MixerTrackField::PhaseInverted(value) => {
+            MixerTrackField::PhaseInverted(std::mem::replace(&mut track.phase_inverted, value))
+        }
+        MixerTrackField::SwapStereo(value) => {
+            MixerTrackField::SwapStereo(std::mem::replace(&mut track.swap_stereo, value))
+        }
+        MixerTrackField::StereoSeparation(value) => MixerTrackField::StereoSeparation(
+            std::mem::replace(&mut track.stereo_separation, value),
+        ),
+        MixerTrackField::EffectsBypassed(value) => {
+            MixerTrackField::EffectsBypassed(std::mem::replace(&mut track.effects_bypassed, value))
+        }
     })
 }
 
