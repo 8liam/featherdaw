@@ -349,6 +349,19 @@ The server speaks MCP over stdio through the official Rust SDK (`rmcp`). Logs go
 
 Before the first session, add at least one sample folder in the openstudio browser. Sample paths outside the library folders are refused.
 
+### One tool from a shell
+
+`openstudio-mcp call <tool> '<json>'` runs one tool and prints its result as one line of JSON on stdout, for shell scripts. It uses the same tool table, backend and path rules as the MCP server. The JSON argument is optional and defaults to `{}`.
+
+```sh
+openstudio-mcp call project_info '{}'
+openstudio-mcp call set_tempo '{"bpm": 124}'
+```
+
+A failed tool prints its error on stderr and exits 1; wrong arguments to `call` itself exit 2. Logs go to stderr at `warn` unless `OPENSTUDIO_MCP_LOG` says otherwise.
+
+Each `call` is its own process with its own mode probe. With the app running, every call goes to the app, so edits add up there. In headless mode nothing carries over between calls: each starts from a new template project, so a script that edits headless must chain the work inside one `apply_batch` call.
+
 ### Mode
 
 The mode is picked on the first tool call (section 2). `connection_status` reports it. In headless mode the server starts with a new project from the default template; use `open_project` to edit a file and `save_project` to keep the work. Library tools (`library_folders`, `browse_library`, `search_samples`, `analyze_folder`, `sample_analysis`) always read the library locally, in both modes, since it is the same folder list on the same machine.

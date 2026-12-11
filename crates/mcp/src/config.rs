@@ -8,8 +8,15 @@ pub const SERVER_NAME: &str = "openstudio-mcp";
 pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Environment variable holding the tracing filter, such as `debug`.
 pub const LOG_ENV: &str = "OPENSTUDIO_MCP_LOG";
+/// Subcommand that runs one tool and prints its JSON result.
+pub const CALL_SUBCOMMAND: &str = "call";
+/// Printed when `call` gets the wrong arguments.
+pub const CALL_USAGE: &str = "usage: openstudio-mcp call <tool> ['<json arguments>']";
 /// Tracing filter when `LOG_ENV` is unset.
 pub const DEFAULT_LOG_FILTER: &str = "info";
+/// Tracing filter of the `call` subcommand when `LOG_ENV` is unset, so
+/// stderr stays quiet in scripts.
+pub const CALL_LOG_FILTER: &str = "warn";
 /// How long a live request may wait for the app. Renders take the longest.
 pub const LIVE_READ_TIMEOUT: Duration = Duration::from_secs(600);
 /// How long a live request may wait to be written.
