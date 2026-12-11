@@ -8,7 +8,7 @@ use studio_plugin::ProcessorConfig;
 use crate::automation::Automation;
 use crate::color::Rgb;
 use crate::ids::{
-    AutomationId, ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId,
+    AutomationId, ChannelId, ClipId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId, PatternId,
     PlaylistTrackId, SampleId,
 };
 use crate::time::{Bpm, Tick, TimeSignature};
@@ -245,6 +245,69 @@ pub struct Playlist {
     pub tracks: Vec<PlaylistTrack>,
     /// Sorted by start, then id.
     pub clips: Vec<Clip>,
+    /// Named points on the timeline, sorted by position, then id. Older
+    /// files have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<TimeMarker>,
+    /// The timeline selection made on the ruler, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_region: Option<LoopRegion>,
+}
+
+/// A named point on the playlist timeline.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimeMarker {
+    /// Stable id.
+    pub id: MarkerId,
+    /// Position in the song.
+    pub at: Tick,
+    /// Display name.
+    pub name: String,
+}
+
+/// A stretch of song time selected on the playlist ruler. `end` is after
+/// `start`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoopRegion {
+    /// First tick inside the region.
+    pub start: Tick,
+    /// First tick after the region.
+    pub end: Tick,
+}
+
+impl LoopRegion {
+    /// The region between two ticks in either order. `None` when they are
+    /// equal.
+    pub fn between(a: Tick, b: Tick) -> Option<Self> {
+        (a != b).then(|| Self {
+            start: a.min(b),
+            end: a.max(b),
+        })
+    }
+
+    /// Ticks covered.
+    pub fn length(self) -> Tick {
+        self.end.saturating_sub(self.start)
+    }
+}
+
+/// What a playlist track is set up for, from FL Studio's Track Mode.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TrackMode {
+    /// Any clip type.
+    #[default]
+    Normal,
+    /// Audio recording and audio clips.
+    Audio,
+    /// An instrument played from this track.
+    Instrument,
+}
+
+impl TrackMode {
+    /// Whether this is the default mode, which is not saved.
+    pub fn is_normal(&self) -> bool {
+        *self == Self::Normal
+    }
 }
 
 /// A row in the playlist.
@@ -260,6 +323,9 @@ pub struct PlaylistTrack {
     pub muted: bool,
     /// Row height.
     pub height: TrackHeight,
+    /// Track mode. Older files have none.
+    #[serde(default, skip_serializing_if = "TrackMode::is_normal")]
+    pub mode: TrackMode,
 }
 
 /// Playlist row height. Pixel values live in the UI theme.

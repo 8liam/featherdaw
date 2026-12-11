@@ -1,7 +1,7 @@
 //! Error types of the core crate.
 
 use crate::ids::{
-    AutomationId, ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId,
+    AutomationId, ChannelId, ClipId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId, PatternId,
     PlaylistTrackId, SampleId,
 };
 use crate::project::ProcessorKey;
@@ -27,6 +27,12 @@ pub enum EditError {
     /// No automation envelope has this id.
     #[error("automation {0:?} not found")]
     AutomationNotFound(AutomationId),
+    /// No time marker has this id.
+    #[error("marker {0:?} not found")]
+    MarkerNotFound(MarkerId),
+    /// A loop region ends at or before its start.
+    #[error("the time selection must end after it starts")]
+    EmptyLoopRegion,
     /// The project holds no sample with this id.
     #[error("sample {0:?} not found")]
     SampleNotFound(SampleId),

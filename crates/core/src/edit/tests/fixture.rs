@@ -105,6 +105,13 @@ pub(super) fn fixture() -> Fixture {
             slot: EffectSlot::new(EffectSlotId(4003), processor("test.gain")),
             index: 1,
         },
+        Edit::AddMarker {
+            marker: TimeMarker {
+                id: MarkerId(5001),
+                at: Tick(384),
+                name: "Verse".to_owned(),
+            },
+        },
     ] {
         apply(&mut project, edit).unwrap();
     }
@@ -199,6 +206,25 @@ pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
         },
         Edit::ReplaceClips {
             clips: vec![moved_clip],
+        },
+        Edit::AddMarker {
+            marker: TimeMarker {
+                id: MarkerId(904),
+                at: Tick(96),
+                name: "Intro".to_owned(),
+            },
+        },
+        Edit::RemoveMarker { id: MarkerId(5001) },
+        Edit::SetMarker {
+            id: MarkerId(5001),
+            field: MarkerField::Name("Chorus".to_owned()),
+        },
+        Edit::SetMarker {
+            id: MarkerId(5001),
+            field: MarkerField::At(Tick(1536)),
+        },
+        Edit::SetLoopRegion {
+            region: LoopRegion::between(Tick(384), Tick(0)),
         },
         Edit::SetTempo { tempo: Bpm(174.0) },
         Edit::SetTimeSignature {
@@ -296,6 +322,7 @@ fn field_edits(f: &Fixture) -> Vec<Edit> {
         PlaylistTrackField::Color(color),
         PlaylistTrackField::Muted(true),
         PlaylistTrackField::Height(TrackHeight::Large),
+        PlaylistTrackField::Mode(TrackMode::Audio),
     ];
     let mixer_fields = [
         MixerTrackField::Name(name()),

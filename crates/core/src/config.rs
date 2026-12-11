@@ -77,6 +77,13 @@ pub const DEFAULT_PROJECT_NAME: &str = "Untitled";
 pub const PATTERN_NAME_PREFIX: &str = "Pattern";
 /// Prefix of numbered playlist track names.
 pub const PLAYLIST_TRACK_NAME_PREFIX: &str = "Track";
+/// Name of a new time marker, followed by its number.
+pub const MARKER_NAME_PREFIX: &str = "Marker";
+/// Joins a source name to its copy number when a clip is made unique, as in
+/// "Pattern 1 #2".
+pub const UNIQUE_NAME_SEPARATOR: &str = " #";
+/// The first copy number a unique source gets.
+pub const FIRST_UNIQUE_NUMBER: usize = 2;
 /// Name of mixer track zero.
 pub const MASTER_TRACK_NAME: &str = "Master";
 /// Prefix of numbered insert names.
@@ -197,6 +204,16 @@ pub mod labels {
     pub const REMOVE_CLIPS: &str = "Delete clips";
     /// Edit clips.
     pub const REPLACE_CLIPS: &str = "Edit clips";
+    /// Add a time marker.
+    pub const ADD_MARKER: &str = "Add marker";
+    /// Delete a time marker.
+    pub const REMOVE_MARKER: &str = "Delete marker";
+    /// Rename or move a time marker.
+    pub const SET_MARKER: &str = "Change marker";
+    /// Set or clear the timeline selection.
+    pub const SET_LOOP_REGION: &str = "Change time selection";
+    /// Copy clip sources so the clips no longer share them.
+    pub const MAKE_UNIQUE: &str = "Make unique";
     /// Change a mixer setting.
     pub const SET_MIXER_TRACK: &str = "Change mixer";
     /// Change a mixer track's sends.

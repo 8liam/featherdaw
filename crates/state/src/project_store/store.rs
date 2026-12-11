@@ -285,6 +285,10 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
         | Edit::AddClips { .. }
         | Edit::RemoveClips { .. }
         | Edit::ReplaceClips { .. }
+        | Edit::AddMarker { .. }
+        | Edit::RemoveMarker { .. }
+        | Edit::SetMarker { .. }
+        | Edit::SetLoopRegion { .. }
         | Edit::AddAutomation { .. }
         | Edit::RemoveAutomation { .. }
         | Edit::SetAutomation { .. } => ChangeScope::Playlist,
