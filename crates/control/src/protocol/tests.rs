@@ -174,6 +174,11 @@ fn ui_view_round_trips() {
         playing: true,
         playhead: studio_core::Tick(384),
         tempo_bpm: 128.0,
+        record_armed: true,
+        record_filter: crate::view::RecordFilterView {
+            automation: true,
+            ..Default::default()
+        },
     };
     let envelope = ResponseEnvelope::new(RequestId(4), Ok(Response::Ui(view)));
     let line = encode_line(&envelope).unwrap();

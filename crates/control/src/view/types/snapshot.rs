@@ -7,6 +7,7 @@ use studio_core::{
     PatternId, PlaylistTrackId, Tick,
 };
 
+use crate::command::MonitorModeSpec;
 use crate::model::{AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, TrackModeSpec};
 
 /// Song settings and item counts.
@@ -69,6 +70,42 @@ pub struct Snapshot {
     /// Peak controllers; left out when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub controllers: Vec<PeakControllerView>,
+    /// Loop recording take groups; left out when there are none. Choose a
+    /// take with select_take.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub takes: Vec<TakeGroupView>,
+}
+
+/// The passes of one loop recording, one of them active.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TakeGroupView {
+    /// Take group id, for select_take.
+    pub id: u32,
+    /// Index of the active take, from 0.
+    pub active: u32,
+    /// What the takes hold.
+    #[serde(flatten)]
+    pub source: TakeSourceView,
+}
+
+/// What a take group's takes hold.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TakeSourceView {
+    /// Note passes recorded into a pattern.
+    Notes {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Notes in each take, in pass order.
+        note_counts: Vec<usize>,
+    },
+    /// Audio passes, one clip each on its own playlist track.
+    Audio {
+        /// Clip id of each take, in pass order.
+        #[schemars(with = "Vec<u64>")]
+        clips: Vec<ClipId>,
+    },
 }
 
 /// A peak controller: follows the level of a mixer track and drives its
@@ -335,6 +372,19 @@ pub struct MixerTrackTools {
     pub stereo_separation: f32,
     /// Whether the FX master switch skips the whole effect chain.
     pub effects_bypassed: bool,
+    /// Armed for recording.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub armed: bool,
+    /// Stereo input pair (0 is inputs 1 and 2), if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<u8>,
+    /// When the input plays through the track: off, on or auto.
+    #[serde(default, skip_serializing_if = "is_monitor_off")]
+    pub monitor: MonitorModeSpec,
+}
+
+fn is_monitor_off(mode: &MonitorModeSpec) -> bool {
+    *mode == MonitorModeSpec::Off
 }
 
 impl From<&studio_core::MixerTrack> for MixerTrackTools {
@@ -344,6 +394,9 @@ impl From<&studio_core::MixerTrack> for MixerTrackTools {
             swap_stereo: track.swap_stereo,
             stereo_separation: track.stereo_separation,
             effects_bypassed: track.effects_bypassed,
+            armed: track.armed,
+            input: track.input,
+            monitor: track.monitor.into(),
         }
     }
 }

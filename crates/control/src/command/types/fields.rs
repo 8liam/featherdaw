@@ -141,6 +141,48 @@ pub enum MixerSetting {
     /// FX master switch: true skips the whole effect chain, keeping each
     /// slot's own enabled state.
     EffectsBypassed(bool),
+    /// Armed for recording. Inserts only. Recording audio takes the input
+    /// of the first armed insert that has one, and its clip plays through it.
+    Armed(bool),
+    /// Stereo input pair of the audio input device, 0 (inputs 1 and 2) to
+    /// 15, or null for none. Inserts only.
+    Input(Option<u8>),
+    /// When the input plays live through the track's effects: off, on, or
+    /// auto (while armed). Inserts only. Needs an input.
+    Monitor(MonitorModeSpec),
+}
+
+/// When a mixer track plays its live input.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MonitorModeSpec {
+    /// Never.
+    #[default]
+    Off,
+    /// Always.
+    On,
+    /// While the track is armed.
+    Auto,
+}
+
+impl From<MonitorModeSpec> for studio_core::MonitorMode {
+    fn from(mode: MonitorModeSpec) -> Self {
+        match mode {
+            MonitorModeSpec::Off => Self::Off,
+            MonitorModeSpec::On => Self::On,
+            MonitorModeSpec::Auto => Self::Auto,
+        }
+    }
+}
+
+impl From<studio_core::MonitorMode> for MonitorModeSpec {
+    fn from(mode: studio_core::MonitorMode) -> Self {
+        match mode {
+            studio_core::MonitorMode::Off => Self::Off,
+            studio_core::MonitorMode::On => Self::On,
+            studio_core::MonitorMode::Auto => Self::Auto,
+        }
+    }
 }
 
 /// One effect slot setting and its value.
