@@ -71,6 +71,7 @@ fn tool_names_are_unique_and_cover_the_design() {
         "add_sampler_channel",
         "write_notes",
         "create_pattern",
+        "move_pattern",
         "place_pattern_clips",
         "arrange_sections",
         "write_drum_groove",

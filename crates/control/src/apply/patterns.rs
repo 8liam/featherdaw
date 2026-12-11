@@ -21,11 +21,14 @@ pub(super) fn create(
     name: Option<String>,
     color: Option<Rgb>,
     length_steps: Option<u32>,
+    index: Option<usize>,
 ) -> Result<Built, ControlError> {
     let length = length_of(length_steps)?;
     let id = project.allocate_pattern_id();
-    let index = project.patterns.len();
-    let mut pattern = Pattern::numbered(id, index + 1);
+    let count = project.patterns.len();
+    // Numbered after the last pattern so an insert never repeats a name.
+    let mut pattern = Pattern::numbered(id, count + 1);
+    let index = index.unwrap_or(count);
     if let Some(name) = name {
         pattern.name = name;
     }
@@ -49,6 +52,11 @@ pub(super) fn set(
         PatternSetting::LengthSteps(steps) => PatternField::Length(length_of(steps)?),
     };
     Ok(Built::done(vec![Edit::SetPattern { id, field }]))
+}
+
+pub(super) fn reorder(project: &Project, id: PatternId, to: usize) -> Result<Built, ControlError> {
+    validate::pattern(project, id)?;
+    Ok(Built::done(vec![Edit::MovePattern { id, to }]))
 }
 
 pub(super) fn delete(project: &Project, id: PatternId) -> Result<Built, ControlError> {

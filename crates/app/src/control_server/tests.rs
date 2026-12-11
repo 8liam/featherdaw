@@ -26,6 +26,7 @@ use super::types::{ControlServer, Handled, Job};
 const DEADLINE: Duration = Duration::from_secs(20);
 const IDLE: Duration = Duration::from_millis(1);
 const CHANNEL_NAME: &str = "Remote synth";
+const PATTERN_NAME: &str = "Remote pattern";
 
 fn init(cx: &mut TestAppContext) {
     cx.update(|cx| {
@@ -249,6 +250,72 @@ fn batch_is_one_undo_step(cx: &mut TestAppContext) {
         let hint = AppState::global(cx).workspace.read(cx).hint.clone();
         assert_eq!(hint.as_ref(), "Remote: Two synths");
     });
+}
+
+#[gpui::test]
+fn insert_and_move_pattern_over_the_socket(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                2,
+                RequestPayload::Command(Command::CreatePattern {
+                    name: Some(PATTERN_NAME.into()),
+                    color: None,
+                    length_steps: None,
+                    index: Some(0),
+                }),
+            ),
+        ],
+        cx,
+    );
+    let Response::PatternCreated { pattern } = ok(&replies[1]) else {
+        panic!("expected pattern_created, got {:?}", replies[1]);
+    };
+    let pattern = *pattern;
+    let first = |cx: &mut TestAppContext| {
+        cx.update(|cx| AppState::global(cx).project.read(cx).project().patterns[0].id)
+    };
+    assert_eq!(first(cx), pattern);
+    let last = cx.update(|cx| {
+        AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .patterns
+            .len()
+    }) - 1;
+
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                3,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                4,
+                RequestPayload::Command(Command::MovePattern { pattern, to: last }),
+            ),
+        ],
+        cx,
+    );
+    assert_eq!(ok(&replies[1]), &Response::Done);
+    assert_ne!(first(cx), pattern);
+    let at_end = cx.update(|cx| AppState::global(cx).project.read(cx).project().patterns[last].id);
+    assert_eq!(at_end, pattern);
 }
 
 #[gpui::test]

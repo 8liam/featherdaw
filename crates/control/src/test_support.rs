@@ -54,6 +54,7 @@ pub(crate) fn create_pattern(project: &mut Project) -> PatternId {
         name: None,
         color: None,
         length_steps: None,
+        index: None,
     };
     match run(project, command) {
         Response::PatternCreated { pattern } => pattern,
