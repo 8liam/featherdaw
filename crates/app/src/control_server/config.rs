@@ -82,6 +82,11 @@ pub(crate) const NO_EDITOR: Refusal = Refusal {
     code: ErrorCode::NotFound,
     message: "no channel can show this pattern in the piano roll",
 };
+/// A record filter with nothing to record.
+pub(crate) const NOTHING_RECORDED: Refusal = Refusal {
+    code: ErrorCode::InvalidArgument,
+    message: "the record filter must keep notes, audio or automation on",
+};
 /// The score log needs a channel that takes notes.
 pub(crate) const NO_SCORE_CHANNEL: Refusal = Refusal {
     code: ErrorCode::InvalidArgument,

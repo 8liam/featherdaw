@@ -5,15 +5,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use gpui::{Context, Entity, EventEmitter, Task};
-use studio_core::{EngineCommand, EngineControl, EngineState, ProcessorKey, SamplePool};
+use studio_core::{
+    AutomationTarget, EngineCommand, EngineControl, EngineState, PlayMode, ProcessorKey, SamplePool,
+};
 use studio_plugin::{ParamId, ProcessSetup, Registry};
 use studio_project::ProcessorHost;
 
 use super::config::{
     ACTIVE_POLL_INTERVAL, DEFAULT_SAMPLE_RATE, DEVICE_ERROR_MESSAGE, DROP_WARNING_INTERVAL,
-    IDLE_POLL_INTERVAL, MAX_BLOCK_FRAMES,
+    IDLE_POLL_INTERVAL, MAX_BLOCK_FRAMES, NO_MONITOR_ROUTES,
 };
-use super::types::EngineBridge;
+use super::types::{AutomationCapture, EngineBridge};
 use crate::app_state::AppState;
 use crate::project_store::ProjectStore;
 use crate::types::{ChangeScope, EngineEvent, ProjectEvent};
@@ -75,6 +77,8 @@ impl EngineBridge {
             device_error: None,
             dropped: 0,
             last_drop_warning: None,
+            automation_capture: None,
+            sent_monitor_routes: NO_MONITOR_ROUTES,
             _poll: poll,
             _subscriptions: subscriptions,
         };
@@ -162,6 +166,34 @@ impl EngineBridge {
         if let Some(slot) = self.processors.slots().get(key) {
             self.send(EngineCommand::SetProcessorParam { slot, param, value });
         }
+        self.touch_automation(AutomationTarget::Processor { owner: key, param }, value);
+    }
+
+    /// Starts keeping control moves made during song playback, for
+    /// automation recording. Drops any earlier unfinished capture.
+    pub fn start_automation_capture(&mut self) {
+        self.automation_capture = Some(Vec::new());
+    }
+
+    /// Stops keeping control moves and hands back the ones kept, in order.
+    pub fn finish_automation_capture(&mut self) -> Vec<AutomationCapture> {
+        self.automation_capture.take().unwrap_or_default()
+    }
+
+    /// Notes a live control move. It is kept only while automation is
+    /// being captured and the song is playing.
+    pub fn touch_automation(&mut self, target: AutomationTarget, plain: f64) {
+        let time = self.state.playhead;
+        let playing = self.state.playing && self.state.mode == PlayMode::Song;
+        if let Some(capture) = self.automation_capture.as_mut()
+            && playing
+        {
+            capture.push(AutomationCapture {
+                target,
+                time,
+                plain,
+            });
+        }
     }
 
     /// Live send level during a knob drag. Record the level with
@@ -186,6 +218,7 @@ impl EngineBridge {
         self.processors.reinstall_all();
         self.sent_mode = None;
         self.sent_pattern = None;
+        self.sent_monitor_routes = NO_MONITOR_ROUTES;
         self._poll = Some(Self::poll(cx));
     }
 
@@ -291,6 +324,12 @@ impl EngineBridge {
         );
         if self.try_send(EngineCommand::SwapSong(Box::new(song))) {
             self.song_dirty = false;
+        }
+        let routes = self.project.read(cx).project().mixer.monitor_routes();
+        if self.sent_monitor_routes != routes
+            && self.try_send(EngineCommand::SetMonitorRoutes(routes))
+        {
+            self.sent_monitor_routes = routes;
         }
     }
 

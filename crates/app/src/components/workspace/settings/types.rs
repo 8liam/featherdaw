@@ -5,14 +5,14 @@ use gpui::component::select::SelectState;
 use gpui::{Entity, SharedString};
 use studio_state::SettingsTab;
 
-use crate::components::workspace::recording::RecordingOptions;
+use studio_state::RecordFilter;
 
 pub(super) type Choice = Entity<SelectState<Vec<SharedString>>>;
 
 /// Values the user changes before pressing Apply, plus the shown tab.
 pub(super) struct Draft {
     pub(super) tab: SettingsTab,
-    pub(super) recording: RecordingOptions,
+    pub(super) recording: RecordFilter,
     pub(super) midi_all: bool,
     pub(super) midi_selected: Vec<String>,
     pub(super) debug_overlay: bool,

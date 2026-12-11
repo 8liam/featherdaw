@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use gpui::{Entity, Subscription, Task};
-use studio_core::{EngineControl, EngineState, PlayMode};
+use studio_core::{AutomationTarget, EngineControl, EngineState, PlayMode, Tick};
 use studio_project::ProcessorHost;
 
 use crate::project_store::ProjectStore;
@@ -30,6 +30,22 @@ pub struct EngineBridge {
     /// Commands lost to a full queue.
     pub(crate) dropped: u64,
     pub(crate) last_drop_warning: Option<Instant>,
+    /// Control moves recorded during playback, while automation recording
+    /// is on. Kept on the UI thread, so the audio thread never sees it.
+    pub(crate) automation_capture: Option<Vec<AutomationCapture>>,
+    /// Monitor routes last accepted by the engine.
+    pub(crate) sent_monitor_routes: studio_core::MonitorRoutes,
     pub(crate) _poll: Option<Task<()>>,
     pub(crate) _subscriptions: [Subscription; 2],
+}
+
+/// One control move made while automation was being recorded.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AutomationCapture {
+    /// The control.
+    pub target: AutomationTarget,
+    /// Song playhead when it moved.
+    pub time: Tick,
+    /// Its new plain value: gain, pan, BPM or parameter value.
+    pub plain: f64,
 }

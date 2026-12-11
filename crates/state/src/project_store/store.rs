@@ -15,6 +15,7 @@ use super::types::ProjectStore;
 
 mod audio_clip;
 mod automation;
+mod automation_record;
 mod controllers;
 mod files;
 mod mixer;
@@ -254,6 +255,11 @@ impl ProjectStore {
         self.project.allocate_automation_id()
     }
 
+    /// A new take group id.
+    pub fn allocate_take_group_id(&mut self) -> studio_core::TakeGroupId {
+        self.project.allocate_take_group_id()
+    }
+
     /// A new sample id.
     pub fn allocate_sample_id(&mut self) -> SampleId {
         self.project.allocate_sample_id()
@@ -331,11 +337,16 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
         Edit::SetTempo { .. } | Edit::SetTimeSignature { .. } => ChangeScope::Tempo,
         Edit::SetSwing { .. } => ChangeScope::Patterns,
         Edit::AddSample { .. } | Edit::RemoveSample { .. } => ChangeScope::Samples,
-        Edit::SetProjectInfo { .. } | Edit::SetControllerLinks { .. } => ChangeScope::Info,
+        Edit::SetProjectInfo { .. }
+        | Edit::SetControllerLinks { .. }
+        | Edit::AddTakeGroup { .. }
+        | Edit::RemoveTakeGroup { .. } => ChangeScope::Info,
         // Removals cascade into notes and clips.
         Edit::RemoveChannel { .. } | Edit::RemovePattern { .. } | Edit::SetPanelLayout { .. } => {
             ChangeScope::All
         }
+        // Swaps notes in a pattern or mutes clips.
+        Edit::SelectTake { .. } => ChangeScope::All,
         Edit::Batch { edits, .. } => {
             let mut scopes = edits.iter().map(change_scope);
             let first = scopes.next().unwrap_or(ChangeScope::All);

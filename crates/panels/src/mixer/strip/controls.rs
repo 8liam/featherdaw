@@ -125,6 +125,20 @@ fn send_live(index: MixerTrackIndex, param: MixerParam, value: f32, cx: &mut App
             param,
             value,
         });
+        let automated = match param {
+            MixerParam::Volume => Some(MixerAutomation::Volume),
+            MixerParam::Pan => Some(MixerAutomation::Pan),
+            _ => None,
+        };
+        if let Some(param) = automated {
+            engine.touch_automation(
+                AutomationTarget::MixerTrack {
+                    track: index,
+                    param,
+                },
+                f64::from(value),
+            );
+        }
     });
 }
 

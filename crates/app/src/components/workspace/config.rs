@@ -127,3 +127,8 @@ pub(super) const RECOVERY_BODY: &str =
     "openstudio did not close cleanly. Open the latest backup as an unsaved copy?";
 pub(super) const RECOVERY_OPEN: &str = "Open backup";
 pub(super) const RECOVERY_SKIP: &str = "Skip";
+
+pub(super) const AUTOMATION_SONG_ONLY: &str =
+    "Automation records in song mode only. Notes and audio still record.";
+pub(super) const MONITOR_FAILED: &str = "Could not open the audio input for monitoring.";
+pub(super) const NOTHING_CAPTURED: &str = "No notes, audio or automation captured";

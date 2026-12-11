@@ -129,6 +129,9 @@ pub(in crate::mixer) fn apply_field(index: MixerTrackIndex, field: Field, cx: &m
         Field::SwapStereo(value) => *value != track.swap_stereo,
         Field::StereoSeparation(value) => *value != track.stereo_separation,
         Field::EffectsBypassed(value) => *value != track.effects_bypassed,
+        Field::Armed(value) => *value != track.armed,
+        Field::Input(value) => *value != track.input,
+        Field::Monitor(value) => *value != track.monitor,
     };
     !changed || apply_edit(Edit::SetMixerTrack { index, field }, cx)
 }

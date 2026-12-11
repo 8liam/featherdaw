@@ -46,46 +46,82 @@ fn name(device: &cpal::Device) -> Option<String> {
     Some(device.description().ok()?.name().to_owned())
 }
 
+/// The input device the settings name, or the default one, and the
+/// stream config closest to the settings.
+pub(crate) fn open_input(
+    settings: &AudioSettings,
+) -> Result<(
+    cpal::Device,
+    cpal::SupportedStreamConfig,
+    cpal::StreamConfig,
+)> {
+    let host = cpal::default_host();
+    let device = match settings.input_device_name.as_deref() {
+        Some(wanted) => host
+            .input_devices()?
+            .find(|device| name(device).as_deref() == Some(wanted)),
+        None => host.default_input_device(),
+    }
+    .context("Audio input device is unavailable")?;
+    let default = device.default_input_config()?;
+    let supported = if default.sample_rate() == settings.sample_rate {
+        default
+    } else {
+        device
+            .supported_input_configs()?
+            .filter(|config| {
+                config.channels() == default.channels()
+                    && config.sample_format() == default.sample_format()
+            })
+            .find_map(|config| config.try_with_sample_rate(settings.sample_rate))
+            .unwrap_or(default)
+    };
+    let mut config = supported.config();
+    if let cpal::SupportedBufferSize::Range { min, max } = supported.buffer_size()
+        && (*min..=*max).contains(&settings.buffer_frames)
+    {
+        config.buffer_size = cpal::BufferSize::Fixed(settings.buffer_frames);
+    }
+    Ok((device, supported, config))
+}
+
 impl InputCapture {
-    pub(crate) fn start(settings: &AudioSettings, project: Option<&Path>) -> Result<Self> {
-        let host = cpal::default_host();
-        let device = match settings.input_device_name.as_deref() {
-            Some(wanted) => host
-                .input_devices()?
-                .find(|device| name(device).as_deref() == Some(wanted)),
-            None => host.default_input_device(),
-        }
-        .context("Audio input device is unavailable")?;
-        let default = device.default_input_config()?;
-        let supported = if default.sample_rate() == settings.sample_rate {
-            default
+    /// Starts capturing stereo input `pair` (0 is inputs 1 and 2) into a
+    /// WAV beside the project. A missing pair falls back to the first.
+    pub(crate) fn start(
+        settings: &AudioSettings,
+        project: Option<&Path>,
+        pair: u8,
+    ) -> Result<Self> {
+        let (device, supported, config) = open_input(settings)?;
+        let pair_start = u16::from(pair).saturating_mul(2);
+        let pair_start = if pair_start < config.channels {
+            pair_start
         } else {
-            device
-                .supported_input_configs()?
-                .filter(|config| {
-                    config.channels() == default.channels()
-                        && config.sample_format() == default.sample_format()
-                })
-                .find_map(|config| config.try_with_sample_rate(settings.sample_rate))
-                .unwrap_or(default)
+            0
         };
-        let mut config = supported.config();
-        if let cpal::SupportedBufferSize::Range { min, max } = supported.buffer_size()
-            && (*min..=*max).contains(&settings.buffer_frames)
-        {
-            config.buffer_size = cpal::BufferSize::Fixed(settings.buffer_frames);
-        }
+        let first = usize::from(pair_start);
         let (producer, consumer) = rtrb::RingBuffer::new(QUEUE_PACKETS);
         let failed = Arc::new(AtomicBool::new(false));
         let attempted = match supported.sample_format() {
-            cpal::SampleFormat::F32 => stream::<f32>(&device, config, producer, failed.clone()),
-            cpal::SampleFormat::F64 => stream::<f64>(&device, config, producer, failed.clone()),
-            cpal::SampleFormat::I16 => stream::<i16>(&device, config, producer, failed.clone()),
-            cpal::SampleFormat::I24 => {
-                stream::<cpal::I24>(&device, config, producer, failed.clone())
+            cpal::SampleFormat::F32 => {
+                stream::<f32>(&device, config, first, producer, failed.clone())
             }
-            cpal::SampleFormat::I32 => stream::<i32>(&device, config, producer, failed.clone()),
-            cpal::SampleFormat::U16 => stream::<u16>(&device, config, producer, failed.clone()),
+            cpal::SampleFormat::F64 => {
+                stream::<f64>(&device, config, first, producer, failed.clone())
+            }
+            cpal::SampleFormat::I16 => {
+                stream::<i16>(&device, config, first, producer, failed.clone())
+            }
+            cpal::SampleFormat::I24 => {
+                stream::<cpal::I24>(&device, config, first, producer, failed.clone())
+            }
+            cpal::SampleFormat::I32 => {
+                stream::<i32>(&device, config, first, producer, failed.clone())
+            }
+            cpal::SampleFormat::U16 => {
+                stream::<u16>(&device, config, first, producer, failed.clone())
+            }
             format => bail!("Unsupported audio input format {format:?}"),
         }?;
         let dir = match project
@@ -100,7 +136,7 @@ impl InputCapture {
         let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let path = dir.join(format!("Take {stamp}.wav"));
         let spec = hound::WavSpec {
-            channels: config.channels.min(2),
+            channels: (config.channels - pair_start).min(2),
             sample_rate: config.sample_rate,
             bits_per_sample: 32,
             sample_format: hound::SampleFormat::Float,
@@ -141,6 +177,7 @@ impl Drop for InputCapture {
 fn stream<T>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
+    skipped: usize,
     mut producer: rtrb::Producer<Packet>,
     failed: Arc<AtomicBool>,
 ) -> Result<cpal::Stream>
@@ -149,7 +186,7 @@ where
     f32: cpal::FromSample<T>,
 {
     let channels = usize::from(config.channels);
-    let saved = channels.min(2);
+    let saved = (channels - skipped).min(2);
     let rate = f64::from(config.sample_rate);
     let callback_failed = failed.clone();
     Ok(device.build_input_stream(
@@ -170,7 +207,7 @@ where
                     .chunks_exact(channels)
                     .zip(packet.samples.chunks_mut(saved))
                 {
-                    for (&sample, output) in source.iter().zip(dest) {
+                    for (&sample, output) in source[skipped..].iter().zip(dest) {
                         *output = sample.to_sample::<f32>();
                     }
                 }

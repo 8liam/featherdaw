@@ -141,7 +141,10 @@ impl TempoDisplay {
         }
         self.preview = Some(bpm);
         let engine = app.engine.clone();
-        engine.update(cx, |engine, _| engine.send(EngineCommand::SetTempo(bpm)));
+        engine.update(cx, |engine, _| {
+            engine.send(EngineCommand::SetTempo(bpm));
+            engine.touch_automation(AutomationTarget::Tempo, bpm.0);
+        });
         cx.notify();
     }
 
