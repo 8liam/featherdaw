@@ -1,10 +1,10 @@
 //! Mixer, tempo, sample pool and panel layout edits.
 
-use crate::config::SWING_MAX;
+use crate::config::{MIDI_CHANNELS, MIDI_DATA_MAX, SWING_MAX};
 use crate::edit::types::{Edit, MixerTrackField};
 use crate::error::EditError;
 use crate::ids::{MixerTrackIndex, SampleId};
-use crate::project::{MixerSend, PanelLayout, Project, ProjectInfo, SampleRef};
+use crate::project::{ControllerLink, MixerSend, PanelLayout, Project, ProjectInfo, SampleRef};
 use crate::time::{Bpm, TimeSignature};
 
 pub(super) fn set_mixer_track(
@@ -114,6 +114,28 @@ pub(super) fn set_swing(project: &mut Project, swing: f32) -> Result<Edit, EditE
     }
     Ok(Edit::SetSwing {
         swing: std::mem::replace(&mut project.swing, swing),
+    })
+}
+
+pub(super) fn set_controller_links(
+    project: &mut Project,
+    links: Vec<ControllerLink>,
+) -> Result<Edit, EditError> {
+    let valid = |link: &ControllerLink| {
+        link.cc <= MIDI_DATA_MAX
+            && link
+                .midi_channel
+                .is_none_or(|channel| channel < MIDI_CHANNELS)
+    };
+    let unique = links
+        .iter()
+        .enumerate()
+        .all(|(index, link)| links[..index].iter().all(|other| !other.same_control(link)));
+    if !links.iter().all(valid) || !unique {
+        return Err(EditError::InvalidControllerLink);
+    }
+    Ok(Edit::SetControllerLinks {
+        links: std::mem::replace(&mut project.controller_links, links),
     })
 }
 

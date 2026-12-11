@@ -5,8 +5,9 @@ use std::hash::Hash;
 
 use studio_core::{
     CHANNEL_VOLUME_MAX, ChannelKind, ClipSource, MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS,
-    MAX_MIXER_TRACKS, MIXER_SEND_LEVEL_MAX, Mixer, MixerTrack, MixerTrackIndex, NOTE_COLOR_GROUPS,
-    Project, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, TEMPO_MAX, TEMPO_MIN,
+    MAX_MIXER_TRACKS, MIDI_CHANNELS, MIDI_DATA_MAX, MIXER_SEND_LEVEL_MAX, Mixer, MixerTrack,
+    MixerTrackIndex, NOTE_COLOR_GROUPS, Project, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN,
+    TEMPO_MAX, TEMPO_MIN,
 };
 
 use crate::config::{MIDI_KEY_MAX, MIXER_VOLUME_MAX};
@@ -25,6 +26,17 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
     let track_count = project.mixer.tracks.len();
     if track_count == 0 || track_count > MAX_MIXER_TRACKS {
         return Err(InvalidProject("invalid mixer track count"));
+    }
+    let links = &project.controller_links;
+    let bad_link = links.iter().enumerate().any(|(index, link)| {
+        link.cc > MIDI_DATA_MAX
+            || link
+                .midi_channel
+                .is_some_and(|channel| channel >= MIDI_CHANNELS)
+            || links[..index].iter().any(|other| other.same_control(link))
+    });
+    if bad_link {
+        return Err(InvalidProject("invalid controller link"));
     }
     if project.channels.len() > MAX_CHANNELS {
         return Err(InvalidProject("too many channels"));

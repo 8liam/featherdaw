@@ -322,7 +322,7 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
         Edit::SetTempo { .. } | Edit::SetTimeSignature { .. } => ChangeScope::Tempo,
         Edit::SetSwing { .. } => ChangeScope::Patterns,
         Edit::AddSample { .. } | Edit::RemoveSample { .. } => ChangeScope::Samples,
-        Edit::SetProjectInfo { .. } => ChangeScope::Info,
+        Edit::SetProjectInfo { .. } | Edit::SetControllerLinks { .. } => ChangeScope::Info,
         // Removals cascade into notes and clips.
         Edit::RemoveChannel { .. } | Edit::RemovePattern { .. } | Edit::SetPanelLayout { .. } => {
             ChangeScope::All
