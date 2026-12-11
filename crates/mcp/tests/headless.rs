@@ -618,6 +618,64 @@ fn shift_gate_preset_chops_a_held_note() {
 }
 
 #[test]
+fn prism_wavetable_synth_renders_written_notes() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+
+    let processors = client.call("list_processors", json!({}));
+    assert!(
+        processors.to_string().contains("openstudio.prism"),
+        "{processors}"
+    );
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.prism", "name": "Prism"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let list = params["params"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{params}"));
+    let table = list
+        .iter()
+        .find(|param| param["name"] == "A Table")
+        .unwrap_or_else(|| panic!("{params}"));
+    let set = client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": table["id"], "value": 3.0}),
+    );
+    assert_eq!(set["state"]["param"]["value"], 3.0, "{set}");
+
+    let pattern = client.call(
+        "create_pattern",
+        json!({"name": "Prism", "length_steps": 16}),
+    )["pattern"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 192, "key": 57},
+            {"start": 0, "length": 192, "key": 64},
+            {"start": 192, "length": 192, "key": 60}
+        ]}),
+    );
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let wav = sandbox.path("prism.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    assert!(rendered["peak"].as_f64().unwrap() > 0.01, "{rendered}");
+}
+
+#[test]
 fn atlas_loads_a_library_sfz_and_renders_it() {
     let sandbox = Sandbox::new();
     let kit = sandbox.lib().join("Atlas Kit");

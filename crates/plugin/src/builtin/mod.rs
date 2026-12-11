@@ -21,6 +21,7 @@ mod instrument_tests;
 mod kick;
 mod limiter;
 mod phaser;
+mod prism;
 mod reverb;
 mod sampler;
 mod segments;
@@ -54,6 +55,7 @@ pub use gate::GATE_ID;
 pub use kick::KICK_ID;
 pub use limiter::LIMITER_ID;
 pub use phaser::PHASER_ID;
+pub use prism::{PRISM_ID, wavetable_name};
 pub use reverb::REVERB_ID;
 pub use sampler::{SAMPLER_ID, sample_blob, sample_name};
 pub use shift::SHIFT_ID;
@@ -71,6 +73,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(sampler::factory()),
         Arc::new(fm::factory()),
         Arc::new(atlas::factory()),
+        Arc::new(prism::factory()),
         Arc::new(delay::factory()),
         Arc::new(eq::factory()),
         Arc::new(compressor::factory()),
