@@ -11,7 +11,7 @@ use gpui::{
 use studio_core::{PanelKind, PlayMode};
 use studio_editors::{PianoRoll, Playlist};
 use studio_panels::{Browser, ChannelRack, Mixer, Toolbar};
-use studio_state::{AppState, EngineEvent, ProjectEvent};
+use studio_state::{AppState, EngineEvent, ProjectEvent, WorkspaceEvent};
 use studio_ui::theme;
 
 use super::config::*;
@@ -96,6 +96,13 @@ impl Workspace {
                 }
                 cx.notify();
             }),
+            cx.subscribe_in(
+                &workspace,
+                window,
+                |this, _, event, window, cx| match event {
+                    WorkspaceEvent::PanelShown(kind) => this.set_panel(*kind, true, window, cx),
+                },
+            ),
             cx.subscribe_in(&engine, window, |this, _, event, window, cx| match event {
                 EngineEvent::TransportChanged => this.sync_take(cx),
                 EngineEvent::DeviceError(message) => {

@@ -268,6 +268,42 @@ fn space_plays_and_stops_and_l_switches_to_song_mode(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn opening_the_piano_roll_from_state_raises_and_focuses_it(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    app.keys("f12");
+    assert_eq!(app.focused(), Some(PanelKind::Playlist));
+    let channel = app.cx.update(|_, cx| {
+        let app = AppState::global(cx);
+        let channel = app.project.read(cx).project().channels[1].id;
+        app.workspace.clone().update(cx, |state, cx| {
+            state.open_piano_roll(None, channel, cx);
+        });
+        channel
+    });
+    app.settle();
+    assert!(app.visible(PanelKind::PianoRoll));
+    assert_eq!(app.focused(), Some(PanelKind::PianoRoll));
+    let selected = app.cx.update(|_, cx| {
+        AppState::global(cx)
+            .workspace
+            .read(cx)
+            .selected_channels
+            .first()
+            .copied()
+    });
+    assert_eq!(selected, Some(channel));
+    // Showing an open panel keeps it open, unlike F7.
+    app.cx.update(|_, cx| {
+        AppState::global(cx)
+            .workspace
+            .clone()
+            .update(cx, |state, cx| state.show_panel(PanelKind::PianoRoll, cx));
+    });
+    app.settle();
+    assert!(app.visible(PanelKind::PianoRoll));
+}
+
+#[gpui::test]
 fn window_keys_open_focus_cycle_and_close_panels(cx: &mut TestAppContext) {
     let mut app = launch(cx);
     for (key, kind) in [("f7", PanelKind::PianoRoll), ("f9", PanelKind::Mixer)] {
