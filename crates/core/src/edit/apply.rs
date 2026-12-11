@@ -90,6 +90,7 @@ fn apply_one(project: &mut Project, edit: Edit) -> Result<Edit, EditError> {
         Edit::SetProcessor { target, config } => effects::set_processor(project, target, config),
         Edit::SetTempo { tempo } => Ok(settings::set_tempo(project, tempo)),
         Edit::SetTimeSignature { signature } => settings::set_time_signature(project, signature),
+        Edit::SetSwing { swing } => settings::set_swing(project, swing),
         Edit::SetProjectInfo { author, info } => {
             Ok(settings::set_project_info(project, author, info))
         }

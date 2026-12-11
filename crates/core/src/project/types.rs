@@ -24,6 +24,10 @@ pub struct Project {
     pub tempo: Bpm,
     /// Song time signature.
     pub time_signature: TimeSignature,
+    /// Global channel rack swing, 0.0 (straight) to `SWING_MAX`. Older files
+    /// have none and play straight.
+    #[serde(default)]
+    pub swing: f32,
     /// Channels in channel rack order.
     pub channels: Vec<Channel>,
     /// Patterns in selector order.

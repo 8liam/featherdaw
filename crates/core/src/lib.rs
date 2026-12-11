@@ -8,6 +8,7 @@ pub mod edit;
 pub mod error;
 pub mod ids;
 pub mod project;
+pub mod rack;
 pub mod time;
 
 pub use audio::*;

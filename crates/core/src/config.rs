@@ -50,12 +50,21 @@ pub const DEFAULT_DENOMINATOR: u8 = 4;
 pub const TIME_SIGNATURE_NUMERATOR_MAX: u8 = 32;
 /// Shortest beat unit (a 32nd note). Beat units are powers of two.
 pub const TIME_SIGNATURE_DENOMINATOR_MAX: u8 = 32;
+/// Most swing. At this amount an off-beat step plays `SWING_MAX_DELAY` of a
+/// step late. FL's own curve was not checked against a source.
+pub const SWING_MAX: f32 = 1.0;
+/// Share of one step that full swing delays an off-beat step by.
+pub const SWING_MAX_DELAY: f32 = 0.5;
 /// Loudest linear gain of a channel (about +2 dB).
 pub const CHANNEL_VOLUME_MAX: f32 = 1.25;
 /// Linear gain of a new channel.
 pub const DEFAULT_CHANNEL_VOLUME: f32 = 1.0;
 /// Linear gain of a new mixer track.
 pub const DEFAULT_MIXER_VOLUME: f32 = 1.0;
+/// Highest MIDI key.
+pub const MIDI_KEY_MAX: u8 = 127;
+/// Appended to the name of a cloned channel.
+pub const CLONED_CHANNEL_SUFFIX: &str = " copy";
 /// MIDI key at which a sample plays at its own pitch.
 pub const DEFAULT_ROOT_KEY: u8 = 60;
 /// Note-off velocity of a new note (FL's default release).
@@ -205,6 +214,8 @@ pub mod labels {
     pub const SET_TEMPO: &str = "Change tempo";
     /// Change the time signature.
     pub const SET_TIME_SIGNATURE: &str = "Change time signature";
+    /// Change the channel rack swing.
+    pub const SET_SWING: &str = "Change swing";
     /// Change the project info.
     pub const SET_PROJECT_INFO: &str = "Change project info";
     /// Add a sample to the project.
