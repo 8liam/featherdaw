@@ -20,6 +20,7 @@ mod instrument;
 mod instrument_tests;
 mod kick;
 mod limiter;
+mod maximizer;
 mod multiband;
 mod phaser;
 mod reverb;
@@ -50,6 +51,7 @@ pub use fm::FM_ID;
 pub use gate::GATE_ID;
 pub use kick::KICK_ID;
 pub use limiter::LIMITER_ID;
+pub use maximizer::MAXIMIZER_ID;
 pub use multiband::MULTIBAND_ID;
 pub use phaser::PHASER_ID;
 pub use reverb::REVERB_ID;
@@ -82,5 +84,6 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(stereo::factory()),
         Arc::new(shift::factory()),
         Arc::new(multiband::factory()),
+        Arc::new(maximizer::factory()),
     ]
 }

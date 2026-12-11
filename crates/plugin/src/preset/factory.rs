@@ -7,7 +7,7 @@ use crate::builtin::{
     COMPRESSOR_ID, DELAY_ID, DISTORTION_ID, DRUMS_ID, EQ_ID, FM_ID, KICK_ID, REVERB_ID, SAMPLER_ID,
     SYNTH_ID, TRIOSC_ID,
 };
-use crate::builtin::MULTIBAND_ID;
+use crate::builtin::{MAXIMIZER_ID, MULTIBAND_ID};
 use crate::registry::Registry;
 use crate::state::{ParamValue, ProcessorConfig, ProcessorId, ProcessorState, StateBlob};
 
@@ -917,5 +917,29 @@ const TABLE: &[FactoryPreset] = &[
             ("Band 4 Release", 80.0),
             ("Band 5 Threshold", 0.0),
         ],
+    ),
+    effect(
+        MAXIMIZER_ID,
+        "Effects/Loudness Maximizer",
+        "Gentle Polish",
+        &[("Amount", 0.3), ("Style", 0.0)],
+    ),
+    effect(
+        MAXIMIZER_ID,
+        "Effects/Loudness Maximizer",
+        "Club Punch",
+        &[("Amount", 0.7), ("Style", 1.0), ("Ceiling", -0.5)],
+    ),
+    effect(
+        MAXIMIZER_ID,
+        "Effects/Loudness Maximizer",
+        "Airy Lift",
+        &[("Amount", 0.5), ("Style", 2.0)],
+    ),
+    effect(
+        MAXIMIZER_ID,
+        "Effects/Loudness Maximizer",
+        "Warm Weight",
+        &[("Amount", 0.6), ("Style", 3.0)],
     ),
 ];
