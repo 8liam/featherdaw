@@ -1,18 +1,25 @@
 //! Menu spec types.
 
+use studio_project::BuiltinTemplate;
+
 use crate::types::SettingsTab;
 
 /// Everything a main menu item can do. The native menu bar and the toolbar
 /// menu both turn it into an action with [`MenuCommand::action`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuCommand {
+    NewFromTemplate(BuiltinTemplate),
+    NewFromUserTemplate,
+    SaveAsTemplate,
     Open,
+    OpenPackage,
     Save,
     SaveAs,
     SaveNewVersion,
     ExportWav,
     ExportWav24,
     ExportMidi,
+    ExportPackage,
     ImportMidi,
     ImportMidiPianoRoll,
     DumpScoreLog,

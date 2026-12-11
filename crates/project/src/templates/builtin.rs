@@ -12,10 +12,16 @@ use super::types::BuiltinTemplate;
 
 impl BuiltinTemplate {
     /// Every built-in template, in menu order.
-    pub const ALL: [Self; 5] = [Self::Empty, Self::Basic, Self::Trap, Self::House, Self::HipHop];
+    pub const ALL: [Self; 5] = [
+        Self::Empty,
+        Self::Basic,
+        Self::Trap,
+        Self::House,
+        Self::HipHop,
+    ];
 
     /// The name menus and MCP show.
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Self::Empty => EMPTY_NAME,
             Self::Basic => BASIC_NAME,

@@ -1,4 +1,9 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "test")]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test"
+)]
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -102,7 +107,14 @@ fn project(root: &Path) -> (Project, PathBuf) {
 fn entry_names(path: &Path) -> Vec<String> {
     let mut archive = ZipArchive::new(File::open(path).unwrap()).unwrap();
     (0..archive.len())
-        .map(|index| archive.by_index(index).unwrap().name().unwrap().into_owned())
+        .map(|index| {
+            archive
+                .by_index(index)
+                .unwrap()
+                .name()
+                .unwrap()
+                .into_owned()
+        })
         .collect()
 }
 
@@ -126,7 +138,7 @@ fn package_bundles_files_and_reopens_from_its_own_folder() {
     let zip = root.join("out/song.zip");
 
     let report = export_package(&project, &zip).unwrap();
-    assert_eq!(report.missing, [missing.clone()]);
+    assert_eq!(report.missing, std::slice::from_ref(&missing));
     let mut names = entry_names(&zip);
     names.sort();
     assert_eq!(
@@ -220,11 +232,13 @@ fn refused(path: &Path, folder: &Path) -> &'static str {
     }
 }
 
+type Craft = dyn FnOnce(&mut ZipWriter<File>);
+
 #[test]
 fn unpack_refuses_entries_that_escape_and_links() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let cases: [(&str, Box<dyn FnOnce(&mut ZipWriter<File>)>); 4] = [
+    let cases: [(&str, Box<Craft>); 4] = [
         (
             "parent",
             Box::new(|zip| {

@@ -62,7 +62,11 @@ pub fn template_project(template: &TemplateSpec, dir: &Path) -> Result<Project, 
 }
 
 /// Saves `project` as the user template `name` in `dir`.
-pub fn save_template(project: &Project, dir: &Path, name: String) -> Result<Response, ControlError> {
+pub fn save_template(
+    project: &Project,
+    dir: &Path,
+    name: String,
+) -> Result<Response, ControlError> {
     let path = save_user_template(project, dir, &name)?;
     Ok(Response::TemplateSaved { name, path })
 }

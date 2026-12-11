@@ -33,7 +33,7 @@ pub fn export_package(project: &Project, path: &Path) -> Result<PackageReport, P
     }
     let stem = path
         .file_stem()
-        .map_or_else(|| snapshot.meta.name.clone(), |stem| entry_part(stem));
+        .map_or_else(|| snapshot.meta.name.clone(), entry_part);
     let project_entry = format!("{stem}.{PROJECT_EXTENSION}");
     let json = serde_json::to_vec_pretty(&snapshot).map_err(|source| ProjectError::Json {
         path: path.to_path_buf(),

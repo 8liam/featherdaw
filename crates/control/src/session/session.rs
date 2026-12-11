@@ -10,7 +10,9 @@ use studio_project::midi::{MidiScope, save_midi};
 use studio_project::{History, ProjectError, load_project, save_project, user_templates_dir};
 
 use super::config::DEFAULT_RENDER_SAMPLE_RATE;
-use super::files::{export_package, list_templates, save_template, template_project, unpack_package};
+use super::files::{
+    export_package, list_templates, save_template, template_project, unpack_package,
+};
 use super::types::{ConsolidateSpec, Session, SessionCommand};
 use crate::apply::{Applied, apply, apply_batch};
 use crate::catalog::{check_processors, query_catalog};

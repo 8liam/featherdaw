@@ -12,13 +12,18 @@ impl MenuCommand {
     /// The action the item dispatches.
     pub fn action(self) -> Box<dyn Action> {
         match self {
+            Self::NewFromTemplate(template) => Box::new(actions::NewFromTemplate { template }),
+            Self::NewFromUserTemplate => Box::new(actions::NewFromUserTemplate),
+            Self::SaveAsTemplate => Box::new(actions::SaveAsTemplate),
             Self::Open => Box::new(actions::Open),
+            Self::OpenPackage => Box::new(actions::OpenPackage),
             Self::Save => Box::new(actions::Save),
             Self::SaveAs => Box::new(actions::SaveAs),
             Self::SaveNewVersion => Box::new(actions::SaveNewVersion),
             Self::ExportWav => Box::new(actions::ExportWav),
             Self::ExportWav24 => Box::new(actions::ExportWav24),
             Self::ExportMidi => Box::new(actions::ExportMidi),
+            Self::ExportPackage => Box::new(actions::ExportPackage),
             Self::ImportMidi => Box::new(actions::ImportMidi),
             Self::ImportMidiPianoRoll => Box::new(actions::ImportMidiPianoRoll),
             Self::DumpScoreLog => Box::new(actions::DumpScoreLog),

@@ -222,7 +222,8 @@ fn templates_list_open_and_save() {
     let dir = tempfile::tempdir().unwrap();
     let templates = dir.path().join("templates");
     let mut session = session().with_templates_dir(templates.clone());
-    let Response::Templates { builtin, user } = request(&mut session, SessionCommand::ListTemplates)
+    let Response::Templates { builtin, user } =
+        request(&mut session, SessionCommand::ListTemplates)
     else {
         panic!("list");
     };

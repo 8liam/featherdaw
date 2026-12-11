@@ -166,8 +166,8 @@ fn write_entries(
         }
         let mut output = File::create_new(&target).map_err(io_error)?;
         let input = archive.by_index(entry.index).map_err(WriteError::Zip)?;
-        let copied = io::copy(&mut input.take(budget.saturating_add(1)), &mut output)
-            .map_err(io_error)?;
+        let copied =
+            io::copy(&mut input.take(budget.saturating_add(1)), &mut output).map_err(io_error)?;
         if copied > budget {
             return Err(WriteError::TooLarge);
         }

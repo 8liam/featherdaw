@@ -1112,7 +1112,10 @@ fn packages_and_templates_work_headless() {
         json!({"template": {"kind": "builtin", "name": "trap"}}),
     );
     let info = client.call("project_info", json!({}));
-    assert!((info["tempo_bpm"].as_f64().unwrap() - 140.0).abs() < 0.01, "{info}");
+    assert!(
+        (info["tempo_bpm"].as_f64().unwrap() - 140.0).abs() < 0.01,
+        "{info}"
+    );
     client.call("add_sampler_channel", json!({"sample": tone}));
 
     // Package the project with its sample.
@@ -1167,5 +1170,9 @@ fn packages_and_templates_work_headless() {
     let status = client.call("connection_status", json!({}));
     assert_eq!(status["path"], json!(null), "{status}");
     let snapshot = client.call("project_snapshot", json!({}));
-    assert_eq!(snapshot["channels"].as_array().unwrap().len(), 3, "{snapshot}");
+    assert_eq!(
+        snapshot["channels"].as_array().unwrap().len(),
+        3,
+        "{snapshot}"
+    );
 }
