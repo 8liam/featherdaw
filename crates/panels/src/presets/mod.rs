@@ -2,6 +2,7 @@
 //! and the browser share these functions, and each one is a single undo step.
 
 mod apply;
+mod atlas;
 mod config;
 mod sample;
 mod save;
@@ -9,6 +10,7 @@ mod save;
 mod tests;
 
 pub(crate) use apply::{apply_to, open_in_project};
+pub use atlas::load_atlas_layer;
 pub(crate) use config::*;
 pub use sample::load_sample;
 pub(crate) use save::save_from;
