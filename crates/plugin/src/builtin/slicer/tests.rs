@@ -128,6 +128,10 @@ fn pitch_reverse_gain_and_pan_apply_per_slice() {
 #[test]
 fn cut_itself_fades_the_last_slice_out() {
     let mut slicer = slicer();
+    assert_no_alloc::assert_no_alloc(|| {
+        slicer.set_param(ParamId(CUT as u32), 1.0);
+        slicer.reset();
+    });
     let [left, _] = render(&mut slicer, SLICE, &[on(0, 63), on(1_000, 60)]);
     assert!((level(left[2_000]) - 0.1 * 0.85).abs() < 1e-3);
 

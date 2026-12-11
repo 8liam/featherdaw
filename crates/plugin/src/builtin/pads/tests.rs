@@ -77,6 +77,10 @@ fn keys_map_to_pads_and_can_move() {
 fn a_choke_group_cuts_the_open_hat() {
     // Pads 3 and 4 share the hi-hat group by default.
     let mut pads = pads();
+    assert_no_alloc::assert_no_alloc(|| {
+        pads.set_param(ParamId(ONE_SHOT as u32), 1.0);
+        pads.reset();
+    });
     let [left, _] = render(&mut pads, 3_000, &[on(0, 40), on(1_000, 39)]);
     assert!((level(left[900]) - pad_level(4)).abs() < 1e-3);
     assert!((level(left[2_000]) - pad_level(3)).abs() < 1e-3);
