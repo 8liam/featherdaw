@@ -149,12 +149,22 @@ The MCP server exposes one tool per row. Tool input schemas come from `command_s
 
 | Tool | Purpose | Maps to |
 | --- | --- | --- |
-| `add_playlist_track` | Add a playlist track | `Command::AddPlaylistTrack` |
-| `set_playlist_track` | Rename, recolor or mute a track | `Command::SetPlaylistTrack` |
+| `add_playlist_track` | Add a playlist track at the bottom, or at row `index` | `Command::AddPlaylistTrack` |
+| `set_playlist_track` | Rename, recolor, mute or set the track mode of a track | `Command::SetPlaylistTrack` |
 | `place_pattern_clips` | Place pattern clips, many per call | `Command::PlacePatternClips` |
 | `place_audio_clip` | Place an audio file; length defaults to the whole file | `Command::PlaceAudioClip` |
 | `move_clips` | Move clips in time or to other tracks | `Command::MoveClips` |
 | `delete_clips` | Delete clips | `Command::DeleteClips` |
+| `delete_playlist_track` | Delete a track with its clips | `Command::DeletePlaylistTrack` |
+| `make_clips_unique` | Copy the pattern, audio channel or envelope clips play, one copy per source | `Command::MakeClipsUnique` |
+| `set_clip_source` | Point a clip at another source, or change its offset (slip edit) | `Command::SetClipSource` |
+| `add_time_marker` | Add a named marker to the playlist ruler | `Command::AddTimeMarker` |
+| `set_time_marker` | Rename or move a marker | `Command::SetTimeMarker` |
+| `delete_time_marker` | Delete a marker | `Command::DeleteTimeMarker` |
+| `set_loop_region` | Set the ruler time selection | `Command::SetLoopRegion` |
+| `clear_loop_region` | Clear the ruler time selection | `Command::ClearLoopRegion` |
+
+These mirror the playlist's clip menu (Make unique, Select source), the Slip tool, time markers (Alt+T), Ctrl+drag on the ruler and the track header menu (insert, delete, Track mode). `make_clips_unique` names copies like FL Studio does, as in "Pattern 1 #2", and returns each clip with its new source. `project_snapshot` lists `markers`, `loop_region` and each track's `mode`. The time selection is saved with the project but does not yet loop playback or limit renders: the engine plays the whole song.
 
 ### Mixer and effects
 
@@ -227,12 +237,12 @@ Rules:
 - The client sends `hello` first. The server answers with its `protocol_version` and `live: true`.
 - The client picks `id`. The server echoes it. The app answers requests on one connection in order.
 - A failed request changes nothing and returns `error` with a code and message.
-- `PROTOCOL_VERSION` is 6. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`. Any breaking change to the request or response shape bumps it.
+- `PROTOCOL_VERSION` is 7. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`; 7 added time markers, the loop region, track modes, make unique, clip sources, track insert and delete, and `set_edit_patterns_in`. Any breaking change to the request or response shape bumps it.
 
 Request:
 
 ```json
-{"id": 1, "payload": {"hello": {"protocol_version": 6}}}
+{"id": 1, "payload": {"hello": {"protocol_version": 7}}}
 {"id": 2, "payload": {"command": {"op": "add_sampler_channel", "sample": "/Users/me/Samples/kick.wav", "mixer_track": 1}}}
 {"id": 3, "payload": {"command": {"op": "set_steps", "pattern": 5, "channel": 6, "steps": [true, false, false, false, true, false, false, false]}}}
 {"id": 4, "payload": {"command": {"op": "set_channel", "channel": 6, "setting": {"setting": "volume", "value": 0.8}}}}

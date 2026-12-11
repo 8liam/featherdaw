@@ -176,6 +176,32 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     let detail = client.call("get_pattern", json!({"pattern": pattern}));
     assert_eq!(detail["lanes"][0]["notes"][0]["glide"], "slide", "{detail}");
     assert_eq!(detail["lanes"][0]["notes"][0]["release"], 0.25);
+    let marker = client.call("add_time_marker", json!({"at": 384, "name": "Drop"}))["marker"]
+        .as_u64()
+        .unwrap();
+    client.call("set_time_marker", json!({"marker": marker, "at": 768}));
+    client.call("set_loop_region", json!({"start": 0, "end": 384}));
+    client.call("clear_loop_region", json!({}));
+    let track = client.call("add_playlist_track", json!({"index": 0}))["track"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "set_playlist_track",
+        json!({"track": track, "setting": {"setting": "mode", "value": "audio"}}),
+    );
+    let clip = client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    )["clips"][0]
+        .as_u64()
+        .unwrap();
+    client.call("make_clips_unique", json!({"clips": [clip]}));
+    client.call(
+        "set_clip_source",
+        json!({"clip": clip, "source": {"type": "pattern", "pattern": pattern, "offset": 24}}),
+    );
+    client.call("delete_time_marker", json!({"marker": marker}));
+    client.call("delete_playlist_track", json!({"track": track}));
     client.call("play", json!({}));
     // Compose helpers never reach the app.
     client.call(
@@ -198,6 +224,15 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "live:describe_ui",
         "live:open_piano_roll",
         "live:edit_pattern",
+        "command:add_time_marker",
+        "command:set_time_marker",
+        "command:set_loop_region",
+        "command:clear_loop_region",
+        "command:add_playlist_track",
+        "command:make_clips_unique",
+        "command:set_clip_source",
+        "command:delete_time_marker",
+        "command:delete_playlist_track",
         "live:play",
         "live:stop",
     ] {
