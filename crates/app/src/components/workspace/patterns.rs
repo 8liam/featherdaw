@@ -86,7 +86,7 @@ impl Workspace {
         let count = source.patterns.len();
         let index = source.pattern_index(current).unwrap_or(count);
         let id = project.update(cx, |store, _| store.allocate_pattern_id());
-        // Numbered after the last pattern so the name is new.
+        // Numbered after the last pattern, so it does not repeat the names after it.
         let pattern = Pattern::numbered(id, count + 1);
         apply_and_select(Edit::AddPattern { pattern, index }, id, cx);
     }

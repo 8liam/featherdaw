@@ -107,10 +107,12 @@ const PATTERNS: MenuSpec = MenuSpec {
         keyed("Rename...", "F2", C::RenamePattern),
         item("Clone", C::ClonePattern),
         SEP,
-        item("Insert one", C::InsertPattern),
-        item("Delete", C::DeletePattern),
-        item("Move up", C::MovePatternUp),
-        item("Move down", C::MovePatternDown),
+        // Keyed, so the native menu takes no key equivalent: these keys must
+        // reach a focused text input.
+        keyed("Insert one", "Cmd+Shift+Insert", C::InsertPattern),
+        keyed("Delete", "Cmd+Shift+Delete", C::DeletePattern),
+        keyed("Move up", "Cmd+Shift+Up", C::MovePatternUp),
+        keyed("Move down", "Cmd+Shift+Down", C::MovePatternDown),
         SEP,
         keyed("Next pattern", "=", C::NextPattern),
         keyed("Previous pattern", "-", C::PrevPattern),

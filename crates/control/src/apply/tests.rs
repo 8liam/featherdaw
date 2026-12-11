@@ -505,7 +505,7 @@ fn patterns_insert_at_an_index_and_move() {
     };
     let ids: Vec<_> = project.patterns.iter().map(|pattern| pattern.id).collect();
     assert_eq!(ids, [inserted, first]);
-    // Numbered after the last pattern, so the name is new.
+    // Numbered after the last pattern, not by position.
     assert_eq!(project.patterns[0].name, "Pattern 2");
 
     run(

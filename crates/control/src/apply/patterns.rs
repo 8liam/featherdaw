@@ -26,7 +26,8 @@ pub(super) fn create(
     let length = length_of(length_steps)?;
     let id = project.allocate_pattern_id();
     let count = project.patterns.len();
-    // Numbered after the last pattern so an insert never repeats a name.
+    // Numbered after the last pattern, so an insert does not repeat the
+    // names after it.
     let mut pattern = Pattern::numbered(id, count + 1);
     let index = index.unwrap_or(count);
     if let Some(name) = name {
