@@ -1,5 +1,6 @@
 //! Every tool the server offers.
 
+mod audio;
 mod bulk;
 mod compose;
 mod edit;
@@ -30,6 +31,7 @@ pub fn all_tools() -> ToolRegistry {
     edit::register(&mut registry);
     bulk::register(&mut registry);
     render::register(&mut registry);
+    audio::register(&mut registry);
     midi::register(&mut registry);
     files::register(&mut registry);
     live::register(&mut registry);

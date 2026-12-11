@@ -6,11 +6,11 @@ use std::time::Instant;
 
 use gpui::App;
 use studio_control::{
-    Applied, AudioProbes, ConsolidateSpec, ControlError, Library, LiveCommand, PanelSpec,
-    PatternEditorSpec, PlayModeSpec, RecordFilterView, RenderSettings, RequestPayload, Response,
-    SessionCommand, SessionStatus, StemSettings, TemplateSpec, UiView, WireError,
-    apply_batch_probed, apply_probed, check_processors, explain, export_midi, export_package,
-    list_templates, query, query_catalog, query_library, render_wav, save_template,
+    Applied, AudioEditSpec, AudioProbes, ConsolidateSpec, ControlError, Library, LiveCommand,
+    PanelSpec, PatternEditorSpec, PlayModeSpec, RecordFilterView, RenderSettings, RequestPayload,
+    Response, SessionCommand, SessionStatus, StemSettings, TemplateSpec, UiView, WireError,
+    apply_batch_probed, apply_probed, check_processors, edit_audio_file, explain, export_midi,
+    export_package, list_templates, query, query_catalog, query_library, render_wav, save_template,
     template_project, unpack_package,
 };
 use studio_core::{EditError, EngineCommand, PanelKind, PlayMode};
@@ -148,6 +148,7 @@ fn session(command: SessionCommand, cx: &mut App) -> Handled {
             render_stems(spec.settings(&name, studio_core::DEFAULT_SAMPLE_RATE), cx)
         }
         SessionCommand::Consolidate(spec) => consolidate(spec, cx),
+        SessionCommand::EditAudioFile(spec) => edit_audio(spec, cx),
         SessionCommand::ExportPackage { path } => {
             let project = synced_project(cx);
             let task = cx
@@ -319,6 +320,34 @@ fn consolidate(spec: ConsolidateSpec, cx: &mut App) -> Handled {
     };
     let task = crate::bounce::consolidate(spec.clips, dir, spec.tail.unwrap_or_default(), cx);
     Handled::Later(cx.spawn(async move |_| task.await.map_err(wire)))
+}
+
+/// Writes the edited file on a background thread, then places it through
+/// the project store as one undo step when asked. A new file is removed
+/// again if the placement fails.
+fn edit_audio(spec: AudioEditSpec, cx: &mut App) -> Handled {
+    let task = cx
+        .background_executor()
+        .spawn(async move { edit_audio_file(&spec) });
+    Handled::Later(cx.spawn(async move |cx| {
+        let edit = task.await.map_err(wire)?;
+        let Some(place) = edit.place.clone() else {
+            return Ok(edit.response(None));
+        };
+        let placed = cx.update(|cx| edit_one(place, cx));
+        match placed {
+            Ok(response) => Ok(edit.response(Some(&response))),
+            Err(error) => {
+                edit.discard();
+                Err(error)
+            }
+        }
+    }))
+}
+
+/// Applies one command through the store, with no probes read ahead.
+fn edit_one(command: studio_control::Command, cx: &mut App) -> Reply {
+    edit(Change::One(command), &AudioProbes::new(), cx)
 }
 
 fn state_error(error: studio_state::StateError) -> WireError {

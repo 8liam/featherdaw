@@ -234,6 +234,10 @@ pub fn check_request(
         RequestPayload::Session(SessionCommand::OpenPackage { path, dir }) => {
             return check_package(path, dir.as_deref());
         }
+        RequestPayload::Session(SessionCommand::EditAudioFile(spec)) => {
+            check_output(&spec.output, RENDER_EXTENSION)?;
+            vec![spec.source.as_path()]
+        }
         RequestPayload::Session(SessionCommand::SaveTemplate { name }) => {
             return Ok(studio_project::check_template_name(name)?);
         }

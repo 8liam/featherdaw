@@ -1,6 +1,7 @@
 //! Mapping errors onto wire error codes.
 
 use studio_core::EditError;
+use studio_media::edit::AudioEditError;
 use studio_project::ProjectError;
 
 use super::types::{ErrorCode, Outcome, RequestId, ResponseEnvelope, WireError};
@@ -20,6 +21,7 @@ impl ControlError {
             Self::Library(_) | Self::Media(_) | Self::Analysis(_) | Self::Io { .. } => {
                 ErrorCode::Io
             }
+            Self::AudioEdit(error) => audio_edit_code(error),
             Self::Engine(_) => ErrorCode::Internal,
             Self::Paths(_) | Self::SocketPathTooLong(_) | Self::Unsaved => ErrorCode::Unavailable,
             Self::Json(_) | Self::ProtocolVersion { .. } | Self::LineTooLong(_) => {
@@ -30,6 +32,13 @@ impl ControlError {
             }
             Self::LiveOnly => ErrorCode::LiveOnly,
         }
+    }
+}
+
+fn audio_edit_code(error: &AudioEditError) -> ErrorCode {
+    match error {
+        AudioEditError::Media(_) | AudioEditError::Wav(_) => ErrorCode::Io,
+        _ => ErrorCode::InvalidArgument,
     }
 }
 

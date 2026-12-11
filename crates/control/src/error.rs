@@ -29,6 +29,9 @@ pub enum ControlError {
     /// An audio file could not be read.
     #[error(transparent)]
     Media(#[from] MediaError),
+    /// An audio file edit failed.
+    #[error(transparent)]
+    AudioEdit(#[from] studio_media::edit::AudioEditError),
     /// A loop could not be decoded or sliced.
     #[error(transparent)]
     Analysis(#[from] AnalysisError),

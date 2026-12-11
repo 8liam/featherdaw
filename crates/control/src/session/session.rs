@@ -9,11 +9,12 @@ use studio_plugin::Registry;
 use studio_project::midi::{MidiScope, save_midi};
 use studio_project::{History, ProjectError, load_project, save_project, user_templates_dir};
 
+use super::audio_edit::edit_audio_file;
 use super::config::DEFAULT_RENDER_SAMPLE_RATE;
 use super::files::{
     export_package, list_templates, save_template, template_project, unpack_package,
 };
-use super::types::{ConsolidateSpec, Session, SessionCommand};
+use super::types::{AudioEditSpec, ConsolidateSpec, Session, SessionCommand};
 use crate::apply::{Applied, apply, apply_batch};
 use crate::catalog::{check_processors, query_catalog};
 use crate::command::Command;
@@ -174,6 +175,7 @@ impl Session {
                 Ok(Response::StemsRendered(report))
             }
             SessionCommand::Consolidate(spec) => self.consolidate(&spec),
+            SessionCommand::EditAudioFile(spec) => self.edit_audio_file(&spec),
             SessionCommand::Undo => self.step(History::undo),
             SessionCommand::Redo => self.step(History::redo),
         }
@@ -197,6 +199,25 @@ impl Session {
             Err(error) => {
                 let _ = std::fs::remove_file(&plan.path);
                 Err(error)
+            }
+        }
+    }
+
+    /// Writes the edited file, then places it as one undo step when asked.
+    /// A new file is removed again if the placement fails.
+    fn edit_audio_file(&mut self, spec: &AudioEditSpec) -> Result<Response, ControlError> {
+        let edit = edit_audio_file(spec)?;
+        let Some(place) = edit.place.clone() else {
+            return Ok(edit.response(None));
+        };
+        match apply(&mut self.project, place) {
+            Ok(applied) => {
+                let placed = self.record(applied);
+                Ok(edit.response(Some(&placed)))
+            }
+            Err(error) => {
+                edit.discard();
+                Err(explain(&self.project, error))
             }
         }
     }

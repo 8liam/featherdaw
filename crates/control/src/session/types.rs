@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use studio_core::{ChannelId, ClipId, PatternId, Project, Tick};
+use studio_core::{ChannelId, ClipId, MixerTrackIndex, PatternId, PlaylistTrackId, Project, Tick};
 use studio_plugin::Registry;
 use studio_project::History;
 
@@ -17,7 +17,7 @@ use crate::model::{
 
 /// File, render and history requests. Handled by the headless session and
 /// by the app.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SessionCommand {
     /// Replace the open project with a new one from the default template.
@@ -85,6 +85,9 @@ pub enum SessionCommand {
     },
     /// List the built-in and user templates.
     ListTemplates,
+    /// Apply edits to an audio file and write the result to a new WAV
+    /// file, optionally placing it in the playlist.
+    EditAudioFile(AudioEditSpec),
     /// Undo the last step.
     Undo,
     /// Redo the last undone step.
@@ -170,6 +173,132 @@ pub struct ConsolidateSpec {
     /// Sound past the clips' end: leave (default, one second), cut or wrap.
     #[serde(default)]
     pub tail: Option<TailSpec>,
+}
+
+/// An offline audio file edit: decode `source`, apply `ops` in order, write
+/// `output` as a 32-bit float WAV at the source's sample rate.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AudioEditSpec {
+    /// Absolute path of the audio file to read.
+    pub source: PathBuf,
+    /// Absolute path of the .wav file to write.
+    pub output: PathBuf,
+    /// Edits applied in order; cut and copy feed later pastes.
+    pub ops: Vec<AudioEditOpSpec>,
+    /// Allow `output` to be the source file. Off by default, so the source
+    /// is never replaced by accident.
+    #[serde(default)]
+    pub overwrite: bool,
+    /// Place the written file in the playlist as an audio clip, in the same
+    /// request and one undo step.
+    #[serde(default)]
+    pub place: Option<AudioPlaceSpec>,
+}
+
+/// Where an edited file goes in the playlist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AudioPlaceSpec {
+    /// Playlist track id, from project_snapshot or the add_playlist_track result.
+    #[schemars(with = "u32")]
+    pub track: PlaylistTrackId,
+    /// Start in ticks from the song start.
+    #[schemars(with = "u64")]
+    pub start: Tick,
+    /// Mixer track index the clip's new audio channel feeds; defaults to 0 (master).
+    #[serde(default)]
+    #[schemars(with = "Option<u16>")]
+    pub mixer_track: Option<MixerTrackIndex>,
+}
+
+/// A range of frames, `start` up to but not including `end`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FrameRangeSpec {
+    /// First frame.
+    pub start: usize,
+    /// Frame after the last.
+    pub end: usize,
+}
+
+/// One audio edit. Ranges are in frames at the file's own sample rate and
+/// must lie inside the audio as it is at that point in the list; omitted
+/// ranges cover the whole audio.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AudioEditOpSpec {
+    /// Copy the range to the clipboard, then delete it.
+    Cut {
+        /// Frames to cut.
+        range: FrameRangeSpec,
+    },
+    /// Copy the range to the clipboard.
+    Copy {
+        /// Frames to copy.
+        range: FrameRangeSpec,
+    },
+    /// Insert the clipboard at a frame.
+    Paste {
+        /// Frame the clipboard starts at.
+        at: usize,
+    },
+    /// Remove the range.
+    Delete {
+        /// Frames to remove.
+        range: FrameRangeSpec,
+    },
+    /// Keep only the range.
+    Trim {
+        /// Frames to keep.
+        range: FrameRangeSpec,
+    },
+    /// Silence the range, keeping the length.
+    Silence {
+        /// Frames to silence; omitted silences everything.
+        #[serde(default)]
+        range: Option<FrameRangeSpec>,
+    },
+    /// Scale so the loudest sample reaches `peak_db`.
+    Normalize {
+        /// Frames to scale; omitted scales everything.
+        #[serde(default)]
+        range: Option<FrameRangeSpec>,
+        /// Peak to reach in dBFS; defaults to 0.
+        #[serde(default)]
+        peak_db: Option<f32>,
+    },
+    /// Play the range backwards.
+    Reverse {
+        /// Frames to reverse; omitted reverses everything.
+        #[serde(default)]
+        range: Option<FrameRangeSpec>,
+    },
+    /// Linear fade up from silence over the range.
+    FadeIn {
+        /// Frames of the fade.
+        range: FrameRangeSpec,
+    },
+    /// Linear fade down to silence over the range.
+    FadeOut {
+        /// Frames of the fade.
+        range: FrameRangeSpec,
+    },
+    /// Change the level by `db` decibels.
+    Gain {
+        /// Frames to change; omitted changes everything.
+        #[serde(default)]
+        range: Option<FrameRangeSpec>,
+        /// Change in decibels; negative is quieter.
+        db: f32,
+    },
+    /// Insert silence at a frame.
+    InsertSilence {
+        /// Frame the silence starts at.
+        at: usize,
+        /// Frames of silence.
+        frames: usize,
+    },
 }
 
 /// Transport and selection requests. They change what the running app plays
