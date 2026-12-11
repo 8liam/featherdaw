@@ -240,6 +240,30 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     client.call("clone_playlist_track", json!({"track": track}));
     client.call("delete_playlist_track", json!({"track": track}));
 
+    let keyed = client.call(
+        "set_mixer_send",
+        json!({"track": 1, "to": 2, "level": 1.0, "sidechain": true}),
+    );
+    assert_eq!(keyed["state"]["sidechain_sends"], json!([2]), "{keyed}");
+    let controller = client.call("create_peak_controller", json!({"source": 1}))["controller"]
+        .as_u64()
+        .unwrap();
+    let target = json!({"target": "mixer_volume", "track": 2});
+    let linked = client.call(
+        "link_peak_controller",
+        json!({"controller": controller, "target": target}),
+    );
+    assert_eq!(linked["state"]["controller"]["targets"], json!([target]));
+    client.call(
+        "set_peak_controller",
+        json!({"controller": controller, "setting": {"setting": "release_ms", "value": 80.0}}),
+    );
+    client.call(
+        "unlink_peak_controller",
+        json!({"controller": controller, "target": target}),
+    );
+    client.call("delete_peak_controller", json!({"controller": controller}));
+
     let filled = client.call(
         "fill_steps",
         json!({"pattern": pattern, "channel": copy, "every": 4}),
@@ -336,6 +360,12 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "command:delete_time_marker",
         "command:clone_playlist_track",
         "command:delete_playlist_track",
+        "command:set_mixer_send",
+        "command:create_peak_controller",
+        "command:link_peak_controller",
+        "command:set_peak_controller",
+        "command:unlink_peak_controller",
+        "command:delete_peak_controller",
         "command:import_midi",
         "command:link_controller",
         "live:dump_score_log",

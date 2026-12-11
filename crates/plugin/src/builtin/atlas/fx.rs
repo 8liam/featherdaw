@@ -121,6 +121,7 @@ impl Fx {
                     outputs: [&mut left[start..end], &mut right[start..end]],
                     events: &[],
                     transport: block.transport,
+                    sidechain: None,
                 };
                 stage.processor.process(&mut inner);
             }

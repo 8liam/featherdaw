@@ -192,6 +192,7 @@ impl Rack {
                     outputs: [&mut left[start..end], &mut right[start..end]],
                     events: &[],
                     transport,
+                    sidechain: None,
                 };
                 unit.processor.process(&mut block);
                 start = end;

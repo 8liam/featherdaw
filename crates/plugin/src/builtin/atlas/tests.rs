@@ -131,6 +131,7 @@ fn render(instance: &mut ProcessorInstance, frames: usize, events: &[Event]) -> 
             outputs: [&mut left[start..end], &mut right[start..end]],
             events: &local,
             transport: Default::default(),
+            sidechain: None,
         };
         assert_no_alloc(|| processor.process(&mut block));
     }
@@ -583,6 +584,7 @@ fn legato_glides_without_retriggering() {
             outputs: [&mut left, &mut right],
             events,
             transport: Default::default(),
+            sidechain: None,
         };
         assert_no_alloc(|| synth.process(&mut block));
     };

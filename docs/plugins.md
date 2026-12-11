@@ -20,6 +20,7 @@ pub trait Processor: Send {
     fn set_param(&mut self, id: ParamId, value: f64);
     fn latency(&self) -> u32 { 0 }
     fn realtime_safe(&self) -> bool { true }
+    fn sidechain_input(&self) -> bool { false }           // read at prepare
 }
 
 pub trait Controller {
@@ -45,6 +46,8 @@ pub trait ProcessorFactory: Send + Sync {
 ```
 
 `ProcessBlock` carries `frames`, planar stereo `inputs` and `outputs` (separate buffers, `CHANNELS = 2`), the block's `events` sorted by `offset`, and `TransportInfo` (playing, tempo, position in beats, beats per bar). Instruments overwrite the outputs and get silent inputs. Effects read the inputs and write the outputs.
+
+An effect whose `sidechain_input()` returns true gets `block.sidechain`: planar stereo key audio, `Some` while it sits on a mixer track. Every sidechain send into that track sums into one key, silent when none play. Other processors always see `None`. The compressor and gate use it through their `Sidechain` choice parameter (id 7): Internal detects on their own input, External on the key. External with no key detects silence, so the gain stays at rest (open on the compressor, closed on the gate).
 
 Events are `NoteOn` and `NoteOff` (key, velocity, MIDI channel, optional note id), `AllNotesOff`, `PitchBend { channel, value }` (value from -1 to 1, centre 0) and `Param { id, value }`, each at a frame offset inside the block. Inside the crate, `builtin/segments.rs` splits a block at event offsets so the built-ins get sample-accurate changes without writing that loop each time.
 
@@ -181,7 +184,8 @@ No commercial plugin has been tested in this repository, since none can be insta
 ## Limits today
 
 - Latency compensation covers mixer effects only. Instrument latency is not compensated, and an effect with a mix below 100% has its dry signal ahead of the wet one.
-- Stereo only, with no sidechain inputs. Plugin buses beyond the first get silence and are ignored.
+- Stereo only. Hosted VST3, AU and CLAP plugins get no sidechain input: their extra input buses get silence, so a sidechain send keys built-ins only. Wiring it needs per-format bus activation and a second input buffer in each host wrapper.
+- A track has one sidechain key, the sum of its sidechain sends. FL lets each plugin pick which sidechain input it listens to; openstudio feeds the same key to every keyed effect on the track.
 - Plugin windows open on macOS for every format, and on Windows and Linux only for CLAP plugins with a floating window. They float next to the main window instead of sitting inside it.
 - No MIDI CC or per-note expression is sent to plugins, VST3 plugins get no pitch bend, and plugin output events other than parameter changes are dropped.
 - Plugins are tested on macOS only. The Windows and Linux builds compile but have not loaded a plugin.

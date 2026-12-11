@@ -111,7 +111,7 @@ impl Project {
         if track.send(to).is_some() {
             return false;
         }
-        track.sends.push(super::types::MixerSend { to, level: 0.0 });
+        track.sends.push(super::types::MixerSend::audio(to, 0.0));
         mixer.check_routing().is_ok()
     }
 

@@ -15,7 +15,7 @@ use studio_core::{
 
 use studio_core::rack::swung_start;
 
-use super::automation::compile_automation;
+use super::automation::{compile_automation, compile_controllers};
 use super::stretch_cache;
 use crate::processors::ProcessorSlots;
 
@@ -154,6 +154,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         automation,
         tempo_map,
         clip_buffers: buffers.buffers,
+        controllers: compile_controllers(project, &channel_indices, slots),
     }
 }
 
@@ -262,6 +263,7 @@ fn compile_sends(project: &Project, mixer: &mut [RenderMixerTrack]) {
         let sends = track.sends.iter().map(|send| RenderSend {
             to: send.to.0,
             level: send.level,
+            sidechain: send.sidechain,
         });
         for (target, send) in compiled.sends.iter_mut().zip(sends) {
             *target = Some(send);

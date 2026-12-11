@@ -22,6 +22,7 @@ pub(super) struct Fixture {
     pub(super) sample: SampleRef,
     pub(super) instrument: ChannelId,
     pub(super) effects: [EffectSlotId; 2],
+    pub(super) controller: ControllerId,
 }
 
 fn processor(id: &str) -> ProcessorConfig {
@@ -113,6 +114,10 @@ pub(super) fn fixture() -> Fixture {
                 name: "Verse".to_owned(),
             },
         },
+        Edit::AddController {
+            controller: PeakController::new(ControllerId(6001), "Peak", MixerTrackIndex(1)),
+            index: 0,
+        },
     ] {
         apply(&mut project, edit).unwrap();
     }
@@ -127,6 +132,7 @@ pub(super) fn fixture() -> Fixture {
         sample,
         instrument: ChannelId(4001),
         effects: [EffectSlotId(4002), EffectSlotId(4003)],
+        controller: ControllerId(6001),
     }
 }
 
@@ -250,6 +256,11 @@ pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
             slot: EffectSlot::new(EffectSlotId(903), processor("test.delay")),
             index: 1,
         },
+        Edit::AddController {
+            controller: PeakController::new(ControllerId(904), "Peak 2", MixerTrackIndex(2)),
+            index: 1,
+        },
+        Edit::RemoveController { id: f.controller },
         Edit::RemoveEffect { id: f.effects[0] },
         Edit::MoveEffect {
             id: f.effects[0],
@@ -339,6 +350,20 @@ fn field_edits(f: &Fixture) -> Vec<Edit> {
         MixerTrackField::StereoSeparation(-0.5),
         MixerTrackField::EffectsBypassed(true),
     ];
+    let controller_fields = [
+        ControllerField::Name(name()),
+        ControllerField::Source(MixerTrackIndex(3)),
+        ControllerField::Base(0.25),
+        ControllerField::Volume(-0.5),
+        ControllerField::Tension(0.3),
+        ControllerField::AttackMs(20.0),
+        ControllerField::ReleaseMs(400.0),
+        ControllerField::Targets(vec![crate::automation::AutomationTarget::Tempo]),
+    ];
+    let controllers = controller_fields.map(|field| Edit::SetController {
+        id: f.controller,
+        field,
+    });
     let channels = channel_fields.map(|field| Edit::SetChannel {
         id: f.channel,
         field,
@@ -357,12 +382,20 @@ fn field_edits(f: &Fixture) -> Vec<Edit> {
         .chain(patterns)
         .chain(tracks)
         .chain(mixer)
-        .chain([Edit::SetMixerSends {
-            index: MixerTrackIndex(1),
-            sends: vec![MixerSend {
-                to: MixerTrackIndex(3),
-                level: 0.5,
-            }],
-        }])
+        .chain(controllers)
+        .chain([
+            Edit::SetMixerSends {
+                index: MixerTrackIndex(1),
+                sends: vec![MixerSend::audio(MixerTrackIndex(3), 0.5)],
+            },
+            Edit::SetMixerSends {
+                index: MixerTrackIndex(1),
+                sends: vec![MixerSend {
+                    to: MixerTrackIndex(3),
+                    level: 0.5,
+                    sidechain: true,
+                }],
+            },
+        ])
         .collect()
 }

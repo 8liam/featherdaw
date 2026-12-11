@@ -9,6 +9,7 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
             SectionSpec::new("Dynamics").params(["Threshold", "Ratio", "Knee"]),
             SectionSpec::new("Timing").params(["Attack", "Release", "Lookahead"]),
             SectionSpec::new("Output").row([slider("Makeup")]),
+            SectionSpec::new("Sidechain").params(["Sidechain"]),
         ],
     )
 }

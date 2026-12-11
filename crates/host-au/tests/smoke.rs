@@ -41,6 +41,7 @@ fn apple_units_render() {
                 frames: 512,
                 inputs: [&input, &input],
                 outputs: [&mut left, &mut right],
+                sidechain: None,
                 events: if block == 0 { &events } else { &[] },
                 transport: TransportInfo::default(),
             };
@@ -74,6 +75,7 @@ fn pulse_energy(processor: &mut dyn studio_plugin::Processor) -> f64 {
             frames: 512,
             inputs: [&input, &input],
             outputs: [&mut left, &mut right],
+            sidechain: None,
             events: &[],
             transport: TransportInfo::default(),
         };

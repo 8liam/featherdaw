@@ -72,6 +72,18 @@ pub(crate) fn incoming_send(
     project.mixer_track(from)?.send(to).map(|send| send.level)
 }
 
+/// Whether the send from `from` into `to` is sidechain-only.
+pub(crate) fn sidechain_send(
+    project: &Project,
+    from: MixerTrackIndex,
+    to: MixerTrackIndex,
+) -> bool {
+    project
+        .mixer_track(from)
+        .and_then(|track| track.send(to))
+        .is_some_and(|send| send.sidechain)
+}
+
 /// Send rows and the "add send" menu for `index`.
 pub(super) fn send_section(index: MixerTrackIndex, cx: &App) -> AnyElement {
     let colors = studio_ui::theme(cx).colors;
@@ -147,7 +159,10 @@ fn send_row(
                         .size(px(SEND_GLYPH_SIZE))
                         .color(colors.accent),
                 )
-                .child(to.0.to_string()),
+                .child(to.0.to_string())
+                .when(send.sidechain, |label| {
+                    label.child(div().text_color(colors.text_muted).child(SIDECHAIN_TAG))
+                }),
         )
         .child(div().flex_1().min_w_0().truncate().text_xs().child(name))
         .child(level_knob(from, to, send.level))
@@ -235,6 +250,21 @@ pub(super) fn set_send(from: MixerTrackIndex, to: MixerTrackIndex, level: f32, c
     }
 }
 
+/// Adds a sidechain send at the default level or flips an existing send's kind.
+pub(super) fn set_sidechain(
+    from: MixerTrackIndex,
+    to: MixerTrackIndex,
+    sidechain: bool,
+    cx: &mut App,
+) {
+    let project = AppState::global(cx).project.clone();
+    if let Err(error) = project.update(cx, |store, cx| {
+        store.set_mixer_sidechain(from, to, sidechain, cx)
+    }) {
+        tracing::warn!(%error, "setting a sidechain send failed");
+    }
+}
+
 pub(super) fn remove_send(from: MixerTrackIndex, to: MixerTrackIndex, cx: &mut App) {
     let project = AppState::global(cx).project.clone();
     if let Err(error) = project.update(cx, |store, cx| store.remove_mixer_send(from, to, cx)) {
@@ -255,10 +285,9 @@ mod tests {
         let mut project = Project::new_default();
         assert_eq!(state(&project, 1, 1), SendTarget::Blocked);
         assert_eq!(state(&project, 1, 2), SendTarget::Available);
-        project.mixer.tracks[2].sends.push(MixerSend {
-            to: MixerTrackIndex(1),
-            level: 1.0,
-        });
+        project.mixer.tracks[2]
+            .sends
+            .push(MixerSend::audio(MixerTrackIndex(1), 1.0));
         // 2 already feeds 1, so 1 cannot feed 2.
         assert_eq!(state(&project, 1, 2), SendTarget::Blocked);
         // A route from 3 into 1 blocks a send from 1 into 3 the same way.
@@ -272,7 +301,7 @@ mod tests {
         let (from, to) = (MixerTrackIndex(1), MixerTrackIndex(4));
         project.mixer.tracks[1]
             .sends
-            .push(MixerSend { to, level: 0.5 });
+            .push(MixerSend::audio(to, 0.5));
         assert_eq!(state(&project, 1, 4), SendTarget::Existing);
         assert_eq!(incoming_send(&project, from, to), Some(0.5));
         assert_eq!(incoming_send(&project, to, from), None);

@@ -263,6 +263,18 @@ pub enum Invalid {
     /// Rack position past the last channel.
     #[error("rack position {0} is past the last channel")]
     RackPosition(usize),
+    /// A peak controller setting outside its range or not finite.
+    #[error("peak controller {name} {value} is outside {min}..={max}")]
+    PeakSetting {
+        /// Setting name.
+        name: &'static str,
+        /// Value sent.
+        value: f32,
+        /// Lowest allowed.
+        min: f32,
+        /// Highest allowed.
+        max: f32,
+    },
     /// Controller number above 127.
     #[error("controller number {0} is above 127")]
     ControllerNumber(u8),

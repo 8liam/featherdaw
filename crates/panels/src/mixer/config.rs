@@ -62,9 +62,15 @@ pub(crate) const SEPARATION_LABEL: &str = "Stereo separation";
 /// Scales a -1 to 1 value to a percentage readout.
 pub(crate) const PERCENT: f32 = 100.0;
 pub(crate) const UNMUTE_ALL_LABEL: &str = "Unmute all tracks";
-pub(crate) const SEND_HINT: &str = "Send the selected track here";
+pub(crate) const SEND_HINT: &str = "Send the selected track here. Right-click to sidechain.";
 pub(crate) const SENDING_HINT: &str = "Sending from the selected track. Click to remove.";
 pub(crate) const SEND_BLOCKED_HINT: &str = "A send here would make a loop.";
+pub(crate) const SIDECHAIN_HINT: &str =
+    "Sidechain from the selected track: keys this track's effects, adds no audio. Click to remove.";
+/// FL's send menu item that turns a send into a sidechain-only send.
+pub(crate) const SIDECHAIN_LABEL: &str = "Sidechain to this track";
+/// Marks a sidechain send in the send list.
+pub(crate) const SIDECHAIN_TAG: &str = "SC";
 pub(crate) const PAN_LABEL: &str = "Pan";
 pub(crate) const NAME_HINT: &str =
     "Double-click or middle-click to rename. Right-click to rename or color.";

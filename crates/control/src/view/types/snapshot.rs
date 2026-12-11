@@ -3,8 +3,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use studio_core::{
-    AutomationId, ChannelId, ClipId, EffectSlotId, MarkerId, MixerTrackIndex, PatternId,
-    PlaylistTrackId, Tick,
+    AutomationId, ChannelId, ClipId, ControllerId, EffectSlotId, MarkerId, MixerTrackIndex,
+    PatternId, PlaylistTrackId, Tick,
 };
 
 use crate::model::{AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, TrackModeSpec};
@@ -66,6 +66,35 @@ pub struct Snapshot {
     /// The playlist timeline selection, if any.
     #[serde(default)]
     pub loop_region: Option<LoopRegionView>,
+    /// Peak controllers; left out when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controllers: Vec<PeakControllerView>,
+}
+
+/// A peak controller: follows the level of a mixer track and drives its
+/// targets. Values are knob positions from 0 to 1.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PeakControllerView {
+    /// Stable id.
+    #[schemars(with = "u32")]
+    pub id: ControllerId,
+    /// Display name.
+    pub name: String,
+    /// Mixer track whose level is followed, after its effects, before its fader.
+    #[schemars(with = "u16")]
+    pub source: MixerTrackIndex,
+    /// Knob position in silence.
+    pub base: f32,
+    /// Depth, -1 to 1; negative values duck.
+    pub volume: f32,
+    /// Curve bend, -1 to 1.
+    pub tension: f32,
+    /// Follower rise time in milliseconds.
+    pub attack_ms: f32,
+    /// Follower fall time in milliseconds.
+    pub release_ms: f32,
+    /// What it drives.
+    pub targets: Vec<AutomationTargetSpec>,
 }
 
 /// One playlist time marker.
@@ -288,6 +317,11 @@ pub struct MixerSummary {
     /// Post-fader sends as (destination, level).
     #[schemars(with = "Vec<(u16, f32)>")]
     pub sends: Vec<(MixerTrackIndex, f32)>,
+    /// Destinations among `sends` that are sidechain sends (FL's "Sidechain
+    /// to this track"): they key effects there and carry no audio.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(with = "Vec<u16>")]
+    pub sidechain_sends: Vec<MixerTrackIndex>,
 }
 
 /// A mixer track's stereo tools and FX master switch.

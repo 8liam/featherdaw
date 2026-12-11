@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use studio_core::{
-    AutomationId, ChannelId, ClipId, EffectSlotId, MarkerId, MixerTrackIndex, PatternId,
-    PlaylistTrackId, Rgb, Tick,
+    AutomationId, ChannelId, ClipId, ControllerId, EffectSlotId, MarkerId, MixerTrackIndex,
+    PatternId, PlaylistTrackId, Rgb, Tick,
 };
 
 use super::fields::*;
@@ -340,6 +340,12 @@ pub enum Command {
         to: MixerTrackIndex,
         /// Linear gain, 0 to 2 (1 is unity); 0 removes the send.
         level: f32,
+        /// FL's "Sidechain to this track": true feeds the destination's
+        /// sidechain input (effects with a sidechain selector, such as the
+        /// compressor and gate) instead of its audio. Leave out to keep the
+        /// existing send's kind; new sends default to audio.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sidechain: Option<bool>,
     },
     /// Add an effect to a mixer track's chain.
     AddEffect {
@@ -443,6 +449,50 @@ pub enum Command {
         /// Automation id, from project_snapshot or the create_automation result.
         #[schemars(with = "u32")]
         automation: AutomationId,
+    },
+    /// Create a peak controller (FL's Fruity Peak Controller): it follows the
+    /// level of a mixer track and drives linked targets. Returns its id.
+    CreatePeakController {
+        /// Mixer track whose level is followed: 0 is master, inserts are 1 to 32.
+        #[schemars(with = "u16")]
+        source: MixerTrackIndex,
+        /// Display name; defaults to "Peak Controller N".
+        #[serde(default)]
+        name: Option<String>,
+        /// Targets to drive right away, as for link_peak_controller.
+        #[serde(default)]
+        targets: Vec<AutomationTargetSpec>,
+    },
+    /// Change one peak controller setting.
+    SetPeakController {
+        /// Peak controller id, from project_snapshot or the create result.
+        #[schemars(with = "u32")]
+        controller: ControllerId,
+        /// Setting and value.
+        setting: PeakControllerSetting,
+    },
+    /// Link a peak controller to a target it drives: any automation target,
+    /// such as a processor parameter or a mixer volume. At most 16 per controller.
+    LinkPeakController {
+        /// Peak controller id, from project_snapshot or the create result.
+        #[schemars(with = "u32")]
+        controller: ControllerId,
+        /// What it drives.
+        target: AutomationTargetSpec,
+    },
+    /// Remove a target from a peak controller.
+    UnlinkPeakController {
+        /// Peak controller id, from project_snapshot or the create result.
+        #[schemars(with = "u32")]
+        controller: ControllerId,
+        /// A target it drives.
+        target: AutomationTargetSpec,
+    },
+    /// Delete a peak controller and its links.
+    DeletePeakController {
+        /// Peak controller id, from project_snapshot or the create result.
+        #[schemars(with = "u32")]
+        controller: ControllerId,
     },
     /// Set the global channel rack swing. Off-beat steps play late.
     SetSwing {

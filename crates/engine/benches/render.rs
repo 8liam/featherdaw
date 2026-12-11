@@ -80,6 +80,7 @@ fn song() -> RenderSong {
         automation: Vec::new(),
         tempo_map: Default::default(),
         clip_buffers: Vec::new(),
+        controllers: Vec::new(),
     }
 }
 

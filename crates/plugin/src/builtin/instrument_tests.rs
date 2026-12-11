@@ -70,6 +70,7 @@ pub(super) fn render(
             frames: end - start,
             inputs: [&silence[..end - start]; 2],
             outputs: [&mut left[start..end], &mut right[start..end]],
+            sidechain: None,
             events: &local,
             transport: Default::default(),
         };

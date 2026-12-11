@@ -59,6 +59,7 @@ fn render(config: &ProcessorConfig, instrument: bool) -> f32 {
             frames: BLOCK,
             inputs: [&input, &input],
             outputs: [&mut left, &mut right],
+            sidechain: None,
             events: if instrument && start == 0 {
                 &events
             } else {
