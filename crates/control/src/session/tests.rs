@@ -117,6 +117,19 @@ fn unknown_processors_are_rejected_before_apply() {
     }));
     assert!(matches!(result, Err(ControlError::UnknownProcessor(_))));
     assert!(session.project().mixer.tracks[1].effects.is_empty());
+    let result = session.handle(RequestPayload::Command(Command::AddEffect {
+        track: studio_core::MixerTrackIndex(1),
+        processor: studio_plugin::builtin::SYNTH_ID.into(),
+        index: None,
+    }));
+    assert!(matches!(
+        result,
+        Err(ControlError::WrongProcessorKind {
+            wanted: "effect",
+            ..
+        })
+    ));
+    assert!(session.project().mixer.tracks[1].effects.is_empty());
 }
 
 #[test]
