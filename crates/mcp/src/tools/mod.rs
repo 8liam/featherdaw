@@ -7,6 +7,7 @@ mod library;
 mod live;
 pub(crate) mod mixassist;
 mod project;
+mod readback;
 mod registry;
 mod render;
 mod variant;

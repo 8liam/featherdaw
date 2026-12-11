@@ -8,6 +8,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use studio_control::RequestPayload;
 
+use super::readback;
 use super::registry::{Effect, ToolRegistry, object_schema};
 use crate::error::ToolError;
 
@@ -81,7 +82,19 @@ pub fn add_variants<T>(
             effect,
             move |studio, args| {
                 let payload = wrap(tagged::<T>(args, tag, variant)?);
-                Ok(serde_json::to_value(studio.request(payload)?)?)
+                let command = match &payload {
+                    RequestPayload::Command(command) => Some(command.clone()),
+                    _ => None,
+                };
+                let prepared = command
+                    .as_ref()
+                    .map(|command| readback::prepare(studio, command));
+                let response = studio.request(payload)?;
+                let mut result = serde_json::to_value(&response)?;
+                if let (Some(command), Some(prepared)) = (command, prepared) {
+                    readback::attach(studio, &command, prepared, &response, &mut result);
+                }
+                Ok(result)
             },
         );
     }

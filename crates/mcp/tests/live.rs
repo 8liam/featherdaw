@@ -97,12 +97,14 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     let status = client.call("connection_status", json!({}));
     assert_eq!(status["mode"], "live", "{status}");
 
-    client.call("set_tempo", json!({"bpm": 140.0}));
+    let tempo = client.call("set_tempo", json!({"bpm": 140.0}));
+    assert_eq!(tempo["state"]["tempo_bpm"], 140.0, "readback: {tempo}");
     let info = client.call("project_info", json!({}));
     assert_eq!(info["tempo_bpm"], 140.0);
-    let pattern = client.call("create_pattern", json!({"name": "Live"}))["pattern"]
-        .as_u64()
-        .unwrap();
+    let created = client.call("create_pattern", json!({"name": "Live"}));
+    let pattern = created["pattern"].as_u64().unwrap();
+    assert_eq!(created["state"]["id"], pattern, "readback: {created}");
+    assert_eq!(created["state"]["name"], "Live");
     client.call("move_pattern", json!({"pattern": pattern, "to": 0}));
     client.call("select_pattern", json!({"pattern": pattern}));
     client.call("show_panel", json!({"panel": "piano_roll"}));

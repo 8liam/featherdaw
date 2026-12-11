@@ -90,6 +90,7 @@ These are repeated in the tool descriptions and in the `Command` schema docs.
 - Notes carry FL's Note Properties fields. `write_notes` takes optional `release`, `mod_x` and `mod_y` (0 to 1, default 0.5), `glide` (`off`, `slide` or `portamento`, default `off`) and `color` (group 0 to 15, default 0). `get_pattern` returns every field. The engine sends `release` as the note-off velocity. Slide, portamento and Mod X/Y are stored and shown in the piano roll but not yet played: a glide over any interval needs a per-note pitch bend range the plugin API does not have.
 - Colors are `#rrggbb` strings.
 - Every response returns the ids a command created. Clients chain calls with them.
+- Every editing tool's result also carries `state`: the resulting state of what it changed, so the client needs no follow-up query. See "Readback" in section 10.
 - Processor parameters use plain units. `get_processor_params` lists each parameter's id and range with its current value, so the client never guesses.
 - Sample paths are absolute paths to audio files (wav, aiff, flac, mp3, ogg). Clients get them from the library tools.
 
@@ -391,6 +392,28 @@ Changes from the table in section 4: `status` is `connection_status` (it also re
 `search_samples` filters by name words and by analysis: class, one-shot or loop, tempo range and key. Analysis filters only see files that `analyze_folder` has analyzed; results are cached by path, size and modification time.
 
 The compose helpers return `notes` arrays in the shape `write_notes` takes, so a client passes them through unchanged.
+
+### Readback
+
+The MCP server adds a `state` key to the result of every tool that maps to one `Command`. It reads it right after the edit with the same queries a client would send (`project_snapshot`, `project_info`, `get_mixer_track`, `get_processor_params`), so it looks the same in live and headless mode. The wire protocol does not change.
+
+| Tools | `state` |
+| --- | --- |
+| `set_tempo`, `set_time_signature` | the `project_info` view |
+| `add_sampler_channel`, `add_instrument_channel`, `set_channel` | the channel's snapshot entry |
+| `create_pattern`, `set_pattern` | the pattern's snapshot entry with its lanes |
+| `set_steps`, `write_notes`, `clear_notes` | `{pattern, length, lane}`; `lane` is the touched channel's lane summary, null when it has no notes left |
+| `add_playlist_track`, `set_playlist_track` | the track's snapshot entry |
+| `place_pattern_clips`, `place_audio_clip`, `move_clips` | `{clips: [...]}` with the placed or moved clips |
+| `set_mixer_track`, `set_mixer_send`, `add_effect`, `remove_effect` | the mixer track as `get_mixer_track` returns it |
+| `set_effect` | `{mixer_track, effect}` |
+| `set_processor_param` | `{owner, param}` with the parameter's id, range and new value |
+| `create_automation`, `set_automation_points` | `{automation, clip}` with the envelope summary and its clip, if placed |
+| `delete_*`, `delete_clips` | none: the item is gone |
+
+`apply_batch`, `write_drum_groove`, `arrange_sections` and the mix assistant tools return their own results without `state`; read back with `project_snapshot`.
+
+A failed readback never fails the tool, since the edit is already applied and a retry would apply it twice. The result then has `state: null` and a `state_error` message.
 
 ### Mix assistant and set builder
 

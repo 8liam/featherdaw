@@ -25,6 +25,10 @@ pub const LIVE_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 pub const PROJECT_EXTENSION: &str = "osp";
 /// Render file extension.
 pub const RENDER_EXTENSION: &str = "wav";
+/// Result key that holds the state an edit left behind.
+pub const STATE_KEY: &str = "state";
+/// Result key that says why the readback failed after an applied edit.
+pub const STATE_ERROR_KEY: &str = "state_error";
 /// Tool names an unknown-tool error suggests.
 pub const SIMILAR_TOOLS_SHOWN: usize = 5;
 /// A tool name is similar when its edit distance is at most the unknown

@@ -338,3 +338,88 @@ fn errors_name_the_field_value_and_valid_ids() {
     let tool = client.try_call("set_chanel", json!({})).unwrap_err();
     assert!(tool.contains("did you mean set_channel"), "{tool}");
 }
+
+#[test]
+fn edits_read_back_the_state_they_left() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+
+    let tempo = client.call("set_tempo", json!({"bpm": 121.0}));
+    assert_eq!(tempo["state"]["tempo_bpm"], 121.0, "{tempo}");
+
+    let channel = client.call(
+        "set_channel",
+        json!({"channel": 2, "setting": {"setting": "pan", "value": -0.5}}),
+    );
+    assert_eq!(channel["state"]["id"], 2, "{channel}");
+    assert_eq!(channel["state"]["pan"], -0.5, "{channel}");
+
+    let created = client.call(
+        "create_pattern",
+        json!({"name": "Read", "length_steps": 32}),
+    );
+    let pattern = created["pattern"].as_u64().unwrap();
+    assert_eq!(created["state"]["length"], 768, "{created}");
+
+    let steps = client.call(
+        "set_steps",
+        json!({"pattern": pattern, "channel": 1, "steps": [true, false, true, false]}),
+    );
+    assert_eq!(steps["state"]["lane"]["notes"], 2, "{steps}");
+    assert_eq!(steps["state"]["pattern"], pattern, "{steps}");
+
+    let cleared = client.call("clear_notes", json!({"pattern": pattern, "channel": 1}));
+    assert!(cleared["state"]["lane"].is_null(), "{cleared}");
+
+    let track = client.call("add_playlist_track", json!({"name": "Lead"}));
+    let track_id = track["track"].as_u64().unwrap();
+    assert_eq!(track["state"]["name"], "Lead", "{track}");
+    let placed = client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track_id, "pattern": pattern, "start": 384}]}),
+    );
+    assert_eq!(placed["state"]["clips"][0]["start"], 384, "{placed}");
+    let clip = placed["clips"][0].as_u64().unwrap();
+    let moved = client.call(
+        "move_clips",
+        json!({"moves": [{"clip": clip, "start": 768}]}),
+    );
+    assert_eq!(moved["state"]["clips"][0]["start"], 768, "{moved}");
+
+    let effect = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.delay"}),
+    );
+    let slot = effect["slot"].as_u64().unwrap();
+    assert_eq!(effect["state"]["effects"][0]["slot"], slot, "{effect}");
+    let mix = client.call(
+        "set_effect",
+        json!({"slot": slot, "setting": {"setting": "mix", "value": 0.25}}),
+    );
+    assert_eq!(mix["state"]["effect"]["mix"], 0.25, "{mix}");
+    assert_eq!(mix["state"]["mixer_track"], 1, "{mix}");
+    let removed = client.call("remove_effect", json!({"slot": slot}));
+    assert_eq!(removed["state"]["index"], 1, "{removed}");
+    assert_eq!(removed["state"]["effects"], json!([]), "{removed}");
+
+    let mixer = client.call(
+        "set_mixer_track",
+        json!({"track": 0, "setting": {"setting": "volume", "value": 0.5}}),
+    );
+    assert_eq!(mixer["state"]["volume"], 0.5, "{mixer}");
+
+    let automation = client.call(
+        "create_automation",
+        json!({"target": {"target": "tempo"},
+               "points": [{"time": 0, "value": 0.0}, {"time": 384, "value": 1.0}],
+               "place": {"track": track_id, "start": 0}}),
+    );
+    assert_eq!(
+        automation["state"]["automation"]["points"], 2,
+        "{automation}"
+    );
+    assert_eq!(automation["state"]["clip"]["start"], 0, "{automation}");
+
+    let deleted = client.call("delete_pattern", json!({"pattern": pattern}));
+    assert!(deleted.get("state").is_none(), "{deleted}");
+}
