@@ -6,6 +6,8 @@ use gpui::{IntoElement, Pixels};
 #[derive(IntoElement)]
 pub struct CurveView {
     pub(crate) points: Vec<[f32; 2]>,
+    /// A muted area drawn behind the curve, such as a live spectrum.
+    pub(crate) backdrop: Vec<[f32; 2]>,
     pub(crate) width: Option<Pixels>,
     pub(crate) height: Option<Pixels>,
 }
@@ -15,6 +17,7 @@ impl CurveView {
     pub fn new(points: Vec<[f32; 2]>) -> Self {
         Self {
             points,
+            backdrop: Vec::new(),
             width: None,
             height: None,
         }
@@ -23,6 +26,12 @@ impl CurveView {
     /// Width; the default fills the parent.
     pub fn width(mut self, width: Pixels) -> Self {
         self.width = Some(width);
+        self
+    }
+
+    /// A muted area behind the curve, with the same axes.
+    pub fn backdrop(mut self, points: Vec<[f32; 2]>) -> Self {
+        self.backdrop = points;
         self
     }
 

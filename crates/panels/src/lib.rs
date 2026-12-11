@@ -3,6 +3,7 @@
 mod automation_menu;
 pub mod browser;
 pub mod channel_rack;
+mod controllers;
 pub mod hint_bar;
 pub mod mixer;
 pub mod param_editor;

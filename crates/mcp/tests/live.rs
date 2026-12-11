@@ -294,7 +294,10 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "link_peak_controller",
         json!({"controller": controller, "target": target}),
     );
-    assert_eq!(linked["state"]["controller"]["targets"], json!([target]));
+    assert_eq!(
+        linked["state"]["controller"]["targets"][0]["target"],
+        target
+    );
     client.call(
         "set_peak_controller",
         json!({"controller": controller, "setting": {"setting": "release_ms", "value": 80.0}}),
@@ -304,6 +307,25 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         json!({"controller": controller, "target": target}),
     );
     client.call("delete_peak_controller", json!({"controller": controller}));
+    let xy = client.call(
+        "create_internal_controller",
+        json!({"kind": {"kind": "xy"}, "targets": [{"target": target, "output": 1}]}),
+    )["controller"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "set_internal_controller",
+        json!({"controller": xy, "setting": {"setting": "x", "value": 0.25}}),
+    );
+    client.call(
+        "link_internal_controller",
+        json!({"controller": xy, "target": target, "min": 0.1, "max": 0.9}),
+    );
+    client.call(
+        "unlink_internal_controller",
+        json!({"controller": xy, "target": target}),
+    );
+    client.call("delete_internal_controller", json!({"controller": xy}));
 
     let filled = client.call(
         "fill_steps",
@@ -407,6 +429,11 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "command:set_peak_controller",
         "command:unlink_peak_controller",
         "command:delete_peak_controller",
+        "command:create_internal_controller",
+        "command:set_internal_controller",
+        "command:link_internal_controller",
+        "command:unlink_internal_controller",
+        "command:delete_internal_controller",
         "command:import_midi",
         "command:link_controller",
         "live:dump_score_log",

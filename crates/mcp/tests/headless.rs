@@ -1338,7 +1338,10 @@ fn a_peak_controller_ducks_the_pad_volume_with_the_kick() {
         "link_peak_controller",
         json!({"controller": controller, "target": target}),
     );
-    assert_eq!(linked["state"]["controller"]["targets"], json!([target]));
+    assert_eq!(
+        linked["state"]["controller"]["targets"][0]["target"], target,
+        "{linked}"
+    );
     for (setting, value) in [
         ("base", 0.5),
         ("volume", -0.5),
@@ -1368,6 +1371,131 @@ fn a_peak_controller_ducks_the_pad_volume_with_the_kick() {
     let snapshot = client.call("project_snapshot", json!({}));
     assert!(snapshot.get("controllers").is_none(), "{snapshot}");
 }
+/// RMS of the pad between beats, where no duck applies.
+fn open_rms(left: &[f32]) -> f32 {
+    let window = &left[BEAT_FRAMES + 18_000..BEAT_FRAMES + 23_000];
+    (window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32).sqrt()
+}
+
+#[test]
+fn internal_controllers_move_parameters_in_a_headless_render() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let (pad_track, _) = pad_and_kick(&sandbox, &mut client);
+    let snapshot = client.call("project_snapshot", json!({}));
+    let kick_channel = snapshot["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|channel| channel["name"] == "Kick 01")
+        .map(|channel| channel["id"].as_u64().unwrap())
+        .unwrap();
+    let target = json!({"target": "mixer_volume", "track": pad_track});
+    let open = open_rms(&render_left(&sandbox, &mut client, "plain.wav"));
+
+    // An envelope restarted by each kick dips the pad and lets it rise.
+    let created = client.call(
+        "create_internal_controller",
+        json!({"kind": {"kind": "envelope", "channel": kick_channel},
+               "targets": [{"target": target}]}),
+    );
+    let envelope = created["controller"].as_u64().unwrap();
+    assert_eq!(
+        created["state"]["controller"]["kind"], "envelope",
+        "{created}"
+    );
+    let set = client.call(
+        "set_internal_controller",
+        json!({"controller": envelope, "setting": {"setting": "points", "value": [
+            {"time": 0, "value": 0.0}, {"time": 48, "value": 1.0}]}}),
+    );
+    assert_eq!(set["state"]["controller"]["points"][1]["time"], 48, "{set}");
+    let ducked = duck_ratio(&render_left(&sandbox, &mut client, "envelope.wav"));
+    assert!(ducked < 0.6, "envelope ratio {ducked}");
+    client.call(
+        "delete_internal_controller",
+        json!({"controller": envelope}),
+    );
+
+    // An X-Y pad's Y output holds the pad at a fifth of the knob range.
+    let xy = client.call(
+        "create_internal_controller",
+        json!({"kind": {"kind": "xy"}}),
+    )["controller"]
+        .as_u64()
+        .unwrap();
+    let linked = client.call(
+        "link_internal_controller",
+        json!({"controller": xy, "target": target, "output": 1, "min": 0.0, "max": 1.0}),
+    );
+    assert_eq!(
+        linked["state"]["controller"]["targets"][0]["output"], 1,
+        "{linked}"
+    );
+    client.call(
+        "set_internal_controller",
+        json!({"controller": xy, "setting": {"setting": "y", "value": 0.2}}),
+    );
+    let quiet = open_rms(&render_left(&sandbox, &mut client, "xy.wav"));
+    assert!(quiet < open * 0.5, "xy {quiet} vs open {open}");
+    let bad_output = client.try_call(
+        "link_internal_controller",
+        json!({"controller": xy, "target": {"target": "tempo"}, "output": 2}),
+    );
+    assert!(bad_output.unwrap_err().contains("output 2"));
+    client.call(
+        "unlink_internal_controller",
+        json!({"controller": xy, "target": target}),
+    );
+    client.call("delete_internal_controller", json!({"controller": xy}));
+
+    // Formula and keyboard settings round-trip; bad formulas say why.
+    let formula = client.call(
+        "create_internal_controller",
+        json!({"kind": {"kind": "formula", "expression": "a * b"}}),
+    )["controller"]
+        .as_u64()
+        .unwrap();
+    let error = client
+        .try_call(
+            "set_internal_controller",
+            json!({"controller": formula,
+                   "setting": {"setting": "expression", "value": "sin(beat"}}),
+        )
+        .unwrap_err();
+    assert!(error.contains("formula"), "{error}");
+    let keyboard = client.call(
+        "create_internal_controller",
+        json!({"kind": {"kind": "keyboard", "channel": kick_channel}}),
+    )["controller"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "set_internal_controller",
+        json!({"controller": keyboard, "setting": {"setting": "key_low", "value": 36}}),
+    );
+    let peak = client.call(
+        "create_internal_controller",
+        json!({"kind": {"kind": "peak", "source": pad_track}}),
+    )["controller"]
+        .as_u64()
+        .unwrap();
+    let lfo = client.call(
+        "set_internal_controller",
+        json!({"controller": peak, "setting": {"setting": "lfo",
+               "value": {"shape": "triangle", "sync_beats": 1.0, "amount": 0.5}}}),
+    );
+    assert_eq!(
+        lfo["state"]["controller"]["lfo"]["sync_beats"], 1.0,
+        "{lfo}"
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let controllers = snapshot["controllers"].as_array().unwrap();
+    assert_eq!(controllers[0]["expression"], "a * b", "{snapshot}");
+    assert_eq!(controllers[1]["key_low"], 36);
+    assert_eq!(controllers[2]["kind"], "peak");
+}
+
 #[test]
 fn audio_clips_fade_crossfade_stretch_and_pitch_headless() {
     let sandbox = Sandbox::new();

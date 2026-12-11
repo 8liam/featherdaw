@@ -56,6 +56,9 @@ pub enum Display {
     },
     /// A curve the processor computes itself.
     Curve(CurveFn),
+    /// A response curve drawn over the live spectrum the processor's
+    /// controller reports (`Controller::spectrum`).
+    Analyzer(CurveFn),
 }
 
 /// One parameter and how it is shown.

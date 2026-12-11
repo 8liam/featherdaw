@@ -240,6 +240,43 @@ pub const DEFAULT_PEAK_RELEASE_MS: f32 = 150.0;
 /// Range of the peak controller attack and release times, in milliseconds.
 pub const PEAK_TIME_RANGE_MS: (f32, f32) = (0.0, 5_000.0);
 
+/// Name prefixes of new internal controllers by kind, followed by a number.
+pub const ENVELOPE_CONTROLLER_NAME: &str = "Envelope Controller";
+/// See `ENVELOPE_CONTROLLER_NAME`.
+pub const KEYBOARD_CONTROLLER_NAME: &str = "Keyboard Controller";
+/// See `ENVELOPE_CONTROLLER_NAME`.
+pub const FORMULA_CONTROLLER_NAME: &str = "Formula Controller";
+/// See `ENVELOPE_CONTROLLER_NAME`.
+pub const XY_CONTROLLER_NAME: &str = "X-Y Controller";
+/// Range of a controller LFO's free-running speed, in cycles per second.
+pub const LFO_SPEED_RANGE_HZ: (f32, f32) = (0.01, 40.0);
+/// Free-running LFO speed of a new controller.
+pub const DEFAULT_LFO_SPEED_HZ: f32 = 1.0;
+/// Range of a tempo-synced LFO's cycle length, in beats.
+pub const LFO_SYNC_RANGE_BEATS: (f32, f32) = (1.0 / 16.0, 64.0);
+/// Range of a controller LFO's depth; 0.0 is off, negative inverts it.
+pub const LFO_AMOUNT_RANGE: (f32, f32) = (-1.0, 1.0);
+/// Range of a target link's min, max and curve.
+pub const LINK_VALUE_RANGE: (f32, f32) = (0.0, 1.0);
+/// Range of a target link's curve bend; 0.0 is linear.
+pub const LINK_CURVE_RANGE: (f32, f32) = (-1.0, 1.0);
+/// Most points of an envelope controller's drawn envelope.
+pub const MAX_ENVELOPE_CONTROLLER_POINTS: usize = 64;
+/// Longest drawn envelope of an envelope controller, in ticks.
+pub const MAX_ENVELOPE_CONTROLLER_TICKS: u64 = PPQ as u64 * 64;
+/// Longest formula controller expression, in bytes.
+pub const MAX_FORMULA_BYTES: usize = 256;
+/// Most operations a compiled formula holds.
+pub const MAX_FORMULA_OPS: usize = 128;
+/// Deepest value stack a formula may need.
+pub const MAX_FORMULA_STACK: usize = 16;
+/// Deepest bracket and function nesting a formula may use.
+pub const MAX_FORMULA_NESTING: usize = 32;
+/// Expression of a new formula controller: a sine at one cycle per beat.
+pub const DEFAULT_FORMULA: &str = "0.5 + 0.5 * sin(beat * 2 * pi)";
+/// Knob position of a new X-Y controller's axes and formula inputs.
+pub const DEFAULT_CONTROLLER_KNOB: f32 = 0.5;
+
 /// Undo labels, one per edit variant.
 pub mod labels {
     /// Add a channel.

@@ -6,6 +6,7 @@ mod config;
 mod kits;
 mod layout_view;
 mod presets;
+mod readout;
 mod types;
 mod visual_view;
 

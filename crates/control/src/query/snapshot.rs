@@ -12,6 +12,7 @@ use studio_plugin::ProcessorConfig;
 use studio_plugin::builtin::{ATLAS_ID, AtlasPatch, AtlasState};
 
 use super::config::{STEP_OFF, STEP_ON};
+use crate::command::{ControllerLinkSpec, LfoShapeSpec, LfoSpec, PointSpec};
 use crate::view::*;
 
 /// End of the last clip.
@@ -96,25 +97,7 @@ pub(super) fn snapshot(project: &Project) -> Snapshot {
             start: region.start,
             end: region.end,
         }),
-        controllers: project
-            .controllers
-            .iter()
-            .map(|controller| PeakControllerView {
-                id: controller.id,
-                name: controller.name.clone(),
-                source: controller.source,
-                base: controller.base,
-                volume: controller.volume,
-                tension: controller.tension,
-                attack_ms: controller.attack_ms,
-                release_ms: controller.release_ms,
-                targets: controller
-                    .targets
-                    .iter()
-                    .map(|&target| target.into())
-                    .collect(),
-            })
-            .collect(),
+        controllers: project.controllers.iter().map(controller_view).collect(),
         takes: project.takes.iter().map(take_group).collect(),
     }
 }
@@ -363,4 +346,72 @@ fn mixer(project: &Project) -> Vec<MixerSummary> {
                 .collect(),
         })
         .collect()
+}
+
+fn controller_view(controller: &studio_core::Controller) -> ControllerView {
+    use studio_core::ControllerKind;
+
+    let kind = match &controller.kind {
+        ControllerKind::Peak(peak) => ControllerKindView::Peak {
+            source: peak.source,
+            base: peak.base,
+            volume: peak.volume,
+            tension: peak.tension,
+            attack_ms: peak.attack_ms,
+            release_ms: peak.release_ms,
+        },
+        ControllerKind::Envelope(envelope) => ControllerKindView::Envelope {
+            channel: envelope.channel,
+            points: envelope
+                .points
+                .iter()
+                .map(|point| PointSpec {
+                    time: point.time,
+                    value: point.value,
+                    curve: Some(point.shape.into()),
+                    tension: Some(point.tension),
+                })
+                .collect(),
+            sustain: envelope.sustain,
+        },
+        ControllerKind::Keyboard(keyboard) => ControllerKindView::Keyboard {
+            channel: keyboard.channel,
+            key_low: keyboard.key_low,
+            key_high: keyboard.key_high,
+        },
+        ControllerKind::Formula(formula) => ControllerKindView::Formula {
+            expression: formula.expression.clone(),
+            a: formula.a,
+            b: formula.b,
+            c: formula.c,
+        },
+        ControllerKind::Xy(xy) => ControllerKindView::Xy { x: xy.x, y: xy.y },
+    };
+    ControllerView {
+        id: controller.id,
+        name: controller.name.clone(),
+        kind,
+        lfo: controller.kind.lfo().map(|lfo| LfoSpec {
+            shape: match lfo.shape {
+                studio_core::LfoShape::Sine => LfoShapeSpec::Sine,
+                studio_core::LfoShape::Triangle => LfoShapeSpec::Triangle,
+                studio_core::LfoShape::Saw => LfoShapeSpec::Saw,
+                studio_core::LfoShape::Square => LfoShapeSpec::Square,
+            },
+            speed_hz: Some(lfo.speed_hz),
+            sync_beats: lfo.sync_beats,
+            amount: lfo.amount,
+        }),
+        targets: controller
+            .targets
+            .iter()
+            .map(|link| ControllerLinkSpec {
+                target: link.target.into(),
+                output: link.output,
+                min: Some(link.min),
+                max: Some(link.max),
+                curve: Some(link.curve),
+            })
+            .collect(),
+    }
 }

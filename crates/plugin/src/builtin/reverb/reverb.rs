@@ -1,12 +1,16 @@
 //! The reverb processor: eight damped comb filters in parallel and four
-//! all-passes in series per channel. The input of every comb is scaled so the
-//! wet level does not move with the decay time.
+//! all-passes in series per channel, after a predelay and beside a set of
+//! early reflection taps. The input of every comb is scaled so the wet level
+//! does not move with the decay time.
 
 use super::config::*;
-use crate::builtin::dsp::{DelayLine, MS_PER_SECOND, SmoothedParam, flush_denormal, ms_to_frames};
+use crate::builtin::dsp::{
+    DelayLine, Lfo, MS_PER_SECOND, NOTE_LABELS, SmoothedParam, flush_denormal, ms_to_frames,
+    note_index, note_seconds, one_pole_coef,
+};
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, effect_factory, ms_linear_param, ms_param,
-    percent_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, effect_factory, hz_param, is_on, ms_linear_param,
+    ms_param, percent_param, toggle_param,
 };
 use crate::builtin::factory::BuiltinFactory;
 use crate::config::CHANNELS;
@@ -28,7 +32,44 @@ fn params() -> Vec<ParamDescriptor> {
         ms_linear_param(PREDELAY, PREDELAY_NAME, PREDELAY_RANGE, PREDELAY_DEFAULT),
         percent_param(WIDTH, WIDTH_NAME, WIDTH_RANGE, WIDTH_DEFAULT),
         percent_param(MIX, MIX_NAME, MIX_RANGE, MIX_DEFAULT),
+        ParamDescriptor::choice(
+            PREDELAY_SYNC,
+            PREDELAY_SYNC_NAME,
+            &NOTE_LABELS,
+            PREDELAY_SYNC_DEFAULT,
+        ),
+        percent_param(
+            DIFFUSION,
+            DIFFUSION_NAME,
+            DIFFUSION_RANGE,
+            DIFFUSION_DEFAULT,
+        ),
+        percent_param(
+            MOD_DEPTH,
+            MOD_DEPTH_NAME,
+            MOD_DEPTH_RANGE,
+            MOD_DEPTH_DEFAULT,
+        ),
+        hz_param(MOD_RATE, MOD_RATE_NAME, MOD_RATE_RANGE, MOD_RATE_DEFAULT),
+        percent_param(
+            LOW_DAMPING,
+            LOW_DAMPING_NAME,
+            LOW_DAMPING_RANGE,
+            LOW_DAMPING_DEFAULT,
+        ),
+        percent_param(EARLY, EARLY_NAME, EARLY_RANGE, EARLY_DEFAULT),
+        percent_param(LATE, LATE_NAME, LATE_RANGE, LATE_DEFAULT),
+        toggle_param(FREEZE, FREEZE_NAME, false),
     ]
+}
+
+/// What the combs of one frame share.
+#[derive(Clone, Copy)]
+struct Loop {
+    damping: f32,
+    /// Share of the low band removed per pass, zero when off.
+    low_damping: f32,
+    low_coef: f32,
 }
 
 #[derive(Default)]
@@ -38,6 +79,7 @@ struct Comb {
     length: usize,
     base: usize,
     filtered: f32,
+    low: f32,
     feedback: f32,
     gain: f32,
 }
@@ -48,17 +90,24 @@ impl Comb {
         self.base = base;
         self.position = 0;
         self.filtered = 0.0;
+        self.low = 0.0;
     }
 
     fn clear(&mut self) {
         self.buffer.fill(0.0);
         self.filtered = 0.0;
+        self.low = 0.0;
     }
 
-    fn set(&mut self, length: usize, decay_seconds: f64, rate: f64) {
+    fn set(&mut self, length: usize, decay_seconds: f64, rate: f64, freeze: bool) {
         self.length = length.clamp(1, self.buffer.len().max(1));
         if self.position >= self.length {
             self.position = 0;
+        }
+        if freeze {
+            self.feedback = 1.0;
+            self.gain = 0.0;
+            return;
         }
         let loop_seconds = self.length as f64 / rate;
         let feedback = 10.0_f64.powf(-3.0 * loop_seconds / decay_seconds);
@@ -66,11 +115,34 @@ impl Comb {
         self.gain = (1.0 - feedback * feedback).max(0.0).sqrt() as f32;
     }
 
+    /// The sample written `delay` frames ago, `delay` from 1 to the length,
+    /// with linear interpolation.
     #[inline]
-    fn process(&mut self, input: f32, damping: f32) -> f32 {
-        let output = self.buffer[self.position];
-        self.filtered = flush_denormal(output * (1.0 - damping) + self.filtered * damping);
-        self.buffer[self.position] = input * self.gain + self.filtered * self.feedback;
+    fn read(&self, delay: f32) -> f32 {
+        let length = self.length;
+        let whole = (delay as usize).clamp(1, length);
+        let frac = delay - whole as f32;
+        let near = self.buffer[(self.position + length - whole) % length];
+        let far = self.buffer[(self.position + length - (whole + 1).min(length)) % length];
+        near + (far - near) * frac
+    }
+
+    /// One frame. `swing` shortens the loop by that many frames (modulation).
+    #[inline]
+    fn process(&mut self, input: f32, shared: Loop, swing: f32) -> f32 {
+        let output = if swing > 0.0 {
+            self.read(self.length as f32 - swing)
+        } else {
+            self.buffer[self.position]
+        };
+        self.filtered =
+            flush_denormal(output * (1.0 - shared.damping) + self.filtered * shared.damping);
+        let mut kept = self.filtered;
+        if shared.low_damping > 0.0 {
+            self.low = flush_denormal(self.low * shared.low_coef + kept * (1.0 - shared.low_coef));
+            kept -= self.low * shared.low_damping;
+        }
+        self.buffer[self.position] = input * self.gain + kept * self.feedback;
         self.position += 1;
         if self.position >= self.length {
             self.position = 0;
@@ -93,15 +165,15 @@ impl Allpass {
 
     /// Schroeder all-pass, flat in magnitude.
     #[inline]
-    fn process(&mut self, input: f32) -> f32 {
+    fn process(&mut self, input: f32, feedback: f32) -> f32 {
         let delayed = self.buffer[self.position];
-        let stored = flush_denormal(input + delayed * ALLPASS_FEEDBACK);
+        let stored = flush_denormal(input + delayed * feedback);
         self.buffer[self.position] = stored;
         self.position += 1;
         if self.position >= self.buffer.len() {
             self.position = 0;
         }
-        delayed - stored * ALLPASS_FEEDBACK
+        delayed - stored * feedback
     }
 }
 
@@ -109,17 +181,32 @@ impl Allpass {
 struct Channel {
     combs: [Comb; 8],
     allpasses: [Allpass; 4],
+    /// Early reflection taps: frames after the predelay and gain.
+    taps: [(usize, f32); 6],
 }
 
 pub(super) struct Reverb {
     rate: f64,
+    tempo: f64,
     size: f64,
     decay_ms: f64,
     damping: f32,
     predelay_ms: f64,
+    predelay_sync: usize,
     predelay: usize,
     width: f32,
     mix: SmoothedParam,
+    diffusion: f32,
+    mod_depth: f64,
+    mod_rate: f64,
+    /// Comb swing in frames at the current depth.
+    swing: f32,
+    lfo: Lfo,
+    low_damping: f32,
+    low_coef: f32,
+    early: f32,
+    late: f32,
+    freeze: bool,
     pre: DelayLine,
     channels: [Channel; CHANNELS],
 }
@@ -128,13 +215,25 @@ impl Reverb {
     pub(super) fn new() -> Self {
         Self {
             rate: DEFAULT_SAMPLE_RATE,
+            tempo: 0.0,
             size: SIZE_DEFAULT,
             decay_ms: DECAY_DEFAULT,
             damping: (DAMPING_DEFAULT as f32) * DAMPING_MAX_COEF,
             predelay_ms: PREDELAY_DEFAULT,
+            predelay_sync: PREDELAY_SYNC_DEFAULT,
             predelay: 0,
             width: WIDTH_DEFAULT as f32,
             mix: SmoothedParam::new(MIX_DEFAULT as f32),
+            diffusion: DIFFUSION_DEFAULT as f32,
+            mod_depth: MOD_DEPTH_DEFAULT,
+            mod_rate: MOD_RATE_DEFAULT,
+            swing: 0.0,
+            lfo: Lfo::default(),
+            low_damping: LOW_DAMPING_DEFAULT as f32,
+            low_coef: 0.0,
+            early: EARLY_DEFAULT as f32,
+            late: LATE_DEFAULT as f32,
+            freeze: false,
             pre: DelayLine::default(),
             channels: [Channel::default(), Channel::default()],
         }
@@ -146,11 +245,23 @@ impl Reverb {
         for channel in &mut self.channels {
             for comb in &mut channel.combs {
                 let length = (comb.base as f64 * size_scale).round() as usize;
-                comb.set(length, decay, self.rate);
+                comb.set(length, decay, self.rate, self.freeze);
             }
         }
-        self.predelay =
-            ms_to_frames(self.predelay_ms, self.rate).min(self.pre.capacity().saturating_sub(1));
+        let predelay_ms = note_seconds(self.predelay_sync, self.tempo)
+            .map_or(self.predelay_ms, |seconds| seconds * MS_PER_SECOND);
+        let room = self.pre.capacity().saturating_sub(1);
+        let early_room = ms_to_frames(EARLY_MAX_MS, self.rate) + 1;
+        self.predelay = ms_to_frames(predelay_ms, self.rate).min(room.saturating_sub(early_room));
+        // Early taps grow with the size, around their lengths at size 0.5.
+        let tap_scale = size_scale / (SIZE_SCALE_MIN + SIZE_DEFAULT);
+        for (channel, taps) in self.channels.iter_mut().zip(EARLY_TAPS) {
+            for (tap, (ms, gain)) in channel.taps.iter_mut().zip(taps) {
+                *tap = (ms_to_frames(ms * tap_scale, self.rate).max(1), gain);
+            }
+        }
+        self.swing = (self.mod_depth * MOD_SWING_MS / MS_PER_SECOND * self.rate) as f32;
+        self.low_coef = one_pole_coef(LOW_DAMPING_HZ, self.rate);
     }
 }
 
@@ -171,14 +282,15 @@ impl Effect for Reverb {
                 allpass.allocate(((length + spread) as f64 * rate_scale).round() as usize);
             }
         }
-        self.pre
-            .allocate(ms_to_frames(PREDELAY_RANGE.1, sample_rate) + 2);
+        let longest = PREDELAY_RANGE.1.max(PREDELAY_SYNC_MAX_MS) + EARLY_MAX_MS;
+        self.pre.allocate(ms_to_frames(longest, sample_rate) + 4);
         self.update();
         self.reset();
     }
 
     fn reset(&mut self) {
         self.pre.clear();
+        self.lfo.reset();
         for channel in &mut self.channels {
             channel.combs.iter_mut().for_each(Comb::clear);
             for allpass in &mut channel.allpasses {
@@ -198,6 +310,19 @@ impl Effect for Reverb {
             PREDELAY => self.predelay_ms = value.clamp(PREDELAY_RANGE.0, PREDELAY_RANGE.1),
             WIDTH => self.width = value.clamp(WIDTH_RANGE.0, WIDTH_RANGE.1) as f32,
             MIX => self.mix.set(value.clamp(MIX_RANGE.0, MIX_RANGE.1) as f32),
+            PREDELAY_SYNC => self.predelay_sync = note_index(value),
+            DIFFUSION => {
+                self.diffusion = value.clamp(DIFFUSION_RANGE.0, DIFFUSION_RANGE.1) as f32;
+            }
+            MOD_DEPTH => self.mod_depth = value.clamp(MOD_DEPTH_RANGE.0, MOD_DEPTH_RANGE.1),
+            MOD_RATE => self.mod_rate = value.clamp(MOD_RATE_RANGE.0, MOD_RATE_RANGE.1),
+            LOW_DAMPING => {
+                self.low_damping =
+                    value.clamp(LOW_DAMPING_RANGE.0, LOW_DAMPING_RANGE.1) as f32 * LOW_DAMPING_MAX;
+            }
+            EARLY => self.early = value.clamp(EARLY_RANGE.0, EARLY_RANGE.1) as f32,
+            LATE => self.late = value.clamp(LATE_RANGE.0, LATE_RANGE.1) as f32,
+            FREEZE => self.freeze = is_on(value),
             _ => return,
         }
         self.update();
@@ -207,30 +332,66 @@ impl Effect for Reverb {
         &mut self,
         inputs: [&[f32]; CHANNELS],
         outputs: [&mut [f32]; CHANNELS],
-        _transport: &TransportInfo,
+        transport: &TransportInfo,
     ) {
+        if transport.tempo != self.tempo {
+            self.tempo = transport.tempo;
+            self.update();
+        }
         let [in_left, in_right] = inputs;
         let [out_left, out_right] = outputs;
         let comb_count = COMB_LENGTHS.len() as f32;
         let norm = 1.0 / comb_count.sqrt();
         let near = self.width / 2.0 + 0.5;
         let far = (1.0 - self.width) / 2.0;
+        // Frozen, the loops neither lose level nor change tone.
+        let shared = if self.freeze {
+            Loop {
+                damping: 0.0,
+                low_damping: 0.0,
+                low_coef: self.low_coef,
+            }
+        } else {
+            Loop {
+                damping: self.damping,
+                low_damping: self.low_damping,
+                low_coef: self.low_coef,
+            }
+        };
+        let mod_step = (self.mod_rate / self.rate) as f32;
         for (frame, (left, right)) in in_left.iter().zip(in_right).enumerate() {
             let mix_now = self.mix.peek(frame);
             let mono = (left + right) * 0.5;
             self.pre.push(mono);
             let fed = self.pre.read(self.predelay + 1);
             let mut wet = [0.0_f32; CHANNELS];
-            for (channel, wet) in self.channels.iter_mut().zip(&mut wet) {
+            for (index, (channel, wet)) in self.channels.iter_mut().zip(&mut wet).enumerate() {
                 let mut sum = 0.0;
-                for comb in &mut channel.combs {
-                    sum += comb.process(fed, self.damping);
+                for (comb_index, comb) in channel.combs.iter_mut().enumerate() {
+                    let swing = if self.swing > 0.0 {
+                        let offset = (comb_index * CHANNELS + index) as f32 / (comb_count * 2.0);
+                        self.swing * 0.5 * (1.0 + self.lfo.sine(offset))
+                    } else {
+                        0.0
+                    };
+                    sum += comb.process(fed, shared, swing);
                 }
                 let mut tail = sum * norm;
                 for allpass in &mut channel.allpasses {
-                    tail = allpass.process(tail);
+                    tail = allpass.process(tail, self.diffusion);
                 }
-                *wet = tail;
+                *wet = tail * self.late;
+                if self.early > 0.0 {
+                    let early: f32 = channel
+                        .taps
+                        .iter()
+                        .map(|(frames, gain)| self.pre.read(self.predelay + frames + 1) * gain)
+                        .sum();
+                    *wet += early * self.early;
+                }
+            }
+            if self.swing > 0.0 {
+                self.lfo.advance(mod_step);
             }
             let (wet_left, wet_right) =
                 (wet[0] * near + wet[1] * far, wet[1] * near + wet[0] * far);

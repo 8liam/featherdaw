@@ -286,7 +286,10 @@ impl TrackControls {
                 });
                 cx.stop_propagation();
             })
-            .context_menu(move |popup, _, _| name_menu(popup, &menu, index, current))
+            .context_menu(move |popup, window, cx| {
+                let popup = name_menu(popup, &menu, index, current);
+                crate::controllers::mixer_items(popup, index, window, cx)
+            })
             .child(div().truncate().text_xs().child(track.name.clone()))
             .into_any_element()
     }

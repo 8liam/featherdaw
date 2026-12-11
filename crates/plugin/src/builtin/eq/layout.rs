@@ -1,33 +1,23 @@
-//! The EQ's editor: one section per band, with its on switch in the heading.
+//! The EQ's editor: the response curve over the live spectrum, then one
+//! section per band, with its on switch in the heading.
 
-use crate::layout::{LayoutSpec, LayoutWidth, SectionSpec, slider};
+use super::config::BAND_NAMES;
+use super::response::response_curve;
+use crate::layout::{LayoutSpec, LayoutWidth, SectionSpec, analyzer, slider};
 
-/// Band names; cuts have no gain.
-const BANDS: [(&str, bool); 7] = [
-    ("Low cut", false),
-    ("Low shelf", true),
-    ("Peak 1", true),
-    ("Peak 2", true),
-    ("Peak 3", true),
-    ("High shelf", true),
-    ("High cut", false),
-];
-
-fn band((name, gain): (&str, bool)) -> SectionSpec {
-    let field = |field: &str| format!("{name} {field}");
-    let fields = if gain {
-        vec![field("freq"), field("gain"), field("Q")]
-    } else {
-        vec![field("freq"), field("Q")]
-    };
-    SectionSpec::new(name.to_owned())
-        .prefix(format!("{name} "))
-        .enable(field("on"))
-        .params(fields)
+/// Name prefix of each band's parameters: the band name and a space.
+fn band(names: &[&'static str; 6]) -> SectionSpec {
+    let [freq, gain, q, on, kind, slope] = *names;
+    let title = freq.trim_end_matches(" freq");
+    SectionSpec::new(title.to_owned())
+        .prefix(format!("{title} "))
+        .enable(on)
+        .params([kind, freq, gain, q, slope])
 }
 
 pub(in crate::builtin) fn layout() -> LayoutSpec {
-    let mut sections: Vec<SectionSpec> = BANDS.map(band).into();
+    let mut sections = vec![SectionSpec::new("Response").row([analyzer(response_curve)])];
+    sections.extend(BAND_NAMES.iter().map(band));
     sections.push(SectionSpec::new("Output").row([slider("Output")]));
     LayoutSpec::new(LayoutWidth::Medium).tab("Main", sections)
 }

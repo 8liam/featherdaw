@@ -8,6 +8,7 @@ use crate::builtin::{
     SYNTH_ID, TRIOSC_ID,
 };
 use crate::builtin::{MAXIMIZER_ID, MULTIBAND_ID, SOFT_CLIPPER_ID, TRANSIENT_ID};
+use crate::builtin::{PITCH_CORRECTOR_ID, PITCH_SHIFTER_ID};
 use crate::registry::Registry;
 use crate::state::{ParamValue, ProcessorConfig, ProcessorId, ProcessorState, StateBlob};
 
@@ -626,6 +627,7 @@ const TABLE: &[FactoryPreset] = &[
             ("Decay", 600.0),
             ("Damping", 0.6),
             ("Predelay", 4.0),
+            ("Early", 0.5),
             ("Mix", 0.22),
         ],
     ),
@@ -662,6 +664,8 @@ const TABLE: &[FactoryPreset] = &[
             ("Decay", 12000.0),
             ("Damping", 0.5),
             ("Predelay", 40.0),
+            ("Diffusion", 0.7),
+            ("Mod depth", 0.5),
             ("Mix", 0.4),
         ],
     ),
@@ -704,6 +708,9 @@ const TABLE: &[FactoryPreset] = &[
             ("Mix", 0.35),
             ("Feedback low-pass", 3200.0),
             ("Feedback high-pass", 200.0),
+            ("Mod rate", 0.4),
+            ("Mod depth", 1.5),
+            ("Drive", 6.0),
         ],
     ),
     effect(
@@ -990,5 +997,46 @@ const TABLE: &[FactoryPreset] = &[
         "Effects/Transient Shaper",
         "Room Bloom",
         &[("Attack", -2.0), ("Sustain", 9.0)],
+    ),
+    effect(
+        PITCH_CORRECTOR_ID,
+        "Effects/Pitch Corrector",
+        "Hard Snap",
+        &[("Speed", 0.0)],
+    ),
+    effect(
+        PITCH_CORRECTOR_ID,
+        "Effects/Pitch Corrector",
+        "Natural Vocal",
+        &[("Scale", 1.0), ("Speed", 60.0), ("Humanize", 0.5)],
+    ),
+    effect(
+        PITCH_CORRECTOR_ID,
+        "Effects/Pitch Corrector",
+        "Gentle Minor",
+        &[
+            ("Key", 9.0),
+            ("Scale", 2.0),
+            ("Speed", 120.0),
+            ("Humanize", 0.7),
+        ],
+    ),
+    effect(
+        PITCH_SHIFTER_ID,
+        "Effects/Pitch Shifter",
+        "Octave Up Natural",
+        &[("Pitch", 12.0), ("Keep formants", 1.0)],
+    ),
+    effect(
+        PITCH_SHIFTER_ID,
+        "Effects/Pitch Shifter",
+        "Deep Voice",
+        &[("Pitch", -5.0), ("Keep formants", 1.0), ("Formant", -3.0)],
+    ),
+    effect(
+        PITCH_SHIFTER_ID,
+        "Effects/Pitch Shifter",
+        "Small Voice",
+        &[("Keep formants", 1.0), ("Formant", 5.0)],
     ),
 ];

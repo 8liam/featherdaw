@@ -120,7 +120,7 @@ impl Project {
         SampleId(self.allocate_id())
     }
 
-    /// A new peak controller id.
+    /// A new internal controller id.
     pub fn allocate_controller_id(&mut self) -> ControllerId {
         ControllerId(self.allocate_u32_id())
     }
@@ -201,29 +201,6 @@ impl EffectSlot {
             mix: DEFAULT_EFFECT_MIX,
             name: None,
         }
-    }
-}
-
-impl PeakController {
-    /// A controller with default settings that follows `source` and drives
-    /// nothing yet.
-    pub fn new(id: ControllerId, name: impl Into<String>, source: MixerTrackIndex) -> Self {
-        Self {
-            id,
-            name: name.into(),
-            source,
-            base: DEFAULT_PEAK_BASE,
-            volume: DEFAULT_PEAK_VOLUME,
-            tension: 0.0,
-            attack_ms: DEFAULT_PEAK_ATTACK_MS,
-            release_ms: DEFAULT_PEAK_RELEASE_MS,
-            targets: Vec::new(),
-        }
-    }
-
-    /// Knob position, 0.0 to 1.0, for a follower level, 0.0 to 1.0.
-    pub fn output(&self, level: f32) -> f32 {
-        crate::automation::peak_output(self.base, self.volume, self.tension, level)
     }
 }
 

@@ -9,8 +9,8 @@ use crate::audio_clip::AudioClipParams;
 use crate::automation::{Automation, AutomationTarget};
 use crate::color::Rgb;
 use crate::ids::{
-    AutomationId, ChannelId, ClipId, ControllerId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId,
-    PatternId, PlaylistTrackId, SampleId,
+    AutomationId, ChannelId, ClipId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId, PatternId,
+    PlaylistTrackId, SampleId,
 };
 use crate::time::{Bpm, Tick, TimeSignature};
 
@@ -40,10 +40,10 @@ pub struct Project {
     pub automation: Vec<Automation>,
     /// Mixer tracks.
     pub mixer: Mixer,
-    /// Peak controllers: the level of a mixer track drives parameters.
+    /// Internal controllers: peak, envelope, keyboard, formula and X-Y.
     /// Older files have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub controllers: Vec<PeakController>,
+    pub controllers: Vec<crate::controller::Controller>,
     /// Sample pool (paths, not audio), sorted by id.
     pub samples: Vec<SampleRef>,
     /// Floating panel geometry.
@@ -583,33 +583,6 @@ impl MixerSend {
             sidechain: false,
         }
     }
-}
-
-/// FL's Fruity Peak Controller: follows the level of a mixer track's output
-/// and drives parameters with it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PeakController {
-    /// Stable id.
-    pub id: ControllerId,
-    /// Display name.
-    pub name: String,
-    /// Mixer track whose post-fader level is followed.
-    pub source: MixerTrackIndex,
-    /// Knob position, 0.0 to 1.0, the targets sit at in silence.
-    pub base: f32,
-    /// How far a full-scale level moves the targets from `base`,
-    /// `-1.0` to `1.0`. Negative values duck.
-    pub volume: f32,
-    /// Bend of the level curve, -1.0 to 1.0. 0.0 is linear; positive values
-    /// respond later, negative values sooner.
-    pub tension: f32,
-    /// Rise time of the level follower in milliseconds.
-    pub attack_ms: f32,
-    /// Fall time of the level follower in milliseconds.
-    pub release_ms: f32,
-    /// What the controller drives, each target once.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub targets: Vec<AutomationTarget>,
 }
 
 /// One effect in a mixer track's chain.

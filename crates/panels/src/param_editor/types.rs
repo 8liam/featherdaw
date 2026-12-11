@@ -1,6 +1,6 @@
 //! Parameter editor state.
 
-use gpui::{SharedString, Subscription};
+use gpui::{SharedString, Subscription, Task};
 use studio_core::ProcessorKey;
 use studio_plugin::layout::ParamLayout;
 
@@ -22,4 +22,8 @@ pub struct ParamEditor {
     /// Buffers of the live display, for visualizer effects.
     pub(crate) visual: Option<Box<super::visual_view::VisualState>>,
     pub(crate) _subscriptions: [Subscription; 2],
+    /// The pending repaint while a live readout is shown.
+    pub(crate) refresh: Option<Task<()>>,
+    /// Repaints while the open tab shows a live analyzer.
+    pub(crate) analyzer_refresh: Option<Task<()>>,
 }
