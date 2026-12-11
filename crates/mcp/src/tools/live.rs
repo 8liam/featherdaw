@@ -54,7 +54,7 @@ const LIVE: &[VariantSpec] = &[
     (
         "edit_pattern",
         "edit_pattern",
-        "Open a pattern like double-clicking its playlist clip: the piano roll on its first channel with piano roll notes, else the channel rack. alternate opens the other one.",
+        "Open a pattern like double-clicking its playlist clip: the piano roll when it has piano roll notes (on the selected channel if it has some, else the first channel that does), else the channel rack. alternate opens the other one.",
         Effect::Edit,
     ),
 ];
