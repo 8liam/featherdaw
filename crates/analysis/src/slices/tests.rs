@@ -31,7 +31,10 @@ fn click_train_transients_land_within_five_ms() {
     assert_eq!(found.len(), times.len(), "found {found:?}");
     for (frame, time) in found.iter().zip(times) {
         let error_ms = (*frame as f64 / f64::from(RATE) - time).abs() * 1000.0;
-        assert!(error_ms <= 5.0, "click at {time}s found {error_ms:.2} ms away");
+        assert!(
+            error_ms <= 5.0,
+            "click at {time}s found {error_ms:.2} ms away"
+        );
     }
 }
 
