@@ -140,6 +140,8 @@ The MCP server exposes one tool per row. Tool input schemas come from `command_s
 
 Atlas (`openstudio.atlas`) is the built-in multisample instrument. It has four layers, and each plays one patch: an SFZ or SF2 file from the library, or a built-in patch (`Glass Keys`, `Soft Pad`, `Round Bass`, `Nylon Pluck`, `Drawbar Organ`). The built-ins are original sounds generated in memory when first used; nothing is bundled or fetched. A new Atlas plays `Glass Keys` on layer 0. Set a layer with `set_channel` and setting `atlas_layer`, value `{"layer": 0-3, "patch": {"kind": "builtin", "name": ...} | {"kind": "file", "path": ..., "preset": n} | null}`. `preset` picks the SF2 preset in file order and defaults to 0. The command checks the patch before it changes anything: the path must be in a library folder, an SFZ must parse and every sample it names must exist, and an SF2 must have the preset. `project_snapshot` lists each layer's patch under the channel's `source.layers`. Per-layer volume, pan, transpose, tune, key range, envelope, ADSR and filter, plus voice mode, glide, polyphony and the chorus, delay and reverb, are parameters for `get_processor_params` and `set_processor_param`. A layer whose envelope is `Patch` uses each region's own envelope (SFZ `ampeg_*`, the SF2 volume envelope, or the built-in's); `Layer` uses the layer ADSR for every region. SFZ support covers `sample`, `lokey`/`hikey`/`key`/`pitch_keycenter`, `lovel`/`hivel`, `loop_mode`/`loop_start`/`loop_end`, `offset`/`end`, `ampeg_*`, `tune`/`transpose`/`volume`/`pan`, `pitch_keytrack`, `seq_length`/`seq_position`, `group`/`off_by`, `default_path` and `#define`. `#include`, release triggers and other opcodes are ignored. SF2 modulators are ignored.
 
+Built-in instruments are registry data, so `list_processors` and `get_processor_params` pick up new ones with no tool change. Stack (`openstudio.stack`) has about 150 parameters with group prefixes in their names ("Osc 2", "Filter 1", "Env 3", "Mod 5", "Arp", "Reverb"); look ids up by name, since they are positions and only grow. Its arpeggiator and synced LFOs follow the song tempo and position, so a headless `render_wav` of a pattern with a held chord and "Arp On" set plays the arpeggio in time.
+
 ### Patterns and notes
 
 | Tool | Purpose | Maps to |
@@ -342,6 +344,7 @@ Mix assistant:
 - `measure_mix`: render each mixer insert solo through `render_wav` into a temp folder and report peak and integrated loudness per insert and for master. Needs a solo render helper and a loudness meter in `studio-engine` or `studio-media`.
 - `suggest_gain_staging`: from `measure_mix`, propose `set_mixer_track` volume commands that bring inserts to a target loudness with headroom on master. The client reviews and applies them with `apply_batch`.
 - EQ and effects stay client-driven through `list_processors`, `get_processor_params` and `set_processor_param`.
+- Mastering needs no tools of its own: `openstudio.multiband`, `openstudio.maximizer`, `openstudio.soft_clipper` and `openstudio.transient` are registry processors, added with `add_effect` and set by parameter name through `get_processor_params`. `crates/mcp/tests/mastering.rs` renders each one headlessly.
 
 Set builder:
 
