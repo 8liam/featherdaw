@@ -4,6 +4,7 @@
 mod chorus;
 mod compressor;
 mod convolver;
+mod crusher;
 mod delay;
 mod distortion;
 mod drums;
@@ -44,6 +45,7 @@ pub use compressor::COMPRESSOR_ID;
 pub use convolver::{
     CONVOLVER_ID, CONVOLVER_IMPULSE_PARAM, IMPULSE_FILE, ImpulseSettings, STRETCH_RANGE,
 };
+pub use crusher::CRUSHER_ID;
 pub use delay::DELAY_ID;
 pub use distortion::DISTORTION_ID;
 pub use drums::DRUMS_ID;
@@ -87,6 +89,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(reverb::factory()),
         Arc::new(convolver::factory()),
         Arc::new(waveshaper::factory()),
+        Arc::new(crusher::factory()),
         Arc::new(stereo::factory()),
         Arc::new(shift::factory()),
     ]

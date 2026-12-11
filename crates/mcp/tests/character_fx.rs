@@ -112,6 +112,12 @@ fn waveshaper_processes_the_render() {
 }
 
 #[test]
+fn crusher_processes_the_render() {
+    // 4 bits at 3 kHz.
+    assert_processes("openstudio.crusher", &[(0, 4.0), (1, 3_000.0)]);
+}
+
+#[test]
 fn set_effect_impulse_loads_a_library_file_and_checks_its_input() {
     let sandbox = Sandbox::new();
     let impulse = sandbox.write_tone("Space.wav", 900.0, 0.5, 9.0);
