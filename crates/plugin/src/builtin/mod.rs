@@ -29,6 +29,7 @@ mod maximizer;
 mod multiband;
 mod pads;
 mod phaser;
+mod pitch_corrector;
 mod pitch_shifter;
 mod prism;
 mod reverb;
@@ -47,6 +48,7 @@ mod test_support;
 mod tests;
 mod transient;
 mod triosc;
+mod tuner;
 mod vocoder;
 mod waveshaper;
 
@@ -80,6 +82,7 @@ pub use maximizer::MAXIMIZER_ID;
 pub use multiband::MULTIBAND_ID;
 pub use pads::{MAX_PAD_LAYERS, PAD_COUNT, PADS_ID, PadError, PadKit, PadSamples, pad_param};
 pub use phaser::PHASER_ID;
+pub use pitch_corrector::PITCH_CORRECTOR_ID;
 pub use pitch_shifter::PITCH_SHIFTER_ID;
 pub use prism::{PRISM_ID, wavetable_name};
 pub use reverb::REVERB_ID;
@@ -92,6 +95,7 @@ pub use stereo::STEREO_ID;
 pub use synth::SYNTH_ID;
 pub use transient::TRANSIENT_ID;
 pub use triosc::TRIOSC_ID;
+pub use tuner::{TUNER_ID, note_name};
 pub use vocoder::VOCODER_ID;
 pub use waveshaper::WAVESHAPER_ID;
 
@@ -125,6 +129,8 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(crusher::factory()),
         Arc::new(vocoder::factory()),
         Arc::new(pitch_shifter::factory()),
+        Arc::new(pitch_corrector::factory()),
+        Arc::new(tuner::factory()),
         Arc::new(stereo::factory()),
         Arc::new(shift::factory()),
         Arc::new(multiband::factory()),
@@ -154,6 +160,9 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         TRANSIENT_ID => transient::layout(),
         SLICER_ID => slicer::layout(),
         PADS_ID => pads::layout(),
+        PITCH_SHIFTER_ID => pitch_shifter::layout(),
+        PITCH_CORRECTOR_ID => pitch_corrector::layout(),
+        TUNER_ID => tuner::layout(),
         _ => return None,
     };
     Some(spec)
