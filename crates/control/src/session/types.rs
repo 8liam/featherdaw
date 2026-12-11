@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use studio_core::{ChannelId, ClipId, EffectSlotId, MixerTrackIndex, PatternId, PlaylistTrackId, Project, Tick};
+use studio_core::{
+    ChannelId, ClipId, EffectSlotId, MixerTrackIndex, PatternId, PlaylistTrackId, Project, Tick,
+};
 use studio_plugin::Registry;
 use studio_project::History;
 

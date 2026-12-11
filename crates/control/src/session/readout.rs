@@ -29,7 +29,11 @@ pub fn visualizer_readout(
     let mut analyzer = SpectrumAnalyzer::default();
     let (mut left, mut right) = (Vec::new(), Vec::new());
     tap.snapshot(analyzer.size(), &mut left, &mut right);
-    let mono: Vec<f32> = left.iter().zip(&right).map(|(l, r)| 0.5 * (l + r)).collect();
+    let mono: Vec<f32> = left
+        .iter()
+        .zip(&right)
+        .map(|(l, r)| 0.5 * (l + r))
+        .collect();
     let mut levels = Vec::new();
     analyzer.analyze(&mono, rate.max(1), count, &mut levels);
     let top = SPECTRUM_MAX_HZ.min(f64::from(rate.max(1)) / 2.0);
@@ -74,10 +78,7 @@ mod tests {
             panic!("not a readout");
         };
         assert!((peak_db[0] + 6.02).abs() < 0.05, "{peak_db:?}");
-        let loudest = bands
-            .iter()
-            .max_by(|a, b| a.db.total_cmp(&b.db))
-            .unwrap();
+        let loudest = bands.iter().max_by(|a, b| a.db.total_cmp(&b.db)).unwrap();
         assert!(loudest.hz > 600.0 && loudest.hz < 1700.0, "{bands:?}");
         assert!(visualizer_readout(EffectSlotId(3), &tap, Some(0)).is_err());
     }

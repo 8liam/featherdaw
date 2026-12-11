@@ -1810,8 +1810,10 @@ fn visualizer_effects_are_added_tuned_and_pass_audio_through() {
         ("openstudio.visualizer", 0, 80.0, "80"),
         ("openstudio.spectrum", 3, 4.5, "4.5"),
     ] {
-        let slot = client.call("add_effect", json!({"track": mixer, "processor": processor}))
-            ["slot"]
+        let slot = client.call(
+            "add_effect",
+            json!({"track": mixer, "processor": processor}),
+        )["slot"]
             .as_u64()
             .unwrap();
         let owner = json!({"owner": "effect", "slot": slot});
