@@ -65,6 +65,7 @@ pub(super) const EXPORT_MISSING: &str = "Some samples are not loaded and will be
 
 pub(super) const RENAME_PATTERN_TITLE: &str = "Rename pattern";
 pub(super) const CLONE_PATTERN_LABEL: &str = "Clone pattern";
+pub(super) const LAST_PATTERN_KEPT: &str = "The last pattern cannot be deleted.";
 pub(super) const TYPING_ON: &str = "Typing keyboard to piano on. Tools need Shift.";
 pub(super) const TYPING_OFF: &str = "Typing keyboard to piano off.";
 pub(super) const ADDED_CHANNEL_PREFIX: &str = "Sampler";

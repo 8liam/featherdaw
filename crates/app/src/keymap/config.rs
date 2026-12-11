@@ -60,6 +60,27 @@ pub(crate) const NEXT_EMPTY_PATTERN: &str = studio_ui::primary_shortcut!("f4");
 pub(crate) const CLONE_PATTERN: &str = studio_ui::primary_shortcut!("shift-c");
 /// Rename pattern.
 pub(crate) const RENAME_PATTERN: &str = "f2";
+/// Next empty pattern, then name it.
+pub(crate) const NEXT_EMPTY_PATTERN_NAMED: &str = "f4";
+/// First empty pattern from the top of the list.
+pub(crate) const FIRST_EMPTY_PATTERN: &str = "shift-f4";
+/// Insert an empty pattern before the current one.
+pub(crate) const INSERT_PATTERN: &str = studio_ui::primary_shortcut!("shift-insert");
+/// Delete the current pattern. macOS keyboards name Backspace "Delete" and
+/// most have no forward delete key, so both keys are bound there.
+pub(crate) const DELETE_PATTERN: &[&str] = if cfg!(target_os = "macos") {
+    &["cmd-shift-delete", "cmd-shift-backspace"]
+} else {
+    &["ctrl-shift-delete"]
+};
+/// Move the current pattern up the list.
+pub(crate) const MOVE_PATTERN_UP: &str = studio_ui::primary_shortcut!("shift-up");
+/// Move the current pattern down the list.
+pub(crate) const MOVE_PATTERN_DOWN: &str = studio_ui::primary_shortcut!("shift-down");
+/// Plugin picker. Linux keeps F8 for the browser, since Alt+F8 is a window
+/// manager key there.
+#[cfg(not(target_os = "linux"))]
+pub(crate) const PLUGIN_PICKER: &str = "f8";
 /// Playlist.
 pub(crate) const PLAYLIST: &str = "f5";
 /// Channel rack.
