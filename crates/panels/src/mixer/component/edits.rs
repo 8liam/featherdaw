@@ -82,22 +82,12 @@ impl Mixer {
 /// Ctrl+right-click on a mute LED: unmutes every track and ends every solo,
 /// as one undo step.
 pub(in crate::mixer) fn unmute_all(cx: &mut App) -> bool {
-    let project = AppState::global(cx).project.read(cx).project();
-    let edits = project
+    let edits = AppState::global(cx)
+        .project
+        .read(cx)
+        .project()
         .mixer
-        .tracks
-        .iter()
-        .enumerate()
-        .flat_map(|(index, track)| {
-            let index = MixerTrackIndex(index as u16);
-            let muted = track.muted.then_some(Field::Muted(false));
-            let solo = track.solo.then_some(Field::Solo(false));
-            muted
-                .into_iter()
-                .chain(solo)
-                .map(move |field| Edit::SetMixerTrack { index, field })
-        })
-        .collect::<Vec<_>>();
+        .unmute_all_edits();
     !edits.is_empty()
         && apply_edit(
             Edit::Batch {

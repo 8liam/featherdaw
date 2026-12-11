@@ -2,10 +2,7 @@
 
 use studio_core::RenderStereo;
 
-/// Side gain at the neutral separation; separation adds to it.
-const UNITY_SIDE: f32 = 1.0;
-/// Mid and side are the half sum and half difference of the two sides.
-const HALF: f32 = 0.5;
+use crate::config::{MID_SIDE_HALF, UNITY_SIDE_GAIN};
 
 /// Applies `stereo` to one interleaved stereo frame, in FL's order: swap,
 /// then separation, then polarity.
@@ -14,8 +11,8 @@ pub(crate) fn apply(frame: &mut [f32; 2], stereo: RenderStereo) {
         frame.swap(0, 1);
     }
     if stereo.separation != studio_core::DEFAULT_STEREO_SEPARATION {
-        let mid = (frame[0] + frame[1]) * HALF;
-        let side = (frame[0] - frame[1]) * HALF * (UNITY_SIDE + stereo.separation);
+        let mid = (frame[0] + frame[1]) * MID_SIDE_HALF;
+        let side = (frame[0] - frame[1]) * MID_SIDE_HALF * (UNITY_SIDE_GAIN + stereo.separation);
         frame[0] = mid + side;
         frame[1] = mid - side;
     }

@@ -90,3 +90,7 @@ pub const EXPORT_TAIL_SECONDS: u32 = 1;
 
 /// Device frames the driver can convert in one call when the device is not stereo.
 pub const DRIVER_SCRATCH_FRAMES: usize = 8_192;
+/// Side gain at the neutral stereo separation; separation adds to it.
+pub(crate) const UNITY_SIDE_GAIN: f32 = 1.0;
+/// Mid and side are the half sum and half difference of the two sides.
+pub(crate) const MID_SIDE_HALF: f32 = 0.5;

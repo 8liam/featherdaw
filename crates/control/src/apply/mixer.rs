@@ -141,22 +141,7 @@ pub(super) fn replace_effect(
 
 /// Clears mute and solo on every track that has either set.
 pub(super) fn unmute_all(project: &Project) -> Built {
-    let edits = project
-        .mixer
-        .tracks
-        .iter()
-        .enumerate()
-        .flat_map(|(index, track)| {
-            let index = MixerTrackIndex(index as u16);
-            let muted = track.muted.then_some(MixerTrackField::Muted(false));
-            let solo = track.solo.then_some(MixerTrackField::Solo(false));
-            muted
-                .into_iter()
-                .chain(solo)
-                .map(move |field| Edit::SetMixerTrack { index, field })
-        })
-        .collect();
-    Built::done(edits)
+    Built::done(project.mixer.unmute_all_edits())
 }
 
 pub(super) fn set_param(
