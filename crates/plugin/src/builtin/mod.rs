@@ -29,6 +29,7 @@ mod sampler;
 mod segments;
 mod shift;
 mod soft_clipper;
+mod stack;
 mod stereo;
 mod synth;
 #[cfg(test)]
@@ -62,6 +63,7 @@ pub use reverb::REVERB_ID;
 pub use sampler::{SAMPLER_ID, sample_blob, sample_name};
 pub use shift::SHIFT_ID;
 pub use soft_clipper::SOFT_CLIPPER_ID;
+pub use stack::STACK_ID;
 pub use stereo::STEREO_ID;
 pub use synth::SYNTH_ID;
 pub use transient::TRANSIENT_ID;
@@ -72,6 +74,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
     vec![
         Arc::new(synth::factory()),
         Arc::new(triosc::factory()),
+        Arc::new(stack::factory()),
         Arc::new(kick::factory()),
         Arc::new(drums::factory()),
         Arc::new(sampler::factory()),

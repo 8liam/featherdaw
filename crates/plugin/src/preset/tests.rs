@@ -138,6 +138,11 @@ fn every_built_in_has_the_promised_number_of_presets() {
             .count();
         assert!((2..=4).contains(&count), "{id} has {count} presets");
     }
+    let stack = presets
+        .iter()
+        .filter(|(entry, _)| entry.processor == STACK_ID)
+        .count();
+    assert!(stack >= 16, "{STACK_ID} has {stack} presets");
     let mut names = HashSet::new();
     for (entry, _) in &presets {
         assert!(

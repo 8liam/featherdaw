@@ -61,7 +61,7 @@ Help > Open demo song loads Night drive, an 83 second song at 140 BPM that uses 
 ### Play instruments
 
 - Add an instrument channel from the channel rack instead of a sample.
-- Built-in instruments: a three-oscillator synth with unison and glide, a kick and 808 synth, a drum synth with one sound per key, a sampler with envelopes and looping, an FM synth and a simple starter synth.
+- Built-in instruments: Stack, a four-oscillator synth for leads, plucks and pads with hyper-saw stacks, two filters, a modulation matrix, a tempo-synced arpeggiator and its own effects; a three-oscillator synth with unison and glide, a kick and 808 synth, a drum synth with one sound per key, a sampler with envelopes and looping, an FM synth and a simple starter synth.
 - The gear button on an instrument row opens its knobs. Dragging a knob changes the sound live, and letting go saves one undo step.
 - Each editor has a preset menu with previous and next arrows. Save preset writes an `.ospreset` file to your config folder, and Load preset reads one back. Loading a preset is one undo step.
 - Every built-in instrument ships with factory presets, and so do the reverb, delay, compressor, EQ and distortion. They also show up under Presets in the browser. Click one to add an instrument with it, or to apply it to the selected channel when it plays the same instrument.

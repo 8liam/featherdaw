@@ -138,6 +138,8 @@ The MCP server exposes one tool per row. Tool input schemas come from `command_s
 | `move_channel` | Move a channel to another rack position | `Command::MoveChannel` |
 | `assign_free_mixer_track` | Route a channel to the lowest unused mixer insert | `Command::AssignFreeMixerTrack` |
 
+Built-in instruments are registry data, so `list_processors` and `get_processor_params` pick up new ones with no tool change. Stack (`openstudio.stack`) has about 150 parameters with group prefixes in their names ("Osc 2", "Filter 1", "Env 3", "Mod 5", "Arp", "Reverb"); look ids up by name, since they are positions and only grow. Its arpeggiator and synced LFOs follow the song tempo and position, so a headless `render_wav` of a pattern with a held chord and "Arp On" set plays the arpeggio in time.
+
 ### Patterns and notes
 
 | Tool | Purpose | Maps to |
