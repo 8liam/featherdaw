@@ -54,7 +54,7 @@ impl Workspace {
             browser_width: launch.settings.browser_width,
             live: Default::default(),
             take: None,
-            recording_options: Default::default(),
+            monitor: None,
             exporting: false,
             overlay: DebugOverlay::new(launch.started),
             transient: None,
@@ -132,6 +132,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if matches!(event, ProjectEvent::Loaded | ProjectEvent::Changed(_)) {
+            self.sync_monitor(cx);
+        }
         match event {
             ProjectEvent::Loaded => {
                 self.take = None;

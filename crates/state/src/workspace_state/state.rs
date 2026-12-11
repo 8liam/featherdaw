@@ -50,6 +50,7 @@ impl WorkspaceState {
             project: project.clone(),
             metronome: INITIAL_METRONOME,
             record_armed: false,
+            record_filter: Default::default(),
             count_in: false,
             current_pattern: pattern_or_first(model, PatternId::default()),
             selected_channels: model

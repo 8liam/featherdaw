@@ -42,6 +42,21 @@ pub(super) fn set_track(
             MixerTrackField::StereoSeparation(validate::separation(width)?)
         }
         MixerSetting::EffectsBypassed(on) => MixerTrackField::EffectsBypassed(on),
+        MixerSetting::Armed(_) | MixerSetting::Input(_) | MixerSetting::Monitor(_)
+            if index == MixerTrackIndex::MASTER =>
+        {
+            return Err(Invalid::MasterRecording.into());
+        }
+        MixerSetting::Armed(on) => MixerTrackField::Armed(on),
+        MixerSetting::Input(pair) => {
+            if let Some(pair) = pair
+                && usize::from(pair) >= studio_core::MAX_MONITOR_CHANNELS / 2
+            {
+                return Err(Invalid::InputPair(pair).into());
+            }
+            MixerTrackField::Input(pair)
+        }
+        MixerSetting::Monitor(mode) => MixerTrackField::Monitor(mode.into()),
     };
     Ok(Built::done(vec![Edit::SetMixerTrack { index, field }]))
 }

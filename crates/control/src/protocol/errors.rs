@@ -45,6 +45,8 @@ fn edit_code(error: &EditError) -> ErrorCode {
         | EditError::SampleNotFound(_)
         | EditError::EffectNotFound(_)
         | EditError::MixerTrackOutOfRange(_)
+        | EditError::TakeGroupNotFound(_)
+        | EditError::TakeNotFound(..)
         | EditError::NoProcessor(_) => ErrorCode::NotFound,
         _ => ErrorCode::InvalidArgument,
     }

@@ -225,6 +225,24 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
     {
         return Err(InvalidProject("duplicate sample id"));
     }
+    for group in &project.takes {
+        if group.active as usize >= group.len() {
+            return Err(InvalidProject("active take is out of range"));
+        }
+        max_id = max_id.max(u64::from(group.id.0));
+        if let studio_core::TakeSource::Notes { takes, .. } = &group.source {
+            let notes = takes
+                .iter()
+                .flat_map(|take| take.lanes.iter().flat_map(|lane| lane.notes.iter()));
+            for note in notes {
+                max_id = max_id.max(note.id.0);
+            }
+        }
+    }
+    unique(
+        project.takes.iter().map(|group| group.id),
+        "duplicate take group id",
+    )?;
     let next_id = project.clone().allocate_id();
     if next_id <= max_id || next_id >= u64::from(u32::MAX) {
         return Err(InvalidProject("id counter is out of range"));

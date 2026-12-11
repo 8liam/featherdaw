@@ -17,6 +17,8 @@ pub struct WorkspaceState {
     pub metronome: bool,
     /// Whether playback starts a recording.
     pub record_armed: bool,
+    /// What a recording captures.
+    pub record_filter: RecordFilter,
     /// Whether recording from a stop starts with a count-in.
     pub count_in: bool,
     /// Pattern shown by the rack and piano roll.
@@ -42,6 +44,41 @@ pub struct WorkspaceState {
     pub controller_learn: Option<studio_core::AutomationTarget>,
     /// Notes played on MIDI inputs, for "Dump score log to selected pattern".
     pub score_log: studio_project::midi::ScoreLog,
+}
+
+/// What a recording captures, as FL's record filter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordFilter {
+    /// Notes played on MIDI inputs and the typing keyboard.
+    pub notes: bool,
+    /// Audio from the input device, into a playlist clip.
+    pub audio: bool,
+    /// Moves of automatable controls during song playback, into
+    /// automation clips.
+    pub automation: bool,
+    /// Snap recorded note starts to the toolbar grid.
+    pub quantize: bool,
+    /// Keep each loop pass as its own take instead of merging the passes.
+    pub loop_takes: bool,
+}
+
+impl Default for RecordFilter {
+    fn default() -> Self {
+        Self {
+            notes: true,
+            audio: false,
+            automation: false,
+            quantize: false,
+            loop_takes: false,
+        }
+    }
+}
+
+impl RecordFilter {
+    /// Whether anything is captured at all.
+    pub fn any(&self) -> bool {
+        self.notes || self.audio || self.automation
+    }
 }
 
 /// Requests the workspace view acts on. The state cannot raise or focus a

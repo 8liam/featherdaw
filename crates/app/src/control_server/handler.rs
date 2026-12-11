@@ -7,10 +7,11 @@ use std::time::Instant;
 use gpui::App;
 use studio_control::{
     Applied, AudioProbes, ConsolidateSpec, ControlError, Library, LiveCommand, PanelSpec,
-    PatternEditorSpec, PlayModeSpec, RenderSettings, RequestPayload, Response, SessionCommand,
-    SessionStatus, StemSettings, TemplateSpec, UiView, WireError, apply_batch_probed, apply_probed,
-    check_processors, explain, export_midi, export_package, list_templates, query, query_catalog,
-    query_library, render_wav, save_template, template_project, unpack_package,
+    PatternEditorSpec, PlayModeSpec, RecordFilterView, RenderSettings, RequestPayload, Response,
+    SessionCommand, SessionStatus, StemSettings, TemplateSpec, UiView, WireError,
+    apply_batch_probed, apply_probed, check_processors, explain, export_midi, export_package,
+    list_templates, query, query_catalog, query_library, render_wav, save_template,
+    template_project, unpack_package,
 };
 use studio_core::{EditError, EngineCommand, PanelKind, PlayMode};
 use studio_library::LibraryConfig;
@@ -20,8 +21,8 @@ use studio_state::steps::PatternEditTarget;
 use studio_state::{AppState, ScoreDumpError};
 
 use super::config::{
-    HINT_PREFIX, NEW_UNSUPPORTED, NO_EDITOR, NO_SCORE_CHANNEL, PANEL_ORDER, REDO_HINT_PREFIX,
-    TASK_DROPPED, UNDO_HINT_PREFIX, UNSAVED,
+    HINT_PREFIX, NEW_UNSUPPORTED, NO_EDITOR, NO_SCORE_CHANNEL, NOTHING_RECORDED, PANEL_ORDER,
+    REDO_HINT_PREFIX, TASK_DROPPED, UNDO_HINT_PREFIX, UNSAVED,
 };
 use super::server::wire;
 use super::types::{Change, Handled, Reply};
@@ -354,6 +355,14 @@ fn describe_ui(cx: &App) -> Response {
         playing: engine.playing,
         playhead: engine.playhead,
         tempo_bpm: engine.tempo.0,
+        record_armed: workspace.record_armed,
+        record_filter: RecordFilterView {
+            notes: workspace.record_filter.notes,
+            audio: workspace.record_filter.audio,
+            automation: workspace.record_filter.automation,
+            quantize: workspace.record_filter.quantize,
+            loop_takes: workspace.record_filter.loop_takes,
+        },
     })
 }
 
@@ -430,6 +439,33 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
                 PatternEditorSpec::PianoRoll => PatternEditTarget::PianoRoll,
             };
             workspace.update(cx, |state, cx| state.set_edit_patterns_in(target, cx));
+        }
+        LiveCommand::SetRecordFilter {
+            notes,
+            audio,
+            automation,
+            quantize,
+            loop_takes,
+        } => {
+            let mut filter = workspace.read(cx).record_filter;
+            for (value, field) in [
+                (notes, &mut filter.notes),
+                (audio, &mut filter.audio),
+                (automation, &mut filter.automation),
+                (quantize, &mut filter.quantize),
+                (loop_takes, &mut filter.loop_takes),
+            ] {
+                if let Some(value) = value {
+                    *field = value;
+                }
+            }
+            if !filter.any() {
+                return Err(NOTHING_RECORDED.into());
+            }
+            workspace.update(cx, |state, cx| {
+                state.record_filter = filter;
+                cx.notify();
+            });
         }
     }
     Ok(Response::Done)

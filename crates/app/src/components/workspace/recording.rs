@@ -1,42 +1,27 @@
 //! Builds one undoable project edit when a recording ends.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Instant;
 
 use gpui::component::{WindowExt as _, notification::Notification};
 use gpui::{Context, Window};
 use studio_core::{
-    AutomationTarget, Bpm, ChannelId, Clip, ClipSource, Edit, EditLabel, EngineCommand, Note,
-    NoteId, PatternField, PatternId, PatternLength, PlayMode, PlaylistTrack, PlaylistTrackId,
-    Project, RecordingPosition, RenderAutomation, RenderAutomationTarget, SampleId, SamplePool,
-    Snap, SnapRound, Tick, TimeSignature, frames_per_tick, snap_tick, ticks_per_bar,
+    AutomationTarget, Bpm, ChannelId, Clip, ClipSource, Edit, EditLabel, EngineCommand,
+    MixerTrackIndex, Note, NoteId, NoteTake, PatternField, PatternId, PatternLane, PatternLength,
+    PlayMode, PlaylistTrack, PlaylistTrackId, Project, RecordingPosition, RenderAutomation,
+    RenderAutomationTarget, SampleId, SamplePool, Snap, SnapRound, TakeGroup, TakeSource, Tick,
+    TimeSignature, frames_per_tick, snap_tick, ticks_per_bar,
 };
 use studio_project::ProcessorSlots;
 use studio_state::{AppState, ProjectStore};
 
+use super::config::{AUTOMATION_SONG_ONLY, NOTHING_CAPTURED};
 use super::live_input::Source;
 use super::types::Workspace;
 use crate::audio::{
     self,
     input::{AudioTake, InputCapture},
 };
-
-#[derive(Clone, Copy)]
-pub(super) struct RecordingOptions {
-    pub(super) notes: bool,
-    pub(super) audio: bool,
-    pub(super) quantize: bool,
-}
-
-impl Default for RecordingOptions {
-    fn default() -> Self {
-        Self {
-            notes: true,
-            audio: false,
-            quantize: false,
-        }
-    }
-}
 
 pub(super) struct Take {
     pattern: PatternId,
@@ -49,12 +34,21 @@ pub(super) struct Take {
     position: Option<RecordingPosition>,
     notes_enabled: bool,
     held: HashMap<Source, (ChannelId, PendingNote)>,
-    notes: BTreeMap<ChannelId, Vec<Note>>,
+    /// Recorded notes by loop pass and channel. The pass is always 0
+    /// unless loop passes are kept as takes.
+    notes: BTreeMap<(u64, ChannelId), Vec<Note>>,
+    /// Keep each pattern loop pass as its own take.
+    loop_takes: bool,
     input: Option<InputCapture>,
+    /// The armed mixer track whose input is recorded; its channel feeds it.
+    input_track: Option<MixerTrackIndex>,
+    /// Control moves are captured into automation.
+    automation: bool,
 }
 
 #[derive(Clone, Copy)]
 struct PendingNote {
+    pass: u64,
     start: Tick,
     elapsed: Tick,
     key: u8,
@@ -115,6 +109,11 @@ impl Take {
             }
             PlayMode::Song => pos.elapsed,
         };
+        let pass = if self.loop_takes {
+            pos.origin.0.saturating_add(pos.elapsed.0) / self.pattern_length.0
+        } else {
+            0
+        };
         let mut start = snap_tick(raw, self.snap, self.signature, SnapRound::Nearest);
         if self.mode == PlayMode::Pattern {
             start.0 %= self.pattern_length.0;
@@ -124,6 +123,7 @@ impl Take {
             (
                 channel,
                 PendingNote {
+                    pass,
                     start,
                     elapsed: pos.elapsed,
                     key,
@@ -144,16 +144,19 @@ impl Take {
         if self.mode == PlayMode::Pattern {
             length = length.min(self.pattern_length.0 - pending.start.0);
         }
-        self.notes.entry(channel).or_default().push(Note {
-            id: NoteId(0),
-            start: pending.start,
-            length: Tick(length),
-            key: pending.key,
-            velocity: pending.velocity,
-            pan: 0.0,
-            muted: false,
-            expr: Default::default(),
-        });
+        self.notes
+            .entry((pending.pass, channel))
+            .or_default()
+            .push(Note {
+                id: NoteId(0),
+                start: pending.start,
+                length: Tick(length),
+                key: pending.key,
+                velocity: pending.velocity,
+                pan: 0.0,
+                muted: false,
+                expr: Default::default(),
+            });
     }
 
     fn note_edits(self, store: &mut ProjectStore, edits: &mut Vec<Edit>) {
@@ -161,8 +164,17 @@ impl Take {
             return;
         };
         let old_length = pattern.length_ticks(self.signature);
+        let passes: BTreeSet<u64> = self.notes.keys().map(|(pass, _)| *pass).collect();
+        if passes.len() > 1 {
+            take_note_edits(store, self.pattern, self.notes, edits);
+            return;
+        }
+        let mut merged: BTreeMap<ChannelId, Vec<Note>> = BTreeMap::new();
+        for ((_, channel), notes) in self.notes {
+            merged.entry(channel).or_default().extend(notes);
+        }
         let mut end = Tick::ZERO;
-        for (channel, mut notes) in self.notes {
+        for (channel, mut notes) in merged {
             if store.project().channel_index(channel).is_none() {
                 continue;
             }
@@ -223,6 +235,80 @@ impl Take {
             edits.push(Edit::AddClips { clips: vec![clip] });
         }
     }
+}
+
+/// Edits that keep each loop pass's notes as a take. The last pass is
+/// active: its notes are added to the pattern. Every take also holds the
+/// notes the recorded channels had before recording.
+fn take_note_edits(
+    store: &mut ProjectStore,
+    pattern: PatternId,
+    notes: BTreeMap<(u64, ChannelId), Vec<Note>>,
+    edits: &mut Vec<Edit>,
+) {
+    let project = store.project();
+    let Some(existing) = project.pattern(pattern) else {
+        return;
+    };
+    let mut passes: BTreeMap<u64, BTreeMap<ChannelId, Vec<Note>>> = BTreeMap::new();
+    for ((pass, channel), notes) in notes {
+        if project.channel_index(channel).is_some() {
+            passes.entry(pass).or_default().insert(channel, notes);
+        }
+    }
+    let channels: BTreeSet<ChannelId> = passes
+        .values()
+        .flat_map(|pass| pass.keys().copied())
+        .collect();
+    let before: BTreeMap<ChannelId, Vec<Note>> = channels
+        .iter()
+        .map(|&channel| {
+            let notes = existing
+                .lane(channel)
+                .map(|lane| lane.notes.clone())
+                .unwrap_or_default();
+            (channel, notes)
+        })
+        .collect();
+    let Some(last) = passes.keys().next_back().copied() else {
+        return;
+    };
+    let mut takes = Vec::with_capacity(passes.len());
+    for (pass, mut recorded) in passes {
+        for notes in recorded.values_mut() {
+            for note in notes.iter_mut() {
+                note.id = store.allocate_note_id();
+            }
+        }
+        if pass == last {
+            for (&channel, notes) in &recorded {
+                edits.push(Edit::AddNotes {
+                    pattern,
+                    channel,
+                    notes: notes.clone(),
+                });
+            }
+        }
+        let lanes = channels
+            .iter()
+            .map(|&channel| {
+                let mut notes = before[&channel].clone();
+                notes.extend(recorded.remove(&channel).unwrap_or_default());
+                notes.sort_by_key(|note| (note.start, note.id));
+                PatternLane { channel, notes }
+            })
+            .filter(|lane| !lane.notes.is_empty())
+            .collect();
+        takes.push(NoteTake { lanes });
+    }
+    let active = (takes.len() - 1) as u32;
+    let group = TakeGroup {
+        id: store.allocate_take_group_id(),
+        active,
+        source: TakeSource::Notes { pattern, takes },
+    };
+    let index = store.project().takes.len();
+    edits.push(Edit::AddTakeGroup { group, index });
 }
 
 fn take_track(
@@ -316,18 +402,71 @@ impl TempoMap {
     }
 }
 
+/// Sends the channels the edits add to `track`, so recorded audio plays
+/// through the armed track it came in on.
+fn route_new_channels(edits: &mut [Edit], track: MixerTrackIndex) {
+    for edit in edits {
+        if let Edit::AddChannel { channel, .. } = edit {
+            channel.mixer_track = track;
+        }
+    }
+}
+
+/// One loop pass of a take: where it lands, how far into the recording
+/// it starts, and how long it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct LoopPass {
+    pub(super) start: Tick,
+    pub(super) offset: Tick,
+    pub(super) length: Tick,
+}
+
+/// Splits a recording of `length` ticks that started at `origin` inside a
+/// loop of `loop_length` ticks into passes. The first pass starts at the
+/// origin, later ones at the loop start.
+pub(super) fn loop_passes(origin: Tick, length: Tick, loop_length: Tick) -> Vec<LoopPass> {
+    let mut passes = Vec::new();
+    if loop_length.0 == 0 {
+        return passes;
+    }
+    let mut start = Tick(origin.0 % loop_length.0);
+    let mut offset = 0;
+    while offset < length.0 {
+        let span = (loop_length.0 - start.0).min(length.0 - offset);
+        passes.push(LoopPass {
+            start,
+            offset: Tick(offset),
+            length: Tick(span),
+        });
+        offset += span;
+        start = Tick::ZERO;
+    }
+    passes
+}
+
+/// Adds the take's audio as a playlist clip. With `loop_length`, a take
+/// that spans more than one loop pass becomes one clip per pass, each on
+/// its own track, grouped as takes with the last pass active.
 fn audio_edits(
     store: &mut ProjectStore,
     take: &AudioTake,
     start: Tick,
     tempo: &TempoMap,
+    loop_length: Option<Tick>,
     edits: &mut Vec<Edit>,
 ) -> SampleId {
     // The last frame already lies inside the clip, as with an imported loop.
     let seconds = take.frames.saturating_sub(1) as f64 / f64::from(take.sample_rate);
     let (ticks, remainder) = tempo.advance(start, seconds);
     let length = Tick(ticks.0.saturating_add(u64::from(remainder > 0.0)).max(1));
-    let track = take_track(store, start, length, edits);
+    let passes = loop_length.map_or_else(Vec::new, |loop_length| {
+        loop_passes(start, length, loop_length)
+    });
+    let first = match passes.first() {
+        Some(pass) if passes.len() > 1 => pass.length,
+        _ => length,
+    };
+    let track = take_track(store, start, first, edits);
     let sample = store.allocate_sample_id();
     let mut audio_edits = store.audio_clip_edits(
         sample,
@@ -337,15 +476,78 @@ fn audio_edits(
         take.frames,
         take.sample_rate,
     );
+    let mut template = None;
     for edit in &mut audio_edits {
         if let Edit::AddClips { clips } = edit {
             for clip in clips {
-                clip.length = length;
+                clip.length = first;
+                template = Some(*clip);
             }
         }
     }
     edits.extend(audio_edits);
+    if passes.len() > 1
+        && let Some(template) = template
+    {
+        take_clip_edits(
+            store,
+            template,
+            &passes,
+            tempo.base,
+            take.sample_rate,
+            edits,
+        );
+    }
     sample
+}
+
+/// Adds a clip for every pass after the first, mutes all but the last and
+/// groups them as takes.
+fn take_clip_edits(
+    store: &mut ProjectStore,
+    first: Clip,
+    passes: &[LoopPass],
+    tempo: Bpm,
+    sample_rate: u32,
+    edits: &mut Vec<Edit>,
+) {
+    let ClipSource::Audio { channel, audio, .. } = first.source else {
+        return;
+    };
+    let frames_per_tick = frames_per_tick(sample_rate, tempo);
+    let mut ids = vec![first.id];
+    for pass in &passes[1..] {
+        let track = take_track(store, pass.start, pass.length, edits);
+        let clip = Clip {
+            id: store.allocate_clip_id(),
+            track,
+            start: pass.start,
+            length: pass.length,
+            source: ClipSource::Audio {
+                channel,
+                offset_frames: (pass.offset.0 as f64 * frames_per_tick).round() as u64,
+                audio,
+            },
+            muted: false,
+        };
+        ids.push(clip.id);
+        edits.push(Edit::AddClips { clips: vec![clip] });
+    }
+    let last = ids[ids.len() - 1];
+    for edit in edits.iter_mut() {
+        if let Edit::AddClips { clips } = edit {
+            for clip in clips.iter_mut().filter(|clip| ids.contains(&clip.id)) {
+                clip.muted = clip.id != last;
+            }
+        }
+    }
+    let group = TakeGroup {
+        id: store.allocate_take_group_id(),
+        active: (ids.len() - 1) as u32,
+        source: TakeSource::Audio { clips: ids },
+    };
+    let index = store.project().takes.len();
+    edits.push(Edit::AddTakeGroup { group, index });
 }
 
 fn hint(message: impl Into<gpui::SharedString>, cx: &mut Context<Workspace>) {
@@ -381,7 +583,7 @@ impl Workspace {
         let workspace = app.workspace.read(cx);
         let store = app.project.read(cx);
         let project = store.project();
-        let options = self.recording_options;
+        let options = workspace.record_filter;
         let signature = project.time_signature;
         let tempo = if workspace.play_mode == PlayMode::Song && options.notes {
             TempoMap::from_project(project, app.engine.read(cx).processors().slots())
@@ -408,11 +610,27 @@ impl Workspace {
             notes_enabled: options.notes,
             held: HashMap::new(),
             notes: BTreeMap::new(),
+            loop_takes: options.loop_takes && workspace.play_mode == PlayMode::Pattern,
             input: None,
+            input_track: None,
+            automation: options.automation && workspace.play_mode == PlayMode::Song,
         };
+        let song_only = options.automation && workspace.play_mode != PlayMode::Song;
         let count_in = workspace.count_in;
+        let armed = project
+            .mixer
+            .tracks
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find_map(|(index, track)| {
+                let input = track.input.filter(|_| track.armed)?;
+                Some((MixerTrackIndex(u16::try_from(index).ok()?), input))
+            });
+        let input_pair = armed.map_or(0, |(_, pair)| pair);
+        take.input_track = armed.map(|(track, _)| track);
         take.input = if options.audio {
-            match InputCapture::start(&audio::settings(cx), store.path()) {
+            match InputCapture::start(&audio::settings(cx), store.path(), input_pair) {
                 Ok(input) => Some(input),
                 Err(error) => {
                     window.push_notification(
@@ -425,12 +643,23 @@ impl Workspace {
         } else {
             None
         };
-        if !options.notes && take.input.is_none() {
+        if !options.notes && take.input.is_none() && !take.automation {
             return;
         }
 
+        if song_only {
+            hint(AUTOMATION_SONG_ONLY, cx);
+        }
         let bridge = AppState::global(cx).engine.clone();
-        if bridge.update(cx, |bridge, cx| bridge.start_recording(count_in, cx)) {
+        let automation = take.automation;
+        let started = bridge.update(cx, |bridge, cx| {
+            let started = bridge.start_recording(count_in, cx);
+            if started && automation {
+                bridge.start_automation_capture();
+            }
+            started
+        });
+        if started {
             self.take = Some(take);
             hint(
                 if count_in {
@@ -492,6 +721,10 @@ impl Workspace {
             return;
         };
         self.send(EngineCommand::EndRecording, cx);
+        let captures = AppState::global(cx)
+            .engine
+            .clone()
+            .update(cx, |bridge, _| bridge.finish_automation_capture());
         let sources: Vec<_> = take.held.keys().copied().collect();
         for source in sources {
             take.up(source, None);
@@ -507,6 +740,8 @@ impl Workspace {
             }
         });
         let start = take.position.map_or(Tick::ZERO, |position| position.origin);
+        let loop_length = take.loop_takes.then_some(take.pattern_length);
+        let input_track = take.input_track;
         let app = AppState::global(cx);
         let project = app.project.clone();
         let engine = app.engine.clone();
@@ -516,8 +751,15 @@ impl Workspace {
             let sample = audio.as_ref().map(|audio| {
                 let tempo =
                     TempoMap::from_project(store.project(), engine.read(cx).processors().slots());
-                audio_edits(store, audio, start, &tempo, &mut edits)
+                let sample = audio_edits(store, audio, start, &tempo, loop_length, &mut edits);
+                if let Some(track) = input_track {
+                    route_new_channels(&mut edits, track);
+                }
+                sample
             });
+            let automation =
+                store.recorded_automation_edits(&captures, engine.read(cx).processors());
+            edits.extend(automation);
             if edits.is_empty() {
                 return Ok((false, None));
             }
@@ -541,7 +783,7 @@ impl Workspace {
                 }
                 hint("Recorded take", cx);
             }
-            Ok((false, _)) => hint("No notes or audio captured", cx),
+            Ok((false, _)) => hint(NOTHING_CAPTURED, cx),
             Err(error) => window.push_notification(
                 Notification::error(format!("Could not add recorded take. {error}")),
                 cx,

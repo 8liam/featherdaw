@@ -8,6 +8,7 @@ mod notes;
 mod patterns;
 mod playlist;
 mod settings;
+mod takes;
 mod util;
 
 use crate::error::EditError;
@@ -81,6 +82,9 @@ fn apply_one(project: &mut Project, edit: Edit) -> Result<Edit, EditError> {
         Edit::AddAutomation { automation, index } => automation::add(project, automation, index),
         Edit::RemoveAutomation { id } => automation::remove(project, id),
         Edit::SetAutomation { id, field } => automation::set(project, id, field),
+        Edit::AddTakeGroup { group, index } => takes::add(project, group, index),
+        Edit::RemoveTakeGroup { id } => takes::remove(project, id),
+        Edit::SelectTake { group, take } => takes::select(project, group, take),
         Edit::SetMixerTrack { index, field } => settings::set_mixer_track(project, index, field),
         Edit::SetMixerSends { index, sends } => settings::set_mixer_sends(project, index, sends),
         Edit::AddController { controller, index } => controllers::add(project, controller, index),

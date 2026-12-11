@@ -349,6 +349,9 @@ fn field_edits(f: &Fixture) -> Vec<Edit> {
         MixerTrackField::SwapStereo(true),
         MixerTrackField::StereoSeparation(-0.5),
         MixerTrackField::EffectsBypassed(true),
+        MixerTrackField::Armed(true),
+        MixerTrackField::Input(Some(1)),
+        MixerTrackField::Monitor(MonitorMode::Auto),
     ];
     let controller_fields = [
         ControllerField::Name(name()),

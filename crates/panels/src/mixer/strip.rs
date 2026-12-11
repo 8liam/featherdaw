@@ -13,7 +13,8 @@ use gpui::{
     Styled as _, WeakEntity, Window, canvas, div, point, prelude::FluentBuilder as _, px,
 };
 use studio_core::{
-    DEFAULT_MIXER_SEND_LEVEL, MixerTrack, MixerTrackField as Field, MixerTrackIndex, Project, Rgb,
+    DEFAULT_MIXER_SEND_LEVEL, MixerTrack, MixerTrackField as Field, MixerTrackIndex, MonitorMode,
+    Project, Rgb,
 };
 use studio_state::{AppState, ChangeScope, ProjectEvent};
 use studio_ui::{FlGlyph, FlIcon, Theme, format_db, labeled, theme};
@@ -66,7 +67,7 @@ impl TrackControls {
             + CLIP_HEIGHT
             + CLIP_GAP
             + METER_LENGTH
-            + TOOLS_ROW_HEIGHT
+            + TOOLS_ROW_HEIGHT * 2.0
             + LED_ROW_HEIGHT
             + PAN_ROW_HEIGHT
             + FADER_PAD
@@ -162,6 +163,7 @@ impl Render for TrackControls {
             .child(self.name_field(track))
             .child(div().h(px(meter_space)).flex_none())
             .child(tools_row(index, track, &palette))
+            .child(record_row(index, track, &palette))
             .child(
                 div()
                     .h(px(LED_ROW_HEIGHT))
@@ -321,6 +323,37 @@ fn name_menu(
     })
 }
 
+/// A small square switch of the tools rows.
+fn tool_toggle(
+    id: &'static str,
+    on: bool,
+    hint: &'static str,
+    index: MixerTrackIndex,
+    field: Field,
+    palette: &Theme,
+) -> gpui::Stateful<gpui::Div> {
+    let colors = palette.colors;
+    div()
+        .id(id)
+        .size(px(TOOL_SIZE))
+        .rounded(px(SEND_CORNER))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_xs()
+        .bg(if on { colors.accent } else { colors.tool_face })
+        .text_color(if on {
+            colors.accent_ink
+        } else {
+            colors.text_muted
+        })
+        .cursor_pointer()
+        .tooltip(move |window, cx| Tooltip::new(hint).build(window, cx))
+        .on_click(move |_, _, cx| {
+            apply_field(index, field.clone(), cx);
+        })
+}
+
 /// Phase invert, stereo swap and the FX master switch, left to right.
 fn tools_row(index: MixerTrackIndex, track: &MixerTrack, palette: &Theme) -> impl IntoElement {
     let colors = palette.colors;
@@ -329,27 +362,7 @@ fn tools_row(index: MixerTrackIndex, track: &MixerTrack, palette: &Theme) -> imp
         track.swap_stereo,
         track.effects_bypassed,
     );
-    let toggle = |id: &'static str, on: bool, hint: &'static str, field: Field| {
-        div()
-            .id(id)
-            .size(px(TOOL_SIZE))
-            .rounded(px(SEND_CORNER))
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_xs()
-            .bg(if on { colors.accent } else { colors.tool_face })
-            .text_color(if on {
-                colors.accent_ink
-            } else {
-                colors.text_muted
-            })
-            .cursor_pointer()
-            .tooltip(move |window, cx| Tooltip::new(hint).build(window, cx))
-            .on_click(move |_, _, cx| {
-                apply_field(index, field.clone(), cx);
-            })
-    };
+    let toggle = |id, on, hint, field| tool_toggle(id, on, hint, index, field, palette);
     let fx_color = if bypassed {
         colors.led_off
     } else {
@@ -395,6 +408,76 @@ fn tools_row(index: MixerTrackIndex, track: &MixerTrack, palette: &Theme) -> imp
                     .color(fx_color),
             ),
         )
+}
+
+/// The input pair after `input`: none, then each pair up to the last, then
+/// none again.
+fn next_input(input: Option<u8>) -> Option<u8> {
+    match input {
+        None => Some(0),
+        Some(pair) if pair + 1 < INPUT_PAIRS => Some(pair + 1),
+        Some(_) => None,
+    }
+}
+
+fn next_monitor(mode: MonitorMode) -> MonitorMode {
+    match mode {
+        MonitorMode::Off => MonitorMode::On,
+        MonitorMode::On => MonitorMode::Auto,
+        MonitorMode::Auto => MonitorMode::Off,
+    }
+}
+
+/// Record arm, input pair and monitoring, for inserts. Master has none.
+fn record_row(index: MixerTrackIndex, track: &MixerTrack, palette: &Theme) -> impl IntoElement {
+    let row = div()
+        .h(px(TOOLS_ROW_HEIGHT))
+        .flex()
+        .items_center()
+        .gap(px(TOOL_GAP));
+    if index == MixerTrackIndex::MASTER {
+        return row;
+    }
+    let toggle = |id, on, hint, field| tool_toggle(id, on, hint, index, field, palette);
+    let input = match track.input {
+        Some(pair) => format!("{}", u16::from(pair) * 2 + 1),
+        None => INPUT_NONE_GLYPH.to_owned(),
+    };
+    let monitor = match track.monitor {
+        MonitorMode::Off | MonitorMode::On => MONITOR_GLYPH,
+        MonitorMode::Auto => MONITOR_AUTO_GLYPH,
+    };
+    row.child(
+        toggle(
+            "arm",
+            track.armed,
+            if track.armed { ARM_ON_HINT } else { ARM_HINT },
+            Field::Armed(!track.armed),
+        )
+        .child(ARM_GLYPH),
+    )
+    .child(
+        toggle(
+            "input",
+            track.input.is_some(),
+            INPUT_HINT,
+            Field::Input(next_input(track.input)),
+        )
+        .child(input),
+    )
+    .child(
+        toggle(
+            "monitor",
+            track.monitor != MonitorMode::Off,
+            match track.monitor {
+                MonitorMode::Off => MONITOR_OFF_HINT,
+                MonitorMode::On => MONITOR_ON_HINT,
+                MonitorMode::Auto => MONITOR_AUTO_HINT,
+            },
+            Field::Monitor(next_monitor(track.monitor)),
+        )
+        .child(monitor),
+    )
 }
 
 /// Round green LED: click mutes, right-click or Ctrl/Alt+click solos,
@@ -618,6 +701,22 @@ mod tests {
     #[test]
     fn route_label_names_the_target() {
         assert_eq!(route_label(MixerTrackIndex::MASTER, "Master"), "Master");
+    }
+
+    #[test]
+    fn input_and_monitor_switches_cycle_through_every_choice() {
+        let mut input = None;
+        let mut seen = Vec::new();
+        for _ in 0..=INPUT_PAIRS {
+            input = next_input(input);
+            seen.push(input);
+        }
+        assert_eq!(seen.first(), Some(&Some(0)));
+        assert_eq!(seen.last(), Some(&None));
+        let modes = [MonitorMode::Off, MonitorMode::On, MonitorMode::Auto];
+        for (index, mode) in modes.iter().enumerate() {
+            assert_eq!(next_monitor(*mode), modes[(index + 1) % modes.len()]);
+        }
         assert_eq!(route_label(MixerTrackIndex(3), ""), "To 3");
     }
 }

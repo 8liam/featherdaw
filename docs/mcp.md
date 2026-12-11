@@ -227,7 +227,7 @@ Audio clip settings mirror the playlist: dragging an audio clip's top corners se
 
 | Tool | Purpose | Maps to |
 | --- | --- | --- |
-| `set_mixer_track` | Change name, color, volume, pan, mute, solo, output route, phase invert, stereo swap, stereo separation or the FX master switch | `Command::SetMixerTrack` |
+| `set_mixer_track` | Change name, color, volume, pan, mute, solo, output route, phase invert, stereo swap, stereo separation, the FX master switch, record arm, audio input pair or input monitoring | `Command::SetMixerTrack` |
 | `set_mixer_send` | Set or remove a post-fader send; `sidechain: true` makes it a sidechain send | `Command::SetMixerSend` |
 | `get_mixer_track` | One track with the channels that feed it and its effects | `Query::MixerTrack` |
 | `list_processors` | Built-in and hosted instruments and effects that can be added, with ids | `CatalogQuery::Processors` |
@@ -253,6 +253,19 @@ Shift (`openstudio.shift`) needs no tool of its own. Its time and volume envelop
 | `set_automation_points` | Replace an envelope's points | `Command::SetAutomationPoints` |
 | `delete_automation` | Delete an envelope with its clips | `Command::DeleteAutomation` |
 | `get_automation` | An envelope with its points | `Query::Automation` |
+
+### Recording
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `select_take` | Make one take of a take group the active one | `Command::SelectTake` |
+| `set_record_filter` (live) | Choose what recording captures: notes, audio, automation, quantize and loop takes | `LiveCommand::SetRecordFilter` |
+
+Recording itself needs the running app, audio hardware and a person at the controls, so no tool starts a take. The tools cover what recording leaves behind and the settings it reads. `set_mixer_track` takes `armed` (bool), `input` (a stereo input pair from 0, or null for none, below 16) and `monitor` (`off`, `on` or `auto`, where auto monitors while the track is armed). The master track takes none of these and fails with `invalid_argument`. Monitoring sends the input pair through the track's effects and fader with the audio device's buffer as the only extra latency. Recording audio reads the input pair of the first armed track that has one, or the first pair when none does.
+
+With loop takes on, each pass of a loop becomes a take. Note takes are kept per pattern: the pattern plays the last pass and the earlier passes are stored in the group. Audio takes are clips on a new playlist track, one per pass, with every pass but the last muted. `project_snapshot` lists groups under `takes` as `{id, active, kind: "notes", pattern, note_counts}` or `{id, active, kind: "audio", clips}`. `select_take` swaps the pattern's recorded channels to the chosen take, or unmutes the chosen clip and mutes the rest; it is one undo step. Loop passes are split in pattern mode only, since song playback does not loop the selection yet.
+
+With automation in the record filter, moving a plugin parameter, mixer volume or pan, or the tempo while the song plays in song mode writes points into an automation clip. A missing envelope and clip are created, the points are thinned, and the recorded stretch replaces what was there. Changes from a plugin's own window are not captured. `set_record_filter` refuses a change that would turn notes, audio and automation all off. `describe_ui` reports `record_armed` and the current `record_filter`.
 
 ### Peak controllers
 
@@ -312,11 +325,11 @@ These move the app's view the way the FL Studio gestures do. They change nothing
 | `open_piano_roll` | Show a channel's notes in the piano roll, optionally making a pattern current first (channel menu "Piano roll") | `LiveCommand::OpenPianoRoll` |
 | `edit_pattern` | Open a pattern like double-clicking its playlist clip; `alternate` is Alt+double-click | `LiveCommand::EditPattern` |
 | `set_edit_patterns_in` | Choose where patterns open: `automatic`, `channel_rack` or `piano_roll`, like the playlist's "Edit patterns in" menu | `LiveCommand::SetEditPatternsIn` |
-| `describe_ui` | Current pattern, selected channels, open panels, play mode, play state, playhead and tempo | `LiveCommand::DescribeUi` |
+| `describe_ui` | Current pattern, selected channels, open panels, play mode, play state, playhead, tempo, record arm and record filter | `LiveCommand::DescribeUi` |
 
 `edit_pattern` follows the playlist's "Edit patterns in > Automatic" rule from the FL Studio manual. A pattern with piano roll notes opens in the piano roll. The selected channel stays the target when it has piano roll notes in the pattern; otherwise the first channel that does becomes the target. An empty or step-only pattern opens in the channel rack. Unknown pattern or channel ids fail with `not_found` and list the valid ids. `set_edit_patterns_in` overrides the rule for double-clicks and `edit_pattern` until the app quits; it is not saved with the project.
 
-`describe_ui` returns `Response::Ui` so a client can act on what the user sees: `current_pattern` and its name, `selected_channels` (the piano roll edits the first), `open_panels`, `play_mode`, `playing`, `playhead` in ticks and `tempo_bpm` after tempo automation. `playing` and `playhead` come from the engine's last poll, a few milliseconds old. Keyboard focus is not reported, since the app state does not track which panel has it. The navigation tools (`set_play_mode`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`) return this view as `state`, read right after the change.
+`describe_ui` returns `Response::Ui` so a client can act on what the user sees: `current_pattern` and its name, `selected_channels` (the piano roll edits the first), `open_panels`, `play_mode`, `playing`, `playhead` in ticks, `tempo_bpm` after tempo automation, `record_armed` and `record_filter`. `playing` and `playhead` come from the engine's last poll, a few milliseconds old. Keyboard focus is not reported, since the app state does not track which panel has it. The navigation tools (`set_play_mode`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`) return this view as `state`, read right after the change.
 
 ## 5. Wire protocol
 
@@ -329,12 +342,12 @@ Rules:
 - The client sends `hello` first. The server answers with its `protocol_version` and `live: true`.
 - The client picks `id`. The server echoes it. The app answers requests on one connection in order.
 - A failed request changes nothing and returns `error` with a code and message.
-- `PROTOCOL_VERSION` is 17. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`; 7 added `set_swing`, `clone_channel`, `move_channel`, `fill_steps`, `assign_free_mixer_track`, the `mixer_track_assigned` response and `swing` in `project_info`; 8 added time markers, the loop region, track modes, make unique, clip sources, track insert and delete, and `set_edit_patterns_in`; 9 added the `atlas_layer` channel setting, the `patch` library entry kind and `layers` in instrument channel sources; 10 added `load_slicer_loop`, `load_drum_pad`, `dump_slices` and the `loop_sliced` response; 11 added `set_effect_impulse`; 12 made `SessionCommand::Render` take a format, float32, a tail mode, a range and encoder settings, and added `render_stems`, `consolidate`, `Response::StemsRendered` and `Response::Consolidated`; 16 added `set_audio_clip_fades`, `set_audio_clip_stretch`, `Response::AudioClipSet` and the `audio` field of clip summaries. Any breaking change to the request or response shape bumps it; 13 added `export_midi`, `import_midi`, the controller link commands and query, `dump_score_log` and their responses; 14 added the sidechain flag on mixer sends and the peak controller commands; 15 added `export_package`, `open_package`, `new_from_template`, `save_template`, `list_templates`, `Response::PackageExported`, `Response::Templates` and `Response::TemplateSaved`; 17 added `add_layer_channel`, the `cut`, `cut_by`, `mono`, `porta`, `slide_ms`, `arp` and `layer_children` channel settings, `voice` in channel summaries and the `layer` channel source.
+- `PROTOCOL_VERSION` is 18. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`; 7 added `set_swing`, `clone_channel`, `move_channel`, `fill_steps`, `assign_free_mixer_track`, the `mixer_track_assigned` response and `swing` in `project_info`; 8 added time markers, the loop region, track modes, make unique, clip sources, track insert and delete, and `set_edit_patterns_in`; 9 added the `atlas_layer` channel setting, the `patch` library entry kind and `layers` in instrument channel sources; 10 added `load_slicer_loop`, `load_drum_pad`, `dump_slices` and the `loop_sliced` response; 11 added `set_effect_impulse`; 12 made `SessionCommand::Render` take a format, float32, a tail mode, a range and encoder settings, and added `render_stems`, `consolidate`, `Response::StemsRendered` and `Response::Consolidated`; 16 added `set_audio_clip_fades`, `set_audio_clip_stretch`, `Response::AudioClipSet` and the `audio` field of clip summaries. Any breaking change to the request or response shape bumps it; 13 added `export_midi`, `import_midi`, the controller link commands and query, `dump_score_log` and their responses; 14 added the sidechain flag on mixer sends and the peak controller commands; 15 added `export_package`, `open_package`, `new_from_template`, `save_template`, `list_templates`, `Response::PackageExported`, `Response::Templates` and `Response::TemplateSaved`; 17 added `add_layer_channel`, the `cut`, `cut_by`, `mono`, `porta`, `slide_ms`, `arp` and `layer_children` channel settings, `voice` in channel summaries and the `layer` channel source; 18 added `select_take`, `set_record_filter`, the `armed`, `input` and `monitor` mixer settings, `takes` in the snapshot and the recording fields of `describe_ui`.
 
 Request:
 
 ```json
-{"id": 1, "payload": {"hello": {"protocol_version": 17}}}
+{"id": 1, "payload": {"hello": {"protocol_version": 18}}}
 {"id": 2, "payload": {"command": {"op": "add_sampler_channel", "sample": "/Users/me/Samples/kick.wav", "mixer_track": 1}}}
 {"id": 3, "payload": {"command": {"op": "set_steps", "pattern": 5, "channel": 6, "steps": [true, false, false, false, true, false, false, false]}}}
 {"id": 4, "payload": {"command": {"op": "set_channel", "channel": 6, "setting": {"setting": "volume", "value": 0.8}}}}
@@ -438,6 +451,7 @@ Set builder:
 - `add_instrument_channel` takes only instruments, and `add_effect` and `replace_effect` take only effects. The wrong kind fails with `invalid_argument`.
 - Commands in one batch cannot refer to ids created earlier in the same batch, since the client does not know them yet. Clients run the creating command first, then batch the rest.
 - The project name can be set only when a project is created (`new_project`).
+- Live input, monitoring audio and knob-gesture automation recording need audio hardware and a person moving controls, so the MCP tools set up recording and manage takes but cannot record.
 - Audio clip lengths default to the whole file at the tempo when the clip is placed. Changing the tempo later does not resize the clip, as in the app.
 
 ## 10. Using openstudio-mcp
@@ -500,11 +514,11 @@ Changes from the table in section 4: `status` is `connection_status` (it also re
 | Compose (pure, no edits) | `scale_info`, `genre_profile`, `chord_progression`, `voice_chords`, `drum_groove`, `bassline`, `arpeggio`, `motif`, `song_plan` |
 | Build | `set_tempo`, `set_time_signature`, `set_swing`, `add_sampler_channel`, `add_instrument_channel`, `add_layer_channel`, `set_channel`, `delete_channel`, `clone_channel`, `move_channel`, `assign_free_mixer_track`, `create_pattern`, `move_pattern`, `set_pattern`, `delete_pattern`, `set_steps`, `fill_steps`, `write_notes`, `clear_notes`, `load_slicer_loop`, `load_drum_pad`, `dump_slices`, `add_playlist_track`, `set_playlist_track`, `place_pattern_clips`, `place_audio_clip`, `move_clips`, `delete_clips`, `set_audio_clip_fades`, `set_audio_clip_stretch` |
 | Bulk (one undo step each) | `write_drum_groove`, `arrange_sections`, `apply_batch` |
-| Mix | `set_mixer_track`, `set_mixer_send`, `list_processors`, `get_processor_params`, `add_effect`, `remove_effect`, `set_effect`, `move_effect`, `replace_effect`, `unmute_all_mixer_tracks`, `set_processor_param`, `set_effect_impulse`, `create_automation`, `set_automation_points`, `delete_automation`, `create_peak_controller`, `set_peak_controller`, `link_peak_controller`, `unlink_peak_controller`, `delete_peak_controller` |
+| Mix | `set_mixer_track`, `set_mixer_send`, `list_processors`, `get_processor_params`, `add_effect`, `remove_effect`, `set_effect`, `move_effect`, `replace_effect`, `unmute_all_mixer_tracks`, `set_processor_param`, `set_effect_impulse`, `create_automation`, `set_automation_points`, `delete_automation`, `create_peak_controller`, `set_peak_controller`, `link_peak_controller`, `unlink_peak_controller`, `delete_peak_controller`, `select_take` |
 | Render | `render_wav` (returns path, duration, peak, RMS and approximate loudness), `render_stems`, `consolidate_clips` |
 | MIDI | `export_midi`, `import_midi`, `link_controller`, `unlink_controller`, `list_controller_links` |
 | Mix assistant and set builder | `mix_analyze`, `mix_apply_suggestions`, `set_plan`, `set_build`, `set_render` |
-| Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`, `set_edit_patterns_in`, `describe_ui`, `dump_score_log` |
+| Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`, `set_edit_patterns_in`, `describe_ui`, `dump_score_log`, `set_record_filter` |
 
 `search_samples` filters by name words and by analysis: class, one-shot or loop, tempo range and key. Analysis filters only see files that `analyze_folder` has analyzed; results are cached by path, size and modification time.
 

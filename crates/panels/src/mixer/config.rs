@@ -56,6 +56,20 @@ pub(crate) const PHASE_HINT: &str = "Invert phase";
 pub(crate) const PHASE_ON_HINT: &str = "Phase inverted. Click to restore.";
 pub(crate) const SWAP_HINT: &str = "Swap left and right";
 pub(crate) const SWAP_ON_HINT: &str = "Left and right swapped. Click to restore.";
+pub(crate) const ARM_GLYPH: &str = "R";
+pub(crate) const ARM_HINT: &str = "Arm for recording";
+pub(crate) const ARM_ON_HINT: &str = "Armed. Click to disarm.";
+/// Stereo input pairs the input switch steps through.
+pub(crate) const INPUT_PAIRS: u8 = 8;
+pub(crate) const INPUT_NONE_GLYPH: &str = "-";
+pub(crate) const INPUT_HINT: &str =
+    "Audio input this track records and monitors. Click for the next stereo pair.";
+pub(crate) const MONITOR_GLYPH: &str = "M";
+pub(crate) const MONITOR_AUTO_GLYPH: &str = "A";
+pub(crate) const MONITOR_OFF_HINT: &str = "Monitoring off. Click to hear the input always.";
+pub(crate) const MONITOR_ON_HINT: &str =
+    "Monitoring on: the input plays through the effects. Click for automatic.";
+pub(crate) const MONITOR_AUTO_HINT: &str = "Monitoring while armed. Click to turn monitoring off.";
 pub(crate) const FX_ON_HINT: &str = "Effects on. Click to bypass the whole chain.";
 pub(crate) const FX_BYPASSED_HINT: &str = "Effects bypassed. Click to turn the chain on.";
 pub(crate) const SEPARATION_LABEL: &str = "Stereo separation";

@@ -230,3 +230,54 @@ impl Drop for Client {
         let _ = self.child.wait();
     }
 }
+
+/// A saved project whose first pattern holds the last of two recorded note
+/// passes, grouped as takes, as loop recording leaves it.
+pub fn project_with_note_takes(sandbox: &Sandbox) -> std::path::PathBuf {
+    use studio_core::{
+        Edit, Note, NoteTake, PatternLane, Project, TakeGroup, TakeSource, Tick, apply,
+    };
+    let mut project = Project::new_default();
+    let pattern = project.patterns[0].id;
+    let channel = project.channels[0].id;
+    let mut note = |key| Note {
+        id: project.allocate_note_id(),
+        start: Tick(0),
+        length: Tick(24),
+        key,
+        velocity: 0.8,
+        pan: 0.0,
+        muted: false,
+        expr: Default::default(),
+    };
+    let passes = [vec![note(60)], vec![note(64), note(67)]];
+    apply(
+        &mut project,
+        Edit::AddNotes {
+            pattern,
+            channel,
+            notes: passes[1].clone(),
+        },
+    )
+    .unwrap();
+    let group = TakeGroup {
+        id: project.allocate_take_group_id(),
+        active: 1,
+        source: TakeSource::Notes {
+            pattern,
+            takes: passes
+                .iter()
+                .map(|notes| NoteTake {
+                    lanes: vec![PatternLane {
+                        channel,
+                        notes: notes.clone(),
+                    }],
+                })
+                .collect(),
+        },
+    };
+    apply(&mut project, Edit::AddTakeGroup { group, index: 0 }).unwrap();
+    let path = sandbox.path("takes.osp");
+    studio_project::save_project(&project, &path).unwrap();
+    path
+}

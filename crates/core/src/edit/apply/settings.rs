@@ -69,6 +69,15 @@ fn replace_field(
         MixerTrackField::EffectsBypassed(value) => {
             MixerTrackField::EffectsBypassed(std::mem::replace(&mut track.effects_bypassed, value))
         }
+        MixerTrackField::Armed(value) => {
+            MixerTrackField::Armed(std::mem::replace(&mut track.armed, value))
+        }
+        MixerTrackField::Input(value) => {
+            MixerTrackField::Input(std::mem::replace(&mut track.input, value))
+        }
+        MixerTrackField::Monitor(value) => {
+            MixerTrackField::Monitor(std::mem::replace(&mut track.monitor, value))
+        }
     })
 }
 
