@@ -10,7 +10,7 @@ use super::types::{Applied, AudioProbes, Built, Planned, UndoStep};
 use super::{
     automation, channels, controllers, kits, midi, mixer, notes, patterns, playlist, rack, song,
 };
-use crate::command::Command;
+use crate::command::{Command, ControllerLinkSpec};
 use crate::config::BATCH_LABEL;
 use crate::error::ControlError;
 use crate::hints::explain;
@@ -310,6 +310,39 @@ fn build(
             controllers::unlink(project, controller, target)
         }
         Command::DeletePeakController { controller } => controllers::delete(project, controller),
+        Command::CreateInternalController {
+            kind,
+            name,
+            targets,
+        } => controllers::create_internal(project, kind, name, targets),
+        Command::SetInternalController {
+            controller,
+            setting,
+        } => controllers::set_internal(project, controller, setting),
+        Command::LinkInternalController {
+            controller,
+            target,
+            output,
+            min,
+            max,
+            curve,
+        } => controllers::link_internal(
+            project,
+            controller,
+            ControllerLinkSpec {
+                target,
+                output,
+                min,
+                max,
+                curve,
+            },
+        ),
+        Command::UnlinkInternalController { controller, target } => {
+            controllers::unlink(project, controller, target)
+        }
+        Command::DeleteInternalController { controller } => {
+            controllers::delete(project, controller)
+        }
         Command::SetSwing { amount } => song::set_swing(amount),
         Command::CloneChannel { channel } => rack::clone(project, channel),
         Command::MoveChannel { channel, index } => rack::move_to(project, channel, index),
@@ -414,6 +447,11 @@ fn label_of(command: &Command) -> &'static str {
         Command::LinkPeakController { .. } => labels::LINK_PEAK_CONTROLLER,
         Command::UnlinkPeakController { .. } => labels::UNLINK_PEAK_CONTROLLER,
         Command::DeletePeakController { .. } => labels::DELETE_PEAK_CONTROLLER,
+        Command::CreateInternalController { .. } => labels::CREATE_CONTROLLER,
+        Command::SetInternalController { .. } => labels::SET_CONTROLLER,
+        Command::LinkInternalController { .. } => labels::LINK_CONTROLLER_TARGET,
+        Command::UnlinkInternalController { .. } => labels::UNLINK_CONTROLLER_TARGET,
+        Command::DeleteInternalController { .. } => labels::DELETE_CONTROLLER,
         Command::SetSwing { .. } => labels::SET_SWING,
         Command::CloneChannel { .. } => labels::CLONE_CHANNEL,
         Command::MoveChannel { .. } => labels::MOVE_CHANNEL,

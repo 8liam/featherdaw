@@ -61,6 +61,11 @@ pub(super) mod labels {
     pub const LOAD_GRAIN_SAMPLE: &str = "Load grain sample";
     pub const DUMP_SLICES: &str = "Dump slices to piano roll";
     pub const SELECT_TAKE: &str = "Choose take";
+    pub const CREATE_CONTROLLER: &str = "Add controller";
+    pub const SET_CONTROLLER: &str = "Change controller";
+    pub const LINK_CONTROLLER_TARGET: &str = "Link controller";
+    pub const UNLINK_CONTROLLER_TARGET: &str = "Unlink controller";
+    pub const DELETE_CONTROLLER: &str = "Delete controller";
 }
 
 /// A clip covers every frame of its file: the last frame starts this many

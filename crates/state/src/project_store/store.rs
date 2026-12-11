@@ -255,6 +255,11 @@ impl ProjectStore {
         self.project.allocate_automation_id()
     }
 
+    /// A new internal controller id.
+    pub fn allocate_controller_id(&mut self) -> studio_core::ControllerId {
+        self.project.allocate_controller_id()
+    }
+
     /// A new take group id.
     pub fn allocate_take_group_id(&mut self) -> studio_core::TakeGroupId {
         self.project.allocate_take_group_id()

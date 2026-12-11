@@ -971,11 +971,83 @@ fn sidechain_sends_and_peak_controllers_reach_the_store(cx: &mut TestAppContext)
             .iter()
             .find(|send| send.to == pad);
         assert!(send.is_some_and(|send| send.sidechain));
-        let peak = project.controller(controller).unwrap();
+        let linked = project.controller(controller).unwrap();
+        let peak = linked.as_peak().unwrap();
         assert_eq!(
-            (peak.source, peak.release_ms, peak.targets.len()),
+            (peak.source, peak.release_ms, linked.targets.len()),
             (kick, 80.0, 1)
         );
+    });
+}
+
+#[gpui::test]
+fn internal_controllers_reach_the_store(cx: &mut TestAppContext) {
+    use studio_control::{ControllerKindSpec, ControllerLinkSpec, ControllerSetting};
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let target = AutomationTargetSpec::MixerVolume {
+        track: studio_core::MixerTrackIndex(1),
+    };
+    let command = |command| RequestPayload::Command(command);
+    let hello = |id| {
+        request(
+            id,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(1),
+            request(
+                2,
+                command(Command::CreateInternalController {
+                    kind: ControllerKindSpec::Xy,
+                    name: Some("Pad".to_owned()),
+                    targets: vec![ControllerLinkSpec {
+                        target,
+                        output: 1,
+                        min: Some(0.2),
+                        max: None,
+                        curve: None,
+                    }],
+                }),
+            ),
+        ],
+        cx,
+    );
+    let Response::ControllerCreated { controller } = ok(&replies[1]) else {
+        panic!("unexpected reply {:?}", replies[1]);
+    };
+    let controller = *controller;
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(3),
+            request(
+                4,
+                command(Command::SetInternalController {
+                    controller,
+                    setting: ControllerSetting::Y(0.9),
+                }),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let xy = project.controller(controller).unwrap();
+        assert_eq!(
+            xy.kind,
+            studio_core::ControllerKind::Xy(studio_core::XySettings { x: 0.5, y: 0.9 })
+        );
+        assert_eq!((xy.targets[0].output, xy.targets[0].min), (1, 0.2));
     });
 }
 

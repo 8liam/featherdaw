@@ -5,9 +5,10 @@ use std::sync::Arc;
 
 use studio_core::{
     AutomationId, AutomationScale, AutomationTarget, CHANNEL_PITCH_RANGE, CHANNEL_VOLUME_MAX,
-    ChannelAutomation, ChannelId, ClipSource, MAX_AUTOMATION_LANES, MAX_PEAK_CONTROLLERS,
-    MixerAutomation, Project, RenderAutomation, RenderAutomationSpan, RenderAutomationTarget,
-    RenderControllerTarget, RenderPeakController, TEMPO_AUTOMATION_MAX, TEMPO_AUTOMATION_MIN,
+    ChannelAutomation, ChannelId, ClipSource, ControllerKind, Lfo, MAX_AUTOMATION_LANES,
+    MAX_PEAK_CONTROLLER_TARGETS, MAX_PEAK_CONTROLLERS, MixerAutomation, Project, RenderAutomation,
+    RenderAutomationSpan, RenderAutomationTarget, RenderController, RenderControllerKind,
+    RenderControllerTarget, TEMPO_AUTOMATION_MAX, TEMPO_AUTOMATION_MIN, parse_formula,
 };
 use studio_plugin::ParamDescriptor;
 
@@ -72,29 +73,70 @@ fn resolve(
     Some((engine, automation_scale(target, param)?))
 }
 
-/// The peak controllers with their targets resolved to engine targets.
+/// The engine form of a controller kind, with channels resolved to
+/// indices. A formula that no longer parses outputs 0.0.
+fn render_kind(kind: &ControllerKind, channels: &HashMap<ChannelId, u32>) -> RenderControllerKind {
+    match kind {
+        ControllerKind::Peak(peak) => RenderControllerKind::Peak {
+            source: peak.source.0,
+            base: peak.base,
+            volume: peak.volume,
+            tension: peak.tension,
+            attack_ms: peak.attack_ms,
+            release_ms: peak.release_ms,
+        },
+        ControllerKind::Envelope(envelope) => RenderControllerKind::Envelope {
+            channel: channels.get(&envelope.channel).copied(),
+            points: Arc::from(envelope.points.as_slice()),
+            sustain: envelope.sustain.map(usize::from),
+        },
+        ControllerKind::Keyboard(keyboard) => RenderControllerKind::Keyboard {
+            channel: channels.get(&keyboard.channel).copied(),
+            key_low: keyboard.key_low,
+            key_high: keyboard.key_high,
+        },
+        ControllerKind::Formula(formula) => RenderControllerKind::Formula {
+            ops: parse_formula(&formula.expression)
+                .map(|parsed| parsed.ops().to_vec())
+                .unwrap_or_default(),
+            inputs: [formula.a, formula.b, formula.c],
+        },
+        ControllerKind::Xy(xy) => RenderControllerKind::Xy { x: xy.x, y: xy.y },
+    }
+}
+
+/// The internal controllers with their targets resolved to engine targets.
 /// Targets that no longer exist are skipped, as for automation.
 pub(super) fn compile_controllers(
     project: &Project,
     channels: &HashMap<ChannelId, u32>,
     slots: &ProcessorSlots,
-) -> Vec<RenderPeakController> {
+) -> Vec<RenderController> {
     project
         .controllers
         .iter()
         .take(MAX_PEAK_CONTROLLERS)
-        .map(|controller| RenderPeakController {
-            source: controller.source.0,
-            base: controller.base,
-            volume: controller.volume,
-            tension: controller.tension,
-            attack_ms: controller.attack_ms,
-            release_ms: controller.release_ms,
+        .map(|controller| RenderController {
+            kind: render_kind(&controller.kind, channels),
+            lfo: controller.kind.lfo().copied().unwrap_or(Lfo {
+                amount: 0.0,
+                ..Lfo::default()
+            }),
             targets: controller
                 .targets
                 .iter()
-                .filter_map(|target| resolve(project, *target, channels, slots))
-                .map(|(target, scale)| RenderControllerTarget { target, scale })
+                .take(MAX_PEAK_CONTROLLER_TARGETS)
+                .filter_map(|link| {
+                    let (target, scale) = resolve(project, link.target, channels, slots)?;
+                    Some(RenderControllerTarget {
+                        output: link.output,
+                        target,
+                        scale,
+                        min: link.min,
+                        max: link.max,
+                        curve: link.curve,
+                    })
+                })
                 .collect(),
         })
         .collect()

@@ -296,6 +296,49 @@ const MIX: &[VariantSpec] = &[
         Effect::Destructive,
     ),
     (
+        "create_internal_controller",
+        "create_internal_controller",
+        "Create an internal controller of any kind: peak (follows a mixer track's level), envelope \
+         (a drawn envelope restarted by each note of a channel), keyboard (a channel's last note: \
+         pitch is output 0, velocity output 1), formula (an expression of knobs a, b, c, time in \
+         seconds and beat; functions sin cos tan abs sqrt exp log floor ceil frac min max pow \
+         clamp, constant pi; the result is clamped to 0..1) or xy (a pad: X is output 0, Y output \
+         1). Optional targets link right away, as for link_internal_controller. Returns the id.",
+        Effect::Edit,
+    ),
+    (
+        "set_internal_controller",
+        "set_internal_controller",
+        "Change one internal controller setting: name (any kind); lfo {shape sine|triangle|saw|\
+         square, speed_hz 0.01 to 40, sync_beats 1/16 to 64 to lock to the tempo, amount -1 to 1, \
+         0 is off} (peak and envelope); channel (envelope, keyboard); points (envelope, ticks from \
+         the note start, up to 64) and sustain (index of the point held while the note is held, \
+         or null); key_low and key_high (keyboard pitch range); expression and a, b, c (formula); \
+         x and y (xy), all knobs 0 to 1. Peak level settings use set_peak_controller.",
+        Effect::Edit,
+    ),
+    (
+        "link_internal_controller",
+        "link_internal_controller",
+        "Link an internal controller output (0, or 1 for xy Y and keyboard velocity) to a target, \
+         sweeping the knob from min (default 0) to max (default 1) along curve (-1 to 1, default \
+         0 linear); max below min inverts. Linking a linked target again changes its output and \
+         range. Up to 16 targets per controller.",
+        Effect::Edit,
+    ),
+    (
+        "unlink_internal_controller",
+        "unlink_internal_controller",
+        "Stop an internal controller of any kind from driving a target.",
+        Effect::Edit,
+    ),
+    (
+        "delete_internal_controller",
+        "delete_internal_controller",
+        "Delete an internal controller of any kind and its links.",
+        Effect::Destructive,
+    ),
+    (
         "add_effect",
         "add_effect",
         "Add an effect (id from list_processors) to a mixer track's chain. Returns the slot id.",

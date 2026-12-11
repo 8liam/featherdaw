@@ -292,8 +292,8 @@ pub enum Invalid {
     /// Rack position past the last channel.
     #[error("rack position {0} is past the last channel")]
     RackPosition(usize),
-    /// A peak controller setting outside its range or not finite.
-    #[error("peak controller {name} {value} is outside {min}..={max}")]
+    /// A controller setting outside its range or not finite.
+    #[error("controller {name} {value} is outside {min}..={max}")]
     PeakSetting {
         /// Setting name.
         name: &'static str,
@@ -366,6 +366,39 @@ pub enum Invalid {
     /// Consolidate called on an automation clip.
     #[error("clip {0} is an automation clip; only pattern and audio clips can be consolidated")]
     ConsolidateAutomation(u64),
+    /// A formula that does not parse.
+    #[error("formula: {0}")]
+    Formula(#[from] studio_core::FormulaError),
+    /// A controller setting that does not apply to the controller's kind.
+    #[error("setting {setting} does not apply to a {kind} controller")]
+    ControllerSetting {
+        /// Setting name.
+        setting: &'static str,
+        /// Controller kind.
+        kind: &'static str,
+    },
+    /// A link from an output the controller does not have.
+    #[error("output {output} does not exist; this controller has {outputs} output(s)")]
+    ControllerOutput {
+        /// Output sent.
+        output: u8,
+        /// Outputs the controller has.
+        outputs: u8,
+    },
+    /// A keyboard key range whose top is not above its bottom.
+    #[error("key range {low}..{high} is empty; key_high must be above key_low")]
+    KeyRange {
+        /// Lowest key.
+        low: u8,
+        /// Highest key.
+        high: u8,
+    },
+    /// An envelope controller point later than the longest envelope.
+    #[error("envelope point at tick {0} is past the {max}-tick limit", max = studio_core::MAX_ENVELOPE_CONTROLLER_TICKS)]
+    EnvelopeTime(u64),
+    /// An envelope sustain point past the last point.
+    #[error("sustain point {0} is past the last envelope point")]
+    SustainPoint(u16),
 }
 
 impl Invalid {

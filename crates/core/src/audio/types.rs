@@ -84,38 +84,90 @@ pub struct RenderSong {
     pub tempo_map: TempoMap,
     /// Stretched or pitched audio of clips, referenced by index.
     pub clip_buffers: Vec<Arc<SampleBuffer>>,
-    /// Peak controllers, at most `MAX_PEAK_CONTROLLERS`. They play in every
-    /// mode, whether or not the song is playing.
-    pub controllers: Vec<RenderPeakController>,
+    /// Internal controllers, at most `MAX_PEAK_CONTROLLERS`. They play in
+    /// every mode, whether or not the song is playing.
+    pub controllers: Vec<RenderController>,
 }
 
-/// A peak controller as the audio thread sees it.
+/// An internal controller as the audio thread sees it.
 #[derive(Debug, Clone, PartialEq)]
-pub struct RenderPeakController {
-    /// Mixer track whose level is followed, after its effects and before
-    /// its fader.
-    pub source: u16,
-    /// Knob position in silence, 0.0 to 1.0.
-    pub base: f32,
-    /// Depth, -1.0 to 1.0.
-    pub volume: f32,
-    /// Curve bend, -1.0 to 1.0.
-    pub tension: f32,
-    /// Follower rise time in milliseconds.
-    pub attack_ms: f32,
-    /// Follower fall time in milliseconds.
-    pub release_ms: f32,
-    /// What the controller drives, with each target's knob-to-value scale.
+pub struct RenderController {
+    /// What computes the outputs.
+    pub kind: RenderControllerKind,
+    /// LFO added to output 0; amount 0.0 for kinds without one.
+    pub lfo: crate::controller::Lfo,
+    /// What the outputs drive, with each target's knob-to-value scale.
     pub targets: Vec<RenderControllerTarget>,
 }
 
-/// One target a peak controller drives.
+/// What computes a controller's outputs, with project ids resolved.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RenderControllerKind {
+    /// Follows a mixer track's level.
+    Peak {
+        /// Mixer track whose level is followed, after its effects and
+        /// before its fader.
+        source: u16,
+        /// Knob position in silence, 0.0 to 1.0.
+        base: f32,
+        /// Depth, -1.0 to 1.0.
+        volume: f32,
+        /// Curve bend, -1.0 to 1.0.
+        tension: f32,
+        /// Follower rise time in milliseconds.
+        attack_ms: f32,
+        /// Follower fall time in milliseconds.
+        release_ms: f32,
+    },
+    /// A drawn envelope restarted by notes.
+    Envelope {
+        /// Channel index whose notes restart it; `None` when the channel is gone.
+        channel: Option<u32>,
+        /// Points, times in ticks from the note start.
+        points: Arc<[crate::automation::AutomationPoint]>,
+        /// Index of the point held while the note is held.
+        sustain: Option<usize>,
+    },
+    /// Last note pitch (output 0) and velocity (output 1).
+    Keyboard {
+        /// Channel index followed; `None` when the channel is gone.
+        channel: Option<u32>,
+        /// Key at pitch 0.0.
+        key_low: u8,
+        /// Key at pitch 1.0.
+        key_high: u8,
+    },
+    /// A compiled expression.
+    Formula {
+        /// Postfix steps from `parse_formula`.
+        ops: Vec<crate::controller::FormulaOp>,
+        /// Input knobs a, b and c.
+        inputs: [f32; 3],
+    },
+    /// Two fixed outputs.
+    Xy {
+        /// Output 0.
+        x: f32,
+        /// Output 1.
+        y: f32,
+    },
+}
+
+/// One target a controller output drives.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderControllerTarget {
+    /// Controller output index.
+    pub output: u8,
     /// The engine target.
     pub target: RenderAutomationTarget,
     /// Knob position to plain value.
     pub scale: AutomationScale,
+    /// Knob position at output 0.0.
+    pub min: f32,
+    /// Knob position at output 1.0.
+    pub max: f32,
+    /// Bend of the output-to-knob curve.
+    pub curve: f32,
 }
 
 /// A channel as the audio thread sees it.

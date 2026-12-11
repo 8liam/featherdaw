@@ -9,8 +9,8 @@ use std::sync::Arc;
 use studio_core::{
     ArpChord, ArpDirection, ArpSettings, AutomationPoint, AutomationScale, Bpm, ChannelParam,
     CurveShape, EngineCommand, EngineControl, MixerParam, PlayMode, PreviewRequest, ProcessorBox,
-    RenderAutomation, RenderAutomationSpan, RenderAutomationTarget, RenderControllerTarget,
-    RenderEffect, RenderPeakController, RenderSend, RenderSong, Tick,
+    RenderAutomation, RenderAutomationSpan, RenderAutomationTarget, RenderController,
+    RenderControllerKind, RenderControllerTarget, RenderEffect, RenderSend, RenderSong, Tick,
 };
 use studio_core::{MAX_MONITOR_ROUTES, MonitorInput, MonitorRoute};
 use studio_engine::Renderer;
@@ -190,25 +190,107 @@ fn hosted(seed: u64) -> RenderSong {
         min: -60.0,
         max: 0.0,
     };
-    song.controllers.push(RenderPeakController {
-        source: 1,
-        base: 0.2,
-        volume: 0.8,
-        tension: 0.3,
-        attack_ms: 2.0,
-        release_ms: 100.0,
+    let link = |output: u8, target: RenderAutomationTarget, scale: AutomationScale| {
+        RenderControllerTarget {
+            output,
+            target,
+            scale,
+            min: 0.1,
+            max: 0.9,
+            curve: 0.2,
+        }
+    };
+    let unit = AutomationScale::Linear { min: 0.0, max: 1.0 };
+    let wobble = studio_core::Lfo {
+        shape: studio_core::LfoShape::Triangle,
+        speed_hz: 3.0,
+        sync_beats: Some(0.5),
+        amount: 0.3,
+    };
+    song.controllers.push(RenderController {
+        kind: RenderControllerKind::Peak {
+            source: 1,
+            base: 0.2,
+            volume: 0.8,
+            tension: 0.3,
+            attack_ms: 2.0,
+            release_ms: 100.0,
+        },
+        lfo: wobble,
         targets: vec![
-            RenderControllerTarget {
-                target: RenderAutomationTarget::MixerVolume(4),
-                scale: AutomationScale::Linear { min: 0.0, max: 1.0 },
-            },
-            RenderControllerTarget {
-                target: RenderAutomationTarget::Processor {
+            link(0, RenderAutomationTarget::MixerVolume(4), unit.clone()),
+            link(
+                0,
+                RenderAutomationTarget::Processor {
                     slot: COMPRESSOR_SLOT,
                     param: ParamId(0),
                 },
-                scale: threshold,
-            },
+                threshold,
+            ),
+        ],
+    });
+    let envelope_points: Arc<[AutomationPoint]> = Arc::from(vec![
+        AutomationPoint {
+            time: Tick(0),
+            value: 0.0,
+            shape: CurveShape::Single,
+            tension: 0.0,
+        },
+        AutomationPoint {
+            time: Tick(48),
+            value: 1.0,
+            shape: CurveShape::Smooth,
+            tension: 0.0,
+        },
+        AutomationPoint {
+            time: Tick(192),
+            value: 0.2,
+            shape: CurveShape::Single,
+            tension: 0.0,
+        },
+    ]);
+    song.controllers.push(RenderController {
+        kind: RenderControllerKind::Envelope {
+            channel: Some(0),
+            points: envelope_points,
+            sustain: Some(1),
+        },
+        lfo: studio_core::Lfo {
+            sync_beats: None,
+            ..wobble
+        },
+        targets: vec![link(0, RenderAutomationTarget::MixerPan(5), unit.clone())],
+    });
+    song.controllers.push(RenderController {
+        kind: RenderControllerKind::Keyboard {
+            channel: Some(1),
+            key_low: 36,
+            key_high: 96,
+        },
+        lfo: studio_core::Lfo::default(),
+        targets: vec![
+            link(0, RenderAutomationTarget::MixerPan(6), unit.clone()),
+            link(1, RenderAutomationTarget::MixerVolume(6), unit.clone()),
+        ],
+    });
+    #[allow(clippy::expect_used, reason = "test setup")]
+    let formula =
+        studio_core::parse_formula("clamp(a + 0.5 * sin(beat * pi) * b + frac(time), 0, 1)")
+            .expect("formula");
+    song.controllers.push(RenderController {
+        kind: RenderControllerKind::Formula {
+            ops: formula.ops().to_vec(),
+            inputs: [0.2, 0.5, 0.0],
+        },
+        lfo: studio_core::Lfo::default(),
+        targets: vec![link(0, RenderAutomationTarget::MixerPan(8), unit.clone())],
+    });
+    song.controllers.push(RenderController {
+        kind: RenderControllerKind::Xy { x: 0.3, y: 0.7 },
+        lfo: studio_core::Lfo::default(),
+        targets: vec![
+            link(0, RenderAutomationTarget::MixerPan(9), unit.clone()),
+            link(1, RenderAutomationTarget::MixerVolume(9), unit),
         ],
     });
     song.automation = automation();
