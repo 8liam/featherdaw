@@ -10,7 +10,7 @@ use studio_core::PanelKind;
 use studio_editors::{PianoRoll, Playlist};
 use studio_engine::EngineError;
 use studio_panels::{Browser, ChannelRack, Mixer, Toolbar};
-use studio_project::AppSettings;
+use studio_project::{AppSettings, BuiltinTemplate};
 use studio_state::PanelVisibility;
 use studio_ui::FloatingPanel;
 
@@ -38,6 +38,12 @@ pub(super) struct Floating {
 pub(super) enum Pending {
     /// Ask for a project and open it.
     OpenPicked,
+    /// Ask for a zipped project, unpack it and open it.
+    OpenPackagePicked,
+    /// Start a new project from a built-in template.
+    NewFromTemplate(BuiltinTemplate),
+    /// Ask for a template file and start a new project from it.
+    NewFromUserTemplate,
     /// Open this project.
     Open(PathBuf),
     /// Open the bundled demo song as an unsaved copy.

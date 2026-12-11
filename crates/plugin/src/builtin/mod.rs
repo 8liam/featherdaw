@@ -58,7 +58,7 @@ use crate::registry::ProcessorFactory;
 
 pub use atlas::{
     ATLAS_BUILTIN_PATCHES, ATLAS_ID, ATLAS_LAYERS, ATLAS_PATCH_EXTENSIONS, AtlasPatch, AtlasState,
-    check_atlas_patch, sf2_presets,
+    check_atlas_patch, sf2_presets, sfz_sample_files,
 };
 pub use chorus::CHORUS_ID;
 pub use compressor::COMPRESSOR_ID;

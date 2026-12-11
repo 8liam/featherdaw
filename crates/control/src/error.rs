@@ -292,6 +292,12 @@ pub enum Invalid {
         /// "on every channel" or "on channel N".
         channel: String,
     },
+    /// Package path that is not an absolute .zip path.
+    #[error("{0} is not an absolute path to a .zip file")]
+    PackagePath(std::path::PathBuf),
+    /// Folder to unpack into that is not absolute.
+    #[error("{0} is not an absolute folder path")]
+    PackageFolder(std::path::PathBuf),
     /// MIDI file path that is not absolute.
     #[error("{0} is not an absolute path to a .mid file")]
     MidiPath(std::path::PathBuf),

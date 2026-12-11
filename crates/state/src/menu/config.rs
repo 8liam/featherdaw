@@ -1,5 +1,7 @@
 //! The main menu in FL Studio's order, limited to what openstudio can do.
 
+use studio_project::BuiltinTemplate;
+
 use super::types::{MenuCommand as C, MenuEntry, MenuItemSpec, MenuSpec, Toggle};
 use crate::types::SettingsTab;
 
@@ -53,6 +55,10 @@ const fn switch(
     })
 }
 
+const fn template(template: BuiltinTemplate) -> MenuEntry {
+    item(template.name(), C::NewFromTemplate(template))
+}
+
 const SEP: MenuEntry = MenuEntry::Separator;
 
 /// Label of the item that empties the recent projects list.
@@ -61,11 +67,25 @@ pub const CLEAR_RECENT: &str = "Clear list";
 const FILE: MenuSpec = MenuSpec {
     label: "File",
     entries: &[
+        MenuEntry::Submenu(MenuSpec {
+            label: "New from template",
+            entries: &[
+                template(BuiltinTemplate::Empty),
+                template(BuiltinTemplate::Basic),
+                template(BuiltinTemplate::Trap),
+                template(BuiltinTemplate::House),
+                template(BuiltinTemplate::HipHop),
+                SEP,
+                item("User template...", C::NewFromUserTemplate),
+            ],
+        }),
         item("Open...", C::Open),
+        item("Open zipped project...", C::OpenPackage),
         SEP,
         item("Save", C::Save),
         item("Save as...", C::SaveAs),
         item("Save new version", C::SaveNewVersion),
+        item("Save as template...", C::SaveAsTemplate),
         SEP,
         MenuEntry::Submenu(MenuSpec {
             label: "Export",
@@ -73,6 +93,7 @@ const FILE: MenuSpec = MenuSpec {
                 item("Wave file...", C::ExportWav),
                 item("Wave file (24-bit)...", C::ExportWav24),
                 item("MIDI file...", C::ExportMidi),
+                item("Zipped loop package...", C::ExportPackage),
             ],
         }),
         MenuEntry::Submenu(MenuSpec {

@@ -8,7 +8,7 @@ use studio_control::{
 };
 use studio_library::LibraryConfig;
 
-use crate::config::{MIDI_EXTENSION, PROJECT_EXTENSION, RENDER_EXTENSION};
+use crate::config::{MIDI_EXTENSION, PACKAGE_EXTENSION, PROJECT_EXTENSION, RENDER_EXTENSION};
 use crate::error::ToolError;
 
 fn path_error(path: &Path, reason: &'static str) -> ToolError {
@@ -35,6 +35,7 @@ pub fn check_output(path: &Path, extension: &'static str) -> Result<(), ToolErro
             match extension {
                 RENDER_EXTENSION => "must end in .wav",
                 MIDI_EXTENSION => "must end in .mid",
+                PACKAGE_EXTENSION => "must end in .zip",
                 _ => "must end in .osp",
             },
         ));
@@ -83,6 +84,26 @@ pub fn check_project_file(path: &Path) -> Result<(), ToolError> {
         return Err(path_error(path, "file does not exist"));
     }
     Ok(())
+}
+
+/// A package to open: absolute, `.zip`, existing. It may be outside the
+/// library folders; the folder to unpack into must be absolute and, if it
+/// exists, a folder.
+pub fn check_package(path: &Path, dir: Option<&Path>) -> Result<(), ToolError> {
+    if !path.is_absolute() {
+        return Err(path_error(path, "must be an absolute path"));
+    }
+    if !has_extension(path, PACKAGE_EXTENSION) {
+        return Err(path_error(path, "must end in .zip"));
+    }
+    if !path.is_file() {
+        return Err(path_error(path, "file does not exist"));
+    }
+    match dir {
+        Some(dir) if !dir.is_absolute() => Err(path_error(dir, "must be an absolute path")),
+        Some(dir) if dir.exists() && !dir.is_dir() => Err(path_error(dir, "is not a folder")),
+        _ => Ok(()),
+    }
 }
 
 /// A MIDI file to import: absolute, `.mid` or `.midi`, existing. It may be
@@ -206,6 +227,15 @@ pub fn check_request(
         }
         RequestPayload::Session(SessionCommand::ExportMidi { path, .. }) => {
             return check_output(path, MIDI_EXTENSION);
+        }
+        RequestPayload::Session(SessionCommand::ExportPackage { path }) => {
+            return check_output(path, PACKAGE_EXTENSION);
+        }
+        RequestPayload::Session(SessionCommand::OpenPackage { path, dir }) => {
+            return check_package(path, dir.as_deref());
+        }
+        RequestPayload::Session(SessionCommand::SaveTemplate { name }) => {
+            return Ok(studio_project::check_template_name(name)?);
         }
         _ => Vec::new(),
     };
