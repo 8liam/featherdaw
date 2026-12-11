@@ -8,6 +8,7 @@ use crate::builtin::{
     SYNTH_ID, TRIOSC_ID,
 };
 use crate::builtin::{MAXIMIZER_ID, MULTIBAND_ID, SOFT_CLIPPER_ID, TRANSIENT_ID};
+use crate::builtin::{PITCH_CORRECTOR_ID, PITCH_SHIFTER_ID};
 use crate::registry::Registry;
 use crate::state::{ParamValue, ProcessorConfig, ProcessorId, ProcessorState, StateBlob};
 
@@ -994,5 +995,46 @@ const TABLE: &[FactoryPreset] = &[
         "Effects/Transient Shaper",
         "Room Bloom",
         &[("Attack", -2.0), ("Sustain", 9.0)],
+    ),
+    effect(
+        PITCH_CORRECTOR_ID,
+        "Effects/Pitch Corrector",
+        "Hard Snap",
+        &[("Speed", 0.0)],
+    ),
+    effect(
+        PITCH_CORRECTOR_ID,
+        "Effects/Pitch Corrector",
+        "Natural Vocal",
+        &[("Scale", 1.0), ("Speed", 60.0), ("Humanize", 0.5)],
+    ),
+    effect(
+        PITCH_CORRECTOR_ID,
+        "Effects/Pitch Corrector",
+        "Gentle Minor",
+        &[
+            ("Key", 9.0),
+            ("Scale", 2.0),
+            ("Speed", 120.0),
+            ("Humanize", 0.7),
+        ],
+    ),
+    effect(
+        PITCH_SHIFTER_ID,
+        "Effects/Pitch Shifter",
+        "Octave Up Natural",
+        &[("Pitch", 12.0), ("Keep formants", 1.0)],
+    ),
+    effect(
+        PITCH_SHIFTER_ID,
+        "Effects/Pitch Shifter",
+        "Deep Voice",
+        &[("Pitch", -5.0), ("Keep formants", 1.0), ("Formant", -3.0)],
+    ),
+    effect(
+        PITCH_SHIFTER_ID,
+        "Effects/Pitch Shifter",
+        "Small Voice",
+        &[("Keep formants", 1.0), ("Formant", 5.0)],
     ),
 ];
