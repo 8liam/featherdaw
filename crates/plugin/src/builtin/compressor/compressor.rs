@@ -8,6 +8,7 @@ use crate::builtin::effect::{
     DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, ms_linear_param,
     ms_param, number_param,
 };
+use crate::builtin::effect::{detector_level, is_external};
 use crate::builtin::factory::BuiltinFactory;
 use crate::config::CHANNELS;
 use crate::param::ParamDescriptor;
@@ -39,6 +40,7 @@ fn params() -> Vec<ParamDescriptor> {
             LOOKAHEAD_RANGE,
             LOOKAHEAD_DEFAULT,
         ),
+        ParamDescriptor::choice(SIDECHAIN, SIDECHAIN_NAME, SIDECHAIN_LABELS, 0),
     ]
 }
 
@@ -54,6 +56,8 @@ pub(super) struct Compressor {
     makeup: SmoothedParam,
     lookahead_ms: f64,
     lookahead: usize,
+    /// Whether the detector listens to the sidechain input.
+    external: bool,
     /// Linked level follower, linear.
     envelope: f32,
     lines: [DelayLine; CHANNELS],
@@ -73,6 +77,7 @@ impl Compressor {
             makeup: SmoothedParam::new(db_to_lin(MAKEUP_DEFAULT as f32)),
             lookahead_ms: LOOKAHEAD_DEFAULT,
             lookahead: 0,
+            external: false,
             envelope: 0.0,
             lines: [DelayLine::default(), DelayLine::default()],
         };
@@ -134,6 +139,7 @@ impl Effect for Compressor {
             LOOKAHEAD => {
                 self.lookahead_ms = value.clamp(LOOKAHEAD_RANGE.0, LOOKAHEAD_RANGE.1);
             }
+            SIDECHAIN => self.external = is_external(value, SIDECHAIN_EXTERNAL),
             _ => return,
         }
         self.update();
@@ -143,12 +149,22 @@ impl Effect for Compressor {
         &mut self,
         inputs: [&[f32]; CHANNELS],
         outputs: [&mut [f32]; CHANNELS],
+        transport: &TransportInfo,
+    ) {
+        self.render_keyed(inputs, outputs, None, transport);
+    }
+
+    fn render_keyed(
+        &mut self,
+        inputs: [&[f32]; CHANNELS],
+        outputs: [&mut [f32]; CHANNELS],
+        sidechain: Option<[&[f32]; CHANNELS]>,
         _transport: &TransportInfo,
     ) {
         let [in_left, in_right] = inputs;
         let [out_left, out_right] = outputs;
         for (frame, (left, right)) in in_left.iter().zip(in_right).enumerate() {
-            let level = left.abs().max(right.abs());
+            let level = detector_level(self.external, sidechain, frame, *left, *right);
             let coef = if level > self.envelope {
                 self.attack
             } else {
@@ -168,6 +184,10 @@ impl Effect for Compressor {
             out_right[frame] = wet_right * gain;
         }
         self.makeup.advance(in_left.len());
+    }
+
+    fn sidechain_input(&self) -> bool {
+        true
     }
 
     fn latency(&self) -> u32 {

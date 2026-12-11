@@ -165,29 +165,28 @@ fn sends_are_compiled_and_dropped_when_the_routing_is_invalid() {
 
     let mut project = Project::new_default();
     project.mixer.tracks[1].sends = vec![
-        MixerSend {
-            to: MixerTrackIndex(2),
-            level: 0.5,
-        },
-        MixerSend {
-            to: MixerTrackIndex(3),
-            level: 0.25,
-        },
+        MixerSend::audio(MixerTrackIndex(2), 0.5),
+        MixerSend::audio(MixerTrackIndex(3), 0.25),
     ];
     let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
     let sends: Vec<_> = song.mixer[1].sends.iter().flatten().copied().collect();
     assert_eq!(
         sends,
         [
-            RenderSend { to: 2, level: 0.5 },
-            RenderSend { to: 3, level: 0.25 }
+            RenderSend {
+                to: 2,
+                level: 0.5,
+                sidechain: false
+            },
+            RenderSend {
+                to: 3,
+                level: 0.25,
+                sidechain: false
+            }
         ]
     );
 
-    project.mixer.tracks[2].sends = vec![MixerSend {
-        to: MixerTrackIndex(1),
-        level: 1.0,
-    }];
+    project.mixer.tracks[2].sends = vec![MixerSend::audio(MixerTrackIndex(1), 1.0)];
     let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
     assert!(song.mixer.iter().all(|track| track.sends[0].is_none()));
 }
@@ -469,4 +468,56 @@ fn swing_delays_odd_steps_inside_the_loop() {
     project.swing = 0.0;
     let song = compile_song(&project, &SamplePool::default(), &ProcessorSlots::default());
     assert_eq!(song.patterns[0].notes[1].start, Tick(24));
+}
+
+#[test]
+fn sidechain_flags_and_peak_controllers_are_compiled() {
+    use studio_core::{
+        AutomationScale, AutomationTarget, ChannelAutomation, MixerAutomation, MixerSend,
+        PeakController, RenderAutomationTarget,
+    };
+
+    let mut project = Project::new_default();
+    project.mixer.tracks[1].sends = vec![MixerSend {
+        to: MixerTrackIndex(2),
+        level: 0.5,
+        sidechain: true,
+    }];
+    let id = project.allocate_controller_id();
+    let mut controller = PeakController::new(id, "Peak", MixerTrackIndex(1));
+    controller.targets = vec![
+        AutomationTarget::MixerTrack {
+            track: MixerTrackIndex(3),
+            param: MixerAutomation::Pan,
+        },
+        // A channel that does not exist is skipped.
+        AutomationTarget::Channel {
+            channel: ChannelId(999),
+            param: ChannelAutomation::Volume,
+        },
+    ];
+    project.controllers.push(controller);
+    let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
+    assert_eq!(
+        song.mixer[1].sends[0],
+        Some(RenderSend {
+            to: 2,
+            level: 0.5,
+            sidechain: true
+        })
+    );
+    let compiled = &song.controllers[0];
+    assert_eq!(compiled.source, 1);
+    assert_eq!(compiled.targets.len(), 1);
+    assert_eq!(
+        compiled.targets[0].target,
+        RenderAutomationTarget::MixerPan(3)
+    );
+    assert_eq!(
+        compiled.targets[0].scale,
+        AutomationScale::Linear {
+            min: -1.0,
+            max: 1.0
+        }
+    );
 }

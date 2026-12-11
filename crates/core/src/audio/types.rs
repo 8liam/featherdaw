@@ -81,6 +81,38 @@ pub struct RenderSong {
     pub automation: Vec<RenderAutomation>,
     /// Song seconds for each tick, following the tempo lane in `automation`.
     pub tempo_map: TempoMap,
+    /// Peak controllers, at most `MAX_PEAK_CONTROLLERS`. They play in every
+    /// mode, whether or not the song is playing.
+    pub controllers: Vec<RenderPeakController>,
+}
+
+/// A peak controller as the audio thread sees it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderPeakController {
+    /// Mixer track whose level is followed, after its effects and before
+    /// its fader.
+    pub source: u16,
+    /// Knob position in silence, 0.0 to 1.0.
+    pub base: f32,
+    /// Depth, -1.0 to 1.0.
+    pub volume: f32,
+    /// Curve bend, -1.0 to 1.0.
+    pub tension: f32,
+    /// Follower rise time in milliseconds.
+    pub attack_ms: f32,
+    /// Follower fall time in milliseconds.
+    pub release_ms: f32,
+    /// What the controller drives, with each target's knob-to-value scale.
+    pub targets: Vec<RenderControllerTarget>,
+}
+
+/// One target a peak controller drives.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderControllerTarget {
+    /// The engine target.
+    pub target: RenderAutomationTarget,
+    /// Knob position to plain value.
+    pub scale: AutomationScale,
 }
 
 /// A channel as the audio thread sees it.
@@ -284,6 +316,8 @@ pub struct RenderSend {
     pub to: u16,
     /// Linear gain.
     pub level: f32,
+    /// Feeds the destination's sidechain input instead of its audio.
+    pub sidechain: bool,
 }
 
 /// A processor moving to or from the audio thread. Compares by identity.

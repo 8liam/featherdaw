@@ -56,6 +56,15 @@ pub fn explain(project: &Project, error: ControlError) -> ControlError {
                 project.automation.iter().map(|a| u64::from(a.id.0)),
             ),
         ),
+        EditError::ControllerNotFound(id) => (
+            "peak controller",
+            u64::from(id.0),
+            nearby(
+                "peak controller",
+                u64::from(id.0),
+                project.controllers.iter().map(|c| u64::from(c.id.0)),
+            ),
+        ),
         EditError::EffectNotFound(id) => (
             "effect slot",
             id.0,

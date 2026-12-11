@@ -91,6 +91,28 @@ pub enum PlaylistTrackSetting {
     Mode(TrackModeSpec),
 }
 
+/// One peak controller setting and its value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "setting", content = "value", rename_all = "snake_case")]
+pub enum PeakControllerSetting {
+    /// Display name.
+    Name(String),
+    /// Mixer track whose level is followed, after its effects and before
+    /// its fader: 0 is master, inserts are 1 to 32.
+    Source(#[schemars(with = "u16")] MixerTrackIndex),
+    /// Knob position the targets sit at in silence, 0 to 1.
+    Base(f32),
+    /// How far a full-scale level moves the targets from base, -1 to 1;
+    /// negative values duck.
+    Volume(f32),
+    /// Level curve bend, -1 to 1; 0 is linear, positive responds later.
+    Tension(f32),
+    /// Follower rise time, 0 to 5000 ms.
+    AttackMs(f32),
+    /// Follower fall time, 0 to 5000 ms.
+    ReleaseMs(f32),
+}
+
 /// One mixer track setting and its value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "setting", content = "value", rename_all = "snake_case")]

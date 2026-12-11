@@ -6,6 +6,7 @@ use crate::builtin::effect::{
     DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, ms_linear_param,
     ms_param,
 };
+use crate::builtin::effect::{detector_level, is_external};
 use crate::builtin::factory::BuiltinFactory;
 use crate::config::CHANNELS;
 use crate::param::ParamDescriptor;
@@ -42,6 +43,7 @@ fn params() -> Vec<ParamDescriptor> {
             LOOKAHEAD_RANGE,
             LOOKAHEAD_DEFAULT,
         ),
+        ParamDescriptor::choice(SIDECHAIN, SIDECHAIN_NAME, SIDECHAIN_LABELS, 0),
     ]
 }
 
@@ -59,6 +61,8 @@ pub(super) struct Gate {
     hold_frames: usize,
     lookahead: usize,
     floor: f32,
+    /// Whether the detector listens to the sidechain input.
+    external: bool,
     detector: f32,
     open: bool,
     hold_left: usize,
@@ -82,6 +86,7 @@ impl Gate {
             hold_frames: 0,
             lookahead: 0,
             floor: db_to_lin(RANGE_DEFAULT as f32),
+            external: false,
             detector: 0.0,
             open: false,
             hold_left: 0,
@@ -132,6 +137,7 @@ impl Effect for Gate {
                 self.hysteresis = value.clamp(HYSTERESIS_RANGE.0, HYSTERESIS_RANGE.1) as f32;
             }
             LOOKAHEAD => self.lookahead_ms = value.clamp(LOOKAHEAD_RANGE.0, LOOKAHEAD_RANGE.1),
+            SIDECHAIN => self.external = is_external(value, SIDECHAIN_EXTERNAL),
             _ => return,
         }
         self.update();
@@ -141,12 +147,22 @@ impl Effect for Gate {
         &mut self,
         inputs: [&[f32]; CHANNELS],
         outputs: [&mut [f32]; CHANNELS],
+        transport: &TransportInfo,
+    ) {
+        self.render_keyed(inputs, outputs, None, transport);
+    }
+
+    fn render_keyed(
+        &mut self,
+        inputs: [&[f32]; CHANNELS],
+        outputs: [&mut [f32]; CHANNELS],
+        sidechain: Option<[&[f32]; CHANNELS]>,
         _transport: &TransportInfo,
     ) {
         let [in_left, in_right] = inputs;
         let [out_left, out_right] = outputs;
         for (frame, (left, right)) in in_left.iter().zip(in_right).enumerate() {
-            let level = left.abs().max(right.abs());
+            let level = detector_level(self.external, sidechain, frame, *left, *right);
             self.detector = if level > self.detector {
                 level
             } else {
@@ -179,6 +195,10 @@ impl Effect for Gate {
             out_left[frame] = wet_left * self.gain;
             out_right[frame] = wet_right * self.gain;
         }
+    }
+
+    fn sidechain_input(&self) -> bool {
+        true
     }
 
     fn latency(&self) -> u32 {

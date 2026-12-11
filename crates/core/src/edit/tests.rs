@@ -224,11 +224,84 @@ fn effect_and_processor_edits_check_their_targets() {
     );
 }
 
-fn send(to: u16, level: f32) -> MixerSend {
-    MixerSend {
-        to: MixerTrackIndex(to),
-        level,
+#[test]
+fn controller_edits_check_ranges_sources_and_targets() {
+    let mut project = Project::new_default();
+    let id = project.allocate_controller_id();
+    let controller = PeakController::new(id, "Peak", MixerTrackIndex(1));
+    apply(
+        &mut project,
+        Edit::AddController {
+            controller: controller.clone(),
+            index: 0,
+        },
+    )
+    .unwrap();
+    let before = project.clone();
+    let tempo = crate::automation::AutomationTarget::Tempo;
+    for (field, error) in [
+        (
+            ControllerField::Source(MixerTrackIndex(999)),
+            EditError::MixerTrackOutOfRange(MixerTrackIndex(999)),
+        ),
+        (ControllerField::Base(1.5), EditError::InvalidController),
+        (
+            ControllerField::Volume(f32::NAN),
+            EditError::InvalidController,
+        ),
+        (
+            ControllerField::ReleaseMs(-1.0),
+            EditError::InvalidController,
+        ),
+        (
+            ControllerField::Targets(vec![tempo, tempo]),
+            EditError::InvalidController,
+        ),
+    ] {
+        assert_eq!(
+            apply(&mut project, Edit::SetController { id, field }),
+            Err(error)
+        );
+        assert_eq!(project, before);
     }
+    assert_eq!(
+        apply(
+            &mut project,
+            Edit::AddController {
+                controller,
+                index: 0
+            }
+        ),
+        Err(EditError::DuplicateId(u64::from(id.0)))
+    );
+    assert_eq!(
+        apply(
+            &mut project,
+            Edit::RemoveController {
+                id: ControllerId(9)
+            }
+        ),
+        Err(EditError::ControllerNotFound(ControllerId(9)))
+    );
+}
+
+#[test]
+fn peak_output_follows_base_volume_and_tension() {
+    let mut controller = PeakController::new(ControllerId(1), "Peak", MixerTrackIndex(1));
+    assert_eq!(controller.output(0.0), 0.0);
+    assert_eq!(controller.output(1.0), 1.0);
+    assert!((controller.output(0.5) - 0.5).abs() < 1e-6);
+    controller.base = 1.0;
+    controller.volume = -1.0;
+    assert_eq!(controller.output(1.0), 0.0);
+    controller.base = 0.0;
+    controller.volume = 1.0;
+    controller.tension = 1.0;
+    assert!(controller.output(0.5) < 0.1, "{}", controller.output(0.5));
+}
+
+fn send(to: u16, level: f32) -> MixerSend {
+    MixerSend::audio(MixerTrackIndex(to), level)
 }
 
 fn set_sends(track: u16, sends: Vec<MixerSend>) -> Edit {

@@ -106,6 +106,7 @@ fn render(
                 outputs: [l, r],
                 events,
                 transport,
+                sidechain: None,
             };
             processor.process(&mut block);
         });
