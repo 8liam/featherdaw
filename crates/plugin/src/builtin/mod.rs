@@ -34,6 +34,7 @@ mod synth;
 mod test_support;
 #[cfg(test)]
 mod tests;
+mod transient;
 mod triosc;
 
 use std::sync::Arc;
@@ -61,6 +62,7 @@ pub use shift::SHIFT_ID;
 pub use soft_clipper::SOFT_CLIPPER_ID;
 pub use stereo::STEREO_ID;
 pub use synth::SYNTH_ID;
+pub use transient::TRANSIENT_ID;
 pub use triosc::TRIOSC_ID;
 
 /// One factory per built-in processor, in menu order.
@@ -88,5 +90,6 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(multiband::factory()),
         Arc::new(maximizer::factory()),
         Arc::new(soft_clipper::factory()),
+        Arc::new(transient::factory()),
     ]
 }
