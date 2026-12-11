@@ -68,6 +68,8 @@ pub(crate) const VLQ_MAX_BYTES: usize = 4;
 pub(crate) const VLQ_MAX: u32 = 0x0fff_ffff;
 /// Name of the tempo track openstudio writes.
 pub(crate) const TEMPO_TRACK_NAME: &str = "Tempo";
+/// Extensions of Standard MIDI Files, lower case.
+pub const MIDI_FILE_EXTENSIONS: [&str; 2] = ["mid", "midi"];
 /// Name of imported parts without a track name.
 pub const UNNAMED_PART: &str = "MIDI";
 /// How long the score log keeps played notes, as FL's score logger.

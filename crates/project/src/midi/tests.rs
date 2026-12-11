@@ -307,3 +307,11 @@ fn files_round_trip_on_disk() {
         })
     ));
 }
+
+#[test]
+fn midi_files_are_known_by_extension() {
+    assert!(is_midi_file(std::path::Path::new("/a/song.mid")));
+    assert!(is_midi_file(std::path::Path::new("/a/SONG.MIDI")));
+    assert!(!is_midi_file(std::path::Path::new("/a/song.wav")));
+    assert!(!is_midi_file(std::path::Path::new("/a/mid")));
+}
