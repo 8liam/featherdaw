@@ -34,10 +34,10 @@ pub use config::{ATLAS_BUILTIN_PATCHES, ATLAS_ID, ATLAS_LAYERS, ATLAS_PATCH_EXTE
 pub use load::sf2_presets;
 pub use state::{AtlasPatch, AtlasState};
 
-/// Loads `patch` to check that it plays, with the reason when it does not.
-/// Runs on the calling thread; loaded files stay cached for the processor.
+/// Checks that `patch` names a built-in patch, or a readable SFZ file whose
+/// samples exist, or an SF2 file that has the preset. Audio is not decoded.
 pub fn check_atlas_patch(patch: &AtlasPatch) -> Result<(), PluginError> {
-    load::load(patch).map(drop)
+    load::check(patch)
 }
 
 pub(super) fn factory() -> impl ProcessorFactory {

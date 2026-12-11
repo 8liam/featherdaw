@@ -42,15 +42,71 @@ fn reason(error: PluginError) -> String {
     }
 }
 
+fn unknown_builtin(name: &str) -> PluginError {
+    failed(format!(
+        "no built-in patch is called \"{name}\"; choose one of {}",
+        ATLAS_BUILTIN_PATCHES.join(", ")
+    ))
+}
+
+fn read(path: &Path) -> Result<Vec<u8>, String> {
+    fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn is_sfz(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(SFZ_EXTENSION))
+}
+
+/// Checks `patch` without decoding audio. See `check_atlas_patch`.
+pub(super) fn check(patch: &AtlasPatch) -> Result<(), PluginError> {
+    let (path, preset) = match patch {
+        AtlasPatch::Builtin { name } => {
+            return if ATLAS_BUILTIN_PATCHES
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(name))
+            {
+                Ok(())
+            } else {
+                Err(unknown_builtin(name))
+            };
+        }
+        AtlasPatch::File { path, preset } => (path, *preset),
+    };
+    if is_sf2(path) {
+        let count = sf2::preset_names(&read(path).map_err(failed)?)
+            .map_err(failed)?
+            .len();
+        if usize::from(preset) >= count {
+            return Err(failed(format!(
+                "preset {preset} does not exist; the SoundFont has {count}"
+            )));
+        }
+        return Ok(());
+    }
+    if !is_sfz(path) {
+        return Err(failed(format!(
+            "{}: not an .sfz or .sf2 file",
+            path.display()
+        )));
+    }
+    let bytes = read(path).map_err(failed)?;
+    let base = path.parent().unwrap_or(Path::new(""));
+    let regions = sfz::parse(&String::from_utf8_lossy(&bytes), base).map_err(failed)?;
+    match regions.iter().find(|region| !region.path.is_file()) {
+        Some(missing) => Err(failed(format!(
+            "{}: sample file is missing",
+            missing.path.display()
+        ))),
+        None => Ok(()),
+    }
+}
+
 /// Loads `patch`, from the cache when the file has not changed.
 pub(super) fn load(patch: &AtlasPatch) -> Result<Arc<Patch>, PluginError> {
     match patch {
-        AtlasPatch::Builtin { name } => builtin(name).ok_or_else(|| {
-            failed(format!(
-                "no built-in patch is called \"{name}\"; choose one of {}",
-                ATLAS_BUILTIN_PATCHES.join(", ")
-            ))
-        }),
+        AtlasPatch::Builtin { name } => builtin(name).ok_or_else(|| unknown_builtin(name)),
         AtlasPatch::File { path, preset } => {
             let meta =
                 fs::metadata(path).map_err(|e| failed(format!("{}: {e}", path.display())))?;
@@ -69,21 +125,16 @@ pub(super) fn load(patch: &AtlasPatch) -> Result<Arc<Patch>, PluginError> {
 
 fn load_file(path: &Path, preset: u16) -> Result<Patch, String> {
     if is_sf2(path) {
-        let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        return sf2::load(&bytes, usize::from(preset));
+        return sf2::load(&read(path)?, usize::from(preset));
     }
-    let is_sfz = path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case(SFZ_EXTENSION));
-    if !is_sfz {
+    if !is_sfz(path) {
         return Err(format!("{}: not an .sfz or .sf2 file", path.display()));
     }
     load_sfz(path)
 }
 
 fn load_sfz(path: &Path) -> Result<Patch, String> {
-    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bytes = read(path)?;
     let text = String::from_utf8_lossy(&bytes);
     let base = path.parent().unwrap_or(Path::new(""));
     let parsed = sfz::parse(&text, base)?;

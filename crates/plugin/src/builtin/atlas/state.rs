@@ -29,6 +29,11 @@ pub enum AtlasPatch {
 }
 
 impl AtlasPatch {
+    /// Whether this is an SF2 file, which has presets to step through.
+    pub fn is_sf2(&self) -> bool {
+        matches!(self, Self::File { path, .. } if is_sf2(path))
+    }
+
     /// A short name for display: the built-in name or the file name.
     pub fn label(&self) -> String {
         match self {
