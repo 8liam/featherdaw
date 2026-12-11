@@ -33,7 +33,7 @@ use crate::{
 };
 
 pub use config::{ATLAS_BUILTIN_PATCHES, ATLAS_ID, ATLAS_LAYERS, ATLAS_PATCH_EXTENSIONS};
-pub use load::sf2_presets;
+pub use load::{sf2_presets, sfz_sample_files};
 pub use state::{AtlasPatch, AtlasState};
 
 /// Checks that `patch` names a built-in patch, or a readable SFZ file whose

@@ -237,6 +237,11 @@ impl Workspace {
     fn listen_files(&self, element: Div, cx: &mut Context<Self>) -> Div {
         on_actions!(element, cx;
             Open => |this, window, cx| this.request(Pending::OpenPicked, window, cx),
+            OpenPackage => |this, window, cx| this.request(Pending::OpenPackagePicked, window, cx),
+            NewFromUserTemplate =>
+                |this, window, cx| this.request(Pending::NewFromUserTemplate, window, cx),
+            SaveAsTemplate => |this, window, cx| this.save_as_template(window, cx),
+            ExportPackage => |this, window, cx| this.export_package(window, cx),
             OpenDemo => |this, window, cx| this.open_demo(window, cx),
             Save => |this, window, cx| this.save(SaveTarget::Current, None, window, cx),
             SaveAs => |this, window, cx| this.save(SaveTarget::Pick, None, window, cx),
@@ -256,6 +261,9 @@ impl Workspace {
         let element = self.listen_transport(element, cx);
         let element = self.listen_windows(element, cx);
         self.listen_files(element, cx)
+            .on_action(cx.listener(|this, action: &NewFromTemplate, window, cx| {
+                this.request(Pending::NewFromTemplate(action.template), window, cx);
+            }))
             .on_action(cx.listener(|this, action: &OpenRecent, window, cx| {
                 this.open_recent(action.index, window, cx);
             }))

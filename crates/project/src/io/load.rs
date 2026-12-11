@@ -7,6 +7,7 @@ use serde::Deserialize;
 use studio_core::PROJECT_FORMAT_VERSION;
 use studio_library::packs;
 
+use super::refs::map_file_refs;
 use super::{migrate::migrate, resolve::resolve, save::project_directory};
 use crate::error::ProjectError;
 use crate::types::LoadedProject;
@@ -46,6 +47,11 @@ pub fn load_project(path: &Path) -> Result<LoadedProject, ProjectError> {
             sample.path = directory.join(&sample.path);
         }
     }
+    // Blob paths saved relative, as in an extracted package, are relative
+    // to the project file too.
+    map_file_refs(&mut project, |path, _| {
+        path.is_relative().then(|| directory.join(path))
+    });
     let missing_samples = resolve(&mut project, &directory, &[]);
     Ok(LoadedProject {
         project,

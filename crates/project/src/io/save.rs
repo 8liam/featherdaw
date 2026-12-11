@@ -49,7 +49,7 @@ static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 /// Creates `<path>.<pid>.<n>.tmp`. Exclusive creation keeps a stale file
 /// from a crashed process with the same pid from being reused; the next
 /// number is tried instead.
-fn create_temp(path: &Path) -> std::io::Result<(PathBuf, File)> {
+pub(crate) fn create_temp(path: &Path) -> std::io::Result<(PathBuf, File)> {
     let mut last = None;
     for _ in 0..TEMP_ATTEMPTS {
         let mut name = path.as_os_str().to_owned();
@@ -90,7 +90,7 @@ pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> Result<(), Proj
     result
 }
 
-pub(super) fn project_directory(path: &Path) -> Result<PathBuf, ProjectError> {
+pub(crate) fn project_directory(path: &Path) -> Result<PathBuf, ProjectError> {
     let folder = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -133,7 +133,7 @@ fn shortest_relative(path: &Path, directory: &Path) -> Option<PathBuf> {
     .min_by_key(climbs)
 }
 
-fn relative_to(path: &Path, directory: &Path) -> Option<PathBuf> {
+pub(crate) fn relative_to(path: &Path, directory: &Path) -> Option<PathBuf> {
     let mut target = path.components().peekable();
     let mut base = directory.components().peekable();
     while let (Some(left), Some(right)) = (target.peek(), base.peek()) {

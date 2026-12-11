@@ -1075,6 +1075,61 @@ fn convolver_impulse_reaches_the_store(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn templates_list_and_open_over_the_socket(cx: &mut TestAppContext) {
+    use studio_control::{BuiltinTemplateSpec, TemplateSpec};
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let hello = request(
+        1,
+        RequestPayload::Hello {
+            protocol_version: PROTOCOL_VERSION,
+        },
+    );
+    let list = request(2, RequestPayload::Session(SessionCommand::ListTemplates));
+    let new = request(
+        3,
+        RequestPayload::Session(SessionCommand::NewFromTemplate {
+            template: TemplateSpec::Builtin {
+                name: BuiltinTemplateSpec::Trap,
+            },
+        }),
+    );
+    let replies = exchange(&server, &queue, vec![hello, list, new], cx);
+    let Response::Templates { builtin, .. } = ok(&replies[1]) else {
+        panic!("expected templates, got {:?}", replies[1]);
+    };
+    assert_eq!(builtin.len(), 5);
+    assert!(matches!(ok(&replies[2]), Response::Done));
+    cx.update(|cx| {
+        let store = AppState::global(cx).project.read(cx);
+        assert!((store.project().tempo.0 - 140.0).abs() < f64::EPSILON);
+        assert_eq!(store.path(), None);
+        assert!(!store.is_dirty());
+    });
+
+    // With unsaved changes the app refuses rather than asking.
+    let edit = request(2, RequestPayload::Command(Command::SetTempo { bpm: 150.0 }));
+    let again = request(
+        3,
+        RequestPayload::Session(SessionCommand::NewFromTemplate {
+            template: TemplateSpec::Builtin {
+                name: BuiltinTemplateSpec::Empty,
+            },
+        }),
+    );
+    let hello = request(
+        1,
+        RequestPayload::Hello {
+            protocol_version: PROTOCOL_VERSION,
+        },
+    );
+    let replies = exchange(&server, &queue, vec![hello, edit, again], cx);
+    ok(&replies[1]);
+    assert_eq!(error_code(&replies[2]), ErrorCode::Unavailable);
+}
+
+#[gpui::test]
 fn audio_clip_fades_and_stretch_change_the_live_project(cx: &mut TestAppContext) {
     use studio_control::{ClipStretchSpec, FadeCurveSpec};
     use studio_core::{ClipSource, ClipStretch, FadeCurve, SampleId, Tick};

@@ -262,6 +262,9 @@ impl Pending {
     ) {
         match self {
             Pending::OpenPicked => this.pick_project(window, cx),
+            Pending::OpenPackagePicked => this.pick_package(window, cx),
+            Pending::NewFromTemplate(template) => this.new_from_template(template, window, cx),
+            Pending::NewFromUserTemplate => this.pick_user_template(window, cx),
             Pending::Open(path) => this.open_then(path, false, None, window, cx),
             Pending::OpenDemo(path) => this.open_project_copy(path, window, cx),
             Pending::Quit => this.quit(cx),

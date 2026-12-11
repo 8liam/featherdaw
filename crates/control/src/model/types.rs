@@ -256,3 +256,44 @@ pub enum ProcessorKindSpec {
     /// Processes audio in a mixer insert slot.
     Effect,
 }
+
+/// A template that ships with the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BuiltinTemplateSpec {
+    /// No channels and no effects.
+    Empty,
+    /// The default channels with a limiter on the master.
+    Basic,
+    /// 140 BPM drums and bass.
+    Trap,
+    /// 124 BPM four-on-the-floor drums and bass.
+    House,
+    /// 90 BPM swung drums and bass.
+    HipHop,
+}
+
+/// Which template a new project starts from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TemplateSpec {
+    /// A built-in template.
+    Builtin {
+        /// Template id, from list_templates.
+        name: BuiltinTemplateSpec,
+    },
+    /// A template saved with save_template.
+    User {
+        /// Template name, from list_templates.
+        name: String,
+    },
+}
+
+/// One built-in template.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TemplateView {
+    /// Id to pass to new_from_template.
+    pub id: BuiltinTemplateSpec,
+    /// Name shown in File > New from template.
+    pub name: String,
+}

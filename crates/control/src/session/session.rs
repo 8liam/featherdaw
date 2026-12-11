@@ -7,9 +7,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use studio_core::{EditError, EditLabel, PatternId, Project};
 use studio_plugin::Registry;
 use studio_project::midi::{MidiScope, save_midi};
-use studio_project::{History, ProjectError, load_project, save_project};
+use studio_project::{History, ProjectError, load_project, save_project, user_templates_dir};
 
 use super::config::DEFAULT_RENDER_SAMPLE_RATE;
+use super::files::{
+    export_package, list_templates, save_template, template_project, unpack_package,
+};
 use super::types::{ConsolidateSpec, Session, SessionCommand};
 use crate::apply::{Applied, apply, apply_batch};
 use crate::catalog::{check_processors, query_catalog};
@@ -34,6 +37,20 @@ impl Session {
             dirty: false,
             registry,
             library: None,
+            templates_dir: None,
+        }
+    }
+
+    /// Keeps user templates in `dir` instead of the config directory.
+    pub fn with_templates_dir(mut self, dir: PathBuf) -> Self {
+        self.templates_dir = Some(dir);
+        self
+    }
+
+    fn templates_dir(&self) -> Result<PathBuf, ControlError> {
+        match &self.templates_dir {
+            Some(dir) => Ok(dir.clone()),
+            None => Ok(user_templates_dir()?),
         }
     }
 
@@ -118,11 +135,30 @@ impl Session {
 
     fn session(&mut self, command: SessionCommand) -> Result<Response, ControlError> {
         match command {
-            SessionCommand::New { .. } | SessionCommand::Open { .. } if self.dirty => {
+            SessionCommand::New { .. }
+            | SessionCommand::Open { .. }
+            | SessionCommand::OpenPackage { .. }
+            | SessionCommand::NewFromTemplate { .. }
+                if self.dirty =>
+            {
                 Err(ControlError::Unsaved)
             }
             SessionCommand::New { name } => Ok(self.new_project(name)),
             SessionCommand::Open { path } => self.open(path),
+            SessionCommand::ExportPackage { path } => export_package(&self.project, path),
+            SessionCommand::OpenPackage { path, dir } => {
+                let project = unpack_package(&path, dir.as_deref())?;
+                self.open(project)
+            }
+            SessionCommand::NewFromTemplate { template } => {
+                let project = template_project(&template, &self.templates_dir()?)?;
+                self.replace(project, None);
+                Ok(Response::Done)
+            }
+            SessionCommand::SaveTemplate { name } => {
+                save_template(&self.project, &self.templates_dir()?, name)
+            }
+            SessionCommand::ListTemplates => Ok(list_templates(&self.templates_dir()?)),
             SessionCommand::Save { path } => self.save(path),
             SessionCommand::Render(spec) => {
                 let settings = spec.settings(DEFAULT_RENDER_SAMPLE_RATE)?;

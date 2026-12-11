@@ -1096,112 +1096,85 @@ fn slicer_and_drum_pads_load_samples_and_dump_slices() {
 }
 
 #[test]
-fn audio_clips_fade_crossfade_stretch_and_pitch_headless() {
+fn packages_and_templates_work_headless() {
     let sandbox = Sandbox::new();
-    let tone = sandbox.write_tone("Pad.wav", 220.0, 1.0, 0.5);
     sandbox.write_library_config();
+    let tone = sandbox.write_tone("tone.wav", 220.0, 0.5, 4.0);
     let mut client = Client::spawn(&sandbox);
-    client.call("set_tempo", json!({"bpm": 120.0}));
-    let snapshot = client.call("project_snapshot", json!({}));
-    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
-    let placed = client.call(
-        "place_audio_clip",
-        json!({"track": track, "sample": tone, "start": 0}),
-    );
-    let clip = placed["clip"].as_u64().unwrap();
-    // One second at 120 BPM is two beats.
-    assert_eq!(placed["length"], 192, "{placed}");
 
-    let faded = client.call(
-        "set_audio_clip_fades",
-        json!({"clip": clip, "fade_in": 24, "fade_out": 48, "fade_out_curve": "s_curve"}),
-    );
-    let audio = &faded["clip"]["audio"];
-    assert_eq!(audio["fade_in"], 24, "{faded}");
-    assert_eq!(audio["fade_out"], 48);
-    assert_eq!(audio["fade_in_curve"], "linear");
-    assert_eq!(audio["fade_out_curve"], "s_curve");
-    assert_eq!(faded["state"]["audio"]["fade_in"], 24, "readback: {faded}");
-
-    let stretched = client.call(
-        "set_audio_clip_stretch",
-        json!({"clip": clip, "stretch": {"mode": "ratio", "ratio": 2.0}, "semitones": 7, "cents": -20}),
-    );
-    assert_eq!(stretched["clip"]["length"], 384, "{stretched}");
-    let audio = &stretched["clip"]["audio"];
-    assert_eq!(audio["pitch_cents"], 680);
-    assert_eq!(audio["stretch"]["mode"], "ratio");
-    assert_eq!(audio["stretch"]["ratio"], 2.0);
-    // Fades survive a stretch.
-    assert_eq!(audio["fade_out"], 48);
-
-    let fitted = client.call(
-        "set_audio_clip_stretch",
-        json!({"clip": clip, "stretch": {"mode": "tempo", "source_bpm": 60.0}, "resize": false}),
-    );
-    assert_eq!(
-        fitted["clip"]["length"], 384,
-        "resize false keeps the length"
-    );
-    assert_eq!(fitted["clip"]["audio"]["stretch"]["source_bpm"], 60.0);
-    assert_eq!(fitted["clip"]["audio"]["pitch_cents"], 680, "pitch kept");
-    // Semitones alone keep the -20 cents of 680 (7 semitones, -20 cents).
-    let semitones = client.call(
-        "set_audio_clip_stretch",
-        json!({"clip": clip, "semitones": 5}),
-    );
-    assert_eq!(
-        semitones["clip"]["audio"]["pitch_cents"], 480,
-        "{semitones}"
-    );
+    let templates = client.call("list_templates", json!({}));
+    let builtin = templates["builtin"].as_array().unwrap();
+    assert_eq!(builtin.len(), 5, "{templates}");
+    assert_eq!(builtin[3]["id"], "house", "{templates}");
+    assert_eq!(templates["user"], json!([]), "{templates}");
     client.call(
-        "set_audio_clip_stretch",
-        json!({"clip": clip, "semitones": 7}),
+        "new_from_template",
+        json!({"template": {"kind": "builtin", "name": "trap"}}),
     );
+    let info = client.call("project_info", json!({}));
+    assert!(
+        (info["tempo_bpm"].as_f64().unwrap() - 140.0).abs() < 0.01,
+        "{info}"
+    );
+    client.call("add_sampler_channel", json!({"sample": tone}));
 
-    // A second clip overlapping the first crossfades in the render.
-    client.call(
-        "place_audio_clip",
-        json!({"track": track, "sample": tone, "start": 288}),
+    // Package the project with its sample.
+    let zip = sandbox.path("song.zip");
+    let exported = client.call("export_package", json!({"path": zip}));
+    assert_eq!(exported["files"], 1, "{exported}");
+    assert_eq!(exported["missing"], json!([]), "{exported}");
+    let wrong = client
+        .try_call("export_package", json!({"path": sandbox.path("song.osp")}))
+        .unwrap_err();
+    assert!(wrong.contains("must end in .zip"), "{wrong}");
+
+    // Save as a template; the project keeps its unsaved state.
+    let saved = client.call("save_template", json!({"name": "Mine"}));
+    assert_eq!(
+        saved["path"],
+        json!(sandbox.config().join("templates/Mine.osp")),
+        "{saved}"
     );
-    let wav = sandbox.path("clips.wav");
-    let rendered = client.call("render_wav", json!({"path": wav}));
+    let bad = client
+        .try_call("save_template", json!({"name": "../escape"}))
+        .unwrap_err();
+    assert!(bad.contains("template name"), "{bad}");
+    let unsaved = client
+        .try_call("open_package", json!({"path": zip}))
+        .unwrap_err();
+    assert!(unsaved.contains("unsaved"), "{unsaved}");
+    client.call("save_project", json!({"path": sandbox.path("song.osp")}));
+
+    // Open the package into its own folder; the sample comes from there.
+    let unpacked = sandbox.path("unpacked");
+    let opened = client.call("open_package", json!({"path": zip, "dir": unpacked}));
+    assert_eq!(opened["path"], json!(unpacked.join("song.osp")), "{opened}");
+    assert_eq!(opened["missing_samples"], json!([]), "{opened}");
+    // The original sample is gone; the render still plays the packaged one.
+    std::fs::remove_file(&tone).unwrap();
+    let rendered = client.call("render_wav", json!({"path": sandbox.path("unpacked.wav")}));
+    assert_eq!(rendered["skipped_samples"], json!([]), "{rendered}");
     assert_eq!(rendered["silent"], false, "{rendered}");
+    let relative = client
+        .try_call("open_package", json!({"path": "song.zip"}))
+        .unwrap_err();
+    assert!(relative.contains("absolute"), "{relative}");
 
-    let too_long = client
-        .try_call(
-            "set_audio_clip_fades",
-            json!({"clip": clip, "fade_in": 5000}),
-        )
-        .unwrap_err();
-    assert!(too_long.contains("longer than the clip"), "{too_long}");
-    let pitch = client
-        .try_call(
-            "set_audio_clip_stretch",
-            json!({"clip": clip, "semitones": 13}),
-        )
-        .unwrap_err();
-    assert!(pitch.contains("pitch shift of 1280 cents"), "{pitch}");
-    let ratio = client
-        .try_call(
-            "set_audio_clip_stretch",
-            json!({"clip": clip, "stretch": {"mode": "ratio", "ratio": 9.0}}),
-        )
-        .unwrap_err();
-    assert!(ratio.contains("stretch ratio 9"), "{ratio}");
-    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
-    let placed = client.call(
-        "place_pattern_clips",
-        json!({"clips": [{"pattern": pattern, "track": track, "start": 1536}]}),
+    // The user template is listed and opens.
+    let templates = client.call("list_templates", json!({}));
+    assert_eq!(templates["user"], json!(["Mine"]), "{templates}");
+    client.call(
+        "new_from_template",
+        json!({"template": {"kind": "user", "name": "Mine"}}),
     );
-    let pattern_clip = placed["clips"][0].as_u64().unwrap();
-    let not_audio = client
-        .try_call(
-            "set_audio_clip_fades",
-            json!({"clip": pattern_clip, "fade_in": 1}),
-        )
-        .unwrap_err();
-    assert!(not_audio.contains("is not an audio clip"), "{not_audio}");
+    let status = client.call("connection_status", json!({}));
+    assert_eq!(status["path"], json!(null), "{status}");
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(
+        snapshot["channels"].as_array().unwrap().len(),
+        3,
+        "{snapshot}"
+    );
 }
 
 /// Frames per beat at 120 BPM and 48 kHz.
@@ -1394,4 +1367,112 @@ fn a_peak_controller_ducks_the_pad_volume_with_the_kick() {
     client.call("delete_peak_controller", json!({"controller": controller}));
     let snapshot = client.call("project_snapshot", json!({}));
     assert!(snapshot.get("controllers").is_none(), "{snapshot}");
+}
+#[test]
+fn audio_clips_fade_crossfade_stretch_and_pitch_headless() {
+    let sandbox = Sandbox::new();
+    let tone = sandbox.write_tone("Pad.wav", 220.0, 1.0, 0.5);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let snapshot = client.call("project_snapshot", json!({}));
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    let placed = client.call(
+        "place_audio_clip",
+        json!({"track": track, "sample": tone, "start": 0}),
+    );
+    let clip = placed["clip"].as_u64().unwrap();
+    // One second at 120 BPM is two beats.
+    assert_eq!(placed["length"], 192, "{placed}");
+
+    let faded = client.call(
+        "set_audio_clip_fades",
+        json!({"clip": clip, "fade_in": 24, "fade_out": 48, "fade_out_curve": "s_curve"}),
+    );
+    let audio = &faded["clip"]["audio"];
+    assert_eq!(audio["fade_in"], 24, "{faded}");
+    assert_eq!(audio["fade_out"], 48);
+    assert_eq!(audio["fade_in_curve"], "linear");
+    assert_eq!(audio["fade_out_curve"], "s_curve");
+    assert_eq!(faded["state"]["audio"]["fade_in"], 24, "readback: {faded}");
+
+    let stretched = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "stretch": {"mode": "ratio", "ratio": 2.0}, "semitones": 7, "cents": -20}),
+    );
+    assert_eq!(stretched["clip"]["length"], 384, "{stretched}");
+    let audio = &stretched["clip"]["audio"];
+    assert_eq!(audio["pitch_cents"], 680);
+    assert_eq!(audio["stretch"]["mode"], "ratio");
+    assert_eq!(audio["stretch"]["ratio"], 2.0);
+    // Fades survive a stretch.
+    assert_eq!(audio["fade_out"], 48);
+
+    let fitted = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "stretch": {"mode": "tempo", "source_bpm": 60.0}, "resize": false}),
+    );
+    assert_eq!(
+        fitted["clip"]["length"], 384,
+        "resize false keeps the length"
+    );
+    assert_eq!(fitted["clip"]["audio"]["stretch"]["source_bpm"], 60.0);
+    assert_eq!(fitted["clip"]["audio"]["pitch_cents"], 680, "pitch kept");
+    // Semitones alone keep the -20 cents of 680 (7 semitones, -20 cents).
+    let semitones = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "semitones": 5}),
+    );
+    assert_eq!(
+        semitones["clip"]["audio"]["pitch_cents"], 480,
+        "{semitones}"
+    );
+    client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "semitones": 7}),
+    );
+
+    // A second clip overlapping the first crossfades in the render.
+    client.call(
+        "place_audio_clip",
+        json!({"track": track, "sample": tone, "start": 288}),
+    );
+    let wav = sandbox.path("clips.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+
+    let too_long = client
+        .try_call(
+            "set_audio_clip_fades",
+            json!({"clip": clip, "fade_in": 5000}),
+        )
+        .unwrap_err();
+    assert!(too_long.contains("longer than the clip"), "{too_long}");
+    let pitch = client
+        .try_call(
+            "set_audio_clip_stretch",
+            json!({"clip": clip, "semitones": 13}),
+        )
+        .unwrap_err();
+    assert!(pitch.contains("pitch shift of 1280 cents"), "{pitch}");
+    let ratio = client
+        .try_call(
+            "set_audio_clip_stretch",
+            json!({"clip": clip, "stretch": {"mode": "ratio", "ratio": 9.0}}),
+        )
+        .unwrap_err();
+    assert!(ratio.contains("stretch ratio 9"), "{ratio}");
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    let placed = client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"pattern": pattern, "track": track, "start": 1536}]}),
+    );
+    let pattern_clip = placed["clips"][0].as_u64().unwrap();
+    let not_audio = client
+        .try_call(
+            "set_audio_clip_fades",
+            json!({"clip": pattern_clip, "fade_in": 1}),
+        )
+        .unwrap_err();
+    assert!(not_audio.contains("is not an audio clip"), "{not_audio}");
 }

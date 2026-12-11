@@ -27,6 +27,8 @@ pub const PROJECT_EXTENSION: &str = "osp";
 pub const RENDER_EXTENSION: &str = "wav";
 /// MIDI file extension of exports.
 pub const MIDI_EXTENSION: &str = "mid";
+/// Zipped project package extension.
+pub const PACKAGE_EXTENSION: &str = "zip";
 /// Result key that holds the state an edit left behind.
 pub const STATE_KEY: &str = "state";
 /// Result key that says why the readback failed after an applied edit.

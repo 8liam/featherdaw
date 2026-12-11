@@ -12,6 +12,7 @@ use studio_project::History;
 use crate::library::Library;
 use crate::model::{
     AudioFormatSpec, BitDepthSpec, PanelSpec, PatternEditorSpec, PlayModeSpec, RangeSpec, TailSpec,
+    TemplateSpec,
 };
 
 /// File, render and history requests. Handled by the headless session and
@@ -54,6 +55,36 @@ pub enum SessionCommand {
         #[schemars(with = "Option<u32>")]
         pattern: Option<PatternId>,
     },
+    /// Write the project and every sample, impulse and patch file it uses
+    /// into one .zip with relative paths, as FL's File > Export > Zipped
+    /// loop package.
+    ExportPackage {
+        /// Absolute path of the .zip file to write.
+        path: PathBuf,
+    },
+    /// Unpack a .zip package into a folder and open its project.
+    OpenPackage {
+        /// Absolute path to a .zip package.
+        path: PathBuf,
+        /// Absolute folder to unpack into, missing or empty; defaults to a
+        /// folder named after the zip, beside it.
+        #[serde(default)]
+        dir: Option<PathBuf>,
+    },
+    /// Replace the open project with a new, untitled one from a template,
+    /// as FL's File > New from template.
+    NewFromTemplate {
+        /// Which template.
+        template: TemplateSpec,
+    },
+    /// Save the open project as a user template, replacing one with the
+    /// same name. The project keeps its own file.
+    SaveTemplate {
+        /// Template name: a file name without extension.
+        name: String,
+    },
+    /// List the built-in and user templates.
+    ListTemplates,
     /// Undo the last step.
     Undo,
     /// Redo the last undone step.
@@ -229,4 +260,6 @@ pub struct Session {
     pub(super) dirty: bool,
     pub(super) registry: Arc<Registry>,
     pub(super) library: Option<Library>,
+    /// User templates folder; `None` uses the one in the config directory.
+    pub(super) templates_dir: Option<PathBuf>,
 }
