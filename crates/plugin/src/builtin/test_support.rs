@@ -20,7 +20,7 @@ pub(super) const BLOCK: usize = 128;
 /// A prepared effect that renders signals offline, without allocating in
 /// `process` or `set_param`.
 pub(super) struct Rig {
-    processor: Box<dyn Processor>,
+    pub(super) processor: Box<dyn Processor>,
     setup: ProcessSetup,
     pub(super) transport: TransportInfo,
 }
@@ -69,6 +69,23 @@ impl Rig {
 
     /// Renders `left` and `right` in blocks and returns the two outputs.
     pub(super) fn run(&mut self, left: &[f32], right: &[f32]) -> [Vec<f32>; CHANNELS] {
+        self.run_keyed(left, right, None)
+    }
+
+    /// Renders the same signal on both channels with `key` on both sidechain
+    /// channels, and returns the left output.
+    pub(super) fn mono_keyed(&mut self, input: &[f32], key: &[f32]) -> Vec<f32> {
+        let [left, _] = self.run_keyed(input, input, Some(key));
+        left
+    }
+
+    /// `run` with an optional mono sidechain signal as long as the input.
+    fn run_keyed(
+        &mut self,
+        left: &[f32],
+        right: &[f32],
+        key: Option<&[f32]>,
+    ) -> [Vec<f32>; CHANNELS] {
         assert_eq!(left.len(), right.len());
         let mut out_left = vec![0.0; left.len()];
         let mut out_right = vec![0.0; left.len()];
@@ -83,6 +100,7 @@ impl Rig {
                     frames: end - start,
                     inputs: [&left[start..end], &right[start..end]],
                     outputs: [ol, or],
+                    sidechain: key.map(|key| [&key[start..end]; CHANNELS]),
                     events: &[],
                     transport,
                 };

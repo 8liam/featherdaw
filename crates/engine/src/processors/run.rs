@@ -79,6 +79,7 @@ impl ProcessorRack {
             frames,
             inputs,
             outputs: [&mut out_left[..frames], &mut out_right[..frames]],
+            sidechain: None,
             events: self.events.as_slice(),
             transport: self.transport,
         };

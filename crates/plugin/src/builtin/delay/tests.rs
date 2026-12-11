@@ -29,6 +29,7 @@ fn process(delay: &mut Delay, input: &[f32], events: &[Event]) -> Vec<f32> {
         frames: input.len(),
         inputs: [input, input],
         outputs: [&mut left, &mut right],
+        sidechain: None,
         events,
         transport: Default::default(),
     };
@@ -95,6 +96,7 @@ fn process_stereo(
         frames: left.len(),
         inputs: [left, right],
         outputs: [&mut out_left, &mut out_right],
+        sidechain: None,
         events: &[],
         transport: TransportInfo {
             tempo,

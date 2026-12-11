@@ -169,6 +169,7 @@ fn an_unprepared_effect_passes_audio_through() {
             frames: 256,
             inputs: [&input, &input],
             outputs: [&mut left, &mut right],
+            sidechain: None,
             events: &[],
             transport: Default::default(),
         };

@@ -66,6 +66,7 @@ fn render(processor: &mut dyn Processor, frames: usize, events: &[Event]) -> [Ve
             frames: end - start,
             inputs: [&silence[..end - start]; 2],
             outputs: [&mut left[start..end], &mut right[start..end]],
+            sidechain: None,
             events: &local,
             transport: Default::default(),
         };

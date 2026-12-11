@@ -41,6 +41,7 @@ fn render(config: &ProcessorConfig) -> Vec<f32> {
         frames: SETUP.max_block_frames,
         inputs: [&silence, &silence],
         outputs: [&mut left, &mut right],
+        sidechain: None,
         events: &events,
         transport: Default::default(),
     };
