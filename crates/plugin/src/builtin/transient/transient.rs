@@ -5,9 +5,11 @@
 //! sustain gain applies. No lookahead, so no latency.
 
 use super::config::*;
-use crate::builtin::dsp::{SmoothedParam, db_to_lin, lin_to_db, time_coef};
+use crate::builtin::dsp::{
+    Biquad, Coeffs, SmoothedParam, db_to_lin, lin_to_db, saturate, time_coef,
+};
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, percent_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param, percent_param,
 };
 use crate::builtin::factory::BuiltinFactory;
 use crate::config::CHANNELS;
@@ -32,6 +34,9 @@ fn params() -> Vec<ParamDescriptor> {
             SENSITIVITY_DEFAULT,
         ),
         db_param(OUTPUT, OUTPUT_NAME, OUTPUT_RANGE, OUTPUT_DEFAULT),
+        hz_param(SPLIT, SPLIT_NAME, SPLIT_RANGE, SPLIT_DEFAULT),
+        ParamDescriptor::choice(BAND, BAND_NAME, &BAND_LABELS, BAND_FULL),
+        db_param(DRIVE, DRIVE_NAME, DRIVE_RANGE, DRIVE_DEFAULT),
     ]
 }
 
@@ -61,7 +66,33 @@ impl Follower {
     }
 }
 
+/// A Linkwitz-Riley low-pass (two Butterworth stages) for one channel.
+#[derive(Clone, Copy)]
+struct Splitter {
+    stages: [Biquad; 2],
+}
+
+impl Splitter {
+    const fn new() -> Self {
+        Self {
+            stages: [Biquad::new(), Biquad::new()],
+        }
+    }
+
+    #[inline]
+    fn low(&mut self, input: f32) -> f32 {
+        let [first, second] = &mut self.stages;
+        second.process(first.process(input))
+    }
+}
+
 pub(super) struct TransientShaper {
+    rate: f64,
+    split_hz: f64,
+    band: usize,
+    splitters: [Splitter; CHANNELS],
+    drive_db: f32,
+    drive: f32,
     attack_db: f32,
     sustain_db: f32,
     /// dB gap between followers that gives the full gain change.
@@ -77,6 +108,12 @@ pub(super) struct TransientShaper {
 impl TransientShaper {
     pub(super) fn new() -> Self {
         let mut shaper = Self {
+            rate: DEFAULT_SAMPLE_RATE,
+            split_hz: SPLIT_DEFAULT,
+            band: BAND_FULL,
+            splitters: [Splitter::new(); CHANNELS],
+            drive_db: DRIVE_DEFAULT as f32,
+            drive: 1.0,
             attack_db: ATTACK_DEFAULT as f32,
             sustain_db: SUSTAIN_DEFAULT as f32,
             range_db: 0.0,
@@ -93,12 +130,67 @@ impl TransientShaper {
     }
 
     fn set_rate(&mut self, rate: f64) {
+        self.rate = rate;
+        self.update_split();
         self.envelope.rise = 0.0;
         self.envelope.fall = time_coef(ENVELOPE_RELEASE_MS, rate);
         self.fast_rise.set(FAST_MS, FALL_MS, rate);
         self.slow_rise.set(SLOW_RISE_MS, FALL_MS, rate);
         self.fast_fall.set(FAST_MS, FALL_MS, rate);
         self.slow_fall.set(FAST_MS, SLOW_FALL_MS, rate);
+    }
+
+    fn update_split(&mut self) {
+        let coeffs = Coeffs::butterworth_low_pass(self.split_hz, self.rate);
+        for splitter in &mut self.splitters {
+            splitter
+                .stages
+                .iter_mut()
+                .for_each(|stage| stage.set(coeffs));
+        }
+    }
+
+    /// The gain change, in dB, for a detector level.
+    #[inline]
+    fn change_db(&mut self, detected: f32) -> f32 {
+        let level = self.envelope.follow(detected);
+        let fast_rise = lin_to_db(self.fast_rise.follow(level));
+        let slow_rise = lin_to_db(self.slow_rise.follow(level));
+        let fast_fall = lin_to_db(self.fast_fall.follow(level));
+        let slow_fall = lin_to_db(self.slow_fall.follow(level));
+        if slow_fall < GATE_DB {
+            0.0
+        } else {
+            self.attack_db * self.share(fast_rise - slow_rise)
+                + self.sustain_db * self.share(slow_fall - fast_fall)
+        }
+    }
+
+    /// Shapes only the low or high band: the rest passes untouched.
+    fn render_band(&mut self, inputs: [&[f32]; CHANNELS], outputs: [&mut [f32]; CHANNELS]) {
+        let [in_left, in_right] = inputs;
+        let [out_left, out_right] = outputs;
+        let high = self.band == BAND_HIGH;
+        for (frame, (left, right)) in in_left.iter().zip(in_right).enumerate() {
+            let (low_left, low_right) =
+                (self.splitters[0].low(*left), self.splitters[1].low(*right));
+            let (band_left, band_right) = if high {
+                (left - low_left, right - low_right)
+            } else {
+                (low_left, low_right)
+            };
+            let change = self.change_db(band_left.abs().max(band_right.abs()));
+            let extra = db_to_lin(change) - 1.0;
+            let output = self.output.peek(frame);
+            out_left[frame] = self.drive(left + band_left * extra) * output;
+            out_right[frame] = self.drive(right + band_right * extra) * output;
+        }
+        self.output.advance(in_left.len());
+    }
+
+    #[inline]
+    fn drive(&self, sample: f32) -> f32 {
+        saturate(sample, self.drive, self.drive_db / DRIVE_FADE_DB)
     }
 
     fn set_sensitivity(&mut self, sensitivity: f64) {
@@ -132,6 +224,9 @@ impl Effect for TransientShaper {
         ] {
             follower.level = 0.0;
         }
+        for splitter in &mut self.splitters {
+            splitter.stages.iter_mut().for_each(Biquad::reset);
+        }
     }
 
     fn set_param(&mut self, id: u32, value: f64) {
@@ -145,6 +240,15 @@ impl Effect for TransientShaper {
             OUTPUT => self
                 .output
                 .set(db_to_lin(value.clamp(OUTPUT_RANGE.0, OUTPUT_RANGE.1) as f32)),
+            SPLIT => {
+                self.split_hz = value.clamp(SPLIT_RANGE.0, SPLIT_RANGE.1);
+                self.update_split();
+            }
+            BAND => self.band = value.round().clamp(0.0, BAND_HIGH as f64) as usize,
+            DRIVE => {
+                self.drive_db = value.clamp(DRIVE_RANGE.0, DRIVE_RANGE.1) as f32;
+                self.drive = db_to_lin(self.drive_db);
+            }
             _ => {}
         }
     }
@@ -155,23 +259,17 @@ impl Effect for TransientShaper {
         outputs: [&mut [f32]; CHANNELS],
         _transport: &TransportInfo,
     ) {
+        if self.band != BAND_FULL {
+            self.render_band(inputs, outputs);
+            return;
+        }
         let [in_left, in_right] = inputs;
         let [out_left, out_right] = outputs;
         for (frame, (left, right)) in in_left.iter().zip(in_right).enumerate() {
-            let level = self.envelope.follow(left.abs().max(right.abs()));
-            let fast_rise = lin_to_db(self.fast_rise.follow(level));
-            let slow_rise = lin_to_db(self.slow_rise.follow(level));
-            let fast_fall = lin_to_db(self.fast_fall.follow(level));
-            let slow_fall = lin_to_db(self.slow_fall.follow(level));
-            let change_db = if slow_fall < GATE_DB {
-                0.0
-            } else {
-                self.attack_db * self.share(fast_rise - slow_rise)
-                    + self.sustain_db * self.share(slow_fall - fast_fall)
-            };
+            let change_db = self.change_db(left.abs().max(right.abs()));
             let gain = db_to_lin(change_db) * self.output.peek(frame);
-            out_left[frame] = left * gain;
-            out_right[frame] = right * gain;
+            out_left[frame] = self.drive(left * gain);
+            out_right[frame] = self.drive(right * gain);
         }
         self.output.advance(in_left.len());
     }
