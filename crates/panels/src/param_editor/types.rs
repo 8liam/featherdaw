@@ -20,6 +20,8 @@ pub struct ParamEditor {
     /// parameter count it was built for.
     pub(crate) layout: Option<(usize, ParamLayout)>,
     pub(crate) _subscriptions: [Subscription; 2],
-    /// Repaints while the open tab shows a live analyzer.
+    /// The pending repaint while a live readout is shown.
     pub(crate) refresh: Option<Task<()>>,
+    /// Repaints while the open tab shows a live analyzer.
+    pub(crate) analyzer_refresh: Option<Task<()>>,
 }
