@@ -674,3 +674,82 @@ fn prism_wavetable_synth_renders_written_notes() {
     assert_eq!(rendered["silent"], false, "{rendered}");
     assert!(rendered["peak"].as_f64().unwrap() > 0.01, "{rendered}");
 }
+
+#[test]
+fn stack_arpeggiates_a_written_chord_into_a_headless_render() {
+    const STACK: &str = "openstudio.stack";
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+
+    let instruments = client.call("list_processors", json!({"kind": "instrument"}));
+    assert!(
+        instruments["processors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|processor| processor["id"] == STACK),
+        "{instruments}"
+    );
+    let params = client.call("get_processor_params", json!({"processor": STACK}));
+    let param = |name: &str| {
+        params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {params}"))["id"]
+            .as_u64()
+            .unwrap()
+    };
+    let (arp_on, arp_octaves) = (param("Arp On"), param("Arp Octaves"));
+
+    client.call("set_tempo", json!({"bpm": 138.0}));
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": STACK, "name": "Stack"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    for (param, value) in [(arp_on, 1.0), (arp_octaves, 2.0)] {
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": param, "value": value}),
+        );
+    }
+    let read = client.call("get_processor_params", json!({"owner": owner}));
+    let arp = read["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["name"] == "Arp On")
+        .unwrap();
+    assert_eq!(arp["value"], 1.0, "{read}");
+
+    let pattern =
+        client.call("create_pattern", json!({"name": "Arp", "length_steps": 16}))["pattern"]
+            .as_u64()
+            .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": BAR_TICKS, "key": 57},
+            {"start": 0, "length": BAR_TICKS, "key": 60},
+            {"start": 0, "length": BAR_TICKS, "key": 64}
+        ]}),
+    );
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+
+    let wav = sandbox.path("stack.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    assert!(rendered["peak"].as_f64().unwrap() > 0.01, "{rendered}");
+    assert!(wav.is_file());
+}
