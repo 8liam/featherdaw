@@ -7,6 +7,7 @@ mod delay;
 mod distortion;
 mod drums;
 mod dsp;
+mod dynamics_kit;
 mod effect;
 mod eq;
 mod factory;
@@ -19,6 +20,7 @@ mod instrument;
 mod instrument_tests;
 mod kick;
 mod limiter;
+mod multiband;
 mod phaser;
 mod reverb;
 mod sampler;
@@ -48,6 +50,7 @@ pub use fm::FM_ID;
 pub use gate::GATE_ID;
 pub use kick::KICK_ID;
 pub use limiter::LIMITER_ID;
+pub use multiband::MULTIBAND_ID;
 pub use phaser::PHASER_ID;
 pub use reverb::REVERB_ID;
 pub use sampler::{SAMPLER_ID, sample_blob, sample_name};
@@ -78,5 +81,6 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(reverb::factory()),
         Arc::new(stereo::factory()),
         Arc::new(shift::factory()),
+        Arc::new(multiband::factory()),
     ]
 }
