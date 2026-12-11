@@ -1,11 +1,13 @@
 //! Mixer strip list and selection.
 
+use gpui::component::input::{InputEvent, InputState};
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, div, px,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
-use studio_core::{MAX_MIXER_TRACKS, MixerTrackIndex};
+use studio_core::{EffectSlotId, MAX_MIXER_TRACKS, MixerTrackIndex};
 use studio_state::{AppState, ChangeScope, ProjectEvent};
 use studio_ui::{Theme, theme};
 
@@ -16,8 +18,8 @@ use super::config::{
     CLIP_GAP, CLIP_HEIGHT, DOCK_GAP, KEY_CONTEXT, METER_LENGTH, METER_PAD, MIXER_TITLE,
     NAME_HEIGHT, NUMBER_HEIGHT, STRIP_WIDTH, TITLE_SEPARATOR,
 };
-use super::effects::effect_column;
-use super::types::{Mixer, TrackControls, TrackMeter};
+use super::effects::{effect_column, effect_name, rename_slot};
+use super::types::{Mixer, SlotRename, TrackControls, TrackMeter};
 
 pub(in crate::mixer) mod edits;
 mod meter;
@@ -68,6 +70,8 @@ impl Mixer {
             strips,
             current_strip,
             current_meter,
+            inspector_visible: true,
+            slot_rename: None,
         }
     }
 
@@ -111,6 +115,61 @@ impl Mixer {
         });
         self.current_meter
             .update(cx, |meter, cx| meter.set_index(index, cx));
+    }
+
+    /// Shows or hides the track inspector.
+    pub(in crate::mixer) fn toggle_inspector(&mut self, cx: &mut Context<Self>) {
+        self.inspector_visible = !self.inspector_visible;
+        cx.notify();
+    }
+
+    /// Turns an effect slot's name into a text field. Enter or leaving the
+    /// field saves it; an empty name restores the processor's.
+    pub(in crate::mixer) fn start_slot_rename(
+        &mut self,
+        slot: EffectSlotId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let project = AppState::global(cx).project.read(cx).project();
+        let Some(effect) = project.effect(slot) else {
+            return;
+        };
+        let registry = AppState::global(cx)
+            .engine
+            .read(cx)
+            .processors()
+            .registry()
+            .clone();
+        let name = effect
+            .name
+            .clone()
+            .unwrap_or_else(|| effect_name(&registry, &effect.processor.processor));
+        let input = cx.new(|cx| {
+            let mut input = InputState::new(window, cx);
+            input.set_value(name, window, cx);
+            input.select_all(window, cx);
+            input.focus(window, cx);
+            input
+        });
+        let subscription = cx.subscribe_in(&input, window, |this, input, event, window, cx| {
+            let enter = matches!(event, InputEvent::PressEnter { .. });
+            if (enter || matches!(event, InputEvent::Blur))
+                && let Some(rename) = this.slot_rename.take()
+            {
+                rename_slot(rename.slot, input, cx);
+                if enter {
+                    this.focus_handle.focus(window, cx);
+                }
+                cx.notify();
+            }
+        });
+        self.slot_rename = Some(SlotRename {
+            slot,
+            input,
+            _subscription: subscription,
+        });
+        cx.notify();
     }
 
     /// One strip with its meter laid over it. The meter and the controls are
@@ -215,6 +274,13 @@ impl Render for Mixer {
                     .bg(palette.colors.background),
             )
             .child(inserts)
-            .child(effect_column(self.selected, cx))
+            .when(self.inspector_visible, |mixer| {
+                mixer.child(effect_column(
+                    self.selected,
+                    self.slot_rename.as_ref(),
+                    cx.weak_entity(),
+                    cx,
+                ))
+            })
     }
 }

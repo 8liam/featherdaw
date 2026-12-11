@@ -10,7 +10,7 @@ use studio_core::{
 use studio_state::{AppState, ProjectStore};
 
 use crate::mixer::{
-    config::{LINK_LABEL, MOVE_LABEL},
+    config::{LINK_LABEL, MOVE_LABEL, UNMUTE_ALL_LABEL},
     types::Mixer,
 };
 
@@ -77,6 +77,35 @@ impl Mixer {
             self.set_selection(to, self.all_selected, cx);
         }
     }
+}
+
+/// Ctrl+right-click on a mute LED: unmutes every track and ends every solo,
+/// as one undo step.
+pub(in crate::mixer) fn unmute_all(cx: &mut App) -> bool {
+    let project = AppState::global(cx).project.read(cx).project();
+    let edits = project
+        .mixer
+        .tracks
+        .iter()
+        .enumerate()
+        .flat_map(|(index, track)| {
+            let index = MixerTrackIndex(index as u16);
+            let muted = track.muted.then_some(Field::Muted(false));
+            let solo = track.solo.then_some(Field::Solo(false));
+            muted
+                .into_iter()
+                .chain(solo)
+                .map(move |field| Edit::SetMixerTrack { index, field })
+        })
+        .collect::<Vec<_>>();
+    !edits.is_empty()
+        && apply_edit(
+            Edit::Batch {
+                label: EditLabel(Cow::Borrowed(UNMUTE_ALL_LABEL)),
+                edits,
+            },
+            cx,
+        )
 }
 
 /// Saves a non-empty name typed into `input`.
