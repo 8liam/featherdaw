@@ -5,12 +5,13 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use studio_core::{
-    AutomationId, ChannelId, ClipId, EffectSlotId, MixerTrackIndex, PatternId, PlaylistTrackId,
-    Rgb, Tick,
+    AutomationId, ChannelId, ClipId, EffectSlotId, MarkerId, MixerTrackIndex, PatternId,
+    PlaylistTrackId, Rgb, Tick,
 };
 
 use super::fields::*;
 use crate::model::{AutomationTargetSpec, ProcessorOwner};
+use crate::view::ClipSourceView;
 
 /// One project mutation. Each command is one undo step in the app.
 ///
@@ -157,11 +158,27 @@ pub enum Command {
         #[serde(default)]
         selection: NoteSelection,
     },
-    /// Add a playlist track at the bottom.
+    /// Add a playlist track, at the bottom unless `index` says where.
     AddPlaylistTrack {
         /// Track name; defaults to "Track <n>".
         #[serde(default)]
         name: Option<String>,
+        /// Row to insert at, 0 for the top; defaults to the bottom.
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    /// Insert a copy of a playlist track below it, with its name, color,
+    /// height, mode and copies of its clips, as FL Studio's "Clone track".
+    ClonePlaylistTrack {
+        /// Playlist track id.
+        #[schemars(with = "u32")]
+        track: PlaylistTrackId,
+    },
+    /// Delete a playlist track with its clips.
+    DeletePlaylistTrack {
+        /// Playlist track id.
+        #[schemars(with = "u32")]
+        track: PlaylistTrackId,
     },
     /// Change one playlist track setting.
     SetPlaylistTrack {
@@ -207,6 +224,62 @@ pub enum Command {
         #[schemars(with = "Vec<u64>")]
         clips: Vec<ClipId>,
     },
+    /// Give clips their own copy of the pattern, audio channel or
+    /// automation envelope they play, so editing it no longer changes other
+    /// clips. Clips that share a source share one copy.
+    MakeClipsUnique {
+        /// Clip ids.
+        #[schemars(with = "Vec<u64>")]
+        clips: Vec<ClipId>,
+    },
+    /// Change what a clip plays, or slide its content with the offset while
+    /// it keeps its start and length (slip editing).
+    SetClipSource {
+        /// Clip id.
+        #[schemars(with = "u64")]
+        clip: ClipId,
+        /// New source and offset.
+        source: ClipSourceView,
+    },
+    /// Add a named time marker to the playlist.
+    AddTimeMarker {
+        /// Position in ticks.
+        #[schemars(with = "u64")]
+        at: Tick,
+        /// Marker name; defaults to "Marker <n>".
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// Rename or move a time marker.
+    SetTimeMarker {
+        /// Marker id.
+        #[schemars(with = "u64")]
+        marker: MarkerId,
+        /// New name; omitted keeps it.
+        #[serde(default)]
+        name: Option<String>,
+        /// New position in ticks; omitted keeps it.
+        #[serde(default)]
+        #[schemars(with = "Option<u64>")]
+        at: Option<Tick>,
+    },
+    /// Delete a time marker.
+    DeleteTimeMarker {
+        /// Marker id.
+        #[schemars(with = "u64")]
+        marker: MarkerId,
+    },
+    /// Set the playlist timeline selection, as Ctrl+drag on the ruler does.
+    SetLoopRegion {
+        /// First tick inside.
+        #[schemars(with = "u64")]
+        start: Tick,
+        /// First tick after; must be after start.
+        #[schemars(with = "u64")]
+        end: Tick,
+    },
+    /// Clear the playlist timeline selection.
+    ClearLoopRegion,
     /// Change one mixer track setting.
     SetMixerTrack {
         /// Mixer track index: 0 is master, inserts are 1 to 32.

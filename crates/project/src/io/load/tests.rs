@@ -75,6 +75,36 @@ fn files_without_project_info_load_and_info_round_trips() {
 }
 
 #[test]
+fn markers_loop_region_and_track_mode_round_trip_and_stay_optional() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.osp");
+    let mut project = Project::new_default();
+    save_project(&project, &path).unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+    for key in ["\"markers\"", "\"loop_region\"", "\"mode\""] {
+        assert!(!saved.contains(key), "{key} is written when unused");
+    }
+    let id = project.allocate_marker_id();
+    project.playlist.markers.push(studio_core::TimeMarker {
+        id,
+        at: Tick(384),
+        name: "Drop".into(),
+    });
+    project.playlist.loop_region = studio_core::LoopRegion::between(Tick(0), Tick(768));
+    project.playlist.tracks[0].mode = studio_core::TrackMode::Audio;
+    save_project(&project, &path).unwrap();
+    assert_eq!(load_project(&path).unwrap().project, project);
+
+    write_invalid(&path, |project| {
+        project.playlist.loop_region = Some(studio_core::LoopRegion {
+            start: Tick(96),
+            end: Tick(96),
+        });
+    });
+    assert!(load_project(&path).is_err());
+}
+
+#[test]
 fn versions_are_checked_before_current_schema() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("song.osp");

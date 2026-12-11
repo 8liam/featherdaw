@@ -17,7 +17,7 @@ use crate::piano_roll::velocity_lane;
 use crate::shared::snap::snap_tick;
 use crate::shared::{
     config::*,
-    types::{Change, Gesture, Item, Kind, Mode, Preview, pattern_length},
+    types::{Change, Gesture, Item, Kind, Mode, Preview},
 };
 
 mod gesture;
@@ -25,7 +25,7 @@ mod gesture;
 impl Editor {
     /// Makes `pattern` current and opens it in the piano roll or channel
     /// rack, as FL Studio's "Edit patterns in > Automatic" does.
-    fn edit_pattern(pattern: PatternId, alternate: bool, cx: &mut Context<Self>) {
+    pub(super) fn edit_pattern(pattern: PatternId, alternate: bool, cx: &mut Context<Self>) {
         let workspace = AppState::global(cx).workspace.clone();
         workspace.update(cx, |workspace, cx| {
             workspace.edit_pattern(pattern, alternate, cx);
@@ -85,17 +85,14 @@ impl Editor {
                 }))
             }
             Kind::Playlist => {
-                let pattern = project.pattern(self.settings.pattern)?;
+                let (length, source) = self.place_source(cx)?;
                 Some(Item::Clip {
                     clip: Clip {
                         id: ClipId(0),
                         track: self.model.track(row)?,
                         start,
-                        length: pattern_length(pattern, project.time_signature),
-                        source: ClipSource::Pattern {
-                            pattern: pattern.id,
-                            offset: Tick::ZERO,
-                        },
+                        length,
+                        source,
                         muted: false,
                     },
                     row,
@@ -126,6 +123,12 @@ impl Editor {
             self.redraw(cx);
             return;
         }
+        if position.y < grid.top()
+            && position.x >= grid.left()
+            && self.press_ruler(event, window, cx)
+        {
+            return;
+        }
         if event.button == MouseButton::Left && position.y < grid.top() && position.x >= grid.left()
         {
             Self::send(
@@ -137,6 +140,17 @@ impl Editor {
                 cx,
             );
             cx.notify();
+            return;
+        }
+        if event.button == MouseButton::Right
+            && self.kind == Kind::Playlist
+            && position.x < grid.left()
+            && position.y >= grid.top()
+            && position.y < grid.bottom()
+        {
+            if let Some(row) = self.row_at(position) {
+                self.open_track_menu(row, position, window, cx);
+            }
             return;
         }
         if event.button == MouseButton::Left
@@ -189,6 +203,14 @@ impl Editor {
             return;
         }
         if event.button == MouseButton::Left
+            && !event.modifiers.secondary(cx)
+            && let Some(item) = hit
+            && self.clip_menu_hit(item, position)
+        {
+            self.open_clip_menu(item, position, window, cx);
+            return;
+        }
+        if event.button == MouseButton::Left
             && event.click_count >= 2
             && let Some(item) = hit
         {
@@ -208,10 +230,11 @@ impl Editor {
             return;
         }
         let control = event.modifiers.secondary(cx) && event.button == MouseButton::Left;
-        let tool = if event.button == MouseButton::Right {
-            EditTool::Delete
-        } else {
-            self.settings.tool
+        let tool = match (event.button, self.settings.tool, self.kind) {
+            (MouseButton::Right, _, _) => EditTool::Delete,
+            // The piano roll has no slip; the shared tool falls back to Draw.
+            (_, EditTool::Slip, Kind::PianoRoll) => EditTool::Draw,
+            (_, tool, _) => tool,
         };
         let mode = match (control, tool, hit) {
             (true, _, hit) => Mode::Select {
@@ -235,6 +258,16 @@ impl Editor {
                 visited: Default::default(),
             },
             (false, EditTool::Slice, _) => Mode::Slice,
+            (false, EditTool::Slip, Some(item)) => {
+                self.selection.clear();
+                self.selection.insert(item.id());
+                Mode::Slip(item)
+            }
+            (false, EditTool::Slip, None) => {
+                self.selection.clear();
+                self.redraw(cx);
+                return;
+            }
             (false, EditTool::Zoom, _) => Mode::Zoom,
             (false, EditTool::Draw, Some(item)) => self.drag_hit(item, event),
             (false, EditTool::Draw, None) => {

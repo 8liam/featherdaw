@@ -3,11 +3,11 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use studio_core::{
-    AutomationId, ChannelId, ClipId, EffectSlotId, MixerTrackIndex, PatternId, PlaylistTrackId,
-    Tick,
+    AutomationId, ChannelId, ClipId, EffectSlotId, MarkerId, MixerTrackIndex, PatternId,
+    PlaylistTrackId, Tick,
 };
 
-use crate::model::AutomationTargetSpec;
+use crate::model::{AutomationTargetSpec, TrackModeSpec};
 
 /// Song settings and item counts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -60,6 +60,36 @@ pub struct Snapshot {
     pub mixer: Vec<MixerSummary>,
     /// Automation envelopes. Values are knob positions from 0 to 1.
     pub automation: Vec<AutomationSummary>,
+    /// Playlist time markers by position.
+    #[serde(default)]
+    pub markers: Vec<MarkerSummary>,
+    /// The playlist timeline selection, if any.
+    #[serde(default)]
+    pub loop_region: Option<LoopRegionView>,
+}
+
+/// One playlist time marker.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct MarkerSummary {
+    /// Marker id.
+    #[schemars(with = "u64")]
+    pub id: MarkerId,
+    /// Position in ticks.
+    #[schemars(with = "u64")]
+    pub at: Tick,
+    /// Display name.
+    pub name: String,
+}
+
+/// A stretch of song time selected on the playlist ruler.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LoopRegionView {
+    /// First tick inside.
+    #[schemars(with = "u64")]
+    pub start: Tick,
+    /// First tick after.
+    #[schemars(with = "u64")]
+    pub end: Tick,
 }
 
 /// One channel.
@@ -145,6 +175,9 @@ pub struct TrackSummary {
     pub name: String,
     /// Silenced or not.
     pub muted: bool,
+    /// Track mode.
+    #[serde(default)]
+    pub mode: TrackModeSpec,
     /// Number of clips on it.
     pub clips: usize,
 }

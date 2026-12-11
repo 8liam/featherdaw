@@ -23,6 +23,7 @@ use crate::playlist::cache::ClipCache;
 use crate::playlist::preview::PreviewCache;
 use crate::playlist::ruler::RulerMode;
 use crate::{piano_roll, playlist};
+mod arrangement;
 mod controls;
 pub(crate) mod edits;
 mod pointer;
@@ -51,6 +52,7 @@ pub(crate) struct Editor {
     pub(in crate::shared) last_length: Tick,
     pub(in crate::shared) selected_row: usize,
     pub(in crate::shared) audition: Option<(u32, u8)>,
+    pub(in crate::shared) arrangement: playlist::Arrangement,
     pub(super) generation: u64,
     pub(in crate::shared) focus: FocusHandle,
     surface: Entity<Surface>,
@@ -88,6 +90,7 @@ impl Editor {
             last_length: ticks_per_step(),
             selected_row: 0,
             audition: None,
+            arrangement: playlist::Arrangement::default(),
             generation: 0,
             focus,
             surface,
@@ -281,15 +284,21 @@ impl Render for Editor {
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
-                    .when(self.kind == Kind::Playlist, |this| {
-                        this.child(playlist::pattern_picker::picker(
-                            px(PATTERN_PICKER_WIDTH),
-                            window,
-                            cx,
-                        ))
-                    })
+                    .when(
+                        self.kind == Kind::Playlist && self.arrangement.picker_open,
+                        |this| {
+                            this.child(playlist::pattern_picker::picker(
+                                px(PATTERN_PICKER_WIDTH),
+                                cx.entity().downgrade(),
+                                self.arrangement.place,
+                                window,
+                                cx,
+                            ))
+                        },
+                    )
                     .child(self.render_timeline(window, cx)),
-            );
+            )
+            .children(self.render_menu());
         match self.kind {
             Kind::Playlist => {
                 playlist::clip_properties::listen(playlist::actions::listen(element, cx), cx)
@@ -411,6 +420,8 @@ impl Editor {
     }
 }
 
+#[cfg(test)]
+mod arrangement_tests;
 #[cfg(test)]
 mod bench;
 #[cfg(test)]

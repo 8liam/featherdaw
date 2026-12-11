@@ -67,6 +67,12 @@ const LIVE: &[VariantSpec] = &[
          or \"the selected channel\". Keyboard focus is not reported.",
         Effect::Read,
     ),
+    (
+        "set_edit_patterns_in",
+        "set_edit_patterns_in",
+        "Choose where double-clicked pattern clips and edit_pattern open, like the playlist's Edit patterns in menu: automatic, channel_rack or piano_roll. Lasts until the app quits.",
+        Effect::Edit,
+    ),
 ];
 
 /// Registers the live tools.

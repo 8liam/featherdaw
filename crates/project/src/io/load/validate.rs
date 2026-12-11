@@ -54,6 +54,21 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         project.automation.iter().map(|automation| automation.id),
         "duplicate automation id",
     )?;
+    let markers = unique(
+        project.playlist.markers.iter().map(|marker| marker.id),
+        "duplicate marker id",
+    )?;
+    project
+        .playlist
+        .markers
+        .sort_by_key(|marker| (marker.at, marker.id));
+    if project
+        .playlist
+        .loop_region
+        .is_some_and(|region| region.end <= region.start)
+    {
+        return Err(InvalidProject("time selection ends before it starts"));
+    }
     let mut max_id = channels
         .iter()
         .map(|id| u64::from(id.0))
@@ -63,6 +78,7 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         .chain(project.playlist.clips.iter().map(|clip| clip.id.0))
         .chain(effects.iter().map(|id| id.0))
         .chain(automation.iter().map(|id| u64::from(id.0)))
+        .chain(markers.iter().map(|id| id.0))
         .max()
         .unwrap_or(0);
 

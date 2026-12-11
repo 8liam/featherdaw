@@ -7,5 +7,5 @@ mod lane;
 #[cfg(test)]
 mod tests;
 
-pub use editor::{PatternEditor, pattern_editor};
+pub use editor::{PatternEditTarget, PatternEditor, pattern_editor, pattern_editor_in};
 pub use lane::{lane_key, melodic_lane, plain_lane, step_index};

@@ -6,7 +6,7 @@ use crate::automation::{Automation, AutomationPoint, AutomationTarget, CurveShap
 use crate::color::Rgb;
 use crate::config::*;
 use crate::ids::{
-    AutomationId, ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId,
+    AutomationId, ChannelId, ClipId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId, PatternId,
     PlaylistTrackId, SampleId,
 };
 
@@ -89,6 +89,11 @@ impl Project {
     /// A new playlist track id.
     pub fn allocate_playlist_track_id(&mut self) -> PlaylistTrackId {
         PlaylistTrackId(self.allocate_u32_id())
+    }
+
+    /// A new time marker id.
+    pub fn allocate_marker_id(&mut self) -> MarkerId {
+        MarkerId(self.allocate_id())
     }
 
     /// A new clip id.
@@ -188,6 +193,7 @@ impl PlaylistTrack {
             color: DEFAULT_PLAYLIST_TRACK_COLOR,
             muted: false,
             height: TrackHeight::Normal,
+            mode: TrackMode::Normal,
         }
     }
 }

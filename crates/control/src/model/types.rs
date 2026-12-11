@@ -122,6 +122,33 @@ pub enum PanelSpec {
     Browser,
 }
 
+/// Where the playlist opens patterns, as FL Studio's "Edit patterns in".
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PatternEditorSpec {
+    /// The piano roll for patterns with piano roll notes, else the channel
+    /// rack.
+    #[default]
+    Automatic,
+    /// Always the channel rack.
+    ChannelRack,
+    /// Always the piano roll.
+    PianoRoll,
+}
+
+/// What a playlist track is set up for, as FL Studio's Track Mode.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackModeSpec {
+    /// Any clip type.
+    #[default]
+    Normal,
+    /// Audio recording and audio clips.
+    Audio,
+    /// An instrument played from the track.
+    Instrument,
+}
+
 /// WAV sample format.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

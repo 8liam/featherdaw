@@ -9,14 +9,15 @@ use crate::automation::{Automation, AutomationPoint, AutomationTarget};
 use crate::color::Rgb;
 use crate::config::labels;
 use crate::ids::{
-    AutomationId, ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId,
+    AutomationId, ChannelId, ClipId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId, PatternId,
     PlaylistTrackId, SampleId,
 };
 use crate::project::{
-    Channel, ChannelKind, Clip, EffectSlot, MixerSend, Note, PanelLayout, Pattern, PatternLength,
-    PlaylistTrack, ProcessorKey, ProjectInfo, SampleRef, TrackHeight,
+    Channel, ChannelKind, Clip, EffectSlot, LoopRegion, MixerSend, Note, PanelLayout, Pattern,
+    PatternLength, PlaylistTrack, ProcessorKey, ProjectInfo, SampleRef, TimeMarker, TrackHeight,
+    TrackMode,
 };
-use crate::time::{Bpm, TimeSignature};
+use crate::time::{Bpm, Tick, TimeSignature};
 
 /// Text shown for an undo step, as in "Undo: <label>".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,6 +138,28 @@ pub enum Edit {
     ReplaceClips {
         /// New clip values.
         clips: Vec<Clip>,
+    },
+    /// Add a time marker to the playlist.
+    AddMarker {
+        /// The new marker, with an unused id.
+        marker: TimeMarker,
+    },
+    /// Delete a time marker.
+    RemoveMarker {
+        /// Marker to delete.
+        id: MarkerId,
+    },
+    /// Change one time marker setting.
+    SetMarker {
+        /// Marker to change.
+        id: MarkerId,
+        /// New value.
+        field: MarkerField,
+    },
+    /// Set or clear the playlist timeline selection.
+    SetLoopRegion {
+        /// New region, or `None` to clear it.
+        region: Option<LoopRegion>,
     },
     /// Insert an automation envelope.
     AddAutomation {
@@ -303,6 +326,17 @@ pub enum PlaylistTrackField {
     Muted(bool),
     /// Row height.
     Height(TrackHeight),
+    /// Track mode.
+    Mode(TrackMode),
+}
+
+/// A single time marker setting and its value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum MarkerField {
+    /// Display name.
+    Name(String),
+    /// Position in the song.
+    At(Tick),
 }
 
 /// A single mixer setting and its value.
@@ -377,6 +411,10 @@ impl Edit {
             Self::AddClips { .. } => labels::ADD_CLIPS,
             Self::RemoveClips { .. } => labels::REMOVE_CLIPS,
             Self::ReplaceClips { .. } => labels::REPLACE_CLIPS,
+            Self::AddMarker { .. } => labels::ADD_MARKER,
+            Self::RemoveMarker { .. } => labels::REMOVE_MARKER,
+            Self::SetMarker { .. } => labels::SET_MARKER,
+            Self::SetLoopRegion { .. } => labels::SET_LOOP_REGION,
             Self::AddAutomation { .. } => labels::ADD_AUTOMATION,
             Self::RemoveAutomation { .. } => labels::REMOVE_AUTOMATION,
             Self::SetAutomation { .. } => labels::SET_AUTOMATION,

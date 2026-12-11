@@ -72,6 +72,9 @@ pub enum EditTool {
     Mute,
     /// Zoom to an area.
     Zoom,
+    /// Slide clip content inside a fixed start and end. The piano roll
+    /// treats it as Draw.
+    Slip,
 }
 
 /// Which panels are open.

@@ -39,6 +39,9 @@ fn live_requests_need_the_app() {
             pattern: studio_core::PatternId(1),
             alternate: false,
         },
+        LiveCommand::SetEditPatternsIn {
+            editor: crate::PatternEditorSpec::ChannelRack,
+        },
     ] {
         let result = session.handle(RequestPayload::Live(live));
         assert!(matches!(result, Err(ControlError::LiveOnly)));

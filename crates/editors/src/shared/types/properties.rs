@@ -1,4 +1,5 @@
-//! Note and clip source property popover.
+//! Property popover for notes, clip sources, playlist tracks and time
+//! markers.
 
 use gpui::component::input::{Input, InputState};
 use gpui::prelude::FluentBuilder as _;
@@ -6,16 +7,31 @@ use gpui::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     Pixels, Point, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use studio_core::{ChannelField, ClipSource, Edit, PatternField, Rgb};
+use studio_core::{
+    ChannelField, ClipSource, Edit, MarkerField, MarkerId, PatternField, PlaylistTrackField,
+    PlaylistTrackId, Rgb,
+};
 use studio_state::AppState;
 use studio_ui::theme;
 
 use super::{Change, Editor, Item, Layout};
 use crate::piano_roll::note_properties;
+use crate::playlist::config::{MARKER_PROPERTIES, TRACK_PROPERTIES};
 use crate::shared::config::*;
 
+/// What the popover edits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Target {
+    /// A note, or a clip's source.
+    Item(Item),
+    /// A playlist track's name and color.
+    Track(PlaylistTrackId),
+    /// A time marker's name.
+    Marker(MarkerId),
+}
+
 pub(super) struct Properties {
-    item: Item,
+    target: Target,
     at: Point<Pixels>,
     title: &'static str,
     pub(super) fields: Vec<(&'static str, Entity<InputState>)>,
@@ -30,7 +46,38 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_target(Target::Item(item), at, window, cx);
+    }
+
+    /// Opens the popover for a note, clip source, track or marker.
+    pub(crate) fn open_target(
+        &mut self,
+        target: Target,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let project = AppState::global(cx).project.read(cx).project();
+        let item = match target {
+            Target::Item(item) => item,
+            Target::Track(id) => {
+                let Some(track) = project.track(id) else {
+                    return;
+                };
+                let fields = vec![
+                    (NAME, track.name.clone()),
+                    (COLOR, color_string(track.color)),
+                ];
+                return self.show_properties(target, at, TRACK_PROPERTIES, fields, window, cx);
+            }
+            Target::Marker(id) => {
+                let Some(marker) = project.playlist.markers.iter().find(|m| m.id == id) else {
+                    return;
+                };
+                let fields = vec![(NAME, marker.name.clone())];
+                return self.show_properties(target, at, MARKER_PROPERTIES, fields, window, cx);
+            }
+        };
         let (title, fields) = match item {
             Item::Note(note) => (
                 PROPERTIES,
@@ -70,6 +117,18 @@ impl Editor {
                 }
             },
         };
+        self.show_properties(target, at, title, fields, window, cx);
+    }
+
+    fn show_properties(
+        &mut self,
+        target: Target,
+        at: Point<Pixels>,
+        title: &'static str,
+        fields: Vec<(&'static str, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let fields: Vec<_> = fields
             .into_iter()
             .map(|(label, value)| {
@@ -86,7 +145,7 @@ impl Editor {
             });
         }
         self.properties = Some(Properties {
-            item,
+            target,
             at,
             title,
             fields,
@@ -129,8 +188,10 @@ impl Editor {
             .map(|(_, field)| field.read(cx).value())
             .collect();
         let mut valid = false;
-        match properties.item {
-            Item::Note(note) => {
+        match properties.target {
+            Target::Track(id) => valid = self.save_track(id, &values, cx),
+            Target::Marker(id) => valid = self.save_marker(id, &values, cx),
+            Target::Item(Item::Note(note)) => {
                 let current = self
                     .model
                     .items
@@ -163,7 +224,7 @@ impl Editor {
                     valid = true;
                 }
             }
-            Item::Clip { clip, .. } => {
+            Target::Item(Item::Clip { clip, .. }) => {
                 if let [name, color] = values.as_slice()
                     && !name.trim().is_empty()
                     && let Some(color) = parse_color(color)
@@ -223,6 +284,72 @@ impl Editor {
             });
         }
         cx.notify();
+    }
+}
+
+impl Editor {
+    fn save_track(
+        &mut self,
+        id: PlaylistTrackId,
+        values: &[gpui::SharedString],
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let [name, color] = values else {
+            return false;
+        };
+        let (name, Some(color)) = (name.trim(), parse_color(color)) else {
+            return false;
+        };
+        if name.is_empty() {
+            return false;
+        }
+        let project = AppState::global(cx).project.clone();
+        project.update(cx, |store, cx| {
+            let Some(old) = store.project().track(id) else {
+                return false;
+            };
+            let edits: Vec<_> = [
+                (old.name != name).then(|| PlaylistTrackField::Name(name.to_owned())),
+                (old.color != color).then_some(PlaylistTrackField::Color(color)),
+            ]
+            .into_iter()
+            .flatten()
+            .map(|field| Edit::SetPlaylistTrack { id, field })
+            .collect();
+            edits.is_empty()
+                || super::editor::edits::apply_batch(store, TRACK_PROPERTIES, edits, cx)
+        })
+    }
+
+    fn save_marker(
+        &mut self,
+        id: MarkerId,
+        values: &[gpui::SharedString],
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let [name] = values else {
+            return false;
+        };
+        let name = name.trim();
+        if name.is_empty() {
+            return false;
+        }
+        let project = AppState::global(cx).project.clone();
+        project.update(cx, |store, cx| {
+            let Some(old) = store.project().playlist.markers.iter().find(|m| m.id == id) else {
+                return false;
+            };
+            old.name == name
+                || super::editor::edits::apply_batch(
+                    store,
+                    MARKER_PROPERTIES,
+                    vec![Edit::SetMarker {
+                        id,
+                        field: MarkerField::Name(name.to_owned()),
+                    }],
+                    cx,
+                )
+        })
     }
 }
 

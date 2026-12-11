@@ -20,6 +20,14 @@ pub(super) mod labels {
     pub const PLACE_AUDIO_CLIP: &str = "Add audio clip";
     pub const MOVE_CLIPS: &str = "Move clips";
     pub const DELETE_CLIPS: &str = "Delete clips";
+    pub const DELETE_TRACK: &str = "Delete track";
+    pub const CLONE_TRACK: &str = "Clone track";
+    pub const MAKE_UNIQUE: &str = "Make unique";
+    pub const SET_CLIP_SOURCE: &str = "Change clip source";
+    pub const ADD_MARKER: &str = "Add marker";
+    pub const SET_MARKER: &str = "Change marker";
+    pub const DELETE_MARKER: &str = "Delete marker";
+    pub const SET_LOOP_REGION: &str = "Change time selection";
     pub const SET_MIXER_TRACK: &str = "Change mixer";
     pub const SET_MIXER_SEND: &str = "Change sends";
     pub const ADD_EFFECT: &str = "Add effect";

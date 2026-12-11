@@ -323,7 +323,10 @@ fn batch_undoes_as_one_step() {
         Some("Arrange".into()),
         vec![
             Command::SetTempo { bpm: 128.0 },
-            Command::AddPlaylistTrack { name: None },
+            Command::AddPlaylistTrack {
+                name: None,
+                index: None,
+            },
         ],
     )
     .unwrap();
@@ -813,6 +816,164 @@ fn patterns_insert_at_an_index_and_move() {
         "{past_end:?}"
     );
     assert_eq!(snapshot(&project), before);
+}
+
+#[test]
+fn playlist_arrangement_commands_round_trip_through_undo() {
+    let mut project = Project::new_default();
+    let mut history = History::default();
+    let pattern = project.patterns[0].id;
+    let track = project.playlist.tracks[0].id;
+    let Response::TrackAdded { track: inserted } = apply_recorded(
+        &mut project,
+        &mut history,
+        Command::AddPlaylistTrack {
+            name: Some("Drums".into()),
+            index: Some(0),
+        },
+    )
+    .unwrap() else {
+        panic!("track not added");
+    };
+    assert_eq!(project.playlist.tracks[0].id, inserted);
+    apply_recorded(
+        &mut project,
+        &mut history,
+        Command::SetPlaylistTrack {
+            track,
+            setting: PlaylistTrackSetting::Mode(crate::model::TrackModeSpec::Audio),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        project.track(track).unwrap().mode,
+        studio_core::TrackMode::Audio
+    );
+    history.undo(&mut project).unwrap();
+    assert_eq!(
+        project.track(track).unwrap().mode,
+        studio_core::TrackMode::Normal
+    );
+    let Response::ClipsPlaced { clips } = apply(
+        &mut project,
+        Command::PlacePatternClips {
+            clips: vec![PatternClipSpec {
+                track,
+                pattern,
+                start: Tick::ZERO,
+                length: None,
+            }],
+        },
+    )
+    .unwrap()
+    .response
+    else {
+        panic!("clips not placed");
+    };
+    let Response::ClipsMadeUnique { clips: unique } = apply(
+        &mut project,
+        Command::MakeClipsUnique {
+            clips: clips.clone(),
+        },
+    )
+    .unwrap()
+    .response
+    else {
+        panic!("not made unique");
+    };
+    let crate::view::ClipSourceView::Pattern { pattern: copy, .. } = unique[0].source else {
+        panic!("pattern clip changed kind");
+    };
+    assert_ne!(copy, pattern);
+    apply(
+        &mut project,
+        Command::SetClipSource {
+            clip: clips[0],
+            source: crate::view::ClipSourceView::Pattern {
+                pattern,
+                offset: Tick(48),
+            },
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        project.clip(clips[0]).unwrap().source,
+        ClipSource::Pattern {
+            pattern,
+            offset: Tick(48),
+        }
+    );
+    let Response::MarkerAdded { marker } = apply(
+        &mut project,
+        Command::AddTimeMarker {
+            at: Tick(384),
+            name: None,
+        },
+    )
+    .unwrap()
+    .response
+    else {
+        panic!("marker not added");
+    };
+    apply(
+        &mut project,
+        Command::SetTimeMarker {
+            marker,
+            name: Some("Drop".into()),
+            at: Some(Tick(768)),
+        },
+    )
+    .unwrap();
+    assert_eq!(project.playlist.markers[0].name, "Drop");
+    assert_eq!(project.playlist.markers[0].at, Tick(768));
+    assert!(matches!(
+        apply(
+            &mut project,
+            Command::SetLoopRegion {
+                start: Tick(96),
+                end: Tick(96),
+            },
+        ),
+        Err(ControlError::Invalid(Invalid::EmptyRange { .. }))
+    ));
+    apply(
+        &mut project,
+        Command::SetLoopRegion {
+            start: Tick(0),
+            end: Tick(384),
+        },
+    )
+    .unwrap();
+    let Response::Snapshot(view) = snapshot(&project) else {
+        panic!("no snapshot");
+    };
+    assert_eq!(view.markers.len(), 1);
+    assert_eq!(view.loop_region.map(|region| region.end), Some(Tick(384)));
+    apply(&mut project, Command::ClearLoopRegion).unwrap();
+    apply(&mut project, Command::DeleteTimeMarker { marker }).unwrap();
+    assert!(matches!(
+        apply(&mut project, Command::DeleteTimeMarker { marker }),
+        Err(ControlError::Edit(EditError::MarkerNotFound(_)))
+    ));
+    assert_eq!(project.playlist.loop_region, None);
+    let Ok(Applied {
+        response: Response::TrackAdded { track: clone },
+        ..
+    }) = apply(
+        &mut project,
+        Command::ClonePlaylistTrack { track: inserted },
+    )
+    else {
+        unreachable!("clone_playlist_track answers track_added");
+    };
+    let row = project.track_index(inserted).map(|row| row + 1);
+    assert_eq!(project.track_index(clone), row);
+    apply(
+        &mut project,
+        Command::DeletePlaylistTrack { track: inserted },
+    )
+    .unwrap();
+    assert!(project.track(inserted).is_none());
 }
 
 #[test]

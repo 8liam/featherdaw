@@ -23,6 +23,8 @@ use crate::{
     playlist::paint as playlist,
 };
 
+mod arrangement;
+
 struct Label {
     text: SharedString,
     bounds: Bounds<Pixels>,
@@ -138,6 +140,9 @@ impl Editor {
             |window| {
                 self.paint_rows(layout, palette, window, cx, &mut labels);
                 self.paint_grid(layout, palette, window, &mut labels);
+                if self.kind == Kind::Playlist {
+                    self.paint_arrangement(layout, palette, window, cx, &mut labels);
+                }
                 self.paint_items(layout, palette, window, cx, &mut labels);
                 self.paint_velocity(layout, palette, window, &mut labels);
                 if let Some(rectangle) = self.preview.rectangle {
@@ -477,12 +482,19 @@ impl Editor {
                         );
                         let ink = playlist::ink(muted, palette.colors);
                         let visible = bounds.intersect(&grid);
+                        // Drawn whenever `clip_menu_hit` answers, title or not.
+                        let glyph = (bounds.left() + self.clip_menu_glyph(bounds, ink, window)
+                            - visible.left())
+                        .max(px(0.0));
                         if let Some(title) = title
                             && visible.size.width > px(MIN_TITLE_WIDTH)
                         {
                             let label_bounds = Bounds::new(
-                                visible.origin,
-                                size(visible.size.width, visible.size.height.min(px(14.0))),
+                                visible.origin + point(glyph, px(0.0)),
+                                size(
+                                    visible.size.width - glyph,
+                                    visible.size.height.min(px(14.0)),
+                                ),
                             );
                             labels.push(Label::new(title, label_bounds, ink));
                         }

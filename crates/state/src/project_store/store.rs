@@ -20,6 +20,7 @@ mod mixer;
 mod song;
 use crate::error::StateError;
 use crate::types::{ChangeScope, ProjectEvent};
+pub use audio_clip::audio_length;
 pub use automation::{automation_source, create_automation_clip, free_track};
 
 type HistoryStep = fn(&mut History, &mut Project) -> Result<Option<EditLabel>, ProjectError>;
@@ -299,6 +300,10 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
         | Edit::AddClips { .. }
         | Edit::RemoveClips { .. }
         | Edit::ReplaceClips { .. }
+        | Edit::AddMarker { .. }
+        | Edit::RemoveMarker { .. }
+        | Edit::SetMarker { .. }
+        | Edit::SetLoopRegion { .. }
         | Edit::AddAutomation { .. }
         | Edit::RemoveAutomation { .. }
         | Edit::SetAutomation { .. } => ChangeScope::Playlist,

@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use studio_core::{ClipId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, Rgb, Tick};
 
-use crate::model::{CurveSpec, GlideSpec};
+use crate::model::{CurveSpec, GlideSpec, TrackModeSpec};
 
 /// One channel setting and its value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -54,6 +54,8 @@ pub enum PlaylistTrackSetting {
     Color(#[schemars(with = "String")] Rgb),
     /// Silenced or not.
     Muted(bool),
+    /// Track mode: normal, audio or instrument.
+    Mode(TrackModeSpec),
 }
 
 /// One mixer track setting and its value.

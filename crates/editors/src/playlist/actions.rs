@@ -1,5 +1,6 @@
 //! Playlist actions and key bindings.
 
+use super::PlaylistCommand;
 use crate::shared::actions::define_actions;
 
 define_actions!(Playlist;
@@ -10,6 +11,7 @@ define_actions!(Playlist;
     SelectSliceTool => "c" + "shift-c" => Command::Tool(EditTool::Slice),
     SelectMuteTool => "t" + "shift-t" => Command::Tool(EditTool::Mute),
     SelectZoomTool => "z" + "shift-z" => Command::Tool(EditTool::Zoom),
+    SelectSlipTool => "s" + "shift-s" => Command::Tool(EditTool::Slip),
     DeleteSelection => "delete" => Command::Delete,
     SelectAll => ["a"] => Command::SelectAll,
     Deselect => ["d"] => Command::Deselect,
@@ -35,4 +37,7 @@ define_actions!(Playlist;
     ZoomSelection => "shift-5" | "%" => Command::ShowSelection,
     SelectTrackAbove => ["up"] => Command::Row(-1),
     SelectTrackBelow => ["down"] => Command::Row(1),
+    MakeUnique => ["shift-v"] => Command::Playlist(PlaylistCommand::MakeUnique),
+    AddTimeMarker => "alt-t" => Command::Playlist(PlaylistCommand::AddMarker),
+    TogglePicker => "alt-p" => Command::Playlist(PlaylistCommand::TogglePicker),
 );

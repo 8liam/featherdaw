@@ -10,7 +10,7 @@ use studio_plugin::Registry;
 use studio_project::History;
 
 use crate::library::Library;
-use crate::model::{BitDepthSpec, PanelSpec, PlayModeSpec};
+use crate::model::{BitDepthSpec, PanelSpec, PatternEditorSpec, PlayModeSpec};
 
 /// File, render and history requests. Handled by the headless session and
 /// by the app.
@@ -113,6 +113,12 @@ pub enum LiveCommand {
     /// Report the current pattern, selected channels, open panels and
     /// transport. Changes nothing.
     DescribeUi,
+    /// Choose where double-clicked pattern clips and `edit_pattern` open,
+    /// as the playlist's "Edit patterns in" menu does. Lasts for the session.
+    SetEditPatternsIn {
+        /// Where patterns open.
+        editor: PatternEditorSpec,
+    },
 }
 
 /// One open project with its file, undo history, processor registry and,

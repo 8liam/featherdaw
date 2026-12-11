@@ -2,7 +2,7 @@
 
 use studio_core::{
     AutomationTarget, ChannelAutomation, CurveShape, Glide, MixerAutomation, PanelKind, PlayMode,
-    ProcessorKey,
+    ProcessorKey, TrackMode,
 };
 use studio_engine::BitDepth;
 use studio_plugin::{ParamId, ProcessorKind};
@@ -178,6 +178,26 @@ impl From<ProcessorKindSpec> for ProcessorKind {
         match spec {
             ProcessorKindSpec::Instrument => Self::Instrument,
             ProcessorKindSpec::Effect => Self::Effect,
+        }
+    }
+}
+
+impl From<TrackMode> for TrackModeSpec {
+    fn from(mode: TrackMode) -> Self {
+        match mode {
+            TrackMode::Normal => Self::Normal,
+            TrackMode::Audio => Self::Audio,
+            TrackMode::Instrument => Self::Instrument,
+        }
+    }
+}
+
+impl From<TrackModeSpec> for TrackMode {
+    fn from(spec: TrackModeSpec) -> Self {
+        match spec {
+            TrackModeSpec::Normal => Self::Normal,
+            TrackModeSpec::Audio => Self::Audio,
+            TrackModeSpec::Instrument => Self::Instrument,
         }
     }
 }

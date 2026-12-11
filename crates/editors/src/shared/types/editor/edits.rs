@@ -59,8 +59,14 @@ impl Editor {
             .update(cx, |workspace, cx| workspace.set_tool(tool, cx));
     }
 
-    pub(crate) fn command(&mut self, command: Command, _: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn command(
+        &mut self,
+        command: Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match command {
+            Command::Playlist(command) => self.playlist_command(command, window, cx),
             Command::Tool(tool) => Self::set_tool(tool, cx),
             Command::SelectAll => {
                 self.selection = self.model.items.iter().map(|item| item.id()).collect()

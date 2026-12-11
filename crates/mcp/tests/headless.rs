@@ -183,10 +183,85 @@ fn builds_and_renders_a_drum_and_bass_song() {
         ("open_piano_roll", json!({"channel": 1, "pattern": 1})),
         ("edit_pattern", json!({"pattern": 1, "alternate": true})),
         ("describe_ui", json!({})),
+        ("set_edit_patterns_in", json!({"editor": "piano_roll"})),
     ] {
         let live = client.try_call(tool, args);
         assert!(live.unwrap_err().contains("live_only"), "{tool}");
     }
+}
+
+#[test]
+fn playlist_tools_edit_tracks_markers_selection_and_clip_sources() {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    let pattern = client.call("create_pattern", json!({"name": "Hook"}))["pattern"]
+        .as_u64()
+        .unwrap();
+    let track = client.call("add_playlist_track", json!({"name": "Top", "index": 0}))["track"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "set_playlist_track",
+        json!({"track": track, "setting": {"setting": "mode", "value": "instrument"}}),
+    );
+    let placed = client.call(
+        "place_pattern_clips",
+        json!({"clips": [
+            {"track": track, "pattern": pattern, "start": 0},
+            {"track": track, "pattern": pattern, "start": 384}
+        ]}),
+    );
+    let clips: Vec<u64> = placed["clips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|id| id.as_u64().unwrap())
+        .collect();
+    let unique = client.call("make_clips_unique", json!({"clips": clips}));
+    let copy = unique["clips"][0]["source"]["pattern"].as_u64().unwrap();
+    assert_ne!(copy, pattern);
+    assert_eq!(unique["clips"][1]["source"]["pattern"], copy);
+    client.call(
+        "set_clip_source",
+        json!({"clip": clips[1], "source": {"type": "pattern", "pattern": pattern, "offset": 48}}),
+    );
+    let marker = client.call("add_time_marker", json!({"at": 768}))["marker"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "set_time_marker",
+        json!({"marker": marker, "name": "Break"}),
+    );
+    client.call("set_loop_region", json!({"start": 384, "end": 1536}));
+    let empty = client.try_call("set_loop_region", json!({"start": 96, "end": 96}));
+    let empty = empty.unwrap_err();
+    assert!(empty.contains("must be after its start"), "{empty}");
+
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["tracks"][0]["id"], track);
+    assert_eq!(snapshot["tracks"][0]["mode"], "instrument");
+    assert_eq!(snapshot["markers"][0]["name"], "Break");
+    assert_eq!(snapshot["loop_region"]["end"], 1536);
+    let slipped = snapshot["clips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|clip| clip["id"] == clips[1])
+        .unwrap();
+    assert_eq!(slipped["source"]["offset"], 48);
+
+    client.call("clear_loop_region", json!({}));
+    client.call("delete_time_marker", json!({"marker": marker}));
+    let clone = client.call("clone_playlist_track", json!({"track": track}))["track"].clone();
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["tracks"][1]["id"], clone, "{snapshot}");
+    assert_eq!(snapshot["tracks"][1]["mode"], "instrument");
+    client.call("delete_playlist_track", json!({"track": track}));
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert!(snapshot["markers"].as_array().unwrap().is_empty());
+    assert!(snapshot["loop_region"].is_null());
+    assert_ne!(snapshot["tracks"][0]["id"], track);
 }
 
 #[test]

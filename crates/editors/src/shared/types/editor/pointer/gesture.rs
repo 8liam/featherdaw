@@ -154,6 +154,13 @@ impl Editor {
                 self.preview.items = vec![Item::Note(self.piano.lane.with_value(*note, value))];
                 self.preview.hidden.insert(note.id.0);
             }
+            Mode::RulerSelect { anchor } => {
+                self.preview.loop_region = self.ruler_selection(*anchor, position, modifiers.alt);
+            }
+            Mode::Slip(item) => {
+                self.preview.items = vec![self.slipped(*item, origin, position, cx)];
+                self.preview.hidden.insert(item.id());
+            }
         }
         gesture.last = position;
         self.gesture = Some(gesture);
@@ -224,7 +231,12 @@ impl Editor {
         let Some(gesture) = self.gesture.take() else {
             return;
         };
-        let Preview { items, hidden, .. } = std::mem::take(&mut self.preview);
+        let Preview {
+            items,
+            hidden,
+            loop_region,
+            ..
+        } = std::mem::take(&mut self.preview);
         match gesture.mode {
             Mode::Pan | Mode::Select { .. } => {}
             Mode::Move {
@@ -303,6 +315,15 @@ impl Editor {
                     .filter(|item| *item != Item::Note(note))
                     .collect();
                 self.apply_items(LANE_EDIT_LABEL, vec![(Change::Replace, items)], cx);
+            }
+            Mode::RulerSelect { .. } => self.set_loop_region(loop_region, cx),
+            Mode::Slip(original) => {
+                let items: Vec<_> = items.into_iter().filter(|item| *item != original).collect();
+                self.apply_items(
+                    crate::playlist::config::SLIP,
+                    vec![(Change::Replace, items)],
+                    cx,
+                );
             }
         }
         self.redraw(cx);

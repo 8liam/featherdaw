@@ -5,12 +5,12 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use studio_core::{
-    AutomationId, ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId,
+    AutomationId, ChannelId, ClipId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId, PatternId,
     PlaylistTrackId, SampleId, Tick,
 };
 
 use super::detail::*;
-use super::snapshot::{ProjectInfo, Snapshot};
+use super::snapshot::{ClipSummary, ProjectInfo, Snapshot};
 use super::ui::UiView;
 
 /// The result of a command, query or session request. Every id the request
@@ -70,6 +70,17 @@ pub enum Response {
         /// New playlist track id.
         #[schemars(with = "u32")]
         track: PlaylistTrackId,
+    },
+    /// Clips now play their own copies of their sources.
+    ClipsMadeUnique {
+        /// The clips in the order given, with their new sources.
+        clips: Vec<ClipSummary>,
+    },
+    /// A time marker was added.
+    MarkerAdded {
+        /// New marker id.
+        #[schemars(with = "u64")]
+        marker: MarkerId,
     },
     /// Pattern clips were placed.
     ClipsPlaced {

@@ -4,13 +4,15 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, SharedString, StatefulInteractiveElement as _, Styled as _, UniformListScrollHandle,
-    Window, div, px, uniform_list,
+    WeakEntity, Window, div, px, uniform_list,
 };
 use studio_core::ChannelKind;
 use studio_state::{AppState, types::DraggedPattern};
 use studio_ui::{FlIcon, Theme, ToolButton, ToolStyle, theme};
 
+use super::PlaceSource;
 use super::config::*;
+use crate::shared::types::Editor;
 
 struct PatternDrag {
     name: SharedString,
@@ -44,7 +46,7 @@ impl ClipTab {
         match self {
             Self::Audio => FlIcon::Sample,
             Self::Automation => FlIcon::GraphEditor,
-            Self::Patterns => FlIcon::PianoRoll,
+            Self::Patterns => FlIcon::PatternClip,
         }
     }
 
@@ -71,8 +73,9 @@ fn row(name: SharedString, color: gpui::Hsla, cx: &App) -> gpui::Div {
         .child(name)
 }
 
-/// Audio clip channels or automation envelopes of the project.
-fn listed(tab: ClipTab, cx: &App) -> Vec<(SharedString, gpui::Hsla)> {
+/// Audio clip channels or automation envelopes of the project, with what a
+/// click makes Draw and Paint place.
+fn listed(tab: ClipTab, cx: &App) -> Vec<(SharedString, gpui::Hsla, PlaceSource)> {
     let project = AppState::global(cx).project.read(cx).project();
     match tab {
         ClipTab::Audio => project
@@ -83,6 +86,7 @@ fn listed(tab: ClipTab, cx: &App) -> Vec<(SharedString, gpui::Hsla)> {
                 (
                     channel.name.clone().into(),
                     Theme::project_color(channel.color),
+                    PlaceSource::Audio(channel.id),
                 )
             })
             .collect(),
@@ -93,6 +97,7 @@ fn listed(tab: ClipTab, cx: &App) -> Vec<(SharedString, gpui::Hsla)> {
                 (
                     automation.name.clone().into(),
                     Theme::project_color(automation.color),
+                    PlaceSource::Automation(automation.id),
                 )
             })
             .collect(),
@@ -100,7 +105,12 @@ fn listed(tab: ClipTab, cx: &App) -> Vec<(SharedString, gpui::Hsla)> {
     }
 }
 
-fn patterns(window: &mut Window, cx: &mut App) -> AnyElement {
+fn patterns(
+    editor: WeakEntity<Editor>,
+    place: PlaceSource,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
     let colors = theme(cx).colors;
     let state = AppState::global(cx);
     let project = state.project.clone();
@@ -122,16 +132,22 @@ fn patterns(window: &mut Window, cx: &mut App) -> AnyElement {
                 let name: SharedString = pattern.name.clone().into();
                 let drag_name = name.clone();
                 let workspace = workspace.clone();
+                let editor = editor.clone();
                 let color = Theme::project_color(pattern.color);
                 Some(
                     row(name, color, cx)
                         .id(("pattern", id.0 as usize))
                         .cursor_pointer()
-                        .when(id == current, |this| this.bg(colors.panel_header))
+                        .when(place == PlaceSource::Pattern && id == current, |this| {
+                            this.bg(colors.panel_header)
+                        })
                         .hover(|style| style.bg(colors.step_off))
                         .on_click(move |_, _, cx| {
                             workspace
-                                .update(cx, |workspace, cx| workspace.set_current_pattern(id, cx))
+                                .update(cx, |workspace, cx| workspace.set_current_pattern(id, cx));
+                            let _ = editor.update(cx, |editor, cx| {
+                                editor.set_place(PlaceSource::Pattern, cx)
+                            });
                         })
                         .on_drag(DraggedPattern { pattern: id }, move |_, _, _, cx| {
                             cx.new(|_| PatternDrag {
@@ -148,9 +164,16 @@ fn patterns(window: &mut Window, cx: &mut App) -> AnyElement {
     .into_any_element()
 }
 
-/// Clip picker with audio, automation and pattern tabs. Patterns drag into the
-/// playlist; audio and automation entries are listed only.
-pub(crate) fn picker(width: gpui::Pixels, window: &mut Window, cx: &mut App) -> AnyElement {
+/// Clip picker with audio, automation and pattern tabs. A click picks what
+/// Draw and Paint place, as FL Studio's picker panel does; patterns also drag
+/// into the playlist.
+pub(crate) fn picker(
+    width: gpui::Pixels,
+    editor: WeakEntity<Editor>,
+    place: PlaceSource,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
     let colors = theme(cx).colors;
     let tab = window.use_keyed_state(PICKER_TAB_STATE, cx, |_, _| ClipTab::default());
     let current = *tab.read(cx);
@@ -167,7 +190,7 @@ pub(crate) fn picker(width: gpui::Pixels, window: &mut Window, cx: &mut App) -> 
             })
     });
     let list = match current {
-        ClipTab::Patterns => patterns(window, cx),
+        ClipTab::Patterns => patterns(editor, place, window, cx),
         other => div()
             .id(PICKER_LIST_ID)
             .flex_1()
@@ -175,11 +198,19 @@ pub(crate) fn picker(width: gpui::Pixels, window: &mut Window, cx: &mut App) -> 
             .flex()
             .flex_col()
             .overflow_y_scroll()
-            .children(
-                listed(other, cx)
-                    .into_iter()
-                    .map(|(name, color)| row(name, color, cx)),
-            )
+            .children(listed(other, cx).into_iter().enumerate().map(
+                |(index, (name, color, source))| {
+                    let editor = editor.clone();
+                    row(name, color, cx)
+                        .id((PICKER_ROW_ID, index))
+                        .cursor_pointer()
+                        .when(place == source, |this| this.bg(colors.panel_header))
+                        .hover(|style| style.bg(colors.step_off))
+                        .on_click(move |_, _, cx| {
+                            let _ = editor.update(cx, |editor, cx| editor.set_place(source, cx));
+                        })
+                },
+            ))
             .into_any_element(),
     };
     div()

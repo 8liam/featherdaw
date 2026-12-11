@@ -7,7 +7,7 @@ use studio_core::{ChannelId, PanelKind, PatternId, PlayMode, Project, Snap};
 use super::config::INITIAL_METRONOME;
 use super::types::{ChannelSelection, WorkspaceEvent, WorkspaceState};
 use crate::project_store::ProjectStore;
-use crate::steps::{PatternEditor, pattern_editor};
+use crate::steps::{PatternEditTarget, PatternEditor, pattern_editor_in};
 use crate::types::{ChangeScope, EditTool, PanelVisibility, ProjectEvent};
 
 impl WorkspaceState {
@@ -62,6 +62,7 @@ impl WorkspaceState {
             snap: Snap::default(),
             tool: EditTool::default(),
             typing_piano: false,
+            edit_patterns_in: PatternEditTarget::default(),
             hint: SharedString::default(),
             panels: panel_visibility(model),
         }
@@ -120,6 +121,12 @@ impl WorkspaceState {
     /// Changes the editing tool.
     pub fn set_tool(&mut self, tool: EditTool, cx: &mut Context<Self>) {
         self.tool = tool;
+        cx.notify();
+    }
+
+    /// Sets where double-clicked pattern clips open.
+    pub fn set_edit_patterns_in(&mut self, target: PatternEditTarget, cx: &mut Context<Self>) {
+        self.edit_patterns_in = target;
         cx.notify();
     }
 
@@ -202,7 +209,12 @@ impl WorkspaceState {
             .first()
             .copied()
             .or_else(|| project.channels.first().map(|channel| channel.id));
-        let editor = pattern_editor(project.pattern(pattern)?, selected, alternate)?;
+        let editor = pattern_editor_in(
+            project.pattern(pattern)?,
+            selected,
+            alternate,
+            self.edit_patterns_in,
+        )?;
         self.set_current_pattern(pattern, cx);
         match editor {
             PatternEditor::PianoRoll(channel) => self.open_piano_roll(None, channel, cx),

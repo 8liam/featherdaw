@@ -6,6 +6,7 @@ use studio_state::EditTool;
 use crate::piano_roll::chord::ChordKind;
 use crate::piano_roll::lane_target::LaneTarget;
 use crate::piano_roll::scale::ScaleKind;
+use crate::playlist::PlaylistCommand;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Command {
@@ -56,6 +57,8 @@ pub(crate) enum Command {
     Strum,
     /// Select the nearest channel above (negative) or below that has notes in the pattern.
     RowWithNotes(i64),
+    /// A playlist-only command.
+    Playlist(PlaylistCommand),
 }
 
 macro_rules! define_actions {

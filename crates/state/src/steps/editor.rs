@@ -39,3 +39,38 @@ pub fn pattern_editor(
         Some(PatternEditor::ChannelRack)
     }
 }
+
+/// FL Studio's playlist "Edit patterns in" setting.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PatternEditTarget {
+    /// Follow [`pattern_editor`]'s automatic rule.
+    #[default]
+    Automatic,
+    /// Always the channel rack.
+    ChannelRack,
+    /// Always the piano roll.
+    PianoRoll,
+}
+
+/// Where `pattern` opens under the "Edit patterns in" setting. A forced
+/// piano roll keeps the channel the automatic rule would pick, else
+/// `selected`. `alternate` (Alt) picks the other editor.
+pub fn pattern_editor_in(
+    pattern: &Pattern,
+    selected: Option<ChannelId>,
+    alternate: bool,
+    target: PatternEditTarget,
+) -> Option<PatternEditor> {
+    let piano_roll = match target {
+        PatternEditTarget::Automatic => return pattern_editor(pattern, selected, alternate),
+        PatternEditTarget::ChannelRack => alternate,
+        PatternEditTarget::PianoRoll => !alternate,
+    };
+    if !piano_roll {
+        return Some(PatternEditor::ChannelRack);
+    }
+    match pattern_editor(pattern, selected, false) {
+        Some(PatternEditor::PianoRoll(channel)) => Some(PatternEditor::PianoRoll(channel)),
+        _ => selected.map(PatternEditor::PianoRoll),
+    }
+}

@@ -78,6 +78,20 @@ pub(super) fn snapshot(project: &Project) -> Snapshot {
                     .map_or(Tick::ZERO, |point| point.time),
             })
             .collect(),
+        markers: project
+            .playlist
+            .markers
+            .iter()
+            .map(|marker| MarkerSummary {
+                id: marker.id,
+                at: marker.at,
+                name: marker.name.clone(),
+            })
+            .collect(),
+        loop_region: project.playlist.loop_region.map(|region| LoopRegionView {
+            start: region.start,
+            end: region.end,
+        }),
     }
 }
 
@@ -159,6 +173,7 @@ fn tracks(project: &Project) -> Vec<TrackSummary> {
             id: track.id,
             name: track.name.clone(),
             muted: track.muted,
+            mode: track.mode.into(),
             clips: project
                 .playlist
                 .clips
@@ -169,7 +184,7 @@ fn tracks(project: &Project) -> Vec<TrackSummary> {
         .collect()
 }
 
-pub(super) fn clip_source(source: ClipSource) -> ClipSourceView {
+pub(crate) fn clip_source(source: ClipSource) -> ClipSourceView {
     match source {
         ClipSource::Pattern { pattern, offset } => ClipSourceView::Pattern { pattern, offset },
         ClipSource::Audio {
@@ -185,7 +200,7 @@ pub(super) fn clip_source(source: ClipSource) -> ClipSourceView {
     }
 }
 
-fn clip_summary(clip: &studio_core::Clip) -> ClipSummary {
+pub(crate) fn clip_summary(clip: &studio_core::Clip) -> ClipSummary {
     ClipSummary {
         id: clip.id,
         track: clip.track,

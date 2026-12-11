@@ -11,7 +11,7 @@ use studio_state::{AppState, EditTool, ProjectEvent, ProjectStore};
 
 use super::{Editor, Kind};
 
-fn init(cx: &mut TestAppContext) -> Entity<ProjectStore> {
+pub(super) fn init(cx: &mut TestAppContext) -> Entity<ProjectStore> {
     cx.update(|cx| {
         gpui::init(cx);
         studio_ui::init(cx);
@@ -22,7 +22,7 @@ fn init(cx: &mut TestAppContext) -> Entity<ProjectStore> {
     })
 }
 
-fn at(editor: &Editor, tick: u64, row: usize) -> Point<Pixels> {
+pub(super) fn at(editor: &Editor, tick: u64, row: usize) -> Point<Pixels> {
     let grid = editor.layout.get().grid();
     point(
         grid.left() + px(editor.viewport.x(Tick(tick))),
@@ -30,7 +30,7 @@ fn at(editor: &Editor, tick: u64, row: usize) -> Point<Pixels> {
     )
 }
 
-fn position(
+pub(super) fn position(
     editor: &Entity<Editor>,
     tick: u64,
     row: usize,
@@ -39,7 +39,7 @@ fn position(
     cx.update(|_, cx| at(editor.read(cx), tick, row))
 }
 
-fn count_items(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> usize {
+pub(super) fn count_items(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> usize {
     cx.update(|_, cx| editor.read(cx).model.items.len())
 }
 
@@ -124,7 +124,11 @@ fn piano_roll_mouse_gestures_emit_one_project_edit_and_keys_dispatch(cx: &mut Te
     cx.update(|_, cx| assert_eq!(editor.read(cx).model.pattern_end, Tick(192)));
 }
 
-fn double_click(position: Point<Pixels>, modifiers: Modifiers, cx: &mut VisualTestContext) {
+pub(super) fn double_click(
+    position: Point<Pixels>,
+    modifiers: Modifiers,
+    cx: &mut VisualTestContext,
+) {
     cx.simulate_click(position, modifiers);
     cx.simulate_event(MouseDownEvent {
         button: MouseButton::Left,

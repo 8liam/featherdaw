@@ -105,13 +105,13 @@ const BUILD: &[VariantSpec] = &[
     (
         "add_playlist_track",
         "add_playlist_track",
-        "Add a playlist track at the bottom. Returns the new track id.",
+        "Add a playlist track at the bottom, or at row index (0 is the top).",
         Effect::Edit,
     ),
     (
         "set_playlist_track",
         "set_playlist_track",
-        "Rename, recolor or mute a playlist track.",
+        "Rename, recolor, mute or set the track mode (normal, audio, instrument) of a playlist track.",
         Effect::Edit,
     ),
     (
@@ -142,6 +142,63 @@ const BUILD: &[VariantSpec] = &[
         "delete_clips",
         "Delete playlist clips.",
         Effect::Destructive,
+    ),
+    (
+        "clone_playlist_track",
+        "clone_playlist_track",
+        "Insert a copy of a playlist track below it: same name, color, height and mode, with copies of its clips. Returns the new track id.",
+        Effect::Edit,
+    ),
+    (
+        "delete_playlist_track",
+        "delete_playlist_track",
+        "Delete a playlist track with its clips.",
+        Effect::Destructive,
+    ),
+    (
+        "make_clips_unique",
+        "make_clips_unique",
+        "Give clips their own copy of the pattern, audio channel or automation envelope they play \
+         (FL's Make unique). Clips sharing a source share one copy. Returns the clips with their \
+         new sources.",
+        Effect::Edit,
+    ),
+    (
+        "set_clip_source",
+        "set_clip_source",
+        "Point a clip at another pattern, audio clip channel or automation envelope, or change \
+         its offset to slide the content inside a fixed start and length (slip edit).",
+        Effect::Edit,
+    ),
+    (
+        "add_time_marker",
+        "add_time_marker",
+        "Add a named time marker to the playlist ruler. Returns the marker id.",
+        Effect::Edit,
+    ),
+    (
+        "set_time_marker",
+        "set_time_marker",
+        "Rename or move a playlist time marker.",
+        Effect::Edit,
+    ),
+    (
+        "delete_time_marker",
+        "delete_time_marker",
+        "Delete a playlist time marker.",
+        Effect::Destructive,
+    ),
+    (
+        "set_loop_region",
+        "set_loop_region",
+        "Set the playlist timeline selection (Ctrl+drag on the ruler) from start to end ticks.",
+        Effect::Edit,
+    ),
+    (
+        "clear_loop_region",
+        "clear_loop_region",
+        "Clear the playlist timeline selection.",
+        Effect::Edit,
     ),
 ];
 
