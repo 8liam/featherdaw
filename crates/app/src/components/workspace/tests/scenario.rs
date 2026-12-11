@@ -10,7 +10,6 @@ use std::path::PathBuf;
 
 use gpui::{ExternalPaths, FileDropEvent, Pixels, Point};
 use studio_core::{ClipSource, Project, Tick};
-use studio_engine::BitDepth;
 
 use super::*;
 
@@ -90,7 +89,7 @@ impl Harness<'_> {
         let target = path.clone();
         self.cx.update(|window, cx| {
             workspace.update(cx, |this, cx| {
-                this.export_to(target, BitDepth::Sixteen, window, cx);
+                this.export_to(target, Default::default(), window, cx);
             });
         });
         self.settle();

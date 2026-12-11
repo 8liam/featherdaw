@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use studio_analysis::features::integrated_loudness;
-use studio_control::{BitDepthSpec, RenderSettings, render_wav};
+use studio_control::{BitDepthSpec, RenderOptions, RenderSettings, render_wav};
 use studio_core::{MixerTrackIndex, Project};
 use studio_plugin::Registry;
 
@@ -84,8 +84,10 @@ pub(crate) fn render(
 ) -> Result<Rendered, MixError> {
     let settings = RenderSettings {
         path,
-        sample_rate,
-        bit_depth: BitDepthSpec::Pcm24,
+        options: RenderOptions {
+            bit_depth: BitDepthSpec::Pcm24,
+            ..RenderOptions::new(sample_rate)
+        },
     };
     let report = render_wav(project, Arc::clone(registry), &settings)?;
     let channels = read_wav(&settings.path)?;

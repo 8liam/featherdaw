@@ -7,6 +7,7 @@ use crate::builtin::{
     COMPRESSOR_ID, DELAY_ID, DISTORTION_ID, DRUMS_ID, EQ_ID, FM_ID, KICK_ID, REVERB_ID, SAMPLER_ID,
     SYNTH_ID, TRIOSC_ID,
 };
+use crate::builtin::{MAXIMIZER_ID, MULTIBAND_ID, SOFT_CLIPPER_ID, TRANSIENT_ID};
 use crate::registry::Registry;
 use crate::state::{ParamValue, ProcessorConfig, ProcessorId, ProcessorState, StateBlob};
 
@@ -90,6 +91,7 @@ pub fn factory_presets(registry: &Registry) -> Result<Vec<(FactoryPreset, Preset
     TABLE
         .iter()
         .chain(super::prism::PRISM)
+        .chain(super::stack::STACK_PRESETS)
         .map(|entry| Ok((*entry, entry.build(registry)?)))
         .collect()
 }
@@ -847,5 +849,146 @@ const TABLE: &[FactoryPreset] = &[
             ("Output", -5.0),
             ("Mix", 0.7),
         ],
+    ),
+    effect(
+        MULTIBAND_ID,
+        "Effects/Multiband Dynamics",
+        "Master Glue",
+        &[
+            ("Input", 2.0),
+            ("Band 1 Threshold", -18.0),
+            ("Band 1 Ratio", 2.0),
+            ("Band 1 Attack", 30.0),
+            ("Band 1 Release", 200.0),
+            ("Band 2 Threshold", -16.0),
+            ("Band 2 Ratio", 2.0),
+            ("Band 2 Attack", 20.0),
+            ("Band 3 Threshold", -18.0),
+            ("Band 3 Ratio", 2.0),
+            ("Band 3 Release", 120.0),
+        ],
+    ),
+    effect(
+        MULTIBAND_ID,
+        "Effects/Multiband Dynamics",
+        "Loud Master",
+        &[
+            ("Input", 6.0),
+            ("Bands", 4.0),
+            ("Crossover 1", 120.0),
+            ("Crossover 2", 1000.0),
+            ("Crossover 3", 6000.0),
+            ("Lookahead", 3.0),
+            ("Ceiling", -0.5),
+            ("Band 1 Threshold", -20.0),
+            ("Band 1 Ratio", 4.0),
+            ("Band 1 Limit", 1.0),
+            ("Band 2 Threshold", -18.0),
+            ("Band 3 Threshold", -18.0),
+            ("Band 4 Threshold", -20.0),
+            ("Band 4 Ratio", 4.0),
+        ],
+    ),
+    effect(
+        MULTIBAND_ID,
+        "Effects/Multiband Dynamics",
+        "Tame Lows",
+        &[
+            ("Band 1 Threshold", -24.0),
+            ("Band 1 Ratio", 6.0),
+            ("Band 1 Attack", 20.0),
+            ("Band 1 Release", 200.0),
+            ("Band 2 Threshold", 0.0),
+            ("Band 2 Ratio", 1.0),
+            ("Band 3 Threshold", 0.0),
+            ("Band 3 Ratio", 1.0),
+        ],
+    ),
+    effect(
+        MULTIBAND_ID,
+        "Effects/Multiband Dynamics",
+        "De-Harsh",
+        &[
+            ("Bands", 5.0),
+            ("Band 1 Threshold", 0.0),
+            ("Band 2 Threshold", 0.0),
+            ("Band 3 Threshold", 0.0),
+            ("Band 4 Threshold", -26.0),
+            ("Band 4 Ratio", 4.0),
+            ("Band 4 Attack", 2.0),
+            ("Band 4 Release", 80.0),
+            ("Band 5 Threshold", 0.0),
+        ],
+    ),
+    effect(
+        MAXIMIZER_ID,
+        "Effects/Loudness Maximizer",
+        "Gentle Polish",
+        &[("Amount", 0.3), ("Style", 0.0)],
+    ),
+    effect(
+        MAXIMIZER_ID,
+        "Effects/Loudness Maximizer",
+        "Club Punch",
+        &[("Amount", 0.7), ("Style", 1.0), ("Ceiling", -0.5)],
+    ),
+    effect(
+        MAXIMIZER_ID,
+        "Effects/Loudness Maximizer",
+        "Airy Lift",
+        &[("Amount", 0.5), ("Style", 2.0)],
+    ),
+    effect(
+        MAXIMIZER_ID,
+        "Effects/Loudness Maximizer",
+        "Warm Weight",
+        &[("Amount", 0.6), ("Style", 3.0)],
+    ),
+    effect(
+        SOFT_CLIPPER_ID,
+        "Effects/Soft Clipper",
+        "Gentle Ceiling",
+        &[("Threshold", -1.0), ("Knee", 6.0), ("Oversampling", 2.0)],
+    ),
+    effect(
+        SOFT_CLIPPER_ID,
+        "Effects/Soft Clipper",
+        "Drum Bus Clip",
+        &[
+            ("Input", 6.0),
+            ("Threshold", -6.0),
+            ("Knee", 3.0),
+            ("Oversampling", 1.0),
+        ],
+    ),
+    effect(
+        SOFT_CLIPPER_ID,
+        "Effects/Soft Clipper",
+        "Hard Edge",
+        &[("Threshold", -3.0), ("Knee", 0.0), ("Oversampling", 2.0)],
+    ),
+    effect(
+        TRANSIENT_ID,
+        "Effects/Transient Shaper",
+        "Snappy Drums",
+        &[("Attack", 8.0), ("Sustain", -3.0), ("Sensitivity", 0.6)],
+    ),
+    effect(
+        TRANSIENT_ID,
+        "Effects/Transient Shaper",
+        "Tighten Tails",
+        &[("Sustain", -10.0)],
+    ),
+    effect(
+        TRANSIENT_ID,
+        "Effects/Transient Shaper",
+        "Soften Attack",
+        &[("Attack", -9.0), ("Sensitivity", 0.4)],
+    ),
+    effect(
+        TRANSIENT_ID,
+        "Effects/Transient Shaper",
+        "Room Bloom",
+        &[("Attack", -2.0), ("Sustain", 9.0)],
     ),
 ];

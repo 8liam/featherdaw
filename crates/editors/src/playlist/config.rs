@@ -168,6 +168,8 @@ pub(crate) const PATTERN_EDIT_TARGETS: [(PatternEditTarget, &str); 3] = [
 
 /// Undo labels and menu entries of the arrangement tools.
 pub(crate) const MAKE_UNIQUE: &str = "Make unique";
+/// Clip menu entry that renders the clip, or the selection, to audio.
+pub(crate) const CONSOLIDATE_ITEM: &str = "Consolidate";
 pub(crate) const SLIP: &str = "Slip";
 pub(crate) const SELECT_SOURCE: &str = "Select source";
 pub(crate) const SET_SOURCE: &str = "Change clip source";

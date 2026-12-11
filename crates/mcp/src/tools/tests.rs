@@ -82,6 +82,8 @@ fn tool_names_are_unique_and_cover_the_design() {
         "unmute_all_mixer_tracks",
         "create_automation",
         "render_wav",
+        "render_stems",
+        "consolidate_clips",
         "play",
         "stop",
         "select_pattern",
@@ -111,6 +113,10 @@ fn tool_names_are_unique_and_cover_the_design() {
         "move_channel",
         "fill_steps",
         "assign_free_mixer_track",
+        "set_effect_impulse",
+        "load_slicer_loop",
+        "load_drum_pad",
+        "dump_slices",
     ] {
         assert!(names.contains(&expected), "missing {expected}");
     }
