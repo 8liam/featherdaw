@@ -71,6 +71,30 @@ pub const MIDI_CHANNELS: u8 = 16;
 pub const CLONED_CHANNEL_SUFFIX: &str = " copy";
 /// MIDI key at which a sample plays at its own pitch.
 pub const DEFAULT_ROOT_KEY: u8 = 60;
+/// Highest cut group number; 0 means no group.
+pub const CUT_GROUP_MAX: u8 = 99;
+/// Portamento glide time of a new channel, in milliseconds.
+pub const DEFAULT_SLIDE_MS: f32 = 100.0;
+/// Longest portamento glide, in milliseconds.
+pub const SLIDE_MS_MAX: f32 = 5_000.0;
+/// Most octaves an arpeggio spans.
+pub const ARP_RANGE_MAX: u8 = 4;
+/// Arpeggio step of a new channel in ticks: one sixteenth.
+pub const DEFAULT_ARP_TIME_TICKS: u32 = PPQ / 4;
+/// Shortest arpeggio step in ticks: a 1/128 note.
+pub const ARP_TIME_MIN_TICKS: u32 = PPQ / 32;
+/// Longest arpeggio step in ticks: one 4/4 bar.
+pub const ARP_TIME_MAX_TICKS: u32 = PPQ * 4;
+/// Arpeggio gate of a new channel.
+pub const DEFAULT_ARP_GATE: f32 = 0.5;
+/// Shortest arpeggio gate.
+pub const ARP_GATE_MIN: f32 = 0.05;
+/// Longest arpeggio gate: a note lasts the whole step.
+pub const ARP_GATE_MAX: f32 = 1.0;
+/// Most times an arpeggio key repeats.
+pub const ARP_REPEAT_MAX: u8 = 16;
+/// Most child channels a layer channel plays.
+pub const MAX_LAYER_CHILDREN: usize = 32;
 /// Note-off velocity of a new note (FL's default release).
 pub const DEFAULT_NOTE_RELEASE: f32 = 0.5;
 /// Mod X and Mod Y of a new note (centered).

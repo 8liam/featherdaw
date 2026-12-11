@@ -37,6 +37,8 @@ pub(super) fn channel(mixer_track: u16) -> RenderChannel {
         pitch: 0.0,
         mixer_track,
         instrument: None,
+        voice: Default::default(),
+        children: Vec::new(),
     }
 }
 

@@ -4,9 +4,11 @@ use std::path::PathBuf;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use studio_core::{ClipId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, Rgb, Tick};
+use studio_core::{
+    ChannelId, ClipId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, Rgb, Tick,
+};
 
-use crate::model::{CurveSpec, GlideSpec, TrackModeSpec};
+use crate::model::{ArpSpec, CurveSpec, GlideSpec, TrackModeSpec};
 
 /// One channel setting and its value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -31,6 +33,24 @@ pub enum ChannelSetting {
     RootKey(u8),
     /// Patch of one layer of an Atlas (`openstudio.atlas`) instrument channel.
     AtlasLayer(AtlasLayerSpec),
+    /// Cut group, 0 to 99, this channel's notes silence: every channel whose
+    /// cut_by is the same group stops. 0 is none.
+    Cut(u8),
+    /// Cut group, 0 to 99, that silences this channel. 0 is none. An open
+    /// and a closed hi-hat that both have cut 1 and cut_by 1 choke each other.
+    CutBy(u8),
+    /// One note at a time: a new note releases the ones still sounding.
+    Mono(bool),
+    /// Each note glides in pitch from the previous one. Sampler channels
+    /// glide; instrument channels only follow mono.
+    Porta(bool),
+    /// Portamento glide time in milliseconds, 0 to 5000.
+    SlideMs(f32),
+    /// Arpeggiator settings; fields left out keep their value.
+    Arp(ArpSpec),
+    /// Children of a layer channel, in order; each must be an existing
+    /// channel that is not a layer.
+    LayerChildren(#[schemars(with = "Vec<u32>")] Vec<ChannelId>),
 }
 
 /// The patch one Atlas layer plays.

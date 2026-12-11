@@ -13,9 +13,9 @@ use crate::ids::{
     PatternId, PlaylistTrackId, SampleId,
 };
 use crate::project::{
-    Channel, ChannelKind, Clip, ControllerLink, EffectSlot, LoopRegion, MixerSend, Note,
-    PanelLayout, Pattern, PatternLength, PeakController, PlaylistTrack, ProcessorKey, ProjectInfo,
-    SampleRef, TimeMarker, TrackHeight, TrackMode,
+    Channel, ChannelKind, ChannelVoice, Clip, ControllerLink, EffectSlot, LoopRegion, MixerSend,
+    Note, PanelLayout, Pattern, PatternLength, PeakController, PlaylistTrack, ProcessorKey,
+    ProjectInfo, SampleRef, TimeMarker, TrackHeight, TrackMode,
 };
 use crate::time::{Bpm, Tick, TimeSignature};
 
@@ -326,6 +326,8 @@ pub enum ChannelField {
     MixerTrack(MixerTrackIndex),
     /// Sound source.
     Kind(ChannelKind),
+    /// Cut groups, mono, portamento and arpeggiator.
+    Voice(ChannelVoice),
 }
 
 /// A single pattern setting and its value.

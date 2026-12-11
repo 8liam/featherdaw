@@ -4,15 +4,18 @@
 use std::ops::RangeInclusive;
 
 use studio_core::{
-    CHANNEL_VOLUME_MAX, ChannelId, MIXER_SEND_LEVEL_MAX, MixerTrackIndex, NOTE_COLOR_GROUPS,
-    NoteColor, PatternId, PlaylistTrackId, Project, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN,
-    Tick,
+    ARP_GATE_MAX, ARP_GATE_MIN, ARP_RANGE_MAX, ARP_REPEAT_MAX, ARP_TIME_MAX_TICKS,
+    ARP_TIME_MIN_TICKS, ArpSettings, CHANNEL_VOLUME_MAX, CUT_GROUP_MAX, ChannelId, ChannelKind,
+    MAX_LAYER_CHILDREN, MIXER_SEND_LEVEL_MAX, MixerTrackIndex, NOTE_COLOR_GROUPS, NoteColor,
+    PatternId, PlaylistTrackId, Project, SLIDE_MS_MAX, STEREO_SEPARATION_MAX,
+    STEREO_SEPARATION_MIN, Tick,
 };
 use studio_core::{TEMPO_MAX, TEMPO_MIN};
 use studio_project::config::MIXER_VOLUME_MAX;
 
 use crate::config::MIDI_KEY_MAX;
 use crate::error::{ControlError, Invalid};
+use crate::model::ArpSpec;
 
 const UNIT: RangeInclusive<f32> = 0.0..=1.0;
 const BIPOLAR: RangeInclusive<f32> = -1.0..=1.0;
@@ -155,4 +158,80 @@ pub(super) fn track(project: &Project, id: PlaylistTrackId) -> Result<(), Contro
         .track(id)
         .map(|_| ())
         .ok_or(studio_core::EditError::TrackNotFound(id).into())
+}
+
+fn voice_range<T: Into<f64> + Copy + PartialOrd>(
+    name: &'static str,
+    value: T,
+    min: T,
+    max: T,
+) -> Result<T, Invalid> {
+    let wide: f64 = value.into();
+    if wide.is_finite() && value >= min && value <= max {
+        Ok(value)
+    } else {
+        Err(Invalid::VoiceSetting {
+            name,
+            value: wide,
+            min: min.into(),
+            max: max.into(),
+        })
+    }
+}
+
+pub(super) fn cut_group(name: &'static str, group: u8) -> Result<u8, Invalid> {
+    voice_range(name, group, 0, CUT_GROUP_MAX)
+}
+
+pub(super) fn slide_ms(ms: f32) -> Result<f32, Invalid> {
+    voice_range("slide_ms", ms, 0.0, SLIDE_MS_MAX)
+}
+
+/// Arpeggiator settings with the given fields changed and checked.
+pub(super) fn arp(current: ArpSettings, spec: ArpSpec) -> Result<ArpSettings, Invalid> {
+    let mut arp = current;
+    if let Some(direction) = spec.direction {
+        arp.direction = direction.into();
+    }
+    if let Some(range) = spec.range {
+        arp.range = voice_range("arp range", range, 1, ARP_RANGE_MAX)?;
+    }
+    if let Some(ticks) = spec.time_ticks {
+        arp.time_ticks = voice_range(
+            "arp time_ticks",
+            ticks,
+            ARP_TIME_MIN_TICKS,
+            ARP_TIME_MAX_TICKS,
+        )?;
+    }
+    if let Some(gate) = spec.gate {
+        arp.gate = voice_range("arp gate", gate, ARP_GATE_MIN, ARP_GATE_MAX)?;
+    }
+    if let Some(repeat) = spec.repeat {
+        arp.repeat = voice_range("arp repeat", repeat, 1, ARP_REPEAT_MAX)?;
+    }
+    if let Some(chord) = spec.chord {
+        arp.chord = chord.into();
+    }
+    Ok(arp)
+}
+
+/// Children for the layer channel `layer`: existing, distinct channels that
+/// are not layers, at most `MAX_LAYER_CHILDREN`.
+pub(super) fn layer_children(
+    project: &Project,
+    layer: ChannelId,
+    children: Vec<ChannelId>,
+) -> Result<Vec<ChannelId>, ControlError> {
+    if children.len() > MAX_LAYER_CHILDREN {
+        return Err(Invalid::TooMany(children.len(), MAX_LAYER_CHILDREN).into());
+    }
+    for (index, child) in children.iter().enumerate() {
+        let channel = channel(project, *child)?;
+        let repeated = children[..index].contains(child);
+        if *child == layer || repeated || matches!(channel.kind, ChannelKind::Layer { .. }) {
+            return Err(Invalid::LayerChild(child.0).into());
+        }
+    }
+    Ok(children)
 }

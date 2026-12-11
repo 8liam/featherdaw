@@ -34,6 +34,7 @@ use crate::mixer::mixer::Mixer;
 use crate::preview::preview::Preview;
 use crate::processors::rack::ProcessorRack;
 use crate::voice::pool::VoicePool;
+use crate::voice::rules::VoiceRules;
 
 /// Renders the song one block at a time.
 pub struct Renderer {
@@ -47,6 +48,8 @@ pub struct Renderer {
     scheduler: Scheduler,
     recording: Option<recording::Recording>,
     voices: VoicePool,
+    /// Cut groups, mono, portamento and arpeggiator state.
+    rules: VoiceRules,
     mixer: Mixer,
     processors: ProcessorRack,
     automated: Vec<AppliedAutomation>,
@@ -87,6 +90,7 @@ impl Renderer {
             scheduler: Scheduler::new(),
             recording: None,
             voices: VoicePool::new(sample_rate),
+            rules: VoiceRules::new(),
             mixer,
             processors: ProcessorRack::new(sample_rate, max_block),
             automated: Vec::with_capacity(
@@ -197,9 +201,16 @@ impl Renderer {
                 let (scheduler, transport, mut stage) = self.stage(event_offset);
                 if scheduler.dispatch(transport, &mut stage) {
                     length = length.min(scheduler.next_event_in(transport, stage.song));
+                    let frames_per_tick = transport.frames_per_tick();
+                    let mut players = stage.players();
+                    players.fire_arps(event_offset, frames_per_tick);
+                    if let Some(next) = players.rules.arps.next_in() {
+                        length = length.min(usize::try_from(next.max(1)).unwrap_or(usize::MAX));
+                    }
                 } else {
                     // Notes end with their clips, so voices are left to finish.
                     song_end = Some(offset);
+                    stage.rules.reset();
                     transport.playing = false;
                     transport.seek(0.0);
                 }
@@ -219,6 +230,7 @@ impl Renderer {
                 self.transport.advance(length);
             }
             self.processors.advance_held(event_offset, length);
+            self.rules.arps.advance(length as u64);
             if split_gains {
                 self.mix(
                     &mut out[offset * OUTPUT_CHANNELS..(offset + length) * OUTPUT_CHANNELS],
@@ -297,6 +309,7 @@ impl Renderer {
                 metronome: &mut self.metronome,
                 trash: &mut self.trash,
                 processors: &mut self.processors,
+                rules: &mut self.rules,
                 sample_rate: self.sample_rate,
                 offset,
             },

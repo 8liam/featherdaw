@@ -84,6 +84,11 @@ pub(super) fn channel_menu(
                     cx.notify();
                 });
             }),
+        )
+        .item(
+            PopupMenuItem::new(MENU_CHANNEL_SETTINGS).on_click(move |_, window, cx| {
+                super::settings::open_settings_dialog(id, window, cx);
+            }),
         );
     let colors = rack.clone();
     let menu = menu.submenu(MENU_COLOR, window, cx, move |menu, _, _| {

@@ -141,6 +141,9 @@ pub struct Channel {
     pub muted: bool,
     /// Mixer track the channel feeds.
     pub mixer_track: MixerTrackIndex,
+    /// Cut groups, mono, portamento and arpeggiator. Older files have none.
+    #[serde(default, skip_serializing_if = "super::ChannelVoice::is_default")]
+    pub voice: super::ChannelVoice,
 }
 
 /// What a channel plays.
@@ -163,6 +166,13 @@ pub enum ChannelKind {
     Instrument {
         /// Processor kind and saved state.
         processor: ProcessorConfig,
+    },
+    /// FL's Layer channel: plays each note on its child channels and makes
+    /// no sound of its own.
+    Layer {
+        /// Channels that play the notes, in rack order. Ids of deleted
+        /// channels stay saved and play nothing.
+        children: Vec<ChannelId>,
     },
 }
 

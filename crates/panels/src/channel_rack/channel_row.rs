@@ -395,7 +395,7 @@ struct KnobSpec {
 /// an instrument, waveform for a sampler or audio channel.
 fn type_glyph(channel: &Channel, color: gpui::Hsla) -> FlGlyph {
     let icon = match channel.kind {
-        ChannelKind::Instrument { .. } => FlIcon::PianoRoll,
+        ChannelKind::Instrument { .. } | ChannelKind::Layer { .. } => FlIcon::PianoRoll,
         ChannelKind::Sampler { .. } | ChannelKind::AudioClip { .. } => FlIcon::Sample,
     };
     FlGlyph::new(icon).size(px(TYPE_GLYPH_SIZE)).color(color)

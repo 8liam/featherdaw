@@ -169,6 +169,7 @@ fn build(
             processor,
             mixer_track,
         } => channels::add_instrument(project, name, processor, mixer_track),
+        Command::AddLayerChannel { name, children } => channels::add_layer(project, name, children),
         Command::SetChannel { channel, setting } => channels::set(project, channel, setting),
         Command::DeleteChannel { channel } => channels::delete(project, channel),
         Command::CreatePattern {
@@ -362,9 +363,9 @@ fn label_of(command: &Command) -> &'static str {
     match command {
         Command::SetTempo { .. } => labels::SET_TEMPO,
         Command::SetTimeSignature { .. } => labels::SET_TIME_SIGNATURE,
-        Command::AddSamplerChannel { .. } | Command::AddInstrumentChannel { .. } => {
-            labels::ADD_CHANNEL
-        }
+        Command::AddSamplerChannel { .. }
+        | Command::AddInstrumentChannel { .. }
+        | Command::AddLayerChannel { .. } => labels::ADD_CHANNEL,
         Command::SetChannel { .. } => labels::SET_CHANNEL,
         Command::DeleteChannel { .. } => labels::DELETE_CHANNEL,
         Command::CreatePattern { .. } => labels::CREATE_PATTERN,

@@ -595,3 +595,46 @@ fn sidechain_flags_and_peak_controllers_are_compiled() {
         }
     );
 }
+
+#[test]
+fn a_layer_plays_its_notes_on_each_child() {
+    use studio_core::Channel;
+
+    let mut project = Project::new_default();
+    let kick = project.channels[0].id;
+    let clap = project.channels[1].id;
+    let gone = ChannelId(999);
+    let layer = Channel::layer(ChannelId(500), "Layer", vec![clap, gone, kick]);
+    let nested = Channel::layer(ChannelId(501), "Nested", vec![ChannelId(500), clap]);
+    project.channels.push(layer);
+    project.channels.push(nested);
+    project.channels[0].voice.mono = true;
+    project.patterns.push(Pattern {
+        id: PatternId(77),
+        name: "Layered".into(),
+        color: studio_core::Rgb(0),
+        length: PatternLength::Auto,
+        lanes: vec![
+            PatternLane {
+                channel: ChannelId(500),
+                notes: vec![note(1, 0, false)],
+            },
+            PatternLane {
+                channel: ChannelId(501),
+                notes: vec![note(2, 24, false)],
+            },
+        ],
+    });
+    let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
+    let notes = &song.patterns.last().unwrap().notes;
+    let played: Vec<_> = notes
+        .iter()
+        .map(|note| (note.start.0, note.channel))
+        .collect();
+    // Deleted children are skipped, and a layer inside a layer plays nothing.
+    assert_eq!(played, [(0, 1), (0, 0), (24, 1)]);
+    assert_eq!(song.channels[4].children, [1, 0]);
+    assert!(song.channels[4].sample.is_none() && song.channels[4].instrument.is_none());
+    assert!(song.channels[0].voice.mono);
+    assert!(song.channels[0].children.is_empty());
+}

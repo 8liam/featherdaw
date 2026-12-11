@@ -736,3 +736,69 @@ fn package_and_template_tools_reach_the_app_as_session_requests() {
     // list, new, export, save template, save, open, list.
     assert!(sessions >= 7, "{log:?}");
 }
+
+#[test]
+fn voice_rules_and_layers_reach_the_app_and_read_back() {
+    let sandbox = Sandbox::new();
+    let hat = sandbox.write_tone("Hat.wav", 5_000.0, 0.2, 10.0);
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let add = |client: &mut Client| {
+        client.call("add_sampler_channel", json!({"sample": hat}))["channel"]
+            .as_u64()
+            .unwrap()
+    };
+    let (open, closed) = (add(&mut client), add(&mut client));
+    for (channel, setting, value) in [
+        (open, "cut_by", json!(1)),
+        (closed, "cut", json!(1)),
+        (closed, "mono", json!(true)),
+        (
+            open,
+            "arp",
+            json!({"direction": "sticky", "chord": "power"}),
+        ),
+    ] {
+        client.call(
+            "set_channel",
+            json!({"channel": channel, "setting": {"setting": setting, "value": value}}),
+        );
+    }
+    let layer = client.call("add_layer_channel", json!({"children": [open, closed]}))["channel"]
+        .as_u64()
+        .unwrap();
+    let snapshot = client.call("project_snapshot", json!({}));
+    let find = |id: u64| {
+        snapshot["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(find(open)["voice"]["cut_by"], 1);
+    assert_eq!(find(open)["voice"]["arp"]["direction"], "sticky");
+    assert_eq!(find(open)["voice"]["arp"]["chord"], "power");
+    assert_eq!(find(closed)["voice"]["cut"], 1);
+    assert_eq!(find(closed)["voice"]["mono"], true);
+    assert_eq!(
+        find(layer)["source"],
+        json!({"type": "layer", "children": [open, closed]})
+    );
+    client.call("stop", json!({}));
+    app.join().unwrap();
+    let log = seen.lock().unwrap().clone();
+    for expected in ["command:set_channel", "command:add_layer_channel"] {
+        assert!(
+            log.iter().any(|seen| seen == expected),
+            "{expected} not in {log:?}"
+        );
+    }
+}

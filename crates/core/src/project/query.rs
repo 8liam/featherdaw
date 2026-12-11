@@ -119,7 +119,9 @@ impl Project {
                 let channel = self.channels.iter_mut().find(|channel| channel.id == id)?;
                 match &mut channel.kind {
                     ChannelKind::Instrument { processor } => Some(processor),
-                    ChannelKind::Sampler { .. } | ChannelKind::AudioClip { .. } => None,
+                    ChannelKind::Sampler { .. }
+                    | ChannelKind::AudioClip { .. }
+                    | ChannelKind::Layer { .. } => None,
                 }
             }
             ProcessorKey::Effect(id) => self

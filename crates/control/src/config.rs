@@ -4,6 +4,8 @@
 pub const MIDI_KEY_MAX: u8 = 127;
 /// Velocity of a note or step when the command gives none.
 pub const DEFAULT_VELOCITY: f32 = 0.8;
+/// Name of a layer channel added without one.
+pub const LAYER_NAME: &str = "Layer";
 /// Most steps one `set_steps` command may address.
 pub const MAX_STEPS: usize = 4_096;
 /// Most notes one `write_notes` command may add.

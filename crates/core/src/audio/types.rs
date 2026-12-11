@@ -138,6 +138,11 @@ pub struct RenderChannel {
     /// Engine processor slot of an instrument channel. Notes go to the
     /// processor instead of a sampler voice.
     pub instrument: Option<u32>,
+    /// Cut groups, mono, portamento and arpeggiator.
+    pub voice: crate::project::ChannelVoice,
+    /// Channel indices a layer channel plays live notes on; empty for any
+    /// other kind. Scheduled notes are fanned out when the song is built.
+    pub children: Vec<u32>,
 }
 
 /// A pattern as the audio thread sees it.

@@ -82,6 +82,15 @@ impl VoicePool {
         }
     }
 
+    /// Releases the note voices of a channel, scheduled and live, for cut
+    /// groups and mono. Audio clips and previews keep playing.
+    pub(crate) fn release_notes(&mut self, channel: u32) {
+        self.release_where(|voice| {
+            voice.channel == channel
+                && matches!(voice.origin, VoiceOrigin::Note | VoiceOrigin::Live)
+        });
+    }
+
     /// Whether an unreleased voice already plays this clip.
     pub(crate) fn plays_clip(&self, channel: u32, origin: VoiceOrigin) -> bool {
         self.slots

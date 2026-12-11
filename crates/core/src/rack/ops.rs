@@ -21,7 +21,9 @@ pub type FillEvery = NonZeroU32;
 pub fn channel_root_key(kind: &ChannelKind) -> u8 {
     match *kind {
         ChannelKind::Sampler { root_key, .. } => root_key.min(MIDI_KEY_MAX),
-        ChannelKind::AudioClip { .. } | ChannelKind::Instrument { .. } => DEFAULT_ROOT_KEY,
+        ChannelKind::AudioClip { .. }
+        | ChannelKind::Instrument { .. }
+        | ChannelKind::Layer { .. } => DEFAULT_ROOT_KEY,
     }
 }
 

@@ -1613,3 +1613,183 @@ fn controller_links_are_made_replaced_listed_and_removed() {
     };
     assert!(!links[1].target_exists);
 }
+
+fn set(
+    project: &mut Project,
+    channel: ChannelId,
+    setting: ChannelSetting,
+) -> Result<(), ControlError> {
+    apply(project, Command::SetChannel { channel, setting }).map(|_| ())
+}
+
+#[test]
+fn voice_settings_change_one_rule_each_and_undo() {
+    use crate::model::{ArpChordSpec, ArpDirectionSpec, ArpSpec};
+    use studio_core::{ArpChord, ArpDirection};
+
+    let mut project = Project::new_default();
+    let mut history = History::default();
+    let hat = project.channels[2].id;
+    let before = snapshot(&project);
+    for setting in [
+        ChannelSetting::Cut(1),
+        ChannelSetting::CutBy(1),
+        ChannelSetting::Mono(true),
+        ChannelSetting::Porta(true),
+        ChannelSetting::SlideMs(250.0),
+        ChannelSetting::Arp(ArpSpec {
+            direction: Some(ArpDirectionSpec::UpDown),
+            range: Some(2),
+            chord: Some(ArpChordSpec::Minor7),
+            ..ArpSpec::default()
+        }),
+        ChannelSetting::Arp(ArpSpec {
+            gate: Some(0.25),
+            ..ArpSpec::default()
+        }),
+    ] {
+        let command = Command::SetChannel {
+            channel: hat,
+            setting,
+        };
+        apply_recorded(&mut project, &mut history, command).unwrap();
+    }
+    let voice = project.channel(hat).unwrap().voice;
+    assert_eq!(
+        (voice.cut, voice.cut_by, voice.mono, voice.porta),
+        (1, 1, true, true)
+    );
+    assert_eq!(voice.slide_ms, 250.0);
+    assert_eq!(voice.arp.direction, ArpDirection::UpDown);
+    assert_eq!(voice.arp.range, 2);
+    assert_eq!(voice.arp.chord, ArpChord::Minor7);
+    assert_eq!(voice.arp.gate, 0.25, "a partial arp change keeps the rest");
+    let Response::Snapshot(view) = snapshot(&project) else {
+        panic!("not a snapshot");
+    };
+    let shown = view.channels[2].voice.unwrap();
+    assert_eq!(shown.arp.direction, ArpDirectionSpec::UpDown);
+    assert!(view.channels[0].voice.is_none());
+    while history.undo_len() > 0 {
+        history.undo(&mut project).unwrap();
+    }
+    assert_eq!(snapshot(&project), before);
+}
+
+#[test]
+fn voice_settings_out_of_range_are_rejected() {
+    use crate::model::ArpSpec;
+
+    let mut project = Project::new_default();
+    let hat = project.channels[2].id;
+    let before = snapshot(&project);
+    for setting in [
+        ChannelSetting::Cut(100),
+        ChannelSetting::SlideMs(f32::NAN),
+        ChannelSetting::SlideMs(9_000.0),
+        ChannelSetting::Arp(ArpSpec {
+            range: Some(0),
+            ..ArpSpec::default()
+        }),
+        ChannelSetting::Arp(ArpSpec {
+            time_ticks: Some(1),
+            ..ArpSpec::default()
+        }),
+        ChannelSetting::Arp(ArpSpec {
+            gate: Some(0.0),
+            ..ArpSpec::default()
+        }),
+    ] {
+        let result = set(&mut project, hat, setting.clone());
+        assert!(
+            matches!(
+                result,
+                Err(ControlError::Invalid(Invalid::VoiceSetting { .. }))
+            ),
+            "{setting:?}: {result:?}"
+        );
+    }
+    assert_eq!(snapshot(&project), before);
+}
+
+#[test]
+fn layer_channels_take_distinct_non_layer_children() {
+    let mut project = Project::new_default();
+    let kick = project.channels[0].id;
+    let clap = project.channels[1].id;
+    let added = apply(
+        &mut project,
+        Command::AddLayerChannel {
+            name: None,
+            children: vec![kick, clap],
+        },
+    )
+    .unwrap();
+    let Response::ChannelAdded { channel: layer, .. } = added.response else {
+        panic!("not a channel");
+    };
+    let channel = project.channel(layer).unwrap();
+    assert_eq!(channel.name, crate::config::LAYER_NAME);
+    assert_eq!(channel.layer_children(), [kick, clap]);
+
+    set(
+        &mut project,
+        layer,
+        ChannelSetting::LayerChildren(vec![clap]),
+    )
+    .unwrap();
+    assert_eq!(project.channel(layer).unwrap().layer_children(), [clap]);
+
+    for children in [vec![layer], vec![kick, kick]] {
+        let result = set(&mut project, layer, ChannelSetting::LayerChildren(children));
+        assert!(matches!(
+            result,
+            Err(ControlError::Invalid(Invalid::LayerChild(_)))
+        ));
+    }
+    let missing = set(
+        &mut project,
+        layer,
+        ChannelSetting::LayerChildren(vec![ChannelId(999)]),
+    );
+    assert!(
+        matches!(missing, Err(ControlError::NotFound { .. })),
+        "{missing:?}"
+    );
+    let nested = apply(
+        &mut project,
+        Command::AddLayerChannel {
+            name: Some("Outer".into()),
+            children: vec![layer],
+        },
+    );
+    assert!(matches!(
+        nested,
+        Err(ControlError::Invalid(Invalid::LayerChild(_)))
+    ));
+    let voiced = set(&mut project, layer, ChannelSetting::Mono(true));
+    assert!(matches!(
+        voiced,
+        Err(ControlError::Invalid(Invalid::LayerVoice))
+    ));
+    let not_layer = set(
+        &mut project,
+        kick,
+        ChannelSetting::LayerChildren(vec![clap]),
+    );
+    assert!(matches!(
+        not_layer,
+        Err(ControlError::Invalid(Invalid::NotALayer))
+    ));
+
+    let Response::Snapshot(view) = snapshot(&project) else {
+        panic!("not a snapshot");
+    };
+    let shown = view.channels.iter().find(|c| c.id == layer).unwrap();
+    assert_eq!(
+        shown.source,
+        crate::view::ChannelSource::Layer {
+            children: vec![clap]
+        }
+    );
+}

@@ -13,7 +13,7 @@ pub(super) fn clone(project: &mut Project, id: ChannelId) -> Result<Built, Contr
     let sample = match validate::channel(project, id)?.kind {
         ChannelKind::Sampler { sample, .. } => sample,
         ChannelKind::AudioClip { sample } => Some(sample),
-        ChannelKind::Instrument { .. } => None,
+        ChannelKind::Instrument { .. } | ChannelKind::Layer { .. } => None,
     };
     let (edits, cloned) = clone_channels(project, &[id])?;
     let channel = cloned
