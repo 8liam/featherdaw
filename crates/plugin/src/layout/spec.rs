@@ -23,6 +23,8 @@ pub enum ItemSpec {
     Envelope([Name; 4]),
     /// A curve the processor computes.
     Curve(CurveFn),
+    /// A curve the processor computes, over its live spectrum.
+    Analyzer(CurveFn),
 }
 
 /// A titled box of rows, by name.
@@ -157,4 +159,9 @@ pub fn adsr(prefix: &str) -> Vec<ItemSpec> {
 /// A curve the processor computes.
 pub fn curve(draw: CurveFn) -> ItemSpec {
     ItemSpec::Curve(draw)
+}
+
+/// A curve the processor computes, drawn over its live spectrum.
+pub fn analyzer(draw: CurveFn) -> ItemSpec {
+    ItemSpec::Analyzer(draw)
 }

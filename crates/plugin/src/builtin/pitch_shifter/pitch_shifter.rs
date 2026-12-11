@@ -1,19 +1,18 @@
 //! The pitch shifter processor.
 //!
-//! Each channel writes into a delay line. Two taps half a window apart read
-//! it at a delay that a phasor sweeps through the window, at the speed that
-//! turns the delay change into the wanted pitch ratio. Hann gains fade each
-//! tap out where its delay wraps, and the two gains always sum to one. The
-//! mean delay is half a window, which is the reported latency; the dry path
-//! is delayed to match.
-
-use std::f64::consts::PI;
+//! Each channel writes into a delay line that a `TapShifter` reads at the
+//! wanted pitch ratio. The mean delay is half a window, which is the
+//! reported latency; the dry path is delayed to match.
+//!
+//! With formants kept, the shifted signal also runs through a `FormantWarp`
+//! that puts its spectral envelope back where the input had it, moved by the
+//! formant shift. That adds the warp's latency, and the dry path follows.
 
 use super::config::*;
-use crate::builtin::dsp::{DelayLine, SmoothedParam, ms_to_frames};
+use crate::builtin::dsp::{DelayLine, FormantWarp, SmoothedParam, TapShifter, ms_to_frames};
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, effect_factory, ms_linear_param, number_param,
-    percent_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, effect_factory, is_on, ms_linear_param,
+    number_param, percent_param, toggle_param,
 };
 use crate::builtin::factory::BuiltinFactory;
 use crate::config::CHANNELS;
@@ -27,19 +26,30 @@ pub(in crate::builtin) fn factory() -> BuiltinFactory {
     })
 }
 
+fn semitones_param(
+    id: u32,
+    name: &'static str,
+    range: (f64, f64),
+    default: f64,
+) -> ParamDescriptor {
+    ParamDescriptor::continuous(
+        id,
+        name,
+        range,
+        default,
+        ParamUnit::Semitones,
+        ParamCurve::Linear,
+    )
+}
+
 fn params() -> Vec<ParamDescriptor> {
     vec![
-        ParamDescriptor::continuous(
-            PITCH,
-            PITCH_NAME,
-            PITCH_RANGE,
-            PITCH_DEFAULT,
-            ParamUnit::Semitones,
-            ParamCurve::Linear,
-        ),
+        semitones_param(PITCH, PITCH_NAME, PITCH_RANGE, PITCH_DEFAULT),
         number_param(FINE, FINE_NAME, FINE_RANGE, FINE_DEFAULT),
         ms_linear_param(WINDOW, WINDOW_NAME, WINDOW_RANGE, WINDOW_DEFAULT),
         percent_param(MIX, MIX_NAME, MIX_RANGE, MIX_DEFAULT),
+        semitones_param(FORMANT, FORMANT_NAME, FORMANT_RANGE, FORMANT_DEFAULT),
+        toggle_param(KEEP_FORMANTS, KEEP_FORMANTS_NAME, KEEP_FORMANTS_DEFAULT),
     ]
 }
 
@@ -52,13 +62,21 @@ pub(super) struct PitchShifter {
     semitones: f64,
     cents: f64,
     window_ms: f64,
-    /// Half the window, in frames. The window is always twice this.
-    half: usize,
+    formant: f64,
+    keep_formants: bool,
+    taps: TapShifter,
     /// Phasor step per frame.
     speed: f64,
-    phase: f64,
+    /// Envelope warp of the formant stage: pitch ratio over formant ratio.
+    warp: f64,
+    formants: FormantWarp,
     mix: SmoothedParam,
     channels: [Channel; CHANNELS],
+}
+
+/// Frequency ratio of `semitones`.
+fn ratio(semitones: f64) -> f64 {
+    2.0_f64.powf(semitones / SEMITONES_PER_OCTAVE)
 }
 
 impl PitchShifter {
@@ -68,9 +86,12 @@ impl PitchShifter {
             semitones: PITCH_DEFAULT,
             cents: FINE_DEFAULT,
             window_ms: WINDOW_DEFAULT,
-            half: 1,
+            formant: FORMANT_DEFAULT,
+            keep_formants: KEEP_FORMANTS_DEFAULT,
+            taps: TapShifter::default(),
             speed: 0.0,
-            phase: 0.0,
+            warp: 1.0,
+            formants: FormantWarp::default(),
             mix: SmoothedParam::new(MIX_DEFAULT as f32),
             channels: [(); CHANNELS].map(|()| Channel {
                 line: DelayLine::default(),
@@ -81,11 +102,20 @@ impl PitchShifter {
     }
 
     fn update(&mut self) {
-        self.half = (ms_to_frames(self.window_ms, self.rate) / 2).max(1);
-        let ratio =
-            2.0_f64.powf((self.semitones + self.cents / CENTS_PER_SEMITONE) / SEMITONES_PER_OCTAVE);
-        // The delay falls by (ratio - 1) frames per frame, over a window.
-        self.speed = (1.0 - ratio) / (2 * self.half) as f64;
+        self.taps
+            .set_half(ms_to_frames(self.window_ms, self.rate) / 2);
+        let pitch = ratio(self.semitones + self.cents / CENTS_PER_SEMITONE);
+        self.speed = self.taps.speed(pitch);
+        self.warp = pitch / ratio(self.formant);
+    }
+
+    /// Extra frames the formant stage adds, while it runs.
+    fn formant_latency(&self) -> usize {
+        if self.keep_formants {
+            self.formants.latency()
+        } else {
+            0
+        }
     }
 }
 
@@ -103,7 +133,8 @@ impl Effect for PitchShifter {
         self.rate = sample_rate;
         self.mix.set_rate(sample_rate);
         self.mix.snap();
-        let capacity = ms_to_frames(WINDOW_RANGE.1, sample_rate) + 4;
+        self.formants.allocate(sample_rate);
+        let capacity = ms_to_frames(WINDOW_RANGE.1, sample_rate) + self.formants.latency() + 4;
         for channel in &mut self.channels {
             channel.line.allocate(capacity);
         }
@@ -115,7 +146,8 @@ impl Effect for PitchShifter {
         for channel in &mut self.channels {
             channel.line.clear();
         }
-        self.phase = 0.0;
+        self.formants.reset();
+        self.taps.reset();
     }
 
     fn set_param(&mut self, id: u32, value: f64) {
@@ -123,6 +155,14 @@ impl Effect for PitchShifter {
             PITCH => self.semitones = limit(value, PITCH_RANGE, PITCH_DEFAULT),
             FINE => self.cents = limit(value, FINE_RANGE, FINE_DEFAULT),
             WINDOW => self.window_ms = limit(value, WINDOW_RANGE, WINDOW_DEFAULT),
+            FORMANT => self.formant = limit(value, FORMANT_RANGE, FORMANT_DEFAULT),
+            KEEP_FORMANTS => {
+                let keep = is_on(value);
+                if keep != self.keep_formants {
+                    self.keep_formants = keep;
+                    self.formants.reset();
+                }
+            }
             MIX => {
                 self.mix.set(limit(value, MIX_RANGE, MIX_DEFAULT) as f32);
                 return;
@@ -140,29 +180,35 @@ impl Effect for PitchShifter {
     ) {
         let [left_in, right_in] = inputs;
         let [left_out, right_out] = outputs;
-        let window = (2 * self.half) as f64;
+        let aligned_delay = self.taps.half() + 1 + self.formant_latency();
         for frame in 0..left_in.len() {
-            let taps = [self.phase, (self.phase + 0.5).fract()];
-            let gains = taps.map(|tap| (PI * tap).sin().powi(2) as f32);
-            let delays = taps.map(|tap| (1.0 + tap * window) as f32);
-            let mix = self.mix.peek(frame);
+            let taps = self.taps.taps();
             let dry = [left_in[frame], right_in[frame]];
-            let mut out = [0.0; CHANNELS];
-            for ((channel, sample), out) in self.channels.iter_mut().zip(dry).zip(&mut out) {
+            let mut wet = [0.0; CHANNELS];
+            let mut aligned = [0.0; CHANNELS];
+            for (((channel, sample), wet), aligned) in self
+                .channels
+                .iter_mut()
+                .zip(dry)
+                .zip(&mut wet)
+                .zip(&mut aligned)
+            {
                 channel.line.push(sample);
-                let wet = gains[0] * channel.line.read_frac(delays[0])
-                    + gains[1] * channel.line.read_frac(delays[1]);
-                let aligned = channel.line.read(self.half + 1);
-                *out = aligned * (1.0 - mix) + wet * mix;
+                *wet = taps.read(&channel.line);
+                *aligned = channel.line.read(aligned_delay);
             }
-            left_out[frame] = out[0];
-            right_out[frame] = out[1];
-            self.phase = (self.phase + self.speed).rem_euclid(1.0);
+            if self.keep_formants {
+                wet = self.formants.tick(wet, self.warp);
+            }
+            let mix = self.mix.peek(frame);
+            left_out[frame] = aligned[0] * (1.0 - mix) + wet[0] * mix;
+            right_out[frame] = aligned[1] * (1.0 - mix) + wet[1] * mix;
+            self.taps.advance(self.speed);
         }
         self.mix.advance(left_in.len());
     }
 
     fn latency(&self) -> u32 {
-        self.half as u32
+        (self.taps.half() + self.formant_latency()) as u32
     }
 }

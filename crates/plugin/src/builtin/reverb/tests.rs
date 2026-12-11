@@ -84,3 +84,101 @@ fn size_and_extreme_settings_stay_finite() {
         assert_finite(&rig.mono(&noise(1.0, SECOND / 2, 3)));
     }
 }
+
+#[test]
+fn freeze_sustains_the_tail_and_ignores_new_input() {
+    let mut rig = rig(1_000.0);
+    rig.mono(&noise(0.5, SECOND / 2, 3));
+    rig.change(FREEZE, 1.0);
+    // New input while frozen does not get in.
+    let held = rig.mono(&noise(0.5, 3 * SECOND, 9));
+    assert_finite(&held);
+    let start = window(&held, 100, 300);
+    let end = window(&held, 2_700, 2_900);
+    assert!(start > 1.0e-3, "{start}");
+    assert!((db(end) - db(start)).abs() < 1.5, "{start} {end}");
+    // Unfrozen, it decays again.
+    rig.change(FREEZE, 0.0);
+    let released = rig.mono(&vec![0.0; 2 * SECOND]);
+    assert!(window(&released, 1_800, 2_000) < start * 0.01);
+}
+
+#[test]
+fn early_reflections_arrive_before_the_late_tail() {
+    let mut rig = rig(2_000.0);
+    rig.set(EARLY, 1.0);
+    rig.set(LATE, 0.0);
+    let response = rig.mono(&impulse(0, SECOND));
+    // The first tap is 4.3 ms after the impulse, the last 51.2 ms.
+    let first = (4.3 * 48.0_f64).round() as usize;
+    assert!(response[first] > 0.5, "{}", response[first]);
+    assert!(peak(&response[..first]) < 1.0e-6);
+    assert!(peak(&response[100 * 48..]) < 1.0e-6);
+}
+
+#[test]
+fn a_synced_predelay_follows_the_tempo() {
+    let mut rig = rig(500.0);
+    let eighth = crate::builtin::dsp::NOTE_LABELS
+        .iter()
+        .position(|label| *label == "1/8")
+        .unwrap_or(0);
+    rig.set(PREDELAY_SYNC, eighth as f64);
+    rig.transport.tempo = 120.0;
+    // An eighth at 120 bpm is 250 ms.
+    let response = rig.mono(&impulse(0, SECOND));
+    assert!(peak(&response[..240 * 48]) < 1.0e-6);
+    assert!(peak(&response[250 * 48..400 * 48]) > 1.0e-3);
+}
+
+#[test]
+fn modulation_changes_the_tail_and_stays_finite() {
+    let plain = rig(2_000.0).mono(&impulse(0, SECOND));
+    let mut moving = rig(2_000.0);
+    moving.set(MOD_DEPTH, 1.0);
+    moving.set(MOD_RATE, 3.0);
+    let modulated = moving.mono(&impulse(0, SECOND));
+    assert_finite(&modulated);
+    let diff: Vec<f32> = plain.iter().zip(&modulated).map(|(a, b)| a - b).collect();
+    assert!(rms(&diff[SECOND / 2..]) > rms(&plain[SECOND / 2..]) * 0.1);
+}
+
+#[test]
+fn low_damping_thins_the_low_end_of_the_tail() {
+    let input = sine(80.0, 0.5, SECOND / 2);
+    let mut full = rig(3_000.0);
+    full.mono(&input);
+    let full_tail = full.mono(&vec![0.0; SECOND]);
+    let mut thin = rig(3_000.0);
+    thin.set(LOW_DAMPING, 1.0);
+    thin.mono(&input);
+    let thin_tail = thin.mono(&vec![0.0; SECOND]);
+    assert!(window(&thin_tail, 500, 700) < window(&full_tail, 500, 700) * 0.3);
+}
+
+#[test]
+fn diffusion_changes_the_echo_density() {
+    let sparse = {
+        let mut rig = rig(1_000.0);
+        rig.set(DIFFUSION, 0.0);
+        rig.mono(&impulse(0, SECOND / 4))
+    };
+    let dense = {
+        let mut rig = rig(1_000.0);
+        rig.set(DIFFUSION, 0.8);
+        rig.mono(&impulse(0, SECOND / 4))
+    };
+    // Count frames carrying real energy in the first 60 ms.
+    let busy = |signal: &[f32]| {
+        signal[..60 * 48]
+            .iter()
+            .filter(|s| s.abs() > 1.0e-3)
+            .count()
+    };
+    assert!(
+        busy(&dense) > busy(&sparse),
+        "{} {}",
+        busy(&dense),
+        busy(&sparse)
+    );
+}

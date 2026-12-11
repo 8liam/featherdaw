@@ -13,6 +13,7 @@ use studio_state::{AppState, ProjectEvent};
 use studio_ui::ThemeColors;
 
 use super::config::*;
+use super::layout_view::has_analyzer;
 use super::types::ParamEditor;
 
 impl ParamEditor {
@@ -47,6 +48,8 @@ impl ParamEditor {
             current: None,
             tab: 0,
             layout: None,
+            refresh: None,
+            analyzer_refresh: None,
             _subscriptions: [
                 cx.subscribe(&project, |_, _, event, cx| {
                     if !matches!(event, ProjectEvent::Saved) {
@@ -74,6 +77,27 @@ impl ParamEditor {
     }
 }
 
+impl ParamEditor {
+    /// Starts or stops the repaint timer a live analyzer needs.
+    fn keep_refreshing(&mut self, analyzer: bool, cx: &mut Context<Self>) {
+        if !analyzer {
+            self.analyzer_refresh = None;
+            return;
+        }
+        if self.analyzer_refresh.is_some() {
+            return;
+        }
+        self.analyzer_refresh = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(ANALYZER_REFRESH).await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    return;
+                }
+            }
+        }));
+    }
+}
+
 fn dialog_width(width: LayoutWidth) -> f32 {
     match width {
         LayoutWidth::Narrow => NARROW_WIDTH,
@@ -95,6 +119,9 @@ impl Render for ParamEditor {
             let window = controller.has_editor().then(|| controller.editor_open());
             (controller.params().to_vec(), window)
         });
+        let readout = host
+            .controller(key)
+            .and_then(|controller| controller.readout());
         let error = host.error(key).map(|error| match error {
             PluginError::UnknownProcessor(_) => NOT_INSTALLED.to_owned(),
             error => error.to_string(),
@@ -105,6 +132,7 @@ impl Render for ParamEditor {
         let slicer = self.slicer_row(&config, colors, cx);
         let pads = self.pads_row(&config, cx);
         let atlas = self.atlas_rows(&config, cx);
+        let readout = readout.map(|readout| self.readout_row(readout, colors, cx));
         let column = div()
             .flex()
             .flex_col()
@@ -113,7 +141,8 @@ impl Render for ParamEditor {
             .children(sampler)
             .children(slicer)
             .children(pads)
-            .children(atlas);
+            .children(atlas)
+            .children(readout);
         let Some((params, _)) = loaded else {
             let text = error.unwrap_or_else(|| LOADING.to_owned());
             return column.child(message(text, colors)).into_any_element();
@@ -134,6 +163,7 @@ impl Render for ParamEditor {
         let Some(page) = layout.tabs.get(tab).cloned() else {
             return column.into_any_element();
         };
+        self.keep_refreshing(has_analyzer(&page), cx);
         let body = self.layout_body(&config, &params, titles, tab, &page, colors, cx);
         column.child(body).into_any_element()
     }

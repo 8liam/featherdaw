@@ -10,7 +10,7 @@ use crate::theme::theme;
 impl RenderOnce for CurveView {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = theme(cx).colors;
-        let points = self.points;
+        let (points, backdrop) = (self.points, self.backdrop);
         let frame = div()
             .h(self.height.unwrap_or(px(DEFAULT_HEIGHT)))
             .rounded(px(CORNER))
@@ -20,7 +20,7 @@ impl RenderOnce for CurveView {
             .child(
                 canvas(
                     |_, _, _| (),
-                    move |bounds, (), window, _| paint(bounds, &points, colors, window),
+                    move |bounds, (), window, _| paint(bounds, &points, &backdrop, colors, window),
                 )
                 .size_full(),
             );

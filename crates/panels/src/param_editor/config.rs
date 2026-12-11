@@ -22,6 +22,10 @@ pub(super) const SLIDER_HEIGHT: f32 = 84.0;
 /// Size of a curve display.
 pub(super) const DISPLAY_WIDTH: f32 = 272.0;
 pub(super) const DISPLAY_HEIGHT: f32 = 64.0;
+/// Height of a live analyzer, taller than other displays.
+pub(super) const ANALYZER_HEIGHT: f32 = 120.0;
+/// How often an open analyzer repaints.
+pub(super) const ANALYZER_REFRESH: std::time::Duration = std::time::Duration::from_millis(33);
 /// On and off switch.
 pub(super) const LED_SIZE: f32 = 10.0;
 pub(super) const LED_CORNER: f32 = 2.0;
@@ -104,3 +108,23 @@ pub(super) const PAD_TOOLTIP: &str = "Pick a sample for this pad, or drop one fr
 pub(super) const EMPTY_PAD: &str = "empty";
 pub(super) const LOAD_PAD: &str = "Load pad sample";
 pub(super) const NOT_A_CHANNEL: &str = "Sample kits play on instrument channels only";
+
+// Live readouts, such as the tuner's note.
+/// How often the editor repaints while it shows a readout.
+pub(super) const READOUT_REFRESH: std::time::Duration = std::time::Duration::from_millis(50);
+pub(super) const NO_PITCH: &str = "--";
+/// Width and height of the cents meter.
+pub(super) const METER_WIDTH: f32 = 240.0;
+pub(super) const METER_HEIGHT: f32 = 10.0;
+/// Width of the meter's center line and pitch marker.
+pub(super) const METER_LINE: f32 = 2.0;
+pub(super) const METER_MARKER: f32 = 6.0;
+/// Cents from the note at either end of the meter.
+pub(super) const METER_SPAN_CENTS: f32 = 50.0;
+/// Cents within which the marker shows the note as in tune.
+pub(super) const IN_TUNE_CENTS: f32 = 3.0;
+
+/// Cents and frequency of a pitch reading.
+pub(super) fn pitch_detail(cents: f32, frequency: f32) -> String {
+    format!("{cents:+.1} ct   {frequency:.1} Hz")
+}

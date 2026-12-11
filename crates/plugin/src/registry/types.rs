@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use crate::error::PluginError;
+use crate::layout::CurvePoints;
 use crate::param::{ParamDescriptor, ParamId};
 use crate::processor::{ProcessSetup, Processor};
 use crate::state::{ProcessorId, ProcessorState, StateBlob};
@@ -52,6 +53,13 @@ pub trait Controller {
         Some(StateBlob::default())
     }
 
+    /// The live spectrum of the processor's output, for an analyzer behind
+    /// its editor curve: points with `x` (log frequency) and `y` (level) in 0
+    /// to 1. `None` for processors without one.
+    fn spectrum(&self) -> Option<CurvePoints> {
+        None
+    }
+
     /// Main-thread housekeeping for hosted plugins: callbacks the plugin asked
     /// for, timers and editor resizes. The host calls it often while an
     /// instance exists, and more often while its editor is open.
@@ -90,6 +98,30 @@ pub trait Controller {
     fn editor_open(&self) -> bool {
         false
     }
+
+    /// A live value the processor reports for its editor, such as the
+    /// pitch a tuner hears. `None` for processors that report nothing.
+    fn readout(&self) -> Option<Readout> {
+        None
+    }
+}
+
+/// A live value a processor reports to its editor.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Readout {
+    /// The pitch a tuner hears, or `None` while the input has no clear pitch.
+    Pitch(Option<PitchReading>),
+}
+
+/// A detected pitch, against the nearest equal-tempered note.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PitchReading {
+    /// Frequency in Hz.
+    pub frequency: f32,
+    /// Nearest MIDI key.
+    pub key: u8,
+    /// Cents from that key, -50 to 50.
+    pub cents: f32,
 }
 
 /// Where a parameter change made by the plugin sits in a user gesture.
