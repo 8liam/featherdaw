@@ -210,6 +210,7 @@ fn mini_piano_roll_clicks_show_hide_and_open_the_piano_roll(cx: &mut TestAppCont
                 velocity: 1.0,
                 pan: 0.0,
                 muted: false,
+                expr: Default::default(),
             };
             store
                 .apply(

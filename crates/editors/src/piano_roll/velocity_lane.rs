@@ -1,7 +1,6 @@
-//! Velocity geometry and editing.
+//! Event lane geometry: bars for the property the lane targets.
 
 use gpui::{Bounds, Pixels, Point, point, px, size};
-use studio_core::Note;
 
 use crate::shared::types::Layout;
 
@@ -16,8 +15,9 @@ pub(crate) fn bounds(layout: Layout) -> Bounds<Pixels> {
     )
 }
 
-pub(crate) fn bar(bounds: Bounds<Pixels>, x: Pixels, velocity: f32) -> Bounds<Pixels> {
-    let height = (bounds.size.height * velocity.clamp(0.0, 1.0)).max(px(1.0));
+/// A bar `value` (0 to 1) of the lane height tall, standing on the lane bottom.
+pub(crate) fn bar(bounds: Bounds<Pixels>, x: Pixels, value: f32) -> Bounds<Pixels> {
+    let height = (bounds.size.height * value.clamp(0.0, 1.0)).max(px(1.0));
     Bounds::new(
         point(x, bounds.bottom() - height),
         size(px(BAR_WIDTH), height),
@@ -32,9 +32,4 @@ pub(crate) fn from_position(layout: Layout, position: Point<Pixels>) -> f32 {
     } else {
         0.0
     }
-}
-
-pub(crate) fn change(mut note: Note, value: f32) -> Note {
-    note.velocity = value.clamp(0.0, 1.0);
-    note
 }

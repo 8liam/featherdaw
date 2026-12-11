@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use studio_core::{ClipId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, Rgb, Tick};
 
-use crate::model::CurveSpec;
+use crate::model::{CurveSpec, GlideSpec};
 
 /// One channel setting and its value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -96,7 +96,7 @@ pub enum EffectSetting {
 }
 
 /// A note to write.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NoteSpec {
     /// Start in ticks from the pattern start.
@@ -113,6 +113,21 @@ pub struct NoteSpec {
     /// -1 to 1; defaults to 0.
     #[serde(default)]
     pub pan: Option<f32>,
+    /// Note-off velocity, 0 to 1; defaults to 0.5.
+    #[serde(default)]
+    pub release: Option<f32>,
+    /// Modulation X (FL: filter cutoff), 0 to 1; defaults to 0.5.
+    #[serde(default)]
+    pub mod_x: Option<f32>,
+    /// Modulation Y (FL: filter resonance), 0 to 1; defaults to 0.5.
+    #[serde(default)]
+    pub mod_y: Option<f32>,
+    /// Slide or portamento; defaults to off.
+    #[serde(default)]
+    pub glide: Option<GlideSpec>,
+    /// Color group, 0 to 15; defaults to 0.
+    #[serde(default)]
+    pub color: Option<u8>,
 }
 
 /// How written notes combine with a lane's existing notes.

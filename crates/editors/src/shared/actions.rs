@@ -1,8 +1,10 @@
 //! Editor command dispatch and binding definitions.
 
+use studio_core::{Glide, NoteColor};
 use studio_state::EditTool;
 
 use crate::piano_roll::chord::ChordKind;
+use crate::piano_roll::lane_target::LaneTarget;
 use crate::piano_roll::scale::ScaleKind;
 
 #[derive(Clone, Copy)]
@@ -42,6 +44,18 @@ pub(crate) enum Command {
     Chop,
     Glue,
     Chord(Option<ChordKind>),
+    /// Toggle a glide draw mode.
+    Glide(Glide),
+    /// Color group for drawn notes.
+    NoteColor(NoteColor),
+    /// Show this property in the event lane.
+    Lane(LaneTarget),
+    /// Show the next property in the event lane.
+    CycleLane,
+    /// Strum the selected chords.
+    Strum,
+    /// Select the nearest channel above (negative) or below that has notes in the pattern.
+    RowWithNotes(i64),
 }
 
 macro_rules! define_actions {

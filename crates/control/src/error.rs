@@ -99,6 +99,15 @@ pub enum Invalid {
     /// Pan outside -1..=1 or not finite.
     #[error("pan {0} is outside -1..=1")]
     Pan(f32),
+    /// Release velocity outside 0..=1 or not finite.
+    #[error("release {0} is outside 0..=1")]
+    Release(f32),
+    /// Mod X or Mod Y outside 0..=1 or not finite.
+    #[error("modulation {0} is outside 0..=1")]
+    Modulation(f32),
+    /// Note color group past the last one.
+    #[error("note color {0} is not below {groups}", groups = studio_core::NOTE_COLOR_GROUPS)]
+    NoteColor(u8),
     /// Velocity outside 0..=1 or not finite.
     #[error("velocity {0} is outside 0..=1")]
     Velocity(f32),

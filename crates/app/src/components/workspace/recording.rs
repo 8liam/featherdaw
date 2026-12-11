@@ -152,6 +152,7 @@ impl Take {
             velocity: pending.velocity,
             pan: 0.0,
             muted: false,
+            expr: Default::default(),
         });
     }
 

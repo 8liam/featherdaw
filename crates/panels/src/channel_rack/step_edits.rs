@@ -105,6 +105,7 @@ impl ChannelRack {
                         velocity: STEP_VELOCITY,
                         pan: 0.0,
                         muted: false,
+                        expr: Default::default(),
                     })
                     .collect::<Vec<_>>();
                 if !notes.is_empty() {

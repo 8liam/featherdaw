@@ -7,9 +7,11 @@ use studio_core::{ClipId, Edit, EditLabel, EngineCommand, Note, NoteId, Snap, Sn
 use studio_state::{AppState, ProjectStore, types::EditTool};
 
 use crate::piano_roll::config::{
-    CHOP_LABEL, GLUE_LABEL, HUMANIZE_LABEL, KEYS_PER_OCTAVE, PERCENT, QUANTIZE_LABEL,
+    CHOP_LABEL, GLUE_LABEL, HUMANIZE_LABEL, KEYS_PER_OCTAVE, PERCENT, QUANTIZE_LABEL, STRUM_LABEL,
+    STRUM_STEP_TICKS,
 };
 use crate::piano_roll::interaction::{legato, quantize};
+use crate::piano_roll::strum::strum;
 use crate::piano_roll::transform::{Humanize, chop, glue, humanize, quantize_strength};
 use crate::shared::{
     actions::Command,
@@ -157,6 +159,21 @@ impl Editor {
             Command::Ghosts => self.piano.ghosts = !self.piano.ghosts,
             Command::RulerMode => self.ruler = self.ruler.toggled(),
             Command::Chord(chord) => self.piano.chord = chord,
+            Command::Glide(glide) => self.piano.toggle_glide(glide),
+            Command::NoteColor(color) => self.piano.color = color,
+            Command::Lane(target) => {
+                self.piano.lane = target;
+                self.velocity = true;
+            }
+            Command::CycleLane => {
+                self.piano.lane = self.piano.lane.next();
+                self.velocity = true;
+            }
+            Command::Strum => {
+                let notes = strum(&self.note_targets(), Tick(STRUM_STEP_TICKS));
+                self.replace_notes(STRUM_LABEL, notes, cx);
+            }
+            Command::RowWithNotes(delta) => self.select_row_with_notes(delta, cx),
             Command::QuantizeStrength(strength) => self.piano.quantize_strength = strength,
             Command::HumanizeTiming(amount) => self.piano.humanize_timing = amount,
             Command::HumanizeVelocity(amount) => self.piano.humanize_velocity = amount,
@@ -276,6 +293,42 @@ impl Editor {
             let index = (old as i64 + delta)
                 .clamp(0, project.channels.len().saturating_sub(1) as i64)
                 as usize;
+            let id = project.channels[index].id;
+            state.workspace.clone().update(cx, |workspace, cx| {
+                workspace.set_selected_channels(smallvec::smallvec![id], cx)
+            });
+        }
+    }
+
+    /// Selects the nearest channel past the current one, in `delta`'s
+    /// direction, that has notes in the pattern (FL's H and J).
+    fn select_row_with_notes(&mut self, delta: i64, cx: &mut Context<Self>) {
+        if self.kind != Kind::PianoRoll {
+            return;
+        }
+        let state = AppState::global(cx);
+        let project = state.project.read(cx).project();
+        let Some(pattern) = project.pattern(self.settings.pattern) else {
+            return;
+        };
+        let Some(current) = self
+            .settings
+            .channel
+            .and_then(|id| project.channel_index(id))
+        else {
+            return;
+        };
+        let has_notes = |index: &usize| {
+            pattern
+                .lane(project.channels[*index].id)
+                .is_some_and(|lane| !lane.notes.is_empty())
+        };
+        let found = if delta < 0 {
+            (0..current).rev().find(has_notes)
+        } else {
+            (current + 1..project.channels.len()).find(has_notes)
+        };
+        if let Some(index) = found {
             let id = project.channels[index].id;
             state.workspace.clone().update(cx, |workspace, cx| {
                 workspace.set_selected_channels(smallvec::smallvec![id], cx)

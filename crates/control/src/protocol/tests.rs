@@ -39,7 +39,8 @@ fn request_decodes_from_client_json() {
             length: Tick(24),
             key: 60,
             velocity: None,
-            pan: None
+            pan: None,
+            ..Default::default()
         }]
     );
 }

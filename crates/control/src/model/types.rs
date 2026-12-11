@@ -83,6 +83,19 @@ pub enum CurveSpec {
     Stairs,
 }
 
+/// How a note glides in pitch (FL's Slide and Porta flags).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GlideSpec {
+    /// A plain note.
+    #[default]
+    Off,
+    /// Bends the notes already sounding on the channel to this key.
+    Slide,
+    /// Glides from the previous note's key.
+    Portamento,
+}
+
 /// Transport play mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

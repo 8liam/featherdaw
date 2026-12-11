@@ -205,6 +205,37 @@ fn arrange_sections_refuses_huge_or_overflowing_sections() {
 }
 
 #[test]
+fn note_expression_round_trips_through_write_notes_and_get_pattern() {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    let snapshot = client.call("project_snapshot", json!({}));
+    let channel = snapshot["channels"][0]["id"].as_u64().unwrap();
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 96, "key": 60, "release": 0.25, "mod_x": 0.1,
+             "mod_y": 0.9, "glide": "slide", "color": 3},
+            {"start": 96, "length": 96, "key": 62, "glide": "portamento"}
+        ]}),
+    );
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    let notes = &detail["lanes"][0]["notes"];
+    assert_eq!(notes[0]["glide"], "slide", "{detail}");
+    assert_eq!(notes[0]["release"], 0.25);
+    assert_eq!(notes[0]["color"], 3);
+    assert_eq!(notes[1]["glide"], "portamento");
+    assert_eq!(notes[1]["release"], 0.5);
+    let bad = client.try_call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel,
+               "notes": [{"start": 0, "length": 24, "key": 60, "color": 16}]}),
+    );
+    assert!(bad.unwrap_err().contains("note color"));
+}
+
+#[test]
 fn mixer_tools_set_stereo_tools_and_edit_effect_slots() {
     let sandbox = Sandbox::new();
     let mut client = Client::spawn(&sandbox);

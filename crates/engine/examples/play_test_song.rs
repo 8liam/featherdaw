@@ -72,6 +72,7 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
                     channel: channel as u32,
                     key: KEY,
                     velocity: 0.8,
+                    release: studio_core::DEFAULT_NOTE_RELEASE,
                     pan: 0.0,
                 })
         })

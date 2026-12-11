@@ -46,9 +46,52 @@ fn auto_length_rounds_up_to_a_bar_and_is_at_least_one() {
             velocity: 1.0,
             pan: 0.0,
             muted: true,
+            expr: Default::default(),
         }],
     }];
     assert_eq!(pattern.length_ticks(signature), Tick(576));
     pattern.length = PatternLength::Steps(5);
     assert_eq!(pattern.length_ticks(signature), Tick(120));
+}
+
+fn plain_note() -> Note {
+    Note {
+        id: NoteId(7),
+        start: Tick(0),
+        length: Tick(24),
+        key: 60,
+        velocity: 0.8,
+        pan: 0.0,
+        muted: false,
+        expr: NoteExpression::default(),
+    }
+}
+
+#[test]
+fn notes_saved_without_expression_load_with_defaults() {
+    let json = r#"{"id":7,"start":0,"length":24,"key":60,"velocity":0.8,"pan":0.0,"muted":false}"#;
+    let note: Note = serde_json::from_str(json).unwrap();
+    assert_eq!(note, plain_note());
+    assert!(!serde_json::to_string(&note).unwrap().contains("expr"));
+}
+
+#[test]
+fn note_expression_round_trips() {
+    let note = Note {
+        expr: NoteExpression {
+            release: 0.25,
+            mod_x: 0.1,
+            mod_y: 0.9,
+            glide: Glide::Slide,
+            color: NoteColor::new(3),
+        },
+        ..plain_note()
+    };
+    let json = serde_json::to_string(&note).unwrap();
+    assert_eq!(serde_json::from_str::<Note>(&json).unwrap(), note);
+}
+
+#[test]
+fn note_color_wraps_into_the_sixteen_groups() {
+    assert_eq!(NoteColor::new(NOTE_COLOR_GROUPS + 2), NoteColor(2));
 }

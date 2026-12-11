@@ -116,6 +116,7 @@ fn patterns(project: &mut Project, kick: ChannelId, lead: ChannelId) -> PatternI
             key: *key,
             velocity: Some(0.7),
             pan: None,
+            ..Default::default()
         })
         .collect();
     run(

@@ -39,6 +39,7 @@ pub(super) fn note(id: u64, start: u64) -> Note {
         velocity: 0.8,
         pan: 0.0,
         muted: false,
+        expr: Default::default(),
     }
 }
 

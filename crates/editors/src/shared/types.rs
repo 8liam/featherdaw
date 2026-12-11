@@ -138,6 +138,8 @@ pub(super) struct Model {
     /// Other channels' notes in the piano roll pattern, sorted by start.
     pub(super) ghosts: Vec<Item>,
     pub(super) ghost_spans: Spans,
+    /// Channel of each ghost note, by note id.
+    pub(super) ghost_channels: std::collections::HashMap<u64, ChannelId>,
     pub(super) rows: Vec<f32>,
     pub(super) tracks: Vec<studio_core::PlaylistTrackId>,
     pub(super) track_names: Vec<gpui::SharedString>,
@@ -182,7 +184,8 @@ pub(super) enum Mode {
     },
     Slice,
     Zoom,
-    Velocity {
+    /// Dragging a bar in the event lane.
+    Lane {
         note: Note,
     },
 }

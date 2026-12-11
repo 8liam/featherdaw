@@ -6,11 +6,12 @@ use gpui::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     Pixels, Point, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use studio_core::{ChannelField, ClipSource, Edit, PatternField, Rgb, Tick};
+use studio_core::{ChannelField, ClipSource, Edit, PatternField, Rgb};
 use studio_state::AppState;
 use studio_ui::theme;
 
 use super::{Change, Editor, Item, Layout};
+use crate::piano_roll::note_properties;
 use crate::shared::config::*;
 
 pub(super) struct Properties {
@@ -33,13 +34,10 @@ impl Editor {
         let (title, fields) = match item {
             Item::Note(note) => (
                 PROPERTIES,
-                vec![
-                    (START, note.start.0.to_string()),
-                    (LENGTH, note.length.0.to_string()),
-                    (KEY, note.key.to_string()),
-                    (VELOCITY, note.velocity.to_string()),
-                    (PAN, note.pan.to_string()),
-                ],
+                note_properties::LABELS
+                    .into_iter()
+                    .zip(note_properties::format(note))
+                    .collect(),
             ),
             Item::Clip { clip, .. } => match clip.source {
                 ClipSource::Pattern { pattern, .. } => {
@@ -132,38 +130,35 @@ impl Editor {
             .collect();
         let mut valid = false;
         match properties.item {
-            Item::Note(mut note) => {
-                if let [start, length, key, velocity, pan] = values.as_slice()
-                    && let (Ok(start), Ok(length), Ok(key), Ok(velocity), Ok(pan)) = (
-                        start.parse::<u64>(),
-                        length.parse::<u64>(),
-                        key.parse::<u8>(),
-                        velocity.parse::<f32>(),
-                        pan.parse::<f32>(),
-                    )
-                    && length > 0
-                    && key <= MAX_KEY
-                    && (0.0..=1.0).contains(&velocity)
-                    && (-1.0..=1.0).contains(&pan)
-                    && let Some(Item::Note(current)) = self
-                        .model
-                        .items
-                        .iter()
-                        .copied()
-                        .find(|item| item.id() == note.id.0)
+            Item::Note(note) => {
+                let current = self
+                    .model
+                    .items
+                    .iter()
+                    .copied()
+                    .find_map(|item| match item {
+                        Item::Note(current) if current.id == note.id => Some(current),
+                        _ => None,
+                    });
+                if let Some(current) = current
+                    && let Some(edited) = note_properties::parse(current, &values)
                 {
-                    note = current;
-                    note.start = Tick(start);
-                    note.length = Tick(length);
-                    note.key = key;
-                    note.velocity = velocity;
-                    note.pan = pan;
-                    if note != current {
-                        self.apply_items(
-                            PROPERTIES,
-                            vec![(Change::Replace, vec![Item::Note(note)])],
-                            cx,
-                        );
+                    let mut changed: Vec<Item> = self
+                        .selected()
+                        .into_iter()
+                        .filter_map(|item| match item {
+                            Item::Note(other) if other.id != current.id => {
+                                let applied = note_properties::apply(current, edited, other);
+                                (applied != other).then_some(Item::Note(applied))
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    if edited != current {
+                        changed.push(Item::Note(edited));
+                    }
+                    if !changed.is_empty() {
+                        self.apply_items(PROPERTIES, vec![(Change::Replace, changed)], cx);
                     }
                     valid = true;
                 }

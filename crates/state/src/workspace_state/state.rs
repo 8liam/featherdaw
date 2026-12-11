@@ -301,6 +301,7 @@ mod tests {
                 velocity: 1.0,
                 pan: 0.0,
                 muted: false,
+                expr: Default::default(),
             };
             store
                 .apply(

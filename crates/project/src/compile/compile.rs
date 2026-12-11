@@ -70,6 +70,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                             channel,
                             key: note.key,
                             velocity: note.velocity,
+                            release: note.expr.release,
                             pan: note.pan,
                         });
                     }

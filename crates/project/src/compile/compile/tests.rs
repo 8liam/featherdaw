@@ -16,6 +16,7 @@ fn note(id: u64, tick: u64, muted: bool) -> Note {
         velocity: 0.8,
         pan: -0.3,
         muted,
+        expr: Default::default(),
     }
 }
 
@@ -431,4 +432,18 @@ fn the_tempo_map_follows_audible_tempo_clips() {
 
     project.playlist.tracks[0].muted = true;
     assert!(!tempo_map(&project).is_automated());
+}
+
+#[test]
+fn compiled_notes_carry_the_release_velocity() {
+    let mut project = Project::new_default();
+    let channel = project.channels[0].id;
+    let mut released = note(1, 0, false);
+    released.expr.release = 0.2;
+    project.patterns[0].lanes = vec![PatternLane {
+        channel,
+        notes: vec![released],
+    }];
+    let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
+    assert_eq!(song.patterns[0].notes[0].release, 0.2);
 }

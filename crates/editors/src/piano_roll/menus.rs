@@ -5,10 +5,13 @@ use gpui::component::{
     button::Button,
     menu::{PopupMenu, PopupMenuItem},
 };
-use gpui::{Context, SharedString, WeakEntity, Window};
+use gpui::{Context, ParentElement as _, SharedString, Styled as _, WeakEntity, Window, div};
+use studio_core::{Glide, NOTE_COLOR_GROUPS, NoteColor};
+use studio_ui::{FlGlyph, FlIcon, ToolButton, ToolStyle, theme};
 
 use super::chord::ChordKind;
 use super::config::*;
+use super::lane_target::LaneTarget;
 use super::scale::ScaleKind;
 use super::view::PianoView;
 use crate::shared::{actions::Command, types::Editor};
@@ -93,7 +96,8 @@ pub(crate) fn notes_items(
     })
     .separator()
     .item(item(CHOP_ITEM, false, editor, Command::Chop))
-    .item(item(GLUE_ITEM, false, editor, Command::Glue))
+    .item(glyph_item(FlIcon::Glue, GLUE_ITEM, editor, Command::Glue))
+    .item(item(STRUM_ITEM, false, editor, Command::Strum))
 }
 
 /// Chord stamp shape for the Draw tool.
@@ -156,14 +160,92 @@ pub(crate) fn scale_items(
     ))
 }
 
-/// Toggles ghost notes.
-pub(crate) fn ghost_toggle(view: PianoView, editor: WeakEntity<Editor>) -> Button {
-    Button::new(GHOST_BUTTON_ID)
-        .xsmall()
-        .label(GHOST_LABEL)
-        .tooltip(GHOST_TOOLTIP)
-        .selected(view.ghosts)
+/// Toggles ghost notes, FL's ghost note icon.
+pub(crate) fn ghost_toggle(view: PianoView, editor: WeakEntity<Editor>) -> ToolButton {
+    ToolButton::new(GHOST_BUTTON_ID, FlIcon::GhostNotes, view.ghosts)
+        .style(ToolStyle::Flat)
+        .tooltip(GHOST_TOOLTIP.into())
         .on_click(move |_, window, cx| {
             let _ = editor.update(cx, |editor, cx| editor.command(Command::Ghosts, window, cx));
         })
+}
+
+/// A text toggle for a glide draw mode (FL's Portamento and Slide buttons).
+pub(crate) fn glide_toggle(
+    view: PianoView,
+    glide: Glide,
+    editor: WeakEntity<Editor>,
+) -> Option<Button> {
+    let (id, label, tooltip) = match glide {
+        Glide::Off => return None,
+        Glide::Slide => (SLIDE_BUTTON_ID, SLIDE_LABEL, SLIDE_TOOLTIP),
+        Glide::Portamento => (PORTA_BUTTON_ID, PORTA_LABEL, PORTA_TOOLTIP),
+    };
+    Some(
+        Button::new(id)
+            .xsmall()
+            .label(label)
+            .tooltip(tooltip)
+            .selected(view.glide == glide)
+            .on_click(move |_, window, cx| {
+                let _ = editor.update(cx, |editor, cx| {
+                    editor.command(Command::Glide(glide), window, cx)
+                });
+            }),
+    )
+}
+
+/// Event lane targets, with the current one checked.
+pub(crate) fn lane_items(
+    menu: PopupMenu,
+    view: PianoView,
+    editor: &WeakEntity<Editor>,
+) -> PopupMenu {
+    LaneTarget::ALL.into_iter().fold(menu, |menu, target| {
+        menu.item(item(
+            target.label(),
+            view.lane == target,
+            editor,
+            Command::Lane(target),
+        ))
+    })
+}
+
+/// Color group for new notes.
+pub(crate) fn color_items(
+    menu: PopupMenu,
+    view: PianoView,
+    editor: &WeakEntity<Editor>,
+) -> PopupMenu {
+    (0..NOTE_COLOR_GROUPS).fold(menu, |menu, index| {
+        let color = NoteColor::new(index);
+        menu.item(item(
+            format!("{COLOR_ITEM_PREFIX} {}", index + 1),
+            view.color == color,
+            editor,
+            Command::NoteColor(color),
+        ))
+    })
+}
+
+/// A menu entry with an FL glyph before its label.
+pub(crate) fn glyph_item(
+    icon: FlIcon,
+    label: &'static str,
+    editor: &WeakEntity<Editor>,
+    command: Command,
+) -> PopupMenuItem {
+    let editor = editor.clone();
+    PopupMenuItem::element(move |_, cx| {
+        let colors = theme(cx).colors;
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(FlGlyph::new(icon).color(colors.text))
+            .child(label)
+    })
+    .on_click(move |_, window, cx| {
+        let _ = editor.update(cx, |editor, cx| editor.command(command, window, cx));
+    })
 }

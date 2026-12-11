@@ -9,6 +9,8 @@ use super::rack::ProcessorRack;
 pub(crate) struct HeldNote {
     pub(crate) slot: u32,
     pub(crate) note: NoteEvent,
+    /// Note-off velocity, 0.0 to 1.0.
+    pub(crate) release: f32,
     /// Frames from the current segment start until the note off.
     pub(crate) remaining: u64,
 }
@@ -27,14 +29,16 @@ fn note(key: u8, velocity: f32, id: u32) -> NoteEvent {
 }
 
 impl ProcessorRack {
-    /// Starts a note at `offset`. With `length`, a note off follows that many
-    /// frames later; without, it waits for `note_off` (live notes).
+    /// Starts a note at `offset`. With `length`, a note off with `release`
+    /// velocity follows that many frames later; without, it waits for
+    /// `note_off` (live notes) and `release` is unused.
     pub(crate) fn note_on(
         &mut self,
         slot: u32,
         offset: usize,
         key: u8,
         velocity: f32,
+        release: f32,
         length: Option<u64>,
     ) {
         let Some(events) = self.slot_events.get(slot as usize) else {
@@ -52,6 +56,7 @@ impl ProcessorRack {
                 self.held.push(HeldNote {
                     slot,
                     note,
+                    release,
                     remaining,
                 });
                 self.next_scheduled_id = if id == i32::MAX as u32 {
@@ -87,7 +92,7 @@ impl ProcessorRack {
 
     fn release_scheduled(&mut self, held: HeldNote, offset: usize) {
         let released = NoteEvent {
-            velocity: 0.0,
+            velocity: held.release,
             ..held.note
         };
         self.queue_release(held.slot, offset, EventKind::NoteOff(released));

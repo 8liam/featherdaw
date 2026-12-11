@@ -7,7 +7,7 @@ use studio_project::History;
 use super::*;
 use crate::command::*;
 use crate::error::{ControlError, Invalid};
-use crate::model::{AutomationTargetSpec, ProcessorOwner};
+use crate::model::{AutomationTargetSpec, GlideSpec, ProcessorOwner};
 use crate::query::{Query, query};
 use crate::test_support::*;
 use crate::view::Response;
@@ -154,6 +154,7 @@ fn write_notes_replace_lane_and_clear_range() {
         key,
         velocity: None,
         pan: None,
+        ..Default::default()
     };
     let write = |notes: Vec<NoteSpec>, mode| Command::WriteNotes {
         pattern,
@@ -622,6 +623,88 @@ fn audio_clips_use_probes_read_ahead() {
             .response,
     );
     assert!(doctored.0 > inline.0 * 3 / 2, "{doctored:?} vs {inline:?}");
+}
+
+#[test]
+fn write_notes_sets_expression_and_get_pattern_reports_it() {
+    let mut project = Project::new_default();
+    let pattern = project.patterns[0].id;
+    let channel = project.channels[1].id;
+    let slide = NoteSpec {
+        start: Tick(0),
+        length: Tick(48),
+        key: 60,
+        release: Some(0.2),
+        mod_x: Some(0.3),
+        mod_y: Some(0.7),
+        glide: Some(GlideSpec::Slide),
+        color: Some(5),
+        ..Default::default()
+    };
+    let plain = NoteSpec {
+        start: Tick(96),
+        length: Tick(48),
+        key: 60,
+        ..Default::default()
+    };
+    run(
+        &mut project,
+        Command::WriteNotes {
+            pattern,
+            channel,
+            notes: vec![slide, plain],
+            mode: WriteMode::Add,
+        },
+    );
+    let Response::Pattern(detail) = query(&project, Query::Pattern { pattern }).unwrap() else {
+        panic!("expected a pattern");
+    };
+    let notes = &detail.lanes[0].notes;
+    assert_eq!(
+        (notes[0].release, notes[0].mod_x, notes[0].mod_y),
+        (0.2, 0.3, 0.7)
+    );
+    assert_eq!((notes[0].glide, notes[0].color), (GlideSpec::Slide, 5));
+    assert_eq!(notes[1].glide, GlideSpec::Off);
+    assert_eq!(notes[1].release, studio_core::DEFAULT_NOTE_RELEASE);
+}
+
+#[test]
+fn write_notes_rejects_bad_expression() {
+    let mut project = Project::new_default();
+    let pattern = project.patterns[0].id;
+    let channel = project.channels[1].id;
+    let base = NoteSpec {
+        length: Tick(24),
+        key: 60,
+        ..Default::default()
+    };
+    for spec in [
+        NoteSpec {
+            release: Some(1.5),
+            ..base
+        },
+        NoteSpec {
+            mod_x: Some(-0.1),
+            ..base
+        },
+        NoteSpec {
+            mod_y: Some(f32::NAN),
+            ..base
+        },
+        NoteSpec {
+            color: Some(studio_core::NOTE_COLOR_GROUPS),
+            ..base
+        },
+    ] {
+        let command = Command::WriteNotes {
+            pattern,
+            channel,
+            notes: vec![spec],
+            mode: WriteMode::Add,
+        };
+        assert!(apply(&mut project, command).is_err(), "{spec:?}");
+    }
 }
 
 #[test]
