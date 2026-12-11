@@ -188,6 +188,8 @@ Kits save and load as processor presets in the app (the preset holds the sample 
 | `delete_playlist_track` | Delete a track with its clips | `Command::DeletePlaylistTrack` |
 | `make_clips_unique` | Copy the pattern, audio channel or envelope clips play, one copy per source | `Command::MakeClipsUnique` |
 | `set_clip_source` | Point a clip at another source, or change its offset (slip edit) | `Command::SetClipSource` |
+| `set_audio_clip_fades` | Set an audio clip's fade in, fade out and their curves | `Command::SetAudioClipFades` |
+| `set_audio_clip_stretch` | Time stretch (ratio or fit to tempo) and pitch shift (semitones and cents) an audio clip | `Command::SetAudioClipStretch` |
 | `add_time_marker` | Add a named marker to the playlist ruler | `Command::AddTimeMarker` |
 | `set_time_marker` | Rename or move a marker | `Command::SetTimeMarker` |
 | `delete_time_marker` | Delete a marker | `Command::DeleteTimeMarker` |
@@ -195,6 +197,8 @@ Kits save and load as processor presets in the app (the preset holds the sample 
 | `clear_loop_region` | Clear the ruler time selection | `Command::ClearLoopRegion` |
 
 These mirror the playlist's clip menu (Make unique, Select source), the Slip tool, time markers (Alt+T), Ctrl+drag on the ruler and the track header menu (insert, delete, Track mode). `make_clips_unique` names copies like FL Studio does, as in "Pattern 1 #2", and returns each clip with its new source. `project_snapshot` lists `markers`, `loop_region` and each track's `mode`. The time selection is saved with the project but does not yet loop playback or limit renders: the engine plays the whole song.
+
+Audio clip settings mirror the playlist: dragging an audio clip's top corners sets its fades, and the clip menu has the stretch and pitch entries. Fades are ticks with a curve each: `linear`, `equal_power`, `exponential`, `logarithmic` or `s_curve`. Audio clips that overlap on one track crossfade without a command: the earlier clip fades out and the later fades in over the overlap with an equal power curve, unless a longer fade is already set. Crossfades are worked out when the song is compiled and are not saved. `stretch` is `{mode: off}`, `{mode: ratio, ratio}` from 0.25 to 4, or `{mode: tempo, source_bpm}`, which fits a loop recorded at that tempo to the song tempo. `semitones` and `cents` shift the pitch by up to an octave either way without changing the length. Stretch and pitch use a WSOLA time stretch computed off the audio thread when the song compiles and cached per sample and ratio; the first compile after a change to a long clip can take a moment. `project_snapshot` and the tools' results show these settings as a clip's `audio` field, left out when every setting is at its default. A tempo fit follows the song's base tempo, not tempo automation.
 
 ### Mixer and effects
 
@@ -302,12 +306,12 @@ Rules:
 - The client sends `hello` first. The server answers with its `protocol_version` and `live: true`.
 - The client picks `id`. The server echoes it. The app answers requests on one connection in order.
 - A failed request changes nothing and returns `error` with a code and message.
-- `PROTOCOL_VERSION` is 13. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`; 7 added `set_swing`, `clone_channel`, `move_channel`, `fill_steps`, `assign_free_mixer_track`, the `mixer_track_assigned` response and `swing` in `project_info`; 8 added time markers, the loop region, track modes, make unique, clip sources, track insert and delete, and `set_edit_patterns_in`; 9 added the `atlas_layer` channel setting, the `patch` library entry kind and `layers` in instrument channel sources; 10 added `load_slicer_loop`, `load_drum_pad`, `dump_slices` and the `loop_sliced` response; 11 added `set_effect_impulse`; 12 made `SessionCommand::Render` take a format, float32, a tail mode, a range and encoder settings, and added `render_stems`, `consolidate`, `Response::StemsRendered` and `Response::Consolidated`. Any breaking change to the request or response shape bumps it; 13 added `export_midi`, `import_midi`, the controller link commands and query, `dump_score_log` and their responses.
+- `PROTOCOL_VERSION` is 15. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`; 7 added `set_swing`, `clone_channel`, `move_channel`, `fill_steps`, `assign_free_mixer_track`, the `mixer_track_assigned` response and `swing` in `project_info`; 8 added time markers, the loop region, track modes, make unique, clip sources, track insert and delete, and `set_edit_patterns_in`; 9 added the `atlas_layer` channel setting, the `patch` library entry kind and `layers` in instrument channel sources; 10 added `load_slicer_loop`, `load_drum_pad`, `dump_slices` and the `loop_sliced` response; 11 added `set_effect_impulse`; 12 made `SessionCommand::Render` take a format, float32, a tail mode, a range and encoder settings, and added `render_stems`, `consolidate`, `Response::StemsRendered` and `Response::Consolidated`. Any breaking change to the request or response shape bumps it; 13 added `export_midi`, `import_midi`, the controller link commands and query, `dump_score_log` and their responses; 14 added sidechain sends and the peak controller commands; 15 added `set_audio_clip_fades`, `set_audio_clip_stretch`, `Response::AudioClipSet` and the `audio` field of clip summaries.
 
 Request:
 
 ```json
-{"id": 1, "payload": {"hello": {"protocol_version": 12}}}
+{"id": 1, "payload": {"hello": {"protocol_version": 15}}}
 {"id": 2, "payload": {"command": {"op": "add_sampler_channel", "sample": "/Users/me/Samples/kick.wav", "mixer_track": 1}}}
 {"id": 3, "payload": {"command": {"op": "set_steps", "pattern": 5, "channel": 6, "steps": [true, false, false, false, true, false, false, false]}}}
 {"id": 4, "payload": {"command": {"op": "set_channel", "channel": 6, "setting": {"setting": "volume", "value": 0.8}}}}
@@ -468,7 +472,7 @@ Changes from the table in section 4: `status` is `connection_status` (it also re
 | Project | `connection_status`, `new_project`, `open_project`, `save_project`, `undo`, `redo`, `project_info`, `project_snapshot`, `get_pattern`, `get_mixer_track`, `get_automation` |
 | Library | `library_folders`, `browse_library`, `search_samples`, `analyze_folder`, `sample_analysis` |
 | Compose (pure, no edits) | `scale_info`, `genre_profile`, `chord_progression`, `voice_chords`, `drum_groove`, `bassline`, `arpeggio`, `motif`, `song_plan` |
-| Build | `set_tempo`, `set_time_signature`, `set_swing`, `add_sampler_channel`, `add_instrument_channel`, `set_channel`, `delete_channel`, `clone_channel`, `move_channel`, `assign_free_mixer_track`, `create_pattern`, `move_pattern`, `set_pattern`, `delete_pattern`, `set_steps`, `fill_steps`, `write_notes`, `clear_notes`, `load_slicer_loop`, `load_drum_pad`, `dump_slices`, `add_playlist_track`, `set_playlist_track`, `place_pattern_clips`, `place_audio_clip`, `move_clips`, `delete_clips` |
+| Build | `set_tempo`, `set_time_signature`, `set_swing`, `add_sampler_channel`, `add_instrument_channel`, `set_channel`, `delete_channel`, `clone_channel`, `move_channel`, `assign_free_mixer_track`, `create_pattern`, `move_pattern`, `set_pattern`, `delete_pattern`, `set_steps`, `fill_steps`, `write_notes`, `clear_notes`, `load_slicer_loop`, `load_drum_pad`, `dump_slices`, `add_playlist_track`, `set_playlist_track`, `place_pattern_clips`, `place_audio_clip`, `move_clips`, `delete_clips`, `set_audio_clip_fades`, `set_audio_clip_stretch` |
 | Bulk (one undo step each) | `write_drum_groove`, `arrange_sections`, `apply_batch` |
 | Mix | `set_mixer_track`, `set_mixer_send`, `list_processors`, `get_processor_params`, `add_effect`, `remove_effect`, `set_effect`, `move_effect`, `replace_effect`, `unmute_all_mixer_tracks`, `set_processor_param`, `set_effect_impulse`, `create_automation`, `set_automation_points`, `delete_automation`, `create_peak_controller`, `set_peak_controller`, `link_peak_controller`, `unlink_peak_controller`, `delete_peak_controller` |
 | Render | `render_wav` (returns path, duration, peak, RMS and approximate loudness), `render_stems`, `consolidate_clips` |
@@ -493,6 +497,7 @@ The MCP server adds a `state` key to the result of every tool that maps to one `
 | `set_steps`, `fill_steps`, `write_notes`, `clear_notes`, `dump_slices` | `{pattern, length, lane}`; `lane` is the touched channel's lane summary, null when it has no notes left |
 | `add_playlist_track`, `set_playlist_track` | the track's snapshot entry |
 | `place_pattern_clips`, `place_audio_clip`, `move_clips` | `{clips: [...]}` with the placed or moved clips |
+| `set_audio_clip_fades`, `set_audio_clip_stretch` | the clip's snapshot entry with its `audio` settings |
 | `set_mixer_track`, `set_mixer_send`, `add_effect`, `remove_effect`, `move_effect`, `replace_effect` | the mixer track as `get_mixer_track` returns it |
 | `move_pattern` | `{patterns: [...]}`: pattern ids in selector order |
 | `set_effect` | `{mixer_track, effect}` |
