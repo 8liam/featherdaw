@@ -5,13 +5,14 @@ use studio_core::time::{Tick, step_to_tick, ticks_per_step};
 
 use crate::config::MAX_STEPS;
 use crate::error::ComposeError;
-use crate::feel::{Dynamics, STEPS_PER_BAR, genre_feel};
+use crate::feel::{Dynamics, STEPS_PER_BAR, default_humanize, genre_feel};
 use crate::genre::Genre;
 use crate::note::ComposedNote;
 use crate::rng::Rng;
 
 use super::config::*;
-use super::types::{DrumLane, GridLane, Groove, GrooveRequest, LaneSteps};
+use super::humanize::humanize;
+use super::types::{DrumLane, GridLane, Groove, GrooveRequest, Humanize, LaneSteps};
 
 fn data(genre: Genre) -> &'static GrooveData {
     match genre {
@@ -231,7 +232,8 @@ pub fn build_groove(request: &GrooveRequest) -> Result<Groove, ComposeError> {
             .map(|step| {
                 let bar = step / STEPS_PER_BAR;
                 let opens = step % STEPS_PER_BAR == 0
-                    && (bar == 0 || (bar.is_multiple_of(LONG_FILL_EVERY) && fill_bars.contains(&(bar - 1))));
+                    && (bar == 0
+                        || (bar.is_multiple_of(LONG_FILL_EVERY) && fill_bars.contains(&(bar - 1))));
                 velocity(if opens { ACCENT.1 } else { 0.0 }, step, dynamics)
             })
             .collect();
@@ -292,4 +294,23 @@ pub fn lane_notes(lane: &LaneSteps, swing: f32) -> Vec<ComposedNote> {
         }
     }
     notes
+}
+
+/// Notes of every lane of the groove, loosened by `given` or by the genre's
+/// subtle humanize seeded with `seed`. Each lane gets its own offsets.
+pub fn groove_notes(
+    groove: &Groove,
+    given: Option<Humanize>,
+    seed: u64,
+) -> Vec<(DrumLane, Vec<ComposedNote>)> {
+    let amount = default_humanize(given, Some(groove.genre), seed);
+    groove
+        .lanes
+        .iter()
+        .zip(0u64..)
+        .map(|(lane, index)| {
+            let notes = humanize(&lane_notes(lane, groove.swing), amount.salted(index));
+            (lane.lane, notes)
+        })
+        .collect()
 }

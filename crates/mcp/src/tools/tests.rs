@@ -208,3 +208,188 @@ fn unknown_tools_suggest_close_names() {
         .to_string();
     assert!(error.contains("tools/list"), "{error}");
 }
+
+fn call(name: &str, args: Value) -> Result<Value, String> {
+    let tools = all_tools();
+    let mut studio = crate::backend::Studio::default();
+    tools
+        .call(&mut studio, name, args)
+        .map(|result| serde_json::to_value(result).unwrap())
+        .map_err(|error| error.to_string())
+}
+
+fn text_json(result: &Value) -> Value {
+    if result.get("content").is_none() {
+        return result.clone();
+    }
+    let text = result["content"][0]["text"].as_str().unwrap();
+    serde_json::from_str(text).unwrap()
+}
+
+#[test]
+fn drum_groove_takes_a_reference_grid_and_rejects_typos() {
+    for (tool, fields) in [
+        (
+            "drum_groove",
+            &[
+                "grid", "swing", "seed", "fills", "crash", "variant", "humanize",
+            ][..],
+        ),
+        (
+            "write_drum_groove",
+            &["grid", "swing", "seed", "fills", "crash", "humanize"][..],
+        ),
+        (
+            "chord_progression",
+            &["voice_leading", "rhythm", "extension", "voicing"][..],
+        ),
+        (
+            "voice_chords",
+            &["voice_leading", "rhythm", "key", "genre"][..],
+        ),
+        (
+            "bassline",
+            &["kick", "beats", "busyness", "approach", "genre"][..],
+        ),
+        (
+            "motif",
+            &["chords", "steps_per_chord", "genre", "humanize"][..],
+        ),
+    ] {
+        let registry = all_tools();
+        let schema = registry
+            .tools()
+            .into_iter()
+            .find(|t| t.name == tool)
+            .unwrap()
+            .input_schema;
+        let properties = schema["properties"].as_object().unwrap();
+        for field in fields {
+            assert!(properties.contains_key(*field), "{tool} lacks {field}");
+        }
+    }
+    let kick: Vec<f64> = (0..16)
+        .map(|i| if i % 4 == 0 { 1.0 } else { 0.0 })
+        .collect();
+    let result = call(
+        "drum_groove",
+        serde_json::json!({"genre": "trap", "steps": 32, "swing": 0.3, "fills": false,
+                           "crash": true, "seed": 2,
+                           "grid": [{"lane": "kick", "steps": kick}]}),
+    )
+    .unwrap();
+    let result = text_json(&result);
+    assert_eq!(result["swing"], 0.3f32 as f64);
+    let lanes = result["lanes"].as_array().unwrap();
+    let kick_lane = lanes.iter().find(|l| l["lane"] == "kick").unwrap();
+    let hits: Vec<usize> = kick_lane["velocities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| v.as_f64().unwrap() > 0.0)
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(hits, [0, 4, 8, 12, 16, 20, 24, 28]);
+    assert!(lanes.iter().any(|l| l["lane"] == "crash"));
+    assert!(
+        call(
+            "drum_groove",
+            serde_json::json!({"genre": "trap", "swng": 0.3})
+        )
+        .is_err()
+    );
+    assert!(
+        call(
+            "write_drum_groove",
+            serde_json::json!({"pattern": 1, "genre": "trap",
+              "channels": [], "fils": false})
+        )
+        .is_err()
+    );
+    let bad = call(
+        "drum_groove",
+        serde_json::json!({"genre": "house", "grid": [{"lane": "kick", "steps": [3.0]}]}),
+    );
+    assert!(bad.unwrap_err().contains("grid"));
+}
+
+#[test]
+fn chord_tools_voice_lead_and_take_styles() {
+    let result = text_json(
+        &call(
+            "chord_progression",
+            serde_json::json!({"key": {"root": "A", "scale": "minor"}, "numerals": "i-VI-III-VII",
+                               "genre": "lofi", "rhythm": "pumps"}),
+        )
+        .unwrap(),
+    );
+    assert_eq!(result["chord_names"][0], "Am9");
+    assert_eq!(result["rhythm"], "pumps");
+    assert_eq!(result["voicings"].as_array().unwrap().len(), 4);
+    assert!(
+        call(
+            "chord_progression",
+            serde_json::json!({"key": {"root": "A", "scale": "minor"},
+        "numerals": "i", "voice_leding": true})
+        )
+        .is_err()
+    );
+    let voiced = text_json(
+        &call(
+            "voice_chords",
+            serde_json::json!({"chords": result["chords"], "voice_leading": false,
+                               "humanize": {"timing_ticks": 0, "velocity": 0}}),
+        )
+        .unwrap(),
+    );
+    assert_eq!(voiced["rhythm"], "sustained");
+    assert!(!voiced["notes"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn bassline_glides_pass_through_write_notes() {
+    let result = text_json(
+        &call(
+            "bassline",
+            serde_json::json!({"chords": [{"root": "A", "quality": "minor"}, {"root": "F", "quality": "major"}],
+                               "genre": "trap", "kick": [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0],
+                               "busyness": 0.6, "seed": 3}),
+        )
+        .unwrap(),
+    );
+    let notes = result["notes"].as_array().unwrap();
+    assert!(notes.iter().any(|n| n["glide"] == "portamento"), "{result}");
+    let args = serde_json::json!({"pattern": 1, "channel": 2, "notes": notes});
+    let command: Command = tagged(args, "op", "write_notes").unwrap();
+    let Command::WriteNotes { notes: parsed, .. } = command else {
+        panic!("wrong command");
+    };
+    assert_eq!(parsed.len(), notes.len());
+    assert!(parsed.iter().any(|n| n.glide.is_some()));
+    let beats = text_json(
+        &call(
+            "bassline",
+            serde_json::json!({"chords": [{"root": "C", "quality": "major"}],
+                               "beats": [0, null, 12, 7]}),
+        )
+        .unwrap(),
+    );
+    assert_eq!(beats["notes"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn motif_and_song_plan_carry_the_new_shape() {
+    let melody = text_json(
+        &call(
+            "motif",
+            serde_json::json!({"key": {"root": "A", "scale": "minor"}, "seed": 5, "steps": 64,
+                               "chords": [{"root": "A", "quality": "minor"}, {"root": "F", "quality": "major"}]}),
+        )
+        .unwrap(),
+    );
+    assert!(!melody["notes"].as_array().unwrap().is_empty());
+    let plan = text_json(&call("song_plan", serde_json::json!({"genre": "house"})).unwrap());
+    assert!(plan["energy"].as_array().unwrap().len() > 10);
+    assert!(plan["sections"][0]["entering"].is_array());
+}
