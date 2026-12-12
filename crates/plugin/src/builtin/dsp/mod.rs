@@ -18,7 +18,7 @@ pub(super) use config::*;
 pub(super) use delay_line::DelayLine;
 pub(super) use follower::{Follower, saturate};
 pub(super) use formant::FormantWarp;
-pub(super) use lfo::Lfo;
+pub(super) use lfo::{Lfo, PhaseOffset, phase_offset};
 pub(super) use pitch_detector::PitchDetector;
 pub(super) use smoothed::{SmoothedParam, control_block};
 pub(super) use spectrum::SpectrumTap;

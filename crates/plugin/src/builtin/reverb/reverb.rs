@@ -5,8 +5,8 @@
 
 use super::config::*;
 use crate::builtin::dsp::{
-    DelayLine, Lfo, MS_PER_SECOND, NOTE_LABELS, SmoothedParam, flush_denormal, ms_to_frames,
-    note_index, note_seconds, one_pole_coef,
+    DelayLine, Lfo, MS_PER_SECOND, NOTE_LABELS, PhaseOffset, SmoothedParam, flush_denormal,
+    ms_to_frames, note_index, note_seconds, one_pole_coef, phase_offset,
 };
 use crate::builtin::effect::{
     DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, effect_factory, hz_param, is_on, ms_linear_param,
@@ -180,9 +180,25 @@ impl Allpass {
 #[derive(Default)]
 struct Channel {
     combs: [Comb; 8],
+    /// Where each comb's swing sits on the shared LFO cycle.
+    phases: [PhaseOffset; 8],
     allpasses: [Allpass; 4],
     /// Early reflection taps: frames after the predelay and gain.
     taps: [(usize, f32); 6],
+}
+
+impl Channel {
+    /// A channel whose combs swing at offsets spread evenly over one cycle
+    /// with those of the other channels.
+    fn new(index: usize) -> Self {
+        let comb_count = COMB_LENGTHS.len() as f32;
+        Self {
+            phases: std::array::from_fn(|comb| {
+                phase_offset((comb * CHANNELS + index) as f32 / (comb_count * 2.0))
+            }),
+            ..Self::default()
+        }
+    }
 }
 
 pub(super) struct Reverb {
@@ -235,7 +251,7 @@ impl Reverb {
             late: LATE_DEFAULT as f32,
             freeze: false,
             pre: DelayLine::default(),
-            channels: [Channel::default(), Channel::default()],
+            channels: std::array::from_fn(Channel::new),
         }
     }
 
@@ -360,17 +376,21 @@ impl Effect for Reverb {
         };
         let mod_step = (self.mod_rate / self.rate) as f32;
         for (frame, (left, right)) in in_left.iter().zip(in_right).enumerate() {
+            let lfo = if self.swing > 0.0 {
+                self.lfo.sin_cos()
+            } else {
+                (0.0, 1.0)
+            };
             let mix_now = self.mix.peek(frame);
             let mono = (left + right) * 0.5;
             self.pre.push(mono);
             let fed = self.pre.read(self.predelay + 1);
             let mut wet = [0.0_f32; CHANNELS];
-            for (index, (channel, wet)) in self.channels.iter_mut().zip(&mut wet).enumerate() {
+            for (channel, wet) in self.channels.iter_mut().zip(&mut wet) {
                 let mut sum = 0.0;
-                for (comb_index, comb) in channel.combs.iter_mut().enumerate() {
+                for (comb, phase) in channel.combs.iter_mut().zip(channel.phases) {
                     let swing = if self.swing > 0.0 {
-                        let offset = (comb_index * CHANNELS + index) as f32 / (comb_count * 2.0);
-                        self.swing * 0.5 * (1.0 + self.lfo.sine(offset))
+                        self.swing * 0.5 * (1.0 + phase.sine(lfo))
                     } else {
                         0.0
                     };
