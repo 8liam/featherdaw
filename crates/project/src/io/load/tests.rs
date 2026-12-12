@@ -124,6 +124,26 @@ fn versions_are_checked_before_current_schema() {
 }
 
 #[test]
+fn a_newer_file_that_reads_as_the_current_layout_is_still_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.osp");
+    let mut project = Project::new_default();
+    project.format_version = studio_core::PROJECT_FORMAT_VERSION + 1;
+    save_project(&project, &path).unwrap();
+    assert!(matches!(
+        load_project(&path),
+        Err(ProjectError::NewerFormat { found, .. }) if found == project.format_version
+    ));
+    let current = r#"{"format_version": CURRENT, "next_id": "broken"}"#
+        .replace("CURRENT", &studio_core::PROJECT_FORMAT_VERSION.to_string());
+    fs::write(&path, current).unwrap();
+    assert!(matches!(
+        load_project(&path),
+        Err(ProjectError::Json { .. })
+    ));
+}
+
+#[test]
 fn validates_tempo_pan_gain_and_note_values() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("song.osp");
@@ -641,4 +661,67 @@ fn recording_settings_and_takes_round_trip_and_takes_are_checked() {
     };
     save_project(&project, &path).unwrap();
     assert_eq!(load_project(&path).unwrap().project, project);
+}
+
+fn project_with_notes(count: usize) -> Project {
+    let mut project = Project::new_default();
+    let channel = project.channels[0].id;
+    let notes = (0..count)
+        .map(|index| Note {
+            id: project.allocate_note_id(),
+            start: Tick(index as u64 * 24),
+            length: Tick(24),
+            key: (index % 128) as u8,
+            velocity: 0.8,
+            pan: 0.0,
+            muted: false,
+            expr: Default::default(),
+        })
+        .collect();
+    project.patterns[0]
+        .lanes
+        .push(PatternLane { channel, notes });
+    project
+}
+
+/// Timing harness: `cargo test -p studio-project --release load_timing -- --ignored --nocapture`.
+#[test]
+#[ignore = "timing harness"]
+fn load_timing() {
+    const RUNS: u32 = 10;
+    let dir = tempfile::tempdir().unwrap();
+    for count in [100_000, 400_000] {
+        let path = dir.path().join(format!("notes-{count}.osp"));
+        let project = project_with_notes(count);
+        save_project(&project, &path).unwrap();
+        let loaded = load_project(&path).unwrap().project;
+        assert_eq!(loaded, project);
+        let started = std::time::Instant::now();
+        for _ in 0..RUNS {
+            std::hint::black_box(load_project(&path).unwrap());
+        }
+        let ms =
+            |since: std::time::Instant| since.elapsed().as_secs_f64() * 1000.0 / f64::from(RUNS);
+        let total = ms(started);
+        let bytes = fs::read(&path).unwrap();
+        let started = std::time::Instant::now();
+        for _ in 0..RUNS {
+            std::hint::black_box(serde_json::from_slice::<Header>(&bytes).unwrap());
+        }
+        let header = ms(started);
+        let started = std::time::Instant::now();
+        for _ in 0..RUNS {
+            std::hint::black_box(serde_json::from_slice::<Project>(&bytes).unwrap());
+        }
+        let parse = ms(started);
+        let mut copies: Vec<Project> = (0..RUNS).map(|_| loaded.clone()).collect();
+        let started = std::time::Instant::now();
+        for copy in &mut copies {
+            validate::validate(copy).unwrap();
+        }
+        let checks = ms(started);
+        println!(
+            "{count} notes: load_project {total:.2} ms (header {header:.2}, parse {parse:.2}, validate {checks:.2})"
+        );
+    }
 }

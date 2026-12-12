@@ -242,7 +242,7 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         project.takes.iter().map(|group| group.id),
         "duplicate take group id",
     )?;
-    let next_id = project.clone().allocate_id();
+    let next_id = project.id_counter();
     if next_id <= max_id || next_id >= u64::from(u32::MAX) {
         return Err(InvalidProject("id counter is out of range"));
     }
