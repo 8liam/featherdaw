@@ -481,6 +481,17 @@ const KITS: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "load_preset",
+        "load_preset",
+        "Give an instrument channel or effect slot a ready-made sound: replace its processor state \
+         with a preset for the same processor. preset is {kind: factory, id} with an id from \
+         list_presets, or {kind: file, path} for an absolute .ospreset path. A preset for another \
+         processor fails with invalid_argument and lists the compatible factory ids. Channels \
+         start on default parameters, so load a preset after add_instrument_channel. One undo \
+         step; reads back the owner's parameters.",
+        Effect::Edit,
+    ),
+    (
         "dump_slices",
         "dump_slices",
         "Replace a Loop Slicer channel's notes in a pattern with one note per slice, at the slice \

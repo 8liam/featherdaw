@@ -2041,3 +2041,82 @@ fn visualizer_effects_are_added_tuned_and_pass_audio_through() {
         assert!(live.unwrap_err().contains("live_only"), "{tool}");
     }
 }
+
+#[test]
+fn load_preset_changes_how_a_channel_renders() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+
+    let listed = client.call(
+        "list_presets",
+        json!({"role": "sub_bass", "genre": "trap", "processor": "openstudio.synth"}),
+    );
+    let first = &listed["presets"][0];
+    assert_eq!(first["role"], "sub_bass", "{listed}");
+    assert_eq!(first["processor"], "openstudio.synth", "{listed}");
+    assert!(
+        listed["fx_chain"]
+            .as_array()
+            .is_some_and(|chain| !chain.is_empty()),
+        "{listed}"
+    );
+    let bad = client
+        .try_call("list_presets", json!({"role": "tuba"}))
+        .unwrap_err();
+    assert!(bad.contains("valid roles: kick"), "{bad}");
+
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.synth", "name": "Sub"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let pattern =
+        client.call("create_pattern", json!({"name": "Sub", "length_steps": 16}))["pattern"]
+            .as_u64()
+            .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 192, "key": 36},
+            {"start": 192, "length": 192, "key": 43}
+        ]}),
+    );
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let plain = render_left(&sandbox, &mut client, "default.wav");
+
+    let owner = json!({"owner": "channel", "channel": channel});
+    let id = first["id"].as_str().unwrap();
+    let loaded = client.call(
+        "load_preset",
+        json!({"owner": owner, "preset": {"kind": "factory", "id": id}}),
+    );
+    assert!(loaded["state"]["params"].is_array(), "{loaded}");
+    let preset = render_left(&sandbox, &mut client, "preset.wav");
+    let difference: f32 = plain
+        .iter()
+        .zip(&preset)
+        .map(|(a, b)| (a - b).abs())
+        .sum::<f32>()
+        / plain.len() as f32;
+    assert!(
+        difference > 1e-3,
+        "preset render matches default: {difference}"
+    );
+
+    let wrong = client
+        .try_call(
+            "load_preset",
+            json!({"owner": owner, "preset": {"kind": "factory",
+                   "id": "Instruments/Bass Drum/House Punch"}}),
+        )
+        .unwrap_err();
+    assert!(wrong.starts_with("invalid_argument"), "{wrong}");
+    assert!(wrong.contains("Instruments/Synth/"), "{wrong}");
+}

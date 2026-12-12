@@ -9,6 +9,7 @@ mod library;
 mod live;
 mod midi;
 pub(crate) mod mixassist;
+mod presets;
 mod project;
 mod readback;
 mod registry;
@@ -29,6 +30,7 @@ pub fn all_tools() -> ToolRegistry {
     library::register(&mut registry);
     compose::register(&mut registry);
     edit::register(&mut registry);
+    presets::register(&mut registry);
     bulk::register(&mut registry);
     render::register(&mut registry);
     audio::register(&mut registry);

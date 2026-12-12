@@ -125,6 +125,8 @@ fn tool_names_are_unique_and_cover_the_design() {
         "load_slicer_loop",
         "load_drum_pad",
         "load_grain_sample",
+        "load_preset",
+        "list_presets",
         "dump_slices",
         "export_package",
         "edit_audio_file",
