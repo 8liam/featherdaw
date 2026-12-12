@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "House Punch",
+  "config": {
+    "processor": "openstudio.kick",
+    "state": {
+      "params": [
+        {
+          "id": 0,
+          "value": 30.0
+        },
+        {
+          "id": 1,
+          "value": 32.0
+        },
+        {
+          "id": 2,
+          "value": 420.0
+        },
+        {
+          "id": 3,
+          "value": 0.25
+        },
+        {
+          "id": 4,
+          "value": 0.1
+        },
+        {
+          "id": 5,
+          "value": 0.6
+        }
+      ]
+    }
+  }
+}

@@ -4,7 +4,10 @@
 use super::factory::FactoryPreset;
 use crate::builtin::STRAND_ID;
 
-const fn strand(name: &'static str, values: &'static [(&'static str, f64)]) -> FactoryPreset {
+pub(super) const fn strand(
+    name: &'static str,
+    values: &'static [(&'static str, f64)],
+) -> FactoryPreset {
     FactoryPreset {
         processor: STRAND_ID,
         folder: "Instruments/Strand",

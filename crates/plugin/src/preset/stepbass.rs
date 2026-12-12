@@ -4,7 +4,10 @@
 use super::factory::FactoryPreset;
 use crate::builtin::STEPBASS_ID;
 
-const fn bass(name: &'static str, values: &'static [(&'static str, f64)]) -> FactoryPreset {
+pub(super) const fn bass(
+    name: &'static str,
+    values: &'static [(&'static str, f64)],
+) -> FactoryPreset {
     FactoryPreset {
         processor: STEPBASS_ID,
         folder: "Instruments/Step Bass",

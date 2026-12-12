@@ -4,7 +4,10 @@
 use super::factory::FactoryPreset;
 use crate::builtin::HEXFM_ID;
 
-const fn hexfm(name: &'static str, values: &'static [(&'static str, f64)]) -> FactoryPreset {
+pub(super) const fn hexfm(
+    name: &'static str,
+    values: &'static [(&'static str, f64)],
+) -> FactoryPreset {
     FactoryPreset {
         processor: HEXFM_ID,
         folder: "Instruments/Hex FM",
