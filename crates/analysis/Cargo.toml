@@ -21,6 +21,7 @@ walkdir.workspace = true
 
 [dev-dependencies]
 hound.workspace = true
+studio-compose.workspace = true
 tempfile.workspace = true
 
 [lints]
