@@ -8,6 +8,9 @@ use crate::config::{
     ARP_TIME_MIN_TICKS, CUT_GROUP_MAX, DEFAULT_ARP_GATE, DEFAULT_ARP_TIME_TICKS, DEFAULT_SLIDE_MS,
     SLIDE_MS_MAX,
 };
+use crate::ids::ChannelId;
+
+use super::types::Project;
 
 /// How a channel's notes start and stop voices. The default changes
 /// nothing, so files of channels that never touch it leave it out.
@@ -48,6 +51,12 @@ impl ChannelVoice {
         *self == Self::default()
     }
 
+    /// Whether a note here silences this channel's earlier notes: FL's Cut
+    /// itself, the same group as cut and cut by.
+    pub fn cuts_itself(&self) -> bool {
+        self.cut > 0 && self.cut == self.cut_by
+    }
+
     /// The same rules with every value moved into range.
     pub fn clamped(self) -> Self {
         Self {
@@ -57,6 +66,34 @@ impl ChannelVoice {
             arp: self.arp.clamped(),
             ..self
         }
+    }
+}
+
+impl Project {
+    /// Lowest cut group that no channel except `id` uses as cut or cut by.
+    pub fn free_cut_group(&self, id: ChannelId) -> Option<u8> {
+        (1..=CUT_GROUP_MAX).find(|group| {
+            !self.channels.iter().any(|channel| {
+                channel.id != id && (channel.voice.cut == *group || channel.voice.cut_by == *group)
+            })
+        })
+    }
+
+    /// Channel `id`'s voice rules with FL's Cut itself turned on or off. On
+    /// keeps a group the channel already cuts itself with, else puts cut and
+    /// cut by on the lowest free group. Off clears both when they match.
+    /// `None` when the channel is missing or every group is taken.
+    pub fn cut_itself_voice(&self, id: ChannelId, on: bool) -> Option<ChannelVoice> {
+        let voice = self.channel(id)?.voice;
+        if on == voice.cuts_itself() {
+            return Some(voice);
+        }
+        let group = if on { self.free_cut_group(id)? } else { 0 };
+        Some(ChannelVoice {
+            cut: group,
+            cut_by: group,
+            ..voice
+        })
     }
 }
 
@@ -196,6 +233,26 @@ mod tests {
         hat.voice.arp.direction = ArpDirection::Sticky;
         let json = serde_json::to_string(&hat).unwrap();
         assert_eq!(serde_json::from_str::<Channel>(&json).unwrap(), hat);
+    }
+
+    #[test]
+    fn cut_itself_takes_a_free_group_and_clears_it() {
+        let mut project = Project::new_default();
+        let first = project.channels[0].id;
+        let second = project.channels[1].id;
+        project.channels[1].voice.cut = 1;
+        let on = project.cut_itself_voice(first, true).unwrap();
+        assert!(on.cuts_itself());
+        assert_eq!(on.cut, 2);
+        project.channels[0].voice = on;
+        assert_eq!(project.cut_itself_voice(first, true), Some(on));
+        let off = project.cut_itself_voice(first, false).unwrap();
+        assert_eq!((off.cut, off.cut_by), (0, 0));
+        assert_eq!(
+            project.cut_itself_voice(second, false).unwrap().cut,
+            1,
+            "off leaves a plain cut group alone"
+        );
     }
 
     #[test]

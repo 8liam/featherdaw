@@ -146,6 +146,11 @@ pub(super) const SETTINGS_CUT_BY_HINT: &str =
     "Cut group that silences this channel. Drag to change.";
 /// Shown for cut group 0.
 pub(super) const SETTINGS_NO_GROUP: &str = "-";
+pub(super) const SETTINGS_CUT_ITSELF: &str = "Self";
+pub(super) const SETTINGS_CUT_ITSELF_HINT: &str = "Cut itself: each note silences this channel's earlier notes (cut and cut by share a free group). Click to toggle.";
+/// Channel menu toggle for FL's Cut itself.
+pub(super) const MENU_CUT_ITSELF: &str = "Cut itself";
+pub(super) const SET_CUT_ITSELF: &str = "Toggle cut itself";
 pub(super) const SETTINGS_MONO: &str = "Mono";
 pub(super) const SETTINGS_MONO_HINT: &str = "One note at a time. Click to toggle.";
 pub(super) const SETTINGS_PORTA: &str = "Porta";

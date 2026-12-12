@@ -90,6 +90,17 @@ pub(super) fn channel_menu(
                 super::settings::open_settings_dialog(id, window, cx);
             }),
         );
+    let cuts_itself = AppState::global(cx)
+        .project
+        .read(cx)
+        .project()
+        .channel(id)
+        .is_some_and(|channel| channel.voice.cuts_itself());
+    let menu = menu.item(
+        PopupMenuItem::new(MENU_CUT_ITSELF)
+            .checked(cuts_itself)
+            .on_click(move |_, _, cx| super::voice_settings::toggle_cut_itself(id, cx)),
+    );
     let colors = rack.clone();
     let menu = menu.submenu(MENU_COLOR, window, cx, move |menu, _, _| {
         CHANNEL_COLORS

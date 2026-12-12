@@ -55,7 +55,9 @@ const BUILD: &[VariantSpec] = &[
          root_key (0 to 127), atlas_layer (Atlas channels only: {layer: 0-3, patch: {kind: \
          builtin, name} | {kind: file, path: .sfz/.sf2 from browse_library, preset} | null}), \
          cut and cut_by (cut groups 0-99, 0 is none: a note on a channel with cut N releases \
-         every channel with cut_by N, e.g. open and closed hats both cut 1, cut_by 1), mono, \
+         every channel with cut_by N, e.g. open and closed hats both cut 1, cut_by 1), cut_itself (FL's Cut itself: \
+         true puts cut and cut_by on a free shared group so each note silences the channel's \
+         earlier notes; false clears them), mono, \
          porta and slide_ms (0-5000; glide on sampler channels), arp ({direction: \
          off|up|down|up_down|sticky|random, range: 1-4 octaves, time_ticks: 3-384 (24 is a \
          sixteenth), gate: 0.05-1, repeat: 1-16, chord: off|major|minor|major7|minor7|power}; \

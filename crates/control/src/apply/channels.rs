@@ -111,6 +111,7 @@ pub(super) fn set(
         setting,
         ChannelSetting::Cut(_)
             | ChannelSetting::CutBy(_)
+            | ChannelSetting::CutItself(_)
             | ChannelSetting::Mono(_)
             | ChannelSetting::Porta(_)
             | ChannelSetting::SlideMs(_)
@@ -149,6 +150,12 @@ pub(super) fn set(
         }
         ChannelSetting::CutBy(group) => {
             voice.cut_by = validate::cut_group("cut_by", group)?;
+            ChannelField::Voice(voice)
+        }
+        ChannelSetting::CutItself(on) => {
+            voice = project
+                .cut_itself_voice(id, on)
+                .ok_or(Invalid::NoFreeCutGroup)?;
             ChannelField::Voice(voice)
         }
         ChannelSetting::Mono(mono) => {
