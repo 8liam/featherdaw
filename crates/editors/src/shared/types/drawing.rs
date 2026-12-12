@@ -429,6 +429,9 @@ impl Editor {
             .iter()
             .copied()
             .filter(|item| !self.preview.hidden.contains(&item.id()));
+        // Built on the first audio clip drawn: crossfade lookups then scan
+        // only the clips near each one instead of the whole playlist.
+        let mut neighbors: Option<studio_core::ClipNeighbors> = None;
         window.with_content_mask(Some(ContentMask { bounds: grid }), |window| {
             if self.kind == Kind::PianoRoll && self.piano.ghosts {
                 let ghost = palette.colors.text_muted.opacity(GHOST_ALPHA);
@@ -559,7 +562,12 @@ impl Editor {
                                 window,
                             );
                         }
-                        if let Some(fades) = studio_core::clip_fades(&clip, &project.playlist.clips)
+                        if matches!(clip.source, studio_core::ClipSource::Audio { .. })
+                            && let Some(fades) = neighbors
+                                .get_or_insert_with(|| {
+                                    studio_core::ClipNeighbors::new(&project.playlist.clips)
+                                })
+                                .fades(&clip)
                         {
                             crate::playlist::fades::paint(
                                 &clip, fades, bounds, body, visible, ink, window,
