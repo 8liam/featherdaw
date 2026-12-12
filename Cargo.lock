@@ -670,7 +670,7 @@ dependencies = [
  "log",
  "num-rational",
  "num-traits",
- "pastey",
+ "pastey 0.1.1",
  "rayon",
  "thiserror 2.0.21",
  "v_frame",
@@ -905,6 +905,12 @@ dependencies = [
  "regex-automata",
  "serde_core",
 ]
+
+[[package]]
+name = "built"
+version = "0.7.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "56ed6191a7e78c36abdb16ab65341eefd73d64d303fffccdbb00d51e4205967b"
 
 [[package]]
 name = "built"
@@ -1528,6 +1534,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "crc"
+version = "3.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5eb8a2a1cd12ab0d987a5d5e825195d372001a4094a0376319d5a0ad71c1ba0d"
+dependencies = [
+ "crc-catalog",
+]
+
+[[package]]
+name = "crc-catalog"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
+
+[[package]]
 name = "crc32fast"
 version = "1.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2098,6 +2119,21 @@ name = "fixedbitset"
 version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
+
+[[package]]
+name = "flacenc"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "74c892c2b5fa08f967e8b5ad29121570b4762202f2402033ce08479ec65eccd0"
+dependencies = [
+ "built 0.7.7",
+ "crc",
+ "heapless 0.8.0",
+ "md-5",
+ "num-traits",
+ "rustversion",
+ "seq-macro",
+]
 
 [[package]]
 name = "flate2"
@@ -3643,6 +3679,16 @@ dependencies = [
 
 [[package]]
 name = "heapless"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad"
+dependencies = [
+ "hash32 0.3.1",
+ "stable_deref_trait",
+]
+
+[[package]]
+name = "heapless"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "411fdef4df93751117bd9ef8caa0e7f99c65dafec5bd84313eb8e2fdd75e32f2"
@@ -4038,6 +4084,8 @@ checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.2",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]
@@ -4909,6 +4957,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
+name = "nix"
+version = "0.32.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc"
+dependencies = [
+ "bitflags 2.13.2",
+ "cfg-if",
+ "cfg_aliases",
+ "libc",
+]
+
+[[package]]
 name = "no_std_io2"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5566,6 +5626,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ogg"
+version = "0.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fdab8dcd8d4052eaacaf8fb07a3ccd9a6e26efadb42878a413c68fc4af1dee2b"
+dependencies = [
+ "byteorder",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5630,7 +5699,7 @@ checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
 name = "openstudio"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "anyhow",
  "assert_no_alloc",
@@ -5641,6 +5710,8 @@ dependencies = [
  "hound",
  "midir",
  "rtrb",
+ "serde_json",
+ "studio-control",
  "studio-core",
  "studio-editors",
  "studio-engine",
@@ -5655,6 +5726,7 @@ dependencies = [
  "studio-ui",
  "studio-utils",
  "tempfile",
+ "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
 ]
@@ -5682,6 +5754,15 @@ checksum = "9aa2b01e1d916879f73a53d01d1d6cee68adbb31d6d9177a8cfce093cced1d50"
 dependencies = [
  "futures-core",
  "pin-project-lite",
+]
+
+[[package]]
+name = "oxivorbis"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3349845ad391d57672c513698fdf0152778563e9e0bbff161fa1aedb39ce4d61"
+dependencies = [
+ "ogg",
 ]
 
 [[package]]
@@ -5734,6 +5815,12 @@ name = "pastey"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35fb2e5f958ec131621fdd531e9fc186ed768cbe395337403ae56c17a74c68ec"
+
+[[package]]
+name = "pastey"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
 
 [[package]]
 name = "pathfinder_geometry"
@@ -6456,7 +6543,7 @@ dependencies = [
  "av-scenechange",
  "av1-grain",
  "bitstream-io",
- "built",
+ "built 0.8.1",
  "cfg-if",
  "interpolate_name",
  "itertools 0.14.0",
@@ -6692,6 +6779,32 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "rmcp"
+version = "3.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3649431065fbd379791432dfdf5568c27223f07b1ee12f3f911242c8766f2fe7"
+dependencies = [
+ "futures",
+ "indexmap",
+ "jiff 1.1.0",
+ "libc",
+ "pastey 0.2.3",
+ "percent-encoding",
+ "pin-project-lite",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "unicode-general-category",
+ "unicode-normalization",
+ "uuid",
 ]
 
 [[package]]
@@ -6948,6 +7061,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "rusty_mp3"
+version = "1.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "30b016f50ad44a82a1f7a5abe8b26f8ba592b4c4c9f433aa4f767aeef445194a"
+
+[[package]]
 name = "ryu"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7076,6 +7195,12 @@ dependencies = [
  "serde",
  "serde_core",
 ]
+
+[[package]]
+name = "seq-macro"
+version = "0.3.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1bc711410fbe7399f390ca1c3b60ad0f53f80e95c5eb935e52268a0e2cd49acc"
 
 [[package]]
 name = "serde"
@@ -7503,8 +7628,60 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-analysis"
+version = "0.1.0-alpha.4"
+dependencies = [
+ "blake3",
+ "hound",
+ "realfft",
+ "schemars",
+ "serde",
+ "serde_json",
+ "studio-compose",
+ "studio-core",
+ "studio-media",
+ "studio-utils",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "walkdir",
+]
+
+[[package]]
+name = "studio-compose"
+version = "0.1.0-alpha.4"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "studio-core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "studio-control"
+version = "0.1.0-alpha.4"
+dependencies = [
+ "hound",
+ "schemars",
+ "serde",
+ "serde_json",
+ "studio-analysis",
+ "studio-core",
+ "studio-engine",
+ "studio-library",
+ "studio-media",
+ "studio-plugin",
+ "studio-project",
+ "studio-utils",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "studio-core"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -7515,21 +7692,23 @@ dependencies = [
 
 [[package]]
 name = "studio-editors"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "gpui-kit",
  "smallvec",
  "studio-core",
+ "studio-media",
  "studio-state",
  "studio-ui",
  "studio-utils",
+ "tempfile",
  "tracing",
  "tracing-subscriber",
 ]
 
 [[package]]
 name = "studio-engine"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "assert_no_alloc",
  "cpal",
@@ -7547,7 +7726,7 @@ dependencies = [
 
 [[package]]
 name = "studio-host-au"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
@@ -7558,7 +7737,7 @@ dependencies = [
 
 [[package]]
 name = "studio-host-clap"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "clack-extensions",
  "clack-host",
@@ -7570,7 +7749,7 @@ dependencies = [
 
 [[package]]
 name = "studio-host-common"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -7585,7 +7764,7 @@ dependencies = [
 
 [[package]]
 name = "studio-host-vst3"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "libloading 0.8.9",
  "rtrb",
@@ -7597,7 +7776,7 @@ dependencies = [
 
 [[package]]
 name = "studio-hosting"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "hound",
  "serde",
@@ -7617,7 +7796,7 @@ dependencies = [
 
 [[package]]
 name = "studio-library"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -7629,15 +7808,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-mcp"
+version = "0.1.0-alpha.4"
+dependencies = [
+ "hound",
+ "rmcp",
+ "schemars",
+ "serde",
+ "serde_json",
+ "studio-analysis",
+ "studio-compose",
+ "studio-control",
+ "studio-core",
+ "studio-hosting",
+ "studio-library",
+ "studio-mixassist",
+ "studio-plugin",
+ "studio-project",
+ "studio-utils",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "studio-media"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "blake3",
  "criterion",
+ "flacenc",
  "hound",
+ "oxivorbis",
  "postcard",
  "rubato",
+ "rusty_mp3",
  "serde",
+ "serde_json",
  "studio-core",
  "studio-utils",
  "symphonia",
@@ -7647,11 +7856,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-mixassist"
+version = "0.1.0-alpha.4"
+dependencies = [
+ "hound",
+ "schemars",
+ "serde",
+ "serde_json",
+ "studio-analysis",
+ "studio-control",
+ "studio-core",
+ "studio-plugin",
+ "studio-project",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "studio-panels"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "gpui-kit",
  "smallvec",
+ "studio-analysis",
  "studio-core",
  "studio-host-common",
  "studio-library",
@@ -7667,36 +7894,40 @@ dependencies = [
 
 [[package]]
 name = "studio-plugin"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "assert_no_alloc",
+ "realfft",
  "serde",
  "serde_json",
  "studio-library",
  "studio-utils",
  "symphonia",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "studio-project"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "dunce",
  "serde",
  "serde_json",
  "studio-core",
  "studio-library",
+ "studio-media",
  "studio-plugin",
  "studio-utils",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
+ "zip",
 ]
 
 [[package]]
 name = "studio-state"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "gpui-kit",
  "hound",
@@ -7717,7 +7948,7 @@ dependencies = [
 
 [[package]]
 name = "studio-ui"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "gpui-kit",
  "studio-core",
@@ -7726,7 +7957,7 @@ dependencies = [
 
 [[package]]
 name = "studio-utils"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "dirs 7.0.0",
  "thiserror 2.0.21",
@@ -8279,7 +8510,19 @@ dependencies = [
  "mio",
  "pin-project-lite",
  "socket2",
+ "tokio-macros",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "tokio-macros"
+version = "2.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "78773a2a397f451582ce068015985c33193cf6dea8b74d2a639fe457b2f07b0e"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -8545,6 +8788,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "typed-path"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ce898823d8cd0f028662d2f349694b1af0a5cc9be83f1d213a00d3147445e1e"
+
+[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8580,6 +8829,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5c1cb5db39152898a79168971543b1cb5020dff7fe43c8dc468b0885f5e29df5"
 
 [[package]]
+name = "unicode-general-category"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b993bddc193ae5bd0d623b49ec06ac3e9312875fdae725a975c51db1cc1677f"
+
+[[package]]
 name = "unicode-id"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8596,6 +8851,15 @@ name = "unicode-linebreak"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f"
+
+[[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
 
 [[package]]
 name = "unicode-properties"
@@ -10370,6 +10634,25 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "zip"
+version = "9.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
+dependencies = [
+ "constant_time_eq",
+ "crc32fast",
+ "flate2",
+ "getrandom 0.4.4",
+ "indexmap",
+ "libc",
+ "memchr",
+ "nix",
+ "typed-path",
+ "windows-sys 0.61.2",
+ "zeroize",
 ]
 
 [[package]]

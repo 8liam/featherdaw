@@ -1,31 +1,41 @@
-//! The preset bar: menu, arrows, save and load, and the Sampler's file row.
+//! The wrapper bar: plugin name, preset arrows and menu, detach and close;
+//! and the file row of the Sampler and of Prism.
 
 use std::path::{Path, PathBuf};
 
 use gpui::component::Sizable as _;
+use gpui::component::WindowExt as _;
 use gpui::component::button::Button;
 use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui::component::tooltip::Tooltip;
 use gpui::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    PathPromptOptions, SharedString, Styled as _, Window, div, px,
+    AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
+    PathPromptOptions, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Window, div, prelude::FluentBuilder as _, px,
 };
 use studio_core::ProcessorKey;
 use studio_library::presets as preset_paths;
 use studio_plugin::ProcessorConfig;
-use studio_plugin::builtin::{SAMPLER_ID, sample_name};
+use studio_plugin::builtin::{
+    ATLAS_BUILTIN_PATCHES, ATLAS_ID, ATLAS_PATCH_EXTENSIONS, AtlasPatch, AtlasState, GRAIN_ID,
+    PRISM_ID, SAMPLER_ID, sample_file, sample_name, wavetable_name,
+};
 use studio_project::{list_presets, load_preset};
 use studio_state::{AppState, DraggedSample};
-use studio_ui::ThemeColors;
+use studio_ui::{FlGlyph, FlIcon, ThemeColors};
 
 use super::config::*;
 use super::types::ParamEditor;
 use crate::presets::{self, LoadedPreset};
 
 impl ParamEditor {
-    /// The arrows, the preset menu and the save and load buttons.
-    pub(super) fn preset_bar(
+    /// The FL-style wrapper bar: plugin name, preset arrows and menu, then
+    /// the detach button of a plugin with its own editor and close.
+    pub(super) fn wrapper_bar(
         &self,
         config: &ProcessorConfig,
+        window_state: Option<bool>,
+        colors: ThemeColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let this = cx.entity().downgrade();
@@ -39,17 +49,29 @@ impl ParamEditor {
             None => PRESETS_LABEL.to_owned(),
         };
         let menu = Button::new(PRESET_MENU)
-            .small()
+            .xsmall()
             .w(px(PRESET_MENU_WIDTH))
             .label(label)
             .tooltip(MENU_TOOLTIP)
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
+                let (save, load) = (this.clone(), this.clone());
+                let mut menu = menu
+                    .scrollable(true)
+                    .max_h(px(PRESET_MENU_HEIGHT))
+                    .item(PopupMenuItem::new(SAVE).on_click(move |_, window, cx| {
+                        save.update(cx, |editor, cx| editor.pick_save_path(window, cx))
+                            .ok();
+                    }))
+                    .item(PopupMenuItem::new(LOAD).on_click(move |_, window, cx| {
+                        load.update(cx, |editor, cx| editor.pick_preset_file(window, cx))
+                            .ok();
+                    }))
+                    .separator();
                 let entries = list_presets(&processor);
                 if entries.is_empty() {
                     return menu.label(NO_PRESETS);
                 }
-                let mut menu = menu.scrollable(true).max_h(px(PRESET_MENU_HEIGHT));
                 let mut previous = None;
                 for entry in entries {
                     if previous.is_some_and(|source| source != entry.source) {
@@ -69,52 +91,98 @@ impl ParamEditor {
                 }
                 menu
             });
+        let key = self.key;
+        let title = self.title.clone();
+        let detach = window_state.map(|open| {
+            glyph_button(
+                DETACH_ID,
+                FlIcon::Detach,
+                PLUGIN_WINDOW_TOOLTIP,
+                open,
+                colors,
+            )
+            .on_click(move |_, _, cx| toggle_plugin_window(key, &title, cx))
+        });
         div()
             .flex()
             .items_center()
-            .gap_1()
+            .gap(px(BAR_PADDING))
+            .h(px(BAR_HEIGHT))
+            .px(px(BAR_PADDING))
+            .rounded(px(SECTION_CORNER))
+            .bg(colors.title_bar)
+            .border_1()
+            .border_color(colors.border)
             .child(
-                Button::new("preset-previous")
-                    .small()
-                    .label(PREVIOUS)
-                    .tooltip(PREVIOUS_TOOLTIP)
-                    .on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .text_color(colors.text)
+                    .child(self.title.clone()),
+            )
+            .child(
+                glyph_button(
+                    "preset-previous",
+                    FlIcon::Previous,
+                    PREVIOUS_TOOLTIP,
+                    false,
+                    colors,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))),
             )
             .child(menu)
             .child(
-                Button::new("preset-next")
-                    .small()
-                    .label(NEXT)
-                    .tooltip(NEXT_TOOLTIP)
+                glyph_button("preset-next", FlIcon::Next, NEXT_TOOLTIP, false, colors)
                     .on_click(cx.listener(|this, _, _, cx| this.step(1, cx))),
             )
+            .children(detach)
             .child(
-                Button::new("preset-save")
-                    .small()
-                    .label(SAVE)
-                    .tooltip(SAVE_TOOLTIP)
-                    .on_click(cx.listener(|this, _, window, cx| this.pick_save_path(window, cx))),
-            )
-            .child(
-                Button::new("preset-load")
-                    .small()
-                    .label(LOAD)
-                    .tooltip(LOAD_TOOLTIP)
-                    .on_click(cx.listener(|this, _, window, cx| this.pick_preset_file(window, cx))),
+                glyph_button(CLOSE_ID, FlIcon::Close, CLOSE_TOOLTIP, false, colors)
+                    .on_click(|_, window, cx| window.close_dialog(cx)),
             )
             .into_any_element()
     }
 
-    /// The Sampler's file name and Load sample button, or nothing for other
-    /// processors. A sample dragged from the browser onto the row loads too.
+    /// The Sampler's sample or Prism's imported wavetable, with a load
+    /// button, or nothing for other processors. A sample dragged from the
+    /// browser onto the row loads too.
     pub(super) fn sampler_row(
         &self,
         config: &ProcessorConfig,
         colors: ThemeColors,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        (config.processor.as_str() == SAMPLER_ID).then(|| {
-            let key = self.key;
+        let (label, tooltip, name) = match config.processor.as_str() {
+            SAMPLER_ID | GRAIN_ID => (
+                LOAD_SAMPLE,
+                LOAD_SAMPLE_TOOLTIP,
+                sample_name(&config.state.blob),
+            ),
+            PRISM_ID => (
+                LOAD_WAVETABLE,
+                LOAD_WAVETABLE_TOOLTIP,
+                wavetable_name(&config.state.blob),
+            ),
+            _ => return None,
+        };
+        let key = self.key;
+        let editable = (config.processor.as_str() == SAMPLER_ID)
+            .then(|| sample_file(&config.state.blob))
+            .flatten();
+        let edit = editable.map(|path| {
+            Button::new(EDIT_SAMPLE_ID)
+                .small()
+                .label(EDIT_SAMPLE)
+                .tooltip(EDIT_SAMPLE_TOOLTIP)
+                .on_click(move |_, window, cx| {
+                    let workspace = AppState::global(cx).workspace.clone();
+                    workspace.update(cx, |state, cx| state.open_audio_editor(path.clone(), cx));
+                    window.close_dialog(cx);
+                })
+        });
+        Some(
             div()
                 .id(SAMPLE_NAME_ID)
                 .flex()
@@ -127,20 +195,142 @@ impl ParamEditor {
                 .child(
                     Button::new("sampler-load")
                         .small()
-                        .label(LOAD_SAMPLE)
-                        .tooltip(LOAD_SAMPLE_TOOLTIP)
+                        .label(label)
+                        .tooltip(tooltip)
                         .on_click(cx.listener(|this, _, window, cx| this.pick_sample(window, cx))),
                 )
+                .children(edit)
                 .child(
                     div()
                         .min_w_0()
                         .truncate()
                         .text_sm()
                         .text_color(colors.text_muted)
-                        .child(SharedString::from(sample_name(&config.state.blob))),
+                        .child(SharedString::from(name)),
                 )
-                .into_any_element()
+                .into_any_element(),
+        )
+    }
+
+    /// One patch menu per Atlas layer, or nothing for other processors.
+    pub(super) fn atlas_rows(
+        &self,
+        config: &ProcessorConfig,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if config.processor.as_str() != ATLAS_ID {
+            return None;
+        }
+        let state = AtlasState::from_blob(&config.state.blob).unwrap_or_default();
+        let key = self.key;
+        let this = cx.entity().downgrade();
+        let rows = state
+            .layers
+            .into_iter()
+            .enumerate()
+            .map(|(index, current)| {
+                let label = current
+                    .as_ref()
+                    .map_or_else(|| ATLAS_EMPTY.to_owned(), AtlasPatch::label);
+                let this = this.clone();
+                Button::new((ATLAS_LAYER_ID, index))
+                    .small()
+                    .w(px(ATLAS_MENU_WIDTH))
+                    .label(atlas_layer_label(index, &label))
+                    .tooltip(ATLAS_LAYER_TOOLTIP)
+                    .dropdown_caret(true)
+                    .dropdown_menu(move |mut menu, _, _| {
+                        for name in ATLAS_BUILTIN_PATCHES {
+                            let patch = AtlasPatch::Builtin {
+                                name: name.to_owned(),
+                            };
+                            menu = menu.item(
+                                PopupMenuItem::new(name)
+                                    .checked(current.as_ref() == Some(&patch))
+                                    .on_click(move |_, _, cx| {
+                                        load_atlas(key, index, Some(patch.clone()), cx);
+                                    }),
+                            );
+                        }
+                        menu = menu.separator();
+                        if let Some(AtlasPatch::File { path, preset }) = &current
+                            && current.as_ref().is_some_and(AtlasPatch::is_sf2)
+                        {
+                            for (text, step) in
+                                [(ATLAS_NEXT_PRESET, 1), (ATLAS_PREVIOUS_PRESET, -1)]
+                            {
+                                let Some(preset) = preset.checked_add_signed(step) else {
+                                    continue;
+                                };
+                                let patch = AtlasPatch::File {
+                                    path: path.clone(),
+                                    preset,
+                                };
+                                menu = menu.item(PopupMenuItem::new(text).on_click(
+                                    move |_, _, cx| load_atlas(key, index, Some(patch.clone()), cx),
+                                ));
+                            }
+                        }
+                        let this = this.clone();
+                        menu.item(PopupMenuItem::new(ATLAS_LOAD_FILE).on_click(
+                            move |_, window, cx| {
+                                this.update(cx, |editor, cx| editor.pick_patch(index, window, cx))
+                                    .ok();
+                            },
+                        ))
+                        .item(
+                            PopupMenuItem::new(ATLAS_CLEAR)
+                                .on_click(move |_, _, cx| load_atlas(key, index, None, cx)),
+                        )
+                    })
+            });
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1()
+                .children(rows)
+                .into_any_element(),
+        )
+    }
+
+    fn pick_patch(&mut self, layer: usize, _: &mut Window, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(ATLAS_PICK_PROMPT.into()),
+        });
+        let key = self.key;
+        cx.spawn(async move |this, cx| {
+            let result = picked.await;
+            let _ = this.update(cx, |_, cx| match result {
+                Ok(Ok(Some(paths))) => {
+                    let Some(path) = paths.first() else { return };
+                    let known = path
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        .is_some_and(|ext| {
+                            ATLAS_PATCH_EXTENSIONS
+                                .iter()
+                                .any(|name| name.eq_ignore_ascii_case(ext))
+                        });
+                    if !known {
+                        hint(ATLAS_NOT_PATCH.to_owned(), cx);
+                        return;
+                    }
+                    let patch = AtlasPatch::File {
+                        path: path.clone(),
+                        preset: 0,
+                    };
+                    load_atlas(key, layer, Some(patch), cx);
+                }
+                Ok(Err(error)) => hint(error.to_string(), cx),
+                _ => {}
+            });
         })
+        .detach();
     }
 
     /// Loads a preset file into this editor's processor.
@@ -283,6 +473,12 @@ impl ParamEditor {
     }
 }
 
+fn load_atlas(key: ProcessorKey, layer: usize, patch: Option<AtlasPatch>, cx: &mut App) {
+    if let Err(error) = presets::load_atlas_layer(key, layer, patch, cx) {
+        hint(error, cx);
+    }
+}
+
 fn load_sample(key: ProcessorKey, path: &Path, cx: &mut App) {
     if let Err(error) = presets::load_sample(key, path, cx) {
         hint(error, cx);
@@ -300,4 +496,55 @@ fn with_extension(mut path: PathBuf) -> PathBuf {
 fn hint(message: String, cx: &mut App) {
     let workspace = AppState::global(cx).workspace.clone();
     workspace.update(cx, |state, cx| state.set_hint(message, cx));
+}
+
+/// A small FL glyph button for the wrapper bar.
+fn glyph_button(
+    id: &'static str,
+    icon: FlIcon,
+    tooltip: &'static str,
+    active: bool,
+    colors: ThemeColors,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .size(px(GLYPH_BUTTON))
+        .rounded(px(GLYPH_CORNER))
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .when(active, |button| button.bg(colors.hover))
+        .hover(move |style| style.bg(colors.hover))
+        .tooltip(move |window, cx| Tooltip::new(tooltip).build(window, cx))
+        .child(FlGlyph::new(icon).size(px(GLYPH_SIZE)).color(if active {
+            colors.accent
+        } else {
+            colors.text
+        }))
+}
+
+/// Opens or closes the plugin's own editor; the controls stay as the
+/// fallback.
+fn toggle_plugin_window(key: ProcessorKey, title: &str, cx: &mut App) {
+    let engine = AppState::global(cx).engine.clone();
+    let result = engine.update(cx, |engine, cx| {
+        let result = engine
+            .processors_mut()
+            .controller_mut(key)
+            .map_or(Ok(()), |controller| {
+                if controller.editor_open() {
+                    controller.close_editor();
+                    Ok(())
+                } else {
+                    controller.open_editor(title)
+                }
+            });
+        cx.notify();
+        result
+    });
+    if let Err(error) = result {
+        hint(error.to_string(), cx);
+    }
 }

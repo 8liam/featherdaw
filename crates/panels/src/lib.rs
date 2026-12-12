@@ -3,6 +3,7 @@
 mod automation_menu;
 pub mod browser;
 pub mod channel_rack;
+mod controllers;
 pub mod hint_bar;
 pub mod mixer;
 pub mod param_editor;
@@ -13,9 +14,9 @@ pub mod toolbar;
 use gpui::KeyBinding;
 
 pub use browser::Browser;
-pub use channel_rack::ChannelRack;
+pub use channel_rack::{ChannelRack, ChannelRackHeader};
 pub use hint_bar::HintBar;
-pub use mixer::Mixer;
+pub use mixer::{Mixer, MixerHeader};
 pub use param_editor::ParamEditor;
 pub use toolbar::Toolbar;
 

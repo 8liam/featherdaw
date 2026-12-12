@@ -1,23 +1,25 @@
 //! Mixer strip list and selection.
 
+use gpui::component::input::{InputEvent, InputState};
 use gpui::{
-    App, AppContext as _, Context, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
-    Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, canvas, div,
+    prelude::FluentBuilder as _, px,
 };
-use studio_core::{MAX_MIXER_TRACKS, MixerTrackIndex};
+use studio_core::{EffectSlotId, MAX_MIXER_TRACKS, MixerTrackIndex};
 use studio_state::{AppState, ChangeScope, ProjectEvent};
-use studio_ui::theme;
+use studio_ui::{Theme, theme};
 
 use super::actions::{
     LinkChannels, MoveTrackLeft, MoveTrackRight, RenameTrack, SelectAllTracks, SoloTrack,
 };
 use super::config::{
-    CLIP_GAP, CLIP_HEIGHT, FADER_AREA, FADER_GAP, KEY_CONTEXT, STRIP_HEIGHT, STRIP_TOP, STRIP_WIDTH,
+    CLIP_GAP, CLIP_HEIGHT, DOCK_GAP, KEY_CONTEXT, METER_LENGTH, METER_PAD, MIXER_TITLE,
+    NAME_HEIGHT, NUMBER_HEIGHT, STRETCH_EPSILON, STRIP_WIDTH, TITLE_SEPARATOR,
 };
-use super::effects::effect_column;
-use super::sends::incoming_send;
-use super::types::{Mixer, TrackControls, TrackMeter};
+use super::effects::{effect_column, effect_name, rename_slot};
+use super::types::{Mixer, SlotRename, TrackControls, TrackMeter};
 
 pub(in crate::mixer) mod edits;
 mod meter;
@@ -49,24 +51,37 @@ impl Mixer {
             .collect();
         let focus_handle = cx.focus_handle();
         let mixer = cx.weak_entity();
+        let strip = |index: MixerTrackIndex, cx: &mut Context<Self>| {
+            let mixer = mixer.clone();
+            let focus = focus_handle.clone();
+            cx.new(|cx| TrackControls::new(index, mixer, focus, cx))
+        };
         let strips = (0..MAX_MIXER_TRACKS)
-            .map(|index| {
-                cx.new(|cx| {
-                    TrackControls::new(
-                        MixerTrackIndex(index as u16),
-                        mixer.clone(),
-                        focus_handle.clone(),
-                        cx,
-                    )
-                })
-            })
+            .map(|index| strip(MixerTrackIndex(index as u16), cx))
             .collect();
+        let current_strip = strip(MixerTrackIndex::MASTER, cx);
+        current_strip.update(cx, |strip, _| strip.current = true);
+        let current_meter = cx.new(|cx| TrackMeter::new(MixerTrackIndex::MASTER, cx));
         Self {
             focus_handle,
             selected: MixerTrackIndex::MASTER,
             all_selected: false,
             meters,
             strips,
+            current_strip,
+            current_meter,
+            inspector_visible: true,
+            slot_rename: None,
+            fader_stretch: px(0.0),
+        }
+    }
+
+    /// "Mixer - <selected track>", for the floating panel title.
+    pub fn panel_title(&self, cx: &App) -> SharedString {
+        let project = AppState::global(cx).project.read(cx).project();
+        match project.mixer_track(self.selected) {
+            Some(track) => format!("{MIXER_TITLE}{TITLE_SEPARATOR}{}", track.name).into(),
+            None => MIXER_TITLE.into(),
         }
     }
 
@@ -74,43 +89,139 @@ impl Mixer {
         self.set_selection(index, false, cx);
     }
 
-    fn set_selection(&mut self, index: MixerTrackIndex, all: bool, cx: &mut Context<Self>) {
+    pub(in crate::mixer) fn set_selection(
+        &mut self,
+        index: MixerTrackIndex,
+        all: bool,
+        cx: &mut Context<Self>,
+    ) {
         if self.selected == index && self.all_selected == all {
             return;
         }
         self.selected = index;
         self.all_selected = all;
-        // The effect column follows the selection.
+        // The effect column and the title follow the selection.
         cx.notify();
-        let project = AppState::global(cx).project.read(cx).project();
-        let previous = self
-            .strips
-            .first()
-            .map_or(MixerTrackIndex::MASTER, |strip| strip.read(cx).selected);
-        // Strips that gain or lose the incoming send badge redraw too.
-        let badged = |strip: MixerTrackIndex| {
-            incoming_send(project, previous, strip).is_some()
-                || incoming_send(project, index, strip).is_some()
-        };
-        let changed = self
-            .strips
-            .iter()
-            .filter_map(|strip| {
-                let strip_index = strip.read(cx).index;
-                let chosen = all || strip_index == index;
-                (strip.read(cx).chosen != chosen || badged(strip_index))
-                    .then(|| (strip.clone(), chosen))
-            })
-            .collect::<Vec<_>>();
+        // Every send switch depends on the selected track, so all strips redraw.
         for strip in &self.strips {
-            strip.update(cx, |strip, _| strip.selected = index);
-        }
-        for (strip, chosen) in changed {
             strip.update(cx, |strip, cx| {
-                strip.chosen = chosen;
+                strip.selected = index;
+                strip.chosen = all || strip.index == index;
                 cx.notify();
             });
         }
+        self.current_strip.update(cx, |strip, cx| {
+            strip.set_index(index, cx);
+            strip.selected = index;
+        });
+        self.current_meter
+            .update(cx, |meter, cx| meter.set_index(index, cx));
+    }
+
+    /// Shows or hides the track inspector.
+    pub(in crate::mixer) fn toggle_inspector(&mut self, cx: &mut Context<Self>) {
+        self.inspector_visible = !self.inspector_visible;
+        cx.notify();
+    }
+
+    /// Turns an effect slot's name into a text field. Enter or leaving the
+    /// field saves it; an empty name restores the processor's.
+    pub(in crate::mixer) fn start_slot_rename(
+        &mut self,
+        slot: EffectSlotId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let project = AppState::global(cx).project.read(cx).project();
+        let Some(effect) = project.effect(slot) else {
+            return;
+        };
+        let registry = AppState::global(cx)
+            .engine
+            .read(cx)
+            .processors()
+            .registry()
+            .clone();
+        let name = effect
+            .name
+            .clone()
+            .unwrap_or_else(|| effect_name(&registry, &effect.processor.processor));
+        let input = cx.new(|cx| {
+            let mut input = InputState::new(window, cx);
+            input.set_value(name, window, cx);
+            input.select_all(window, cx);
+            input.focus(window, cx);
+            input
+        });
+        let subscription = cx.subscribe_in(&input, window, |this, input, event, window, cx| {
+            let enter = matches!(event, InputEvent::PressEnter { .. });
+            if (enter || matches!(event, InputEvent::Blur))
+                && let Some(rename) = this.slot_rename.take()
+            {
+                rename_slot(rename.slot, input, cx);
+                if enter {
+                    this.focus_handle.focus(window, cx);
+                }
+                cx.notify();
+            }
+        });
+        self.slot_rename = Some(SlotRename {
+            slot,
+            input,
+            _subscription: subscription,
+        });
+        cx.notify();
+    }
+
+    /// Grows or shrinks every fader so the strips fill `space`, the height
+    /// of the strip area, but never below the theme fader height.
+    fn fit_faders(&mut self, space: Pixels, palette: &Theme, cx: &mut Context<Self>) {
+        let stretch = (space - TrackControls::height(palette, px(0.0))).max(px(0.0));
+        if (stretch - self.fader_stretch).abs() < px(STRETCH_EPSILON) {
+            return;
+        }
+        self.fader_stretch = stretch;
+        for strip in self.strips.iter().chain([&self.current_strip]) {
+            strip.update(cx, |strip, cx| {
+                strip.fader_stretch = stretch;
+                cx.notify();
+            });
+        }
+        cx.notify();
+    }
+
+    /// One strip with its meter laid over it. The meter and the controls are
+    /// siblings so meter events cannot invalidate the cached controls.
+    fn strip(
+        strip: &Entity<TrackControls>,
+        meter: &Entity<TrackMeter>,
+        palette: &Theme,
+        stretch: Pixels,
+    ) -> AnyElement {
+        let height = TrackControls::height(palette, stretch);
+        let frame = StyleRefinement::default().w(px(STRIP_WIDTH)).h(height);
+        let meter_width = palette.sizes.meter_width;
+        let light = px(CLIP_HEIGHT + CLIP_GAP);
+        div()
+            .relative()
+            .w(px(STRIP_WIDTH))
+            .h(height)
+            .flex_shrink_0()
+            .child(strip.clone().cached(frame))
+            .child(
+                div()
+                    .absolute()
+                    .left((px(STRIP_WIDTH) - meter_width) / 2.0)
+                    .top(px(NUMBER_HEIGHT + NAME_HEIGHT + METER_PAD))
+                    .child(
+                        meter.clone().cached(
+                            StyleRefinement::default()
+                                .w(meter_width)
+                                .h(px(METER_LENGTH) + light),
+                        ),
+                    ),
+            )
+            .into_any_element()
     }
 }
 
@@ -122,10 +233,45 @@ impl Focusable for Mixer {
 
 impl Render for Mixer {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = theme(cx);
+        let palette = *theme(cx);
         let project = AppState::global(cx).project.read(cx).project();
-        let strips = div()
+        let count = project.mixer.tracks.len();
+        let stretch = self.fader_stretch;
+        let mixer = cx.weak_entity();
+        // Measures the strip area after layout; a new height refits the
+        // faders on the next frame.
+        let measure = canvas(
+            move |bounds, _, cx| {
+                let space = bounds.size.height;
+                cx.defer(move |cx| {
+                    let _ = mixer.update(cx, |mixer, cx| mixer.fit_faders(space, &palette, cx));
+                });
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .size_full();
+        let master = self
+            .strips
+            .first()
+            .zip(self.meters.first())
+            .map(|(strip, meter)| Self::strip(strip, meter, &palette, stretch));
+        let dock = div()
+            .id("mixer-dock")
+            .flex_none()
+            .h_full()
+            .flex()
+            .overflow_y_scroll()
+            .children(master)
+            .child(Self::strip(
+                &self.current_strip,
+                &self.current_meter,
+                &palette,
+                stretch,
+            ));
+        let inserts = div()
             .id("mixer-strips")
+            .relative()
             .flex_1()
             .min_w_0()
             .h_full()
@@ -136,47 +282,18 @@ impl Render for Mixer {
                 self.strips
                     .iter()
                     .zip(&self.meters)
-                    .take(project.mixer.tracks.len())
-                    .map(|(strip, meter)| {
-                        let frame = StyleRefinement::default()
-                            .w(px(STRIP_WIDTH))
-                            .h(px(STRIP_HEIGHT));
-                        let meter_width = theme.sizes.meter_width;
-                        let fader_width = theme.sizes.fader_width;
-                        let height = theme.sizes.fader_height;
-                        // The clip light sits right above the meter.
-                        let light = px(CLIP_HEIGHT + CLIP_GAP);
-                        // The meter and the controls are siblings so meter events cannot
-                        // invalidate the cached controls.
-                        div()
-                            .relative()
-                            .w(px(STRIP_WIDTH))
-                            .h(px(STRIP_HEIGHT))
-                            .flex_shrink_0()
-                            .child(strip.clone().cached(frame))
-                            .child(
-                                div()
-                                    .absolute()
-                                    .left(
-                                        (px(STRIP_WIDTH - FADER_GAP - 1.0)
-                                            - meter_width
-                                            - fader_width)
-                                            / 2.0,
-                                    )
-                                    .top(px(STRIP_TOP) + (px(FADER_AREA) - height) / 2.0 - light)
-                                    .child(meter.clone().cached(
-                                        StyleRefinement::default().w(meter_width).h(height + light),
-                                    )),
-                            )
-                    }),
-            );
+                    .take(count)
+                    .skip(1)
+                    .map(|(strip, meter)| Self::strip(strip, meter, &palette, stretch)),
+            )
+            .child(measure);
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
             .size_full()
             .flex()
-            .bg(theme.colors.panel)
-            .text_color(theme.colors.text)
+            .bg(palette.colors.panel)
+            .text_color(palette.colors.text)
             .on_action(cx.listener(|this, _: &SoloTrack, _, cx| this.toggle_solo(cx)))
             .on_action(cx.listener(|this, _: &RenameTrack, window, cx| this.rename(window, cx)))
             .on_action(cx.listener(|this, _: &LinkChannels, _, cx| this.link_channels(cx)))
@@ -185,7 +302,22 @@ impl Render for Mixer {
             .on_action(cx.listener(|this, _: &SelectAllTracks, _, cx| {
                 this.set_selection(this.selected, true, cx);
             }))
-            .child(strips)
-            .child(effect_column(self.selected, cx))
+            .child(dock)
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(DOCK_GAP))
+                    .h_full()
+                    .bg(palette.colors.background),
+            )
+            .child(inserts)
+            .when(self.inspector_visible, |mixer| {
+                mixer.child(effect_column(
+                    self.selected,
+                    self.slot_rename.as_ref(),
+                    cx.weak_entity(),
+                    cx,
+                ))
+            })
     }
 }

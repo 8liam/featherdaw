@@ -1,8 +1,8 @@
 //! Error types of the core crate.
 
 use crate::ids::{
-    AutomationId, ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId,
-    PlaylistTrackId, SampleId,
+    AutomationId, ChannelId, ClipId, ControllerId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId,
+    PatternId, PlaylistTrackId, SampleId, TakeGroupId,
 };
 use crate::project::ProcessorKey;
 
@@ -15,6 +15,15 @@ pub enum EditError {
     /// No pattern has this id.
     #[error("pattern {0:?} not found")]
     PatternNotFound(PatternId),
+    /// The channel is not played by the named instrument.
+    #[error("channel {0:?} is not played by the {1} instrument")]
+    WrongInstrument(ChannelId, &'static str),
+    /// The Loop Slicer has no loop loaded.
+    #[error("the loop slicer on channel {0:?} has no loop loaded")]
+    NoSlices(ChannelId),
+    /// A Drum Pads pad or layer index is out of range.
+    #[error(transparent)]
+    Pad(#[from] studio_plugin::builtin::PadError),
     /// No playlist track has this id.
     #[error("playlist track {0:?} not found")]
     TrackNotFound(PlaylistTrackId),
@@ -27,6 +36,19 @@ pub enum EditError {
     /// No automation envelope has this id.
     #[error("automation {0:?} not found")]
     AutomationNotFound(AutomationId),
+    /// No internal controller has this id.
+    #[error("controller {0:?} not found")]
+    ControllerNotFound(ControllerId),
+    /// A controller setting is out of range, not a number or does not
+    /// apply to the controller's kind.
+    #[error("invalid controller setting")]
+    InvalidController,
+    /// No time marker has this id.
+    #[error("marker {0:?} not found")]
+    MarkerNotFound(MarkerId),
+    /// A loop region ends at or before its start.
+    #[error("the time selection must end after it starts")]
+    EmptyLoopRegion,
     /// The project holds no sample with this id.
     #[error("sample {0:?} not found")]
     SampleNotFound(SampleId),
@@ -52,9 +74,25 @@ pub enum EditError {
     /// The time signature fails `TimeSignature::is_valid`.
     #[error("invalid time signature")]
     InvalidTimeSignature,
+    /// A controller link has a controller number above 127, a MIDI channel
+    /// above 15, or listens to the same control as another link.
+    #[error("invalid controller link")]
+    InvalidControllerLink,
+    /// The swing amount is not between 0 and `SWING_MAX`.
+    #[error("invalid swing amount")]
+    InvalidSwing,
+    /// No mixer insert is free to take a channel.
+    #[error("there are too few free mixer tracks")]
+    NoFreeMixerTrack,
     /// The insert position is past the end of the list.
     #[error("index {0} is out of range")]
     IndexOutOfRange(usize),
+    /// No take group has this id.
+    #[error("take group {id} not found", id = .0.0)]
+    TakeGroupNotFound(TakeGroupId),
+    /// The take group has no take at this index.
+    #[error("take {take} of group {id} not found", take = .1, id = .0.0)]
+    TakeNotFound(TakeGroupId, u32),
     /// A fixed limit such as the channel count would be exceeded.
     #[error("limit reached")]
     LimitReached,

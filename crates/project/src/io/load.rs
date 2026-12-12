@@ -4,9 +4,10 @@ use std::fs;
 use std::path::Path;
 
 use serde::Deserialize;
-use studio_core::PROJECT_FORMAT_VERSION;
+use studio_core::{PROJECT_FORMAT_VERSION, Project};
 use studio_library::packs;
 
+use super::refs::map_file_refs;
 use super::{migrate::migrate, resolve::resolve, save::project_directory};
 use crate::error::ProjectError;
 use crate::types::LoadedProject;
@@ -28,16 +29,26 @@ pub fn load_project(path: &Path) -> Result<LoadedProject, ProjectError> {
         path: path.to_path_buf(),
         source,
     };
-    let header: Header = serde_json::from_slice(&bytes).map_err(json_error)?;
-    let mut project = match header.format_version.cmp(&PROJECT_FORMAT_VERSION) {
+    // A current file parses in one pass. Only a file that does not read as
+    // the current layout pays for a second pass to find its version.
+    let parsed = serde_json::from_slice::<Project>(&bytes);
+    let version = match &parsed {
+        Ok(project) => project.format_version,
+        Err(_) => {
+            serde_json::from_slice::<Header>(&bytes)
+                .map_err(json_error)?
+                .format_version
+        }
+    };
+    let mut project = match version.cmp(&PROJECT_FORMAT_VERSION) {
         std::cmp::Ordering::Greater => {
             return Err(ProjectError::NewerFormat {
-                found: header.format_version,
+                found: version,
                 supported: PROJECT_FORMAT_VERSION,
             });
         }
-        std::cmp::Ordering::Less => migrate(header.format_version, &bytes, path)?,
-        std::cmp::Ordering::Equal => serde_json::from_slice(&bytes).map_err(json_error)?,
+        std::cmp::Ordering::Less => migrate(version, &bytes, path)?,
+        std::cmp::Ordering::Equal => parsed.map_err(json_error)?,
     };
     validate::validate(&mut project)?;
     let directory = project_directory(path)?;
@@ -46,6 +57,11 @@ pub fn load_project(path: &Path) -> Result<LoadedProject, ProjectError> {
             sample.path = directory.join(&sample.path);
         }
     }
+    // Blob paths saved relative, as in an extracted package, are relative
+    // to the project file too.
+    map_file_refs(&mut project, |path, _| {
+        path.is_relative().then(|| directory.join(path))
+    });
     let missing_samples = resolve(&mut project, &directory, &[]);
     Ok(LoadedProject {
         project,

@@ -1,0 +1,237 @@
+//! Range checks that mirror what loading a project accepts, so a project
+//! built through commands always saves and loads back.
+
+use std::ops::RangeInclusive;
+
+use studio_core::{
+    ARP_GATE_MAX, ARP_GATE_MIN, ARP_RANGE_MAX, ARP_REPEAT_MAX, ARP_TIME_MAX_TICKS,
+    ARP_TIME_MIN_TICKS, ArpSettings, CHANNEL_VOLUME_MAX, CUT_GROUP_MAX, ChannelId, ChannelKind,
+    MAX_LAYER_CHILDREN, MIXER_SEND_LEVEL_MAX, MixerTrackIndex, NOTE_COLOR_GROUPS, NoteColor,
+    PatternId, PlaylistTrackId, Project, SLIDE_MS_MAX, STEREO_SEPARATION_MAX,
+    STEREO_SEPARATION_MIN, Tick,
+};
+use studio_core::{TEMPO_MAX, TEMPO_MIN};
+use studio_project::config::MIXER_VOLUME_MAX;
+
+use crate::config::MIDI_KEY_MAX;
+use crate::error::{ControlError, Invalid};
+use crate::model::ArpSpec;
+
+const UNIT: RangeInclusive<f32> = 0.0..=1.0;
+const BIPOLAR: RangeInclusive<f32> = -1.0..=1.0;
+
+fn within(value: f32, range: RangeInclusive<f32>, error: Invalid) -> Result<f32, Invalid> {
+    if value.is_finite() && range.contains(&value) {
+        Ok(value)
+    } else {
+        Err(error)
+    }
+}
+
+pub(super) fn channel_volume(value: f32) -> Result<f32, Invalid> {
+    within(
+        value,
+        0.0..=CHANNEL_VOLUME_MAX,
+        Invalid::Volume(value, CHANNEL_VOLUME_MAX),
+    )
+}
+
+pub(super) fn mixer_volume(value: f32) -> Result<f32, Invalid> {
+    within(
+        value,
+        0.0..=MIXER_VOLUME_MAX,
+        Invalid::Volume(value, MIXER_VOLUME_MAX),
+    )
+}
+
+pub(super) fn tempo(bpm: f64) -> Result<f64, Invalid> {
+    if bpm.is_finite() && (TEMPO_MIN..=TEMPO_MAX).contains(&bpm) {
+        Ok(bpm)
+    } else {
+        Err(Invalid::Tempo(bpm))
+    }
+}
+
+pub(super) fn pan(value: f32) -> Result<f32, Invalid> {
+    within(value, BIPOLAR, Invalid::Pan(value))
+}
+
+pub(super) fn separation(value: f32) -> Result<f32, Invalid> {
+    within(
+        value,
+        STEREO_SEPARATION_MIN..=STEREO_SEPARATION_MAX,
+        Invalid::Separation(value),
+    )
+}
+
+pub(super) fn velocity(value: f32) -> Result<f32, Invalid> {
+    within(value, UNIT, Invalid::Velocity(value))
+}
+
+pub(super) fn release(value: f32) -> Result<f32, Invalid> {
+    within(value, UNIT, Invalid::Release(value))
+}
+
+pub(super) fn modulation(value: f32) -> Result<f32, Invalid> {
+    within(value, UNIT, Invalid::Modulation(value))
+}
+
+pub(super) fn note_color(value: u8) -> Result<NoteColor, Invalid> {
+    if value < NOTE_COLOR_GROUPS {
+        Ok(NoteColor(value))
+    } else {
+        Err(Invalid::NoteColor(value))
+    }
+}
+
+pub(super) fn mix(value: f32) -> Result<f32, Invalid> {
+    within(value, UNIT, Invalid::Mix(value))
+}
+
+pub(super) fn send_level(value: f32) -> Result<f32, Invalid> {
+    within(
+        value,
+        0.0..=MIXER_SEND_LEVEL_MAX,
+        Invalid::SendLevel(value, MIXER_SEND_LEVEL_MAX),
+    )
+}
+
+pub(super) fn point_value(value: f32) -> Result<f32, Invalid> {
+    within(value, UNIT, Invalid::PointValue(value))
+}
+
+pub(super) fn tension(value: f32) -> Result<f32, Invalid> {
+    within(value, BIPOLAR, Invalid::Tension(value))
+}
+
+pub(super) fn key(value: u8) -> Result<u8, Invalid> {
+    if value <= MIDI_KEY_MAX {
+        Ok(value)
+    } else {
+        Err(Invalid::Key(value))
+    }
+}
+
+pub(super) fn length(value: Tick) -> Result<Tick, Invalid> {
+    if value.0 == 0 {
+        Err(Invalid::ZeroLength)
+    } else {
+        Ok(value)
+    }
+}
+
+pub(super) fn count(len: usize, max: usize) -> Result<(), Invalid> {
+    if len > max {
+        Err(Invalid::TooMany(len, max))
+    } else {
+        Ok(())
+    }
+}
+
+pub(super) fn mixer_track(project: &Project, index: MixerTrackIndex) -> Result<(), ControlError> {
+    project
+        .mixer_track(index)
+        .map(|_| ())
+        .ok_or(studio_core::EditError::MixerTrackOutOfRange(index).into())
+}
+
+pub(super) fn channel(
+    project: &Project,
+    id: ChannelId,
+) -> Result<&studio_core::Channel, ControlError> {
+    project
+        .channel(id)
+        .ok_or(studio_core::EditError::ChannelNotFound(id).into())
+}
+
+pub(super) fn pattern(
+    project: &Project,
+    id: PatternId,
+) -> Result<&studio_core::Pattern, ControlError> {
+    project
+        .pattern(id)
+        .ok_or(studio_core::EditError::PatternNotFound(id).into())
+}
+
+pub(super) fn track(project: &Project, id: PlaylistTrackId) -> Result<(), ControlError> {
+    project
+        .track(id)
+        .map(|_| ())
+        .ok_or(studio_core::EditError::TrackNotFound(id).into())
+}
+
+fn voice_range<T: Into<f64> + Copy + PartialOrd>(
+    name: &'static str,
+    value: T,
+    min: T,
+    max: T,
+) -> Result<T, Invalid> {
+    let wide: f64 = value.into();
+    if wide.is_finite() && value >= min && value <= max {
+        Ok(value)
+    } else {
+        Err(Invalid::VoiceSetting {
+            name,
+            value: wide,
+            min: min.into(),
+            max: max.into(),
+        })
+    }
+}
+
+pub(super) fn cut_group(name: &'static str, group: u8) -> Result<u8, Invalid> {
+    voice_range(name, group, 0, CUT_GROUP_MAX)
+}
+
+pub(super) fn slide_ms(ms: f32) -> Result<f32, Invalid> {
+    voice_range("slide_ms", ms, 0.0, SLIDE_MS_MAX)
+}
+
+/// Arpeggiator settings with the given fields changed and checked.
+pub(super) fn arp(current: ArpSettings, spec: ArpSpec) -> Result<ArpSettings, Invalid> {
+    let mut arp = current;
+    if let Some(direction) = spec.direction {
+        arp.direction = direction.into();
+    }
+    if let Some(range) = spec.range {
+        arp.range = voice_range("arp range", range, 1, ARP_RANGE_MAX)?;
+    }
+    if let Some(ticks) = spec.time_ticks {
+        arp.time_ticks = voice_range(
+            "arp time_ticks",
+            ticks,
+            ARP_TIME_MIN_TICKS,
+            ARP_TIME_MAX_TICKS,
+        )?;
+    }
+    if let Some(gate) = spec.gate {
+        arp.gate = voice_range("arp gate", gate, ARP_GATE_MIN, ARP_GATE_MAX)?;
+    }
+    if let Some(repeat) = spec.repeat {
+        arp.repeat = voice_range("arp repeat", repeat, 1, ARP_REPEAT_MAX)?;
+    }
+    if let Some(chord) = spec.chord {
+        arp.chord = chord.into();
+    }
+    Ok(arp)
+}
+
+/// Children for the layer channel `layer`: existing, distinct channels that
+/// are not layers, at most `MAX_LAYER_CHILDREN`.
+pub(super) fn layer_children(
+    project: &Project,
+    layer: ChannelId,
+    children: Vec<ChannelId>,
+) -> Result<Vec<ChannelId>, ControlError> {
+    if children.len() > MAX_LAYER_CHILDREN {
+        return Err(Invalid::TooMany(children.len(), MAX_LAYER_CHILDREN).into());
+    }
+    for (index, child) in children.iter().enumerate() {
+        let channel = channel(project, *child)?;
+        let repeated = children[..index].contains(child);
+        if *child == layer || repeated || matches!(channel.kind, ChannelKind::Layer { .. }) {
+            return Err(Invalid::LayerChild(child.0).into());
+        }
+    }
+    Ok(children)
+}

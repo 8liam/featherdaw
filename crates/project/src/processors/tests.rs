@@ -257,3 +257,112 @@ fn a_failed_state_save_keeps_the_last_saved_blob() {
     assert_eq!(blob(&mut project), Some(StateBlob(flaky::SAVED.to_vec())));
     assert!(host.sync(&project).is_empty());
 }
+
+/// A hosted-plugin stand-in that records the blob each instance starts from
+/// and saves a state the project has not seen.
+mod stateful {
+    use std::sync::{Arc, Mutex};
+
+    use studio_plugin::{
+        Controller, ParamDescriptor, PluginError, ProcessBlock, ProcessSetup, Processor,
+        ProcessorFactory, ProcessorId, ProcessorInfo, ProcessorInstance, ProcessorKind,
+        ProcessorState, StateBlob,
+    };
+
+    pub(super) const ID: &str = "test.stateful";
+    pub(super) const EDITED: &[u8] = b"edited in the plugin window";
+
+    pub(super) struct Factory {
+        info: ProcessorInfo,
+        pub(super) started_from: Arc<Mutex<Vec<StateBlob>>>,
+    }
+
+    impl Factory {
+        pub(super) fn new() -> Self {
+            Self {
+                info: ProcessorInfo {
+                    id: ProcessorId::new(ID),
+                    name: "Stateful".into(),
+                    vendor: String::new(),
+                    kind: ProcessorKind::Effect,
+                },
+                started_from: Arc::default(),
+            }
+        }
+    }
+
+    impl ProcessorFactory for Factory {
+        fn info(&self) -> &ProcessorInfo {
+            &self.info
+        }
+
+        fn create(&self, state: &ProcessorState) -> Result<ProcessorInstance, PluginError> {
+            if let Ok(mut started) = self.started_from.lock() {
+                started.push(state.blob.clone());
+            }
+            Ok(ProcessorInstance {
+                processor: Box::new(Silent),
+                controller: Box::new(Edited),
+            })
+        }
+    }
+
+    struct Silent;
+
+    impl Processor for Silent {
+        fn prepare(&mut self, _: &ProcessSetup) {}
+        fn reset(&mut self) {}
+        fn process(&mut self, _: &mut ProcessBlock<'_>) {}
+        fn set_param(&mut self, _: studio_plugin::ParamId, _: f64) {}
+    }
+
+    struct Edited;
+
+    impl Controller for Edited {
+        fn params(&self) -> &[ParamDescriptor] {
+            &[]
+        }
+
+        fn save_blob(&mut self) -> Option<StateBlob> {
+            Some(StateBlob(EDITED.to_vec()))
+        }
+    }
+}
+
+#[test]
+fn a_setup_change_keeps_unsaved_plugin_state() {
+    let factory = Arc::new(stateful::Factory::new());
+    let started = Arc::clone(&factory.started_from);
+    let mut registry = Registry::with_builtins();
+    assert!(registry.register(factory).is_ok());
+    let mut host = ProcessorHost::new(Arc::new(registry), SETUP);
+    let mut project = Project::new_default();
+    let slot = project.allocate_effect_slot_id();
+    project.mixer.tracks[1].effects.push(EffectSlot::new(
+        slot,
+        ProcessorConfig::new(ProcessorId::new(stateful::ID)),
+    ));
+    host.sync(&project);
+    host.set_setup(ProcessSetup {
+        sample_rate: 44_100,
+        ..SETUP
+    });
+    assert_eq!(summary(&host.sync(&project)), ["install 0"]);
+    // A later project change of kind or blob wins over the carried state.
+    host.reinstall_all();
+    project
+        .processor_mut(ProcessorKey::Effect(slot))
+        .unwrap()
+        .state
+        .blob = StateBlob(vec![1]);
+    host.sync(&project);
+    let started = started.lock().map(|s| s.clone()).unwrap_or_default();
+    assert_eq!(
+        started,
+        [
+            StateBlob::default(),
+            StateBlob(stateful::EDITED.to_vec()),
+            StateBlob(vec![1]),
+        ]
+    );
+}

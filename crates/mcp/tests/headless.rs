@@ -1,0 +1,2225 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test"
+)]
+
+//! Spawns the binary, then builds and renders a 4-bar drum and bass song
+//! headlessly from the compose helpers.
+
+mod common;
+
+use common::{Client, Sandbox};
+use serde_json::json;
+
+const BAR_TICKS: u64 = 384;
+const BARS: u64 = 4;
+
+#[test]
+fn builds_and_renders_a_drum_and_bass_song() {
+    let sandbox = Sandbox::new();
+    let kick = sandbox.write_tone("Kick 01.wav", 55.0, 0.4, 12.0);
+    let bass = sandbox.write_tone("Bass C.wav", 261.63, 1.5, 1.0);
+    let outside = sandbox.path("outside.wav");
+    common::write_tone(&outside, 440.0, 0.2, 5.0);
+    sandbox.write_library_config();
+
+    let mut client = Client::spawn(&sandbox);
+    let names = client.tool_names();
+    assert!(names.len() >= 50, "only {} tools", names.len());
+    for name in [
+        "write_notes",
+        "render_wav",
+        "render_stems",
+        "consolidate_clips",
+        "arrange_sections",
+        "connection_status",
+    ] {
+        assert!(names.iter().any(|n| n == name), "missing {name}");
+    }
+
+    let status = client.call("connection_status", json!({}));
+    assert_eq!(status["mode"], "headless");
+
+    // Library: search by name, analyze, search by class.
+    let found = client.call("search_samples", json!({"text": "kick"}));
+    assert_eq!(found["results"][0]["path"], json!(kick));
+    let analyzed = client.call("analyze_folder", json!({}));
+    assert_eq!(analyzed["analyzed"], 2);
+    let tonal = client.call("search_samples", json!({"playback": "one_shot"}));
+    assert!(tonal["matched"].as_u64().unwrap() >= 1);
+
+    // Compose: drums, chords and a bassline, four bars.
+    let steps = BARS * 16;
+    let groove = client.call("drum_groove", json!({"genre": "house", "steps": steps}));
+    assert!(!groove["lanes"].as_array().unwrap().is_empty());
+    let progression = client.call(
+        "chord_progression",
+        json!({"key": {"root": "A", "scale": "minor"}, "numerals": "i-VI-III-VII"}),
+    );
+    assert_eq!(progression["chords"].as_array().unwrap().len(), 4);
+    let bassline = client.call(
+        "bassline",
+        json!({"chords": progression["chords"], "rhythm": "offbeat", "steps_per_chord": 16}),
+    );
+    assert!(!bassline["notes"].as_array().unwrap().is_empty());
+    let plan = client.call("song_plan", json!({"genre": "house"}));
+    assert!(!plan["sections"].as_array().unwrap().is_empty());
+
+    // Build: channels, a pattern, notes, clips.
+    client.call("set_tempo", json!({"bpm": 124.0}));
+    let kick_channel = client.call(
+        "add_sampler_channel",
+        json!({"sample": kick, "name": "Kick"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let bass_channel = client.call(
+        "add_sampler_channel",
+        json!({"sample": bass, "name": "Bass"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let rejected = client.try_call("add_sampler_channel", json!({"sample": outside}));
+    assert!(rejected.unwrap_err().contains("outside the library"));
+
+    let pattern = client.call(
+        "create_pattern",
+        json!({"name": "Groove", "length_steps": steps}),
+    )["pattern"]
+        .as_u64()
+        .unwrap();
+    let written = client.call(
+        "write_drum_groove",
+        json!({"pattern": pattern, "genre": "house", "steps": steps,
+               "channels": [{"lane": "kick", "channel": kick_channel}]}),
+    );
+    assert_eq!(written["written"][0]["lane"], "kick");
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": bass_channel, "notes": bassline["notes"]}),
+    );
+
+    // Insert a pattern first, then move it back to the end.
+    let intro = client.call("create_pattern", json!({"name": "Intro", "index": 0}))["pattern"]
+        .as_u64()
+        .unwrap();
+    let names = |client: &mut Client| -> Vec<String> {
+        client.call("project_snapshot", json!({}))["patterns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pattern| pattern["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        names(&mut client).first().map(String::as_str),
+        Some("Intro")
+    );
+    let last = names(&mut client).len() - 1;
+    client.call("move_pattern", json!({"pattern": intro, "to": last}));
+    assert_eq!(names(&mut client).last().map(String::as_str), Some("Intro"));
+    let past_end = client.try_call("move_pattern", json!({"pattern": intro, "to": last + 1}));
+    assert!(past_end.is_err());
+
+    // Channel rack: swing, clone, move, fill and free mixer routing.
+    client.call("set_swing", json!({"amount": 0.5}));
+    assert_eq!(client.call("project_info", json!({}))["swing"], 0.5);
+    let kick_copy = client.call("clone_channel", json!({"channel": kick_channel}))["channel"]
+        .as_u64()
+        .unwrap();
+    client.call("move_channel", json!({"channel": kick_copy, "index": 0}));
+    let filled = client.call(
+        "fill_steps",
+        json!({"pattern": pattern, "channel": kick_copy, "every": 2}),
+    );
+    assert_eq!(filled["added"].as_array().unwrap().len() as u64, steps / 2);
+    let routed = client.call("assign_free_mixer_track", json!({"channel": kick_copy}));
+    assert!(routed["track"].as_u64().unwrap() >= 1);
+    client.call("delete_channel", json!({"channel": kick_copy}));
+
+    let snapshot = client.call("project_snapshot", json!({}));
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    let arranged = client.call(
+        "arrange_sections",
+        json!({"sections": [{"start": 0, "length": BARS * BAR_TICKS, "elements": ["drums", "bass"]}],
+               "parts": [{"element": "drums", "pattern": pattern, "track": track}]}),
+    );
+    assert_eq!(arranged["clips_placed"], 1);
+
+    let info = client.call("project_info", json!({}));
+    assert_eq!(info["song_length"], BARS * BAR_TICKS);
+
+    // Mix: master volume, one undo step through a batch.
+    client.call(
+        "apply_batch",
+        json!({"label": "Mix", "commands": [
+            {"op": "set_mixer_track", "track": 0, "setting": {"setting": "volume", "value": 0.9}},
+            {"op": "set_channel", "channel": bass_channel, "setting": {"setting": "volume", "value": 0.7}}
+        ]}),
+    );
+
+    // Render and measure.
+    let wav = sandbox.path("song.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    assert!(rendered["peak"].as_f64().unwrap() > 0.01, "{rendered}");
+    let expected_secs = (BARS * 4) as f64 * 60.0 / 124.0;
+    assert!(
+        rendered["duration_secs"].as_f64().unwrap() >= expected_secs - 0.1,
+        "{rendered}"
+    );
+    assert!(rendered["measured"]["peak_dbfs"].is_number(), "{rendered}");
+    assert!(wav.is_file());
+
+    // Other formats, a stretch, a tail mode, and stems.
+    let flac = sandbox.path("loop.flac");
+    let looped = client.call(
+        "render_wav",
+        json!({"path": flac, "tail": "wrap", "range": {"ticks": {"start": 0, "end": 384}}}),
+    );
+    // One bar at 124 bpm; wrap keeps the file as long as the stretch.
+    let bar_frames = 4.0 * 60.0 / 124.0 * 48_000.0;
+    let frames = looped["frames"].as_f64().unwrap();
+    assert!((frames - bar_frames).abs() <= 1.0, "{looped}");
+    assert!(flac.is_file());
+    let stems_dir = sandbox.path("stems");
+    std::fs::create_dir(&stems_dir).unwrap();
+    let insert = client.call("assign_free_mixer_track", json!({"channel": bass_channel}));
+    let stems = client.call(
+        "render_stems",
+        json!({"dir": stems_dir, "name": "Song", "format": "ogg"}),
+    );
+    let files = stems["stems"].as_array().unwrap();
+    assert_eq!(files.len(), 2, "{stems}");
+    assert_eq!(files[0]["track"], 0);
+    assert_eq!(files[1]["track"], insert["track"]);
+    assert_eq!(files[1]["silent"], false, "{stems}");
+    for file in files {
+        assert!(std::path::Path::new(file["path"].as_str().unwrap()).is_file());
+    }
+    let missing = client.try_call("render_stems", json!({"dir": sandbox.path("nope")}));
+    assert!(missing.unwrap_err().contains("folder does not exist"));
+
+    let project = sandbox.path("song.osp");
+    client.call("save_project", json!({"path": project}));
+    assert!(project.is_file());
+
+    // Consolidate the first pattern clip into audio, then undo it.
+    let snapshot = client.call("project_snapshot", json!({}));
+    let clip = snapshot["clips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|clip| clip["source"]["type"] == "pattern")
+        .unwrap_or_else(|| panic!("no pattern clip: {snapshot}"))
+        .clone();
+    let consolidated = client.call("consolidate_clips", json!({"clips": [clip["id"]]}));
+    assert_eq!(consolidated["start"], clip["start"], "{consolidated}");
+    assert_eq!(consolidated["track"], clip["track"], "{consolidated}");
+    assert_eq!(consolidated["replaced"], json!([clip["id"]]));
+    assert!(std::path::Path::new(consolidated["path"].as_str().unwrap()).is_file());
+    client.call("undo", json!({}));
+    let restored = client.call("project_snapshot", json!({}));
+    assert_eq!(restored["clips"], snapshot["clips"]);
+    let bad = client.try_call("render_wav", json!({"path": "relative.wav"}));
+    assert!(bad.unwrap_err().contains("absolute"));
+    for (tool, args) in [
+        ("play", json!({})),
+        ("show_panel", json!({"panel": "piano_roll"})),
+        ("select_channel", json!({"channel": 1})),
+        ("open_piano_roll", json!({"channel": 1, "pattern": 1})),
+        ("edit_pattern", json!({"pattern": 1, "alternate": true})),
+        ("describe_ui", json!({})),
+        ("set_edit_patterns_in", json!({"editor": "piano_roll"})),
+    ] {
+        let live = client.try_call(tool, args);
+        assert!(live.unwrap_err().contains("live_only"), "{tool}");
+    }
+}
+
+#[test]
+fn playlist_tools_edit_tracks_markers_selection_and_clip_sources() {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    let pattern = client.call("create_pattern", json!({"name": "Hook"}))["pattern"]
+        .as_u64()
+        .unwrap();
+    let track = client.call("add_playlist_track", json!({"name": "Top", "index": 0}))["track"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "set_playlist_track",
+        json!({"track": track, "setting": {"setting": "mode", "value": "instrument"}}),
+    );
+    let placed = client.call(
+        "place_pattern_clips",
+        json!({"clips": [
+            {"track": track, "pattern": pattern, "start": 0},
+            {"track": track, "pattern": pattern, "start": 384}
+        ]}),
+    );
+    let clips: Vec<u64> = placed["clips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|id| id.as_u64().unwrap())
+        .collect();
+    let unique = client.call("make_clips_unique", json!({"clips": clips}));
+    let copy = unique["clips"][0]["source"]["pattern"].as_u64().unwrap();
+    assert_ne!(copy, pattern);
+    assert_eq!(unique["clips"][1]["source"]["pattern"], copy);
+    client.call(
+        "set_clip_source",
+        json!({"clip": clips[1], "source": {"type": "pattern", "pattern": pattern, "offset": 48}}),
+    );
+    let marker = client.call("add_time_marker", json!({"at": 768}))["marker"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "set_time_marker",
+        json!({"marker": marker, "name": "Break"}),
+    );
+    client.call("set_loop_region", json!({"start": 384, "end": 1536}));
+    let empty = client.try_call("set_loop_region", json!({"start": 96, "end": 96}));
+    let empty = empty.unwrap_err();
+    assert!(empty.contains("must be after its start"), "{empty}");
+
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["tracks"][0]["id"], track);
+    assert_eq!(snapshot["tracks"][0]["mode"], "instrument");
+    assert_eq!(snapshot["markers"][0]["name"], "Break");
+    assert_eq!(snapshot["loop_region"]["end"], 1536);
+    let slipped = snapshot["clips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|clip| clip["id"] == clips[1])
+        .unwrap();
+    assert_eq!(slipped["source"]["offset"], 48);
+
+    client.call("clear_loop_region", json!({}));
+    client.call("delete_time_marker", json!({"marker": marker}));
+    let clone = client.call("clone_playlist_track", json!({"track": track}))["track"].clone();
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["tracks"][1]["id"], clone, "{snapshot}");
+    assert_eq!(snapshot["tracks"][1]["mode"], "instrument");
+    client.call("delete_playlist_track", json!({"track": track}));
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert!(snapshot["markers"].as_array().unwrap().is_empty());
+    assert!(snapshot["loop_region"].is_null());
+    assert_ne!(snapshot["tracks"][0]["id"], track);
+}
+
+#[test]
+fn arrange_sections_refuses_huge_or_overflowing_sections() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let pattern =
+        client.call("create_pattern", json!({"name": "P", "length_steps": 16}))["pattern"]
+            .as_u64()
+            .unwrap();
+    let snapshot = client.call("project_snapshot", json!({}));
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    let parts = json!([{"element": "drums", "pattern": pattern, "track": track}]);
+
+    let huge = client.try_call(
+        "arrange_sections",
+        json!({"sections": [{"start": 0, "length": u64::MAX}], "parts": parts}),
+    );
+    assert!(huge.unwrap_err().contains("more than"));
+
+    // Near the end of the tick range: the loop must stop, not wrap around.
+    let edge = client.try_call(
+        "arrange_sections",
+        json!({"sections": [{"start": u64::MAX - 10, "length": 100}], "parts": parts}),
+    );
+    match edge {
+        Ok(placed) => assert_eq!(placed["clips_placed"], 1),
+        Err(error) => assert!(
+            !error.contains("panicked") && !error.contains("more than"),
+            "{error}"
+        ),
+    }
+}
+
+#[test]
+fn note_expression_round_trips_through_write_notes_and_get_pattern() {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    let snapshot = client.call("project_snapshot", json!({}));
+    let channel = snapshot["channels"][0]["id"].as_u64().unwrap();
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 96, "key": 60, "release": 0.25, "mod_x": 0.1,
+             "mod_y": 0.9, "glide": "slide", "color": 3},
+            {"start": 96, "length": 96, "key": 62, "glide": "portamento"}
+        ]}),
+    );
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    let notes = &detail["lanes"][0]["notes"];
+    assert_eq!(notes[0]["glide"], "slide", "{detail}");
+    assert_eq!(notes[0]["release"], 0.25);
+    assert_eq!(notes[0]["color"], 3);
+    assert_eq!(notes[1]["glide"], "portamento");
+    assert_eq!(notes[1]["release"], 0.5);
+    let bad = client.try_call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel,
+               "notes": [{"start": 0, "length": 24, "key": 60, "color": 16}]}),
+    );
+    assert!(bad.unwrap_err().contains("note color"));
+}
+
+#[test]
+fn reference_grooves_and_808_glides_reach_the_pattern() {
+    let sandbox = Sandbox::new();
+    let kick = sandbox.write_tone("Kick 01.wav", 55.0, 0.4, 12.0);
+    let bass = sandbox.write_tone("Bass C.wav", 65.41, 1.5, 1.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    let kick_channel = client.call("add_sampler_channel", json!({"sample": kick}))["channel"]
+        .as_u64()
+        .unwrap();
+    let bass_channel = client.call("add_sampler_channel", json!({"sample": bass}))["channel"]
+        .as_u64()
+        .unwrap();
+    let pattern =
+        client.call("create_pattern", json!({"name": "Ref", "length_steps": 64}))["pattern"]
+            .as_u64()
+            .unwrap();
+    let grid = [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0];
+    let written = client.call(
+        "write_drum_groove",
+        json!({"pattern": pattern, "genre": "trap", "steps": 64, "fills": false,
+               "humanize": {"timing_ticks": 0, "velocity": 0},
+               "grid": [{"lane": "kick", "steps": grid}],
+               "channels": [{"lane": "kick", "channel": kick_channel}]}),
+    );
+    assert_eq!(written["written"][0]["notes"], 12, "{written}");
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    let lane = detail["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|lane| lane["channel"] == kick_channel)
+        .unwrap();
+    let starts: Vec<u64> = lane["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["start"].as_u64().unwrap() / 24)
+        .collect();
+    let wanted: Vec<u64> = (0..4)
+        .flat_map(|bar| [0, 7, 10].map(|step| bar * 16 + step))
+        .collect();
+    assert_eq!(starts, wanted);
+
+    // A mapped crash channel gets crashes without the flag.
+    let crash = client.call(
+        "write_drum_groove",
+        json!({"pattern": pattern, "genre": "trap", "steps": 64,
+               "channels": [{"lane": "crash", "channel": bass_channel}]}),
+    );
+    assert_eq!(crash["written"][0]["lane"], "crash", "{crash}");
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    let lane = detail["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|lane| lane["channel"] == bass_channel)
+        .unwrap();
+    assert!(lane["notes"][0]["start"].as_u64().unwrap() < 24, "{lane}");
+
+    let line = client.call(
+        "bassline",
+        json!({"chords": [{"root": "A", "quality": "minor"}, {"root": "F", "quality": "major"},
+                          {"root": "C", "quality": "major"}, {"root": "G", "quality": "major"}],
+               "genre": "trap"}),
+    );
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": bass_channel, "notes": line["notes"]}),
+    );
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    let lane = detail["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|lane| lane["channel"] == bass_channel)
+        .unwrap();
+    assert!(
+        lane["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|note| note["glide"] == "portamento"),
+        "{lane}"
+    );
+}
+
+#[test]
+fn mixer_tools_set_stereo_tools_and_edit_effect_slots() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    for (setting, value) in [
+        ("phase_inverted", json!(true)),
+        ("swap_stereo", json!(true)),
+        ("stereo_separation", json!(-0.5)),
+        ("effects_bypassed", json!(true)),
+        ("muted", json!(true)),
+    ] {
+        client.call(
+            "set_mixer_track",
+            json!({"track": 1, "setting": {"setting": setting, "value": value}}),
+        );
+    }
+    let wide = client.try_call(
+        "set_mixer_track",
+        json!({"track": 1, "setting": {"setting": "stereo_separation", "value": 2.0}}),
+    );
+    assert!(wide.unwrap_err().contains("separation"));
+
+    let add = |client: &mut Client, processor: &str| {
+        client.call("add_effect", json!({"track": 1, "processor": processor}))["slot"]
+            .as_u64()
+            .unwrap()
+    };
+    let reverb = add(&mut client, "openstudio.reverb");
+    let delay = add(&mut client, "openstudio.delay");
+    client.call("move_effect", json!({"slot": delay, "index": 0}));
+    client.call(
+        "replace_effect",
+        json!({"slot": reverb, "processor": "openstudio.eq"}),
+    );
+    let unknown = client.try_call(
+        "replace_effect",
+        json!({"slot": reverb, "processor": "nope.missing"}),
+    );
+    assert!(unknown.is_err());
+    client.call(
+        "set_effect",
+        json!({"slot": reverb, "setting": {"setting": "name", "value": "Tone"}}),
+    );
+
+    let track = client.call("get_mixer_track", json!({"track": 1}));
+    assert_eq!(track["phase_inverted"], true, "{track}");
+    assert_eq!(track["swap_stereo"], true);
+    assert_eq!(track["stereo_separation"], -0.5);
+    assert_eq!(track["effects_bypassed"], true);
+    assert_eq!(track["effects"][0]["slot"], delay);
+    assert_eq!(track["effects"][1]["processor"], "openstudio.eq");
+    assert_eq!(track["effects"][1]["name"], "Tone");
+
+    client.call("unmute_all_mixer_tracks", json!({}));
+    let track = client.call("get_mixer_track", json!({"track": 1}));
+    assert_eq!(track["muted"], false);
+}
+
+#[test]
+fn errors_name_the_field_value_and_valid_ids() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let missing = client
+        .try_call(
+            "set_channel",
+            json!({"channel": 999, "setting": {"setting": "volume", "value": 0.5}}),
+        )
+        .unwrap_err();
+    assert_eq!(
+        missing,
+        "not_found: channel 999 not found; valid channel ids: 1, 2, 3, 4"
+    );
+
+    let range = client
+        .try_call(
+            "set_mixer_track",
+            json!({"track": 0, "setting": {"setting": "volume", "value": 3.0}}),
+        )
+        .unwrap_err();
+    assert!(range.contains("volume 3 is outside 0..=2"), "{range}");
+
+    let entry = client
+        .try_call(
+            "write_notes",
+            json!({"pattern": 5, "channel": 1, "notes": [
+                {"start": 0, "length": 24, "key": 60},
+                {"start": 24, "length": 0, "key": 60}
+            ]}),
+        )
+        .unwrap_err();
+    assert!(entry.contains("notes[1]: length"), "{entry}");
+
+    let field = client
+        .try_call("set_tempo", json!({"tempo": 120}))
+        .unwrap_err();
+    assert!(
+        field.contains("set_tempo: unknown field `tempo`"),
+        "{field}"
+    );
+
+    let tool = client.try_call("set_chanel", json!({})).unwrap_err();
+    assert!(tool.contains("did you mean set_channel"), "{tool}");
+}
+
+#[test]
+fn edits_read_back_the_state_they_left() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+
+    let tempo = client.call("set_tempo", json!({"bpm": 121.0}));
+    assert_eq!(tempo["state"]["tempo_bpm"], 121.0, "{tempo}");
+
+    let channel = client.call(
+        "set_channel",
+        json!({"channel": 2, "setting": {"setting": "pan", "value": -0.5}}),
+    );
+    assert_eq!(channel["state"]["id"], 2, "{channel}");
+    assert_eq!(channel["state"]["pan"], -0.5, "{channel}");
+
+    let created = client.call(
+        "create_pattern",
+        json!({"name": "Read", "length_steps": 32}),
+    );
+    let pattern = created["pattern"].as_u64().unwrap();
+    assert_eq!(created["state"]["length"], 768, "{created}");
+
+    let steps = client.call(
+        "set_steps",
+        json!({"pattern": pattern, "channel": 1, "steps": [true, false, true, false]}),
+    );
+    assert_eq!(steps["state"]["lane"]["notes"], 2, "{steps}");
+    assert_eq!(steps["state"]["pattern"], pattern, "{steps}");
+
+    let cleared = client.call("clear_notes", json!({"pattern": pattern, "channel": 1}));
+    assert!(cleared["state"]["lane"].is_null(), "{cleared}");
+
+    let track = client.call("add_playlist_track", json!({"name": "Lead"}));
+    let track_id = track["track"].as_u64().unwrap();
+    assert_eq!(track["state"]["name"], "Lead", "{track}");
+    let placed = client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track_id, "pattern": pattern, "start": 384}]}),
+    );
+    assert_eq!(placed["state"]["clips"][0]["start"], 384, "{placed}");
+    let clip = placed["clips"][0].as_u64().unwrap();
+    let moved = client.call(
+        "move_clips",
+        json!({"moves": [{"clip": clip, "start": 768}]}),
+    );
+    assert_eq!(moved["state"]["clips"][0]["start"], 768, "{moved}");
+
+    let effect = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.delay"}),
+    );
+    let slot = effect["slot"].as_u64().unwrap();
+    assert_eq!(effect["state"]["effects"][0]["slot"], slot, "{effect}");
+    let mix = client.call(
+        "set_effect",
+        json!({"slot": slot, "setting": {"setting": "mix", "value": 0.25}}),
+    );
+    assert_eq!(mix["state"]["effect"]["mix"], 0.25, "{mix}");
+    assert_eq!(mix["state"]["mixer_track"], 1, "{mix}");
+    let removed = client.call("remove_effect", json!({"slot": slot}));
+    assert_eq!(removed["state"]["index"], 1, "{removed}");
+    assert_eq!(removed["state"]["effects"], json!([]), "{removed}");
+
+    let mixer = client.call(
+        "set_mixer_track",
+        json!({"track": 0, "setting": {"setting": "volume", "value": 0.5}}),
+    );
+    assert_eq!(mixer["state"]["volume"], 0.5, "{mixer}");
+
+    let automation = client.call(
+        "create_automation",
+        json!({"target": {"target": "tempo"},
+               "points": [{"time": 0, "value": 0.0}, {"time": 384, "value": 1.0}],
+               "place": {"track": track_id, "start": 0}}),
+    );
+    assert_eq!(
+        automation["state"]["automation"]["points"], 2,
+        "{automation}"
+    );
+    assert_eq!(automation["state"]["clip"]["start"], 0, "{automation}");
+
+    let deleted = client.call("delete_pattern", json!({"pattern": pattern}));
+    assert!(deleted.get("state").is_none(), "{deleted}");
+}
+
+#[test]
+fn moves_read_back_order_and_chain() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let pattern = client.call("create_pattern", json!({"name": "Second"}))["pattern"]
+        .as_u64()
+        .unwrap();
+    let moved = client.call("move_pattern", json!({"pattern": pattern, "to": 0}));
+    assert_eq!(moved["state"]["patterns"][0], pattern, "{moved}");
+
+    let first = client.call(
+        "add_effect",
+        json!({"track": 2, "processor": "openstudio.delay"}),
+    );
+    client.call(
+        "add_effect",
+        json!({"track": 2, "processor": "openstudio.eq"}),
+    );
+    let slot = first["slot"].as_u64().unwrap();
+    let chain = client.call("move_effect", json!({"slot": slot, "index": 1}));
+    assert_eq!(chain["state"]["index"], 2, "{chain}");
+    assert_eq!(chain["state"]["effects"][1]["slot"], slot, "{chain}");
+}
+
+#[test]
+fn shift_gate_preset_chops_a_held_note() {
+    const SHIFT: &str = "openstudio.shift";
+    const VOLUME_SHAPE: u32 = 2;
+    // Custom, Open, Gate 2, Gate 4: four gates per bar, open for half a beat.
+    const GATE_4: f64 = 3.0;
+    const BEAT_FRAMES: usize = 24_000;
+
+    let sandbox = Sandbox::new();
+    let tone = sandbox.write_tone("Held A.wav", 440.0, 3.0, 0.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let channel = client.call("add_sampler_channel", json!({"sample": tone}))["channel"]
+        .as_u64()
+        .unwrap();
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel,
+               "notes": [{"start": 0, "length": BAR_TICKS, "key": 60}]}),
+    );
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let mixer = client.call("assign_free_mixer_track", json!({"channel": channel}))["track"]
+        .as_u64()
+        .unwrap();
+    let slot = client.call("add_effect", json!({"track": mixer, "processor": SHIFT}))["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": VOLUME_SHAPE, "value": GATE_4}),
+    );
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let shape = params["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["id"] == VOLUME_SHAPE)
+        .unwrap();
+    assert_eq!(shape["display"], "Gate 4", "{shape}");
+
+    let wav = sandbox.path("gated.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    let mut reader = hound::WavReader::open(&wav).unwrap();
+    let channels = usize::from(reader.spec().channels);
+    let samples: Vec<f32> = reader
+        .samples::<i16>()
+        .map(|sample| f32::from(sample.unwrap()) / f32::from(i16::MAX))
+        .collect();
+    let left: Vec<f32> = samples.chunks(channels).map(|frame| frame[0]).collect();
+    let rms = |from: usize, to: usize| {
+        let window = &left[from..to];
+        (window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32).sqrt()
+    };
+    // Beats 1 to 3 of the held note: loud first half, near silence after.
+    let margin = BEAT_FRAMES / 16;
+    for beat in 1..4 {
+        let start = beat * BEAT_FRAMES;
+        let half = start + BEAT_FRAMES / 2;
+        let open = rms(start + margin, half - margin);
+        let closed = rms(half + margin, start + BEAT_FRAMES - margin);
+        assert!(open > 0.01, "beat {beat}: open rms {open}");
+        assert!(
+            closed < open * 0.01,
+            "beat {beat}: closed {closed} vs open {open}"
+        );
+    }
+}
+
+#[test]
+fn prism_wavetable_synth_renders_written_notes() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+
+    let processors = client.call("list_processors", json!({}));
+    assert!(
+        processors.to_string().contains("openstudio.prism"),
+        "{processors}"
+    );
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.prism", "name": "Prism"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let list = params["params"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{params}"));
+    let table = list
+        .iter()
+        .find(|param| param["name"] == "A Table")
+        .unwrap_or_else(|| panic!("{params}"));
+    let set = client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": table["id"], "value": 3.0}),
+    );
+    assert_eq!(set["state"]["param"]["value"], 3.0, "{set}");
+
+    let pattern = client.call(
+        "create_pattern",
+        json!({"name": "Prism", "length_steps": 16}),
+    )["pattern"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 192, "key": 57},
+            {"start": 0, "length": 192, "key": 64},
+            {"start": 192, "length": 192, "key": 60}
+        ]}),
+    );
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let wav = sandbox.path("prism.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    assert!(rendered["peak"].as_f64().unwrap() > 0.01, "{rendered}");
+}
+
+#[test]
+fn stack_arpeggiates_a_written_chord_into_a_headless_render() {
+    const STACK: &str = "openstudio.stack";
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+
+    let instruments = client.call("list_processors", json!({"kind": "instrument"}));
+    assert!(
+        instruments["processors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|processor| processor["id"] == STACK),
+        "{instruments}"
+    );
+    let params = client.call("get_processor_params", json!({"processor": STACK}));
+    let param = |name: &str| {
+        params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {params}"))["id"]
+            .as_u64()
+            .unwrap()
+    };
+    let (arp_on, arp_octaves) = (param("Arp On"), param("Arp Octaves"));
+
+    client.call("set_tempo", json!({"bpm": 138.0}));
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": STACK, "name": "Stack"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    for (param, value) in [(arp_on, 1.0), (arp_octaves, 2.0)] {
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": param, "value": value}),
+        );
+    }
+    let read = client.call("get_processor_params", json!({"owner": owner}));
+    let arp = read["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["name"] == "Arp On")
+        .unwrap();
+    assert_eq!(arp["value"], 1.0, "{read}");
+
+    let pattern =
+        client.call("create_pattern", json!({"name": "Arp", "length_steps": 16}))["pattern"]
+            .as_u64()
+            .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": BAR_TICKS, "key": 57},
+            {"start": 0, "length": BAR_TICKS, "key": 60},
+            {"start": 0, "length": BAR_TICKS, "key": 64}
+        ]}),
+    );
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+
+    let wav = sandbox.path("stack.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    assert!(rendered["peak"].as_f64().unwrap() > 0.01, "{rendered}");
+    assert!(wav.is_file());
+}
+
+#[test]
+fn atlas_loads_a_library_sfz_and_renders_it() {
+    let sandbox = Sandbox::new();
+    let kit = sandbox.lib().join("Atlas Kit");
+    std::fs::create_dir_all(&kit).unwrap();
+    common::write_tone(&kit.join("low tone.wav"), 220.0, 1.0, 0.5);
+    common::write_tone(&kit.join("high.wav"), 880.0, 1.0, 0.5);
+    let sfz = kit.join("kit.sfz");
+    std::fs::write(
+        &sfz,
+        "<group> ampeg_release=0.2\n\
+         <region> sample=low tone.wav hikey=59 pitch_keycenter=57\n\
+         <region> sample=high.wav lokey=60 pitch_keycenter=81\n",
+    )
+    .unwrap();
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+
+    let processors = client.call("list_processors", json!({"kind": "instrument"}));
+    assert!(
+        processors.to_string().contains("openstudio.atlas"),
+        "{processors}"
+    );
+    let listed = client.call("browse_library", json!({"path": kit}));
+    let entry = listed["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["name"] == "kit.sfz")
+        .cloned()
+        .unwrap_or_else(|| panic!("kit.sfz not listed: {listed}"));
+    assert_eq!(entry["kind"], "patch");
+
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.atlas", "name": "Atlas"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let layer = |patch: serde_json::Value| json!({"channel": channel, "setting": {"setting": "atlas_layer", "value": {"layer": 0, "patch": patch}}});
+    client.call("set_channel", layer(json!({"kind": "file", "path": sfz})));
+    client.call(
+        "set_channel",
+        json!({"channel": channel, "setting": {"setting": "atlas_layer",
+               "value": {"layer": 1, "patch": {"kind": "builtin", "name": "Soft Pad"}}}}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let source = snapshot["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == channel)
+        .unwrap()["source"]
+        .clone();
+    assert_eq!(source["processor"], "openstudio.atlas");
+    assert_eq!(
+        source["layers"],
+        json!(["kit.sfz", "Soft Pad", null, null]),
+        "{source}"
+    );
+
+    // Bad patches fail the command with the reason.
+    let unknown = client.try_call(
+        "set_channel",
+        layer(json!({"kind": "builtin", "name": "Nope"})),
+    );
+    assert!(unknown.unwrap_err().contains("Glass Keys"));
+    let outside = sandbox.path("outside.sfz");
+    std::fs::write(&outside, "<region> sample=x.wav").unwrap();
+    let rejected = client.try_call(
+        "set_channel",
+        layer(json!({"kind": "file", "path": outside})),
+    );
+    assert!(rejected.unwrap_err().contains("outside the library"));
+    let broken = kit.join("broken.sfz");
+    std::fs::write(&broken, "<region> sample=missing.wav").unwrap();
+    let missing = client.try_call(
+        "set_channel",
+        layer(json!({"kind": "file", "path": broken})),
+    );
+    assert!(missing.unwrap_err().contains("missing.wav"));
+    let range = client.try_call(
+        "set_channel",
+        json!({"channel": channel, "setting": {"setting": "atlas_layer",
+               "value": {"layer": 4, "patch": null}}}),
+    );
+    assert!(range.unwrap_err().contains("layer 4"));
+    let first = snapshot["channels"][0]["id"].as_u64().unwrap();
+    let not_atlas = client.try_call(
+        "set_channel",
+        json!({"channel": first, "setting": {"setting": "atlas_layer",
+               "value": {"layer": 0, "patch": null}}}),
+    );
+    assert!(not_atlas.unwrap_err().contains("not an Atlas"));
+
+    // Notes on both zones, placed and rendered.
+    let pattern = client.call("create_pattern", json!({"name": "Atlas"}))["pattern"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 192, "key": 57},
+            {"start": 192, "length": 192, "key": 81}
+        ]}),
+    );
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let wav = sandbox.path("atlas.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    assert!(rendered["peak"].as_f64().unwrap() > 0.01, "{rendered}");
+}
+
+#[test]
+fn midi_files_and_controller_links_work_headless() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    client.call(
+        "write_notes",
+        json!({"pattern": 5, "channel": 1, "notes": [
+            {"start": 0, "length": 96, "key": 60, "velocity": 0.5},
+            {"start": 96, "length": 48, "key": 64, "velocity": 1.0}
+        ]}),
+    );
+    client.call("set_tempo", json!({"bpm": 128}));
+
+    // Export one pattern, then the (empty) arrangement.
+    let pattern_file = sandbox.path("pattern.mid");
+    let exported = client.call("export_midi", json!({"path": pattern_file, "pattern": 5}));
+    assert_eq!(exported["notes"], 2);
+    assert_eq!(exported["tracks"], 1);
+    let song_file = sandbox.path("song.mid");
+    let song = client.call("export_midi", json!({"path": song_file}));
+    assert_eq!(song["notes"], 0);
+    let wrong = client
+        .try_call("export_midi", json!({"path": sandbox.path("x.wav")}))
+        .unwrap_err();
+    assert!(wrong.contains("must end in .mid"), "{wrong}");
+
+    // Import into new channels: one per track, tempo from the file.
+    client.call("set_tempo", json!({"bpm": 90}));
+    let imported = client.call("import_midi", json!({"path": pattern_file}));
+    let result = &imported;
+    assert_eq!(result["notes"], 2);
+    assert_eq!(result["channels"].as_array().unwrap().len(), 1);
+    assert!((result["tempo_bpm"].as_f64().unwrap() - 128.0).abs() < 0.01);
+    let new_pattern = result["pattern"].as_u64().unwrap();
+    let detail = client.call("get_pattern", json!({"pattern": new_pattern}));
+    let notes = detail["lanes"][0]["notes"].as_array().unwrap();
+    assert_eq!(notes[1]["start"], 96);
+    assert_eq!(notes[1]["length"], 48);
+    assert_eq!(notes[1]["key"], 64);
+
+    // Import into one channel's piano roll.
+    let into = client.call(
+        "import_midi",
+        json!({"path": pattern_file, "channel": 2, "pattern": 5}),
+    );
+    assert_eq!(into["channels"], json!([2]));
+    let missing = client
+        .try_call("import_midi", json!({"path": sandbox.path("none.mid")}))
+        .unwrap_err();
+    assert!(missing.contains("file does not exist"), "{missing}");
+
+    // Controller links are project data and work without the app.
+    client.call(
+        "link_controller",
+        json!({"cc": 7, "target": {"target": "channel_volume", "channel": 1}}),
+    );
+    client.call(
+        "link_controller",
+        json!({"cc": 10, "midi_channel": 3, "target": {"target": "tempo"}}),
+    );
+    let links = client.call("list_controller_links", json!({}));
+    let links = links["links"].as_array().unwrap();
+    assert_eq!(links.len(), 2);
+    assert_eq!(links[1]["midi_channel"], 3);
+    assert_eq!(links[0]["target_exists"], true);
+    let bad = client
+        .try_call(
+            "link_controller",
+            json!({"cc": 200, "target": {"target": "tempo"}}),
+        )
+        .unwrap_err();
+    assert!(bad.contains("controller number 200"), "{bad}");
+    client.call("unlink_controller", json!({"cc": 10, "midi_channel": 3}));
+    let none = client
+        .try_call("unlink_controller", json!({"cc": 10}))
+        .unwrap_err();
+    assert!(none.contains("no controller link"), "{none}");
+
+    // Links survive save and open.
+    let project = sandbox.path("links.osp");
+    client.call("save_project", json!({"path": project}));
+    client.call("open_project", json!({"path": project}));
+    let links = client.call("list_controller_links", json!({}));
+    assert_eq!(links["links"].as_array().unwrap().len(), 1);
+
+    let live = client
+        .try_call("dump_score_log", json!({"minutes": 5}))
+        .unwrap_err();
+    assert!(live.starts_with("live_only"), "{live}");
+}
+
+#[test]
+fn slicer_and_drum_pads_load_samples_and_dump_slices() {
+    let sandbox = Sandbox::new();
+    let clicks = sandbox.write_clicks("Clicks 120.wav", 2.0, 0.5);
+    let snare = sandbox.write_tone("Snare.wav", 200.0, 0.3, 20.0);
+    let outside = sandbox.path("outside.wav");
+    common::write_tone(&outside, 440.0, 0.2, 5.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+
+    let slicer = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.slicer", "name": "Break"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let loaded = client.call(
+        "load_slicer_loop",
+        json!({"channel": slicer, "sample": clicks}),
+    );
+    let starts = loaded["starts_secs"].as_array().unwrap();
+    assert_eq!(starts.len(), 4, "{loaded}");
+    assert_eq!(loaded["state"]["id"], slicer, "readback: {loaded}");
+    let grid = client.call(
+        "load_slicer_loop",
+        json!({"channel": slicer, "sample": clicks, "slicing": {"mode": "grid", "slices": 8}}),
+    );
+    assert_eq!(grid["starts_secs"].as_array().unwrap().len(), 8);
+    let dumped = client.call(
+        "dump_slices",
+        json!({"pattern": pattern, "channel": slicer}),
+    );
+    assert_eq!(dumped["notes"].as_array().unwrap().len(), 8, "{dumped}");
+    assert_eq!(dumped["state"]["pattern"], pattern, "readback: {dumped}");
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    let notes = detail["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|lane| lane["channel"] == slicer)
+        .unwrap()["notes"]
+        .clone();
+    // Eight grid slices over two seconds at 120 BPM: 48 ticks apart.
+    for (index, note) in notes.as_array().unwrap().iter().enumerate() {
+        assert_eq!(note["start"], index as u64 * 48, "{note}");
+        assert_eq!(note["key"], 60 + index as u64);
+    }
+
+    let pads = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.pads"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let pad = client.call(
+        "load_drum_pad",
+        json!({"channel": pads, "pad": 1, "sample": snare}),
+    );
+    assert_eq!(pad["state"]["id"], pads, "readback: {pad}");
+    client.call(
+        "load_drum_pad",
+        json!({"channel": pads, "pad": 1, "sample": snare, "layer": 1}),
+    );
+    let refused = client.try_call(
+        "load_drum_pad",
+        json!({"channel": pads, "pad": 1, "sample": snare, "layer": 3}),
+    );
+    assert!(refused.unwrap_err().contains("layer 3"));
+    let outside = client.try_call(
+        "load_drum_pad",
+        json!({"channel": pads, "pad": 0, "sample": outside}),
+    );
+    assert!(outside.unwrap_err().contains("outside the library"));
+    let grain = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.grain"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let loaded = client.call(
+        "load_grain_sample",
+        json!({"channel": grain, "sample": snare}),
+    );
+    assert_eq!(loaded["state"]["id"], grain, "readback: {loaded}");
+    let not_grain = client.try_call(
+        "load_grain_sample",
+        json!({"channel": pads, "sample": snare}),
+    );
+    assert!(
+        not_grain
+            .unwrap_err()
+            .contains("not played by the openstudio.grain instrument")
+    );
+    let wrong = client.try_call("dump_slices", json!({"pattern": pattern, "channel": pads}));
+    assert!(
+        wrong
+            .unwrap_err()
+            .contains("not played by the openstudio.slicer instrument")
+    );
+}
+
+#[test]
+fn packages_and_templates_work_headless() {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let tone = sandbox.write_tone("tone.wav", 220.0, 0.5, 4.0);
+    let mut client = Client::spawn(&sandbox);
+
+    let templates = client.call("list_templates", json!({}));
+    let builtin = templates["builtin"].as_array().unwrap();
+    assert_eq!(builtin.len(), 5, "{templates}");
+    assert_eq!(builtin[3]["id"], "house", "{templates}");
+    assert_eq!(templates["user"], json!([]), "{templates}");
+    client.call(
+        "new_from_template",
+        json!({"template": {"kind": "builtin", "name": "trap"}}),
+    );
+    let info = client.call("project_info", json!({}));
+    assert!(
+        (info["tempo_bpm"].as_f64().unwrap() - 140.0).abs() < 0.01,
+        "{info}"
+    );
+    client.call("add_sampler_channel", json!({"sample": tone}));
+
+    // Package the project with its sample.
+    let zip = sandbox.path("song.zip");
+    let exported = client.call("export_package", json!({"path": zip}));
+    assert_eq!(exported["files"], 1, "{exported}");
+    assert_eq!(exported["missing"], json!([]), "{exported}");
+    let wrong = client
+        .try_call("export_package", json!({"path": sandbox.path("song.osp")}))
+        .unwrap_err();
+    assert!(wrong.contains("must end in .zip"), "{wrong}");
+
+    // Save as a template; the project keeps its unsaved state.
+    let saved = client.call("save_template", json!({"name": "Mine"}));
+    assert_eq!(
+        saved["path"],
+        json!(sandbox.config().join("templates/Mine.osp")),
+        "{saved}"
+    );
+    let bad = client
+        .try_call("save_template", json!({"name": "../escape"}))
+        .unwrap_err();
+    assert!(bad.contains("template name"), "{bad}");
+    let unsaved = client
+        .try_call("open_package", json!({"path": zip}))
+        .unwrap_err();
+    assert!(unsaved.contains("unsaved"), "{unsaved}");
+    client.call("save_project", json!({"path": sandbox.path("song.osp")}));
+
+    // Open the package into its own folder; the sample comes from there.
+    let unpacked = sandbox.path("unpacked");
+    let opened = client.call("open_package", json!({"path": zip, "dir": unpacked}));
+    assert_eq!(opened["path"], json!(unpacked.join("song.osp")), "{opened}");
+    assert_eq!(opened["missing_samples"], json!([]), "{opened}");
+    // The original sample is gone; the render still plays the packaged one.
+    std::fs::remove_file(&tone).unwrap();
+    let rendered = client.call("render_wav", json!({"path": sandbox.path("unpacked.wav")}));
+    assert_eq!(rendered["skipped_samples"], json!([]), "{rendered}");
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    let relative = client
+        .try_call("open_package", json!({"path": "song.zip"}))
+        .unwrap_err();
+    assert!(relative.contains("absolute"), "{relative}");
+
+    // The user template is listed and opens.
+    let templates = client.call("list_templates", json!({}));
+    assert_eq!(templates["user"], json!(["Mine"]), "{templates}");
+    client.call(
+        "new_from_template",
+        json!({"template": {"kind": "user", "name": "Mine"}}),
+    );
+    let status = client.call("connection_status", json!({}));
+    assert_eq!(status["path"], json!(null), "{status}");
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(
+        snapshot["channels"].as_array().unwrap().len(),
+        3,
+        "{snapshot}"
+    );
+}
+
+/// Frames per beat at 120 BPM and 48 kHz.
+const BEAT_FRAMES: usize = 24_000;
+const COMPRESSOR: &str = "openstudio.compressor";
+/// Compressor parameter ids: threshold, ratio, attack, release, sidechain.
+const THRESHOLD: u32 = 0;
+const RATIO: u32 = 1;
+const ATTACK: u32 = 2;
+const RELEASE: u32 = 3;
+const SIDECHAIN: u32 = 7;
+
+/// A held pad on one insert and a kick on every beat on another. The kick
+/// insert routes to a silent bus, so only a sidechain send can let it be
+/// heard. Returns the pad and kick mixer tracks.
+fn pad_and_kick(sandbox: &Sandbox, client: &mut Client) -> (u64, u64) {
+    let pad = sandbox.write_tone("Pad A.wav", 220.0, 3.0, 0.0);
+    let kick = sandbox.write_tone("Kick 01.wav", 55.0, 0.4, 12.0);
+    sandbox.write_library_config();
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let channel = |client: &mut Client, sample: &std::path::Path| {
+        client.call("add_sampler_channel", json!({"sample": sample}))["channel"]
+            .as_u64()
+            .unwrap()
+    };
+    let (pad_channel, kick_channel) = (channel(client, &pad), channel(client, &kick));
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": pad_channel,
+               "notes": [{"start": 0, "length": BAR_TICKS, "key": 60}]}),
+    );
+    let beats: Vec<_> = (0..4)
+        .map(|beat| json!({"start": beat * 96, "length": 24, "key": 60}))
+        .collect();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": kick_channel, "notes": beats}),
+    );
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let assign = |client: &mut Client, channel: u64| {
+        client.call("assign_free_mixer_track", json!({"channel": channel}))["track"]
+            .as_u64()
+            .unwrap()
+    };
+    let (pad_track, kick_track) = (assign(client, pad_channel), assign(client, kick_channel));
+    let silent = kick_track + 1;
+    client.call(
+        "set_mixer_track",
+        json!({"track": silent, "setting": {"setting": "volume", "value": 0.0}}),
+    );
+    client.call(
+        "set_mixer_track",
+        json!({"track": kick_track, "setting": {"setting": "route_to", "value": silent}}),
+    );
+    (pad_track, kick_track)
+}
+
+/// Renders and returns the left channel.
+fn render_left(sandbox: &Sandbox, client: &mut Client, name: &str) -> Vec<f32> {
+    let wav = sandbox.path(name);
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    let mut reader = hound::WavReader::open(&wav).unwrap();
+    let channels = usize::from(reader.spec().channels);
+    let samples: Vec<f32> = reader
+        .samples::<i16>()
+        .map(|sample| f32::from(sample.unwrap()) / f32::from(i16::MAX))
+        .collect();
+    samples.chunks(channels).map(|frame| frame[0]).collect()
+}
+
+/// Pad level just after each of beats 1 to 3 over its level just before the
+/// next beat, as the worst (largest) ratio.
+fn duck_ratio(left: &[f32]) -> f32 {
+    let rms = |from: usize, to: usize| {
+        let window = &left[from..to];
+        (window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32).sqrt()
+    };
+    (1..4)
+        .map(|beat| {
+            let hit = beat * BEAT_FRAMES;
+            let ducked = rms(hit + 1_200, hit + 6_000);
+            let open = rms(hit + 18_000, hit + 23_000);
+            assert!(open > 0.002, "beat {beat}: open rms {open}");
+            ducked / open
+        })
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn a_sidechain_send_lets_the_kick_duck_the_pad_through_a_compressor() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let (pad_track, kick_track) = pad_and_kick(&sandbox, &mut client);
+    let slot = client.call(
+        "add_effect",
+        json!({"track": pad_track, "processor": COMPRESSOR}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    for (param, value) in [
+        (THRESHOLD, -40.0),
+        (RATIO, 20.0),
+        (ATTACK, 0.1),
+        (RELEASE, 40.0),
+    ] {
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": param, "value": value}),
+        );
+    }
+    let send = client.call(
+        "set_mixer_send",
+        json!({"track": kick_track, "to": pad_track, "level": 1.0, "sidechain": true}),
+    );
+    assert_eq!(
+        send["state"]["sidechain_sends"],
+        json!([pad_track]),
+        "{send}"
+    );
+
+    // Internal detection: the steady pad compresses itself evenly, no dips.
+    let even = duck_ratio(&render_left(&sandbox, &mut client, "internal.wav"));
+    assert!(even > 0.9, "internal ratio {even}");
+
+    let picked = client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": SIDECHAIN, "value": 1.0}),
+    );
+    assert_eq!(picked["state"]["param"]["display"], "External", "{picked}");
+    let ducked = duck_ratio(&render_left(&sandbox, &mut client, "keyed.wav"));
+    assert!(ducked < 0.3, "keyed ratio {ducked}");
+
+    // A level change keeps the send a sidechain send.
+    let releveled = client.call(
+        "set_mixer_send",
+        json!({"track": kick_track, "to": pad_track, "level": 0.8}),
+    );
+    assert_eq!(releveled["state"]["sidechain_sends"], json!([pad_track]));
+}
+
+#[test]
+fn a_peak_controller_ducks_the_pad_volume_with_the_kick() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let (pad_track, kick_track) = pad_and_kick(&sandbox, &mut client);
+    let created = client.call(
+        "create_peak_controller",
+        json!({"source": kick_track, "name": "Duck"}),
+    );
+    let controller = created["controller"].as_u64().unwrap();
+    let target = json!({"target": "mixer_volume", "track": pad_track});
+    let linked = client.call(
+        "link_peak_controller",
+        json!({"controller": controller, "target": target}),
+    );
+    assert_eq!(
+        linked["state"]["controller"]["targets"][0]["target"], target,
+        "{linked}"
+    );
+    for (setting, value) in [
+        ("base", 0.5),
+        ("volume", -0.5),
+        ("tension", -0.8),
+        ("attack_ms", 0.0),
+        ("release_ms", 30.0),
+    ] {
+        client.call(
+            "set_peak_controller",
+            json!({"controller": controller,
+                   "setting": {"setting": setting, "value": value}}),
+        );
+    }
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["controllers"][0]["volume"], -0.5, "{snapshot}");
+
+    let ducked = duck_ratio(&render_left(&sandbox, &mut client, "peak.wav"));
+    assert!(ducked < 0.6, "peak controller ratio {ducked}");
+
+    client.call(
+        "unlink_peak_controller",
+        json!({"controller": controller, "target": target}),
+    );
+    let even = duck_ratio(&render_left(&sandbox, &mut client, "unlinked.wav"));
+    assert!(even > 0.9, "unlinked ratio {even}");
+    client.call("delete_peak_controller", json!({"controller": controller}));
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert!(snapshot.get("controllers").is_none(), "{snapshot}");
+}
+/// RMS of the pad between beats, where no duck applies.
+fn open_rms(left: &[f32]) -> f32 {
+    let window = &left[BEAT_FRAMES + 18_000..BEAT_FRAMES + 23_000];
+    (window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32).sqrt()
+}
+
+#[test]
+fn internal_controllers_move_parameters_in_a_headless_render() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let (pad_track, _) = pad_and_kick(&sandbox, &mut client);
+    let snapshot = client.call("project_snapshot", json!({}));
+    let kick_channel = snapshot["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|channel| channel["name"] == "Kick 01")
+        .map(|channel| channel["id"].as_u64().unwrap())
+        .unwrap();
+    let target = json!({"target": "mixer_volume", "track": pad_track});
+    let open = open_rms(&render_left(&sandbox, &mut client, "plain.wav"));
+
+    // An envelope restarted by each kick dips the pad and lets it rise.
+    let created = client.call(
+        "create_internal_controller",
+        json!({"kind": {"kind": "envelope", "channel": kick_channel},
+               "targets": [{"target": target}]}),
+    );
+    let envelope = created["controller"].as_u64().unwrap();
+    assert_eq!(
+        created["state"]["controller"]["kind"], "envelope",
+        "{created}"
+    );
+    let set = client.call(
+        "set_internal_controller",
+        json!({"controller": envelope, "setting": {"setting": "points", "value": [
+            {"time": 0, "value": 0.0}, {"time": 48, "value": 1.0}]}}),
+    );
+    assert_eq!(set["state"]["controller"]["points"][1]["time"], 48, "{set}");
+    let ducked = duck_ratio(&render_left(&sandbox, &mut client, "envelope.wav"));
+    assert!(ducked < 0.6, "envelope ratio {ducked}");
+    client.call(
+        "delete_internal_controller",
+        json!({"controller": envelope}),
+    );
+
+    // An X-Y pad's Y output holds the pad at a fifth of the knob range.
+    let xy = client.call(
+        "create_internal_controller",
+        json!({"kind": {"kind": "xy"}}),
+    )["controller"]
+        .as_u64()
+        .unwrap();
+    let linked = client.call(
+        "link_internal_controller",
+        json!({"controller": xy, "target": target, "output": 1, "min": 0.0, "max": 1.0}),
+    );
+    assert_eq!(
+        linked["state"]["controller"]["targets"][0]["output"], 1,
+        "{linked}"
+    );
+    client.call(
+        "set_internal_controller",
+        json!({"controller": xy, "setting": {"setting": "y", "value": 0.2}}),
+    );
+    let quiet = open_rms(&render_left(&sandbox, &mut client, "xy.wav"));
+    assert!(quiet < open * 0.5, "xy {quiet} vs open {open}");
+    let bad_output = client.try_call(
+        "link_internal_controller",
+        json!({"controller": xy, "target": {"target": "tempo"}, "output": 2}),
+    );
+    assert!(bad_output.unwrap_err().contains("output 2"));
+    client.call(
+        "unlink_internal_controller",
+        json!({"controller": xy, "target": target}),
+    );
+    client.call("delete_internal_controller", json!({"controller": xy}));
+
+    // Formula and keyboard settings round-trip; bad formulas say why.
+    let formula = client.call(
+        "create_internal_controller",
+        json!({"kind": {"kind": "formula", "expression": "a * b"}}),
+    )["controller"]
+        .as_u64()
+        .unwrap();
+    let error = client
+        .try_call(
+            "set_internal_controller",
+            json!({"controller": formula,
+                   "setting": {"setting": "expression", "value": "sin(beat"}}),
+        )
+        .unwrap_err();
+    assert!(error.contains("formula"), "{error}");
+    let keyboard = client.call(
+        "create_internal_controller",
+        json!({"kind": {"kind": "keyboard", "channel": kick_channel}}),
+    )["controller"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "set_internal_controller",
+        json!({"controller": keyboard, "setting": {"setting": "key_low", "value": 36}}),
+    );
+    let peak = client.call(
+        "create_internal_controller",
+        json!({"kind": {"kind": "peak", "source": pad_track}}),
+    )["controller"]
+        .as_u64()
+        .unwrap();
+    let lfo = client.call(
+        "set_internal_controller",
+        json!({"controller": peak, "setting": {"setting": "lfo",
+               "value": {"shape": "triangle", "sync_beats": 1.0, "amount": 0.5}}}),
+    );
+    assert_eq!(
+        lfo["state"]["controller"]["lfo"]["sync_beats"], 1.0,
+        "{lfo}"
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let controllers = snapshot["controllers"].as_array().unwrap();
+    assert_eq!(controllers[0]["expression"], "a * b", "{snapshot}");
+    assert_eq!(controllers[1]["key_low"], 36);
+    assert_eq!(controllers[2]["kind"], "peak");
+}
+
+#[test]
+fn audio_clips_fade_crossfade_stretch_and_pitch_headless() {
+    let sandbox = Sandbox::new();
+    let tone = sandbox.write_tone("Pad.wav", 220.0, 1.0, 0.5);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let snapshot = client.call("project_snapshot", json!({}));
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    let placed = client.call(
+        "place_audio_clip",
+        json!({"track": track, "sample": tone, "start": 0}),
+    );
+    let clip = placed["clip"].as_u64().unwrap();
+    // One second at 120 BPM is two beats.
+    assert_eq!(placed["length"], 192, "{placed}");
+
+    let faded = client.call(
+        "set_audio_clip_fades",
+        json!({"clip": clip, "fade_in": 24, "fade_out": 48, "fade_out_curve": "s_curve"}),
+    );
+    let audio = &faded["clip"]["audio"];
+    assert_eq!(audio["fade_in"], 24, "{faded}");
+    assert_eq!(audio["fade_out"], 48);
+    assert_eq!(audio["fade_in_curve"], "linear");
+    assert_eq!(audio["fade_out_curve"], "s_curve");
+    assert_eq!(faded["state"]["audio"]["fade_in"], 24, "readback: {faded}");
+
+    let stretched = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "stretch": {"mode": "ratio", "ratio": 2.0}, "semitones": 7, "cents": -20}),
+    );
+    assert_eq!(stretched["clip"]["length"], 384, "{stretched}");
+    let audio = &stretched["clip"]["audio"];
+    assert_eq!(audio["pitch_cents"], 680);
+    assert_eq!(audio["stretch"]["mode"], "ratio");
+    assert_eq!(audio["stretch"]["ratio"], 2.0);
+    // Fades survive a stretch.
+    assert_eq!(audio["fade_out"], 48);
+
+    let fitted = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "stretch": {"mode": "tempo", "source_bpm": 60.0}, "resize": false}),
+    );
+    assert_eq!(
+        fitted["clip"]["length"], 384,
+        "resize false keeps the length"
+    );
+    assert_eq!(fitted["clip"]["audio"]["stretch"]["source_bpm"], 60.0);
+    assert_eq!(fitted["clip"]["audio"]["pitch_cents"], 680, "pitch kept");
+    // Semitones alone keep the -20 cents of 680 (7 semitones, -20 cents).
+    let semitones = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "semitones": 5}),
+    );
+    assert_eq!(
+        semitones["clip"]["audio"]["pitch_cents"], 480,
+        "{semitones}"
+    );
+    client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "semitones": 7}),
+    );
+
+    // A second clip overlapping the first crossfades in the render.
+    client.call(
+        "place_audio_clip",
+        json!({"track": track, "sample": tone, "start": 288}),
+    );
+    let wav = sandbox.path("clips.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+
+    let too_long = client
+        .try_call(
+            "set_audio_clip_fades",
+            json!({"clip": clip, "fade_in": 5000}),
+        )
+        .unwrap_err();
+    assert!(too_long.contains("longer than the clip"), "{too_long}");
+    let pitch = client
+        .try_call(
+            "set_audio_clip_stretch",
+            json!({"clip": clip, "semitones": 13}),
+        )
+        .unwrap_err();
+    assert!(pitch.contains("pitch shift of 1280 cents"), "{pitch}");
+    let ratio = client
+        .try_call(
+            "set_audio_clip_stretch",
+            json!({"clip": clip, "stretch": {"mode": "ratio", "ratio": 9.0}}),
+        )
+        .unwrap_err();
+    assert!(ratio.contains("stretch ratio 9"), "{ratio}");
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    let placed = client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"pattern": pattern, "track": track, "start": 1536}]}),
+    );
+    let pattern_clip = placed["clips"][0].as_u64().unwrap();
+    let not_audio = client
+        .try_call(
+            "set_audio_clip_fades",
+            json!({"clip": pattern_clip, "fade_in": 1}),
+        )
+        .unwrap_err();
+    assert!(not_audio.contains("is not an audio clip"), "{not_audio}");
+}
+
+/// RMS of the left channel between two frames.
+fn window_rms(left: &[f32], from: usize, to: usize) -> f32 {
+    let window = &left[from..to];
+    (window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32).sqrt()
+}
+
+/// An open hat held for the bar and a closed hat on beat 2, each on its own
+/// channel in one pattern placed at the song start. Returns both channels.
+fn hats(sandbox: &Sandbox, client: &mut Client) -> (u64, u64) {
+    let open = sandbox.write_tone("Open Hat.wav", 3_000.0, 3.0, 0.0);
+    let closed = sandbox.write_tone("Closed Hat.wav", 5_000.0, 0.02, 0.0);
+    sandbox.write_library_config();
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let channel = |client: &mut Client, sample: &std::path::Path| {
+        client.call("add_sampler_channel", json!({"sample": sample}))["channel"]
+            .as_u64()
+            .unwrap()
+    };
+    let (open_hat, closed_hat) = (channel(client, &open), channel(client, &closed));
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": open_hat,
+               "notes": [{"start": 0, "length": BAR_TICKS, "key": 60}]}),
+    );
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": closed_hat,
+               "notes": [{"start": 96, "length": 24, "key": 60}]}),
+    );
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    (open_hat, closed_hat)
+}
+
+#[test]
+fn a_cut_group_chokes_the_open_hat_in_a_headless_render() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let (open_hat, closed_hat) = hats(&sandbox, &mut client);
+    // From well after the closed hat ends to just before beat 3.
+    let after = (BEAT_FRAMES + 4_800, 2 * BEAT_FRAMES - 1_000);
+
+    let ringing = render_left(&sandbox, &mut client, "ringing.wav");
+    let open_level = window_rms(&ringing, after.0, after.1);
+    assert!(open_level > 0.1, "open hat rms {open_level}");
+
+    for (channel, setting) in [(open_hat, "cut_by"), (closed_hat, "cut")] {
+        let set = client.call(
+            "set_channel",
+            json!({"channel": channel, "setting": {"setting": setting, "value": 1}}),
+        );
+        assert_eq!(set["state"]["voice"][setting], 1, "{set}");
+    }
+    let choked = render_left(&sandbox, &mut client, "choked.wav");
+    let before = window_rms(&choked, BEAT_FRAMES / 2, BEAT_FRAMES - 1_000);
+    assert!(
+        before > 0.1,
+        "the open hat should ring until the cut: {before}"
+    );
+    let cut_level = window_rms(&choked, after.0, after.1);
+    assert!(
+        cut_level < 0.001,
+        "choked rms {cut_level} vs open {open_level}"
+    );
+}
+
+#[test]
+fn cut_itself_shares_a_free_group_and_clears_it() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let (open_hat, closed_hat) = hats(&sandbox, &mut client);
+    client.call(
+        "set_channel",
+        json!({"channel": closed_hat, "setting": {"setting": "cut", "value": 1}}),
+    );
+    let on = client.call(
+        "set_channel",
+        json!({"channel": open_hat, "setting": {"setting": "cut_itself", "value": true}}),
+    );
+    let voice = &on["state"]["voice"];
+    assert_eq!(voice["cut_itself"], true, "{on}");
+    assert_eq!(voice["cut"], 2, "group 1 is taken by the closed hat");
+    assert_eq!(voice["cut_by"], 2);
+    let off = client.call(
+        "set_channel",
+        json!({"channel": open_hat, "setting": {"setting": "cut_itself", "value": false}}),
+    );
+    assert!(
+        off["state"]["voice"].is_null(),
+        "default voice rules are left out: {off}"
+    );
+}
+
+#[test]
+fn arp_mono_and_layer_tools_read_back_and_play() {
+    let sandbox = Sandbox::new();
+    let blip = sandbox.write_tone("Blip.wav", 440.0, 0.5, 40.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let lead = client.call("add_sampler_channel", json!({"sample": blip}))["channel"]
+        .as_u64()
+        .unwrap();
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    let chord: Vec<_> = [60, 64, 67]
+        .iter()
+        .map(|key| json!({"start": 0, "length": BAR_TICKS, "key": key}))
+        .collect();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": lead, "notes": chord}),
+    );
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    // Beat 3 is silent while the blips of a held chord have died away.
+    let beat3 = (2 * BEAT_FRAMES + 200, 2 * BEAT_FRAMES + 4_000);
+    let plain = render_left(&sandbox, &mut client, "plain.wav");
+    assert!(window_rms(&plain, beat3.0, beat3.1) < 0.001);
+
+    let arp = client.call(
+        "set_channel",
+        json!({"channel": lead, "setting": {"setting": "arp",
+               "value": {"direction": "up_down", "time_ticks": 96, "range": 2}}}),
+    );
+    let shown = &arp["state"]["voice"]["arp"];
+    assert_eq!(shown["direction"], "up_down", "{arp}");
+    assert_eq!(shown["range"], 2);
+    assert_eq!(shown["time_ticks"], 96);
+    assert_eq!(shown["gate"], 0.5, "untouched fields keep their default");
+    let arpeggiated = render_left(&sandbox, &mut client, "arp.wav");
+    let step = window_rms(&arpeggiated, beat3.0, beat3.1);
+    assert!(
+        step > 0.05,
+        "an arpeggio step should sound on beat 3: {step}"
+    );
+
+    for (setting, value) in [
+        ("mono", json!(true)),
+        ("porta", json!(true)),
+        ("slide_ms", json!(40.0)),
+    ] {
+        let set = client.call(
+            "set_channel",
+            json!({"channel": lead, "setting": {"setting": setting, "value": value}}),
+        );
+        assert_eq!(set["state"]["voice"][setting], value, "{set}");
+    }
+    let bad = client.try_call(
+        "set_channel",
+        json!({"channel": lead, "setting": {"setting": "cut", "value": 120}}),
+    );
+    let bad = bad.unwrap_err();
+    assert!(bad.contains("invalid_argument"), "{bad}");
+
+    let second = client.call("clone_channel", json!({"channel": lead}))["channel"]
+        .as_u64()
+        .unwrap();
+    let layer = client.call(
+        "add_layer_channel",
+        json!({"name": "Stack", "children": [lead, second]}),
+    );
+    let layer_id = layer["channel"].as_u64().unwrap();
+    assert_eq!(layer["state"]["source"]["type"], "layer", "{layer}");
+    assert_eq!(layer["state"]["source"]["children"], json!([lead, second]));
+    let reset = client.call(
+        "set_channel",
+        json!({"channel": layer_id, "setting": {"setting": "layer_children", "value": [second]}}),
+    );
+    assert_eq!(reset["state"]["source"]["children"], json!([second]));
+    let nested = client.try_call("add_layer_channel", json!({"children": [layer_id]}));
+    let nested = nested.unwrap_err();
+    assert!(nested.contains("cannot be a layer child"), "{nested}");
+}
+
+#[test]
+fn recording_settings_and_takes_work_headless() {
+    let sandbox = Sandbox::new();
+    let path = common::project_with_note_takes(&sandbox);
+    let mut client = Client::spawn(&sandbox);
+    client.call("open_project", json!({"path": path}));
+
+    // Arm, input and monitoring are mixer track settings.
+    for (setting, value) in [
+        ("armed", json!(true)),
+        ("input", json!(1)),
+        ("monitor", json!("auto")),
+    ] {
+        client.call(
+            "set_mixer_track",
+            json!({"track": 2, "setting": {"setting": setting, "value": value}}),
+        );
+    }
+    let track = client.call("get_mixer_track", json!({"track": 2}));
+    assert_eq!(track["armed"], true, "{track}");
+    assert_eq!(track["input"], 1, "{track}");
+    assert_eq!(track["monitor"], "auto", "{track}");
+    let master = client
+        .try_call(
+            "set_mixer_track",
+            json!({"track": 0, "setting": {"setting": "armed", "value": true}}),
+        )
+        .unwrap_err();
+    assert!(master.contains("master"), "{master}");
+    let pair = client
+        .try_call(
+            "set_mixer_track",
+            json!({"track": 2, "setting": {"setting": "input", "value": 16}}),
+        )
+        .unwrap_err();
+    assert!(pair.contains("input pair 16"), "{pair}");
+    client.call(
+        "set_mixer_track",
+        json!({"track": 2, "setting": {"setting": "input", "value": null}}),
+    );
+    let track = client.call("get_mixer_track", json!({"track": 2}));
+    assert!(track.get("input").is_none(), "{track}");
+
+    // Takes: the snapshot lists them and select_take swaps the notes.
+    let snapshot = client.call("project_snapshot", json!({}));
+    let group = &snapshot["takes"][0];
+    assert_eq!(group["kind"], "notes", "{snapshot}");
+    assert_eq!(group["active"], 1);
+    assert_eq!(group["note_counts"], json!([1, 2]));
+    let id = group["id"].as_u64().unwrap();
+    let pattern = group["pattern"].as_u64().unwrap();
+    client.call("select_take", json!({"group": id, "take": 0}));
+    let notes = client.call("get_pattern", json!({"pattern": pattern}));
+    let text = notes.to_string();
+    assert!(
+        text.contains("\"key\":60") && !text.contains("\"key\":64"),
+        "{notes}"
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["takes"][0]["active"], 0);
+    let missing = client
+        .try_call("select_take", json!({"group": id, "take": 5}))
+        .unwrap_err();
+    assert!(missing.contains("take 5"), "{missing}");
+    client.call("undo", json!({}));
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["takes"][0]["active"], 1);
+}
+
+#[test]
+fn edit_audio_file_writes_a_new_wav_and_places_it() {
+    let sandbox = Sandbox::new();
+    let tone = sandbox.write_tone("Tone.wav", 220.0, 0.5, 4.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    let before = std::fs::read(&tone).unwrap();
+
+    let output = sandbox.path("edited.wav");
+    let edited = client.call(
+        "edit_audio_file",
+        json!({
+            "source": tone,
+            "output": output,
+            "ops": [
+                {"op": "trim", "range": {"start": 0, "end": 12000}},
+                {"op": "copy", "range": {"start": 0, "end": 2000}},
+                {"op": "paste", "at": 12000},
+                {"op": "reverse"},
+                {"op": "fade_out", "range": {"start": 13000, "end": 14000}},
+                {"op": "insert_silence", "at": 0, "frames": 1000},
+                {"op": "normalize", "peak_db": -6.0}
+            ]
+        }),
+    );
+    assert_eq!(edited["frames"], 15000, "{edited}");
+    assert_eq!(edited["sample_rate"], 48000);
+    assert_eq!(edited["channels"], 1);
+    let peak = edited["peak"].as_f64().unwrap();
+    assert!((peak - 0.501).abs() < 0.01, "{edited}");
+    assert!(edited["clip"].is_null());
+    assert!(output.is_file());
+    assert_eq!(std::fs::read(&tone).unwrap(), before, "source untouched");
+
+    // The source is never replaced without overwrite.
+    let refused = client.try_call(
+        "edit_audio_file",
+        json!({"source": tone, "output": tone, "ops": [{"op": "silence"}]}),
+    );
+    assert!(refused.unwrap_err().contains("overwrite"));
+    assert_eq!(std::fs::read(&tone).unwrap(), before);
+
+    // A bad op writes nothing.
+    let none = sandbox.path("none.wav");
+    let bad = client.try_call(
+        "edit_audio_file",
+        json!({"source": tone, "output": none, "ops": [{"op": "paste", "at": 0}]}),
+    );
+    assert!(bad.unwrap_err().contains("nothing to paste"));
+    assert!(!none.exists());
+
+    // Send to playlist: the new file becomes an audio clip, one undo step.
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"].clone();
+    let placed_path = sandbox.path("placed.wav");
+    let placed = client.call(
+        "edit_audio_file",
+        json!({
+            "source": tone,
+            "output": placed_path,
+            "ops": [{"op": "gain", "db": -3.0}],
+            "place": {"track": track, "start": 384}
+        }),
+    );
+    let clip = placed["clip"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("{placed}"));
+    let snapshot = client.call("project_snapshot", json!({}));
+    let found = snapshot["clips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == clip)
+        .unwrap_or_else(|| panic!("{snapshot}"))
+        .clone();
+    assert_eq!(found["start"], 384);
+    client.call("undo", json!({}));
+    let undone = client.call("project_snapshot", json!({}));
+    assert!(
+        !undone["clips"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["id"] == clip)
+    );
+}
+
+#[test]
+fn visualizer_effects_are_added_tuned_and_pass_audio_through() {
+    let sandbox = Sandbox::new();
+    let tone = sandbox.write_tone("Tone.wav", 330.0, 1.0, 1.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    let processors = client.call("list_processors", json!({"kind": "effect"}));
+    let text = processors.to_string();
+    assert!(text.contains("openstudio.visualizer"), "{text}");
+    assert!(text.contains("openstudio.spectrum"), "{text}");
+
+    let channel = client.call("add_sampler_channel", json!({"sample": tone}))["channel"]
+        .as_u64()
+        .unwrap();
+    let mixer = client.call("assign_free_mixer_track", json!({"channel": channel}))["track"]
+        .as_u64()
+        .unwrap();
+    let mut slots = Vec::new();
+    for (processor, param, value, shown) in [
+        ("openstudio.visualizer", 0, 80.0, "80"),
+        ("openstudio.spectrum", 3, 4.5, "4.5"),
+    ] {
+        let slot = client.call(
+            "add_effect",
+            json!({"track": mixer, "processor": processor}),
+        )["slot"]
+            .as_u64()
+            .unwrap();
+        let owner = json!({"owner": "effect", "slot": slot});
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": param, "value": value}),
+        );
+        let params = client.call("get_processor_params", json!({"owner": owner}));
+        let set = params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["id"] == param)
+            .unwrap_or_else(|| panic!("{params}"))
+            .clone();
+        assert!(set["display"].as_str().unwrap().contains(shown), "{set}");
+        slots.push(slot);
+    }
+
+    // Both are transparent: the render matches one without them.
+    let pattern = client.call("create_pattern", json!({"name": "Hit"}))["pattern"].clone();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel,
+               "notes": [{"key": 60, "start": 0, "length": 96}]}),
+    );
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"].clone();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"pattern": pattern, "track": track, "start": 0}]}),
+    );
+    let with = client.call("render_wav", json!({"path": sandbox.path("with.wav")}));
+    for slot in &slots {
+        client.call("remove_effect", json!({"slot": slot}));
+    }
+    let without = client.call("render_wav", json!({"path": sandbox.path("without.wav")}));
+    assert!(with["peak"].as_f64().unwrap() > 0.0, "{with}");
+    assert_eq!(with["peak"], without["peak"], "{with} vs {without}");
+    assert_eq!(
+        std::fs::read(sandbox.path("with.wav")).unwrap(),
+        std::fs::read(sandbox.path("without.wav")).unwrap()
+    );
+
+    for (tool, args) in [
+        ("read_visualizer", json!({"slot": slots[0]})),
+        ("open_audio_editor", json!({"path": tone})),
+        ("show_panel", json!({"panel": "audio_editor"})),
+    ] {
+        let live = client.try_call(tool, args);
+        assert!(live.unwrap_err().contains("live_only"), "{tool}");
+    }
+}
+
+#[test]
+fn load_preset_changes_how_a_channel_renders() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+
+    let listed = client.call(
+        "list_presets",
+        json!({"role": "sub_bass", "genre": "trap", "processor": "openstudio.synth"}),
+    );
+    let first = &listed["presets"][0];
+    assert_eq!(first["role"], "sub_bass", "{listed}");
+    assert_eq!(first["processor"], "openstudio.synth", "{listed}");
+    assert!(
+        listed["fx_chain"]
+            .as_array()
+            .is_some_and(|chain| !chain.is_empty()),
+        "{listed}"
+    );
+    let bad = client
+        .try_call("list_presets", json!({"role": "tuba"}))
+        .unwrap_err();
+    assert!(bad.contains("valid roles: kick"), "{bad}");
+
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.synth", "name": "Sub"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let pattern =
+        client.call("create_pattern", json!({"name": "Sub", "length_steps": 16}))["pattern"]
+            .as_u64()
+            .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 192, "key": 36},
+            {"start": 192, "length": 192, "key": 43}
+        ]}),
+    );
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let plain = render_left(&sandbox, &mut client, "default.wav");
+
+    let owner = json!({"owner": "channel", "channel": channel});
+    let id = first["id"].as_str().unwrap();
+    let loaded = client.call(
+        "load_preset",
+        json!({"owner": owner, "preset": {"kind": "factory", "id": id}}),
+    );
+    assert!(loaded["state"]["params"].is_array(), "{loaded}");
+    let preset = render_left(&sandbox, &mut client, "preset.wav");
+    let difference: f32 = plain
+        .iter()
+        .zip(&preset)
+        .map(|(a, b)| (a - b).abs())
+        .sum::<f32>()
+        / plain.len() as f32;
+    assert!(
+        difference > 1e-3,
+        "preset render matches default: {difference}"
+    );
+
+    let wrong = client
+        .try_call(
+            "load_preset",
+            json!({"owner": owner, "preset": {"kind": "factory",
+                   "id": "Instruments/Bass Drum/House Punch"}}),
+        )
+        .unwrap_err();
+    assert!(wrong.starts_with("invalid_argument"), "{wrong}");
+    assert!(wrong.contains("Instruments/Synth/"), "{wrong}");
+
+    // One call makes a channel that already has the sound.
+    let kick = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.kick", "preset": "Instruments/Bass Drum/House Punch"}),
+    );
+    let kick_owner = json!({"owner": "channel", "channel": kick["channel"]});
+    let params = client.call("get_processor_params", json!({"owner": kick_owner}));
+    let decay = params["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["name"] == "Decay")
+        .unwrap()
+        .clone();
+    assert_eq!(decay["value"], 420.0, "{params}");
+}

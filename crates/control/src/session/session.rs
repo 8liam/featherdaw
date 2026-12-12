@@ -1,0 +1,311 @@
+//! Request handling for the headless session.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use studio_core::{EditError, EditLabel, PatternId, Project};
+use studio_plugin::Registry;
+use studio_project::midi::{MidiScope, save_midi};
+use studio_project::{History, ProjectError, load_project, save_project, user_templates_dir};
+
+use super::audio_edit::edit_audio_file;
+use super::config::DEFAULT_RENDER_SAMPLE_RATE;
+use super::files::{
+    export_package, list_templates, save_template, template_project, unpack_package,
+};
+use super::types::{AudioEditSpec, ConsolidateSpec, Session, SessionCommand};
+use crate::apply::{Applied, apply, apply_batch};
+use crate::catalog::{check_processors, query_catalog};
+use crate::command::Command;
+use crate::config::CONSOLIDATE_LABEL;
+use crate::error::{ControlError, Invalid};
+use crate::hints::explain;
+use crate::library::{Library, query_library};
+use crate::protocol::RequestPayload;
+use crate::protocol::config::PROTOCOL_VERSION;
+use crate::query::query;
+use crate::render::{render_consolidation, render_stems, render_wav};
+use crate::view::{Response, SessionStatus};
+
+impl Session {
+    /// A session with a new project from the default template.
+    pub fn new(registry: Arc<Registry>) -> Self {
+        Self {
+            project: Project::new_default(),
+            path: None,
+            history: History::default(),
+            dirty: false,
+            registry,
+            library: None,
+            templates_dir: None,
+        }
+    }
+
+    /// Keeps user templates in `dir` instead of the config directory.
+    pub fn with_templates_dir(mut self, dir: PathBuf) -> Self {
+        self.templates_dir = Some(dir);
+        self
+    }
+
+    fn templates_dir(&self) -> Result<PathBuf, ControlError> {
+        match &self.templates_dir {
+            Some(dir) => Ok(dir.clone()),
+            None => Ok(user_templates_dir()?),
+        }
+    }
+
+    /// Uses `library` instead of scanning the saved folders on first use.
+    pub fn with_library(mut self, library: Library) -> Self {
+        self.library = Some(library);
+        self
+    }
+
+    /// The open project.
+    pub fn project(&self) -> &Project {
+        &self.project
+    }
+
+    /// File the project was opened from or saved to.
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    /// Whether there are unsaved changes.
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    /// Handles one request. Live requests fail with `ControlError::LiveOnly`.
+    pub fn handle(&mut self, payload: RequestPayload) -> Result<Response, ControlError> {
+        match payload {
+            RequestPayload::Hello { protocol_version } => hello(protocol_version),
+            RequestPayload::Status => Ok(Response::Status(self.status())),
+            RequestPayload::Command(command) => {
+                check_processors(&self.registry, &self.project, &command)?;
+                let applied = apply(&mut self.project, command)?;
+                Ok(self.record(applied))
+            }
+            RequestPayload::Batch { label, commands } => self.batch(label, commands),
+            RequestPayload::Query(read) => query(&self.project, read),
+            RequestPayload::Catalog(read) => query_catalog(&self.registry, &self.project, read),
+            RequestPayload::Library(read) => query_library(self.library()?, read),
+            RequestPayload::Session(command) => self.session(command),
+            RequestPayload::Live(_) => Err(ControlError::LiveOnly),
+        }
+    }
+
+    fn status(&self) -> SessionStatus {
+        SessionStatus {
+            path: self.path.clone(),
+            dirty: self.dirty,
+            undo_steps: self.history.undo_len(),
+            live: false,
+        }
+    }
+
+    fn record(&mut self, applied: Applied) -> Response {
+        if let Some(undo) = applied.undo {
+            self.history.record(undo.label, undo.inverse);
+            self.dirty = true;
+        }
+        applied.response
+    }
+
+    // Processor checks run against the project as it is before the batch, so
+    // a batch cannot set a parameter of an effect it adds itself.
+    fn batch(
+        &mut self,
+        label: Option<String>,
+        commands: Vec<Command>,
+    ) -> Result<Response, ControlError> {
+        for command in &commands {
+            check_processors(&self.registry, &self.project, command)?;
+        }
+        let applied = apply_batch(&mut self.project, label, commands)?;
+        Ok(self.record(applied))
+    }
+
+    fn library(&mut self) -> Result<&Library, ControlError> {
+        let library = match self.library.take() {
+            Some(library) => library,
+            None => Library::load()?,
+        };
+        Ok(self.library.insert(library))
+    }
+
+    fn session(&mut self, command: SessionCommand) -> Result<Response, ControlError> {
+        match command {
+            SessionCommand::New { .. }
+            | SessionCommand::Open { .. }
+            | SessionCommand::OpenPackage { .. }
+            | SessionCommand::NewFromTemplate { .. }
+                if self.dirty =>
+            {
+                Err(ControlError::Unsaved)
+            }
+            SessionCommand::New { name } => Ok(self.new_project(name)),
+            SessionCommand::Open { path } => self.open(path),
+            SessionCommand::ExportPackage { path } => export_package(&self.project, path),
+            SessionCommand::OpenPackage { path, dir } => {
+                let project = unpack_package(&path, dir.as_deref())?;
+                self.open(project)
+            }
+            SessionCommand::NewFromTemplate { template } => {
+                let project = template_project(&template, &self.templates_dir()?)?;
+                self.replace(project, None);
+                Ok(Response::Done)
+            }
+            SessionCommand::SaveTemplate { name } => {
+                save_template(&self.project, &self.templates_dir()?, name)
+            }
+            SessionCommand::ListTemplates => Ok(list_templates(&self.templates_dir()?)),
+            SessionCommand::Save { path } => self.save(path),
+            SessionCommand::Render(spec) => {
+                let settings = spec.settings(DEFAULT_RENDER_SAMPLE_RATE)?;
+                let report = render_wav(&self.project, Arc::clone(&self.registry), &settings)?;
+                Ok(Response::Rendered(report))
+            }
+            SessionCommand::ExportMidi { path, pattern } => {
+                export_midi(&self.project, path, pattern)
+            }
+            SessionCommand::RenderStems(spec) => {
+                let settings = spec.settings(&self.project.meta.name, DEFAULT_RENDER_SAMPLE_RATE);
+                let report = render_stems(&self.project, Arc::clone(&self.registry), &settings)?;
+                Ok(Response::StemsRendered(report))
+            }
+            SessionCommand::Consolidate(spec) => self.consolidate(&spec),
+            SessionCommand::EditAudioFile(spec) => self.edit_audio_file(&spec),
+            SessionCommand::Undo => self.step(History::undo),
+            SessionCommand::Redo => self.step(History::redo),
+        }
+    }
+
+    /// Renders the clips, then swaps them for the audio as one undo step.
+    /// The file is removed again if the swap fails.
+    fn consolidate(&mut self, spec: &ConsolidateSpec) -> Result<Response, ControlError> {
+        let dir = spec.dir(self.path.as_deref())?;
+        let (plan, _) = render_consolidation(
+            &self.project,
+            Arc::clone(&self.registry),
+            &spec.clips,
+            &dir,
+            spec.sample_rate.unwrap_or(DEFAULT_RENDER_SAMPLE_RATE),
+            spec.tail.unwrap_or_default(),
+        )?;
+        let label = Some(CONSOLIDATE_LABEL.to_owned());
+        match apply_batch(&mut self.project, label, plan.commands()) {
+            Ok(applied) => Ok(plan.response(self.record(applied))),
+            Err(error) => {
+                let _ = std::fs::remove_file(&plan.path);
+                Err(error)
+            }
+        }
+    }
+
+    /// Writes the edited file, then places it as one undo step when asked.
+    /// A new file is removed again if the placement fails.
+    fn edit_audio_file(&mut self, spec: &AudioEditSpec) -> Result<Response, ControlError> {
+        let edit = edit_audio_file(spec)?;
+        let Some(place) = edit.place.clone() else {
+            return Ok(edit.response(None));
+        };
+        match apply(&mut self.project, place) {
+            Ok(applied) => {
+                let placed = self.record(applied);
+                Ok(edit.response(Some(&placed)))
+            }
+            Err(error) => {
+                edit.discard();
+                Err(explain(&self.project, error))
+            }
+        }
+    }
+
+    fn new_project(&mut self, name: Option<String>) -> Response {
+        let mut project = Project::new_default();
+        if let Some(name) = name {
+            project.meta.name = name;
+        }
+        project.meta.created_unix_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs());
+        self.replace(project, None);
+        Response::Done
+    }
+
+    fn open(&mut self, path: PathBuf) -> Result<Response, ControlError> {
+        let loaded = load_project(&path)?;
+        self.replace(loaded.project, Some(path.clone()));
+        Ok(Response::Opened {
+            path,
+            missing_samples: loaded.missing_samples,
+        })
+    }
+
+    fn save(&mut self, path: Option<PathBuf>) -> Result<Response, ControlError> {
+        let path = path
+            .or_else(|| self.path.clone())
+            .ok_or(ControlError::NoPath)?;
+        save_project(&self.project, &path)?;
+        self.path = Some(path.clone());
+        self.dirty = false;
+        Ok(Response::Saved { path })
+    }
+
+    fn replace(&mut self, project: Project, path: Option<PathBuf>) {
+        self.project = project;
+        self.path = path;
+        self.history = History::default();
+        self.dirty = false;
+    }
+
+    fn step(
+        &mut self,
+        step: fn(&mut History, &mut Project) -> Result<Option<EditLabel>, ProjectError>,
+    ) -> Result<Response, ControlError> {
+        let label = step(&mut self.history, &mut self.project)?;
+        if label.is_some() {
+            self.dirty = true;
+        }
+        Ok(Response::History {
+            label: label.map(|label| label.0.into_owned()),
+        })
+    }
+}
+
+/// Writes a pattern, or the arrangement when `pattern` is `None`, to a
+/// `.mid` file. Shared by the headless session and the app.
+pub fn export_midi(
+    project: &Project,
+    path: PathBuf,
+    pattern: Option<PatternId>,
+) -> Result<Response, ControlError> {
+    if !path.is_absolute() {
+        return Err(Invalid::MidiPath(path).into());
+    }
+    let scope = pattern.map_or(MidiScope::Song, MidiScope::Pattern);
+    let song = save_midi(project, scope, &path)?;
+    match (song, pattern) {
+        (Some(song), _) => Ok(Response::MidiExported {
+            path,
+            tracks: song.parts.len(),
+            notes: song.note_count(),
+        }),
+        (None, Some(id)) => Err(explain(project, EditError::PatternNotFound(id).into())),
+        (None, None) => Err(ControlError::Invalid(Invalid::MidiPath(path))),
+    }
+}
+
+fn hello(protocol_version: u32) -> Result<Response, ControlError> {
+    if protocol_version != PROTOCOL_VERSION {
+        return Err(ControlError::ProtocolVersion {
+            client: protocol_version,
+            server: PROTOCOL_VERSION,
+        });
+    }
+    Ok(Response::Hello {
+        protocol_version: PROTOCOL_VERSION,
+        live: false,
+    })
+}

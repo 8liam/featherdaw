@@ -1,21 +1,77 @@
 //! The equaliser processor.
 
+use std::sync::Arc;
+
 use super::config::*;
-use crate::builtin::dsp::{Biquad, Coeffs, SmoothedParam, db_to_lin};
+use super::response::BandSettings;
+use crate::PluginError;
+use crate::builtin::dsp::{Biquad, SmoothedParam, SpectrumTap, db_to_lin};
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param, is_on,
-    number_param, toggle_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, VENDOR, db_param, effect_factory, hz_param,
+    is_on, number_param, toggle_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::{BuiltinFactory, apply_params};
 use crate::config::CHANNELS;
+use crate::layout::CurvePoints;
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
+use crate::registry::{
+    Controller, ProcessorFactory, ProcessorInfo, ProcessorInstance, ProcessorKind,
+};
+use crate::state::{ProcessorId, ProcessorState};
 
 /// Registry entry of the equaliser.
-pub(in crate::builtin) fn factory() -> BuiltinFactory {
-    effect_factory(EQ_ID, NAME, params, || {
-        Box::new(EffectProcessor::new(Eq::new()))
+pub(in crate::builtin) fn factory() -> EqFactory {
+    EqFactory(ProcessorInfo {
+        id: ProcessorId::new(EQ_ID),
+        name: NAME.to_string(),
+        vendor: VENDOR.to_string(),
+        kind: ProcessorKind::Effect,
     })
+}
+
+/// The plain factory, for racks that embed the EQ without an editor. Its
+/// spectrum tap is written but never read.
+pub(in crate::builtin) fn rack_factory() -> BuiltinFactory {
+    effect_factory(EQ_ID, NAME, params, || {
+        Box::new(EffectProcessor::new(Eq::new(SpectrumTap::new())))
+    })
+}
+
+/// Creates the processor and its controller around one spectrum tap.
+pub(in crate::builtin) struct EqFactory(ProcessorInfo);
+
+impl ProcessorFactory for EqFactory {
+    fn info(&self) -> &ProcessorInfo {
+        &self.0
+    }
+
+    fn create(&self, state: &ProcessorState) -> Result<ProcessorInstance, PluginError> {
+        let params = params();
+        let tap = SpectrumTap::new();
+        let mut processor = EffectProcessor::new(Eq::new(Arc::clone(&tap)));
+        apply_params(&mut processor, &params, state);
+        Ok(ProcessorInstance {
+            processor: Box::new(processor),
+            controller: Box::new(EqController { params, tap }),
+        })
+    }
+}
+
+/// Serves the parameters and the live spectrum of the output.
+struct EqController {
+    params: Vec<ParamDescriptor>,
+    tap: Arc<SpectrumTap>,
+}
+
+impl Controller for EqController {
+    fn params(&self) -> &[ParamDescriptor] {
+        &self.params
+    }
+
+    fn spectrum(&self) -> Option<CurvePoints> {
+        Some(self.tap.spectrum())
+    }
 }
 
 fn params() -> Vec<ParamDescriptor> {
@@ -30,42 +86,72 @@ fn params() -> Vec<ParamDescriptor> {
         list.push(toggle_param(base + ON, names[3], spec.on));
     }
     list.push(db_param(OUTPUT, OUTPUT_NAME, OUTPUT_RANGE, 0.0));
+    // Added later: every band can take any type, so cuts gain a gain control.
+    for (index, (spec, names)) in BANDS.iter().zip(BAND_NAMES).enumerate() {
+        let base = index as u32 * BAND_STRIDE;
+        if !spec.kind.has_gain() {
+            list.push(db_param(base + GAIN, names[1], GAIN_RANGE, 0.0));
+        }
+        list.push(ParamDescriptor::choice(
+            base + TYPE,
+            names[4],
+            &TYPE_LABELS,
+            spec.kind.index(),
+        ));
+        list.push(ParamDescriptor::choice(
+            base + SLOPE,
+            names[5],
+            &SLOPE_LABELS,
+            SLOPE_DEFAULT,
+        ));
+    }
     list
 }
 
 #[derive(Clone)]
 struct Band {
-    kind: BandKind,
-    freq: f64,
-    gain: f64,
-    q: f64,
+    settings: BandSettings,
     on: bool,
-    filters: [Biquad; CHANNELS],
+    stages: usize,
+    filters: [[Biquad; MAX_STAGES]; CHANNELS],
 }
 
 impl Band {
     fn new(spec: &BandSpec) -> Self {
         Self {
-            kind: spec.kind,
-            freq: spec.freq,
-            gain: 0.0,
-            q: spec.q,
+            settings: BandSettings {
+                kind: spec.kind,
+                freq: spec.freq,
+                gain: 0.0,
+                q: spec.q,
+                slope: SLOPE_DEFAULT,
+            },
             on: spec.on,
-            filters: [Biquad::new(); CHANNELS],
+            stages: 1,
+            filters: [[Biquad::new(); MAX_STAGES]; CHANNELS],
         }
     }
 
     fn update(&mut self, rate: f64) {
-        let coeffs = match self.kind {
-            BandKind::HighPass => Coeffs::high_pass(self.freq, self.q, rate),
-            BandKind::LowShelf => Coeffs::low_shelf(self.freq, self.q, self.gain, rate),
-            BandKind::Peak => Coeffs::peaking(self.freq, self.q, self.gain, rate),
-            BandKind::HighShelf => Coeffs::high_shelf(self.freq, self.q, self.gain, rate),
-            BandKind::LowPass => Coeffs::low_pass(self.freq, self.q, rate),
-        };
-        self.filters
+        let stages = self.settings.stages();
+        if stages != self.stages {
+            // New stages start from silence.
+            self.filters.iter_mut().flatten().for_each(Biquad::reset);
+            self.stages = stages;
+        }
+        let coeffs = self.settings.coeffs(rate);
+        for channel in &mut self.filters {
+            for (filter, coeffs) in channel.iter_mut().zip(coeffs) {
+                filter.set(coeffs);
+            }
+        }
+    }
+
+    #[inline]
+    fn process(&mut self, channel: usize, input: f32) -> f32 {
+        self.filters[channel][..self.stages]
             .iter_mut()
-            .for_each(|filter| filter.set(coeffs));
+            .fold(input, |sample, filter| filter.process(sample))
     }
 }
 
@@ -73,14 +159,16 @@ pub(super) struct Eq {
     rate: f64,
     bands: [Band; 7],
     output: SmoothedParam,
+    tap: Arc<SpectrumTap>,
 }
 
 impl Eq {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(tap: Arc<SpectrumTap>) -> Self {
         let mut eq = Self {
             rate: DEFAULT_SAMPLE_RATE,
             bands: std::array::from_fn(|index| Band::new(&BANDS[index])),
             output: SmoothedParam::new(1.0),
+            tap,
         };
         eq.update_all();
         eq
@@ -97,13 +185,14 @@ impl Effect for Eq {
         self.output.set_rate(sample_rate);
         self.output.snap();
         self.rate = sample_rate;
+        self.tap.set_rate(sample_rate);
         self.update_all();
         self.reset();
     }
 
     fn reset(&mut self) {
         for band in &mut self.bands {
-            band.filters.iter_mut().for_each(Biquad::reset);
+            band.filters.iter_mut().flatten().for_each(Biquad::reset);
         }
     }
 
@@ -118,11 +207,14 @@ impl Effect for Eq {
         let Some(band) = self.bands.get_mut(index) else {
             return;
         };
+        let settings = &mut band.settings;
         match offset {
-            FREQ => band.freq = value.clamp(FREQ_RANGE.0, FREQ_RANGE.1),
-            GAIN if band.kind.has_gain() => band.gain = value.clamp(GAIN_RANGE.0, GAIN_RANGE.1),
-            Q => band.q = value.clamp(Q_RANGE.0, Q_RANGE.1),
+            FREQ => settings.freq = value.clamp(FREQ_RANGE.0, FREQ_RANGE.1),
+            GAIN => settings.gain = value.clamp(GAIN_RANGE.0, GAIN_RANGE.1),
+            Q => settings.q = value.clamp(Q_RANGE.0, Q_RANGE.1),
             ON => band.on = is_on(value),
+            TYPE => settings.kind = BandKind::from_value(value),
+            SLOPE => settings.slope = value.round().clamp(0.0, (MAX_STAGES - 1) as f64) as usize,
             _ => return,
         }
         band.update(rate);
@@ -131,18 +223,20 @@ impl Effect for Eq {
     fn render(
         &mut self,
         inputs: [&[f32]; CHANNELS],
-        outputs: [&mut [f32]; CHANNELS],
+        mut outputs: [&mut [f32]; CHANNELS],
         _transport: &TransportInfo,
     ) {
-        for (channel, (input, output)) in inputs.into_iter().zip(outputs).enumerate() {
+        for (channel, (input, output)) in inputs.into_iter().zip(outputs.iter_mut()).enumerate() {
             for (frame, (dry, out)) in input.iter().zip(output.iter_mut()).enumerate() {
                 let mut sample = *dry;
                 for band in self.bands.iter_mut().filter(|band| band.on) {
-                    sample = band.filters[channel].process(sample);
+                    sample = band.process(channel, sample);
                 }
                 *out = sample * self.output.peek(frame);
             }
         }
         self.output.advance(inputs[0].len());
+        let [left, right] = &outputs;
+        self.tap.push([left, right]);
     }
 }

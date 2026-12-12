@@ -1,32 +1,147 @@
 //! Parameter editor labels and layout constants.
 
-pub(super) const WIDTH: f32 = 460.0;
-pub(super) const CELL_WIDTH: f32 = 96.0;
+/// Dialog widths for each layout width hint.
+pub(super) const NARROW_WIDTH: f32 = 460.0;
+pub(super) const MEDIUM_WIDTH: f32 = 680.0;
+pub(super) const WIDE_WIDTH: f32 = 900.0;
+/// Width of one knob, fader or step display with its name.
+pub(super) const CELL_WIDTH: f32 = 68.0;
+/// Width of a choice dropdown.
+pub(super) const CHOICE_WIDTH: f32 = 118.0;
 pub(super) const GAP: f32 = 8.0;
+/// Gap between controls inside a section.
+pub(super) const CONTROL_GAP: f32 = 4.0;
+pub(super) const SECTION_PADDING: f32 = 6.0;
+pub(super) const SECTION_CORNER: f32 = 3.0;
+/// Most height of the controls before they scroll.
+pub(super) const BODY_MAX_HEIGHT: f32 = 600.0;
+pub(super) const BODY_ID: &str = "param-body";
+pub(super) const TABS_ID: &str = "param-tabs";
+/// Fader height of a slider control.
+pub(super) const SLIDER_HEIGHT: f32 = 84.0;
+/// Visualizer display: log-spaced bands, panel sizes and strokes.
+pub(super) const VISUAL_BANDS: usize = 72;
+pub(super) const VISUAL_HEIGHT: f32 = 140.0;
+pub(super) const SCOPE_WIDTH: f32 = 280.0;
+pub(super) const LEVEL_METER_WIDTH: f32 = 48.0;
+pub(super) const METER_GAP: f32 = 4.0;
+pub(super) const PEAK_ALPHA: f32 = 0.35;
+pub(super) const ANALYZER_WIDTH: f32 = 640.0;
+pub(super) const SPECTROGRAM_HEIGHT: f32 = 180.0;
+/// Spectrogram columns kept and shown.
+pub(super) const SPECTROGRAM_COLUMNS: usize = 160;
+/// The spectrum tilt turns around this frequency.
+pub(super) const TILT_PIVOT_HZ: f32 = 1000.0;
+pub(super) const LINE_WIDTH: f32 = 1.5;
+/// Size of a curve display.
+pub(super) const DISPLAY_WIDTH: f32 = 272.0;
+pub(super) const DISPLAY_HEIGHT: f32 = 64.0;
+/// Height of a live analyzer, taller than other displays.
+pub(super) const ANALYZER_HEIGHT: f32 = 120.0;
+/// How often an open analyzer repaints.
+pub(super) const ANALYZER_REFRESH: std::time::Duration = std::time::Duration::from_millis(33);
+/// On and off switch.
+pub(super) const LED_SIZE: f32 = 10.0;
+pub(super) const LED_CORNER: f32 = 2.0;
+pub(super) const TOGGLE_ID: &str = "param-toggle";
+pub(super) const ENABLE_ID: &str = "param-enable";
+pub(super) const CHOICE_ID: &str = "param-choice";
+pub(super) const LCD_ID: &str = "param-lcd";
+pub(super) const AUTOMATE_ID: &str = "param-automate";
+/// Characters an LCD reserves.
+pub(super) const LCD_CHARS: usize = 6;
+/// Steps across the range when an LCD shows a continuous parameter.
+pub(super) const LCD_CONTINUOUS_STEPS: f64 = 100.0;
+/// Wrapper bar: height, glyph buttons and title.
+pub(super) const BAR_HEIGHT: f32 = 26.0;
+pub(super) const BAR_PADDING: f32 = 4.0;
+pub(super) const GLYPH_BUTTON: f32 = 20.0;
+pub(super) const GLYPH_SIZE: f32 = 12.0;
+pub(super) const GLYPH_CORNER: f32 = 2.0;
+pub(super) const DETACH_ID: &str = "plugin-detach";
+pub(super) const CLOSE_ID: &str = "plugin-close";
+pub(super) const CLOSE_TOOLTIP: &str = "Close";
+/// Line height of a parameter name.
+pub(super) const NAME_LINE: f32 = 16.0;
+/// Most lines a parameter name may wrap to.
+pub(super) const NAME_LINES: usize = 2;
 pub(super) const PARAM_ID: &str = "param";
 pub(super) const REMOVED: &str = "This instrument or effect was removed.";
 pub(super) const LOADING: &str = "Loading parameters...";
 pub(super) const NO_PARAMS: &str = "This plugin has no parameters.";
 pub(super) const NOT_INSTALLED: &str =
     "This plugin is not installed. Its settings stay in the project and load again once it is.";
-pub(super) const PLUGIN_WINDOW: &str = "Plugin window";
 pub(super) const PLUGIN_WINDOW_TOOLTIP: &str = "Open or close the plugin's own editor";
 pub(super) const PRESET_MENU: &str = "preset-menu";
 pub(super) const PRESET_MENU_WIDTH: f32 = 168.0;
 pub(super) const PRESET_MENU_HEIGHT: f32 = 320.0;
 pub(super) const PRESETS_LABEL: &str = "Presets";
 pub(super) const MODIFIED_MARK: &str = " *";
-pub(super) const PREVIOUS: &str = "‹";
-pub(super) const NEXT: &str = "›";
 pub(super) const PREVIOUS_TOOLTIP: &str = "Previous preset";
 pub(super) const NEXT_TOOLTIP: &str = "Next preset";
 pub(super) const MENU_TOOLTIP: &str = "Choose a preset";
-pub(super) const SAVE: &str = "Save preset";
-pub(super) const SAVE_TOOLTIP: &str = "Save this setup as a preset file";
-pub(super) const LOAD: &str = "Load preset";
-pub(super) const LOAD_TOOLTIP: &str = "Load a preset file for this plugin";
+pub(super) const SAVE: &str = "Save preset as...";
+pub(super) const LOAD: &str = "Load preset file...";
 pub(super) const NO_PRESETS: &str = "No presets for this plugin yet";
 pub(super) const LOAD_SAMPLE: &str = "Load sample";
 pub(super) const LOAD_SAMPLE_TOOLTIP: &str = "Pick an audio file for the Sampler";
+pub(super) const LOAD_WAVETABLE: &str = "Load wavetable";
+pub(super) const LOAD_WAVETABLE_TOOLTIP: &str =
+    "Pick a wavetable file for Prism's Imported table (2048 samples per frame)";
 pub(super) const SAMPLE_NAME_ID: &str = "sampler-file";
+pub(super) const EDIT_SAMPLE_ID: &str = "sampler-edit";
+pub(super) const EDIT_SAMPLE: &str = "Edit";
+pub(super) const EDIT_SAMPLE_TOOLTIP: &str = "Open the sample in the audio editor";
+pub(super) const ATLAS_LAYER_ID: &str = "atlas-layer";
+pub(super) const ATLAS_MENU_WIDTH: f32 = 220.0;
+pub(super) const ATLAS_LAYER_TOOLTIP: &str = "Choose this layer's patch";
+pub(super) const ATLAS_EMPTY: &str = "Empty";
+pub(super) const ATLAS_LOAD_FILE: &str = "Load SFZ or SF2 file...";
+pub(super) const ATLAS_CLEAR: &str = "Empty layer";
+pub(super) const ATLAS_NEXT_PRESET: &str = "Next SF2 preset";
+pub(super) const ATLAS_PREVIOUS_PRESET: &str = "Previous SF2 preset";
+pub(super) const ATLAS_PICK_PROMPT: &str = "Load Atlas patch";
+pub(super) const ATLAS_NOT_PATCH: &str = "Atlas loads .sfz and .sf2 files.";
+
+/// Label of layer `index` (from 0) with its patch.
+pub(super) fn atlas_layer_label(index: usize, patch: &str) -> String {
+    format!("Layer {}: {patch}", index + 1)
+}
 pub(super) const NEW_PRESET_FILE: &str = "My preset.ospreset";
+
+// Loop Slicer and Drum Pads rows.
+pub(super) const LOAD_LOOP: &str = "Load loop";
+pub(super) const LOAD_LOOP_TOOLTIP: &str =
+    "Pick a loop for the Loop Slicer; it is cut at its transients";
+pub(super) const DUMP_SLICES: &str = "Dump to piano roll";
+pub(super) const DUMP_SLICES_TOOLTIP: &str =
+    "Replace this channel's notes in the current pattern with one note per slice";
+pub(super) const NO_LOOP: &str = "No loop loaded";
+pub(super) const SLICES_SUFFIX: &str = "slices";
+pub(super) const SLICER_ROW_ID: &str = "slicer-file";
+pub(super) const PAD_CELL_ID: &str = "drum-pad";
+pub(super) const PAD_BUTTON_ID: &str = "drum-pad-load";
+pub(super) const PAD_TOOLTIP: &str = "Pick a sample for this pad, or drop one from the browser";
+pub(super) const EMPTY_PAD: &str = "empty";
+pub(super) const LOAD_PAD: &str = "Load pad sample";
+pub(super) const NOT_A_CHANNEL: &str = "Sample kits play on instrument channels only";
+
+// Live readouts, such as the tuner's note.
+/// How often the editor repaints while it shows a readout.
+pub(super) const READOUT_REFRESH: std::time::Duration = std::time::Duration::from_millis(50);
+pub(super) const NO_PITCH: &str = "--";
+/// Width and height of the cents meter.
+pub(super) const METER_WIDTH: f32 = 240.0;
+pub(super) const METER_HEIGHT: f32 = 10.0;
+/// Width of the meter's center line and pitch marker.
+pub(super) const METER_LINE: f32 = 2.0;
+pub(super) const METER_MARKER: f32 = 6.0;
+/// Cents from the note at either end of the meter.
+pub(super) const METER_SPAN_CENTS: f32 = 50.0;
+/// Cents within which the marker shows the note as in tune.
+pub(super) const IN_TUNE_CENTS: f32 = 3.0;
+
+/// Cents and frequency of a pitch reading.
+pub(super) fn pitch_detail(cents: f32, frequency: f32) -> String {
+    format!("{cents:+.1} ct   {frequency:.1} Hz")
+}

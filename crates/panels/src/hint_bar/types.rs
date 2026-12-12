@@ -2,7 +2,7 @@
 
 use gpui::{FocusHandle, SharedString};
 
-/// The bottom hint line.
+/// The hint panel in the toolbar.
 pub struct HintBar {
     pub(crate) focus_handle: FocusHandle,
     pub(crate) hint: SharedString,

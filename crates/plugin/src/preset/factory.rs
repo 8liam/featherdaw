@@ -7,6 +7,10 @@ use crate::builtin::{
     COMPRESSOR_ID, DELAY_ID, DISTORTION_ID, DRUMS_ID, EQ_ID, FM_ID, KICK_ID, REVERB_ID, SAMPLER_ID,
     SYNTH_ID, TRIOSC_ID,
 };
+use crate::builtin::{MAXIMIZER_ID, MULTIBAND_ID, SOFT_CLIPPER_ID, TRANSIENT_ID};
+use crate::builtin::{PITCH_CORRECTOR_ID, PITCH_SHIFTER_ID};
+use std::sync::OnceLock;
+
 use crate::registry::Registry;
 use crate::state::{ParamValue, ProcessorConfig, ProcessorId, ProcessorState, StateBlob};
 
@@ -31,6 +35,11 @@ impl FactoryPreset {
     /// The file path under the presets root.
     pub fn relative_path(&self) -> String {
         format!("{}/{}.ospreset", self.folder, self.name)
+    }
+
+    /// Stable id: the folder and name, such as `Instruments/Synth/Warm Saw Pad`.
+    pub fn id(&self) -> String {
+        format!("{}/{}", self.folder, self.name)
     }
 
     /// Resolves names to ids and checks every value against its descriptor.
@@ -85,15 +94,44 @@ impl FactoryPreset {
     }
 }
 
-/// Every factory preset, built against the built-in registry.
-pub fn factory_presets(registry: &Registry) -> Result<Vec<(FactoryPreset, Preset)>, PresetError> {
+/// Every factory preset as authored, without building any. Cheap: it walks
+/// static tables only.
+pub fn factory_entries() -> impl Iterator<Item = &'static FactoryPreset> {
     TABLE
         .iter()
+        .chain(super::prism::PRISM)
+        .chain(super::stack::STACK_PRESETS)
+        .chain(super::hexfm::HEXFM_PRESETS)
+        .chain(super::strand::STRAND_PRESETS)
+        .chain(super::grain::GRAIN_PRESETS)
+        .chain(super::stepbass::STEPBASS_PRESETS)
+        .chain(super::bank::BANK)
+}
+
+/// Every factory preset, built against the built-in registry.
+pub fn factory_presets(registry: &Registry) -> Result<Vec<(FactoryPreset, Preset)>, PresetError> {
+    factory_entries()
         .map(|entry| Ok((*entry, entry.build(registry)?)))
         .collect()
 }
 
-const fn synth(name: &'static str, values: &'static [(&'static str, f64)]) -> FactoryPreset {
+/// The factory preset with this stable id, such as
+/// `Instruments/Synth/Warm Saw Pad`.
+pub fn find_factory_preset(id: &str) -> Option<&'static FactoryPreset> {
+    factory_entries().find(|entry| entry.id() == id)
+}
+
+/// Builds one factory preset against the built-in processors. Factory
+/// presets only name built-ins, so no host registry is needed.
+pub fn build_factory_preset(entry: &FactoryPreset) -> Result<Preset, PresetError> {
+    static BUILTINS: OnceLock<Registry> = OnceLock::new();
+    entry.build(BUILTINS.get_or_init(Registry::with_builtins))
+}
+
+pub(super) const fn synth(
+    name: &'static str,
+    values: &'static [(&'static str, f64)],
+) -> FactoryPreset {
     FactoryPreset {
         processor: SYNTH_ID,
         folder: "Instruments/Synth",
@@ -103,7 +141,10 @@ const fn synth(name: &'static str, values: &'static [(&'static str, f64)]) -> Fa
     }
 }
 
-const fn triosc(name: &'static str, values: &'static [(&'static str, f64)]) -> FactoryPreset {
+pub(super) const fn triosc(
+    name: &'static str,
+    values: &'static [(&'static str, f64)],
+) -> FactoryPreset {
     FactoryPreset {
         processor: TRIOSC_ID,
         folder: "Instruments/Tri Osc",
@@ -113,7 +154,10 @@ const fn triosc(name: &'static str, values: &'static [(&'static str, f64)]) -> F
     }
 }
 
-const fn kick(name: &'static str, values: &'static [(&'static str, f64)]) -> FactoryPreset {
+pub(super) const fn kick(
+    name: &'static str,
+    values: &'static [(&'static str, f64)],
+) -> FactoryPreset {
     FactoryPreset {
         processor: KICK_ID,
         folder: "Instruments/Bass Drum",
@@ -123,7 +167,10 @@ const fn kick(name: &'static str, values: &'static [(&'static str, f64)]) -> Fac
     }
 }
 
-const fn drums(name: &'static str, values: &'static [(&'static str, f64)]) -> FactoryPreset {
+pub(super) const fn drums(
+    name: &'static str,
+    values: &'static [(&'static str, f64)],
+) -> FactoryPreset {
     FactoryPreset {
         processor: DRUMS_ID,
         folder: "Instruments/Drum Synth",
@@ -133,7 +180,10 @@ const fn drums(name: &'static str, values: &'static [(&'static str, f64)]) -> Fa
     }
 }
 
-const fn fm(name: &'static str, values: &'static [(&'static str, f64)]) -> FactoryPreset {
+pub(super) const fn fm(
+    name: &'static str,
+    values: &'static [(&'static str, f64)],
+) -> FactoryPreset {
     FactoryPreset {
         processor: FM_ID,
         folder: "Instruments/FM Synth",
@@ -623,6 +673,7 @@ const TABLE: &[FactoryPreset] = &[
             ("Decay", 600.0),
             ("Damping", 0.6),
             ("Predelay", 4.0),
+            ("Early", 0.5),
             ("Mix", 0.22),
         ],
     ),
@@ -659,6 +710,8 @@ const TABLE: &[FactoryPreset] = &[
             ("Decay", 12000.0),
             ("Damping", 0.5),
             ("Predelay", 40.0),
+            ("Diffusion", 0.7),
+            ("Mod depth", 0.5),
             ("Mix", 0.4),
         ],
     ),
@@ -701,6 +754,9 @@ const TABLE: &[FactoryPreset] = &[
             ("Mix", 0.35),
             ("Feedback low-pass", 3200.0),
             ("Feedback high-pass", 200.0),
+            ("Mod rate", 0.4),
+            ("Mod depth", 1.5),
+            ("Drive", 6.0),
         ],
     ),
     effect(
@@ -846,5 +902,187 @@ const TABLE: &[FactoryPreset] = &[
             ("Output", -5.0),
             ("Mix", 0.7),
         ],
+    ),
+    effect(
+        MULTIBAND_ID,
+        "Effects/Multiband Dynamics",
+        "Master Glue",
+        &[
+            ("Input", 2.0),
+            ("Band 1 Threshold", -18.0),
+            ("Band 1 Ratio", 2.0),
+            ("Band 1 Attack", 30.0),
+            ("Band 1 Release", 200.0),
+            ("Band 2 Threshold", -16.0),
+            ("Band 2 Ratio", 2.0),
+            ("Band 2 Attack", 20.0),
+            ("Band 3 Threshold", -18.0),
+            ("Band 3 Ratio", 2.0),
+            ("Band 3 Release", 120.0),
+        ],
+    ),
+    effect(
+        MULTIBAND_ID,
+        "Effects/Multiband Dynamics",
+        "Loud Master",
+        &[
+            ("Input", 6.0),
+            ("Bands", 4.0),
+            ("Crossover 1", 120.0),
+            ("Crossover 2", 1000.0),
+            ("Crossover 3", 6000.0),
+            ("Lookahead", 3.0),
+            ("Ceiling", -0.5),
+            ("Band 1 Threshold", -20.0),
+            ("Band 1 Ratio", 4.0),
+            ("Band 1 Limit", 1.0),
+            ("Band 2 Threshold", -18.0),
+            ("Band 3 Threshold", -18.0),
+            ("Band 4 Threshold", -20.0),
+            ("Band 4 Ratio", 4.0),
+        ],
+    ),
+    effect(
+        MULTIBAND_ID,
+        "Effects/Multiband Dynamics",
+        "Tame Lows",
+        &[
+            ("Band 1 Threshold", -24.0),
+            ("Band 1 Ratio", 6.0),
+            ("Band 1 Attack", 20.0),
+            ("Band 1 Release", 200.0),
+            ("Band 2 Threshold", 0.0),
+            ("Band 2 Ratio", 1.0),
+            ("Band 3 Threshold", 0.0),
+            ("Band 3 Ratio", 1.0),
+        ],
+    ),
+    effect(
+        MULTIBAND_ID,
+        "Effects/Multiband Dynamics",
+        "De-Harsh",
+        &[
+            ("Bands", 5.0),
+            ("Band 1 Threshold", 0.0),
+            ("Band 2 Threshold", 0.0),
+            ("Band 3 Threshold", 0.0),
+            ("Band 4 Threshold", -26.0),
+            ("Band 4 Ratio", 4.0),
+            ("Band 4 Attack", 2.0),
+            ("Band 4 Release", 80.0),
+            ("Band 5 Threshold", 0.0),
+        ],
+    ),
+    effect(
+        MAXIMIZER_ID,
+        "Effects/Loudness Maximizer",
+        "Gentle Polish",
+        &[("Amount", 0.3), ("Style", 0.0)],
+    ),
+    effect(
+        MAXIMIZER_ID,
+        "Effects/Loudness Maximizer",
+        "Club Punch",
+        &[("Amount", 0.7), ("Style", 1.0), ("Ceiling", -0.5)],
+    ),
+    effect(
+        MAXIMIZER_ID,
+        "Effects/Loudness Maximizer",
+        "Airy Lift",
+        &[("Amount", 0.5), ("Style", 2.0)],
+    ),
+    effect(
+        MAXIMIZER_ID,
+        "Effects/Loudness Maximizer",
+        "Warm Weight",
+        &[("Amount", 0.6), ("Style", 3.0)],
+    ),
+    effect(
+        SOFT_CLIPPER_ID,
+        "Effects/Soft Clipper",
+        "Gentle Ceiling",
+        &[("Threshold", -1.0), ("Knee", 6.0), ("Oversampling", 2.0)],
+    ),
+    effect(
+        SOFT_CLIPPER_ID,
+        "Effects/Soft Clipper",
+        "Drum Bus Clip",
+        &[
+            ("Input", 6.0),
+            ("Threshold", -6.0),
+            ("Knee", 3.0),
+            ("Oversampling", 1.0),
+        ],
+    ),
+    effect(
+        SOFT_CLIPPER_ID,
+        "Effects/Soft Clipper",
+        "Hard Edge",
+        &[("Threshold", -3.0), ("Knee", 0.0), ("Oversampling", 2.0)],
+    ),
+    effect(
+        TRANSIENT_ID,
+        "Effects/Transient Shaper",
+        "Snappy Drums",
+        &[("Attack", 8.0), ("Sustain", -3.0), ("Sensitivity", 0.6)],
+    ),
+    effect(
+        TRANSIENT_ID,
+        "Effects/Transient Shaper",
+        "Tighten Tails",
+        &[("Sustain", -10.0)],
+    ),
+    effect(
+        TRANSIENT_ID,
+        "Effects/Transient Shaper",
+        "Soften Attack",
+        &[("Attack", -9.0), ("Sensitivity", 0.4)],
+    ),
+    effect(
+        TRANSIENT_ID,
+        "Effects/Transient Shaper",
+        "Room Bloom",
+        &[("Attack", -2.0), ("Sustain", 9.0)],
+    ),
+    effect(
+        PITCH_CORRECTOR_ID,
+        "Effects/Pitch Corrector",
+        "Hard Snap",
+        &[("Speed", 0.0)],
+    ),
+    effect(
+        PITCH_CORRECTOR_ID,
+        "Effects/Pitch Corrector",
+        "Natural Vocal",
+        &[("Scale", 1.0), ("Speed", 60.0), ("Humanize", 0.5)],
+    ),
+    effect(
+        PITCH_CORRECTOR_ID,
+        "Effects/Pitch Corrector",
+        "Gentle Minor",
+        &[
+            ("Key", 9.0),
+            ("Scale", 2.0),
+            ("Speed", 120.0),
+            ("Humanize", 0.7),
+        ],
+    ),
+    effect(
+        PITCH_SHIFTER_ID,
+        "Effects/Pitch Shifter",
+        "Octave Up Natural",
+        &[("Pitch", 12.0), ("Keep formants", 1.0)],
+    ),
+    effect(
+        PITCH_SHIFTER_ID,
+        "Effects/Pitch Shifter",
+        "Deep Voice",
+        &[("Pitch", -5.0), ("Keep formants", 1.0), ("Formant", -3.0)],
+    ),
+    effect(
+        PITCH_SHIFTER_ID,
+        "Effects/Pitch Shifter",
+        "Small Voice",
+        &[("Keep formants", 1.0), ("Formant", 5.0)],
     ),
 ];

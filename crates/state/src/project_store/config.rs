@@ -9,6 +9,18 @@ pub(crate) const AUTOMATION_CLIP_BARS: u64 = 4;
 pub(crate) const AUTOMATION_CREATED_HINT: &str = "Created automation clip";
 /// Hint when the control cannot be automated, such as a plugin still loading.
 pub(crate) const AUTOMATION_UNAVAILABLE_HINT: &str = "This control cannot be automated yet";
+/// Hint while waiting for a hardware control to link.
+pub(crate) const LEARN_HINT: &str = "Move a control on your MIDI device to link it";
+/// Hint after a controller was linked, before the CC number.
+pub(crate) const LINKED_HINT: &str = "Linked controller CC";
+/// Undo label of a value moved by a linked controller.
+pub(crate) const CONTROLLER_MOVE_LABEL: &str = "Controller move";
+/// Changes from one controller closer together than this are one undo step.
+pub(crate) const CONTROLLER_BURST: std::time::Duration = std::time::Duration::from_millis(750);
+/// Undo label of a score log dump.
+pub(crate) const SCORE_DUMP_LABEL: &str = "Dump score log";
+/// Seconds in a minute, for the score log window.
+pub(crate) const SECONDS_PER_MINUTE: u64 = 60;
 /// Name parts of automation clips.
 pub(crate) const VOLUME_NAME: &str = "volume";
 pub(crate) const PAN_NAME: &str = "pan";

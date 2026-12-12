@@ -46,7 +46,11 @@ fn set(instance: &mut ProcessorInstance, name: &str, value: f64) {
     assert_no_alloc(|| instance.processor.set_param(id, value));
 }
 
-fn render(processor: &mut dyn Processor, frames: usize, events: &[Event]) -> [Vec<f32>; 2] {
+pub(super) fn render(
+    processor: &mut dyn Processor,
+    frames: usize,
+    events: &[Event],
+) -> [Vec<f32>; 2] {
     assert!(processor.realtime_safe());
     let mut result = [vec![f32::NAN; frames], vec![f32::NAN; frames]];
     let [left, right] = &mut result;
@@ -66,6 +70,7 @@ fn render(processor: &mut dyn Processor, frames: usize, events: &[Event]) -> [Ve
             frames: end - start,
             inputs: [&silence[..end - start]; 2],
             outputs: [&mut left[start..end], &mut right[start..end]],
+            sidechain: None,
             events: &local,
             transport: Default::default(),
         };

@@ -1,0 +1,48 @@
+//! Every tool the server offers.
+
+mod audio;
+mod bulk;
+mod compose;
+mod edit;
+mod files;
+mod library;
+mod live;
+mod midi;
+pub(crate) mod mixassist;
+mod presets;
+mod project;
+mod readback;
+mod registry;
+mod render;
+mod variant;
+
+pub use registry::{
+    Effect, ToolEntry, ToolRegistry, ToolResult, empty_schema, object_schema, parse, schema_of,
+};
+pub use variant::variant_schema;
+
+use crate::extension;
+
+/// The full tool table, built-in groups first, then extensions.
+pub fn all_tools() -> ToolRegistry {
+    let mut registry = ToolRegistry::default();
+    project::register(&mut registry);
+    library::register(&mut registry);
+    compose::register(&mut registry);
+    edit::register(&mut registry);
+    presets::register(&mut registry);
+    bulk::register(&mut registry);
+    render::register(&mut registry);
+    audio::register(&mut registry);
+    midi::register(&mut registry);
+    files::register(&mut registry);
+    live::register(&mut registry);
+    for provider in extension::registered() {
+        tracing::debug!(provider = provider.name(), "registering extension tools");
+        provider.register(&mut registry);
+    }
+    registry
+}
+
+#[cfg(test)]
+mod tests;

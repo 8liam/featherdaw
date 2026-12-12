@@ -20,7 +20,7 @@ pub(super) const BLOCK: usize = 128;
 /// A prepared effect that renders signals offline, without allocating in
 /// `process` or `set_param`.
 pub(super) struct Rig {
-    processor: Box<dyn Processor>,
+    pub(super) processor: Box<dyn Processor>,
     setup: ProcessSetup,
     pub(super) transport: TransportInfo,
 }
@@ -42,6 +42,32 @@ impl Rig {
         Self {
             processor: instance.processor,
             setup,
+            transport: TransportInfo::default(),
+        }
+    }
+
+    /// Prepares an already created processor at `rate`.
+    pub(super) fn from_processor(mut processor: Box<dyn Processor>, rate: u32) -> Self {
+        let setup = ProcessSetup {
+            sample_rate: rate,
+            max_block_frames: BLOCK,
+        };
+        processor.prepare(&setup);
+        Self {
+            processor,
+            setup,
+            transport: TransportInfo::default(),
+        }
+    }
+
+    /// Wraps a processor that is already prepared at `SAMPLE_RATE`.
+    pub(super) fn with_processor(processor: Box<dyn Processor>) -> Self {
+        Self {
+            processor,
+            setup: ProcessSetup {
+                sample_rate: SAMPLE_RATE,
+                max_block_frames: BLOCK,
+            },
             transport: TransportInfo::default(),
         }
     }
@@ -69,6 +95,23 @@ impl Rig {
 
     /// Renders `left` and `right` in blocks and returns the two outputs.
     pub(super) fn run(&mut self, left: &[f32], right: &[f32]) -> [Vec<f32>; CHANNELS] {
+        self.run_keyed(left, right, None)
+    }
+
+    /// Renders the same signal on both channels with `key` on both sidechain
+    /// channels, and returns the left output.
+    pub(super) fn mono_keyed(&mut self, input: &[f32], key: &[f32]) -> Vec<f32> {
+        let [left, _] = self.run_keyed(input, input, Some(key));
+        left
+    }
+
+    /// `run` with an optional mono sidechain signal as long as the input.
+    fn run_keyed(
+        &mut self,
+        left: &[f32],
+        right: &[f32],
+        key: Option<&[f32]>,
+    ) -> [Vec<f32>; CHANNELS] {
         assert_eq!(left.len(), right.len());
         let mut out_left = vec![0.0; left.len()];
         let mut out_right = vec![0.0; left.len()];
@@ -83,6 +126,7 @@ impl Rig {
                     frames: end - start,
                     inputs: [&left[start..end], &right[start..end]],
                     outputs: [ol, or],
+                    sidechain: key.map(|key| [&key[start..end]; CHANNELS]),
                     events: &[],
                     transport,
                 };
@@ -162,4 +206,60 @@ pub(super) fn assert_finite(samples: &[f32]) {
 /// Level of `output` against `input` in dB over the same range.
 pub(super) fn gain_db(input: &[f32], output: &[f32]) -> f32 {
     db(rms(output)) - db(rms(input))
+}
+
+/// Power of one frequency in `samples` under a Hann window (Goertzel).
+pub(super) fn tone_power(samples: &[f32], freq: f64) -> f64 {
+    let length = samples.len() as f64;
+    let omega = std::f64::consts::TAU * freq / f64::from(SAMPLE_RATE);
+    let coeff = 2.0 * omega.cos();
+    let (mut s1, mut s2) = (0.0_f64, 0.0_f64);
+    for (index, sample) in samples.iter().enumerate() {
+        let weight = 0.5 - 0.5 * (std::f64::consts::TAU * index as f64 / length).cos();
+        let s0 = f64::from(*sample) * weight + coeff * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+    }
+    (s1 * s1 + s2 * s2 - coeff * s1 * s2) / length
+}
+
+/// The loudest frequency in `samples` within `cents` of `around`, to a
+/// tenth of a cent.
+pub(super) fn peak_frequency(samples: &[f32], around: f64, cents: i32) -> f64 {
+    let at = |offset: f64| around * 2.0_f64.powf(offset / 1_200.0);
+    let mut best = (-cents..=cents)
+        .map(f64::from)
+        .max_by(|a, b| tone_power(samples, at(*a)).total_cmp(&tone_power(samples, at(*b))))
+        .unwrap_or(0.0);
+    let mut step = 0.5;
+    while step >= 0.1 {
+        best = [best - step, best, best + step]
+            .into_iter()
+            .max_by(|a, b| tone_power(samples, at(*a)).total_cmp(&tone_power(samples, at(*b))))
+            .unwrap_or(best);
+        step /= 2.0;
+    }
+    at(best)
+}
+
+impl Rig {
+    /// A prepared effect restored from saved parameter values, as a project
+    /// load would create it.
+    pub(super) fn with_state(factory: &dyn ProcessorFactory, params: &[(u32, f64)]) -> Self {
+        let mut state = ProcessorState::default();
+        for (id, value) in params {
+            state.set_param(ParamId(*id), Some(*value));
+        }
+        let mut instance = factory.create(&state).expect("built-in creates");
+        let setup = ProcessSetup {
+            sample_rate: SAMPLE_RATE,
+            max_block_frames: BLOCK,
+        };
+        instance.processor.prepare(&setup);
+        Self {
+            processor: instance.processor,
+            setup,
+            transport: TransportInfo::default(),
+        }
+    }
 }

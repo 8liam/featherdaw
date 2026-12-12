@@ -1,7 +1,7 @@
 //! Post-fader sends of the selected mixer track.
 
 use gpui::component::{
-    IconName, Sizable as _,
+    Sizable as _,
     button::{Button, ButtonVariants as _},
     menu::{DropdownMenu as _, PopupMenuItem},
 };
@@ -13,7 +13,7 @@ use studio_core::{
     DEFAULT_MIXER_SEND_LEVEL, MIXER_SEND_LEVEL_MAX, MixerSend, MixerTrackIndex, Project,
 };
 use studio_state::AppState;
-use studio_ui::{Knob, KnobSize, ThemeColors, format_db, labeled};
+use studio_ui::{FlGlyph, FlIcon, Knob, KnobSize, ThemeColors, format_db, labeled};
 
 use super::config::*;
 
@@ -33,22 +33,31 @@ pub(crate) fn send_targets(
     project: &Project,
     from: MixerTrackIndex,
 ) -> Vec<(MixerTrackIndex, SendTarget)> {
-    let Some(track) = project.mixer_track(from) else {
+    if project.mixer_track(from).is_none() {
         return Vec::new();
-    };
+    }
     (0..project.mixer.tracks.len())
-        .map(|index| {
+        .filter_map(|index| {
             let to = MixerTrackIndex(index as u16);
-            let state = if track.send(to).is_some() {
-                SendTarget::Existing
-            } else if to != from && project.can_send(from, to) {
-                SendTarget::Available
-            } else {
-                SendTarget::Blocked
-            };
-            (to, state)
+            send_target(project, from, to).map(|state| (to, state))
         })
         .collect()
+}
+
+/// Whether `from` can send to `to`, or `None` when `from` does not exist.
+pub(crate) fn send_target(
+    project: &Project,
+    from: MixerTrackIndex,
+    to: MixerTrackIndex,
+) -> Option<SendTarget> {
+    let track = project.mixer_track(from)?;
+    Some(if track.send(to).is_some() {
+        SendTarget::Existing
+    } else if to != from && project.can_send(from, to) {
+        SendTarget::Available
+    } else {
+        SendTarget::Blocked
+    })
 }
 
 /// Level of the send from `from` into `to`, if there is one.
@@ -61,6 +70,18 @@ pub(crate) fn incoming_send(
         return None;
     }
     project.mixer_track(from)?.send(to).map(|send| send.level)
+}
+
+/// Whether the send from `from` into `to` is sidechain-only.
+pub(crate) fn sidechain_send(
+    project: &Project,
+    from: MixerTrackIndex,
+    to: MixerTrackIndex,
+) -> bool {
+    project
+        .mixer_track(from)
+        .and_then(|track| track.send(to))
+        .is_some_and(|send| send.sidechain)
 }
 
 /// Send rows and the "add send" menu for `index`.
@@ -108,7 +129,7 @@ pub(super) fn send_section(index: MixerTrackIndex, cx: &App) -> AnyElement {
             )
         })
         .children(rows)
-        .child(add_send_button(index))
+        .child(add_send_button(index, colors))
         .into_any_element()
 }
 
@@ -128,9 +149,20 @@ fn send_row(
         .child(
             div()
                 .flex_none()
+                .flex()
+                .items_center()
+                .gap_1()
                 .text_xs()
                 .text_color(colors.accent)
-                .child(format!("{SEND_ARROW} {}", to.0)),
+                .child(
+                    FlGlyph::new(FlIcon::Route)
+                        .size(px(SEND_GLYPH_SIZE))
+                        .color(colors.accent),
+                )
+                .child(to.0.to_string())
+                .when(send.sidechain, |label| {
+                    label.child(div().text_color(colors.text_muted).child(SIDECHAIN_TAG))
+                }),
         )
         .child(div().flex_1().min_w_0().truncate().text_xs().child(name))
         .child(level_knob(from, to, send.level))
@@ -138,7 +170,11 @@ fn send_row(
             Button::new("remove-send")
                 .xsmall()
                 .ghost()
-                .icon(IconName::Close)
+                .child(
+                    FlGlyph::new(FlIcon::Close)
+                        .size(px(SEND_GLYPH_SIZE))
+                        .color(colors.text),
+                )
                 .tooltip(REMOVE_SEND_LABEL)
                 .on_click(move |_, _, cx| remove_send(from, to, cx)),
         )
@@ -169,11 +205,15 @@ fn send_level(normalized: f32) -> f32 {
     normalized.clamp(0.0, 1.0) * MIXER_SEND_LEVEL_MAX
 }
 
-fn add_send_button(from: MixerTrackIndex) -> impl IntoElement {
+fn add_send_button(from: MixerTrackIndex, colors: ThemeColors) -> impl IntoElement {
     Button::new("add-send")
         .xsmall()
         .w_full()
-        .icon(IconName::Plus)
+        .child(
+            FlGlyph::new(FlIcon::Send)
+                .size(px(SEND_GLYPH_SIZE))
+                .color(colors.text),
+        )
         .label(ADD_SEND_LABEL)
         .dropdown_menu(move |menu, _, cx| {
             let project = AppState::global(cx).project.read(cx).project();
@@ -203,14 +243,29 @@ fn add_send_button(from: MixerTrackIndex) -> impl IntoElement {
         })
 }
 
-fn set_send(from: MixerTrackIndex, to: MixerTrackIndex, level: f32, cx: &mut App) {
+pub(super) fn set_send(from: MixerTrackIndex, to: MixerTrackIndex, level: f32, cx: &mut App) {
     let project = AppState::global(cx).project.clone();
     if let Err(error) = project.update(cx, |store, cx| store.set_mixer_send(from, to, level, cx)) {
         tracing::warn!(%error, "setting a mixer send failed");
     }
 }
 
-fn remove_send(from: MixerTrackIndex, to: MixerTrackIndex, cx: &mut App) {
+/// Adds a sidechain send at the default level or flips an existing send's kind.
+pub(super) fn set_sidechain(
+    from: MixerTrackIndex,
+    to: MixerTrackIndex,
+    sidechain: bool,
+    cx: &mut App,
+) {
+    let project = AppState::global(cx).project.clone();
+    if let Err(error) = project.update(cx, |store, cx| {
+        store.set_mixer_sidechain(from, to, sidechain, cx)
+    }) {
+        tracing::warn!(%error, "setting a sidechain send failed");
+    }
+}
+
+pub(super) fn remove_send(from: MixerTrackIndex, to: MixerTrackIndex, cx: &mut App) {
     let project = AppState::global(cx).project.clone();
     if let Err(error) = project.update(cx, |store, cx| store.remove_mixer_send(from, to, cx)) {
         tracing::warn!(%error, "removing a mixer send failed");
@@ -230,10 +285,9 @@ mod tests {
         let mut project = Project::new_default();
         assert_eq!(state(&project, 1, 1), SendTarget::Blocked);
         assert_eq!(state(&project, 1, 2), SendTarget::Available);
-        project.mixer.tracks[2].sends.push(MixerSend {
-            to: MixerTrackIndex(1),
-            level: 1.0,
-        });
+        project.mixer.tracks[2]
+            .sends
+            .push(MixerSend::audio(MixerTrackIndex(1), 1.0));
         // 2 already feeds 1, so 1 cannot feed 2.
         assert_eq!(state(&project, 1, 2), SendTarget::Blocked);
         // A route from 3 into 1 blocks a send from 1 into 3 the same way.
@@ -247,7 +301,7 @@ mod tests {
         let (from, to) = (MixerTrackIndex(1), MixerTrackIndex(4));
         project.mixer.tracks[1]
             .sends
-            .push(MixerSend { to, level: 0.5 });
+            .push(MixerSend::audio(to, 0.5));
         assert_eq!(state(&project, 1, 4), SendTarget::Existing);
         assert_eq!(incoming_send(&project, from, to), Some(0.5));
         assert_eq!(incoming_send(&project, to, from), None);

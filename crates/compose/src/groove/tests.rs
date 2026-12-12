@@ -1,0 +1,294 @@
+use super::*;
+use crate::feel::STEPS_PER_BAR;
+use crate::genre::Genre;
+use crate::note::ComposedNote;
+
+fn lane(groove: &Groove, voice: DrumLane) -> &LaneSteps {
+    groove.lanes.iter().find(|l| l.lane == voice).unwrap()
+}
+
+fn mean(values: &[f32]) -> f32 {
+    values.iter().sum::<f32>() / values.len().max(1) as f32
+}
+
+#[test]
+fn step_counts_match_length() {
+    for genre in Genre::ALL {
+        for steps in [1, 12, 16, 64] {
+            let groove = groove(genre, steps).unwrap();
+            assert_eq!(groove.steps, steps);
+            assert!(!groove.lanes.is_empty());
+            for lane in &groove.lanes {
+                assert_eq!(lane.velocities.len(), steps as usize);
+                assert!(
+                    lane_notes(lane, groove.swing)
+                        .iter()
+                        .all(|note| note.start.0 + note.length.0 <= u64::from(steps) * 24)
+                );
+            }
+        }
+    }
+    assert!(groove(Genre::Pop, 0).is_err());
+}
+
+#[test]
+fn swing_delays_off_steps() {
+    let lane = LaneSteps {
+        lane: DrumLane::ClosedHat,
+        velocities: vec![0.5, 0.5],
+        ratchets: Vec::new(),
+    };
+    let starts: Vec<u64> = lane_notes(&lane, 1.0).iter().map(|n| n.start.0).collect();
+    assert_eq!(starts, [0, 36]);
+}
+
+#[test]
+fn velocities_have_accents_not_flat_hits() {
+    for genre in Genre::ALL {
+        let groove = groove(genre, 64).unwrap();
+        for lane in &groove.lanes {
+            let hits: Vec<f32> = lane
+                .velocities
+                .iter()
+                .copied()
+                .filter(|v| *v > 0.0)
+                .collect();
+            assert!(
+                hits.iter().all(|v| *v < 1.0),
+                "{genre:?} {:?} has a flat 1.0",
+                lane.lane
+            );
+        }
+        let all: Vec<f32> = groove
+            .lanes
+            .iter()
+            .flat_map(|l| l.velocities.iter().copied().filter(|v| *v > 0.0))
+            .collect();
+        let average = mean(&all);
+        let variance = mean(
+            &all.iter()
+                .map(|v| (v - average).powi(2))
+                .collect::<Vec<_>>(),
+        );
+        assert!(variance > 0.004, "{genre:?} velocity variance {variance}");
+    }
+    let hats = groove(Genre::Trap, 16).unwrap();
+    let hat = &lane(&hats, DrumLane::ClosedHat).velocities;
+    let downbeats: Vec<f32> = [0, 8].iter().map(|s| hat[*s]).collect();
+    let offbeats: Vec<f32> = [2, 6, 10].iter().map(|s| hat[*s]).collect();
+    assert!(mean(&downbeats) > mean(&offbeats));
+}
+
+#[test]
+fn variants_differ_and_seed_picks_one() {
+    let mut request = GrooveRequest::new(Genre::House, 32);
+    request.variant = Some(0);
+    let first = build_groove(&request).unwrap();
+    request.variant = Some(1);
+    let second = build_groove(&request).unwrap();
+    assert_eq!((first.variant, second.variant), (0, 1));
+    assert_ne!(first.lanes, second.lanes);
+    let mut seeded = GrooveRequest::new(Genre::House, 32);
+    seeded.seed = 1;
+    assert_eq!(build_groove(&seeded).unwrap().variant, 1);
+}
+
+#[test]
+fn open_hats_choke_closed_hats_and_ghosts_exist() {
+    for genre in Genre::ALL {
+        let groove = groove(genre, 32).unwrap();
+        let open = groove.lanes.iter().find(|l| l.lane == DrumLane::OpenHat);
+        let closed = groove.lanes.iter().find(|l| l.lane == DrumLane::ClosedHat);
+        if let (Some(open), Some(closed)) = (open, closed) {
+            for (o, c) in open.velocities.iter().zip(&closed.velocities) {
+                assert!(!(*o > 0.0 && *c > 0.0), "{genre:?} plays both hats at once");
+            }
+        }
+    }
+    let lofi = groove(Genre::Lofi, 16).unwrap();
+    let snare = &lane(&lofi, DrumLane::Snare).velocities;
+    assert!(
+        snare[7] > 0.0 && snare[7] < snare[4] * 0.6,
+        "ghost before the backbeat"
+    );
+}
+
+#[test]
+fn fills_land_on_bars_four_and_eight() {
+    for genre in Genre::ALL {
+        let groove = groove(genre, 8 * STEPS_PER_BAR).unwrap();
+        assert_eq!(groove.fill_bars, [3, 7], "{genre:?}");
+        let plain = build_groove(&GrooveRequest {
+            fills: Some(false),
+            ..GrooveRequest::new(genre, 8 * STEPS_PER_BAR)
+        })
+        .unwrap();
+        assert!(plain.fill_bars.is_empty());
+        let span = |bar: u32, len: u32| {
+            let end = ((bar + 1) * STEPS_PER_BAR) as usize;
+            end - len as usize..end
+        };
+        let changed = |bar: u32, len: u32| {
+            groove
+                .lanes
+                .iter()
+                .zip(&plain.lanes)
+                .any(|(a, b)| a.velocities[span(bar, len)] != b.velocities[span(bar, len)])
+        };
+        assert!(changed(3, 4), "{genre:?} has no fill in bar 4");
+        assert!(changed(7, 8), "{genre:?} has no fill in bar 8");
+        let others = groove
+            .lanes
+            .iter()
+            .zip(&plain.lanes)
+            .all(|(a, b)| a.velocities[..3 * 16] == b.velocities[..3 * 16]);
+        assert!(others, "{genre:?} changed bars before the first fill");
+    }
+    assert!(groove(Genre::Pop, 16).unwrap().fill_bars.is_empty());
+}
+
+#[test]
+fn trap_and_drill_roll_their_hats() {
+    for genre in [Genre::Trap, Genre::Drill] {
+        let groove = groove(genre, 64).unwrap();
+        let hat = lane(&groove, DrumLane::ClosedHat);
+        assert!(hat.ratchets.iter().any(|r| *r >= 2), "{genre:?}");
+        let notes = lane_notes(hat, groove.swing);
+        let plain = hat.velocities.iter().filter(|v| **v > 0.0).count();
+        assert!(notes.len() > plain);
+        assert!(notes.windows(2).all(|p| p[0].start < p[1].start));
+        assert!(notes.iter().all(|n| n.length.0 >= 1));
+    }
+    let house = groove(Genre::House, 64).unwrap();
+    assert!(house.lanes.iter().all(|l| l.ratchets.is_empty()));
+}
+
+#[test]
+fn crash_opens_and_follows_long_fills() {
+    let request = GrooveRequest {
+        crash: true,
+        ..GrooveRequest::new(Genre::Pop, 16 * STEPS_PER_BAR)
+    };
+    let built = build_groove(&request).unwrap();
+    let crash = lane(&built, DrumLane::Crash);
+    let hits: Vec<usize> = (0..crash.velocities.len())
+        .filter(|i| crash.velocities[*i] > 0.0)
+        .collect();
+    assert_eq!(hits, [0, 8 * 16]);
+    assert!(
+        built
+            .lanes
+            .last()
+            .is_some_and(|l| l.lane == DrumLane::Crash)
+    );
+    assert!(
+        groove(Genre::Pop, 64)
+            .unwrap()
+            .lanes
+            .iter()
+            .all(|l| l.lane != DrumLane::Crash)
+    );
+}
+
+#[test]
+fn explicit_grid_is_followed() {
+    let kick = [
+        1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    ];
+    let snare = [
+        0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0,
+    ];
+    let request = GrooveRequest {
+        grid: vec![
+            GridLane {
+                lane: DrumLane::Kick,
+                steps: kick.to_vec(),
+            },
+            GridLane {
+                lane: DrumLane::Snare,
+                steps: snare.to_vec(),
+            },
+        ],
+        swing: Some(0.25),
+        fills: Some(false),
+        ..GrooveRequest::new(Genre::House, 32)
+    };
+    let groove = build_groove(&request).unwrap();
+    assert_eq!(groove.swing, 0.25);
+    for (voice, grid) in [(DrumLane::Kick, kick), (DrumLane::Snare, snare)] {
+        let played: Vec<bool> = lane(&groove, voice)
+            .velocities
+            .iter()
+            .map(|v| *v > 0.0)
+            .collect();
+        let wanted: Vec<bool> = grid.iter().cycle().take(32).map(|p| *p >= 1.0).collect();
+        assert_eq!(played, wanted, "{voice:?}");
+    }
+    assert!(
+        groove.lanes.iter().any(|l| l.lane == DrumLane::Clap),
+        "genre lanes stay"
+    );
+
+    let half = GrooveRequest {
+        grid: vec![GridLane {
+            lane: DrumLane::ClosedHat,
+            steps: vec![0.5; 16],
+        }],
+        seed: 4,
+        ..GrooveRequest::new(Genre::Techno, 64 * 16)
+    };
+    let drawn = build_groove(&half).unwrap();
+    let share = lane(&drawn, DrumLane::ClosedHat)
+        .velocities
+        .iter()
+        .filter(|v| **v > 0.0)
+        .count() as f32
+        / (64.0 * 16.0);
+    assert!((0.35..0.65).contains(&share), "{share}");
+    assert_eq!(build_groove(&half), build_groove(&half));
+
+    let bad = GrooveRequest {
+        grid: vec![GridLane {
+            lane: DrumLane::Kick,
+            steps: vec![1.5],
+        }],
+        ..GrooveRequest::new(Genre::House, 16)
+    };
+    assert!(build_groove(&bad).is_err());
+    let empty = GrooveRequest {
+        grid: vec![GridLane {
+            lane: DrumLane::Kick,
+            steps: Vec::new(),
+        }],
+        ..GrooveRequest::new(Genre::House, 16)
+    };
+    assert!(build_groove(&empty).is_err());
+    let swing = GrooveRequest {
+        swing: Some(2.0),
+        ..GrooveRequest::new(Genre::House, 16)
+    };
+    assert!(build_groove(&swing).is_err());
+}
+
+#[test]
+fn humanize_is_seeded_clamped_and_keeps_ends() {
+    let lane = &groove(Genre::Trap, 16).unwrap().lanes[3];
+    let notes = lane_notes(lane, 0.0);
+    let amount = Humanize {
+        seed: 7,
+        timing_ticks: 6,
+        velocity: 0.5,
+    };
+    let first: Vec<ComposedNote> = humanize(&notes, amount);
+    assert_eq!(first, humanize(&notes, amount));
+    assert_ne!(first, humanize(&notes, Humanize { seed: 8, ..amount }));
+    assert_ne!(first, humanize(&notes, amount.salted(1)));
+    assert!(first.iter().all(|n| (0.0..=1.0).contains(&n.velocity)));
+    assert!(first.windows(2).all(|pair| pair[0].start <= pair[1].start));
+    let mut ends: Vec<u64> = notes.iter().map(|n| n.start.0 + n.length.0).collect();
+    let mut loose: Vec<u64> = first.iter().map(|n| n.start.0 + n.length.0).collect();
+    ends.sort_unstable();
+    loose.sort_unstable();
+    assert_eq!(ends, loose);
+    assert_eq!(humanize(&notes, Humanize::OFF), notes);
+}

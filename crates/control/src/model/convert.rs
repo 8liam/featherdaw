@@ -1,0 +1,280 @@
+//! Conversions between wire forms and model types.
+
+use studio_core::{
+    AutomationTarget, ChannelAutomation, ClipStretch, CurveShape, FadeCurve, Glide,
+    MixerAutomation, PanelKind, PlayMode, ProcessorKey, SOURCE_BPM_SCALE, STRETCH_UNITY_PPM,
+    TrackMode,
+};
+use studio_engine::{BitDepth, TailMode};
+use studio_plugin::{ParamId, ProcessorKind};
+use studio_project::BuiltinTemplate;
+
+use super::types::*;
+
+impl From<ProcessorOwner> for ProcessorKey {
+    fn from(owner: ProcessorOwner) -> Self {
+        match owner {
+            ProcessorOwner::Channel { channel } => Self::Channel(channel),
+            ProcessorOwner::Effect { slot } => Self::Effect(slot),
+        }
+    }
+}
+
+impl From<ProcessorKey> for ProcessorOwner {
+    fn from(key: ProcessorKey) -> Self {
+        match key {
+            ProcessorKey::Channel(channel) => Self::Channel { channel },
+            ProcessorKey::Effect(slot) => Self::Effect { slot },
+        }
+    }
+}
+
+impl From<AutomationTargetSpec> for AutomationTarget {
+    fn from(spec: AutomationTargetSpec) -> Self {
+        let channel = |channel, param| Self::Channel { channel, param };
+        let mixer = |track, param| Self::MixerTrack { track, param };
+        match spec {
+            AutomationTargetSpec::ChannelVolume { channel: id } => {
+                channel(id, ChannelAutomation::Volume)
+            }
+            AutomationTargetSpec::ChannelPan { channel: id } => channel(id, ChannelAutomation::Pan),
+            AutomationTargetSpec::ChannelPitch { channel: id } => {
+                channel(id, ChannelAutomation::Pitch)
+            }
+            AutomationTargetSpec::MixerVolume { track } => mixer(track, MixerAutomation::Volume),
+            AutomationTargetSpec::MixerPan { track } => mixer(track, MixerAutomation::Pan),
+            AutomationTargetSpec::ProcessorParam { owner, param } => Self::Processor {
+                owner: owner.into(),
+                param: ParamId(param),
+            },
+            AutomationTargetSpec::Tempo => Self::Tempo,
+        }
+    }
+}
+
+impl From<AutomationTarget> for AutomationTargetSpec {
+    fn from(target: AutomationTarget) -> Self {
+        match target {
+            AutomationTarget::Channel { channel, param } => match param {
+                ChannelAutomation::Volume => Self::ChannelVolume { channel },
+                ChannelAutomation::Pan => Self::ChannelPan { channel },
+                ChannelAutomation::Pitch => Self::ChannelPitch { channel },
+            },
+            AutomationTarget::MixerTrack { track, param } => match param {
+                MixerAutomation::Volume => Self::MixerVolume { track },
+                MixerAutomation::Pan => Self::MixerPan { track },
+            },
+            AutomationTarget::Processor { owner, param } => Self::ProcessorParam {
+                owner: owner.into(),
+                param: param.0,
+            },
+            AutomationTarget::Tempo => Self::Tempo,
+        }
+    }
+}
+
+impl From<CurveSpec> for CurveShape {
+    fn from(spec: CurveSpec) -> Self {
+        match spec {
+            CurveSpec::Single => Self::Single,
+            CurveSpec::Hold => Self::Hold,
+            CurveSpec::Smooth => Self::Smooth,
+            CurveSpec::Stairs => Self::Stairs,
+        }
+    }
+}
+
+impl From<CurveShape> for CurveSpec {
+    fn from(shape: CurveShape) -> Self {
+        match shape {
+            CurveShape::Single => Self::Single,
+            CurveShape::Hold => Self::Hold,
+            CurveShape::Smooth => Self::Smooth,
+            CurveShape::Stairs => Self::Stairs,
+        }
+    }
+}
+
+impl From<GlideSpec> for Glide {
+    fn from(spec: GlideSpec) -> Self {
+        match spec {
+            GlideSpec::Off => Self::Off,
+            GlideSpec::Slide => Self::Slide,
+            GlideSpec::Portamento => Self::Portamento,
+        }
+    }
+}
+
+impl From<Glide> for GlideSpec {
+    fn from(glide: Glide) -> Self {
+        match glide {
+            Glide::Off => Self::Off,
+            Glide::Slide => Self::Slide,
+            Glide::Portamento => Self::Portamento,
+        }
+    }
+}
+
+impl From<PlayModeSpec> for PlayMode {
+    fn from(spec: PlayModeSpec) -> Self {
+        match spec {
+            PlayModeSpec::Pattern => Self::Pattern,
+            PlayModeSpec::Song => Self::Song,
+        }
+    }
+}
+
+impl From<PlayMode> for PlayModeSpec {
+    fn from(mode: PlayMode) -> Self {
+        match mode {
+            PlayMode::Pattern => Self::Pattern,
+            PlayMode::Song => Self::Song,
+        }
+    }
+}
+
+impl From<PanelKind> for PanelSpec {
+    fn from(kind: PanelKind) -> Self {
+        match kind {
+            PanelKind::Playlist => Self::Playlist,
+            PanelKind::ChannelRack => Self::ChannelRack,
+            PanelKind::PianoRoll => Self::PianoRoll,
+            PanelKind::Mixer => Self::Mixer,
+            PanelKind::Browser => Self::Browser,
+            PanelKind::AudioEditor => Self::AudioEditor,
+        }
+    }
+}
+
+impl From<PanelSpec> for PanelKind {
+    fn from(spec: PanelSpec) -> Self {
+        match spec {
+            PanelSpec::Playlist => Self::Playlist,
+            PanelSpec::ChannelRack => Self::ChannelRack,
+            PanelSpec::PianoRoll => Self::PianoRoll,
+            PanelSpec::Mixer => Self::Mixer,
+            PanelSpec::Browser => Self::Browser,
+            PanelSpec::AudioEditor => Self::AudioEditor,
+        }
+    }
+}
+
+impl From<BitDepthSpec> for BitDepth {
+    fn from(spec: BitDepthSpec) -> Self {
+        match spec {
+            BitDepthSpec::Pcm16 => Self::Sixteen,
+            BitDepthSpec::Pcm24 => Self::TwentyFour,
+            BitDepthSpec::Float32 => Self::Float32,
+        }
+    }
+}
+
+impl From<TailSpec> for TailMode {
+    fn from(spec: TailSpec) -> Self {
+        match spec {
+            TailSpec::Leave => Self::Leave,
+            TailSpec::Cut => Self::Cut,
+            TailSpec::Wrap => Self::Wrap,
+        }
+    }
+}
+
+impl From<ProcessorKind> for ProcessorKindSpec {
+    fn from(kind: ProcessorKind) -> Self {
+        match kind {
+            ProcessorKind::Instrument => Self::Instrument,
+            ProcessorKind::Effect => Self::Effect,
+        }
+    }
+}
+
+impl From<ProcessorKindSpec> for ProcessorKind {
+    fn from(spec: ProcessorKindSpec) -> Self {
+        match spec {
+            ProcessorKindSpec::Instrument => Self::Instrument,
+            ProcessorKindSpec::Effect => Self::Effect,
+        }
+    }
+}
+
+impl From<TrackMode> for TrackModeSpec {
+    fn from(mode: TrackMode) -> Self {
+        match mode {
+            TrackMode::Normal => Self::Normal,
+            TrackMode::Audio => Self::Audio,
+            TrackMode::Instrument => Self::Instrument,
+        }
+    }
+}
+
+impl From<TrackModeSpec> for TrackMode {
+    fn from(spec: TrackModeSpec) -> Self {
+        match spec {
+            TrackModeSpec::Normal => Self::Normal,
+            TrackModeSpec::Audio => Self::Audio,
+            TrackModeSpec::Instrument => Self::Instrument,
+        }
+    }
+}
+
+impl From<BuiltinTemplateSpec> for BuiltinTemplate {
+    fn from(spec: BuiltinTemplateSpec) -> Self {
+        match spec {
+            BuiltinTemplateSpec::Empty => Self::Empty,
+            BuiltinTemplateSpec::Basic => Self::Basic,
+            BuiltinTemplateSpec::Trap => Self::Trap,
+            BuiltinTemplateSpec::House => Self::House,
+            BuiltinTemplateSpec::HipHop => Self::HipHop,
+        }
+    }
+}
+
+impl From<BuiltinTemplate> for BuiltinTemplateSpec {
+    fn from(template: BuiltinTemplate) -> Self {
+        match template {
+            BuiltinTemplate::Empty => Self::Empty,
+            BuiltinTemplate::Basic => Self::Basic,
+            BuiltinTemplate::Trap => Self::Trap,
+            BuiltinTemplate::House => Self::House,
+            BuiltinTemplate::HipHop => Self::HipHop,
+        }
+    }
+}
+
+impl From<FadeCurve> for FadeCurveSpec {
+    fn from(curve: FadeCurve) -> Self {
+        match curve {
+            FadeCurve::Linear => Self::Linear,
+            FadeCurve::EqualPower => Self::EqualPower,
+            FadeCurve::Exponential => Self::Exponential,
+            FadeCurve::Logarithmic => Self::Logarithmic,
+            FadeCurve::SCurve => Self::SCurve,
+        }
+    }
+}
+
+impl From<FadeCurveSpec> for FadeCurve {
+    fn from(spec: FadeCurveSpec) -> Self {
+        match spec {
+            FadeCurveSpec::Linear => Self::Linear,
+            FadeCurveSpec::EqualPower => Self::EqualPower,
+            FadeCurveSpec::Exponential => Self::Exponential,
+            FadeCurveSpec::Logarithmic => Self::Logarithmic,
+            FadeCurveSpec::SCurve => Self::SCurve,
+        }
+    }
+}
+
+impl From<ClipStretch> for ClipStretchSpec {
+    fn from(stretch: ClipStretch) -> Self {
+        match stretch {
+            ClipStretch::Off => Self::Off,
+            ClipStretch::Ratio { ppm } => Self::Ratio {
+                ratio: f64::from(ppm) / f64::from(STRETCH_UNITY_PPM),
+            },
+            ClipStretch::Tempo { source_bpm_milli } => Self::Tempo {
+                source_bpm: f64::from(source_bpm_milli) / SOURCE_BPM_SCALE,
+            },
+        }
+    }
+}

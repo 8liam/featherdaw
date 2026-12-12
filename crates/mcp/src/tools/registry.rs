@@ -1,0 +1,222 @@
+//! The tool table: names, descriptions, schemas and handlers.
+
+use std::borrow::Cow;
+use std::sync::Arc;
+
+use rmcp::model::{JsonObject, Tool, ToolAnnotations};
+use schemars::JsonSchema;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+use crate::backend::Studio;
+use crate::config::{SIMILAR_TOOL_DISTANCE_DIVISOR, SIMILAR_TOOLS_SHOWN};
+use crate::error::ToolError;
+
+/// What a handler returns: JSON shown to the client.
+pub type ToolResult = Result<Value, ToolError>;
+
+type Handler = Box<dyn Fn(&mut Studio, Value) -> ToolResult + Send + Sync>;
+
+/// How a tool touches the project, sent to clients as annotations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Effect {
+    /// Reads only.
+    Read,
+    /// Adds or changes things; undoable.
+    Edit,
+    /// Deletes things or replaces the project.
+    Destructive,
+}
+
+/// One registered tool.
+pub struct ToolEntry {
+    /// MCP tool definition.
+    pub tool: Tool,
+    handler: Handler,
+}
+
+/// Every tool the server offers.
+#[derive(Default)]
+pub struct ToolRegistry {
+    entries: Vec<ToolEntry>,
+}
+
+/// The JSON Schema of `T` as an MCP input schema object.
+pub fn schema_of<T: JsonSchema>() -> JsonObject {
+    let value = serde_json::to_value(schemars::schema_for!(T)).unwrap_or(Value::Null);
+    object_schema(value)
+}
+
+/// Makes sure a schema is an object schema, as MCP requires.
+pub fn object_schema(value: Value) -> JsonObject {
+    let mut object = match value {
+        Value::Object(object) => object,
+        _ => JsonObject::new(),
+    };
+    object.remove("$schema");
+    object.remove("title");
+    object
+        .entry("type")
+        .or_insert_with(|| Value::String("object".into()));
+    object
+}
+
+/// Schema of a tool without arguments.
+pub fn empty_schema() -> JsonObject {
+    let mut object = JsonObject::new();
+    object.insert("type".into(), Value::String("object".into()));
+    object.insert("properties".into(), Value::Object(JsonObject::new()));
+    object.insert("additionalProperties".into(), Value::Bool(false));
+    object
+}
+
+fn annotations(effect: Effect) -> ToolAnnotations {
+    let base = ToolAnnotations::new().open_world(false);
+    match effect {
+        Effect::Read => base.read_only(true),
+        Effect::Edit => base.read_only(false).destructive(false),
+        Effect::Destructive => base.read_only(false).destructive(true),
+    }
+}
+
+/// Parses tool arguments; a missing argument object reads as `{}`.
+pub fn parse<A: DeserializeOwned>(args: Value) -> Result<A, ToolError> {
+    let args = if args.is_null() {
+        Value::Object(JsonObject::new())
+    } else {
+        args
+    };
+    serde_json::from_value(args).map_err(|error| ToolError::Arguments(error.to_string()))
+}
+
+impl ToolRegistry {
+    /// Adds a tool with a raw schema and a handler over raw JSON arguments.
+    pub fn add_raw(
+        &mut self,
+        name: &'static str,
+        description: impl Into<Cow<'static, str>>,
+        schema: JsonObject,
+        effect: Effect,
+        handler: impl Fn(&mut Studio, Value) -> ToolResult + Send + Sync + 'static,
+    ) {
+        debug_assert!(self.get(name).is_none(), "duplicate tool {name}");
+        let tool =
+            Tool::new(name, description, Arc::new(schema)).with_annotations(annotations(effect));
+        self.entries.push(ToolEntry {
+            tool,
+            handler: Box::new(handler),
+        });
+    }
+
+    /// Adds a tool whose arguments are the typed struct `A`.
+    pub fn add<A, F>(
+        &mut self,
+        name: &'static str,
+        description: impl Into<Cow<'static, str>>,
+        effect: Effect,
+        handler: F,
+    ) where
+        A: DeserializeOwned + JsonSchema,
+        F: Fn(&mut Studio, A) -> ToolResult + Send + Sync + 'static,
+    {
+        self.add_raw(
+            name,
+            description,
+            schema_of::<A>(),
+            effect,
+            move |studio, args| handler(studio, parse(args)?),
+        );
+    }
+
+    /// Adds a tool without arguments.
+    pub fn add_plain(
+        &mut self,
+        name: &'static str,
+        description: impl Into<Cow<'static, str>>,
+        effect: Effect,
+        handler: impl Fn(&mut Studio) -> ToolResult + Send + Sync + 'static,
+    ) {
+        self.add_raw(
+            name,
+            description,
+            empty_schema(),
+            effect,
+            move |studio, _| handler(studio),
+        );
+    }
+
+    /// Tool definitions in registration order.
+    pub fn tools(&self) -> Vec<Tool> {
+        self.entries
+            .iter()
+            .map(|entry| entry.tool.clone())
+            .collect()
+    }
+
+    /// Tool names in registration order.
+    pub fn names(&self) -> Vec<&str> {
+        self.entries
+            .iter()
+            .map(|entry| entry.tool.name.as_ref())
+            .collect()
+    }
+
+    fn get(&self, name: &str) -> Option<&ToolEntry> {
+        self.entries.iter().find(|entry| entry.tool.name == name)
+    }
+
+    /// Runs tool `name` with `args`. Argument errors name the tool and point
+    /// at its input schema; an unknown name lists similar tool names.
+    pub fn call(&self, studio: &mut Studio, name: &str, args: Value) -> ToolResult {
+        let entry = self.get(name).ok_or_else(|| self.unknown(name))?;
+        (entry.handler)(studio, args).map_err(|error| match error {
+            ToolError::Arguments(message) => ToolError::Arguments(format!(
+                "{name}: {message}. Check the field names, types and ranges in the {name} input schema"
+            )),
+            other => other,
+        })
+    }
+
+    fn unknown(&self, name: &str) -> ToolError {
+        let mut ranked: Vec<(usize, &str)> = self
+            .names()
+            .into_iter()
+            .map(|tool| (edit_distance(name, tool), tool))
+            .filter(|&(distance, tool)| {
+                distance <= name.len() / SIMILAR_TOOL_DISTANCE_DIVISOR
+                    || tool.contains(name)
+                    || name.contains(tool)
+            })
+            .collect();
+        ranked.sort_unstable();
+        let similar: Vec<&str> = ranked
+            .into_iter()
+            .take(SIMILAR_TOOLS_SHOWN)
+            .map(|(_, tool)| tool)
+            .collect();
+        let hint = if similar.is_empty() {
+            "see tools/list for every tool".to_owned()
+        } else {
+            format!("did you mean {}", similar.join(", "))
+        };
+        ToolError::Arguments(format!("unknown tool {name:?}; {hint}"))
+    }
+}
+
+/// Levenshtein distance over bytes; tool names are ASCII.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b = b.as_bytes();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, &left) in a.as_bytes().iter().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, &right) in b.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = (above + 1)
+                .min(row[j] + 1)
+                .min(diagonal + usize::from(left != right));
+            diagonal = above;
+        }
+    }
+    row[b.len()]
+}

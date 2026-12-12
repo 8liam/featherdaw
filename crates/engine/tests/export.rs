@@ -3,10 +3,11 @@
 #[path = "support/song.rs"]
 mod support;
 
+use studio_core::Tick;
 use studio_core::time::frames_per_tick;
 use studio_core::{EngineCommand, EngineControl, PlayMode};
 use studio_engine::config::MAX_BLOCK_FRAMES;
-use studio_engine::{BitDepth, ExportOptions, Renderer, export_wav};
+use studio_engine::{BitDepth, ExportOptions, RenderRange, Renderer, TailMode, export_wav};
 use support::song;
 
 const RATE: u32 = 48_000;
@@ -39,8 +40,17 @@ fn export_matches_the_renderer_sample_for_sample() {
         (BitDepth::TwentyFour, 8_388_607.0),
     ] {
         let path = dir.path().join("song.wav");
-        let report = export_wav(&song, Vec::new(), RATE, &ExportOptions { bit_depth }, &path)
-            .expect("export");
+        let report = export_wav(
+            &song,
+            Vec::new(),
+            RATE,
+            &ExportOptions {
+                bit_depth,
+                ..ExportOptions::default()
+            },
+            &path,
+        )
+        .expect("export");
         let mut reader = hound::WavReader::open(&path).expect("open");
         assert_eq!(reader.spec().sample_rate, RATE);
         assert_eq!(reader.spec().channels, 2);
@@ -115,6 +125,7 @@ fn cancelling_stops_the_render_and_removes_the_partial_file() {
         RATE,
         &ExportOptions {
             bit_depth: BitDepth::Sixteen,
+            ..Default::default()
         },
         &path,
         |_| {
@@ -146,6 +157,7 @@ fn progress_rises_to_one_and_finishes() {
         RATE,
         &ExportOptions {
             bit_depth: BitDepth::Sixteen,
+            ..Default::default()
         },
         &path,
         |fraction| {
@@ -158,4 +170,84 @@ fn progress_rises_to_one_and_finishes() {
     assert!(path.is_file());
     assert!(seen.windows(2).all(|pair| pair[0] <= pair[1] + 1e-4));
     assert!(*seen.last().unwrap() > 0.99);
+}
+
+#[allow(clippy::expect_used, reason = "test helper")]
+fn read_float(path: &std::path::Path) -> Vec<f32> {
+    let mut reader = hound::WavReader::open(path).expect("open");
+    assert_eq!(reader.spec().sample_format, hound::SampleFormat::Float);
+    assert_eq!(reader.spec().bits_per_sample, 32);
+    reader.samples().collect::<Result<_, _>>().expect("samples")
+}
+
+#[allow(clippy::expect_used, reason = "test helper")]
+fn float_export(tail: TailMode, range: Option<RenderRange>) -> (u64, Vec<f32>) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("song.wav");
+    let options = ExportOptions {
+        bit_depth: BitDepth::Float32,
+        tail,
+        range,
+    };
+    let report = export_wav(&song(8, 3), Vec::new(), RATE, &options, &path).expect("export");
+    (report.frames, read_float(&path))
+}
+
+#[test]
+fn float_export_writes_the_renderer_output_unchanged() {
+    let song = song(8, 3);
+    let (mut renderer, mut handle) = Renderer::new(RATE, MAX_BLOCK_FRAMES);
+    for command in [
+        EngineCommand::SwapSong(Box::new(song.clone())),
+        EngineCommand::SetPlayMode(PlayMode::Song),
+        EngineCommand::Play,
+    ] {
+        handle.send(command).expect("queue");
+    }
+    let (frames, written) = float_export(TailMode::Leave, None);
+    let mut expected = vec![0.0_f32; frames as usize * 2];
+    for block in expected.chunks_mut(CHECK_FRAMES * 2) {
+        renderer.render(block);
+        handle.collect_garbage();
+    }
+    assert!(written == expected, "float samples differ");
+}
+
+#[test]
+fn tail_modes_set_the_file_length() {
+    let song = song(8, 3);
+    let body = (song.song_length.0 as f64 * frames_per_tick(RATE, song.tempo)).ceil() as u64;
+    let (leave_frames, leave) = float_export(TailMode::Leave, None);
+    let (cut_frames, cut) = float_export(TailMode::Cut, None);
+    let (wrap_frames, wrap) = float_export(TailMode::Wrap, None);
+    assert_eq!(leave_frames, body + u64::from(RATE));
+    assert_eq!(cut_frames, body);
+    assert_eq!(wrap_frames, body);
+    assert_eq!(cut.len() as u64, body * 2);
+    // Cut is the leave render without its tail.
+    assert!(cut[..] == leave[..cut.len()]);
+    // Wrap adds the tail onto the start.
+    let body = body as usize * 2;
+    let tail = &leave[body..];
+    assert!(tail.iter().any(|sample| *sample != 0.0), "no tail to wrap");
+    for (index, sample) in wrap.iter().enumerate() {
+        let added = tail.get(index).copied().unwrap_or(0.0);
+        assert_eq!(*sample, leave[index] + added, "frame {}", index / 2);
+    }
+}
+
+#[test]
+fn a_range_renders_only_that_stretch() {
+    let song = song(8, 3);
+    let bar = u64::from(studio_core::PPQ) * 4;
+    let range = RenderRange {
+        start: Tick(bar),
+        end: Tick(bar * 2),
+    };
+    let (frames, written) = float_export(TailMode::Cut, Some(range));
+    let expected = (bar as f64 * frames_per_tick(RATE, song.tempo)).ceil() as u64;
+    assert!(frames.abs_diff(expected) <= 1, "{frames} vs {expected}");
+    assert_eq!(written.len() as u64, frames * 2);
+    // The range starts in the middle of the song, where clips are playing.
+    assert!(written[..2_000].iter().any(|sample| *sample != 0.0));
 }

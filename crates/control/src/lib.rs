@@ -1,0 +1,42 @@
+//! Typed commands and queries that edit openstudio projects, shared by the
+//! MCP server (headless) and the running app (live, over a local socket).
+
+mod apply;
+mod catalog;
+mod command;
+pub mod config;
+mod error;
+mod hints;
+mod library;
+mod model;
+mod protocol;
+mod query;
+mod render;
+mod schema;
+mod session;
+#[cfg(test)]
+mod test_support;
+mod view;
+
+pub use apply::{
+    Applied, AudioProbes, Planned, UndoStep, apply, apply_batch, apply_batch_probed, apply_probed,
+    apply_recorded, check_sample_path, plan, probe_audio_clips,
+};
+pub use catalog::{CatalogQuery, check_processors, query_catalog};
+pub use command::*;
+pub use error::{ControlError, Invalid};
+pub use hints::explain;
+pub use library::{Library, LibraryQuery, query_library};
+pub use model::*;
+pub use protocol::config as protocol_config;
+pub use protocol::*;
+pub use query::{Query, query};
+pub use render::*;
+pub use schema::{command_schema, request_schema, response_schema};
+pub use session::{
+    AudioEdit, AudioEditOpSpec, AudioEditSpec, AudioPlaceSpec, ConsolidateSpec, FrameRangeSpec,
+    LiveCommand, RenderSpec, Session, SessionCommand, StemSpec, edit_audio_file, export_midi,
+    export_package, list_templates, save_template, template_project, unpack_package,
+    visualizer_readout,
+};
+pub use view::*;

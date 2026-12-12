@@ -73,6 +73,7 @@ fn seed_notes(stress: bool, store: &mut ProjectStore) -> Vec<Edit> {
                 velocity: 0.45 + (index % 10) as f32 * 0.05,
                 pan: 0.0,
                 muted: false,
+                expr: Default::default(),
             }
         })
         .collect();
@@ -148,6 +149,7 @@ fn seed_clips(stress: bool, store: &mut ProjectStore) -> Vec<Edit> {
                     ClipSource::Audio {
                         channel,
                         offset_frames: 0,
+                        audio: Default::default(),
                     }
                 } else {
                     ClipSource::Pattern {

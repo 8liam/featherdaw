@@ -41,6 +41,8 @@ pub enum KnobSize {
     Small,
     /// Large size.
     Large,
+    /// Fits a 20 px panel title bar or a dense list row.
+    Compact,
 }
 
 /// A rotary control with a value in 0.0 to 1.0.

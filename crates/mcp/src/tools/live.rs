@@ -1,0 +1,117 @@
+//! Transport and selection tools; they need the running app.
+
+use studio_control::{LiveCommand, RequestPayload};
+
+use super::registry::{Effect, ToolRegistry};
+use super::variant::{VariantSpec, add_variants};
+
+const LIVE_NOTE: &str = " Live mode only: fails with live_only when no app is running.";
+
+const LIVE: &[VariantSpec] = &[
+    ("play", "play", "Start playback in the app.", Effect::Edit),
+    (
+        "stop",
+        "stop",
+        "Stop playback and return to the start.",
+        Effect::Edit,
+    ),
+    (
+        "set_play_mode",
+        "set_play_mode",
+        "Loop the selected pattern or play the song.",
+        Effect::Edit,
+    ),
+    (
+        "set_position",
+        "set_position",
+        "Move the playhead, in ticks (96 per quarter note).",
+        Effect::Edit,
+    ),
+    (
+        "select_pattern",
+        "select_pattern",
+        "Make a pattern current: the channel rack and piano roll show it and pattern mode loops it. \
+         Pattern ids come from project_snapshot.",
+        Effect::Edit,
+    ),
+    (
+        "show_panel",
+        "show_panel",
+        "Open a panel (playlist, channel_rack, piano_roll, mixer, browser, audio_editor) in front with the focus. An open panel stays open.",
+        Effect::Edit,
+    ),
+    (
+        "select_channel",
+        "select_channel",
+        "Make a channel the only selected one; the piano roll shows the selected channel.",
+        Effect::Edit,
+    ),
+    (
+        "open_piano_roll",
+        "open_piano_roll",
+        "Show a channel's notes in the piano roll, optionally in another pattern first.",
+        Effect::Edit,
+    ),
+    (
+        "edit_pattern",
+        "edit_pattern",
+        "Open a pattern like double-clicking its playlist clip: the piano roll when it has piano roll notes (on the selected channel if it has some, else the first channel that does), else the channel rack. alternate opens the other one.",
+        Effect::Edit,
+    ),
+    (
+        "describe_ui",
+        "describe_ui",
+        "What the user sees in the app now: current pattern (id and name), selected channel ids \
+         (the piano roll edits the first), open panels, play mode, whether it is playing, the \
+         playhead in ticks, the tempo playing now, the record arm and the record filter. Read this before acting on \"this pattern\" \
+         or \"the selected channel\". Keyboard focus is not reported.",
+        Effect::Read,
+    ),
+    (
+        "read_visualizer",
+        "read_visualizer",
+        "What a Visualizer or Spectrum Analyzer effect in the running app shows now, while audio \
+         plays through it: decaying peak and smoothed RMS per channel in dBFS and the spectrum \
+         of the last 4096 frames in bands log-spaced bands from 20 Hz to 20 kHz (default 16, at \
+         most 128; a full-scale sine reads about 0 dB). Add the effect with add_effect \
+         (openstudio.visualizer or openstudio.spectrum) and play first; silence reads -160.",
+        Effect::Read,
+    ),
+    (
+        "open_audio_editor",
+        "open_audio_editor",
+        "Open an audio file from a library folder in the app's audio editor panel and show it: \
+         waveform with zoom and selection, cut, copy, paste, delete, trim, silence, normalize, \
+         reverse, fades, gain, insert silence, undo, save as a new WAV and send to playlist. \
+         describe_ui reports the open file as audio_editor_file. For scripted edits use \
+         edit_audio_file, which works headless too.",
+        Effect::Edit,
+    ),
+    (
+        "dump_score_log",
+        "dump_score_log",
+        "Write the notes played on the app's MIDI inputs into the current pattern for the selected          channel, like FL's Tools > Dump score log to selected pattern. The app keeps the last 30          minutes; minutes limits how far back to look. The first note lands on the pattern start,          timed at the song tempo. Returns the pattern, channel and note count (0 when nothing was          played).",
+        Effect::Edit,
+    ),
+    (
+        "set_edit_patterns_in",
+        "set_edit_patterns_in",
+        "Choose where double-clicked pattern clips and edit_pattern open, like the playlist's Edit patterns in menu: automatic, channel_rack or piano_roll. Lasts until the app quits.",
+        Effect::Edit,
+    ),
+    (
+        "set_record_filter",
+        "set_record_filter",
+        "Choose what the next recording captures, like FL's record filter: notes, audio, automation \
+         (control moves during song playback write automation clips, replacing the recorded range) \
+         and quantize; loop_takes keeps each pattern loop pass as a take (see select_take). Omitted \
+         fields keep their value; at least one of notes, audio or automation stays on. describe_ui \
+         reports the filter and the record arm. Lasts until the app quits.",
+        Effect::Edit,
+    ),
+];
+
+/// Registers the live tools.
+pub fn register(registry: &mut ToolRegistry) {
+    add_variants::<LiveCommand>(registry, "op", LIVE, LIVE_NOTE, RequestPayload::Live);
+}

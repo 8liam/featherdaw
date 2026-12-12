@@ -41,6 +41,7 @@ fn render(config: &ProcessorConfig) -> Vec<f32> {
         frames: SETUP.max_block_frames,
         inputs: [&silence, &silence],
         outputs: [&mut left, &mut right],
+        sidechain: None,
         events: &events,
         transport: Default::default(),
     };
@@ -107,4 +108,29 @@ fn the_sampler_path_survives_a_project_save_and_plays_the_new_sample() {
     let audio = render(config);
     assert!(audio.iter().any(|sample| sample.abs() > 0.01));
     assert_ne!(audio, default_audio);
+}
+
+#[test]
+fn a_drum_pads_kit_saves_and_loads_as_a_preset() {
+    let snare = packs::root()
+        .unwrap()
+        .join("Drums/Snares/Snare - Bright.wav");
+    let mut kit = builtin::PadKit::default();
+    kit.set_sample(0, None, &snare).unwrap();
+    let mut config = ProcessorConfig::new(ProcessorId::new(builtin::PADS_ID));
+    config.state.blob = kit.blob();
+    let choke = builtin::pad_param(4, 8);
+    config.state.set_param(choke, Some(3.0));
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kit.json");
+    save_preset(&path, &Preset::new("Kit", config.clone())).unwrap();
+    let loaded = load_preset(&path).unwrap().config;
+    assert_eq!(loaded.state.param(choke), Some(3.0));
+    let restored = builtin::PadKit::from_blob(&loaded.state.blob).unwrap();
+    assert_eq!(restored.pad_name(0).as_deref(), Some("Snare - Bright.wav"));
+    assert_eq!(restored, kit);
+    Registry::with_builtins()
+        .instantiate(&loaded, &SETUP)
+        .unwrap();
 }

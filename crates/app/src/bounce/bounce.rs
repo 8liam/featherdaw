@@ -1,0 +1,95 @@
+//! Consolidate in the running app.
+
+use std::ops::ControlFlow;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use gpui::{App, Task};
+use studio_control::config::{CONSOLIDATE_DIR, CONSOLIDATE_LABEL};
+use studio_control::{
+    Applied, ControlError, Response, TailSpec, apply_batch, consolidate_options,
+    plan_consolidation, render_song_file,
+};
+use studio_core::ClipId;
+use studio_engine::config::MAX_BLOCK_FRAMES;
+use studio_plugin::ProcessSetup;
+use studio_project::compile_offline_hosted;
+use studio_state::AppState;
+
+/// `Rendered` beside the project file, or `None` while it is unsaved.
+pub(crate) fn consolidate_dir(cx: &App) -> Option<PathBuf> {
+    AppState::global(cx)
+        .project
+        .read(cx)
+        .path()
+        .and_then(Path::parent)
+        .map(|parent| parent.join(CONSOLIDATE_DIR))
+}
+
+/// Renders `clips` through the app's processors and samples into `dir`,
+/// then swaps them for one audio clip as one undo step. The file is removed
+/// again if the swap fails.
+pub(crate) fn consolidate(
+    clips: Vec<ClipId>,
+    dir: PathBuf,
+    tail: TailSpec,
+    cx: &mut App,
+) -> Task<Result<Response, ControlError>> {
+    let app = AppState::global(cx);
+    let store = app.project.clone();
+    let engine = app.engine.clone();
+    store.update(cx, |store, cx| {
+        engine.update(cx, |bridge, _| {
+            store.sync_processor_blobs(bridge.processors_mut());
+        });
+    });
+    let app = AppState::global(cx);
+    let plan = match plan_consolidation(app.project.read(cx).project(), &clips, &dir) {
+        Ok(plan) => plan,
+        Err(error) => return Task::ready(Err(error)),
+    };
+    let bridge = app.engine.read(cx);
+    let rate = bridge.sample_rate();
+    let setup = ProcessSetup {
+        sample_rate: rate,
+        max_block_frames: MAX_BLOCK_FRAMES,
+    };
+    let registry = Arc::clone(bridge.processors().registry());
+    // The host keeps plugin controllers on this thread until the render ends.
+    let (song, processors, host) =
+        compile_offline_hosted(&plan.project, app.samples.read(cx).pool(), registry, setup);
+    let options = consolidate_options(&plan, rate, tail);
+    let (path, range) = (plan.path.clone(), plan.range);
+    let render = cx.background_executor().spawn(async move {
+        std::fs::create_dir_all(&dir).map_err(|source| ControlError::Io { path: dir, source })?;
+        render_song_file(&song, processors, &path, &options, Some(range), |_| {
+            ControlFlow::Continue(())
+        })
+    });
+    cx.spawn(async move |cx| {
+        let rendered = render.await;
+        drop(host);
+        rendered?;
+        let applied = cx.update(|cx| {
+            store.update(cx, |store, cx| {
+                store.apply_with(
+                    |project| {
+                        let label = Some(CONSOLIDATE_LABEL.to_owned());
+                        let Applied { response, undo } =
+                            apply_batch(project, label, plan.commands())?;
+                        let undo = undo.map(|undo| (undo.label, undo.inverse));
+                        Ok::<_, ControlError>((response, undo))
+                    },
+                    cx,
+                )
+            })
+        });
+        match applied {
+            Ok(response) => Ok(plan.response(response)),
+            Err(error) => {
+                let _ = std::fs::remove_file(&plan.path);
+                Err(error)
+            }
+        }
+    })
+}

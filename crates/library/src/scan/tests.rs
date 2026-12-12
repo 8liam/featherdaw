@@ -139,6 +139,13 @@ fn search_ranks_prefixes_and_matches_all_words() {
     );
 }
 
+/// Search budget for 100,000 entries in an optimised build.
+const SEARCH_BUDGET_RELEASE: Duration = Duration::from_millis(20);
+/// Debug builds run several times slower and share the machine with other
+/// builds, so they get a looser budget that still catches a linear-scan
+/// regression.
+const SEARCH_BUDGET_DEBUG: Duration = Duration::from_millis(250);
+
 #[test]
 fn search_100k_under_20_ms() {
     let mut index = LibraryIndex::default();
@@ -158,7 +165,12 @@ fn search_100k_under_20_ms() {
     let elapsed = start.elapsed();
     eprintln!("100,000-entry search: {elapsed:?}");
     assert_eq!(found, [EntryId(99_999)]);
-    assert!(elapsed < Duration::from_millis(20), "{elapsed:?}");
+    let budget = if cfg!(debug_assertions) {
+        SEARCH_BUDGET_DEBUG
+    } else {
+        SEARCH_BUDGET_RELEASE
+    };
+    assert!(elapsed < budget, "{elapsed:?} over {budget:?}");
 }
 
 #[test]

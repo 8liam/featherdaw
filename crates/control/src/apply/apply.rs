@@ -1,0 +1,473 @@
+//! Entry points: plan, apply, apply a batch, apply and record.
+
+use std::borrow::Cow;
+
+use studio_core::{Edit, EditLabel, Project};
+use studio_project::History;
+
+use super::config::labels;
+use super::types::{Applied, AudioProbes, Built, Planned, UndoStep};
+use super::{
+    automation, channels, controllers, kits, midi, mixer, notes, patterns, playlist, presets, rack,
+    song,
+};
+use crate::command::{Command, ControllerLinkSpec};
+use crate::config::BATCH_LABEL;
+use crate::error::ControlError;
+use crate::hints::explain;
+use crate::view::Response;
+
+/// Validates `command` against `project` and turns it into one labelled
+/// `Edit::Batch` without applying it. Only the id counter changes.
+///
+/// The app applies the edit through its own store so the change is recorded
+/// and announced like any other edit.
+pub fn plan(project: &mut Project, command: Command) -> Result<Planned, ControlError> {
+    plan_probed(project, command, &AudioProbes::new())
+}
+
+fn plan_probed(
+    project: &mut Project,
+    command: Command,
+    probes: &AudioProbes,
+) -> Result<Planned, ControlError> {
+    let label = label_of(&command);
+    let Built { edits, response } = build(project, command, probes)?;
+    Ok(Planned {
+        edit: Edit::Batch {
+            label: EditLabel(Cow::Borrowed(label)),
+            edits,
+        },
+        response,
+    })
+}
+
+/// Plans and applies one command. On error the project is unchanged.
+pub fn apply(project: &mut Project, command: Command) -> Result<Applied, ControlError> {
+    apply_probed(project, command, &AudioProbes::new())
+}
+
+/// `apply` with audio files read ahead by `probe_audio_clips`.
+pub fn apply_probed(
+    project: &mut Project,
+    command: Command,
+    probes: &AudioProbes,
+) -> Result<Applied, ControlError> {
+    let ids = project.id_counter();
+    let result = plan_probed(project, command, probes)
+        .and_then(|Planned { edit, response }| Ok((response, apply_edit(project, edit)?)));
+    match result {
+        Ok((response, undo)) => Ok(Applied { response, undo }),
+        Err(error) => {
+            project.restore_id_counter(ids);
+            Err(explain(project, error))
+        }
+    }
+}
+
+/// Applies commands in order as one undo step. Later commands see the
+/// changes of earlier ones. If any fails, the earlier ones are rolled back
+/// and the project is unchanged.
+pub fn apply_batch(
+    project: &mut Project,
+    label: Option<String>,
+    commands: Vec<Command>,
+) -> Result<Applied, ControlError> {
+    apply_batch_probed(project, label, commands, &AudioProbes::new())
+}
+
+/// `apply_batch` with audio files read ahead by `probe_audio_clips`.
+pub fn apply_batch_probed(
+    project: &mut Project,
+    label: Option<String>,
+    commands: Vec<Command>,
+    probes: &AudioProbes,
+) -> Result<Applied, ControlError> {
+    let ids = project.id_counter();
+    let mut inverses = Vec::with_capacity(commands.len());
+    let mut responses = Vec::with_capacity(commands.len());
+    for command in commands {
+        match apply_probed(project, command, probes) {
+            Ok(applied) => {
+                inverses.extend(applied.undo.map(|undo| undo.inverse));
+                responses.push(applied.response);
+            }
+            Err(error) => {
+                roll_back(project, inverses);
+                project.restore_id_counter(ids);
+                return Err(error);
+            }
+        }
+    }
+    let label = EditLabel(label.map_or(Cow::Borrowed(BATCH_LABEL), Cow::Owned));
+    let undo = (!inverses.is_empty()).then(|| {
+        inverses.reverse();
+        UndoStep {
+            label: label.clone(),
+            inverse: Edit::Batch {
+                label,
+                edits: inverses,
+            },
+        }
+    });
+    Ok(Applied {
+        response: Response::Batch { responses },
+        undo,
+    })
+}
+
+/// Applies one command and records it in `history` as one undo step.
+pub fn apply_recorded(
+    project: &mut Project,
+    history: &mut History,
+    command: Command,
+) -> Result<Response, ControlError> {
+    let applied = apply(project, command)?;
+    if let Some(undo) = applied.undo {
+        history.record(undo.label, undo.inverse);
+    }
+    Ok(applied.response)
+}
+
+fn apply_edit(project: &mut Project, edit: Edit) -> Result<Option<UndoStep>, ControlError> {
+    if matches!(&edit, Edit::Batch { edits, .. } if edits.is_empty()) {
+        return Ok(None);
+    }
+    let label = edit.label();
+    let inverse = studio_core::apply(project, edit)?;
+    Ok(Some(UndoStep { label, inverse }))
+}
+
+fn roll_back(project: &mut Project, inverses: Vec<Edit>) {
+    for inverse in inverses.into_iter().rev() {
+        // The inverse of an edit that just succeeded applies to the same state.
+        if let Err(error) = studio_core::apply(project, inverse) {
+            tracing::error!(%error, "could not roll back part of a failed batch");
+        }
+    }
+}
+
+// One arm per command, so the compiler checks that every command is handled.
+fn build(
+    project: &mut Project,
+    command: Command,
+    probes: &AudioProbes,
+) -> Result<Built, ControlError> {
+    match command {
+        Command::SetTempo { bpm } => song::set_tempo(bpm),
+        Command::SetTimeSignature {
+            numerator,
+            denominator,
+        } => song::set_time_signature(numerator, denominator),
+        Command::AddSamplerChannel {
+            name,
+            sample,
+            mixer_track,
+            root_key,
+        } => channels::add_sampler(project, name, &sample, mixer_track, root_key),
+        Command::AddInstrumentChannel {
+            name,
+            processor,
+            mixer_track,
+            preset,
+        } => channels::add_instrument(project, name, processor, mixer_track, preset.as_deref()),
+        Command::AddLayerChannel { name, children } => channels::add_layer(project, name, children),
+        Command::SetChannel { channel, setting } => channels::set(project, channel, setting),
+        Command::DeleteChannel { channel } => channels::delete(project, channel),
+        Command::CreatePattern {
+            name,
+            color,
+            length_steps,
+            index,
+        } => patterns::create(project, name, color, length_steps, index),
+        Command::MovePattern { pattern, to } => patterns::reorder(project, pattern, to),
+        Command::SetPattern { pattern, setting } => patterns::set(project, pattern, setting),
+        Command::DeletePattern { pattern } => patterns::delete(project, pattern),
+        Command::SetSteps {
+            pattern,
+            channel,
+            steps,
+            velocity,
+        } => notes::set_steps(project, pattern, channel, &steps, velocity),
+        Command::WriteNotes {
+            pattern,
+            channel,
+            notes,
+            mode,
+        } => notes::write(project, pattern, channel, &notes, mode),
+        Command::ClearNotes {
+            pattern,
+            channel,
+            selection,
+        } => notes::clear(project, pattern, channel, selection),
+        Command::AddPlaylistTrack { name, index } => playlist::add_track(project, name, index),
+        Command::DeletePlaylistTrack { track } => playlist::delete_track(project, track),
+        Command::ClonePlaylistTrack { track } => playlist::clone_track(project, track),
+        Command::SetPlaylistTrack { track, setting } => {
+            playlist::set_track(project, track, setting)
+        }
+        Command::PlacePatternClips { clips } => playlist::place_patterns(project, &clips),
+        Command::PlaceAudioClip {
+            track,
+            sample,
+            start,
+            length,
+            mixer_track,
+        } => playlist::place_audio(project, track, &sample, start, length, mixer_track, probes),
+        Command::MoveClips { moves } => playlist::move_clips(project, &moves),
+        Command::DeleteClips { clips } => playlist::delete_clips(project, clips),
+        Command::MakeClipsUnique { clips } => playlist::make_unique(project, &clips),
+        Command::SetClipSource { clip, source } => playlist::set_source(project, clip, source),
+        Command::SetAudioClipFades {
+            clip,
+            fade_in,
+            fade_out,
+            fade_in_curve,
+            fade_out_curve,
+        } => playlist::set_fades(
+            project,
+            clip,
+            playlist::FadeChange {
+                fade_in,
+                fade_out,
+                fade_in_curve,
+                fade_out_curve,
+            },
+        ),
+        Command::SetAudioClipStretch {
+            clip,
+            stretch,
+            semitones,
+            cents,
+            resize,
+        } => playlist::set_stretch(
+            project,
+            clip,
+            playlist::StretchChange {
+                stretch,
+                semitones,
+                cents,
+                resize: resize.unwrap_or(true),
+            },
+        ),
+        Command::AddTimeMarker { at, name } => Ok(playlist::add_marker(project, at, name)),
+        Command::SetTimeMarker { marker, name, at } => {
+            playlist::set_marker(project, marker, name, at)
+        }
+        Command::DeleteTimeMarker { marker } => playlist::delete_marker(project, marker),
+        Command::SetLoopRegion { start, end } => playlist::set_loop_region(start, end),
+        Command::ClearLoopRegion => Ok(playlist::clear_loop_region()),
+        Command::SetMixerTrack { track, setting } => mixer::set_track(project, track, setting),
+        Command::SetMixerSend {
+            track,
+            to,
+            level,
+            sidechain,
+        } => mixer::set_send(project, track, to, level, sidechain),
+        Command::AddEffect {
+            track,
+            processor,
+            index,
+        } => mixer::add_effect(project, track, processor, index),
+        Command::RemoveEffect { slot } => mixer::remove_effect(project, slot),
+        Command::MoveEffect { slot, index } => mixer::move_effect(project, slot, index),
+        Command::ReplaceEffect { slot, processor } => {
+            mixer::replace_effect(project, slot, processor)
+        }
+        Command::UnmuteAllMixerTracks => Ok(mixer::unmute_all(project)),
+        Command::SetEffect { slot, setting } => mixer::set_effect(project, slot, setting),
+        Command::SetProcessorParam {
+            owner,
+            param,
+            value,
+        } => mixer::set_param(project, owner, param, value),
+        Command::SetEffectImpulse {
+            slot,
+            file,
+            stretch,
+        } => mixer::set_impulse(project, slot, file.as_deref(), stretch),
+        Command::CreateAutomation {
+            name,
+            target,
+            points,
+            place,
+        } => automation::create(project, name, target, &points, place),
+        Command::SetAutomationPoints { automation, points } => {
+            automation::set_points(project, automation, &points)
+        }
+        Command::DeleteAutomation { automation } => automation::delete(project, automation),
+        Command::CreatePeakController {
+            source,
+            name,
+            targets,
+        } => controllers::create(project, source, name, targets),
+        Command::SetPeakController {
+            controller,
+            setting,
+        } => controllers::set(project, controller, setting),
+        Command::LinkPeakController { controller, target } => {
+            controllers::link(project, controller, target)
+        }
+        Command::UnlinkPeakController { controller, target } => {
+            controllers::unlink(project, controller, target)
+        }
+        Command::DeletePeakController { controller } => controllers::delete(project, controller),
+        Command::CreateInternalController {
+            kind,
+            name,
+            targets,
+        } => controllers::create_internal(project, kind, name, targets),
+        Command::SetInternalController {
+            controller,
+            setting,
+        } => controllers::set_internal(project, controller, setting),
+        Command::LinkInternalController {
+            controller,
+            target,
+            output,
+            min,
+            max,
+            curve,
+        } => controllers::link_internal(
+            project,
+            controller,
+            ControllerLinkSpec {
+                target,
+                output,
+                min,
+                max,
+                curve,
+            },
+        ),
+        Command::UnlinkInternalController { controller, target } => {
+            controllers::unlink(project, controller, target)
+        }
+        Command::DeleteInternalController { controller } => {
+            controllers::delete(project, controller)
+        }
+        Command::SetSwing { amount } => song::set_swing(amount),
+        Command::CloneChannel { channel } => rack::clone(project, channel),
+        Command::MoveChannel { channel, index } => rack::move_to(project, channel, index),
+        Command::FillSteps {
+            pattern,
+            channel,
+            every,
+            velocity,
+        } => rack::fill(project, pattern, channel, every, velocity),
+        Command::AssignFreeMixerTrack { channel } => rack::assign_free_track(project, channel),
+        Command::ImportMidi {
+            path,
+            channel,
+            pattern,
+            processor,
+            replace,
+            set_tempo,
+        } => midi::import(
+            project,
+            &path,
+            midi::ImportInto {
+                channel,
+                pattern,
+                processor,
+                replace,
+                set_tempo,
+            },
+        ),
+        Command::LinkController {
+            cc,
+            midi_channel,
+            target,
+        } => midi::link(project, cc, midi_channel, target),
+        Command::UnlinkController { cc, midi_channel } => midi::unlink(project, cc, midi_channel),
+        Command::LoadSlicerLoop {
+            channel,
+            sample,
+            slicing,
+        } => kits::load_loop(project, channel, &sample, slicing),
+        Command::LoadDrumPad {
+            channel,
+            pad,
+            sample,
+            layer,
+        } => kits::load_pad(project, channel, pad, &sample, layer),
+        Command::LoadGrainSample { channel, sample } => kits::load_grain(project, channel, &sample),
+        Command::LoadPreset { owner, preset } => presets::load(project, owner, &preset),
+        Command::DumpSlices { pattern, channel } => kits::dump(project, pattern, channel),
+        Command::SelectTake { group, take } => Ok(Built::done(vec![Edit::SelectTake {
+            group: studio_core::TakeGroupId(group),
+            take,
+        }])),
+    }
+}
+
+fn label_of(command: &Command) -> &'static str {
+    match command {
+        Command::SetTempo { .. } => labels::SET_TEMPO,
+        Command::SetTimeSignature { .. } => labels::SET_TIME_SIGNATURE,
+        Command::AddSamplerChannel { .. }
+        | Command::AddInstrumentChannel { .. }
+        | Command::AddLayerChannel { .. } => labels::ADD_CHANNEL,
+        Command::SetChannel { .. } => labels::SET_CHANNEL,
+        Command::DeleteChannel { .. } => labels::DELETE_CHANNEL,
+        Command::CreatePattern { .. } => labels::CREATE_PATTERN,
+        Command::MovePattern { .. } => labels::MOVE_PATTERN,
+        Command::SetPattern { .. } => labels::SET_PATTERN,
+        Command::DeletePattern { .. } => labels::DELETE_PATTERN,
+        Command::SetSteps { .. } => labels::SET_STEPS,
+        Command::WriteNotes { .. } => labels::WRITE_NOTES,
+        Command::ClearNotes { .. } => labels::CLEAR_NOTES,
+        Command::AddPlaylistTrack { .. } => labels::ADD_TRACK,
+        Command::SetPlaylistTrack { .. } => labels::SET_TRACK,
+        Command::PlacePatternClips { .. } => labels::PLACE_CLIPS,
+        Command::PlaceAudioClip { .. } => labels::PLACE_AUDIO_CLIP,
+        Command::MoveClips { .. } => labels::MOVE_CLIPS,
+        Command::DeleteClips { .. } => labels::DELETE_CLIPS,
+        Command::DeletePlaylistTrack { .. } => labels::DELETE_TRACK,
+        Command::ClonePlaylistTrack { .. } => labels::CLONE_TRACK,
+        Command::MakeClipsUnique { .. } => labels::MAKE_UNIQUE,
+        Command::SetClipSource { .. } => labels::SET_CLIP_SOURCE,
+        Command::SetAudioClipFades { .. } => labels::SET_CLIP_FADES,
+        Command::SetAudioClipStretch { .. } => labels::SET_CLIP_STRETCH,
+        Command::AddTimeMarker { .. } => labels::ADD_MARKER,
+        Command::SetTimeMarker { .. } => labels::SET_MARKER,
+        Command::DeleteTimeMarker { .. } => labels::DELETE_MARKER,
+        Command::SetLoopRegion { .. } | Command::ClearLoopRegion => labels::SET_LOOP_REGION,
+        Command::SetMixerTrack { .. } => labels::SET_MIXER_TRACK,
+        Command::SetMixerSend { .. } => labels::SET_MIXER_SEND,
+        Command::AddEffect { .. } => labels::ADD_EFFECT,
+        Command::RemoveEffect { .. } => labels::REMOVE_EFFECT,
+        Command::MoveEffect { .. } => labels::MOVE_EFFECT,
+        Command::ReplaceEffect { .. } => labels::REPLACE_EFFECT,
+        Command::UnmuteAllMixerTracks => labels::UNMUTE_ALL,
+        Command::SetEffect { .. } => labels::SET_EFFECT,
+        Command::SetProcessorParam { .. } => labels::SET_PARAM,
+        Command::LoadPreset { .. } => labels::LOAD_PRESET,
+        Command::SetEffectImpulse { .. } => labels::SET_IMPULSE,
+        Command::CreateAutomation { .. } => labels::CREATE_AUTOMATION,
+        Command::SetAutomationPoints { .. } => labels::SET_AUTOMATION,
+        Command::DeleteAutomation { .. } => labels::DELETE_AUTOMATION,
+        Command::CreatePeakController { .. } => labels::CREATE_PEAK_CONTROLLER,
+        Command::SetPeakController { .. } => labels::SET_PEAK_CONTROLLER,
+        Command::LinkPeakController { .. } => labels::LINK_PEAK_CONTROLLER,
+        Command::UnlinkPeakController { .. } => labels::UNLINK_PEAK_CONTROLLER,
+        Command::DeletePeakController { .. } => labels::DELETE_PEAK_CONTROLLER,
+        Command::CreateInternalController { .. } => labels::CREATE_CONTROLLER,
+        Command::SetInternalController { .. } => labels::SET_CONTROLLER,
+        Command::LinkInternalController { .. } => labels::LINK_CONTROLLER_TARGET,
+        Command::UnlinkInternalController { .. } => labels::UNLINK_CONTROLLER_TARGET,
+        Command::DeleteInternalController { .. } => labels::DELETE_CONTROLLER,
+        Command::SetSwing { .. } => labels::SET_SWING,
+        Command::CloneChannel { .. } => labels::CLONE_CHANNEL,
+        Command::MoveChannel { .. } => labels::MOVE_CHANNEL,
+        Command::FillSteps { .. } => labels::FILL_STEPS,
+        Command::AssignFreeMixerTrack { .. } => labels::ASSIGN_FREE_MIXER_TRACK,
+        Command::ImportMidi { .. } => labels::IMPORT_MIDI,
+        Command::LinkController { .. } => labels::LINK_CONTROLLER,
+        Command::UnlinkController { .. } => labels::UNLINK_CONTROLLER,
+        Command::LoadSlicerLoop { .. } => labels::LOAD_SLICER_LOOP,
+        Command::LoadDrumPad { .. } => labels::LOAD_DRUM_PAD,
+        Command::LoadGrainSample { .. } => labels::LOAD_GRAIN_SAMPLE,
+        Command::DumpSlices { .. } => labels::DUMP_SLICES,
+        Command::SelectTake { .. } => labels::SELECT_TAKE,
+    }
+}
