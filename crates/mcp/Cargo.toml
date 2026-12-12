@@ -20,10 +20,12 @@ studio-library.workspace = true
 studio-mixassist.workspace = true
 studio-plugin.workspace = true
 studio-project.workspace = true
+studio-reference.workspace = true
 rmcp.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
@@ -32,7 +34,6 @@ tracing-subscriber.workspace = true
 [dev-dependencies]
 studio-utils = { workspace = true, features = ["test-support"] }
 hound.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true

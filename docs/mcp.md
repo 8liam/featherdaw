@@ -18,6 +18,7 @@ An MCP server lets an AI client edit openstudio projects. The client composes mu
 7. Security
 8. Work for later delegates
 9. Known limits
+10. Using openstudio-mcp (with "Reference songs")
 
 ## 1. Crates
 
@@ -25,6 +26,8 @@ An MCP server lets an AI client edit openstudio projects. The client composes mu
 crates/control  studio-control   commands, queries, apply, headless session, protocol types (done)
 crates/mcp      openstudio-mcp   MCP server binary over stdio (later)
 crates/app      openstudio       gains a control socket server (later)
+crates/mixassist studio-mixassist mix assistant and set builder plans; also exports Recorder and Params
+crates/reference studio-reference reference song analysis, style profile, rebuild plan and comparison
 ```
 
 Dependency graph:
@@ -438,6 +441,7 @@ In the app, one command becomes one undo step, labelled like "Undo: Add channel"
 - Package paths must be absolute `.zip` paths; `open_package` also needs an existing file, and its `dir` must be absolute. Unpacking checks every entry before writing anything: an entry with a leading root, a drive prefix or a `..` that climbs out of the folder, a symbolic link, or a zip without exactly one top-level `.osp` file is refused with `invalid_argument`. Files are created new, never over existing ones, in a folder that is missing or empty, and at most 16 GiB is unpacked. On failure the folder is left empty. Packaged files may come from outside the library folders, since they arrive with the project.
 - Template names are file names: not empty, at most 64 characters, no `/`, `\`, `:` or other reserved characters, and no leading dot. Templates are written only inside the templates folder.
 - MIDI import paths must be absolute paths to existing `.mid` or `.midi` files. They may be outside the library folders, since a MIDI file adds notes, not sounds.
+- Reference song paths (`analyze_reference`, `plan_from_reference`, `build_from_reference`, `compare_to_reference`, and its `rendered_path`) must be absolute paths to existing audio files with a known extension (wav, aiff, flac, mp3, ogg). They may be outside the library folders, as for MIDI import, since the file is only read and analyzed: these tools never place it on the playlist or copy it into the project. The comparison render goes to a temporary folder through the normal render path rules.
 - `load_preset` file paths must be absolute paths to existing `.ospreset` files; the command checks this in `apply`, so live and headless agree. They may be outside the library folders, since a preset holds parameters, and a preset whose processor differs from the target's is refused before any edit.
 - No API keys, accounts or online sources.
 
@@ -556,6 +560,7 @@ Changes from the table in section 4: `status` is `connection_status` (it also re
 | Render | `render_wav` (returns path, duration, peak, RMS and approximate loudness), `render_stems`, `consolidate_clips`, `edit_audio_file` |
 | MIDI | `export_midi`, `import_midi`, `link_controller`, `unlink_controller`, `list_controller_links` |
 | Mix assistant and set builder | `mix_analyze`, `mix_apply_suggestions`, `set_plan`, `set_build`, `set_render` |
+| Reference songs | `analyze_reference`, `plan_from_reference`, `build_from_reference`, `compare_to_reference` |
 | Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`, `set_edit_patterns_in`, `describe_ui`, `dump_score_log`, `set_record_filter`, `open_audio_editor`, `read_visualizer` |
 
 `search_samples` filters by name words and by analysis: class, one-shot or loop, tempo range and key. Analysis filters only see files that `analyze_folder` has analyzed; results are cached by path, size and modification time.
@@ -641,6 +646,66 @@ Mode rules:
 - Plans, measurements and `set_render` use the built-in processors only, in both modes. Channels that play hosted plugins measure as silent, and `set_render` does not include them; use `render_wav` in live mode for a render through the app.
 - Processor checks run against the project as it is before each batch, in the session and in the app. The planner already splits plans so that a stage never sets a parameter of an effect added in the same stage.
 
+### Reference songs
+
+These tools come from `crates/reference` through the adapter in `crates/mcp/src/tools/reference.rs`, listed in `extension::registered()` after the mix assistant. Names, descriptions and input schemas come from `studio_reference::tool_specs()`. They give a client one loop for "make a song like this one":
+
+1. `analyze_reference` on the reference file. Read the confidences and pass `overrides` for anything you know better.
+2. `new_project`, then `build_from_reference`.
+3. `compare_to_reference` renders the project and scores it.
+4. Apply its suggestions, or rebuild with other overrides or another `seed`.
+5. `compare_to_reference` again.
+
+| Tool | What it does | Changes the project |
+| --- | --- | --- |
+| `analyze_reference` | Runs the song analyzer and returns the raw `SongAnalysis`, a `StyleProfile` and a text summary | No |
+| `plan_from_reference` | Returns the profile and a staged command plan that rebuilds the reference's style on the open project | No |
+| `build_from_reference` | Plans like `plan_from_reference` and applies the plan stage by stage, like `mix_apply_suggestions`. With `mix: true` the `mix_analyze` plan (aimed at the reference's loudness) is appended | Yes, one undo step per stage |
+| `compare_to_reference` | Renders the open project with `SessionCommand::Render` (or reads `rendered_path`), analyzes the render and returns a 0 to 100 score, per-dimension scores, raw diffs and suggestions phrased as tool calls | No (writes a temporary WAV) |
+
+Style, not copy. The tempo, meter, key, chord loop (as numerals), drum grid, bass movement (busyness and a per-beat pattern relative to each chord root), section structure (which parts play where), sound roles and mix targets carry over. Melodies are new: the lead is a `motif` generated in the key over the loop, never transcribed. The chords and bass are regenerated from the loop with the compose helpers, and the reference audio never enters the project.
+
+The profile has one field per aspect, each `{value, confidence, source}`. `confidence` runs from 0 to 1. `source` is `analyzed` (the song analyzer measured it), `override` (the client gave it; confidence 1), `derived` (worked out from analyzed values, such as the genre guess, the sound roles, or a key read from the chord loop when the analyzer finds none) or `default` (nothing usable was found and a genre default stands in; confidence 0). `compare_to_reference` scores a `default` key as 0, so a guess never counts as a match. `warnings` lists what the analyzer and the profile were unsure about.
+
+The profile corrects known analyzer weak spots:
+
+- Drum grid leakage between bands. A kick step under 0.8 of the step before is a tail. A snare step under half the hat value on that step is hat leakage. A hat step under 0.9 of the kick or snare on that step is leakage too. Values under 0.15 are dropped.
+- The relative major or minor swap. Both keys are scored by how long their tonic chords last, by bass notes on the tonic, and by the chords that open phrases (song start and end, section starts), each weighted as one loop length. The relative key wins only by a margin of 1.25.
+- The 4/4 assumption and double tempo, through overrides. `time_signature` sets the project meter. `half_time` halves the tempo, the bar counts and the chord lengths, and stretches the drum grid over two analyzed bars.
+
+`overrides` takes `bpm`, `key` (`{"root": "A", "scale": "minor"}`), `genre`, `progression` (numerals in the key), `time_signature` and `half_time`. `options` takes:
+
+- `seed`: same seed, same song.
+- `similarity`: `close` (default) or `loose`. `close` plays the cleaned grid with solid hits always on, keeps the reference bass pattern, and leaves out fills and extensions. When the reference is sustained, chords are held. `loose` treats the grid as probabilities and uses genre fills, rhythms and extensions.
+- `bars`: build at most this many bars.
+- `parts`: any of `kick`, `snare`, `hats`, `bass`, `chords`, `lead`. A part the reference never plays goes into its drops. Left out, the rebuild plays every part the reference has, plus a lead in the drops when the analyzer heard none, so every rebuild has a new melody.
+- Meters other than 4/4 (`time_signature` override) cut or wrap the reference's one-bar drum grid to the new bar length. They plan and apply cleanly but are not checked by ear.
+- `master`: defaults to true.
+
+The plan has these stages:
+
+1. Tempo and meter.
+2. One instrument channel per part, each with the palette preset ranked first for its role. Brightness comes from the reference's spectral centroid, the genre from the override or the guess. Each part gets its own mixer insert, name and fader.
+3. One pattern per section variant (group, length and parts).
+4. One playlist track with a clip per section.
+5. Insert chains from the palette's FX recipes.
+6. Their settings, plus a master EQ (shelves and three peaks on at 0 dB), a soft clipper and a limiter.
+7. Limiter gain toward the reference's integrated loudness, measured from a render of the planned project.
+
+Sidechain pumping is not planned yet.
+
+Comparison weights, out of 100: tempo 15, key 15, chord loop 20 (best rotation, root and minor or major family), drum grid 15, section energy curve 10 (correlation of per-bar energy resampled to 64 points), band balance 10, loudness 10 and width 5.
+
+Suggestions name the master EQ band and limiter slot with absolute values when the project can be read. Otherwise they say which effect to add. When the key, loop or drums drift, the suggestion is a `build_from_reference` call with them pinned.
+
+Mode rules:
+
+- Headless: the tools read the session's project directly.
+- Live: `plan_from_reference` and `build_from_reference` load the project from its file, as the mix assistant does. They fail while the app's project has no file or has unsaved changes, so call `save_project` first. Applying goes to the app, one batch per stage. `compare_to_reference` renders through the app, so hosted plugins are heard. It names master effects only when the project is saved; otherwise it suggests generic moves.
+- Plans and the loudness measurement use the built-in processors only.
+
+`studio-reference` reuses `studio_mixassist::Recorder` (now public) to predict ids, and `Params` to look up parameters by name. Applying uses the mix assistant adapter's `run_plan`, so drift checks and rollback match `mix_apply_suggestions`. The tools add no `Command` and no wire format change, so `PROTOCOL_VERSION` stays 23. Song analyses are cached in memory by path, size and modification time. Overrides apply after the cache lookup.
+
 ### Example session
 
 A client asked for "a dark 4-bar house groove" might call:
@@ -660,4 +725,4 @@ A client asked for "a dark 4-bar house groove" might call:
 
 ### Extension point
 
-`crates/mcp/src/extension.rs` defines `ToolProvider` and `registered()`. The mix assistant and set builder (`crates/mixassist`) expose pure functions over `studio-control` types. An adapter in `crates/mcp` implements `ToolProvider` for them and is added to `registered()`. `studio-mcp` depends on `mixassist`, never the reverse, so there is no package cycle.
+`crates/mcp/src/extension.rs` defines `ToolProvider` and `registered()`. The mix assistant and set builder (`crates/mixassist`) and the reference song tools (`crates/reference`) expose pure functions over `studio-control` types. An adapter in `crates/mcp` implements `ToolProvider` for them and is added to `registered()`. `studio-mcp` depends on `mixassist`, never the reverse, so there is no package cycle.

@@ -8,17 +8,14 @@ use studio_plugin::{
 use crate::error::MixError;
 
 /// Parameters of one processor kind.
-pub(crate) struct Params {
+pub struct Params {
     processor: &'static str,
     descriptors: Vec<ParamDescriptor>,
 }
 
 impl Params {
     /// The parameters of `processor`, or `None` when the registry lacks it.
-    pub(crate) fn of(
-        registry: &Registry,
-        processor: &'static str,
-    ) -> Result<Option<Self>, MixError> {
+    pub fn of(registry: &Registry, processor: &'static str) -> Result<Option<Self>, MixError> {
         let id = ProcessorId::new(processor);
         if registry.get(&id).is_none() {
             return Ok(None);
@@ -41,7 +38,7 @@ impl Params {
     }
 
     /// The parameter named `name`.
-    pub(crate) fn named(&self, name: &str) -> Result<&ParamDescriptor, MixError> {
+    pub fn named(&self, name: &str) -> Result<&ParamDescriptor, MixError> {
         self.descriptors
             .iter()
             .find(|descriptor| descriptor.name == name)
@@ -52,7 +49,7 @@ impl Params {
     }
 
     /// Id of the parameter named `name`.
-    pub(crate) fn id(&self, name: &str) -> Result<u32, MixError> {
+    pub fn id(&self, name: &str) -> Result<u32, MixError> {
         self.named(name).map(|descriptor| descriptor.id.0)
     }
 }

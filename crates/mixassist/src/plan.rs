@@ -14,10 +14,11 @@ use crate::error::MixError;
 use crate::types::{ApplyResponse, CommandPlan, PlanStage};
 
 /// Runs commands on a copy of the project as they are planned, so later
-/// commands can use the ids earlier ones create. Ids come from the
+/// commands can use the ids earlier ones create. Other planners (such as
+/// `studio-reference`) build their plans with it too. Ids come from the
 /// project's counter, so the same commands on the same project give the
 /// same ids when the plan is applied for real.
-pub(crate) struct Recorder {
+pub struct Recorder {
     sim: Project,
     /// The project before the current stage, which processor checks use.
     base: Project,
@@ -28,7 +29,8 @@ pub(crate) struct Recorder {
 }
 
 impl Recorder {
-    pub(crate) fn new(project: &Project, registry: Arc<Registry>, label: &str) -> Self {
+    /// A recorder whose first stage is labelled `label`.
+    pub fn new(project: &Project, registry: Arc<Registry>, label: &str) -> Self {
         Self {
             sim: project.clone(),
             base: project.clone(),
@@ -40,7 +42,7 @@ impl Recorder {
     }
 
     /// The project with every recorded command applied.
-    pub(crate) fn sim(&self) -> &Project {
+    pub fn sim(&self) -> &Project {
         &self.sim
     }
 
@@ -49,7 +51,7 @@ impl Recorder {
     /// Processors are checked against the project before the current stage,
     /// as the headless session does, so a stage cannot set a parameter of
     /// an effect it adds.
-    pub(crate) fn run(&mut self, command: Command) -> Result<Response, MixError> {
+    pub fn run(&mut self, command: Command) -> Result<Response, MixError> {
         check_processors(&self.registry, &self.base, &command)?;
         let applied = apply(&mut self.sim, command.clone())?;
         self.current.push(command);
@@ -57,7 +59,7 @@ impl Recorder {
     }
 
     /// Closes the current stage and starts one labelled `label`.
-    pub(crate) fn next_stage(&mut self, label: &str) {
+    pub fn next_stage(&mut self, label: &str) {
         let commands = std::mem::take(&mut self.current);
         let finished = std::mem::replace(&mut self.label, label.to_owned());
         if !commands.is_empty() {
@@ -69,7 +71,8 @@ impl Recorder {
         }
     }
 
-    pub(crate) fn finish(mut self) -> (CommandPlan, Project) {
+    /// Closes the last stage and returns the plan with the project it leads to.
+    pub fn finish(mut self) -> (CommandPlan, Project) {
         self.next_stage("");
         (
             CommandPlan {

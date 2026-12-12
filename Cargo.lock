@@ -7825,6 +7825,7 @@ dependencies = [
  "studio-mixassist",
  "studio-plugin",
  "studio-project",
+ "studio-reference",
  "studio-utils",
  "tempfile",
  "thiserror 2.0.21",
@@ -7923,6 +7924,24 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "zip",
+]
+
+[[package]]
+name = "studio-reference"
+version = "0.1.0-alpha.4"
+dependencies = [
+ "hound",
+ "schemars",
+ "serde",
+ "serde_json",
+ "studio-analysis",
+ "studio-compose",
+ "studio-control",
+ "studio-core",
+ "studio-mixassist",
+ "studio-plugin",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

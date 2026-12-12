@@ -1,5 +1,6 @@
 //! Extension point for tool groups built in other crates, such as the mix
-//! assistant and set builder (`crates/mixassist`).
+//! assistant and set builder (`crates/mixassist`) and the reference song
+//! tools (`crates/reference`).
 //!
 //! Dependency direction: `studio-mcp` depends on the extension crate, never
 //! the reverse, so there is no package cycle. The extension crate exposes pure
@@ -25,5 +26,8 @@ pub trait ToolProvider {
 
 /// Every extension provider.
 pub fn registered() -> Vec<Box<dyn ToolProvider>> {
-    vec![Box::new(crate::tools::mixassist::MixAssistTools)]
+    vec![
+        Box::new(crate::tools::mixassist::MixAssistTools),
+        Box::new(crate::tools::reference::ReferenceTools),
+    ]
 }

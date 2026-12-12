@@ -12,6 +12,7 @@ pub(crate) mod mixassist;
 mod presets;
 mod project;
 mod readback;
+pub(crate) mod reference;
 mod registry;
 mod render;
 mod variant;

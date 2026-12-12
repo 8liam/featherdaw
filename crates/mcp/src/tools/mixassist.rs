@@ -143,7 +143,7 @@ fn set_render(
 /// changes and every stage's response can be compared with the planned one.
 /// When a stage is refused or returns other ids than planned, the stages
 /// before it are undone.
-fn run_plan(
+pub(super) fn run_plan(
     studio: &mut Studio,
     mut copy: Project,
     plan: &CommandPlan,
