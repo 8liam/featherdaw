@@ -281,3 +281,100 @@ pub fn project_with_note_takes(sandbox: &Sandbox) -> std::path::PathBuf {
     studio_project::save_project(&project, &path).unwrap();
     path
 }
+
+/// Tempo of [`write_reference_song`].
+pub const REFERENCE_BPM: f64 = 124.0;
+/// Bars of chords alone that open [`write_reference_song`].
+pub const REFERENCE_INTRO_BARS: usize = 8;
+
+/// Writes a synthesized stereo 16-bit reference song to `path`: 124 BPM,
+/// A minor, i-VI-III-VII with one chord per bar, eight bars of pad chords,
+/// then eight with four-on-the-floor kick, back-beat snare, off-beat hats
+/// and a root bass on every beat.
+pub fn write_reference_song(path: &Path) {
+    const RATE: u32 = 44_100;
+    // Pad voicings and bass keys of Am, F, C, G.
+    const LOOP: [([u8; 3], u8); 4] = [
+        ([57, 60, 64], 45),
+        ([57, 60, 65], 41),
+        ([60, 64, 67], 48),
+        ([55, 59, 62], 43),
+    ];
+    let hz = |key: u8| 440.0 * 2_f32.powf((f32::from(key) - 69.0) / 12.0);
+    let beat = 60.0 / REFERENCE_BPM;
+    let bars = REFERENCE_INTRO_BARS * 2;
+    let length = ((bars as f64 * 4.0 * beat + 1.0) * f64::from(RATE)) as usize;
+    let mut mix = vec![0.0_f32; length];
+    let mut noise = 0x9E37_79B9_u32;
+    let add = |mix: &mut Vec<f32>, start: f64, samples: &[f32]| {
+        let offset = (start * f64::from(RATE)).round() as usize;
+        for (index, value) in samples.iter().enumerate() {
+            if let Some(slot) = mix.get_mut(offset + index) {
+                *slot += value;
+            }
+        }
+    };
+    let tone = |freq: f32, secs: f64, amplitude: f32, attack: f32| -> Vec<f32> {
+        let count = (secs * f64::from(RATE)) as usize;
+        (0..count)
+            .map(|index| {
+                let t = index as f32 / RATE as f32;
+                let rise = (t / attack).min(1.0);
+                let fall = ((count - index) as f32 / (0.01 * RATE as f32)).min(1.0);
+                amplitude * rise * fall * (std::f32::consts::TAU * freq * t).sin()
+            })
+            .collect()
+    };
+    let kick: Vec<f32> = (0..(0.25 * RATE as f32) as usize)
+        .map(|index| {
+            let t = index as f32 / RATE as f32;
+            let freq = 50.0 + 90.0 * (-t * 30.0).exp();
+            0.9 * (-t * 14.0).exp() * (std::f32::consts::TAU * freq * t).sin()
+        })
+        .collect();
+    let mut burst = |secs: f32, decay: f32, amplitude: f32| -> Vec<f32> {
+        (0..(secs * RATE as f32) as usize)
+            .map(|index| {
+                noise ^= noise << 13;
+                noise ^= noise >> 17;
+                noise ^= noise << 5;
+                let white = noise as f32 / u32::MAX as f32 * 2.0 - 1.0;
+                amplitude * (-(index as f32) / RATE as f32 * decay).exp() * white
+            })
+            .collect()
+    };
+    for bar in 0..bars {
+        let start = bar as f64 * 4.0 * beat;
+        let (voicing, bass) = LOOP[bar % LOOP.len()];
+        for key in voicing {
+            add(&mut mix, start, &tone(hz(key), 4.0 * beat, 0.12, 0.03));
+        }
+        if bar < REFERENCE_INTRO_BARS {
+            continue;
+        }
+        for step in 0..4 {
+            let at = start + step as f64 * beat;
+            add(&mut mix, at, &kick);
+            add(&mut mix, at, &tone(hz(bass), beat * 0.9, 0.35, 0.005));
+            if step % 2 == 1 {
+                let snare = burst(0.18, 20.0, 0.5);
+                add(&mut mix, at, &snare);
+            }
+            let hat = burst(0.05, 80.0, 0.25);
+            add(&mut mix, at + beat / 2.0, &hat);
+        }
+    }
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: RATE,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(path, spec).unwrap();
+    for value in mix {
+        let sample = (value.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
+        writer.write_sample(sample).unwrap();
+        writer.write_sample(sample).unwrap();
+    }
+    writer.finalize().unwrap();
+}

@@ -566,6 +566,46 @@ fn set_tools_plan_against_the_saved_file_in_live_mode() {
 }
 
 #[test]
+fn reference_build_reaches_the_app_one_batch_per_stage() {
+    let sandbox = Sandbox::new();
+    let reference = sandbox.path("reference.wav");
+    common::write_reference_song(&reference);
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let request = json!({"path": reference, "options": {"bars": 8}});
+    let unsaved = client
+        .try_call("build_from_reference", request.clone())
+        .unwrap_err();
+    assert!(unsaved.contains("never been saved"), "{unsaved}");
+
+    client.call("save_project", json!({"path": sandbox.path("live.osp")}));
+    let built = client.call("build_from_reference", request);
+    let stages = built["planned"]["plan"]["stages"].as_array().unwrap().len();
+    assert_eq!(built["applied"]["stages"].as_array().unwrap().len(), stages);
+    let batches_after_build = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|seen| *seen == "batch")
+        .count();
+    assert_eq!(batches_after_build, stages, "one batch per stage");
+
+    // The app renders; unsaved changes only cost the named EQ targets.
+    let compared = client.call("compare_to_reference", json!({"path": reference}));
+    assert!(compared["score"].as_f64().unwrap() > 0.0, "{compared}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+    let log = seen.lock().unwrap().clone();
+    assert!(log.iter().any(|seen| seen == "session"), "{log:?}");
+}
+
+#[test]
 fn headless_work_is_kept_when_the_app_starts_mid_session() {
     let sandbox = Sandbox::new();
     let socket = sandbox.config().join(SOCKET_FILE_NAME);
