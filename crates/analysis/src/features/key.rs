@@ -85,7 +85,7 @@ fn pitch_class_of(hz: f32) -> Option<usize> {
 }
 
 /// Zero when either side has no variance.
-fn pearson(a: &[f32; 12], b: &[f32; 12]) -> f32 {
+pub(crate) fn pearson(a: &[f32; 12], b: &[f32; 12]) -> f32 {
     let mean_a = a.iter().sum::<f32>() / PITCH_CLASSES as f32;
     let mean_b = b.iter().sum::<f32>() / PITCH_CLASSES as f32;
     let (mut covariance, mut var_a, mut var_b) = (0.0, 0.0, 0.0);

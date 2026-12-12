@@ -55,7 +55,7 @@ pub fn onset_analysis(samples: &[f32], sample_rate: u32) -> Result<OnsetAnalysis
     })
 }
 
-fn pick_peaks(envelope: &[f32], hop_secs: f32) -> Vec<usize> {
+pub(crate) fn pick_peaks(envelope: &[f32], hop_secs: f32) -> Vec<usize> {
     let largest = envelope.iter().copied().fold(0.0_f32, f32::max);
     if largest <= 0.0 {
         return Vec::new();
