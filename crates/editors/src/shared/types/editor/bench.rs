@@ -320,3 +320,136 @@ fn paint_bench_piano_roll(cx: &mut TestAppContext) {
     tile_pattern(cx);
     measure("piano_roll_tiled", &editor, &times, cx);
 }
+
+/// Selected notes dragged in the move timing run.
+const DRAG_NOTES: [u64; 2] = [5_000, 20_000];
+/// Pointer moves per drag.
+const DRAG_MOVES: u32 = 200;
+
+/// Fills the current lane with `count` one-step notes.
+fn fill_lane(count: u64, cx: &mut VisualTestContext) {
+    cx.update(|_, cx| {
+        let state = AppState::global(cx);
+        let workspace = state.workspace.read(cx);
+        let (pattern, channel) = (workspace.current_pattern, workspace.selected_channels[0]);
+        let project = state.project.clone();
+        project.update(cx, |store, cx| {
+            let notes = (0..count)
+                .map(|index| studio_core::Note {
+                    id: store.allocate_note_id(),
+                    start: Tick(1_000_000 + index * 96),
+                    length: Tick(96),
+                    key: 40 + (index % 40) as u8,
+                    velocity: 0.8,
+                    pan: 0.0,
+                    muted: false,
+                })
+                .collect();
+            store
+                .apply(
+                    Edit::AddNotes {
+                        pattern,
+                        channel,
+                        notes,
+                    },
+                    cx,
+                )
+                .ok();
+        });
+    });
+    cx.run_until_parked();
+}
+
+/// Mean time of one pointer move while every note of the lane is dragged.
+fn drag_us(count: u64, cx: &mut TestAppContext) -> (usize, f64) {
+    open_demo(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    fill_lane(count, cx);
+    cx.simulate_resize(size(px(WINDOW.0), px(WINDOW.1)));
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.command(Command::SelectAll, window, cx);
+            let originals = editor.selected();
+            let anchor = originals[0];
+            let origin = editor.layout.get().grid().center();
+            editor.preview = super::Preview::default();
+            editor.gesture = Some(super::Gesture {
+                button: gpui::MouseButton::Left,
+                origin,
+                last: origin,
+                mode: crate::shared::types::Mode::Move {
+                    anchor,
+                    originals,
+                    clone: false,
+                    new: false,
+                },
+            });
+            let selected = editor.selection.len();
+            let start = std::time::Instant::now();
+            for step in 0..DRAG_MOVES {
+                let offset = px((step % 40) as f32 * 3.0);
+                editor.update_gesture(
+                    origin + gpui::point(offset, px(0.0)),
+                    Default::default(),
+                    cx,
+                );
+            }
+            let us = start.elapsed().as_secs_f64() * 1e6 / f64::from(DRAG_MOVES);
+            (selected, us)
+        })
+    })
+}
+
+#[gpui::test]
+#[ignore = "timing bench; run in release"]
+fn drag_bench_small(cx: &mut TestAppContext) {
+    let (selected, us) = drag_us(DRAG_NOTES[0], cx);
+    println!("drag move: selected={selected} mean_us={us:.1}");
+}
+
+#[gpui::test]
+#[ignore = "timing bench; run in release"]
+fn drag_bench_large(cx: &mut TestAppContext) {
+    let (selected, us) = drag_us(DRAG_NOTES[1], cx);
+    println!("drag move: selected={selected} mean_us={us:.1}");
+}
+
+#[gpui::test]
+fn move_drag_hides_every_original_on_every_move(cx: &mut TestAppContext) {
+    open_demo(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    fill_lane(10, cx);
+    cx.simulate_resize(size(px(WINDOW.0), px(WINDOW.1)));
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.command(Command::SelectAll, window, cx);
+            let originals = editor.selected();
+            let ids: crate::shared::selection::Selection =
+                originals.iter().map(|item| item.id()).collect();
+            let origin = editor.layout.get().grid().center();
+            editor.preview = super::Preview::default();
+            editor.gesture = Some(super::Gesture {
+                button: gpui::MouseButton::Left,
+                origin,
+                last: origin,
+                mode: crate::shared::types::Mode::Move {
+                    anchor: originals[0],
+                    originals: originals.clone(),
+                    clone: false,
+                    new: false,
+                },
+            });
+            for offset in [40.0, 80.0, 20.0] {
+                editor.update_gesture(
+                    origin + gpui::point(px(offset), px(0.0)),
+                    Default::default(),
+                    cx,
+                );
+                assert_eq!(editor.preview.hidden, ids);
+                assert_eq!(editor.preview.items.len(), originals.len());
+            }
+        });
+    });
+}
