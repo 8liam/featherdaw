@@ -7634,6 +7634,7 @@ dependencies = [
  "blake3",
  "hound",
  "realfft",
+ "schemars",
  "serde",
  "serde_json",
  "studio-core",

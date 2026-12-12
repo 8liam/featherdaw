@@ -12,6 +12,7 @@ studio-media.workspace = true
 studio-utils.workspace = true
 blake3.workspace = true
 realfft.workspace = true
+schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
