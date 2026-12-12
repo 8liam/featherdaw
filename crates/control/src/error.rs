@@ -259,6 +259,32 @@ pub enum Invalid {
     /// Patch path that is not an absolute path to an SFZ or SF2 file.
     #[error("{0} is not an absolute path to an existing .sfz or .sf2 file")]
     PatchPath(std::path::PathBuf),
+    /// Preset path that is not an absolute path to an `.ospreset` file.
+    #[error("{0} is not an absolute path to an existing .ospreset file")]
+    PresetPath(std::path::PathBuf),
+    /// No factory preset has this id.
+    #[error("no factory preset {0:?}; list_presets gives the valid ids")]
+    UnknownPreset(String),
+    /// A factory preset that failed to build.
+    #[error("factory preset {id:?} is broken: {reason}")]
+    BrokenPreset {
+        /// Preset id.
+        id: String,
+        /// Why it failed.
+        reason: String,
+    },
+    /// The preset is for another processor than the target plays.
+    #[error(
+        "preset is for {preset} but the target plays {target}; compatible factory presets: {compatible}"
+    )]
+    PresetProcessor {
+        /// Processor the preset was saved from.
+        preset: String,
+        /// Processor of the channel or slot.
+        target: String,
+        /// Factory preset ids for the target's processor, comma separated, or "none".
+        compatible: String,
+    },
     /// A patch that cannot be loaded, with the reason.
     #[error("{0}")]
     Patch(String),

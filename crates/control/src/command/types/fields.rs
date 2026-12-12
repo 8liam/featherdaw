@@ -89,6 +89,23 @@ pub enum AtlasPatchSpec {
     },
 }
 
+/// Where a preset comes from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PresetSpec {
+    /// A factory preset by its stable id, from list_presets, such as
+    /// "Instruments/Synth/Clean Sine Sub".
+    Factory {
+        /// Preset id.
+        id: String,
+    },
+    /// A user `.ospreset` file.
+    File {
+        /// Absolute path.
+        path: PathBuf,
+    },
+}
+
 /// One pattern setting and its value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "setting", content = "value", rename_all = "snake_case")]

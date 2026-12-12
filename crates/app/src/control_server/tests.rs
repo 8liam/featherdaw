@@ -495,6 +495,70 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn load_preset_sets_the_live_channel_in_one_undo_step(cx: &mut TestAppContext) {
+    use studio_control::{PresetSpec, ProcessorOwner};
+    init(cx);
+    let (_dir, server, queue) = start();
+    let hello = request(
+        1,
+        RequestPayload::Hello {
+            protocol_version: PROTOCOL_VERSION,
+        },
+    );
+    let add = request(
+        2,
+        RequestPayload::Command(Command::AddInstrumentChannel {
+            name: None,
+            processor: SYNTH_ID.into(),
+            mixer_track: None,
+        }),
+    );
+    let replies = exchange(&server, &queue, vec![hello, add], cx);
+    let Response::ChannelAdded { channel, .. } = ok(&replies[1]) else {
+        panic!("expected a channel, got {replies:?}");
+    };
+    let channel = *channel;
+    let before = undo_steps(cx);
+    let load = |id: u64, preset: &str| {
+        request(
+            id,
+            RequestPayload::Command(Command::LoadPreset {
+                owner: ProcessorOwner::Channel { channel },
+                preset: PresetSpec::Factory { id: preset.into() },
+            }),
+        )
+    };
+    let id = "Instruments/Synth/Velvet Pad";
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            load(2, id),
+            load(3, "Instruments/Bass Drum/House Punch"),
+        ],
+        cx,
+    );
+    assert!(matches!(ok(&replies[1]), Response::Done));
+    assert_eq!(error_code(&replies[2]), ErrorCode::InvalidArgument);
+    assert_eq!(undo_steps(cx), before + 1);
+    let entry = studio_plugin::find_factory_preset(id).unwrap();
+    let expected = studio_plugin::build_factory_preset(entry).unwrap().config;
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        assert_eq!(
+            project.channel(channel).unwrap().processor(),
+            Some(&expected)
+        );
+    });
+}
+
+#[gpui::test]
 fn refuses_requests_before_hello_and_bad_versions(cx: &mut TestAppContext) {
     init(cx);
     let (_dir, server, queue) = start();

@@ -416,6 +416,15 @@ pub enum Command {
         #[serde(default)]
         value: Option<f64>,
     },
+    /// Replace an instrument channel's or effect slot's processor state with
+    /// a preset for the same processor. Every parameter takes the preset's
+    /// value.
+    LoadPreset {
+        /// Instrument channel or effect slot.
+        owner: ProcessorOwner,
+        /// Factory preset id or user preset file.
+        preset: PresetSpec,
+    },
     /// Load an impulse response file into a convolver effect slot, or change
     /// its stretch. Loading a file also selects the `Loaded file` impulse.
     /// Other parameters keep their values.

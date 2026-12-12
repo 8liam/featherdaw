@@ -1,0 +1,78 @@
+//! Loading a factory or user preset into an instrument channel or effect slot.
+
+use std::path::Path;
+
+use studio_core::{Edit, EditError, ProcessorKey, Project};
+use studio_library::presets::is_preset;
+use studio_plugin::{Preset, build_factory_preset, factory_entries, find_factory_preset};
+
+use super::types::Built;
+use crate::command::PresetSpec;
+use crate::config::NO_COMPATIBLE_PRESETS;
+use crate::error::{ControlError, Invalid};
+use crate::model::ProcessorOwner;
+
+/// Replaces the owner's processor config with the preset's, as one edit.
+/// The preset must be for the processor the owner already plays.
+pub(super) fn load(
+    project: &Project,
+    owner: ProcessorOwner,
+    spec: &PresetSpec,
+) -> Result<Built, ControlError> {
+    let key = ProcessorKey::from(owner);
+    let current = project.processor(key).ok_or(EditError::NoProcessor(key))?;
+    let preset = resolve(spec)?;
+    if preset.config.processor != current.processor {
+        return Err(Invalid::PresetProcessor {
+            preset: preset.config.processor.0.clone(),
+            target: current.processor.0.clone(),
+            compatible: compatible(current.processor.as_str()),
+        }
+        .into());
+    }
+    Ok(Built::done(vec![Edit::SetProcessor {
+        target: key,
+        config: preset.config,
+    }]))
+}
+
+fn resolve(spec: &PresetSpec) -> Result<Preset, ControlError> {
+    match spec {
+        PresetSpec::Factory { id } => {
+            let entry =
+                find_factory_preset(id).ok_or_else(|| Invalid::UnknownPreset(id.clone()))?;
+            build_factory_preset(entry).map_err(|error| {
+                Invalid::BrokenPreset {
+                    id: id.clone(),
+                    reason: error.to_string(),
+                }
+                .into()
+            })
+        }
+        PresetSpec::File { path } => {
+            check_preset_path(path)?;
+            Ok(studio_project::load_preset(path)?)
+        }
+    }
+}
+
+fn check_preset_path(path: &Path) -> Result<(), Invalid> {
+    if path.is_absolute() && is_preset(path) && path.is_file() {
+        Ok(())
+    } else {
+        Err(Invalid::PresetPath(path.to_path_buf()))
+    }
+}
+
+/// Factory preset ids for `processor`, comma separated.
+fn compatible(processor: &str) -> String {
+    let ids: Vec<String> = factory_entries()
+        .filter(|entry| entry.processor == processor)
+        .map(|entry| entry.id())
+        .collect();
+    if ids.is_empty() {
+        NO_COMPATIBLE_PRESETS.to_owned()
+    } else {
+        ids.join(", ")
+    }
+}
