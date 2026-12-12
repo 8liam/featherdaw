@@ -292,21 +292,16 @@ fn drum_groove_takes_a_reference_grid_and_rejects_typos() {
         .collect();
     assert_eq!(hits, [0, 4, 8, 12, 16, 20, 24, 28]);
     assert!(lanes.iter().any(|l| l["lane"] == "crash"));
-    assert!(
-        call(
-            "drum_groove",
-            serde_json::json!({"genre": "trap", "swng": 0.3})
-        )
-        .is_err()
+    let typo = call(
+        "drum_groove",
+        serde_json::json!({"genre": "trap", "swng": 0.3}),
     );
-    assert!(
-        call(
-            "write_drum_groove",
-            serde_json::json!({"pattern": 1, "genre": "trap",
-              "channels": [], "fils": false})
-        )
-        .is_err()
+    assert!(typo.unwrap_err().contains("swng"));
+    let typo = call(
+        "write_drum_groove",
+        serde_json::json!({"pattern": 1, "genre": "trap", "channels": [], "fils": false}),
     );
+    assert!(typo.unwrap_err().contains("fils"));
     let bad = call(
         "drum_groove",
         serde_json::json!({"genre": "house", "grid": [{"lane": "kick", "steps": [3.0]}]}),
@@ -327,14 +322,12 @@ fn chord_tools_voice_lead_and_take_styles() {
     assert_eq!(result["chord_names"][0], "Am9");
     assert_eq!(result["rhythm"], "pumps");
     assert_eq!(result["voicings"].as_array().unwrap().len(), 4);
-    assert!(
-        call(
-            "chord_progression",
-            serde_json::json!({"key": {"root": "A", "scale": "minor"},
-        "numerals": "i", "voice_leding": true})
-        )
-        .is_err()
+    let typo = call(
+        "chord_progression",
+        serde_json::json!({"key": {"root": "A", "scale": "minor"}, "numerals": "i",
+                           "voice_leding": true}),
     );
+    assert!(typo.unwrap_err().contains("voice_leding"));
     let voiced = text_json(
         &call(
             "voice_chords",
@@ -392,4 +385,19 @@ fn motif_and_song_plan_carry_the_new_shape() {
     let plan = text_json(&call("song_plan", serde_json::json!({"genre": "house"})).unwrap());
     assert!(plan["energy"].as_array().unwrap().len() > 10);
     assert!(plan["sections"][0]["entering"].is_array());
+}
+
+#[test]
+fn arpeggio_accents_the_downbeat() {
+    let result = text_json(
+        &call(
+            "arpeggio",
+            serde_json::json!({"chords": [{"root": "A", "quality": "minor"}], "genre": "house",
+                               "humanize": {"timing_ticks": 0, "velocity": 0}}),
+        )
+        .unwrap(),
+    );
+    let notes = result["notes"].as_array().unwrap();
+    let velocity = |i: usize| notes[i]["velocity"].as_f64().unwrap();
+    assert!(velocity(0) > velocity(1), "{result}");
 }

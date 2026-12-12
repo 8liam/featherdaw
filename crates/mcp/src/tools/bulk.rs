@@ -123,9 +123,14 @@ fn batch(studio: &mut Studio, label: &str, commands: Vec<Command>) -> Result<Res
 }
 
 fn write_groove(studio: &mut Studio, args: WriteGrooveArgs) -> ToolResult {
-    let request = args
+    let mut request = args
         .style
         .request(args.genre, args.steps.unwrap_or(DEFAULT_GROOVE_STEPS));
+    // A mapped crash channel asks for crashes even without the flag.
+    request.crash |= args
+        .channels
+        .iter()
+        .any(|target| target.lane == DrumLane::Crash);
     let groove = build_groove(&request)?;
     let lane_notes = groove_notes(&groove, args.style.humanize, args.style.seed);
     let snapshot = snapshot(studio)?;

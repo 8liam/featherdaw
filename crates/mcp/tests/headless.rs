@@ -420,6 +420,22 @@ fn reference_grooves_and_808_glides_reach_the_pattern() {
         .collect();
     assert_eq!(starts, wanted);
 
+    // A mapped crash channel gets crashes without the flag.
+    let crash = client.call(
+        "write_drum_groove",
+        json!({"pattern": pattern, "genre": "trap", "steps": 64,
+               "channels": [{"lane": "crash", "channel": bass_channel}]}),
+    );
+    assert_eq!(crash["written"][0]["lane"], "crash", "{crash}");
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    let lane = detail["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|lane| lane["channel"] == bass_channel)
+        .unwrap();
+    assert!(lane["notes"][0]["start"].as_u64().unwrap() < 24, "{lane}");
+
     let line = client.call(
         "bassline",
         json!({"chords": [{"root": "A", "quality": "minor"}, {"root": "F", "quality": "major"},
