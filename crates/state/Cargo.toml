@@ -27,5 +27,9 @@ studio-utils = { workspace = true, features = ["test-support"] }
 hound.workspace = true
 tempfile.workspace = true
 
+[[test]]
+name = "scan_bench"
+harness = false
+
 [lints]
 workspace = true
