@@ -1,3 +1,5 @@
+#![allow(clippy::panic, reason = "test")]
+
 use std::collections::HashSet;
 
 use super::*;
