@@ -75,6 +75,9 @@ pub struct VoiceView {
     pub cut: u8,
     /// Cut group that silences this channel; 0 is none.
     pub cut_by: u8,
+    /// Cut and cut_by share a group, so each note silences this channel's
+    /// earlier notes (FL's Cut itself).
+    pub cut_itself: bool,
     /// One note at a time.
     pub mono: bool,
     /// Notes glide in pitch from the previous one (sampler channels).
@@ -172,6 +175,7 @@ impl From<ChannelVoice> for VoiceView {
         Self {
             cut: voice.cut,
             cut_by: voice.cut_by,
+            cut_itself: voice.cuts_itself(),
             mono: voice.mono,
             porta: voice.porta,
             slide_ms: voice.slide_ms,

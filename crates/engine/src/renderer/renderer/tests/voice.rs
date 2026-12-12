@@ -78,6 +78,19 @@ fn a_cut_group_chokes_the_channels_it_cuts() {
 }
 
 #[test]
+fn cut_itself_silences_the_channels_earlier_note() {
+    let notes = vec![note(0, 300, 0), note(96, 300, 0)];
+    let at = 96 * TICK + AFTER_FADE;
+    let mut song = song(notes);
+    song.channels[0].voice.cut = 4;
+    song.channels[0].voice.cut_by = 4;
+    let mut rig = Rig::playing(song);
+    let out = rig.left(at + 1);
+    assert_level(out[96 * TICK - 1], 1.0);
+    assert_level(out[at], 1.0);
+}
+
+#[test]
 fn a_cut_group_leaves_other_groups_alone() {
     let mut song = two_channels(vec![note(0, 300, 0), note(96, 24, 1)]);
     song.channels[0].voice.cut_by = 2;

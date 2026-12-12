@@ -830,11 +830,12 @@ fn voice_rules_and_layers_reach_the_app_and_read_back() {
             .as_u64()
             .unwrap()
     };
-    let (open, closed) = (add(&mut client), add(&mut client));
+    let (open, closed, solo) = (add(&mut client), add(&mut client), add(&mut client));
     for (channel, setting, value) in [
         (open, "cut_by", json!(1)),
         (closed, "cut", json!(1)),
         (closed, "mono", json!(true)),
+        (solo, "cut_itself", json!(true)),
         (
             open,
             "arp",
@@ -864,6 +865,9 @@ fn voice_rules_and_layers_reach_the_app_and_read_back() {
     assert_eq!(find(open)["voice"]["arp"]["chord"], "power");
     assert_eq!(find(closed)["voice"]["cut"], 1);
     assert_eq!(find(closed)["voice"]["mono"], true);
+    assert_eq!(find(solo)["voice"]["cut_itself"], true);
+    assert_eq!(find(solo)["voice"]["cut"], 2, "group 1 is the hats'");
+    assert_eq!(find(solo)["voice"]["cut_by"], 2);
     assert_eq!(
         find(layer)["source"],
         json!({"type": "layer", "children": [open, closed]})

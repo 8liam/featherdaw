@@ -19,7 +19,7 @@ use super::types::{apply, batch};
 /// A value change of one voice control.
 type Change = fn(ChannelVoice, i32) -> ChannelVoice;
 
-/// The Misc section: cut groups, mono, portamento and slide.
+/// The Misc section: cut groups, cut itself, mono, portamento and slide.
 pub(super) fn misc_section(id: ChannelId, voice: ChannelVoice, muted: Hsla) -> impl IntoElement {
     let group = |group: u8| {
         if group == 0 {
@@ -56,6 +56,7 @@ pub(super) fn misc_section(id: ChannelId, voice: ChannelVoice, muted: Hsla) -> i
                     ..v
                 },
             ),
+            cut_itself_control(id, voice.cuts_itself(), muted),
             control(
                 id,
                 "mono",
@@ -318,6 +319,54 @@ fn control(
         .child(lcd)
         .child(div().text_xs().text_color(muted).child(caption))
         .into_any_element()
+}
+
+/// The Cut itself switch. It needs the whole project to find a free group,
+/// so it cannot be a plain `Change`.
+fn cut_itself_control(id: ChannelId, on: bool, muted: Hsla) -> gpui::AnyElement {
+    let lcd = Lcd::new(("cut-itself", id.0 as usize), on_off(on).into())
+        .tooltip(SETTINGS_CUT_ITSELF_HINT)
+        .min_chars(VOICE_CHARS)
+        .size(LcdSize::Compact)
+        .on_step(move |delta, _, cx| {
+            if delta != 0 {
+                toggle_cut_itself(id, cx);
+            }
+        });
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(SETTINGS_CAPTION_GAP))
+        .child(lcd)
+        .child(div().text_xs().text_color(muted).child(SETTINGS_CUT_ITSELF))
+        .into_any_element()
+}
+
+/// Turns FL's Cut itself on or off for channel `id`. Layers play no notes,
+/// and with every group taken there is nothing to turn on.
+pub(super) fn toggle_cut_itself(id: ChannelId, cx: &mut App) {
+    let project = AppState::global(cx).project.read(cx).project();
+    let Some(channel) = project.channel(id) else {
+        return;
+    };
+    if matches!(channel.kind, ChannelKind::Layer { .. }) {
+        return;
+    }
+    let on = !channel.voice.cuts_itself();
+    let Some(next) = project.cut_itself_voice(id, on) else {
+        return;
+    };
+    apply(
+        batch(
+            SET_CUT_ITSELF,
+            vec![Edit::SetChannel {
+                id,
+                field: ChannelField::Voice(next),
+            }],
+        ),
+        cx,
+    );
 }
 
 fn change_voice(id: ChannelId, delta: i32, change: Change, cx: &mut App) {

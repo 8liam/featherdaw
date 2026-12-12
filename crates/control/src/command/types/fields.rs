@@ -39,6 +39,11 @@ pub enum ChannelSetting {
     /// Cut group, 0 to 99, that silences this channel. 0 is none. An open
     /// and a closed hi-hat that both have cut 1 and cut_by 1 choke each other.
     CutBy(u8),
+    /// FL's Cut itself: each note silences this channel's earlier notes. On
+    /// puts cut and cut_by on the lowest group no other channel uses (or
+    /// keeps a group already shared by both); off sets both to 0 when they
+    /// match.
+    CutItself(bool),
     /// One note at a time: a new note releases the ones still sounding.
     Mono(bool),
     /// Each note glides in pitch from the previous one. Sampler channels

@@ -1697,6 +1697,33 @@ fn a_cut_group_chokes_the_open_hat_in_a_headless_render() {
 }
 
 #[test]
+fn cut_itself_shares_a_free_group_and_clears_it() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let (open_hat, closed_hat) = hats(&sandbox, &mut client);
+    client.call(
+        "set_channel",
+        json!({"channel": closed_hat, "setting": {"setting": "cut", "value": 1}}),
+    );
+    let on = client.call(
+        "set_channel",
+        json!({"channel": open_hat, "setting": {"setting": "cut_itself", "value": true}}),
+    );
+    let voice = &on["state"]["voice"];
+    assert_eq!(voice["cut_itself"], true, "{on}");
+    assert_eq!(voice["cut"], 2, "group 1 is taken by the closed hat");
+    assert_eq!(voice["cut_by"], 2);
+    let off = client.call(
+        "set_channel",
+        json!({"channel": open_hat, "setting": {"setting": "cut_itself", "value": false}}),
+    );
+    assert!(
+        off["state"]["voice"].is_null(),
+        "default voice rules are left out: {off}"
+    );
+}
+
+#[test]
 fn arp_mono_and_layer_tools_read_back_and_play() {
     let sandbox = Sandbox::new();
     let blip = sandbox.write_tone("Blip.wav", 440.0, 0.5, 40.0);
