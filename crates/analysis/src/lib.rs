@@ -9,6 +9,7 @@ pub mod config;
 mod error;
 pub mod features;
 pub mod slices;
+pub mod song;
 mod types;
 
 pub use analyze::{analyze_buffer, analyze_file, analyze_samples};
