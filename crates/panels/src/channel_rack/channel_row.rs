@@ -13,6 +13,7 @@ use studio_core::{
     AutomationTarget, Channel, ChannelAutomation, ChannelField, ChannelId, ChannelKind,
     ChannelParam, Edit, EngineCommand, MixerTrackIndex,
 };
+use studio_plugin::{ProcessorConfig, ProcessorState};
 use studio_state::{AppState, DraggedSample, EngineBridge, EngineEvent};
 use studio_ui::{FlGlyph, FlIcon, Knob, Lcd, LcdSize, format_db, format_pan, theme};
 
@@ -389,6 +390,32 @@ struct KnobSpec {
     value: fn(f32) -> f32,
     text: fn(f32) -> String,
     field: fn(f32) -> ChannelField,
+}
+
+/// The parts of `channel` a rack row shows. Rows never read a processor's
+/// saved state, which can hold megabytes of plugin data, so it is left out
+/// rather than copied on every render.
+pub(super) fn row_channel(channel: &Channel) -> Channel {
+    let kind = match &channel.kind {
+        ChannelKind::Instrument { processor } => ChannelKind::Instrument {
+            processor: ProcessorConfig {
+                processor: processor.processor.clone(),
+                state: ProcessorState::default(),
+            },
+        },
+        kind => kind.clone(),
+    };
+    Channel {
+        id: channel.id,
+        name: channel.name.clone(),
+        color: channel.color,
+        kind,
+        volume: channel.volume,
+        pan: channel.pan,
+        muted: channel.muted,
+        mixer_track: channel.mixer_track,
+        voice: channel.voice,
+    }
 }
 
 /// The track-mode glyph at the left of the channel button: piano roll for

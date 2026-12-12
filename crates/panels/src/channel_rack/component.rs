@@ -15,7 +15,7 @@ use studio_state::{AppState, ChangeScope, DraggedSample, ProjectEvent};
 use studio_ui::{FlGlyph, FlIcon, theme};
 
 use super::actions::RackCommand;
-use super::channel_row::assign_sample;
+use super::channel_row::{assign_sample, row_channel};
 use super::config::*;
 use super::step_grid::pattern_steps;
 use super::types::{ChannelRack, apply};
@@ -145,7 +145,7 @@ impl Render for ChannelRack {
         let app = AppState::global(cx);
         let project = app.project.read(cx).project();
         let steps = self.steps(cx);
-        let channels = project.channels.clone();
+        let channels: Vec<_> = project.channels.iter().map(row_channel).collect();
         let engine = app.engine.clone();
         self.views
             .retain(|id, _| channels.iter().any(|channel| channel.id == *id));
@@ -270,3 +270,7 @@ fn add_menu(rack: WeakEntity<ChannelRack>) -> impl IntoElement {
 #[cfg(all(test, debug_assertions))]
 #[path = "tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "bench.rs"]
+mod bench;
