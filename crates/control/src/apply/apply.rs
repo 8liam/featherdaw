@@ -8,7 +8,8 @@ use studio_project::History;
 use super::config::labels;
 use super::types::{Applied, AudioProbes, Built, Planned, UndoStep};
 use super::{
-    automation, channels, controllers, kits, midi, mixer, notes, patterns, playlist, rack, song,
+    automation, channels, controllers, kits, midi, mixer, notes, patterns, playlist, presets, rack,
+    song,
 };
 use crate::command::{Command, ControllerLinkSpec};
 use crate::config::BATCH_LABEL;
@@ -168,7 +169,8 @@ fn build(
             name,
             processor,
             mixer_track,
-        } => channels::add_instrument(project, name, processor, mixer_track),
+            preset,
+        } => channels::add_instrument(project, name, processor, mixer_track, preset.as_deref()),
         Command::AddLayerChannel { name, children } => channels::add_layer(project, name, children),
         Command::SetChannel { channel, setting } => channels::set(project, channel, setting),
         Command::DeleteChannel { channel } => channels::delete(project, channel),
@@ -389,6 +391,7 @@ fn build(
             layer,
         } => kits::load_pad(project, channel, pad, &sample, layer),
         Command::LoadGrainSample { channel, sample } => kits::load_grain(project, channel, &sample),
+        Command::LoadPreset { owner, preset } => presets::load(project, owner, &preset),
         Command::DumpSlices { pattern, channel } => kits::dump(project, pattern, channel),
         Command::SelectTake { group, take } => Ok(Built::done(vec![Edit::SelectTake {
             group: studio_core::TakeGroupId(group),
@@ -438,6 +441,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::UnmuteAllMixerTracks => labels::UNMUTE_ALL,
         Command::SetEffect { .. } => labels::SET_EFFECT,
         Command::SetProcessorParam { .. } => labels::SET_PARAM,
+        Command::LoadPreset { .. } => labels::LOAD_PRESET,
         Command::SetEffectImpulse { .. } => labels::SET_IMPULSE,
         Command::CreateAutomation { .. } => labels::CREATE_AUTOMATION,
         Command::SetAutomationPoints { .. } => labels::SET_AUTOMATION,

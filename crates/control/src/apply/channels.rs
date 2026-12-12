@@ -9,6 +9,7 @@ use studio_core::{
 use studio_plugin::builtin::{ATLAS_ID, ATLAS_LAYERS, AtlasPatch, AtlasState, check_atlas_patch};
 use studio_plugin::{PluginError, ProcessorConfig, ProcessorId, ProcessorState};
 
+use super::presets;
 use super::samples::{check_patch_path, sample_for};
 use super::types::Built;
 use super::validate;
@@ -59,14 +60,19 @@ pub(super) fn add_instrument(
     name: Option<String>,
     processor: String,
     mixer_track: Option<MixerTrackIndex>,
+    preset: Option<&str>,
 ) -> Result<Built, ControlError> {
     let route = mixer_track.unwrap_or(MixerTrackIndex::MASTER);
     validate::mixer_track(project, route)?;
-    let id = project.allocate_channel_id();
-    let config = ProcessorConfig {
-        processor: ProcessorId::new(processor.clone()),
-        state: ProcessorState::default(),
+    let processor_id = ProcessorId::new(processor.clone());
+    let config = match preset {
+        Some(id) => presets::factory_config(id, &processor_id)?,
+        None => ProcessorConfig {
+            processor: processor_id,
+            state: ProcessorState::default(),
+        },
     };
+    let id = project.allocate_channel_id();
     let mut channel = Channel::instrument(id, name.unwrap_or(processor), config);
     channel.mixer_track = route;
     let edits = vec![Edit::AddChannel {

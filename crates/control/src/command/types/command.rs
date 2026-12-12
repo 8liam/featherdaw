@@ -59,6 +59,10 @@ pub enum Command {
         #[serde(default)]
         #[schemars(with = "Option<u16>")]
         mixer_track: Option<MixerTrackIndex>,
+        /// Factory preset id from list_presets for the same processor; the
+        /// channel starts with its sound instead of default parameters.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        preset: Option<String>,
     },
     /// Add a layer channel: it plays each note on its children and makes no
     /// sound of its own (FL's Layer channel).
@@ -415,6 +419,15 @@ pub enum Command {
         /// get_processor_params lists; omitted returns it to the default.
         #[serde(default)]
         value: Option<f64>,
+    },
+    /// Replace an instrument channel's or effect slot's processor state with
+    /// a preset for the same processor. Every parameter takes the preset's
+    /// value.
+    LoadPreset {
+        /// Instrument channel or effect slot.
+        owner: ProcessorOwner,
+        /// Factory preset id or user preset file.
+        preset: PresetSpec,
     },
     /// Load an impulse response file into a convolver effect slot, or change
     /// its stretch. Loading a file also selects the `Loaded file` impulse.

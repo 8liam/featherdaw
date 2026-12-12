@@ -67,3 +67,6 @@ pub const CONSOLIDATE_FILE_STEM: &str = "Consolidated";
 pub const CONSOLIDATE_LABEL: &str = "Consolidate";
 /// Most numbered consolidate files tried before giving up on a free name.
 pub const CONSOLIDATE_MAX_FILES: u32 = 10_000;
+/// Shown in a preset mismatch error when the target's processor has no
+/// factory presets.
+pub const NO_COMPATIBLE_PRESETS: &str = "none";

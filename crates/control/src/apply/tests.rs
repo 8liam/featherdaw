@@ -1419,6 +1419,7 @@ fn add_kit_channel(project: &mut Project, processor: &str) -> ChannelId {
             name: None,
             processor: processor.into(),
             mixer_track: None,
+            preset: None,
         },
     ) {
         Response::ChannelAdded { channel, .. } => channel,
@@ -2006,4 +2007,166 @@ fn layer_channels_take_distinct_non_layer_children() {
             children: vec![clap]
         }
     );
+}
+
+#[test]
+fn load_preset_replaces_the_processor_state_as_one_undo_step() {
+    let mut project = Project::new_default();
+    let mut history = History::default();
+    let synth = add_kit_channel(&mut project, studio_plugin::builtin::SYNTH_ID);
+    let owner = ProcessorOwner::Channel { channel: synth };
+    let before = snapshot(&project);
+    let id = "Instruments/Synth/Clean Sine Sub";
+    apply_recorded(
+        &mut project,
+        &mut history,
+        Command::LoadPreset {
+            owner,
+            preset: PresetSpec::Factory { id: id.into() },
+        },
+    )
+    .unwrap();
+    assert_eq!(history.undo_len(), 1);
+    let entry = studio_plugin::find_factory_preset(id).unwrap();
+    let expected = studio_plugin::build_factory_preset(entry).unwrap().config;
+    assert_eq!(project.channel(synth).unwrap().processor(), Some(&expected));
+    history.undo(&mut project).unwrap();
+    assert_eq!(snapshot(&project), before);
+}
+
+#[test]
+fn load_preset_refuses_another_processor_and_lists_compatible_ones() {
+    let mut project = Project::new_default();
+    let synth = add_kit_channel(&mut project, studio_plugin::builtin::SYNTH_ID);
+    let before = project.clone();
+    let result = apply(
+        &mut project,
+        Command::LoadPreset {
+            owner: ProcessorOwner::Channel { channel: synth },
+            preset: PresetSpec::Factory {
+                id: "Instruments/Bass Drum/House Punch".into(),
+            },
+        },
+    );
+    let Err(ControlError::Invalid(error @ Invalid::PresetProcessor { .. })) = result else {
+        panic!("unexpected {result:?}");
+    };
+    assert_eq!(
+        ControlError::Invalid(error.clone()).code(),
+        crate::ErrorCode::InvalidArgument
+    );
+    assert!(
+        error
+            .to_string()
+            .contains("Instruments/Synth/Clean Sine Sub"),
+        "{error}"
+    );
+    assert_eq!(project.channels, before.channels);
+    for preset in [
+        PresetSpec::Factory {
+            id: "Instruments/Synth/Nope".into(),
+        },
+        PresetSpec::File {
+            path: "relative.ospreset".into(),
+        },
+        PresetSpec::File {
+            path: "/no/such/file.ospreset".into(),
+        },
+    ] {
+        let result = apply(
+            &mut project,
+            Command::LoadPreset {
+                owner: ProcessorOwner::Channel { channel: synth },
+                preset,
+            },
+        );
+        assert!(
+            matches!(
+                result,
+                Err(ControlError::Invalid(
+                    Invalid::UnknownPreset(_) | Invalid::PresetPath(_)
+                ))
+            ),
+            "{result:?}"
+        );
+    }
+}
+
+#[test]
+fn load_preset_reads_a_user_file_into_an_effect_slot() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = Project::new_default();
+    let added = run(
+        &mut project,
+        Command::AddEffect {
+            track: MixerTrackIndex(1),
+            processor: studio_plugin::builtin::REVERB_ID.into(),
+            index: None,
+        },
+    );
+    let Response::EffectAdded { slot } = added else {
+        panic!("unexpected {added:?}");
+    };
+    let mut config = studio_plugin::ProcessorConfig::new(studio_plugin::ProcessorId::new(
+        studio_plugin::builtin::REVERB_ID,
+    ));
+    config.state.params = vec![studio_plugin::ParamValue {
+        id: studio_plugin::ParamId(5),
+        value: 0.6,
+    }];
+    let preset = studio_plugin::Preset::new("Mine", config);
+    let path = dir.path().join("Mine.ospreset");
+    std::fs::write(&path, preset.to_json().unwrap()).unwrap();
+    run(
+        &mut project,
+        Command::LoadPreset {
+            owner: ProcessorOwner::Effect { slot },
+            preset: PresetSpec::File { path },
+        },
+    );
+    let key = studio_core::ProcessorKey::Effect(slot);
+    assert_eq!(project.processor(key), Some(&preset.config));
+}
+
+#[test]
+fn an_instrument_channel_can_start_from_a_factory_preset() {
+    let mut project = Project::new_default();
+    let id = "Instruments/Bass Drum/House Punch";
+    let added = run(
+        &mut project,
+        Command::AddInstrumentChannel {
+            name: None,
+            processor: studio_plugin::builtin::KICK_ID.into(),
+            mixer_track: None,
+            preset: Some(id.into()),
+        },
+    );
+    let Response::ChannelAdded { channel, .. } = added else {
+        panic!("unexpected {added:?}");
+    };
+    let entry = studio_plugin::find_factory_preset(id).unwrap();
+    let expected = studio_plugin::build_factory_preset(entry).unwrap().config;
+    assert_eq!(
+        project.channel(channel).unwrap().processor(),
+        Some(&expected)
+    );
+
+    let before = project.channels.clone();
+    let result = apply(
+        &mut project,
+        Command::AddInstrumentChannel {
+            name: None,
+            processor: studio_plugin::builtin::SYNTH_ID.into(),
+            mixer_track: None,
+            preset: Some(id.into()),
+        },
+    );
+    assert!(
+        matches!(
+            result,
+            Err(ControlError::Invalid(Invalid::PresetProcessor { .. }))
+        ),
+        "{result:?}"
+    );
+    assert_eq!(project.channels, before);
 }

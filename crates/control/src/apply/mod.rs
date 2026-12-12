@@ -12,6 +12,7 @@ mod mixer;
 mod notes;
 mod patterns;
 mod playlist;
+mod presets;
 mod rack;
 mod samples;
 mod song;

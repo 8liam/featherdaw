@@ -226,6 +226,13 @@ fn state(
                 None => return Ok(None),
             }
         }
+        (Command::LoadPreset { owner, .. }, _) => {
+            let read = CatalogQuery::OwnerParams { owner: *owner };
+            match studio.request(RequestPayload::Catalog(read))? {
+                Response::Params { params } => json!({"owner": owner, "params": params}),
+                other => return unexpected(&other),
+            }
+        }
         (Command::SetEffectImpulse { slot, .. }, _) => {
             let owner = ProcessorOwner::Effect { slot: *slot };
             let read = CatalogQuery::OwnerParams { owner };
