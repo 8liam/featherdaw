@@ -76,6 +76,7 @@ pub fn chord_notes(
                     length,
                     key,
                     velocity: velocity.clamp(0.0, 1.0),
+                    glide: Default::default(),
                 }),
         );
     }

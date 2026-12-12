@@ -4,13 +4,14 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
-use studio_compose::{DrumLane, Element, Genre, Humanize, groove, humanize, lane_notes};
+use studio_compose::{DrumLane, Element, Genre, build_groove, groove_notes};
 use studio_control::{
     ChannelSource, Command, NoteSpec, PatternClipSpec, Query, RequestPayload, Response, Snapshot,
     WriteMode,
 };
 use studio_core::{ChannelId, PatternId, PlaylistTrackId, Tick};
 
+use super::compose::GrooveStyleArgs;
 use super::registry::{Effect, ToolRegistry, ToolResult};
 use crate::backend::Studio;
 use crate::config::{
@@ -42,9 +43,8 @@ pub struct WriteGrooveArgs {
     pub steps: Option<u32>,
     /// Channel per drum lane. Lanes without a channel are skipped.
     pub channels: Vec<LaneChannel>,
-    /// Seeded timing and velocity looseness.
-    #[serde(default)]
-    pub humanize: Option<Humanize>,
+    #[serde(flatten)]
+    pub style: GrooveStyleArgs,
 }
 
 /// One section to fill. A `song_plan` section can be passed unchanged.
@@ -123,26 +123,31 @@ fn batch(studio: &mut Studio, label: &str, commands: Vec<Command>) -> Result<Res
 }
 
 fn write_groove(studio: &mut Studio, args: WriteGrooveArgs) -> ToolResult {
-    let groove = groove(args.genre, args.steps.unwrap_or(DEFAULT_GROOVE_STEPS))?;
+    let mut request = args
+        .style
+        .request(args.genre, args.steps.unwrap_or(DEFAULT_GROOVE_STEPS));
+    // A mapped crash channel asks for crashes even without the flag.
+    request.crash |= args
+        .channels
+        .iter()
+        .any(|target| target.lane == DrumLane::Crash);
+    let groove = build_groove(&request)?;
+    let lane_notes = groove_notes(&groove, args.style.humanize, args.style.seed);
     let snapshot = snapshot(studio)?;
     let mut commands = Vec::new();
     let mut written = Vec::new();
     for target in &args.channels {
-        let Some(lane) = groove.lanes.iter().find(|lane| lane.lane == target.lane) else {
+        let Some((_, notes)) = lane_notes.iter().find(|(lane, _)| *lane == target.lane) else {
             continue;
         };
         let channel = ChannelId(target.channel);
         let key = root_key(&snapshot, channel)?;
-        let mut notes = lane_notes(lane, groove.swing);
-        if let Some(amount) = args.humanize {
-            notes = humanize(&notes, amount);
-        }
         written.push(json!({"lane": target.lane, "channel": target.channel, "notes": notes.len()}));
         commands.push(Command::WriteNotes {
             pattern: PatternId(args.pattern),
             channel,
             notes: notes
-                .into_iter()
+                .iter()
                 .map(|note| NoteSpec {
                     start: note.start,
                     length: note.length,
@@ -167,9 +172,14 @@ fn write_groove(studio: &mut Studio, args: WriteGrooveArgs) -> ToolResult {
         )));
     }
     batch(studio, GROOVE_UNDO_LABEL, commands)?;
-    Ok(
-        json!({"genre": groove.genre, "steps": groove.steps, "swing": groove.swing, "written": written}),
-    )
+    Ok(json!({
+        "genre": groove.genre,
+        "steps": groove.steps,
+        "swing": groove.swing,
+        "variant": groove.variant,
+        "fill_bars": groove.fill_bars,
+        "written": written,
+    }))
 }
 
 fn arrange(studio: &mut Studio, args: ArrangeArgs) -> ToolResult {
@@ -233,8 +243,10 @@ pub fn register(registry: &mut ToolRegistry) {
         "write_drum_groove",
         format!(
             "Write a genre's whole drum groove into a pattern in one step: each lane (kick, snare, \
-             clap, closed_hat, open_hat, perc) goes to its sampler channel at that channel's root \
-             key with per-step velocity and swing, replacing the lane's notes.{EDIT_CONVENTIONS}"
+             clap, closed_hat, open_hat, perc, crash) goes to its sampler channel at that \
+             channel's root key, replacing the lane's notes. Same options as drum_groove: \
+             accents, ghosts, hat rolls, fills every 4th/8th bar, crash, swing, seed, variant, \
+             subtle humanize and a probability grid from a reference.{EDIT_CONVENTIONS}"
         ),
         Effect::Edit,
         write_groove,

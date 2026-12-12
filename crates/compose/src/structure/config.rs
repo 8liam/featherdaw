@@ -12,6 +12,7 @@ const FULL: &[Element] = &[Drums, Percussion, Bass, Chords, Melody];
 const LIFT: &[Element] = &[Drums, Chords, Arp, Riser];
 const TOOLS: &[Element] = &[Drums, Percussion, Bass];
 const TOOLS_FULL: &[Element] = &[Drums, Percussion, Bass, Arp];
+const PEAK_TOOLS: &[Element] = &[Drums, Percussion, Bass, Chords, Arp];
 
 /// Verse and chorus songs.
 pub(super) const SONG: &[Template] = &[
@@ -56,7 +57,7 @@ pub(super) const TECHNO: &[Template] = &[
     (Verse, 32, 0.55, 0.7, TOOLS_FULL),
     (Break, 8, 0.4, 0.45, PADS),
     (Build, 8, 0.5, 0.85, LIFT),
-    (Drop, 32, 0.9, 1.0, TOOLS_FULL),
+    (Drop, 32, 0.9, 1.0, PEAK_TOOLS),
     (Outro, 16, 0.55, 0.25, TOOLS),
 ];
 
@@ -74,7 +75,7 @@ pub(super) const SCORE: &[Template] = &[
 pub(super) const DRIFT: &[Template] = &[
     (Intro, 8, 0.1, 0.2, PADS),
     (Verse, 16, 0.2, 0.35, SOFT),
-    (Build, 8, 0.35, 0.5, &[Chords, Melody, Arp]),
+    (Build, 8, 0.35, 0.5, &[Chords, Melody, Arp, Riser]),
     (
         Chorus,
         16,

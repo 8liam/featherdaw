@@ -41,4 +41,12 @@ pub enum ComposeError {
         /// Largest accepted value.
         max: u64,
     },
+    /// A value is outside what the field accepts.
+    #[error("{what} must be {expected}")]
+    InvalidValue {
+        /// Name of the field.
+        what: &'static str,
+        /// What it accepts.
+        expected: &'static str,
+    },
 }

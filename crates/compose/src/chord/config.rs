@@ -50,3 +50,52 @@ pub(super) const SUFFIXES: &[(&str, Option<ChordQuality>, Option<ChordQuality>)]
     ("ø7", None, Some(HalfDiminished7)),
     ("m7b5", None, Some(HalfDiminished7)),
 ];
+
+/// Semitones of a minor seventh, major seventh and diminished seventh above
+/// the root.
+pub(super) const MINOR_SEVENTH: u8 = 10;
+pub(super) const MAJOR_SEVENTH: u8 = 11;
+pub(super) const DIMINISHED_SEVENTH: u8 = 9;
+/// Semitones of a major ninth above the root, folded into one octave.
+pub(super) const MAJOR_NINTH_CLASS: u8 = 2;
+/// Scale steps from a chord root to its seventh and its ninth.
+pub(super) const SEVENTH_STEPS: usize = 6;
+pub(super) const NINTH_STEPS: usize = 1;
+
+/// Cost of one semitone between the middle of a voicing and the register
+/// center, against one semitone of voice movement. Keeps long progressions
+/// from drifting up or down.
+pub(super) const REGISTER_WEIGHT: f32 = 0.35;
+/// Semitones either side of the register center a voicing may drift freely.
+pub(super) const REGISTER_BAND: f32 = 5.0;
+/// Extra cost of each semitone past the band.
+pub(super) const REGISTER_EDGE_WEIGHT: f32 = 2.0;
+/// Velocity share of the top voice, which carries the melody of the chords.
+pub(super) const TOP_VOICE_SHARE: f32 = 1.0;
+/// Velocity share of the other voices.
+pub(super) const INNER_VOICE_SHARE: f32 = 0.88;
+/// Sustained chords end this many ticks early so repeated keys retrigger.
+pub(super) const RETRIGGER_GAP_TICKS: u64 = 2;
+
+/// Start step, length in steps and velocity share of a chord hit, written for
+/// one 4/4 bar and repeated.
+pub(super) type ChordHit = (u32, u32, f32);
+
+pub(super) const STAB_HITS: &[ChordHit] = &[(0, 1, 1.0), (3, 1, 0.8), (6, 2, 0.9), (10, 1, 0.85)];
+pub(super) const PUMP_HITS: &[ChordHit] = &[(2, 2, 1.0), (6, 2, 0.9), (10, 2, 1.0), (14, 2, 0.9)];
+/// Broken chords play one tone per hit, walking up the voicing.
+pub(super) const BROKEN_HITS: &[ChordHit] = &[
+    (0, 4, 1.0),
+    (2, 2, 0.75),
+    (4, 4, 0.9),
+    (6, 2, 0.75),
+    (8, 4, 0.95),
+    (10, 2, 0.75),
+    (12, 4, 0.9),
+    (14, 2, 0.75),
+];
+/// Register center when no genre is named: E4.
+pub(super) const NEUTRAL_CENTER: u8 = 64;
+/// Chords sit under the drums and lead: their loudest hit is this share of
+/// the genre's peak.
+pub(super) const CHORD_PEAK_SHARE: f32 = 0.85;

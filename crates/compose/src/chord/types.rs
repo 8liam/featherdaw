@@ -4,7 +4,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{DEFAULT_CHORD_HIGH, DEFAULT_CHORD_LOW};
-use crate::theory::PitchClass;
+use crate::feel::{ChordExtension, ChordRhythm};
+use crate::genre::Genre;
+use crate::groove::Humanize;
+use crate::note::ComposedNote;
+use crate::theory::{Key, PitchClass};
 
 /// The interval shape of a chord.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -103,4 +107,77 @@ pub struct ProgressionStep {
     pub chord: Chord,
     /// Chord symbol, such as `Dm7`.
     pub name: String,
+}
+
+/// A chord part to generate with `chord_part`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ChordPartRequest {
+    /// Chords in order.
+    pub chords: Vec<Chord>,
+    /// Key of the song. Needed for sevenths and ninths, which stay diatonic.
+    #[serde(default)]
+    pub key: Option<Key>,
+    /// Genre whose extensions, voicing, register and rhythm to use.
+    #[serde(default)]
+    pub genre: Option<Genre>,
+    /// Steps each chord lasts; 16 is one 4/4 bar.
+    #[serde(default = "default_steps_per_chord")]
+    pub steps_per_chord: u32,
+    /// Range, inversion of the first chord and layout.
+    #[serde(default)]
+    pub voicing: Option<Voicing>,
+    /// Move each chord to the nearest voicing of the next. Defaults to on.
+    #[serde(default)]
+    pub voice_leading: Option<bool>,
+    /// How each chord plays; defaults to the genre's, else sustained.
+    #[serde(default)]
+    pub rhythm: Option<ChordRhythm>,
+    /// Tones added to triads; defaults to the genre's, else none.
+    #[serde(default)]
+    pub extension: Option<ChordExtension>,
+    /// Velocity of the loudest hit; defaults to the genre's dynamics.
+    #[serde(default)]
+    pub velocity: Option<f32>,
+    /// Seed for humanize.
+    #[serde(default)]
+    pub seed: u64,
+    /// Timing and velocity looseness; defaults to a subtle genre amount.
+    #[serde(default)]
+    pub humanize: Option<Humanize>,
+}
+
+impl ChordPartRequest {
+    /// A request with every option at its default.
+    pub fn new(chords: Vec<Chord>, steps_per_chord: u32) -> Self {
+        Self {
+            chords,
+            key: None,
+            genre: None,
+            steps_per_chord,
+            voicing: None,
+            voice_leading: None,
+            rhythm: None,
+            extension: None,
+            velocity: None,
+            seed: 0,
+            humanize: None,
+        }
+    }
+}
+
+/// What `chord_part` made.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ChordPart {
+    /// The chords as played, with any added sevenths or ninths.
+    pub chords: Vec<Chord>,
+    /// MIDI keys of each chord, ascending.
+    pub voicings: Vec<Vec<u8>>,
+    /// The rhythm used.
+    pub rhythm: ChordRhythm,
+    /// Notes for `write_notes`.
+    pub notes: Vec<ComposedNote>,
+}
+
+fn default_steps_per_chord() -> u32 {
+    studio_core::config::DEFAULT_PATTERN_STEPS
 }

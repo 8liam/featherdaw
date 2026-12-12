@@ -395,6 +395,25 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "motif",
         json!({"key": {"root": "C", "scale": "major"}, "seed": 7}),
     );
+    let kick = [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0];
+    let groove = client.call(
+        "drum_groove",
+        json!({"genre": "drill", "steps": 64, "grid": [{"lane": "kick", "steps": kick}]}),
+    );
+    assert_eq!(groove["fill_bars"], json!([3]), "{groove}");
+    let bass = client.call(
+        "bassline",
+        json!({"chords": [{"root": "C#", "quality": "minor"}], "genre": "drill", "kick": kick}),
+    );
+    assert!(!bass["notes"].as_array().unwrap().is_empty());
+    // The groove goes to the app as one batch.
+    let written = client.call(
+        "write_drum_groove",
+        json!({"pattern": pattern, "genre": "drill", "steps": 64, "crash": true,
+               "grid": [{"lane": "kick", "steps": kick}],
+               "channels": [{"lane": "kick", "channel": grain}, {"lane": "crash", "channel": pads}]}),
+    );
+    assert_eq!(written["written"].as_array().unwrap().len(), 2, "{written}");
     client.call("stop", json!({}));
     app.join().unwrap();
 
@@ -448,6 +467,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "command:import_midi",
         "command:link_controller",
         "live:dump_score_log",
+        "batch",
         "live:play",
         "live:stop",
     ] {

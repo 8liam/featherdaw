@@ -377,6 +377,93 @@ fn note_expression_round_trips_through_write_notes_and_get_pattern() {
 }
 
 #[test]
+fn reference_grooves_and_808_glides_reach_the_pattern() {
+    let sandbox = Sandbox::new();
+    let kick = sandbox.write_tone("Kick 01.wav", 55.0, 0.4, 12.0);
+    let bass = sandbox.write_tone("Bass C.wav", 65.41, 1.5, 1.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    let kick_channel = client.call("add_sampler_channel", json!({"sample": kick}))["channel"]
+        .as_u64()
+        .unwrap();
+    let bass_channel = client.call("add_sampler_channel", json!({"sample": bass}))["channel"]
+        .as_u64()
+        .unwrap();
+    let pattern =
+        client.call("create_pattern", json!({"name": "Ref", "length_steps": 64}))["pattern"]
+            .as_u64()
+            .unwrap();
+    let grid = [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0];
+    let written = client.call(
+        "write_drum_groove",
+        json!({"pattern": pattern, "genre": "trap", "steps": 64, "fills": false,
+               "humanize": {"timing_ticks": 0, "velocity": 0},
+               "grid": [{"lane": "kick", "steps": grid}],
+               "channels": [{"lane": "kick", "channel": kick_channel}]}),
+    );
+    assert_eq!(written["written"][0]["notes"], 12, "{written}");
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    let lane = detail["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|lane| lane["channel"] == kick_channel)
+        .unwrap();
+    let starts: Vec<u64> = lane["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["start"].as_u64().unwrap() / 24)
+        .collect();
+    let wanted: Vec<u64> = (0..4)
+        .flat_map(|bar| [0, 7, 10].map(|step| bar * 16 + step))
+        .collect();
+    assert_eq!(starts, wanted);
+
+    // A mapped crash channel gets crashes without the flag.
+    let crash = client.call(
+        "write_drum_groove",
+        json!({"pattern": pattern, "genre": "trap", "steps": 64,
+               "channels": [{"lane": "crash", "channel": bass_channel}]}),
+    );
+    assert_eq!(crash["written"][0]["lane"], "crash", "{crash}");
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    let lane = detail["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|lane| lane["channel"] == bass_channel)
+        .unwrap();
+    assert!(lane["notes"][0]["start"].as_u64().unwrap() < 24, "{lane}");
+
+    let line = client.call(
+        "bassline",
+        json!({"chords": [{"root": "A", "quality": "minor"}, {"root": "F", "quality": "major"},
+                          {"root": "C", "quality": "major"}, {"root": "G", "quality": "major"}],
+               "genre": "trap"}),
+    );
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": bass_channel, "notes": line["notes"]}),
+    );
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    let lane = detail["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|lane| lane["channel"] == bass_channel)
+        .unwrap();
+    assert!(
+        lane["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|note| note["glide"] == "portamento"),
+        "{lane}"
+    );
+}
+
+#[test]
 fn mixer_tools_set_stereo_tools_and_edit_effect_slots() {
     let sandbox = Sandbox::new();
     let mut client = Client::spawn(&sandbox);

@@ -5,6 +5,8 @@ use studio_core::time::step_to_tick;
 use crate::chord::{Chord, check_chords};
 use crate::config::{MAX_STEPS, SEMITONES};
 use crate::error::ComposeError;
+use crate::feel::{Dynamics, default_humanize, dynamics_for};
+use crate::groove::humanize;
 use crate::note::ComposedNote;
 use crate::rng::Rng;
 use crate::theory::check_range;
@@ -36,7 +38,8 @@ fn ordered(mut keys: Vec<u8>, mode: ArpMode) -> Vec<u8> {
     keys
 }
 
-/// Notes of the arpeggio. The walk restarts on each chord.
+/// Notes of the arpeggio. The walk restarts on each chord; velocities follow
+/// the beat and timing loosens subtly unless humanize is turned off.
 pub fn arpeggiate(request: &ArpRequest) -> Result<Vec<ComposedNote>, ComposeError> {
     check_chords(&request.chords, request.steps_per_chord)?;
     check_range(request.low, request.high)?;
@@ -47,6 +50,10 @@ pub fn arpeggiate(request: &ArpRequest) -> Result<Vec<ComposedNote>, ComposeErro
         });
     }
     let mut rng = Rng::new(request.seed);
+    let dynamics = Dynamics {
+        peak: request.velocity.clamp(0.0, 1.0),
+        ..dynamics_for(request.genre)
+    };
     let mut notes = Vec::new();
     let per_chord = u64::from(request.steps_per_chord);
     for (index, chord) in request.chords.iter().enumerate() {
@@ -63,9 +70,11 @@ pub fn arpeggiate(request: &ArpRequest) -> Result<Vec<ComposedNote>, ComposeErro
                 start: step_to_tick(start + offset),
                 length: step_to_tick(steps),
                 key: keys[slot],
-                velocity: request.velocity.clamp(0.0, 1.0),
+                velocity: dynamics.velocity(1.0, (start + offset) as u32),
+                glide: Default::default(),
             });
         }
     }
-    Ok(notes)
+    let amount = default_humanize(request.humanize, request.genre, request.seed);
+    Ok(humanize(&notes, amount))
 }

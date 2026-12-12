@@ -55,6 +55,18 @@ pub struct Section {
     pub energy_end: f32,
     /// Parts that should play.
     pub elements: Vec<Element>,
+    /// Parts that start here, against the section before.
+    #[serde(default)]
+    pub entering: Vec<Element>,
+    /// Parts of the section before that stop here.
+    #[serde(default)]
+    pub exiting: Vec<Element>,
+    /// The drums should play a fill in the last bar, into a section with drums.
+    #[serde(default)]
+    pub fill_at_end: bool,
+    /// A crash should mark the first beat: a chorus or drop, or drums returning.
+    #[serde(default)]
+    pub crash_at_start: bool,
 }
 
 /// A full arrangement.
@@ -69,4 +81,7 @@ pub struct SongPlan {
     pub total_bars: u32,
     /// Sections in order.
     pub sections: Vec<Section>,
+    /// Energy 0.0 ..= 1.0 of every bar, ramping across each section. Use it to
+    /// scale velocities, filter cutoffs or the number of layers.
+    pub energy: Vec<f32>,
 }
