@@ -182,3 +182,28 @@ fn diffusion_changes_the_echo_density() {
         busy(&sparse)
     );
 }
+
+/// Render cost with and without comb modulation. Run in release:
+/// `cargo test -p studio-plugin --release --lib reverb::tests::modulation_cost -- --ignored --nocapture`
+#[test]
+#[ignore = "timing, run in release"]
+fn modulation_cost() {
+    const SECONDS: usize = 10;
+    const RUNS: usize = 7;
+    const PER_BLOCK: f64 = 512.0;
+    let input = noise(0.5, SECONDS * SECOND, 7);
+    for depth in [0.0, 0.5] {
+        let best = (0..RUNS)
+            .map(|_| {
+                let mut moving = rig(2_000.0);
+                moving.set(MOD_DEPTH, depth);
+                let start = std::time::Instant::now();
+                std::hint::black_box(moving.run(&input, &input));
+                start.elapsed()
+            })
+            .min()
+            .unwrap_or_default();
+        let per_block = best.as_nanos() as f64 / (input.len() as f64 / PER_BLOCK);
+        println!("mod depth {depth}: {SECONDS} s in {best:?}, {per_block:.0} ns per 512 frames");
+    }
+}
