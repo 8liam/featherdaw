@@ -4,7 +4,10 @@ use std::path::Path;
 
 use studio_core::{Edit, EditError, ProcessorKey, Project};
 use studio_library::presets::is_preset;
-use studio_plugin::{Preset, build_factory_preset, factory_entries, find_factory_preset};
+use studio_plugin::{
+    Preset, ProcessorConfig, ProcessorId, build_factory_preset, factory_entries,
+    find_factory_preset,
+};
 
 use super::types::Built;
 use crate::command::PresetSpec;
@@ -22,18 +25,32 @@ pub(super) fn load(
     let key = ProcessorKey::from(owner);
     let current = project.processor(key).ok_or(EditError::NoProcessor(key))?;
     let preset = resolve(spec)?;
-    if preset.config.processor != current.processor {
-        return Err(Invalid::PresetProcessor {
-            preset: preset.config.processor.0.clone(),
-            target: current.processor.0.clone(),
-            compatible: compatible(current.processor.as_str()),
-        }
-        .into());
-    }
+    check_processor(&preset, &current.processor)?;
     Ok(Built::done(vec![Edit::SetProcessor {
         target: key,
         config: preset.config,
     }]))
+}
+
+/// The config of factory preset `id`, which must be for `processor`.
+pub(super) fn factory_config(
+    id: &str,
+    processor: &ProcessorId,
+) -> Result<ProcessorConfig, ControlError> {
+    let preset = resolve(&PresetSpec::Factory { id: id.to_owned() })?;
+    check_processor(&preset, processor)?;
+    Ok(preset.config)
+}
+
+fn check_processor(preset: &Preset, target: &ProcessorId) -> Result<(), Invalid> {
+    if preset.config.processor == *target {
+        return Ok(());
+    }
+    Err(Invalid::PresetProcessor {
+        preset: preset.config.processor.0.clone(),
+        target: target.0.clone(),
+        compatible: compatible(target.as_str()),
+    })
 }
 
 fn resolve(spec: &PresetSpec) -> Result<Preset, ControlError> {

@@ -2119,4 +2119,20 @@ fn load_preset_changes_how_a_channel_renders() {
         .unwrap_err();
     assert!(wrong.starts_with("invalid_argument"), "{wrong}");
     assert!(wrong.contains("Instruments/Synth/"), "{wrong}");
+
+    // One call makes a channel that already has the sound.
+    let kick = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.kick", "preset": "Instruments/Bass Drum/House Punch"}),
+    );
+    let kick_owner = json!({"owner": "channel", "channel": kick["channel"]});
+    let params = client.call("get_processor_params", json!({"owner": kick_owner}));
+    let decay = params["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["name"] == "Decay")
+        .unwrap()
+        .clone();
+    assert_eq!(decay["value"], 420.0, "{params}");
 }

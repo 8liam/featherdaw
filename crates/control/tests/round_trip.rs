@@ -79,6 +79,7 @@ fn channels(project: &mut Project, kick_wav: &Path) -> (ChannelId, ChannelId) {
             name: Some("Lead".into()),
             processor: SYNTH_ID.into(),
             mixer_track: Some(MixerTrackIndex(2)),
+            preset: None,
         },
     ) else {
         panic!("lead");

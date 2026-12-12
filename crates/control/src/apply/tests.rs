@@ -1419,6 +1419,7 @@ fn add_kit_channel(project: &mut Project, processor: &str) -> ChannelId {
             name: None,
             processor: processor.into(),
             mixer_track: None,
+            preset: None,
         },
     ) {
         Response::ChannelAdded { channel, .. } => channel,
@@ -2125,4 +2126,47 @@ fn load_preset_reads_a_user_file_into_an_effect_slot() {
     );
     let key = studio_core::ProcessorKey::Effect(slot);
     assert_eq!(project.processor(key), Some(&preset.config));
+}
+
+#[test]
+fn an_instrument_channel_can_start_from_a_factory_preset() {
+    let mut project = Project::new_default();
+    let id = "Instruments/Bass Drum/House Punch";
+    let added = run(
+        &mut project,
+        Command::AddInstrumentChannel {
+            name: None,
+            processor: studio_plugin::builtin::KICK_ID.into(),
+            mixer_track: None,
+            preset: Some(id.into()),
+        },
+    );
+    let Response::ChannelAdded { channel, .. } = added else {
+        panic!("unexpected {added:?}");
+    };
+    let entry = studio_plugin::find_factory_preset(id).unwrap();
+    let expected = studio_plugin::build_factory_preset(entry).unwrap().config;
+    assert_eq!(
+        project.channel(channel).unwrap().processor(),
+        Some(&expected)
+    );
+
+    let before = project.channels.clone();
+    let result = apply(
+        &mut project,
+        Command::AddInstrumentChannel {
+            name: None,
+            processor: studio_plugin::builtin::SYNTH_ID.into(),
+            mixer_track: None,
+            preset: Some(id.into()),
+        },
+    );
+    assert!(
+        matches!(
+            result,
+            Err(ControlError::Invalid(Invalid::PresetProcessor { .. }))
+        ),
+        "{result:?}"
+    );
+    assert_eq!(project.channels, before);
 }

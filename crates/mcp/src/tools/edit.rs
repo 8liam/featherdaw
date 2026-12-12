@@ -35,7 +35,9 @@ const BUILD: &[VariantSpec] = &[
         "add_instrument_channel",
         "add_instrument_channel",
         "Add a channel played by an instrument, built-in or hosted plugin; processor ids come from \
-         list_processors with kind instrument. Returns the new channel id.",
+         list_processors with kind instrument. Give preset (a factory id from list_presets for the \
+         same processor) to start from that sound; without it the channel plays default \
+         parameters. Returns the new channel id.",
         Effect::Edit,
     ),
     (

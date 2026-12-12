@@ -44,6 +44,7 @@ fn add_synth() -> Command {
         name: Some(CHANNEL_NAME.into()),
         processor: SYNTH_ID.into(),
         mixer_track: None,
+        preset: None,
     }
 }
 
@@ -406,6 +407,7 @@ fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
                 name: None,
                 processor: processor.into(),
                 mixer_track: None,
+                preset: None,
             }),
         )
     };
@@ -511,6 +513,7 @@ fn load_preset_sets_the_live_channel_in_one_undo_step(cx: &mut TestAppContext) {
             name: None,
             processor: SYNTH_ID.into(),
             mixer_track: None,
+            preset: None,
         }),
     );
     let replies = exchange(&server, &queue, vec![hello, add], cx);
