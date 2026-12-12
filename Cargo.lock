@@ -7637,6 +7637,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "studio-compose",
  "studio-core",
  "studio-media",
  "studio-utils",
