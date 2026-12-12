@@ -1,0 +1,24 @@
+[package]
+name = "studio-reference"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+studio-analysis.workspace = true
+studio-compose.workspace = true
+studio-control.workspace = true
+studio-core.workspace = true
+studio-mixassist.workspace = true
+studio-plugin.workspace = true
+hound.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
