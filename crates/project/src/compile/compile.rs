@@ -5,12 +5,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use studio_core::{
-    AudioClipParams, Bpm, ChannelId, ChannelKind, ClipSource, DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS,
-    MAX_MIXER_SENDS, MixerTrackIndex, PlaylistTrackId, ProcessorKey, Project, RenderAutomation,
-    RenderAutomationTarget, RenderChannel, RenderClip, RenderClipAudio, RenderClipKind,
-    RenderEffect, RenderMixerTrack, RenderNote, RenderPattern, RenderSend, RenderSong,
-    RenderStereo, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, STRETCH_UNITY_PPM, SampleBuffer,
-    SampleId, SamplePool, TempoMap, Tick, clip_fades,
+    AudioClipParams, Bpm, ChannelId, ChannelKind, ClipNeighbors, ClipSource, DEFAULT_ROOT_KEY,
+    MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MixerTrackIndex, PlaylistTrackId, ProcessorKey, Project,
+    RenderAutomation, RenderAutomationTarget, RenderChannel, RenderClip, RenderClipAudio,
+    RenderClipKind, RenderEffect, RenderMixerTrack, RenderNote, RenderPattern, RenderSend,
+    RenderSong, RenderStereo, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, STRETCH_UNITY_PPM,
+    SampleBuffer, SampleId, SamplePool, TempoMap, Tick,
 };
 
 use studio_core::rack::swung_start;
@@ -103,6 +103,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         })
         .collect();
     let mut buffers = ClipBuffers::default();
+    let neighbors = ClipNeighbors::new(&project.playlist.clips);
     let mut clips: Vec<_> = project
         .playlist
         .clips
@@ -123,7 +124,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                     offset_frames,
                     audio: RenderClipAudio {
                         buffer: buffers.prepare(project, pool, channel, audio),
-                        fades: clip_fades(clip, &project.playlist.clips).unwrap_or_default(),
+                        fades: neighbors.fades(clip).unwrap_or_default(),
                         buffer_ppm: buffer_ppm(audio, project.tempo),
                         pitch_cents: audio.pitch_cents,
                     },
