@@ -678,7 +678,8 @@ The profile corrects known analyzer weak spots:
 - `seed`: same seed, same song.
 - `similarity`: `close` (default) or `loose`. `close` plays the cleaned grid with solid hits always on, keeps the reference bass pattern, and leaves out fills and extensions. When the reference is sustained, chords are held. `loose` treats the grid as probabilities and uses genre fills, rhythms and extensions.
 - `bars`: build at most this many bars.
-- `parts`: any of `kick`, `snare`, `hats`, `bass`, `chords`, `lead`. A part the reference never plays goes into its drops.
+- `parts`: any of `kick`, `snare`, `hats`, `bass`, `chords`, `lead`. A part the reference never plays goes into its drops. Left out, the rebuild plays every part the reference has, plus a lead in the drops when the analyzer heard none, so every rebuild has a new melody.
+- Meters other than 4/4 (`time_signature` override) cut or wrap the reference's one-bar drum grid to the new bar length. They plan and apply cleanly but are not checked by ear.
 - `master`: defaults to true.
 
 The plan has these stages:
