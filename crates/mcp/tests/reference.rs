@@ -109,6 +109,17 @@ fn analyzes_plans_builds_and_compares_a_reference() {
         "one undo step per stage"
     );
 
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert!(
+        snapshot["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|channel| channel["name"] == "Lead"),
+        "a default build carries a new melody: {}",
+        snapshot["channels"]
+    );
+
     let compared = client.call("compare_to_reference", json!({"path": reference}));
     let score = compared["score"].as_f64().unwrap();
     assert!((0.0..=100.0).contains(&score), "{compared}");

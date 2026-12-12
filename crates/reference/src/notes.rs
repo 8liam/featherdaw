@@ -11,7 +11,7 @@ use crate::config::plan::{
     CLAP_KEY, ENERGY_VELOCITY_FLOOR, FILL_MIN_BARS, LEAD_HIGH, LEAD_LOW, OPEN_HAT_KEY, RIM_KEY,
     TICKS_PER_STEP,
 };
-use crate::config::profile::{SOLID_HIT, SUSTAINED_TEXTURE};
+use crate::config::profile::{SOLID_HIT, STEPS_PER_BEAT, SUSTAINED_TEXTURE};
 use crate::error::ReferenceError;
 use crate::types::{Part, Similarity, StyleProfile};
 
@@ -23,8 +23,6 @@ pub struct Song<'a> {
     pub similarity: Similarity,
     /// Sixteenth steps per bar.
     pub steps_per_bar: u32,
-    /// Sixteenth steps per beat.
-    pub steps_per_beat: u32,
 }
 
 /// One section pattern to fill.
@@ -52,7 +50,8 @@ pub struct DrumHit {
 
 impl Song<'_> {
     fn steps_per_chord(&self) -> u32 {
-        self.profile.progression.value.beats_per_chord.max(1) * self.steps_per_beat
+        // The analyzer counts chord lengths in quarter-note beats.
+        self.profile.progression.value.beats_per_chord.max(1) * STEPS_PER_BEAT as u32
     }
 
     fn chords_for(&self, steps: u32) -> Vec<Chord> {
@@ -67,9 +66,14 @@ impl Song<'_> {
 
     /// A reference lane as groove probabilities: solid hits always play in
     /// close mode.
+    /// One bar of a reference drum lane, cut or wrapped to this meter's bar
+    /// (the reference grid is one 4/4 bar of sixteenths).
     fn lane(&self, values: &[f32]) -> Vec<f32> {
-        values
-            .iter()
+        if values.is_empty() {
+            return Vec::new();
+        }
+        (0..self.steps_per_bar as usize)
+            .filter_map(|step| values.get(step % values.len()))
             .map(|value| {
                 if self.close() && *value >= SOLID_HIT {
                     1.0

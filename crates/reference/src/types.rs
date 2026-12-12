@@ -285,7 +285,8 @@ pub struct PlanOptions {
     /// Build at most this many bars of the arrangement.
     #[serde(default)]
     pub bars: Option<u32>,
-    /// Parts to build; defaults to every part the reference has.
+    /// Parts to build; defaults to every part the reference has, plus a
+    /// lead in the drops when the analyzer heard none.
     #[serde(default)]
     pub parts: Option<Vec<Part>>,
     /// Add the master EQ, soft clipper and limiter aimed at the reference

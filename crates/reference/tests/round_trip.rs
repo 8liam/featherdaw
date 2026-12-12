@@ -18,7 +18,7 @@ use studio_compose::{Key, ScaleKind};
 use studio_core::Project;
 use studio_plugin::Registry;
 use studio_reference::{
-    CompareResponse, Overrides, PlanOptions, Source, Targets, analyze_reference,
+    CompareResponse, Meter, Overrides, PlanOptions, Similarity, Source, Targets, analyze_reference,
     compare_to_reference, key_name, plan_from_reference, render, targets,
 };
 
@@ -121,8 +121,18 @@ fn rebuilds_a_known_song_and_scores_it() {
     report("reference vs itself", &itself);
     assert!(itself.score >= SELF_MIN_SCORE, "{}", itself.summary);
 
+    plans_other_options(&reference);
+    mix_reuses_the_master_limiter(&reference);
+
     let rebuilt = dir.path().join("rebuilt.wav");
     let (project, plan_json) = rebuild(&reference, &Overrides::default(), &rebuilt);
+    assert!(
+        project
+            .channels
+            .iter()
+            .any(|channel| channel.name == "Lead"),
+        "a default rebuild carries a new melody"
+    );
     assert!(
         !plan_json.contains(reference.to_string_lossy().as_ref()),
         "the reference never enters the project"
@@ -164,4 +174,82 @@ fn rebuilds_a_known_song_and_scores_it() {
     .unwrap();
     report("other song vs reference", &contrast);
     assert!(contrast.score <= OTHER_MAX_SCORE, "{}", contrast.summary);
+}
+
+/// Loose similarity, half time and a 3/4 meter each plan and apply cleanly
+/// (no master chain, so no measuring render).
+fn plans_other_options(reference: &Path) {
+    let registry = Arc::new(Registry::with_builtins());
+    let variants = [
+        (
+            Overrides::default(),
+            PlanOptions {
+                similarity: Similarity::Loose,
+                ..PlanOptions::default()
+            },
+        ),
+        (
+            Overrides {
+                half_time: Some(true),
+                ..Overrides::default()
+            },
+            PlanOptions::default(),
+        ),
+        (
+            Overrides {
+                time_signature: Some(Meter {
+                    numerator: 3,
+                    denominator: 4,
+                }),
+                ..Overrides::default()
+            },
+            PlanOptions::default(),
+        ),
+    ];
+    for (overrides, options) in variants {
+        let (_, profile) = analyze_reference(reference, &overrides).unwrap();
+        let options = PlanOptions {
+            bars: Some(8),
+            master: Some(false),
+            ..options
+        };
+        let fresh = Project::new_default();
+        let planned =
+            plan_from_reference(&fresh, Arc::clone(&registry), &profile, &options).unwrap();
+        let mut applied = fresh.clone();
+        studio_mixassist::apply_plan(&mut applied, &planned.plan).unwrap();
+        assert_eq!(applied, planned.project, "{overrides:?} {options:?}");
+    }
+}
+
+/// The mix assistant's stages, appended as `build_from_reference` does with
+/// `mix: true`, apply cleanly and reuse the rebuild's master limiter.
+fn mix_reuses_the_master_limiter(reference: &Path) {
+    let registry = Arc::new(Registry::with_builtins());
+    let (_, profile) = analyze_reference(reference, &Overrides::default()).unwrap();
+    let options = PlanOptions {
+        bars: Some(4),
+        ..PlanOptions::default()
+    };
+    let fresh = Project::new_default();
+    let mut planned =
+        plan_from_reference(&fresh, Arc::clone(&registry), &profile, &options).unwrap();
+    let started = std::time::Instant::now();
+    let mix = studio_mixassist::MixAnalyzeRequest {
+        target_lufs: profile.mix.value.integrated_lufs,
+        ..studio_mixassist::MixAnalyzeRequest::default()
+    };
+    let suggested =
+        studio_mixassist::mix_analyze(&planned.project, Arc::clone(&registry), &mix).unwrap();
+    println!("mix_analyze took {:?}", started.elapsed());
+    planned.plan.stages.extend(suggested.plan.stages);
+    let mut applied = fresh.clone();
+    studio_mixassist::apply_plan(&mut applied, &planned.plan).unwrap();
+    let master = &applied.mixer.tracks[0];
+    let limiters = master
+        .effects
+        .iter()
+        .filter(|effect| effect.processor.processor.as_str() == studio_plugin::builtin::LIMITER_ID)
+        .count();
+    assert_eq!(limiters, 1);
 }

@@ -68,7 +68,6 @@ pub fn plan_from_reference(
         profile,
         similarity: options.similarity,
         steps_per_bar: u32::from(meter.numerator.max(1)) * steps_per_beat,
-        steps_per_beat,
     };
     let mut notes = Vec::new();
     let mut recorder = Recorder::new(project, Arc::clone(&registry), "Reference: tempo and meter");
@@ -90,11 +89,16 @@ pub fn plan_from_reference(
     recorder.next_stage("Reference: patterns");
     let patterns = write_patterns(&mut recorder, &song, &sections, &channels, options.seed)?;
     notes.push(format!(
-        "{} patterns for {} sections; chords {} every {} beats, new lead motif.",
+        "{} patterns for {} sections; chords {} every {} beats{}.",
         patterns.len(),
         sections.len(),
         profile.progression.value.numerals,
-        profile.progression.value.beats_per_chord
+        profile.progression.value.beats_per_chord,
+        if used.contains(&Part::Lead) {
+            ", new lead motif"
+        } else {
+            ""
+        }
     ));
 
     recorder.next_stage("Reference: arrangement");
@@ -175,32 +179,17 @@ fn sections(
             "the reference has no sections to rebuild (is it silent or very short?)".into(),
         ));
     }
-    if let Some(wanted) = &options.parts {
+    // The rebuild always carries a new melody: when the caller names no
+    // parts, a lead joins the drops even if the analyzer heard none.
+    let wanted = options.parts.clone().unwrap_or_else(|| vec![Part::Lead]);
+    if options.parts.is_some() {
         for section in &mut sections {
             section.parts.retain(|part| wanted.contains(part));
         }
-        let peak = sections
-            .iter()
-            .enumerate()
-            .max_by(|a, b| a.1.energy.total_cmp(&b.1.energy))
-            .map_or(0, |(index, _)| index);
-        for part in wanted {
-            if sections.iter().any(|section| section.parts.contains(part)) {
-                continue;
-            }
-            let drops: Vec<usize> = sections
-                .iter()
-                .enumerate()
-                .filter(|(_, section)| section.role == studio_analysis::song::SectionRole::Drop)
-                .map(|(index, _)| index)
-                .collect();
-            let targets = if drops.is_empty() { vec![peak] } else { drops };
-            for index in targets {
-                if let Some(section) = sections.get_mut(index) {
-                    section.parts.push(*part);
-                    section.parts.sort();
-                }
-            }
+    }
+    for part in &wanted {
+        if !sections.iter().any(|section| section.parts.contains(part)) {
+            add_to_drops(&mut sections, *part);
         }
     }
     for section in &mut sections {
@@ -211,6 +200,29 @@ fn sections(
             .collect();
     }
     Ok(sections)
+}
+
+/// Adds `part` to every drop section, or to the most energetic section
+/// when there is no drop.
+fn add_to_drops(sections: &mut [SectionPlan], part: Part) {
+    let peak = sections
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.energy.total_cmp(&b.1.energy))
+        .map_or(0, |(index, _)| index);
+    let drops: Vec<usize> = sections
+        .iter()
+        .enumerate()
+        .filter(|(_, section)| section.role == studio_analysis::song::SectionRole::Drop)
+        .map(|(index, _)| index)
+        .collect();
+    let targets = if drops.is_empty() { vec![peak] } else { drops };
+    for index in targets {
+        if let Some(section) = sections.get_mut(index) {
+            section.parts.push(part);
+            section.parts.sort();
+        }
+    }
 }
 
 fn part_role(profile: &StyleProfile, part: Part) -> SoundRole {
