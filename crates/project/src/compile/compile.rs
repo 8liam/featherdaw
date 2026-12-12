@@ -2,14 +2,21 @@
 
 use std::collections::{HashMap, HashSet};
 
+use std::sync::Arc;
+
 use studio_core::{
-    ChannelKind, ClipSource, DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MixerTrackIndex,
-    PlaylistTrackId, ProcessorKey, Project, RenderAutomation, RenderAutomationTarget,
-    RenderChannel, RenderClip, RenderClipKind, RenderEffect, RenderMixerTrack, RenderNote,
-    RenderPattern, RenderSend, RenderSong, SamplePool, TempoMap, Tick,
+    AudioClipParams, Bpm, ChannelId, ChannelKind, ClipNeighbors, ClipSource, DEFAULT_ROOT_KEY,
+    MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MixerTrackIndex, PlaylistTrackId, ProcessorKey, Project,
+    RenderAutomation, RenderAutomationTarget, RenderChannel, RenderClip, RenderClipAudio,
+    RenderClipKind, RenderEffect, RenderMixerTrack, RenderNote, RenderPattern, RenderSend,
+    RenderSong, RenderStereo, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, STRETCH_UNITY_PPM,
+    SampleBuffer, SampleId, SamplePool, TempoMap, Tick,
 };
 
-use super::automation::compile_automation;
+use studio_core::rack::swung_start;
+
+use super::automation::{compile_automation, compile_controllers};
+use super::stretch_cache;
 use crate::processors::ProcessorSlots;
 
 /// Builds the render snapshot of a project. `slots` says which engine slot
@@ -28,6 +35,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         .map(|(index, pattern)| (pattern.id, index as u32))
         .collect();
     let audible_tracks = audible_tracks(project);
+    let players = note_players(project, &channel_indices);
     let channels = project
         .channels
         .iter()
@@ -35,7 +43,9 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
             let (sample, root_key) = match channel.kind {
                 ChannelKind::Sampler { sample, root_key } => (sample, root_key),
                 ChannelKind::AudioClip { sample } => (Some(sample), DEFAULT_ROOT_KEY),
-                ChannelKind::Instrument { .. } => (None, DEFAULT_ROOT_KEY),
+                ChannelKind::Instrument { .. } | ChannelKind::Layer { .. } => {
+                    (None, DEFAULT_ROOT_KEY)
+                }
             };
             let instrument = matches!(channel.kind, ChannelKind::Instrument { .. })
                 .then(|| slots.get(ProcessorKey::Channel(channel.id)))
@@ -49,6 +59,13 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                 pitch: 0.0,
                 mixer_track: channel.mixer_track.0,
                 instrument,
+                voice: channel.voice.clamped(),
+                children: match channel.kind {
+                    ChannelKind::Layer { .. } => {
+                        players.get(&channel.id).cloned().unwrap_or_default()
+                    }
+                    _ => Vec::new(),
+                },
             }
         })
         .collect();
@@ -56,29 +73,37 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         .patterns
         .iter()
         .map(|pattern| {
+            let length = pattern.length_ticks(project.time_signature);
             let mut notes = Vec::new();
             for lane in &pattern.lanes {
-                let Some(&channel) = channel_indices.get(&lane.channel) else {
+                let Some(players) = players.get(&lane.channel) else {
                     continue;
                 };
                 for note in &lane.notes {
-                    if !note.muted {
+                    if note.muted {
+                        continue;
+                    }
+                    let swung = swung_start(note.start, project.swing);
+                    for &channel in players {
                         notes.push(RenderNote {
-                            start: note.start,
+                            // Swing never pushes a step out of the loop.
+                            start: if swung < length { swung } else { note.start },
                             length: note.length,
                             channel,
                             key: note.key,
                             velocity: note.velocity,
+                            release: note.expr.release,
                             pan: note.pan,
                         });
                     }
                 }
             }
             notes.sort_by_key(|note| note.start);
-            let length = pattern.length_ticks(project.time_signature);
             RenderPattern { length, notes }
         })
         .collect();
+    let mut buffers = ClipBuffers::default();
+    let neighbors = ClipNeighbors::new(&project.playlist.clips);
     let mut clips: Vec<_> = project
         .playlist
         .clips
@@ -93,9 +118,16 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                 ClipSource::Audio {
                     channel,
                     offset_frames,
+                    audio,
                 } => RenderClipKind::Audio {
                     channel: *channel_indices.get(&channel)?,
                     offset_frames,
+                    audio: RenderClipAudio {
+                        buffer: buffers.prepare(project, pool, channel, audio),
+                        fades: neighbors.fades(clip).unwrap_or_default(),
+                        buffer_ppm: buffer_ppm(audio, project.tempo),
+                        pitch_cents: audio.pitch_cents,
+                    },
                 },
                 ClipSource::Automation { .. } => return None,
             };
@@ -135,6 +167,49 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         song_length,
         automation,
         tempo_map,
+        clip_buffers: buffers.buffers,
+        controllers: compile_controllers(project, &channel_indices, slots),
+    }
+}
+
+/// Prepared audio frames per sample frame, in parts per million.
+fn buffer_ppm(audio: AudioClipParams, tempo: Bpm) -> u32 {
+    (audio.buffer_ratio(tempo) * f64::from(STRETCH_UNITY_PPM)).round() as u32
+}
+
+/// Stretched clip audio of one snapshot, one buffer per sample and ratio.
+#[derive(Default)]
+struct ClipBuffers {
+    buffers: Vec<Arc<SampleBuffer>>,
+    indices: HashMap<(SampleId, u32), u32>,
+}
+
+impl ClipBuffers {
+    /// The buffer index for an audio clip of `channel`, or `None` when it
+    /// plays the sample as it is or the sample is not loaded.
+    fn prepare(
+        &mut self,
+        project: &Project,
+        pool: &SamplePool,
+        channel: ChannelId,
+        audio: AudioClipParams,
+    ) -> Option<u32> {
+        let ratio_ppm = buffer_ppm(audio, project.tempo);
+        if ratio_ppm == STRETCH_UNITY_PPM {
+            return None;
+        }
+        let ChannelKind::AudioClip { sample } = project.channel(channel)?.kind else {
+            return None;
+        };
+        if let Some(&index) = self.indices.get(&(sample, ratio_ppm)) {
+            return Some(index);
+        }
+        let source = pool.get(sample)?;
+        let index = u32::try_from(self.buffers.len()).ok()?;
+        self.buffers
+            .push(stretch_cache::stretched(sample, source, ratio_ppm));
+        self.indices.insert((sample, ratio_ppm), index);
+        Some(index)
     }
 }
 
@@ -158,6 +233,36 @@ fn tempo_map_of(project: &Project, automation: &[RenderAutomation]) -> TempoMap 
     TempoMap::new(project.tempo, lane)
 }
 
+/// The channel indices that play the notes of each channel's lanes: the
+/// channel itself, or for a layer channel its children. A layer never plays
+/// another layer or itself, and ids of deleted children are skipped.
+fn note_players(
+    project: &Project,
+    indices: &HashMap<ChannelId, u32>,
+) -> HashMap<ChannelId, Vec<u32>> {
+    project
+        .channels
+        .iter()
+        .filter_map(|channel| {
+            let own = *indices.get(&channel.id)?;
+            let players = match &channel.kind {
+                ChannelKind::Layer { children } => children
+                    .iter()
+                    .filter(|child| **child != channel.id)
+                    .filter(|child| {
+                        project
+                            .channel(**child)
+                            .is_some_and(|child| !matches!(child.kind, ChannelKind::Layer { .. }))
+                    })
+                    .filter_map(|child| indices.get(child).copied())
+                    .collect(),
+                _ => vec![own],
+            };
+            Some((channel.id, players))
+        })
+        .collect()
+}
+
 fn audible_tracks(project: &Project) -> HashSet<PlaylistTrackId> {
     project
         .playlist
@@ -174,7 +279,11 @@ fn compile_effects(
     slots: &ProcessorSlots,
 ) -> [Option<RenderEffect>; MAX_EFFECT_SLOTS] {
     let mut effects = [None; MAX_EFFECT_SLOTS];
-    let enabled = track.effects.iter().filter(|effect| effect.enabled);
+    // The FX master switch skips the chain but keeps each slot's own state.
+    let enabled = track
+        .effects
+        .iter()
+        .filter(|effect| effect.enabled && !track.effects_bypassed);
     let live = enabled.filter_map(|effect| {
         Some(RenderEffect {
             slot: slots.get(ProcessorKey::Effect(effect.id))?,
@@ -198,6 +307,7 @@ fn compile_sends(project: &Project, mixer: &mut [RenderMixerTrack]) {
         let sends = track.sends.iter().map(|send| RenderSend {
             to: send.to.0,
             level: send.level,
+            sidechain: send.sidechain,
         });
         for (target, send) in compiled.sends.iter_mut().zip(sends) {
             *target = Some(send);
@@ -219,6 +329,13 @@ fn compile_mixer(project: &Project, slots: &ProcessorSlots) -> Vec<RenderMixerTr
             route_to: track.route_to.0,
             effects: compile_effects(track, slots),
             sends: [None; MAX_MIXER_SENDS],
+            stereo: RenderStereo {
+                phase_inverted: track.phase_inverted,
+                swap: track.swap_stereo,
+                separation: track
+                    .stereo_separation
+                    .clamp(STEREO_SEPARATION_MIN, STEREO_SEPARATION_MAX),
+            },
         })
         .collect();
     compile_sends(project, &mut mixer);

@@ -20,7 +20,10 @@ fn take(store: &ProjectStore, snap: Snap, mode: PlayMode) -> Take {
         notes_enabled: true,
         held: HashMap::new(),
         notes: BTreeMap::new(),
+        loop_takes: false,
         input: None,
+        input_track: None,
+        automation: false,
     }
 }
 
@@ -128,7 +131,7 @@ fn captured_audio_becomes_a_playlist_clip_and_undo_keeps_the_wav(cx: &mut TestAp
         let start = Tick(192);
         let mut edits = Vec::new();
         let tempo = TempoMap::from_project(store.project(), &ProcessorSlots::default());
-        audio_edits(store, &take, start, &tempo, &mut edits);
+        audio_edits(store, &take, start, &tempo, None, &mut edits);
         store
             .apply(
                 Edit::Batch {
@@ -143,6 +146,7 @@ fn captured_audio_becomes_a_playlist_clip_and_undo_keeps_the_wav(cx: &mut TestAp
         let ClipSource::Audio {
             channel,
             offset_frames: 0,
+            ..
         } = clip.source
         else {
             unreachable!();
@@ -209,7 +213,7 @@ fn audio_take_length_integrates_tempo_changes_from_its_start(cx: &mut TestAppCon
             .unwrap();
         let tempo = TempoMap::from_project(store.project(), &ProcessorSlots::default());
         let mut edits = Vec::new();
-        audio_edits(store, &take, start, &tempo, &mut edits);
+        audio_edits(store, &take, start, &tempo, None, &mut edits);
         store
             .apply(
                 Edit::Batch {
@@ -307,7 +311,198 @@ fn midi_queued_during_a_ui_stall_keeps_its_start_and_duration(cx: &mut TestAppCo
         );
         take.up(source, Some(started_at + Duration::from_millis(500)));
 
-        let note = &take.notes[&channel][0];
+        let note = &take.notes[&(0, channel)][0];
         assert_eq!((note.start, note.length), (Tick(48), Tick(48)));
+    });
+}
+
+#[test]
+fn loop_passes_start_at_the_origin_then_at_the_loop_start() {
+    let pass = |start, offset, length| LoopPass {
+        start: Tick(start),
+        offset: Tick(offset),
+        length: Tick(length),
+    };
+    assert_eq!(
+        loop_passes(Tick(96), Tick(700), Tick(384)),
+        vec![pass(96, 0, 288), pass(0, 288, 384), pass(0, 672, 28)]
+    );
+    assert_eq!(
+        loop_passes(Tick(0), Tick(100), Tick(384)),
+        vec![pass(0, 0, 100)]
+    );
+    assert!(loop_passes(Tick(0), Tick(100), Tick(0)).is_empty());
+}
+
+fn record_note(take: &mut Take, channel: ChannelId, key: u8, from: u64, to: u64) {
+    let source = Source::Typing(key);
+    take.sync(position(0, from));
+    take.down(source, channel, key, 0.8, None);
+    take.sync(position(0, to));
+    take.up(source, None);
+}
+
+#[gpui::test]
+fn each_loop_pass_becomes_a_take_with_the_last_active(cx: &mut TestAppContext) {
+    let project = cx.new(ProjectStore::new);
+    project.update(cx, |store, cx| {
+        let channel = store.project().channels[0].id;
+        let mut take = take(store, Snap::None, PlayMode::Pattern);
+        take.loop_takes = true;
+        let pattern = take.pattern;
+        let length = take.pattern_length.0;
+        // A note that was there before recording stays in every take.
+        store
+            .apply(
+                Edit::AddNotes {
+                    pattern,
+                    channel,
+                    notes: vec![Note {
+                        id: NoteId(99_000),
+                        start: Tick(0),
+                        length: Tick(12),
+                        key: 40,
+                        velocity: 0.5,
+                        pan: 0.0,
+                        muted: false,
+                        expr: Default::default(),
+                    }],
+                },
+                cx,
+            )
+            .unwrap();
+        for (pass, key) in [(0, 60), (1, 62), (2, 64)] {
+            record_note(
+                &mut take,
+                channel,
+                key,
+                pass * length + 24,
+                pass * length + 48,
+            );
+        }
+        let mut edits = Vec::new();
+        take.note_edits(store, &mut edits);
+        store
+            .apply(
+                Edit::Batch {
+                    label: EditLabel("Record take".into()),
+                    edits,
+                },
+                cx,
+            )
+            .unwrap();
+        let keys = |store: &ProjectStore| -> Vec<u8> {
+            let lane = store
+                .project()
+                .pattern(pattern)
+                .unwrap()
+                .lane(channel)
+                .unwrap();
+            lane.notes.iter().map(|note| note.key).collect()
+        };
+        assert_eq!(keys(store), vec![40, 64]);
+        let group = store.project().takes[0].clone();
+        assert_eq!((group.len(), group.active), (3, 2));
+        let TakeSource::Notes { takes, .. } = &group.source else {
+            unreachable!()
+        };
+        assert_eq!(takes[0].lanes[0].notes.len(), 2);
+        store
+            .apply(
+                Edit::SelectTake {
+                    group: group.id,
+                    take: 0,
+                },
+                cx,
+            )
+            .unwrap();
+        assert_eq!(keys(store), vec![40, 60]);
+        store.undo(cx);
+        assert_eq!(keys(store), vec![40, 64]);
+    });
+}
+
+#[gpui::test]
+fn without_loop_takes_passes_merge_into_the_pattern(cx: &mut TestAppContext) {
+    let project = cx.new(ProjectStore::new);
+    project.update(cx, |store, cx| {
+        let channel = store.project().channels[0].id;
+        let mut take = take(store, Snap::None, PlayMode::Pattern);
+        let pattern = take.pattern;
+        let length = take.pattern_length.0;
+        record_note(&mut take, channel, 60, 24, 48);
+        record_note(&mut take, channel, 62, length + 72, length + 96);
+        let mut edits = Vec::new();
+        take.note_edits(store, &mut edits);
+        store
+            .apply(
+                Edit::Batch {
+                    label: EditLabel("Record take".into()),
+                    edits,
+                },
+                cx,
+            )
+            .unwrap();
+        let lane = store
+            .project()
+            .pattern(pattern)
+            .unwrap()
+            .lane(channel)
+            .unwrap();
+        assert_eq!(lane.notes.len(), 2);
+        assert!(store.project().takes.is_empty());
+    });
+}
+
+#[gpui::test]
+fn looped_audio_stacks_one_clip_per_pass(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut take = crate::audio::input::test_take(dir.path());
+    let project = cx.new(ProjectStore::new);
+    project.update(cx, |store, cx| {
+        let tempo = TempoMap::fixed(store.project().tempo);
+        let loop_length = Tick(384);
+        let frames_per_tick = frames_per_tick(take.sample_rate, tempo.base);
+        // Two and a half loops of audio.
+        take.frames = (960.0 * frames_per_tick) as usize + 1;
+        let mut edits = Vec::new();
+        audio_edits(store, &take, Tick(0), &tempo, Some(loop_length), &mut edits);
+        store
+            .apply(
+                Edit::Batch {
+                    label: EditLabel("Record take".into()),
+                    edits,
+                },
+                cx,
+            )
+            .unwrap();
+        let project = store.project();
+        let clips = &project.playlist.clips;
+        assert_eq!(clips.len(), 3);
+        let tracks: BTreeSet<_> = clips.iter().map(|clip| clip.track).collect();
+        assert_eq!(tracks.len(), 3);
+        let group = &project.takes[0];
+        assert_eq!(group.active, 2);
+        let TakeSource::Audio { clips: ids } = group.source.clone() else {
+            unreachable!()
+        };
+        let clip = |index: usize| *project.clip(ids[index]).unwrap();
+        assert!(clip(0).muted && clip(1).muted && !clip(2).muted);
+        assert_eq!(clip(1).length, loop_length);
+        assert_eq!(clip(2).length, Tick(192));
+        let ClipSource::Audio { offset_frames, .. } = clip(1).source else {
+            unreachable!()
+        };
+        assert_eq!(offset_frames, (384.0 * frames_per_tick).round() as u64);
+        let group = group.id;
+        store
+            .apply(Edit::SelectTake { group, take: 1 }, cx)
+            .unwrap();
+        let project = store.project();
+        let muted: Vec<bool> = ids
+            .iter()
+            .map(|id| project.clip(*id).unwrap().muted)
+            .collect();
+        assert_eq!(muted, vec![true, false, true]);
     });
 }

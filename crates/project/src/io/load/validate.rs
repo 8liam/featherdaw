@@ -4,9 +4,10 @@ use std::collections::HashSet;
 use std::hash::Hash;
 
 use studio_core::{
-    CHANNEL_VOLUME_MAX, ChannelKind, ClipSource, MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS,
-    MAX_MIXER_TRACKS, MIXER_SEND_LEVEL_MAX, Mixer, MixerTrack, MixerTrackIndex, Project, TEMPO_MAX,
-    TEMPO_MIN,
+    CHANNEL_VOLUME_MAX, ChannelKind, ClipSource, Controller, ControllerKind, MAX_CHANNELS,
+    MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MAX_MIXER_TRACKS, MAX_PEAK_CONTROLLERS, MIDI_CHANNELS,
+    MIDI_DATA_MAX, MIXER_SEND_LEVEL_MAX, Mixer, MixerTrack, MixerTrackIndex, NOTE_COLOR_GROUPS,
+    Project, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, TEMPO_MAX, TEMPO_MIN,
 };
 
 use crate::config::{MIDI_KEY_MAX, MIXER_VOLUME_MAX};
@@ -25,6 +26,17 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
     let track_count = project.mixer.tracks.len();
     if track_count == 0 || track_count > MAX_MIXER_TRACKS {
         return Err(InvalidProject("invalid mixer track count"));
+    }
+    let links = &project.controller_links;
+    let bad_link = links.iter().enumerate().any(|(index, link)| {
+        link.cc > MIDI_DATA_MAX
+            || link
+                .midi_channel
+                .is_some_and(|channel| channel >= MIDI_CHANNELS)
+            || links[..index].iter().any(|other| other.same_control(link))
+    });
+    if bad_link {
+        return Err(InvalidProject("invalid controller link"));
     }
     if project.channels.len() > MAX_CHANNELS {
         return Err(InvalidProject("too many channels"));
@@ -54,6 +66,35 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         project.automation.iter().map(|automation| automation.id),
         "duplicate automation id",
     )?;
+    let markers = unique(
+        project.playlist.markers.iter().map(|marker| marker.id),
+        "duplicate marker id",
+    )?;
+    let controllers = unique(
+        project.controllers.iter().map(|controller| controller.id),
+        "duplicate controller id",
+    )?;
+    if project.controllers.len() > MAX_PEAK_CONTROLLERS
+        || project
+            .controllers
+            .iter()
+            .any(|controller| !controller_in_range(controller, track_count))
+    {
+        return Err(InvalidProject(
+            "controller source, setting or target is out of range",
+        ));
+    }
+    project
+        .playlist
+        .markers
+        .sort_by_key(|marker| (marker.at, marker.id));
+    if project
+        .playlist
+        .loop_region
+        .is_some_and(|region| region.end <= region.start)
+    {
+        return Err(InvalidProject("time selection ends before it starts"));
+    }
     let mut max_id = channels
         .iter()
         .map(|id| u64::from(id.0))
@@ -63,6 +104,8 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         .chain(project.playlist.clips.iter().map(|clip| clip.id.0))
         .chain(effects.iter().map(|id| id.0))
         .chain(automation.iter().map(|id| u64::from(id.0)))
+        .chain(markers.iter().map(|id| id.0))
+        .chain(controllers.iter().map(|id| u64::from(id.0)))
         .max()
         .unwrap_or(0);
 
@@ -97,10 +140,11 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         }
         if !(0.0..=MIXER_VOLUME_MAX).contains(&track.volume)
             || !(-1.0..=1.0).contains(&track.pan)
+            || !(STEREO_SEPARATION_MIN..=STEREO_SEPARATION_MAX).contains(&track.stereo_separation)
             || usize::from(track.route_to.0) >= track_count
         {
             return Err(InvalidProject(
-                "mixer gain, pan, or routing is out of range",
+                "mixer gain, pan, separation, or routing is out of range",
             ));
         }
     }
@@ -128,6 +172,16 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
                     || !(-1.0..=1.0).contains(&note.pan)
                 {
                     return Err(InvalidProject("note key, velocity, or pan is out of range"));
+                }
+                let expr = note.expr;
+                if [expr.release, expr.mod_x, expr.mod_y]
+                    .iter()
+                    .any(|value| !(0.0..=1.0).contains(value))
+                    || expr.color.0 >= NOTE_COLOR_GROUPS
+                {
+                    return Err(InvalidProject(
+                        "note release, modulation, or color is out of range",
+                    ));
                 }
                 max_id = max_id.max(note.id.0);
             }
@@ -170,11 +224,42 @@ pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
     {
         return Err(InvalidProject("duplicate sample id"));
     }
-    let next_id = project.clone().allocate_id();
+    for group in &project.takes {
+        if group.active as usize >= group.len() {
+            return Err(InvalidProject("active take is out of range"));
+        }
+        max_id = max_id.max(u64::from(group.id.0));
+        if let studio_core::TakeSource::Notes { takes, .. } = &group.source {
+            let notes = takes
+                .iter()
+                .flat_map(|take| take.lanes.iter().flat_map(|lane| lane.notes.iter()));
+            for note in notes {
+                max_id = max_id.max(note.id.0);
+            }
+        }
+    }
+    unique(
+        project.takes.iter().map(|group| group.id),
+        "duplicate take group id",
+    )?;
+    let next_id = project.id_counter();
     if next_id <= max_id || next_id >= u64::from(u32::MAX) {
         return Err(InvalidProject("id counter is out of range"));
     }
     Ok(())
+}
+
+/// Whether a peak controller's source exists, its settings are in range and
+/// each target appears once. Targets that no longer exist are kept: they are
+/// skipped when the song is compiled, like automation targets.
+fn controller_in_range(controller: &Controller, track_count: usize) -> bool {
+    let source_ok = match &controller.kind {
+        ControllerKind::Peak(peak) => usize::from(peak.source.0) < track_count,
+        _ => true,
+    };
+    source_ok
+        && controller.kind.is_valid()
+        && studio_core::targets_valid(controller.kind.tag(), &controller.targets)
 }
 
 /// Drops sends a hand-edited or damaged file should not have, and clamps levels.

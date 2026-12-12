@@ -5,9 +5,9 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StyleRefinement, Styled as _, Subscription, WeakEntity, Window,
-    canvas, div, px,
+    App, AppContext as _, Bounds, ContentMask, Context, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, StyleRefinement, Styled as _,
+    Subscription, WeakEntity, Window, canvas, div, point, px, size,
 };
 use studio_core::time::ticks_per_step;
 use studio_core::{EngineCommand, PlayMode, Tick};
@@ -16,12 +16,15 @@ use studio_ui::theme;
 
 use super::{
     EditorParts, Gesture, Item, Kind, Layout, Model, Preview, Properties, Settings, SharedLayout,
+    ToolbarPlacement, paint_play_marker,
 };
 use crate::piano_roll::view::PianoView;
 use crate::playlist::cache::ClipCache;
 use crate::playlist::preview::PreviewCache;
 use crate::playlist::ruler::RulerMode;
 use crate::{piano_roll, playlist};
+mod arrangement;
+mod audio_menu;
 mod controls;
 pub(crate) mod edits;
 mod pointer;
@@ -50,6 +53,7 @@ pub(crate) struct Editor {
     pub(in crate::shared) last_length: Tick,
     pub(in crate::shared) selected_row: usize,
     pub(in crate::shared) audition: Option<(u32, u8)>,
+    pub(in crate::shared) arrangement: playlist::Arrangement,
     pub(super) generation: u64,
     pub(in crate::shared) focus: FocusHandle,
     surface: Entity<Surface>,
@@ -62,7 +66,10 @@ impl Editor {
         let layout = Rc::new(Cell::new(Layout::default()));
         let (surface, playhead, subscriptions, focus) = Self::connect(window, cx);
         let settings = Settings::read(cx);
-        let mut viewport = Viewport::default();
+        let mut viewport = Viewport {
+            scale: initial_scale(kind),
+            ..Viewport::default()
+        };
         if kind == Kind::PianoRoll {
             viewport.scroll_y = (f32::from(MAX_KEY - studio_core::config::DEFAULT_ROOT_KEY) - 9.0)
                 * PIANO_ROW_HEIGHT;
@@ -87,6 +94,7 @@ impl Editor {
             last_length: ticks_per_step(),
             selected_row: 0,
             audition: None,
+            arrangement: playlist::Arrangement::default(),
             generation: 0,
             focus,
             surface,
@@ -271,25 +279,34 @@ impl Render for Editor {
             .track_focus(&self.focus)
             .bg(colors.background)
             .text_color(colors.text)
-            .child(self.toolbar(cx))
+            .when(TOOLBAR_PLACEMENT == ToolbarPlacement::InEditor, |this| {
+                this.child(self.toolbar(cx))
+            })
             .child(
                 div()
                     .flex()
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
-                    .when(self.kind == Kind::Playlist, |this| {
-                        this.child(playlist::pattern_picker::picker(
-                            px(PATTERN_PICKER_WIDTH),
-                            PATTERNS,
-                            window,
-                            cx,
-                        ))
-                    })
+                    .when(
+                        self.kind == Kind::Playlist && self.arrangement.picker_open,
+                        |this| {
+                            this.child(playlist::pattern_picker::picker(
+                                px(PATTERN_PICKER_WIDTH),
+                                cx.entity().downgrade(),
+                                self.arrangement.place,
+                                window,
+                                cx,
+                            ))
+                        },
+                    )
                     .child(self.render_timeline(window, cx)),
-            );
+            )
+            .children(self.render_menu());
         match self.kind {
-            Kind::Playlist => playlist::actions::listen(element, cx),
+            Kind::Playlist => {
+                playlist::clip_properties::listen(playlist::actions::listen(element, cx), cx)
+            }
             Kind::PianoRoll => piano_roll::actions::listen(element, cx),
         }
     }
@@ -367,10 +384,17 @@ impl Render for Playhead {
                     if x >= 0.0 && x < layout.width() {
                         let color = theme(cx).colors.playhead;
                         let grid = layout.grid();
+                        let ruler = Bounds::new(
+                            point(grid.left(), layout.bounds.top()),
+                            size(grid.size.width, layout.ruler),
+                        );
                         match editor.kind {
                             Kind::Playlist => playlist::playhead::paint(grid, x, color, window),
                             Kind::PianoRoll => piano_roll::playhead::paint(grid, x, color, window),
                         }
+                        window.with_content_mask(Some(ContentMask { bounds: ruler }), |window| {
+                            paint_play_marker(ruler, x, color, window);
+                        });
                     }
                 }
             },
@@ -400,6 +424,16 @@ impl Editor {
     }
 }
 
+/// Starting zoom of a new editor, in pixels per tick.
+fn initial_scale(kind: Kind) -> f64 {
+    match kind {
+        Kind::Playlist => PLAYLIST_INITIAL_SCALE,
+        Kind::PianoRoll => PIANO_INITIAL_SCALE,
+    }
+}
+
+#[cfg(test)]
+mod arrangement_tests;
 #[cfg(test)]
 mod bench;
 #[cfg(test)]

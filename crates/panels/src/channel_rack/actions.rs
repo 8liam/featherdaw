@@ -18,6 +18,10 @@ pub(super) enum RackCommand {
     Cut,
     Paste,
     Shift(i64),
+    /// FL's "Fill each N steps" on the selected channels.
+    Fill(u32),
+    /// Show or hide the graph editor (FL: Ctrl+K).
+    ToggleGraph,
 }
 
 /// Bindings in the `ChannelRack` context.
@@ -59,6 +63,11 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(
             studio_ui::primary_shortcut!("enter"),
             FocusPlaylist,
+            context,
+        ),
+        KeyBinding::new(
+            studio_ui::primary_shortcut!("k"),
+            RackCommand::ToggleGraph,
             context,
         ),
     ];

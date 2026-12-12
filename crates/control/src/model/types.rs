@@ -1,0 +1,301 @@
+//! Wire forms of model enums whose own serde shape is not friendly to clients.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use studio_core::{ChannelId, EffectSlotId, MixerTrackIndex};
+
+/// The project item that owns a processor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "owner", rename_all = "snake_case")]
+pub enum ProcessorOwner {
+    /// An instrument channel.
+    Channel {
+        /// Channel id, from project_snapshot or the add_*_channel result.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+    },
+    /// An effect slot on a mixer track.
+    Effect {
+        /// Effect slot id, from add_effect, get_mixer_track or project_snapshot.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+    },
+}
+
+/// What an automation envelope drives. Envelope values are knob positions
+/// from 0 to 1, mapped onto the target's range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "target", rename_all = "snake_case")]
+pub enum AutomationTargetSpec {
+    /// Channel volume.
+    ChannelVolume {
+        /// Channel id, from project_snapshot or the add_*_channel result.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+    },
+    /// Channel pan.
+    ChannelPan {
+        /// Channel id, from project_snapshot or the add_*_channel result.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+    },
+    /// Channel pitch.
+    ChannelPitch {
+        /// Channel id, from project_snapshot or the add_*_channel result.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+    },
+    /// Mixer track volume.
+    MixerVolume {
+        /// Mixer track index: 0 is master, inserts are 1 to 32.
+        #[schemars(with = "u16")]
+        track: MixerTrackIndex,
+    },
+    /// Mixer track pan.
+    MixerPan {
+        /// Mixer track index: 0 is master, inserts are 1 to 32.
+        #[schemars(with = "u16")]
+        track: MixerTrackIndex,
+    },
+    /// A parameter of an instrument or effect.
+    ProcessorParam {
+        /// Instrument channel or effect slot.
+        owner: ProcessorOwner,
+        /// Parameter id from get_processor_params.
+        param: u32,
+    },
+    /// Song tempo.
+    Tempo,
+}
+
+/// Shape of the automation segment that starts at a point.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CurveSpec {
+    /// One curve; tension bends it, zero tension is a straight line.
+    #[default]
+    Single,
+    /// Keeps the start value until the next point.
+    Hold,
+    /// S-curve that eases in and out.
+    Smooth,
+    /// Equal steps; tension sets how many.
+    Stairs,
+}
+
+/// How a note glides in pitch (FL's Slide and Porta flags).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GlideSpec {
+    /// A plain note.
+    #[default]
+    Off,
+    /// Bends the notes already sounding on the channel to this key.
+    Slide,
+    /// Glides from the previous note's key.
+    Portamento,
+}
+
+/// Transport play mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayModeSpec {
+    /// Loop the selected pattern.
+    Pattern,
+    /// Play the playlist.
+    Song,
+}
+
+/// A window area of the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelSpec {
+    /// Song arrangement.
+    Playlist,
+    /// Channel rack and step sequencer.
+    ChannelRack,
+    /// Note editor for the selected channel.
+    PianoRoll,
+    /// Mixer.
+    Mixer,
+    /// Sample browser.
+    Browser,
+    /// Audio editor: waveform, selection edits, save as a new WAV.
+    AudioEditor,
+}
+
+/// Where the playlist opens patterns, as FL Studio's "Edit patterns in".
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PatternEditorSpec {
+    /// The piano roll for patterns with piano roll notes, else the channel
+    /// rack.
+    #[default]
+    Automatic,
+    /// Always the channel rack.
+    ChannelRack,
+    /// Always the piano roll.
+    PianoRoll,
+}
+
+/// What a playlist track is set up for, as FL Studio's Track Mode.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackModeSpec {
+    /// Any clip type.
+    #[default]
+    Normal,
+    /// Audio recording and audio clips.
+    Audio,
+    /// An instrument played from the track.
+    Instrument,
+}
+
+/// Shape of an audio clip fade, as FL Studio's fade curve options.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FadeCurveSpec {
+    /// Straight line.
+    #[default]
+    Linear,
+    /// Constant power; what automatic crossfades use.
+    EqualPower,
+    /// Starts slow and ends fast.
+    Exponential,
+    /// Starts fast and ends slow.
+    Logarithmic,
+    /// Slow at both ends.
+    SCurve,
+}
+
+/// Time stretch of an audio clip. The pitch stays the same.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum ClipStretchSpec {
+    /// Original speed.
+    #[default]
+    Off,
+    /// A fixed ratio: new length over original length, 0.25 to 4.
+    Ratio {
+        /// 2.0 doubles the length.
+        ratio: f64,
+    },
+    /// Fit a sample recorded at `source_bpm` to the project tempo.
+    Tempo {
+        /// Tempo the sample was recorded at.
+        source_bpm: f64,
+    },
+}
+
+/// WAV sample format.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BitDepthSpec {
+    /// 16-bit integer.
+    #[default]
+    Pcm16,
+    /// 24-bit integer.
+    Pcm24,
+    /// 32-bit float. WAV only.
+    Float32,
+}
+
+/// Audio file format of a render.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioFormatSpec {
+    /// Uncompressed WAV.
+    #[default]
+    Wav,
+    /// Lossless FLAC, 16 or 24 bits.
+    Flac,
+    /// MP3, constant bitrate, up to 48 kHz.
+    Mp3,
+    /// Ogg Vorbis, variable bitrate.
+    Ogg,
+}
+
+/// What happens to sound that rings on past the end of a render.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TailSpec {
+    /// Keep a one second tail after the end.
+    #[default]
+    Leave,
+    /// Stop exactly at the end.
+    Cut,
+    /// Mix the tail onto the start so the file loops; the file is as long
+    /// as the rendered stretch.
+    Wrap,
+}
+
+/// Which stretch of the song to render.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RangeSpec {
+    /// The whole song, from the start to the end of the last clip.
+    #[default]
+    Song,
+    /// The playlist's loop region (the ruler time selection).
+    LoopRegion,
+    /// A stretch given in ticks (96 per quarter note).
+    Ticks {
+        /// First tick rendered.
+        #[schemars(with = "u64")]
+        start: studio_core::Tick,
+        /// First tick after the render; after `start`.
+        #[schemars(with = "u64")]
+        end: studio_core::Tick,
+    },
+}
+
+/// Whether a processor plays notes or processes audio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ProcessorKindSpec {
+    /// Plays notes on an instrument channel.
+    Instrument,
+    /// Processes audio in a mixer insert slot.
+    Effect,
+}
+
+/// A template that ships with the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BuiltinTemplateSpec {
+    /// No channels and no effects.
+    Empty,
+    /// The default channels with a limiter on the master.
+    Basic,
+    /// 140 BPM drums and bass.
+    Trap,
+    /// 124 BPM four-on-the-floor drums and bass.
+    House,
+    /// 90 BPM swung drums and bass.
+    HipHop,
+}
+
+/// Which template a new project starts from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TemplateSpec {
+    /// A built-in template.
+    Builtin {
+        /// Template id, from list_templates.
+        name: BuiltinTemplateSpec,
+    },
+    /// A template saved with save_template.
+    User {
+        /// Template name, from list_templates.
+        name: String,
+    },
+}
+
+/// One built-in template.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TemplateView {
+    /// Id to pass to new_from_template.
+    pub id: BuiltinTemplateSpec,
+    /// Name shown in File > New from template.
+    pub name: String,
+}

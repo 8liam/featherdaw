@@ -42,6 +42,7 @@ fn song() -> RenderSong {
                 channel,
                 key: 60 - voice,
                 velocity: 0.8,
+                release: studio_core::DEFAULT_NOTE_RELEASE,
                 pan: 0.1,
             })
         })
@@ -59,6 +60,8 @@ fn song() -> RenderSong {
                 pitch: 0.0,
                 mixer_track: (index % u32::from(INSERTS)) as u16 + 1,
                 instrument: None,
+                voice: Default::default(),
+                children: Vec::new(),
             })
             .collect(),
         patterns: vec![RenderPattern { length, notes }],
@@ -72,11 +75,14 @@ fn song() -> RenderSong {
                 route_to: 0,
                 effects: Default::default(),
                 sends: [None; studio_core::MAX_MIXER_SENDS],
+                stereo: studio_core::RenderStereo::NEUTRAL,
             })
             .collect(),
         song_length: Tick::ZERO,
         automation: Vec::new(),
         tempo_map: Default::default(),
+        clip_buffers: Vec::new(),
+        controllers: Vec::new(),
     }
 }
 

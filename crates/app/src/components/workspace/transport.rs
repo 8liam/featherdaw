@@ -3,12 +3,13 @@
 use gpui::component::WindowExt as _;
 use gpui::{App, Context, Div, InteractiveElement as _, Window};
 use studio_core::{Channel, Edit, EngineCommand, PanelKind, PlayMode, PlaylistTrack, Snap};
-use studio_engine::BitDepth;
+
 use studio_state::actions::*;
 use studio_state::{AppState, WorkspaceState};
 
 use super::config::{ADDED_CHANNEL_PREFIX, TYPING_OFF, TYPING_ON};
-use super::types::{Pending, SaveTarget, Workspace};
+use super::patterns::{EmptySearch, PatternStep};
+use super::types::{ExportFormat, Pending, SaveTarget, Workspace};
 use crate::components::{command_palette, dialogs, plugins_dialog};
 use crate::menus;
 
@@ -183,7 +184,6 @@ impl Workspace {
                 state.count_in = !state.count_in;
                 cx.notify();
             }),
-            AudioMidiSettings => |this, window, cx| this.audio_midi_settings(window, cx),
             ToggleSongMode => |this, window, cx| this.toggle_song_mode(window, cx),
             ToggleMetronome => |this, _window, cx| this.toggle_metronome(cx),
             Panic => |this, _window, cx| this.panic(cx),
@@ -194,15 +194,24 @@ impl Workspace {
             Redo => |this, _window, cx| this.history(studio_state::ProjectStore::redo, cx),
             NextPattern => |_this, _window, cx| update_workspace(cx, WorkspaceState::next_pattern),
             PrevPattern => |_this, _window, cx| update_workspace(cx, WorkspaceState::prev_pattern),
-            NextEmptyPattern => |this, _window, cx| this.next_empty_pattern(cx),
+            NextEmptyPattern => |this, _window, cx| this.empty_pattern(EmptySearch::AfterCurrent, cx),
             ClonePattern => |this, _window, cx| this.clone_pattern(cx),
             RenamePattern => |this, window, cx| this.rename_pattern(window, cx),
+            NextEmptyPatternNamed => |this, window, cx| this.next_empty_pattern_named(window, cx),
+            FirstEmptyPattern => |this, _window, cx| this.empty_pattern(EmptySearch::FromStart, cx),
+            InsertPattern => |this, _window, cx| this.insert_pattern(cx),
+            DeletePattern => |this, _window, cx| this.delete_pattern(cx),
+            MovePatternUp => |this, _window, cx| this.move_pattern(PatternStep::Up, cx),
+            MovePatternDown => |this, _window, cx| this.move_pattern(PatternStep::Down, cx),
             menus::AddChannel => |this, _window, cx| this.add_channel(cx),
             menus::AddPlaylistTrack => |this, _window, cx| this.add_track(cx),
             menus::RestartAudio => |this, window, cx| this.restart_audio(window, cx),
             menus::Hide => |_this, _window, cx| cx.hide(),
             menus::Minimize => |_this, window, _cx| window.minimize_window(),
         )
+        .on_action(cx.listener(|this, action: &OpenSettings, window, cx| {
+            this.open_settings(action.tab, window, cx);
+        }))
     }
 
     fn listen_windows(&self, element: Div, cx: &mut Context<Self>) -> Div {
@@ -228,12 +237,21 @@ impl Workspace {
     fn listen_files(&self, element: Div, cx: &mut Context<Self>) -> Div {
         on_actions!(element, cx;
             Open => |this, window, cx| this.request(Pending::OpenPicked, window, cx),
+            OpenPackage => |this, window, cx| this.request(Pending::OpenPackagePicked, window, cx),
+            NewFromUserTemplate =>
+                |this, window, cx| this.request(Pending::NewFromUserTemplate, window, cx),
+            SaveAsTemplate => |this, window, cx| this.save_as_template(window, cx),
+            ExportPackage => |this, window, cx| this.export_package(window, cx),
             OpenDemo => |this, window, cx| this.open_demo(window, cx),
             Save => |this, window, cx| this.save(SaveTarget::Current, None, window, cx),
             SaveAs => |this, window, cx| this.save(SaveTarget::Pick, None, window, cx),
             SaveNewVersion => |this, window, cx| this.save(SaveTarget::NewVersion, None, window, cx),
-            ExportWav => |this, window, cx| this.export(BitDepth::Sixteen, window, cx),
-            menus::ExportWav24 => |this, window, cx| this.export(BitDepth::TwentyFour, window, cx),
+            ExportWav => |this, window, cx| this.export(ExportFormat::Wav16, window, cx),
+            menus::ExportWav24 => |this, window, cx| this.export(ExportFormat::Wav24, window, cx),
+            ExportMidi => |this, window, cx| this.export_midi(window, cx),
+            ImportMidi => |this, window, cx| this.import_midi(false, window, cx),
+            ImportMidiPianoRoll => |this, window, cx| this.import_midi(true, window, cx),
+            DumpScoreLog => |this, window, cx| this.dump_score_log(window, cx),
             menus::ClearRecent => |this, window, cx| this.clear_recent(window, cx),
         )
     }
@@ -243,11 +261,20 @@ impl Workspace {
         let element = self.listen_transport(element, cx);
         let element = self.listen_windows(element, cx);
         self.listen_files(element, cx)
+            .on_action(cx.listener(|this, action: &NewFromTemplate, window, cx| {
+                this.request(Pending::NewFromTemplate(action.template), window, cx);
+            }))
             .on_action(cx.listener(|this, action: &OpenRecent, window, cx| {
                 this.open_recent(action.index, window, cx);
             }))
             .on_action(cx.listener(|this, action: &OpenPath, window, cx| {
                 this.request(Pending::Open(action.path.clone()), window, cx);
+            }))
+            .on_action(cx.listener(|this, action: &ImportMidiPath, window, cx| {
+                this.import_midi_file(action.path.clone(), false, window, cx);
+            }))
+            .on_action(cx.listener(|this, action: &ConsolidateClips, window, cx| {
+                this.consolidate(action.clips.clone(), window, cx);
             }))
             .on_action(
                 cx.listener(|_, action: &menus::FromMenu, window: &mut Window, cx| {

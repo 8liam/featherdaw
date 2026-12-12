@@ -111,7 +111,7 @@ impl Project {
         if track.send(to).is_some() {
             return false;
         }
-        track.sends.push(super::types::MixerSend { to, level: 0.0 });
+        track.sends.push(super::types::MixerSend::audio(to, 0.0));
         mixer.check_routing().is_ok()
     }
 
@@ -123,5 +123,26 @@ impl Project {
         };
         track.route_to = to;
         mixer.check_routing().is_ok()
+    }
+}
+
+impl Mixer {
+    /// Edits that unmute every track and end every solo, one per changed
+    /// setting. Empty when nothing is muted or soloed.
+    pub fn unmute_all_edits(&self) -> Vec<crate::edit::Edit> {
+        use crate::edit::{Edit, MixerTrackField};
+        self.tracks
+            .iter()
+            .enumerate()
+            .flat_map(|(index, track)| {
+                let index = MixerTrackIndex(index as u16);
+                let muted = track.muted.then_some(MixerTrackField::Muted(false));
+                let solo = track.solo.then_some(MixerTrackField::Solo(false));
+                muted
+                    .into_iter()
+                    .chain(solo)
+                    .map(move |field| Edit::SetMixerTrack { index, field })
+            })
+            .collect()
     }
 }

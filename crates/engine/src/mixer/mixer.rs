@@ -9,6 +9,7 @@ use studio_utils::gain::pan_law;
 use super::delay::{DelayFeeder, DelayLines, Tap, crossfade_frames};
 use super::meter::{decay_over, fall_stereo};
 use super::smoothing::{Smoothed, ramp_frames};
+use super::stereo;
 use crate::config::{MASTER_TRACK, MAX_DELAY_COMPENSATION_FRAMES, OUTPUT_CHANNELS};
 use crate::processors::rack::ProcessorRack;
 
@@ -20,6 +21,9 @@ struct Strip {
     /// Gain of each entry of `settings.sends`.
     sends: [Smoothed; MAX_MIXER_SENDS],
     meter: StereoPeak,
+    /// Loudest sample of the last stretch, after the effects and stereo
+    /// tools and before the fader. Peak controllers follow it.
+    level: f32,
     /// How long the bus input waits, so it lines up with routed signals
     /// that went through latent effects.
     input_delay: Tap,
@@ -40,6 +44,7 @@ const UNITY: RenderMixerTrack = RenderMixerTrack {
     route_to: 0,
     effects: [None; MAX_EFFECT_SLOTS],
     sends: [None; MAX_MIXER_SENDS],
+    stereo: studio_core::RenderStereo::NEUTRAL,
 };
 
 /// Tracks as bits of a mask, so reachability needs no allocation.
@@ -51,6 +56,11 @@ const _: () = assert!(MAX_MIXER_TRACKS <= TrackSet::BITS as usize);
 pub(crate) struct Mixer {
     strips: [Strip; MAX_MIXER_TRACKS],
     buses: Vec<f32>,
+    /// The sidechain input of every track, laid out like `buses`: the sum of
+    /// the sidechain sends it receives.
+    sidechains: Vec<f32>,
+    /// Tracks that receive at least one sidechain send.
+    keyed: TrackSet,
     bus_len: usize,
     count: usize,
     order: [usize; MAX_MIXER_TRACKS],
@@ -123,12 +133,15 @@ impl Mixer {
                 right: Smoothed::default(),
                 sends: [Smoothed::default(); MAX_MIXER_SENDS],
                 meter: StereoPeak::default(),
+                level: 0.0,
                 input_delay: Tap::default(),
                 route_delay: Tap::default(),
                 send_delays: [Tap::default(); MAX_MIXER_SENDS],
                 dry_delays: [Tap::default(); MAX_EFFECT_SLOTS],
             }; MAX_MIXER_TRACKS],
             buses: vec![0.0; bus_len * MAX_MIXER_TRACKS],
+            sidechains: vec![0.0; bus_len * MAX_MIXER_TRACKS],
+            keyed: 0,
             bus_len,
             count: 1,
             order: [MASTER_TRACK; MAX_MIXER_TRACKS],
@@ -212,7 +225,20 @@ impl Mixer {
     pub(crate) fn clear(&mut self, frames: usize) {
         for track in 0..self.count {
             self.bus(track, 0, frames).fill(0.0);
+            if self.keyed & 1 << track != 0 {
+                let start = track * self.bus_len;
+                self.sidechains[start..start + frames * OUTPUT_CHANNELS].fill(0.0);
+            }
         }
+    }
+
+    /// Loudest sample of a track in the last processed stretch, after its
+    /// effects and before its fader. 0.0 for unknown tracks.
+    pub(crate) fn level(&self, track: usize) -> f32 {
+        self.strips
+            .get(track)
+            .filter(|_| track < self.count)
+            .map_or(0.0, |strip| strip.level)
     }
 
     /// Frames the master output trails the song after delay compensation.
@@ -319,13 +345,14 @@ impl Mixer {
             let mut peak = StereoPeak::default();
             let start = track * self.bus_len + offset * OUTPUT_CHANNELS;
             let bus = &mut self.buses[start..start + len];
+            let key = (self.keyed & 1 << track != 0).then(|| &self.sidechains[start..start + len]);
             for (index, effect) in effects.iter().enumerate() {
                 let Some(effect) = effect else {
                     continue;
                 };
                 let user = dry_line(track, index);
                 if !self.delays.has_line(user) {
-                    processors.run_effect(effect.slot, effect.mix, bus, None);
+                    processors.run_effect(effect.slot, effect.mix, bus, None, key);
                     continue;
                 }
                 self.delays.write(user, bus);
@@ -340,15 +367,23 @@ impl Mixer {
                 {
                     *frame = delayed;
                 }
-                processors.run_effect(effect.slot, effect.mix, bus, Some(dry));
+                processors.run_effect(effect.slot, effect.mix, bus, Some(dry), key);
             }
+            let tools = strip.settings.stereo;
+            let neutral = stereo::is_neutral(tools);
+            let mut level = 0.0_f32;
             for frame in bus.as_chunks_mut::<OUTPUT_CHANNELS>().0 {
+                if !neutral {
+                    stereo::apply(frame, tools);
+                }
+                level = level.max(frame[0].abs()).max(frame[1].abs());
                 frame[0] *= strip.left.tick();
                 frame[1] *= strip.right.tick();
                 peak.left = peak.left.max(frame[0].abs());
                 peak.right = peak.right.max(frame[1].abs());
             }
             strip.meter = fall_stereo(strip.meter, peak, decay);
+            strip.level = level;
             self.delays
                 .write(output_line(track), &self.buses[start..start + len]);
             if track == MASTER_TRACK {
@@ -420,7 +455,8 @@ impl Mixer {
         }
     }
 
-    /// Adds a track's post-fader output into each send destination.
+    /// Adds a track's post-fader output into each send destination: its bus,
+    /// or its sidechain input for a sidechain send.
     fn add_sends(&mut self, track: usize, offset: usize, frames: usize) {
         let len = frames * OUTPUT_CHANNELS;
         let strip = &mut self.strips[track];
@@ -429,6 +465,11 @@ impl Mixer {
                 break;
             };
             let destination = usize::from(send.to) * self.bus_len + offset * OUTPUT_CHANNELS;
+            let buses = if send.sidechain {
+                &mut self.sidechains
+            } else {
+                &mut self.buses
+            };
             let gain = &mut strip.sends[index];
             let sent = self.delays.read_tap(
                 output_line(track),
@@ -436,7 +477,7 @@ impl Mixer {
                 frames,
                 self.fade,
             );
-            let bus = self.buses[destination..destination + len]
+            let bus = buses[destination..destination + len]
                 .as_chunks_mut::<OUTPUT_CHANNELS>()
                 .0;
             for (frame, delayed) in bus.iter_mut().zip(sent) {
@@ -564,7 +605,26 @@ impl Mixer {
         }
     }
 
-    /// Tracks a strip feeds: its route, then its sends. Master feeds nothing.
+    /// Tracks whose audio a strip feeds: its route, then its audio sends.
+    /// Sidechain sends only key effects, so solo does not follow them.
+    fn audio_destinations(&self, track: usize) -> impl Iterator<Item = usize> + '_ {
+        let settings = &self.strips[track].settings;
+        let feeds = track != MASTER_TRACK;
+        std::iter::once(usize::from(settings.route_to))
+            .chain(
+                settings
+                    .sends
+                    .iter()
+                    .map_while(|send| *send)
+                    .filter(|send| !send.sidechain)
+                    .map(|send| usize::from(send.to)),
+            )
+            .filter(move |_| feeds)
+    }
+
+    /// Tracks a strip feeds: its route, then its sends, sidechain sends
+    /// included, so a key is ready before the track it keys. Master feeds
+    /// nothing.
     fn destinations(&self, track: usize) -> impl Iterator<Item = usize> + '_ {
         let settings = &self.strips[track].settings;
         let feeds = track != MASTER_TRACK;
@@ -632,6 +692,11 @@ impl Mixer {
             }
             self.sort_tracks();
         }
+        self.keyed = self.strips[..self.count]
+            .iter()
+            .flat_map(|strip| strip.settings.sends.iter().map_while(|send| *send))
+            .filter(|send| send.sidechain)
+            .fold(0, |set, send| set | 1 << send.to);
     }
 
     /// Kahn's sort into `order`. Returns how many tracks were placed, fewer
@@ -669,26 +734,37 @@ impl Mixer {
         placed
     }
 
-    /// For each track, the set of tracks its output reaches, itself included.
-    fn reach(&self) -> [TrackSet; MAX_MIXER_TRACKS] {
+    /// For each track, the set of tracks its output reaches, itself
+    /// included: through every edge, or only through audio when `audio`.
+    fn reach(&self, audio: bool) -> [TrackSet; MAX_MIXER_TRACKS] {
         let mut reach = [0; MAX_MIXER_TRACKS];
         // Destinations come later in `order`, so walk it backwards.
         for &track in self.order[..self.count].iter().rev() {
-            reach[track] = self
-                .destinations(track)
-                .fold(1 << track, |set, destination| set | reach[destination]);
+            let mut set = 1 << track;
+            if audio {
+                for destination in self.audio_destinations(track) {
+                    set |= reach[destination];
+                }
+            } else {
+                for destination in self.destinations(track) {
+                    set |= reach[destination];
+                }
+            }
+            reach[track] = set;
         }
         reach
     }
 
     /// FL solo: soloed inserts stay audible, along with everything that feeds
-    /// them and everything they feed, through routes and sends.
+    /// them and everything they feed, through routes and sends. A track that
+    /// keys a soloed one through a sidechain send stays live so the key
+    /// survives, but a soloed track does not wake the tracks it keys.
     fn audible(&self) -> [bool; MAX_MIXER_TRACKS] {
         let soloed = |track: usize| track != MASTER_TRACK && self.strips[track].settings.solo;
         if !(1..self.count).any(soloed) {
             return [true; MAX_MIXER_TRACKS];
         }
-        let reach = self.reach();
+        let (feeds, reach) = (self.reach(false), self.reach(true));
         let soloed_set = (1..self.count)
             .filter(|&track| soloed(track))
             .fold(0, |set: TrackSet, track| set | 1 << track);
@@ -698,7 +774,7 @@ impl Mixer {
         let mut audible = [false; MAX_MIXER_TRACKS];
         audible[MASTER_TRACK] = true;
         for (track, audible) in audible.iter_mut().enumerate().take(self.count) {
-            if reach[track] & soloed_set != 0 || downstream & 1 << track != 0 {
+            if feeds[track] & soloed_set != 0 || downstream & 1 << track != 0 {
                 *audible = true;
             }
         }
@@ -751,6 +827,7 @@ mod tests {
             route_to,
             effects: Default::default(),
             sends: [None; studio_core::MAX_MIXER_SENDS],
+            stereo: studio_core::RenderStereo::NEUTRAL,
             solo,
             ..UNITY
         }
@@ -802,7 +879,11 @@ mod tests {
     }
 
     fn send(to: u16) -> Option<studio_core::RenderSend> {
-        Some(studio_core::RenderSend { to, level: 1.0 })
+        Some(studio_core::RenderSend {
+            to,
+            level: 1.0,
+            sidechain: false,
+        })
     }
 
     #[test]
@@ -837,6 +918,32 @@ mod tests {
         assert_eq!(mixer.strips[3].settings.sends[0], None);
         assert_eq!(mixer.strips[2].settings.sends[0], None);
         assert_eq!(mixer.strips[1].settings.route_to, 2);
+    }
+
+    #[test]
+    fn sidechain_sends_order_and_key_their_target_but_solo_ignores_them() {
+        let mut mixer = Mixer::new(48_000, 8).0;
+        // 3 keys 1; 2 is soloed and feeds master.
+        let mut tracks = [track(0, false); 4];
+        tracks[2].solo = true;
+        tracks[3].sends[0] = Some(studio_core::RenderSend {
+            to: 1,
+            level: 1.0,
+            sidechain: true,
+        });
+        mixer.load(&tracks, &[], true);
+        let position = |track| mixer.order.iter().position(|&at| at == track).unwrap();
+        assert!(position(3) < position(1));
+        assert_eq!(mixer.keyed, 1 << 1);
+        // Soloing 1 keeps its key source live; soloing 3 leaves 1 silent.
+        tracks[2].solo = false;
+        tracks[1].solo = true;
+        mixer.load(&tracks, &[], true);
+        assert_eq!(mixer.audible()[..4], [true, true, false, true]);
+        tracks[1].solo = false;
+        tracks[3].solo = true;
+        mixer.load(&tracks, &[], true);
+        assert_eq!(mixer.audible()[..4], [true, false, false, true]);
     }
 
     #[test]

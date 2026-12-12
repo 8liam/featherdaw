@@ -7,7 +7,7 @@ use studio_core::config::SNAP_MIDPOINT_DIVISOR;
 use studio_core::time::{ticks_per_bar, ticks_per_signature_beat};
 use studio_core::{Snap, SnapRound, Tick, TimeSignature};
 
-use super::config::MIN_GRID_PX;
+use super::config::{MIN_BAR_LABEL_PX, MIN_GRID_PX};
 
 /// How strongly a grid line at some tick is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +95,17 @@ pub(crate) fn grid_spacing(scale: f64, signature: TimeSignature) -> u64 {
     bar.saturating_mul(grouping.next_power_of_two())
 }
 
+/// Bars between ruler numbers: the smallest power of two that keeps labels
+/// `MIN_BAR_LABEL_PX` apart at `scale` pixels per tick.
+pub(crate) fn bar_label_stride(scale: f64, signature: TimeSignature) -> u64 {
+    let bar_px = ticks_per_bar(signature).0 as f64 * scale;
+    if bar_px <= 0.0 {
+        return 1;
+    }
+    let bars = (MIN_BAR_LABEL_PX / bar_px).ceil().max(1.0) as u64;
+    bars.next_power_of_two()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,6 +119,17 @@ mod tests {
         assert_eq!(line_snap(0.025, signature), Snap::Bar);
         assert_eq!(resolved(Snap::None, 0.025, signature), Snap::None);
         assert_eq!(resolved(Snap::HalfStep, 0.025, signature), Snap::HalfStep);
+    }
+
+    #[test]
+    fn bar_labels_thin_out_when_zoomed_out() {
+        let signature = TimeSignature::default();
+        // 384 ticks a bar in 4/4.
+        assert_eq!(bar_label_stride(0.9, signature), 1);
+        assert_eq!(bar_label_stride(0.045, signature), 2);
+        assert_eq!(bar_label_stride(0.02, signature), 4);
+        assert_eq!(bar_label_stride(0.001, signature), 128);
+        assert_eq!(bar_label_stride(0.0, signature), 1);
     }
 
     #[test]

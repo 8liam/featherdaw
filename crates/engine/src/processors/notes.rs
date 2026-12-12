@@ -9,6 +9,8 @@ use super::rack::ProcessorRack;
 pub(crate) struct HeldNote {
     pub(crate) slot: u32,
     pub(crate) note: NoteEvent,
+    /// Note-off velocity, 0.0 to 1.0.
+    pub(crate) release: f32,
     /// Frames from the current segment start until the note off.
     pub(crate) remaining: u64,
 }
@@ -27,14 +29,16 @@ fn note(key: u8, velocity: f32, id: u32) -> NoteEvent {
 }
 
 impl ProcessorRack {
-    /// Starts a note at `offset`. With `length`, a note off follows that many
-    /// frames later; without, it waits for `note_off` (live notes).
+    /// Starts a note at `offset`. With `length`, a note off with `release`
+    /// velocity follows that many frames later; without, it waits for
+    /// `note_off` (live notes) and `release` is unused.
     pub(crate) fn note_on(
         &mut self,
         slot: u32,
         offset: usize,
         key: u8,
         velocity: f32,
+        release: f32,
         length: Option<u64>,
     ) {
         let Some(events) = self.slot_events.get(slot as usize) else {
@@ -52,6 +56,7 @@ impl ProcessorRack {
                 self.held.push(HeldNote {
                     slot,
                     note,
+                    release,
                     remaining,
                 });
                 self.next_scheduled_id = if id == i32::MAX as u32 {
@@ -78,6 +83,32 @@ impl ProcessorRack {
         }
     }
 
+    /// Ends every note of a slot, scheduled and live, at `offset`, for cut
+    /// groups and mono.
+    pub(crate) fn release_slot(&mut self, slot: u32, offset: usize) {
+        let mut index = 0;
+        while index < self.held.len() {
+            if self.held[index].slot == slot {
+                let held = self.held.swap_remove(index);
+                self.release_scheduled(held, offset);
+            } else {
+                index += 1;
+            }
+        }
+        let Some(events) = self.slot_events.get(slot as usize) else {
+            return;
+        };
+        let live = events.live;
+        for (key, playing) in live.iter().enumerate() {
+            let Ok(key) = u8::try_from(key) else { break };
+            if *playing {
+                self.slot_events[slot as usize].live[usize::from(key)] = false;
+                let id = u32::from(key);
+                self.queue_release(slot, offset, EventKind::NoteOff(note(key, 0.0, id)));
+            }
+        }
+    }
+
     /// Ends every scheduled note now, for stop and seek.
     pub(crate) fn release_held(&mut self) {
         while let Some(held) = self.held.pop() {
@@ -87,7 +118,7 @@ impl ProcessorRack {
 
     fn release_scheduled(&mut self, held: HeldNote, offset: usize) {
         let released = NoteEvent {
-            velocity: 0.0,
+            velocity: held.release,
             ..held.note
         };
         self.queue_release(held.slot, offset, EventKind::NoteOff(released));

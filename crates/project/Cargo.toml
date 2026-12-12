@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 studio-core.workspace = true
+studio-media.workspace = true
 studio-library.workspace = true
 studio-utils.workspace = true
 studio-plugin.workspace = true
@@ -15,6 +16,7 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+zip.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 dunce.workspace = true

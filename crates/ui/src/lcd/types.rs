@@ -7,12 +7,34 @@ use gpui::{App, ElementId, IntoElement, SharedString, Window};
 /// Called with signed steps.
 pub type StepHandler = Rc<dyn Fn(i32, &mut Window, &mut App)>;
 
+/// Face of an LCD.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LcdStyle {
+    /// Slate face with pale digits, like the time panel.
+    #[default]
+    Slate,
+    /// Pale field with dark text, like the pattern selector.
+    Pale,
+}
+
+/// Height of an LCD.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LcdSize {
+    /// Toolbar and panel body size.
+    #[default]
+    Regular,
+    /// Fits a 20 px panel title bar.
+    Compact,
+}
+
 /// An FL-style display that can be dragged or clicked to change its value.
 #[derive(IntoElement)]
 pub struct Lcd {
     pub(crate) id: ElementId,
     pub(crate) text: SharedString,
     pub(crate) min_chars: usize,
+    pub(crate) style: LcdStyle,
+    pub(crate) size: LcdSize,
     pub(crate) tooltip: Option<SharedString>,
     pub(crate) on_drag: Option<StepHandler>,
     pub(crate) on_step: Option<StepHandler>,
@@ -25,6 +47,8 @@ impl Lcd {
             id: id.into(),
             text,
             min_chars: 0,
+            style: LcdStyle::default(),
+            size: LcdSize::default(),
             tooltip: None,
             on_drag: None,
             on_step: None,
@@ -34,6 +58,18 @@ impl Lcd {
     /// Reserves width for this many characters.
     pub fn min_chars(mut self, min_chars: usize) -> Self {
         self.min_chars = min_chars;
+        self
+    }
+
+    /// Slate or pale face.
+    pub fn style(mut self, style: LcdStyle) -> Self {
+        self.style = style;
+        self
+    }
+
+    /// Regular or compact height.
+    pub fn size(mut self, size: LcdSize) -> Self {
+        self.size = size;
         self
     }
 

@@ -1,0 +1,260 @@
+//! Channel commands.
+
+use std::path::Path;
+
+use studio_core::{
+    Channel, ChannelField, ChannelId, ChannelKind, DEFAULT_ROOT_KEY, Edit, MixerTrackIndex,
+    ProcessorKey, Project,
+};
+use studio_plugin::builtin::{ATLAS_ID, ATLAS_LAYERS, AtlasPatch, AtlasState, check_atlas_patch};
+use studio_plugin::{PluginError, ProcessorConfig, ProcessorId, ProcessorState};
+
+use super::presets;
+use super::samples::{check_patch_path, sample_for};
+use super::types::Built;
+use super::validate;
+use crate::command::{AtlasLayerSpec, AtlasPatchSpec, ChannelSetting};
+use crate::config::LAYER_NAME;
+use crate::error::{ControlError, Invalid};
+use crate::view::Response;
+
+fn file_stem(path: &Path) -> String {
+    path.file_stem()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+
+pub(super) fn add_sampler(
+    project: &mut Project,
+    name: Option<String>,
+    path: &Path,
+    mixer_track: Option<MixerTrackIndex>,
+    root_key: Option<u8>,
+) -> Result<Built, ControlError> {
+    let route = mixer_track.unwrap_or(MixerTrackIndex::MASTER);
+    validate::mixer_track(project, route)?;
+    let root_key = validate::key(root_key.unwrap_or(DEFAULT_ROOT_KEY))?;
+    let mut edits = Vec::new();
+    let sample = sample_for(project, path, &mut edits)?;
+    let id = project.allocate_channel_id();
+    let mut channel = Channel::sampler(id, name.unwrap_or_else(|| file_stem(path)));
+    channel.kind = ChannelKind::Sampler {
+        sample: Some(sample),
+        root_key,
+    };
+    channel.mixer_track = route;
+    edits.push(Edit::AddChannel {
+        channel,
+        index: project.channels.len(),
+    });
+    let response = Response::ChannelAdded {
+        channel: id,
+        sample: Some(sample),
+    };
+    Ok(Built::new(edits, response))
+}
+
+pub(super) fn add_instrument(
+    project: &mut Project,
+    name: Option<String>,
+    processor: String,
+    mixer_track: Option<MixerTrackIndex>,
+    preset: Option<&str>,
+) -> Result<Built, ControlError> {
+    let route = mixer_track.unwrap_or(MixerTrackIndex::MASTER);
+    validate::mixer_track(project, route)?;
+    let processor_id = ProcessorId::new(processor.clone());
+    let config = match preset {
+        Some(id) => presets::factory_config(id, &processor_id)?,
+        None => ProcessorConfig {
+            processor: processor_id,
+            state: ProcessorState::default(),
+        },
+    };
+    let id = project.allocate_channel_id();
+    let mut channel = Channel::instrument(id, name.unwrap_or(processor), config);
+    channel.mixer_track = route;
+    let edits = vec![Edit::AddChannel {
+        channel,
+        index: project.channels.len(),
+    }];
+    let response = Response::ChannelAdded {
+        channel: id,
+        sample: None,
+    };
+    Ok(Built::new(edits, response))
+}
+
+pub(super) fn add_layer(
+    project: &mut Project,
+    name: Option<String>,
+    children: Vec<ChannelId>,
+) -> Result<Built, ControlError> {
+    let id = project.allocate_channel_id();
+    let children = validate::layer_children(project, id, children)?;
+    let channel = Channel::layer(id, name.unwrap_or_else(|| LAYER_NAME.to_owned()), children);
+    let edits = vec![Edit::AddChannel {
+        channel,
+        index: project.channels.len(),
+    }];
+    let response = Response::ChannelAdded {
+        channel: id,
+        sample: None,
+    };
+    Ok(Built::new(edits, response))
+}
+
+pub(super) fn set(
+    project: &mut Project,
+    id: ChannelId,
+    setting: ChannelSetting,
+) -> Result<Built, ControlError> {
+    let channel = validate::channel(project, id)?;
+    let current = channel.kind.clone();
+    let mut voice = channel.voice;
+    let voice_setting = matches!(
+        setting,
+        ChannelSetting::Cut(_)
+            | ChannelSetting::CutBy(_)
+            | ChannelSetting::CutItself(_)
+            | ChannelSetting::Mono(_)
+            | ChannelSetting::Porta(_)
+            | ChannelSetting::SlideMs(_)
+            | ChannelSetting::Arp(_)
+    );
+    if voice_setting && matches!(current, ChannelKind::Layer { .. }) {
+        return Err(Invalid::LayerVoice.into());
+    }
+    let mut edits = Vec::new();
+    let field = match setting {
+        ChannelSetting::Name(name) => ChannelField::Name(name),
+        ChannelSetting::Color(color) => ChannelField::Color(color),
+        ChannelSetting::Volume(volume) => ChannelField::Volume(validate::channel_volume(volume)?),
+        ChannelSetting::Pan(pan) => ChannelField::Pan(validate::pan(pan)?),
+        ChannelSetting::Muted(muted) => ChannelField::Muted(muted),
+        ChannelSetting::MixerTrack(track) => {
+            validate::mixer_track(project, track)?;
+            ChannelField::MixerTrack(track)
+        }
+        ChannelSetting::Sample(path) => {
+            let ChannelKind::Sampler { root_key, .. } = current else {
+                return Err(Invalid::NotASampler.into());
+            };
+            let sample = sample_for(project, &path, &mut edits)?;
+            ChannelField::Kind(ChannelKind::Sampler {
+                sample: Some(sample),
+                root_key,
+            })
+        }
+        ChannelSetting::AtlasLayer(spec) => {
+            return atlas_layer(id, &current, spec);
+        }
+        ChannelSetting::Cut(group) => {
+            voice.cut = validate::cut_group("cut", group)?;
+            ChannelField::Voice(voice)
+        }
+        ChannelSetting::CutBy(group) => {
+            voice.cut_by = validate::cut_group("cut_by", group)?;
+            ChannelField::Voice(voice)
+        }
+        ChannelSetting::CutItself(on) => {
+            voice = project
+                .cut_itself_voice(id, on)
+                .ok_or(Invalid::NoFreeCutGroup)?;
+            ChannelField::Voice(voice)
+        }
+        ChannelSetting::Mono(mono) => {
+            voice.mono = mono;
+            ChannelField::Voice(voice)
+        }
+        ChannelSetting::Porta(porta) => {
+            voice.porta = porta;
+            ChannelField::Voice(voice)
+        }
+        ChannelSetting::SlideMs(ms) => {
+            voice.slide_ms = validate::slide_ms(ms)?;
+            ChannelField::Voice(voice)
+        }
+        ChannelSetting::Arp(spec) => {
+            voice.arp = validate::arp(voice.arp, spec)?;
+            ChannelField::Voice(voice)
+        }
+        ChannelSetting::LayerChildren(children) => {
+            if !matches!(current, ChannelKind::Layer { .. }) {
+                return Err(Invalid::NotALayer.into());
+            }
+            ChannelField::Kind(ChannelKind::Layer {
+                children: validate::layer_children(project, id, children)?,
+            })
+        }
+        ChannelSetting::RootKey(key) => {
+            let ChannelKind::Sampler { sample, .. } = current else {
+                return Err(Invalid::NotASampler.into());
+            };
+            ChannelField::Kind(ChannelKind::Sampler {
+                sample,
+                root_key: validate::key(key)?,
+            })
+        }
+    };
+    edits.push(Edit::SetChannel { id, field });
+    Ok(Built::done(edits))
+}
+
+pub(super) fn delete(project: &Project, id: ChannelId) -> Result<Built, ControlError> {
+    validate::channel(project, id)?;
+    Ok(Built::done(vec![Edit::RemoveChannel { id }]))
+}
+
+/// Points one layer of an Atlas channel at a new patch, keeping its
+/// parameters. The patch is checked here so a bad file fails the command
+/// instead of the engine rebuild.
+fn atlas_layer(
+    id: ChannelId,
+    current: &ChannelKind,
+    AtlasLayerSpec { layer, patch }: AtlasLayerSpec,
+) -> Result<Built, ControlError> {
+    let ChannelKind::Instrument { processor } = current else {
+        return Err(Invalid::NotAtlas.into());
+    };
+    if processor.processor.as_str() != ATLAS_ID {
+        return Err(Invalid::NotAtlas.into());
+    }
+    let slot = usize::from(layer);
+    if slot >= ATLAS_LAYERS {
+        return Err(Invalid::AtlasLayer(layer).into());
+    }
+    let patch = match patch {
+        None => None,
+        Some(AtlasPatchSpec::Builtin { name }) => Some(AtlasPatch::Builtin { name }),
+        Some(AtlasPatchSpec::File { path, preset }) => {
+            check_patch_path(&path)?;
+            Some(AtlasPatch::File {
+                path,
+                preset: preset.unwrap_or(0),
+            })
+        }
+    };
+    if let Some(patch) = &patch {
+        check_atlas_patch(patch).map_err(|error| Invalid::Patch(reason(error)))?;
+    }
+    let mut state = AtlasState::from_blob(&processor.state.blob)
+        .map_err(|error| Invalid::Patch(reason(error)))?;
+    state.layers[slot] = patch;
+    let mut config = processor.clone();
+    config.state.blob = state.to_blob();
+    Ok(Built::done(vec![Edit::SetProcessor {
+        target: ProcessorKey::Channel(id),
+        config,
+    }]))
+}
+
+fn reason(error: PluginError) -> String {
+    match error {
+        PluginError::CreateFailed { reason, .. } | PluginError::InvalidState { reason, .. } => {
+            reason
+        }
+        other => other.to_string(),
+    }
+}

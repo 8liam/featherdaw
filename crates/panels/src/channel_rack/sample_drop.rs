@@ -10,10 +10,11 @@ use studio_core::config::DEFAULT_ROOT_KEY;
 use studio_core::{
     Channel, ChannelField, ChannelId, ChannelKind, Edit, EditLabel, ProcessorKey, SampleRef,
 };
-use studio_plugin::builtin::SAMPLER_ID;
+use studio_plugin::builtin::{PADS_ID, SAMPLER_ID, SLICER_ID};
 use studio_state::{AppState, ProjectEvent};
 
 use super::super::config::{ADD_SAMPLE, MIDI_MAX, REPLACE_SAMPLE};
+use crate::presets::DROP_ON_PAD;
 
 /// A browser sample dropped on a Sampler instrument sets that instrument's file
 /// and keeps its settings. Returns false for any other channel.
@@ -32,6 +33,29 @@ pub(crate) fn load_into_sampler(channel: ChannelId, path: &Path, cx: &mut App) -
     if let Err(error) = crate::presets::load_sample(ProcessorKey::Channel(channel), path, cx) {
         let workspace = AppState::global(cx).workspace.clone();
         workspace.update(cx, |state, cx| state.set_hint(error, cx));
+    }
+    true
+}
+
+/// A browser sample dropped on a Loop Slicer channel becomes its loop. On a
+/// Drum Pads channel it asks for a pad instead of replacing the kit. Returns
+/// false for any other channel.
+pub(crate) fn load_into_kit(channel: ChannelId, path: &Path, cx: &mut App) -> bool {
+    let app = AppState::global(cx);
+    let processor = app
+        .project
+        .read(cx)
+        .project()
+        .channel(channel)
+        .and_then(Channel::processor)
+        .map(|config| config.processor.as_str().to_owned());
+    match processor.as_deref() {
+        Some(SLICER_ID) => crate::presets::load_loop(channel, path.to_path_buf(), cx),
+        Some(PADS_ID) => {
+            let workspace = AppState::global(cx).workspace.clone();
+            workspace.update(cx, |state, cx| state.set_hint(DROP_ON_PAD.to_owned(), cx));
+        }
+        _ => return false,
     }
     true
 }
@@ -88,11 +112,13 @@ pub(crate) fn assign_sample(
                                 root_key: root_key.min(MIDI_MAX),
                             },
                             ChannelKind::AudioClip { .. } => ChannelKind::AudioClip { sample: id },
-                            // As in FL, a sample dropped on a plugin channel replaces the plugin.
-                            ChannelKind::Instrument { .. } => ChannelKind::Sampler {
-                                sample: Some(id),
-                                root_key: DEFAULT_ROOT_KEY,
-                            },
+                            // As in FL, a sample dropped on a plugin or layer channel replaces it.
+                            ChannelKind::Instrument { .. } | ChannelKind::Layer { .. } => {
+                                ChannelKind::Sampler {
+                                    sample: Some(id),
+                                    root_key: DEFAULT_ROOT_KEY,
+                                }
+                            }
                         };
                         if target.kind == kind && edits.is_empty() {
                             return Ok(None);

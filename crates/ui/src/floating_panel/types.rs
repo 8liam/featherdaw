@@ -1,13 +1,33 @@
 //! Floating panel types.
 
-use gpui::{AnyView, Pixels, Point, SharedString};
+use std::rc::Rc;
+
+use gpui::{AnyView, App, ClickEvent, Pixels, Point, SharedString, Window};
 use studio_core::PanelGeometry;
+
+/// Called when the title bar menu triangle is clicked.
+pub type MenuHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// Whether a panel shows at its geometry, as a bare title bar, or over the whole workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PanelWindowState {
+    /// At its saved geometry.
+    #[default]
+    Normal,
+    /// Collapsed to its title bar.
+    Minimized,
+    /// Filling the workspace.
+    Maximized,
+}
 
 /// A titled, movable, resizable container for a view.
 pub struct FloatingPanel {
     pub(crate) title: SharedString,
     pub(crate) content: AnyView,
     pub(crate) geometry: PanelGeometry,
+    pub(crate) header: Option<AnyView>,
+    pub(crate) on_menu: Option<MenuHandler>,
+    pub(crate) state: PanelWindowState,
     pub(super) gesture: Option<Gesture>,
 }
 
@@ -29,4 +49,6 @@ pub enum FloatingPanelEvent {
     CloseRequested,
     /// Clicked; the workspace raises it.
     Focused,
+    /// Minimized, maximized or restored from the title bar.
+    StateChanged(PanelWindowState),
 }

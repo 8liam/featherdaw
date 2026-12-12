@@ -170,6 +170,7 @@ mod tests {
             velocity: 0.5,
             pan: 0.0,
             muted: false,
+            expr: Default::default(),
         }
     }
 

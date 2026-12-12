@@ -1,19 +1,63 @@
 //! Building the row list and moving through it with the keyboard.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use gpui::{Context, ScrollStrategy};
+use gpui::{Context, ScrollStrategy, SharedString};
 use studio_library::{
-    BrowserLists, EntryKind, ExpandedSet, LibraryIndex, SearchQuery, VisibleRow, save_lists,
+    BrowserLists, EntryId, EntryKind, ExpandedSet, LibraryIndex, SearchQuery, VisibleRow,
+    save_lists,
 };
+use studio_plugin::ProcessorKind;
 use studio_state::AppState;
 
 use super::config::NO_CHANNEL;
-use super::types::{Browser, BrowserRow, Section};
+use super::types::{Browser, BrowserRow, BrowserTab, Section};
+
+/// What the tabs other than All list, gathered outside the library index.
+pub(super) struct Sources<'a> {
+    pub(super) lists: &'a BrowserLists,
+    /// Sample paths of the open project.
+    pub(super) project: &'a [PathBuf],
+    /// Every preset in the index.
+    pub(super) presets: &'a [EntryId],
+    pub(super) plugins: &'a [(SharedString, ProcessorKind)],
+}
+
+/// The rows of `tab`. A typed query filters every tab.
+pub(super) fn build_rows(
+    tab: BrowserTab,
+    index: &LibraryIndex,
+    expanded: &ExpandedSet,
+    query: &SearchQuery,
+    sources: &Sources,
+) -> Vec<BrowserRow> {
+    match tab {
+        BrowserTab::All => all_rows(index, expanded, query, sources.lists),
+        BrowserTab::Project => flat_rows(
+            index,
+            query,
+            sources
+                .project
+                .iter()
+                .filter_map(|path| index.find_path(path)),
+        ),
+        BrowserTab::Presets => flat_rows(index, query, sources.presets.iter().copied()),
+        BrowserTab::Starred => flat_rows(
+            index,
+            query,
+            sources
+                .lists
+                .favorites
+                .iter()
+                .filter_map(|path| index.find_path(path)),
+        ),
+        BrowserTab::Plugins => plugin_rows(sources.plugins, query),
+    }
+}
 
 /// Favorites and recent files above the tree, or the search results alone
 /// while a query is typed.
-pub(super) fn build_rows(
+fn all_rows(
     index: &LibraryIndex,
     expanded: &ExpandedSet,
     query: &SearchQuery,
@@ -46,6 +90,85 @@ pub(super) fn build_rows(
     }
     rows.extend(tree.into_iter().map(BrowserRow::Entry));
     rows
+}
+
+/// Entries without nesting, filtered by name, each listed once.
+fn flat_rows(
+    index: &LibraryIndex,
+    query: &SearchQuery,
+    entries: impl Iterator<Item = EntryId>,
+) -> Vec<BrowserRow> {
+    let mut seen = std::collections::HashSet::new();
+    entries
+        .filter(|id| seen.insert(*id))
+        .filter(|id| {
+            index
+                .entry(*id)
+                .is_some_and(|entry| matches(&entry.name, query))
+        })
+        .map(|entry| {
+            BrowserRow::Entry(VisibleRow {
+                entry,
+                depth: 0,
+                expanded: false,
+            })
+        })
+        .collect()
+}
+
+/// Instruments, then effects, each under its title.
+fn plugin_rows(plugins: &[(SharedString, ProcessorKind)], query: &SearchQuery) -> Vec<BrowserRow> {
+    let mut rows = Vec::new();
+    for (section, kind) in [
+        (Section::Instruments, ProcessorKind::Instrument),
+        (Section::Effects, ProcessorKind::Effect),
+    ] {
+        let found: Vec<_> = plugins
+            .iter()
+            .enumerate()
+            .filter(|(_, (name, of))| *of == kind && matches(name, query))
+            .map(|(ix, _)| BrowserRow::Plugin(ix))
+            .collect();
+        if !found.is_empty() {
+            rows.push(BrowserRow::Header(section));
+            rows.extend(found);
+        }
+    }
+    rows
+}
+
+/// Whether `name` holds every word of the query, ignoring case.
+fn matches(name: &str, query: &SearchQuery) -> bool {
+    let name = name.to_lowercase();
+    query
+        .text
+        .split_whitespace()
+        .all(|word| name.contains(&word.to_lowercase()))
+}
+
+/// Every preset under the browser folders, found by opening all folders.
+pub(super) fn all_presets(index: &LibraryIndex) -> Vec<EntryId> {
+    let mut expanded = ExpandedSet::default();
+    loop {
+        let rows = index.visible_rows(&expanded, None);
+        let opened = expanded.len();
+        expanded.extend(rows.iter().map(|row| row.entry).filter(|id| {
+            index
+                .entry(*id)
+                .is_some_and(|entry| entry.kind == EntryKind::Folder)
+        }));
+        if expanded.len() == opened {
+            return rows
+                .into_iter()
+                .map(|row| row.entry)
+                .filter(|id| {
+                    index
+                        .entry(*id)
+                        .is_some_and(|entry| entry.kind == EntryKind::Preset)
+                })
+                .collect();
+        }
+    }
 }
 
 /// The next entry row after (or before) `from`, skipping section titles.
@@ -128,7 +251,7 @@ impl Browser {
     }
 
     /// Enter: toggles a folder, loads a sample into the selected channel,
-    /// opens a preset.
+    /// opens a preset or a project.
     pub(super) fn activate(&mut self, cx: &mut Context<Self>) {
         let Some(ix) = self.cursor_row() else {
             return;
@@ -136,20 +259,33 @@ impl Browser {
         let Some(row) = self.rows[ix].entry() else {
             return;
         };
+        let index = AppState::global(cx).library.read(cx).index();
+        let Some(kind) = index.entry(row.entry).map(|entry| entry.kind) else {
+            return;
+        };
+        self.visit(row.entry, cx);
+        if kind == EntryKind::Folder {
+            if !self.expanded.remove(&row.entry) {
+                self.expanded.insert(row.entry);
+            }
+            self.cursor = Some(ix);
+            self.refresh_rows(cx);
+        } else {
+            self.load_entry(row.entry, cx);
+        }
+    }
+
+    /// Loads a file: a sample into the selected channel, a preset into the
+    /// project, or opens a project. Folders are ignored.
+    pub(super) fn load_entry(&mut self, id: EntryId, cx: &mut Context<Self>) {
         let app = AppState::global(cx);
-        let Some(entry) = app.library.read(cx).index().entry(row.entry) else {
+        let Some(entry) = app.library.read(cx).index().entry(id) else {
             return;
         };
         let (kind, path) = (entry.kind, entry.path.clone());
         let name = entry.name.clone();
         match kind {
-            EntryKind::Folder => {
-                if !self.expanded.remove(&row.entry) {
-                    self.expanded.insert(row.entry);
-                }
-                self.cursor = Some(ix);
-                self.refresh_rows(cx);
-            }
+            EntryKind::Folder => {}
             EntryKind::Audio(_) => {
                 let Some(&channel) = app.workspace.read(cx).selected_channels.first() else {
                     Self::hint(NO_CHANNEL, cx);
@@ -200,11 +336,8 @@ impl Browser {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
 
-    use studio_library::{
-        AudioFormat, EntryId, LibraryEntry, LibraryFolderId, ScanBatch, SearchQuery,
-    };
+    use studio_library::{AudioFormat, LibraryEntry, LibraryFolderId, ScanBatch, SearchQuery};
 
     use super::*;
 
@@ -236,6 +369,99 @@ mod tests {
         SearchQuery { text: text.into() }
     }
 
+    fn sources(lists: &BrowserLists) -> Sources<'_> {
+        Sources {
+            lists,
+            project: &[],
+            presets: &[],
+            plugins: &[],
+        }
+    }
+
+    fn ids(rows: &[BrowserRow]) -> Vec<u32> {
+        rows.iter()
+            .filter_map(|row| row.entry().map(|row| row.entry.0))
+            .collect()
+    }
+
+    #[test]
+    fn presets_tab_finds_presets_in_closed_folders() {
+        let index = index();
+        let presets = all_presets(&index);
+        assert_eq!(presets, [EntryId(4)]);
+        let lists = BrowserLists::default();
+        let sources = Sources {
+            presets: &presets,
+            ..sources(&lists)
+        };
+        let rows = |text: &str| {
+            build_rows(
+                BrowserTab::Presets,
+                &index,
+                &ExpandedSet::default(),
+                &query(text),
+                &sources,
+            )
+        };
+        assert_eq!(ids(&rows("")), [4]);
+        assert!(ids(&rows("kick")).is_empty());
+    }
+
+    #[test]
+    fn project_and_starred_tabs_list_known_files_once() {
+        let index = index();
+        let mut lists = BrowserLists::default();
+        lists.toggle_favorite(Path::new("/lib/Snare.wav"));
+        let project = [
+            PathBuf::from("/lib/Kick.wav"),
+            PathBuf::from("/elsewhere/Clap.wav"),
+            PathBuf::from("/lib/Kick.wav"),
+        ];
+        let sources = Sources {
+            project: &project,
+            ..sources(&lists)
+        };
+        let rows = |tab| build_rows(tab, &index, &ExpandedSet::default(), &query(""), &sources);
+        assert_eq!(ids(&rows(BrowserTab::Project)), [2]);
+        assert_eq!(ids(&rows(BrowserTab::Starred)), [3]);
+    }
+
+    #[test]
+    fn plugins_tab_groups_instruments_then_effects() {
+        let index = index();
+        let lists = BrowserLists::default();
+        let plugins = [
+            (SharedString::from("Reverb"), ProcessorKind::Effect),
+            (SharedString::from("Synth"), ProcessorKind::Instrument),
+        ];
+        let sources = Sources {
+            plugins: &plugins,
+            ..sources(&lists)
+        };
+        let rows = |text: &str| {
+            build_rows(
+                BrowserTab::Plugins,
+                &index,
+                &ExpandedSet::default(),
+                &query(text),
+                &sources,
+            )
+        };
+        assert_eq!(
+            rows(""),
+            [
+                BrowserRow::Header(Section::Instruments),
+                BrowserRow::Plugin(1),
+                BrowserRow::Header(Section::Effects),
+                BrowserRow::Plugin(0),
+            ]
+        );
+        assert_eq!(
+            rows("rev"),
+            [BrowserRow::Header(Section::Effects), BrowserRow::Plugin(0)]
+        );
+    }
+
     #[test]
     fn sections_list_found_files_above_the_tree() {
         let index = index();
@@ -243,7 +469,13 @@ mod tests {
         lists.toggle_favorite(Path::new("/lib/Snare.wav"));
         lists.toggle_favorite(Path::new("/lib/missing.wav"));
         lists.push_recent(Path::new("/lib/Kick.wav"));
-        let rows = build_rows(&index, &ExpandedSet::default(), &query(""), &lists);
+        let rows = build_rows(
+            BrowserTab::All,
+            &index,
+            &ExpandedSet::default(),
+            &query(""),
+            &sources(&lists),
+        );
         let entry = |id| {
             BrowserRow::Entry(VisibleRow {
                 entry: EntryId(id),
@@ -264,10 +496,16 @@ mod tests {
         let mut lists = BrowserLists::default();
         lists.toggle_favorite(Path::new("/lib/Snare.wav"));
         let ids = |text: &str| -> Vec<u32> {
-            build_rows(&index, &ExpandedSet::default(), &query(text), &lists)
-                .into_iter()
-                .filter_map(|row| row.entry().map(|row| row.entry.0))
-                .collect()
+            build_rows(
+                BrowserTab::All,
+                &index,
+                &ExpandedSet::default(),
+                &query(text),
+                &sources(&lists),
+            )
+            .into_iter()
+            .filter_map(|row| row.entry().map(|row| row.entry.0))
+            .collect()
         };
         assert_eq!(ids("DRUMS"), [2, 3]);
         assert_eq!(ids("pad"), [4]);

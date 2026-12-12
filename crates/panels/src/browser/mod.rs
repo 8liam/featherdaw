@@ -3,6 +3,7 @@
 pub mod actions;
 mod component;
 mod config;
+mod history;
 mod peaks;
 pub(crate) mod preview;
 mod rows;

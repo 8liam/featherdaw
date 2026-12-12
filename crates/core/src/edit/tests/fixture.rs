@@ -7,6 +7,7 @@ use studio_plugin::{ParamId, ProcessorConfig, ProcessorId};
 
 use super::super::*;
 use crate::color::Rgb;
+use crate::controller::Controller;
 use crate::ids::*;
 use crate::project::*;
 use crate::time::{Bpm, Tick, TimeSignature};
@@ -22,6 +23,7 @@ pub(super) struct Fixture {
     pub(super) sample: SampleRef,
     pub(super) instrument: ChannelId,
     pub(super) effects: [EffectSlotId; 2],
+    pub(super) controller: ControllerId,
 }
 
 fn processor(id: &str) -> ProcessorConfig {
@@ -39,6 +41,7 @@ pub(super) fn note(id: u64, start: u64) -> Note {
         velocity: 0.8,
         pan: 0.0,
         muted: false,
+        expr: Default::default(),
     }
 }
 
@@ -68,6 +71,7 @@ pub(super) fn fixture() -> Fixture {
     let audio_source = ClipSource::Audio {
         channel: audio_channel,
         offset_frames: 0,
+        audio: Default::default(),
     };
     let clips = [
         clip(2001, track, 0, pattern_source),
@@ -104,6 +108,17 @@ pub(super) fn fixture() -> Fixture {
             slot: EffectSlot::new(EffectSlotId(4003), processor("test.gain")),
             index: 1,
         },
+        Edit::AddMarker {
+            marker: TimeMarker {
+                id: MarkerId(5001),
+                at: Tick(384),
+                name: "Verse".to_owned(),
+            },
+        },
+        Edit::AddController {
+            controller: Controller::peak(ControllerId(6001), "Peak", MixerTrackIndex(1)),
+            index: 0,
+        },
     ] {
         apply(&mut project, edit).unwrap();
     }
@@ -118,6 +133,7 @@ pub(super) fn fixture() -> Fixture {
         sample,
         instrument: ChannelId(4001),
         effects: [EffectSlotId(4002), EffectSlotId(4003)],
+        controller: ControllerId(6001),
     }
 }
 
@@ -144,6 +160,20 @@ pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
         Edit::AddPattern {
             pattern: Pattern::numbered(PatternId(901), 2),
             index: 0,
+        },
+        // The fixture holds one pattern, so add a second to move past it.
+        Edit::Batch {
+            label: EditLabel(Cow::Borrowed(crate::config::labels::MOVE_PATTERN)),
+            edits: vec![
+                Edit::AddPattern {
+                    pattern: Pattern::numbered(PatternId(902), 2),
+                    index: 1,
+                },
+                Edit::MovePattern {
+                    id: PatternId(902),
+                    to: 0,
+                },
+            ],
         },
         Edit::RemovePattern { id: pattern },
         Edit::AddNotes {
@@ -185,7 +215,27 @@ pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
         Edit::ReplaceClips {
             clips: vec![moved_clip],
         },
+        Edit::AddMarker {
+            marker: TimeMarker {
+                id: MarkerId(904),
+                at: Tick(96),
+                name: "Intro".to_owned(),
+            },
+        },
+        Edit::RemoveMarker { id: MarkerId(5001) },
+        Edit::SetMarker {
+            id: MarkerId(5001),
+            field: MarkerField::Name("Chorus".to_owned()),
+        },
+        Edit::SetMarker {
+            id: MarkerId(5001),
+            field: MarkerField::At(Tick(1536)),
+        },
+        Edit::SetLoopRegion {
+            region: LoopRegion::between(Tick(384), Tick(0)),
+        },
         Edit::SetTempo { tempo: Bpm(174.0) },
+        Edit::SetSwing { swing: 0.5 },
         Edit::SetTimeSignature {
             signature: TimeSignature {
                 numerator: 3,
@@ -207,6 +257,11 @@ pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
             slot: EffectSlot::new(EffectSlotId(903), processor("test.delay")),
             index: 1,
         },
+        Edit::AddController {
+            controller: Controller::peak(ControllerId(904), "Peak 2", MixerTrackIndex(2)),
+            index: 1,
+        },
+        Edit::RemoveController { id: f.controller },
         Edit::RemoveEffect { id: f.effects[0] },
         Edit::MoveEffect {
             id: f.effects[0],
@@ -219,6 +274,10 @@ pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
         Edit::SetEffect {
             id: f.effects[1],
             field: EffectField::Mix(0.5),
+        },
+        Edit::SetEffect {
+            id: f.effects[1],
+            field: EffectField::Name(Some("Renamed".to_owned())),
         },
         Edit::SetProcessorParam {
             target: ProcessorKey::Channel(f.instrument),
@@ -277,6 +336,7 @@ fn field_edits(f: &Fixture) -> Vec<Edit> {
         PlaylistTrackField::Color(color),
         PlaylistTrackField::Muted(true),
         PlaylistTrackField::Height(TrackHeight::Large),
+        PlaylistTrackField::Mode(TrackMode::Audio),
     ];
     let mixer_fields = [
         MixerTrackField::Name(name()),
@@ -286,7 +346,38 @@ fn field_edits(f: &Fixture) -> Vec<Edit> {
         MixerTrackField::Muted(true),
         MixerTrackField::Solo(true),
         MixerTrackField::RouteTo(MixerTrackIndex(2)),
+        MixerTrackField::PhaseInverted(true),
+        MixerTrackField::SwapStereo(true),
+        MixerTrackField::StereoSeparation(-0.5),
+        MixerTrackField::EffectsBypassed(true),
+        MixerTrackField::Armed(true),
+        MixerTrackField::Input(Some(1)),
+        MixerTrackField::Monitor(MonitorMode::Auto),
     ];
+    let controller_fields = [
+        ControllerField::Name(name()),
+        ControllerField::Source(MixerTrackIndex(3)),
+        ControllerField::Base(0.25),
+        ControllerField::Volume(-0.5),
+        ControllerField::Tension(0.3),
+        ControllerField::AttackMs(20.0),
+        ControllerField::ReleaseMs(400.0),
+        ControllerField::Targets(vec![crate::controller::TargetLink::full(
+            crate::automation::AutomationTarget::Tempo,
+        )]),
+        ControllerField::Lfo(crate::controller::Lfo {
+            amount: 0.5,
+            sync_beats: Some(1.0),
+            ..crate::controller::Lfo::default()
+        }),
+        ControllerField::Kind(crate::controller::ControllerKind::Xy(
+            crate::controller::XySettings { x: 0.2, y: 0.8 },
+        )),
+    ];
+    let controllers = controller_fields.map(|field| Edit::SetController {
+        id: f.controller,
+        field,
+    });
     let channels = channel_fields.map(|field| Edit::SetChannel {
         id: f.channel,
         field,
@@ -305,12 +396,20 @@ fn field_edits(f: &Fixture) -> Vec<Edit> {
         .chain(patterns)
         .chain(tracks)
         .chain(mixer)
-        .chain([Edit::SetMixerSends {
-            index: MixerTrackIndex(1),
-            sends: vec![MixerSend {
-                to: MixerTrackIndex(3),
-                level: 0.5,
-            }],
-        }])
+        .chain(controllers)
+        .chain([
+            Edit::SetMixerSends {
+                index: MixerTrackIndex(1),
+                sends: vec![MixerSend::audio(MixerTrackIndex(3), 0.5)],
+            },
+            Edit::SetMixerSends {
+                index: MixerTrackIndex(1),
+                sends: vec![MixerSend {
+                    to: MixerTrackIndex(3),
+                    level: 0.5,
+                    sidechain: true,
+                }],
+            },
+        ])
         .collect()
 }

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use studio_plugin::{ParamId, Processor};
 
+use crate::audio_clip::{ClipFades, STRETCH_UNITY_PPM};
 use crate::automation::{AutomationPoint, AutomationScale, value_at};
 use crate::config::{MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MAX_MIXER_TRACKS};
 use crate::error::EngineSendError;
@@ -81,6 +82,92 @@ pub struct RenderSong {
     pub automation: Vec<RenderAutomation>,
     /// Song seconds for each tick, following the tempo lane in `automation`.
     pub tempo_map: TempoMap,
+    /// Stretched or pitched audio of clips, referenced by index.
+    pub clip_buffers: Vec<Arc<SampleBuffer>>,
+    /// Internal controllers, at most `MAX_PEAK_CONTROLLERS`. They play in
+    /// every mode, whether or not the song is playing.
+    pub controllers: Vec<RenderController>,
+}
+
+/// An internal controller as the audio thread sees it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderController {
+    /// What computes the outputs.
+    pub kind: RenderControllerKind,
+    /// LFO added to output 0; amount 0.0 for kinds without one.
+    pub lfo: crate::controller::Lfo,
+    /// What the outputs drive, with each target's knob-to-value scale.
+    pub targets: Vec<RenderControllerTarget>,
+}
+
+/// What computes a controller's outputs, with project ids resolved.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RenderControllerKind {
+    /// Follows a mixer track's level.
+    Peak {
+        /// Mixer track whose level is followed, after its effects and
+        /// before its fader.
+        source: u16,
+        /// Knob position in silence, 0.0 to 1.0.
+        base: f32,
+        /// Depth, -1.0 to 1.0.
+        volume: f32,
+        /// Curve bend, -1.0 to 1.0.
+        tension: f32,
+        /// Follower rise time in milliseconds.
+        attack_ms: f32,
+        /// Follower fall time in milliseconds.
+        release_ms: f32,
+    },
+    /// A drawn envelope restarted by notes.
+    Envelope {
+        /// Channel index whose notes restart it; `None` when the channel is gone.
+        channel: Option<u32>,
+        /// Points, times in ticks from the note start.
+        points: Arc<[crate::automation::AutomationPoint]>,
+        /// Index of the point held while the note is held.
+        sustain: Option<usize>,
+    },
+    /// Last note pitch (output 0) and velocity (output 1).
+    Keyboard {
+        /// Channel index followed; `None` when the channel is gone.
+        channel: Option<u32>,
+        /// Key at pitch 0.0.
+        key_low: u8,
+        /// Key at pitch 1.0.
+        key_high: u8,
+    },
+    /// A compiled expression.
+    Formula {
+        /// Postfix steps from `parse_formula`.
+        ops: Vec<crate::controller::FormulaOp>,
+        /// Input knobs a, b and c.
+        inputs: [f32; 3],
+    },
+    /// Two fixed outputs.
+    Xy {
+        /// Output 0.
+        x: f32,
+        /// Output 1.
+        y: f32,
+    },
+}
+
+/// One target a controller output drives.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderControllerTarget {
+    /// Controller output index.
+    pub output: u8,
+    /// The engine target.
+    pub target: RenderAutomationTarget,
+    /// Knob position to plain value.
+    pub scale: AutomationScale,
+    /// Knob position at output 0.0.
+    pub min: f32,
+    /// Knob position at output 1.0.
+    pub max: f32,
+    /// Bend of the output-to-knob curve.
+    pub curve: f32,
 }
 
 /// A channel as the audio thread sees it.
@@ -103,6 +190,11 @@ pub struct RenderChannel {
     /// Engine processor slot of an instrument channel. Notes go to the
     /// processor instead of a sampler voice.
     pub instrument: Option<u32>,
+    /// Cut groups, mono, portamento and arpeggiator.
+    pub voice: crate::project::ChannelVoice,
+    /// Channel indices a layer channel plays live notes on; empty for any
+    /// other kind. Scheduled notes are fanned out when the song is built.
+    pub children: Vec<u32>,
 }
 
 /// A pattern as the audio thread sees it.
@@ -127,6 +219,8 @@ pub struct RenderNote {
     pub key: u8,
     /// 0.0 to 1.0.
     pub velocity: f32,
+    /// Note-off velocity, 0.0 to 1.0.
+    pub release: f32,
     /// -1.0 to 1.0.
     pub pan: f32,
 }
@@ -147,7 +241,45 @@ pub enum RenderClipKind {
         channel: u32,
         /// Frames skipped at the start.
         offset_frames: u64,
+        /// Fades, stretch and pitch.
+        audio: RenderClipAudio,
     },
+}
+
+/// How an audio clip plays, resolved for the audio thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RenderClipAudio {
+    /// Index into `RenderSong::clip_buffers` of the prepared audio. `None`
+    /// plays the channel's sample.
+    pub buffer: Option<u32>,
+    /// Fades after crossfades.
+    pub fades: ClipFades,
+    /// Prepared audio frames per sample frame, in parts per million.
+    pub buffer_ppm: u32,
+    /// Pitch shift in cents, applied as playback speed.
+    pub pitch_cents: i16,
+}
+
+impl Default for RenderClipAudio {
+    fn default() -> Self {
+        Self {
+            buffer: None,
+            fades: ClipFades::default(),
+            buffer_ppm: STRETCH_UNITY_PPM,
+            pitch_cents: 0,
+        }
+    }
+}
+
+impl RenderClipAudio {
+    /// The settings without the buffer index, which changes between
+    /// snapshots even when the audio does not.
+    pub fn identity(self) -> Self {
+        Self {
+            buffer: None,
+            ..self
+        }
+    }
 }
 
 /// A clip on the song timeline.
@@ -251,6 +383,28 @@ pub struct RenderMixerTrack {
     pub effects: [Option<RenderEffect>; MAX_EFFECT_SLOTS],
     /// Post-fader sends, packed at the front.
     pub sends: [Option<RenderSend>; MAX_MIXER_SENDS],
+    /// Stereo tools applied after the effects, before the fader.
+    pub stereo: RenderStereo,
+}
+
+/// A mixer track's phase, swap and separation, as the audio thread sees them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RenderStereo {
+    /// Flip the polarity of both sides.
+    pub phase_inverted: bool,
+    /// Trade the left and right sides.
+    pub swap: bool,
+    /// Image width, `STEREO_SEPARATION_MIN` to `STEREO_SEPARATION_MAX`.
+    pub separation: f32,
+}
+
+impl RenderStereo {
+    /// Leaves the signal untouched.
+    pub const NEUTRAL: Self = Self {
+        phase_inverted: false,
+        swap: false,
+        separation: crate::config::DEFAULT_STEREO_SEPARATION,
+    };
 }
 
 /// A post-fader send as the audio thread sees it.
@@ -260,6 +414,8 @@ pub struct RenderSend {
     pub to: u16,
     /// Linear gain.
     pub level: f32,
+    /// Feeds the destination's sidechain input instead of its audio.
+    pub sidechain: bool,
 }
 
 /// A processor moving to or from the audio thread. Compares by identity.
@@ -381,6 +537,10 @@ pub enum EngineCommand {
         /// Plain value.
         value: f64,
     },
+    /// Replace the live input source. The old one is handed back as garbage.
+    SetMonitorInput(Option<super::monitor::MonitorInput>),
+    /// Which mixer tracks hear which live input pairs.
+    SetMonitorRoutes(super::monitor::MonitorRoutes),
 }
 
 /// A live channel value.
@@ -416,6 +576,8 @@ pub enum Garbage {
     Sample(Arc<SampleBuffer>),
     /// A replaced or removed processor.
     Processor(ProcessorBox),
+    /// A replaced live input source.
+    Monitor(super::monitor::MonitorInput),
 }
 
 /// Positions from the audio callback while recording.

@@ -1,0 +1,105 @@
+//! Transient refinement and grid slicing.
+
+use std::path::Path;
+
+use studio_core::SampleBuffer;
+
+use super::config::{MAX_SLICES, MERGE_GAP_SECS, REFINE_RADIUS_SECS, RISE_WINDOW_SECS};
+use super::types::{SliceMode, SlicePoints};
+use crate::config::NATIVE_SAMPLE_RATE;
+use crate::error::AnalysisError;
+use crate::features::onset_analysis;
+
+/// Decodes `path` at its own sample rate and slices it.
+pub fn slice_file(path: &Path, mode: SliceMode) -> Result<SlicePoints, AnalysisError> {
+    let buffer = studio_media::decode_file(path, NATIVE_SAMPLE_RATE)?;
+    slice_buffer(&buffer, mode)
+}
+
+/// Slices a decoded buffer after averaging its channels to mono.
+pub fn slice_buffer(buffer: &SampleBuffer, mode: SliceMode) -> Result<SlicePoints, AnalysisError> {
+    let channels = usize::from(buffer.channels.max(1));
+    let frames = buffer.frames;
+    let mono: Vec<f32> = (0..frames)
+        .map(|frame| {
+            let sum: f32 = (0..channels)
+                .filter_map(|channel| buffer.data.get(channel * frames + frame))
+                .sum();
+            sum / channels as f32
+        })
+        .collect();
+    slice_points(&mono, buffer.sample_rate, mode)
+}
+
+/// Slice starts of mono `samples`. Onset mode falls back to one slice at
+/// frame 0 when it finds no transient.
+pub fn slice_points(
+    samples: &[f32],
+    sample_rate: u32,
+    mode: SliceMode,
+) -> Result<SlicePoints, AnalysisError> {
+    if sample_rate == 0 {
+        return Err(AnalysisError::InvalidSampleRate);
+    }
+    if samples.is_empty() {
+        return Err(AnalysisError::Empty);
+    }
+    let length = samples.len();
+    let mut starts: Vec<usize> = match mode {
+        SliceMode::Onsets => transient_frames(samples, sample_rate)?,
+        SliceMode::Grid { slices } => {
+            let count = (slices as usize).clamp(1, MAX_SLICES.min(length));
+            (0..count).map(|index| index * length / count).collect()
+        }
+    };
+    starts.truncate(MAX_SLICES);
+    if starts.is_empty() {
+        starts.push(0);
+    }
+    Ok(SlicePoints {
+        sample_rate,
+        frames: length as u64,
+        starts: starts.into_iter().map(|start| start as u64).collect(),
+    })
+}
+
+/// Sample-accurate transient positions, ascending.
+///
+/// Spectral-flux onsets (see `onset_analysis`) find each hit to within a
+/// flux frame. Each is then moved to the frame within +/-35 ms where the
+/// energy of the next 2 ms most exceeds the energy of the 2 ms before. That
+/// lands on the first loud sample of a sharp attack. Positions closer than
+/// 20 ms merge.
+pub fn transient_frames(samples: &[f32], sample_rate: u32) -> Result<Vec<usize>, AnalysisError> {
+    let coarse = onset_analysis(samples, sample_rate)?.onset_times;
+    let rate = f64::from(sample_rate);
+    let window = ((RISE_WINDOW_SECS * rate).round() as usize).max(1);
+    let radius = (REFINE_RADIUS_SECS * rate).round() as usize;
+    let merge = (MERGE_GAP_SECS * rate).round() as usize;
+    // Prefix sums of squared samples give any window's energy in O(1).
+    let mut energy = Vec::with_capacity(samples.len() + 1);
+    energy.push(0.0_f64);
+    let mut total = 0.0_f64;
+    for sample in samples {
+        total += f64::from(*sample) * f64::from(*sample);
+        energy.push(total);
+    }
+    let sum = |from: usize, to: usize| energy[to.min(samples.len())] - energy[from];
+    let mut refined: Vec<usize> = coarse
+        .iter()
+        .map(|time| (f64::from(*time) * rate).round() as usize)
+        .map(|centre| {
+            let first = centre.saturating_sub(radius);
+            let last = (centre + radius).min(samples.len().saturating_sub(1));
+            (first..=last)
+                .max_by(|a, b| {
+                    let rise = |n: usize| sum(n, n + window) - sum(n.saturating_sub(window), n);
+                    rise(*a).total_cmp(&rise(*b))
+                })
+                .unwrap_or(centre)
+        })
+        .collect();
+    refined.sort_unstable();
+    refined.dedup_by(|later, earlier| *later - *earlier < merge);
+    Ok(refined)
+}

@@ -9,14 +9,15 @@ use crate::automation::{Automation, AutomationPoint, AutomationTarget};
 use crate::color::Rgb;
 use crate::config::labels;
 use crate::ids::{
-    AutomationId, ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId,
-    PlaylistTrackId, SampleId,
+    AutomationId, ChannelId, ClipId, ControllerId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId,
+    PatternId, PlaylistTrackId, SampleId, TakeGroupId,
 };
 use crate::project::{
-    Channel, ChannelKind, Clip, EffectSlot, MixerSend, Note, PanelLayout, Pattern, PatternLength,
-    PlaylistTrack, ProcessorKey, SampleRef, TrackHeight,
+    Channel, ChannelKind, ChannelVoice, Clip, ControllerLink, EffectSlot, LoopRegion, MixerSend,
+    MonitorMode, Note, PanelLayout, Pattern, PatternLength, PlaylistTrack, ProcessorKey,
+    ProjectInfo, SampleRef, TakeGroup, TimeMarker, TrackHeight, TrackMode,
 };
-use crate::time::{Bpm, TimeSignature};
+use crate::time::{Bpm, Tick, TimeSignature};
 
 /// Text shown for an undo step, as in "Undo: <label>".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +63,13 @@ pub enum Edit {
     RemovePattern {
         /// Pattern to delete.
         id: PatternId,
+    },
+    /// Reorder a pattern in the selector.
+    MovePattern {
+        /// Pattern to move.
+        id: PatternId,
+        /// New selector position.
+        to: usize,
     },
     /// Change one pattern setting.
     SetPattern {
@@ -131,6 +139,28 @@ pub enum Edit {
         /// New clip values.
         clips: Vec<Clip>,
     },
+    /// Add a time marker to the playlist.
+    AddMarker {
+        /// The new marker, with an unused id.
+        marker: TimeMarker,
+    },
+    /// Delete a time marker.
+    RemoveMarker {
+        /// Marker to delete.
+        id: MarkerId,
+    },
+    /// Change one time marker setting.
+    SetMarker {
+        /// Marker to change.
+        id: MarkerId,
+        /// New value.
+        field: MarkerField,
+    },
+    /// Set or clear the playlist timeline selection.
+    SetLoopRegion {
+        /// New region, or `None` to clear it.
+        region: Option<LoopRegion>,
+    },
     /// Insert an automation envelope.
     AddAutomation {
         /// The new envelope.
@@ -150,6 +180,28 @@ pub enum Edit {
         /// New value.
         field: AutomationField,
     },
+    /// Insert a group of loop recording takes.
+    AddTakeGroup {
+        /// The new group.
+        group: TakeGroup,
+        /// List position.
+        index: usize,
+    },
+    /// Delete a take group. Its notes and clips stay as they are.
+    RemoveTakeGroup {
+        /// Group to delete.
+        id: TakeGroupId,
+    },
+    /// Make another take of a group the active one: its notes replace the
+    /// recorded channels' notes in the pattern, or its clip is unmuted and
+    /// the others muted. The notes in the pattern go back into the take
+    /// that was active.
+    SelectTake {
+        /// The group.
+        group: TakeGroupId,
+        /// Take index.
+        take: u32,
+    },
     /// Change one mixer setting.
     SetMixerTrack {
         /// Strip to change.
@@ -164,6 +216,25 @@ pub enum Edit {
         index: MixerTrackIndex,
         /// New sends, sorted by destination when applied.
         sends: Vec<MixerSend>,
+    },
+    /// Insert an internal controller.
+    AddController {
+        /// The new controller.
+        controller: crate::controller::Controller,
+        /// List position.
+        index: usize,
+    },
+    /// Delete an internal controller and its links.
+    RemoveController {
+        /// Controller to delete.
+        id: ControllerId,
+    },
+    /// Change one internal controller setting or its links.
+    SetController {
+        /// Controller to change.
+        id: ControllerId,
+        /// New value.
+        field: ControllerField,
     },
     /// Insert an effect into a mixer track's chain.
     AddEffect {
@@ -219,6 +290,23 @@ pub enum Edit {
         /// New signature.
         signature: TimeSignature,
     },
+    /// Replace every controller link.
+    SetControllerLinks {
+        /// New links; no two listen to the same control.
+        links: Vec<ControllerLink>,
+    },
+    /// Change the global channel rack swing.
+    SetSwing {
+        /// New amount, 0.0 to `SWING_MAX`.
+        swing: f32,
+    },
+    /// Change the author and the song details.
+    SetProjectInfo {
+        /// New author.
+        author: String,
+        /// New title, genre and notes.
+        info: ProjectInfo,
+    },
     /// Add a sample to the pool.
     AddSample {
         /// The new reference.
@@ -260,6 +348,8 @@ pub enum ChannelField {
     MixerTrack(MixerTrackIndex),
     /// Sound source.
     Kind(ChannelKind),
+    /// Cut groups, mono, portamento and arpeggiator.
+    Voice(ChannelVoice),
 }
 
 /// A single pattern setting and its value.
@@ -284,6 +374,17 @@ pub enum PlaylistTrackField {
     Muted(bool),
     /// Row height.
     Height(TrackHeight),
+    /// Track mode.
+    Mode(TrackMode),
+}
+
+/// A single time marker setting and its value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum MarkerField {
+    /// Display name.
+    Name(String),
+    /// Position in the song.
+    At(Tick),
 }
 
 /// A single mixer setting and its value.
@@ -303,6 +404,20 @@ pub enum MixerTrackField {
     Solo(bool),
     /// Output routing.
     RouteTo(MixerTrackIndex),
+    /// Polarity flip.
+    PhaseInverted(bool),
+    /// Left and right swapped.
+    SwapStereo(bool),
+    /// Stereo image width.
+    StereoSeparation(f32),
+    /// FX master switch: skip the whole chain.
+    EffectsBypassed(bool),
+    /// Armed for recording.
+    Armed(bool),
+    /// Input pair, or none.
+    Input(Option<u8>),
+    /// When the input is heard.
+    Monitor(MonitorMode),
 }
 
 /// A single automation setting and its value.
@@ -318,6 +433,32 @@ pub enum AutomationField {
     Points(Vec<AutomationPoint>),
 }
 
+/// A single internal controller setting and its value. The peak settings
+/// apply to peak controllers only.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum ControllerField {
+    /// Display name.
+    Name(String),
+    /// Mixer track whose level is followed.
+    Source(MixerTrackIndex),
+    /// Knob position in silence, 0.0 to 1.0.
+    Base(f32),
+    /// Depth, -1.0 to 1.0.
+    Volume(f32),
+    /// Curve bend, -1.0 to 1.0.
+    Tension(f32),
+    /// Follower rise time in milliseconds.
+    AttackMs(f32),
+    /// Follower fall time in milliseconds.
+    ReleaseMs(f32),
+    /// What the controller drives, each target once.
+    Targets(Vec<crate::controller::TargetLink>),
+    /// The LFO of a peak or envelope controller.
+    Lfo(crate::controller::Lfo),
+    /// Every setting of the kind, which may change the kind.
+    Kind(crate::controller::ControllerKind),
+}
+
 /// A single effect slot setting and its value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum EffectField {
@@ -325,6 +466,8 @@ pub enum EffectField {
     Enabled(bool),
     /// Wet share, 0.0 to 1.0.
     Mix(f32),
+    /// Display name; `None` shows the processor's name.
+    Name(Option<String>),
 }
 
 impl Edit {
@@ -337,6 +480,7 @@ impl Edit {
             Self::SetChannel { .. } => labels::SET_CHANNEL,
             Self::AddPattern { .. } => labels::ADD_PATTERN,
             Self::RemovePattern { .. } => labels::REMOVE_PATTERN,
+            Self::MovePattern { .. } => labels::MOVE_PATTERN,
             Self::SetPattern { .. } => labels::SET_PATTERN,
             Self::AddNotes { .. } => labels::ADD_NOTES,
             Self::RemoveNotes { .. } => labels::REMOVE_NOTES,
@@ -347,11 +491,21 @@ impl Edit {
             Self::AddClips { .. } => labels::ADD_CLIPS,
             Self::RemoveClips { .. } => labels::REMOVE_CLIPS,
             Self::ReplaceClips { .. } => labels::REPLACE_CLIPS,
+            Self::AddMarker { .. } => labels::ADD_MARKER,
+            Self::RemoveMarker { .. } => labels::REMOVE_MARKER,
+            Self::SetMarker { .. } => labels::SET_MARKER,
+            Self::SetLoopRegion { .. } => labels::SET_LOOP_REGION,
             Self::AddAutomation { .. } => labels::ADD_AUTOMATION,
             Self::RemoveAutomation { .. } => labels::REMOVE_AUTOMATION,
             Self::SetAutomation { .. } => labels::SET_AUTOMATION,
+            Self::AddTakeGroup { .. } => labels::ADD_TAKE_GROUP,
+            Self::RemoveTakeGroup { .. } => labels::REMOVE_TAKE_GROUP,
+            Self::SelectTake { .. } => labels::SELECT_TAKE,
             Self::SetMixerTrack { .. } => labels::SET_MIXER_TRACK,
             Self::SetMixerSends { .. } => labels::SET_MIXER_SENDS,
+            Self::AddController { .. } => labels::ADD_CONTROLLER,
+            Self::RemoveController { .. } => labels::REMOVE_CONTROLLER,
+            Self::SetController { .. } => labels::SET_CONTROLLER,
             Self::AddEffect { .. } => labels::ADD_EFFECT,
             Self::RemoveEffect { .. } => labels::REMOVE_EFFECT,
             Self::MoveEffect { .. } => labels::MOVE_EFFECT,
@@ -360,6 +514,9 @@ impl Edit {
             Self::SetProcessor { .. } => labels::SET_PROCESSOR,
             Self::SetTempo { .. } => labels::SET_TEMPO,
             Self::SetTimeSignature { .. } => labels::SET_TIME_SIGNATURE,
+            Self::SetSwing { .. } => labels::SET_SWING,
+            Self::SetControllerLinks { .. } => labels::SET_CONTROLLER_LINKS,
+            Self::SetProjectInfo { .. } => labels::SET_PROJECT_INFO,
             Self::AddSample { .. } => labels::ADD_SAMPLE,
             Self::RemoveSample { .. } => labels::REMOVE_SAMPLE,
             Self::SetPanelLayout { .. } => labels::SET_PANEL_LAYOUT,

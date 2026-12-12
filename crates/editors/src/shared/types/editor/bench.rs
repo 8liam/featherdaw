@@ -202,6 +202,7 @@ fn add_audio_clips(editor: &Entity<Editor>, cx: &mut VisualTestContext) {
                     source: ClipSource::Audio {
                         channel,
                         offset_frames: 0,
+                        audio: Default::default(),
                     },
                     muted: false,
                 })

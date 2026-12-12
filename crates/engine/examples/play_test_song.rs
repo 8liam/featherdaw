@@ -72,6 +72,7 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
                     channel: channel as u32,
                     key: KEY,
                     velocity: 0.8,
+                    release: studio_core::DEFAULT_NOTE_RELEASE,
                     pan: 0.0,
                 })
         })
@@ -87,6 +88,8 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
         pitch: 0.0,
         mixer_track,
         instrument: None,
+        voice: Default::default(),
+        children: Vec::new(),
     };
     let strip = RenderMixerTrack {
         volume: 1.0,
@@ -96,6 +99,7 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
         route_to: 0,
         effects: Default::default(),
         sends: [None; studio_core::MAX_MIXER_SENDS],
+        stereo: studio_core::RenderStereo::NEUTRAL,
     };
     RenderSong {
         tempo: Bpm(120.0),
@@ -115,6 +119,8 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
         song_length: Tick::ZERO,
         automation: Vec::new(),
         tempo_map: Default::default(),
+        clip_buffers: Vec::new(),
+        controllers: Vec::new(),
     }
 }
 

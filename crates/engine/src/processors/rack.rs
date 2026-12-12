@@ -21,6 +21,8 @@ pub(crate) struct Installed {
     pub(crate) realtime_safe: bool,
     /// Frames of delay reported at install, for delay compensation.
     pub(crate) latency: u32,
+    /// Whether it has a sidechain input, read once at install.
+    pub(crate) sidechain_input: bool,
 }
 
 pub(super) struct SlotEvents {
@@ -56,6 +58,8 @@ pub(crate) struct ProcessorRack {
     pub(crate) gains: Vec<[Smoothed; CHANNELS]>,
     pub(crate) inputs: [Vec<f32>; CHANNELS],
     pub(crate) outputs: [Vec<f32>; CHANNELS],
+    /// The key signal of the effect running now, planar.
+    pub(crate) sidechain: [Vec<f32>; CHANNELS],
     pub(crate) silence: Vec<f32>,
     pub(crate) transport: TransportInfo,
     /// Frames of a gain ramp.
@@ -84,6 +88,7 @@ impl ProcessorRack {
             gains: vec![[Smoothed::default(); CHANNELS]; MAX_PROCESSORS],
             inputs: [buffer(), buffer()],
             outputs: [buffer(), buffer()],
+            sidechain: [buffer(), buffer()],
             silence: buffer(),
             transport: TransportInfo::default(),
             ramp: ramp_frames(sample_rate),
@@ -101,10 +106,12 @@ impl ProcessorRack {
         };
         let realtime_safe = processor.0.realtime_safe();
         let latency = guarded(realtime_safe, || processor.0.latency());
+        let sidechain_input = guarded(realtime_safe, || processor.0.sidechain_input());
         let old = target.replace(Installed {
             processor,
             realtime_safe,
             latency,
+            sidechain_input,
         });
         self.revision = self.revision.wrapping_add(1);
         self.forget(slot);

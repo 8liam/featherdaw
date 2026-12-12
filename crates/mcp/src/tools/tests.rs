@@ -1,0 +1,405 @@
+#![allow(clippy::unwrap_used, clippy::panic, reason = "test")]
+
+use serde_json::Value;
+use studio_control::{Command, NoteSpec};
+
+use super::all_tools;
+use super::variant::tagged;
+
+fn refs(value: &Value, found: &mut Vec<String>) {
+    match value {
+        Value::Object(object) => {
+            if let Some(Value::String(target)) = object.get("$ref") {
+                found.push(target.clone());
+            }
+            object.values().for_each(|child| refs(child, found));
+        }
+        Value::Array(items) => items.iter().for_each(|child| refs(child, found)),
+        _ => {}
+    }
+}
+
+#[test]
+fn every_schema_is_an_object_with_resolvable_refs() {
+    for tool in all_tools().tools() {
+        let schema = Value::Object(tool.input_schema.as_ref().clone());
+        assert_eq!(schema["type"], "object", "{}", tool.name);
+        let mut found = Vec::new();
+        refs(&schema, &mut found);
+        for target in found {
+            let pointer = target.trim_start_matches('#');
+            assert!(
+                schema.pointer(pointer).is_some(),
+                "{}: dangling {target}",
+                tool.name
+            );
+        }
+        assert!(
+            tool.description
+                .as_deref()
+                .is_some_and(|text| text.len() > 20),
+            "{} needs a description",
+            tool.name
+        );
+    }
+}
+
+#[test]
+fn tool_names_are_unique_and_cover_the_design() {
+    let registry = all_tools();
+    let names = registry.names();
+    let mut sorted = names.clone();
+    sorted.sort_unstable();
+    sorted.dedup();
+    assert_eq!(sorted.len(), names.len(), "duplicate tool names");
+    for expected in [
+        "connection_status",
+        "new_project",
+        "open_project",
+        "save_project",
+        "project_info",
+        "project_snapshot",
+        "search_samples",
+        "analyze_folder",
+        "sample_analysis",
+        "chord_progression",
+        "drum_groove",
+        "bassline",
+        "arpeggio",
+        "motif",
+        "song_plan",
+        "add_sampler_channel",
+        "write_notes",
+        "create_pattern",
+        "move_pattern",
+        "place_pattern_clips",
+        "arrange_sections",
+        "write_drum_groove",
+        "set_mixer_track",
+        "add_effect",
+        "move_effect",
+        "replace_effect",
+        "unmute_all_mixer_tracks",
+        "create_automation",
+        "render_wav",
+        "render_stems",
+        "consolidate_clips",
+        "play",
+        "stop",
+        "select_pattern",
+        "show_panel",
+        "select_channel",
+        "open_piano_roll",
+        "edit_pattern",
+        "describe_ui",
+        "set_edit_patterns_in",
+        "clone_playlist_track",
+        "delete_playlist_track",
+        "make_clips_unique",
+        "set_clip_source",
+        "set_audio_clip_fades",
+        "set_audio_clip_stretch",
+        "add_time_marker",
+        "set_time_marker",
+        "delete_time_marker",
+        "set_loop_region",
+        "clear_loop_region",
+        "apply_batch",
+        "mix_analyze",
+        "mix_apply_suggestions",
+        "set_plan",
+        "set_build",
+        "set_render",
+        "set_swing",
+        "clone_channel",
+        "move_channel",
+        "fill_steps",
+        "assign_free_mixer_track",
+        "export_midi",
+        "import_midi",
+        "link_controller",
+        "unlink_controller",
+        "list_controller_links",
+        "dump_score_log",
+        "set_effect_impulse",
+        "load_slicer_loop",
+        "load_drum_pad",
+        "load_grain_sample",
+        "load_preset",
+        "list_presets",
+        "dump_slices",
+        "export_package",
+        "edit_audio_file",
+        "open_audio_editor",
+        "read_visualizer",
+        "open_package",
+        "new_from_template",
+        "save_template",
+        "list_templates",
+        "select_take",
+        "set_record_filter",
+    ] {
+        assert!(names.contains(&expected), "missing {expected}");
+    }
+}
+
+#[test]
+fn variant_schema_drops_the_tag() {
+    let registry = all_tools();
+    let tool = registry
+        .tools()
+        .into_iter()
+        .find(|tool| tool.name == "write_notes")
+        .unwrap();
+    let properties = tool.input_schema["properties"].as_object().unwrap();
+    assert!(!properties.contains_key("op"));
+    assert!(properties.contains_key("notes"));
+    assert!(tool.input_schema.contains_key("$defs"));
+}
+
+#[test]
+fn composed_notes_parse_as_write_notes_arguments() {
+    let notes = studio_compose::chord_notes(
+        &[studio_compose::Chord::new(
+            "A".parse().unwrap(),
+            studio_compose::ChordQuality::Minor,
+        )],
+        studio_compose::Voicing::default(),
+        16,
+        0.7,
+    )
+    .unwrap();
+    let args = serde_json::json!({"pattern": 1, "channel": 2, "notes": notes});
+    let command: Command = tagged(args, "op", "write_notes").unwrap();
+    let Command::WriteNotes { notes: parsed, .. } = command else {
+        panic!("wrong command");
+    };
+    assert_eq!(parsed.len(), notes.len());
+    let first: &NoteSpec = &parsed[0];
+    assert_eq!(first.key, notes[0].key);
+}
+
+#[test]
+fn song_plan_sections_parse_as_arrange_sections() {
+    let plan = studio_compose::song_plan(
+        studio_compose::Genre::House,
+        studio_core::time::TimeSignature::default(),
+    );
+    let value = serde_json::to_value(&plan.sections).unwrap();
+    let parsed: Vec<super::bulk::SectionArg> = serde_json::from_value(value).unwrap();
+    assert_eq!(parsed.len(), plan.sections.len());
+    for (arg, section) in parsed.iter().zip(&plan.sections) {
+        assert_eq!(arg.start, section.start.0);
+        assert_eq!(arg.length, section.length.0);
+        assert_eq!(arg.elements, section.elements);
+    }
+}
+
+#[test]
+fn unknown_tools_suggest_close_names() {
+    let tools = all_tools();
+    let mut studio = crate::backend::Studio::default();
+    let error = tools
+        .call(&mut studio, "snapshot", Value::Null)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("did you mean project_snapshot"), "{error}");
+    let error = tools
+        .call(&mut studio, "zzzzzzzz", Value::Null)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("tools/list"), "{error}");
+}
+
+fn call(name: &str, args: Value) -> Result<Value, String> {
+    let tools = all_tools();
+    let mut studio = crate::backend::Studio::default();
+    tools
+        .call(&mut studio, name, args)
+        .map(|result| serde_json::to_value(result).unwrap())
+        .map_err(|error| error.to_string())
+}
+
+fn text_json(result: &Value) -> Value {
+    if result.get("content").is_none() {
+        return result.clone();
+    }
+    let text = result["content"][0]["text"].as_str().unwrap();
+    serde_json::from_str(text).unwrap()
+}
+
+#[test]
+fn drum_groove_takes_a_reference_grid_and_rejects_typos() {
+    for (tool, fields) in [
+        (
+            "drum_groove",
+            &[
+                "grid", "swing", "seed", "fills", "crash", "variant", "humanize",
+            ][..],
+        ),
+        (
+            "write_drum_groove",
+            &["grid", "swing", "seed", "fills", "crash", "humanize"][..],
+        ),
+        (
+            "chord_progression",
+            &["voice_leading", "rhythm", "extension", "voicing"][..],
+        ),
+        (
+            "voice_chords",
+            &["voice_leading", "rhythm", "key", "genre"][..],
+        ),
+        (
+            "bassline",
+            &["kick", "beats", "busyness", "approach", "genre"][..],
+        ),
+        (
+            "motif",
+            &["chords", "steps_per_chord", "genre", "humanize"][..],
+        ),
+    ] {
+        let registry = all_tools();
+        let schema = registry
+            .tools()
+            .into_iter()
+            .find(|t| t.name == tool)
+            .unwrap()
+            .input_schema;
+        let properties = schema["properties"].as_object().unwrap();
+        for field in fields {
+            assert!(properties.contains_key(*field), "{tool} lacks {field}");
+        }
+    }
+    let kick: Vec<f64> = (0..16)
+        .map(|i| if i % 4 == 0 { 1.0 } else { 0.0 })
+        .collect();
+    let result = call(
+        "drum_groove",
+        serde_json::json!({"genre": "trap", "steps": 32, "swing": 0.3, "fills": false,
+                           "crash": true, "seed": 2,
+                           "grid": [{"lane": "kick", "steps": kick}]}),
+    )
+    .unwrap();
+    let result = text_json(&result);
+    assert_eq!(result["swing"], 0.3f32 as f64);
+    let lanes = result["lanes"].as_array().unwrap();
+    let kick_lane = lanes.iter().find(|l| l["lane"] == "kick").unwrap();
+    let hits: Vec<usize> = kick_lane["velocities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| v.as_f64().unwrap() > 0.0)
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(hits, [0, 4, 8, 12, 16, 20, 24, 28]);
+    assert!(lanes.iter().any(|l| l["lane"] == "crash"));
+    let typo = call(
+        "drum_groove",
+        serde_json::json!({"genre": "trap", "swng": 0.3}),
+    );
+    assert!(typo.unwrap_err().contains("swng"));
+    let typo = call(
+        "write_drum_groove",
+        serde_json::json!({"pattern": 1, "genre": "trap", "channels": [], "fils": false}),
+    );
+    assert!(typo.unwrap_err().contains("fils"));
+    let bad = call(
+        "drum_groove",
+        serde_json::json!({"genre": "house", "grid": [{"lane": "kick", "steps": [3.0]}]}),
+    );
+    assert!(bad.unwrap_err().contains("grid"));
+}
+
+#[test]
+fn chord_tools_voice_lead_and_take_styles() {
+    let result = text_json(
+        &call(
+            "chord_progression",
+            serde_json::json!({"key": {"root": "A", "scale": "minor"}, "numerals": "i-VI-III-VII",
+                               "genre": "lofi", "rhythm": "pumps"}),
+        )
+        .unwrap(),
+    );
+    assert_eq!(result["chord_names"][0], "Am9");
+    assert_eq!(result["rhythm"], "pumps");
+    assert_eq!(result["voicings"].as_array().unwrap().len(), 4);
+    let typo = call(
+        "chord_progression",
+        serde_json::json!({"key": {"root": "A", "scale": "minor"}, "numerals": "i",
+                           "voice_leding": true}),
+    );
+    assert!(typo.unwrap_err().contains("voice_leding"));
+    let voiced = text_json(
+        &call(
+            "voice_chords",
+            serde_json::json!({"chords": result["chords"], "voice_leading": false,
+                               "humanize": {"timing_ticks": 0, "velocity": 0}}),
+        )
+        .unwrap(),
+    );
+    assert_eq!(voiced["rhythm"], "sustained");
+    assert!(!voiced["notes"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn bassline_glides_pass_through_write_notes() {
+    let result = text_json(
+        &call(
+            "bassline",
+            serde_json::json!({"chords": [{"root": "A", "quality": "minor"}, {"root": "F", "quality": "major"}],
+                               "genre": "trap", "kick": [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0],
+                               "busyness": 0.6, "seed": 3}),
+        )
+        .unwrap(),
+    );
+    let notes = result["notes"].as_array().unwrap();
+    assert!(notes.iter().any(|n| n["glide"] == "portamento"), "{result}");
+    let args = serde_json::json!({"pattern": 1, "channel": 2, "notes": notes});
+    let command: Command = tagged(args, "op", "write_notes").unwrap();
+    let Command::WriteNotes { notes: parsed, .. } = command else {
+        panic!("wrong command");
+    };
+    assert_eq!(parsed.len(), notes.len());
+    assert!(parsed.iter().any(|n| n.glide.is_some()));
+    let beats = text_json(
+        &call(
+            "bassline",
+            serde_json::json!({"chords": [{"root": "C", "quality": "major"}],
+                               "beats": [0, null, 12, 7]}),
+        )
+        .unwrap(),
+    );
+    assert_eq!(beats["notes"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn motif_and_song_plan_carry_the_new_shape() {
+    let melody = text_json(
+        &call(
+            "motif",
+            serde_json::json!({"key": {"root": "A", "scale": "minor"}, "seed": 5, "steps": 64,
+                               "chords": [{"root": "A", "quality": "minor"}, {"root": "F", "quality": "major"}]}),
+        )
+        .unwrap(),
+    );
+    assert!(!melody["notes"].as_array().unwrap().is_empty());
+    let plan = text_json(&call("song_plan", serde_json::json!({"genre": "house"})).unwrap());
+    assert!(plan["energy"].as_array().unwrap().len() > 10);
+    assert!(plan["sections"][0]["entering"].is_array());
+}
+
+#[test]
+fn arpeggio_accents_the_downbeat() {
+    let result = text_json(
+        &call(
+            "arpeggio",
+            serde_json::json!({"chords": [{"root": "A", "quality": "minor"}], "genre": "house",
+                               "humanize": {"timing_ticks": 0, "velocity": 0}}),
+        )
+        .unwrap(),
+    );
+    let notes = result["notes"].as_array().unwrap();
+    let velocity = |i: usize| notes[i]["velocity"].as_f64().unwrap();
+    assert!(velocity(0) > velocity(1), "{result}");
+}

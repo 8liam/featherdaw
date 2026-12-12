@@ -25,7 +25,13 @@ pub(crate) fn open(window: &mut Window, cx: &mut App) {
     });
 }
 
-fn row(name: String, vendor: String, kind: &'static str, colors: ThemeColors) -> AnyElement {
+fn row(
+    name: String,
+    vendor: String,
+    category: String,
+    kind: &'static str,
+    colors: ThemeColors,
+) -> AnyElement {
     div()
         .flex()
         .gap_2()
@@ -37,6 +43,14 @@ fn row(name: String, vendor: String, kind: &'static str, colors: ThemeColors) ->
                 .truncate()
                 .text_color(colors.text_muted)
                 .child(vendor),
+        )
+        .child(
+            div()
+                .w(px(CATEGORY_WIDTH))
+                .flex_none()
+                .truncate()
+                .text_color(colors.text_muted)
+                .child(category),
         )
         .child(
             div()
@@ -77,8 +91,13 @@ impl Render for PluginsView {
             if plugins.is_empty() {
                 continue;
             }
-            plugins
-                .sort_by_key(|plugin| (plugin.vendor.to_lowercase(), plugin.name.to_lowercase()));
+            plugins.sort_by_key(|plugin| {
+                (
+                    plugin.vendor.to_lowercase(),
+                    plugin.category.to_lowercase(),
+                    plugin.name.to_lowercase(),
+                )
+            });
             sections.push(heading(
                 format!("{} ({})", format.label(), plugins.len()),
                 colors,
@@ -93,7 +112,13 @@ impl Render for PluginsView {
                     PluginKind::Instrument => INSTRUMENT,
                     PluginKind::Effect => EFFECT,
                 };
-                row(plugin.name.clone(), vendor, kind, colors)
+                row(
+                    plugin.name.clone(),
+                    vendor,
+                    plugin.category.clone(),
+                    kind,
+                    colors,
+                )
             }));
         }
         let failures: Vec<AnyElement> = library

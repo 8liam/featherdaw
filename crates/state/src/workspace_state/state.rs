@@ -1,11 +1,13 @@
 //! Setters.
 
-use gpui::{Context, Entity, SharedString};
-use studio_core::{PanelKind, PatternId, PlayMode, Project, Snap};
+use gpui::{Context, Entity, EventEmitter, SharedString};
+use smallvec::smallvec;
+use studio_core::{ChannelId, PanelKind, PatternId, PlayMode, Project, Snap};
 
 use super::config::INITIAL_METRONOME;
-use super::types::{ChannelSelection, WorkspaceState};
+use super::types::{ChannelSelection, WorkspaceEvent, WorkspaceState};
 use crate::project_store::ProjectStore;
+use crate::steps::{PatternEditTarget, PatternEditor, pattern_editor_in};
 use crate::types::{ChangeScope, EditTool, PanelVisibility, ProjectEvent};
 
 impl WorkspaceState {
@@ -48,6 +50,7 @@ impl WorkspaceState {
             project: project.clone(),
             metronome: INITIAL_METRONOME,
             record_armed: false,
+            record_filter: Default::default(),
             count_in: false,
             current_pattern: pattern_or_first(model, PatternId::default()),
             selected_channels: model
@@ -60,8 +63,13 @@ impl WorkspaceState {
             snap: Snap::default(),
             tool: EditTool::default(),
             typing_piano: false,
+            edit_patterns_in: PatternEditTarget::default(),
             hint: SharedString::default(),
             panels: panel_visibility(model),
+            controller_learn: None,
+            score_log: Default::default(),
+            audio_editor_file: None,
+            audio_editor_request: 0,
         }
     }
 
@@ -121,6 +129,12 @@ impl WorkspaceState {
         cx.notify();
     }
 
+    /// Sets where double-clicked pattern clips open.
+    pub fn set_edit_patterns_in(&mut self, target: PatternEditTarget, cx: &mut Context<Self>) {
+        self.edit_patterns_in = target;
+        cx.notify();
+    }
+
     /// Turns the typing keyboard piano on or off.
     pub fn set_typing_piano(&mut self, on: bool, cx: &mut Context<Self>) {
         self.typing_piano = on;
@@ -138,7 +152,91 @@ impl WorkspaceState {
         self.panels.set_visible(kind, visible);
         cx.notify();
     }
+
+    /// Opens a panel and asks the workspace to bring it to the front with
+    /// the focus. Unlike a toggle, an open panel stays open.
+    pub fn show_panel(&mut self, kind: PanelKind, cx: &mut Context<Self>) {
+        self.set_panel_visible(kind, true, cx);
+        cx.emit(WorkspaceEvent::PanelShown(kind));
+    }
+
+    /// Opens `path` in the audio editor and shows the editor in front.
+    pub fn open_audio_editor(&mut self, path: std::path::PathBuf, cx: &mut Context<Self>) {
+        self.audio_editor_file = Some(path);
+        self.audio_editor_request += 1;
+        self.show_panel(PanelKind::AudioEditor, cx);
+    }
+
+    /// Closes a panel and asks the workspace to move the focus on.
+    pub fn hide_panel(&mut self, kind: PanelKind, cx: &mut Context<Self>) {
+        self.set_panel_visible(kind, false, cx);
+        cx.emit(WorkspaceEvent::PanelHidden(kind));
+    }
+
+    /// Selects `channel` alone, the piano roll's target.
+    pub fn select_channel(&mut self, channel: ChannelId, cx: &mut Context<Self>) {
+        self.set_selected_channels(smallvec![channel], cx);
+    }
+
+    /// Shows `channel`'s notes in the piano roll, in `pattern` or the
+    /// current pattern.
+    pub fn open_piano_roll(
+        &mut self,
+        pattern: Option<PatternId>,
+        channel: ChannelId,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(pattern) = pattern {
+            self.set_current_pattern(pattern, cx);
+        }
+        self.select_channel(channel, cx);
+        self.show_panel(PanelKind::PianoRoll, cx);
+    }
+
+    /// FL's mini piano roll click: hides the piano roll when it already
+    /// shows `channel`, else opens it there.
+    pub fn toggle_piano_roll(&mut self, channel: ChannelId, cx: &mut Context<Self>) {
+        let showing = self.panels.is_visible(PanelKind::PianoRoll)
+            && self.selected_channels.first() == Some(&channel);
+        if showing {
+            self.hide_panel(PanelKind::PianoRoll, cx);
+        } else {
+            self.open_piano_roll(None, channel, cx);
+        }
+    }
+
+    /// Makes `pattern` current and opens it where FL Studio's automatic
+    /// rule says, or in the other editor when `alternate`. Returns where it
+    /// opened; `None` when the pattern does not exist or no channel can take
+    /// the piano roll.
+    pub fn edit_pattern(
+        &mut self,
+        pattern: PatternId,
+        alternate: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<PatternEditor> {
+        let project = self.project.read(cx).project();
+        let selected = self
+            .selected_channels
+            .first()
+            .copied()
+            .or_else(|| project.channels.first().map(|channel| channel.id));
+        let editor = pattern_editor_in(
+            project.pattern(pattern)?,
+            selected,
+            alternate,
+            self.edit_patterns_in,
+        )?;
+        self.set_current_pattern(pattern, cx);
+        match editor {
+            PatternEditor::PianoRoll(channel) => self.open_piano_roll(None, channel, cx),
+            PatternEditor::ChannelRack => self.show_panel(PanelKind::ChannelRack, cx),
+        }
+        Some(editor)
+    }
 }
+
+impl EventEmitter<WorkspaceEvent> for WorkspaceState {}
 
 fn pattern_or_first(project: &Project, requested: PatternId) -> PatternId {
     if project.pattern(requested).is_some() {
@@ -161,8 +259,11 @@ fn panel_visibility(project: &Project) -> PanelVisibility {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
     use gpui::{AppContext as _, TestAppContext};
-    use studio_core::{Edit, Pattern};
+    use studio_core::{Edit, Note, Pattern, Tick};
 
     use super::*;
 
@@ -199,5 +300,66 @@ mod tests {
         workspace.update(cx, |workspace, _| {
             assert_eq!(workspace.current_pattern, first)
         });
+    }
+
+    #[gpui::test]
+    fn edit_pattern_follows_the_automatic_rule(cx: &mut TestAppContext) {
+        let store = cx.new(ProjectStore::new);
+        let workspace = cx.new(|cx| WorkspaceState::new(&store, cx));
+        let shown = Rc::new(RefCell::new(Vec::new()));
+        let seen = Rc::clone(&shown);
+        cx.update(|cx| {
+            cx.subscribe(&workspace, move |_, event: &WorkspaceEvent, _| {
+                seen.borrow_mut().push(*event)
+            })
+            .detach()
+        });
+        let (pattern, second) = store.update(cx, |store, cx| {
+            let project = store.project();
+            let (pattern, second) = (project.patterns[0].id, project.channels[1].id);
+            let note = Note {
+                id: store.allocate_note_id(),
+                start: Tick::ZERO,
+                length: Tick(studio_core::time::ticks_per_step().0 * 3),
+                key: 60,
+                velocity: 1.0,
+                pan: 0.0,
+                muted: false,
+                expr: Default::default(),
+            };
+            store
+                .apply(
+                    Edit::AddNotes {
+                        pattern,
+                        channel: second,
+                        notes: vec![note],
+                    },
+                    cx,
+                )
+                .unwrap();
+            (pattern, second)
+        });
+        workspace.update(cx, |workspace, cx| {
+            assert_eq!(
+                workspace.edit_pattern(pattern, false, cx),
+                Some(PatternEditor::PianoRoll(second))
+            );
+            assert_eq!(workspace.current_pattern, pattern);
+            assert_eq!(workspace.selected_channels.as_slice(), &[second]);
+            assert!(workspace.panels.is_visible(PanelKind::PianoRoll));
+            assert_eq!(
+                workspace.edit_pattern(pattern, true, cx),
+                Some(PatternEditor::ChannelRack)
+            );
+            assert!(workspace.panels.is_visible(PanelKind::ChannelRack));
+            assert_eq!(workspace.edit_pattern(PatternId(u32::MAX), false, cx), None);
+        });
+        assert_eq!(
+            shown.borrow().as_slice(),
+            &[
+                WorkspaceEvent::PanelShown(PanelKind::PianoRoll),
+                WorkspaceEvent::PanelShown(PanelKind::ChannelRack),
+            ]
+        );
     }
 }

@@ -2,6 +2,8 @@
 
 mod automation;
 mod commands;
+mod controllers;
+mod monitor;
 mod recording;
 pub(crate) mod trash;
 
@@ -13,7 +15,8 @@ use std::time::{Duration, Instant};
 
 use studio_core::audio::RecordingPosition;
 use studio_core::{
-    EngineCommand, EngineState, MAX_AUTOMATION_LANES, MAX_CHANNELS, PPQ, PlayMode, RenderSong, Tick,
+    EngineCommand, EngineState, MAX_AUTOMATION_LANES, MAX_CHANNELS, MAX_PEAK_CONTROLLER_TARGETS,
+    MAX_PEAK_CONTROLLERS, PPQ, PlayMode, RenderSong, Tick,
 };
 use studio_plugin::TransportInfo;
 
@@ -32,6 +35,7 @@ use crate::mixer::mixer::Mixer;
 use crate::preview::preview::Preview;
 use crate::processors::rack::ProcessorRack;
 use crate::voice::pool::VoicePool;
+use crate::voice::rules::VoiceRules;
 
 /// Renders the song one block at a time.
 pub struct Renderer {
@@ -45,10 +49,18 @@ pub struct Renderer {
     scheduler: Scheduler,
     recording: Option<recording::Recording>,
     voices: VoicePool,
+    /// Cut groups, mono, portamento and arpeggiator state.
+    rules: VoiceRules,
     mixer: Mixer,
     processors: ProcessorRack,
     automated: Vec<AppliedAutomation>,
+    /// What each internal controller remembers between stretches.
+    controller_state: [controllers::ControllerState; MAX_PEAK_CONTROLLERS],
+    /// Seconds rendered since the engine started, for formula controllers.
+    clock: f64,
     preview: Preview,
+    /// Live input and the tracks that hear it.
+    monitor: monitor::Monitor,
     metronome: Metronome,
     /// Mono click bus, added after the master strip and its latency.
     clicks: Vec<f32>,
@@ -83,10 +95,16 @@ impl Renderer {
             scheduler: Scheduler::new(),
             recording: None,
             voices: VoicePool::new(sample_rate),
+            rules: VoiceRules::new(),
             mixer,
             processors: ProcessorRack::new(sample_rate, max_block),
-            automated: Vec::with_capacity(MAX_AUTOMATION_LANES),
+            automated: Vec::with_capacity(
+                MAX_AUTOMATION_LANES + MAX_PEAK_CONTROLLERS * MAX_PEAK_CONTROLLER_TARGETS,
+            ),
+            controller_state: [controllers::ControllerState::default(); MAX_PEAK_CONTROLLERS],
+            clock: 0.0,
             preview: Preview::new(sample_rate),
+            monitor: monitor::Monitor::new(max_block),
             metronome: Metronome::new(sample_rate),
             clicks: vec![0.0; max_block],
             bends: [0.0; MAX_CHANNELS],
@@ -190,9 +208,16 @@ impl Renderer {
                 let (scheduler, transport, mut stage) = self.stage(event_offset);
                 if scheduler.dispatch(transport, &mut stage) {
                     length = length.min(scheduler.next_event_in(transport, stage.song));
+                    let frames_per_tick = transport.frames_per_tick();
+                    let mut players = stage.players();
+                    players.fire_arps(event_offset, frames_per_tick);
+                    if let Some(next) = players.rules.arps.next_in() {
+                        length = length.min(usize::try_from(next.max(1)).unwrap_or(usize::MAX));
+                    }
                 } else {
                     // Notes end with their clips, so voices are left to finish.
                     song_end = Some(offset);
+                    stage.rules.reset();
                     transport.playing = false;
                     transport.seek(0.0);
                 }
@@ -212,6 +237,7 @@ impl Renderer {
                 self.transport.advance(length);
             }
             self.processors.advance_held(event_offset, length);
+            self.rules.arps.advance(length as u64);
             if split_gains {
                 self.mix(
                     &mut out[offset * OUTPUT_CHANNELS..(offset + length) * OUTPUT_CHANNELS],
@@ -236,10 +262,12 @@ impl Renderer {
         let frames = out.len() / OUTPUT_CHANNELS;
         self.mixer.prepare(offset, frames, &self.processors);
         self.render_instruments(offset, frames);
+        self.add_monitor(offset, frames);
         let clicks = &self.clicks[offset..offset + frames];
         self.mixer
             .process(out, clicks, offset, &mut self.processors);
         self.processors.finish_block();
+        self.follow_controllers(frames);
     }
 
     /// Runs every instrument channel's processor into its mixer bus.
@@ -289,6 +317,7 @@ impl Renderer {
                 metronome: &mut self.metronome,
                 trash: &mut self.trash,
                 processors: &mut self.processors,
+                rules: &mut self.rules,
                 sample_rate: self.sample_rate,
                 offset,
             },

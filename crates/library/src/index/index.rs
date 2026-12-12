@@ -108,6 +108,7 @@ impl LibraryIndex {
             };
             if folder {
                 self.folder_keys.insert(id, key);
+                self.folder_paths.insert(entry.path.clone(), id);
             } else {
                 self.paths.insert(entry.path.clone(), id);
                 self.files.push(SearchEntry {
@@ -128,6 +129,20 @@ impl LibraryIndex {
     /// The file at `path`, if it was scanned.
     pub fn find_path(&self, path: &std::path::Path) -> Option<EntryId> {
         self.paths.get(path).copied()
+    }
+
+    /// The file or folder at `path`, if it was scanned.
+    pub fn find_entry(&self, path: &std::path::Path) -> Option<EntryId> {
+        self.find_path(path)
+            .or_else(|| self.folder_paths.get(path).copied())
+    }
+
+    /// Folders containing `id`, nearest first. Empty for a root or an unknown id.
+    pub fn ancestors(&self, id: EntryId) -> Vec<EntryId> {
+        std::iter::successors(self.entry(id).and_then(|entry| entry.parent), |parent| {
+            self.entry(*parent).and_then(|entry| entry.parent)
+        })
+        .collect()
     }
 
     /// The configuration id for a root row.

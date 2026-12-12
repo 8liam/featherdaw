@@ -8,6 +8,12 @@ pub(crate) const TYPE_EFFECT: u32 = u32::from_be_bytes(*b"aufx");
 pub(crate) const TYPE_INSTRUMENT: u32 = u32::from_be_bytes(*b"aumu");
 /// Component type of effects that also take notes, `aumf`. Hosted as effects.
 pub(crate) const TYPE_MUSIC_EFFECT: u32 = u32::from_be_bytes(*b"aumf");
+/// Category shown for each listed type; the system gives no finer one.
+pub(crate) const TYPE_CATEGORIES: [(u32, &str); 3] = [
+    (TYPE_INSTRUMENT, "Instrument"),
+    (TYPE_EFFECT, "Effect"),
+    (TYPE_MUSIC_EFFECT, "Music effect"),
+];
 /// Types listed by a scan.
 pub(crate) const LISTED_TYPES: [u32; 3] = [TYPE_INSTRUMENT, TYPE_EFFECT, TYPE_MUSIC_EFFECT];
 /// Setup used when a factory is asked for an instance without one.
@@ -44,3 +50,9 @@ pub(crate) const FLAG_LOGARITHMIC: u32 = 1 << 18;
 pub(crate) const FLAG_READABLE: u32 = 1 << 30;
 /// Parameter flag: writable.
 pub(crate) const FLAG_WRITABLE: u32 = 1 << 31;
+/// Tempo reported to a unit before the first block, in beats per minute.
+pub(crate) const DEFAULT_TEMPO: f64 = 120.0;
+/// Beats per bar reported before the first block.
+pub(crate) const DEFAULT_BEATS_PER_BAR: u32 = 4;
+/// The app counts beats in quarter notes.
+pub(crate) const TIME_SIGNATURE_DENOMINATOR: u32 = 4;

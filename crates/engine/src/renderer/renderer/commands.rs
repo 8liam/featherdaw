@@ -1,7 +1,5 @@
 //! Applying `EngineCommand`s on the audio thread.
 
-use std::sync::Arc;
-
 use studio_core::{
     ChannelParam, EngineCommand, Garbage, MixerParam, PlayMode, RenderAutomationTarget, RenderSong,
     Tick,
@@ -9,7 +7,8 @@ use studio_core::{
 
 use super::Renderer;
 use crate::config::{COMMAND_QUEUE_CAPACITY, TRUE_THRESHOLD};
-use crate::voice::sampler::{VoiceOrigin, VoiceStart, pitch_ratio};
+use crate::voice::rules::{NotePlay, Players};
+use crate::voice::sampler::VoiceOrigin;
 use studio_plugin::EventKind;
 use studio_plugin::config::PITCH_BEND_RANGE_SEMITONES;
 
@@ -28,6 +27,7 @@ impl Renderer {
                     | EngineCommand::Preview(_)
                     | EngineCommand::InstallProcessor { .. }
                     | EngineCommand::RemoveProcessor { .. }
+                    | EngineCommand::SetMonitorInput(_)
             );
             if creates_garbage && !self.trash.has_room() {
                 return;
@@ -69,6 +69,7 @@ impl Renderer {
                 if let Some(ratio) = self.transport.set_tempo(tempo) {
                     self.voices.stretch(ratio);
                     self.processors.stretch(ratio);
+                    self.rules.arps.stretch(ratio);
                 }
             }
             EngineCommand::SetMetronome(on) => {
@@ -116,16 +117,7 @@ impl Renderer {
                 key,
                 velocity,
             } => self.note_on(channel, key, velocity),
-            EngineCommand::NoteOff { channel, key } => {
-                if let Some(slot) = self.instrument_of(channel) {
-                    self.processors.note_off(slot, key);
-                }
-                self.voices.release_where(|voice| {
-                    voice.origin == VoiceOrigin::Live
-                        && voice.channel == channel
-                        && voice.key == key
-                });
-            }
+            EngineCommand::NoteOff { channel, key } => self.note_off(channel, key),
             EngineCommand::PitchBend { channel, value } => self.pitch_bend(channel, value),
             EngineCommand::Preview(request) => self.preview.start(request, &mut self.trash),
             EngineCommand::StopPreview => self.preview.stop(),
@@ -135,6 +127,7 @@ impl Renderer {
                     self.pitch_bend(channel, 0.0);
                 }
                 self.processors.panic();
+                self.rules.reset();
                 self.preview.stop();
                 self.metronome.silence();
             }
@@ -152,6 +145,8 @@ impl Renderer {
                     self.processors.set_param(slot, param, value);
                 }
             }
+            EngineCommand::SetMonitorInput(input) => self.set_monitor_input(input),
+            EngineCommand::SetMonitorRoutes(routes) => self.set_monitor_routes(routes),
         }
     }
 
@@ -194,6 +189,7 @@ impl Renderer {
         self.voices
             .release_where(|voice| voice.origin != VoiceOrigin::Live);
         self.processors.release_held();
+        self.rules.reset();
     }
 
     fn jump(&mut self, tick: Tick) {
@@ -237,9 +233,12 @@ impl Renderer {
         self.keep_processor_automation();
         let old = std::mem::replace(&mut self.song, song);
         self.trash.discard(Garbage::Song(old));
+        // Channel indices and arpeggiator settings may have changed.
+        self.rules.reset();
         if let Some(ratio) = self.transport.set_tempo(self.song.tempo) {
             self.voices.stretch(ratio);
             self.processors.stretch(ratio);
+            self.rules.arps.stretch(ratio);
         }
         self.mixer.load(&self.song.mixer, &self.song.channels, idle);
         self.voices.refresh_gains(&self.song.channels);
@@ -259,19 +258,26 @@ impl Renderer {
             let VoiceOrigin::Clip {
                 start,
                 offset_frames,
+                audio,
             } = voice.origin
             else {
                 return false;
             };
-            let kind = studio_core::RenderClipKind::Audio {
-                channel: voice.channel,
-                offset_frames,
+            let same = |kind: studio_core::RenderClipKind| match kind {
+                studio_core::RenderClipKind::Audio {
+                    channel,
+                    offset_frames: offset,
+                    audio: other,
+                } => {
+                    channel == voice.channel && offset == offset_frames && other.identity() == audio
+                }
+                studio_core::RenderClipKind::Pattern { .. } => false,
             };
             let first = song.clips.partition_point(|clip| clip.start.0 < start);
             !song.clips[first..]
                 .iter()
                 .take_while(|clip| clip.start.0 == start)
-                .any(|clip| clip.kind == kind)
+                .any(|clip| same(clip.kind))
         });
     }
 
@@ -296,36 +302,65 @@ impl Renderer {
         self.refresh_instrument_gains(false);
     }
 
+    /// Starts a live note on a channel, or on each child of a layer.
     fn note_on(&mut self, index: u32, key: u8, velocity: f32) {
         let Some(channel) = self.song.channels.get(index as usize) else {
             return;
         };
-        if let Some(slot) = channel.instrument {
-            self.processors.note_on(slot, 0, key, velocity, None);
-            return;
-        }
-        let Some(buffer) = &channel.sample else {
-            return;
+        let song = &self.song;
+        let mut players = Players {
+            song,
+            voices: &mut self.voices,
+            processors: &mut self.processors,
+            trash: &mut self.trash,
+            rules: &mut self.rules,
+            sample_rate: self.sample_rate,
         };
-        let step = pitch_ratio(key, channel.root_key) * f64::from(buffer.sample_rate)
-            / f64::from(self.sample_rate);
-        let Some(slot) = self.voices.reserve(&mut self.trash) else {
-            return;
-        };
-        self.voices.start(
-            slot,
-            VoiceStart {
-                buffer: Arc::clone(buffer),
-                origin: VoiceOrigin::Live,
-                channel: index,
-                key,
-                position: 0.0,
-                step,
-                velocity,
-                note_pan: 0.0,
-                release_in: None,
-            },
+        let note = |channel| NotePlay {
             channel,
-        );
+            key,
+            velocity,
+            release: 0.0,
+            pan: 0.0,
+            length: None,
+            offset: 0,
+        };
+        if channel.children.is_empty() {
+            players.play(note(index));
+        } else {
+            for &child in &channel.children {
+                players.play(note(child));
+            }
+            // Controllers may follow the layer itself.
+            players.rules.tap(index, key, velocity, None);
+        }
+    }
+
+    /// Ends a live note on a channel, or on each child of a layer.
+    fn note_off(&mut self, index: u32, key: u8) {
+        let Some(channel) = self.song.channels.get(index as usize) else {
+            return;
+        };
+        let single = [index];
+        let targets = if channel.children.is_empty() {
+            &single[..]
+        } else {
+            &channel.children[..]
+        };
+        self.rules.release_tap(index, key);
+        for &target in targets {
+            self.rules.release_tap(target, key);
+            if let Some(slot) = self
+                .song
+                .channels
+                .get(target as usize)
+                .and_then(|c| c.instrument)
+            {
+                self.processors.note_off(slot, key);
+            }
+            self.voices.release_where(|voice| {
+                voice.origin == VoiceOrigin::Live && voice.channel == target && voice.key == key
+            });
+        }
     }
 }

@@ -10,7 +10,9 @@ use studio_plugin::{
 };
 
 use super::codes::{format_id, parse_format_id};
-use super::config::{FALLBACK_SETUP, LISTED_TYPES, NAME_SEPARATOR, TYPE_EFFECT, TYPE_INSTRUMENT};
+use super::config::{
+    FALLBACK_SETUP, LISTED_TYPES, NAME_SEPARATOR, TYPE_CATEGORIES, TYPE_EFFECT, TYPE_INSTRUMENT,
+};
 use super::controller::AuController;
 use super::ffi::{Component, Description, Listener, ListenerEvent, RenderInput, Unit};
 use super::params;
@@ -48,6 +50,10 @@ pub(crate) fn list_plugins() -> Vec<PluginDescriptor> {
                 } else {
                     PluginKind::Effect
                 },
+                category: TYPE_CATEGORIES
+                    .iter()
+                    .find(|(kind, _)| *kind == component_type)
+                    .map_or_else(String::new, |(_, label)| (*label).to_owned()),
                 path: PathBuf::new(),
             });
         }

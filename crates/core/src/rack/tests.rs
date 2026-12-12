@@ -1,0 +1,131 @@
+#![allow(clippy::unwrap_used, reason = "test")]
+
+use super::*;
+use crate::edit::ChannelField;
+use crate::edit::{Edit, apply};
+use crate::error::EditError;
+use crate::ids::MixerTrackIndex;
+use crate::project::{PatternLength, Project};
+use crate::time::{Tick, ticks_per_step};
+
+fn project() -> (Project, crate::ids::PatternId) {
+    let mut project = Project::new_default();
+    let pattern = project.patterns[0].id;
+    let edit = Edit::SetPattern {
+        id: pattern,
+        field: crate::edit::PatternField::Length(PatternLength::Steps(16)),
+    };
+    apply(&mut project, edit).unwrap();
+    (project, pattern)
+}
+
+fn apply_all(project: &mut Project, edits: Vec<Edit>) {
+    for edit in edits {
+        apply(project, edit).unwrap();
+    }
+}
+
+#[test]
+fn swing_moves_only_odd_grid_steps() {
+    let step = ticks_per_step().0;
+    assert_eq!(swung_start(Tick(0), 1.0), Tick(0));
+    assert_eq!(swung_start(Tick(2 * step), 1.0), Tick(2 * step));
+    assert_eq!(swung_start(Tick(step + 1), 1.0), Tick(step + 1));
+    assert_eq!(swung_start(Tick(step), 0.0), Tick(step));
+    assert_eq!(swung_start(Tick(step), f32::NAN), Tick(step));
+    assert_eq!(swung_start(Tick(step), 1.0), Tick(step + step / 2));
+    assert_eq!(swung_start(Tick(3 * step), 0.5), Tick(3 * step + step / 4));
+}
+
+#[test]
+fn fill_replaces_steps_every_n() {
+    let (mut project, pattern) = project();
+    let channel = project.channels[0].id;
+    let edits = fill_steps(&mut project, pattern, channel, FillEvery::MIN, 1.0).unwrap();
+    apply_all(&mut project, edits);
+    let every = FillEvery::new(4).unwrap();
+    let edits = fill_steps(&mut project, pattern, channel, every, 0.5).unwrap();
+    apply_all(&mut project, edits);
+    let lane = project.pattern(pattern).unwrap().lane(channel).unwrap();
+    let starts = lane
+        .notes
+        .iter()
+        .map(|note| note.start.0)
+        .collect::<Vec<_>>();
+    let step = ticks_per_step().0;
+    assert_eq!(starts, vec![0, 4 * step, 8 * step, 12 * step]);
+    assert!(lane.notes.iter().all(|note| note.velocity == 0.5));
+}
+
+#[test]
+fn clone_copies_notes_below_the_source() {
+    let (mut project, pattern) = project();
+    let source = project.channels[1].id;
+    let edits = fill_steps(
+        &mut project,
+        pattern,
+        source,
+        FillEvery::new(2).unwrap(),
+        1.0,
+    )
+    .unwrap();
+    apply_all(&mut project, edits);
+    let (edits, cloned) = clone_channels(&mut project, &[source]).unwrap();
+    apply_all(&mut project, edits);
+    assert_eq!(cloned.len(), 1);
+    assert_eq!(project.channels[2].id, cloned[0]);
+    assert!(
+        project.channels[2]
+            .name
+            .ends_with(crate::config::CLONED_CHANNEL_SUFFIX)
+    );
+    let lanes = project.pattern(pattern).unwrap();
+    assert_eq!(
+        lanes.lane(cloned[0]).unwrap().notes.len(),
+        lanes.lane(source).unwrap().notes.len()
+    );
+    let missing = crate::ids::ChannelId(9999);
+    assert_eq!(
+        clone_channels(&mut project, &[missing]),
+        Err(EditError::ChannelNotFound(missing))
+    );
+}
+
+#[test]
+fn free_routes_skip_used_inserts() {
+    let (mut project, _) = project();
+    let first = project.channels[0].id;
+    let second = project.channels[1].id;
+    apply(
+        &mut project,
+        Edit::SetChannel {
+            id: first,
+            field: ChannelField::MixerTrack(MixerTrackIndex(1)),
+        },
+    )
+    .unwrap();
+    let routes = free_track_routes(&project, &[second]).unwrap();
+    assert_eq!(routes, vec![(second, MixerTrackIndex(2))]);
+}
+
+#[test]
+fn swing_edit_checks_its_range() {
+    let (mut project, _) = project();
+    assert_eq!(
+        apply(&mut project, Edit::SetSwing { swing: 1.5 }),
+        Err(EditError::InvalidSwing)
+    );
+    let undo = apply(&mut project, Edit::SetSwing { swing: 0.25 }).unwrap();
+    assert_eq!(project.swing, 0.25);
+    apply(&mut project, undo).unwrap();
+    assert_eq!(project.swing, 0.0);
+}
+
+#[test]
+fn files_without_swing_load_straight() {
+    let (project, _) = project();
+    let mut json = serde_json::to_value(&project).unwrap();
+    json.as_object_mut().unwrap().remove("swing");
+    let loaded: Project = serde_json::from_value(json).unwrap();
+    assert_eq!(loaded.swing, 0.0);
+}

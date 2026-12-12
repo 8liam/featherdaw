@@ -1,0 +1,663 @@
+# openstudio MCP design
+
+An MCP server lets an AI client edit openstudio projects. The client composes music from primitives: it creates patterns, writes notes, adds channels with samples from the user's library, arranges clips, sets mixer levels, pan and effects, draws automation and renders WAV files. openstudio has no built-in one-shot generator. Sounds come only from the user's local library. Nothing is fetched from the network and no API keys are involved.
+
+"Mix with AI" is offline work in two forms:
+
+- Mixing a song's channels: gain staging, pan, EQ and other effects, automation.
+- Building a prerecorded set from finished audio tracks: order them in the playlist, crossfade them with volume automation, render. There is no live DJ mode and no time-stretching.
+
+## Contents
+
+1. Crates
+2. Live and headless modes
+3. Conventions for clients
+4. MCP tools
+5. Wire protocol
+6. Undo
+7. Security
+8. Work for later delegates
+9. Known limits
+
+## 1. Crates
+
+```
+crates/control  studio-control   commands, queries, apply, headless session, protocol types (done)
+crates/mcp      openstudio-mcp   MCP server binary over stdio (later)
+crates/app      openstudio       gains a control socket server (later)
+```
+
+Dependency graph:
+
+```
+mcp     -> control
+app     -> control (new edge), state, ...
+control -> project, engine, library, media, plugin, core, utils
+```
+
+`studio-control` has no gpui dependency and no socket code. It holds:
+
+| Module | Public items | Purpose |
+| --- | --- | --- |
+| `command` | `Command`, settings and specs | Every project mutation, one enum variant each |
+| `apply` | `plan`, `apply`, `apply_batch`, `apply_recorded`, `Planned`, `Applied`, `UndoStep` | Turns a command into one labelled `Edit::Batch` and applies it |
+| `query` | `Query`, `query` | Reads of the open project, including the compact snapshot |
+| `catalog` | `CatalogQuery`, `query_catalog`, `check_processors` | Processor kinds, their parameters, registry checks |
+| `library` | `LibraryQuery`, `Library`, `query_library` | Library folders, search, browse, audio file info |
+| `render` | `RenderSettings`, `RenderOptions`, `StemSettings`, `render_wav`, `render_stems`, `render_song_file`, `plan_consolidation`, `render_consolidation` | Offline export to WAV, FLAC, MP3 or Ogg over the song or a stretch, stems, and consolidate; same path as the app's export |
+| `session` | `Session`, `SessionCommand`, `LiveCommand` | Headless session: project, file, history, registry, library |
+| `protocol` | `Request`, `RequestPayload`, `ResponseEnvelope`, `Outcome`, `WireError`, `ErrorCode`, `socket_path`, `encode_line`, `decode_request`, `decode_response`, `protocol_config` | Live mode wire format |
+| `view` | `Response` and the view structs | Everything a request returns |
+| `schema` | `request_schema`, `command_schema`, `response_schema` | JSON Schemas for MCP tool definitions |
+
+Each request kind has one handler that matches all of its variants:
+
+| Request kind | Handler | Needs |
+| --- | --- | --- |
+| `Command` | `apply` (or `plan` in the app) | `&mut Project` |
+| `Query` | `query` | `&Project` |
+| `CatalogQuery` | `query_catalog` | `&Registry`, `&Project` |
+| `LibraryQuery` | `query_library` | `&Library` |
+| `SessionCommand` | `Session::handle` in headless mode, the app in live mode | file IO, history |
+| `LiveCommand` | the app only | transport and workspace state |
+
+## 2. Live and headless modes
+
+Live mode: the app is running. The MCP server connects to the app's Unix socket and sends requests. Edits go through the app's project store, show up in the UI at once and can be undone with Cmd+Z.
+
+Headless mode: no app is running. The MCP server holds a `studio_control::Session` in process. It edits `.osp` files and renders WAV files without a window.
+
+Both modes run the same `apply` and `query` code, so a command behaves the same either way.
+
+### Fallback rule
+
+1. On its first tool call, the MCP server calls `socket_path()`, connects and sends `hello`. If the reply is `hello` with the same `protocol_version`, the server is in live mode.
+2. If the socket file is missing or the connection is refused, the server is in headless mode with a new project from the default template (four channels, one pattern, 16 playlist tracks). A refused connection to an existing socket file means a stale socket from a crashed app; headless mode is allowed.
+3. A version mismatch is an error, not a fallback. The tool result tells the user to update openstudio or the MCP server.
+4. The mode is fixed for the rest of the MCP session. If the app quits while the server is live, the next call fails with a clear error. The server then probes again, switches to headless, and requires the client to call `open_project` before it edits anything. Edits are never silently redirected to a different project.
+5. While the app runs, headless mode must not write a file the app has open, and must not switch to live mid-session. Before every headless edit, session command, `save_project` or `render_wav`, the server checks the socket again. If it accepts a connection, the server refuses the call and keeps the headless project in memory, unsaved. It stays headless: a retried `save_project` never goes to the app. Once the app quits, calls work again. After a lost live session (step 4), no headless work exists, so the refusal asks the client to retry and the retry goes to the app.
+
+## 3. Conventions for clients
+
+These are repeated in the tool descriptions and in the `Command` schema docs.
+
+- Time is in ticks: 96 per quarter note, 24 per step (a sixteenth), 384 per bar in 4/4. `project_info` returns `ppq`, `ticks_per_step` and `ticks_per_bar` for the current time signature.
+- Where a time counts from: note starts and `clear_notes` ranges from the pattern start, clip starts from the song start, automation point times from the envelope's clip start.
+- Ids are never guessed. Every id field says where its value comes from: `project_snapshot` or the result of the tool that created the item. An unknown id fails with `not_found` and lists valid ids.
+- Volumes are linear gain. Channels go from 0 to 1.25, mixer tracks from 0 to 2 (about +6 dB). Pan goes from -1 (left) to 1 (right).
+- Mixer track 0 is master. Inserts are 1 to 32. New channels feed master unless the command names an insert.
+- Each mixer track has stereo tools that run after its effects and before the fader, in FL's order: swap left and right, then stereo separation (-1 mono, 0 unchanged, 1 side doubled), then phase invert. The FX master switch (`effects_bypassed`) skips the whole chain and keeps each slot's own enabled state.
+- Automation values are knob positions from 0 to 1, mapped onto the target's range.
+- A step is a note one step long at the channel's root key, as in FL Studio. `set_steps` and `write_notes` edit the same notes.
+- Notes carry FL's Note Properties fields. `write_notes` takes optional `release`, `mod_x` and `mod_y` (0 to 1, default 0.5), `glide` (`off`, `slide` or `portamento`, default `off`) and `color` (group 0 to 15, default 0). `get_pattern` returns every field. The engine sends `release` as the note-off velocity. Slide, portamento and Mod X/Y are stored and shown in the piano roll but not yet played: a glide over any interval needs a per-note pitch bend range the plugin API does not have.
+- Swing is global and saved with the project. It delays notes that start on an odd step of the step grid by up to half a step at 1, and never past the pattern's end. Notes keep their written start; only playback and renders move. FL's exact swing curve was not checked against a source.
+- The channel rack graph editor edits step velocity, pan, release, Mod X and Mod Y. Clients write the same values with `write_notes` (`velocity`, `pan`, `release`, `mod_x`, `mod_y`) in `replace_lane` mode, so it has no tool of its own.
+- The Loop Slicer (`openstudio.slicer`) and Drum Pads (`openstudio.pads`) are instrument processors added with `add_instrument_channel`. Their sample files live in the processor's saved state; every other setting is a parameter, set with `set_processor_param`.
+- `load_slicer_loop` decodes the loop and cuts it at its transients (spectral-flux onsets moved to the steepest 2 ms energy rise, so each start is within a few ms of the hit) or into 1 to 64 equal parts. At most 64 slices; later transients are dropped. Slice n plays on the base key (parameter 0, default 60) + n, from its start to the next slice's start, at the loop's own speed. Each slice has Pitch, Gain, Pan and Reverse parameters ("Slice 3 Pitch"). With Cut Itself on (the default), a new slice fades the sounding one out over 5 ms.
+- `dump_slices` replaces the slicer channel's lane in a pattern with one note per slice: start and length are the slice's frames converted to ticks at the current tempo, key is base key + n, velocity 1. At the tempo the loop was made for, the pattern replays the loop. Slices past key 127 are left out.
+- Drum Pads has 16 pads. Each pad has Key (default 36 + pad index), Tune, Gain, Pan, Attack, Decay, Sustain, Release and Choke Group parameters ("Pad 4 Choke Group"). A pad that triggers fades out every sounding pad in its nonzero choke group over 5 ms; pads 3, 4 and 15 (the hi-hats of the default kit) share group 1. With One Shot on (the default), note-offs are ignored and samples play to their end. `load_drum_pad` sets a pad's sample: without `layer` it replaces every velocity layer; with `layer` 0 to 3 it replaces that layer or adds the next one. Velocity splits evenly between a pad's layers, softest first.
+- Four more built-in instruments are registry data like Prism. `openstudio.hexfm` (Hex FM) has six sine operators: each has Ratio (or Fixed with Fixed Freq), Fine (cents), Level (its share of the output), Velocity, Ring and its own ADSR ("Op 3 Attack"). The matrix parameter "Op 2 to Op 1" is how far operator 2 phase-modulates operator 1, and "Op 1 Feedback" is operator 1 modulating itself; an operator modulated by itself or a higher-numbered one hears that operator's previous sample. Ring blends the operator's output toward its output times its modulation input, so Ring 1 with no input is silent. A filter with its own envelope follows the mix. `openstudio.strand` (Strand) is a string model: Mode 0 plucks (a Karplus-Strong loop with Decay, Damping, Pick Position and Pick Hardness), Mode 1 bows (a two-segment waveguide with Bow Pressure, Speed, Attack and Release); Body Mix and Body Size add resonances. `openstudio.grain` (Grain Cloud) is a granular sampler: Root Key (MIDI) plays the sample at its own pitch, and Position, Position Spread, Scan, Grain Size, Density, Spray, Pitch, Pitch Spread, Reverse (the chance a grain plays backwards), Window and Stereo Spread shape the grains under an ADSR. With no sample set it plays the bundled `Lead - Soft [A3].wav`; `load_grain_sample` sets its sample, kept in the processor's saved state like the Sampler's. `openstudio.stepbass` (Step Bass) is a monophonic bass voice with a 16-step sequencer: with Sequencer on, holding a key plays the pattern transposed to that key, following the song position while the transport plays and running from the key press when it is stopped. Each step has Note (semitones from the held key), On, Accent and Slide parameters ("Step 5 Slide"); a slide step glides into the next step without retriggering. Step Rate, Length and Gate shape the pattern. With Sequencer off, notes play directly; overlapping notes slide and velocities from 0.8 are accented.
+- In live mode `load_slicer_loop` decodes and slices the file on the app's main thread before the edit; a long loop stalls the UI for that time. The audio thread never decodes.
+- Colors are `#rrggbb` strings.
+- Every response returns the ids a command created. Clients chain calls with them.
+- Every editing tool's result also carries `state`: the resulting state of what it changed, so the client needs no follow-up query. See "Readback" in section 10.
+- Processor parameters use plain units. `get_processor_params` lists each parameter's id and range with its current value, so the client never guesses.
+- Built-in processors are registry data, so `list_processors` and `get_processor_params` pick up new ones with no tool changes. The `openstudio.prism` wavetable synth has 136 parameters: two scanning oscillators with warp and unison, sub, noise, two filters, four envelopes, four LFOs (tempo sync reads the transport), an 8-row modulation matrix, voicing and an effect chain. Its choice parameters, such as tables and warp modes, take the label index as the value. Importing a user wavetable file into Prism is UI-only for now.
+- Sample paths are absolute paths to audio files (wav, aiff, flac, mp3, ogg). Clients get them from the library tools.
+
+## 4. MCP tools
+
+The MCP server exposes one tool per row. Tool input schemas come from `command_schema()` and the other schema functions, narrowed to the variant. "Live" marks tools that fail with `live_only` in headless mode.
+
+### Session and project
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `status` | Mode, file, unsaved changes, undo depth | `RequestPayload::Status` |
+| `new_project` | Start a new project from the default template | `SessionCommand::New` |
+| `open_project` | Open a `.osp` file | `SessionCommand::Open` |
+| `save_project` | Save to the current file or a new path | `SessionCommand::Save` |
+| `project_info` | Tempo, swing, time signature, tick sizes, counts | `Query::Info` |
+| `project_snapshot` | Compact summary of channels, patterns, clips, mixer, automation | `Query::Snapshot` |
+| `undo` | Undo one step | `SessionCommand::Undo` |
+| `redo` | Redo one step | `SessionCommand::Redo` |
+| `render_wav` | Render the song or a stretch to WAV (16, 24 or 32-bit float), FLAC, MP3 or Ogg, with a leave, cut or wrap tail | `SessionCommand::Render` |
+| `render_stems` | Render the master and one file per mixer track into a folder | `SessionCommand::RenderStems` |
+| `consolidate_clips` | Render clips to a WAV and swap them for one audio clip, one undo step | `SessionCommand::Consolidate` |
+| `edit_audio_file` | Apply audio editor operations to a sample and save the result as a new WAV, optionally placing it on the playlist | `SessionCommand::EditAudioFile` |
+| `apply_batch` | Run several commands as one undo step, all or nothing | `RequestPayload::Batch` |
+| `export_package` | Write the project and every sample, impulse and patch file it uses to one `.zip` with relative paths | `SessionCommand::ExportPackage` |
+| `open_package` | Unpack a `.zip` package into a new or empty folder and open its project | `SessionCommand::OpenPackage` |
+| `new_from_template` | Replace the project with an untitled one from a built-in or user template | `SessionCommand::NewFromTemplate` |
+| `save_template` | Save the project as a user template | `SessionCommand::SaveTemplate` |
+| `list_templates` | Built-in template ids and names, and user template names | `SessionCommand::ListTemplates` |
+
+`export_package` is FL's File > Export > Zipped loop package. It collects every file the project points at: the sample list (sampler channels and audio clips), and the paths built-in processors keep in their blobs (Sampler, Prism wavetable, Slicer loop, Drum pads, convolver impulse, Atlas SFZ or SF2 patch). Audio goes to `samples/`, impulses to `impulses/` and patches to `patches/`; an SFZ patch gets its own folder with its samples in their original layout, so its relative sample paths still work. One file used twice is stored once; two files with one name become `kick.wav` and `kick (2).wav`. The project file inside, named after the zip, points at these entries with relative paths, and `load_project` resolves relative blob paths against the project folder, so the unpacked folder also opens with `open_project`. Missing files keep their old path and are listed in `missing`. `pack:/` references to the installed sounds stay as they are. Hosted plugin state is opaque, so files a hosted plugin loads are not bundled.
+
+`open_package` unpacks into `dir`, or into a folder named after the zip beside it, and then opens the project like `open_project`. The folder must be missing or empty.
+
+Templates: the built-ins (`empty`, `basic`, `trap`, `house`, `hip_hop`) are built in code from built-in processors, so they always match the current project format. Trap, house and hip hop have a Drum Synth and a bass synth on inserts 1 and 2 with their effects, a one-bar beat in pattern 1 looped over four bars, and EQ plus limiter on the master. User templates are `.osp` files in the `templates` folder of the config directory, named by file stem. `save_template` writes a copy there and leaves the project's own file and unsaved state alone. `new_from_template` and `open_package` fail with `unavailable` when the project has unsaved changes, like `open_project`. In the app the same steps are File > New from template, File > Save as template, File > Open zipped project and File > Export > Zipped loop package.
+
+### Song
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `set_tempo` | Set beats per minute | `Command::SetTempo` |
+| `set_time_signature` | Set beats per bar and beat unit | `Command::SetTimeSignature` |
+| `set_swing` | Set the global channel rack swing, 0 to 1 | `Command::SetSwing` |
+
+### Channels
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `add_sampler_channel` | Add a channel that plays a library sample | `Command::AddSamplerChannel` |
+| `add_instrument_channel` | Add a channel played by a synth or other instrument, optionally starting from a factory `preset` | `Command::AddInstrumentChannel` |
+| `add_layer_channel` | Add a layer channel that plays each note on its child channels | `Command::AddLayerChannel` |
+| `set_channel` | Change name, color, volume, pan, mute, mixer insert, sample, root key, an Atlas layer's patch, the voice rules (cut, cut by, cut itself, mono, porta, slide, arpeggiator) or a layer's children | `Command::SetChannel` |
+| `delete_channel` | Delete a channel with its notes and audio clips | `Command::DeleteChannel` |
+| `clone_channel` | Clone a channel with its notes, right below it | `Command::CloneChannel` |
+| `move_channel` | Move a channel to another rack position | `Command::MoveChannel` |
+| `assign_free_mixer_track` | Route a channel to the lowest unused mixer insert | `Command::AssignFreeMixerTrack` |
+
+Atlas (`openstudio.atlas`) is the built-in multisample instrument. It has four layers, and each plays one patch: an SFZ or SF2 file from the library, or a built-in patch (`Glass Keys`, `Soft Pad`, `Round Bass`, `Nylon Pluck`, `Drawbar Organ`). The built-ins are original sounds generated in memory when first used; nothing is bundled or fetched. A new Atlas plays `Glass Keys` on layer 0. Set a layer with `set_channel` and setting `atlas_layer`, value `{"layer": 0-3, "patch": {"kind": "builtin", "name": ...} | {"kind": "file", "path": ..., "preset": n} | null}`. `preset` picks the SF2 preset in file order and defaults to 0. The command checks the patch before it changes anything: the path must be in a library folder, an SFZ must parse and every sample it names must exist, and an SF2 must have the preset. `project_snapshot` lists each layer's patch under the channel's `source.layers`. Per-layer volume, pan, transpose, tune, key range, envelope, ADSR and filter, plus voice mode, glide, polyphony and the chorus, delay and reverb, are parameters for `get_processor_params` and `set_processor_param`. A layer whose envelope is `Patch` uses each region's own envelope (SFZ `ampeg_*`, the SF2 volume envelope, or the built-in's); `Layer` uses the layer ADSR for every region. SFZ support covers `sample`, `lokey`/`hikey`/`key`/`pitch_keycenter`, `lovel`/`hivel`, `loop_mode`/`loop_start`/`loop_end`, `offset`/`end`, `ampeg_*`, `tune`/`transpose`/`volume`/`pan`, `pitch_keytrack`, `seq_length`/`seq_position`, `group`/`off_by`, `default_path` and `#define`. `#include`, release triggers and other opcodes are ignored. SF2 modulators are ignored.
+
+Channel voice rules follow FL's channel settings Misc and Arp tabs and work on sampler and instrument channels. Each is one `set_channel` setting:
+
+- `cut` and `cut_by` (0 to 99, 0 is none): a note on a channel with `cut` N releases every channel whose `cut_by` is N, sampler voices and instrument notes alike. Give an open and a closed hi-hat both `cut` 1 and `cut_by` 1 and each chokes the other. Audio clips are never cut.
+- `cut_itself` (bool, FL's Cut itself): each note silences the channel's earlier notes, so an 808 or a long sample never overlaps itself. On puts `cut` and `cut_by` on the lowest group no other channel uses, or keeps a group the two already share; it fails with `invalid_argument` when all 99 groups are taken. Off sets both to 0 when they match and changes nothing otherwise. Channel summaries report `voice.cut_itself`.
+- `mono` (bool): a new note releases the channel's sounding notes first. Instruments get a note off before the next note on.
+- `porta` (bool) and `slide_ms` (0 to 5000, default 100): each new note on a sampler channel glides in pitch from the previous key. Instrument channels get no engine glide (a pitch bend only reaches 2 semitones); use the instrument's own glide parameter.
+- `arp`: `{"direction": "off"|"up"|"down"|"up_down"|"sticky"|"random", "range": 1-4, "time_ticks": 3-384, "gate": 0.05-1, "repeat": 1-16, "chord": "off"|"major"|"minor"|"major7"|"minor7"|"power"}`. Fields left out keep their value. `up_down` plays the top and bottom keys once per turn, `sticky` twice. `range` adds octaves above, `time_ticks` is the step length (24 is one sixteenth) and follows the tempo, `gate` is the share of a step each note sounds, `repeat` plays each key that many times, and `chord` builds a chord on each held key. The arpeggio runs in the engine on the notes of patterns, in playback and renders; live keyboard notes are not arpeggiated.
+
+`project_snapshot` shows a channel's rules under `voice` once any differs from its default.
+
+A layer channel (`add_layer_channel`, FL's Layer) plays each note on its `children` and makes no sound of its own. Children are existing channels that are not layers; change them with `set_channel` and setting `layer_children`. Each child keeps its own voice rules, so a layer of an arpeggiated channel and a mono bass plays both. A layer has no voice rules of its own: setting `cut`, `cut_by`, `cut_itself`, `mono`, `porta`, `slide_ms` or `arp` on it fails with `invalid_argument`. Ids of children deleted later are skipped. Live notes on a layer reach its children too. `project_snapshot` shows a layer as `source: {"type": "layer", "children": [...]}`. Random and crossfade layering are not supported.
+
+Built-in instruments are registry data, so `list_processors` and `get_processor_params` pick up new ones with no tool change. Stack (`openstudio.stack`) has about 150 parameters with group prefixes in their names ("Osc 2", "Filter 1", "Env 3", "Mod 5", "Arp", "Reverb"); look ids up by name, since they are positions and only grow. Its arpeggiator and synced LFOs follow the song tempo and position, so a headless `render_wav` of a pattern with a held chord and "Arp On" set plays the arpeggio in time.
+
+### Patterns and notes
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `create_pattern` | Create an empty pattern, at the end or at `index` | `Command::CreatePattern` |
+| `move_pattern` | Move a pattern to another list position | `Command::MovePattern` |
+| `set_pattern` | Rename, recolor or set the length in steps | `Command::SetPattern` |
+| `delete_pattern` | Delete a pattern with its clips | `Command::DeletePattern` |
+| `select_pattern` | Show a pattern in the channel rack and piano roll (live) | `LiveCommand::SelectPattern` |
+| `set_steps` | Turn step sequencer steps on or off | `Command::SetSteps` |
+| `fill_steps` | Replace a lane's steps with one every N steps | `Command::FillSteps` |
+| `write_notes` | Add piano roll notes or replace a lane | `Command::WriteNotes` |
+| `clear_notes` | Delete all notes, a time range or notes by id | `Command::ClearNotes` |
+| `get_pattern` | Every note of a pattern | `Query::Pattern` |
+
+### Sample kits
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `load_slicer_loop` | Load a loop into a Loop Slicer and slice it by transients or grid | `Command::LoadSlicerLoop` |
+| `dump_slices` | Replace a slicer lane with one note per slice, replaying the loop | `Command::DumpSlices` |
+| `load_drum_pad` | Set a Drum Pads pad's sample or one velocity layer | `Command::LoadDrumPad` |
+| `load_grain_sample` | Set the sample a Grain Cloud channel sprays grains from | `Command::LoadGrainSample` |
+
+Kits save and load as processor presets in the app (the preset holds the sample paths and every pad parameter). `load_preset` loads one over MCP (see Presets below).
+
+### Presets
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `list_presets` | Factory presets filtered by processor, role, genre and text; with a role, ranked best first plus the role's insert chain recipe | Answered in the MCP server from `studio_plugin` tables; no request |
+| `load_preset` | Replace an instrument channel's or effect slot's state with a factory preset or a user `.ospreset` file for the same processor | `Command::LoadPreset` |
+
+A channel made by `add_instrument_channel` plays default parameters, which rarely suit a song. Pick a sound with `list_presets`, then pass its `id` as `preset` to `add_instrument_channel` or load it later with `load_preset` (`preset: {"kind": "factory", "id": ...}` or `{"kind": "file", "path": ...}`). A factory id is the preset's folder and name, such as `Instruments/Synth/Clean Sine Sub`; ids are stable. A preset for another processor fails with `invalid_argument`, and the message lists the factory ids that fit the target. `load_preset` is one undo step and reads back the owner's parameters. A file path must be absolute and end in `.ospreset`; it may be outside the library folders, like a MIDI file.
+
+Every factory instrument preset carries a palette row (`crates/plugin/src/preset/palette/config.rs`): a role (`kick`, `snare`, `clap`, `hat`, `perc`, `sub_bass`, `bass`, `pad`, `keys`, `pluck`, `lead`, `arp`, `bell`, `stab`, `fx`), the genres it suits (`lofi`, `trap`, `house`, `techno`, `drill`, `pop`, `cinematic`, `ambient`, `rnb`, `dnb`, matching the song planner), a brightness from 0 (dark) to 1 (bright) and, for kit instruments, the `key` that plays the role (Drum Synth kits are tuned per part: 38 snare, 39 clap, 42 closed hat, 46 open hat; Bass Drum presets sound right on 36). `list_presets` with a `role` ranks by genre match first, then by closeness to `brightness`, and returns `fx_chain`: the role's recommended insert effects as `{processor, params: {name: value}}`, in chain order. Apply it with `add_effect` per step and `set_processor_param` per parameter, looking ids up by name with `get_processor_params`. In Rust, `studio_plugin::palette(role, genre_hint, brightness)` returns the same ranking and `fx_recipe(role)` the chain. The role-tagged bank (`crates/plugin/src/preset/bank.rs`) keeps single-note peaks under -3 dBFS, so stacked parts leave the master headroom.
+
+### Playlist
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `add_playlist_track` | Add a playlist track at the bottom, or at row `index` | `Command::AddPlaylistTrack` |
+| `set_playlist_track` | Rename, recolor, mute or set the track mode of a track | `Command::SetPlaylistTrack` |
+| `place_pattern_clips` | Place pattern clips, many per call | `Command::PlacePatternClips` |
+| `place_audio_clip` | Place an audio file; length defaults to the whole file | `Command::PlaceAudioClip` |
+| `move_clips` | Move clips in time or to other tracks | `Command::MoveClips` |
+| `delete_clips` | Delete clips | `Command::DeleteClips` |
+| `clone_playlist_track` | Insert a copy of a track below it, with its settings and copies of its clips | `Command::ClonePlaylistTrack` |
+| `delete_playlist_track` | Delete a track with its clips | `Command::DeletePlaylistTrack` |
+| `make_clips_unique` | Copy the pattern, audio channel or envelope clips play, one copy per source | `Command::MakeClipsUnique` |
+| `set_clip_source` | Point a clip at another source, or change its offset (slip edit) | `Command::SetClipSource` |
+| `set_audio_clip_fades` | Set an audio clip's fade in, fade out and their curves | `Command::SetAudioClipFades` |
+| `set_audio_clip_stretch` | Time stretch (ratio or fit to tempo) and pitch shift (semitones and cents) an audio clip | `Command::SetAudioClipStretch` |
+| `add_time_marker` | Add a named marker to the playlist ruler | `Command::AddTimeMarker` |
+| `set_time_marker` | Rename or move a marker | `Command::SetTimeMarker` |
+| `delete_time_marker` | Delete a marker | `Command::DeleteTimeMarker` |
+| `set_loop_region` | Set the ruler time selection | `Command::SetLoopRegion` |
+| `clear_loop_region` | Clear the ruler time selection | `Command::ClearLoopRegion` |
+
+These mirror the playlist's clip menu (Make unique, Select source), the Slip tool, time markers (Alt+T), Ctrl+drag on the ruler and the track header menu (insert, delete, Track mode). `make_clips_unique` names copies like FL Studio does, as in "Pattern 1 #2", and returns each clip with its new source. `project_snapshot` lists `markers`, `loop_region` and each track's `mode`. The time selection is saved with the project but does not yet loop playback or limit renders: the engine plays the whole song.
+
+Audio clip settings mirror the playlist: dragging an audio clip's top corners sets its fades, and the clip menu has the stretch and pitch entries. Fades are ticks with a curve each: `linear`, `equal_power`, `exponential`, `logarithmic` or `s_curve`. Audio clips that overlap on one track crossfade without a command: the earlier clip fades out and the later fades in over the overlap with an equal power curve, unless a longer fade is already set. Crossfades are worked out when the song is compiled and are not saved. `stretch` is `{mode: off}`, `{mode: ratio, ratio}` from 0.25 to 4, or `{mode: tempo, source_bpm}`, which fits a loop recorded at that tempo to the song tempo. `semitones` and `cents` shift the pitch by up to an octave either way without changing the length. Stretch and pitch use a WSOLA time stretch computed off the audio thread when the song compiles and cached per sample and ratio; the first compile after a change to a long clip can take a moment. `project_snapshot` and the tools' results show these settings as a clip's `audio` field, left out when every setting is at its default. A tempo fit follows the song's base tempo, not tempo automation.
+
+### Mixer and effects
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `set_mixer_track` | Change name, color, volume, pan, mute, solo, output route, phase invert, stereo swap, stereo separation, the FX master switch, record arm, audio input pair or input monitoring | `Command::SetMixerTrack` |
+| `set_mixer_send` | Set or remove a post-fader send; `sidechain: true` makes it a sidechain send | `Command::SetMixerSend` |
+| `get_mixer_track` | One track with the channels that feed it and its effects | `Query::MixerTrack` |
+| `list_processors` | Built-in and hosted instruments and effects that can be added, with ids | `CatalogQuery::Processors` |
+| `get_processor_params` | Parameters of a processor kind or of an existing slot or channel | `CatalogQuery::ProcessorParams`, `CatalogQuery::OwnerParams` |
+| `add_effect` | Add an effect to a track's chain | `Command::AddEffect` |
+| `remove_effect` | Remove an effect slot | `Command::RemoveEffect` |
+| `set_effect` | Enable, bypass, set the wet mix or rename the slot | `Command::SetEffect` |
+| `move_effect` | Move a slot to another position in its chain | `Command::MoveEffect` |
+| `replace_effect` | Swap a slot's processor, keeping position, mix and enabled state | `Command::ReplaceEffect` |
+| `unmute_all_mixer_tracks` | Unmute every track and end every solo | `Command::UnmuteAllMixerTracks` |
+| `set_processor_param` | Set an instrument or effect parameter | `Command::SetProcessorParam` |
+| `set_effect_impulse` | Load an impulse response file into a convolver slot and set its stretch | `Command::SetEffectImpulse` |
+
+A sidechain send is FL's "Sidechain to this track": it feeds the destination's sidechain input and adds nothing to its audio. Effects that declare a sidechain input read it; on the compressor and gate, set the `Sidechain` parameter (id 7) to 1 (External) with `set_processor_param`. All sidechain sends into one track sum into a single key, and an External selector with no send hears silence. Sidechain sends count for loop checks, so `set_mixer_send` still rejects a route that would loop. Leaving `sidechain` out keeps an existing send's kind; a new send defaults to audio. `project_snapshot` and `get_mixer_track` list `sidechain_sends` apart from `sends`.
+
+Shift (`openstudio.shift`) needs no tool of its own. Its time and volume envelopes are plain parameters: `Time Shape` (id 1) and `Volume Shape` (id 2) pick a preset, where value 0 is Custom and 1 is the neutral shape. Custom plays eight breakpoints per envelope: X, Y and Tension of time point n (1 to 8) are ids `16 + 3(n-1)` to `18 + 3(n-1)`, and volume points start at id 48 in the same layout. `Time Points` (10) and `Volume Points` (11) set how many are used. `get_processor_params` shows the selected preset's name in `display`; it does not list the choice labels.
+
+### Automation
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `create_automation` | Create an envelope and optionally place its clip | `Command::CreateAutomation` |
+| `set_automation_points` | Replace an envelope's points | `Command::SetAutomationPoints` |
+| `delete_automation` | Delete an envelope with its clips | `Command::DeleteAutomation` |
+| `get_automation` | An envelope with its points | `Query::Automation` |
+
+### Recording
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `select_take` | Make one take of a take group the active one | `Command::SelectTake` |
+| `set_record_filter` (live) | Choose what recording captures: notes, audio, automation, quantize and loop takes | `LiveCommand::SetRecordFilter` |
+
+Recording itself needs the running app, audio hardware and a person at the controls, so no tool starts a take. The tools cover what recording leaves behind and the settings it reads. `set_mixer_track` takes `armed` (bool), `input` (a stereo input pair from 0, or null for none, below 16) and `monitor` (`off`, `on` or `auto`, where auto monitors while the track is armed). The master track takes none of these and fails with `invalid_argument`. Monitoring sends the input pair through the track's effects and fader with the audio device's buffer as the only extra latency. Recording audio reads the input pair of the first armed track that has one, or the first pair when none does.
+
+With loop takes on, each pass of a loop becomes a take. Note takes are kept per pattern: the pattern plays the last pass and the earlier passes are stored in the group. Audio takes are clips on a new playlist track, one per pass, with every pass but the last muted. `project_snapshot` lists groups under `takes` as `{id, active, kind: "notes", pattern, note_counts}` or `{id, active, kind: "audio", clips}`. `select_take` swaps the pattern's recorded channels to the chosen take, or unmutes the chosen clip and mutes the rest; it is one undo step. Loop passes are split in pattern mode only, since song playback does not loop the selection yet.
+
+With automation in the record filter, moving a plugin parameter, mixer volume or pan, or the tempo while the song plays in song mode writes points into an automation clip. A missing envelope and clip are created, the points are thinned, and the recorded stretch replaces what was there. Changes from a plugin's own window are not captured. `set_record_filter` refuses a change that would turn notes, audio and automation all off. `describe_ui` reports `record_armed` and the current `record_filter`.
+
+### Peak controllers
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `create_peak_controller` | Create a controller that follows a mixer track's level, optionally with targets | `Command::CreatePeakController` |
+| `set_peak_controller` | Change name, source, base, volume, tension, attack or release | `Command::SetPeakController` |
+| `link_peak_controller` | Add a target: any automation target, such as a processor parameter or a mixer volume | `Command::LinkPeakController` |
+| `unlink_peak_controller` | Remove a target | `Command::UnlinkPeakController` |
+| `delete_peak_controller` | Delete a controller | `Command::DeletePeakController` |
+
+A peak controller is FL's Fruity Peak Controller as a project object, not a plugin slot. It follows the source track's pre-fader level after its effects, with `attack_ms` and `release_ms` (0 to 5000) smoothing. Each target gets `base + volume * shaped(level)` on its 0 to 1 automation scale, clamped. `volume` runs from -1 to 1, so a negative value ducks. `tension` (-1 to 1) bends the curve as automation tension does. A project holds up to 32 controllers of all kinds with up to 16 targets each. Linking a target a controller already drives is a no-op; use `link_internal_controller` to change its range. `set_peak_controller` refuses controllers of other kinds. Controllers run in song and pattern mode and in renders; when one drives a target that automation also drives, the controller wins while it runs. `project_snapshot` lists them under `controllers`.
+
+### Internal controllers
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `create_internal_controller` | Create a peak, envelope, keyboard, formula or xy controller, optionally with targets | `Command::CreateInternalController` |
+| `set_internal_controller` | Change name, lfo, channel, points, sustain, key_low, key_high, expression, a, b, c, x or y | `Command::SetInternalController` |
+| `link_internal_controller` | Link an output to a target with min, max and curve; relinking changes the range | `Command::LinkInternalController` |
+| `unlink_internal_controller` | Remove a target | `Command::UnlinkInternalController` |
+| `delete_internal_controller` | Delete a controller of any kind | `Command::DeleteInternalController` |
+
+Every controller kind shares the peak controller's list, limits and links: up to 32 controllers per project and 16 targets per controller. A link maps an output (0 to 1) onto the target's knob from `min` to `max` along `curve` (-1 to 1, bent like automation tension); `max` below `min` inverts. Links made by `link_peak_controller` and links in files saved before protocol 19 cover the full range. Keyboard and xy controllers have two outputs, so a link names `output` 0 or 1; the other kinds have one. The kinds:
+
+- `peak` follows a mixer track's level, as below.
+- `envelope` plays a drawn envelope (up to 64 points, times in ticks from the note start, up to 64 beats) each time a note starts on its channel. With `sustain` set, it holds at that point while the note is held and runs on after the note ends. Before the first note it rests at its last value.
+- `keyboard` outputs the pitch of its channel's last note, mapped from `key_low` to `key_high`, and its velocity.
+- `formula` evaluates `expression` over knobs `a`, `b`, `c` (0 to 1), `time` (seconds since the engine started) and `beat` (playhead beats). It takes numbers, `+ - * / % ^` (`^` binds tighter than unary minus and is right associative), brackets, `pi`, and sin, cos, tan, abs, sqrt, exp, log, floor, ceil, frac, min, max, pow and clamp. The result is clamped to 0..1; a result that is not a number reads 0. Expressions are parsed into a postfix program of at most 128 steps and a 16-deep stack, never run as code. A bad expression is refused with the problem and its byte offset.
+- `xy` holds two knobs, `x` (output 0) and `y` (output 1).
+
+Peak and envelope controllers have an `lfo`: `shape` (sine, triangle, saw, square), `speed_hz` (0.01 to 40), optional `sync_beats` (1/16 to 64) and `amount` (-1 to 1, 0 off). A synced LFO follows the playhead while the song plays and runs at the tempo while stopped. The LFO is added to the output before the links map it. `project_snapshot` lists every controller under `controllers` with its `kind` and settings flattened in, its `lfo` when it has one and its `targets` as `{target, output, min, max, curve}`. The app opens a controller editor from the mixer track menu (create peak, formula or X-Y) and the channel menu (create envelope or keyboard), and lists every controller under "Edit controller".
+
+### MIDI files and controllers
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `export_midi` | Write a pattern, or the arrangement, to a type 1 `.mid` file at 96 PPQ with the tempo and time signature | `SessionCommand::ExportMidi` |
+| `import_midi` | Import a type 0 or 1 `.mid` file into new instrument channels and a new pattern, or into one channel's piano roll | `Command::ImportMidi` |
+| `link_controller` | Link a MIDI CC (optionally on one MIDI channel) to an automation target; saved with the project | `Command::LinkController` |
+| `unlink_controller` | Remove the link on one CC and channel | `Command::UnlinkController` |
+| `list_controller_links` | Every controller link with its target and whether the target still exists | `Query::ControllerLinks` |
+| `dump_score_log` (live) | Write the notes played on MIDI inputs in the last minutes into the current pattern for the selected channel | `LiveCommand::DumpScoreLog` |
+
+`export_midi` writes one track per channel with notes, after a tempo track holding the time signature and tempo. Without `pattern` it exports the playlist: pattern clips loop over their length, clip offsets and ends apply, and muted clips, tracks and notes are left out. The file is written by the server in headless mode and by the app in live mode, on a background thread. `import_midi` rescales any PPQ to 96 ticks with rounding and ends overlapping notes of one key first-in first-out. Without `channel`, each type 1 track (split further by MIDI channel when a track uses several) or each type 0 MIDI channel becomes a new channel playing `openstudio.synth` unless `processor` names another instrument, and the song takes the file's first tempo and time signature (`set_tempo` overrides this). Later tempo changes are read but not imported, since the project has one tempo. With `channel`, every note goes into that channel's lane; `replace` clears the lane first. The import is one undo step.
+
+Controller links (`Project.controller_links`) store a CC number, an optional MIDI channel and an `AutomationTarget`. A link on the same CC and channel replaces the old one. In the running app a moving control maps 0 to 127 onto the target's whole range with the same scale as automation clips (`automation_scale`); changes from one control less than 750 ms apart are one undo step. Links whose channel, mixer track or processor was deleted stay saved, do nothing, and report `target_exists: false`. Learning a link from hardware (right-click a control > "Link to controller...", then move a control) needs a physical controller, so MCP clients set links with `link_controller`. Global (all-project) links are not implemented.
+
+`dump_score_log` is live only: the app keeps every note played on its MIDI inputs for 30 minutes (at most 100000 presses and releases), whether or not it records. The dump times notes at the song tempo, puts the first note on the pattern start, ends keys still held at the moment of the dump, and is one undo step. It fails with `invalid_argument` when no selected channel can take notes.
+
+### Library
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `library_folders` | Folders the user added to the browser | `LibraryQuery::Folders` |
+| `search_library` | Files whose name or folder path contains every word | `LibraryQuery::Search` |
+| `browse_library` | Subfolders, audio files and Atlas patches (`.sfz`, `.sf2`, kind `patch`) of a library folder | `LibraryQuery::Browse` |
+| `sample_info` | Duration and format of an audio file | `LibraryQuery::SampleInfo` |
+
+### Transport (live)
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `play` | Start playback | `LiveCommand::Play` |
+| `stop` | Stop playback | `LiveCommand::Stop` |
+| `set_play_mode` | Pattern or song playback | `LiveCommand::SetPlayMode` |
+| `set_position` | Move the playhead | `LiveCommand::SetPosition` |
+
+### Navigation (live)
+
+These move the app's view the way the FL Studio gestures do. They change nothing in the saved song and add no undo step.
+
+| Tool | Purpose | Maps to |
+| --- | --- | --- |
+| `show_panel` | Open a panel in front with the focus; an open panel stays open (F5 to F9 toggle instead). Panels include `audio_editor` | `LiveCommand::ShowPanel` |
+| `open_audio_editor` | Load a library sample into the audio editor and show it | `LiveCommand::OpenAudioEditor` |
+| `read_visualizer` | Peak and RMS meters and log-spaced spectrum bands from a Visualizer or Spectrum Analyzer effect slot | `LiveCommand::ReadVisualizer` |
+| `select_channel` | Make a channel the only selected one, which the piano roll shows | `LiveCommand::SelectChannel` |
+| `open_piano_roll` | Show a channel's notes in the piano roll, optionally making a pattern current first (channel menu "Piano roll") | `LiveCommand::OpenPianoRoll` |
+| `edit_pattern` | Open a pattern like double-clicking its playlist clip; `alternate` is Alt+double-click | `LiveCommand::EditPattern` |
+| `set_edit_patterns_in` | Choose where patterns open: `automatic`, `channel_rack` or `piano_roll`, like the playlist's "Edit patterns in" menu | `LiveCommand::SetEditPatternsIn` |
+| `describe_ui` | Current pattern, selected channels, open panels, play mode, play state, playhead, tempo, record arm and record filter | `LiveCommand::DescribeUi` |
+
+`edit_pattern` follows the playlist's "Edit patterns in > Automatic" rule from the FL Studio manual. A pattern with piano roll notes opens in the piano roll. The selected channel stays the target when it has piano roll notes in the pattern; otherwise the first channel that does becomes the target. An empty or step-only pattern opens in the channel rack. Unknown pattern or channel ids fail with `not_found` and list the valid ids. `set_edit_patterns_in` overrides the rule for double-clicks and `edit_pattern` until the app quits; it is not saved with the project.
+
+`describe_ui` returns `Response::Ui` so a client can act on what the user sees: `current_pattern` and its name, `selected_channels` (the piano roll edits the first), `open_panels`, `play_mode`, `playing`, `playhead` in ticks, `tempo_bpm` after tempo automation, `record_armed`, `record_filter` and `audio_editor_file` (the file the audio editor has open). `playing` and `playhead` come from the engine's last poll, a few milliseconds old. Keyboard focus is not reported, since the app state does not track which panel has it. The navigation tools (`set_play_mode`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`) return this view as `state`, read right after the change.
+
+## 5. Wire protocol
+
+Live mode uses newline-delimited JSON over a Unix stream socket at `socket_path()`: `<config dir>/control.sock`. The config dir is `OPENSTUDIO_CONFIG_DIR` when set, otherwise the platform config dir plus `openstudio` (see `crates/utils/src/paths.rs`).
+
+Rules:
+
+- Each request and each response is one JSON object on one line, ended by `\n`. `encode_line` never emits a raw newline inside a message.
+- A line is at most `MAX_LINE_BYTES` (16 MiB). Longer lines fail with `protocol`.
+- The client sends `hello` first. The server answers with its `protocol_version` and `live: true`.
+- The client picks `id`. The server echoes it. The app answers requests on one connection in order.
+- A failed request changes nothing and returns `error` with a code and message.
+- `PROTOCOL_VERSION` is 23. Version 2 added the navigation live commands; 3 added `move_pattern` and the `index` of `create_pattern`; 4 added the mixer stereo tools, the FX master switch, slot names, `move_effect`, `replace_effect` and `unmute_all_mixer_tracks`; 5 added the note expression fields to `NoteSpec` and `NoteView`; 6 added `describe_ui` and `Response::Ui`; 7 added `set_swing`, `clone_channel`, `move_channel`, `fill_steps`, `assign_free_mixer_track`, the `mixer_track_assigned` response and `swing` in `project_info`; 8 added time markers, the loop region, track modes, make unique, clip sources, track insert and delete, and `set_edit_patterns_in`; 9 added the `atlas_layer` channel setting, the `patch` library entry kind and `layers` in instrument channel sources; 10 added `load_slicer_loop`, `load_drum_pad`, `dump_slices` and the `loop_sliced` response; 11 added `set_effect_impulse`; 12 made `SessionCommand::Render` take a format, float32, a tail mode, a range and encoder settings, and added `render_stems`, `consolidate`, `Response::StemsRendered` and `Response::Consolidated`; 16 added `set_audio_clip_fades`, `set_audio_clip_stretch`, `Response::AudioClipSet` and the `audio` field of clip summaries. Any breaking change to the request or response shape bumps it; 13 added `export_midi`, `import_midi`, the controller link commands and query, `dump_score_log` and their responses; 14 added the sidechain flag on mixer sends and the peak controller commands; 15 added `export_package`, `open_package`, `new_from_template`, `save_template`, `list_templates`, `Response::PackageExported`, `Response::Templates` and `Response::TemplateSaved`; 17 added `add_layer_channel`, the `cut`, `cut_by`, `mono`, `porta`, `slide_ms`, `arp` and `layer_children` channel settings, `voice` in channel summaries and the `layer` channel source; 18 added `select_take`, `set_record_filter`, the `armed`, `input` and `monitor` mixer settings, `takes` in the snapshot and the recording fields of `describe_ui`; 19 added the internal controller commands, `Response::ControllerCreated`, controller kinds and LFOs in the snapshot, and link ranges (`targets` entries became `{target, output, min, max, curve}`); 20 added `load_grain_sample`; 21 added `edit_audio_file`, `open_audio_editor`, `read_visualizer`, the `audio_editor` panel, `Response::AudioFileEdited`, `Response::VisualizerReadout` and `audio_editor_file` in `describe_ui`; 22 added the `cut_itself` channel setting and `cut_itself` in channel voice views; 23 added `load_preset`, `PresetSpec` and the optional `preset` of `add_instrument_channel`.
+
+Request:
+
+```json
+{"id": 1, "payload": {"hello": {"protocol_version": 23}}}
+{"id": 2, "payload": {"command": {"op": "add_sampler_channel", "sample": "/Users/me/Samples/kick.wav", "mixer_track": 1}}}
+{"id": 3, "payload": {"command": {"op": "set_steps", "pattern": 5, "channel": 6, "steps": [true, false, false, false, true, false, false, false]}}}
+{"id": 4, "payload": {"command": {"op": "set_channel", "channel": 6, "setting": {"setting": "volume", "value": 0.8}}}}
+{"id": 5, "payload": {"batch": {"label": "Drop", "commands": [{"op": "set_tempo", "bpm": 128}, {"op": "add_playlist_track"}]}}}
+{"id": 6, "payload": {"query": {"query": "snapshot"}}}
+{"id": 7, "payload": {"library": {"query": "search", "text": "kick 808"}}}
+{"id": 8, "payload": {"session": {"op": "render", "path": "/Users/me/Music/song.wav"}}}
+{"id": 9, "payload": {"live": {"op": "play"}}}
+{"id": 10, "payload": {"live": {"op": "describe_ui"}}}
+```
+
+Response:
+
+```json
+{"id": 2, "result": {"ok": {"kind": "channel_added", "channel": 6, "sample": 7}}}
+{"id": 9, "result": {"error": {"code": "live_only", "message": "this request needs the running app"}}}
+{"id": 10, "result": {"ok": {"kind": "ui", "current_pattern": 5, "current_pattern_name": "Pattern 1", "selected_channels": [2], "open_panels": ["channel_rack", "piano_roll"], "play_mode": "pattern", "playing": false, "playhead": 0, "tempo_bpm": 130.0}}}
+```
+
+Error codes: `not_found`, `invalid_argument`, `live_only`, `io`, `invalid_project`, `protocol`, `unavailable`, `internal`. `ControlError::code()` maps every error to one.
+
+Unknown fields in commands and queries are rejected, so a misspelled field fails instead of being ignored.
+
+Error messages are written so a client can fix the call without another query:
+
+- An unknown id names the kind, the bad id and the valid ids, up to `NEARBY_IDS_SHOWN` (12) closest to the bad one: `channel 99 not found; valid channel ids: 1, 2, 3, 4`. Mixer tracks give the valid range, unknown parameters list the processor's parameter ids, and unknown note ids point at `get_pattern`.
+- A value out of range names the field, the value and the range: `volume 3 is outside 0..=2`. A bad entry in a list argument names the list and the index: `notes[1]: length must be at least one tick`.
+- In the MCP server, argument errors start with the tool name (``set_tempo: unknown field `tempo`, expected `bpm` ``), and an unknown tool name suggests close names.
+
+## 6. Undo
+
+`studio_core::apply` returns the inverse of every edit, and `History::record` stores it. The control layer builds on that without changing `crates/project`:
+
+- `plan(&mut Project, Command)` validates the command, allocates the ids it needs and returns one `Edit::Batch` labelled after the command, plus the `Response`. Only the id counter changes.
+- `apply(&mut Project, Command)` plans and applies, and returns `Applied { response, undo: Option<UndoStep> }`. `UndoStep` holds the label and the inverse edit, ready for `History::record`.
+- `apply_batch` applies several commands as one undo step. Later commands see the effects of earlier ones. If one fails, the earlier ones are rolled back.
+- `apply_recorded(&mut Project, &mut History, Command)` applies and records in one call. The headless session calls `apply` and records the step itself, so it can also mark the project dirty.
+
+In the app, one command becomes one undo step, labelled like "Undo: Add channel".
+
+## 7. Security
+
+- The socket is local only. There is no TCP listener and no network access anywhere in the control path.
+- The app creates the socket with mode `SOCKET_MODE` (0600), so only the user can connect. It sets the mode before it accepts connections: bind with a restrictive umask, then `chmod` as a second check. The config dir itself stays user-owned.
+- On startup the app removes a stale socket file only after a connection attempt to it fails. If another instance answers, the new app does not take over the socket.
+- `socket_path()` rejects paths of 104 bytes or more, the macOS limit for Unix socket addresses.
+- The MCP server talks to its client over stdio only.
+- Sample paths must be absolute paths to existing audio files with a known extension. `browse_library` lists only folders inside a library folder. The MCP server also rejects sample and Atlas patch paths outside the library folders, since sounds come only from the user's library. `apply` itself does not enforce this, because the app accepts samples dropped from anywhere.
+- The convolver keeps its impulse file and stretch in the processor blob, not in parameters, because changing either rebuilds the kernels. That work happens when the processor is created, off the audio thread, so `set_effect_impulse` replaces the slot's processor state through `Edit::SetProcessor` and keeps every parameter. Loading a file also selects the `Loaded file` impulse. Before the edit, the command creates a convolver from the new state, so a file that does not decode fails with `invalid_argument` and leaves the project unchanged.
+- Render, save, MIDI export and package export paths come from the client. The MCP server requires absolute paths, a `.wav`, `.osp`, `.mid` or `.zip` extension, and an existing parent folder, and never overwrites the file the app has open (see the fallback rule).
+- Package paths must be absolute `.zip` paths; `open_package` also needs an existing file, and its `dir` must be absolute. Unpacking checks every entry before writing anything: an entry with a leading root, a drive prefix or a `..` that climbs out of the folder, a symbolic link, or a zip without exactly one top-level `.osp` file is refused with `invalid_argument`. Files are created new, never over existing ones, in a folder that is missing or empty, and at most 16 GiB is unpacked. On failure the folder is left empty. Packaged files may come from outside the library folders, since they arrive with the project.
+- Template names are file names: not empty, at most 64 characters, no `/`, `\`, `:` or other reserved characters, and no leading dot. Templates are written only inside the templates folder.
+- MIDI import paths must be absolute paths to existing `.mid` or `.midi` files. They may be outside the library folders, since a MIDI file adds notes, not sounds.
+- `load_preset` file paths must be absolute paths to existing `.ospreset` files; the command checks this in `apply`, so live and headless agree. They may be outside the library folders, since a preset holds parameters, and a preset whose processor differs from the target's is refused before any edit.
+- No API keys, accounts or online sources.
+
+## 8. Work for later delegates
+
+### a. `crates/mcp` (binary `openstudio-mcp`)
+
+- New crate depending on `studio-control`. Add an MCP server library with stdio transport to the workspace, pinned like every other dependency.
+- One tool per row in section 4. Build input schemas from `command_schema()` and the other schema functions, one variant per tool. Descriptions repeat the conventions in section 3.
+- Mode selection per section 2. Headless mode owns a `Session` with `Registry::with_builtins()`; the library is scanned on the first library tool call.
+- Live client: connect, `hello`, then one request per tool call, matched by id. Reconnect once on a broken pipe, then follow the fallback rule.
+- Enforce the path rules in section 7 before a request leaves the server.
+- Long work (render, library scan) runs off the stdio reader so the server keeps answering cancellation.
+- Tests: tool list matches section 4; headless end-to-end over an in-memory stdio pair; live mode against a fake socket server that answers with `Session`.
+
+### b. App socket server (`crates/app`, plus a small `crates/state` addition)
+
+- Start a listener at `socket_path()` with the permissions in section 7, on a background thread. Remove the socket on exit.
+- Read lines with a bounded reader (`MAX_LINE_BYTES`), decode with `decode_request`, and hand each request to the UI thread. Answer with `ResponseEnvelope::new` and `encode_line`.
+- Commands: add a `ProjectStore` method that runs `studio_control::plan` (or `apply_batch` for batches) on its project, applies the edit through its normal path so `History` records it and `ProjectEvent::Changed` fires, and returns the `Response`. Call `check_processors` first with the app's registry, which includes hosted plugins.
+- Queries and catalog reads use the store's project and the app's registry. Library reads use `LibraryStore`'s config and index through `Library { config, index }`.
+- Session commands map to the app's existing file, export and history paths, including the unsaved-changes prompt for `new` and `open`. Prefer refusing with an error over a modal dialog the client cannot answer.
+- Live commands map to the transport actions and `WorkspaceState::current_pattern`.
+- `hello` replies with `live: true`.
+- Tests: a scenario test that sends lines through the handler and checks the UI state and undo.
+
+### c. Mix assistant and set builder tools
+
+Done in `crates/mixassist` with other tool names; see "Mix assistant and set builder" in section 10. The plan below is the original design.
+
+Both run offline and compose existing commands. They live in `studio-control` (pure functions that return `Vec<Command>` plus analysis types) so both modes share them, and the MCP server exposes them as tools.
+
+Mix assistant:
+
+- `measure_mix`: render each mixer insert solo through `render_wav` into a temp folder and report peak and integrated loudness per insert and for master. Needs a solo render helper and a loudness meter in `studio-engine` or `studio-media`.
+- `suggest_gain_staging`: from `measure_mix`, propose `set_mixer_track` volume commands that bring inserts to a target loudness with headroom on master. The client reviews and applies them with `apply_batch`.
+- EQ and effects stay client-driven through `list_processors`, `get_processor_params` and `set_processor_param`.
+- Mastering needs no tools of its own: `openstudio.multiband`, `openstudio.maximizer`, `openstudio.soft_clipper` and `openstudio.transient` are registry processors, added with `add_effect` and set by parameter name through `get_processor_params`. `crates/mcp/tests/mastering.rs` renders each one headlessly. The same holds for the upgraded delay, EQ, filter, stereo, reverb and transient parameters (band types and slopes, filter slots and LFOs, freeze, split and so on): they are plain parameters, and `crates/mcp/tests/character_fx.rs` sets each group by name and checks the render changes. The EQ's live spectrum is editor-only: an agent gets the same information from `mix_analyze` or a render.
+
+Set builder:
+
+- `build_set`: input is an ordered list of library audio files and a crossfade length in bars. It places each file with `place_audio_clip` on alternating playlist tracks, overlapping by the crossfade, gives each its own mixer insert, and adds volume automation that fades out the outgoing track and fades in the incoming one. All of it goes out as one `apply_batch`, so it is one undo step.
+- Tracks keep their own tempo. Without time-stretching, beat alignment across the crossfade is not guaranteed, and the tool says so in its result.
+- `render_wav` produces the finished set.
+
+## 9. Known limits
+
+- Headless sessions host plugins too: every Audio Unit, plus the CLAP and VST3 plugins in the app's scan cache (`plugin-cache.json` in the config directory). They do not scan, so a plugin the app has not scanned yet is missing until the app runs. Hosted plugins load in the server's process, so one that crashes takes the server down.
+- `add_instrument_channel` takes only instruments, and `add_effect` and `replace_effect` take only effects. The wrong kind fails with `invalid_argument`.
+- Commands in one batch cannot refer to ids created earlier in the same batch, since the client does not know them yet. Clients run the creating command first, then batch the rest.
+- The project name can be set only when a project is created (`new_project`).
+- Live input, monitoring audio and knob-gesture automation recording need audio hardware and a person moving controls, so the MCP tools set up recording and manage takes but cannot record.
+- Audio clip lengths default to the whole file at the tempo when the clip is placed. Changing the tempo later does not resize the clip, as in the app.
+
+## 10. Using openstudio-mcp
+
+### Build and register
+
+```sh
+cargo build --release -p studio-mcp
+# binary: target/release/openstudio-mcp
+```
+
+Claude Code:
+
+```sh
+claude mcp add openstudio -- /path/to/openstudio/target/release/openstudio-mcp
+```
+
+Claude Desktop, in `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "openstudio": {
+      "command": "/path/to/openstudio/target/release/openstudio-mcp"
+    }
+  }
+}
+```
+
+The server speaks MCP over stdio through the official Rust SDK (`rmcp`). Logs go to stderr only; set `OPENSTUDIO_MCP_LOG=debug` for more. `OPENSTUDIO_CONFIG_DIR` and `OPENSTUDIO_CACHE_DIR` move the config dir (library folders, control socket) and the cache dir (analysis results), as they do for the app.
+
+Before the first session, add at least one sample folder in the openstudio browser. Sample paths outside the library folders are refused.
+
+### One tool from a shell
+
+`openstudio-mcp call <tool> '<json>'` runs one tool and prints its result as one line of JSON on stdout, for shell scripts. It uses the same tool table, backend and path rules as the MCP server. The JSON argument is optional and defaults to `{}`.
+
+```sh
+openstudio-mcp call project_info '{}'
+openstudio-mcp call set_tempo '{"bpm": 124}'
+```
+
+A failed tool prints its error on stderr and exits 1; wrong arguments to `call` itself exit 2. Logs go to stderr at `warn` unless `OPENSTUDIO_MCP_LOG` says otherwise.
+
+Each `call` is its own process with its own mode probe. With the app running, every call goes to the app, so edits add up there. In headless mode nothing carries over between calls: each starts from a new template project, so a script that edits headless must chain the work inside one `apply_batch` call.
+
+### Mode
+
+The mode is picked on the first tool call (section 2). `connection_status` reports it. In headless mode the server starts with a new project from the default template; use `open_project` to edit a file and `save_project` to keep the work. Library tools (`library_folders`, `browse_library`, `search_samples`, `analyze_folder`, `sample_analysis`) always read the library locally, in both modes, since it is the same folder list on the same machine.
+
+### Tools
+
+Changes from the table in section 4: `status` is `connection_status` (it also reports the mode), `search_library` is `search_samples` (with analysis filters), and `sample_info` is folded into `sample_analysis`. The compose, bulk and `analyze_folder` tools are new.
+
+| Group | Tools |
+| --- | --- |
+| Project | `connection_status`, `new_project`, `open_project`, `save_project`, `undo`, `redo`, `project_info`, `project_snapshot`, `get_pattern`, `get_mixer_track`, `get_automation` |
+| Packages and templates | `export_package`, `open_package`, `new_from_template`, `save_template`, `list_templates` |
+| Library | `library_folders`, `browse_library`, `search_samples`, `analyze_folder`, `sample_analysis` |
+| Compose (pure, no edits) | `scale_info`, `genre_profile`, `chord_progression`, `voice_chords`, `drum_groove`, `bassline`, `arpeggio`, `motif`, `song_plan` |
+| Build | `set_tempo`, `set_time_signature`, `set_swing`, `add_sampler_channel`, `add_instrument_channel`, `add_layer_channel`, `set_channel`, `delete_channel`, `clone_channel`, `move_channel`, `assign_free_mixer_track`, `create_pattern`, `move_pattern`, `set_pattern`, `delete_pattern`, `set_steps`, `fill_steps`, `write_notes`, `clear_notes`, `load_slicer_loop`, `load_drum_pad`, `load_grain_sample`, `load_preset`, `dump_slices`, `add_playlist_track`, `set_playlist_track`, `place_pattern_clips`, `place_audio_clip`, `move_clips`, `delete_clips`, `set_audio_clip_fades`, `set_audio_clip_stretch` |
+| Bulk (one undo step each) | `write_drum_groove`, `arrange_sections`, `apply_batch` |
+| Mix | `set_mixer_track`, `set_mixer_send`, `list_processors`, `get_processor_params`, `list_presets`, `add_effect`, `remove_effect`, `set_effect`, `move_effect`, `replace_effect`, `unmute_all_mixer_tracks`, `set_processor_param`, `set_effect_impulse`, `create_automation`, `set_automation_points`, `delete_automation`, `create_peak_controller`, `set_peak_controller`, `link_peak_controller`, `unlink_peak_controller`, `delete_peak_controller`, `select_take`, `create_internal_controller`, `set_internal_controller`, `link_internal_controller`, `unlink_internal_controller`, `delete_internal_controller` |
+| Render | `render_wav` (returns path, duration, peak, RMS and approximate loudness), `render_stems`, `consolidate_clips`, `edit_audio_file` |
+| MIDI | `export_midi`, `import_midi`, `link_controller`, `unlink_controller`, `list_controller_links` |
+| Mix assistant and set builder | `mix_analyze`, `mix_apply_suggestions`, `set_plan`, `set_build`, `set_render` |
+| Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`, `set_edit_patterns_in`, `describe_ui`, `dump_score_log`, `set_record_filter`, `open_audio_editor`, `read_visualizer` |
+
+`search_samples` filters by name words and by analysis: class, one-shot or loop, tempo range and key. Analysis filters only see files that `analyze_folder` has analyzed; results are cached by path, size and modification time.
+
+The compose helpers return `notes` arrays in the shape `write_notes` takes, so a client passes them through unchanged.
+
+The helpers aim for notes a producer would write. Velocities follow the beat (downbeat, backbeat, beat, offbeat, sixteenth) scaled by each genre's dynamics, so nothing comes out as flat 1.0 hits. Every note generator applies a subtle humanize by default, seeded by `seed`, that keeps each note's end in place and never overlaps a note on the same key. Pass `"humanize": {"timing_ticks": 0, "velocity": 0}` to turn it off. Every new argument below is optional; older calls still work.
+
+| Tool | Optional arguments | Behaviour |
+| --- | --- | --- |
+| `chord_progression`, `voice_chords` | `voice_leading` (default true), `rhythm` (`sustained`, `stabs`, `pumps`, `broken`), `extension` (`none`, `sevenths`, `ninths`), `voicing`, `velocity`, `humanize`; `voice_chords` also takes `key`, `genre` and `seed` | Each chord takes the voicing with the least movement from the one before, holding common tones, with a pull toward the genre's register. With a key, the genre's 7ths and 9ths are added diatonically to plain triads (lofi and rnb 9ths, house and dnb 7ths); `chords` returns the extended chords and `chord_names` their symbols. Genres pick a rhythm (house stabs, techno and pop pumps, rnb broken chords) and cinematic and ambient spread the voicing. `numerals` already takes explicit roman numerals. |
+| `drum_groove`, `write_drum_groove` | `seed`, `variant`, `fills` (default true), `crash`, `swing`, `grid`, `humanize` | Two pattern variants per genre with ghost notes and open hats that choke the closed hat. Trap and drill roll their hats (`ratchets` per step). Grooves of 4 bars or more fill the last beat of every 4th bar and the last two beats of every 8th; `fill_bars` lists them. `crash` adds a crash lane at the start and after each 8-bar fill; `write_drum_groove` also adds it when a channel is mapped to the `crash` lane. `grid` takes reference lanes, `[{"lane": "kick", "steps": [16 values 0-1]}]`: 1 always plays, 0 never does, values between are drawn per bar from the seed and play softer. |
+| `bassline` | `genre`, `kick`, `beats`, `busyness`, `approach`, `seed`, `humanize`; `rhythm` adds `glide808` and `rolling` | Without a rhythm the genre picks one: 808 glides for trap and drill, offbeat for house and techno, rolling for dnb, sustained sub for ambient and cinematic. `kick` locks hits to a kick grid. `beats` is a per-beat list of semitones above each chord root, null for a rest. `busyness` 0 to 1 thins or splits hits. `approach` (`none`, `chromatic`, `fifth`, `octave`) leads into each new root. 808 notes carry `"glide": "portamento"`, which `write_notes` accepts. |
+| `arpeggio` | `genre`, `humanize` | Metric accents and humanize. |
+| `motif` | `chords`, `steps_per_chord`, `genre`, `humanize` | Call and response phrases of up to two bars on one rhythm, with rests closing each half. Strong beats land on chord tones (the tonic triad without chords), motion is mostly stepwise and leaps resolve by step. Later phrases repeat the first with new endings, and the last note lands on the tonic or a tone of the last chord. |
+| `song_plan` | | Each section also lists `entering` and `exiting` parts, `fill_at_end` and `crash_at_start`, and the plan has a per-bar `energy` curve. Intros are sparse, builds add a riser, breaks drop the drums and drops and choruses play every part. |
+
+### Readback
+
+The MCP server adds a `state` key to the result of every tool that maps to one `Command`. It reads it right after the edit with the same queries a client would send (`project_snapshot`, `project_info`, `get_mixer_track`, `get_processor_params`), so it looks the same in live and headless mode. The wire protocol does not change.
+
+| Tools | `state` |
+| --- | --- |
+| `set_tempo`, `set_time_signature`, `set_swing` | the `project_info` view |
+| `add_sampler_channel`, `add_instrument_channel`, `add_layer_channel`, `set_channel`, `clone_channel`, `assign_free_mixer_track`, `load_slicer_loop`, `load_drum_pad`, `load_grain_sample` | the channel's snapshot entry (the clone's for `clone_channel`) |
+| `move_channel` | `{channels: [...]}`: channel ids in rack order |
+| `create_pattern`, `set_pattern` | the pattern's snapshot entry with its lanes |
+| `set_steps`, `fill_steps`, `write_notes`, `clear_notes`, `dump_slices` | `{pattern, length, lane}`; `lane` is the touched channel's lane summary, null when it has no notes left |
+| `add_playlist_track`, `set_playlist_track` | the track's snapshot entry |
+| `place_pattern_clips`, `place_audio_clip`, `move_clips` | `{clips: [...]}` with the placed or moved clips |
+| `set_audio_clip_fades`, `set_audio_clip_stretch` | the clip's snapshot entry with its `audio` settings |
+| `set_mixer_track`, `set_mixer_send`, `add_effect`, `remove_effect`, `move_effect`, `replace_effect` | the mixer track as `get_mixer_track` returns it |
+| `move_pattern` | `{patterns: [...]}`: pattern ids in selector order |
+| `set_effect` | `{mixer_track, effect}` |
+| `set_processor_param` | `{owner, param}` with the parameter's id, range and new value |
+| `set_effect_impulse` | `{owner, params}` with every parameter of the convolver slot |
+| `load_preset` | `{owner, params}` with every parameter of the channel or slot |
+| `create_automation`, `set_automation_points` | `{automation, clip}` with the envelope summary and its clip, if placed |
+| `create_peak_controller`, `set_peak_controller`, `link_peak_controller`, `unlink_peak_controller`, `create_internal_controller`, `set_internal_controller`, `link_internal_controller`, `unlink_internal_controller` | `{controller}` with the controller's snapshot entry |
+| `delete_*`, `delete_clips`, `unmute_all_mixer_tracks` | none; read `project_snapshot` for the mixer after an unmute |
+
+`apply_batch`, `write_drum_groove`, `arrange_sections` and the mix assistant tools return their own results without `state`; read back with `project_snapshot`.
+
+A failed readback never fails the tool, since the edit is already applied and a retry would apply it twice. The result then has `state: null` and a `state_error` message.
+
+### Render, stems and consolidate
+
+- `render_wav` picks the format from the path extension (`.wav`, `.flac`, `.mp3`, `.ogg`); `format` must agree with it when given. `bit_depth` is `pcm16` (default), `pcm24` or `float32`; float32 is WAV only, and FLAC takes pcm16 or pcm24. MP3 is constant bitrate (`mp3_kbps`, default 320) and stores 8 to 48 kHz only. Ogg Vorbis uses `ogg_quality` -1 to 10 (default 6). The encoders are pure Rust: flacenc, rusty_mp3 and oxivorbis.
+- `tail`: `leave` keeps one second after the end (the old behaviour), `cut` stops at the end, `wrap` mixes the tail onto the start and keeps the file as long as the stretch, for loops.
+- `range`: `song` (default), `loop_region` (the playlist time selection; an error when none is set), or `{"ticks": {"start", "end"}}`.
+- WAV with a leave or cut tail streams to disk. Wrap and the compressed formats hold the render in memory first, about 23 MB per stereo minute at 48 kHz.
+- `render_stems` writes `<name> - Master.<ext>` and `<name> - NN <track>.<ext>` into an existing folder. `name` defaults to the project name. Inserts fed by a channel get a file, plus the inserts they route or send to; muted inserts are skipped. Each track file is that insert soloed through the master, so it carries master effects, and a bus file also holds the inserts that feed it. With flat routing and no master effects the track files sum to the master.
+- `consolidate_clips` renders the chosen pattern or audio clips (plus all automation) over the stretch they cover, as 32-bit float WAV with the chosen tail, then deletes them and places one audio clip at the earliest clip's start on its track. Insert effects are baked in. The master strip is neutral in the render because the new clip plays through it. The file is `Consolidated N.wav` in `dir`, or in a `Rendered` folder next to the saved project; an unsaved project needs `dir`. The swap is one undo step; undo leaves the file on disk.
+- Headless, all three use the session's registry, so hosted plugins from the scan cache play. Live, `render_wav` and `render_stems` render a copy of the app's project with the built-in processors only. `consolidate_clips` in live mode renders through the app's own processors and loaded samples at the engine rate, the same way the playlist's Consolidate menu item does, so plugin channels are not bounced to silence.
+
+### Audio editor and visualizers
+
+- `edit_audio_file` loads `source` (a library sample) at its native rate, applies `ops` in order and writes `output` as 32-bit float WAV through a `.partial` file and a rename. Ops: `cut`, `copy`, `paste`, `delete`, `trim`, `silence`, `normalize`, `reverse`, `fade_in`, `fade_out`, `gain`, `insert_silence`. Ranges are in frames; `silence`, `normalize`, `reverse` and `gain` without a range cover the whole file. `copy` and `cut` fill a clipboard that a later `paste` in the same call uses. An edit that would leave no frames fails.
+- `output` must be an absolute `.wav` path. It may not be the source unless `overwrite` is true. With `place`, the new file goes on the playlist as an audio clip at `start` on `track`, one undo step; if placing fails, a file the call created is removed.
+- The app's audio editor panel does the same edits with undo and redo, and saves only through Save as or Send to playlist, which writes `<stem> edit.wav` beside the source. It opens from the playlist clip menu ("Edit audio...") and the sampler's Edit button. `open_audio_editor` opens it on a library file; `describe_ui` reports the open file as `audio_editor_file`. Unsaved panel edits are not visible over MCP.
+- `openstudio.visualizer` and `openstudio.spectrum` pass audio through unchanged. They write into a lock-free ring that the effect editor reads every frame to draw the scope, spectrum, spectrogram and meters. `read_visualizer` reads the same ring in the app: peak and RMS in dBFS per channel and `bands` log-spaced spectrum bands (default 16, max 128). It is live only, since a headless session has no running engine; headless, the effects still render as pass-through.
+
+### Mix assistant and set builder
+
+These tools come from `crates/mixassist` through the adapter in `crates/mcp/src/tools/mixassist.rs`, which is listed in `extension::registered()`. Names, descriptions and input schemas come from `studio_mixassist::tool_specs()`.
+
+| Tool | What it does | Changes the project |
+| --- | --- | --- |
+| `mix_analyze` | Renders each mixer insert offline, measures it and returns a plan of routing, pan, EQ, compression, fader and master limiter commands, with a report and a text summary | No |
+| `mix_apply_suggestions` | Applies a plan from `mix_analyze` or `set_plan` | Yes, one undo step per stage |
+| `set_plan` | Analyzes library audio files, orders them and plans a set with loudness matching and crossfade automation | No |
+| `set_build` | Plans like `set_plan` and applies the plan | Yes, one undo step per stage |
+| `set_render` | Renders the project to a WAV file and reports peak, clipping and silent gaps | No (writes the WAV) |
+
+A plan is a list of stages, each a list of commands with an undo label. Later stages use ids that earlier stages create, predicted from the project's id counter. The apply tools first apply the whole plan to a copy of the project, so a bad plan fails before anything changes. Then each stage goes out as one `Batch` request through the same path as `apply_batch`, so path rules apply and each stage is one undo step. If a stage is refused, or returns other ids than planned, the stages before it are undone and the tool fails. If the connection to the app breaks, nothing is undone, since the state is unknown.
+
+Set tracks must be inside the library folders, as for `place_audio_clip`. `set_render` follows the render path rules: an absolute `.wav` path in an existing folder.
+
+Mode rules:
+
+- Headless: the tools read the session's project directly.
+- Live: the wire protocol has no full project read, so the tools load the project from its file. They fail while the app's project has no file or has unsaved changes, and when the file names missing samples. Call `save_project` first, and again after `set_build` or `mix_apply_suggestions` before the next tool of this group. Applying still goes to the app, one batch per stage.
+- Plans, measurements and `set_render` use the built-in processors only, in both modes. Channels that play hosted plugins measure as silent, and `set_render` does not include them; use `render_wav` in live mode for a render through the app.
+- Processor checks run against the project as it is before each batch, in the session and in the app. The planner already splits plans so that a stage never sets a parameter of an effect added in the same stage.
+
+### Example session
+
+A client asked for "a dark 4-bar house groove" might call:
+
+1. `connection_status` returns `{"mode": "headless", ...}`.
+2. `analyze_folder {}`, then `search_samples {"class": "kick"}` and `search_samples {"class": "bass"}` to pick sample paths.
+3. `genre_profile {"genre": "house"}` for a tempo, then `set_tempo {"bpm": 124}`.
+4. `chord_progression {"key": {"root": "A", "scale": "minor"}, "vibe": "dark", "genre": "house"}` returns `chords` and voice-led house stab `notes`.
+5. `bassline {"chords": <chords>, "genre": "house"}` returns an offbeat bassline with lead-in notes.
+6. `add_sampler_channel {"sample": "<kick path>"}` and the same for the bass sample return channel ids.
+7. `create_pattern {"name": "Groove", "length_steps": 64}` returns a pattern id.
+8. `write_drum_groove {"pattern": 5, "genre": "house", "steps": 64, "channels": [{"lane": "kick", "channel": 6}]}`.
+9. `write_notes {"pattern": 5, "channel": 7, "notes": <bassline notes>}`.
+10. `project_snapshot` for a playlist track id, then `arrange_sections {"sections": [{"start": 0, "length": 1536}], "parts": [{"element": "drums", "pattern": 5, "track": 1}]}`.
+11. `set_mixer_track {"track": 0, "setting": {"setting": "volume", "value": 0.9}}`.
+12. `render_wav {"path": "/Users/me/Music/groove.wav"}` returns the duration and levels; `save_project {"path": "/Users/me/Music/groove.osp"}`.
+
+### Extension point
+
+`crates/mcp/src/extension.rs` defines `ToolProvider` and `registered()`. The mix assistant and set builder (`crates/mixassist`) expose pure functions over `studio-control` types. An adapter in `crates/mcp` implements `ToolProvider` for them and is added to `registered()`. `studio-mcp` depends on `mixassist`, never the reverse, so there is no package cycle.

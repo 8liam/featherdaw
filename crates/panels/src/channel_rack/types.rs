@@ -6,12 +6,13 @@ use std::ops::RangeInclusive;
 
 use gpui::component::input::InputState;
 use gpui::{App, Context, Entity, FocusHandle, MouseButton, Subscription};
-use studio_core::config::{CHANNEL_VOLUME_MAX, DEFAULT_CHANNEL_VOLUME, DEFAULT_ROOT_KEY};
+use studio_core::config::{CHANNEL_VOLUME_MAX, DEFAULT_CHANNEL_VOLUME};
 use studio_core::{ChannelId, ChannelKind, Edit, EditLabel, Note, PatternId};
 use studio_state::{AppState, ChannelSelection, ProjectStore, StateError};
 
 use super::channel_row::RowViews;
-use super::config::MIDI_MAX;
+use super::config::{GRAPH_MOD_X, GRAPH_MOD_Y, GRAPH_PAN, GRAPH_RELEASE, GRAPH_VELOCITY, MIDI_MAX};
+use super::graph::GraphLane;
 
 pub(super) type WorkspaceSelection = (PatternId, ChannelSelection);
 
@@ -25,7 +26,65 @@ pub struct ChannelRack {
     pub(super) grid_revision: u64,
     pub(super) clipboard: Vec<Vec<Note>>,
     pub(super) solo: Option<Solo>,
+    /// Graph editor visibility and target.
+    pub(super) graph: GraphView,
+    /// The graph editor lane, made when first shown.
+    pub(super) graph_lane: Option<Entity<GraphLane>>,
+    /// Channel index and key of a Ctrl+click preview that is sounding.
+    pub(super) preview: Option<(u32, u8)>,
     pub(super) _subscriptions: Vec<Subscription>,
+}
+
+/// Which step value the graph editor shows and edits.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum GraphTarget {
+    /// Note velocity, 0 to 1.
+    #[default]
+    Velocity,
+    /// Note pan, -1 to 1.
+    Pan,
+    /// Note-off velocity, 0 to 1.
+    Release,
+    /// Modulation X (FL: filter cutoff), 0 to 1.
+    ModX,
+    /// Modulation Y (FL: filter resonance), 0 to 1.
+    ModY,
+}
+
+impl GraphTarget {
+    /// Every target, in menu order.
+    pub const ALL: [Self; 5] = [
+        Self::Velocity,
+        Self::Pan,
+        Self::Release,
+        Self::ModX,
+        Self::ModY,
+    ];
+
+    /// Menu label.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Velocity => GRAPH_VELOCITY,
+            Self::Pan => GRAPH_PAN,
+            Self::Release => GRAPH_RELEASE,
+            Self::ModX => GRAPH_MOD_X,
+            Self::ModY => GRAPH_MOD_Y,
+        }
+    }
+
+    /// Whether values run from -1 to 1 around a center line.
+    pub fn bipolar(self) -> bool {
+        self == Self::Pan
+    }
+}
+
+/// Graph editor state of the rack.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GraphView {
+    /// Shown under the first selected channel.
+    pub visible: bool,
+    /// The value it edits.
+    pub target: GraphTarget,
 }
 
 pub(super) struct StepGesture {
@@ -79,10 +138,7 @@ pub(super) fn select(channels: ChannelSelection, cx: &mut App) {
 }
 
 pub(super) fn root_key(kind: &ChannelKind) -> u8 {
-    match *kind {
-        ChannelKind::Sampler { root_key, .. } => root_key.min(MIDI_MAX),
-        ChannelKind::AudioClip { .. } | ChannelKind::Instrument { .. } => DEFAULT_ROOT_KEY,
-    }
+    studio_core::rack::channel_root_key(kind)
 }
 
 pub(super) fn pan(value: f32) -> f32 {

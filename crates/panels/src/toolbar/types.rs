@@ -1,5 +1,7 @@
 //! Toolbar view state.
 
+use std::collections::VecDeque;
+
 use gpui::{Entity, FocusHandle, Task};
 use studio_core::{PatternId, PlayMode, Snap};
 use studio_state::{PanelVisibility, WorkspaceState};
@@ -16,6 +18,7 @@ pub struct Toolbar {
     pub(crate) time_signature: Entity<TimeSignatureDisplay>,
     pub(crate) hint: Entity<HintBar>,
     pub(crate) position: Entity<Position>,
+    pub(crate) monitor: Entity<OutputMonitor>,
     pub(crate) cpu: Entity<Cpu>,
     pub(crate) playing: bool,
 }
@@ -29,6 +32,7 @@ pub(crate) struct ToolbarControls {
     pub metronome: bool,
     pub record_armed: bool,
     pub count_in: bool,
+    pub typing_piano: bool,
     pub panels: PanelVisibility,
 }
 
@@ -41,14 +45,41 @@ impl From<&WorkspaceState> for ToolbarControls {
             metronome: workspace.metronome,
             record_armed: workspace.record_armed,
             count_in: workspace.count_in,
+            typing_piano: workspace.typing_piano,
             panels: workspace.panels,
         }
     }
 }
 
-pub(crate) struct Position;
+/// What the time panel counts in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum TimeMode {
+    /// Bar, step and tick.
+    #[default]
+    Bars,
+    /// Minutes, seconds and hundredths.
+    Time,
+}
 
+impl TimeMode {
+    pub(crate) fn toggled(self) -> Self {
+        match self {
+            Self::Bars => Self::Time,
+            Self::Time => Self::Bars,
+        }
+    }
+}
+
+/// The time panel.
+pub(crate) struct Position {
+    pub mode: TimeMode,
+}
+
+/// Master output peak bars.
+pub(crate) struct OutputMonitor;
+
+/// CPU readout with a short history.
 pub(crate) struct Cpu {
-    pub percent: u32,
+    pub history: VecDeque<u32>,
     pub refresh: Option<Task<()>>,
 }

@@ -25,6 +25,11 @@ fn all() -> Vec<(FactoryPreset, Preset)> {
 
 /// Peak of the left channel after `seconds`, with a note held or noise fed in.
 fn render(config: &ProcessorConfig, instrument: bool) -> f32 {
+    render_key(config, instrument, 48)
+}
+
+/// `render` with the held note on `key`.
+fn render_key(config: &ProcessorConfig, instrument: bool, key: u8) -> f32 {
     let mut instance = Registry::with_builtins()
         .instantiate(config, &SETUP)
         .expect("instantiates");
@@ -45,7 +50,7 @@ fn render(config: &ProcessorConfig, instrument: bool) -> f32 {
             })
             .collect();
         let note = NoteEvent {
-            key: 48,
+            key,
             velocity: 1.0,
             channel: 0,
             note_id: None,
@@ -59,6 +64,7 @@ fn render(config: &ProcessorConfig, instrument: bool) -> f32 {
             frames: BLOCK,
             inputs: [&input, &input],
             outputs: [&mut left, &mut right],
+            sidechain: None,
             events: if instrument && start == 0 {
                 &events
             } else {
@@ -129,7 +135,7 @@ fn every_built_in_has_the_promised_number_of_presets() {
             .iter()
             .filter(|(entry, _)| entry.processor == id)
             .count();
-        assert!((4..=8).contains(&count), "{id} has {count} presets");
+        assert!(count >= 4, "{id} has {count} presets");
     }
     for id in EFFECT_IDS {
         let count = presets
@@ -137,6 +143,23 @@ fn every_built_in_has_the_promised_number_of_presets() {
             .filter(|(entry, _)| entry.processor == id)
             .count();
         assert!((2..=4).contains(&count), "{id} has {count} presets");
+    }
+    let stack = presets
+        .iter()
+        .filter(|(entry, _)| entry.processor == STACK_ID)
+        .count();
+    assert!(stack >= 16, "{STACK_ID} has {stack} presets");
+    for (id, least) in [
+        (HEXFM_ID, 16),
+        (STRAND_ID, 10),
+        (GRAIN_ID, 6),
+        (STEPBASS_ID, 8),
+    ] {
+        let count = presets
+            .iter()
+            .filter(|(entry, _)| entry.processor == id)
+            .count();
+        assert!(count >= least, "{id} has {count} presets");
     }
     let mut names = HashSet::new();
     for (entry, _) in &presets {
@@ -216,4 +239,33 @@ fn the_files_in_assets_match_the_generator() {
             path.display()
         );
     }
+}
+
+/// Peak a bank preset may reach on one full-velocity note: -3 dBFS, so a
+/// handful stacked in a song leave the master room before its limiter.
+const BANK_PEAK: f32 = 0.7;
+
+#[test]
+fn bank_presets_are_gain_staged_on_their_role_key() {
+    let bank: Vec<String> = super::bank::BANK.iter().map(FactoryPreset::id).collect();
+    for (entry, preset) in all() {
+        if !bank.contains(&entry.id()) {
+            continue;
+        }
+        let key = tags_of(&entry.id()).and_then(|tags| tags.key).unwrap_or(48);
+        let peak = render_key(&preset.config, true, key);
+        assert!(
+            (AUDIBLE..BANK_PEAK).contains(&peak),
+            "{} peaks at {peak} on key {key}",
+            entry.id()
+        );
+    }
+}
+
+#[test]
+fn a_factory_preset_is_found_and_built_by_its_id() {
+    let entry = find_factory_preset("Instruments/Synth/Clean Sine Sub").expect("in the bank");
+    let preset = build_factory_preset(entry).expect("builds");
+    assert_eq!(preset.config.processor.as_str(), SYNTH_ID);
+    assert!(find_factory_preset("Instruments/Synth/Nope").is_none());
 }

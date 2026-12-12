@@ -7,12 +7,15 @@ use assert_no_alloc::{AllocDisabler, assert_no_alloc};
 use std::sync::Arc;
 
 use studio_core::{
-    AutomationPoint, AutomationScale, Bpm, ChannelParam, CurveShape, EngineCommand, EngineControl,
-    MixerParam, PlayMode, PreviewRequest, ProcessorBox, RenderAutomation, RenderAutomationSpan,
-    RenderAutomationTarget, RenderEffect, RenderSend, RenderSong, Tick,
+    ArpChord, ArpDirection, ArpSettings, AutomationPoint, AutomationScale, Bpm, ChannelParam,
+    CurveShape, EngineCommand, EngineControl, MixerParam, PlayMode, PreviewRequest, ProcessorBox,
+    RenderAutomation, RenderAutomationSpan, RenderAutomationTarget, RenderController,
+    RenderControllerKind, RenderControllerTarget, RenderEffect, RenderSend, RenderSong, Tick,
 };
+use studio_core::{MAX_MONITOR_ROUTES, MonitorInput, MonitorRoute};
 use studio_engine::Renderer;
 use studio_engine::config::{DEFAULT_BUFFER_FRAMES, DEFAULT_SAMPLE_RATE, MAX_BLOCK_FRAMES};
+use studio_engine::monitor::monitor_ring;
 use studio_plugin::{ParamId, ProcessSetup, ProcessorConfig, ProcessorId, Registry, builtin};
 use support::{sample, song};
 
@@ -29,6 +32,10 @@ const EFFECT_SLOT: u32 = 100;
 /// Slot of a limiter on the send bus. Its lookahead latency turns on delay
 /// compensation for every path that does not pass through it.
 const LIMITER_SLOT: u32 = EFFECT_SLOT + DELAYS as u32 + 1;
+/// A compressor keyed by a sidechain send.
+const COMPRESSOR_SLOT: u32 = LIMITER_SLOT + 1;
+/// Insert that holds the keyed compressor.
+const KEYED_TRACK: usize = 7;
 
 /// A built-in processor, created and prepared outside the no-allocation scope.
 #[allow(clippy::expect_used, reason = "test setup")]
@@ -122,6 +129,24 @@ fn hosted(seed: u64) -> RenderSong {
         channel.sample = None;
         channel.instrument = Some(index);
     }
+    // Voice rules: cut groups across samplers and an instrument, mono with
+    // portamento, and arpeggios on a sampler and an instrument.
+    for index in [0, 4, 5, 6] {
+        song.channels[index].voice.cut = 1;
+        song.channels[index].voice.cut_by = 1;
+    }
+    song.channels[1].voice.mono = true;
+    song.channels[8].voice.mono = true;
+    song.channels[8].voice.porta = true;
+    for (index, direction) in [(2, ArpDirection::Random), (9, ArpDirection::Sticky)] {
+        song.channels[index].voice.arp = ArpSettings {
+            direction,
+            range: 2,
+            time_ticks: 6,
+            chord: ArpChord::Major7,
+            ..ArpSettings::default()
+        };
+    }
     for track in 1..=DELAYS {
         song.mixer[usize::from(track)].effects[0] = Some(RenderEffect {
             slot: EFFECT_SLOT + u32::from(track),
@@ -129,13 +154,144 @@ fn hosted(seed: u64) -> RenderSong {
         });
     }
     // Sends, including a send into a track that routes elsewhere.
-    song.mixer[1].sends[0] = Some(RenderSend { to: 5, level: 0.5 });
-    song.mixer[2].sends[0] = Some(RenderSend { to: 5, level: 0.3 });
-    song.mixer[2].sends[1] = Some(RenderSend { to: 6, level: 0.3 });
+    song.mixer[1].sends[0] = Some(RenderSend {
+        to: 5,
+        level: 0.5,
+        sidechain: false,
+    });
+    song.mixer[2].sends[0] = Some(RenderSend {
+        to: 5,
+        level: 0.3,
+        sidechain: false,
+    });
+    song.mixer[2].sends[1] = Some(RenderSend {
+        to: 6,
+        level: 0.3,
+        sidechain: false,
+    });
     song.mixer[5].route_to = 6;
     song.mixer[5].effects[0] = Some(RenderEffect {
         slot: LIMITER_SLOT,
         mix: 1.0,
+    });
+    // A sidechain send into a keyed compressor, and a peak controller that
+    // follows insert 1 and drives a mixer volume and a processor parameter.
+    song.mixer[3].sends[0] = Some(RenderSend {
+        to: KEYED_TRACK as u16,
+        level: 1.0,
+        sidechain: true,
+    });
+    song.mixer[KEYED_TRACK].effects[0] = Some(RenderEffect {
+        slot: COMPRESSOR_SLOT,
+        mix: 1.0,
+    });
+    // The compressor's threshold, in dB.
+    let threshold = AutomationScale::Linear {
+        min: -60.0,
+        max: 0.0,
+    };
+    let link = |output: u8, target: RenderAutomationTarget, scale: AutomationScale| {
+        RenderControllerTarget {
+            output,
+            target,
+            scale,
+            min: 0.1,
+            max: 0.9,
+            curve: 0.2,
+        }
+    };
+    let unit = AutomationScale::Linear { min: 0.0, max: 1.0 };
+    let wobble = studio_core::Lfo {
+        shape: studio_core::LfoShape::Triangle,
+        speed_hz: 3.0,
+        sync_beats: Some(0.5),
+        amount: 0.3,
+    };
+    song.controllers.push(RenderController {
+        kind: RenderControllerKind::Peak {
+            source: 1,
+            base: 0.2,
+            volume: 0.8,
+            tension: 0.3,
+            attack_ms: 2.0,
+            release_ms: 100.0,
+        },
+        lfo: wobble,
+        targets: vec![
+            link(0, RenderAutomationTarget::MixerVolume(4), unit.clone()),
+            link(
+                0,
+                RenderAutomationTarget::Processor {
+                    slot: COMPRESSOR_SLOT,
+                    param: ParamId(0),
+                },
+                threshold,
+            ),
+        ],
+    });
+    let envelope_points: Arc<[AutomationPoint]> = Arc::from(vec![
+        AutomationPoint {
+            time: Tick(0),
+            value: 0.0,
+            shape: CurveShape::Single,
+            tension: 0.0,
+        },
+        AutomationPoint {
+            time: Tick(48),
+            value: 1.0,
+            shape: CurveShape::Smooth,
+            tension: 0.0,
+        },
+        AutomationPoint {
+            time: Tick(192),
+            value: 0.2,
+            shape: CurveShape::Single,
+            tension: 0.0,
+        },
+    ]);
+    song.controllers.push(RenderController {
+        kind: RenderControllerKind::Envelope {
+            channel: Some(0),
+            points: envelope_points,
+            sustain: Some(1),
+        },
+        lfo: studio_core::Lfo {
+            sync_beats: None,
+            ..wobble
+        },
+        targets: vec![link(0, RenderAutomationTarget::MixerPan(5), unit.clone())],
+    });
+    song.controllers.push(RenderController {
+        kind: RenderControllerKind::Keyboard {
+            channel: Some(1),
+            key_low: 36,
+            key_high: 96,
+        },
+        lfo: studio_core::Lfo::default(),
+        targets: vec![
+            link(0, RenderAutomationTarget::MixerPan(6), unit.clone()),
+            link(1, RenderAutomationTarget::MixerVolume(6), unit.clone()),
+        ],
+    });
+    #[allow(clippy::expect_used, reason = "test setup")]
+    let formula =
+        studio_core::parse_formula("clamp(a + 0.5 * sin(beat * pi) * b + frac(time), 0, 1)")
+            .expect("formula");
+    song.controllers.push(RenderController {
+        kind: RenderControllerKind::Formula {
+            ops: formula.ops().to_vec(),
+            inputs: [0.2, 0.5, 0.0],
+        },
+        lfo: studio_core::Lfo::default(),
+        targets: vec![link(0, RenderAutomationTarget::MixerPan(8), unit.clone())],
+    });
+    song.controllers.push(RenderController {
+        kind: RenderControllerKind::Xy { x: 0.3, y: 0.7 },
+        lfo: studio_core::Lfo::default(),
+        targets: vec![
+            link(0, RenderAutomationTarget::MixerPan(9), unit.clone()),
+            link(1, RenderAutomationTarget::MixerVolume(9), unit),
+        ],
     });
     song.automation = automation();
     song
@@ -155,7 +311,11 @@ fn installs() -> Vec<EngineCommand> {
         slot: LIMITER_SLOT,
         processor: builtin(builtin::LIMITER_ID),
     };
-    synths.chain(delays).chain([limiter]).collect()
+    let compressor = EngineCommand::InstallProcessor {
+        slot: COMPRESSOR_SLOT,
+        processor: builtin(builtin::COMPRESSOR_ID),
+    };
+    synths.chain(delays).chain([limiter, compressor]).collect()
 }
 
 /// A command of every kind, chosen by callback number.
@@ -255,12 +415,27 @@ fn render_does_not_allocate() {
         .send(EngineCommand::SetPlayMode(PlayMode::Song))
         .expect("queue");
     handle.send(EngineCommand::Play).expect("queue");
+    // Live input monitored through two tracks, fed between callbacks.
+    let (mut feeder, ring) = monitor_ring(2, frames * 8);
+    handle
+        .send(EngineCommand::SetMonitorInput(Some(MonitorInput(
+            Box::new(ring),
+        ))))
+        .expect("queue");
+    let mut routes = [None; MAX_MONITOR_ROUTES];
+    routes[0] = Some(MonitorRoute { track: 1, pair: 0 });
+    routes[1] = Some(MonitorRoute { track: 3, pair: 0 });
+    handle
+        .send(EngineCommand::SetMonitorRoutes(routes))
+        .expect("queue");
+    let input = vec![0.01_f32; frames * 2];
 
     let mut heard = 0_usize;
     for step in 0..SECONDS * DEFAULT_SAMPLE_RATE as usize / frames {
         for next in command(step) {
             handle.send(next).expect("queue");
         }
+        feeder.push(&input);
         assert_no_alloc(|| renderer.render(&mut block));
         heard += usize::from(block.iter().any(|sample| *sample != 0.0));
         // Drain rarely, so the ring fills up and the holding slots are used.

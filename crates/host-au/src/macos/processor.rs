@@ -69,6 +69,7 @@ impl Processor for AuProcessor {
 
     fn process(&mut self, block: &mut ProcessBlock<'_>) {
         let frames = block.frames.min(self.setup.max_block_frames);
+        self.unit.clock().update(&block.transport);
         if let Some(input) = self.input.as_mut() {
             input.fill(block.inputs, frames);
         }

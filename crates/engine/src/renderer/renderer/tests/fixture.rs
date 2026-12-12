@@ -37,6 +37,8 @@ pub(super) fn channel(mixer_track: u16) -> RenderChannel {
         pitch: 0.0,
         mixer_track,
         instrument: None,
+        voice: Default::default(),
+        children: Vec::new(),
     }
 }
 
@@ -47,6 +49,7 @@ pub(super) fn note(start: u64, length: u64, channel: u32) -> RenderNote {
         channel,
         key: 60,
         velocity: 1.0,
+        release: studio_core::DEFAULT_NOTE_RELEASE,
         pan: 0.0,
     }
 }
@@ -60,6 +63,7 @@ pub(super) fn track(route_to: u16) -> RenderMixerTrack {
         route_to,
         effects: Default::default(),
         sends: [None; studio_core::MAX_MIXER_SENDS],
+        stereo: studio_core::RenderStereo::NEUTRAL,
     }
 }
 
@@ -86,6 +90,8 @@ pub(super) fn song(notes: Vec<RenderNote>) -> RenderSong {
         song_length: Tick(BAR),
         automation: Vec::new(),
         tempo_map: Default::default(),
+        clip_buffers: Vec::new(),
+        controllers: Vec::new(),
     }
 }
 

@@ -1,0 +1,722 @@
+//! The `Command` enum: every project mutation a client can ask for.
+
+use std::path::PathBuf;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use studio_core::{
+    AutomationId, ChannelId, ClipId, ControllerId, EffectSlotId, MarkerId, MixerTrackIndex,
+    PatternId, PlaylistTrackId, Rgb, Tick,
+};
+
+use super::fields::*;
+use crate::model::{AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, ProcessorOwner};
+use crate::view::ClipSourceView;
+
+/// One project mutation. Each command is one undo step in the app.
+///
+/// Times are ticks at 96 per quarter note (24 per step). Mixer track 0 is
+/// master. Volumes are linear gain, pans run from -1 (left) to 1 (right).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Command {
+    /// Set the song tempo.
+    SetTempo {
+        /// Beats per minute, 10 to 522.
+        bpm: f64,
+    },
+    /// Set the song time signature.
+    SetTimeSignature {
+        /// Beats per bar, 1 to 32.
+        numerator: u8,
+        /// Beat unit, a power of two up to 32.
+        denominator: u8,
+    },
+    /// Add a sampler channel that plays an audio file from the library.
+    AddSamplerChannel {
+        /// Channel name; defaults to the file name.
+        #[serde(default)]
+        name: Option<String>,
+        /// Absolute path to an audio file inside a library folder, from
+        /// search_samples or browse_library.
+        sample: PathBuf,
+        /// Mixer track index the channel feeds (0 is master, inserts 1 to 32); defaults to 0.
+        #[serde(default)]
+        #[schemars(with = "Option<u16>")]
+        mixer_track: Option<MixerTrackIndex>,
+        /// MIDI key, 0 to 127, that plays the sample unpitched; defaults to 60 (middle C).
+        #[serde(default)]
+        root_key: Option<u8>,
+    },
+    /// Add a channel played by an instrument processor.
+    AddInstrumentChannel {
+        /// Channel name; defaults to the processor id.
+        #[serde(default)]
+        name: Option<String>,
+        /// Instrument processor id from list_processors with kind instrument.
+        processor: String,
+        /// Mixer track index the channel feeds (0 is master, inserts 1 to 32); defaults to 0.
+        #[serde(default)]
+        #[schemars(with = "Option<u16>")]
+        mixer_track: Option<MixerTrackIndex>,
+        /// Factory preset id from list_presets for the same processor; the
+        /// channel starts with its sound instead of default parameters.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        preset: Option<String>,
+    },
+    /// Add a layer channel: it plays each note on its children and makes no
+    /// sound of its own (FL's Layer channel).
+    AddLayerChannel {
+        /// Channel name; defaults to "Layer".
+        #[serde(default)]
+        name: Option<String>,
+        /// Child channel ids, in order; none may be a layer.
+        #[serde(default)]
+        #[schemars(with = "Vec<u32>")]
+        children: Vec<ChannelId>,
+    },
+    /// Change one channel setting.
+    SetChannel {
+        /// Channel id, from project_snapshot or the add_*_channel result.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Setting and value.
+        setting: ChannelSetting,
+    },
+    /// Delete a channel with its notes and audio clips.
+    DeleteChannel {
+        /// Channel id, from project_snapshot or the add_*_channel result.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+    },
+    /// Create an empty pattern, at the end of the pattern list unless
+    /// `index` says otherwise.
+    CreatePattern {
+        /// Pattern name; defaults to "Pattern <n>".
+        #[serde(default)]
+        name: Option<String>,
+        /// Color as #rrggbb.
+        #[serde(default)]
+        #[schemars(with = "Option<String>")]
+        color: Option<Rgb>,
+        /// Fixed length in steps of 24 ticks (16 per 4/4 bar); omitted means
+        /// the length follows the notes.
+        #[serde(default)]
+        length_steps: Option<u32>,
+        /// Selector position, 0 is first; defaults to the end. Patterns at and
+        /// after it move down one place.
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    /// Move a pattern to another selector position.
+    MovePattern {
+        /// Pattern id, from project_snapshot or the create_pattern result.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// New selector position, 0 is first.
+        to: usize,
+    },
+    /// Change one pattern setting.
+    SetPattern {
+        /// Pattern id, from project_snapshot or the create_pattern result.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Setting and value.
+        setting: PatternSetting,
+    },
+    /// Delete a pattern with its playlist clips.
+    DeletePattern {
+        /// Pattern id, from project_snapshot or the create_pattern result.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+    },
+    /// Turn step sequencer steps on or off for one channel, from step 0.
+    /// A step is a one-step note at the channel's root key.
+    SetSteps {
+        /// Pattern id, from project_snapshot or the create_pattern result.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Channel id, from project_snapshot or the add_*_channel result.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// One entry per step from step 0: true turns it on, false off. Step n
+        /// starts at tick n * 24. Steps past the end of the list are left alone.
+        steps: Vec<bool>,
+        /// Velocity of new steps, 0 to 1; defaults to 0.8.
+        #[serde(default)]
+        velocity: Option<f32>,
+    },
+    /// Write piano roll notes for one channel in a pattern.
+    WriteNotes {
+        /// Pattern id, from project_snapshot or the create_pattern result.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Channel id, from project_snapshot or the add_*_channel result.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Notes to write; starts are ticks from the pattern start.
+        notes: Vec<NoteSpec>,
+        /// add (default) keeps the lane's notes; replace_lane deletes them first.
+        #[serde(default)]
+        mode: WriteMode,
+    },
+    /// Delete notes of one channel in a pattern.
+    ClearNotes {
+        /// Pattern id, from project_snapshot or the create_pattern result.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Channel id, from project_snapshot or the add_*_channel result.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Which notes: all (default), a tick range from the pattern start, or
+        /// note ids from get_pattern.
+        #[serde(default)]
+        selection: NoteSelection,
+    },
+    /// Add a playlist track, at the bottom unless `index` says where.
+    AddPlaylistTrack {
+        /// Track name; defaults to "Track <n>".
+        #[serde(default)]
+        name: Option<String>,
+        /// Row to insert at, 0 for the top; defaults to the bottom.
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    /// Insert a copy of a playlist track below it, with its name, color,
+    /// height, mode and copies of its clips, as FL Studio's "Clone track".
+    ClonePlaylistTrack {
+        /// Playlist track id.
+        #[schemars(with = "u32")]
+        track: PlaylistTrackId,
+    },
+    /// Delete a playlist track with its clips.
+    DeletePlaylistTrack {
+        /// Playlist track id.
+        #[schemars(with = "u32")]
+        track: PlaylistTrackId,
+    },
+    /// Change one playlist track setting.
+    SetPlaylistTrack {
+        /// Playlist track id, from project_snapshot or the add_playlist_track result.
+        #[schemars(with = "u32")]
+        track: PlaylistTrackId,
+        /// Setting and value.
+        setting: PlaylistTrackSetting,
+    },
+    /// Place pattern clips in the playlist.
+    PlacePatternClips {
+        /// Clips to place.
+        clips: Vec<PatternClipSpec>,
+    },
+    /// Place an audio file in the playlist as an audio clip.
+    PlaceAudioClip {
+        /// Playlist track id, from project_snapshot or the add_playlist_track result.
+        #[schemars(with = "u32")]
+        track: PlaylistTrackId,
+        /// Absolute path to an audio file inside a library folder, from
+        /// search_samples or browse_library.
+        sample: PathBuf,
+        /// Start in ticks from the song start.
+        #[schemars(with = "u64")]
+        start: Tick,
+        /// Length in ticks; defaults to the whole file at the current tempo.
+        #[serde(default)]
+        #[schemars(with = "Option<u64>")]
+        length: Option<Tick>,
+        /// Mixer track index the clip's new audio channel feeds; defaults to 0 (master).
+        #[serde(default)]
+        #[schemars(with = "Option<u16>")]
+        mixer_track: Option<MixerTrackIndex>,
+    },
+    /// Move clips in time or to other tracks.
+    MoveClips {
+        /// One entry per clip.
+        moves: Vec<ClipMove>,
+    },
+    /// Delete clips.
+    DeleteClips {
+        /// Clip ids, from project_snapshot or the placing tool's result.
+        #[schemars(with = "Vec<u64>")]
+        clips: Vec<ClipId>,
+    },
+    /// Give clips their own copy of the pattern, audio channel or
+    /// automation envelope they play, so editing it no longer changes other
+    /// clips. Clips that share a source share one copy.
+    MakeClipsUnique {
+        /// Clip ids.
+        #[schemars(with = "Vec<u64>")]
+        clips: Vec<ClipId>,
+    },
+    /// Change what a clip plays, or slide its content with the offset while
+    /// it keeps its start and length (slip editing).
+    SetClipSource {
+        /// Clip id.
+        #[schemars(with = "u64")]
+        clip: ClipId,
+        /// New source and offset.
+        source: ClipSourceView,
+    },
+    /// Set an audio clip's fades, as dragging its top corners in FL Studio.
+    /// Omitted fields keep their value. Overlapping audio clips on one track
+    /// also crossfade on their own.
+    SetAudioClipFades {
+        /// Audio clip id.
+        #[schemars(with = "u64")]
+        clip: ClipId,
+        /// Fade in length in ticks from the clip start, up to the clip length.
+        #[serde(default)]
+        #[schemars(with = "Option<u64>")]
+        fade_in: Option<Tick>,
+        /// Fade out length in ticks before the clip end, up to the clip length.
+        #[serde(default)]
+        #[schemars(with = "Option<u64>")]
+        fade_out: Option<Tick>,
+        /// Fade in shape.
+        #[serde(default)]
+        fade_in_curve: Option<FadeCurveSpec>,
+        /// Fade out shape.
+        #[serde(default)]
+        fade_out_curve: Option<FadeCurveSpec>,
+    },
+    /// Time stretch and pitch shift an audio clip independently. Omitted
+    /// fields keep their value.
+    SetAudioClipStretch {
+        /// Audio clip id.
+        #[schemars(with = "u64")]
+        clip: ClipId,
+        /// New time stretch.
+        #[serde(default)]
+        stretch: Option<ClipStretchSpec>,
+        /// Pitch shift in whole semitones, -12 to 12.
+        #[serde(default)]
+        semitones: Option<i16>,
+        /// Fine pitch shift in cents, -100 to 100, added to the semitones.
+        /// When only one of semitones and cents is given, the other comes
+        /// from the current shift split at the nearest semitone.
+        #[serde(default)]
+        cents: Option<i16>,
+        /// Scale the clip length with the stretch so the same audio stays
+        /// in the clip. Defaults to true.
+        #[serde(default)]
+        resize: Option<bool>,
+    },
+    /// Add a named time marker to the playlist.
+    AddTimeMarker {
+        /// Position in ticks.
+        #[schemars(with = "u64")]
+        at: Tick,
+        /// Marker name; defaults to "Marker <n>".
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// Rename or move a time marker.
+    SetTimeMarker {
+        /// Marker id.
+        #[schemars(with = "u64")]
+        marker: MarkerId,
+        /// New name; omitted keeps it.
+        #[serde(default)]
+        name: Option<String>,
+        /// New position in ticks; omitted keeps it.
+        #[serde(default)]
+        #[schemars(with = "Option<u64>")]
+        at: Option<Tick>,
+    },
+    /// Delete a time marker.
+    DeleteTimeMarker {
+        /// Marker id.
+        #[schemars(with = "u64")]
+        marker: MarkerId,
+    },
+    /// Set the playlist timeline selection, as Ctrl+drag on the ruler does.
+    SetLoopRegion {
+        /// First tick inside.
+        #[schemars(with = "u64")]
+        start: Tick,
+        /// First tick after; must be after start.
+        #[schemars(with = "u64")]
+        end: Tick,
+    },
+    /// Clear the playlist timeline selection.
+    ClearLoopRegion,
+    /// Change one mixer track setting.
+    SetMixerTrack {
+        /// Mixer track index: 0 is master, inserts are 1 to 32.
+        #[schemars(with = "u16")]
+        track: MixerTrackIndex,
+        /// Setting and value.
+        setting: MixerSetting,
+    },
+    /// Set a post-fader send from one mixer track to another. Level 0 removes it.
+    SetMixerSend {
+        /// Source mixer track index, 1 to 32 (master has no sends).
+        #[schemars(with = "u16")]
+        track: MixerTrackIndex,
+        /// Destination mixer track index; not the source, and the route must not loop.
+        #[schemars(with = "u16")]
+        to: MixerTrackIndex,
+        /// Linear gain, 0 to 2 (1 is unity); 0 removes the send.
+        level: f32,
+        /// FL's "Sidechain to this track": true feeds the destination's
+        /// sidechain input (effects with a sidechain selector, such as the
+        /// compressor and gate) instead of its audio. Leave out to keep the
+        /// existing send's kind; new sends default to audio.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sidechain: Option<bool>,
+    },
+    /// Add an effect to a mixer track's chain.
+    AddEffect {
+        /// Mixer track index: 0 is master, inserts are 1 to 32.
+        #[schemars(with = "u16")]
+        track: MixerTrackIndex,
+        /// Effect processor id from list_processors with kind effect.
+        processor: String,
+        /// Chain position from 0, at most the current effect count; defaults
+        /// to the end.
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    /// Remove an effect slot.
+    RemoveEffect {
+        /// Effect slot id, from add_effect, get_mixer_track or project_snapshot.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+    },
+    /// Move an effect slot to another position in its chain.
+    MoveEffect {
+        /// Effect slot id, from add_effect, get_mixer_track or project_snapshot.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+        /// New chain position, 0 is first, below the chain's effect count.
+        index: usize,
+    },
+    /// Swap the processor of an effect slot, keeping its position, mix and
+    /// enabled state. The new processor starts from its defaults.
+    ReplaceEffect {
+        /// Effect slot id, from add_effect, get_mixer_track or project_snapshot.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+        /// Effect processor id from list_processors with kind effect.
+        processor: String,
+    },
+    /// Unmute every mixer track and end every solo.
+    UnmuteAllMixerTracks,
+    /// Change one effect slot setting.
+    SetEffect {
+        /// Effect slot id, from add_effect, get_mixer_track or project_snapshot.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+        /// Setting and value.
+        setting: EffectSetting,
+    },
+    /// Set a processor parameter, in the parameter's plain units.
+    SetProcessorParam {
+        /// Instrument channel or effect slot.
+        owner: ProcessorOwner,
+        /// Parameter id from get_processor_params.
+        param: u32,
+        /// Value in the parameter's plain units, inside the min..max that
+        /// get_processor_params lists; omitted returns it to the default.
+        #[serde(default)]
+        value: Option<f64>,
+    },
+    /// Replace an instrument channel's or effect slot's processor state with
+    /// a preset for the same processor. Every parameter takes the preset's
+    /// value.
+    LoadPreset {
+        /// Instrument channel or effect slot.
+        owner: ProcessorOwner,
+        /// Factory preset id or user preset file.
+        preset: PresetSpec,
+    },
+    /// Load an impulse response file into a convolver effect slot, or change
+    /// its stretch. Loading a file also selects the `Loaded file` impulse.
+    /// Other parameters keep their values.
+    SetEffectImpulse {
+        /// Effect slot id of an `openstudio.convolver`, from add_effect,
+        /// get_mixer_track or project_snapshot.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+        /// Absolute path to an audio file inside a library folder; omitted
+        /// keeps the loaded file.
+        #[serde(default)]
+        file: Option<PathBuf>,
+        /// Time factor for every impulse, 0.5 to 2; omitted keeps the current
+        /// stretch.
+        #[serde(default)]
+        stretch: Option<f64>,
+    },
+    /// Create an automation envelope, optionally placed as a playlist clip.
+    CreateAutomation {
+        /// Envelope name; defaults to "Automation".
+        #[serde(default)]
+        name: Option<String>,
+        /// What it drives.
+        target: AutomationTargetSpec,
+        /// At least two points, times in ticks from the envelope start, the
+        /// last after tick 0; values are knob positions 0 to 1. The clip ends
+        /// at the last point.
+        points: Vec<PointSpec>,
+        /// Playlist track and song tick for its clip; omitted creates no clip,
+        /// and the envelope does nothing until a clip plays it.
+        #[serde(default)]
+        place: Option<ClipPlacement>,
+    },
+    /// Replace the points of an automation envelope.
+    SetAutomationPoints {
+        /// Automation id, from project_snapshot or the create_automation result.
+        #[schemars(with = "u32")]
+        automation: AutomationId,
+        /// At least two points, as for create_automation.
+        points: Vec<PointSpec>,
+    },
+    /// Delete an automation envelope with its clips.
+    DeleteAutomation {
+        /// Automation id, from project_snapshot or the create_automation result.
+        #[schemars(with = "u32")]
+        automation: AutomationId,
+    },
+    /// Create a peak controller (FL's Fruity Peak Controller): it follows the
+    /// level of a mixer track and drives linked targets. Returns its id.
+    CreatePeakController {
+        /// Mixer track whose level is followed: 0 is master, inserts are 1 to 32.
+        #[schemars(with = "u16")]
+        source: MixerTrackIndex,
+        /// Display name; defaults to "Peak Controller N".
+        #[serde(default)]
+        name: Option<String>,
+        /// Targets to drive right away, as for link_peak_controller.
+        #[serde(default)]
+        targets: Vec<AutomationTargetSpec>,
+    },
+    /// Change one peak controller setting.
+    SetPeakController {
+        /// Peak controller id, from project_snapshot or the create result.
+        #[schemars(with = "u32")]
+        controller: ControllerId,
+        /// Setting and value.
+        setting: PeakControllerSetting,
+    },
+    /// Link a peak controller to a target it drives: any automation target,
+    /// such as a processor parameter or a mixer volume. At most 16 per controller.
+    LinkPeakController {
+        /// Peak controller id, from project_snapshot or the create result.
+        #[schemars(with = "u32")]
+        controller: ControllerId,
+        /// What it drives.
+        target: AutomationTargetSpec,
+    },
+    /// Remove a target from a peak controller.
+    UnlinkPeakController {
+        /// Peak controller id, from project_snapshot or the create result.
+        #[schemars(with = "u32")]
+        controller: ControllerId,
+        /// A target it drives.
+        target: AutomationTargetSpec,
+    },
+    /// Delete a peak controller and its links.
+    DeletePeakController {
+        /// Peak controller id, from project_snapshot or the create result.
+        #[schemars(with = "u32")]
+        controller: ControllerId,
+    },
+    /// Set the global channel rack swing. Off-beat steps play late.
+    SetSwing {
+        /// 0 (straight) to 1 (full swing, half a step late).
+        amount: f32,
+    },
+    /// Clone a channel with its notes in every pattern, right below it.
+    CloneChannel {
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+    },
+    /// Move a channel to another rack position.
+    MoveChannel {
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// New rack position, 0 is the top.
+        index: usize,
+    },
+    /// Replace a channel's steps in a pattern with one every `every` steps
+    /// from step 0, as FL's "Fill each N steps". Piano roll notes stay.
+    FillSteps {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Step spacing, 1 or more (2, 4 and 8 in FL's menu).
+        every: u32,
+        /// Velocity of the new steps, 0 to 1.
+        #[serde(default)]
+        velocity: Option<f32>,
+    },
+    /// Route a channel to the lowest mixer insert no channel feeds yet.
+    AssignFreeMixerTrack {
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+    },
+    /// Import a Standard MIDI File (type 0 or 1), as FL's File > Import >
+    /// MIDI file. Without `channel`, each track (type 1) or MIDI channel
+    /// (type 0) becomes a new instrument channel. With `channel`, every
+    /// note goes into that channel's piano roll.
+    ImportMidi {
+        /// Absolute path to a .mid file.
+        path: PathBuf,
+        /// Channel that gets every note; omitted adds one channel per part.
+        #[serde(default)]
+        #[schemars(with = "Option<u32>")]
+        channel: Option<ChannelId>,
+        /// Pattern to write into; omitted creates a pattern named after the file.
+        #[serde(default)]
+        #[schemars(with = "Option<u32>")]
+        pattern: Option<PatternId>,
+        /// Instrument processor id of new channels; defaults to openstudio.synth.
+        #[serde(default)]
+        processor: Option<String>,
+        /// With `channel` and `pattern`: delete the lane's notes first.
+        #[serde(default)]
+        replace: bool,
+        /// Take the song tempo and time signature from the file; defaults to
+        /// true without `channel` and false with it.
+        #[serde(default)]
+        set_tempo: Option<bool>,
+    },
+    /// Link a MIDI controller to a value, as FL's "Link to controller". A
+    /// link on the same controller and channel is replaced.
+    LinkController {
+        /// Controller number, 0 to 127.
+        cc: u8,
+        /// MIDI channel, 0 to 15; omitted listens on every channel.
+        #[serde(default)]
+        midi_channel: Option<u8>,
+        /// The value the controller moves.
+        target: AutomationTargetSpec,
+    },
+    /// Remove the link of one controller.
+    UnlinkController {
+        /// Controller number, 0 to 127.
+        cc: u8,
+        /// MIDI channel as given to link_controller; omitted means the link
+        /// that listens on every channel.
+        #[serde(default)]
+        midi_channel: Option<u8>,
+    },
+    /// Load a loop into a Loop Slicer channel (processor openstudio.slicer)
+    /// and cut it into slices. Slice n plays on the slicer's base key + n.
+    LoadSlicerLoop {
+        /// Channel id of a Loop Slicer instrument channel.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Absolute path to an audio file, from search_samples or browse_library.
+        sample: PathBuf,
+        /// How to cut it; defaults to one slice per transient.
+        #[serde(default)]
+        slicing: SliceSpec,
+    },
+    /// Set the sample of one Drum Pads pad (processor openstudio.pads).
+    LoadDrumPad {
+        /// Channel id of a Drum Pads instrument channel.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Pad index, 0 to 15.
+        pad: u8,
+        /// Absolute path to an audio file, from search_samples or browse_library.
+        sample: PathBuf,
+        /// Velocity layer, 0 to 3, softest first; a new layer goes at the next
+        /// free index. Omitted replaces every layer with this sample.
+        #[serde(default)]
+        layer: Option<u8>,
+    },
+    /// Set the sample a Grain Cloud channel (processor openstudio.grain)
+    /// sprays grains from, keeping its parameters.
+    LoadGrainSample {
+        /// Channel id of a Grain Cloud instrument channel.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Absolute path to an audio file, from search_samples or browse_library.
+        sample: PathBuf,
+    },
+    /// Replace a Loop Slicer channel's notes in a pattern with one note per
+    /// slice, so the pattern replays the loop at the project tempo.
+    DumpSlices {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Channel id of a Loop Slicer instrument channel with a loop loaded.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+    },
+    /// Make another take of a loop recording the active one, as choosing a
+    /// take after FL loop recording. Note takes swap the recorded channels'
+    /// notes in the pattern (edits to the active take are kept with it);
+    /// audio takes unmute the chosen clip and mute the others.
+    SelectTake {
+        /// Take group id, from project_snapshot's takes.
+        group: u32,
+        /// Take index, from 0 (the first pass).
+        take: u32,
+    },
+    /// Create an internal controller: peak (mixer track level), envelope
+    /// (drawn envelope restarted by a channel's notes), keyboard (a channel's
+    /// note pitch and velocity), formula (expression of a, b, c, time and
+    /// beat) or xy (two-axis pad). Returns its id.
+    CreateInternalController {
+        /// Kind and what it reads.
+        kind: ControllerKindSpec,
+        /// Display name; defaults to the kind's name and a number.
+        #[serde(default)]
+        name: Option<String>,
+        /// Targets to drive right away, as for link_internal_controller.
+        #[serde(default)]
+        targets: Vec<ControllerLinkSpec>,
+    },
+    /// Change one internal controller setting.
+    SetInternalController {
+        /// Controller id, from project_snapshot or the create result.
+        #[schemars(with = "u32")]
+        controller: ControllerId,
+        /// Setting and value.
+        setting: ControllerSetting,
+    },
+    /// Link an internal controller output to a target, with the knob range
+    /// it sweeps. Linking a linked target again changes its range. At most
+    /// 16 targets per controller.
+    LinkInternalController {
+        /// Controller id, from project_snapshot or the create result.
+        #[schemars(with = "u32")]
+        controller: ControllerId,
+        /// What it drives.
+        target: AutomationTargetSpec,
+        /// Output index: 0, or 1 for the Y axis of xy or the velocity of keyboard.
+        #[serde(default)]
+        output: u8,
+        /// Knob position at output 0, 0 to 1; defaults to 0.
+        #[serde(default)]
+        min: Option<f32>,
+        /// Knob position at output 1, 0 to 1; defaults to 1. Below min inverts.
+        #[serde(default)]
+        max: Option<f32>,
+        /// Bend of the output-to-knob curve, -1 to 1; defaults to 0 (linear).
+        #[serde(default)]
+        curve: Option<f32>,
+    },
+    /// Remove a target from an internal controller.
+    UnlinkInternalController {
+        /// Controller id, from project_snapshot or the create result.
+        #[schemars(with = "u32")]
+        controller: ControllerId,
+        /// A target it drives.
+        target: AutomationTargetSpec,
+    },
+    /// Delete an internal controller of any kind and its links.
+    DeleteInternalController {
+        /// Controller id, from project_snapshot or the create result.
+        #[schemars(with = "u32")]
+        controller: ControllerId,
+    },
+}

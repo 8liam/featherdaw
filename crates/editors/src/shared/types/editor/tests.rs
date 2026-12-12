@@ -6,12 +6,12 @@ use gpui::{
     AppContext as _, Entity, Modifiers, MouseButton, MouseDownEvent, Pixels, Point, TestAppContext,
     VisualTestContext, point, px,
 };
-use studio_core::{Edit, PatternField, PatternLength, Tick};
+use studio_core::{Edit, PanelKind, PatternField, PatternLength, Tick};
 use studio_state::{AppState, EditTool, ProjectEvent, ProjectStore};
 
 use super::{Editor, Kind};
 
-fn init(cx: &mut TestAppContext) -> Entity<ProjectStore> {
+pub(super) fn init(cx: &mut TestAppContext) -> Entity<ProjectStore> {
     cx.update(|cx| {
         gpui::init(cx);
         studio_ui::init(cx);
@@ -22,7 +22,7 @@ fn init(cx: &mut TestAppContext) -> Entity<ProjectStore> {
     })
 }
 
-fn at(editor: &Editor, tick: u64, row: usize) -> Point<Pixels> {
+pub(super) fn at(editor: &Editor, tick: u64, row: usize) -> Point<Pixels> {
     let grid = editor.layout.get().grid();
     point(
         grid.left() + px(editor.viewport.x(Tick(tick))),
@@ -30,7 +30,7 @@ fn at(editor: &Editor, tick: u64, row: usize) -> Point<Pixels> {
     )
 }
 
-fn position(
+pub(super) fn position(
     editor: &Entity<Editor>,
     tick: u64,
     row: usize,
@@ -39,7 +39,7 @@ fn position(
     cx.update(|_, cx| at(editor.read(cx), tick, row))
 }
 
-fn count_items(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> usize {
+pub(super) fn count_items(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> usize {
     cx.update(|_, cx| editor.read(cx).model.items.len())
 }
 
@@ -122,6 +122,112 @@ fn piano_roll_mouse_gestures_emit_one_project_edit_and_keys_dispatch(cx: &mut Te
         })
     });
     cx.update(|_, cx| assert_eq!(editor.read(cx).model.pattern_end, Tick(192)));
+}
+
+pub(super) fn double_click(
+    position: Point<Pixels>,
+    modifiers: Modifiers,
+    cx: &mut VisualTestContext,
+) {
+    cx.simulate_click(position, modifiers);
+    cx.simulate_event(MouseDownEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers,
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_mouse_up(position, MouseButton::Left, modifiers);
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn double_clicking_a_pattern_clip_opens_its_editor_and_f2_its_properties(cx: &mut TestAppContext) {
+    let project = init(cx);
+    // A long note makes the pattern a piano roll pattern for the second channel.
+    let (pattern, channel) = project.update(cx, |store, cx| {
+        let (pattern, channel) = (
+            store.project().patterns[0].id,
+            store.project().channels[1].id,
+        );
+        let note = studio_core::Note {
+            id: store.allocate_note_id(),
+            start: Tick::ZERO,
+            length: Tick(studio_core::time::ticks_per_step().0 * 3),
+            key: 60,
+            velocity: 1.0,
+            pan: 0.0,
+            muted: false,
+            expr: Default::default(),
+        };
+        store
+            .apply(
+                Edit::AddNotes {
+                    pattern,
+                    channel,
+                    notes: vec![note],
+                },
+                cx,
+            )
+            .unwrap();
+        (pattern, channel)
+    });
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::Playlist, window, cx));
+    let plain = Modifiers::default();
+    let place = position(&editor, 50, 0, cx);
+    cx.simulate_click(place, plain);
+    assert_eq!(count_items(&editor, cx), 1);
+    let clip = position(&editor, 60, 0, cx);
+    let visible = |kind, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            AppState::global(cx)
+                .workspace
+                .read(cx)
+                .panels
+                .is_visible(kind)
+        })
+    };
+    let hide = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            AppState::global(cx)
+                .workspace
+                .clone()
+                .update(cx, |state, cx| {
+                    state.set_panel_visible(PanelKind::PianoRoll, false, cx);
+                    state.set_panel_visible(PanelKind::ChannelRack, false, cx);
+                })
+        })
+    };
+
+    hide(cx);
+    double_click(clip, plain, cx);
+    cx.update(|_, cx| {
+        let workspace = AppState::global(cx).workspace.read(cx);
+        assert_eq!(workspace.current_pattern, pattern);
+        assert_eq!(workspace.selected_channels.first(), Some(&channel));
+        assert!(editor.read(cx).properties.is_none());
+    });
+    assert!(visible(PanelKind::PianoRoll, cx));
+    assert!(!visible(PanelKind::ChannelRack, cx));
+
+    hide(cx);
+    let alt = Modifiers { alt: true, ..plain };
+    double_click(clip, alt, cx);
+    assert!(visible(PanelKind::ChannelRack, cx));
+    assert!(!visible(PanelKind::PianoRoll, cx));
+
+    // F2 with nothing selected leaves the properties closed for the app.
+    cx.update(|_, cx| editor.update(cx, |editor, _| editor.selection.clear()));
+    cx.simulate_keystrokes("f2");
+    cx.update(|_, cx| assert!(editor.read(cx).properties.is_none()));
+    cx.update(|_, cx| {
+        editor.update(cx, |editor, _| {
+            let id = editor.model.items[0].id();
+            editor.selection.insert(id);
+        })
+    });
+    cx.simulate_keystrokes("f2");
+    cx.update(|_, cx| assert!(editor.read(cx).properties.is_some()));
 }
 
 #[gpui::test]
@@ -345,6 +451,7 @@ fn ghost_notes_come_from_other_channels_only(cx: &mut TestAppContext) {
                 velocity: 1.0,
                 pan: 0.0,
                 muted: false,
+                expr: Default::default(),
             };
             store
                 .apply(
@@ -367,12 +474,91 @@ fn ghost_notes_come_from_other_channels_only(cx: &mut TestAppContext) {
         assert!(editor.selection.is_empty());
         assert!(editor.piano.ghosts);
     });
-    cx.update(|window, cx| {
-        editor.update(cx, |editor, cx| {
-            editor.command(crate::shared::actions::Command::Ghosts, window, cx)
-        })
+    let ghost = position(&editor, 6, usize::from(127_u8 - 60), cx);
+    cx.simulate_event(MouseDownEvent {
+        button: MouseButton::Right,
+        position: ghost,
+        modifiers: Modifiers::default(),
+        click_count: 2,
+        first_mouse: false,
     });
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let editor = editor.read(cx);
+        assert!(
+            editor.model.ghosts.is_empty(),
+            "the ghost's channel is now the target"
+        );
+        assert_eq!(editor.model.items.len(), 1);
+    });
+    cx.simulate_keystrokes("alt-v");
     cx.update(|_, cx| assert!(!editor.read(cx).piano.ghosts));
+}
+
+#[gpui::test]
+fn glide_keys_lane_cycle_strum_and_key_select(cx: &mut TestAppContext) {
+    use crate::piano_roll::lane_target::LaneTarget;
+    use studio_core::Glide;
+    init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    let plain = Modifiers::default();
+    cx.update(|window, cx| {
+        let focus = editor.read(cx).focus.clone();
+        focus.focus(window, cx);
+    });
+    cx.simulate_keystrokes("s");
+    cx.update(|_, cx| assert_eq!(editor.read(cx).piano.glide, Glide::Slide));
+    let at_60 = position(&editor, 0, usize::from(127_u8 - 60), cx);
+    cx.simulate_click(at_60, plain);
+    cx.simulate_keystrokes("o");
+    cx.update(|_, cx| assert_eq!(editor.read(cx).piano.glide, Glide::Portamento));
+    let at_64 = position(&editor, 0, usize::from(127_u8 - 64), cx);
+    cx.simulate_click(at_64, plain);
+    cx.simulate_keystrokes("o");
+    cx.update(|_, cx| {
+        let editor = editor.read(cx);
+        assert_eq!(editor.piano.glide, Glide::Off);
+        let glides: Vec<(u8, Glide)> = editor
+            .model
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                super::Item::Note(note) => Some((note.key, note.expr.glide)),
+                super::Item::Clip { .. } => None,
+            })
+            .collect();
+        assert!(glides.contains(&(60, Glide::Slide)), "{glides:?}");
+        assert!(glides.contains(&(64, Glide::Portamento)), "{glides:?}");
+    });
+
+    cx.simulate_keystrokes("shift-f shift-f");
+    cx.update(|_, cx| assert_eq!(editor.read(cx).piano.lane, LaneTarget::Release));
+
+    cx.simulate_keystrokes("secondary-d alt-s");
+    cx.update(|_, cx| {
+        let starts: Vec<(u8, Tick)> = editor
+            .read(cx)
+            .model
+            .items
+            .iter()
+            .map(|item| (127 - item.row() as u8, item.start()))
+            .collect();
+        assert!(starts.contains(&(60, Tick(0))), "{starts:?}");
+        assert!(starts.contains(&(64, Tick(6))), "{starts:?}");
+    });
+
+    let key = cx.update(|_, cx| {
+        let view = editor.read(cx);
+        let grid = view.layout.get().grid();
+        let row = usize::from(127_u8 - 64);
+        point(
+            grid.left() - px(4.0),
+            view.model.row_top(row, view.viewport, grid) + view.model.row_height(row) / 2.0,
+        )
+    });
+    let secondary = cx.update(|_, cx| Modifiers::secondary_key(cx));
+    cx.simulate_click(key, secondary);
+    cx.update(|_, cx| assert_eq!(editor.read(cx).selection.len(), 1));
 }
 
 #[gpui::test]

@@ -8,9 +8,11 @@ use gpui::{
     MouseMoveEvent, Pixels, Point, Render, Styled as _, WeakEntity, Window, canvas, fill, point,
     px, size,
 };
-use studio_core::config::STEPS_PER_BEAT;
+pub(super) use studio_core::rack::pattern_steps;
 use studio_core::time::ticks_per_step;
-use studio_core::{ChannelId, Note, Pattern, TimeSignature};
+use studio_core::{ChannelId, Note};
+use studio_state::AppState;
+use studio_state::steps::{lane_key, plain_lane, step_index};
 use studio_ui::{ThemeColors, theme};
 
 use super::config::*;
@@ -99,6 +101,24 @@ impl Render for StepGrid {
             move |bounds, hitbox, window, _| {
                 if let Some(notes) = &melody {
                     paint_melody(notes, bounds, count, palette.colors, window);
+                    // FL: click shows or hides the piano roll, right-click opens it.
+                    window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                        if phase == DispatchPhase::Bubble
+                            && hitbox.is_hovered_at(event.position, window)
+                        {
+                            let workspace = AppState::global(cx).workspace.clone();
+                            match event.button {
+                                MouseButton::Left => workspace
+                                    .update(cx, |state, cx| state.toggle_piano_roll(channel, cx)),
+                                MouseButton::Right => workspace.update(cx, |state, cx| {
+                                    state.open_piano_roll(None, channel, cx)
+                                }),
+                                _ => return,
+                            }
+                            cx.stop_propagation();
+                        }
+                    });
+                    return;
                 }
                 let Some(pads) = pads.as_ref() else { return };
                 paint_steps(
@@ -142,33 +162,6 @@ impl Render for StepGrid {
     }
 }
 
-pub(super) fn pattern_steps(pattern: &Pattern, signature: TimeSignature) -> u32 {
-    let steps = pattern
-        .length_ticks(signature)
-        .0
-        .div_ceil(ticks_per_step().0);
-    u32::try_from(steps).unwrap_or(u32::MAX)
-}
-
-pub(super) fn step_index(note: &Note, root: u8) -> Option<u32> {
-    let step = ticks_per_step();
-    if note.key == root && note.length == step && note.start.0.is_multiple_of(step.0) && !note.muted
-    {
-        u32::try_from(note.start.0 / step.0).ok()
-    } else {
-        None
-    }
-}
-
-pub(super) fn plain_lane(notes: &[Note], root: u8) -> bool {
-    let key = lane_key(notes, root);
-    notes.iter().all(|note| step_index(note, key).is_some())
-}
-
-pub(super) fn lane_key(notes: &[Note], root: u8) -> u8 {
-    notes.first().map_or(root, |note| note.key)
-}
-
 fn step_at(
     position: Point<Pixels>,
     bounds: Bounds<Pixels>,
@@ -200,12 +193,12 @@ fn paint_steps(
             .as_ref()
             .filter(|(range, _)| range.contains(&step))
             .map_or_else(|| pads.binary_search(&step).is_ok(), |(_, paint)| *paint);
-        let color = if on {
-            colors.step_on
-        } else if (step / STEPS_PER_BEAT).is_multiple_of(2) {
-            colors.step_off
-        } else {
-            colors.step_off_alt
+        let alternate = !(step / STEP_GROUP).is_multiple_of(2);
+        let color = match (on, alternate) {
+            (true, false) => colors.step_on,
+            (true, true) => colors.step_on_alt,
+            (false, false) => colors.step_off,
+            (false, true) => colors.step_off_alt,
         };
         let origin = point(bounds.origin.x + width * step as f32, bounds.origin.y);
         let outer = size(width - px(STEP_GAP), bounds.size.height);

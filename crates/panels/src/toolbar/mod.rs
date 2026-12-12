@@ -1,8 +1,10 @@
 //! The top toolbar.
 
 pub mod actions;
+pub(crate) mod buttons;
 mod component;
 mod config;
+mod monitor;
 pub(crate) mod pattern_selector;
 pub(crate) mod snap_selector;
 pub(crate) mod tempo;

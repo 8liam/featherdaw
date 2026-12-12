@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use studio_core::{SampleBuffer, StereoPeak};
+use studio_core::{FadeCurve, RenderClipAudio, SampleBuffer, StereoPeak, fade_gain};
 use studio_utils::gain::pan_law;
 
 use crate::config::{OUTPUT_CHANNELS, SEMITONES_PER_OCTAVE};
@@ -15,8 +15,12 @@ pub(crate) enum VoiceOrigin {
     Note,
     /// A `NoteOn` command, ended by `NoteOff`.
     Live,
-    /// A playlist audio clip.
-    Clip { start: u64, offset_frames: u64 },
+    /// A playlist audio clip. `audio` leaves out the buffer index.
+    Clip {
+        start: u64,
+        offset_frames: u64,
+        audio: RenderClipAudio,
+    },
     /// The browser preview.
     Preview,
 }
@@ -35,6 +39,56 @@ pub(crate) struct VoiceStart {
     pub(crate) note_pan: f32,
     /// Output frames until the release starts. `None` waits for a release.
     pub(crate) release_in: Option<u64>,
+    /// Portamento from the previous note's pitch, if any.
+    pub(crate) glide: Option<VoiceGlide>,
+    /// Fades of a playlist audio clip.
+    pub(crate) envelope: Option<ClipEnvelope>,
+}
+
+/// A pitch glide at the start of a voice.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct VoiceGlide {
+    /// Speed factor the voice starts at: the previous key's pitch over this
+    /// one's.
+    pub(crate) from: f64,
+    /// Output frames until it reaches its own pitch.
+    pub(crate) frames: u32,
+}
+
+/// Fade in and fade out of a playlist audio clip, in output frames.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ClipEnvelope {
+    /// Frames since the clip start.
+    pub(crate) played: f64,
+    /// Frames from the clip start to its end.
+    pub(crate) length: f64,
+    pub(crate) fade_in: f64,
+    pub(crate) fade_out: f64,
+    pub(crate) fade_in_curve: FadeCurve,
+    pub(crate) fade_out_curve: FadeCurve,
+}
+
+impl ClipEnvelope {
+    /// Gain of the current frame, then steps one frame on.
+    fn next_gain(&mut self) -> f32 {
+        let mut gain = 1.0;
+        if self.fade_in > 0.0 && self.played < self.fade_in {
+            gain *= fade_gain(self.fade_in_curve, (self.played / self.fade_in) as f32);
+        }
+        let left = self.length - self.played;
+        if self.fade_out > 0.0 && left < self.fade_out {
+            gain *= fade_gain(self.fade_out_curve, (left / self.fade_out) as f32);
+        }
+        self.played += 1.0;
+        gain
+    }
+
+    fn stretch(&mut self, ratio: f64) {
+        self.played *= ratio;
+        self.length *= ratio;
+        self.fade_in *= ratio;
+        self.fade_out *= ratio;
+    }
 }
 
 /// A sampler voice.
@@ -55,6 +109,12 @@ pub(crate) struct Voice {
     step: f64,
     /// Speed factor from the channel's pitch offset.
     pub(crate) bend: f64,
+    /// Speed factor of a portamento glide, 1.0 once it has arrived.
+    glide: f64,
+    /// Factor `glide` is multiplied by each frame.
+    glide_rate: f64,
+    glide_left: u32,
+    envelope: Option<ClipEnvelope>,
     left: Smoothed,
     right: Smoothed,
     finished: bool,
@@ -74,6 +134,12 @@ pub(crate) fn voice_gains(volume: f32, pan: f32) -> (f32, f32) {
 
 impl Voice {
     pub(crate) fn new(start: VoiceStart, fade_frames: u32) -> Self {
+        let (glide, glide_rate, glide_left) = match start.glide {
+            Some(VoiceGlide { from, frames }) if frames > 0 && from > 0.0 && from.is_finite() => {
+                (from, from.powf(-1.0 / f64::from(frames)), frames)
+            }
+            _ => (1.0, 1.0, 0),
+        };
         Self {
             buffer: start.buffer,
             origin: start.origin,
@@ -88,6 +154,10 @@ impl Voice {
             position: start.position,
             step: start.step,
             bend: 1.0,
+            glide,
+            glide_rate,
+            glide_left,
+            envelope: start.envelope,
             left: Smoothed::default(),
             right: Smoothed::default(),
             finished: false,
@@ -127,6 +197,9 @@ impl Voice {
         {
             *frames = (*frames as f64 * ratio).round() as u64;
         }
+        if let Some(envelope) = &mut self.envelope {
+            envelope.stretch(ratio);
+        }
     }
 
     /// Adds interleaved stereo into `out` and returns the loudest values added.
@@ -164,6 +237,9 @@ impl Voice {
                 *left -= 1;
                 fade = *left as f32 / self.fade_frames as f32;
             }
+            if let Some(envelope) = &mut self.envelope {
+                fade *= envelope.next_gain();
+            }
             let index = self.position as usize;
             if index >= frames {
                 self.finished = true;
@@ -182,7 +258,15 @@ impl Voice {
             frame[1] += right;
             peak.left = peak.left.max(left.abs());
             peak.right = peak.right.max(right.abs());
-            self.position += self.step * self.bend;
+            self.position += self.step * self.bend * self.glide;
+            if self.glide_left > 0 {
+                self.glide_left -= 1;
+                self.glide = if self.glide_left == 0 {
+                    1.0
+                } else {
+                    self.glide * self.glide_rate
+                };
+            }
             if let Some(remaining) = &mut self.release_in {
                 *remaining -= 1;
             }
@@ -220,6 +304,8 @@ mod tests {
                 velocity: 1.0,
                 note_pan: 0.0,
                 release_in: None,
+                glide: None,
+                envelope: None,
             },
             4,
         );
@@ -229,5 +315,43 @@ mod tests {
         let left: Vec<f32> = out.iter().step_by(2).copied().collect();
         assert_eq!(left, [0.0, 0.5, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0]);
         assert!(voice.finished());
+    }
+
+    #[test]
+    fn a_glide_starts_at_the_old_pitch_and_arrives() {
+        let buffer = Arc::new(SampleBuffer {
+            sample_rate: 48_000,
+            channels: 1,
+            frames: 1_000,
+            data: vec![0.0; 1_000].into_boxed_slice(),
+        });
+        let mut voice = Voice::new(
+            VoiceStart {
+                buffer,
+                origin: VoiceOrigin::Note,
+                channel: 0,
+                key: 72,
+                position: 0.0,
+                step: 1.0,
+                velocity: 1.0,
+                note_pan: 0.0,
+                release_in: None,
+                glide: Some(VoiceGlide {
+                    from: 0.5,
+                    frames: 10,
+                }),
+                envelope: None,
+            },
+            4,
+        );
+        assert!((voice.glide - 0.5).abs() < 1e-12);
+        let mut out = [0.0; 2 * 5];
+        voice.render(&mut out);
+        assert!(voice.glide > 0.5 && voice.glide < 1.0, "{}", voice.glide);
+        let mut out = [0.0; 2 * 10];
+        voice.render(&mut out);
+        assert_eq!(voice.glide, 1.0);
+        // Five frames at rising speeds from 0.5, then the rest.
+        assert!(voice.position > 5.0 * 0.5 && voice.position < 15.0);
     }
 }

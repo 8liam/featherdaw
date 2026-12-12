@@ -1,0 +1,132 @@
+//! Rendering the song to an audio file and measuring it, rendering stems,
+//! and consolidating clips to audio.
+
+use serde_json::{Value, json};
+use studio_control::{
+    ConsolidateSpec, RenderSpec, RequestPayload, Response, SessionCommand, StemSpec,
+};
+
+use super::registry::{Effect, ToolRegistry, ToolResult};
+use crate::backend::Studio;
+use crate::error::ToolError;
+
+/// Levels of a rendered file, or why they could not be read.
+fn measure(path: &std::path::Path) -> Value {
+    match studio_analysis::analyze_file(path) {
+        Ok(analysis) => json!({
+            "peak_dbfs": analysis.peak_dbfs,
+            "rms_dbfs": analysis.rms_dbfs,
+            "loudness_lufs": analysis.loudness_lufs,
+            "tempo_bpm": analysis.tempo.map(|tempo| tempo.bpm),
+            "key": analysis.key.map(|key| key.to_string()),
+        }),
+        Err(error) => json!({"error": error.to_string()}),
+    }
+}
+
+fn render(studio: &mut Studio, args: RenderSpec) -> ToolResult {
+    let report = match studio.request(RequestPayload::Session(SessionCommand::Render(args)))? {
+        Response::Rendered(report) => report,
+        other => return Err(ToolError::Unexpected(format!("{other:?}"))),
+    };
+    Ok(json!({
+        "path": report.path,
+        "duration_secs": report.seconds,
+        "sample_rate": report.sample_rate,
+        "frames": report.frames,
+        "peak": report.peak,
+        "silent": report.peak <= 0.0,
+        "skipped_samples": report.skipped_samples,
+        "measured": measure(&report.path),
+    }))
+}
+
+fn render_stems(studio: &mut Studio, args: StemSpec) -> ToolResult {
+    let payload = RequestPayload::Session(SessionCommand::RenderStems(args));
+    let report = match studio.request(payload)? {
+        Response::StemsRendered(report) => report,
+        other => return Err(ToolError::Unexpected(format!("{other:?}"))),
+    };
+    let stems: Vec<Value> = report
+        .stems
+        .iter()
+        .map(|stem| {
+            json!({
+                "track": stem.track.0,
+                "name": stem.name,
+                "path": stem.path,
+                "duration_secs": stem.seconds,
+                "frames": stem.frames,
+                "peak": stem.peak,
+                "silent": stem.peak <= 0.0,
+            })
+        })
+        .collect();
+    Ok(json!({
+        "sample_rate": report.sample_rate,
+        "stems": stems,
+        "skipped_samples": report.skipped_samples,
+    }))
+}
+
+fn consolidate(studio: &mut Studio, args: ConsolidateSpec) -> ToolResult {
+    let payload = RequestPayload::Session(SessionCommand::Consolidate(args));
+    match studio.request(payload)? {
+        Response::Consolidated {
+            path,
+            clip,
+            channel,
+            track,
+            start,
+            length,
+            replaced,
+        } => Ok(json!({
+            "path": path,
+            "clip": clip.0,
+            "channel": channel.0,
+            "track": track.0,
+            "start": start.0,
+            "length": length.0,
+            "replaced": replaced.iter().map(|id| id.0).collect::<Vec<_>>(),
+        })),
+        other => Err(ToolError::Unexpected(format!("{other:?}"))),
+    }
+}
+
+/// Registers the render tools.
+pub fn register(registry: &mut ToolRegistry) {
+    registry.add::<RenderSpec, _>(
+        "render_wav",
+        "Render the song (the playlist) to an audio file and measure it: duration, sample peak, \
+         RMS and approximate integrated loudness. The extension picks the format: .wav \
+         (pcm16, pcm24 or float32), .flac (pcm16 or pcm24), .mp3 (mp3_kbps, up to 48 kHz) or \
+         .ogg (ogg_quality -1 to 10). tail: leave (one second after the end, default), cut, or \
+         wrap (the tail is mixed onto the start so the file loops). range: song (default), \
+         loop_region (the playlist time selection) or {\"ticks\": {\"start\", \"end\"}}. Place \
+         clips first; an empty playlist renders silence. Headless renders include hosted \
+         plugins that list_processors shows.",
+        Effect::Edit,
+        render,
+    );
+    registry.add::<StemSpec, _>(
+        "render_stems",
+        "Render the master mix and one file per mixer track into an existing folder (FL's \
+         split mixer tracks): \"<name> - Master.<ext>\" and \"<name> - NN <track>.<ext>\". \
+         Every insert fed by a channel gets a file, plus the inserts they route or send to; \
+         muted inserts are skipped. Each file is that insert soloed through the master, so \
+         with flat routing and no master effects the stems sum to the master. Takes the same \
+         format, bit_depth, tail, range, mp3_kbps and ogg_quality as render_wav.",
+        Effect::Edit,
+        render_stems,
+    );
+    registry.add::<ConsolidateSpec, _>(
+        "consolidate_clips",
+        "Render pattern or audio clips to one WAV file (32-bit float) and replace them with an \
+         audio clip at the earliest clip's start and track, as one undo step. Insert effects \
+         are baked in; the master strip is left out because the new clip plays through it. \
+         The file goes into dir, or a Rendered folder next to the saved project. undo restores \
+         the clips.",
+        Effect::Edit,
+        consolidate,
+    );
+}

@@ -19,6 +19,8 @@ pub const SEARCH_RESULT_LIMIT: usize = 2_000;
 pub const PROJECT_EXTENSION: &str = "osp";
 /// Recently used files kept in the browser.
 pub const MAX_RECENT: usize = 20;
+/// Locations kept in the browser's back and forward history, each way.
+pub const MAX_BROWSE_HISTORY: usize = 100;
 /// Starred files kept in the browser.
 pub const MAX_FAVORITES: usize = 1_000;
 

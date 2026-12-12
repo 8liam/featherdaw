@@ -1,13 +1,24 @@
 //! Presets: a processor config plus a name, as a small versioned JSON file,
 //! and the factory presets that ship with the app.
 
+mod bank;
 mod config;
 mod factory;
 mod format;
+mod grain;
+mod hexfm;
+mod palette;
+mod prism;
+mod stack;
+mod stepbass;
+mod strand;
 #[cfg(test)]
 mod tests;
 mod types;
 
 pub use config::PRESET_VERSION;
-pub use factory::{FactoryPreset, factory_presets};
+pub use factory::{
+    FactoryPreset, build_factory_preset, factory_entries, factory_presets, find_factory_preset,
+};
+pub use palette::*;
 pub use types::*;

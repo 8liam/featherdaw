@@ -22,19 +22,33 @@ pub struct ThemeColors {
     pub panel: Hsla,
     /// Panel title bar and toolbar.
     pub panel_header: Hsla,
+    /// Floating panel title bar.
+    pub title_bar: Hsla,
     /// Borders and dividers.
     pub border: Hsla,
+    /// Hovered rows, menu items and buttons.
+    pub hover: Hsla,
     /// Main text.
     pub text: Hsla,
     /// Secondary text.
     pub text_muted: Hsla,
     /// Orange accent.
     pub accent: Hsla,
+    /// Dark glyph drawn on an orange face.
+    pub accent_ink: Hsla,
+    /// Tool button face.
+    pub tool_face: Hsla,
+    /// Light top edge of a tool button face.
+    pub tool_bevel: Hsla,
+    /// Glyph of the active flat tool.
+    pub tool_active_glyph: Hsla,
     /// Lit step.
     pub step_on: Hsla,
+    /// Lit step in every other group of four.
+    pub step_on_alt: Hsla,
     /// Unlit step.
     pub step_off: Hsla,
-    /// Unlit step in every other beat group.
+    /// Unlit step in every other group of four.
     pub step_off_alt: Hsla,
     /// Bar lines.
     pub grid_bar: Hsla,
@@ -42,6 +56,12 @@ pub struct ThemeColors {
     pub grid_beat: Hsla,
     /// Step lines.
     pub grid_step: Hsla,
+    /// Piano roll grid row.
+    pub grid_row: Hsla,
+    /// Piano roll grid row on a black key.
+    pub grid_row_alt: Hsla,
+    /// Timeline ruler background.
+    pub ruler: Hsla,
     /// Piano roll note.
     pub note: Hsla,
     /// Selected note.
@@ -54,7 +74,9 @@ pub struct ThemeColors {
     pub clip_ink: Hsla,
     /// Selection rectangle, drawn translucent.
     pub selection: Hsla,
-    /// Playhead line.
+    /// Red time range tint over the ruler and clips, drawn translucent.
+    pub timeline_selection: Hsla,
+    /// Playhead line and play marker.
     pub playhead: Hsla,
     /// Meter below the warning zone.
     pub meter_low: Hsla,
@@ -64,6 +86,24 @@ pub struct ThemeColors {
     pub meter_high: Hsla,
     /// Muted items.
     pub muted: Hsla,
+    /// Lit LED, such as an unmuted channel.
+    pub led_on: Hsla,
+    /// Unlit LED.
+    pub led_off: Hsla,
+    /// Fader cap.
+    pub fader_cap: Hsla,
+    /// Fader cap of the selected track.
+    pub fader_cap_selected: Hsla,
+    /// Record button and armed states.
+    pub record: Hsla,
+    /// LCD face.
+    pub lcd_face: Hsla,
+    /// LCD digits.
+    pub lcd_digit: Hsla,
+    /// Pale entry field, such as the pattern selector.
+    pub pale_field: Hsla,
+    /// Text on a pale field.
+    pub pale_field_ink: Hsla,
 }
 
 /// Size tokens.

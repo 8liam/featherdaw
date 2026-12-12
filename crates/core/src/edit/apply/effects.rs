@@ -95,6 +95,7 @@ pub(super) fn set(
             EffectField::Enabled(std::mem::replace(&mut slot.enabled, value))
         }
         EffectField::Mix(value) => EffectField::Mix(std::mem::replace(&mut slot.mix, value)),
+        EffectField::Name(value) => EffectField::Name(std::mem::replace(&mut slot.name, value)),
     };
     Ok(Edit::SetEffect {
         id,
