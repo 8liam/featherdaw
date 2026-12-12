@@ -12,7 +12,8 @@ use studio_library::{
 };
 
 use super::config::{
-    PACKS_ROOT, PRESETS_ROOT, SCAN_QUEUE_SIZE, SCAN_UPDATE_INTERVAL, USER_PRESETS_ROOT,
+    PACKS_ROOT, PRESETS_ROOT, SCAN_MESSAGES_PER_UPDATE, SCAN_QUEUE_SIZE, SCAN_UPDATE_INTERVAL,
+    USER_PRESETS_ROOT,
 };
 use super::types::{LibraryStore, ScanJob, ScanMessage};
 use crate::AppState;
@@ -248,17 +249,33 @@ fn start_scan(folders: Vec<LibraryFolder>, cx: &mut Context<LibraryStore>) -> Sc
     let task = cx.spawn(async move |this, cx| {
         loop {
             executor.timer(SCAN_UPDATE_INTERVAL).await;
-            match receiver.try_recv() {
-                Ok(message) => {
-                    if this
-                        .update(cx, |store, cx| store.merge(message, cx))
-                        .is_err()
-                    {
+            // Take everything waiting, up to a cap, so the scan is not held to
+            // one batch per update while the UI still updates once per tick.
+            let mut messages = Vec::new();
+            let mut disconnected = false;
+            while messages.len() < SCAN_MESSAGES_PER_UPDATE {
+                match receiver.try_recv() {
+                    Ok(message) => messages.push(message),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        disconnected = true;
                         break;
                     }
                 }
-                Err(TryRecvError::Empty) => {}
-                Err(TryRecvError::Disconnected) => break,
+            }
+            if !messages.is_empty()
+                && this
+                    .update(cx, |store, cx| {
+                        for message in messages {
+                            store.merge(message, cx);
+                        }
+                    })
+                    .is_err()
+            {
+                break;
+            }
+            if disconnected {
+                break;
             }
         }
     });
