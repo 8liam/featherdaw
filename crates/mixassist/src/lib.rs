@@ -27,7 +27,8 @@ mod types;
 pub use camelot::Camelot;
 pub use error::MixError;
 pub use mix::{mix_analyze, mix_apply_suggestions};
-pub use plan::{apply_plan, apply_plan_in_session};
+pub use params::Params;
+pub use plan::{Recorder, apply_plan, apply_plan_in_session};
 pub use set::{
     OrderItem, bpm_diff_pct, fold_bpm, key_distance, order_indices, set_build, set_plan, set_render,
 };
