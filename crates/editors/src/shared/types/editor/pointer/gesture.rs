@@ -18,7 +18,7 @@ use super::Editor;
 const MAX_BRUSH_SAMPLES: usize = 256;
 
 impl Editor {
-    pub(super) fn update_gesture(
+    pub(in crate::shared) fn update_gesture(
         &mut self,
         position: Point<Pixels>,
         modifiers: Modifiers,
@@ -74,7 +74,8 @@ impl Editor {
                         }
                     }
                 }
-                if !*clone && !*new {
+                // The originals never change during a drag, so they are hidden once.
+                if !*clone && !*new && self.preview.hidden.is_empty() {
                     self.preview.hidden = originals.iter().map(|item| item.id()).collect();
                 }
             }
