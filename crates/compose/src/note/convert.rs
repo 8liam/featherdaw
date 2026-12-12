@@ -1,9 +1,9 @@
 //! Conversion into `studio_core` pattern types.
 
 use studio_core::ids::{ChannelId, NoteId};
-use studio_core::project::{Note, PatternLane};
+use studio_core::project::{Glide as CoreGlide, Note, NoteExpression, PatternLane};
 
-use super::types::ComposedNote;
+use super::types::{ComposedNote, Glide};
 
 /// Orders notes by start, then key, as pattern lanes require.
 pub fn sort_notes(notes: &mut [ComposedNote]) {
@@ -30,7 +30,14 @@ pub fn into_lane(
                 velocity: note.velocity,
                 pan: 0.0,
                 muted: false,
-                expr: Default::default(),
+                expr: NoteExpression {
+                    glide: match note.glide {
+                        Glide::Off => CoreGlide::Off,
+                        Glide::Slide => CoreGlide::Slide,
+                        Glide::Portamento => CoreGlide::Portamento,
+                    },
+                    ..NoteExpression::default()
+                },
             })
             .collect(),
     }
