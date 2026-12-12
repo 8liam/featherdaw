@@ -44,12 +44,27 @@ pub fn rms_dbfs(samples: &[f32]) -> f32 {
 /// reads about 3 dB lower than a meter that plays it as dual mono.
 /// `None` when the audio is shorter than one block or gated to silence.
 pub fn integrated_loudness(samples: &[f32], sample_rate: u32) -> Option<f32> {
+    integrated_loudness_channels(&[samples], sample_rate)
+}
+
+/// Integrated loudness of several front channels, each weighted 1.0 as
+/// BS.1770 does for left and right. Channels are cut to the shortest.
+pub(crate) fn integrated_loudness_channels(channels: &[&[f32]], sample_rate: u32) -> Option<f32> {
     let block = (LUFS_BLOCK_SECS * f64::from(sample_rate)) as usize;
     let step = (LUFS_STEP_SECS * f64::from(sample_rate)) as usize;
-    if block == 0 || step == 0 || samples.len() < block {
+    let length = channels.iter().map(|channel| channel.len()).min()?;
+    if block == 0 || step == 0 || length < block {
         return None;
     }
-    let squares = k_weighted_squares(samples, sample_rate);
+    let mut squares = vec![0.0_f32; length];
+    for channel in channels {
+        for (sum, square) in squares
+            .iter_mut()
+            .zip(k_weighted_squares(&channel[..length], sample_rate))
+        {
+            *sum += square;
+        }
+    }
     let powers: Vec<f64> = (0..=(squares.len() - block) / step)
         .map(|index| {
             let slice = &squares[index * step..index * step + block];
