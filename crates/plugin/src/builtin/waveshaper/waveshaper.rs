@@ -247,8 +247,13 @@ impl Effect for Waveshaper {
         match id {
             CURVE => {
                 let last = f64::from(DRAWN);
-                self.curve = limit(value, (0.0, last), CURVE_DEFAULT as f64).round() as u32;
-                self.bake();
+                let curve = limit(value, (0.0, last), CURVE_DEFAULT as f64).round() as u32;
+                // Automation moves a choice through values that round to the
+                // same curve; baking the table again would change nothing.
+                if curve != self.curve {
+                    self.curve = curve;
+                    self.bake();
+                }
             }
             DRIVE => self
                 .drive
@@ -266,9 +271,12 @@ impl Effect for Waveshaper {
             MIX => self.mix.set(limit(value, MIX_RANGE, MIX_DEFAULT) as f32),
             id if (FIRST_POINT..FIRST_POINT + POINTS as u32).contains(&id) => {
                 let index = (id - FIRST_POINT) as usize;
-                self.points[index] = limit(value, POINT_RANGE, point_x(index));
-                if self.curve == DRAWN {
-                    self.bake();
+                let point = limit(value, POINT_RANGE, point_x(index));
+                if point != self.points[index] {
+                    self.points[index] = point;
+                    if self.curve == DRAWN {
+                        self.bake();
+                    }
                 }
             }
             _ => {}

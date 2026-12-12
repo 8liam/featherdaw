@@ -140,3 +140,57 @@ fn live_curve_and_point_changes_do_not_allocate() {
     let output = rig.mono(&noise(0.5, 1_024, 8));
     assert_finite(&output);
 }
+
+/// Renders `input` in 64-frame stretches, as engine automation does, and
+/// sets the curve to `value(stretch)` before each.
+fn automated(input: &[f32], value: impl Fn(usize) -> f64) -> Vec<f32> {
+    const STRETCH: usize = 64;
+    let mut rig = Rig::new(&factory());
+    let mut out = Vec::with_capacity(input.len());
+    for (index, chunk) in input.chunks(STRETCH).enumerate() {
+        rig.change(CURVE, value(index));
+        out.extend(rig.mono(chunk));
+    }
+    out
+}
+
+/// A ramp on the curve choice that stays on one curve.
+fn same_curve_ramp(index: usize) -> f64 {
+    f64::from(VELVET) - 0.4 + (index % 80) as f64 * 0.01
+}
+
+#[test]
+fn an_automated_curve_that_stays_on_one_shape_sounds_like_a_fixed_one() {
+    let input = noise(0.8, SECOND / 2, 3);
+    let ramped = automated(&input, same_curve_ramp);
+    let fixed = automated(&input, |_| f64::from(VELVET));
+    assert_eq!(ramped, fixed);
+}
+
+/// Cost of curve automation. Run in release:
+/// `cargo test -p studio-plugin --release --lib waveshaper::tests::curve_automation_cost -- --ignored --nocapture`
+#[test]
+#[ignore = "timing, run in release"]
+fn curve_automation_cost() {
+    const SECONDS: usize = 10;
+    const RUNS: usize = 7;
+    const PER_BLOCK: f64 = 512.0;
+    let input = noise(0.8, SECONDS * SECOND, 3);
+    let time = |value: &dyn Fn(usize) -> f64| {
+        (0..RUNS)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                std::hint::black_box(automated(&input, value));
+                start.elapsed()
+            })
+            .min()
+            .unwrap_or_default()
+    };
+    for (name, best) in [
+        ("fixed", time(&|_| f64::from(VELVET))),
+        ("ramp", time(&same_curve_ramp)),
+    ] {
+        let per_block = best.as_nanos() as f64 / (input.len() as f64 / PER_BLOCK);
+        println!("{name}: {SECONDS} s in {best:?}, {per_block:.0} ns per 512 frames");
+    }
+}
