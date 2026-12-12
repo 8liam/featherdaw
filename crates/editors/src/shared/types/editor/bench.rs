@@ -344,6 +344,7 @@ fn fill_lane(count: u64, cx: &mut VisualTestContext) {
                     velocity: 0.8,
                     pan: 0.0,
                     muted: false,
+                    expr: Default::default(),
                 })
                 .collect();
             store
