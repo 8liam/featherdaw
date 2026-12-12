@@ -550,6 +550,17 @@ Changes from the table in section 4: `status` is `connection_status` (it also re
 
 The compose helpers return `notes` arrays in the shape `write_notes` takes, so a client passes them through unchanged.
 
+The helpers aim for notes a producer would write. Velocities follow the beat (downbeat, backbeat, beat, offbeat, sixteenth) scaled by each genre's dynamics, so nothing comes out as flat 1.0 hits. Every note generator applies a subtle humanize by default, seeded by `seed`, that keeps each note's end in place and never overlaps a note on the same key. Pass `"humanize": {"timing_ticks": 0, "velocity": 0}` to turn it off. Every new argument below is optional; older calls still work.
+
+| Tool | Optional arguments | Behaviour |
+| --- | --- | --- |
+| `chord_progression`, `voice_chords` | `voice_leading` (default true), `rhythm` (`sustained`, `stabs`, `pumps`, `broken`), `extension` (`none`, `sevenths`, `ninths`), `voicing`, `velocity`, `humanize`; `voice_chords` also takes `key`, `genre` and `seed` | Each chord takes the voicing with the least movement from the one before, holding common tones, with a pull toward the genre's register. With a key, the genre's 7ths and 9ths are added diatonically to plain triads (lofi and rnb 9ths, house and dnb 7ths); `chords` returns the extended chords and `chord_names` their symbols. Genres pick a rhythm (house stabs, techno and pop pumps, rnb broken chords) and cinematic and ambient spread the voicing. `numerals` already takes explicit roman numerals. |
+| `drum_groove`, `write_drum_groove` | `seed`, `variant`, `fills` (default true), `crash`, `swing`, `grid`, `humanize` | Two pattern variants per genre with ghost notes and open hats that choke the closed hat. Trap and drill roll their hats (`ratchets` per step). Grooves of 4 bars or more fill the last beat of every 4th bar and the last two beats of every 8th; `fill_bars` lists them. `crash` adds a crash lane at the start and after each 8-bar fill. `grid` takes reference lanes, `[{"lane": "kick", "steps": [16 values 0-1]}]`: 1 always plays, 0 never does, values between are drawn per bar from the seed and play softer. |
+| `bassline` | `genre`, `kick`, `beats`, `busyness`, `approach`, `seed`, `humanize`; `rhythm` adds `glide808` and `rolling` | Without a rhythm the genre picks one: 808 glides for trap and drill, offbeat for house and techno, rolling for dnb, sustained sub for ambient and cinematic. `kick` locks hits to a kick grid. `beats` is a per-beat list of semitones above each chord root, null for a rest. `busyness` 0 to 1 thins or splits hits. `approach` (`none`, `chromatic`, `fifth`, `octave`) leads into each new root. 808 notes carry `"glide": "portamento"`, which `write_notes` accepts. |
+| `arpeggio` | `genre`, `humanize` | Metric accents and humanize. |
+| `motif` | `chords`, `steps_per_chord`, `genre`, `humanize` | Call and response phrases of up to two bars on one rhythm, with rests closing each half. Strong beats land on chord tones (the tonic triad without chords), motion is mostly stepwise and leaps resolve by step. Later phrases repeat the first with new endings, and the last note lands on the tonic or a tone of the last chord. |
+| `song_plan` | | Each section also lists `entering` and `exiting` parts, `fill_at_end` and `crash_at_start`, and the plan has a per-bar `energy` curve. Intros are sparse, builds add a riser, breaks drop the drums and drops and choruses play every part. |
+
 ### Readback
 
 The MCP server adds a `state` key to the result of every tool that maps to one `Command`. It reads it right after the edit with the same queries a client would send (`project_snapshot`, `project_info`, `get_mixer_track`, `get_processor_params`), so it looks the same in live and headless mode. The wire protocol does not change.
@@ -624,8 +635,8 @@ A client asked for "a dark 4-bar house groove" might call:
 1. `connection_status` returns `{"mode": "headless", ...}`.
 2. `analyze_folder {}`, then `search_samples {"class": "kick"}` and `search_samples {"class": "bass"}` to pick sample paths.
 3. `genre_profile {"genre": "house"}` for a tempo, then `set_tempo {"bpm": 124}`.
-4. `chord_progression {"key": {"root": "A", "scale": "minor"}, "vibe": "dark", "genre": "house"}` returns `chords` and block-chord `notes`.
-5. `bassline {"chords": <chords>, "rhythm": "offbeat"}` returns `notes`.
+4. `chord_progression {"key": {"root": "A", "scale": "minor"}, "vibe": "dark", "genre": "house"}` returns `chords` and voice-led house stab `notes`.
+5. `bassline {"chords": <chords>, "genre": "house"}` returns an offbeat bassline with lead-in notes.
 6. `add_sampler_channel {"sample": "<kick path>"}` and the same for the bass sample return channel ids.
 7. `create_pattern {"name": "Groove", "length_steps": 64}` returns a pattern id.
 8. `write_drum_groove {"pattern": 5, "genre": "house", "steps": 64, "channels": [{"lane": "kick", "channel": 6}]}`.
