@@ -414,7 +414,7 @@ pub(super) fn row_channel(channel: &Channel) -> Channel {
         pan: channel.pan,
         muted: channel.muted,
         mixer_track: channel.mixer_track,
-        voice: channel.voice.clone(),
+        voice: channel.voice,
     }
 }
 
