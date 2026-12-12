@@ -26,6 +26,10 @@ mod scenario;
 
 type Commands = Rc<RefCell<Vec<EngineCommand>>>;
 
+/// Distance from a panel's right edge to its title text, past the three
+/// 16 px window buttons, their gaps and the bar padding.
+const TITLE_GRAB_FROM_RIGHT: f32 = 75.0;
+
 struct Recorder {
     commands: Commands,
     state: EngineState,
@@ -167,7 +171,7 @@ fn audio_and_midi_settings_open_from_f10(cx: &mut TestAppContext) {
 fn the_command_palette_runs_the_best_match_and_escape_closes_it(cx: &mut TestAppContext) {
     let mut app = launch(cx);
     let dialog = |app: &mut Harness| app.cx.update(|window, cx| window.has_active_dialog(cx));
-    app.keys("secondary-k");
+    app.keys("secondary-shift-p");
     assert!(dialog(&mut app));
     app.cx.simulate_input("metro");
     app.settle();
@@ -176,7 +180,7 @@ fn the_command_palette_runs_the_best_match_and_escape_closes_it(cx: &mut TestApp
     assert_eq!(app.sent(&EngineCommand::SetMetronome(true)), 1);
     // Panel commands reach the panel that had the focus.
     app.keys("f9");
-    app.keys("secondary-k");
+    app.keys("secondary-shift-p");
     app.cx.simulate_input("close the focused");
     app.settle();
     app.keys("enter");
@@ -187,7 +191,7 @@ fn the_command_palette_runs_the_best_match_and_escape_closes_it(cx: &mut TestApp
         let focus = playlist.read(cx).playlist.focus_handle(cx);
         window.focus(&focus, cx);
     });
-    app.keys("secondary-k");
+    app.keys("secondary-shift-p");
     app.cx.simulate_input("playlist select delete tool");
     app.settle();
     app.keys("enter");
@@ -195,7 +199,7 @@ fn the_command_palette_runs_the_best_match_and_escape_closes_it(cx: &mut TestApp
         .cx
         .update(|_, cx| AppState::global(cx).workspace.read(cx).tool);
     assert_eq!(tool, EditTool::Delete);
-    app.keys("secondary-k");
+    app.keys("secondary-shift-p");
     app.cx.simulate_input("xyz");
     app.keys("escape");
     assert!(!dialog(&mut app));
@@ -261,6 +265,51 @@ fn space_plays_and_stops_and_l_switches_to_song_mode(cx: &mut TestAppContext) {
     app.keys(keymap::PANIC);
     assert_eq!(app.sent(&EngineCommand::SetMetronome(true)), 1);
     assert_eq!(app.sent(&EngineCommand::Panic), 1);
+}
+
+#[gpui::test]
+fn opening_the_piano_roll_from_state_raises_and_focuses_it(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    app.keys("f12");
+    assert_eq!(app.focused(), Some(PanelKind::Playlist));
+    let channel = app.cx.update(|_, cx| {
+        let app = AppState::global(cx);
+        let channel = app.project.read(cx).project().channels[1].id;
+        app.workspace.clone().update(cx, |state, cx| {
+            state.open_piano_roll(None, channel, cx);
+        });
+        channel
+    });
+    app.settle();
+    assert!(app.visible(PanelKind::PianoRoll));
+    assert_eq!(app.focused(), Some(PanelKind::PianoRoll));
+    let selected = app.cx.update(|_, cx| {
+        AppState::global(cx)
+            .workspace
+            .read(cx)
+            .selected_channels
+            .first()
+            .copied()
+    });
+    assert_eq!(selected, Some(channel));
+    // Showing an open panel keeps it open, unlike F7.
+    app.cx.update(|_, cx| {
+        AppState::global(cx)
+            .workspace
+            .clone()
+            .update(cx, |state, cx| state.show_panel(PanelKind::PianoRoll, cx));
+    });
+    app.settle();
+    assert!(app.visible(PanelKind::PianoRoll));
+}
+
+#[gpui::test]
+fn f2_in_the_playlist_without_a_selection_still_renames_the_pattern(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    app.keys("f5");
+    assert_eq!(app.focused(), Some(PanelKind::Playlist));
+    app.keys("f2");
+    assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
 }
 
 #[gpui::test]
@@ -452,12 +501,84 @@ fn pattern_keys_move_between_patterns_and_find_empty_ones(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn pattern_list_keys_name_insert_delete_and_move(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    let names = |app: &mut Harness<'_>| {
+        app.cx.update(|_, cx| {
+            let state = AppState::global(cx);
+            let project = state.project.read(cx).project();
+            let current = state.workspace.read(cx).current_pattern;
+            let names: Vec<String> = project
+                .patterns
+                .iter()
+                .map(|pattern| pattern.name.clone())
+                .collect();
+            (names, project.pattern_index(current))
+        })
+    };
+    // F4 finds the next empty pattern and asks for its name.
+    app.keys("f4");
+    assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
+    app.keys("secondary-a i n t r o enter");
+    assert_eq!(
+        names(&mut app),
+        (vec!["Pattern 1".into(), "intro".into()], Some(1))
+    );
+
+    // Insert goes before the current pattern and takes a new number.
+    app.keys("secondary-shift-insert");
+    assert_eq!(
+        names(&mut app),
+        (
+            vec!["Pattern 1".into(), "Pattern 3".into(), "intro".into()],
+            Some(1)
+        )
+    );
+    // Shift+F4 picks the first empty pattern from the top.
+    app.keys("shift-f4");
+    assert_eq!(names(&mut app).1, Some(0));
+    app.keys("= =");
+    assert_eq!(names(&mut app).1, Some(2));
+
+    // Move keeps the selection on the moved pattern and stops at the ends.
+    app.keys("secondary-shift-up");
+    assert_eq!(
+        names(&mut app),
+        (
+            vec!["Pattern 1".into(), "intro".into(), "Pattern 3".into()],
+            Some(1)
+        )
+    );
+    app.keys("secondary-shift-up secondary-shift-up");
+    assert_eq!(names(&mut app).0[0], "intro");
+    assert_eq!(names(&mut app).1, Some(0));
+    app.keys("secondary-shift-down");
+    assert_eq!(names(&mut app).1, Some(1));
+
+    // Delete selects the pattern that takes the deleted one's place.
+    app.keys("secondary-shift-delete");
+    assert_eq!(
+        names(&mut app),
+        (vec!["Pattern 1".into(), "Pattern 3".into()], Some(1))
+    );
+    app.keys("secondary-shift-delete");
+    assert_eq!(names(&mut app), (vec!["Pattern 1".into()], Some(0)));
+    // The last pattern stays.
+    app.keys("secondary-shift-delete");
+    assert_eq!(names(&mut app), (vec!["Pattern 1".into()], Some(0)));
+    app.keys("secondary-z");
+    assert_eq!(names(&mut app).0.len(), 2, "delete is one undo step");
+}
+
+#[gpui::test]
 fn dragging_a_panel_is_one_undo_step_and_undo_moves_it_back(cx: &mut TestAppContext) {
     let mut app = launch(cx);
     let start = app.geometry(PanelKind::ChannelRack);
     let desk = app.cx.debug_bounds("desk").unwrap();
+    // Header controls fill the left of the title bar; the title next to the
+    // window buttons is the drag area.
     let grab = point(
-        desk.origin.x + px(start.x + 40.0),
+        desk.origin.x + px(start.x + start.width - TITLE_GRAB_FROM_RIGHT),
         desk.origin.y + px(start.y + 12.0),
     );
     let modifiers = Modifiers::default();
@@ -613,7 +734,6 @@ fn export_writes_a_wav_with_the_current_plugin_blob(cx: &mut TestAppContext) {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU8, Ordering};
     use studio_core::{Clip, ClipSource, Edit, EffectSlot, MixerTrackIndex, Tick};
-    use studio_engine::BitDepth;
     use studio_plugin::{
         Controller, ParamDescriptor, ParamId, PluginError, ProcessBlock, ProcessSetup, Processor,
         ProcessorConfig, ProcessorFactory, ProcessorId, ProcessorInfo, ProcessorInstance,
@@ -715,13 +835,28 @@ fn export_writes_a_wav_with_the_current_plugin_blob(cx: &mut TestAppContext) {
     let target = path.clone();
     app.cx.update(|window, cx| {
         workspace.update(cx, |this, cx| {
-            this.export_to(target, BitDepth::Sixteen, window, cx);
+            this.export_to(target, Default::default(), window, cx);
         });
     });
     app.settle();
     let mut reader = hound::WavReader::open(&path).unwrap();
     assert_eq!(reader.spec().channels, 2);
     assert!((16_380..=16_385).contains(&reader.samples::<i16>().next().unwrap().unwrap()));
+}
+
+#[gpui::test]
+fn f10_and_f11_open_the_settings_window(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    for key in ["f10", "f11"] {
+        app.keys(key);
+        assert!(
+            app.cx.update(|window, cx| window.has_active_dialog(cx)),
+            "{key}"
+        );
+        app.keys("escape");
+        app.settle();
+        assert!(!app.cx.update(|window, cx| window.has_active_dialog(cx)));
+    }
 }
 
 #[gpui::test]

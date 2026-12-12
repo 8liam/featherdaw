@@ -12,7 +12,7 @@ use studio_core::config::DEFAULT_PATTERN_STEPS;
 use studio_core::{Edit, PatternField, PatternLength};
 use studio_plugin::ProcessorKind;
 use studio_state::{AppState, ChangeScope, DraggedSample, ProjectEvent};
-use studio_ui::{Lcd, theme};
+use studio_ui::{FlGlyph, FlIcon, theme};
 
 use super::actions::RackCommand;
 use super::channel_row::{assign_sample, row_channel};
@@ -73,11 +73,19 @@ impl ChannelRack {
             grid_revision: 0,
             clipboard: Vec::new(),
             solo: None,
+            graph: Default::default(),
+            graph_lane: None,
+            preview: None,
             _subscriptions: subscriptions,
         }
     }
 
-    fn command(&mut self, command: &RackCommand, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn command(
+        &mut self,
+        command: &RackCommand,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match *command {
             RackCommand::Mute(index) => self.mute_index(index, cx),
             RackCommand::Solo(index) => self.solo_index(index, cx),
@@ -90,10 +98,22 @@ impl ChannelRack {
             RackCommand::Cut => self.copy_steps(true, cx),
             RackCommand::Paste => self.paste_steps(cx),
             RackCommand::Shift(delta) => self.shift_steps(delta, cx),
+            RackCommand::Fill(every) => self.fill_selected(every, cx),
+            RackCommand::ToggleGraph => self.toggle_graph(cx),
         }
     }
 
-    fn change_length(&mut self, delta: i32, cx: &mut Context<Self>) {
+    /// Steps in the current pattern.
+    pub(super) fn steps(&self, cx: &App) -> u32 {
+        let project = AppState::global(cx).project.read(cx).project();
+        project
+            .pattern(self.selection.0)
+            .map_or(DEFAULT_PATTERN_STEPS, |pattern| {
+                pattern_steps(pattern, project.time_signature)
+            })
+    }
+
+    pub(super) fn change_length(&mut self, delta: i32, cx: &mut Context<Self>) {
         let project = AppState::global(cx).project.read(cx).project();
         let Some(pattern) = project.pattern(self.selection.0) else {
             return;
@@ -124,10 +144,7 @@ impl Render for ChannelRack {
         let colors = palette.colors;
         let app = AppState::global(cx);
         let project = app.project.read(cx).project();
-        let pattern = project.pattern(self.selection.0);
-        let steps = pattern.map_or(DEFAULT_PATTERN_STEPS, |pattern| {
-            pattern_steps(pattern, project.time_signature)
-        });
+        let steps = self.steps(cx);
         let channels: Vec<_> = project.channels.iter().map(row_channel).collect();
         let engine = app.engine.clone();
         self.views
@@ -137,26 +154,13 @@ impl Render for ChannelRack {
             .enumerate()
             .map(|(index, channel)| self.render_channel(channel, index, steps, &engine, cx))
             .collect::<Vec<_>>();
-        let length_drag = cx.weak_entity();
-        let length_step = cx.weak_entity();
         let footer = div()
             .flex()
             .items_center()
-            .gap(px(PADDING))
+            .justify_center()
             .p(px(PADDING))
             .bg(colors.panel_header)
-            .child(add_menu(cx.weak_entity()))
-            .child(div().text_xs().text_color(colors.text_muted).child(STEPS))
-            .child(
-                Lcd::new("pattern-steps", steps.to_string().into())
-                    .min_chars(3)
-                    .on_drag(move |delta, _, cx| {
-                        let _ = length_drag.update(cx, |this, cx| this.change_length(delta, cx));
-                    })
-                    .on_step(move |delta, _, cx| {
-                        let _ = length_step.update(cx, |this, cx| this.change_length(delta, cx));
-                    }),
-            );
+            .child(add_menu(cx.weak_entity()));
         let mouse_rack = cx.weak_entity();
 
         div()
@@ -177,8 +181,9 @@ impl Render for ChannelRack {
                     } else {
                         offset.y
                     };
+                    // FL: Shift+wheel over the rack moves the selected channels.
                     if delta != px(0.0) {
-                        this.select_adjacent(if delta > px(0.0) { -1 } else { 1 }, cx);
+                        this.move_channels(if delta > px(0.0) { -1 } else { 1 }, cx);
                         cx.stop_propagation();
                     }
                 }
@@ -216,18 +221,28 @@ impl Render for ChannelRack {
 /// The "+" button: a sampler or any registered instrument.
 fn add_menu(rack: WeakEntity<ChannelRack>) -> impl IntoElement {
     Button::new("add-channel")
-        .label(ADD)
+        .child(FlGlyph::new(FlIcon::Add).size(px(HEADER_GLYPH_SIZE)))
         .tooltip(ADD_CHANNEL)
         .dropdown_menu(move |menu, window, cx| {
             let sampler = rack.clone();
-            let menu = menu.item(PopupMenuItem::new(ADD_MENU_SAMPLER).on_click(
-                move |_, window, cx| {
-                    let _ = sampler.update(cx, |this, cx| {
-                        window.focus(&this.focus_handle, cx);
-                        this.add_channel(cx);
-                    });
-                },
-            ));
+            let layer = rack.clone();
+            let menu = menu
+                .item(
+                    PopupMenuItem::new(ADD_MENU_SAMPLER).on_click(move |_, window, cx| {
+                        let _ = sampler.update(cx, |this, cx| {
+                            window.focus(&this.focus_handle, cx);
+                            this.add_channel(cx);
+                        });
+                    }),
+                )
+                .item(
+                    PopupMenuItem::new(ADD_MENU_LAYER).on_click(move |_, window, cx| {
+                        let _ = layer.update(cx, |this, cx| {
+                            window.focus(&this.focus_handle, cx);
+                            this.add_layer(cx);
+                        });
+                    }),
+                );
             let registry = AppState::global(cx)
                 .engine
                 .read(cx)

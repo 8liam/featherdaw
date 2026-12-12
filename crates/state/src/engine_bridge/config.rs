@@ -14,3 +14,6 @@ pub(crate) const IDLE_POLL_INTERVAL: Duration = Duration::from_millis(50);
 pub(crate) const DROP_WARNING_INTERVAL: Duration = Duration::from_secs(1);
 /// Message of `EngineEvent::DeviceError`.
 pub(crate) const DEVICE_ERROR_MESSAGE: &str = "The audio device stopped working.";
+/// Monitor routes a new engine starts with.
+pub(crate) const NO_MONITOR_ROUTES: studio_core::MonitorRoutes =
+    [None; studio_core::MAX_MONITOR_ROUTES];

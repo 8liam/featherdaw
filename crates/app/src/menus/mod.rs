@@ -5,5 +5,5 @@ mod config;
 mod menus;
 mod types;
 
-pub(crate) use menus::{bar, install};
+pub(crate) use menus::{bar, install, refresh_toggles};
 pub(crate) use types::*;

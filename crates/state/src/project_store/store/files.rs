@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use gpui::{App, Context, Task};
+use studio_core::Project;
 use studio_project::{ProjectError, load_project, load_settings, save_project, save_settings};
 
 use crate::app_state::AppState;
@@ -120,6 +121,24 @@ impl ProjectStore {
             .map_err(|_| ProjectError::OperationSuperseded)??;
             Ok(())
         })
+    }
+}
+
+impl ProjectStore {
+    /// Replaces the project with `project`, which has no file yet, as New
+    /// from template does. History and unsaved changes are dropped, and a
+    /// pending open is superseded.
+    pub fn open_untitled(&mut self, project: Project, cx: &mut Context<Self>) {
+        self.files.request += 1;
+        self.files.latest_open = self.files.request;
+        self.project = project;
+        self.history = Default::default();
+        self.dirty = false;
+        self.path = None;
+        self.files.document += 1;
+        set_hint(String::new(), cx);
+        cx.emit(ProjectEvent::Loaded);
+        cx.notify();
     }
 }
 

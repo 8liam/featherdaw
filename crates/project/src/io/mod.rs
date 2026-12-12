@@ -2,6 +2,7 @@
 
 pub(crate) mod load;
 pub(crate) mod migrate;
+pub(crate) mod refs;
 pub(crate) mod resolve;
 pub(crate) mod save;
 

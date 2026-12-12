@@ -2,11 +2,13 @@
 
 mod automation;
 mod channels;
+mod controllers;
 mod effects;
 mod notes;
 mod patterns;
 mod playlist;
 mod settings;
+mod takes;
 mod util;
 
 use crate::error::EditError;
@@ -50,6 +52,7 @@ fn apply_one(project: &mut Project, edit: Edit) -> Result<Edit, EditError> {
         Edit::SetChannel { id, field } => channels::set(project, id, field),
         Edit::AddPattern { pattern, index } => patterns::add(project, pattern, index),
         Edit::RemovePattern { id } => patterns::remove(project, id),
+        Edit::MovePattern { id, to } => patterns::reorder(project, id, to),
         Edit::SetPattern { id, field } => patterns::set(project, id, field),
         Edit::AddNotes {
             pattern,
@@ -72,11 +75,21 @@ fn apply_one(project: &mut Project, edit: Edit) -> Result<Edit, EditError> {
         Edit::AddClips { clips } => playlist::add_clips(project, clips),
         Edit::RemoveClips { ids } => playlist::remove_clips(project, ids),
         Edit::ReplaceClips { clips } => playlist::replace_clips(project, clips),
+        Edit::AddMarker { marker } => playlist::add_marker(project, marker),
+        Edit::RemoveMarker { id } => playlist::remove_marker(project, id),
+        Edit::SetMarker { id, field } => playlist::set_marker(project, id, field),
+        Edit::SetLoopRegion { region } => playlist::set_loop_region(project, region),
         Edit::AddAutomation { automation, index } => automation::add(project, automation, index),
         Edit::RemoveAutomation { id } => automation::remove(project, id),
         Edit::SetAutomation { id, field } => automation::set(project, id, field),
+        Edit::AddTakeGroup { group, index } => takes::add(project, group, index),
+        Edit::RemoveTakeGroup { id } => takes::remove(project, id),
+        Edit::SelectTake { group, take } => takes::select(project, group, take),
         Edit::SetMixerTrack { index, field } => settings::set_mixer_track(project, index, field),
         Edit::SetMixerSends { index, sends } => settings::set_mixer_sends(project, index, sends),
+        Edit::AddController { controller, index } => controllers::add(project, controller, index),
+        Edit::RemoveController { id } => controllers::remove(project, id),
+        Edit::SetController { id, field } => controllers::set(project, id, field),
         Edit::AddEffect { track, slot, index } => effects::add(project, track, slot, index),
         Edit::RemoveEffect { id } => effects::remove(project, id),
         Edit::MoveEffect { id, to } => effects::reorder(project, id, to),
@@ -89,6 +102,11 @@ fn apply_one(project: &mut Project, edit: Edit) -> Result<Edit, EditError> {
         Edit::SetProcessor { target, config } => effects::set_processor(project, target, config),
         Edit::SetTempo { tempo } => Ok(settings::set_tempo(project, tempo)),
         Edit::SetTimeSignature { signature } => settings::set_time_signature(project, signature),
+        Edit::SetSwing { swing } => settings::set_swing(project, swing),
+        Edit::SetControllerLinks { links } => settings::set_controller_links(project, links),
+        Edit::SetProjectInfo { author, info } => {
+            Ok(settings::set_project_info(project, author, info))
+        }
         Edit::AddSample { sample } => settings::add_sample(project, sample),
         Edit::RemoveSample { id } => settings::remove_sample(project, id),
         Edit::SetPanelLayout { layout } => Ok(settings::set_panel_layout(project, layout)),

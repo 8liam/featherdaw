@@ -10,24 +10,19 @@ use studio_core::{
 use studio_state::{AppState, ProjectStore};
 
 use crate::mixer::{
-    config::{LINK_LABEL, MOVE_LABEL},
+    config::{LINK_LABEL, MOVE_LABEL, UNMUTE_ALL_LABEL},
     types::Mixer,
 };
 
 impl Mixer {
     /// Turns the selected track's name into a text field.
     pub(in crate::mixer) fn rename(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let strip = self
-            .strips
-            .iter()
-            .find(|strip| strip.read(cx).index == self.selected)
-            .cloned();
-        if let Some(strip) = strip {
-            strip.update(cx, |strip, cx| strip.start_rename(window, cx));
-        }
+        // The docked "C" strip always shows the selected track.
+        self.current_strip
+            .update(cx, |strip, cx| strip.start_rename(window, cx));
     }
 
-    pub(super) fn toggle_solo(&self, cx: &mut Context<Self>) {
+    pub(in crate::mixer) fn toggle_solo(&self, cx: &mut Context<Self>) {
         let project = AppState::global(cx).project.clone();
         let index = self.selected;
         if let Some(track) = project.read(cx).project().mixer_track(index) {
@@ -42,7 +37,7 @@ impl Mixer {
         }
     }
 
-    pub(super) fn link_channels(&self, cx: &mut Context<Self>) {
+    pub(in crate::mixer) fn link_channels(&self, cx: &mut Context<Self>) {
         let app = AppState::global(cx);
         let workspace = app.workspace.read(cx);
         let project = app.project.read(cx).project();
@@ -69,7 +64,7 @@ impl Mixer {
         }
     }
 
-    pub(super) fn move_track(&mut self, delta: i16, cx: &mut Context<Self>) {
+    pub(in crate::mixer) fn move_track(&mut self, delta: i16, cx: &mut Context<Self>) {
         let from = self.selected;
         let Some(index) = from.0.checked_add_signed(delta) else {
             return;
@@ -82,6 +77,25 @@ impl Mixer {
             self.set_selection(to, self.all_selected, cx);
         }
     }
+}
+
+/// Ctrl+right-click on a mute LED: unmutes every track and ends every solo,
+/// as one undo step.
+pub(in crate::mixer) fn unmute_all(cx: &mut App) -> bool {
+    let edits = AppState::global(cx)
+        .project
+        .read(cx)
+        .project()
+        .mixer
+        .unmute_all_edits();
+    !edits.is_empty()
+        && apply_edit(
+            Edit::Batch {
+                label: EditLabel(Cow::Borrowed(UNMUTE_ALL_LABEL)),
+                edits,
+            },
+            cx,
+        )
 }
 
 /// Saves a non-empty name typed into `input`.
@@ -111,6 +125,13 @@ pub(in crate::mixer) fn apply_field(index: MixerTrackIndex, field: Field, cx: &m
         Field::Muted(value) => *value != track.muted,
         Field::Solo(value) => *value != track.solo,
         Field::RouteTo(value) => *value != track.route_to,
+        Field::PhaseInverted(value) => *value != track.phase_inverted,
+        Field::SwapStereo(value) => *value != track.swap_stereo,
+        Field::StereoSeparation(value) => *value != track.stereo_separation,
+        Field::EffectsBypassed(value) => *value != track.effects_bypassed,
+        Field::Armed(value) => *value != track.armed,
+        Field::Input(value) => *value != track.input,
+        Field::Monitor(value) => *value != track.monitor,
     };
     !changed || apply_edit(Edit::SetMixerTrack { index, field }, cx)
 }
@@ -150,6 +171,10 @@ fn reorder(project: &Project, from: MixerTrackIndex, to: MixerTrackIndex) -> Opt
             Field::Pan(track.pan),
             Field::Muted(track.muted),
             Field::Solo(track.solo),
+            Field::PhaseInverted(track.phase_inverted),
+            Field::SwapStereo(track.swap_stereo),
+            Field::StereoSeparation(track.stereo_separation),
+            // The effect chain stays at its index, so its FX master switch does too.
         ];
         edits.extend(
             fields
@@ -218,14 +243,15 @@ mod tests {
         project.mixer.tracks[2].route_to = third;
         project.mixer.tracks[4].route_to = second;
         project.mixer.tracks[1].volume = 0.2;
-        project.mixer.tracks[1].sends.push(MixerSend {
-            to: MixerTrackIndex(5),
-            level: 0.5,
-        });
-        project.mixer.tracks[4].sends.push(MixerSend {
-            to: first,
-            level: 0.7,
-        });
+        project.mixer.tracks[1].phase_inverted = true;
+        project.mixer.tracks[1].swap_stereo = true;
+        project.mixer.tracks[1].stereo_separation = -0.4;
+        project.mixer.tracks[1]
+            .sends
+            .push(MixerSend::audio(MixerTrackIndex(5), 0.5));
+        project.mixer.tracks[4]
+            .sends
+            .push(MixerSend::audio(first, 0.7));
         let before = project.clone();
         let edit = reorder(&project, first, second).unwrap();
         let undo = studio_core::apply(&mut project, edit).unwrap();
@@ -235,7 +261,11 @@ mod tests {
         assert_eq!(project.mixer.tracks[2].route_to, first);
         assert_eq!(project.mixer.tracks[4].route_to, first);
         assert_eq!(project.mixer.tracks[2].volume, 0.2);
-        let send = |to, level| vec![MixerSend { to, level }];
+        let moved = &project.mixer.tracks[2];
+        assert!(moved.phase_inverted && moved.swap_stereo);
+        assert_eq!(moved.stereo_separation, -0.4);
+        assert!(!project.mixer.tracks[1].phase_inverted);
+        let send = |to, level| vec![MixerSend::audio(to, level)];
         assert_eq!(project.mixer.tracks[2].sends, send(MixerTrackIndex(5), 0.5));
         assert!(project.mixer.tracks[1].sends.is_empty());
         assert_eq!(project.mixer.tracks[4].sends, send(second, 0.7));

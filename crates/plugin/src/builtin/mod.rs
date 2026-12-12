@@ -1,12 +1,16 @@
 //! Built-in processors. Each lives in its own folder and is listed once in
 //! `factories`.
 
+mod atlas;
 mod chorus;
 mod compressor;
+mod convolver;
+mod crusher;
 mod delay;
 mod distortion;
 mod drums;
 mod dsp;
+mod dynamics_kit;
 mod effect;
 mod eq;
 mod factory;
@@ -14,29 +18,65 @@ mod filter;
 mod flanger;
 mod fm;
 mod gate;
+mod grain;
+mod hexfm;
 mod instrument;
 #[cfg(test)]
 mod instrument_tests;
 mod kick;
+#[cfg(test)]
+mod layout_tests;
+#[cfg(test)]
+mod legacy_tests;
 mod limiter;
+mod maximizer;
+mod multiband;
+mod pads;
 mod phaser;
+mod pitch_corrector;
+mod pitch_shifter;
+mod prism;
+#[cfg(test)]
+mod probe;
 mod reverb;
+mod sample_kit;
 mod sampler;
 mod segments;
+mod shift;
+mod slicer;
+mod soft_clipper;
+mod stack;
+mod stepbass;
 mod stereo;
+mod strand;
 mod synth;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
 mod tests;
+mod transient;
 mod triosc;
+mod tuner;
+mod visualizer;
+mod vocoder;
+mod waveshaper;
 
 use std::sync::Arc;
 
+use crate::layout::{LayoutSpec, ParamLayout, auto_layout, resolve};
+use crate::param::ParamDescriptor;
 use crate::registry::ProcessorFactory;
 
+pub use atlas::{
+    ATLAS_BUILTIN_PATCHES, ATLAS_ID, ATLAS_LAYERS, ATLAS_PATCH_EXTENSIONS, AtlasPatch, AtlasState,
+    check_atlas_patch, sf2_presets, sfz_sample_files,
+};
 pub use chorus::CHORUS_ID;
 pub use compressor::COMPRESSOR_ID;
+pub use convolver::{
+    CONVOLVER_ID, CONVOLVER_IMPULSE_PARAM, IMPULSE_FILE, ImpulseSettings, STRETCH_RANGE,
+};
+pub use crusher::CRUSHER_ID;
 pub use delay::DELAY_ID;
 pub use distortion::DISTORTION_ID;
 pub use drums::DRUMS_ID;
@@ -45,24 +85,56 @@ pub use filter::FILTER_ID;
 pub use flanger::FLANGER_ID;
 pub use fm::FM_ID;
 pub use gate::GATE_ID;
+pub use grain::GRAIN_ID;
+pub use hexfm::HEXFM_ID;
 pub use kick::KICK_ID;
 pub use limiter::LIMITER_ID;
+pub use maximizer::MAXIMIZER_ID;
+pub use multiband::MULTIBAND_ID;
+pub use pads::{MAX_PAD_LAYERS, PAD_COUNT, PADS_ID, PadError, PadKit, PadSamples, pad_param};
 pub use phaser::PHASER_ID;
+pub use pitch_corrector::PITCH_CORRECTOR_ID;
+pub use pitch_shifter::PITCH_SHIFTER_ID;
+pub use prism::{PRISM_ID, wavetable_name};
 pub use reverb::REVERB_ID;
-pub use sampler::{SAMPLER_ID, sample_blob, sample_name};
+pub use sampler::{SAMPLER_ID, sample_blob, sample_file, sample_name};
+pub use shift::SHIFT_ID;
+pub use slicer::{MAX_SLICES, SLICER_BASE_KEY, SLICER_ID, SlicerLoop, slicer_base_key};
+pub use soft_clipper::SOFT_CLIPPER_ID;
+pub use stack::STACK_ID;
+pub use stepbass::STEPBASS_ID;
 pub use stereo::STEREO_ID;
+pub use strand::STRAND_ID;
 pub use synth::SYNTH_ID;
+pub use transient::TRANSIENT_ID;
 pub use triosc::TRIOSC_ID;
+pub use tuner::{TUNER_ID, note_name};
+pub mod visual_params {
+    //! Parameter ids and defaults of the Visualizer and Spectrum Analyzer,
+    //! for their displays.
+    pub use super::visualizer::{
+        RANGE, RANGE_DEFAULT, RELEASE, SCOPE_TIME, SCOPE_TIME_DEFAULT, SPEED, SPEED_DEFAULT, TILT,
+        TILT_DEFAULT,
+    };
+}
+pub use visualizer::{SPECTRUM_ID, VISUALIZER_ID};
+pub use vocoder::VOCODER_ID;
+pub use waveshaper::WAVESHAPER_ID;
 
 /// One factory per built-in processor, in menu order.
 pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
     vec![
         Arc::new(synth::factory()),
         Arc::new(triosc::factory()),
+        Arc::new(stack::factory()),
         Arc::new(kick::factory()),
         Arc::new(drums::factory()),
         Arc::new(sampler::factory()),
+        Arc::new(slicer::factory()),
+        Arc::new(pads::factory()),
         Arc::new(fm::factory()),
+        Arc::new(atlas::factory()),
+        Arc::new(prism::factory()),
         Arc::new(delay::factory()),
         Arc::new(eq::factory()),
         Arc::new(compressor::factory()),
@@ -74,6 +146,65 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(flanger::factory()),
         Arc::new(phaser::factory()),
         Arc::new(reverb::factory()),
+        Arc::new(convolver::factory()),
+        Arc::new(waveshaper::factory()),
+        Arc::new(crusher::factory()),
+        Arc::new(vocoder::factory()),
+        Arc::new(pitch_shifter::factory()),
+        Arc::new(pitch_corrector::factory()),
+        Arc::new(tuner::factory()),
         Arc::new(stereo::factory()),
+        Arc::new(shift::factory()),
+        Arc::new(multiband::factory()),
+        Arc::new(maximizer::factory()),
+        Arc::new(soft_clipper::factory()),
+        Arc::new(transient::factory()),
+        Arc::new(visualizer::visualizer_factory()),
+        Arc::new(visualizer::spectrum_factory()),
+        Arc::new(hexfm::factory()),
+        Arc::new(strand::factory()),
+        Arc::new(grain::factory()),
+        Arc::new(stepbass::factory()),
     ]
+}
+
+/// The hand-written editor layout of a built-in, by processor id.
+pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
+    let spec = match processor {
+        SYNTH_ID => synth::layout(),
+        TRIOSC_ID => triosc::layout(),
+        FM_ID => fm::layout(),
+        ATLAS_ID => atlas::layout(),
+        PRISM_ID => prism::layout(),
+        DELAY_ID => delay::layout(),
+        EQ_ID => eq::layout(),
+        COMPRESSOR_ID => compressor::layout(),
+        REVERB_ID => reverb::layout(),
+        SHIFT_ID => shift::layout(),
+        STACK_ID => stack::layout(),
+        MULTIBAND_ID => multiband::layout(),
+        MAXIMIZER_ID => maximizer::layout(),
+        SOFT_CLIPPER_ID => soft_clipper::layout(),
+        TRANSIENT_ID => transient::layout(),
+        FILTER_ID => filter::layout(),
+        STEREO_ID => stereo::layout(),
+        SLICER_ID => slicer::layout(),
+        PADS_ID => pads::layout(),
+        HEXFM_ID => hexfm::layout(),
+        STRAND_ID => strand::layout(),
+        GRAIN_ID => grain::layout(),
+        STEPBASS_ID => stepbass::layout(),
+        PITCH_SHIFTER_ID => pitch_shifter::layout(),
+        PITCH_CORRECTOR_ID => pitch_corrector::layout(),
+        TUNER_ID => tuner::layout(),
+        _ => return None,
+    };
+    Some(spec)
+}
+
+/// The editor layout of any processor: a built-in's own, or parameters
+/// grouped by name. Every parameter appears once.
+pub fn editor_layout(processor: &str, params: &[ParamDescriptor]) -> ParamLayout {
+    let spec = layout_spec(processor).unwrap_or_else(|| auto_layout(params));
+    resolve(&spec, params).0
 }

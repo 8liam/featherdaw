@@ -1,0 +1,564 @@
+//! A small song built only through `apply`, saved and loaded with the
+//! project IO, then rendered.
+
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test"
+)]
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use studio_control::*;
+use studio_core::{ChannelId, MixerTrackIndex, PatternId, PlaylistTrackId, Project, Tick};
+use studio_plugin::Registry;
+use studio_plugin::builtin::{CONVOLVER_ID, REVERB_ID, SYNTH_ID};
+use studio_project::{load_project, save_project};
+
+const RATE: u32 = 48_000;
+const BAR: u64 = 384;
+const STEP: u64 = 24;
+
+fn write_wav(dir: &Path, name: &str, seconds: f32, hz: f32) -> PathBuf {
+    let path = dir.join(name);
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: RATE,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+    let frames = (seconds * RATE as f32) as u32;
+    for frame in 0..frames {
+        let phase = frame as f32 * hz * std::f32::consts::TAU / RATE as f32;
+        writer
+            .write_sample((phase.sin() * 20_000.0) as i16)
+            .unwrap();
+    }
+    writer.finalize().unwrap();
+    path
+}
+
+fn run(project: &mut Project, command: Command) -> Response {
+    apply(project, command)
+        .unwrap_or_else(|error| panic!("{error}"))
+        .response
+}
+
+fn snapshot(project: &Project) -> Snapshot {
+    match query(project, Query::Snapshot).unwrap() {
+        Response::Snapshot(snapshot) => snapshot,
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+struct Song {
+    project: Project,
+    drums: PatternId,
+    kick: ChannelId,
+    lead: ChannelId,
+}
+
+fn channels(project: &mut Project, kick_wav: &Path) -> (ChannelId, ChannelId) {
+    let Response::ChannelAdded { channel: kick, .. } = run(
+        project,
+        Command::AddSamplerChannel {
+            name: Some("Big kick".into()),
+            sample: kick_wav.to_path_buf(),
+            mixer_track: Some(MixerTrackIndex(1)),
+            root_key: None,
+        },
+    ) else {
+        panic!("kick");
+    };
+    let Response::ChannelAdded { channel: lead, .. } = run(
+        project,
+        Command::AddInstrumentChannel {
+            name: Some("Lead".into()),
+            processor: SYNTH_ID.into(),
+            mixer_track: Some(MixerTrackIndex(2)),
+        },
+    ) else {
+        panic!("lead");
+    };
+    (kick, lead)
+}
+
+fn patterns(project: &mut Project, kick: ChannelId, lead: ChannelId) -> PatternId {
+    let Response::PatternCreated { pattern } = run(
+        project,
+        Command::CreatePattern {
+            name: Some("Drums".into()),
+            color: Some("#aa3300".parse().unwrap()),
+            length_steps: Some(16),
+            index: None,
+        },
+    ) else {
+        panic!("pattern");
+    };
+    run(
+        project,
+        Command::SetSteps {
+            pattern,
+            channel: kick,
+            steps: [true, false, false, false].repeat(4),
+            velocity: Some(1.0),
+        },
+    );
+    let notes = [60, 64, 67, 72]
+        .iter()
+        .enumerate()
+        .map(|(index, key)| NoteSpec {
+            start: Tick(index as u64 * 4 * STEP),
+            length: Tick(3 * STEP),
+            key: *key,
+            velocity: Some(0.7),
+            pan: None,
+            ..Default::default()
+        })
+        .collect();
+    run(
+        project,
+        Command::WriteNotes {
+            pattern,
+            channel: lead,
+            notes,
+            mode: WriteMode::Add,
+        },
+    );
+    pattern
+}
+
+fn arrange(project: &mut Project, pattern: PatternId, loop_wav: &Path) -> PlaylistTrackId {
+    let tracks: Vec<PlaylistTrackId> = project.playlist.tracks.iter().map(|t| t.id).collect();
+    let clips = (0..2)
+        .map(|bar| PatternClipSpec {
+            track: tracks[0],
+            pattern,
+            start: Tick(bar * BAR),
+            length: None,
+        })
+        .collect();
+    run(project, Command::PlacePatternClips { clips });
+    let Response::AudioClipPlaced { length, .. } = run(
+        project,
+        Command::PlaceAudioClip {
+            track: tracks[1],
+            sample: loop_wav.to_path_buf(),
+            start: Tick(BAR),
+            length: None,
+            mixer_track: Some(MixerTrackIndex(3)),
+        },
+    ) else {
+        panic!("audio clip");
+    };
+    // One second at 120 bpm is two beats.
+    assert_eq!(length, Tick(2 * 96));
+    tracks[2]
+}
+
+fn mix(project: &mut Project, kick: ChannelId, automation_track: PlaylistTrackId) {
+    run(
+        project,
+        Command::SetMixerTrack {
+            track: MixerTrackIndex(1),
+            setting: MixerSetting::Volume(0.8),
+        },
+    );
+    run(
+        project,
+        Command::SetMixerTrack {
+            track: MixerTrackIndex(2),
+            setting: MixerSetting::Pan(-0.3),
+        },
+    );
+    let Response::EffectAdded { slot } = run(
+        project,
+        Command::AddEffect {
+            track: MixerTrackIndex(2),
+            processor: REVERB_ID.into(),
+            index: None,
+        },
+    ) else {
+        panic!("effect");
+    };
+    run(
+        project,
+        Command::SetEffect {
+            slot,
+            setting: EffectSetting::Mix(0.3),
+        },
+    );
+    let point = |time, value| PointSpec {
+        time: Tick(time),
+        value,
+        curve: None,
+        tension: None,
+    };
+    run(
+        project,
+        Command::CreateAutomation {
+            name: Some("Kick fade".into()),
+            target: AutomationTargetSpec::ChannelVolume { channel: kick },
+            points: vec![point(0, 0.8), point(2 * BAR, 0.4)],
+            place: Some(ClipPlacement {
+                track: automation_track,
+                start: Tick::ZERO,
+            }),
+        },
+    );
+}
+
+/// A convolver on insert 1 playing `impulse` at a longer stretch.
+fn convolve(project: &mut Project, impulse: &Path) {
+    let Response::EffectAdded { slot } = run(
+        project,
+        Command::AddEffect {
+            track: MixerTrackIndex(1),
+            processor: CONVOLVER_ID.into(),
+            index: None,
+        },
+    ) else {
+        panic!("effect");
+    };
+    run(
+        project,
+        Command::SetEffectImpulse {
+            slot,
+            file: Some(impulse.to_path_buf()),
+            stretch: Some(1.5),
+        },
+    );
+}
+
+fn build(dir: &Path) -> Song {
+    let kick_wav = write_wav(dir, "kick.wav", 0.2, 60.0);
+    let loop_wav = write_wav(dir, "pad loop.wav", 1.0, 220.0);
+    let mut project = Project::new_default();
+    run(&mut project, Command::SetTempo { bpm: 120.0 });
+    run(
+        &mut project,
+        Command::SetTimeSignature {
+            numerator: 4,
+            denominator: 4,
+        },
+    );
+    let (kick, lead) = channels(&mut project, &kick_wav);
+    let drums = patterns(&mut project, kick, lead);
+    let automation_track = arrange(&mut project, drums, &loop_wav);
+    mix(&mut project, kick, automation_track);
+    convolve(&mut project, &kick_wav);
+    Song {
+        project,
+        drums,
+        kick,
+        lead,
+    }
+}
+
+#[test]
+fn song_built_with_commands_survives_save_and_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = build(dir.path());
+    let file = dir.path().join("song.osp");
+    save_project(&song.project, &file).expect("save");
+    let loaded = load_project(&file).expect("load");
+    assert!(loaded.missing_samples.is_empty());
+    assert_eq!(snapshot(&loaded.project), snapshot(&song.project));
+
+    let again = dir.path().join("again.osp");
+    save_project(&loaded.project, &again).expect("save again");
+    assert_eq!(
+        std::fs::read(&file).unwrap(),
+        std::fs::read(&again).unwrap()
+    );
+
+    let summary = snapshot(&loaded.project);
+    let drums = summary
+        .patterns
+        .iter()
+        .find(|p| p.id == song.drums)
+        .unwrap();
+    let kick_lane = drums.lanes.iter().find(|l| l.channel == song.kick).unwrap();
+    assert_eq!(kick_lane.steps.as_deref(), Some("x...x...x...x..."));
+    let lead_lane = drums.lanes.iter().find(|l| l.channel == song.lead).unwrap();
+    assert_eq!(lead_lane.key_range, Some((60, 72)));
+    assert_eq!(summary.info.song_length, Tick(2 * BAR));
+    let mixer: Vec<u16> = summary.mixer.iter().map(|m| m.index.0).collect();
+    assert_eq!(mixer, [0, 1, 2, 3]);
+    assert_eq!(summary.automation.len(), 1);
+}
+
+#[test]
+fn song_renders_to_an_audible_wav() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = build(dir.path());
+    let settings = RenderSettings {
+        path: dir.path().join("song.wav"),
+        options: RenderOptions::new(RATE),
+    };
+    let report = render_wav(
+        &song.project,
+        Arc::new(Registry::with_builtins()),
+        &settings,
+    )
+    .expect("render");
+    assert!(report.skipped_samples.is_empty());
+    assert!(report.seconds >= 4.0, "{report:?}");
+    assert!(report.peak > 0.01, "{report:?}");
+    let reader = hound::WavReader::open(&settings.path).unwrap();
+    assert_eq!(reader.spec().sample_rate, RATE);
+}
+
+#[test]
+fn headless_session_runs_requests_from_json_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let kick = write_wav(dir.path(), "kick.wav", 0.1, 80.0);
+    let file = dir.path().join("lines.osp");
+    let lines = [
+        format!(
+            r#"{{"id":1,"payload":{{"hello":{{"protocol_version":{}}}}}}}"#,
+            protocol_config::PROTOCOL_VERSION
+        ),
+        format!(
+            r#"{{"id":2,"payload":{{"command":{{"op":"add_sampler_channel","sample":{}}}}}}}"#,
+            serde_json::to_string(&kick).unwrap()
+        ),
+        r#"{"id":3,"payload":{"query":{"query":"info"}}}"#.to_owned(),
+        format!(
+            r#"{{"id":4,"payload":{{"session":{{"op":"save","path":{}}}}}}}"#,
+            serde_json::to_string(&file).unwrap()
+        ),
+        r#"{"id":5,"payload":{"live":{"op":"play"}}}"#.to_owned(),
+    ];
+    let mut session = Session::new(Arc::new(Registry::with_builtins()));
+    let replies: Vec<ResponseEnvelope> = lines
+        .iter()
+        .map(|line| {
+            let request = decode_request(line).expect(line);
+            let reply = ResponseEnvelope::new(request.id, session.handle(request.payload));
+            decode_response(&encode_line(&reply).unwrap()).unwrap()
+        })
+        .collect();
+    assert!(
+        matches!(&replies[1].result, Outcome::Ok(r) if matches!(**r, Response::ChannelAdded { .. }))
+    );
+    assert!(
+        matches!(&replies[2].result, Outcome::Ok(r) if matches!(&**r, Response::Info(info) if info.channels == 5))
+    );
+    assert!(file.is_file());
+    assert!(matches!(&replies[4].result, Outcome::Error(e) if e.code == ErrorCode::LiveOnly));
+}
+
+fn read_float(path: &Path) -> Vec<f32> {
+    let mut reader = hound::WavReader::open(path).unwrap();
+    assert_eq!(reader.spec().sample_format, hound::SampleFormat::Float);
+    reader.samples::<f32>().collect::<Result<_, _>>().unwrap()
+}
+
+#[test]
+fn stems_sum_to_the_master_render() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = build(dir.path());
+    let out = dir.path().join("stems");
+    std::fs::create_dir(&out).unwrap();
+    let settings = StemSettings {
+        dir: out.clone(),
+        name: "Song".into(),
+        options: RenderOptions {
+            bit_depth: BitDepthSpec::Float32,
+            ..RenderOptions::new(RATE)
+        },
+    };
+    let report = render_stems(
+        &song.project,
+        Arc::new(Registry::with_builtins()),
+        &settings,
+    )
+    .expect("stems");
+    let tracks: Vec<u16> = report.stems.iter().map(|stem| stem.track.0).collect();
+    assert_eq!(tracks, [0, 1, 2, 3]);
+    assert_eq!(report.stems[0].path, out.join("Song - Master.wav"));
+    assert_eq!(report.stems[1].path, out.join("Song - 01 Insert 1.wav"));
+    let master = read_float(&report.stems[0].path);
+    let mut sum = vec![0.0_f32; master.len()];
+    for stem in &report.stems[1..] {
+        assert!(stem.peak > 0.0, "{} is silent", stem.name);
+        let samples = read_float(&stem.path);
+        assert_eq!(samples.len(), master.len(), "{}", stem.name);
+        for (total, sample) in sum.iter_mut().zip(samples) {
+            *total += sample;
+        }
+    }
+    let worst = master
+        .iter()
+        .zip(&sum)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f32, f32::max);
+    assert!(worst < 1e-3, "stems differ from the master by {worst}");
+}
+
+#[test]
+fn render_formats_come_from_the_extension() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = build(dir.path());
+    let registry = Arc::new(Registry::with_builtins());
+    let wav = render_wav(
+        &song.project,
+        Arc::clone(&registry),
+        &RenderSettings {
+            path: dir.path().join("song.wav"),
+            options: RenderOptions::new(RATE),
+        },
+    )
+    .unwrap();
+    for name in ["song.flac", "song.mp3", "song.ogg"] {
+        let spec = RenderSpec {
+            path: dir.path().join(name),
+            sample_rate: None,
+            format: None,
+            bit_depth: None,
+            tail: None,
+            range: None,
+            mp3_kbps: None,
+            ogg_quality: None,
+        };
+        let settings = spec.settings(RATE).unwrap();
+        let report = render_wav(&song.project, Arc::clone(&registry), &settings).expect(name);
+        assert_eq!(report.frames, wav.frames, "{name}");
+        let decoded = studio_media::decode_file(&settings.path, RATE).expect(name);
+        assert!(
+            decoded.frames.abs_diff(wav.frames as usize) <= 3 * 1_152,
+            "{name}: {} vs {}",
+            decoded.frames,
+            wav.frames
+        );
+    }
+    let unknown = RenderSpec {
+        path: dir.path().join("song.aiff"),
+        sample_rate: None,
+        format: None,
+        bit_depth: None,
+        tail: None,
+        range: None,
+        mp3_kbps: None,
+        ogg_quality: None,
+    };
+    assert!(matches!(
+        unknown.settings(RATE),
+        Err(Invalid::UnknownFormat(_))
+    ));
+    let float_flac = RenderSettings {
+        path: dir.path().join("float.flac"),
+        options: RenderOptions {
+            format: AudioFormatSpec::Flac,
+            bit_depth: BitDepthSpec::Float32,
+            ..RenderOptions::new(RATE)
+        },
+    };
+    assert!(matches!(
+        render_wav(&song.project, registry, &float_flac),
+        Err(ControlError::Invalid(Invalid::FloatDepth(_)))
+    ));
+}
+
+#[test]
+fn a_loop_region_render_covers_only_the_region() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut song = build(dir.path());
+    let registry = Arc::new(Registry::with_builtins());
+    let settings = RenderSettings {
+        path: dir.path().join("region.wav"),
+        options: RenderOptions {
+            tail: TailSpec::Cut,
+            range: RangeSpec::LoopRegion,
+            ..RenderOptions::new(RATE)
+        },
+    };
+    assert!(matches!(
+        render_wav(&song.project, Arc::clone(&registry), &settings),
+        Err(ControlError::Invalid(Invalid::NoLoopRegion))
+    ));
+    run(
+        &mut song.project,
+        Command::SetLoopRegion {
+            start: Tick(BAR / 2),
+            end: Tick(BAR),
+        },
+    );
+    let report = render_wav(&song.project, registry, &settings).unwrap();
+    // Half a bar at 120 bpm is one second.
+    assert!(report.frames.abs_diff(u64::from(RATE)) <= 1, "{report:?}");
+    assert!(report.peak > 0.0);
+}
+
+#[test]
+fn consolidate_replaces_clips_with_audio_in_one_undo_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = build(dir.path());
+    let file = dir.path().join("song.osp");
+    save_project(&song.project, &file).unwrap();
+    let mut session = Session::new(Arc::new(Registry::with_builtins()));
+    session
+        .handle(RequestPayload::Session(SessionCommand::Open { path: file }))
+        .unwrap();
+    let before = snapshot(&song.project);
+    let patterns: Vec<_> = before
+        .clips
+        .iter()
+        .filter(|clip| matches!(clip.source, ClipSourceView::Pattern { .. }))
+        .collect();
+    assert_eq!(patterns.len(), 2);
+    let ids: Vec<_> = patterns.iter().map(|clip| clip.id).collect();
+    let Response::Consolidated {
+        path,
+        clip,
+        track,
+        start,
+        length,
+        replaced,
+        ..
+    } = session
+        .handle(RequestPayload::Session(SessionCommand::Consolidate(
+            ConsolidateSpec {
+                clips: ids.clone(),
+                dir: None,
+                sample_rate: None,
+                tail: None,
+            },
+        )))
+        .expect("consolidate")
+    else {
+        panic!("not consolidated");
+    };
+    assert_eq!(path, dir.path().join("Rendered").join("Consolidated 1.wav"));
+    assert!(path.is_file());
+    assert_eq!(start, Tick::ZERO);
+    assert_eq!(track, patterns[0].track);
+    assert_eq!(replaced, ids);
+    // Two bars plus the one second tail, at 120 bpm.
+    assert_eq!(length, Tick(2 * BAR + 2 * 96));
+    let Response::Snapshot(after) = session
+        .handle(RequestPayload::Query(Query::Snapshot))
+        .unwrap()
+    else {
+        panic!("snapshot");
+    };
+    let placed = after.clips.iter().find(|c| c.id == clip).expect("new clip");
+    assert_eq!((placed.start, placed.track), (Tick::ZERO, track));
+    assert!(after.clips.iter().all(|c| !ids.contains(&c.id)));
+
+    session
+        .handle(RequestPayload::Session(SessionCommand::Undo))
+        .unwrap();
+    let Response::Snapshot(undone) = session
+        .handle(RequestPayload::Query(Query::Snapshot))
+        .unwrap()
+    else {
+        panic!("snapshot");
+    };
+    assert_eq!(undone.clips, before.clips);
+    assert_eq!(undone.channels, before.channels);
+}

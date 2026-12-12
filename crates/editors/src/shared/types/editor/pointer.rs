@@ -5,23 +5,33 @@ use gpui::{
     px,
 };
 use studio_core::{
-    Clip, ClipId, ClipSource, Edit, EngineCommand, Note, NoteId, PlaylistTrackField, Snap,
-    SnapRound, Tick,
+    Clip, ClipId, ClipSource, Edit, EngineCommand, Note, NoteId, PatternId, PlaylistTrackField,
+    Snap, SnapRound, Tick,
 };
 use studio_state::{AppState, EditTool};
 
 use super::{Editor, edits::apply_batch};
 use crate::piano_roll::chord::stamp;
+use crate::piano_roll::config::LANE_EDIT_LABEL;
 use crate::piano_roll::velocity_lane;
 use crate::shared::snap::snap_tick;
 use crate::shared::{
     config::*,
-    types::{Change, Gesture, Item, Kind, Mode, Preview, pattern_length},
+    types::{Change, Gesture, Item, Kind, Mode, Preview},
 };
 
 mod gesture;
 
 impl Editor {
+    /// Makes `pattern` current and opens it in the piano roll or channel
+    /// rack, as FL Studio's "Edit patterns in > Automatic" does.
+    pub(super) fn edit_pattern(pattern: PatternId, alternate: bool, cx: &mut Context<Self>) {
+        let workspace = AppState::global(cx).workspace.clone();
+        workspace.update(cx, |workspace, cx| {
+            workspace.edit_pattern(pattern, alternate, cx);
+        });
+    }
+
     fn content_tick(&self, position: Point<Pixels>) -> Tick {
         let grid = self.layout.get().grid();
         self.viewport.at_x(f32::from(position.x - grid.left()))
@@ -71,20 +81,18 @@ impl Editor {
                     velocity: VELOCITY_DEFAULT,
                     pan: 0.0,
                     muted: false,
+                    expr: self.piano.new_expression(),
                 }))
             }
             Kind::Playlist => {
-                let pattern = project.pattern(self.settings.pattern)?;
+                let (length, source) = self.place_source(cx)?;
                 Some(Item::Clip {
                     clip: Clip {
                         id: ClipId(0),
                         track: self.model.track(row)?,
                         start,
-                        length: pattern_length(pattern, project.time_signature),
-                        source: ClipSource::Pattern {
-                            pattern: pattern.id,
-                            offset: Tick::ZERO,
-                        },
+                        length,
+                        source,
                         muted: false,
                     },
                     row,
@@ -115,6 +123,12 @@ impl Editor {
             self.redraw(cx);
             return;
         }
+        if position.y < grid.top()
+            && position.x >= grid.left()
+            && self.press_ruler(event, window, cx)
+        {
+            return;
+        }
         if event.button == MouseButton::Left && position.y < grid.top() && position.x >= grid.left()
         {
             Self::send(
@@ -128,13 +142,28 @@ impl Editor {
             cx.notify();
             return;
         }
+        if event.button == MouseButton::Right
+            && self.kind == Kind::Playlist
+            && position.x < grid.left()
+            && position.y >= grid.top()
+            && position.y < grid.bottom()
+        {
+            if let Some(row) = self.row_at(position) {
+                self.open_track_menu(row, position, window, cx);
+            }
+            return;
+        }
         if event.button == MouseButton::Left
             && position.x < grid.left()
             && position.y >= grid.top()
             && position.y < grid.bottom()
         {
             if let Some(row) = self.row_at(position) {
-                self.press_header(row, position, cx);
+                if self.kind == Kind::PianoRoll && event.modifiers.secondary(cx) {
+                    self.select_key(MAX_KEY - row as u8, event.modifiers.shift);
+                } else {
+                    self.press_header(row, position, cx);
+                }
             }
             self.redraw(cx);
             return;
@@ -148,7 +177,7 @@ impl Editor {
                     button: event.button,
                     origin: position,
                     last: position,
-                    mode: Mode::Velocity { note },
+                    mode: Mode::Lane { note },
                 });
                 self.update_gesture(position, event.modifiers, cx);
             }
@@ -160,18 +189,68 @@ impl Editor {
             return;
         }
         let hit = self.model.hit(position, layout, self.viewport);
+        if self.kind == Kind::PianoRoll
+            && event.button == MouseButton::Right
+            && event.click_count >= 2
+            && hit.is_none()
+            && self.piano.ghosts
+            && let Some(channel) = self.model.ghost_hit(position, layout, self.viewport)
+        {
+            let workspace = AppState::global(cx).workspace.clone();
+            workspace.update(cx, |workspace, cx| {
+                workspace.set_selected_channels(smallvec::smallvec![channel], cx)
+            });
+            return;
+        }
+        if event.button == MouseButton::Left
+            && !event.modifiers.secondary(cx)
+            && let Some(item) = hit
+            && self.clip_menu_hit(item, position)
+        {
+            self.open_clip_menu(item, position, window, cx);
+            return;
+        }
+        if event.button == MouseButton::Left
+            && !event.modifiers.secondary(cx)
+            && let Some(item) = hit
+            && let Some(edge) = self.fade_hit(item, position)
+        {
+            self.selection.clear();
+            self.selection.insert(item.id());
+            self.gesture = Some(Gesture {
+                button: event.button,
+                origin: position,
+                last: position,
+                mode: Mode::Fade { item, edge },
+            });
+            self.redraw(cx);
+            return;
+        }
         if event.button == MouseButton::Left
             && event.click_count >= 2
             && let Some(item) = hit
         {
-            self.open_properties(item, position, window, cx);
+            // FL: a pattern clip opens its pattern for editing; Alt picks
+            // the other editor. Other items open their properties.
+            match item {
+                Item::Clip {
+                    clip:
+                        Clip {
+                            source: ClipSource::Pattern { pattern, .. },
+                            ..
+                        },
+                    ..
+                } => Self::edit_pattern(pattern, event.modifiers.alt, cx),
+                _ => self.open_properties(item, position, window, cx),
+            }
             return;
         }
         let control = event.modifiers.secondary(cx) && event.button == MouseButton::Left;
-        let tool = if event.button == MouseButton::Right {
-            EditTool::Delete
-        } else {
-            self.settings.tool
+        let tool = match (event.button, self.settings.tool, self.kind) {
+            (MouseButton::Right, _, _) => EditTool::Delete,
+            // The piano roll has no slip; the shared tool falls back to Draw.
+            (_, EditTool::Slip, Kind::PianoRoll) => EditTool::Draw,
+            (_, tool, _) => tool,
         };
         let mode = match (control, tool, hit) {
             (true, _, hit) => Mode::Select {
@@ -195,6 +274,16 @@ impl Editor {
                 visited: Default::default(),
             },
             (false, EditTool::Slice, _) => Mode::Slice,
+            (false, EditTool::Slip, Some(item)) => {
+                self.selection.clear();
+                self.selection.insert(item.id());
+                Mode::Slip(item)
+            }
+            (false, EditTool::Slip, None) => {
+                self.selection.clear();
+                self.redraw(cx);
+                return;
+            }
             (false, EditTool::Zoom, _) => Mode::Zoom,
             (false, EditTool::Draw, Some(item)) => self.drag_hit(item, event),
             (false, EditTool::Draw, None) => {
@@ -295,6 +384,21 @@ impl Editor {
         }
     }
 
+    /// Selects every note on `key` (FL: Ctrl+click on the keyboard), adding to
+    /// the selection with `extend`.
+    fn select_key(&mut self, key: u8, extend: bool) {
+        if !extend {
+            self.selection.clear();
+        }
+        self.selection.extend(
+            self.model
+                .items
+                .iter()
+                .filter(|item| matches!(item, Item::Note(note) if note.key == key))
+                .map(|item| item.id()),
+        );
+    }
+
     fn velocity_hit(&self, position: Point<Pixels>) -> Option<Note> {
         let lane = velocity_lane::bounds(self.layout.get());
         let x = f32::from(position.x - lane.left());
@@ -324,7 +428,7 @@ impl Editor {
                     let bar = velocity_lane::bar(
                         lane,
                         lane.left() + px(self.viewport.x(note.start)),
-                        note.velocity,
+                        self.piano.lane.value(note),
                     );
                     let dy = f32::from(bar.top() - position.y).max(0.0);
                     dx.hypot(dy)
@@ -357,10 +461,11 @@ impl Editor {
             && event.modifiers.alt
             && let Some(Item::Note(note)) = self.model.hit(event.position, layout, self.viewport)
         {
-            let updated = velocity_lane::change(note, note.velocity + y.signum() * VELOCITY_WHEEL);
+            let target = self.piano.lane;
+            let updated = target.with_value(note, target.value(note) + y.signum() * VELOCITY_WHEEL);
             if updated != note {
                 self.apply_items(
-                    EDIT_VELOCITY,
+                    LANE_EDIT_LABEL,
                     vec![(Change::Replace, vec![Item::Note(updated)])],
                     cx,
                 );

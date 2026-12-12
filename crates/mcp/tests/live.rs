@@ -1,0 +1,1002 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test"
+)]
+
+//! Live mode against a fake app: a Unix socket server in the test that
+//! answers with an in-process `Session`, the way the app's server will.
+
+mod common;
+
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixListener;
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+
+use common::{Client, Sandbox};
+use serde_json::json;
+use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_FILE_NAME};
+use studio_control::{
+    Library, LiveCommand, PanelSpec, PlayModeSpec, RecordFilterView, RequestPayload, Response,
+    ResponseEnvelope, Session, SpectrumBandView, UiView, decode_request, encode_line,
+};
+use studio_core::{ChannelId, PatternId, Tick};
+use studio_plugin::Registry;
+
+/// Requests the fake app saw, by kind.
+type Seen = Arc<Mutex<Vec<String>>>;
+
+fn kind(payload: &RequestPayload) -> String {
+    match payload {
+        RequestPayload::Hello { .. } => "hello".into(),
+        RequestPayload::Status => "status".into(),
+        RequestPayload::Command(command) => format!("command:{}", op_name(command)),
+        RequestPayload::Batch { .. } => "batch".into(),
+        RequestPayload::Query(_) => "query".into(),
+        RequestPayload::Catalog(_) => "catalog".into(),
+        RequestPayload::Library(_) => "library".into(),
+        RequestPayload::Session(_) => "session".into(),
+        RequestPayload::Live(live) => format!("live:{}", op_name(live)),
+    }
+}
+
+fn op_name<T: serde::Serialize>(value: &T) -> String {
+    serde_json::to_value(value).unwrap()["op"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// The fake app's selection, enough to answer `describe_ui`.
+#[derive(Default)]
+struct FakeUi {
+    pattern: u32,
+    channels: Vec<u32>,
+    panels: Vec<PanelSpec>,
+    record_filter: RecordFilterView,
+    audio_file: Option<std::path::PathBuf>,
+}
+
+impl FakeUi {
+    fn handle(&mut self, command: LiveCommand) -> Response {
+        match command {
+            LiveCommand::SelectPattern { pattern } | LiveCommand::EditPattern { pattern, .. } => {
+                self.pattern = pattern.0;
+            }
+            LiveCommand::SelectChannel { channel } => self.channels = vec![channel.0],
+            LiveCommand::OpenPianoRoll { channel, pattern } => {
+                self.pattern = pattern.map_or(self.pattern, |pattern| pattern.0);
+                self.channels = vec![channel.0];
+                self.show(PanelSpec::PianoRoll);
+            }
+            LiveCommand::ShowPanel { panel } => self.show(panel),
+            LiveCommand::ReadVisualizer { slot, bands } => {
+                let bands = (0..bands.unwrap_or(16))
+                    .map(|index| SpectrumBandView {
+                        hz: 20.0 * 2.0_f32.powi(index as i32),
+                        db: -12.0,
+                    })
+                    .collect();
+                return Response::VisualizerReadout {
+                    slot,
+                    sample_rate: 48_000,
+                    peak_db: [-6.0, -6.5],
+                    rms_db: [-9.0, -9.5],
+                    bands,
+                };
+            }
+            LiveCommand::OpenAudioEditor { path } => {
+                self.audio_file = Some(path);
+                self.show(PanelSpec::AudioEditor);
+            }
+            LiveCommand::SetRecordFilter {
+                notes,
+                audio,
+                automation,
+                quantize,
+                loop_takes,
+            } => {
+                let filter = &mut self.record_filter;
+                filter.notes = notes.unwrap_or(filter.notes);
+                filter.audio = audio.unwrap_or(filter.audio);
+                filter.automation = automation.unwrap_or(filter.automation);
+                filter.quantize = quantize.unwrap_or(filter.quantize);
+                filter.loop_takes = loop_takes.unwrap_or(filter.loop_takes);
+            }
+            LiveCommand::DumpScoreLog { .. } => {
+                return Response::ScoreLogDumped {
+                    pattern: PatternId(self.pattern),
+                    channel: ChannelId(self.channels.first().copied().unwrap_or(1)),
+                    notes: 3,
+                };
+            }
+            LiveCommand::DescribeUi => {
+                return Response::Ui(UiView {
+                    current_pattern: PatternId(self.pattern),
+                    current_pattern_name: None,
+                    selected_channels: self.channels.iter().copied().map(ChannelId).collect(),
+                    open_panels: self.panels.clone(),
+                    play_mode: PlayModeSpec::Pattern,
+                    playing: false,
+                    playhead: Tick(0),
+                    tempo_bpm: 140.0,
+                    record_armed: false,
+                    record_filter: self.record_filter,
+                    audio_editor_file: self.audio_file.clone(),
+                });
+            }
+            _ => {}
+        }
+        Response::Done
+    }
+
+    fn show(&mut self, panel: PanelSpec) {
+        if !self.panels.contains(&panel) {
+            self.panels.push(panel);
+        }
+    }
+}
+
+/// Serves one connection. Live requests answer `done`; a `stop` request is
+/// answered, then the app "quits": the connection closes and the socket goes.
+fn fake_app(listener: UnixListener, socket: std::path::PathBuf, seen: Seen) -> JoinHandle<()> {
+    std::thread::spawn(move || {
+        // Templates stay in the sandbox, as the app's config folder would.
+        let templates = socket.with_file_name("templates");
+        let mut session = Session::new(Arc::new(Registry::with_builtins()))
+            .with_library(Library::default())
+            .with_templates_dir(templates);
+        let mut ui = FakeUi::default();
+        let (stream, _) = listener.accept().unwrap();
+        let mut writer = stream.try_clone().unwrap();
+        for line in BufReader::new(stream).lines() {
+            let Ok(line) = line else { break };
+            let request = decode_request(&line).unwrap();
+            let label = kind(&request.payload);
+            seen.lock().unwrap().push(label.clone());
+            let result = match request.payload {
+                RequestPayload::Hello { protocol_version } => {
+                    assert_eq!(protocol_version, PROTOCOL_VERSION);
+                    Ok(Response::Hello {
+                        protocol_version: PROTOCOL_VERSION,
+                        live: true,
+                    })
+                }
+                RequestPayload::Live(live) => Ok(ui.handle(live)),
+                payload => session.handle(payload),
+            };
+            let envelope = ResponseEnvelope::new(request.id, result);
+            writer
+                .write_all(encode_line(&envelope).unwrap().as_bytes())
+                .unwrap();
+            if label == "live:stop" {
+                break;
+            }
+        }
+        drop(listener);
+        let _ = std::fs::remove_file(socket);
+    })
+}
+
+#[test]
+fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
+    let sandbox = Sandbox::new();
+    let clicks = sandbox.write_clicks("Clicks.wav", 1.0, 0.25);
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    let status = client.call("connection_status", json!({}));
+    assert_eq!(status["mode"], "live", "{status}");
+
+    let tempo = client.call("set_tempo", json!({"bpm": 140.0}));
+    assert_eq!(tempo["state"]["tempo_bpm"], 140.0, "readback: {tempo}");
+    client.call("set_swing", json!({"amount": 0.25}));
+    let info = client.call("project_info", json!({}));
+    assert_eq!(info["tempo_bpm"], 140.0);
+    assert_eq!(info["swing"], 0.25);
+    let copy = client.call("clone_channel", json!({"channel": 1}))["channel"]
+        .as_u64()
+        .unwrap();
+    client.call("move_channel", json!({"channel": copy, "index": 0}));
+    let routed = client.call("assign_free_mixer_track", json!({"channel": copy}));
+    assert_eq!(routed["track"], 1);
+    assert_eq!(routed["state"]["id"], copy, "readback: {routed}");
+    let created = client.call("create_pattern", json!({"name": "Live"}));
+    let pattern = created["pattern"].as_u64().unwrap();
+    assert_eq!(created["state"]["id"], pattern, "readback: {created}");
+    assert_eq!(created["state"]["name"], "Live");
+    client.call("move_pattern", json!({"pattern": pattern, "to": 0}));
+    let selected = client.call("select_pattern", json!({"pattern": pattern}));
+    assert_eq!(selected["state"]["current_pattern"], pattern, "{selected}");
+    client.call("show_panel", json!({"panel": "piano_roll"}));
+    client.call("select_channel", json!({"channel": 1}));
+    let ui = client.call("describe_ui", json!({}));
+    assert_eq!(ui["kind"], "ui", "{ui}");
+    assert_eq!(ui["current_pattern"], pattern, "{ui}");
+    assert_eq!(ui["selected_channels"], json!([1]), "{ui}");
+    assert_eq!(ui["open_panels"], json!(["piano_roll"]), "{ui}");
+    client.call("open_piano_roll", json!({"channel": 1, "pattern": pattern}));
+    client.call("edit_pattern", json!({"pattern": pattern}));
+    let channel = client.call("project_snapshot", json!({}))["channels"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel,
+               "notes": [{"start": 0, "length": 96, "key": 60, "glide": "slide", "release": 0.25}]}),
+    );
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    assert_eq!(detail["lanes"][0]["notes"][0]["glide"], "slide", "{detail}");
+    assert_eq!(detail["lanes"][0]["notes"][0]["release"], 0.25);
+    client.call("set_edit_patterns_in", json!({"editor": "channel_rack"}));
+    let marker = client.call("add_time_marker", json!({"at": 384, "name": "Drop"}))["marker"]
+        .as_u64()
+        .unwrap();
+    client.call("set_time_marker", json!({"marker": marker, "at": 768}));
+    client.call("set_loop_region", json!({"start": 0, "end": 384}));
+    client.call("clear_loop_region", json!({}));
+    let track = client.call("add_playlist_track", json!({"index": 0}))["track"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "set_playlist_track",
+        json!({"track": track, "setting": {"setting": "mode", "value": "audio"}}),
+    );
+    let clip = client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    )["clips"][0]
+        .as_u64()
+        .unwrap();
+    client.call("make_clips_unique", json!({"clips": [clip]}));
+    client.call(
+        "set_clip_source",
+        json!({"clip": clip, "source": {"type": "pattern", "pattern": pattern, "offset": 24}}),
+    );
+    let audio = client.call(
+        "place_audio_clip",
+        json!({"track": track, "sample": clicks, "start": 768}),
+    )["clip"]
+        .as_u64()
+        .unwrap();
+    let faded = client.call(
+        "set_audio_clip_fades",
+        json!({"clip": audio, "fade_in": 12, "fade_in_curve": "equal_power"}),
+    );
+    assert_eq!(faded["clip"]["audio"]["fade_in"], 12, "{faded}");
+    assert_eq!(faded["state"]["audio"]["fade_in_curve"], "equal_power");
+    let stretched = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": audio, "stretch": {"mode": "ratio", "ratio": 1.5}, "cents": 50}),
+    );
+    assert_eq!(stretched["clip"]["audio"]["pitch_cents"], 50, "{stretched}");
+    assert_eq!(stretched["clip"]["audio"]["stretch"]["ratio"], 1.5);
+    client.call("delete_time_marker", json!({"marker": marker}));
+    client.call("clone_playlist_track", json!({"track": track}));
+    client.call("delete_playlist_track", json!({"track": track}));
+
+    let keyed = client.call(
+        "set_mixer_send",
+        json!({"track": 1, "to": 2, "level": 1.0, "sidechain": true}),
+    );
+    assert_eq!(keyed["state"]["sidechain_sends"], json!([2]), "{keyed}");
+    let controller = client.call("create_peak_controller", json!({"source": 1}))["controller"]
+        .as_u64()
+        .unwrap();
+    let target = json!({"target": "mixer_volume", "track": 2});
+    let linked = client.call(
+        "link_peak_controller",
+        json!({"controller": controller, "target": target}),
+    );
+    assert_eq!(
+        linked["state"]["controller"]["targets"][0]["target"],
+        target
+    );
+    client.call(
+        "set_peak_controller",
+        json!({"controller": controller, "setting": {"setting": "release_ms", "value": 80.0}}),
+    );
+    client.call(
+        "unlink_peak_controller",
+        json!({"controller": controller, "target": target}),
+    );
+    client.call("delete_peak_controller", json!({"controller": controller}));
+    let xy = client.call(
+        "create_internal_controller",
+        json!({"kind": {"kind": "xy"}, "targets": [{"target": target, "output": 1}]}),
+    )["controller"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "set_internal_controller",
+        json!({"controller": xy, "setting": {"setting": "x", "value": 0.25}}),
+    );
+    client.call(
+        "link_internal_controller",
+        json!({"controller": xy, "target": target, "min": 0.1, "max": 0.9}),
+    );
+    client.call(
+        "unlink_internal_controller",
+        json!({"controller": xy, "target": target}),
+    );
+    client.call("delete_internal_controller", json!({"controller": xy}));
+
+    let filled = client.call(
+        "fill_steps",
+        json!({"pattern": pattern, "channel": copy, "every": 4}),
+    );
+    assert!(!filled["added"].as_array().unwrap().is_empty());
+    // MIDI files and controller links go through the app's session.
+    let midi = sandbox.path("live.mid");
+    let exported = client.call("export_midi", json!({"path": midi, "pattern": pattern}));
+    // One written note plus the filled steps.
+    assert!(exported["notes"].as_u64().unwrap() > 1, "{exported}");
+    let imported = client.call("import_midi", json!({"path": midi}));
+    assert_eq!(imported["notes"], exported["notes"], "{imported}");
+    client.call(
+        "link_controller",
+        json!({"cc": 74, "target": {"target": "channel_pan", "channel": channel}}),
+    );
+    let links = client.call("list_controller_links", json!({}));
+    assert_eq!(links["links"][0]["cc"], 74, "{links}");
+    let dumped = client.call("dump_score_log", json!({"minutes": 2}));
+    assert_eq!(dumped["notes"], 3, "{dumped}");
+    assert_eq!(dumped["channel"], 1, "{dumped}");
+    let slicer = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.slicer"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let sliced = client.call(
+        "load_slicer_loop",
+        json!({"channel": slicer, "sample": clicks}),
+    );
+    assert_eq!(
+        sliced["starts_secs"].as_array().unwrap().len(),
+        4,
+        "{sliced}"
+    );
+    let dumped = client.call(
+        "dump_slices",
+        json!({"pattern": pattern, "channel": slicer}),
+    );
+    assert_eq!(dumped["notes"].as_array().unwrap().len(), 4, "{dumped}");
+    let pads = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.pads"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let pad = client.call(
+        "load_drum_pad",
+        json!({"channel": pads, "pad": 0, "sample": clicks}),
+    );
+    assert_eq!(pad["state"]["id"], pads, "readback: {pad}");
+    let grain = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.grain"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "load_grain_sample",
+        json!({"channel": grain, "sample": clicks}),
+    );
+    client.call("play", json!({}));
+    // Compose helpers never reach the app.
+    client.call(
+        "motif",
+        json!({"key": {"root": "C", "scale": "major"}, "seed": 7}),
+    );
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    assert_eq!(log[0], "hello");
+    for expected in [
+        "command:set_tempo",
+        "command:set_swing",
+        "command:clone_channel",
+        "command:move_channel",
+        "command:assign_free_mixer_track",
+        "command:fill_steps",
+        "command:load_slicer_loop",
+        "command:dump_slices",
+        "command:load_drum_pad",
+        "command:load_grain_sample",
+        "command:create_pattern",
+        "command:write_notes",
+        "command:move_pattern",
+        "live:select_pattern",
+        "live:show_panel",
+        "live:select_channel",
+        "live:describe_ui",
+        "live:open_piano_roll",
+        "live:edit_pattern",
+        "live:set_edit_patterns_in",
+        "command:add_time_marker",
+        "command:set_time_marker",
+        "command:set_loop_region",
+        "command:clear_loop_region",
+        "command:add_playlist_track",
+        "command:make_clips_unique",
+        "command:set_clip_source",
+        "command:place_audio_clip",
+        "command:set_audio_clip_fades",
+        "command:set_audio_clip_stretch",
+        "command:delete_time_marker",
+        "command:clone_playlist_track",
+        "command:delete_playlist_track",
+        "command:set_mixer_send",
+        "command:create_peak_controller",
+        "command:link_peak_controller",
+        "command:set_peak_controller",
+        "command:unlink_peak_controller",
+        "command:delete_peak_controller",
+        "command:create_internal_controller",
+        "command:set_internal_controller",
+        "command:link_internal_controller",
+        "command:unlink_internal_controller",
+        "command:delete_internal_controller",
+        "command:import_midi",
+        "command:link_controller",
+        "live:dump_score_log",
+        "live:play",
+        "live:stop",
+    ] {
+        assert!(
+            log.iter().any(|seen| seen == expected),
+            "{expected} not in {log:?}"
+        );
+    }
+
+    // The app quit: the next edit fails clearly and the server goes headless,
+    // refusing edits until a project is opened or created.
+    let lost = client.try_call("set_tempo", json!({"bpm": 100.0}));
+    assert!(
+        lost.unwrap_err()
+            .contains("connection to the openstudio app was lost")
+    );
+    let status = client.call("connection_status", json!({}));
+    assert_eq!(status["mode"], "headless");
+    assert_eq!(status["needs_open"], true);
+    let blocked = client.try_call("project_info", json!({}));
+    assert!(blocked.unwrap_err().contains("open_project"));
+    client.call("new_project", json!({"name": "After"}));
+    let info = client.call("project_info", json!({}));
+    assert_eq!(info["name"], "After");
+}
+
+#[test]
+fn version_mismatch_is_an_error_not_a_fallback() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let app = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut writer = stream.try_clone().unwrap();
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        let request = decode_request(&line).unwrap();
+        let reply = ResponseEnvelope::new(
+            request.id,
+            Ok(Response::Hello {
+                protocol_version: PROTOCOL_VERSION + 1,
+                live: true,
+            }),
+        );
+        writer
+            .write_all(encode_line(&reply).unwrap().as_bytes())
+            .unwrap();
+    });
+    let mut client = Client::spawn(&sandbox);
+    let error = client.try_call("connection_status", json!({})).unwrap_err();
+    assert!(error.contains("Update openstudio"), "{error}");
+    app.join().unwrap();
+}
+
+#[test]
+fn set_tools_plan_against_the_saved_file_in_live_mode() {
+    let sandbox = Sandbox::new();
+    let first = sandbox.write_tone("Track A.wav", 220.0, 3.0, 0.0);
+    let second = sandbox.write_tone("Track B.wav", 330.0, 3.0, 0.0);
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let request = json!({"tracks": [{"path": first}, {"path": second}],
+                         "order": "as_given", "overlap_bars": 1.0});
+    let unsaved = client.try_call("set_plan", request.clone()).unwrap_err();
+    assert!(unsaved.contains("never been saved"), "{unsaved}");
+
+    let project = sandbox.path("live.osp");
+    client.call("save_project", json!({"path": project}));
+    let built = client.call("set_build", request);
+    let stages = built["planned"]["plan"]["stages"].as_array().unwrap().len();
+    assert_eq!(built["applied"]["stages"].as_array().unwrap().len(), stages);
+
+    let wav = sandbox.path("live.wav");
+    let dirty = client
+        .try_call("set_render", json!({"path": wav}))
+        .unwrap_err();
+    assert!(dirty.contains("unsaved changes"), "{dirty}");
+    client.call("save_project", json!({}));
+    let rendered = client.call("set_render", json!({"path": wav}));
+    assert!(
+        rendered["peak_dbfs"].as_f64().unwrap() > -40.0,
+        "{rendered}"
+    );
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    let batches = log.iter().filter(|seen| *seen == "batch").count();
+    assert_eq!(batches, stages, "one batch per stage: {log:?}");
+}
+
+#[test]
+fn headless_work_is_kept_when_the_app_starts_mid_session() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(
+        client.call("connection_status", json!({}))["mode"],
+        "headless"
+    );
+    client.call("set_tempo", json!({"bpm": 133.0}));
+
+    // The app starts: it accepts connections but never gets a request.
+    let listener = UnixListener::bind(&socket).unwrap();
+    let edit = client.try_call("set_tempo", json!({"bpm": 90.0}));
+    assert!(edit.unwrap_err().contains("headless work kept"));
+    let target = sandbox.path("agent.osp");
+    let save = client.try_call("save_project", json!({"path": target}));
+    assert!(save.unwrap_err().contains("headless work kept"));
+    assert!(!target.exists());
+    let status = client.call("connection_status", json!({}));
+    assert_eq!(status["mode"], "headless", "{status}");
+
+    // The app quits: the kept project saves with the edit made before.
+    drop(listener);
+    std::fs::remove_file(&socket).unwrap();
+    client.call("save_project", json!({"path": target}));
+    client.call("new_project", json!({}));
+    client.call("open_project", json!({"path": target}));
+    assert_eq!(client.call("project_info", json!({}))["tempo_bpm"], 133.0);
+}
+
+#[test]
+fn mixer_tools_reach_the_app_as_commands() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    client.call(
+        "set_mixer_track",
+        json!({"track": 2, "setting": {"setting": "stereo_separation", "value": 0.5}}),
+    );
+    let first = client.call(
+        "add_effect",
+        json!({"track": 2, "processor": "openstudio.reverb"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "add_effect",
+        json!({"track": 2, "processor": "openstudio.delay"}),
+    );
+    client.call("move_effect", json!({"slot": first, "index": 1}));
+    client.call(
+        "replace_effect",
+        json!({"slot": first, "processor": "openstudio.eq"}),
+    );
+    client.call("unmute_all_mixer_tracks", json!({}));
+    let track = client.call("get_mixer_track", json!({"track": 2}));
+    assert_eq!(track["stereo_separation"], 0.5, "{track}");
+    assert_eq!(track["effects"][1]["slot"], first);
+    assert_eq!(track["effects"][1]["processor"], "openstudio.eq");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for expected in [
+        "command:set_mixer_track",
+        "command:move_effect",
+        "command:replace_effect",
+        "command:unmute_all_mixer_tracks",
+    ] {
+        assert!(
+            log.iter().any(|seen| seen == expected),
+            "{expected} not in {log:?}"
+        );
+    }
+}
+
+#[test]
+fn atlas_layer_reaches_the_app_and_reads_back() {
+    let sandbox = Sandbox::new();
+    let kit = sandbox.lib().join("kit");
+    std::fs::create_dir_all(&kit).unwrap();
+    common::write_tone(&kit.join("tone.wav"), 440.0, 0.5, 1.0);
+    let sfz = kit.join("tone.sfz");
+    std::fs::write(&sfz, "<region> sample=tone.wav pitch_keycenter=69").unwrap();
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.atlas"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "set_channel",
+        json!({"channel": channel, "setting": {"setting": "atlas_layer",
+               "value": {"layer": 2, "patch": {"kind": "file", "path": sfz}}}}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let source = snapshot["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == channel)
+        .unwrap()["source"]
+        .clone();
+    assert_eq!(
+        source["layers"],
+        json!(["Glass Keys", null, "tone.sfz", null]),
+        "{source}"
+    );
+    client.call("stop", json!({}));
+    app.join().unwrap();
+    let log = seen.lock().unwrap().clone();
+    assert!(
+        log.iter().any(|seen| seen == "command:set_channel"),
+        "set_channel not in {log:?}"
+    );
+}
+
+#[test]
+fn convolver_impulse_reaches_the_app_as_a_command() {
+    let sandbox = Sandbox::new();
+    let impulse = sandbox.write_tone("Hall.wav", 700.0, 0.4, 8.0);
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.convolver"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let loaded = client.call(
+        "set_effect_impulse",
+        json!({"slot": slot, "file": impulse, "stretch": 1.25}),
+    );
+    let choice = loaded["state"]["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["id"] == 0)
+        .unwrap()
+        .clone();
+    assert_eq!(choice["display"], "Loaded file", "{loaded}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    assert!(
+        log.iter().any(|seen| seen == "command:set_effect_impulse"),
+        "{log:?}"
+    );
+}
+
+#[test]
+fn render_tools_reach_the_app_as_session_requests() {
+    let sandbox = Sandbox::new();
+    let first = sandbox.write_tone("Track A.wav", 220.0, 3.0, 0.0);
+    let second = sandbox.write_tone("Track B.wav", 330.0, 3.0, 0.0);
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let project = sandbox.path("live.osp");
+    client.call("save_project", json!({"path": project}));
+    client.call(
+        "set_build",
+        json!({"tracks": [{"path": first}, {"path": second}], "order": "as_given",
+               "overlap_bars": 1.0}),
+    );
+
+    let mp3 = sandbox.path("live.mp3");
+    let rendered = client.call("render_wav", json!({"path": mp3, "tail": "cut"}));
+    assert!(rendered["peak"].as_f64().unwrap() > 0.0, "{rendered}");
+    assert!(mp3.is_file());
+    let stems_dir = sandbox.path("stems");
+    std::fs::create_dir(&stems_dir).unwrap();
+    let stems = client.call(
+        "render_stems",
+        json!({"dir": stems_dir, "bit_depth": "float32"}),
+    );
+    assert!(stems["stems"].as_array().unwrap().len() >= 2, "{stems}");
+
+    let snapshot = client.call("project_snapshot", json!({}));
+    let clip = snapshot["clips"][0].clone();
+    let consolidated = client.call("consolidate_clips", json!({"clips": [clip["id"]]}));
+    assert_eq!(consolidated["start"], clip["start"], "{consolidated}");
+    let rendered_dir = sandbox.path("Rendered");
+    assert!(rendered_dir.join("Consolidated 1.wav").is_file());
+    client.call("undo", json!({}));
+    assert_eq!(
+        client.call("project_snapshot", json!({}))["clips"],
+        snapshot["clips"]
+    );
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    let sessions = log.iter().filter(|seen| *seen == "session").count();
+    // save, render, stems, consolidate, undo.
+    assert!(sessions >= 5, "{log:?}");
+}
+
+#[test]
+fn package_and_template_tools_reach_the_app_as_session_requests() {
+    let sandbox = Sandbox::new();
+    let tone = sandbox.write_tone("Tone.wav", 220.0, 0.5, 4.0);
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let templates = client.call("list_templates", json!({}));
+    assert_eq!(templates["builtin"][4]["id"], "hip_hop", "{templates}");
+    client.call(
+        "new_from_template",
+        json!({"template": {"kind": "builtin", "name": "house"}}),
+    );
+    assert_eq!(client.call("project_info", json!({}))["tempo_bpm"], 124.0);
+    client.call("add_sampler_channel", json!({"sample": tone}));
+    let zip = sandbox.path("live.zip");
+    let exported = client.call("export_package", json!({"path": zip}));
+    assert_eq!(exported["files"], 1, "{exported}");
+    assert!(zip.is_file());
+    let saved = client.call("save_template", json!({"name": "Live house"}));
+    assert!(
+        sandbox.config().join("templates/Live house.osp").is_file(),
+        "{saved}"
+    );
+    client.call("save_project", json!({"path": sandbox.path("live.osp")}));
+    let unpacked = sandbox.path("unpacked");
+    let opened = client.call("open_package", json!({"path": zip, "dir": unpacked}));
+    assert_eq!(opened["path"], json!(unpacked.join("live.osp")), "{opened}");
+    let user = client.call("list_templates", json!({}));
+    assert_eq!(user["user"], json!(["Live house"]), "{user}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    let sessions = log.iter().filter(|seen| *seen == "session").count();
+    // list, new, export, save template, save, open, list.
+    assert!(sessions >= 7, "{log:?}");
+}
+
+#[test]
+fn voice_rules_and_layers_reach_the_app_and_read_back() {
+    let sandbox = Sandbox::new();
+    let hat = sandbox.write_tone("Hat.wav", 5_000.0, 0.2, 10.0);
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let add = |client: &mut Client| {
+        client.call("add_sampler_channel", json!({"sample": hat}))["channel"]
+            .as_u64()
+            .unwrap()
+    };
+    let (open, closed, solo) = (add(&mut client), add(&mut client), add(&mut client));
+    for (channel, setting, value) in [
+        (open, "cut_by", json!(1)),
+        (closed, "cut", json!(1)),
+        (closed, "mono", json!(true)),
+        (solo, "cut_itself", json!(true)),
+        (
+            open,
+            "arp",
+            json!({"direction": "sticky", "chord": "power"}),
+        ),
+    ] {
+        client.call(
+            "set_channel",
+            json!({"channel": channel, "setting": {"setting": setting, "value": value}}),
+        );
+    }
+    let layer = client.call("add_layer_channel", json!({"children": [open, closed]}))["channel"]
+        .as_u64()
+        .unwrap();
+    let snapshot = client.call("project_snapshot", json!({}));
+    let find = |id: u64| {
+        snapshot["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(find(open)["voice"]["cut_by"], 1);
+    assert_eq!(find(open)["voice"]["arp"]["direction"], "sticky");
+    assert_eq!(find(open)["voice"]["arp"]["chord"], "power");
+    assert_eq!(find(closed)["voice"]["cut"], 1);
+    assert_eq!(find(closed)["voice"]["mono"], true);
+    assert_eq!(find(solo)["voice"]["cut_itself"], true);
+    assert_eq!(find(solo)["voice"]["cut"], 2, "group 1 is the hats'");
+    assert_eq!(find(solo)["voice"]["cut_by"], 2);
+    assert_eq!(
+        find(layer)["source"],
+        json!({"type": "layer", "children": [open, closed]})
+    );
+    client.call("stop", json!({}));
+    app.join().unwrap();
+    let log = seen.lock().unwrap().clone();
+    for expected in ["command:set_channel", "command:add_layer_channel"] {
+        assert!(
+            log.iter().any(|seen| seen == expected),
+            "{expected} not in {log:?}"
+        );
+    }
+}
+
+#[test]
+fn recording_tools_reach_the_app() {
+    let sandbox = Sandbox::new();
+    let path = common::project_with_note_takes(&sandbox);
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    client.call(
+        "set_record_filter",
+        json!({"automation": true, "loop_takes": true}),
+    );
+    let ui = client.call("describe_ui", json!({}));
+    assert_eq!(ui["record_filter"]["automation"], true, "{ui}");
+    assert_eq!(ui["record_filter"]["loop_takes"], true, "{ui}");
+    assert_eq!(ui["record_filter"]["notes"], true, "{ui}");
+    assert_eq!(ui["record_armed"], false, "{ui}");
+
+    client.call("open_project", json!({"path": path}));
+    client.call(
+        "set_mixer_track",
+        json!({"track": 1, "setting": {"setting": "monitor", "value": "on"}}),
+    );
+    client.call(
+        "set_mixer_track",
+        json!({"track": 1, "setting": {"setting": "input", "value": 0}}),
+    );
+    let track = client.call("get_mixer_track", json!({"track": 1}));
+    assert_eq!(track["monitor"], "on", "{track}");
+    assert_eq!(track["input"], 0, "{track}");
+    let group = client.call("project_snapshot", json!({}))["takes"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call("select_take", json!({"group": group, "take": 0}));
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["takes"][0]["active"], 0, "{snapshot}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for expected in [
+        "live:set_record_filter",
+        "live:describe_ui",
+        "command:set_mixer_track",
+        "command:select_take",
+    ] {
+        assert!(
+            log.iter().any(|seen| seen == expected),
+            "{expected} not in {log:?}"
+        );
+    }
+}
+
+#[test]
+fn audio_editor_and_visualizer_tools_reach_the_app() {
+    let sandbox = Sandbox::new();
+    let tone = sandbox.write_tone("Tone.wav", 220.0, 0.5, 4.0);
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    client.call("open_audio_editor", json!({"path": tone}));
+    let ui = client.call("describe_ui", json!({}));
+    assert_eq!(ui["audio_editor_file"], json!(tone), "{ui}");
+    assert!(
+        ui["open_panels"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("audio_editor")),
+        "{ui}"
+    );
+    let outside = sandbox.path("outside.wav");
+    std::fs::copy(&tone, &outside).unwrap();
+    let refused = client.try_call("open_audio_editor", json!({"path": outside}));
+    assert!(refused.is_err(), "outside the library");
+
+    let output = sandbox.path("live-edit.wav");
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"].clone();
+    let edited = client.call(
+        "edit_audio_file",
+        json!({"source": tone, "output": output,
+               "ops": [{"op": "reverse"}, {"op": "fade_in", "range": {"start": 0, "end": 4800}}],
+               "place": {"track": track, "start": 0}}),
+    );
+    assert_eq!(edited["frames"], 24000, "{edited}");
+    assert!(edited["clip"].is_u64(), "{edited}");
+    assert!(output.is_file());
+
+    let mixer = 1;
+    let slot = client.call(
+        "add_effect",
+        json!({"track": mixer, "processor": "openstudio.visualizer"}),
+    )["slot"]
+        .clone();
+    let readout = client.call("read_visualizer", json!({"slot": slot, "bands": 8}));
+    assert_eq!(readout["bands"].as_array().unwrap().len(), 8, "{readout}");
+    assert_eq!(readout["peak_db"][0], -6.0, "{readout}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for kind in [
+        "live:open_audio_editor",
+        "live:read_visualizer",
+        "session",
+        "live:describe_ui",
+    ] {
+        assert!(log.iter().any(|seen| seen == kind), "{kind}: {log:?}");
+    }
+}

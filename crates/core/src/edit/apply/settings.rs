@@ -1,9 +1,10 @@
 //! Mixer, tempo, sample pool and panel layout edits.
 
+use crate::config::{MIDI_CHANNELS, MIDI_DATA_MAX, SWING_MAX};
 use crate::edit::types::{Edit, MixerTrackField};
 use crate::error::EditError;
 use crate::ids::{MixerTrackIndex, SampleId};
-use crate::project::{MixerSend, PanelLayout, Project, SampleRef};
+use crate::project::{ControllerLink, MixerSend, PanelLayout, Project, ProjectInfo, SampleRef};
 use crate::time::{Bpm, TimeSignature};
 
 pub(super) fn set_mixer_track(
@@ -56,6 +57,27 @@ fn replace_field(
         MixerTrackField::RouteTo(value) => {
             MixerTrackField::RouteTo(std::mem::replace(&mut track.route_to, value))
         }
+        MixerTrackField::PhaseInverted(value) => {
+            MixerTrackField::PhaseInverted(std::mem::replace(&mut track.phase_inverted, value))
+        }
+        MixerTrackField::SwapStereo(value) => {
+            MixerTrackField::SwapStereo(std::mem::replace(&mut track.swap_stereo, value))
+        }
+        MixerTrackField::StereoSeparation(value) => MixerTrackField::StereoSeparation(
+            std::mem::replace(&mut track.stereo_separation, value),
+        ),
+        MixerTrackField::EffectsBypassed(value) => {
+            MixerTrackField::EffectsBypassed(std::mem::replace(&mut track.effects_bypassed, value))
+        }
+        MixerTrackField::Armed(value) => {
+            MixerTrackField::Armed(std::mem::replace(&mut track.armed, value))
+        }
+        MixerTrackField::Input(value) => {
+            MixerTrackField::Input(std::mem::replace(&mut track.input, value))
+        }
+        MixerTrackField::Monitor(value) => {
+            MixerTrackField::Monitor(std::mem::replace(&mut track.monitor, value))
+        }
     })
 }
 
@@ -93,6 +115,44 @@ pub(super) fn set_time_signature(
     Ok(Edit::SetTimeSignature {
         signature: std::mem::replace(&mut project.time_signature, signature),
     })
+}
+
+pub(super) fn set_swing(project: &mut Project, swing: f32) -> Result<Edit, EditError> {
+    if !swing.is_finite() || !(0.0..=SWING_MAX).contains(&swing) {
+        return Err(EditError::InvalidSwing);
+    }
+    Ok(Edit::SetSwing {
+        swing: std::mem::replace(&mut project.swing, swing),
+    })
+}
+
+pub(super) fn set_controller_links(
+    project: &mut Project,
+    links: Vec<ControllerLink>,
+) -> Result<Edit, EditError> {
+    let valid = |link: &ControllerLink| {
+        link.cc <= MIDI_DATA_MAX
+            && link
+                .midi_channel
+                .is_none_or(|channel| channel < MIDI_CHANNELS)
+    };
+    let unique = links
+        .iter()
+        .enumerate()
+        .all(|(index, link)| links[..index].iter().all(|other| !other.same_control(link)));
+    if !links.iter().all(valid) || !unique {
+        return Err(EditError::InvalidControllerLink);
+    }
+    Ok(Edit::SetControllerLinks {
+        links: std::mem::replace(&mut project.controller_links, links),
+    })
+}
+
+pub(super) fn set_project_info(project: &mut Project, author: String, info: ProjectInfo) -> Edit {
+    Edit::SetProjectInfo {
+        author: std::mem::replace(&mut project.meta.author, author),
+        info: std::mem::replace(&mut project.meta.info, info),
+    }
 }
 
 pub(super) fn add_sample(project: &mut Project, sample: SampleRef) -> Result<Edit, EditError> {

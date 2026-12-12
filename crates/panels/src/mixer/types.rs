@@ -1,8 +1,8 @@
 //! Mixer view state.
 
 use gpui::component::input::InputState;
-use gpui::{Entity, FocusHandle, Subscription, WeakEntity};
-use studio_core::{MixerTrackIndex, StereoPeak};
+use gpui::{Entity, FocusHandle, Pixels, Subscription, WeakEntity};
+use studio_core::{EffectSlotId, MixerTrackIndex, StereoPeak};
 
 /// The mixer.
 pub struct Mixer {
@@ -11,6 +11,23 @@ pub struct Mixer {
     pub(crate) all_selected: bool,
     pub(crate) meters: Vec<Entity<TrackMeter>>,
     pub(crate) strips: Vec<Entity<TrackControls>>,
+    /// The "C" strip, docked left, that follows the selected track.
+    pub(crate) current_strip: Entity<TrackControls>,
+    pub(crate) current_meter: Entity<TrackMeter>,
+    /// Whether the track inspector (effect slots, output, sends) is shown.
+    pub(crate) inspector_visible: bool,
+    /// The effect slot whose name is being edited.
+    pub(crate) slot_rename: Option<SlotRename>,
+    /// Height added to every fader so the strips fill a tall panel, as FL
+    /// stretches its faders when the mixer is maximized.
+    pub(crate) fader_stretch: Pixels,
+}
+
+/// An effect slot's inline name field.
+pub(crate) struct SlotRename {
+    pub slot: EffectSlotId,
+    pub input: Entity<InputState>,
+    pub _subscription: Subscription,
 }
 
 pub(crate) struct TrackMeter {
@@ -27,10 +44,14 @@ pub(crate) struct TrackControls {
     pub mixer: WeakEntity<Mixer>,
     pub focus: FocusHandle,
     pub chosen: bool,
-    /// The mixer's selected track, for the incoming send badge.
+    /// Whether this is the docked "C" strip that follows the selection.
+    pub current: bool,
+    /// The mixer's selected track, for the send switch.
     pub selected: MixerTrackIndex,
     /// Gain shown while the fader is dragged, before it is committed.
     pub live_volume: Option<f32>,
     /// The inline name field while renaming.
     pub rename: Option<(Entity<InputState>, Subscription)>,
+    /// Height added to the fader, from `Mixer::fader_stretch`.
+    pub fader_stretch: Pixels,
 }

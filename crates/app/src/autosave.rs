@@ -26,7 +26,7 @@ pub(crate) struct Autosave {
 
 impl Autosave {
     pub(crate) fn start(config: &Path, cx: &gpui::App) -> anyhow::Result<Self> {
-        let directory = config.join(DIRECTORY);
+        let directory = directory(config);
         fs::create_dir_all(&directory)?;
         let (mut marker, crashed) = begin_session(&directory.join(MARKER))?;
         cx.on_app_quit(move |_| {
@@ -49,7 +49,18 @@ impl Autosave {
     }
 }
 
-fn interval_minutes(config: &Path) -> io::Result<u32> {
+/// Where backups go.
+pub(crate) fn directory(config: &Path) -> PathBuf {
+    config.join(DIRECTORY)
+}
+
+/// Writes the backup interval. The next launch uses it.
+pub(crate) fn set_interval_minutes(config: &Path, minutes: u32) -> io::Result<()> {
+    fs::write(config.join(MINUTES_FILE), format!("{minutes}\n"))
+}
+
+/// Minutes between backups, writing the default on first use.
+pub(crate) fn interval_minutes(config: &Path) -> io::Result<u32> {
     let path = config.join(MINUTES_FILE);
     match File::create_new(&path) {
         Ok(mut file) => writeln!(file, "{DEFAULT_MINUTES}")?,

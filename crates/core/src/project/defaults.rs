@@ -6,11 +6,12 @@ use crate::automation::{Automation, AutomationPoint, AutomationTarget, CurveShap
 use crate::color::Rgb;
 use crate::config::*;
 use crate::ids::{
-    AutomationId, ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId,
-    PlaylistTrackId, SampleId,
+    AutomationId, ChannelId, ClipId, ControllerId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId,
+    PatternId, PlaylistTrackId, SampleId, TakeGroupId,
 };
 
 use super::types::*;
+use super::voice::ChannelVoice;
 use crate::time::Tick;
 
 impl Project {
@@ -24,15 +25,19 @@ impl Project {
             },
             tempo: Default::default(),
             time_signature: Default::default(),
+            swing: 0.0,
             channels: Vec::new(),
             patterns: Vec::new(),
             playlist: Playlist::default(),
             automation: Vec::new(),
             mixer: Mixer::new_default(),
+            controllers: Vec::new(),
             samples: Vec::new(),
             panels: PanelLayout {
                 panels: DEFAULT_PANELS.to_vec(),
             },
+            controller_links: Vec::new(),
+            takes: Vec::new(),
             next_id: 1,
         };
         for name in DEFAULT_CHANNEL_NAMES {
@@ -58,9 +63,26 @@ impl Project {
         id
     }
 
+    /// The next id `allocate_id` hands out. Save it before planning a change
+    /// and pass it to `restore_id_counter` if the change is refused.
+    pub fn id_counter(&self) -> u64 {
+        self.next_id
+    }
+
+    /// Puts the id counter back to a value from `id_counter`, so a refused
+    /// change leaves no gap that a saved file would keep.
+    pub fn restore_id_counter(&mut self, saved: u64) {
+        self.next_id = saved;
+    }
+
     /// A new automation id.
     pub fn allocate_automation_id(&mut self) -> AutomationId {
         AutomationId(self.allocate_u32_id())
+    }
+
+    /// A new take group id.
+    pub fn allocate_take_group_id(&mut self) -> TakeGroupId {
+        TakeGroupId(self.allocate_u32_id())
     }
 
     /// A new channel id.
@@ -78,6 +100,11 @@ impl Project {
         PlaylistTrackId(self.allocate_u32_id())
     }
 
+    /// A new time marker id.
+    pub fn allocate_marker_id(&mut self) -> MarkerId {
+        MarkerId(self.allocate_id())
+    }
+
     /// A new clip id.
     pub fn allocate_clip_id(&mut self) -> ClipId {
         ClipId(self.allocate_id())
@@ -91,6 +118,11 @@ impl Project {
     /// A new sample id.
     pub fn allocate_sample_id(&mut self) -> SampleId {
         SampleId(self.allocate_id())
+    }
+
+    /// A new internal controller id.
+    pub fn allocate_controller_id(&mut self) -> ControllerId {
+        ControllerId(self.allocate_u32_id())
     }
 
     /// A new effect slot id.
@@ -120,6 +152,23 @@ impl Channel {
             pan: 0.0,
             muted: false,
             mixer_track: MixerTrackIndex::MASTER,
+            voice: ChannelVoice::default(),
+        }
+    }
+
+    /// A layer channel with default settings that plays `children`.
+    pub fn layer(id: ChannelId, name: impl Into<String>, children: Vec<ChannelId>) -> Self {
+        Self {
+            kind: ChannelKind::Layer { children },
+            ..Self::sampler(id, name)
+        }
+    }
+
+    /// The children of a layer channel; empty for any other kind.
+    pub fn layer_children(&self) -> &[ChannelId] {
+        match &self.kind {
+            ChannelKind::Layer { children } => children,
+            _ => &[],
         }
     }
 
@@ -135,7 +184,9 @@ impl Channel {
     pub fn processor(&self) -> Option<&ProcessorConfig> {
         match &self.kind {
             ChannelKind::Instrument { processor } => Some(processor),
-            ChannelKind::Sampler { .. } | ChannelKind::AudioClip { .. } => None,
+            ChannelKind::Sampler { .. }
+            | ChannelKind::AudioClip { .. }
+            | ChannelKind::Layer { .. } => None,
         }
     }
 }
@@ -148,6 +199,7 @@ impl EffectSlot {
             processor,
             enabled: true,
             mix: DEFAULT_EFFECT_MIX,
+            name: None,
         }
     }
 }
@@ -174,6 +226,7 @@ impl PlaylistTrack {
             color: DEFAULT_PLAYLIST_TRACK_COLOR,
             muted: false,
             height: TrackHeight::Normal,
+            mode: TrackMode::Normal,
         }
     }
 }
@@ -191,6 +244,13 @@ impl MixerTrack {
             route_to: MixerTrackIndex::MASTER,
             effects: Vec::new(),
             sends: Vec::new(),
+            phase_inverted: false,
+            swap_stereo: false,
+            stereo_separation: DEFAULT_STEREO_SEPARATION,
+            effects_bypassed: false,
+            armed: false,
+            input: None,
+            monitor: MonitorMode::Off,
         }
     }
 }

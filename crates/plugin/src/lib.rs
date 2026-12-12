@@ -4,11 +4,13 @@
 pub mod builtin;
 pub mod config;
 mod error;
+pub mod layout;
 mod param;
 mod preset;
 mod processor;
 mod registry;
 mod state;
+pub mod visual;
 
 pub use error::PluginError;
 pub use param::*;

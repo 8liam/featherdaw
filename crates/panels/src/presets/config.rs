@@ -8,8 +8,11 @@ pub(crate) const LOAD_SAMPLE: &str = "Load sample";
 pub(crate) const REMOVED: &str = "That instrument or effect was removed.";
 pub(crate) const EFFECT_NEEDS_SLOT: &str =
     "Open the effect's editor and load the preset there. It is not an instrument.";
-pub(crate) const NOT_A_SAMPLER: &str = "Only the Sampler instrument plays a sample file.";
+pub(crate) const NOT_A_SAMPLER: &str = "Only the Sampler and Prism load audio files.";
 pub(crate) const NOT_AUDIO: &str = "That file is not a supported audio file.";
+pub(crate) const LOAD_PATCH: &str = "Load Atlas patch";
+pub(crate) const NOT_AN_ATLAS: &str = "Only the Atlas instrument plays SFZ and SF2 patches.";
+pub(crate) const NOT_AN_ATLAS_LAYER: &str = "Atlas has four layers.";
 pub(crate) const NO_FOLDER: &str = "The preset folder is not available.";
 
 /// Message for a preset that belongs to another processor.
@@ -24,3 +27,12 @@ pub(crate) struct LoadedPreset {
     pub(crate) path: PathBuf,
     pub(crate) config: studio_plugin::ProcessorConfig,
 }
+
+/// Undo label of loading a Loop Slicer loop.
+pub(crate) const LOAD_LOOP: &str = "Load loop";
+/// Undo label of loading a Drum Pads sample.
+pub(crate) const LOAD_PAD: &str = "Load pad sample";
+/// Undo label of dumping slices to the piano roll.
+pub(crate) const DUMP_SLICES: &str = "Dump slices to piano roll";
+/// Hint for a sample dropped on a Drum Pads channel row.
+pub(crate) const DROP_ON_PAD: &str = "Drop the sample on a pad in the Drum Pads editor";

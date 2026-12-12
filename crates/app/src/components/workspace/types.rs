@@ -7,10 +7,10 @@ use gpui::component::dialog::DialogId;
 use gpui::component::resizable::ResizableState;
 use gpui::{Entity, FocusHandle, Subscription};
 use studio_core::PanelKind;
-use studio_editors::{PianoRoll, Playlist};
+use studio_editors::{AudioEditor, PianoRoll, Playlist};
 use studio_engine::EngineError;
-use studio_panels::{Browser, ChannelRack, HintBar, Mixer, Toolbar};
-use studio_project::AppSettings;
+use studio_panels::{Browser, ChannelRack, Mixer, Toolbar};
+use studio_project::{AppSettings, BuiltinTemplate};
 use studio_state::PanelVisibility;
 use studio_ui::FloatingPanel;
 
@@ -38,6 +38,12 @@ pub(super) struct Floating {
 pub(super) enum Pending {
     /// Ask for a project and open it.
     OpenPicked,
+    /// Ask for a zipped project, unpack it and open it.
+    OpenPackagePicked,
+    /// Start a new project from a built-in template.
+    NewFromTemplate(BuiltinTemplate),
+    /// Ask for a template file and start a new project from it.
+    NewFromUserTemplate,
     /// Open this project.
     Open(PathBuf),
     /// Open the bundled demo song as an unsaved copy.
@@ -66,7 +72,7 @@ pub(crate) struct Workspace {
     pub(super) channel_rack: Entity<ChannelRack>,
     pub(super) piano_roll: Entity<PianoRoll>,
     pub(super) mixer: Entity<Mixer>,
-    pub(super) hint_bar: Entity<HintBar>,
+    pub(super) audio_editor: Entity<AudioEditor>,
     pub(super) floating: Vec<Floating>,
     /// Floating panels, back to front.
     pub(super) stack: Vec<PanelKind>,
@@ -76,11 +82,45 @@ pub(crate) struct Workspace {
     pub(super) browser_width: f32,
     pub(super) live: super::live_input::LiveInput,
     pub(super) take: Option<super::recording::Take>,
-    pub(super) recording_options: super::recording::RecordingOptions,
+    /// The input stream live monitoring hears, while a track monitors.
+    pub(super) monitor: Option<crate::audio::monitor::MonitorStream>,
     pub(super) exporting: bool,
     pub(super) overlay: DebugOverlay,
     /// The command palette or shortcuts sheet last opened. It closes when a
     /// quit or open asks about unsaved changes.
     pub(super) transient: Option<DialogId>,
     pub(super) _subscriptions: Vec<Subscription>,
+}
+
+/// File formats the export dialog offers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum ExportFormat {
+    /// 16-bit WAV.
+    #[default]
+    Wav16,
+    /// 24-bit WAV.
+    Wav24,
+    /// 32-bit float WAV.
+    WavFloat,
+    /// 16-bit FLAC.
+    Flac16,
+    /// 24-bit FLAC.
+    Flac24,
+    /// MP3.
+    Mp3,
+    /// Ogg Vorbis.
+    Ogg,
+}
+
+/// What the export dialog chose.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ExportChoice {
+    /// File format.
+    pub(crate) format: ExportFormat,
+    /// Sound past the end.
+    pub(crate) tail: studio_control::TailSpec,
+    /// Render only the playlist loop region.
+    pub(crate) loop_region: bool,
+    /// One file per mixer track plus the master, into a folder.
+    pub(crate) stems: bool,
 }

@@ -2,6 +2,7 @@
 
 pub(crate) mod actions;
 pub(crate) mod config;
+pub(crate) mod header;
 pub(crate) mod selection;
 pub(crate) mod snap;
 pub(crate) mod tools;

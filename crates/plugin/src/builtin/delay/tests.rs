@@ -29,6 +29,7 @@ fn process(delay: &mut Delay, input: &[f32], events: &[Event]) -> Vec<f32> {
         frames: input.len(),
         inputs: [input, input],
         outputs: [&mut left, &mut right],
+        sidechain: None,
         events,
         transport: Default::default(),
     };
@@ -95,6 +96,7 @@ fn process_stereo(
         frames: left.len(),
         inputs: [left, right],
         outputs: [&mut out_left, &mut out_right],
+        sidechain: None,
         events: &[],
         transport: TransportInfo {
             tempo,
@@ -184,4 +186,115 @@ fn new_params_default_to_the_old_behaviour() {
     let (left, right) = process_stereo(&mut delay, &input, &input, 140.0);
     assert_eq!(left, right);
     assert_eq!(left[10], 0.5);
+}
+
+#[test]
+fn stereo_offset_delays_the_right_echo() {
+    let mut delay = delay();
+    delay.set_param(ParamId(SPREAD), 0.5);
+    delay.reset();
+    let input = impulse(FRAMES);
+    let (left, right) = process_stereo(&mut delay, &input, &input, 0.0);
+    assert_eq!(left[10], 0.5);
+    assert_eq!(right[10], 0.0);
+    assert_eq!(right[15], 0.5);
+}
+
+#[test]
+fn feedback_resonance_rings_at_the_filter_cutoff() {
+    let input = impulse(400);
+    let mut plain = delay();
+    plain.set_param(ParamId(FEEDBACK_LOW_PASS), 100.0);
+    plain.reset();
+    let (plain_left, _) = process_stereo(&mut plain, &input, &input, 0.0);
+    let mut resonant = delay();
+    resonant.set_param(ParamId(FEEDBACK_LOW_PASS), 100.0);
+    resonant.set_param(ParamId(FEEDBACK_RESONANCE), 1.0);
+    resonant.reset();
+    let (resonant_left, _) = process_stereo(&mut resonant, &input, &input, 0.0);
+    assert!(resonant_left.iter().all(|sample| sample.is_finite()));
+    // The resonant filter overshoots and rings: it swings negative, which a
+    // one-pole low-pass of an impulse never does.
+    assert!(plain_left.iter().all(|sample| *sample >= 0.0));
+    assert!(resonant_left.iter().any(|sample| *sample < -0.01));
+}
+
+#[test]
+fn modulation_moves_the_echo_time() {
+    let mut delay = delay();
+    delay.set_param(ParamId(FEEDBACK), 0.0);
+    delay.set_param(ParamId(MOD_DEPTH), 4.0);
+    delay.set_param(ParamId(MOD_RATE), 10.0);
+    delay.reset();
+    // One impulse every 25 frames: each echo lands at a different offset.
+    let mut input = vec![0.0; 1_000];
+    for frame in (0..1_000).step_by(25) {
+        input[frame] = 1.0;
+    }
+    let (left, _) = process_stereo(&mut delay, &input, &input, 0.0);
+    let positions: Vec<usize> = (0..39)
+        .map(|hit| {
+            let start = hit * 25 + 1;
+            (start..start + 24)
+                .max_by(|a, b| left[*a].total_cmp(&left[*b]))
+                .unwrap_or(start)
+                - hit * 25
+        })
+        .collect();
+    let earliest = positions.iter().min().copied().unwrap_or(0);
+    let latest = positions.iter().max().copied().unwrap_or(0);
+    assert!(latest - earliest >= 3, "{positions:?}");
+}
+
+#[test]
+fn diffusion_smears_each_echo() {
+    let input = impulse(FRAMES);
+    let mut diffuse = delay();
+    diffuse.set_param(ParamId(DIFFUSION), 1.0);
+    diffuse.reset();
+    let (left, _) = process_stereo(&mut diffuse, &input, &input, 0.0);
+    // The first echo is the dry line; the second has gone through the
+    // all-passes and is spread over many frames.
+    assert_eq!(left[10], 0.5);
+    let spread = left[21..60]
+        .iter()
+        .filter(|sample| sample.abs() > 1.0e-3)
+        .count();
+    assert!(spread > 5, "{spread}");
+}
+
+#[test]
+fn drive_saturates_the_repeats() {
+    let mut input = vec![0.0; FRAMES];
+    input[0] = 4.0;
+    let mut clean = delay();
+    let (clean_left, _) = process_stereo(&mut clean, &input, &input, 0.0);
+    let mut driven = delay();
+    driven.set_param(ParamId(DRIVE), 12.0);
+    driven.reset();
+    let (driven_left, _) = process_stereo(&mut driven, &input, &input, 0.0);
+    // The first echo is the dry line; the second has been through the drive.
+    assert_eq!(driven_left[10], clean_left[10]);
+    assert!(driven_left[20] < clean_left[20] * 0.5);
+}
+
+#[test]
+fn ducking_lowers_the_echoes_under_the_input() {
+    let mut delay = delay();
+    delay.set_param(ParamId(FEEDBACK), 0.9);
+    delay.set_param(ParamId(DUCKING), 1.0);
+    delay.set_param(ParamId(MIX), 1.0);
+    delay.reset();
+    let mut plain = delay_with_mix(1.0);
+    plain.set_param(ParamId(FEEDBACK), 0.9);
+    // Loud input for 100 frames, then silence.
+    let input: Vec<f32> = (0..1_000)
+        .map(|frame| if frame < 100 { 0.5 } else { 0.0 })
+        .collect();
+    let (ducked, _) = process_stereo(&mut delay, &input, &input, 0.0);
+    let (open, _) = process_stereo(&mut plain, &input, &input, 0.0);
+    let level = |signal: &[f32]| signal.iter().map(|s| s.abs()).sum::<f32>();
+    assert!(level(&ducked[20..100]) < level(&open[20..100]) * 0.2);
+    // Once the input stops the echoes come back.
+    assert!(level(&ducked[900..]) > level(&open[900..]) * 0.5);
 }

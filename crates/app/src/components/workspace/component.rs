@@ -9,9 +9,9 @@ use gpui::{
     ParentElement as _, Render, Styled as _, Window, div,
 };
 use studio_core::{PanelKind, PlayMode};
-use studio_editors::{PianoRoll, Playlist};
-use studio_panels::{Browser, ChannelRack, HintBar, Mixer, Toolbar};
-use studio_state::{AppState, EngineEvent, ProjectEvent};
+use studio_editors::{AudioEditor, PianoRoll, Playlist};
+use studio_panels::{Browser, ChannelRack, Mixer, Toolbar};
+use studio_state::{AppState, EngineEvent, ProjectEvent, WorkspaceEvent};
 use studio_ui::theme;
 
 use super::config::*;
@@ -34,6 +34,7 @@ impl Workspace {
                 PanelKind::PianoRoll,
                 PanelKind::Mixer,
                 PanelKind::Browser,
+                PanelKind::AudioEditor,
             ] {
                 state.set_panel_visible(kind, visible.contains(&kind), cx);
             }
@@ -47,7 +48,7 @@ impl Workspace {
             channel_rack: cx.new(|cx| ChannelRack::new(window, cx)),
             piano_roll: cx.new(|cx| PianoRoll::new(window, cx)),
             mixer: cx.new(|cx| Mixer::new(window, cx)),
-            hint_bar: cx.new(|cx| HintBar::new(window, cx)),
+            audio_editor: cx.new(|cx| AudioEditor::new(window, cx)),
             floating: Vec::new(),
             stack: FLOATING.to_vec(),
             restore: None,
@@ -55,7 +56,7 @@ impl Workspace {
             browser_width: launch.settings.browser_width,
             live: Default::default(),
             take: None,
-            recording_options: Default::default(),
+            monitor: None,
             exporting: false,
             overlay: DebugOverlay::new(launch.started),
             transient: None,
@@ -83,6 +84,7 @@ impl Workspace {
                 this.project_changed(*event, window, cx);
             }),
             cx.observe_in(&workspace, window, |this, state, window, cx| {
+                crate::menus::refresh_toggles(cx);
                 if !state.read(cx).typing_piano {
                     this.release_notes(cx);
                 }
@@ -96,6 +98,14 @@ impl Workspace {
                 }
                 cx.notify();
             }),
+            cx.subscribe_in(
+                &workspace,
+                window,
+                |this, _, event, window, cx| match event {
+                    WorkspaceEvent::PanelShown(kind) => this.set_panel(*kind, true, window, cx),
+                    WorkspaceEvent::PanelHidden(kind) => this.set_panel(*kind, false, window, cx),
+                },
+            ),
             cx.subscribe_in(&engine, window, |this, _, event, window, cx| match event {
                 EngineEvent::TransportChanged => this.sync_take(cx),
                 EngineEvent::DeviceError(message) => {
@@ -124,6 +134,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if matches!(event, ProjectEvent::Loaded | ProjectEvent::Changed(_)) {
+            self.sync_monitor(cx);
+        }
         match event {
             ProjectEvent::Loaded => {
                 self.take = None;
@@ -238,7 +251,6 @@ impl Render for Workspace {
             .on_key_up(cx.listener(Self::key_up))
             .child(self.toolbar.clone())
             .child(self.main_area(cx))
-            .child(self.hint_bar.clone())
             .children(self.overlay.element(cx))
             .child(self.overlay.probe());
         self.listen(root, cx)
@@ -255,6 +267,9 @@ impl Pending {
     ) {
         match self {
             Pending::OpenPicked => this.pick_project(window, cx),
+            Pending::OpenPackagePicked => this.pick_package(window, cx),
+            Pending::NewFromTemplate(template) => this.new_from_template(template, window, cx),
+            Pending::NewFromUserTemplate => this.pick_user_template(window, cx),
             Pending::Open(path) => this.open_then(path, false, None, window, cx),
             Pending::OpenDemo(path) => this.open_project_copy(path, window, cx),
             Pending::Quit => this.quit(cx),

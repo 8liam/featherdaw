@@ -3,10 +3,14 @@
 use std::path::{Path, PathBuf};
 
 use studio_host_common::{
-    PluginDescriptor, PluginFormat, PluginKind, ScanError, find_bundles, home_join,
+    PluginDescriptor, PluginFormat, PluginKind, ScanError, category_from_tags, find_bundles,
+    home_join,
 };
 
-use crate::config::{EXTENSION, FEATURE_ANALYZER, FEATURE_EFFECT, FEATURE_INSTRUMENT, PATH_ENV};
+use crate::config::{
+    EXTENSION, FEATURE_ANALYZER, FEATURE_EFFECT, FEATURE_INSTRUMENT, NON_CATEGORY_FEATURES,
+    PATH_ENV,
+};
 use crate::ffi;
 
 /// Folders searched for CLAP plugins: `CLAP_PATH`, then the standard ones.
@@ -78,6 +82,10 @@ pub fn scan_file(path: &Path) -> Result<Vec<PluginDescriptor>, ScanError> {
             vendor: text(descriptor.vendor()),
             version: text(descriptor.version()),
             kind,
+            category: category_from_tags(
+                features.iter().map(String::as_str),
+                &NON_CATEGORY_FEATURES,
+            ),
             path: path.to_path_buf(),
         });
     }

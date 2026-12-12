@@ -11,7 +11,7 @@ use studio_plugin::{
     Registry,
 };
 
-use super::types::{Live, ProcessorHost, ProcessorSlots};
+use super::types::{Carried, Live, ProcessorHost, ProcessorSlots};
 use crate::compile::compile_song;
 
 impl ProcessorHost {
@@ -85,7 +85,8 @@ impl ProcessorHost {
         self.live.get(&key)?.error.as_ref()
     }
 
-    /// Changes the rate or block size. Every instance is recreated on the next `sync`.
+    /// Changes the rate or block size. Every instance is recreated on the
+    /// next `sync`, starting from the state the old one had.
     pub fn set_setup(&mut self, setup: ProcessSetup) {
         if self.setup != setup {
             self.setup = setup;
@@ -95,9 +96,17 @@ impl ProcessorHost {
 
     /// Recreates every instance on the next `sync`, keeping the slots. Call
     /// after the engine restarts or after an install command was dropped.
-    /// Removals not yet confirmed are sent again too.
+    /// Removals not yet confirmed are sent again too. Hosted plugins keep
+    /// the state they had, even when it was not saved into the project yet.
     pub fn reinstall_all(&mut self) {
         for live in self.live.values_mut() {
+            if let Some(blob) = live.controller.as_mut().and_then(|c| c.save_blob()) {
+                live.carried = Some(Carried {
+                    processor: live.config.processor.clone(),
+                    project_blob: live.config.state.blob.clone(),
+                    blob,
+                });
+            }
             live.controller = None;
             live.error = None;
             // A kind no factory has: `sync` sees a change and recreates.
@@ -168,6 +177,7 @@ impl ProcessorHost {
                     config: config.clone(),
                     controller: None,
                     error: None,
+                    carried: None,
                 },
             );
         }
@@ -175,7 +185,18 @@ impl ProcessorHost {
             return;
         };
         live.config = config.clone();
-        match self.registry.instantiate(config, &self.setup) {
+        let resumed = live.carried.take().and_then(|carried| {
+            (carried.processor == config.processor && carried.project_blob == config.state.blob)
+                .then(|| {
+                    let mut resumed = config.clone();
+                    resumed.state.blob = carried.blob;
+                    resumed
+                })
+        });
+        match self
+            .registry
+            .instantiate(resumed.as_ref().unwrap_or(config), &self.setup)
+        {
             Ok(instance) => {
                 self.slots
                     .params

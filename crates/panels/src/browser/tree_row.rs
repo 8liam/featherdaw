@@ -2,16 +2,39 @@
 
 use gpui::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui::component::tooltip::Tooltip;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, MouseButton,
+    MouseDownEvent, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 use studio_library::EntryKind;
 use studio_state::{AppState, DraggedSample};
-use studio_ui::theme;
+use studio_ui::{FlGlyph, FlIcon, theme};
 
 use super::config::*;
 use super::types::{Browser, BrowserRow, Section};
+
+/// The context menu item that loads an entry, if it can be loaded.
+fn load_label(kind: EntryKind) -> Option<&'static str> {
+    match kind {
+        EntryKind::Folder => None,
+        EntryKind::Audio(_) => Some(SEND_TO_CHANNEL),
+        EntryKind::Preset => Some(OPEN_PRESET),
+        EntryKind::Project => Some(OPEN_PROJECT),
+    }
+}
+
+/// The glyph of an entry row. Expanded folders show an open folder.
+pub(super) fn entry_glyph(kind: EntryKind, expanded: bool) -> FlIcon {
+    match kind {
+        EntryKind::Folder if expanded => OPEN_FOLDER_GLYPH,
+        EntryKind::Folder => FOLDER_GLYPH,
+        EntryKind::Audio(_) => AUDIO_GLYPH,
+        EntryKind::Preset => PRESET_GLYPH,
+        EntryKind::Project => PROJECT_GLYPH,
+    }
+}
 
 impl Browser {
     pub(super) fn render_row(
@@ -22,11 +45,13 @@ impl Browser {
     ) -> Option<AnyElement> {
         let row = match *self.rows.get(ix)? {
             BrowserRow::Header(section) => return Some(self.render_header(section, cx)),
+            BrowserRow::Plugin(plugin) => return self.render_plugin(ix, plugin, cx),
             BrowserRow::Entry(row) => row,
         };
         let library = AppState::global(cx).library.read(cx);
         let entry = library.index().entry(row.entry)?;
         let id = entry.id;
+        let kind = entry.kind;
         let folder = entry.kind == EntryKind::Folder;
         let preset = entry.kind == EntryKind::Preset;
         let project = entry.kind == EntryKind::Project;
@@ -34,6 +59,7 @@ impl Browser {
         let path = entry.path.clone();
         let favorite = file && self.is_favorite(&path);
         let star_path = path.clone();
+        let menu_path = path.clone();
         let root = library.index().root_folder(id);
         let name = SharedString::from(if preset {
             entry.path.file_stem().map_or_else(
@@ -49,16 +75,12 @@ impl Browser {
         });
         let palette = *theme(cx);
         let colors = palette.colors;
-        let icon = if preset {
-            PRESET
-        } else if project {
-            PROJECT
-        } else if !folder {
-            AUDIO
-        } else if row.expanded {
-            OPEN
+        let icon = entry_glyph(entry.kind, row.expanded);
+        // Folders the user added show in green, as in FL.
+        let ink = if root.is_some() {
+            colors.led_on
         } else {
-            CLOSED
+            colors.text
         };
         let mut element = div()
             .id(("browser-row", ix))
@@ -76,21 +98,31 @@ impl Browser {
             .gap(px(PADDING))
             .text_sm()
             .cursor_pointer()
-            .text_color(if root.is_some() {
-                colors.accent
-            } else {
-                colors.text
-            })
+            .text_color(ink)
             .hover(|style| style.bg(colors.panel_header))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 this.hover(id, *hovered, cx);
             }))
-            .child(div().flex_none().child(icon))
+            .when(folder, |element| {
+                element.child(
+                    div().flex_none().child(
+                        FlGlyph::new(if row.expanded { OPEN } else { CLOSED })
+                            .size(px(ROW_GLYPH))
+                            .color(ink),
+                    ),
+                )
+            })
+            .child(
+                div()
+                    .flex_none()
+                    .child(FlGlyph::new(icon).size(px(ROW_GLYPH)).color(ink)),
+            )
             .child(div().flex_1().min_w_0().truncate().child(name))
             .on_click(
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                     window.focus(&this.focus_handle, cx);
                     this.cursor = Some(ix);
+                    this.visit(id, cx);
                     if project {
                         this.selected = Some(id);
                         if event.click_count() == 2 {
@@ -116,18 +148,36 @@ impl Browser {
                     }
                 }),
             );
+        // Middle-click loads a sample or preset on the selected channel, as in FL.
+        if sample.is_some() || preset {
+            element = element.on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    window.focus(&this.focus_handle, cx);
+                    this.cursor = Some(ix);
+                    this.selected = Some(id);
+                    this.visit(id, cx);
+                    this.load_entry(id, cx);
+                    cx.notify();
+                }),
+            );
+        }
         if file {
             element = element.child(
                 div()
                     .id("favorite")
                     .flex_none()
                     .w(px(STAR_WIDTH))
-                    .text_color(if favorite {
-                        colors.accent
-                    } else {
-                        colors.text_muted
-                    })
-                    .child(if favorite { STAR_ON } else { STAR_OFF })
+                    .when(!favorite, |star| star.opacity(STAR_OFF_OPACITY))
+                    .child(
+                        FlGlyph::new(STAR_GLYPH)
+                            .size(px(ROW_GLYPH))
+                            .color(if favorite {
+                                colors.accent
+                            } else {
+                                colors.text_muted
+                            }),
+                    )
                     .tooltip(move |window, cx| {
                         let label = if favorite {
                             REMOVE_FAVORITE
@@ -153,24 +203,42 @@ impl Browser {
                 cx.new(|_| DragPreview(sample.name.clone()))
             });
         }
-        if let Some(root) = root
-            && library.folders().iter().any(|folder| folder.id == root)
-        {
-            return Some(
-                element
-                    .context_menu(move |menu, _, _| {
-                        menu.item(PopupMenuItem::new(REMOVE).on_click(move |_, _, cx| {
-                            let library = AppState::global(cx).library.clone();
-                            library.update(cx, |store, cx| store.remove_folder(root, cx));
-                        }))
-                        .item(PopupMenuItem::new(RESCAN).on_click(|_, _, cx| {
-                            let library = AppState::global(cx).library.clone();
-                            library.update(cx, |store, cx| store.rescan(cx));
-                        }))
-                    })
-                    .into_any_element(),
-            );
-        }
+        let root = root.filter(|root| library.folders().iter().any(|folder| folder.id == *root));
+        let browser = cx.weak_entity();
+        let element = element.context_menu(move |menu, _, _| {
+            let mut menu = menu;
+            if let Some(label) = load_label(kind) {
+                let browser = browser.clone();
+                menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                    let _ = browser.update(cx, |this, cx| this.load_entry(id, cx));
+                }));
+            }
+            if kind.is_file() {
+                let browser = browser.clone();
+                let path = menu_path.clone();
+                let label = if favorite {
+                    REMOVE_FAVORITE
+                } else {
+                    ADD_FAVORITE
+                };
+                menu = menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                    let _ = browser.update(cx, |this, cx| this.toggle_favorite(&path, cx));
+                }));
+            }
+            if let Some(root) = root {
+                menu = menu
+                    .item(PopupMenuItem::new(REMOVE).on_click(move |_, _, cx| {
+                        let library = AppState::global(cx).library.clone();
+                        library.update(cx, |store, cx| store.remove_folder(root, cx));
+                    }))
+                    .item(PopupMenuItem::new(RESCAN).on_click(|_, _, cx| {
+                        let library = AppState::global(cx).library.clone();
+                        library.update(cx, |store, cx| store.rescan(cx));
+                    }));
+            }
+            let path = menu_path.clone();
+            menu.item(PopupMenuItem::new(REVEAL).on_click(move |_, _, cx| cx.reveal_path(&path)))
+        });
         Some(element.into_any_element())
     }
 }
@@ -181,6 +249,8 @@ impl Browser {
         let label = match section {
             Section::Favorites => FAVORITES,
             Section::Recent => RECENT,
+            Section::Instruments => INSTRUMENTS,
+            Section::Effects => EFFECTS,
         };
         div()
             .flex()
@@ -191,6 +261,44 @@ impl Browser {
             .text_color(palette.colors.text_muted)
             .child(label)
             .into_any_element()
+    }
+}
+
+impl Browser {
+    /// A plugin name. Plugins are added from the channel rack or a mixer slot.
+    fn render_plugin(
+        &self,
+        ix: usize,
+        plugin: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (name, _) = self.plugins.get(plugin)?;
+        let palette = *theme(cx);
+        let colors = palette.colors;
+        Some(
+            div()
+                .id(("browser-plugin", ix))
+                .flex()
+                .items_center()
+                .h(palette.sizes.browser_row_height)
+                .w_full()
+                .min_w_0()
+                .pl(px(PADDING + INDENT))
+                .pr(px(PADDING))
+                .gap(px(PADDING))
+                .text_sm()
+                .hover(|style| style.bg(colors.panel_header))
+                .child(
+                    div().flex_none().child(
+                        FlGlyph::new(PLUGIN_GLYPH)
+                            .size(px(ROW_GLYPH))
+                            .color(colors.text),
+                    ),
+                )
+                .child(div().flex_1().min_w_0().truncate().child(name.clone()))
+                .on_click(|_, _, cx| Self::hint(PLUGIN_HINT, cx))
+                .into_any_element(),
+        )
     }
 }
 
@@ -205,5 +313,31 @@ impl Render for DragPreview {
             .bg(colors.panel_header)
             .text_color(colors.text)
             .child(self.0.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use studio_library::AudioFormat;
+
+    use super::*;
+
+    #[test]
+    fn rows_use_the_glyph_of_their_kind() {
+        assert_eq!(entry_glyph(EntryKind::Folder, false), FlIcon::Folder);
+        assert_eq!(entry_glyph(EntryKind::Folder, true), FlIcon::FolderOpen);
+        let audio = EntryKind::Audio(AudioFormat::Wav);
+        assert_eq!(entry_glyph(audio, false), FlIcon::Sample);
+        assert_eq!(entry_glyph(EntryKind::Preset, false), FlIcon::Preset);
+        assert_eq!(entry_glyph(EntryKind::Project, false), FlIcon::ProjectFile);
+    }
+
+    #[test]
+    fn only_files_offer_a_load_item() {
+        assert_eq!(load_label(EntryKind::Folder), None);
+        let audio = EntryKind::Audio(AudioFormat::Wav);
+        assert_eq!(load_label(audio), Some(SEND_TO_CHANNEL));
+        assert_eq!(load_label(EntryKind::Preset), Some(OPEN_PRESET));
+        assert_eq!(load_label(EntryKind::Project), Some(OPEN_PROJECT));
     }
 }

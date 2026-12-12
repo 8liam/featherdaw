@@ -44,6 +44,16 @@ pub fn sample_name(blob: &StateBlob) -> String {
     )
 }
 
+/// The audio file a Sampler blob plays, with a `pack:/` reference
+/// resolved; `None` for the built-in default sound.
+pub fn sample_file(blob: &StateBlob) -> Option<PathBuf> {
+    let text = std::str::from_utf8(&blob.0).ok()?;
+    if text.is_empty() {
+        return None;
+    }
+    sample_path(text).ok()
+}
+
 /// The file a blob names, with a `pack:/` reference resolved.
 fn sample_path(text: &str) -> Result<PathBuf, PluginError> {
     let Some(relative) = packs::relative_reference(Path::new(text)) else {
@@ -54,13 +64,24 @@ fn sample_path(text: &str) -> Result<PathBuf, PluginError> {
         .ok_or_else(|| failed(format!("{text}: the sample pack file is missing")))
 }
 
-pub(super) struct Sample {
+/// Decodes the audio file at `path` to its rate and stereo frames.
+pub(in crate::builtin) fn decode_file(
+    path: &Path,
+) -> Result<(f64, Vec<[f32; CHANNELS]>), PluginError> {
+    let extension = path.extension().and_then(|value| value.to_str());
+    let source =
+        File::open(path).map_err(|error| failed(format!("{}: {error}", path.display())))?;
+    let sample = Sample::decode(Box::new(source), extension)?;
+    Ok((sample.rate, sample.frames))
+}
+
+pub(in crate::builtin) struct Sample {
     pub rate: f64,
     pub frames: Vec<[f32; CHANNELS]>,
 }
 
 impl Sample {
-    pub(super) fn load(blob: &StateBlob) -> Result<Self, PluginError> {
+    pub(in crate::builtin) fn load(blob: &StateBlob) -> Result<Self, PluginError> {
         if blob.0.is_empty() {
             return Self::decode(Box::new(Cursor::new(DEFAULT_SAMPLE)), Some("wav"));
         }

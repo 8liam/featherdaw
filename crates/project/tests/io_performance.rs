@@ -25,6 +25,7 @@ fn release_save_and_load_1000_patterns_under_50ms_each() {
                 velocity: 1.0,
                 pan: 0.0,
                 muted: false,
+                expr: Default::default(),
             })
             .collect();
         pattern.lanes.push(PatternLane { channel, notes });

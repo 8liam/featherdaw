@@ -1,5 +1,6 @@
 //! The macOS implementation.
 
+mod clock;
 mod codes;
 mod config;
 mod controller;

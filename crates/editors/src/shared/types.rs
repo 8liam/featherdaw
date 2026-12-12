@@ -17,11 +17,21 @@ mod editor;
 mod model;
 mod properties;
 
-pub(crate) use drawing::{paint_playhead, quad};
+pub(crate) use drawing::{paint_play_marker, paint_playhead, quad};
 pub(crate) use editor::{Editor, edits::apply_batch};
 use editor::{Playhead, Surface};
 pub(crate) use model::pattern_length;
 use properties::Properties;
+pub(crate) use properties::Target;
+
+/// Where an editor shows its toolbar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolbarPlacement {
+    /// A row at the top of the editor.
+    InEditor,
+    /// Only in the view from `header_controls()`, for the panel title bar.
+    PanelHeader,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -129,6 +139,8 @@ pub(super) struct Model {
     /// Other channels' notes in the piano roll pattern, sorted by start.
     pub(super) ghosts: Vec<Item>,
     pub(super) ghost_spans: Spans,
+    /// Channel of each ghost note, by note id.
+    pub(super) ghost_channels: std::collections::HashMap<u64, ChannelId>,
     pub(super) rows: Vec<f32>,
     pub(super) tracks: Vec<studio_core::PlaylistTrackId>,
     pub(super) track_names: Vec<gpui::SharedString>,
@@ -173,8 +185,20 @@ pub(super) enum Mode {
     },
     Slice,
     Zoom,
-    Velocity {
+    /// Dragging a bar in the event lane.
+    Lane {
         note: Note,
+    },
+    /// Ctrl+drag on the playlist ruler: the time selection from `anchor`.
+    RulerSelect {
+        anchor: Tick,
+    },
+    /// Slip tool drag: `item`'s content slides under its fixed edges.
+    Slip(Item),
+    /// Dragging an audio clip's fade handle.
+    Fade {
+        item: Item,
+        edge: crate::playlist::fades::FadeEdge,
     },
 }
 
@@ -184,6 +208,8 @@ pub(super) struct Preview {
     pub(super) hidden: Selection,
     pub(super) rectangle: Option<Bounds<Pixels>>,
     pub(super) slice_x: Option<Pixels>,
+    /// Time selection while it is dragged on the ruler.
+    pub(super) loop_region: Option<studio_core::LoopRegion>,
 }
 
 #[derive(Clone, Copy)]

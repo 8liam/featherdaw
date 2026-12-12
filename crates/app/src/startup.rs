@@ -48,6 +48,8 @@ pub(crate) fn run(options: LaunchOptions, started: Instant, cx: &mut App) {
         .project
         .clone()
         .update(cx, ProjectStore::load_starter_kit);
+    #[cfg(unix)]
+    crate::control_server::start(cx);
     cx.bind_keys(keymap::key_bindings());
     menus::install(&settings.recent_files, cx);
     cx.on_window_closed(|cx, _| cx.quit()).detach();

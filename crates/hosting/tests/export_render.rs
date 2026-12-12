@@ -104,6 +104,7 @@ fn project(instrument: ProcessorConfig) -> Project {
             velocity: 0.8,
             pan: 0.0,
             muted: false,
+            expr: Default::default(),
         })
         .collect();
     project.patterns[0]

@@ -209,6 +209,7 @@ impl Builder<'_> {
                 velocity,
                 pan: 0.0,
                 muted: false,
+                expr: Default::default(),
             })
             .collect();
         self.project.patterns[pattern]

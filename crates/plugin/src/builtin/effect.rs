@@ -29,6 +29,21 @@ pub(super) trait Effect: Send {
         outputs: [&mut [f32]; CHANNELS],
         transport: &TransportInfo,
     );
+    /// Renders with a sidechain (key) signal of the same length, if the
+    /// block has one. Only effects whose `sidechain_input` is true override it.
+    fn render_keyed(
+        &mut self,
+        inputs: [&[f32]; CHANNELS],
+        outputs: [&mut [f32]; CHANNELS],
+        _sidechain: Option<[&[f32]; CHANNELS]>,
+        transport: &TransportInfo,
+    ) {
+        self.render(inputs, outputs, transport);
+    }
+    /// Whether the effect has a sidechain input bus.
+    fn sidechain_input(&self) -> bool {
+        false
+    }
     /// Frames of delay added to the signal.
     fn latency(&self) -> u32 {
         0
@@ -60,13 +75,23 @@ impl<E: Effect> Segmented for EffectProcessor<E> {
     }
 
     fn render(&mut self, inputs: [&[f32]; CHANNELS], outputs: [&mut [f32]; CHANNELS]) {
+        self.render_keyed(inputs, outputs, None);
+    }
+
+    fn render_keyed(
+        &mut self,
+        inputs: [&[f32]; CHANNELS],
+        outputs: [&mut [f32]; CHANNELS],
+        sidechain: Option<[&[f32]; CHANNELS]>,
+    ) {
         if !self.prepared {
             for (input, output) in inputs.into_iter().zip(outputs) {
                 output.copy_from_slice(input);
             }
             return;
         }
-        self.effect.render(inputs, outputs, &self.transport);
+        self.effect
+            .render_keyed(inputs, outputs, sidechain, &self.transport);
     }
 }
 
@@ -92,6 +117,10 @@ impl<E: Effect> Processor for EffectProcessor<E> {
 
     fn latency(&self) -> u32 {
         self.effect.latency()
+    }
+
+    fn sidechain_input(&self) -> bool {
+        self.effect.sidechain_input()
     }
 }
 
@@ -244,6 +273,30 @@ pub(super) fn toggle_param(id: u32, name: &'static str, default: bool) -> ParamD
         max: 1.0,
         default: f64::from(u8::from(default)),
         kind: ParamKind::Toggle,
+    }
+}
+
+/// Whether a sidechain source choice selects the external input.
+pub(super) fn is_external(value: f64, external: usize) -> bool {
+    value.round() as usize == external
+}
+
+/// The level a detector sees at `frame`: the loudest side of the input, or
+/// of the sidechain when `external`. External with no sidechain is silence.
+pub(super) fn detector_level(
+    external: bool,
+    sidechain: Option<[&[f32]; CHANNELS]>,
+    frame: usize,
+    left: f32,
+    right: f32,
+) -> f32 {
+    match (external, sidechain) {
+        (false, _) => left.abs().max(right.abs()),
+        (true, Some([key_left, key_right])) => {
+            let at = |key: &[f32]| key.get(frame).map_or(0.0, |sample| sample.abs());
+            at(key_left).max(at(key_right))
+        }
+        (true, None) => 0.0,
     }
 }
 

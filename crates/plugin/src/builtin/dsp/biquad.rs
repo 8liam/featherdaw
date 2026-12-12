@@ -108,6 +108,34 @@ impl Coeffs {
         )
     }
 
+    /// Band-pass with 0 dB at the centre.
+    pub(in crate::builtin) fn band_pass(freq: f64, q: f64, sample_rate: f64) -> Self {
+        let (_, cos, alpha) = Self::terms(freq, q, sample_rate);
+        Self::from_raw([alpha, 0.0, -alpha], [1.0 + alpha, -2.0 * cos, 1.0 - alpha])
+    }
+
+    /// Notch that removes the centre frequency.
+    pub(in crate::builtin) fn notch(freq: f64, q: f64, sample_rate: f64) -> Self {
+        let (_, cos, alpha) = Self::terms(freq, q, sample_rate);
+        Self::from_raw(
+            [1.0, -2.0 * cos, 1.0],
+            [1.0 + alpha, -2.0 * cos, 1.0 - alpha],
+        )
+    }
+
+    /// Magnitude of the response at `freq`, as a linear gain.
+    pub(in crate::builtin) fn magnitude(&self, freq: f64, sample_rate: f64) -> f64 {
+        let w = 2.0 * PI * freq / sample_rate;
+        let (sin1, cos1) = w.sin_cos();
+        let (sin2, cos2) = (2.0 * w).sin_cos();
+        let num_re = self.b0 + self.b1 * cos1 + self.b2 * cos2;
+        let num_im = -(self.b1 * sin1 + self.b2 * sin2);
+        let den_re = 1.0 + self.a1 * cos1 + self.a2 * cos2;
+        let den_im = -(self.a1 * sin1 + self.a2 * sin2);
+        ((num_re * num_re + num_im * num_im) / (den_re * den_re + den_im * den_im).max(1.0e-30))
+            .sqrt()
+    }
+
     /// Butterworth low-pass, for splitting bands and oversampling.
     pub(in crate::builtin) fn butterworth_low_pass(freq: f64, sample_rate: f64) -> Self {
         Self::low_pass(freq, BUTTERWORTH_Q, sample_rate)

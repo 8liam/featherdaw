@@ -1,6 +1,7 @@
 //! Collects bindings from every UI crate and adds the global ones.
 
 use gpui::KeyBinding;
+use studio_state::SettingsTab;
 use studio_state::actions::*;
 
 use super::config::*;
@@ -42,7 +43,20 @@ fn plain_bindings() -> Vec<KeyBinding> {
     let mut bindings = vec![
         KeyBinding::new(TOGGLE_PLAY, TogglePlay, context),
         KeyBinding::new("r", ToggleRecord, context),
-        KeyBinding::new("f10", AudioMidiSettings, context),
+        KeyBinding::new(
+            MIDI_SETTINGS,
+            OpenSettings {
+                tab: SettingsTab::Midi,
+            },
+            context,
+        ),
+        KeyBinding::new(
+            PROJECT_INFO,
+            OpenSettings {
+                tab: SettingsTab::Info,
+            },
+            context,
+        ),
         KeyBinding::new(SONG_MODE, ToggleSongMode, context),
         KeyBinding::new(TOGGLE_SNAP, ToggleSnap, context),
         KeyBinding::new(NEXT_PATTERN, NextPattern, context),
@@ -59,6 +73,7 @@ fn plain_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(CYCLE, CyclePanels, context),
         KeyBinding::new(HELP, OpenHelp, context),
     ];
+    bindings.extend(pattern_bindings(context));
     bindings.extend(
         HELP_KEYS
             .iter()
@@ -69,6 +84,26 @@ fn plain_bindings() -> Vec<KeyBinding> {
             .iter()
             .enumerate()
             .map(|(index, key)| KeyBinding::new(key, OpenRecent { index }, context)),
+    );
+    bindings
+}
+
+/// FL's pattern list keys: naming, first empty, insert, delete and move. Text
+/// inputs use the modified arrows and Delete, so all of them yield to an input.
+fn pattern_bindings(context: Option<&str>) -> Vec<KeyBinding> {
+    let mut bindings = vec![
+        KeyBinding::new(NEXT_EMPTY_PATTERN_NAMED, NextEmptyPatternNamed, context),
+        KeyBinding::new(FIRST_EMPTY_PATTERN, FirstEmptyPattern, context),
+        KeyBinding::new(INSERT_PATTERN, InsertPattern, context),
+        KeyBinding::new(MOVE_PATTERN_UP, MovePatternUp, context),
+        KeyBinding::new(MOVE_PATTERN_DOWN, MovePatternDown, context),
+        #[cfg(not(target_os = "linux"))]
+        KeyBinding::new(PLUGIN_PICKER, ShowPlugins, context),
+    ];
+    bindings.extend(
+        DELETE_PATTERN
+            .iter()
+            .map(|key| KeyBinding::new(key, DeletePattern, context)),
     );
     bindings
 }

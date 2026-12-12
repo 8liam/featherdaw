@@ -1,5 +1,6 @@
 //! Color and size tokens.
 
+mod component;
 mod config;
 #[allow(clippy::module_inception)]
 mod theme;

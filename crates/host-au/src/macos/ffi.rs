@@ -10,6 +10,8 @@ use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{class, msg_send};
 use objc2_foundation::{NSRect, NSSize};
 
+use super::clock::HostClock;
+
 type OsStatus = i32;
 type CfRef = *const c_void;
 type AudioComponent = *mut c_void;
@@ -28,6 +30,7 @@ const PROPERTY_LATENCY: u32 = 12;
 const PROPERTY_MAX_FRAMES: u32 = 14;
 const PROPERTY_PARAMETER_VALUE_STRINGS: u32 = 16;
 const PROPERTY_RENDER_CALLBACK: u32 = 23;
+const PROPERTY_HOST_CALLBACKS: u32 = 27;
 const PROPERTY_COCOA_UI: u32 = 31;
 const FORMAT_LINEAR_PCM: u32 = u32::from_be_bytes(*b"lpcm");
 const FORMAT_FLAGS: u32 = 1 | 8 | (1 << 5); // float, packed, non-interleaved
@@ -161,6 +164,181 @@ struct AuEvent {
 }
 
 type EventProc = unsafe extern "C-unwind" fn(*mut c_void, *mut c_void, *const AuEvent, u64, f32);
+
+type BeatAndTempoProc = unsafe extern "C-unwind" fn(*mut c_void, *mut f64, *mut f64) -> OsStatus;
+type MusicalTimeProc =
+    unsafe extern "C-unwind" fn(*mut c_void, *mut u32, *mut f32, *mut u32, *mut f64) -> OsStatus;
+type TransportStateProc = unsafe extern "C-unwind" fn(
+    *mut c_void,
+    *mut u8,
+    *mut u8,
+    *mut f64,
+    *mut u8,
+    *mut f64,
+    *mut f64,
+) -> OsStatus;
+type TransportState2Proc = unsafe extern "C-unwind" fn(
+    *mut c_void,
+    *mut u8,
+    *mut u8,
+    *mut u8,
+    *mut f64,
+    *mut u8,
+    *mut f64,
+    *mut f64,
+) -> OsStatus;
+
+/// `HostCallbackInfo`: how a unit asks the host for tempo and transport.
+#[repr(C)]
+struct HostCallbackInfo {
+    user_data: *mut c_void,
+    beat_and_tempo: Option<BeatAndTempoProc>,
+    musical_time: Option<MusicalTimeProc>,
+    transport_state: Option<TransportStateProc>,
+    transport_state2: Option<TransportState2Proc>,
+}
+
+/// Writes `value` through `out` unless the unit passed null.
+///
+/// # Safety
+/// `out` is null or valid for one write.
+unsafe fn put<T>(out: *mut T, value: T) {
+    // SAFETY: the caller promises `out` is null or writable.
+    if let Some(out) = unsafe { out.as_mut() } {
+        *out = value;
+    }
+}
+
+/// The clock a callback's user data points at.
+///
+/// # Safety
+/// `user_data` is null or the `HostClock` of a unit that is still open.
+unsafe fn clock<'a>(user_data: *mut c_void) -> Option<&'a HostClock> {
+    // SAFETY: see above; the clock lives as long as the unit.
+    unsafe { user_data.cast::<HostClock>().as_ref() }
+}
+
+unsafe extern "C-unwind" fn beat_and_tempo(
+    user_data: *mut c_void,
+    beat: *mut f64,
+    tempo: *mut f64,
+) -> OsStatus {
+    // SAFETY: `user_data` is the unit's clock and the out pointers come from
+    // the unit, null or writable.
+    unsafe {
+        let Some(clock) = clock(user_data) else {
+            return NO_ERR;
+        };
+        let reading = clock.read();
+        put(beat, reading.beat);
+        put(tempo, reading.tempo);
+    }
+    NO_ERR
+}
+
+unsafe extern "C-unwind" fn musical_time(
+    user_data: *mut c_void,
+    to_next_beat: *mut u32,
+    numerator: *mut f32,
+    denominator: *mut u32,
+    bar_start: *mut f64,
+) -> OsStatus {
+    // SAFETY: as in `beat_and_tempo`.
+    unsafe {
+        let Some(clock) = clock(user_data) else {
+            return NO_ERR;
+        };
+        let reading = clock.read();
+        let (top, bottom) = reading.time_signature();
+        put(to_next_beat, reading.frames_to_next_beat());
+        put(numerator, top);
+        put(denominator, bottom);
+        put(bar_start, reading.bar_start_beat());
+    }
+    NO_ERR
+}
+
+/// Answers both transport callbacks; `recording` is null for the first.
+///
+/// # Safety
+/// As in `beat_and_tempo`.
+#[allow(clippy::too_many_arguments, reason = "mirrors the C callback")]
+unsafe fn transport(
+    user_data: *mut c_void,
+    playing: *mut u8,
+    recording: *mut u8,
+    changed: *mut u8,
+    sample: *mut f64,
+    cycling: *mut u8,
+    cycle_start: *mut f64,
+    cycle_end: *mut f64,
+) -> OsStatus {
+    // SAFETY: the caller passes the unit's pointers through.
+    unsafe {
+        let Some(clock) = clock(user_data) else {
+            return NO_ERR;
+        };
+        let reading = clock.read();
+        put(playing, u8::from(reading.playing));
+        put(recording, 0);
+        put(changed, u8::from(clock.take_changed()));
+        put(sample, reading.sample_in_timeline());
+        put(cycling, 0);
+        put(cycle_start, 0.0);
+        put(cycle_end, 0.0);
+    }
+    NO_ERR
+}
+
+unsafe extern "C-unwind" fn transport_state(
+    user_data: *mut c_void,
+    playing: *mut u8,
+    changed: *mut u8,
+    sample: *mut f64,
+    cycling: *mut u8,
+    cycle_start: *mut f64,
+    cycle_end: *mut f64,
+) -> OsStatus {
+    // SAFETY: the unit's own pointers, passed through.
+    unsafe {
+        transport(
+            user_data,
+            playing,
+            null_mut(),
+            changed,
+            sample,
+            cycling,
+            cycle_start,
+            cycle_end,
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments, reason = "mirrors the C callback")]
+unsafe extern "C-unwind" fn transport_state2(
+    user_data: *mut c_void,
+    playing: *mut u8,
+    recording: *mut u8,
+    changed: *mut u8,
+    sample: *mut f64,
+    cycling: *mut u8,
+    cycle_start: *mut f64,
+    cycle_end: *mut f64,
+) -> OsStatus {
+    // SAFETY: the unit's own pointers, passed through.
+    unsafe {
+        transport(
+            user_data,
+            playing,
+            recording,
+            changed,
+            sample,
+            cycling,
+            cycle_start,
+            cycle_end,
+        )
+    }
+}
 
 #[link(name = "AudioToolbox", kind = "framework")]
 unsafe extern "C-unwind" {
@@ -445,6 +623,9 @@ unsafe extern "C-unwind" fn render_input(
 pub(crate) struct Unit {
     raw: AudioUnitRaw,
     initialized: bool,
+    /// Read by the host callbacks. Boxed so its address stays fixed; dropped
+    /// after the unit is disposed.
+    clock: Box<HostClock>,
 }
 
 // SAFETY: an AudioUnit handle may be used from any thread. The host only
@@ -471,10 +652,28 @@ impl Unit {
         let mut raw: AudioUnitRaw = null_mut();
         // SAFETY: `component` is registered and `raw` is writable.
         check(unsafe { AudioComponentInstanceNew(component.0, &mut raw) })?;
-        Ok(Self {
+        let unit = Self {
             raw,
             initialized: false,
-        })
+            clock: Box::new(HostClock::new()),
+        };
+        let callbacks = HostCallbackInfo {
+            user_data: (&*unit.clock as *const HostClock).cast_mut().cast(),
+            beat_and_tempo: Some(beat_and_tempo),
+            musical_time: Some(musical_time),
+            transport_state: Some(transport_state),
+            transport_state2: Some(transport_state2),
+        };
+        // Units that take no tempo refuse the property; that is fine.
+        if let Err(status) = unit.set(PROPERTY_HOST_CALLBACKS, SCOPE_GLOBAL, 0, &callbacks) {
+            tracing::debug!(status, "the Audio Unit takes no host callbacks");
+        }
+        Ok(unit)
+    }
+
+    /// Tempo and transport the unit reads while rendering.
+    pub(crate) fn clock(&self) -> &HostClock {
+        &self.clock
     }
 
     fn set<T>(&self, id: u32, scope: u32, element: u32, value: &T) -> Status {
@@ -519,6 +718,7 @@ impl Unit {
     /// Sets non-interleaved stereo float at `sample_rate` on the main output
     /// bus and, when `input`, the main input bus.
     pub(crate) fn set_format(&self, sample_rate: u32, input: bool) -> Status {
+        self.clock.set_sample_rate(sample_rate);
         let format = StreamDescription {
             sample_rate: f64::from(sample_rate),
             format_id: FORMAT_LINEAR_PCM,
@@ -971,5 +1171,68 @@ impl Drop for Listener {
     fn drop(&mut self) {
         // SAFETY: `raw` was created by `AUEventListenerCreate`.
         let _ = unsafe { AUListenerDispose(self.raw) };
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, reason = "test")]
+mod tests {
+    use studio_plugin::TransportInfo;
+
+    use super::*;
+    use crate::macos::codes::parse_format_id;
+
+    #[test]
+    fn units_read_tempo_through_the_host_callbacks() {
+        let description = parse_format_id("aufx:dely:appl").expect("valid id");
+        let Some(component) = Component::find(&description) else {
+            return;
+        };
+        let unit = Unit::open(component).expect("AUDelay opens");
+        unit.set_format(48_000, true).expect("format");
+        unit.clock().update(&TransportInfo {
+            playing: true,
+            tempo: 97.0,
+            position_beats: 6.0,
+            beats_per_bar: 3,
+        });
+        // SAFETY: an all-zero `HostCallbackInfo` is null pointers.
+        let mut info: HostCallbackInfo = unsafe { std::mem::zeroed() };
+        unit.get(PROPERTY_HOST_CALLBACKS, SCOPE_GLOBAL, 0, &mut info)
+            .expect("the unit keeps the callbacks");
+        let (mut beat, mut tempo) = (0.0_f64, 0.0_f64);
+        let proc_ = info.beat_and_tempo.expect("beat and tempo callback");
+        // SAFETY: the user data is the open unit's clock.
+        unsafe { proc_(info.user_data, &mut beat, &mut tempo) };
+        assert_eq!((beat, tempo), (6.0, 97.0));
+        let (mut to_next, mut top, mut bottom, mut bar) = (1_u32, 0.0_f32, 0_u32, -1.0_f64);
+        let proc_ = info.musical_time.expect("musical time callback");
+        // SAFETY: as above.
+        unsafe {
+            proc_(
+                info.user_data,
+                &mut to_next,
+                &mut top,
+                &mut bottom,
+                &mut bar,
+            )
+        };
+        assert_eq!((to_next, top, bottom, bar), (0, 3.0, 4, 6.0));
+        let mut playing = 0_u8;
+        let proc_ = info.transport_state2.expect("transport callback");
+        // SAFETY: null out pointers are allowed.
+        unsafe {
+            proc_(
+                info.user_data,
+                &mut playing,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+            )
+        };
+        assert_eq!(playing, 1);
     }
 }

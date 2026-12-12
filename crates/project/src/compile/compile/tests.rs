@@ -16,6 +16,7 @@ fn note(id: u64, tick: u64, muted: bool) -> Note {
         velocity: 0.8,
         pan: -0.3,
         muted,
+        expr: Default::default(),
     }
 }
 
@@ -59,6 +60,7 @@ fn maps_sample_channel_and_pattern_ids_and_filters_muted_events() {
     let from_audio = ClipSource::Audio {
         channel: second,
         offset_frames: 8,
+        audio: Default::default(),
     };
     project.playlist.clips = vec![
         Clip {
@@ -128,10 +130,83 @@ fn maps_sample_channel_and_pattern_ids_and_filters_muted_events() {
         song.clips[1].kind,
         RenderClipKind::Audio {
             channel: 1,
-            offset_frames: 8
+            offset_frames: 8,
+            audio: Default::default(),
         }
     );
     assert_eq!(song.song_length, Tick(510));
+    assert!(song.clip_buffers.is_empty());
+}
+
+#[test]
+fn stretched_clips_share_prepared_audio_and_overlaps_crossfade() {
+    use studio_core::{AudioClipParams, ClipStretch, FadeCurve, RenderClipAudio};
+
+    let mut project = Project::new_default();
+    let channel = project.channels[1].id;
+    project.channels[1].kind = ChannelKind::AudioClip {
+        sample: SampleId(6),
+    };
+    let track = project.playlist.tracks[0].id;
+    let stretched = AudioClipParams {
+        stretch: ClipStretch::Ratio { ppm: 1_500_000 },
+        pitch_cents: 1200,
+        ..AudioClipParams::default()
+    };
+    let audio_clip = |id: u64, start: u64, audio: AudioClipParams| Clip {
+        id: ClipId(id),
+        track,
+        start: Tick(start),
+        length: Tick(100),
+        source: ClipSource::Audio {
+            channel,
+            offset_frames: 0,
+            audio,
+        },
+        muted: false,
+    };
+    project.playlist.clips = vec![
+        audio_clip(1, 0, stretched),
+        audio_clip(2, 60, stretched),
+        audio_clip(3, 500, AudioClipParams::default()),
+    ];
+    let frames = 4800;
+    let mut pool = SamplePool::new();
+    pool.insert(
+        SampleId(6),
+        Arc::new(SampleBuffer {
+            sample_rate: 48000,
+            channels: 1,
+            frames,
+            data: vec![0.25; frames].into_boxed_slice(),
+        }),
+    );
+    let song = compile_song(&project, &pool, &ProcessorSlots::default());
+    assert_eq!(
+        song.clip_buffers.len(),
+        1,
+        "one buffer per sample and ratio"
+    );
+    assert_eq!(song.clip_buffers[0].frames, frames * 3);
+    let audio: Vec<RenderClipAudio> = song
+        .clips
+        .iter()
+        .filter_map(|clip| match clip.kind {
+            RenderClipKind::Audio { audio, .. } => Some(audio),
+            RenderClipKind::Pattern { .. } => None,
+        })
+        .collect();
+    assert_eq!(audio.len(), 3);
+    assert_eq!(audio[0].buffer, Some(0));
+    assert_eq!(audio[0].buffer_ppm, 3_000_000);
+    assert_eq!(audio[0].pitch_cents, 1200);
+    assert_eq!(audio[0].fades.fade_out, Tick(40));
+    assert_eq!(audio[0].fades.fade_out_curve, FadeCurve::EqualPower);
+    assert_eq!(audio[1].fades.fade_in, Tick(40));
+    assert_eq!(audio[2], RenderClipAudio::default());
+    // A second compile reuses the stretched audio.
+    let again = compile_song(&project, &pool, &ProcessorSlots::default());
+    assert!(Arc::ptr_eq(&song.clip_buffers[0], &again.clip_buffers[0]));
 }
 
 #[test]
@@ -164,29 +239,28 @@ fn sends_are_compiled_and_dropped_when_the_routing_is_invalid() {
 
     let mut project = Project::new_default();
     project.mixer.tracks[1].sends = vec![
-        MixerSend {
-            to: MixerTrackIndex(2),
-            level: 0.5,
-        },
-        MixerSend {
-            to: MixerTrackIndex(3),
-            level: 0.25,
-        },
+        MixerSend::audio(MixerTrackIndex(2), 0.5),
+        MixerSend::audio(MixerTrackIndex(3), 0.25),
     ];
     let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
     let sends: Vec<_> = song.mixer[1].sends.iter().flatten().copied().collect();
     assert_eq!(
         sends,
         [
-            RenderSend { to: 2, level: 0.5 },
-            RenderSend { to: 3, level: 0.25 }
+            RenderSend {
+                to: 2,
+                level: 0.5,
+                sidechain: false
+            },
+            RenderSend {
+                to: 3,
+                level: 0.25,
+                sidechain: false
+            }
         ]
     );
 
-    project.mixer.tracks[2].sends = vec![MixerSend {
-        to: MixerTrackIndex(1),
-        level: 1.0,
-    }];
+    project.mixer.tracks[2].sends = vec![MixerSend::audio(MixerTrackIndex(1), 1.0)];
     let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
     assert!(song.mixer.iter().all(|track| track.sends[0].is_none()));
 }
@@ -238,6 +312,31 @@ fn instruments_and_enabled_effects_get_their_slots() {
             .map(|slot| (slot, 0.25))
     );
     assert!(chain[2..].iter().all(Option::is_none));
+
+    // The FX master switch empties the chain but leaves each slot enabled.
+    project.mixer.tracks[2].effects_bypassed = true;
+    let song = compile_song(&project, &SamplePool::new(), host.slots());
+    assert!(song.mixer[2].effects.iter().all(Option::is_none));
+    assert!(project.mixer.tracks[2].effects[0].enabled);
+}
+
+#[test]
+fn stereo_tools_reach_the_render_track() {
+    let mut project = Project::new_default();
+    let track = &mut project.mixer.tracks[3];
+    track.phase_inverted = true;
+    track.swap_stereo = true;
+    track.stereo_separation = -0.5;
+    let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
+    assert_eq!(
+        song.mixer[3].stereo,
+        studio_core::RenderStereo {
+            phase_inverted: true,
+            swap: true,
+            separation: -0.5,
+        }
+    );
+    assert_eq!(song.mixer[1].stereo, studio_core::RenderStereo::NEUTRAL);
 }
 
 fn automation_clip(
@@ -406,4 +505,209 @@ fn the_tempo_map_follows_audible_tempo_clips() {
 
     project.playlist.tracks[0].muted = true;
     assert!(!tempo_map(&project).is_automated());
+}
+
+#[test]
+fn compiled_notes_carry_the_release_velocity() {
+    let mut project = Project::new_default();
+    let channel = project.channels[0].id;
+    let mut released = note(1, 0, false);
+    released.expr.release = 0.2;
+    project.patterns[0].lanes = vec![PatternLane {
+        channel,
+        notes: vec![released],
+    }];
+    let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
+    assert_eq!(song.patterns[0].notes[0].release, 0.2);
+}
+
+#[test]
+fn swing_delays_odd_steps_inside_the_loop() {
+    let mut project = Project::new_default();
+    let channel = project.channels[0].id;
+    project.swing = studio_core::SWING_MAX;
+    project.patterns[0].length = PatternLength::Steps(2);
+    project.patterns[0].lanes = vec![PatternLane {
+        channel,
+        notes: vec![note(1, 0, false), note(2, 24, false)],
+    }];
+    let song = compile_song(&project, &SamplePool::default(), &ProcessorSlots::default());
+    let starts = song.patterns[0]
+        .notes
+        .iter()
+        .map(|note| note.start.0)
+        .collect::<Vec<_>>();
+    assert_eq!(starts, vec![0, 36]);
+
+    project.swing = 0.0;
+    let song = compile_song(&project, &SamplePool::default(), &ProcessorSlots::default());
+    assert_eq!(song.patterns[0].notes[1].start, Tick(24));
+}
+
+#[test]
+fn sidechain_flags_and_peak_controllers_are_compiled() {
+    use studio_core::{
+        AutomationScale, AutomationTarget, ChannelAutomation, Controller, ControllerKind,
+        FormulaSettings, MixerAutomation, MixerSend, RenderAutomationTarget, RenderControllerKind,
+        TargetLink,
+    };
+
+    let mut project = Project::new_default();
+    project.mixer.tracks[1].sends = vec![MixerSend {
+        to: MixerTrackIndex(2),
+        level: 0.5,
+        sidechain: true,
+    }];
+    let id = project.allocate_controller_id();
+    let mut controller = Controller::peak(id, "Peak", MixerTrackIndex(1));
+    controller.targets = vec![
+        TargetLink {
+            min: 0.25,
+            ..TargetLink::full(AutomationTarget::MixerTrack {
+                track: MixerTrackIndex(3),
+                param: MixerAutomation::Pan,
+            })
+        },
+        // A channel that does not exist is skipped.
+        TargetLink::full(AutomationTarget::Channel {
+            channel: ChannelId(999),
+            param: ChannelAutomation::Volume,
+        }),
+    ];
+    project.controllers.push(controller);
+    let formula = project.allocate_controller_id();
+    project.controllers.push(Controller::new(
+        formula,
+        "Formula",
+        ControllerKind::Formula(FormulaSettings::default()),
+    ));
+    let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
+    assert_eq!(
+        song.mixer[1].sends[0],
+        Some(RenderSend {
+            to: 2,
+            level: 0.5,
+            sidechain: true
+        })
+    );
+    let compiled = &song.controllers[0];
+    assert!(matches!(
+        compiled.kind,
+        RenderControllerKind::Peak { source: 1, .. }
+    ));
+    assert_eq!(compiled.targets.len(), 1);
+    assert_eq!(compiled.targets[0].min, 0.25);
+    assert!(matches!(
+        &song.controllers[1].kind,
+        RenderControllerKind::Formula { ops, .. } if !ops.is_empty()
+    ));
+    assert_eq!(
+        compiled.targets[0].target,
+        RenderAutomationTarget::MixerPan(3)
+    );
+    assert_eq!(
+        compiled.targets[0].scale,
+        AutomationScale::Linear {
+            min: -1.0,
+            max: 1.0
+        }
+    );
+}
+
+#[test]
+fn a_layer_plays_its_notes_on_each_child() {
+    use studio_core::Channel;
+
+    let mut project = Project::new_default();
+    let kick = project.channels[0].id;
+    let clap = project.channels[1].id;
+    let gone = ChannelId(999);
+    let layer = Channel::layer(ChannelId(500), "Layer", vec![clap, gone, kick]);
+    let nested = Channel::layer(ChannelId(501), "Nested", vec![ChannelId(500), clap]);
+    project.channels.push(layer);
+    project.channels.push(nested);
+    project.channels[0].voice.mono = true;
+    project.patterns.push(Pattern {
+        id: PatternId(77),
+        name: "Layered".into(),
+        color: studio_core::Rgb(0),
+        length: PatternLength::Auto,
+        lanes: vec![
+            PatternLane {
+                channel: ChannelId(500),
+                notes: vec![note(1, 0, false)],
+            },
+            PatternLane {
+                channel: ChannelId(501),
+                notes: vec![note(2, 24, false)],
+            },
+        ],
+    });
+    let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
+    let notes = &song.patterns.last().unwrap().notes;
+    let played: Vec<_> = notes
+        .iter()
+        .map(|note| (note.start.0, note.channel))
+        .collect();
+    // Deleted children are skipped, and a layer inside a layer plays nothing.
+    assert_eq!(played, [(0, 1), (0, 0), (24, 1)]);
+    assert_eq!(song.channels[4].children, [1, 0]);
+    assert!(song.channels[4].sample.is_none() && song.channels[4].instrument.is_none());
+    assert!(song.channels[0].voice.mono);
+    assert!(song.channels[0].children.is_empty());
+}
+
+/// A song of `count` chopped audio clips over the default tracks, each
+/// overlapping the next on its track.
+fn chopped_song(count: u64) -> Project {
+    let mut project = Project::new_default();
+    let channel = project.channels[0].id;
+    project.channels[0].kind = ChannelKind::AudioClip {
+        sample: SampleId(1),
+    };
+    let tracks: Vec<_> = project
+        .playlist
+        .tracks
+        .iter()
+        .map(|track| track.id)
+        .collect();
+    let per_track = count / tracks.len() as u64;
+    project.playlist.clips = (0..count)
+        .map(|index| Clip {
+            id: ClipId(index + 1),
+            track: tracks[(index / per_track.max(1)) as usize % tracks.len()],
+            start: Tick((index % per_track.max(1)) * 90),
+            length: Tick(100),
+            source: ClipSource::Audio {
+                channel,
+                offset_frames: 0,
+                audio: Default::default(),
+            },
+            muted: index % 7 == 0,
+        })
+        .collect();
+    project
+        .playlist
+        .clips
+        .sort_by_key(|clip| (clip.start, clip.id));
+    project
+}
+
+/// Timing harness: `cargo test -p studio-project --release compile_timing -- --ignored --nocapture`.
+#[test]
+#[ignore = "timing harness"]
+fn compile_timing() {
+    const RUNS: u32 = 5;
+    let pool = SamplePool::new();
+    for count in [4_000, 16_000] {
+        let project = chopped_song(count);
+        let started = std::time::Instant::now();
+        for _ in 0..RUNS {
+            std::hint::black_box(compile_song(&project, &pool, &ProcessorSlots::default()));
+        }
+        println!(
+            "compile_song {count} audio clips: {:.2} ms",
+            started.elapsed().as_secs_f64() * 1000.0 / f64::from(RUNS)
+        );
+    }
 }

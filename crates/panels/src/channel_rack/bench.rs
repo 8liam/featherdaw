@@ -33,6 +33,7 @@ fn plugin_channel(id: ChannelId, blob: usize) -> Channel {
         pan: 0.0,
         muted: false,
         mixer_track: MixerTrackIndex(1),
+        voice: Default::default(),
     }
 }
 

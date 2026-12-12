@@ -3,9 +3,9 @@
 use gpui::{Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
 use studio_core::{MixerTrackIndex, StereoPeak};
 use studio_state::{AppState, EngineEvent};
-use studio_ui::{ClipIndicator, Meter, format_db, labeled, theme};
+use studio_ui::{ClipIndicator, Meter, format_db, labeled};
 
-use crate::mixer::config::{CLIP_GAP, CLIP_LEVEL, CLIP_RESET_HINT, PEAK_LABEL};
+use crate::mixer::config::{CLIP_GAP, CLIP_LEVEL, CLIP_RESET_HINT, METER_LENGTH, PEAK_LABEL};
 use crate::mixer::types::TrackMeter;
 
 impl TrackMeter {
@@ -44,6 +44,16 @@ impl TrackMeter {
         changed
     }
 
+    /// Follows another track, as the "C" strip does.
+    pub(crate) fn set_index(&mut self, index: MixerTrackIndex, cx: &mut Context<Self>) {
+        if self.index != index {
+            self.index = index;
+            self.peak = StereoPeak::default();
+            self.reset();
+            cx.notify();
+        }
+    }
+
     /// Clears the clip light and the highest level.
     pub(crate) fn reset(&mut self) {
         self.clipped = false;
@@ -53,7 +63,7 @@ impl TrackMeter {
 
 impl Render for TrackMeter {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let length = theme(cx).sizes.fader_height;
+        let length = px(METER_LENGTH);
         let tooltip = format!(
             "{} {CLIP_RESET_HINT}",
             labeled(PEAK_LABEL, &format_db(self.max_peak))

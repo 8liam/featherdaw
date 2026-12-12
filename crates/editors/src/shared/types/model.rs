@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use gpui::{App, Bounds, Pixels, Point, point, px, size};
-use studio_core::{Pattern, PlaylistTrackId, TempoMap, Tick, TimeSignature, TrackHeight};
+use studio_core::{
+    ChannelId, Pattern, PlaylistTrackId, TempoMap, Tick, TimeSignature, TrackHeight,
+};
 use studio_state::AppState;
 use studio_ui::theme;
 
@@ -42,6 +44,7 @@ impl Model {
         let mut track_names = Vec::new();
         let mut pattern_end = Tick::ZERO;
         let mut ghosts = Vec::new();
+        let mut ghost_channels = HashMap::new();
         let items: Vec<Item> = match kind {
             Kind::Playlist => {
                 let mut y = 0.0;
@@ -80,12 +83,16 @@ impl Model {
                     .pattern(settings.pattern)
                     .map_or_else(Vec::new, |pattern| {
                         pattern_end = pattern_length(pattern, project.time_signature);
-                        ghosts = pattern
+                        for lane in pattern
                             .lanes
                             .iter()
                             .filter(|lane| Some(lane.channel) != settings.channel)
-                            .flat_map(|lane| lane.notes.iter().copied().map(Item::Note))
-                            .collect();
+                        {
+                            for note in &lane.notes {
+                                ghost_channels.insert(note.id.0, lane.channel);
+                                ghosts.push(Item::Note(*note));
+                            }
+                        }
                         ghosts.sort_by_key(|item| item.start());
                         settings
                             .channel
@@ -103,6 +110,7 @@ impl Model {
             spans,
             ghosts,
             ghost_spans,
+            ghost_channels,
             rows,
             tracks,
             track_names,
@@ -184,6 +192,27 @@ impl Model {
             .find(|item| self.item_bounds(*item, layout, view).contains(&position))
     }
 
+    /// Channel of the ghost note under `position`.
+    pub(super) fn ghost_hit(
+        &self,
+        position: Point<Pixels>,
+        layout: Layout,
+        view: Viewport,
+    ) -> Option<ChannelId> {
+        let grid = layout.grid();
+        if !grid.contains(&position) {
+            return None;
+        }
+        let x = f32::from(position.x - grid.origin.x);
+        let range =
+            view.at_x(x - ITEM_MIN_WIDTH)..view.at_x(x + ITEM_MIN_WIDTH).saturating_add(Tick(1));
+        self.ghosts[self.ghost_spans.candidates(&self.ghosts, range)]
+            .iter()
+            .rev()
+            .find(|item| self.item_bounds(**item, layout, view).contains(&position))
+            .and_then(|item| self.ghost_channels.get(&item.id()).copied())
+    }
+
     pub(super) fn track(&self, row: usize) -> Option<PlaylistTrackId> {
         self.tracks.get(row).copied()
     }
@@ -219,6 +248,7 @@ mod tests {
                 velocity: 1.0,
                 pan: 0.0,
                 muted: false,
+                expr: Default::default(),
             })
         };
         let items = vec![note(1, 4, 40), note(2, 20, 8)];

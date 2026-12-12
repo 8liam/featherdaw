@@ -42,6 +42,8 @@ impl Preview {
                 velocity: 1.0,
                 note_pan: 0.0,
                 release_in: request.max_frames.map(|frames| frames as u64),
+                glide: None,
+                envelope: None,
             },
             self.declick,
         );

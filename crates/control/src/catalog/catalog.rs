@@ -1,0 +1,200 @@
+//! Processor catalog reads and command checks against the registry.
+
+use studio_core::{EditError, ProcessorKey, Project};
+use studio_plugin::{
+    ParamId, ProcessSetup, ProcessorConfig, ProcessorId, ProcessorInstance, Registry,
+};
+
+use super::types::CatalogQuery;
+use crate::apply::impulse_config;
+use crate::command::Command;
+use crate::config::{CATALOG_BLOCK_FRAMES, CATALOG_SAMPLE_RATE, KIND_EFFECT, KIND_INSTRUMENT};
+use crate::error::{ControlError, Invalid};
+use crate::hints::explain;
+use crate::model::ProcessorKindSpec;
+use crate::view::{ParamView, ProcessorView, Response};
+
+const SETUP: ProcessSetup = ProcessSetup {
+    sample_rate: CATALOG_SAMPLE_RATE,
+    max_block_frames: CATALOG_BLOCK_FRAMES,
+};
+
+/// Answers one catalog query. Parameter lists come from a temporary instance.
+pub fn query_catalog(
+    registry: &Registry,
+    project: &Project,
+    query: CatalogQuery,
+) -> Result<Response, ControlError> {
+    read(registry, project, query).map_err(|error| explain(project, error))
+}
+
+fn read(
+    registry: &Registry,
+    project: &Project,
+    query: CatalogQuery,
+) -> Result<Response, ControlError> {
+    match query {
+        CatalogQuery::Processors { kind } => Ok(Response::Processors {
+            processors: registry
+                .list()
+                .filter(|info| kind.is_none_or(|kind| info.kind == kind.into()))
+                .map(|info| ProcessorView {
+                    id: info.id.0.clone(),
+                    name: info.name.clone(),
+                    vendor: info.vendor.clone(),
+                    kind: info.kind.into(),
+                })
+                .collect(),
+        }),
+        CatalogQuery::ProcessorParams { processor } => {
+            let config = ProcessorConfig {
+                processor: ProcessorId::new(processor),
+                state: Default::default(),
+            };
+            params(registry, &config)
+        }
+        CatalogQuery::OwnerParams { owner } => {
+            let key = ProcessorKey::from(owner);
+            let config = project.processor(key).ok_or(EditError::NoProcessor(key))?;
+            params(registry, config)
+        }
+    }
+}
+
+fn instantiate(
+    registry: &Registry,
+    config: &ProcessorConfig,
+) -> Result<ProcessorInstance, ControlError> {
+    registry
+        .instantiate(config, &SETUP)
+        .map_err(|_| ControlError::UnknownProcessor(config.processor.0.clone()))
+}
+
+fn params(registry: &Registry, config: &ProcessorConfig) -> Result<Response, ControlError> {
+    let instance = instantiate(registry, config)?;
+    let controller = instance.controller;
+    let saved = |id: ParamId| {
+        config
+            .state
+            .params
+            .iter()
+            .find(|param| param.id == id)
+            .map(|param| param.value)
+    };
+    let params = controller
+        .params()
+        .iter()
+        .map(|param| {
+            let value = saved(param.id).unwrap_or(param.default);
+            ParamView {
+                id: param.id.0,
+                name: param.name.to_string(),
+                min: param.min,
+                max: param.max,
+                default: param.default,
+                value,
+                display: controller.format_value(param.id, value),
+            }
+        })
+        .collect();
+    Ok(Response::Params { params })
+}
+
+/// Checks the processor ids and parameter values a command names against
+/// the registry. `apply` does not see the registry, so hosts call this first.
+pub fn check_processors(
+    registry: &Registry,
+    project: &Project,
+    command: &Command,
+) -> Result<(), ControlError> {
+    check(registry, project, command).map_err(|error| explain(project, error))
+}
+
+fn check(registry: &Registry, project: &Project, command: &Command) -> Result<(), ControlError> {
+    match command {
+        Command::AddInstrumentChannel { processor, .. }
+        | Command::ImportMidi {
+            processor: Some(processor),
+            channel: None,
+            ..
+        } => check_kind(registry, processor, ProcessorKindSpec::Instrument),
+        Command::AddEffect { processor, .. } | Command::ReplaceEffect { processor, .. } => {
+            check_kind(registry, processor, ProcessorKindSpec::Effect)
+        }
+        Command::SetProcessorParam {
+            owner,
+            param,
+            value: Some(value),
+        } => {
+            let key = ProcessorKey::from(*owner);
+            let config = project.processor(key).ok_or(EditError::NoProcessor(key))?;
+            check_param(registry, config, *param, *value)
+        }
+        // The impulse file decodes here, so a bad file fails before the edit.
+        Command::SetEffectImpulse {
+            slot,
+            file,
+            stretch,
+        } => {
+            let config = impulse_config(project, *slot, file.as_deref(), *stretch)?;
+            registry
+                .instantiate(&config, &SETUP)
+                .map(|_| ())
+                .map_err(|error| Invalid::Impulse(error.to_string()).into())
+        }
+        _ => Ok(()),
+    }
+}
+
+fn check_kind(
+    registry: &Registry,
+    processor: &str,
+    wanted: ProcessorKindSpec,
+) -> Result<(), ControlError> {
+    let factory = registry
+        .get(&ProcessorId::new(processor))
+        .ok_or_else(|| ControlError::UnknownProcessor(processor.to_owned()))?;
+    if ProcessorKindSpec::from(factory.info().kind) == wanted {
+        return Ok(());
+    }
+    Err(ControlError::WrongProcessorKind {
+        processor: processor.to_owned(),
+        wanted: match wanted {
+            ProcessorKindSpec::Instrument => KIND_INSTRUMENT,
+            ProcessorKindSpec::Effect => KIND_EFFECT,
+        },
+    })
+}
+
+fn check_param(
+    registry: &Registry,
+    config: &ProcessorConfig,
+    param: u32,
+    value: f64,
+) -> Result<(), ControlError> {
+    let instance = instantiate(registry, config)?;
+    let descriptors = instance.controller.params();
+    let (min, max) = descriptors
+        .iter()
+        .find(|descriptor| descriptor.id == ParamId(param))
+        .map(|descriptor| (descriptor.min, descriptor.max))
+        .ok_or_else(|| ControlError::UnknownParam {
+            processor: config.processor.0.clone(),
+            param,
+            valid: descriptors
+                .iter()
+                .map(|descriptor| descriptor.id.0.to_string())
+                .collect::<Vec<_>>()
+                .join(", "),
+        })?;
+    if !value.is_finite() || !(min..=max).contains(&value) {
+        return Err(Invalid::ParamValue {
+            param,
+            value,
+            min,
+            max,
+        }
+        .into());
+    }
+    Ok(())
+}

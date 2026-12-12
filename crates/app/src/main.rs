@@ -5,12 +5,16 @@
 mod alloc_check;
 mod audio;
 mod autosave;
+mod bounce;
 mod commands;
 mod components;
 mod config;
+#[cfg(unix)]
+mod control_server;
 mod keymap;
 mod menus;
 mod plugins;
+mod project_files;
 mod startup;
 mod utils;
 

@@ -89,3 +89,26 @@ fn noise_and_silence_stay_finite() {
     assert_finite(&rig.mono(&noise(1.0, FRAMES, 7)));
     assert_finite(&rig.mono(&vec![0.0; 1_024]));
 }
+
+#[test]
+fn an_external_key_ducks_a_quiet_signal_and_declares_the_input() {
+    let mut rig = rig();
+    assert!(rig.processor.sidechain_input());
+    rig.set(THRESHOLD, -20.0);
+    rig.set(RATIO, 20.0);
+    let pad = sine(220.0, 0.05, FRAMES);
+    let kick = sine(60.0, 1.0, FRAMES);
+    // Internal: the quiet pad stays under the threshold whatever the key does.
+    let internal = rig.mono_keyed(&pad, &kick);
+    assert!(gain_db(&pad[TAIL..], &internal[TAIL..]).abs() < 0.05);
+    rig.reset();
+    rig.set(SIDECHAIN, SIDECHAIN_EXTERNAL as f64);
+    let ducked = rig.mono_keyed(&pad, &kick);
+    let reduction = gain_db(&pad[TAIL..], &ducked[TAIL..]);
+    // A 0 dBFS key is 20 dB over the threshold: 19 dB of reduction at 20:1.
+    assert!(reduction < -15.0, "reduction {reduction} dB");
+    // External with no key arriving detects silence and leaves the pad alone.
+    rig.reset();
+    let unkeyed = rig.mono(&pad);
+    assert!(gain_db(&pad[TAIL..], &unkeyed[TAIL..]).abs() < 0.05);
+}

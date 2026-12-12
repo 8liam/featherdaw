@@ -1,0 +1,1478 @@
+#![allow(clippy::panic, reason = "test")]
+
+//! Drives the real socket server and handler against the app's stores.
+
+use std::io::{BufRead as _, BufReader, Write as _};
+use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::net::UnixStream;
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use gpui::TestAppContext;
+use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_MODE};
+use studio_control::{
+    AutomationTargetSpec, Command, ErrorCode, LiveCommand, MixerSetting, Outcome, PanelSpec,
+    PatternEditorSpec, PeakControllerSetting, Query, Request, RequestId, RequestPayload, Response,
+    ResponseEnvelope, SessionCommand, SliceSpec, decode_response, encode_line,
+};
+use studio_core::{ChannelId, PanelKind, PatternId};
+use studio_plugin::builtin::SYNTH_ID;
+use studio_state::AppState;
+use studio_state::steps::PatternEditTarget;
+
+use super::config::MAX_CONNECTIONS;
+use super::handler::handle;
+use super::types::{ControlServer, Handled, Job};
+
+const DEADLINE: Duration = Duration::from_secs(20);
+const IDLE: Duration = Duration::from_millis(1);
+const CHANNEL_NAME: &str = "Remote synth";
+const PATTERN_NAME: &str = "Remote pattern";
+
+fn init(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
+        AppState::init_demo(cx);
+    });
+}
+
+fn add_synth() -> Command {
+    Command::AddInstrumentChannel {
+        name: Some(CHANNEL_NAME.into()),
+        processor: SYNTH_ID.into(),
+        mixer_track: None,
+    }
+}
+
+fn request(id: u64, payload: RequestPayload) -> Request {
+    Request {
+        id: RequestId(id),
+        payload,
+    }
+}
+
+/// Sends each request in order and collects the replies.
+fn client(stream: UnixStream, requests: Vec<Request>) -> Vec<ResponseEnvelope> {
+    let mut writer = stream.try_clone().unwrap();
+    let mut reader = BufReader::new(stream);
+    requests
+        .into_iter()
+        .map(|request| {
+            writer
+                .write_all(encode_line(&request).unwrap().as_bytes())
+                .unwrap();
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            decode_response(&line).unwrap()
+        })
+        .collect()
+}
+
+/// Runs a client on its own thread while this thread plays the main thread.
+fn exchange(
+    server: &ControlServer,
+    queue: &async_channel::Receiver<Job>,
+    requests: Vec<Request>,
+    cx: &mut TestAppContext,
+) -> Vec<ResponseEnvelope> {
+    let stream = UnixStream::connect(&server.path).unwrap();
+    let (done, replies) = mpsc::channel();
+    thread::spawn(move || done.send(client(stream, requests)));
+    let started = Instant::now();
+    loop {
+        if let Ok(replies) = replies.try_recv() {
+            return replies;
+        }
+        assert!(started.elapsed() < DEADLINE, "client timed out");
+        match queue.try_recv() {
+            Ok(Job {
+                payload,
+                probes,
+                reply,
+            }) => match cx.update(|cx| handle(payload, &probes, cx)) {
+                Handled::Ready(answer) => reply.try_send(answer).unwrap(),
+                Handled::Later(_) => panic!("only immediate requests are tested here"),
+            },
+            Err(_) => thread::sleep(IDLE),
+        }
+    }
+}
+
+fn ok(envelope: &ResponseEnvelope) -> &Response {
+    match &envelope.result {
+        Outcome::Ok(response) => response,
+        Outcome::Error(error) => panic!("request {:?} failed: {error:?}", envelope.id),
+    }
+}
+
+fn error_code(envelope: &ResponseEnvelope) -> ErrorCode {
+    match &envelope.result {
+        Outcome::Error(error) => error.code,
+        Outcome::Ok(response) => panic!("expected an error, got {response:?}"),
+    }
+}
+
+fn has_channel(id: ChannelId, cx: &mut TestAppContext) -> bool {
+    cx.update(|cx| {
+        AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .channel_index(id)
+            .is_some()
+    })
+}
+
+fn undo_steps(cx: &mut TestAppContext) -> usize {
+    cx.update(|cx| AppState::global(cx).project.read(cx).history_len())
+}
+
+fn start() -> (
+    tempfile::TempDir,
+    ControlServer,
+    async_channel::Receiver<Job>,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let (jobs, queue) = async_channel::bounded(1);
+    let server = ControlServer::start(dir.path().join("control.sock"), jobs).unwrap();
+    (dir, server, queue)
+}
+
+#[gpui::test]
+fn command_query_and_undo_over_the_socket(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let mode = std::fs::metadata(&server.path)
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, SOCKET_MODE);
+    let before = undo_steps(cx);
+
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(2, RequestPayload::Command(add_synth())),
+            request(3, RequestPayload::Query(Query::Snapshot)),
+        ],
+        cx,
+    );
+    assert_eq!(
+        ok(&replies[0]),
+        &Response::Hello {
+            protocol_version: PROTOCOL_VERSION,
+            live: true
+        }
+    );
+    let Response::ChannelAdded { channel, .. } = ok(&replies[1]) else {
+        panic!("expected channel_added, got {:?}", replies[1]);
+    };
+    let channel = *channel;
+    assert_eq!(replies[1].id, RequestId(2));
+    let Response::Snapshot(snapshot) = ok(&replies[2]) else {
+        panic!("expected a snapshot, got {:?}", replies[2]);
+    };
+    assert!(
+        snapshot
+            .channels
+            .iter()
+            .any(|summary| summary.id == channel && summary.name == CHANNEL_NAME)
+    );
+    assert!(has_channel(channel, cx));
+    assert_eq!(undo_steps(cx), before + 1);
+    cx.update(|cx| {
+        let state = AppState::global(cx);
+        assert!(state.project.read(cx).is_dirty());
+        assert!(state.workspace.read(cx).hint.starts_with("Remote:"));
+    });
+
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                4,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(5, RequestPayload::Session(SessionCommand::Undo)),
+        ],
+        cx,
+    );
+    let Response::History { label } = ok(&replies[1]) else {
+        panic!("expected history, got {:?}", replies[1]);
+    };
+    assert!(label.is_some());
+    assert!(!has_channel(channel, cx));
+    assert_eq!(undo_steps(cx), before);
+}
+
+#[gpui::test]
+fn batch_is_one_undo_step(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let before = undo_steps(cx);
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                2,
+                RequestPayload::Batch {
+                    label: Some("Two synths".into()),
+                    commands: vec![add_synth(), add_synth()],
+                },
+            ),
+        ],
+        cx,
+    );
+    let Response::Batch { responses } = ok(&replies[1]) else {
+        panic!("expected a batch, got {:?}", replies[1]);
+    };
+    assert_eq!(responses.len(), 2);
+    assert_eq!(undo_steps(cx), before + 1);
+    cx.update(|cx| {
+        let hint = AppState::global(cx).workspace.read(cx).hint.clone();
+        assert_eq!(hint.as_ref(), "Remote: Two synths");
+    });
+}
+
+#[gpui::test]
+fn insert_and_move_pattern_over_the_socket(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                2,
+                RequestPayload::Command(Command::CreatePattern {
+                    name: Some(PATTERN_NAME.into()),
+                    color: None,
+                    length_steps: None,
+                    index: Some(0),
+                }),
+            ),
+        ],
+        cx,
+    );
+    let Response::PatternCreated { pattern } = ok(&replies[1]) else {
+        panic!("expected pattern_created, got {:?}", replies[1]);
+    };
+    let pattern = *pattern;
+    let first = |cx: &mut TestAppContext| {
+        cx.update(|cx| AppState::global(cx).project.read(cx).project().patterns[0].id)
+    };
+    assert_eq!(first(cx), pattern);
+    let last = cx.update(|cx| {
+        AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .patterns
+            .len()
+    }) - 1;
+
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                3,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                4,
+                RequestPayload::Command(Command::MovePattern { pattern, to: last }),
+            ),
+        ],
+        cx,
+    );
+    assert_eq!(ok(&replies[1]), &Response::Done);
+    assert_ne!(first(cx), pattern);
+    let at_end = cx.update(|cx| AppState::global(cx).project.read(cx).project().patterns[last].id);
+    assert_eq!(at_end, pattern);
+}
+
+#[gpui::test]
+fn rack_commands_change_the_live_project(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let (source, pattern) = cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        (project.channels[0].id, project.patterns[0].id)
+    });
+    let hello = request(
+        1,
+        RequestPayload::Hello {
+            protocol_version: PROTOCOL_VERSION,
+        },
+    );
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello,
+            request(
+                2,
+                RequestPayload::Command(Command::SetSwing { amount: 0.5 }),
+            ),
+            request(
+                3,
+                RequestPayload::Command(Command::CloneChannel { channel: source }),
+            ),
+            request(
+                4,
+                RequestPayload::Command(Command::FillSteps {
+                    pattern,
+                    channel: source,
+                    every: 4,
+                    velocity: None,
+                }),
+            ),
+            request(
+                5,
+                RequestPayload::Command(Command::AssignFreeMixerTrack { channel: source }),
+            ),
+            request(
+                6,
+                RequestPayload::Command(Command::MoveChannel {
+                    channel: source,
+                    index: 1,
+                }),
+            ),
+        ],
+        cx,
+    );
+    let Response::ChannelAdded { channel: copy, .. } = ok(&replies[2]) else {
+        panic!("expected channel_added, got {:?}", replies[2]);
+    };
+    let copy = *copy;
+    assert!(matches!(ok(&replies[3]), Response::StepsSet { .. }));
+    assert!(matches!(
+        ok(&replies[4]),
+        Response::MixerTrackAssigned { .. }
+    ));
+    assert!(matches!(ok(&replies[5]), Response::Done));
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        assert_eq!(project.swing, 0.5);
+        assert_eq!(project.channels[0].id, copy);
+        assert_eq!(project.channels[1].id, source);
+        assert_ne!(project.channels[1].mixer_track.0, 0);
+    });
+}
+
+#[gpui::test]
+fn slicer_and_pad_commands_change_the_live_project(cx: &mut TestAppContext) {
+    use studio_plugin::builtin::{GRAIN_ID, PADS_ID, PadKit, SLICER_ID, SlicerLoop, sample_name};
+    init(cx);
+    let (_dir, server, queue) = start();
+    let pattern = cx.update(|cx| AppState::global(cx).project.read(cx).project().patterns[0].id);
+    let loop_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/packs/Loops/Break - 140 BPM.wav")
+        .canonicalize()
+        .unwrap();
+    let add = |id: u64, processor: &str| {
+        request(
+            id,
+            RequestPayload::Command(Command::AddInstrumentChannel {
+                name: None,
+                processor: processor.into(),
+                mixer_track: None,
+            }),
+        )
+    };
+    let hello = request(
+        1,
+        RequestPayload::Hello {
+            protocol_version: PROTOCOL_VERSION,
+        },
+    );
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![hello, add(2, SLICER_ID), add(3, PADS_ID), add(4, GRAIN_ID)],
+        cx,
+    );
+    let (
+        Response::ChannelAdded {
+            channel: slicer, ..
+        },
+        Response::ChannelAdded { channel: pads, .. },
+        Response::ChannelAdded { channel: grain, .. },
+    ) = (ok(&replies[1]), ok(&replies[2]), ok(&replies[3]))
+    else {
+        panic!("expected three channels, got {replies:?}");
+    };
+    let (slicer, pads, grain) = (*slicer, *pads, *grain);
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                4,
+                RequestPayload::Command(Command::LoadSlicerLoop {
+                    channel: slicer,
+                    sample: loop_path.clone(),
+                    slicing: SliceSpec::Grid { slices: 8 },
+                }),
+            ),
+            request(
+                5,
+                RequestPayload::Command(Command::DumpSlices {
+                    pattern,
+                    channel: slicer,
+                }),
+            ),
+            request(
+                6,
+                RequestPayload::Command(Command::LoadDrumPad {
+                    channel: pads,
+                    pad: 3,
+                    sample: loop_path.clone(),
+                    layer: None,
+                }),
+            ),
+            request(
+                7,
+                RequestPayload::Command(Command::LoadGrainSample {
+                    channel: grain,
+                    sample: loop_path.clone(),
+                }),
+            ),
+        ],
+        cx,
+    );
+    assert!(
+        matches!(ok(&replies[1]), Response::LoopSliced { starts_secs, .. } if starts_secs.len() == 8)
+    );
+    assert!(matches!(ok(&replies[2]), Response::NotesWritten { notes, .. } if notes.len() == 8));
+    assert!(matches!(ok(&replies[3]), Response::Done));
+    assert!(matches!(ok(&replies[4]), Response::Done));
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let blob = |id| &project.channel(id).unwrap().processor().unwrap().state.blob;
+        assert_eq!(SlicerLoop::from_blob(blob(slicer)).unwrap().starts.len(), 8);
+        let kit = PadKit::from_blob(blob(pads)).unwrap();
+        assert_eq!(kit.pad_name(3).as_deref(), Some("Break - 140 BPM.wav"));
+        assert_eq!(sample_name(blob(grain)), "Break - 140 BPM.wav");
+        let lane = project.pattern(pattern).unwrap().lane(slicer).unwrap();
+        assert_eq!(lane.notes.len(), 8);
+    });
+}
+
+#[gpui::test]
+fn refuses_requests_before_hello_and_bad_versions(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(1, RequestPayload::Status),
+            request(
+                2,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION + 1,
+                },
+            ),
+        ],
+        cx,
+    );
+    assert_eq!(error_code(&replies[0]), ErrorCode::Protocol);
+    assert_eq!(error_code(&replies[1]), ErrorCode::Protocol);
+}
+
+#[test]
+fn malformed_line_keeps_its_id_and_drop_removes_the_socket() {
+    let (_dir, server, _queue) = start();
+    let path = server.path.clone();
+    let stream = UnixStream::connect(&path).unwrap();
+    let mut writer = stream.try_clone().unwrap();
+    writer.write_all(b"{\"id\": 7, \"payload\": 12}\n").unwrap();
+    let mut line = String::new();
+    BufReader::new(stream).read_line(&mut line).unwrap();
+    let reply = decode_response(&line).unwrap();
+    assert_eq!(reply.id, RequestId(7));
+    assert_eq!(error_code(&reply), ErrorCode::Protocol);
+    drop(server);
+    assert!(!path.exists());
+}
+
+#[test]
+fn connections_over_the_cap_are_closed() {
+    let (_dir, server, _queue) = start();
+    let open: Vec<UnixStream> = (0..MAX_CONNECTIONS)
+        .map(|_| UnixStream::connect(&server.path).unwrap())
+        .collect();
+    let extra = UnixStream::connect(&server.path).unwrap();
+    extra.set_read_timeout(Some(DEADLINE)).unwrap();
+    let mut line = String::new();
+    let read = BufReader::new(&extra).read_line(&mut line).unwrap();
+    assert_eq!(read, 0, "the extra connection got {line:?}");
+
+    // Closing one frees its slot for a new client.
+    drop(open);
+    let started = Instant::now();
+    loop {
+        let stream = UnixStream::connect(&server.path).unwrap();
+        stream.set_read_timeout(Some(DEADLINE)).unwrap();
+        let mut writer = stream.try_clone().unwrap();
+        let hello = request(
+            1,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        );
+        writer
+            .write_all(encode_line(&hello).unwrap().as_bytes())
+            .unwrap();
+        let mut line = String::new();
+        if BufReader::new(stream).read_line(&mut line).unwrap_or(0) > 0 {
+            break;
+        }
+        assert!(started.elapsed() < DEADLINE, "no slot came free");
+        thread::sleep(IDLE);
+    }
+}
+
+#[test]
+fn placing_never_replaces_a_live_socket() {
+    use std::os::unix::fs::MetadataExt as _;
+    use std::os::unix::net::UnixListener;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("control.sock");
+    let _live = UnixListener::bind(&path).unwrap();
+    let inode = std::fs::metadata(&path).unwrap().ino();
+    let temp = dir.path().join(".1.tmp");
+    let _ours = UnixListener::bind(&temp).unwrap();
+    assert!(matches!(
+        super::server::place(&temp, &path),
+        Err(super::types::StartError::InUse(_))
+    ));
+    assert_eq!(std::fs::metadata(&path).unwrap().ino(), inode);
+
+    // A stale file is replaced.
+    let stale = dir.path().join("stale.sock");
+    drop(UnixListener::bind(&stale).unwrap());
+    super::server::place(&temp, &stale).unwrap();
+    assert_eq!(
+        std::fs::metadata(&stale).unwrap().ino(),
+        std::fs::metadata(&temp).unwrap().ino()
+    );
+    UnixStream::connect(&stale).unwrap();
+}
+
+#[test]
+fn second_server_does_not_take_over() {
+    let (dir, _server, _queue) = start();
+    let (jobs, _queue) = async_channel::bounded(1);
+    assert!(ControlServer::start(dir.path().join("control.sock"), jobs).is_err());
+}
+
+#[gpui::test]
+fn live_navigation_selects_channels_and_opens_editors(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let (pattern, channel) = cx.update(|cx| {
+        let app = AppState::global(cx);
+        let project = app.project.read(cx).project();
+        let ids = (project.patterns[0].id, project.channels[1].id);
+        app.workspace.clone().update(cx, |state, cx| {
+            state.set_panel_visible(PanelKind::PianoRoll, false, cx);
+            state.set_panel_visible(PanelKind::Mixer, false, cx);
+        });
+        ids
+    });
+    let live = |id, command| request(id, RequestPayload::Live(command));
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            live(
+                2,
+                LiveCommand::ShowPanel {
+                    panel: PanelSpec::Mixer,
+                },
+            ),
+            live(3, LiveCommand::SelectChannel { channel }),
+            live(
+                4,
+                LiveCommand::OpenPianoRoll {
+                    channel,
+                    pattern: Some(pattern),
+                },
+            ),
+            live(
+                5,
+                LiveCommand::SelectChannel {
+                    channel: ChannelId(u32::MAX),
+                },
+            ),
+            live(
+                6,
+                LiveCommand::OpenPianoRoll {
+                    channel,
+                    pattern: Some(PatternId(u32::MAX)),
+                },
+            ),
+            live(
+                7,
+                LiveCommand::EditPattern {
+                    pattern,
+                    alternate: true,
+                },
+            ),
+            live(
+                8,
+                LiveCommand::EditPattern {
+                    pattern: PatternId(u32::MAX),
+                    alternate: false,
+                },
+            ),
+        ],
+        cx,
+    );
+    for reply in &replies[1..4] {
+        assert_eq!(ok(reply), &Response::Done);
+    }
+    assert_eq!(error_code(&replies[4]), ErrorCode::NotFound);
+    assert_eq!(error_code(&replies[5]), ErrorCode::NotFound);
+    assert_eq!(ok(&replies[6]), &Response::Done);
+    assert_eq!(error_code(&replies[7]), ErrorCode::NotFound);
+    cx.update(|cx| {
+        let workspace = AppState::global(cx).workspace.read(cx);
+        assert!(workspace.panels.is_visible(PanelKind::Mixer));
+        assert!(workspace.panels.is_visible(PanelKind::PianoRoll));
+        assert!(workspace.panels.is_visible(PanelKind::ChannelRack));
+        assert_eq!(workspace.current_pattern, pattern);
+        assert_eq!(workspace.selected_channels.as_slice(), &[channel]);
+    });
+}
+
+#[gpui::test]
+fn describe_ui_reports_selection_panels_and_transport(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let (pattern, name, channel) = cx.update(|cx| {
+        let app = AppState::global(cx);
+        let project = app.project.read(cx).project();
+        let ids = (
+            project.patterns[0].id,
+            project.patterns[0].name.clone(),
+            project.channels[1].id,
+        );
+        app.workspace.clone().update(cx, |state, cx| {
+            state.set_panel_visible(PanelKind::Mixer, false, cx);
+            state.set_panel_visible(PanelKind::Browser, false, cx);
+        });
+        ids
+    });
+    let live = |id, command| request(id, RequestPayload::Live(command));
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            live(2, LiveCommand::SelectChannel { channel }),
+            live(
+                3,
+                LiveCommand::ShowPanel {
+                    panel: PanelSpec::Mixer,
+                },
+            ),
+            live(4, LiveCommand::DescribeUi),
+            live(
+                5,
+                LiveCommand::SelectChannel {
+                    channel: ChannelId(u32::MAX),
+                },
+            ),
+        ],
+        cx,
+    );
+    let Response::Ui(ui) = ok(&replies[3]) else {
+        panic!("expected a ui view, got {:?}", replies[3]);
+    };
+    assert_eq!(ui.current_pattern, pattern);
+    assert_eq!(ui.current_pattern_name.as_deref(), Some(name.as_str()));
+    assert_eq!(ui.selected_channels, vec![channel]);
+    assert!(ui.open_panels.contains(&PanelSpec::Mixer), "{ui:?}");
+    assert!(!ui.open_panels.contains(&PanelSpec::Browser), "{ui:?}");
+    assert!(!ui.playing);
+    let Outcome::Error(error) = &replies[4].result else {
+        panic!("expected an error, got {:?}", replies[4]);
+    };
+    assert_eq!(error.code, ErrorCode::NotFound);
+    assert!(error.message.contains("valid channel ids"), "{error:?}");
+}
+
+#[gpui::test]
+fn main_thread_pump_answers_requests(cx: &mut TestAppContext) {
+    init(cx);
+    // Connection threads wake the main thread task from outside the test
+    // scheduler, as in the app.
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    let (jobs, queue) = async_channel::bounded(1);
+    let server = ControlServer::start(dir.path().join("control.sock"), jobs).unwrap();
+    cx.update(|cx| super::pump(queue, cx));
+    let stream = UnixStream::connect(&server.path).unwrap();
+    let requests = vec![
+        request(
+            1,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        ),
+        request(2, RequestPayload::Command(add_synth())),
+    ];
+    let (done, replies) = mpsc::channel();
+    thread::spawn(move || done.send(client(stream, requests)));
+    let started = Instant::now();
+    let replies = loop {
+        cx.run_until_parked();
+        if let Ok(replies) = replies.try_recv() {
+            break replies;
+        }
+        assert!(started.elapsed() < DEADLINE, "pump timed out");
+        thread::sleep(IDLE);
+    };
+    let Response::ChannelAdded { channel, .. } = ok(&replies[1]) else {
+        panic!("expected channel_added, got {:?}", replies[1]);
+    };
+    assert!(has_channel(*channel, cx));
+}
+
+#[gpui::test]
+fn mixer_stereo_tools_and_unmute_all_reach_the_store(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let track = studio_core::MixerTrackIndex(1);
+    let set = |setting| RequestPayload::Command(Command::SetMixerTrack { track, setting });
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(2, set(MixerSetting::PhaseInverted(true))),
+            request(3, set(MixerSetting::StereoSeparation(-0.25))),
+            request(4, set(MixerSetting::EffectsBypassed(true))),
+            request(5, set(MixerSetting::Solo(true))),
+            request(6, RequestPayload::Command(Command::UnmuteAllMixerTracks)),
+        ],
+        cx,
+    );
+    for reply in &replies[1..] {
+        ok(reply);
+    }
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let strip = project.mixer_track(track).unwrap();
+        assert!(strip.phase_inverted && strip.effects_bypassed);
+        assert_eq!(strip.stereo_separation, -0.25);
+        assert!(!strip.solo);
+    });
+}
+
+#[gpui::test]
+fn recording_settings_reach_the_store_and_workspace(cx: &mut TestAppContext) {
+    use studio_control::MonitorModeSpec;
+    use studio_core::MonitorMode;
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let track = studio_core::MixerTrackIndex(1);
+    let set = |setting| RequestPayload::Command(Command::SetMixerTrack { track, setting });
+    let live = |id, command| request(id, RequestPayload::Live(command));
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(2, set(MixerSetting::Armed(true))),
+            request(3, set(MixerSetting::Input(Some(1)))),
+            request(4, set(MixerSetting::Monitor(MonitorModeSpec::Auto))),
+            live(
+                5,
+                LiveCommand::SetRecordFilter {
+                    notes: None,
+                    audio: None,
+                    automation: Some(true),
+                    quantize: None,
+                    loop_takes: Some(true),
+                },
+            ),
+            live(6, LiveCommand::DescribeUi),
+            live(
+                7,
+                LiveCommand::SetRecordFilter {
+                    notes: Some(false),
+                    audio: Some(false),
+                    automation: Some(false),
+                    quantize: None,
+                    loop_takes: None,
+                },
+            ),
+        ],
+        cx,
+    );
+    for reply in &replies[1..6] {
+        ok(reply);
+    }
+    let Response::Ui(ui) = ok(&replies[5]) else {
+        panic!("expected a ui view, got {:?}", replies[5]);
+    };
+    assert!(ui.record_filter.notes && ui.record_filter.automation);
+    assert!(ui.record_filter.loop_takes && !ui.record_filter.audio);
+    let Outcome::Error(error) = &replies[6].result else {
+        panic!("expected a refusal, got {:?}", replies[6]);
+    };
+    assert_eq!(error.code, ErrorCode::InvalidArgument, "{error:?}");
+    cx.update(|cx| {
+        let app = AppState::global(cx);
+        let strip = app.project.read(cx).project().mixer_track(track).unwrap();
+        assert!(strip.armed);
+        assert_eq!(strip.input, Some(1));
+        assert_eq!(strip.monitor, MonitorMode::Auto);
+        // The refused change left the filter as it was.
+        let filter = app.workspace.read(cx).record_filter;
+        assert!(filter.notes && filter.automation && filter.loop_takes);
+    });
+}
+
+#[gpui::test]
+fn sidechain_sends_and_peak_controllers_reach_the_store(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let (kick, pad) = (
+        studio_core::MixerTrackIndex(1),
+        studio_core::MixerTrackIndex(2),
+    );
+    let target = AutomationTargetSpec::MixerVolume { track: pad };
+    let command = |command| RequestPayload::Command(command);
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                2,
+                command(Command::SetMixerSend {
+                    track: kick,
+                    to: pad,
+                    level: 1.0,
+                    sidechain: Some(true),
+                }),
+            ),
+            request(
+                3,
+                command(Command::CreatePeakController {
+                    source: kick,
+                    name: None,
+                    targets: vec![target],
+                }),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    let Response::PeakControllerCreated { controller } = ok(&replies[2]) else {
+        panic!("unexpected reply {:?}", replies[2]);
+    };
+    let controller = *controller;
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                4,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                5,
+                command(Command::SetPeakController {
+                    controller,
+                    setting: PeakControllerSetting::ReleaseMs(80.0),
+                }),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let send = project
+            .mixer_track(kick)
+            .unwrap()
+            .sends
+            .iter()
+            .find(|send| send.to == pad);
+        assert!(send.is_some_and(|send| send.sidechain));
+        let linked = project.controller(controller).unwrap();
+        let peak = linked.as_peak().unwrap();
+        assert_eq!(
+            (peak.source, peak.release_ms, linked.targets.len()),
+            (kick, 80.0, 1)
+        );
+    });
+}
+
+#[gpui::test]
+fn internal_controllers_reach_the_store(cx: &mut TestAppContext) {
+    use studio_control::{ControllerKindSpec, ControllerLinkSpec, ControllerSetting};
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let target = AutomationTargetSpec::MixerVolume {
+        track: studio_core::MixerTrackIndex(1),
+    };
+    let command = |command| RequestPayload::Command(command);
+    let hello = |id| {
+        request(
+            id,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(1),
+            request(
+                2,
+                command(Command::CreateInternalController {
+                    kind: ControllerKindSpec::Xy,
+                    name: Some("Pad".to_owned()),
+                    targets: vec![ControllerLinkSpec {
+                        target,
+                        output: 1,
+                        min: Some(0.2),
+                        max: None,
+                        curve: None,
+                    }],
+                }),
+            ),
+        ],
+        cx,
+    );
+    let Response::ControllerCreated { controller } = ok(&replies[1]) else {
+        panic!("unexpected reply {:?}", replies[1]);
+    };
+    let controller = *controller;
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(3),
+            request(
+                4,
+                command(Command::SetInternalController {
+                    controller,
+                    setting: ControllerSetting::Y(0.9),
+                }),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let xy = project.controller(controller).unwrap();
+        assert_eq!(
+            xy.kind,
+            studio_core::ControllerKind::Xy(studio_core::XySettings { x: 0.5, y: 0.9 })
+        );
+        assert_eq!((xy.targets[0].output, xy.targets[0].min), (1, 0.2));
+    });
+}
+
+#[gpui::test]
+fn playlist_arrangement_commands_reach_the_app_project(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let track = cx.update(|cx| {
+        AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .playlist
+            .tracks[0]
+            .id
+    });
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                2,
+                RequestPayload::Command(Command::AddTimeMarker {
+                    at: studio_core::Tick(384),
+                    name: Some("Drop".into()),
+                }),
+            ),
+            request(
+                3,
+                RequestPayload::Command(Command::SetLoopRegion {
+                    start: studio_core::Tick(0),
+                    end: studio_core::Tick(768),
+                }),
+            ),
+            request(
+                4,
+                RequestPayload::Command(Command::SetPlaylistTrack {
+                    track,
+                    setting: studio_control::PlaylistTrackSetting::Mode(
+                        studio_control::TrackModeSpec::Instrument,
+                    ),
+                }),
+            ),
+            request(5, RequestPayload::Session(SessionCommand::Undo)),
+        ],
+        cx,
+    );
+    let Response::MarkerAdded { marker } = ok(&replies[1]) else {
+        panic!("expected marker_added, got {:?}", replies[1]);
+    };
+    ok(&replies[2]);
+    ok(&replies[3]);
+    ok(&replies[4]);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        assert_eq!(project.playlist.markers[0].id, *marker);
+        assert_eq!(
+            project.playlist.loop_region.map(|region| region.end),
+            Some(studio_core::Tick(768))
+        );
+        // The undo reverted only the track mode.
+        assert_eq!(
+            project.playlist.tracks[0].mode,
+            studio_core::TrackMode::Normal
+        );
+    });
+}
+
+#[gpui::test]
+fn live_edit_patterns_in_sets_where_patterns_open(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let pattern = cx.update(|cx| {
+        let app = AppState::global(cx);
+        let pattern = app.project.read(cx).project().patterns[0].id;
+        app.workspace.clone().update(cx, |state, cx| {
+            state.set_panel_visible(PanelKind::PianoRoll, false, cx);
+        });
+        pattern
+    });
+    let live = |id, command| request(id, RequestPayload::Live(command));
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            live(
+                2,
+                LiveCommand::SetEditPatternsIn {
+                    editor: PatternEditorSpec::PianoRoll,
+                },
+            ),
+            live(
+                3,
+                LiveCommand::EditPattern {
+                    pattern,
+                    alternate: false,
+                },
+            ),
+        ],
+        cx,
+    );
+    assert_eq!(ok(&replies[1]), &Response::Done);
+    assert_eq!(ok(&replies[2]), &Response::Done);
+    cx.update(|cx| {
+        let workspace = AppState::global(cx).workspace.read(cx);
+        assert_eq!(workspace.edit_patterns_in, PatternEditTarget::PianoRoll);
+        // The default pattern has no piano roll notes, so only the setting
+        // opens the piano roll.
+        assert!(workspace.panels.is_visible(PanelKind::PianoRoll));
+    });
+}
+
+#[gpui::test]
+fn convolver_impulse_reaches_the_store(cx: &mut TestAppContext) {
+    use studio_core::ProcessorKey;
+    use studio_plugin::ParamId;
+    use studio_plugin::builtin::{CONVOLVER_ID, IMPULSE_FILE, ImpulseSettings};
+
+    init(cx);
+    let (dir, server, queue) = start();
+    let impulse = dir.path().join("impulse.wav");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(&impulse, spec).unwrap();
+    for sample in [20_000_i16, 9_000, -4_000, 1_000] {
+        writer.write_sample(sample).unwrap();
+    }
+    writer.finalize().unwrap();
+    let hello = || {
+        request(
+            1,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let add = RequestPayload::Command(Command::AddEffect {
+        track: studio_core::MixerTrackIndex(1),
+        processor: CONVOLVER_ID.into(),
+        index: None,
+    });
+    let replies = exchange(&server, &queue, vec![hello(), request(2, add)], cx);
+    let Response::EffectAdded { slot } = ok(&replies[1]) else {
+        panic!("expected a slot, got {:?}", replies[1]);
+    };
+    let slot = *slot;
+    let set = RequestPayload::Command(Command::SetEffectImpulse {
+        slot,
+        file: Some(impulse.clone()),
+        stretch: Some(1.5),
+    });
+    let replies = exchange(&server, &queue, vec![hello(), request(3, set)], cx);
+    ok(&replies[1]);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let config = project.processor(ProcessorKey::Effect(slot)).unwrap();
+        let settings = ImpulseSettings::from_blob(&config.state.blob).unwrap();
+        assert_eq!(settings.file.as_deref(), Some(impulse.as_path()));
+        assert_eq!(settings.stretch, 1.5);
+        assert_eq!(config.state.param(ParamId(0)), Some(IMPULSE_FILE as f64));
+    });
+}
+
+#[gpui::test]
+fn templates_list_and_open_over_the_socket(cx: &mut TestAppContext) {
+    use studio_control::{BuiltinTemplateSpec, TemplateSpec};
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let hello = request(
+        1,
+        RequestPayload::Hello {
+            protocol_version: PROTOCOL_VERSION,
+        },
+    );
+    let list = request(2, RequestPayload::Session(SessionCommand::ListTemplates));
+    let new = request(
+        3,
+        RequestPayload::Session(SessionCommand::NewFromTemplate {
+            template: TemplateSpec::Builtin {
+                name: BuiltinTemplateSpec::Trap,
+            },
+        }),
+    );
+    let replies = exchange(&server, &queue, vec![hello, list, new], cx);
+    let Response::Templates { builtin, .. } = ok(&replies[1]) else {
+        panic!("expected templates, got {:?}", replies[1]);
+    };
+    assert_eq!(builtin.len(), 5);
+    assert!(matches!(ok(&replies[2]), Response::Done));
+    cx.update(|cx| {
+        let store = AppState::global(cx).project.read(cx);
+        assert!((store.project().tempo.0 - 140.0).abs() < f64::EPSILON);
+        assert_eq!(store.path(), None);
+        assert!(!store.is_dirty());
+    });
+
+    // With unsaved changes the app refuses rather than asking.
+    let edit = request(2, RequestPayload::Command(Command::SetTempo { bpm: 150.0 }));
+    let again = request(
+        3,
+        RequestPayload::Session(SessionCommand::NewFromTemplate {
+            template: TemplateSpec::Builtin {
+                name: BuiltinTemplateSpec::Empty,
+            },
+        }),
+    );
+    let hello = request(
+        1,
+        RequestPayload::Hello {
+            protocol_version: PROTOCOL_VERSION,
+        },
+    );
+    let replies = exchange(&server, &queue, vec![hello, edit, again], cx);
+    ok(&replies[1]);
+    assert_eq!(error_code(&replies[2]), ErrorCode::Unavailable);
+}
+
+#[gpui::test]
+fn audio_clip_fades_and_stretch_change_the_live_project(cx: &mut TestAppContext) {
+    use studio_control::{ClipStretchSpec, FadeCurveSpec};
+    use studio_core::{ClipSource, ClipStretch, FadeCurve, SampleId, Tick};
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let clip = cx.update(|cx| {
+        AppState::global(cx)
+            .project
+            .clone()
+            .update(cx, |store, cx| {
+                let track = store.project().playlist.tracks[0].id;
+                let edits = store.audio_clip_edits(
+                    SampleId(9_001),
+                    std::path::Path::new("/nowhere/take.wav"),
+                    track,
+                    Tick::ZERO,
+                    48_000,
+                    48_000,
+                );
+                for edit in edits {
+                    store.apply(edit, cx).unwrap();
+                }
+                store.project().playlist.clips.last().unwrap().id
+            })
+    });
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                2,
+                RequestPayload::Command(Command::SetAudioClipFades {
+                    clip,
+                    fade_in: Some(Tick(24)),
+                    fade_out: None,
+                    fade_in_curve: Some(FadeCurveSpec::SCurve),
+                    fade_out_curve: None,
+                }),
+            ),
+            request(
+                3,
+                RequestPayload::Command(Command::SetAudioClipStretch {
+                    clip,
+                    stretch: Some(ClipStretchSpec::Ratio { ratio: 2.0 }),
+                    semitones: Some(-3),
+                    cents: None,
+                    resize: None,
+                }),
+            ),
+        ],
+        cx,
+    );
+    assert!(matches!(ok(&replies[1]), Response::AudioClipSet { .. }));
+    assert!(matches!(ok(&replies[2]), Response::AudioClipSet { .. }));
+    let audio = cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        match project.clip(clip).unwrap().source {
+            ClipSource::Audio { audio, .. } => audio,
+            _ => panic!("still an audio clip"),
+        }
+    });
+    assert_eq!(audio.fade_in, Tick(24));
+    assert_eq!(audio.fade_in_curve, FadeCurve::SCurve);
+    assert_eq!(audio.pitch_cents, -300);
+    assert_eq!(audio.stretch, ClipStretch::Ratio { ppm: 2_000_000 });
+}
+
+#[gpui::test]
+fn voice_rules_and_layer_channels_reach_the_store(cx: &mut TestAppContext) {
+    use studio_control::{ArpDirectionSpec, ArpSpec, ChannelSetting};
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let (kick, hat) = cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        (project.channels[0].id, project.channels[2].id)
+    });
+    let command = |command| RequestPayload::Command(command);
+    let set = |channel, setting| command(Command::SetChannel { channel, setting });
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(2, set(hat, ChannelSetting::CutBy(2))),
+            request(3, set(kick, ChannelSetting::Cut(2))),
+            request(4, set(kick, ChannelSetting::Mono(true))),
+            request(
+                5,
+                set(
+                    hat,
+                    ChannelSetting::Arp(ArpSpec {
+                        direction: Some(ArpDirectionSpec::Random),
+                        ..ArpSpec::default()
+                    }),
+                ),
+            ),
+            request(
+                6,
+                command(Command::AddLayerChannel {
+                    name: Some("Both".into()),
+                    children: vec![kick, hat],
+                }),
+            ),
+        ],
+        cx,
+    );
+    for reply in &replies[1..5] {
+        ok(reply);
+    }
+    let Response::ChannelAdded { channel: layer, .. } = ok(&replies[5]) else {
+        panic!("unexpected reply {:?}", replies[5]);
+    };
+    let layer = *layer;
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let hat = project.channel(hat).unwrap().voice;
+        assert_eq!(hat.cut_by, 2);
+        assert_eq!(hat.arp.direction, studio_core::ArpDirection::Random);
+        let kick = project.channel(kick).unwrap().voice;
+        assert!(kick.mono && kick.cut == 2);
+        assert_eq!(project.channel(layer).unwrap().layer_children().len(), 2);
+    });
+}
+
+#[gpui::test]
+fn audio_editor_opens_files_and_visualizer_reads_check_the_slot(cx: &mut TestAppContext) {
+    init(cx);
+    let (dir, server, queue) = start();
+    let wav = dir.path().join("take.wav");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(&wav, spec).unwrap();
+    for frame in 0..4800_i32 {
+        writer.write_sample((frame % 200 * 100) as i16).unwrap();
+    }
+    writer.finalize().unwrap();
+    let live = |id, command| request(id, RequestPayload::Live(command));
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            live(2, LiveCommand::OpenAudioEditor { path: wav.clone() }),
+            live(3, LiveCommand::DescribeUi),
+            live(
+                4,
+                LiveCommand::OpenAudioEditor {
+                    path: dir.path().join("missing.wav"),
+                },
+            ),
+            live(
+                5,
+                LiveCommand::ReadVisualizer {
+                    slot: studio_core::EffectSlotId(u64::MAX),
+                    bands: None,
+                },
+            ),
+        ],
+        cx,
+    );
+    let Response::Ui(ui) = ok(&replies[2]) else {
+        panic!("expected a ui view, got {:?}", replies[2]);
+    };
+    assert_eq!(ui.audio_editor_file.as_deref(), Some(wav.as_path()));
+    assert!(ui.open_panels.contains(&PanelSpec::AudioEditor), "{ui:?}");
+    assert_eq!(error_code(&replies[3]), ErrorCode::InvalidArgument);
+    assert_eq!(error_code(&replies[4]), ErrorCode::NotFound);
+    let request_count =
+        cx.update(|cx| AppState::global(cx).workspace.read(cx).audio_editor_request);
+    assert_eq!(request_count, 1);
+}

@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
-use studio_core::{Bpm, Note, PatternLane, Project, SampleRef, Tick};
+use studio_core::{
+    Bpm, Glide, Note, NoteColor, NoteExpression, PatternLane, Project, SampleRef, Tick,
+};
 
 use super::*;
 use crate::{resolve_missing_samples, save_project};
@@ -26,6 +28,83 @@ fn project_round_trips_and_save_removes_the_temp_file() {
 }
 
 #[test]
+fn mixer_stereo_tools_and_slot_names_round_trip_and_separation_is_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("stereo.osp");
+    let mut project = Project::new_default();
+    let track = &mut project.mixer.tracks[1];
+    track.phase_inverted = true;
+    track.swap_stereo = true;
+    track.stereo_separation = -0.5;
+    track.effects_bypassed = true;
+    save_project(&project, &path).unwrap();
+    assert_eq!(load_project(&path).unwrap().project, project);
+
+    write_invalid(&path, |project| {
+        project.mixer.tracks[1].stereo_separation = 1.5;
+    });
+    assert!(matches!(
+        load_project(&path),
+        Err(ProjectError::InvalidProject(_))
+    ));
+}
+
+#[test]
+fn files_without_project_info_load_and_info_round_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.osp");
+    let mut project = Project::new_default();
+    project.meta.author = "Someone".into();
+    save_project(&project, &path).unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(!saved.contains("\"info\""), "empty info is not written");
+    let loaded = load_project(&path).unwrap().project;
+    assert_eq!(loaded.meta.info, studio_core::ProjectInfo::default());
+    assert_eq!(loaded.meta.author, "Someone");
+
+    project.meta.info = studio_core::ProjectInfo {
+        title: "Night drive".into(),
+        genre: "Synthwave".into(),
+        text: "Second draft.".into(),
+    };
+    save_project(&project, &path).unwrap();
+    assert_eq!(
+        load_project(&path).unwrap().project.meta.info,
+        project.meta.info
+    );
+}
+
+#[test]
+fn markers_loop_region_and_track_mode_round_trip_and_stay_optional() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.osp");
+    let mut project = Project::new_default();
+    save_project(&project, &path).unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+    for key in ["\"markers\"", "\"loop_region\"", "\"mode\""] {
+        assert!(!saved.contains(key), "{key} is written when unused");
+    }
+    let id = project.allocate_marker_id();
+    project.playlist.markers.push(studio_core::TimeMarker {
+        id,
+        at: Tick(384),
+        name: "Drop".into(),
+    });
+    project.playlist.loop_region = studio_core::LoopRegion::between(Tick(0), Tick(768));
+    project.playlist.tracks[0].mode = studio_core::TrackMode::Audio;
+    save_project(&project, &path).unwrap();
+    assert_eq!(load_project(&path).unwrap().project, project);
+
+    write_invalid(&path, |project| {
+        project.playlist.loop_region = Some(studio_core::LoopRegion {
+            start: Tick(96),
+            end: Tick(96),
+        });
+    });
+    assert!(load_project(&path).is_err());
+}
+
+#[test]
 fn versions_are_checked_before_current_schema() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("song.osp");
@@ -41,6 +120,26 @@ fn versions_are_checked_before_current_schema() {
     assert!(matches!(
         load_project(&path),
         Err(ProjectError::UnsupportedFormat(0))
+    ));
+}
+
+#[test]
+fn a_newer_file_that_reads_as_the_current_layout_is_still_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.osp");
+    let mut project = Project::new_default();
+    project.format_version = studio_core::PROJECT_FORMAT_VERSION + 1;
+    save_project(&project, &path).unwrap();
+    assert!(matches!(
+        load_project(&path),
+        Err(ProjectError::NewerFormat { found, .. }) if found == project.format_version
+    ));
+    let current = r#"{"format_version": CURRENT, "next_id": "broken"}"#
+        .replace("CURRENT", &studio_core::PROJECT_FORMAT_VERSION.to_string());
+    fs::write(&path, current).unwrap();
+    assert!(matches!(
+        load_project(&path),
+        Err(ProjectError::Json { .. })
     ));
 }
 
@@ -73,6 +172,7 @@ fn validates_tempo_pan_gain_and_note_values() {
                 velocity,
                 pan: 0.0,
                 muted: false,
+                expr: Default::default(),
             };
             project.patterns[0].lanes.push(PatternLane {
                 channel: project.channels[0].id,
@@ -386,10 +486,7 @@ fn version_3_projects_migrate_and_round_trip() {
 fn bad_sends_and_routing_loops_are_repaired_on_load() {
     use studio_core::{MixerSend, MixerTrackIndex};
 
-    let send = |to: u16, level: f32| MixerSend {
-        to: MixerTrackIndex(to),
-        level,
-    };
+    let send = |to: u16, level: f32| MixerSend::audio(MixerTrackIndex(to), level);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("song.osp");
     write_invalid(&path, |project| {
@@ -407,4 +504,224 @@ fn bad_sends_and_routing_loops_are_repaired_on_load() {
     assert_eq!(tracks[5].route_to, MixerTrackIndex::MASTER);
     assert!(tracks[2].route_to != MixerTrackIndex(4) || tracks[4].sends.is_empty());
     assert_eq!(project.mixer.check_routing(), Ok(()));
+}
+
+#[test]
+fn sidechain_sends_and_peak_controllers_round_trip_and_stay_optional() {
+    use studio_core::{
+        AutomationTarget, Controller, MixerAutomation, MixerSend, MixerTrackIndex, TargetLink,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.osp");
+    let mut project = Project::new_default();
+    project.mixer.tracks[1]
+        .sends
+        .push(MixerSend::audio(MixerTrackIndex(3), 0.5));
+    save_project(&project, &path).unwrap();
+    let saved = fs::read_to_string(&path).unwrap();
+    for key in ["\"sidechain\"", "\"controllers\""] {
+        assert!(!saved.contains(key), "{key} is written when unused");
+    }
+    assert_eq!(load_project(&path).unwrap().project, project);
+
+    project.mixer.tracks[1].sends[0].sidechain = true;
+    let id = project.allocate_controller_id();
+    let mut controller = Controller::peak(id, "Peak", MixerTrackIndex(1));
+    if let Some(peak) = controller.as_peak_mut() {
+        peak.volume = -0.5;
+    }
+    controller
+        .targets
+        .push(TargetLink::full(AutomationTarget::MixerTrack {
+            track: MixerTrackIndex(3),
+            param: MixerAutomation::Volume,
+        }));
+    project.controllers.push(controller);
+    save_project(&project, &path).unwrap();
+    assert_eq!(load_project(&path).unwrap().project, project);
+
+    // A file saved before controllers had kinds and links had ranges.
+    let mut value: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    value["controllers"] = serde_json::json!([{
+        "id": id.0, "name": "Peak", "source": 1, "base": 0.0, "volume": -0.5,
+        "tension": 0.0, "attack_ms": 5.0, "release_ms": 150.0,
+        "targets": [{"MixerTrack": {"track": 3, "param": "Volume"}}]
+    }]);
+    fs::write(&path, serde_json::to_string(&value).unwrap()).unwrap();
+    assert_eq!(load_project(&path).unwrap().project, project);
+
+    let broken = |change: fn(&mut studio_core::PeakSettings)| {
+        move |project: &mut Project| {
+            let id = project.allocate_controller_id();
+            let mut controller = Controller::peak(id, "Peak", MixerTrackIndex(1));
+            if let Some(peak) = controller.as_peak_mut() {
+                change(peak);
+            }
+            project.controllers.push(controller);
+        }
+    };
+    write_invalid(&path, broken(|c| c.source = MixerTrackIndex(999)));
+    assert!(load_project(&path).is_err());
+    write_invalid(&path, broken(|c| c.base = 2.0));
+    assert!(load_project(&path).is_err());
+    write_invalid(&path, broken(|c| c.lfo.speed_hz = -1.0));
+    assert!(load_project(&path).is_err());
+}
+
+fn with_note(project: &mut Project, expr: NoteExpression) {
+    let note = Note {
+        id: project.allocate_note_id(),
+        start: Tick::ZERO,
+        length: Tick(24),
+        key: 60,
+        velocity: 0.8,
+        pan: 0.0,
+        muted: false,
+        expr,
+    };
+    project.patterns[0].lanes.push(PatternLane {
+        channel: project.channels[0].id,
+        notes: vec![note],
+    });
+}
+
+#[test]
+fn note_expression_survives_save_and_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("glide.osp");
+    let mut project = Project::new_default();
+    with_note(
+        &mut project,
+        NoteExpression {
+            release: 0.2,
+            mod_x: 0.1,
+            mod_y: 0.9,
+            glide: Glide::Slide,
+            color: NoteColor::new(3),
+        },
+    );
+    save_project(&project, &path).unwrap();
+    assert_eq!(load_project(&path).unwrap().project, project);
+}
+
+#[test]
+fn out_of_range_note_expression_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bad.osp");
+    let base = NoteExpression::default();
+    for expr in [
+        NoteExpression {
+            release: 1.5,
+            ..base
+        },
+        NoteExpression {
+            mod_y: -0.5,
+            ..base
+        },
+        NoteExpression {
+            color: NoteColor(studio_core::NOTE_COLOR_GROUPS),
+            ..base
+        },
+    ] {
+        write_invalid(&path, |project| with_note(project, expr));
+        assert!(matches!(
+            load_project(&path),
+            Err(ProjectError::InvalidProject(_))
+        ));
+    }
+}
+
+#[test]
+fn recording_settings_and_takes_round_trip_and_takes_are_checked() {
+    use studio_core::{MonitorMode, TakeGroup, TakeSource};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("takes.osp");
+    let mut project = Project::new_default();
+    let track = &mut project.mixer.tracks[1];
+    track.armed = true;
+    track.input = Some(3);
+    track.monitor = MonitorMode::Auto;
+    let group = TakeGroup {
+        id: project.allocate_take_group_id(),
+        active: 0,
+        source: TakeSource::Audio { clips: Vec::new() },
+    };
+    // An empty group is refused: its active take does not exist.
+    project.takes.push(group.clone());
+    save_project(&project, &path).unwrap();
+    assert!(matches!(
+        load_project(&path),
+        Err(ProjectError::InvalidProject(_))
+    ));
+    project.takes[0].source = TakeSource::Audio {
+        clips: vec![studio_core::ClipId(1)],
+    };
+    save_project(&project, &path).unwrap();
+    assert_eq!(load_project(&path).unwrap().project, project);
+}
+
+fn project_with_notes(count: usize) -> Project {
+    let mut project = Project::new_default();
+    let channel = project.channels[0].id;
+    let notes = (0..count)
+        .map(|index| Note {
+            id: project.allocate_note_id(),
+            start: Tick(index as u64 * 24),
+            length: Tick(24),
+            key: (index % 128) as u8,
+            velocity: 0.8,
+            pan: 0.0,
+            muted: false,
+            expr: Default::default(),
+        })
+        .collect();
+    project.patterns[0]
+        .lanes
+        .push(PatternLane { channel, notes });
+    project
+}
+
+/// Timing harness: `cargo test -p studio-project --release load_timing -- --ignored --nocapture`.
+#[test]
+#[ignore = "timing harness"]
+fn load_timing() {
+    const RUNS: u32 = 10;
+    let dir = tempfile::tempdir().unwrap();
+    for count in [100_000, 400_000] {
+        let path = dir.path().join(format!("notes-{count}.osp"));
+        let project = project_with_notes(count);
+        save_project(&project, &path).unwrap();
+        let loaded = load_project(&path).unwrap().project;
+        assert_eq!(loaded, project);
+        let started = std::time::Instant::now();
+        for _ in 0..RUNS {
+            std::hint::black_box(load_project(&path).unwrap());
+        }
+        let ms =
+            |since: std::time::Instant| since.elapsed().as_secs_f64() * 1000.0 / f64::from(RUNS);
+        let total = ms(started);
+        let bytes = fs::read(&path).unwrap();
+        let started = std::time::Instant::now();
+        for _ in 0..RUNS {
+            std::hint::black_box(serde_json::from_slice::<Header>(&bytes).unwrap());
+        }
+        let header = ms(started);
+        let started = std::time::Instant::now();
+        for _ in 0..RUNS {
+            std::hint::black_box(serde_json::from_slice::<Project>(&bytes).unwrap());
+        }
+        let parse = ms(started);
+        let mut copies: Vec<Project> = (0..RUNS).map(|_| loaded.clone()).collect();
+        let started = std::time::Instant::now();
+        for copy in &mut copies {
+            validate::validate(copy).unwrap();
+        }
+        let checks = ms(started);
+        println!(
+            "{count} notes: load_project {total:.2} ms (header {header:.2}, parse {parse:.2}, validate {checks:.2})"
+        );
+    }
 }

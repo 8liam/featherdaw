@@ -95,9 +95,31 @@ pub struct PluginDescriptor {
     pub version: String,
     /// Instrument or effect.
     pub kind: PluginKind,
+    /// What the plugin says it is, such as "Synth" or "Delay". Empty when
+    /// it does not say. Caches written before this field read as empty.
+    #[serde(default)]
+    pub category: String,
     /// Bundle or file the plugin was loaded from. Empty for Audio Units,
     /// which the system finds by their codes.
     pub path: PathBuf,
+}
+
+/// The first of `tags` that names a category rather than a role or a
+/// channel layout, in sentence case with dashes as spaces. `ignored` is
+/// compared without case. Empty when every tag is ignored.
+pub fn category_from_tags<'a>(tags: impl IntoIterator<Item = &'a str>, ignored: &[&str]) -> String {
+    let Some(tag) = tags
+        .into_iter()
+        .map(str::trim)
+        .find(|tag| !tag.is_empty() && !ignored.iter().any(|skip| skip.eq_ignore_ascii_case(tag)))
+    else {
+        return String::new();
+    };
+    let words = tag.replace(['-', '_'], " ");
+    let mut chars = words.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
 }
 
 impl PluginDescriptor {
@@ -122,6 +144,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn categories_skip_roles_and_layouts() {
+        let ignored = ["Fx", "Instrument", "Stereo", "audio-effect"];
+        assert_eq!(
+            category_from_tags("Instrument|Synth".split('|'), &ignored),
+            "Synth"
+        );
+        assert_eq!(category_from_tags("Fx|Stereo".split('|'), &ignored), "");
+        assert_eq!(
+            category_from_tags(["audio-effect", "pitch-shifter"], &ignored),
+            "Pitch shifter"
+        );
+        assert_eq!(category_from_tags([], &ignored), "");
+    }
+
+    #[test]
     fn ids_carry_the_format_prefix() {
         let descriptor = PluginDescriptor {
             format: PluginFormat::Clap,
@@ -130,6 +167,7 @@ mod tests {
             vendor: "Example".into(),
             version: String::new(),
             kind: PluginKind::Effect,
+            category: "Distortion".into(),
             path: PathBuf::from("/x.clap"),
         };
         let id = descriptor.processor_id();
@@ -139,6 +177,12 @@ mod tests {
             PluginFormat::of_id(&ProcessorId::new("openstudio.synth")),
             None
         );
+        let mut old = serde_json::to_value(&descriptor).unwrap_or_default();
+        if let Some(fields) = old.as_object_mut() {
+            fields.remove("category");
+        }
+        let old: Option<PluginDescriptor> = serde_json::from_value(old).ok();
+        assert_eq!(old.map(|d| d.category), Some(String::new()));
         let json = serde_json::to_string(&descriptor).unwrap_or_default();
         let back: Option<PluginDescriptor> = serde_json::from_str(&json).ok();
         assert_eq!(back, Some(descriptor));

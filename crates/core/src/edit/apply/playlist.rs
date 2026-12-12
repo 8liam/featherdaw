@@ -3,10 +3,10 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::config::labels;
-use crate::edit::types::{Edit, PlaylistTrackField};
+use crate::edit::types::{Edit, MarkerField, PlaylistTrackField};
 use crate::error::EditError;
-use crate::ids::{ClipId, PlaylistTrackId};
-use crate::project::{Clip, ClipSource, PlaylistTrack, Project};
+use crate::ids::{ClipId, MarkerId, PlaylistTrackId};
+use crate::project::{Clip, ClipSource, LoopRegion, PlaylistTrack, Project, TimeMarker};
 
 use super::util::{check_insert_index, compound, first_duplicate, first_missing};
 
@@ -89,6 +89,9 @@ pub(super) fn set_track(
         PlaylistTrackField::Height(value) => {
             PlaylistTrackField::Height(std::mem::replace(&mut track.height, value))
         }
+        PlaylistTrackField::Mode(value) => {
+            PlaylistTrackField::Mode(std::mem::replace(&mut track.mode, value))
+        }
     };
     Ok(Edit::SetPlaylistTrack {
         id,
@@ -141,4 +144,62 @@ pub(super) fn replace_clips(project: &mut Project, clips: Vec<Clip>) -> Result<E
     }
     sort_clips(&mut project.playlist.clips);
     Ok(Edit::ReplaceClips { clips: previous })
+}
+
+fn sort_markers(markers: &mut [TimeMarker]) {
+    markers.sort_by_key(|marker| (marker.at, marker.id));
+}
+
+fn marker_position(project: &Project, id: MarkerId) -> Result<usize, EditError> {
+    project
+        .playlist
+        .markers
+        .iter()
+        .position(|marker| marker.id == id)
+        .ok_or(EditError::MarkerNotFound(id))
+}
+
+pub(super) fn add_marker(project: &mut Project, marker: TimeMarker) -> Result<Edit, EditError> {
+    let id = marker.id;
+    if marker_position(project, id).is_ok() {
+        return Err(EditError::DuplicateId(id.0));
+    }
+    project.playlist.markers.push(marker);
+    sort_markers(&mut project.playlist.markers);
+    Ok(Edit::RemoveMarker { id })
+}
+
+pub(super) fn remove_marker(project: &mut Project, id: MarkerId) -> Result<Edit, EditError> {
+    let index = marker_position(project, id)?;
+    let marker = project.playlist.markers.remove(index);
+    Ok(Edit::AddMarker { marker })
+}
+
+pub(super) fn set_marker(
+    project: &mut Project,
+    id: MarkerId,
+    field: MarkerField,
+) -> Result<Edit, EditError> {
+    let index = marker_position(project, id)?;
+    let marker = &mut project.playlist.markers[index];
+    let previous = match field {
+        MarkerField::Name(value) => MarkerField::Name(std::mem::replace(&mut marker.name, value)),
+        MarkerField::At(value) => MarkerField::At(std::mem::replace(&mut marker.at, value)),
+    };
+    sort_markers(&mut project.playlist.markers);
+    Ok(Edit::SetMarker {
+        id,
+        field: previous,
+    })
+}
+
+pub(super) fn set_loop_region(
+    project: &mut Project,
+    region: Option<LoopRegion>,
+) -> Result<Edit, EditError> {
+    if region.is_some_and(|region| region.end <= region.start) {
+        return Err(EditError::EmptyLoopRegion);
+    }
+    let previous = std::mem::replace(&mut project.playlist.loop_region, region);
+    Ok(Edit::SetLoopRegion { region: previous })
 }

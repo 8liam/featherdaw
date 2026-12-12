@@ -5,10 +5,11 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use studio_plugin::ProcessorConfig;
 
-use crate::automation::Automation;
+use crate::audio_clip::AudioClipParams;
+use crate::automation::{Automation, AutomationTarget};
 use crate::color::Rgb;
 use crate::ids::{
-    AutomationId, ChannelId, ClipId, EffectSlotId, MixerTrackIndex, NoteId, PatternId,
+    AutomationId, ChannelId, ClipId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId, PatternId,
     PlaylistTrackId, SampleId,
 };
 use crate::time::{Bpm, Tick, TimeSignature};
@@ -24,6 +25,10 @@ pub struct Project {
     pub tempo: Bpm,
     /// Song time signature.
     pub time_signature: TimeSignature,
+    /// Global channel rack swing, 0.0 (straight) to `SWING_MAX`. Older files
+    /// have none and play straight; straight projects leave it out.
+    #[serde(default, skip_serializing_if = "is_straight")]
+    pub swing: f32,
     /// Channels in channel rack order.
     pub channels: Vec<Channel>,
     /// Patterns in selector order.
@@ -35,11 +40,47 @@ pub struct Project {
     pub automation: Vec<Automation>,
     /// Mixer tracks.
     pub mixer: Mixer,
+    /// Internal controllers: peak, envelope, keyboard, formula and X-Y.
+    /// Older files have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controllers: Vec<crate::controller::Controller>,
     /// Sample pool (paths, not audio), sorted by id.
     pub samples: Vec<SampleRef>,
     /// Floating panel geometry.
     pub panels: PanelLayout,
+    /// Hardware controls linked to project values, FL's per-project links.
+    /// Older files have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controller_links: Vec<ControllerLink>,
+    /// Loop recording takes. Older files have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub takes: Vec<super::takes::TakeGroup>,
     pub(super) next_id: u64,
+}
+
+/// A MIDI control change linked to a project value, as FL Studio's "Link to
+/// controller". Links whose target is gone stay saved and do nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControllerLink {
+    /// MIDI channel, 0 to 15, or `None` for any channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub midi_channel: Option<u8>,
+    /// Controller number, 0 to 127.
+    pub cc: u8,
+    /// The value the controller moves.
+    pub target: AutomationTarget,
+}
+
+impl ControllerLink {
+    /// Whether a control change on `channel` with number `cc` drives this link.
+    pub fn matches(&self, channel: u8, cc: u8) -> bool {
+        self.cc == cc && self.midi_channel.is_none_or(|own| own == channel)
+    }
+
+    /// Whether both links listen to the same control.
+    pub fn same_control(&self, other: &Self) -> bool {
+        self.cc == other.cc && self.midi_channel == other.midi_channel
+    }
 }
 
 /// Descriptive data about a project.
@@ -51,6 +92,37 @@ pub struct ProjectMeta {
     pub author: String,
     /// Creation time in seconds since the Unix epoch.
     pub created_unix_secs: u64,
+    /// Title, genre and notes from the project info settings. Older files
+    /// have none.
+    #[serde(default, skip_serializing_if = "ProjectInfo::is_empty")]
+    pub info: ProjectInfo,
+}
+
+/// Song details the user types in the project info settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectInfo {
+    /// Song title.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    /// Genre.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub genre: String,
+    /// Free text notes.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+}
+
+/// Whether `swing` is exactly zero, so files of straight projects keep
+/// their old layout.
+fn is_straight(swing: &f32) -> bool {
+    swing.to_bits() == 0
+}
+
+impl ProjectInfo {
+    /// Whether every field is empty.
+    pub fn is_empty(&self) -> bool {
+        self.title.is_empty() && self.genre.is_empty() && self.text.is_empty()
+    }
 }
 
 /// A sound source in the channel rack.
@@ -72,6 +144,9 @@ pub struct Channel {
     pub muted: bool,
     /// Mixer track the channel feeds.
     pub mixer_track: MixerTrackIndex,
+    /// Cut groups, mono, portamento and arpeggiator. Older files have none.
+    #[serde(default, skip_serializing_if = "super::ChannelVoice::is_default")]
+    pub voice: super::ChannelVoice,
 }
 
 /// What a channel plays.
@@ -94,6 +169,13 @@ pub enum ChannelKind {
     Instrument {
         /// Processor kind and saved state.
         processor: ProcessorConfig,
+    },
+    /// FL's Layer channel: plays each note on its child channels and makes
+    /// no sound of its own.
+    Layer {
+        /// Channels that play the notes, in rack order. Ids of deleted
+        /// channels stay saved and play nothing.
+        children: Vec<ChannelId>,
     },
 }
 
@@ -148,6 +230,69 @@ pub struct Note {
     pub pan: f32,
     /// Whether the note is silenced.
     pub muted: bool,
+    /// Per-note expression beyond velocity and pan.
+    #[serde(default, skip_serializing_if = "NoteExpression::is_default")]
+    pub expr: NoteExpression,
+}
+
+/// How a note glides in pitch, FL's Slide and Porta note flags.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Glide {
+    /// A plain note.
+    #[default]
+    Off,
+    /// Bends the notes already sounding on the channel to this key instead of
+    /// starting a voice.
+    Slide,
+    /// Starts a voice that glides from the previous note's key.
+    Portamento,
+}
+
+/// One of the sixteen note color groups, 0 to 15.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct NoteColor(pub u8);
+
+impl NoteColor {
+    /// The group index wrapped into range.
+    pub fn new(index: u8) -> Self {
+        Self(index % crate::config::NOTE_COLOR_GROUPS)
+    }
+}
+
+/// Note properties past velocity and pan, as in FL's Note Properties dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NoteExpression {
+    /// Note-off velocity, 0.0 to 1.0.
+    pub release: f32,
+    /// Modulation X (FL: filter cutoff), 0.0 to 1.0.
+    pub mod_x: f32,
+    /// Modulation Y (FL: filter resonance), 0.0 to 1.0.
+    pub mod_y: f32,
+    /// Slide or portamento.
+    pub glide: Glide,
+    /// Color group.
+    pub color: NoteColor,
+}
+
+impl Default for NoteExpression {
+    fn default() -> Self {
+        Self {
+            release: crate::config::DEFAULT_NOTE_RELEASE,
+            mod_x: crate::config::DEFAULT_NOTE_MOD,
+            mod_y: crate::config::DEFAULT_NOTE_MOD,
+            glide: Glide::Off,
+            color: NoteColor::default(),
+        }
+    }
+}
+
+impl NoteExpression {
+    /// Whether every field holds its default, so files can leave it out.
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// The song arrangement.
@@ -157,6 +302,69 @@ pub struct Playlist {
     pub tracks: Vec<PlaylistTrack>,
     /// Sorted by start, then id.
     pub clips: Vec<Clip>,
+    /// Named points on the timeline, sorted by position, then id. Older
+    /// files have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<TimeMarker>,
+    /// The timeline selection made on the ruler, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_region: Option<LoopRegion>,
+}
+
+/// A named point on the playlist timeline.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimeMarker {
+    /// Stable id.
+    pub id: MarkerId,
+    /// Position in the song.
+    pub at: Tick,
+    /// Display name.
+    pub name: String,
+}
+
+/// A stretch of song time selected on the playlist ruler. `end` is after
+/// `start`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoopRegion {
+    /// First tick inside the region.
+    pub start: Tick,
+    /// First tick after the region.
+    pub end: Tick,
+}
+
+impl LoopRegion {
+    /// The region between two ticks in either order. `None` when they are
+    /// equal.
+    pub fn between(a: Tick, b: Tick) -> Option<Self> {
+        (a != b).then(|| Self {
+            start: a.min(b),
+            end: a.max(b),
+        })
+    }
+
+    /// Ticks covered.
+    pub fn length(self) -> Tick {
+        self.end.saturating_sub(self.start)
+    }
+}
+
+/// What a playlist track is set up for, from FL Studio's Track Mode.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TrackMode {
+    /// Any clip type.
+    #[default]
+    Normal,
+    /// Audio recording and audio clips.
+    Audio,
+    /// An instrument played from this track.
+    Instrument,
+}
+
+impl TrackMode {
+    /// Whether this is the default mode, which is not saved.
+    pub fn is_normal(&self) -> bool {
+        *self == Self::Normal
+    }
 }
 
 /// A row in the playlist.
@@ -172,6 +380,9 @@ pub struct PlaylistTrack {
     pub muted: bool,
     /// Row height.
     pub height: TrackHeight,
+    /// Track mode. Older files have none.
+    #[serde(default, skip_serializing_if = "TrackMode::is_normal")]
+    pub mode: TrackMode,
 }
 
 /// Playlist row height. Pixel values live in the UI theme.
@@ -219,6 +430,9 @@ pub enum ClipSource {
         channel: ChannelId,
         /// Frames skipped at the start of the sample.
         offset_frames: u64,
+        /// Fades, stretch and pitch.
+        #[serde(default, skip_serializing_if = "AudioClipParams::is_default")]
+        audio: AudioClipParams,
     },
     /// A window into an automation envelope.
     Automation {
@@ -259,6 +473,91 @@ pub struct MixerTrack {
     /// Extra post-fader outputs, sorted by destination, one per destination.
     #[serde(default)]
     pub sends: Vec<MixerSend>,
+    /// Whether the polarity of both sides is flipped, before the fader.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub phase_inverted: bool,
+    /// Whether the left and right sides trade places, before the fader.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub swap_stereo: bool,
+    /// Width of the stereo image, `STEREO_SEPARATION_MIN` (mono) to
+    /// `STEREO_SEPARATION_MAX` (side doubled); 0.0 leaves it unchanged.
+    #[serde(default, skip_serializing_if = "is_neutral_separation")]
+    pub stereo_separation: f32,
+    /// FX master switch: when set, the whole effect chain is skipped while
+    /// each slot keeps its own enabled state.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub effects_bypassed: bool,
+    /// Whether the track is armed for recording.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub armed: bool,
+    /// Stereo input pair of the audio input device the track records and
+    /// monitors (0 is inputs 1 and 2), or none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<u8>,
+    /// When the track's input is heard through its effects.
+    #[serde(default, skip_serializing_if = "MonitorMode::is_off")]
+    pub monitor: MonitorMode,
+}
+
+/// When a mixer track plays its live input through its effects.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MonitorMode {
+    /// Never.
+    #[default]
+    Off,
+    /// Always.
+    On,
+    /// While the track is armed.
+    Auto,
+}
+
+impl MonitorMode {
+    /// Whether this is `Off`, so saving can omit it.
+    pub fn is_off(&self) -> bool {
+        *self == Self::Off
+    }
+}
+
+impl Mixer {
+    /// The inserts that play their live input now, packed at the front.
+    /// Master never monitors.
+    pub fn monitor_routes(&self) -> crate::audio::MonitorRoutes {
+        let mut routes = [None; crate::config::MAX_MONITOR_ROUTES];
+        let monitored = self
+            .tracks
+            .iter()
+            .enumerate()
+            .skip(1)
+            .filter(|(_, track)| track.monitoring())
+            .filter_map(|(index, track)| {
+                Some(crate::audio::MonitorRoute {
+                    track: u16::try_from(index).ok()?,
+                    pair: track.input?,
+                })
+            });
+        for (slot, route) in routes.iter_mut().zip(monitored) {
+            *slot = Some(route);
+        }
+        routes
+    }
+}
+
+impl MixerTrack {
+    /// Whether the track plays its input now: it has an input, and
+    /// monitoring is on, or automatic while the track is armed.
+    pub fn monitoring(&self) -> bool {
+        self.input.is_some()
+            && match self.monitor {
+                MonitorMode::Off => false,
+                MonitorMode::On => true,
+                MonitorMode::Auto => self.armed,
+            }
+    }
+}
+
+/// Whether `separation` leaves the image unchanged, so saving can omit it.
+fn is_neutral_separation(separation: &f32) -> bool {
+    *separation == crate::config::DEFAULT_STEREO_SEPARATION
 }
 
 /// A post-fader copy of a mixer track's output into another track.
@@ -268,6 +567,22 @@ pub struct MixerSend {
     pub to: MixerTrackIndex,
     /// Linear gain of the copy, 0.0 to `MIXER_SEND_LEVEL_MAX`.
     pub level: f32,
+    /// FL's "Sidechain to this track": the copy feeds the sidechain input of
+    /// the receiving track's effects instead of its audio. Older files have
+    /// none.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sidechain: bool,
+}
+
+impl MixerSend {
+    /// An audio send.
+    pub fn audio(to: MixerTrackIndex, level: f32) -> Self {
+        Self {
+            to,
+            level,
+            sidechain: false,
+        }
+    }
 }
 
 /// One effect in a mixer track's chain.
@@ -281,6 +596,9 @@ pub struct EffectSlot {
     pub enabled: bool,
     /// Wet share, 0.0 (dry) to 1.0 (wet).
     pub mix: f32,
+    /// Name shown in the slot instead of the processor's, if set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// The project item that owns a processor instance.
@@ -316,6 +634,8 @@ pub enum PanelKind {
     Mixer,
     /// Sample browser.
     Browser,
+    /// Destructive editor for one audio file.
+    AudioEditor,
 }
 
 /// Position, size and visibility of one panel, in pixels.

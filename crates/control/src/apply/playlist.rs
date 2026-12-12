@@ -1,0 +1,424 @@
+//! Playlist track and clip commands.
+
+use std::path::Path;
+
+use studio_core::{
+    AudioClipParams, Bpm, CENTS_PER_SEMITONE, CLIP_PITCH_CENTS_MAX, CLIP_PITCH_CENTS_MIN, Channel,
+    ChannelField, ChannelKind, Clip, ClipId, ClipSource, ClipStretch, Edit, EditError, LoopRegion,
+    MarkerField, MarkerId, MixerTrackIndex, PlaylistTrackField, PlaylistTrackId, Project,
+    STRETCH_RATIO_MAX, STRETCH_RATIO_MIN, Tick,
+};
+
+use super::samples::{audio_length, sample_for};
+use super::types::{AudioProbes, Built};
+use super::validate;
+use crate::command::{ClipMove, PatternClipSpec, PlaylistTrackSetting};
+use crate::config::CLIPS_FIELD;
+use crate::error::{ControlError, Invalid};
+use crate::model::{ClipStretchSpec, FadeCurveSpec};
+use crate::query::clip_summary;
+use crate::view::{ClipSourceView, Response};
+
+pub(super) fn add_track(
+    project: &mut Project,
+    name: Option<String>,
+    index: Option<usize>,
+) -> Result<Built, ControlError> {
+    let index = index.unwrap_or(project.playlist.tracks.len());
+    let (track, edit) = studio_core::insert_playlist_track(project, index, name)?;
+    Ok(Built::new(vec![edit], Response::TrackAdded { track }))
+}
+
+pub(super) fn clone_track(
+    project: &mut Project,
+    id: PlaylistTrackId,
+) -> Result<Built, ControlError> {
+    validate::track(project, id)?;
+    let (track, edits) = studio_core::clone_playlist_track(project, id)?;
+    Ok(Built::new(edits, Response::TrackAdded { track }))
+}
+
+pub(super) fn delete_track(project: &Project, id: PlaylistTrackId) -> Result<Built, ControlError> {
+    validate::track(project, id)?;
+    Ok(Built::done(vec![Edit::RemovePlaylistTrack { id }]))
+}
+
+pub(super) fn set_track(
+    project: &Project,
+    id: PlaylistTrackId,
+    setting: PlaylistTrackSetting,
+) -> Result<Built, ControlError> {
+    validate::track(project, id)?;
+    let field = match setting {
+        PlaylistTrackSetting::Name(name) => PlaylistTrackField::Name(name),
+        PlaylistTrackSetting::Color(color) => PlaylistTrackField::Color(color),
+        PlaylistTrackSetting::Muted(muted) => PlaylistTrackField::Muted(muted),
+        PlaylistTrackSetting::Mode(mode) => PlaylistTrackField::Mode(mode.into()),
+    };
+    Ok(Built::done(vec![Edit::SetPlaylistTrack { id, field }]))
+}
+
+pub(super) fn place_patterns(
+    project: &mut Project,
+    specs: &[PatternClipSpec],
+) -> Result<Built, ControlError> {
+    let mut clips = Vec::with_capacity(specs.len());
+    for (index, spec) in specs.iter().enumerate() {
+        validate::track(project, spec.track)?;
+        let pattern = validate::pattern(project, spec.pattern)?;
+        let length = match spec.length {
+            Some(length) => {
+                validate::length(length).map_err(|error| error.at(CLIPS_FIELD, index))?
+            }
+            None => pattern.length_ticks(project.time_signature),
+        };
+        clips.push(Clip {
+            id: project.allocate_clip_id(),
+            track: spec.track,
+            start: spec.start,
+            length,
+            source: ClipSource::Pattern {
+                pattern: spec.pattern,
+                offset: Tick::ZERO,
+            },
+            muted: false,
+        });
+    }
+    let response = Response::ClipsPlaced {
+        clips: clips.iter().map(|clip| clip.id).collect(),
+    };
+    Ok(Built::new(vec![Edit::AddClips { clips }], response))
+}
+
+/// The audio clip channel for a sample: an existing one, rerouted if asked,
+/// or a new one.
+fn audio_channel(
+    project: &mut Project,
+    path: &Path,
+    route: Option<MixerTrackIndex>,
+    edits: &mut Vec<Edit>,
+) -> Result<(studio_core::ChannelId, studio_core::SampleId), ControlError> {
+    if let Some(track) = route {
+        validate::mixer_track(project, track)?;
+    }
+    let sample = sample_for(project, path, edits)?;
+    let existing = project.channels.iter().find(
+        |channel| matches!(channel.kind, ChannelKind::AudioClip { sample: used } if used == sample),
+    );
+    if let Some(channel) = existing {
+        let id = channel.id;
+        if let Some(track) = route.filter(|track| *track != channel.mixer_track) {
+            edits.push(Edit::SetChannel {
+                id,
+                field: ChannelField::MixerTrack(track),
+            });
+        }
+        return Ok((id, sample));
+    }
+    let id = project.allocate_channel_id();
+    let name = path
+        .file_stem()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy();
+    let mut channel = Channel::sampler(id, name);
+    channel.kind = ChannelKind::AudioClip { sample };
+    channel.mixer_track = route.unwrap_or(MixerTrackIndex::MASTER);
+    edits.push(Edit::AddChannel {
+        channel,
+        index: project.channels.len(),
+    });
+    Ok((id, sample))
+}
+
+pub(super) fn place_audio(
+    project: &mut Project,
+    track: PlaylistTrackId,
+    path: &Path,
+    start: Tick,
+    length: Option<Tick>,
+    route: Option<MixerTrackIndex>,
+    probes: &AudioProbes,
+) -> Result<Built, ControlError> {
+    validate::track(project, track)?;
+    let length = match length {
+        Some(length) => validate::length(length)?,
+        None => {
+            crate::apply::check_sample_path(path)?;
+            audio_length(project, path, probes)?
+        }
+    };
+    let mut edits = Vec::new();
+    let (channel, sample) = audio_channel(project, path, route, &mut edits)?;
+    let clip = Clip {
+        id: project.allocate_clip_id(),
+        track,
+        start,
+        length,
+        source: ClipSource::Audio {
+            channel,
+            offset_frames: 0,
+            audio: Default::default(),
+        },
+        muted: false,
+    };
+    let response = Response::AudioClipPlaced {
+        clip: clip.id,
+        channel,
+        sample,
+        length,
+    };
+    edits.push(Edit::AddClips { clips: vec![clip] });
+    Ok(Built::new(edits, response))
+}
+
+pub(super) fn move_clips(project: &Project, moves: &[ClipMove]) -> Result<Built, ControlError> {
+    let mut clips = Vec::with_capacity(moves.len());
+    for movement in moves {
+        let mut clip = *project
+            .clip(movement.clip)
+            .ok_or(studio_core::EditError::ClipNotFound(movement.clip))?;
+        clip.start = movement.start;
+        if let Some(track) = movement.track {
+            validate::track(project, track)?;
+            clip.track = track;
+        }
+        clips.push(clip);
+    }
+    Ok(Built::done(vec![Edit::ReplaceClips { clips }]))
+}
+
+pub(super) fn delete_clips(project: &Project, ids: Vec<ClipId>) -> Result<Built, ControlError> {
+    if let Some(missing) = ids.iter().find(|id| project.clip(**id).is_none()) {
+        return Err(studio_core::EditError::ClipNotFound(*missing).into());
+    }
+    Ok(Built::done(vec![Edit::RemoveClips { ids }]))
+}
+
+pub(super) fn make_unique(project: &mut Project, ids: &[ClipId]) -> Result<Built, ControlError> {
+    let edits = studio_core::make_unique(project, ids)?;
+    let copies: std::collections::HashMap<ClipId, Clip> = edits
+        .iter()
+        .filter_map(|edit| match edit {
+            Edit::ReplaceClips { clips } => Some(clips),
+            _ => None,
+        })
+        .flatten()
+        .map(|clip| (clip.id, *clip))
+        .collect();
+    let clips = ids
+        .iter()
+        .filter_map(|id| copies.get(id))
+        .map(clip_summary)
+        .collect();
+    Ok(Built::new(edits, Response::ClipsMadeUnique { clips }))
+}
+
+pub(super) fn set_source(
+    project: &Project,
+    id: ClipId,
+    source: ClipSourceView,
+) -> Result<Built, ControlError> {
+    let mut clip = *project.clip(id).ok_or(EditError::ClipNotFound(id))?;
+    clip.source = match source {
+        ClipSourceView::Pattern { pattern, offset } => {
+            validate::pattern(project, pattern)?;
+            ClipSource::Pattern { pattern, offset }
+        }
+        ClipSourceView::Audio {
+            channel,
+            offset_frames,
+        } => {
+            let audio = project
+                .channel(channel)
+                .is_some_and(|found| matches!(found.kind, ChannelKind::AudioClip { .. }));
+            if !audio {
+                return Err(EditError::ChannelNotFound(channel).into());
+            }
+            // A new channel or offset keeps the clip's fades and stretch.
+            let audio = match clip.source {
+                ClipSource::Audio { audio, .. } => audio,
+                _ => Default::default(),
+            };
+            ClipSource::Audio {
+                channel,
+                offset_frames,
+                audio,
+            }
+        }
+        ClipSourceView::Automation { automation, offset } => {
+            project
+                .automation(automation)
+                .ok_or(EditError::AutomationNotFound(automation))?;
+            ClipSource::Automation { automation, offset }
+        }
+    };
+    Ok(Built::done(vec![Edit::ReplaceClips { clips: vec![clip] }]))
+}
+
+/// Fields of `SetAudioClipFades`; `None` keeps the value.
+pub(super) struct FadeChange {
+    pub(super) fade_in: Option<Tick>,
+    pub(super) fade_out: Option<Tick>,
+    pub(super) fade_in_curve: Option<FadeCurveSpec>,
+    pub(super) fade_out_curve: Option<FadeCurveSpec>,
+}
+
+/// Fields of `SetAudioClipStretch`; `None` keeps the value.
+pub(super) struct StretchChange {
+    pub(super) stretch: Option<ClipStretchSpec>,
+    pub(super) semitones: Option<i16>,
+    pub(super) cents: Option<i16>,
+    pub(super) resize: bool,
+}
+
+fn audio_clip(project: &Project, id: ClipId) -> Result<(Clip, AudioClipParams), ControlError> {
+    let clip = *project.clip(id).ok_or(EditError::ClipNotFound(id))?;
+    match clip.source {
+        ClipSource::Audio { audio, .. } => Ok((clip, audio)),
+        _ => Err(Invalid::NotAudioClip(id.0).into()),
+    }
+}
+
+fn with_audio(mut clip: Clip, audio: AudioClipParams) -> Built {
+    if let ClipSource::Audio { audio: target, .. } = &mut clip.source {
+        *target = audio;
+    }
+    let response = Response::AudioClipSet {
+        clip: clip_summary(&clip),
+    };
+    Built::new(vec![Edit::ReplaceClips { clips: vec![clip] }], response)
+}
+
+pub(super) fn set_fades(
+    project: &Project,
+    id: ClipId,
+    change: FadeChange,
+) -> Result<Built, ControlError> {
+    let (clip, mut audio) = audio_clip(project, id)?;
+    let fit = |fade: Tick| {
+        if fade > clip.length {
+            Err(Invalid::FadeLength {
+                fade: fade.0,
+                length: clip.length.0,
+            })
+        } else {
+            Ok(fade)
+        }
+    };
+    if let Some(fade) = change.fade_in {
+        audio.fade_in = fit(fade)?;
+    }
+    if let Some(fade) = change.fade_out {
+        audio.fade_out = fit(fade)?;
+    }
+    if let Some(curve) = change.fade_in_curve {
+        audio.fade_in_curve = curve.into();
+    }
+    if let Some(curve) = change.fade_out_curve {
+        audio.fade_out_curve = curve.into();
+    }
+    Ok(with_audio(clip, audio))
+}
+
+pub(super) fn set_stretch(
+    project: &Project,
+    id: ClipId,
+    change: StretchChange,
+) -> Result<Built, ControlError> {
+    let (mut clip, mut audio) = audio_clip(project, id)?;
+    if change.semitones.is_some() || change.cents.is_some() {
+        // The kept part comes from the current shift split at the nearest
+        // semitone, so 680 cents is 7 semitones and -20 cents.
+        let current = f64::from(audio.pitch_cents) / f64::from(CENTS_PER_SEMITONE);
+        let nearest = current.round() as i16;
+        let semitones = change.semitones.unwrap_or(nearest);
+        let cents = change
+            .cents
+            .unwrap_or(audio.pitch_cents - nearest * CENTS_PER_SEMITONE);
+        let total = i32::from(semitones) * i32::from(CENTS_PER_SEMITONE) + i32::from(cents);
+        let range = i32::from(CLIP_PITCH_CENTS_MIN)..=i32::from(CLIP_PITCH_CENTS_MAX);
+        if !range.contains(&total) || cents.unsigned_abs() > CENTS_PER_SEMITONE.unsigned_abs() {
+            return Err(Invalid::ClipPitch(total).into());
+        }
+        audio.pitch_cents = i16::try_from(total).map_err(|_| Invalid::ClipPitch(total))?;
+    }
+    if let Some(stretch) = change.stretch {
+        let before = audio.time_ratio(project.tempo);
+        audio.stretch = match stretch {
+            ClipStretchSpec::Off => ClipStretch::Off,
+            ClipStretchSpec::Ratio { ratio } => {
+                let range = STRETCH_RATIO_MIN..=STRETCH_RATIO_MAX;
+                if !ratio.is_finite() || !range.contains(&ratio) {
+                    return Err(Invalid::ClipStretch(ratio).into());
+                }
+                ClipStretch::from_ratio(ratio)
+            }
+            ClipStretchSpec::Tempo { source_bpm } => {
+                ClipStretch::from_source_tempo(Bpm(validate::tempo(source_bpm)?))
+            }
+        };
+        let after = audio.time_ratio(project.tempo);
+        if change.resize {
+            let length = (clip.length.0 as f64 * after / before).round() as u64;
+            clip.length = Tick(length.max(1));
+            audio.fade_in = audio.fade_in.min(clip.length);
+            audio.fade_out = audio.fade_out.min(clip.length);
+        }
+    }
+    Ok(with_audio(clip, audio))
+}
+
+pub(super) fn add_marker(project: &mut Project, at: Tick, name: Option<String>) -> Built {
+    let (marker, edit) = studio_core::new_marker(project, at, name);
+    Built::new(vec![edit], Response::MarkerAdded { marker })
+}
+
+fn check_marker(project: &Project, id: MarkerId) -> Result<(), ControlError> {
+    if project
+        .playlist
+        .markers
+        .iter()
+        .any(|marker| marker.id == id)
+    {
+        Ok(())
+    } else {
+        Err(EditError::MarkerNotFound(id).into())
+    }
+}
+
+pub(super) fn set_marker(
+    project: &Project,
+    id: MarkerId,
+    name: Option<String>,
+    at: Option<Tick>,
+) -> Result<Built, ControlError> {
+    check_marker(project, id)?;
+    let edits = name
+        .map(MarkerField::Name)
+        .into_iter()
+        .chain(at.map(MarkerField::At))
+        .map(|field| Edit::SetMarker { id, field })
+        .collect();
+    Ok(Built::done(edits))
+}
+
+pub(super) fn delete_marker(project: &Project, id: MarkerId) -> Result<Built, ControlError> {
+    check_marker(project, id)?;
+    Ok(Built::done(vec![Edit::RemoveMarker { id }]))
+}
+
+pub(super) fn set_loop_region(start: Tick, end: Tick) -> Result<Built, ControlError> {
+    if end <= start {
+        return Err(Invalid::EmptyRange {
+            start: start.0,
+            end: end.0,
+        }
+        .into());
+    }
+    let region = LoopRegion::between(start, end);
+    Ok(Built::done(vec![Edit::SetLoopRegion { region }]))
+}
+
+pub(super) fn clear_loop_region() -> Built {
+    Built::done(vec![Edit::SetLoopRegion { region: None }])
+}

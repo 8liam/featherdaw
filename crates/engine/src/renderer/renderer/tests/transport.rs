@@ -140,6 +140,7 @@ fn audio_song() -> studio_core::RenderSong {
         kind: RenderClipKind::Audio {
             channel: 0,
             offset_frames: 10,
+            audio: Default::default(),
         },
     };
     audio.song_length = Tick(BAR);
@@ -318,4 +319,74 @@ fn count_in_lasts_one_bar_of_the_signature() {
     assert!(!rig.state().playing);
     rig.left(1);
     assert!(rig.state().playing);
+}
+
+fn faded_song(audio: studio_core::RenderClipAudio) -> studio_core::RenderSong {
+    let mut song = audio_song();
+    if let RenderClipKind::Audio { audio: target, .. } = &mut song.clips[0].kind {
+        *target = audio;
+    }
+    song
+}
+
+#[test]
+fn audio_clip_fades_shape_the_level() {
+    let fades = studio_core::ClipFades {
+        fade_in: Tick(48),
+        fade_out: Tick(24),
+        fade_in_curve: studio_core::FadeCurve::Linear,
+        fade_out_curve: studio_core::FadeCurve::Linear,
+    };
+    let mut plain = Rig::new(audio_song());
+    let mut faded = Rig::new(faded_song(studio_core::RenderClipAudio {
+        fades,
+        ..Default::default()
+    }));
+    for rig in [&mut plain, &mut faded] {
+        rig.send(EngineCommand::SetPlayMode(PlayMode::Song));
+        rig.send(EngineCommand::Play);
+    }
+    let full = plain.left(60_000);
+    let out = faded.left(60_000);
+    let at = |tick: usize| out[tick * TICK] / full[tick * TICK];
+    assert!(at(97) < 0.05, "starts near silence: {}", at(97));
+    assert!((at(96 + 24) - 0.5).abs() < 0.02, "half way in: {}", at(120));
+    assert!((at(150) - 1.0).abs() < 1e-3, "full between the fades");
+    assert!(
+        (at(192 - 12) - 0.5).abs() < 0.02,
+        "half way out: {}",
+        at(180)
+    );
+}
+
+#[test]
+fn a_prepared_buffer_plays_from_the_stretched_offset_at_the_pitched_speed() {
+    let mut song = faded_song(studio_core::RenderClipAudio {
+        buffer: Some(0),
+        buffer_ppm: 2_000_000,
+        pitch_cents: 1200,
+        ..Default::default()
+    });
+    // A ramp: each frame's value is its index, so the output shows the
+    // position read and how fast it moves.
+    let frames = RATE as usize * 4;
+    song.clip_buffers = vec![std::sync::Arc::new(studio_core::SampleBuffer {
+        sample_rate: RATE,
+        channels: 1,
+        frames,
+        data: (0..frames).map(|frame| frame as f32).collect(),
+    })];
+    let mut rig = Rig::new(song);
+    rig.send(EngineCommand::SetPlayMode(PlayMode::Song));
+    rig.send(EngineCommand::Play);
+    let out = rig.left(60_000);
+    let start = 96 * TICK;
+    // Frames advance two at a time for an octave up, so one step is twice
+    // the channel gain.
+    let gain = (out[start + 1] - out[start]) / 2.0;
+    let speed = (out[start + 1001] - out[start + 1]) / 1000.0 / gain;
+    assert!((speed - 2.0).abs() < 0.01, "speed {speed}");
+    // Offset 10 sample frames lands on prepared frame 20.
+    let first = out[start] / gain;
+    assert!((first - 20.0).abs() < 0.5, "first frame {first}");
 }

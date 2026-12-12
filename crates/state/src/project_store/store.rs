@@ -5,8 +5,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui::{Context, EventEmitter};
 use studio_core::{
-    ChannelId, ChannelKind, ClipId, Edit, EditLabel, EffectSlotId, NoteId, PanelKind, PatternId,
-    PlaylistTrackId, ProcessorKey, Project, SampleId, SampleRef,
+    ChannelId, ChannelKind, ClipId, Edit, EditError, EditLabel, EffectSlotId, NoteId, PanelKind,
+    PatternId, PlaylistTrackId, ProcessorKey, Project, SampleId, SampleRef,
 };
 use studio_project::{History, ProcessorHost, ProjectError};
 
@@ -15,12 +15,16 @@ use super::types::ProjectStore;
 
 mod audio_clip;
 mod automation;
+mod automation_record;
+mod controllers;
 mod files;
 mod mixer;
 mod song;
 use crate::error::StateError;
 use crate::types::{ChangeScope, ProjectEvent};
+pub use audio_clip::audio_length;
 pub use automation::{automation_source, create_automation_clip, free_track};
+pub use controllers::{ScoreDumpError, control_change, dump_score_log, start_controller_learn};
 
 type HistoryStep = fn(&mut History, &mut Project) -> Result<Option<EditLabel>, ProjectError>;
 
@@ -36,6 +40,7 @@ impl ProjectStore {
         Self {
             project,
             files: Default::default(),
+            controller_burst: None,
             history: History::default(),
             dirty: false,
             path: None,
@@ -100,8 +105,45 @@ impl ProjectStore {
         let scope = change_scope(&edit);
         let inverse = studio_core::apply(&mut self.project, edit)?;
         self.history.record(label, inverse);
+        self.controller_burst = None;
         self.changed(scope, cx);
         Ok(())
+    }
+
+    /// Plans edits with `plan`, which may only allocate ids from the
+    /// project's counter. On error the counter is restored. Apply the
+    /// returned edits with `apply`.
+    pub fn plan_with<T>(
+        &mut self,
+        plan: impl FnOnce(&mut Project) -> Result<T, EditError>,
+    ) -> Result<T, StateError> {
+        let ids = self.project.id_counter();
+        plan(&mut self.project).map_err(|error| {
+            self.project.restore_id_counter(ids);
+            error.into()
+        })
+    }
+
+    /// Runs `change` on the project for callers that build and apply edits
+    /// themselves, such as the control socket. When `change` returns an
+    /// inverse, it is recorded as one undo step and the change is announced
+    /// like `apply`. On error the project must be unchanged.
+    pub fn apply_with<T, E>(
+        &mut self,
+        change: impl FnOnce(&mut Project) -> Result<(T, Option<(EditLabel, Edit)>), E>,
+        cx: &mut Context<Self>,
+    ) -> Result<T, E> {
+        let ids = self.project.id_counter();
+        let (value, undo) = change(&mut self.project).inspect_err(|_| {
+            self.project.restore_id_counter(ids);
+        })?;
+        if let Some((label, inverse)) = undo {
+            let scope = change_scope(&inverse);
+            self.history.record(label, inverse);
+            self.controller_burst = None;
+            self.changed(scope, cx);
+        }
+        Ok(value)
     }
 
     /// Undoes one step.
@@ -112,6 +154,16 @@ impl ProjectStore {
     /// Redoes one step.
     pub fn redo(&mut self, cx: &mut Context<Self>) {
         self.step_history(History::redo, REDO_HINT, cx);
+    }
+
+    /// Undoes one step and returns its label, or `None` when there was none.
+    pub fn undo_labelled(&mut self, cx: &mut Context<Self>) -> Option<String> {
+        self.step_history(History::undo, UNDO_HINT, cx)
+    }
+
+    /// Redoes one step and returns its label, or `None` when there was none.
+    pub fn redo_labelled(&mut self, cx: &mut Context<Self>) -> Option<String> {
+        self.step_history(History::redo, REDO_HINT, cx)
     }
 
     /// FL's Cmd+Z toggle.
@@ -203,6 +255,16 @@ impl ProjectStore {
         self.project.allocate_automation_id()
     }
 
+    /// A new internal controller id.
+    pub fn allocate_controller_id(&mut self) -> studio_core::ControllerId {
+        self.project.allocate_controller_id()
+    }
+
+    /// A new take group id.
+    pub fn allocate_take_group_id(&mut self) -> studio_core::TakeGroupId {
+        self.project.allocate_take_group_id()
+    }
+
     /// A new sample id.
     pub fn allocate_sample_id(&mut self) -> SampleId {
         self.project.allocate_sample_id()
@@ -215,14 +277,24 @@ impl ProjectStore {
         cx.notify();
     }
 
-    fn step_history(&mut self, step: HistoryStep, hint: &str, cx: &mut Context<Self>) {
+    fn step_history(
+        &mut self,
+        step: HistoryStep,
+        hint: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
+        self.controller_burst = None;
         match step(&mut self.history, &mut self.project) {
             Ok(Some(label)) => {
                 files::set_hint(format!("{hint} {}", label.0), cx);
                 self.changed(ChangeScope::All, cx);
+                Some(label.0.into_owned())
             }
-            Ok(None) => {}
-            Err(error) => tracing::warn!(%error, "history step failed"),
+            Ok(None) => None,
+            Err(error) => {
+                tracing::warn!(%error, "history step failed");
+                None
+            }
         }
     }
 }
@@ -233,7 +305,9 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
         Edit::AddChannel { .. } | Edit::MoveChannel { .. } | Edit::SetChannel { .. } => {
             ChangeScope::Channels
         }
-        Edit::AddPattern { .. } | Edit::SetPattern { .. } => ChangeScope::Patterns,
+        Edit::AddPattern { .. } | Edit::MovePattern { .. } | Edit::SetPattern { .. } => {
+            ChangeScope::Patterns
+        }
         Edit::AddNotes { pattern, .. }
         | Edit::RemoveNotes { pattern, .. }
         | Edit::ReplaceNotes { pattern, .. } => ChangeScope::Pattern(*pattern),
@@ -243,6 +317,10 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
         | Edit::AddClips { .. }
         | Edit::RemoveClips { .. }
         | Edit::ReplaceClips { .. }
+        | Edit::AddMarker { .. }
+        | Edit::RemoveMarker { .. }
+        | Edit::SetMarker { .. }
+        | Edit::SetLoopRegion { .. }
         | Edit::AddAutomation { .. }
         | Edit::RemoveAutomation { .. }
         | Edit::SetAutomation { .. } => ChangeScope::Playlist,
@@ -251,7 +329,10 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
         | Edit::AddEffect { .. }
         | Edit::RemoveEffect { .. }
         | Edit::MoveEffect { .. }
-        | Edit::SetEffect { .. } => ChangeScope::Mixer,
+        | Edit::SetEffect { .. }
+        | Edit::AddController { .. }
+        | Edit::RemoveController { .. }
+        | Edit::SetController { .. } => ChangeScope::Mixer,
         Edit::SetProcessorParam { target, .. } | Edit::SetProcessor { target, .. } => {
             match target {
                 ProcessorKey::Channel(_) => ChangeScope::Channels,
@@ -259,11 +340,18 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
             }
         }
         Edit::SetTempo { .. } | Edit::SetTimeSignature { .. } => ChangeScope::Tempo,
+        Edit::SetSwing { .. } => ChangeScope::Patterns,
         Edit::AddSample { .. } | Edit::RemoveSample { .. } => ChangeScope::Samples,
+        Edit::SetProjectInfo { .. }
+        | Edit::SetControllerLinks { .. }
+        | Edit::AddTakeGroup { .. }
+        | Edit::RemoveTakeGroup { .. } => ChangeScope::Info,
         // Removals cascade into notes and clips.
         Edit::RemoveChannel { .. } | Edit::RemovePattern { .. } | Edit::SetPanelLayout { .. } => {
             ChangeScope::All
         }
+        // Swaps notes in a pattern or mutes clips.
+        Edit::SelectTake { .. } => ChangeScope::All,
         Edit::Batch { edits, .. } => {
             let mut scopes = edits.iter().map(change_scope);
             let first = scopes.next().unwrap_or(ChangeScope::All);
@@ -321,6 +409,25 @@ mod tests {
                 .unwrap();
             assert!(store.is_dirty());
             assert_eq!(store.project().tempo, Bpm(100.0));
+        });
+    }
+
+    #[gpui::test]
+    fn refused_apply_with_restores_the_id_counter(cx: &mut gpui::TestAppContext) {
+        use gpui::AppContext as _;
+
+        let store = cx.new(ProjectStore::new);
+        store.update(cx, |store, cx| {
+            let ids = store.project().id_counter();
+            let refused = store.apply_with(
+                |project| {
+                    project.allocate_id();
+                    Err::<((), Option<(EditLabel, Edit)>), ()>(())
+                },
+                cx,
+            );
+            assert!(refused.is_err());
+            assert_eq!(store.project().id_counter(), ids);
         });
     }
 }

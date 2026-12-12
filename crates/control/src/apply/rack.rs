@@ -1,0 +1,82 @@
+//! Channel rack commands: clone, move, fill steps and free mixer routing.
+
+use studio_core::rack::{FillEvery, clone_channels, fill_steps, free_track_routes};
+use studio_core::{ChannelField, ChannelId, ChannelKind, Edit, EditError, PatternId, Project};
+
+use super::types::Built;
+use super::validate;
+use crate::config::DEFAULT_VELOCITY;
+use crate::error::{ControlError, Invalid};
+use crate::view::Response;
+
+pub(super) fn clone(project: &mut Project, id: ChannelId) -> Result<Built, ControlError> {
+    let sample = match validate::channel(project, id)?.kind {
+        ChannelKind::Sampler { sample, .. } => sample,
+        ChannelKind::AudioClip { sample } => Some(sample),
+        ChannelKind::Instrument { .. } | ChannelKind::Layer { .. } => None,
+    };
+    let (edits, cloned) = clone_channels(project, &[id])?;
+    let channel = cloned
+        .first()
+        .copied()
+        .ok_or(EditError::ChannelNotFound(id))?;
+    Ok(Built::new(
+        edits,
+        Response::ChannelAdded { channel, sample },
+    ))
+}
+
+pub(super) fn move_to(
+    project: &Project,
+    id: ChannelId,
+    index: usize,
+) -> Result<Built, ControlError> {
+    validate::channel(project, id)?;
+    if index >= project.channels.len() {
+        return Err(Invalid::RackPosition(index).into());
+    }
+    Ok(Built::done(vec![Edit::MoveChannel { id, to: index }]))
+}
+
+pub(super) fn fill(
+    project: &mut Project,
+    pattern: PatternId,
+    channel: ChannelId,
+    every: u32,
+    velocity: Option<f32>,
+) -> Result<Built, ControlError> {
+    let every = FillEvery::new(every).ok_or(Invalid::ZeroFillSpacing)?;
+    let velocity = validate::velocity(velocity.unwrap_or(DEFAULT_VELOCITY))?;
+    validate::channel(project, channel)?;
+    validate::pattern(project, pattern)?;
+    let edits = fill_steps(project, pattern, channel, every, velocity)?;
+    let mut added = Vec::new();
+    let mut removed = 0;
+    for edit in &edits {
+        match edit {
+            Edit::AddNotes { notes, .. } => added.extend(notes.iter().map(|note| note.id)),
+            Edit::RemoveNotes { ids, .. } => removed += ids.len(),
+            _ => {}
+        }
+    }
+    Ok(Built::new(edits, Response::StepsSet { added, removed }))
+}
+
+pub(super) fn assign_free_track(
+    project: &Project,
+    channel: ChannelId,
+) -> Result<Built, ControlError> {
+    validate::channel(project, channel)?;
+    let routes = free_track_routes(project, &[channel])?;
+    let Some(&(channel, track)) = routes.first() else {
+        return Err(EditError::NoFreeMixerTrack.into());
+    };
+    let edits = vec![Edit::SetChannel {
+        id: channel,
+        field: ChannelField::MixerTrack(track),
+    }];
+    Ok(Built::new(
+        edits,
+        Response::MixerTrackAssigned { channel, track },
+    ))
+}

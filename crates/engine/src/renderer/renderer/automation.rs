@@ -116,7 +116,7 @@ impl Renderer {
     }
 
     /// Records `value` as applied to `target`. False when nothing changed.
-    fn remember(
+    pub(super) fn remember(
         &mut self,
         target: RenderAutomationTarget,
         value: f64,
@@ -173,7 +173,12 @@ impl Renderer {
     }
 
     /// Applies one value. Returns true when channel gains need refreshing.
-    fn drive(&mut self, target: RenderAutomationTarget, value: f64, offset: usize) -> bool {
+    pub(super) fn drive(
+        &mut self,
+        target: RenderAutomationTarget,
+        value: f64,
+        offset: usize,
+    ) -> bool {
         match target {
             RenderAutomationTarget::ChannelVolume(index) => {
                 if let Some(channel) = self.song.channels.get_mut(index as usize) {

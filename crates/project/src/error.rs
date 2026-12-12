@@ -52,6 +52,36 @@ pub enum ProjectError {
     /// A newer operation or edit superseded this file operation.
     #[error("project file operation was superseded")]
     OperationSuperseded,
+    /// A MIDI file could not be read.
+    #[error("{path}: {source}")]
+    Midi {
+        /// File involved in the operation.
+        path: PathBuf,
+        /// Why it is unusable.
+        source: crate::midi::MidiError,
+    },
+    /// A zip package could not be read or written.
+    #[error("{path}: {source}")]
+    Zip {
+        /// Package file.
+        path: PathBuf,
+        /// Underlying zip failure.
+        source: zip::result::ZipError,
+    },
+    /// A zip package is unsafe or incomplete, or its folder is unusable.
+    #[error("{path}: {reason}")]
+    Package {
+        /// Package file or target folder.
+        path: PathBuf,
+        /// What is wrong with it.
+        reason: &'static str,
+    },
+    /// A template name cannot be a file name.
+    #[error("invalid template name: {0}")]
+    TemplateName(&'static str),
+    /// No template has this name.
+    #[error("no template named {0:?}")]
+    TemplateNotFound(String),
     /// The project contains a value outside the model's supported range.
     #[error("invalid project: {0}")]
     InvalidProject(&'static str),

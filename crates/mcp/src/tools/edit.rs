@@ -1,0 +1,587 @@
+//! One tool per project command: song, channels, patterns, playlist, mixer,
+//! effects and automation.
+
+use schemars::JsonSchema;
+use serde::Deserialize;
+use studio_control::{CatalogQuery, Command, ProcessorKindSpec, ProcessorOwner, RequestPayload};
+
+use super::registry::{Effect, ToolRegistry};
+use super::variant::{VariantSpec, add_variants};
+use crate::config::EDIT_CONVENTIONS;
+use crate::error::ToolError;
+
+const BUILD: &[VariantSpec] = &[
+    (
+        "set_tempo",
+        "set_tempo",
+        "Set the song tempo, 10 to 522 beats per minute.",
+        Effect::Edit,
+    ),
+    (
+        "set_time_signature",
+        "set_time_signature",
+        "Set beats per bar (numerator, 1 to 32) and the beat unit (denominator, a power of two up to \
+         32). project_info then reports the new ticks_per_bar.",
+        Effect::Edit,
+    ),
+    (
+        "add_sampler_channel",
+        "add_sampler_channel",
+        "Add a channel that plays an audio file from the user's library. The path must come from \
+         search_samples or browse_library. Returns the new channel id.",
+        Effect::Edit,
+    ),
+    (
+        "add_instrument_channel",
+        "add_instrument_channel",
+        "Add a channel played by an instrument, built-in or hosted plugin; processor ids come from \
+         list_processors with kind instrument. Returns the new channel id.",
+        Effect::Edit,
+    ),
+    (
+        "add_layer_channel",
+        "add_layer_channel",
+        "Add a layer channel (FL's Layer): it plays each note on its children and makes no sound \
+         of its own. children are existing channel ids that are not layers; each child keeps its \
+         own voice rules; set cut, mono, porta and arp on the children, not the layer. Returns the \
+         new channel id.",
+        Effect::Edit,
+    ),
+    (
+        "set_channel",
+        "set_channel",
+        "Change one channel setting: name, color, volume (0 to 1.25), pan (-1 to 1), muted, \
+         mixer_track (0 is master, inserts 1 to 32), sample (absolute library path, samplers only), \
+         root_key (0 to 127), atlas_layer (Atlas channels only: {layer: 0-3, patch: {kind: \
+         builtin, name} | {kind: file, path: .sfz/.sf2 from browse_library, preset} | null}), \
+         cut and cut_by (cut groups 0-99, 0 is none: a note on a channel with cut N releases \
+         every channel with cut_by N, e.g. open and closed hats both cut 1, cut_by 1), cut_itself (FL's Cut itself: \
+         true puts cut and cut_by on a free shared group so each note silences the channel's \
+         earlier notes; false clears them), mono, \
+         porta and slide_ms (0-5000; glide on sampler channels), arp ({direction: \
+         off|up|down|up_down|sticky|random, range: 1-4 octaves, time_ticks: 3-384 (24 is a \
+         sixteenth), gate: 0.05-1, repeat: 1-16, chord: off|major|minor|major7|minor7|power}; \
+         fields left out keep their value) or layer_children (layer channels only). \
+         project_snapshot lists each Atlas layer's patch and each channel's voice rules.",
+        Effect::Edit,
+    ),
+    (
+        "delete_channel",
+        "delete_channel",
+        "Delete a channel with its notes in every pattern and its audio clips. Other ids stay the same.",
+        Effect::Destructive,
+    ),
+    (
+        "create_pattern",
+        "create_pattern",
+        "Create an empty pattern. Give length_steps (16 per 4/4 bar) for a fixed length and index \
+         to insert it before an existing pattern instead of at the end. Returns the pattern id.",
+        Effect::Edit,
+    ),
+    (
+        "move_pattern",
+        "move_pattern",
+        "Move a pattern to another position in the pattern list; 0 is first.",
+        Effect::Edit,
+    ),
+    (
+        "set_pattern",
+        "set_pattern",
+        "Rename, recolor or set length_steps of a pattern (16 steps per 4/4 bar; null makes the \
+         length follow the notes).",
+        Effect::Edit,
+    ),
+    (
+        "delete_pattern",
+        "delete_pattern",
+        "Delete a pattern with its playlist clips.",
+        Effect::Destructive,
+    ),
+    (
+        "set_steps",
+        "set_steps",
+        "Turn step-sequencer steps on or off for one channel from step 0. A step is a one-step \
+         note at the channel's root key; step n starts at tick n * 24 from the pattern start. For \
+         per-step velocities use write_drum_groove or write_notes.",
+        Effect::Edit,
+    ),
+    (
+        "write_notes",
+        "write_notes",
+        "Write piano-roll notes for one channel in a pattern. The notes array of chord_progression, \
+         voice_chords, bassline, arpeggio, motif and drum_groove lanes can be passed unchanged. \
+         Note starts are ticks from the pattern start, not the song. mode replace_lane clears the \
+         lane first; add (default) keeps it.",
+        Effect::Edit,
+    ),
+    (
+        "clear_notes",
+        "clear_notes",
+        "Delete all notes of a channel in a pattern, the notes starting in a tick range (from the \
+         pattern start), or notes by id (from get_pattern).",
+        Effect::Destructive,
+    ),
+    (
+        "add_playlist_track",
+        "add_playlist_track",
+        "Add a playlist track at the bottom, or at row index (0 is the top).",
+        Effect::Edit,
+    ),
+    (
+        "set_playlist_track",
+        "set_playlist_track",
+        "Rename, recolor, mute or set the track mode (normal, audio, instrument) of a playlist track.",
+        Effect::Edit,
+    ),
+    (
+        "place_pattern_clips",
+        "place_pattern_clips",
+        "Place pattern clips in the playlist, many per call. start is in ticks from the song start; \
+         length defaults to the pattern length. Track ids come from project_snapshot. Returns the \
+         clip ids.",
+        Effect::Edit,
+    ),
+    (
+        "place_audio_clip",
+        "place_audio_clip",
+        "Place a library audio file in the playlist as an audio clip on a new audio channel. start \
+         is in ticks from the song start; length defaults to the whole file at the current tempo. \
+         Returns the clip, channel and sample ids.",
+        Effect::Edit,
+    ),
+    (
+        "move_clips",
+        "move_clips",
+        "Move clips to a new start (ticks from the song start) and optionally another track. Clip \
+         ids come from project_snapshot.",
+        Effect::Edit,
+    ),
+    (
+        "delete_clips",
+        "delete_clips",
+        "Delete playlist clips.",
+        Effect::Destructive,
+    ),
+    (
+        "clone_playlist_track",
+        "clone_playlist_track",
+        "Insert a copy of a playlist track below it: same name, color, height and mode, with copies of its clips. Returns the new track id.",
+        Effect::Edit,
+    ),
+    (
+        "delete_playlist_track",
+        "delete_playlist_track",
+        "Delete a playlist track with its clips.",
+        Effect::Destructive,
+    ),
+    (
+        "make_clips_unique",
+        "make_clips_unique",
+        "Give clips their own copy of the pattern, audio channel or automation envelope they play \
+         (FL's Make unique). Clips sharing a source share one copy. Returns the clips with their \
+         new sources.",
+        Effect::Edit,
+    ),
+    (
+        "set_clip_source",
+        "set_clip_source",
+        "Point a clip at another pattern, audio clip channel or automation envelope, or change \
+         its offset to slide the content inside a fixed start and length (slip edit).",
+        Effect::Edit,
+    ),
+    (
+        "set_audio_clip_fades",
+        "set_audio_clip_fades",
+        "Set an audio clip's fade in and fade out in ticks (FL: drag the clip's top corners) and \
+         their curves: linear, equal_power, exponential, logarithmic or s_curve. Omitted fields \
+         keep their value. Overlapping audio clips on one track crossfade on their own with an \
+         equal power curve. Returns the clip with its audio settings.",
+        Effect::Edit,
+    ),
+    (
+        "set_audio_clip_stretch",
+        "set_audio_clip_stretch",
+        "Time stretch and pitch shift an audio clip independently. stretch is {mode: off}, \
+         {mode: ratio, ratio: 0.25-4} (2 doubles the length) or {mode: tempo, source_bpm} to fit \
+         a loop recorded at source_bpm to the song tempo. semitones (-12 to 12) and cents (-100 \
+         to 100) shift the pitch without changing the length. The clip length follows the \
+         stretch unless resize is false. Omitted fields keep their value.",
+        Effect::Edit,
+    ),
+    (
+        "add_time_marker",
+        "add_time_marker",
+        "Add a named time marker to the playlist ruler. Returns the marker id.",
+        Effect::Edit,
+    ),
+    (
+        "set_time_marker",
+        "set_time_marker",
+        "Rename or move a playlist time marker.",
+        Effect::Edit,
+    ),
+    (
+        "delete_time_marker",
+        "delete_time_marker",
+        "Delete a playlist time marker.",
+        Effect::Destructive,
+    ),
+    (
+        "set_loop_region",
+        "set_loop_region",
+        "Set the playlist timeline selection (Ctrl+drag on the ruler) from start to end ticks.",
+        Effect::Edit,
+    ),
+    (
+        "clear_loop_region",
+        "clear_loop_region",
+        "Clear the playlist timeline selection.",
+        Effect::Edit,
+    ),
+];
+
+const MIX: &[VariantSpec] = &[
+    (
+        "set_mixer_track",
+        "set_mixer_track",
+        "Change one mixer track setting: name, color, volume (0 to 2), pan (-1 to 1), muted, solo, \
+         route_to (another mixer track index; routing must not loop), phase_inverted, swap_stereo, \
+         stereo_separation (-1 mono to 1 wide), effects_bypassed (FX master switch), armed (record \
+         arm), input (stereo input pair 0 to 15, 0 is inputs 1 and 2, or null) or monitor (off, on, \
+         auto: hear the input through the track's effects, auto only while armed). Track 0 is \
+         master, inserts are 1 to 32; armed, input and monitor are inserts only.",
+        Effect::Edit,
+    ),
+    (
+        "set_mixer_send",
+        "set_mixer_send",
+        "Set a post-fader send from an insert (not master) to another mixer track; level is linear \
+         gain 0 to 2, and 0 removes the send. sidechain true makes it FL's \"Sidechain to this \
+         track\": it feeds the destination's sidechain input (compressor or gate with Sidechain set \
+         to External) and carries no audio there; omit it to keep the send's current kind.",
+        Effect::Edit,
+    ),
+    (
+        "create_peak_controller",
+        "create_peak_controller",
+        "Create a peak controller (FL's Fruity Peak Controller) that follows a mixer track's level \
+         (after its effects, before its fader) and drives linked targets: any automation target, \
+         such as a processor parameter or mixer volume. Optional targets link right away. Returns \
+         the controller id.",
+        Effect::Edit,
+    ),
+    (
+        "set_peak_controller",
+        "set_peak_controller",
+        "Change one peak controller setting: name, source (mixer track), base (0 to 1, knob \
+         position in silence), volume (-1 to 1 depth; negative ducks), tension (-1 to 1 curve), \
+         attack_ms or release_ms (0 to 5000).",
+        Effect::Edit,
+    ),
+    (
+        "link_peak_controller",
+        "link_peak_controller",
+        "Link a peak controller to one more target it drives (up to 16). Linking a target twice \
+         does nothing.",
+        Effect::Edit,
+    ),
+    (
+        "unlink_peak_controller",
+        "unlink_peak_controller",
+        "Stop a peak controller from driving a target.",
+        Effect::Edit,
+    ),
+    (
+        "delete_peak_controller",
+        "delete_peak_controller",
+        "Delete a peak controller and its links.",
+        Effect::Destructive,
+    ),
+    (
+        "create_internal_controller",
+        "create_internal_controller",
+        "Create an internal controller of any kind: peak (follows a mixer track's level), envelope \
+         (a drawn envelope restarted by each note of a channel), keyboard (a channel's last note: \
+         pitch is output 0, velocity output 1), formula (an expression of knobs a, b, c, time in \
+         seconds and beat; functions sin cos tan abs sqrt exp log floor ceil frac min max pow \
+         clamp, constant pi; the result is clamped to 0..1) or xy (a pad: X is output 0, Y output \
+         1). Optional targets link right away, as for link_internal_controller. Returns the id.",
+        Effect::Edit,
+    ),
+    (
+        "set_internal_controller",
+        "set_internal_controller",
+        "Change one internal controller setting: name (any kind); lfo {shape sine|triangle|saw|\
+         square, speed_hz 0.01 to 40, sync_beats 1/16 to 64 to lock to the tempo, amount -1 to 1, \
+         0 is off} (peak and envelope); channel (envelope, keyboard); points (envelope, ticks from \
+         the note start, up to 64) and sustain (index of the point held while the note is held, \
+         or null); key_low and key_high (keyboard pitch range); expression and a, b, c (formula); \
+         x and y (xy), all knobs 0 to 1. Peak level settings use set_peak_controller.",
+        Effect::Edit,
+    ),
+    (
+        "link_internal_controller",
+        "link_internal_controller",
+        "Link an internal controller output (0, or 1 for xy Y and keyboard velocity) to a target, \
+         sweeping the knob from min (default 0) to max (default 1) along curve (-1 to 1, default \
+         0 linear); max below min inverts. Linking a linked target again changes its output and \
+         range. Up to 16 targets per controller.",
+        Effect::Edit,
+    ),
+    (
+        "unlink_internal_controller",
+        "unlink_internal_controller",
+        "Stop an internal controller of any kind from driving a target.",
+        Effect::Edit,
+    ),
+    (
+        "delete_internal_controller",
+        "delete_internal_controller",
+        "Delete an internal controller of any kind and its links.",
+        Effect::Destructive,
+    ),
+    (
+        "add_effect",
+        "add_effect",
+        "Add an effect (id from list_processors) to a mixer track's chain. Returns the slot id.",
+        Effect::Edit,
+    ),
+    (
+        "remove_effect",
+        "remove_effect",
+        "Remove an effect slot.",
+        Effect::Destructive,
+    ),
+    (
+        "set_effect",
+        "set_effect",
+        "Enable or bypass an effect slot (enabled true or false), set its wet mix (0 dry to 1 wet), \
+         or rename it (empty name restores the processor's name). Slot ids come from add_effect or \
+         get_mixer_track.",
+        Effect::Edit,
+    ),
+    (
+        "move_effect",
+        "move_effect",
+        "Move an effect slot to another position in its track's chain.",
+        Effect::Edit,
+    ),
+    (
+        "replace_effect",
+        "replace_effect",
+        "Swap an effect slot's processor (id from list_processors), keeping its position, mix and \
+         enabled state. The new processor starts from its defaults.",
+        Effect::Destructive,
+    ),
+    (
+        "unmute_all_mixer_tracks",
+        "unmute_all_mixer_tracks",
+        "Unmute every mixer track and end every solo.",
+        Effect::Edit,
+    ),
+    (
+        "set_processor_param",
+        "set_processor_param",
+        "Set an instrument or effect parameter in its plain units; ids and ranges come from get_processor_params.",
+        Effect::Edit,
+    ),
+    (
+        "set_effect_impulse",
+        "set_effect_impulse",
+        "Load an impulse response audio file (absolute library path, from search_samples or \
+         browse_library) into an openstudio.convolver slot, which also selects its Loaded file \
+         impulse, and/or set the stretch of every impulse (0.5 to 2). Other parameters keep their \
+         values.",
+        Effect::Edit,
+    ),
+    (
+        "create_automation",
+        "create_automation",
+        "Create an automation envelope (values are knob positions 0 to 1) for a channel, mixer \
+         track, processor parameter or the tempo, and optionally place its clip.",
+        Effect::Edit,
+    ),
+    (
+        "set_automation_points",
+        "set_automation_points",
+        "Replace all points of an automation envelope: times in ticks from the envelope start, values \
+         0 to 1, at least two points with the last after tick 0.",
+        Effect::Edit,
+    ),
+    (
+        "delete_automation",
+        "delete_automation",
+        "Delete an automation envelope with its clips.",
+        Effect::Destructive,
+    ),
+];
+
+/// Channel rack tools: swing and channel operations.
+const RACK: &[VariantSpec] = &[
+    (
+        "set_swing",
+        "set_swing",
+        "Set the global channel rack swing from 0 (straight) to 1 (off-beat steps half a step late).",
+        Effect::Edit,
+    ),
+    (
+        "clone_channel",
+        "clone_channel",
+        "Clone a channel with its notes in every pattern, right below it. Returns the new channel id.",
+        Effect::Edit,
+    ),
+    (
+        "move_channel",
+        "move_channel",
+        "Move a channel to another rack position (0 is the top).",
+        Effect::Edit,
+    ),
+    (
+        "fill_steps",
+        "fill_steps",
+        "Replace a channel's steps in a pattern with one every N steps from step 0 (FL's Fill each \
+         2/4/8 steps). Piano roll notes stay.",
+        Effect::Edit,
+    ),
+    (
+        "assign_free_mixer_track",
+        "assign_free_mixer_track",
+        "Route a channel to the lowest mixer insert no channel feeds yet. Returns the insert.",
+        Effect::Edit,
+    ),
+];
+
+/// Sample kit tools: Loop Slicer loops and dumps, Drum Pads and Grain Cloud
+/// samples.
+const KITS: &[VariantSpec] = &[
+    (
+        "load_slicer_loop",
+        "load_slicer_loop",
+        "Load an audio file into a Loop Slicer channel (add_instrument_channel with processor \
+         openstudio.slicer) and cut it into slices: one per transient (slicing {mode: onsets}, the \
+         default) or equal parts ({mode: grid, slices: 1 to 64}). Slice n plays on the base key \
+         (parameter 0, default 60) + n. Returns each slice start in seconds.",
+        Effect::Edit,
+    ),
+    (
+        "load_drum_pad",
+        "load_drum_pad",
+        "Set the sample of one Drum Pads pad (processor openstudio.pads), pad 0 to 15. Omit layer to \
+         replace every velocity layer; give layer 0 to 3 to replace that layer or add the next one. \
+         Pad keys, tune, gain, pan, ADSR and choke group are parameters (get_processor_params).",
+        Effect::Edit,
+    ),
+    (
+        "load_grain_sample",
+        "load_grain_sample",
+        "Set the sample a Grain Cloud channel (add_instrument_channel with processor \
+         openstudio.grain) sprays grains from. Its parameters stay: Root Key (MIDI) is the key that \
+         plays the sample at its own pitch; grain size, density, position, spread, spray, pitch, \
+         reverse and window are parameters (get_processor_params).",
+        Effect::Edit,
+    ),
+    (
+        "dump_slices",
+        "dump_slices",
+        "Replace a Loop Slicer channel's notes in a pattern with one note per slice, at the slice \
+         starts converted to ticks at the current tempo, so the pattern replays the loop.",
+        Effect::Edit,
+    ),
+    (
+        "select_take",
+        "select_take",
+        "Choose the active take of a loop recording (group ids and take counts are in \
+         project_snapshot's takes). Note takes swap the recorded channels' notes in the pattern and \
+         keep edits made to the take that was active; audio takes unmute the chosen pass's clip and \
+         mute the others. One undo step.",
+        Effect::Edit,
+    ),
+];
+
+/// Arguments of `list_processors`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListProcessorsArgs {
+    /// Only instruments or only effects; omit for both.
+    #[serde(default)]
+    pub kind: Option<ProcessorKindSpec>,
+}
+
+/// Arguments of `get_processor_params`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProcessorParamsArgs {
+    /// A processor id, for its parameters at their defaults.
+    #[serde(default)]
+    pub processor: Option<String>,
+    /// An instrument channel or effect slot, for its current values.
+    #[serde(default)]
+    pub owner: Option<ProcessorOwner>,
+}
+
+fn catalog(registry: &mut ToolRegistry) {
+    registry.add::<ListProcessorsArgs, _>(
+        "list_processors",
+        "Instruments and effects that can be added, with their ids: built-ins (openstudio.*) and \
+         hosted plugins (au:, vst3:, clap:). Headless mode lists every Audio Unit plus the VST3 and \
+         CLAP plugins the app found in its last scan.",
+        Effect::Read,
+        |studio, args| {
+            let payload = RequestPayload::Catalog(CatalogQuery::Processors { kind: args.kind });
+            Ok(serde_json::to_value(studio.request(payload)?)?)
+        },
+    );
+    registry.add::<ProcessorParamsArgs, _>(
+        "get_processor_params",
+        "Parameter ids, ranges and values of a processor kind (give processor) or of an existing \
+         instrument channel or effect slot (give owner).",
+        Effect::Read,
+        |studio, args| {
+            let read = match (args.processor, args.owner) {
+                (Some(processor), None) => CatalogQuery::ProcessorParams { processor },
+                (None, Some(owner)) => CatalogQuery::OwnerParams { owner },
+                _ => {
+                    return Err(ToolError::Arguments(
+                        "give exactly one of processor or owner".into(),
+                    ));
+                }
+            };
+            Ok(serde_json::to_value(
+                studio.request(RequestPayload::Catalog(read))?,
+            )?)
+        },
+    );
+}
+
+/// Registers the command tools.
+pub fn register(registry: &mut ToolRegistry) {
+    add_variants::<Command>(
+        registry,
+        "op",
+        BUILD,
+        EDIT_CONVENTIONS,
+        RequestPayload::Command,
+    );
+    add_variants::<Command>(
+        registry,
+        "op",
+        MIX,
+        EDIT_CONVENTIONS,
+        RequestPayload::Command,
+    );
+    add_variants::<Command>(
+        registry,
+        "op",
+        RACK,
+        EDIT_CONVENTIONS,
+        RequestPayload::Command,
+    );
+    add_variants::<Command>(
+        registry,
+        "op",
+        KITS,
+        EDIT_CONVENTIONS,
+        RequestPayload::Command,
+    );
+    catalog(registry);
+}

@@ -2,7 +2,7 @@
 
 use gpui::{Entity, SharedString};
 use smallvec::SmallVec;
-use studio_core::{ChannelId, PatternId, PlayMode, Snap};
+use studio_core::{ChannelId, PanelKind, PatternId, PlayMode, Snap};
 
 use crate::project_store::ProjectStore;
 use crate::types::{EditTool, PanelVisibility};
@@ -17,6 +17,8 @@ pub struct WorkspaceState {
     pub metronome: bool,
     /// Whether playback starts a recording.
     pub record_armed: bool,
+    /// What a recording captures.
+    pub record_filter: RecordFilter,
     /// Whether recording from a stop starts with a count-in.
     pub count_in: bool,
     /// Pattern shown by the rack and piano roll.
@@ -35,4 +37,61 @@ pub struct WorkspaceState {
     pub hint: SharedString,
     /// Open panels.
     pub panels: PanelVisibility,
+    /// Where double-clicked pattern clips open, for this session.
+    pub edit_patterns_in: crate::steps::PatternEditTarget,
+    /// The value the next moved MIDI controller links to, after "Link to
+    /// controller".
+    pub controller_learn: Option<studio_core::AutomationTarget>,
+    /// Notes played on MIDI inputs, for "Dump score log to selected pattern".
+    pub score_log: studio_project::midi::ScoreLog,
+    /// The file the audio editor was last asked to open.
+    pub audio_editor_file: Option<std::path::PathBuf>,
+    /// Counts open requests, so asking for the same file again reloads it.
+    pub audio_editor_request: u64,
+}
+
+/// What a recording captures, as FL's record filter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordFilter {
+    /// Notes played on MIDI inputs and the typing keyboard.
+    pub notes: bool,
+    /// Audio from the input device, into a playlist clip.
+    pub audio: bool,
+    /// Moves of automatable controls during song playback, into
+    /// automation clips.
+    pub automation: bool,
+    /// Snap recorded note starts to the toolbar grid.
+    pub quantize: bool,
+    /// Keep each loop pass as its own take instead of merging the passes.
+    pub loop_takes: bool,
+}
+
+impl Default for RecordFilter {
+    fn default() -> Self {
+        Self {
+            notes: true,
+            audio: false,
+            automation: false,
+            quantize: false,
+            loop_takes: false,
+        }
+    }
+}
+
+impl RecordFilter {
+    /// Whether anything is captured at all.
+    pub fn any(&self) -> bool {
+        self.notes || self.audio || self.automation
+    }
+}
+
+/// Requests the workspace view acts on. The state cannot raise or focus a
+/// panel itself; the view does that when it hears this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkspaceEvent {
+    /// Bring this panel to the front with the focus. It is already marked
+    /// visible.
+    PanelShown(PanelKind),
+    /// Close this panel and move the focus on. It is already marked hidden.
+    PanelHidden(PanelKind),
 }
