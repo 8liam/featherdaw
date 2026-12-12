@@ -290,6 +290,8 @@ fn paint_bench_playlist_audio(cx: &mut TestAppContext) {
     add_audio_clips(&editor, cx);
     let (items, _, _) = measure("playlist_audio", &editor, &times, cx);
     assert!(items > 0);
+    tile_playlist(cx);
+    measure("playlist_audio_tiled", &editor, &times, cx);
 }
 
 #[gpui::test]
