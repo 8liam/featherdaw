@@ -190,3 +190,48 @@ fn old_clip_json_without_settings_loads_with_defaults() {
     let text = serde_json::to_string(&set).unwrap();
     assert_eq!(serde_json::from_str::<ClipSource>(&text).unwrap(), set);
 }
+
+#[test]
+fn neighbor_index_matches_comparing_every_pair() {
+    let user = AudioClipParams {
+        fade_in: Tick(7),
+        fade_out: Tick(30),
+        fade_out_curve: FadeCurve::SCurve,
+        ..AudioClipParams::default()
+    };
+    // A fixed pseudo-random mix of tracks, starts, lengths, mutes and
+    // pattern clips, with long clips spanning many short ones.
+    let mut seed = 0x9e37_79b9_u64;
+    let mut next = |range: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % range
+    };
+    let clips: Vec<Clip> = (1..=600)
+        .map(|id| {
+            let length = if next(20) == 0 { 2_000 } else { 1 + next(200) };
+            let mut clip = audio_clip(id, next(5_000), length, user);
+            clip.track = PlaylistTrackId(1 + next(4) as u32);
+            clip.muted = next(9) == 0;
+            if next(11) == 0 {
+                clip.source = ClipSource::Pattern {
+                    pattern: crate::ids::PatternId(1),
+                    offset: Tick::ZERO,
+                };
+            }
+            clip
+        })
+        .collect();
+    let neighbors = ClipNeighbors::new(&clips);
+    let mut crossfaded = 0;
+    for clip in &clips {
+        let fades = clip_fades(clip, &clips);
+        assert_eq!(neighbors.fades(clip), fades, "{clip:?}");
+        crossfaded += usize::from(fades.is_some_and(|fades| {
+            fades.fade_in_curve == FadeCurve::EqualPower
+                || fades.fade_out_curve == FadeCurve::EqualPower
+        }));
+    }
+    assert!(crossfaded > 100, "only {crossfaded} clips crossfade");
+}

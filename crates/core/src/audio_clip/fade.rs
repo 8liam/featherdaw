@@ -1,5 +1,6 @@
 //! Fade gain curves, crossfades and stretch factors.
 
+use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 
 use super::config::{
@@ -7,6 +8,7 @@ use super::config::{
     STRETCH_EPSILON, STRETCH_RATIO_MAX, STRETCH_RATIO_MIN, STRETCH_UNITY_PPM,
 };
 use super::types::{AudioClipParams, ClipFades, ClipStretch, FadeCurve};
+use crate::ids::PlaylistTrackId;
 use crate::project::{Clip, ClipSource};
 use crate::time::{Bpm, Tick};
 
@@ -106,6 +108,66 @@ impl ClipStretch {
 /// a constant power curve. Muted clips do not crossfade. `None` for clips
 /// that are not audio.
 pub fn clip_fades(clip: &Clip, clips: &[Clip]) -> Option<ClipFades> {
+    fades_among(clip, clips)
+}
+
+/// `clip_fades` for every clip of a song. Comparing each clip with every
+/// other grows with the square of the clip count; this sorts each track's
+/// audio clips by start and looks only at the clips near each one.
+#[derive(Debug, Default)]
+pub struct ClipNeighbors {
+    tracks: HashMap<PlaylistTrackId, TrackClips>,
+}
+
+/// The unmuted audio clips of one track, sorted by start.
+#[derive(Debug, Default)]
+struct TrackClips {
+    clips: Vec<Clip>,
+    longest: Tick,
+}
+
+impl ClipNeighbors {
+    /// Indexes the clips that can crossfade with others.
+    pub fn new(clips: &[Clip]) -> Self {
+        let mut tracks: HashMap<PlaylistTrackId, TrackClips> = HashMap::new();
+        for clip in clips {
+            if clip.muted || !matches!(clip.source, ClipSource::Audio { .. }) {
+                continue;
+            }
+            let track = tracks.entry(clip.track).or_default();
+            track.longest = track.longest.max(clip.length);
+            track.clips.push(*clip);
+        }
+        for track in tracks.values_mut() {
+            track.clips.sort_by_key(|clip| clip.start);
+        }
+        Self { tracks }
+    }
+
+    /// The same as `clip_fades(clip, clips)` for the `clips` this was built
+    /// from.
+    pub fn fades(&self, clip: &Clip) -> Option<ClipFades> {
+        let near = self
+            .tracks
+            .get(&clip.track)
+            .map_or(&[][..], |track| track.near(clip));
+        fades_among(clip, near)
+    }
+}
+
+impl TrackClips {
+    /// Every clip that can overlap `clip`: one that starts before it reaches
+    /// it only if it starts less than the longest clip earlier.
+    fn near(&self, clip: &Clip) -> &[Clip] {
+        let from = clip.start.saturating_sub(self.longest);
+        let end = clip.start.saturating_add(clip.length);
+        let first = self.clips.partition_point(|other| other.start < from);
+        let last = self.clips.partition_point(|other| other.start < end);
+        self.clips.get(first..last).unwrap_or_default()
+    }
+}
+
+fn fades_among(clip: &Clip, clips: &[Clip]) -> Option<ClipFades> {
     let ClipSource::Audio { audio, .. } = clip.source else {
         return None;
     };

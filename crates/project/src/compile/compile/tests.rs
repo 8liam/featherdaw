@@ -656,3 +656,58 @@ fn a_layer_plays_its_notes_on_each_child() {
     assert!(song.channels[0].voice.mono);
     assert!(song.channels[0].children.is_empty());
 }
+
+/// A song of `count` chopped audio clips over the default tracks, each
+/// overlapping the next on its track.
+fn chopped_song(count: u64) -> Project {
+    let mut project = Project::new_default();
+    let channel = project.channels[0].id;
+    project.channels[0].kind = ChannelKind::AudioClip {
+        sample: SampleId(1),
+    };
+    let tracks: Vec<_> = project
+        .playlist
+        .tracks
+        .iter()
+        .map(|track| track.id)
+        .collect();
+    let per_track = count / tracks.len() as u64;
+    project.playlist.clips = (0..count)
+        .map(|index| Clip {
+            id: ClipId(index + 1),
+            track: tracks[(index / per_track.max(1)) as usize % tracks.len()],
+            start: Tick((index % per_track.max(1)) * 90),
+            length: Tick(100),
+            source: ClipSource::Audio {
+                channel,
+                offset_frames: 0,
+                audio: Default::default(),
+            },
+            muted: index % 7 == 0,
+        })
+        .collect();
+    project
+        .playlist
+        .clips
+        .sort_by_key(|clip| (clip.start, clip.id));
+    project
+}
+
+/// Timing harness: `cargo test -p studio-project --release compile_timing -- --ignored --nocapture`.
+#[test]
+#[ignore = "timing harness"]
+fn compile_timing() {
+    const RUNS: u32 = 5;
+    let pool = SamplePool::new();
+    for count in [4_000, 16_000] {
+        let project = chopped_song(count);
+        let started = std::time::Instant::now();
+        for _ in 0..RUNS {
+            std::hint::black_box(compile_song(&project, &pool, &ProcessorSlots::default()));
+        }
+        println!(
+            "compile_song {count} audio clips: {:.2} ms",
+            started.elapsed().as_secs_f64() * 1000.0 / f64::from(RUNS)
+        );
+    }
+}
