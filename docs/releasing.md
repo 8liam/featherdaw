@@ -1,14 +1,25 @@
 # Building and releasing openstudio
 
-CI runs formatting and a locked workspace check on Ubuntu 24.04 for branch
-pushes and pull requests. The release workflow builds on Ubuntu 24.04 x64,
-Windows x64 and macOS arm64. It runs for `v*` tag pushes and manual dispatches.
+CI runs on pushes to `main` and on pull requests. It checks formatting, then
+runs clippy with warnings denied and the whole test suite on Ubuntu 24.04,
+macOS 15 (arm64) and Windows Server 2025. A few tests that assert wall-clock
+CPU budgets are skipped there, because shared runners vary too much. They
+still run with a plain `cargo test`.
 
-A manual run uploads one Actions artifact per platform. Each artifact contains
-the archive and its SHA-256 checksum. A tag push also publishes those files as
-a GitHub prerelease after all three jobs succeed and the checksums verify.
-For alpha 1, the tag must be `v0.1.0-alpha.1`. Update the workspace version in
-`Cargo.toml` and refresh `Cargo.lock` before tagging a subsequent alpha.
+Releases are manual. Nothing is published by pushing a tag.
+
+1. Bump `version` under `[workspace.package]` in `Cargo.toml`, run
+   `cargo check` to refresh `Cargo.lock`, and merge that to `main`.
+2. Open Actions > Release > Run workflow on `main`. Leave "prerelease" on
+   for alpha and beta builds.
+3. The run refuses a version whose `v<version>` tag already exists. It builds
+   macOS arm64, Windows x64 and Linux x64 archives with SHA-256 sidecars,
+   checks the checksums, then creates the `v<version>` tag on the commit it
+   built and publishes a GitHub release with generated notes.
+
+Turn "publish" off to build the archives as Actions artifacts without making
+a release. `install.sh` and `install.ps1` pick the newest release that has a
+build for the machine, prereleases included.
 
 All release builds require the icons in `assets/icons/`. The macOS bundle
 uses `openstudio.icns`, Windows embeds `openstudio.ico` in the executable,
@@ -18,9 +29,7 @@ packaging work with an incomplete icon checkout.
 
 ## Local builds
 
-Rustup uses the version in `rust-toolchain.toml`. On the Predator build
-machine, run the environment setup in [architecture.md](architecture.md)
-and set `CARGO_TARGET_DIR=/Volumes/predator/openstudio/target/ci`.
+Rustup uses the version in `rust-toolchain.toml`.
 
 - macOS requires Xcode with Metal support.
 - Windows requires the MSVC C++ build tools and Windows SDK with `rc.exe`
