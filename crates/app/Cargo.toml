@@ -27,6 +27,7 @@ studio-editors.workspace = true
 studio-panels.workspace = true
 studio-hosting.workspace = true
 studio-host-common.workspace = true
+studio-control.workspace = true
 gpui.workspace = true
 tempfile.workspace = true
 anyhow.workspace = true
@@ -36,7 +37,6 @@ tracing-subscriber.workspace = true
 
 # The live control socket is a Unix socket.
 [target.'cfg(unix)'.dependencies]
-studio-control.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
