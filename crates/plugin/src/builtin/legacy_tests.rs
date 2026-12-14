@@ -1,7 +1,8 @@
 //! Upgraded effects still sound the same on projects saved before the
 //! upgrade. Each case renders a fixed stereo signal through an effect restored
 //! from old parameter values only, and compares a hash of the output bits with
-//! the one the effect produced before its new parameters existed.
+//! the one the effect produced before its new parameters existed. The hashes
+//! are bit-exact, so they hold only on the platform that recorded them.
 
 use super::dynamics_kit::test_signals::hits;
 use super::test_support::*;
@@ -152,6 +153,10 @@ const CASES: &[Case] = &[
 ];
 
 #[test]
+#[cfg_attr(
+    not(all(target_os = "macos", target_arch = "aarch64")),
+    ignore = "hashes were recorded on macOS arm64; libm rounds sin and exp differently elsewhere"
+)]
 fn old_projects_render_as_before() {
     let mut failures = Vec::new();
     for case in CASES {
