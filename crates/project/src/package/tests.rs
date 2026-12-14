@@ -132,6 +132,10 @@ fn packaged_project(path: &Path, name: &str) -> Project {
 #[test]
 fn package_bundles_files_and_reopens_from_its_own_folder() {
     let dir = tempfile::tempdir().unwrap();
+    // Loaded paths are canonical without the Windows verbatim prefix.
+    #[cfg(windows)]
+    let root = dunce::canonicalize(dir.path()).unwrap();
+    #[cfg(not(windows))]
     let root = dir.path().canonicalize().unwrap();
     let (project, missing) = project(&root);
     fs::create_dir_all(root.join("out")).unwrap();

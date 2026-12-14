@@ -19,18 +19,22 @@ use serde_json::{Value, json};
 /// How long one reply may take. Renders and scans in debug builds are slow.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// Temp dirs for config, cache and the sample library. Kept under /tmp so
-/// the socket path stays short.
+/// Temp dirs for config, cache and the sample library. Kept under /tmp on Unix
+/// so the socket path stays short.
 pub struct Sandbox {
     pub root: tempfile::TempDir,
 }
 
 impl Sandbox {
     pub fn new() -> Self {
-        let root = tempfile::Builder::new()
-            .prefix("osmcp")
-            .tempdir_in("/tmp")
-            .unwrap();
+        let mut builder = tempfile::Builder::new();
+        builder.prefix("osmcp");
+        let root = if cfg!(unix) {
+            builder.tempdir_in("/tmp")
+        } else {
+            builder.tempdir()
+        }
+        .unwrap();
         for dir in ["config", "cache", "lib"] {
             std::fs::create_dir_all(root.path().join(dir)).unwrap();
         }

@@ -208,7 +208,7 @@ fn package_paths_must_be_absolute_zips() {
         );
     }
     let result = session.handle(RequestPayload::Session(SessionCommand::OpenPackage {
-        path: PathBuf::from("/tmp/song.zip"),
+        path: std::env::temp_dir().join("song.zip"),
         dir: Some(PathBuf::from("relative")),
     }));
     assert!(matches!(
