@@ -2,8 +2,9 @@ name: CI
 
 on:
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,18 +15,75 @@ concurrency:
 
 env:
   CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: always
+  # Debug info roughly doubles the target directory and runners have little disk.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  RUST_BACKTRACE: "1"
 
 jobs:
-  check:
+  fmt:
+    name: Format
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - run: cargo fmt --check
-      - run: sudo bash scripts/install-linux-build-deps.sh
+      - run: rustup toolchain install
+      - run: cargo fmt --all --check
+
+  test:
+    name: Test ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            runner: ubuntu-24.04
+          - name: macOS
+            runner: macos-15
+          - name: Windows
+            runner: windows-2025
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: sudo bash scripts/install-linux-build-deps.sh
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ci
-          save-if: ${{ github.event_name == 'push' }}
-      - run: cargo check --locked --workspace --all-targets
+          key: test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Test
+        shell: bash
+        # The skipped tests assert wall-clock CPU budgets, which shared runners
+        # cannot promise. They still run locally with plain `cargo test`.
+        run: |
+          export OPENSTUDIO_CONFIG_DIR="$RUNNER_TEMP/openstudio-config"
+          export OPENSTUDIO_CACHE_DIR="$RUNNER_TEMP/openstudio-cache"
+          cargo test --locked --workspace --no-fail-fast -- \
+            --skip search_100k_under_20_ms \
+            --skip stays_within_cpu_budget \
+            --skip a_full_patch_renders_inside_the_cpu_budget \
+            --skip a_long_impulse_runs_well_inside_real_time
+
+  installers:
+    name: Lint installers
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: shellcheck --shell=sh install.sh
+      - run: sh -n install.sh
+      - name: Parse install.ps1
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD/install.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors | ForEach-Object { Write-Error $_.ToString() }; exit 1 }
