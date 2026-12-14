@@ -1,7 +1,6 @@
 //! Client for the app's control socket: newline-delimited JSON, one request at a time.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::net::UnixStream;
 
 use studio_control::protocol_config::{MAX_LINE_BYTES, PROTOCOL_VERSION};
 use studio_control::{
@@ -9,19 +8,20 @@ use studio_control::{
     encode_line,
 };
 
+use super::probe::ControlStream;
 use crate::config::{LIVE_READ_TIMEOUT, LIVE_WRITE_TIMEOUT};
 use crate::error::ToolError;
 
 /// A connection to the running app after a successful `hello`.
 pub struct LiveClient {
-    reader: BufReader<UnixStream>,
-    writer: UnixStream,
+    reader: BufReader<ControlStream>,
+    writer: ControlStream,
     next_id: u64,
 }
 
 impl LiveClient {
     /// Sends `hello` on `stream`. A version mismatch is an error, never a fallback.
-    pub fn handshake(stream: UnixStream) -> Result<Self, ToolError> {
+    pub fn handshake(stream: ControlStream) -> Result<Self, ToolError> {
         stream.set_read_timeout(Some(LIVE_READ_TIMEOUT))?;
         stream.set_write_timeout(Some(LIVE_WRITE_TIMEOUT))?;
         let writer = stream.try_clone()?;

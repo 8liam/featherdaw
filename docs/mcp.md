@@ -68,6 +68,8 @@ Each request kind has one handler that matches all of its variants:
 
 Live mode: the app is running. The MCP server connects to the app's Unix socket and sends requests. Edits go through the app's project store, show up in the UI at once and can be undone with Cmd+Z.
 
+Live mode needs a Unix socket, so it works on macOS and Linux. On Windows the app serves no control socket and the MCP server always runs headless.
+
 Headless mode: no app is running. The MCP server holds a `studio_control::Session` in process. It edits `.osp` files and renders WAV files without a window.
 
 Both modes run the same `apply` and `query` code, so a command behaves the same either way.
