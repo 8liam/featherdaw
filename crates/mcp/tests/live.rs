@@ -1,3 +1,5 @@
+// The app serves its control socket only on Unix.
+#![cfg(unix)]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

@@ -1,6 +1,6 @@
 # openstudio architecture
 
-openstudio is a pattern-based music workstation for macOS, written in Rust on GPUI. Its layout and keyboard shortcuts follow FL Studio closely, so FL users can work without relearning. This document is the single source of truth for v1. Slice briefs for implementing agents live in `docs/slices/`.
+openstudio is a pattern-based music workstation for macOS, written in Rust on GPUI. Its layout and keyboard shortcuts follow FL Studio closely, so FL users can work without relearning. This document was the single source of truth for v1.
 
 Status: design approved for v1 scaffold. Last verified against upstream sources on 2026-12-07.
 
@@ -20,34 +20,18 @@ Status: design approved for v1 scaffold. Last verified against upstream sources 
 
 ## 1. Environment
 
-Machine: macOS 27, Apple Silicon, 12 cores, Xcode with Metal installed. Rust 1.100 stable, edition 2024.
+Target: macOS on Apple Silicon with Xcode and Metal installed. Rust 1.100 stable, edition 2024, pinned in `rust-toolchain.toml`. [development.md](development.md) covers building and running.
 
-All build storage lives on the external volume `/Volumes/predator`. The internal disk has about 20 GB free and must not hold build output, caches or test assets.
-
-Every shell, for every agent, starts with:
+The app reads these overrides for runtime data during development (see `crates/utils/src/paths.rs`):
 
 ```sh
-source /Volumes/predator/openstudio/env.sh
+export OPENSTUDIO_CONFIG_DIR=/path/to/scratch/config
+export OPENSTUDIO_CACHE_DIR=/path/to/scratch/cache
 ```
 
-`env.sh` sets `PATH` (rustup from Homebrew), `CARGO_HOME`, `RUSTUP_HOME` and `CARGO_TARGET_DIR=/Volumes/predator/openstudio/target`. cargo is not on the default `PATH` without it.
+Agents working in parallel give each worktree its own `CARGO_TARGET_DIR` so they do not serialize on cargo's build-directory lock.
 
-Agents working in parallel add one line so they do not serialize on cargo's build-directory lock. The target stays on predator:
-
-```sh
-export CARGO_TARGET_DIR="$CARGO_TARGET_DIR/<slice-name>"
-```
-
-Runtime data used during development also goes on predator. The app reads these overrides (see `crates/utils/src/paths.rs`):
-
-```sh
-mkdir -p /Volumes/predator/openstudio/{config,cache,tmp,assets}
-export OPENSTUDIO_CONFIG_DIR=/Volumes/predator/openstudio/config
-export OPENSTUDIO_CACHE_DIR=/Volumes/predator/openstudio/cache
-export TMPDIR=/Volumes/predator/openstudio/tmp
-```
-
-Large test assets (sample packs, long audio files) go in `/Volumes/predator/openstudio/assets`. Never commit audio files larger than 100 KB; tests generate their audio with `hound`.
+Never commit audio files larger than 100 KB; tests generate their audio with `hound`.
 
 Dependency source for every crate is on disk at `$CARGO_HOME/registry/src/index.crates.io-*/<crate>-<version>/`. Several pinned crates (gpui-pre 0.3.16, cpal 0.18, symphonia 0.6, rubato 5) changed their APIs after most models' training data. Read the source there before writing code against them.
 
@@ -1017,7 +1001,7 @@ All measured on this machine (Apple Silicon, 12 cores), release build, unless no
 | Playlist paint | 2,000 clips, 200 tracks, full window: paint under 3 ms | Timed in `crates/editors/benches` or debug timing |
 | Piano roll paint | 10,000 notes in a pattern: paint under 3 ms | Same |
 | Browser | 100,000 entries scroll at display refresh, no frame over 8.3 ms | Manual with debug overlay |
-| Folder scan | 50,000 files: first rows visible under 200 ms, full scan under 5 s, no UI stall over 2 ms | `cargo test -p studio-library --release scan_large -- --ignored` against `/Volumes/predator/openstudio/assets` |
+| Folder scan | 50,000 files: first rows visible under 200 ms, full scan under 5 s, no UI stall over 2 ms | `cargo test -p studio-library --release scan_large -- --ignored` against a generated fixture folder (path set in `crates/library/src/scan/tests.rs`) |
 | Sample load | 10 s stereo 44.1 kHz WAV decoded and resampled to 48 kHz under 50 ms | `cargo bench -p studio-media` |
 | Peaks | 5 min stereo file: compute under 150 ms, cached load under 5 ms | `cargo bench -p studio-media` |
 | Project IO | 1,000 patterns, 10,000 notes: save and load each under 50 ms | `cargo test -p studio-project --release` |
@@ -1103,14 +1087,14 @@ unused_dependencies = "warn"
 
 Order: scaffold (one agent) then four slices in parallel then integration (one agent).
 
-| Task | Model | Branch | Brief |
-| --- | --- | --- | --- |
-| Scaffold | Claude Sonnet 5.5 | `main` | [docs/slices/00-scaffold.md](slices/00-scaffold.md) |
-| Slice A: audio engine and media | Claude Sonnet 5.5 | `slice/a-engine` | [docs/slices/a-engine.md](slices/a-engine.md) |
-| Slice B: widgets, playlist, piano roll | OpenAI Codex | `slice/b-editors` | [docs/slices/b-editors.md](slices/b-editors.md) |
-| Slice C: library, browser, channel rack | GLM-5.4 | `slice/c-browser` | [docs/slices/c-browser.md](slices/c-browser.md) |
-| Slice D: project IO, undo, toolbar, mixer | GLM-5.3 | `slice/d-project` | [docs/slices/d-project.md](slices/d-project.md) |
-| Integration | Claude Sonnet 5.5 or OpenAI Codex | `main` | [docs/slices/99-integration.md](slices/99-integration.md) |
+| Task | Model | Branch |
+| --- | --- | --- |
+| Scaffold | Claude Sonnet 5.5 | `main` |
+| Slice A: audio engine and media | Claude Sonnet 5.5 | `slice/a-engine` |
+| Slice B: widgets, playlist, piano roll | OpenAI Codex | `slice/b-editors` |
+| Slice C: library, browser, channel rack | GLM-5.4 | `slice/c-browser` |
+| Slice D: project IO, undo, toolbar, mixer | GLM-5.3 | `slice/d-project` |
+| Integration | Claude Sonnet 5.5 or OpenAI Codex | `main` |
 
 ### File ownership
 
@@ -1133,7 +1117,7 @@ No two slices own the same file. Every module file exists after the scaffold, so
 
 Each slice may add files inside folders it owns, but a new module needs a `mod` line in a frozen file. So the scaffold creates every module file listed in the briefs, and slices put extra code in those files or in submodules declared from files they own (for example `crates/engine/src/voice/mod.rs` is frozen, but `crates/engine/src/voice/sampler.rs` can declare `mod interpolate;` and own `voice/sampler/interpolate.rs`).
 
-Each slice writes `docs/handoff/<slice>.md`: what is done, what is not, verification output, and any change it needs in frozen files.
+Each slice wrote `docs/handoff/<slice>.md`: what is done, what is not, verification output, and any change it needs in frozen files. The slice briefs and handoff notes were removed from the repository after integration.
 
 ## 10. Open risks
 
@@ -1146,7 +1130,7 @@ Each slice writes `docs/handoff/<slice>.md`: what is done, what is not, verifica
 - F-keys on laptops need fn. Users may think F5 to F9 do not work. Help and the hint bar mention it on first launch.
 - Four agents work in parallel against frozen interfaces. If an interface in `studio-core` or `studio-state` is wrong, slices route around it until integration. Integration may take longer than a slice.
 - GLM models on slices C and D have less GPUI exposure. Their briefs include verified code snippets and their slices avoid the hardest painting work.
-- Disk: each per-slice target directory for a GPUI build takes several GB. predator has 893 GB free, so this is fine, but nothing may build on the internal disk.
+- Disk: each per-slice target directory for a GPUI build takes several GB.
 
 ## 11. Sources
 

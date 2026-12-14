@@ -38,16 +38,6 @@ cargo run -p openstudio --release -- song.osp --play --song
 
 To change the audio device, sample rate or buffer size, edit `settings.json` in the config directory. The app has no device picker yet.
 
-## The development machine
-
-The toolchain, build output and development user data live on an external volume. Load the environment file before running cargo:
-
-```sh
-source /Volumes/predator/openstudio/env.sh
-```
-
-It sets `PATH`, `CARGO_HOME`, `RUSTUP_HOME`, `CARGO_TARGET_DIR`, `OPENSTUDIO_CONFIG_DIR` and `OPENSTUDIO_CACHE_DIR`. On other machines a normal rustup install works without it.
-
 ## Checks
 
 ```sh
@@ -99,4 +89,12 @@ cargo run -p studio-panels --example mixer_demo
 cargo run -p studio-panels --example toolbar_demo
 cargo run -p studio-editors --example piano_roll_demo
 cargo run -p studio-editors --example playlist_demo
+```
+
+## Sample packs
+
+The WAV files in `assets/packs` are synthesized. Regenerate them with:
+
+```sh
+python3 scripts/generate-packs.py
 ```

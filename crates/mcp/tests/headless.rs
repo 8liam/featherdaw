@@ -1239,7 +1239,7 @@ fn packages_and_templates_work_headless() {
     let saved = client.call("save_template", json!({"name": "Mine"}));
     assert_eq!(
         saved["path"],
-        json!(sandbox.config().join("templates/Mine.osp")),
+        json!(sandbox.config().join("templates").join("Mine.osp")),
         "{saved}"
     );
     let bad = client

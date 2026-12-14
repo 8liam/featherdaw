@@ -174,11 +174,9 @@ fn search_100k_under_20_ms() {
 }
 
 #[test]
-#[ignore = "generates 50,000 files on the predator volume"]
+#[ignore = "generates 50,000 files in the temp directory"]
 fn scan_large() {
-    let assets = Path::new("/Volumes/predator/openstudio/assets/scan-fixture");
-    fs::create_dir_all(assets).unwrap();
-    let fixture = tempfile::tempdir_in(assets).unwrap();
+    let fixture = tempfile::tempdir().unwrap();
     for directory in 0..100 {
         let subdir = fixture.path().join(format!("kit {directory}"));
         fs::create_dir(&subdir).unwrap();

@@ -1,0 +1,2 @@
+# Generated assets are compared byte for byte in tests, so keep LF everywhere.
+* text=auto eol=lf
