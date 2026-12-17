@@ -454,6 +454,15 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     );
     assert_eq!(written["written"].as_array().unwrap().len(), 2, "{written}");
     assert_eq!(written["written"][0]["key"], 48, "{written}");
+    // A section's own pattern goes to the app in the arrange batch.
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"].clone();
+    let arranged = client.call(
+        "arrange_sections",
+        json!({"sections": [{"start": 0, "length": 384,
+                             "patterns": [{"element": "drums", "pattern": pattern}]}],
+               "parts": [{"element": "drums", "pattern": 999, "track": track}]}),
+    );
+    assert_eq!(arranged["clips_placed"], 1, "{arranged}");
     client.call("stop", json!({}));
     app.join().unwrap();
 

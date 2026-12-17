@@ -208,6 +208,35 @@ fn builds_and_renders_a_drum_and_bass_song() {
                "parts": [{"element": "drums", "pattern": pattern, "track": track}]}),
     );
     assert_eq!(arranged["clips_placed"], 1);
+    // A section can swap in another pattern for one element.
+    let busy = client.call("create_pattern", json!({"name": "Busy drums"}))["pattern"]
+        .as_u64()
+        .unwrap();
+    let swapped = client.call(
+        "arrange_sections",
+        json!({"sections": [{"start": 0, "length": BARS * BAR_TICKS, "elements": ["drums"],
+                             "patterns": [{"element": "drums", "pattern": busy}]}],
+               "parts": [{"element": "drums", "pattern": pattern, "track": track}]}),
+    );
+    assert!(swapped["clips_placed"].as_u64().unwrap() >= 1, "{swapped}");
+    let clips = client.call("project_snapshot", json!({}))["clips"].clone();
+    assert!(
+        clips
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|clip| clip.to_string().contains(&format!("\"pattern\":{busy}"))),
+        "{clips}"
+    );
+    let orphan = client.try_call(
+        "arrange_sections",
+        json!({"sections": [{"start": 0, "length": BAR_TICKS,
+                             "patterns": [{"element": "bass", "pattern": busy}]}],
+               "parts": [{"element": "drums", "pattern": pattern, "track": track}]}),
+    );
+    assert!(orphan.unwrap_err().contains("no part"));
+    client.call("undo", json!({}));
+    client.call("delete_pattern", json!({"pattern": busy}));
 
     let info = client.call("project_info", json!({}));
     assert_eq!(info["song_length"], BARS * BAR_TICKS);

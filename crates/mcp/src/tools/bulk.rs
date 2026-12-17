@@ -64,6 +64,20 @@ pub struct SectionArg {
     /// Elements that play here. Empty or omitted means every part.
     #[serde(default)]
     pub elements: Vec<Element>,
+    /// Patterns that replace a part's pattern in this section only, such as
+    /// a busier drum pattern in the drop. The part's track is kept.
+    #[serde(default)]
+    pub patterns: Vec<SectionPattern>,
+}
+
+/// The pattern an element plays in one section.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SectionPattern {
+    /// Song element such as drums, bass, chords; it needs a part.
+    pub element: Element,
+    /// Pattern id it plays in this section.
+    pub pattern: u32,
 }
 
 /// The pattern and track that play an element.
@@ -229,17 +243,33 @@ fn arrange(studio: &mut Studio, args: ArrangeArgs) -> ToolResult {
     let bar = snapshot.info.ticks_per_bar.0.max(1);
     let mut clips = Vec::new();
     for section in &args.sections {
+        if let Some(orphan) = section
+            .patterns
+            .iter()
+            .find(|choice| !args.parts.iter().any(|part| part.element == choice.element))
+        {
+            return Err(ToolError::Arguments(format!(
+                "section at {} picks a pattern for {:?}, which has no part; add a part with \
+                 its track",
+                section.start, orphan.element
+            )));
+        }
         let end = section.start.saturating_add(section.length);
         for part in &args.parts {
             if !section.elements.is_empty() && !section.elements.contains(&part.element) {
                 continue;
             }
-            let pattern = PatternId(part.pattern);
+            let id = section
+                .patterns
+                .iter()
+                .find(|choice| choice.element == part.element)
+                .map_or(part.pattern, |choice| choice.pattern);
+            let pattern = PatternId(id);
             let length = snapshot
                 .patterns
                 .iter()
                 .find(|summary| summary.id == pattern)
-                .ok_or_else(|| ToolError::Arguments(format!("no pattern {}", part.pattern)))?
+                .ok_or_else(|| ToolError::Arguments(format!("no pattern {id}")))?
                 .length
                 .0;
             let length = if length == 0 { bar } else { length };
@@ -297,7 +327,8 @@ pub fn register(registry: &mut ToolRegistry) {
         "arrange_sections",
         "Place pattern clips for a whole arrangement in one step. For each section (start and \
              length in ticks, such as song_plan sections) and each part whose element plays there, \
-             the part's pattern repeats across the section on the part's track.",
+             the part's pattern repeats across the section on the part's track. A section's \
+             patterns [{element, pattern}] swap in another pattern for that section only.",
         Effect::Edit,
         arrange,
     );

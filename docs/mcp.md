@@ -679,6 +679,8 @@ The MCP server adds a `state` key to the result of every tool that maps to one `
 | `create_peak_controller`, `set_peak_controller`, `link_peak_controller`, `unlink_peak_controller`, `create_internal_controller`, `set_internal_controller`, `link_internal_controller`, `unlink_internal_controller` | `{controller}` with the controller's snapshot entry |
 | `delete_*`, `delete_clips`, `unmute_all_mixer_tracks` | none; read `project_snapshot` for the mixer after an unmute |
 
+`arrange_sections` repeats each part's pattern across every section its element plays in. A section may carry `patterns: [{element, pattern}]` to play another pattern for that element there only (a busier drum loop in the drop, say) on the part's track; an element named there needs a part. song_plan sections pass through unchanged.
+
 `apply_batch`, `write_drum_groove`, `arrange_sections` and the mix assistant tools return their own results without `state`; read back with `project_snapshot`.
 
 A failed readback never fails the tool, since the edit is already applied and a retry would apply it twice. The result then has `state: null` and a `state_error` message.
