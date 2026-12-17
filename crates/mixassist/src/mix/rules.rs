@@ -1,7 +1,10 @@
 //! Per-class mixing rules and masking hints.
 
 use studio_analysis::{SampleClass, SpectralFeatures};
+use studio_core::{AutomationTarget, ControllerKind, MixerTrackIndex, Project};
+use studio_plugin::builtin::COMPRESSOR_ID;
 
+use crate::config::genre_mode::CENTER_NAME_PREFIXES;
 use crate::config::{MASKING_BAND_SHARE, low_cut};
 use crate::types::{Band, MaskingHint, SoundClass};
 
@@ -33,6 +36,73 @@ pub(super) fn spread(class: SoundClass) -> bool {
             | SoundClass::Tonal
             | SoundClass::Fx
     )
+}
+
+/// Whether a name marks a part rap mixes keep centered: a word of it starts
+/// with kick, snare, clap, snap, 808, bass, vocal or vox.
+pub(super) fn centered_by_name(name: &str) -> bool {
+    name.split(|c: char| !c.is_ascii_alphanumeric())
+        .map(str::to_ascii_lowercase)
+        .any(|word| {
+            CENTER_NAME_PREFIXES
+                .iter()
+                .any(|prefix| word.starts_with(prefix))
+        })
+}
+
+/// `target` and the inserts it routes through on the way to master.
+fn path_to_master(project: &Project, target: MixerTrackIndex) -> Vec<MixerTrackIndex> {
+    let mut path = vec![target];
+    let mut at = target;
+    while let Some(track) = project.mixer_track(at) {
+        let next = track.route_to;
+        if next == MixerTrackIndex::MASTER || path.contains(&next) {
+            break;
+        }
+        path.push(next);
+        at = next;
+    }
+    path
+}
+
+/// Whether `target` already ducks under `source`: `source` sidechains into a
+/// compressor on `target`'s path, or a peak controller following `source`
+/// turns something on that path down.
+pub(super) fn ducked(project: &Project, source: MixerTrackIndex, target: MixerTrackIndex) -> bool {
+    let path = path_to_master(project, target);
+    let compressed = |track: MixerTrackIndex| {
+        project.mixer_track(track).is_some_and(|strip| {
+            strip
+                .effects
+                .iter()
+                .any(|slot| slot.enabled && slot.processor.processor.0 == COMPRESSOR_ID)
+        })
+    };
+    let sidechained = project.mixer_track(source).is_some_and(|strip| {
+        strip
+            .sends
+            .iter()
+            .any(|send| send.sidechain && path.contains(&send.to) && compressed(send.to))
+    });
+    let on_path = |target: &AutomationTarget| match target {
+        AutomationTarget::MixerTrack { track, .. } => path.contains(track),
+        AutomationTarget::Channel { channel, .. } => project
+            .channels
+            .iter()
+            .any(|c| c.id == *channel && path.contains(&c.mixer_track)),
+        _ => false,
+    };
+    let peak_ducks = project.controllers.iter().any(|controller| {
+        let ControllerKind::Peak(peak) = &controller.kind else {
+            return false;
+        };
+        peak.source == source
+            && controller
+                .targets
+                .iter()
+                .any(|link| on_path(&link.target) && (peak.volume < 0.0 || link.max < link.min))
+    });
+    sidechained || peak_ducks
 }
 
 /// Low cut frequency for a class, or `None` to keep its lows.
@@ -124,6 +194,24 @@ mod tests {
         assert_eq!(hints.len(), 1);
         assert_eq!(hints[0].band, Band::Low);
         assert_eq!(hints[0].tracks, [1, 2]);
+    }
+
+    #[test]
+    fn rap_core_parts_are_found_by_name() {
+        for name in [
+            "Kick 1",
+            "snare_02",
+            "Snap",
+            "808",
+            "Lead Vox",
+            "Vocals",
+            "Clap Layer",
+        ] {
+            assert!(centered_by_name(name), "{name}");
+        }
+        for name in ["Hat", "Rim", "Bell Lead", "Pad", "Subtle FX"] {
+            assert!(!centered_by_name(name), "{name}");
+        }
     }
 
     #[test]

@@ -25,6 +25,28 @@ pub const CLIP_LEVEL: f32 = 1.0;
 /// Level floor for decibel conversions.
 pub const DB_FLOOR: f32 = -120.0;
 
+/// Settings used when `mix_analyze` is given a genre.
+pub mod genre_mode {
+    /// Master peak before the limiter, in dBFS. Higher than the generic
+    /// target, so hot kits keep their faders and the limiter does the rest.
+    pub const TARGET_MASTER_PEAK_DBFS: f32 = -3.0;
+    /// Most makeup gain the master limiter may add, in dB.
+    pub const LIMITER_MAX_GAIN_DB: f32 = 18.0;
+    /// Most renders the limiter gain search takes. Loud targets push the
+    /// limiter hard, where each dB of gain adds less loudness.
+    pub const LIMITER_PASSES: usize = 6;
+    /// Gain staging never pulls a fader below this, so the master does not
+    /// land far under the genre's loudness.
+    pub const FADER_FLOOR: f32 = 0.3;
+    /// A result this far under the loudness target or more gets a note, in dB.
+    pub const SHORTFALL_DB: f32 = 1.0;
+    /// Inserts whose name has a word starting with one of these stay centered
+    /// in rap genres, whatever their sound class.
+    pub const CENTER_NAME_PREFIXES: [&str; 8] = [
+        "kick", "snare", "clap", "snap", "808", "bass", "vocal", "vox",
+    ];
+}
+
 /// Pan positions handed out in turn to classes that get spread.
 pub const PAN_SPREAD: [f32; 6] = [-0.3, 0.3, -0.5, 0.5, -0.2, 0.2];
 /// Share of energy in one band above which two tracks are said to compete.
