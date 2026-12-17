@@ -127,7 +127,8 @@ impl Channel {
         } else {
             0.0
         };
-        self.last = flush_denormal(sample * thicken.norm * db_to_lin(thicken.makeup_db - reduction));
+        self.last =
+            flush_denormal(sample * thicken.norm * db_to_lin(thicken.makeup_db - reduction));
         self.last.tanh()
     }
 }

@@ -26,11 +26,7 @@ fn a_tone_well_under_the_split_nulls_against_the_undriven_path() {
     driven.set(DRIVE, 18.0);
     let reference = clean.mono(&input);
     let output = driven.mono(&input);
-    let residual: Vec<f32> = output
-        .iter()
-        .zip(&reference)
-        .map(|(a, b)| a - b)
-        .collect();
+    let residual: Vec<f32> = output.iter().zip(&reference).map(|(a, b)| a - b).collect();
     let null_db = db(rms(&residual[SETTLED..])) - db(rms(&reference[SETTLED..]));
     assert!(null_db < -30.0, "residual {null_db} dB");
     let level = gain_db(&input[SETTLED..], &output[SETTLED..]);
@@ -44,7 +40,10 @@ fn the_upper_band_gains_harmonics() {
     let output = rig.mono(&input);
     let third = tone_power(&output[SETTLED..], 3_000.0);
     let fundamental = tone_power(&output[SETTLED..], 1_000.0);
-    assert!(third > fundamental * 1.0e-2, "third {third}, first {fundamental}");
+    assert!(
+        third > fundamental * 1.0e-2,
+        "third {third}, first {fundamental}"
+    );
     assert!(tone_power(&input[SETTLED..], 3_000.0) < fundamental * 1.0e-8);
 }
 
@@ -56,8 +55,8 @@ fn every_shape_adds_harmonics_and_stays_bounded() {
         let output = rig.mono(&input);
         assert_finite(&output);
         assert!(peak(&output) < 2.0, "shape {kind} peak {}", peak(&output));
-        let harmonics = tone_power(&output[SETTLED..], 1_000.0)
-            + tone_power(&output[SETTLED..], 1_500.0);
+        let harmonics =
+            tone_power(&output[SETTLED..], 1_000.0) + tone_power(&output[SETTLED..], 1_500.0);
         assert!(harmonics > 1.0e-4, "shape {kind} harmonics {harmonics}");
     }
 }
@@ -71,7 +70,11 @@ fn the_sub_is_summed_to_mono() {
     // next to nothing.
     let base = [(SPLIT, 200.0), (DRIVE, 0.0)];
     let [mono_l, mono_r] = rig(&base).run(&left, &right);
-    assert!(rms(&mono_l[SETTLED..]) < 0.01, "{}", rms(&mono_l[SETTLED..]));
+    assert!(
+        rms(&mono_l[SETTLED..]) < 0.01,
+        "{}",
+        rms(&mono_l[SETTLED..])
+    );
     let difference: Vec<f32> = mono_l.iter().zip(&mono_r).map(|(l, r)| l - r).collect();
     assert!(rms(&difference[SETTLED..]) < 0.02);
     let [wide_l, _] = rig(&[base[0], base[1], (MONO_SUB, 0.0)]).run(&left, &right);
@@ -149,7 +152,11 @@ fn oversampling_cuts_aliasing() {
     // The fifth harmonic of 9 kHz is 45 kHz and folds down to 3 kHz.
     let input = sine(9_000.0, 0.5, SECOND);
     let aliased_at = |choice: f64| {
-        let mut rig = rig(&[(SHAPE, f64::from(HARD)), (DRIVE, 24.0), (OVERSAMPLING, choice)]);
+        let mut rig = rig(&[
+            (SHAPE, f64::from(HARD)),
+            (DRIVE, 24.0),
+            (OVERSAMPLING, choice),
+        ]);
         tone_power(&rig.mono(&input)[SETTLED..], 3_000.0)
     };
     let plain = aliased_at(0.0);

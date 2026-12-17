@@ -173,7 +173,10 @@ fn thicken_raises_loudness_under_a_bounded_peak() {
         let crest_in = db(peak(&input)) - db(rms(&input));
         let crest_out = db(peak(&output)) - db(rms(&output));
         if drive >= 12.0 {
-            assert!(crest_out < crest_in - 1.0, "drive {drive}: crest {crest_out} vs {crest_in}");
+            assert!(
+                crest_out < crest_in - 1.0,
+                "drive {drive}: crest {crest_out} vs {crest_in}"
+            );
         }
     }
 }
