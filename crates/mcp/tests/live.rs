@@ -1693,3 +1693,23 @@ fn shift_gate_steps_and_slicer_chop_reach_the_app_as_params() {
         .count();
     assert_eq!(sent, EDITS.len(), "{log:?}");
 }
+
+#[test]
+fn pattern_stats_and_render_report_reach_the_app() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let (pad, lead) = common::verse_and_drop(&sandbox, &mut client);
+    common::check_verse_and_drop(&mut client, pad, lead);
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    assert!(log.iter().any(|seen| seen == "query"), "{log:?}");
+    assert!(log.iter().any(|seen| seen == "session"), "{log:?}");
+}

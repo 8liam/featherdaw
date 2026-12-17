@@ -2622,3 +2622,11 @@ fn thump_starts_from_a_preset_takes_params_and_renders_a_glide() {
     assert!(left.iter().all(|sample| sample.is_finite()));
     assert!(left.iter().any(|sample| sample.abs() > 0.05));
 }
+
+#[test]
+fn pattern_stats_and_render_report_tell_sections_apart() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let (pad, lead) = common::verse_and_drop(&sandbox, &mut client);
+    common::check_verse_and_drop(&mut client, pad, lead);
+}
