@@ -3,7 +3,8 @@
 pub const GRAIN_ID: &str = "openstudio.grain";
 pub(super) const NAME: &str = "Grain Cloud";
 
-pub(super) const WINDOW_LABELS: [&str; 4] = ["Hann", "Triangle", "Trapezoid", "Gaussian"];
+pub(in crate::builtin) const WINDOW_LABELS: [&str; 4] =
+    ["Hann", "Triangle", "Trapezoid", "Gaussian"];
 
 /// Voices, each a cloud of grains.
 pub(super) const VOICES: usize = 8;

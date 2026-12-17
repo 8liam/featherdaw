@@ -142,6 +142,56 @@ fn distortion_thicken_processes_the_render() {
 }
 
 #[test]
+fn grainhaze_pitches_the_render() {
+    // Fully wet, up an octave.
+    assert_processes("openstudio.grainhaze", &[(4, 12.0), (12, 1.0)]);
+}
+
+#[test]
+fn grainhaze_freeze_and_pitch_set_by_name_and_render() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let processors = client.call("list_processors", json!({"kind": "effect"}));
+    assert!(
+        processors.to_string().contains("openstudio.grainhaze"),
+        "grain haze not listed"
+    );
+    song(&mut client);
+    let dry = render(&mut client, &sandbox, "dry.wav");
+    let slot = add_effect(&mut client, "openstudio.grainhaze");
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let wanted = [("Freeze", 1.0), ("Pitch", 12.0)];
+    for (name, value) in wanted {
+        let id = params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {params}"))["id"]
+            .as_u64()
+            .unwrap();
+        set_param(&mut client, slot, u32::try_from(id).unwrap(), value);
+    }
+    let read = client.call("get_processor_params", json!({"owner": owner}));
+    for (name, value) in wanted {
+        let param = read["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap();
+        let got = param["value"].as_f64().unwrap();
+        assert!((got - value).abs() < 1.0e-6, "{name}: {param}");
+    }
+    // Frozen from the first frame, the buffer holds nothing: the half-wet
+    // default mix leaves the dry signal at half level.
+    let wet = render(&mut client, &sandbox, "wet.wav");
+    let changed = difference(&dry, &wet);
+    assert!(changed > 20.0, "mean change {changed}");
+}
+
+#[test]
 fn set_effect_impulse_loads_a_library_file_and_checks_its_input() {
     let sandbox = Sandbox::new();
     let impulse = sandbox.write_tone("Space.wav", 900.0, 0.5, 9.0);
