@@ -1,6 +1,6 @@
 //! Loading and previewing samples.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -24,10 +24,12 @@ impl SampleStore {
         engine: &Entity<EngineBridge>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let subscription = cx.subscribe(project, |store, _, event, cx| {
-            if *event == ProjectEvent::Loaded {
-                store.reload(cx);
-            }
+        let subscription = cx.subscribe(project, |store, _, event, cx| match event {
+            ProjectEvent::Loaded => store.reload(cx),
+            // Edits made without `load`, such as over the control socket or
+            // by undo, can add samples the pool has never decoded.
+            ProjectEvent::Changed(_) => store.load_missing(cx),
+            ProjectEvent::Saved => {}
         });
         let cache = PeakCache::open()
             .inspect_err(|error| tracing::warn!(%error, "peaks will not be cached"))
@@ -36,6 +38,7 @@ impl SampleStore {
             pool: SamplePool::new(),
             peaks: HashMap::new(),
             ids: HashMap::new(),
+            requested: HashSet::new(),
             project: project.clone(),
             engine: engine.clone(),
             cache,
@@ -184,17 +187,39 @@ impl SampleStore {
         self.pool = SamplePool::new();
         self.peaks.clear();
         self.ids.clear();
-        let samples = self.project.read(cx).project().samples.clone();
-        for sample in samples {
-            if studio_library::packs::relative_reference(&sample.path).is_none() {
-                self.load_project_sample(sample, cx);
-            }
-        }
+        self.requested.clear();
+        self.load_missing(cx);
         cx.notify();
     }
 
-    /// Loads a sample of the project under the id it was saved with.
+    /// Decodes the project's samples that are neither in the pool nor asked
+    /// for since the project was opened. A file that fails is not retried
+    /// until the next open.
+    fn load_missing(&mut self, cx: &mut Context<Self>) {
+        let missing: Vec<SampleRef> = self
+            .project
+            .read(cx)
+            .project()
+            .samples
+            .iter()
+            .filter(|sample| {
+                self.pool.get(sample.id).is_none()
+                    && !self.requested.contains(&sample.id)
+                    && studio_library::packs::relative_reference(&sample.path).is_none()
+            })
+            .cloned()
+            .collect();
+        for sample in missing {
+            self.load_project_sample(sample, cx);
+        }
+    }
+
+    /// Loads a sample of the project under the id it was saved with. Does
+    /// nothing when that id was already asked for since the project opened.
     pub fn load_project_sample(&mut self, sample: SampleRef, cx: &mut Context<Self>) {
+        if !self.requested.insert(sample.id) {
+            return;
+        }
         let generation = self.generation;
         cx.spawn(async move |this, cx| {
             let result: Result<(), StateError> = async {
