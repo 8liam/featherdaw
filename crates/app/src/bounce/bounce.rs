@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{App, Task};
-use studio_control::config::{BOUNCE_PATTERN_LABEL, CONSOLIDATE_DIR, CONSOLIDATE_LABEL};
+use studio_control::config::{CONSOLIDATE_DIR, CONSOLIDATE_LABEL};
 use studio_control::{
-    Applied, BouncePatternSpec, Consolidation, ControlError, Response, TailSpec, apply_batch,
-    consolidate_options, plan_consolidation, plan_pattern_bounce, render_song_file,
+    Applied, Consolidation, ControlError, Response, TailSpec, apply_batch, consolidate_options,
+    plan_consolidation, render_song_file,
 };
 use studio_core::{ClipId, Project};
 use studio_engine::config::MAX_BLOCK_FRAMES;
@@ -50,18 +50,24 @@ pub(crate) fn consolidate(
 /// pattern and its clips stay. Only the Unix control socket calls it.
 #[cfg(unix)]
 pub(crate) fn bounce_pattern(
-    spec: BouncePatternSpec,
+    spec: studio_control::BouncePatternSpec,
     dir: PathBuf,
     cx: &mut App,
 ) -> Task<Result<Response, ControlError>> {
     let plan_dir = dir.clone();
     render_and_place(
         move |project| {
-            plan_pattern_bounce(project, spec.pattern, spec.track, spec.start, &plan_dir)
+            studio_control::plan_pattern_bounce(
+                project,
+                spec.pattern,
+                spec.track,
+                spec.start,
+                &plan_dir,
+            )
         },
         dir,
         spec.tail.unwrap_or_default(),
-        BOUNCE_PATTERN_LABEL,
+        studio_control::config::BOUNCE_PATTERN_LABEL,
         cx,
     )
 }
