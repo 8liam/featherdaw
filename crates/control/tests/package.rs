@@ -237,6 +237,7 @@ fn templates_list_open_and_save() {
             template: TemplateSpec::Builtin {
                 name: BuiltinTemplateSpec::House,
             },
+            discard_unsaved: false,
         },
     );
     assert!((session.project().tempo.0 - 124.0).abs() < f64::EPSILON);
@@ -259,8 +260,9 @@ fn templates_list_open_and_save() {
         template: TemplateSpec::Builtin {
             name: BuiltinTemplateSpec::Empty,
         },
+        discard_unsaved: false,
     }));
-    assert!(matches!(unsaved, Err(ControlError::Unsaved)));
+    assert!(matches!(unsaved, Err(ControlError::UnsavedNew)));
 
     let mut fresh = Session::new(Arc::new(Registry::with_builtins())).with_templates_dir(templates);
     request(
@@ -269,6 +271,7 @@ fn templates_list_open_and_save() {
             template: TemplateSpec::User {
                 name: "Deep house".into(),
             },
+            discard_unsaved: false,
         },
     );
     assert!((fresh.project().tempo.0 - 126.0).abs() < f64::EPSILON);
@@ -280,6 +283,7 @@ fn templates_list_open_and_save() {
         template: TemplateSpec::User {
             name: "Nope".into(),
         },
+        discard_unsaved: false,
     }));
     assert!(missing.is_err());
 }

@@ -9,11 +9,26 @@ use studio_core::{DEFAULT_PANELS, Edit, EditLabel, PanelKind, Project, SampleId}
 use crate::config::{DEFAULT_BROWSER_WIDTH, DEFAULT_BUFFER_FRAMES, DEFAULT_SAMPLE_RATE};
 
 /// Undo and redo stacks.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct History {
     pub(crate) undo: VecDeque<(EditLabel, Edit)>,
     pub(crate) redo: VecDeque<(EditLabel, Edit)>,
     pub(crate) last_was_undo: bool,
+    /// Undo depth at which the project matches its file, or `None` once no
+    /// undo or redo can get back there.
+    pub(crate) clean: Option<usize>,
+}
+
+impl Default for History {
+    /// Empty stacks on a project that matches its file.
+    fn default() -> Self {
+        Self {
+            undo: VecDeque::new(),
+            redo: VecDeque::new(),
+            last_was_undo: false,
+            clean: Some(0),
+        }
+    }
 }
 
 /// A project read from disk.

@@ -36,3 +36,9 @@ fn preset_shapes_match_headless() {
     let (_sandbox, mut client) = headless();
     checks::preset_shapes_match(&mut client);
 }
+
+#[test]
+fn unsaved_changes_need_discard_headless() {
+    let (_sandbox, mut client) = headless();
+    checks::unsaved_changes_need_discard(&mut client);
+}

@@ -1405,3 +1405,8 @@ fn choice_params_take_labels_live() {
 fn preset_shapes_match_live() {
     with_fake_app(|client, _| common::checks::preset_shapes_match(client));
 }
+
+#[test]
+fn unsaved_changes_need_discard_live() {
+    with_fake_app(|client, _| common::checks::unsaved_changes_need_discard(client));
+}

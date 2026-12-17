@@ -16,6 +16,9 @@ pub struct NewProjectArgs {
     /// Project name.
     #[serde(default)]
     pub name: Option<String>,
+    /// Drop unsaved changes instead of refusing; defaults to false.
+    #[serde(default)]
+    pub discard_unsaved: bool,
 }
 
 /// Arguments of `open_project`.
@@ -82,11 +85,15 @@ fn session(registry: &mut ToolRegistry) {
     );
     registry.add::<NewProjectArgs, _>(
         "new_project",
-        "Replace the open project with a new one from the default template (four channels, one \
-         pattern, 16 playlist tracks). Unsaved changes are lost.",
+        "Replace the open project with a new, untitled one from the default template (four \
+         channels, one pattern, 16 playlist tracks). With unsaved changes it fails unless \
+         discard_unsaved is true, which drops them.",
         Effect::Destructive,
         |studio, args| {
-            let payload = RequestPayload::Session(SessionCommand::New { name: args.name });
+            let payload = RequestPayload::Session(SessionCommand::New {
+                name: args.name,
+                discard_unsaved: args.discard_unsaved,
+            });
             Ok(serde_json::to_value(studio.request(payload)?)?)
         },
     );

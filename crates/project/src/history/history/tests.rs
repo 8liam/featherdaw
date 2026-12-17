@@ -67,3 +67,26 @@ fn rejected_inverse_stays_available() {
     assert_eq!(history.undo_len(), 1);
     assert!(!history.toggle_will_redo());
 }
+
+#[test]
+fn undo_back_to_the_saved_depth_is_clean() {
+    let mut project = Project::new_default();
+    let mut history = History::default();
+    assert!(history.is_clean());
+    tempo(&mut project, &mut history, 90.0);
+    assert!(!history.is_clean());
+    history.undo(&mut project).unwrap();
+    assert!(history.is_clean());
+    history.redo(&mut project).unwrap();
+    history.mark_clean();
+    tempo(&mut project, &mut history, 100.0);
+    history.undo(&mut project).unwrap();
+    assert!(history.is_clean());
+    history.undo(&mut project).unwrap();
+    assert!(!history.is_clean());
+    // A new edit after undoing past the save drops the way back to it.
+    tempo(&mut project, &mut history, 110.0);
+    assert!(!history.is_clean());
+    history.undo(&mut project).unwrap();
+    assert!(!history.is_clean());
+}

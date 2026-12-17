@@ -142,7 +142,7 @@ The MCP server exposes one tool per row. Tool input schemas come from `command_s
 
 `open_package` unpacks into `dir`, or into a folder named after the zip beside it, and then opens the project like `open_project`. The folder must be missing or empty.
 
-Templates: the built-ins (`empty`, `basic`, `trap`, `house`, `hip_hop`) are built in code from built-in processors, so they always match the current project format. Trap, house and hip hop have a Drum Synth and a bass synth on inserts 1 and 2 with their effects, a one-bar beat in pattern 1 looped over four bars, and EQ plus limiter on the master. User templates are `.osp` files in the `templates` folder of the config directory, named by file stem. `save_template` writes a copy there and leaves the project's own file and unsaved state alone. `new_from_template` and `open_package` fail with `unavailable` when the project has unsaved changes, like `open_project`. In the app the same steps are File > New from template, File > Save as template, File > Open zipped project and File > Export > Zipped loop package.
+Templates: the built-ins (`empty`, `basic`, `trap`, `house`, `hip_hop`) are built in code from built-in processors, so they always match the current project format. Trap, house and hip hop have a Drum Synth and a bass synth on inserts 1 and 2 with their effects, a one-bar beat in pattern 1 looped over four bars, and EQ plus limiter on the master. User templates are `.osp` files in the `templates` folder of the config directory, named by file stem. `save_template` writes a copy there and leaves the project's own file and unsaved state alone. `open_package` fails with `unavailable` when the project has unsaved changes, like `open_project`. `new_project` and `new_from_template` take `discard_unsaved` (default false): without it they fail the same way, and the error names the flag; with it they drop the changes. Both work in live mode, where they replace the app's project with an untitled one. In the app the same steps are File > New from template, File > Save as template, File > Open zipped project and File > Export > Zipped loop package.
 
 ### Song
 
@@ -549,6 +549,7 @@ Set builder:
 - `add_instrument_channel` takes only instruments, and `add_effect` and `replace_effect` take only effects. The wrong kind fails with `invalid_argument`.
 - Commands in one batch cannot refer to ids created earlier in the same batch, since the client does not know them yet. Clients run the creating command first, then batch the rest.
 - The project name can be set only when a project is created (`new_project`).
+- `dirty` follows the undo history: undo or redo back to the depth of the last save or open clears it, so undoing every step of a fresh project leaves `dirty` false with `undo_steps` 0. Undoing past the save and then editing drops the way back, and the project stays dirty until saved.
 - Live input, monitoring audio and knob-gesture automation recording need audio hardware and a person moving controls, so the MCP tools set up recording and manage takes but cannot record.
 - Audio clip lengths default to the whole file at the tempo when the clip is placed. Changing the tempo later does not resize the clip, as in the app.
 

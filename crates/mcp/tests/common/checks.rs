@@ -110,3 +110,41 @@ pub fn preset_shapes_match(client: &mut Client) {
     client.call("load_preset", json!({"owner": owner, "preset": id}));
     assert_eq!(read(client, &plain), expected);
 }
+
+/// `new_project` and `new_from_template` both refuse unsaved changes unless
+/// `discard_unsaved` is set, and undoing every step clears `dirty`.
+pub fn unsaved_changes_need_discard(client: &mut Client) {
+    let template = json!({"kind": "builtin", "name": "house"});
+    client.call(
+        "new_from_template",
+        json!({"template": template, "discard_unsaved": true}),
+    );
+    let dirty = |client: &mut Client| client.call("connection_status", json!({}))["dirty"].clone();
+    assert_eq!(dirty(client), false);
+    client.call("set_tempo", json!({"bpm": 100.0}));
+    client.call("set_tempo", json!({"bpm": 110.0}));
+    assert_eq!(dirty(client), true);
+    client.call("undo", json!({}));
+    client.call("undo", json!({}));
+    let status = client.call("connection_status", json!({}));
+    assert_eq!(status["undo_steps"], 0, "{status}");
+    assert_eq!(status["dirty"], false, "{status}");
+
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    for (tool, args) in [
+        ("new_project", json!({})),
+        ("new_from_template", json!({"template": template})),
+    ] {
+        let error = client.try_call(tool, args).unwrap_err();
+        assert!(error.contains("discard_unsaved"), "{tool}: {error}");
+    }
+    client.call(
+        "new_project",
+        json!({"name": "Fresh", "discard_unsaved": true}),
+    );
+    assert_eq!(dirty(client), false);
+    assert_eq!(
+        client.call("project_info", json!({}))["tempo_bpm"],
+        studio_core::DEFAULT_TEMPO
+    );
+}

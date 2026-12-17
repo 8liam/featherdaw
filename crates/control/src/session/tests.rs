@@ -237,8 +237,13 @@ fn open_and_new_refuse_unsaved_changes() {
     session
         .handle(RequestPayload::Command(Command::SetTempo { bpm: 100.0 }))
         .unwrap();
-    let new = session.handle(RequestPayload::Session(SessionCommand::New { name: None }));
-    assert!(matches!(new, Err(ControlError::Unsaved)));
+    let new = session.handle(RequestPayload::Session(SessionCommand::New {
+        name: None,
+        discard_unsaved: false,
+    }));
+    let error = new.unwrap_err();
+    assert!(matches!(error, ControlError::UnsavedNew));
+    assert!(error.to_string().contains("discard_unsaved"), "{error}");
     let open = session.handle(RequestPayload::Session(SessionCommand::Open {
         path: "/nowhere/song.osp".into(),
     }));
@@ -412,4 +417,54 @@ fn sampler_channels_expose_and_take_sampler_params() {
         session.project().channel(channel).unwrap().kind,
         studio_core::ChannelKind::Sampler { root_key: 48, .. }
     ));
+}
+
+#[test]
+fn new_discards_only_when_asked_and_undo_clears_dirty() {
+    let mut session = session();
+    let tempo = |session: &mut Session, bpm| {
+        session
+            .handle(RequestPayload::Command(Command::SetTempo { bpm }))
+            .unwrap()
+    };
+    tempo(&mut session, 100.0);
+    tempo(&mut session, 110.0);
+    session
+        .handle(RequestPayload::Session(SessionCommand::Undo))
+        .unwrap();
+    assert!(session.is_dirty());
+    session
+        .handle(RequestPayload::Session(SessionCommand::Undo))
+        .unwrap();
+    assert!(!session.is_dirty());
+    session
+        .handle(RequestPayload::Session(SessionCommand::Redo))
+        .unwrap();
+    assert!(session.is_dirty());
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.osp");
+    session
+        .handle(RequestPayload::Session(SessionCommand::Save {
+            path: Some(path),
+        }))
+        .unwrap();
+    tempo(&mut session, 120.0);
+    session
+        .handle(RequestPayload::Session(SessionCommand::Undo))
+        .unwrap();
+    assert!(!session.is_dirty());
+    session
+        .handle(RequestPayload::Session(SessionCommand::Undo))
+        .unwrap();
+    assert!(session.is_dirty());
+
+    session
+        .handle(RequestPayload::Session(SessionCommand::New {
+            name: Some("Fresh".into()),
+            discard_unsaved: true,
+        }))
+        .unwrap();
+    assert_eq!(session.project().meta.name, "Fresh");
+    assert!(!session.is_dirty());
 }
