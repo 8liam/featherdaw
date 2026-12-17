@@ -1011,12 +1011,12 @@ pub(super) const TAGS: &[SoundTags] = &[
         "Instruments/Prism/Halo Sine Lead",
         Lead,
         &[Jerk, Plugg, Pluggnb],
-        0.55,
+        0.4,
     ),
     tag(
         "Instruments/Prism/Cartridge Square Lead",
         Lead,
-        &[Jerk, Plugg, Rage],
+        &[Jerk, Plugg, Pluggnb, Rage],
         0.7,
     ),
     tag(
@@ -1058,7 +1058,7 @@ pub(super) const TAGS: &[SoundTags] = &[
     tag(
         "Instruments/Prism/Pixel Stair Arp",
         Arp,
-        &[Jerk, Plugg, Rage],
+        &[Jerk, Plugg, Pluggnb, Rage],
         0.75,
     ),
     tag(
@@ -1083,19 +1083,19 @@ pub(super) const TAGS: &[SoundTags] = &[
         "Instruments/Prism/Velvet Dream Keys",
         Keys,
         &[Pluggnb, Plugg, Jerk],
-        0.4,
+        0.55,
     ),
     tag(
         "Instruments/Prism/Satin Tine Keys",
         Keys,
         &[Pluggnb, Jerk, Plugg],
-        0.55,
+        0.45,
     ),
     tag(
         "Instruments/Prism/Wobble Tape Keys",
         Keys,
-        &[Plugg, Pluggnb, Lofi],
-        0.35,
+        &[Plugg, Pluggnb, Jerk, Lofi],
+        0.3,
     ),
     // Atlas.
     tag(
