@@ -14,6 +14,7 @@ mod stepbass;
 mod strand;
 #[cfg(test)]
 mod tests;
+mod thump;
 mod types;
 
 pub use config::PRESET_VERSION;

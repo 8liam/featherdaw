@@ -276,10 +276,8 @@ impl Thump {
             self.filter = [0.0; 2];
             return 0.0;
         }
-        let semitones = self.pitch
-            + self.params[TUNE]
-            + self.params[DROP] * self.drop_env
-            + self.bend;
+        let semitones =
+            self.pitch + self.params[TUNE] + self.params[DROP] * self.drop_env + self.bend;
         self.drop_env *= tone.drop;
         if self.drop_env < FLUSH {
             self.drop_env = 0.0;

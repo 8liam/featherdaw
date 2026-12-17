@@ -140,3 +140,31 @@ fn silence_stays_silent_and_extremes_stay_finite() {
         assert_eq!(peak(&audio[frames(0.8)..]), 0.0, "high {high}");
     }
 }
+
+#[test]
+fn every_factory_preset_plays_a_clean_note() {
+    let registry = crate::Registry::with_builtins();
+    let presets = crate::factory_presets(&registry).expect("presets build");
+    let setup = crate::ProcessSetup {
+        sample_rate: RATE,
+        max_block_frames: BLOCK,
+    };
+    let mut count = 0;
+    for (entry, preset) in presets
+        .iter()
+        .filter(|(entry, _)| entry.processor == THUMP_ID)
+    {
+        let mut thump = registry
+            .instantiate(&preset.config, &setup)
+            .expect("preset instantiates");
+        let audio = play(&mut thump, 0.6, &[on(36, 0), off(36, frames(0.4))]);
+        let loudest = peak(&audio);
+        assert!(
+            (0.05..0.95).contains(&loudest),
+            "{}: peak {loudest}",
+            entry.name
+        );
+        count += 1;
+    }
+    assert_eq!(count, 4);
+}

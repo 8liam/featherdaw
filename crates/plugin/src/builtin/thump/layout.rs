@@ -10,9 +10,12 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
             SectionSpec::new("Pitch").params(["Drop", "Drop Time", "Glide", "Glide Mode"]),
             SectionSpec::new("Envelope").params(["Hold", "Decay", "Release"]),
             SectionSpec::new("Color").params(["Drive", "Tone"]),
-            SectionSpec::new("Kick")
-                .prefix("Kick ")
-                .params(["Kick Level", "Kick Punch", "Kick Offset", "Kick Pitch"]),
+            SectionSpec::new("Kick").prefix("Kick ").params([
+                "Kick Level",
+                "Kick Punch",
+                "Kick Offset",
+                "Kick Pitch",
+            ]),
             SectionSpec::new("Output").row([slider("Level")]),
         ],
     )
