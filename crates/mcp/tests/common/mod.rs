@@ -647,3 +647,21 @@ pub fn check_verse_and_drop(client: &mut Client, pad_track: u64, lead_track: u64
     assert!(lufs(&track(drop, lead_track)).is_some(), "{report}");
     assert!(report["whole_song"]["peak_dbfs"].as_f64().unwrap() > -20.0);
 }
+
+/// `render_wav` and `render_report` measure the same song to the same
+/// integrated loudness: both sum stereo channel power before gating.
+pub fn check_render_loudness_matches_report(sandbox: &Sandbox, client: &mut Client) {
+    let wav = sandbox.path("loudness.wav");
+    let rendered = client.call("render_wav", json!({"path": wav, "tail": "cut"}));
+    let measured = rendered["measured"]["loudness_lufs"]
+        .as_f64()
+        .unwrap_or_else(|| panic!("{rendered}"));
+    let report = client.call("render_report", json!({"tracks": false}));
+    let reported = report["whole_song"]["loudness_lufs"]
+        .as_f64()
+        .unwrap_or_else(|| panic!("{report}"));
+    assert!(
+        (measured - reported).abs() < 0.1,
+        "render_wav {measured} LUFS vs render_report {reported} LUFS"
+    );
+}

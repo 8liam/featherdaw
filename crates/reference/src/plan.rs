@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use studio_analysis::features::integrated_loudness;
+use studio_analysis::features::integrated_loudness_channels;
 use studio_compose::{ComposedNote, Glide};
 use studio_control::{
     BitDepthSpec, Command, GlideSpec, MixerSetting, NoteSpec, PatternClipSpec, ProcessorOwner,
@@ -661,10 +661,6 @@ pub fn loudness_of(path: &Path) -> Result<Option<f32>, ReferenceError> {
             }
         }
     }
-    let power: f32 = channels
-        .iter()
-        .filter_map(|channel| integrated_loudness(channel, spec.sample_rate))
-        .map(|lufs| 10.0_f32.powf(lufs / 10.0))
-        .sum();
-    Ok((power > 0.0).then(|| 10.0 * power.log10()))
+    let channels: Vec<&[f32]> = channels.iter().map(Vec::as_slice).collect();
+    Ok(integrated_loudness_channels(&channels, spec.sample_rate))
 }

@@ -47,9 +47,12 @@ pub fn integrated_loudness(samples: &[f32], sample_rate: u32) -> Option<f32> {
     integrated_loudness_channels(&[samples], sample_rate)
 }
 
-/// Integrated loudness of several front channels, each weighted 1.0 as
-/// BS.1770 does for left and right. Channels are cut to the shortest.
-pub(crate) fn integrated_loudness_channels(channels: &[&[f32]], sample_rate: u32) -> Option<f32> {
+/// Integrated loudness of several front channels, after ITU-R BS.1770-4:
+/// the K-weighted mean squares of the channels (each weighted 1.0, as for
+/// left and right) are summed per block before gating. Channels are cut to
+/// the shortest. Every multichannel loudness in the workspace goes through
+/// here, so renders, reports and mix analysis agree.
+pub fn integrated_loudness_channels(channels: &[&[f32]], sample_rate: u32) -> Option<f32> {
     let block = (LUFS_BLOCK_SECS * f64::from(sample_rate)) as usize;
     let step = (LUFS_STEP_SECS * f64::from(sample_rate)) as usize;
     let length = channels.iter().map(|channel| channel.len()).min()?;

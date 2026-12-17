@@ -8,7 +8,7 @@ use std::path::Path;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use studio_analysis::features::{integrated_loudness, peak_dbfs};
+use studio_analysis::features::{integrated_loudness_channels, peak_dbfs};
 use studio_control::{
     AudioFormatSpec, BitDepthSpec, PatternStatsView, Query, RangeSpec, RequestPayload, Response,
     SectionStats, SessionCommand, StemSpec, TailSpec,
@@ -87,14 +87,9 @@ impl Decoded {
             .iter()
             .map(|channel| peak_dbfs(channel))
             .fold(peak_dbfs(&[]), f32::max);
-        let power: f32 = channels
-            .iter()
-            .filter_map(|channel| integrated_loudness(channel, buffer.sample_rate))
-            .map(|lufs| 10.0_f32.powf(lufs / 10.0))
-            .sum();
         Level {
             peak_dbfs: peak,
-            loudness_lufs: (power > 0.0).then(|| 10.0 * power.log10()),
+            loudness_lufs: integrated_loudness_channels(&channels, buffer.sample_rate),
         }
     }
 }

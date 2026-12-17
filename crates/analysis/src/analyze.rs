@@ -8,8 +8,8 @@ use crate::config::{NATIVE_SAMPLE_RATE, TEMPO_MIN_ONSETS, TEMPO_MIN_SECS};
 use crate::error::AnalysisError;
 use crate::features::{
     chromagram, classify, duration_secs, envelope_features, estimate_key, estimate_tempo,
-    guess_playback, integrated_loudness, onset_analysis, peak_dbfs, rms_dbfs, root_pitch,
-    spectral_summary,
+    guess_playback, integrated_loudness, integrated_loudness_channels, onset_analysis, peak_dbfs,
+    rms_dbfs, root_pitch, spectral_summary,
 };
 use crate::path_class::class_from_path;
 use crate::types::{Analysis, ClassSource, Playback, SampleClass};
@@ -32,7 +32,8 @@ pub fn analyze_file(path: &Path) -> Result<Analysis, AnalysisError> {
     Ok(analysis)
 }
 
-/// Analyzes a decoded buffer after averaging its channels to mono.
+/// Analyzes a decoded buffer after averaging its channels to mono. Loudness
+/// is measured on the channels themselves, as BS.1770 sums channel power.
 pub fn analyze_buffer(buffer: &SampleBuffer) -> Result<Analysis, AnalysisError> {
     let channels = usize::from(buffer.channels.max(1));
     let frames = buffer.frames;
@@ -44,7 +45,16 @@ pub fn analyze_buffer(buffer: &SampleBuffer) -> Result<Analysis, AnalysisError> 
             sum / channels as f32
         })
         .collect();
-    analyze_samples(&mono, buffer.sample_rate)
+    let mut analysis = analyze_samples(&mono, buffer.sample_rate)?;
+    if channels > 1 {
+        let planar: Vec<&[f32]> = buffer
+            .data
+            .chunks_exact(frames.max(1))
+            .take(channels)
+            .collect();
+        analysis.loudness_lufs = integrated_loudness_channels(&planar, buffer.sample_rate);
+    }
+    Ok(analysis)
 }
 
 /// Runs every analysis over mono samples.

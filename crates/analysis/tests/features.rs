@@ -114,3 +114,23 @@ fn bad_input_is_an_error() {
     assert!(analyze_samples(&[], RATE).is_err());
     assert!(analyze_samples(&[0.1; 100], 0).is_err());
 }
+
+#[test]
+fn stereo_buffer_loudness_sums_channel_power() {
+    // Dual mono reads 3 dB over one channel, as a BS.1770 meter shows it.
+    let tone: Vec<f32> = (0..RATE * 3)
+        .map(|index| 0.5 * (std::f32::consts::TAU * 997.0 * index as f32 / RATE as f32).sin())
+        .collect();
+    let one = integrated_loudness(&tone, RATE).unwrap();
+    let buffer = studio_core::SampleBuffer {
+        sample_rate: RATE,
+        channels: 2,
+        frames: tone.len(),
+        data: [tone.clone(), tone].concat().into_boxed_slice(),
+    };
+    let stereo = studio_analysis::analyze_buffer(&buffer)
+        .unwrap()
+        .loudness_lufs
+        .unwrap();
+    assert!((stereo - one - 3.01).abs() < 0.05, "{stereo} vs {one}");
+}

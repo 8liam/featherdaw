@@ -1776,6 +1776,7 @@ fn pattern_stats_and_render_report_reach_the_app() {
     assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
     let (pad, lead) = common::verse_and_drop(&sandbox, &mut client);
     common::check_verse_and_drop(&mut client, pad, lead);
+    common::check_render_loudness_matches_report(&sandbox, &mut client);
     client.call("stop", json!({}));
     app.join().unwrap();
 

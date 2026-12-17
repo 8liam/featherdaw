@@ -1,7 +1,7 @@
 //! Analysis thresholds and constants. Every heuristic knob lives here.
 
 /// Bump when any algorithm or threshold changes, so cached results recompute.
-pub const ANALYSIS_VERSION: u32 = 2;
+pub const ANALYSIS_VERSION: u32 = 3;
 
 /// Folder inside the app cache directory that holds analysis files.
 pub const ANALYSIS_CACHE_DIR: &str = "analysis";

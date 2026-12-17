@@ -2704,4 +2704,5 @@ fn pattern_stats_and_render_report_tell_sections_apart() {
     let mut client = Client::spawn(&sandbox);
     let (pad, lead) = common::verse_and_drop(&sandbox, &mut client);
     common::check_verse_and_drop(&mut client, pad, lead);
+    common::check_render_loudness_matches_report(&sandbox, &mut client);
 }
