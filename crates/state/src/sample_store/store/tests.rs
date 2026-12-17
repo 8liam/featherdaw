@@ -138,3 +138,25 @@ fn opening_a_project_loads_its_samples_under_their_ids(cx: &mut TestAppContext) 
         assert_eq!(store.buffer(id).unwrap().frames, 300);
     });
 }
+
+#[gpui::test]
+fn a_sample_added_by_an_edit_is_loaded(cx: &mut TestAppContext) {
+    setup(cx);
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_wav(&dir.path().join("edited.wav"), 400);
+    let id = SampleId(9_001);
+    let project = cx.update(|cx| AppState::global(cx).project.clone());
+    // No `load` first, as over the control socket.
+    project.update(cx, |project, cx| {
+        let sample = SampleRef {
+            id,
+            path,
+            relative_path: None,
+        };
+        project.apply(Edit::AddSample { sample }, cx).unwrap();
+    });
+    cx.run_until_parked();
+    store(cx).read_with(cx, |store, _| {
+        assert_eq!(store.buffer(id).unwrap().frames, 400);
+    });
+}

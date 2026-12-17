@@ -1,6 +1,6 @@
 //! Sample store types.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -17,6 +17,9 @@ pub struct SampleStore {
     pub(crate) peaks: HashMap<SampleId, Arc<WaveformPeaks>>,
     /// Loaded files by canonical path.
     pub(crate) ids: HashMap<PathBuf, SampleId>,
+    /// Project samples asked to load since the project was opened, so a
+    /// slow or failed decode is not started again on every edit.
+    pub(crate) requested: HashSet<SampleId>,
     pub(crate) project: Entity<ProjectStore>,
     pub(crate) engine: Entity<EngineBridge>,
     /// `None` when the cache directory is unavailable.

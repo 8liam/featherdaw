@@ -21,8 +21,9 @@ use common::{Client, Sandbox};
 use serde_json::json;
 use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_FILE_NAME};
 use studio_control::{
-    Library, LiveCommand, PanelSpec, PlayModeSpec, RecordFilterView, RequestPayload, Response,
-    ResponseEnvelope, Session, SpectrumBandView, UiView, decode_request, encode_line,
+    EngineHealth, Library, LiveCommand, PanelSpec, PlayModeSpec, RecordFilterView, RequestPayload,
+    Response, ResponseEnvelope, Session, SessionStatus, SpectrumBandView, UiView, decode_request,
+    encode_line,
 };
 use studio_core::{ChannelId, PatternId, Tick};
 use studio_plugin::Registry;
@@ -127,6 +128,7 @@ impl FakeUi {
                     record_armed: false,
                     record_filter: self.record_filter,
                     audio_editor_file: self.audio_file.clone(),
+                    engine: Some(fake_health()),
                 });
             }
             _ => {}
@@ -138,6 +140,17 @@ impl FakeUi {
         if !self.panels.contains(&panel) {
             self.panels.push(panel);
         }
+    }
+}
+
+/// What the fake app reports about its audio engine.
+fn fake_health() -> EngineHealth {
+    EngineHealth {
+        device: Some("Fake output".into()),
+        running: true,
+        sample_rate: 48_000,
+        last_callback_ms: Some(3),
+        master_peak_db: -12.5,
     }
 }
 
@@ -167,6 +180,19 @@ fn fake_app(listener: UnixListener, socket: std::path::PathBuf, seen: Seen) -> J
                     })
                 }
                 RequestPayload::Live(live) => Ok(ui.handle(live)),
+                // The app reports its engine with the status.
+                RequestPayload::Status => {
+                    session
+                        .handle(RequestPayload::Status)
+                        .map(|response| match response {
+                            Response::Status(status) => Response::Status(SessionStatus {
+                                live: true,
+                                engine: Some(fake_health()),
+                                ..status
+                            }),
+                            other => other,
+                        })
+                }
                 payload => session.handle(payload),
             };
             let envelope = ResponseEnvelope::new(request.id, result);
@@ -195,6 +221,9 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     let mut client = Client::spawn(&sandbox);
     let status = client.call("connection_status", json!({}));
     assert_eq!(status["mode"], "live", "{status}");
+    assert_eq!(status["engine"]["device"], "Fake output", "{status}");
+    assert_eq!(status["engine"]["running"], true, "{status}");
+    assert_eq!(status["engine"]["master_peak_db"], -12.5, "{status}");
 
     let tempo = client.call("set_tempo", json!({"bpm": 140.0}));
     assert_eq!(tempo["state"]["tempo_bpm"], 140.0, "readback: {tempo}");
@@ -223,6 +252,8 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     assert_eq!(ui["current_pattern"], pattern, "{ui}");
     assert_eq!(ui["selected_channels"], json!([1]), "{ui}");
     assert_eq!(ui["open_panels"], json!(["piano_roll"]), "{ui}");
+    assert_eq!(ui["engine"]["sample_rate"], 48_000, "{ui}");
+    assert_eq!(ui["engine"]["last_callback_ms"], 3, "{ui}");
     client.call("open_piano_roll", json!({"channel": 1, "pattern": pattern}));
     client.call("edit_pattern", json!({"pattern": pattern}));
     let channel = client.call("project_snapshot", json!({}))["channels"][0]["id"]

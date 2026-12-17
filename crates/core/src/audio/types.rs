@@ -612,6 +612,9 @@ pub struct EngineState {
     pub cpu_load: f32,
     /// Underruns counted so far.
     pub xruns: u32,
+    /// Device callbacks rendered since start. It stops moving when the
+    /// device stops asking for audio.
+    pub callbacks: u64,
     /// Peak level per mixer track.
     pub meters: [StereoPeak; MAX_MIXER_TRACKS],
     /// Peak level per channel.
@@ -629,6 +632,7 @@ impl Default for EngineState {
             recording: None,
             cpu_load: 0.0,
             xruns: 0,
+            callbacks: 0,
             meters: [StereoPeak::default(); MAX_MIXER_TRACKS],
             channel_activity: [0.0; MAX_CHANNELS],
         }

@@ -101,6 +101,7 @@ impl Session {
             dirty: self.dirty,
             undo_steps: self.history.undo_len(),
             live: false,
+            engine: None,
         }
     }
 

@@ -40,6 +40,28 @@ pub struct UiView {
     /// File open in the audio editor, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_editor_file: Option<std::path::PathBuf>,
+    /// Whether the audio engine is running and what the master plays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<EngineHealth>,
+}
+
+/// The running app's audio engine, so silent playback can be told apart
+/// from a silent project. Only the running app reports it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct EngineHealth {
+    /// Output device name, or null when the app runs without audio.
+    pub device: Option<String>,
+    /// Whether the device asked for audio recently. False means nothing
+    /// is heard, whatever the transport shows.
+    pub running: bool,
+    /// Rate the device runs at, in Hz.
+    pub sample_rate: u32,
+    /// Milliseconds since the device last asked for audio, or null if it
+    /// never did.
+    pub last_callback_ms: Option<u64>,
+    /// Loudest master channel peak as of the last poll, in dBFS; -160 is
+    /// silence.
+    pub master_peak_db: f32,
 }
 
 /// What a recording captures, as FL's record filter.

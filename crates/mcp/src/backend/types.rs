@@ -45,6 +45,11 @@ pub struct ConnectionStatus {
     pub undo_steps: usize,
     /// True when the app was lost and a project must be opened before editing.
     pub needs_open: bool,
+    /// The running app's audio engine: device, whether it runs, sample
+    /// rate, time since the last device callback and the master peak.
+    /// Absent in headless mode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine: Option<studio_control::EngineHealth>,
     /// What to do next.
     pub hint: &'static str,
 }
