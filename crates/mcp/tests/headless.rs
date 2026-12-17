@@ -151,10 +151,12 @@ fn builds_and_renders_a_drum_and_bass_song() {
         .iter()
         .find(|lane| lane["channel"] == kick_copy)
         .unwrap();
+    let added = offbeat["added"].as_array().unwrap();
     let starts = lane["notes"]
         .as_array()
         .unwrap()
         .iter()
+        .filter(|note| added.contains(&note["id"]))
         .map(|note| note["start"].as_u64().unwrap())
         .collect::<Vec<_>>();
     assert_eq!(&starts[..2], &[2 * STEP_TICKS, 6 * STEP_TICKS], "{detail}");
