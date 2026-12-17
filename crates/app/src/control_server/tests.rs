@@ -393,6 +393,7 @@ fn rack_commands_change_the_live_project(cx: &mut TestAppContext) {
                     every: 4,
                     offset: 1,
                     velocity: None,
+                    key: None,
                 }),
             ),
             request(

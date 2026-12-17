@@ -1,8 +1,8 @@
 //! Applying `EngineCommand`s on the audio thread.
 
 use studio_core::{
-    ChannelParam, EngineCommand, Garbage, MixerParam, PlayMode, RenderAutomationTarget, RenderSong,
-    Tick,
+    ChannelParam, EngineCommand, Garbage, Glide, MixerParam, PlayMode, RenderAutomationTarget,
+    RenderSong, Tick,
 };
 
 use super::Renderer;
@@ -324,6 +324,7 @@ impl Renderer {
             pan: 0.0,
             length: None,
             offset: 0,
+            glide: Glide::Off,
         };
         if channel.children.is_empty() {
             players.play(note(index));

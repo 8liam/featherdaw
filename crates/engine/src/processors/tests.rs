@@ -1,3 +1,4 @@
+use studio_plugin::NoteGlide;
 use studio_plugin::config::MAX_EVENTS_PER_BLOCK;
 use studio_plugin::{EventKind, ParamId};
 
@@ -14,8 +15,8 @@ fn offs(rack: &ProcessorRack) -> Vec<(u32, u32)> {
 #[test]
 fn note_offs_land_inside_the_segment_where_they_fall() {
     let mut rack = ProcessorRack::new(48_000, 512);
-    rack.note_on(1, 10, 60, 1.0, 0.0, Some(100));
-    rack.note_on(2, 10, 62, 1.0, 0.0, Some(600));
+    rack.note_on(1, 10, 60, 1.0, 0.0, Some(100), NoteGlide::Off);
+    rack.note_on(2, 10, 62, 1.0, 0.0, Some(600), NoteGlide::Off);
     rack.advance_held(10, 200);
     assert_eq!(offs(&rack), [(1, 110)]);
     rack.finish_block();
@@ -31,7 +32,7 @@ fn note_offs_land_inside_the_segment_where_they_fall() {
 #[test]
 fn tempo_changes_stretch_held_notes_and_stop_releases_them() {
     let mut rack = ProcessorRack::new(48_000, 512);
-    rack.note_on(0, 0, 60, 1.0, 0.0, Some(100));
+    rack.note_on(0, 0, 60, 1.0, 0.0, Some(100), NoteGlide::Off);
     rack.stretch(2.0);
     assert_eq!(rack.held[0].remaining, 200);
     rack.release_held();
@@ -42,8 +43,8 @@ fn tempo_changes_stretch_held_notes_and_stop_releases_them() {
 #[test]
 fn saturation_reserves_note_offs_in_the_rack_and_each_processor() {
     let mut rack = ProcessorRack::new(48_000, 512);
-    rack.note_on(0, 0, 60, 1.0, 0.0, Some(10));
-    rack.note_on(0, 0, 62, 1.0, 0.0, None);
+    rack.note_on(0, 0, 60, 1.0, 0.0, Some(10), NoteGlide::Off);
+    rack.note_on(0, 0, 62, 1.0, 0.0, None, NoteGlide::Off);
     for slot in 0..10 {
         for _ in 0..MAX_EVENTS_PER_BLOCK {
             rack.set_param(slot, ParamId(0), 0.5);
@@ -65,7 +66,7 @@ fn saturation_reserves_note_offs_in_the_rack_and_each_processor() {
 #[test]
 fn scheduled_note_offs_carry_the_release_velocity() {
     let mut rack = ProcessorRack::new(48_000, 512);
-    rack.note_on(0, 0, 60, 1.0, 0.25, Some(10));
+    rack.note_on(0, 0, 60, 1.0, 0.25, Some(10), NoteGlide::Off);
     rack.advance_held(0, 512);
     let release = rack.pending.iter().find_map(|(_, event)| match event.kind {
         EventKind::NoteOff(note) => Some(note.velocity),

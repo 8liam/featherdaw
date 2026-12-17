@@ -11,7 +11,7 @@ use crate::builtin::instrument::{bend_ratio, matches_note};
 use crate::builtin::segments::{self, Segmented};
 use crate::config::CHANNELS;
 use crate::param::ParamId;
-use crate::processor::{EventKind, NoteEvent, ProcessBlock, ProcessSetup, Processor};
+use crate::processor::{EventKind, NoteEvent, NoteGlide, ProcessBlock, ProcessSetup, Processor};
 use crate::registry::{ProcessorInfo, ProcessorKind};
 use crate::state::ProcessorId;
 
@@ -100,6 +100,17 @@ impl Synth {
     }
 
     fn note_on(&mut self, note: NoteEvent) {
+        // A slide bends the newest sounding voice instead of starting one.
+        if let NoteGlide::Slide { frames } = note.glide
+            && let Some(voice) = self
+                .voices
+                .iter_mut()
+                .filter(|voice| !voice.is_released())
+                .max_by_key(|voice| voice.age)
+        {
+            voice.slide(note.key, frames, self.sample_rate);
+            return;
+        }
         self.started += 1;
         let free = self.voices.iter().position(Voice::is_idle);
         let slot = free.unwrap_or_else(|| {

@@ -1,7 +1,7 @@
 //! Per-class mixing rules and masking hints.
 
 use studio_analysis::{SampleClass, SpectralFeatures};
-use studio_core::{AutomationTarget, ControllerKind, MixerTrackIndex, Project};
+use studio_core::{AutomationTarget, ControllerKind, MixerTrackIndex, ProcessorKey, Project};
 use studio_plugin::builtin::COMPRESSOR_ID;
 
 use crate::config::genre_mode::CENTER_NAME_PREFIXES;
@@ -67,7 +67,8 @@ fn path_to_master(project: &Project, target: MixerTrackIndex) -> Vec<MixerTrackI
 
 /// Whether `target` already ducks under `source`: `source` sidechains into a
 /// compressor on `target`'s path, or a peak controller following `source`
-/// turns something on that path down.
+/// turns something on that path down: a fader, a channel, or a parameter of
+/// an instrument or effect there (an output gain, say).
 pub(super) fn ducked(project: &Project, source: MixerTrackIndex, target: MixerTrackIndex) -> bool {
     let path = path_to_master(project, target);
     let compressed = |track: MixerTrackIndex| {
@@ -90,7 +91,20 @@ pub(super) fn ducked(project: &Project, source: MixerTrackIndex, target: MixerTr
             .channels
             .iter()
             .any(|c| c.id == *channel && path.contains(&c.mixer_track)),
-        _ => false,
+        AutomationTarget::Processor {
+            owner: ProcessorKey::Channel(channel),
+            ..
+        } => project
+            .channels
+            .iter()
+            .any(|c| c.id == *channel && path.contains(&c.mixer_track)),
+        AutomationTarget::Processor {
+            owner: ProcessorKey::Effect(slot),
+            ..
+        } => project
+            .effect_position(*slot)
+            .is_some_and(|(track, _)| path.contains(&track)),
+        AutomationTarget::Tempo => false,
     };
     let peak_ducks = project.controllers.iter().any(|controller| {
         let ControllerKind::Peak(peak) = &controller.kind else {
@@ -214,6 +228,43 @@ mod tests {
         for name in ["Hat", "Rim", "Bell Lead", "Pad", "Subtle FX"] {
             assert!(!centered_by_name(name), "{name}");
         }
+    }
+
+    /// A peak controller on the kick insert that turns down an effect
+    /// parameter on the bass insert (Floorline's Output) is a duck.
+    #[test]
+    fn a_peak_controller_on_a_bass_effect_param_ducks() {
+        use studio_core::{Controller, EffectSlot, PeakSettings, TargetLink};
+        use studio_plugin::builtin::FLOORLINE_ID;
+        use studio_plugin::{ParamId, ProcessorConfig, ProcessorId};
+
+        let (kick, bass) = (MixerTrackIndex(1), MixerTrackIndex(2));
+        let mut project = Project::new_default();
+        let slot = project.allocate_effect_slot_id();
+        let config = ProcessorConfig::new(ProcessorId::new(FLOORLINE_ID));
+        project.mixer.tracks[usize::from(bass.0)]
+            .effects
+            .push(EffectSlot::new(slot, config));
+        assert!(!ducked(&project, kick, bass));
+        let id = project.allocate_controller_id();
+        let mut controller = Controller::new(
+            id,
+            "Duck",
+            ControllerKind::Peak(PeakSettings {
+                base: 0.667,
+                volume: -0.25,
+                ..PeakSettings::new(kick)
+            }),
+        );
+        controller
+            .targets
+            .push(TargetLink::full(AutomationTarget::Processor {
+                owner: ProcessorKey::Effect(slot),
+                param: ParamId(10),
+            }));
+        project.controllers.push(controller);
+        assert!(ducked(&project, kick, bass));
+        assert!(!ducked(&project, bass, kick));
     }
 
     #[test]

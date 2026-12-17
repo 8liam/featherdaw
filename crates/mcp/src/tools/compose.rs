@@ -328,7 +328,11 @@ fn drum_groove(args: GrooveArgs) -> ToolResult {
         .iter()
         .zip(notes)
         .map(|(lane, (_, notes))| {
-            json!({"lane": lane.lane, "velocities": lane.velocities, "ratchets": lane.ratchets, "notes": notes})
+            let kit_key = crate::config::DRUM_SYNTH_KEYS
+                .iter()
+                .find(|(role, _)| *role == lane.lane)
+                .map(|(_, key)| *key);
+            json!({"lane": lane.lane, "kit_key": kit_key, "velocities": lane.velocities, "ratchets": lane.ratchets, "notes": notes})
         })
         .collect();
     Ok(json!({
@@ -338,8 +342,10 @@ fn drum_groove(args: GrooveArgs) -> ToolResult {
         "variant": groove.variant,
         "fill_bars": groove.fill_bars,
         "lanes": lanes,
-        "usage": "Notes sit at key 60, a sampler's default root key. Pass each lane's notes to \
-                  write_notes, or call write_drum_groove to write every lane in one step.",
+        "usage": "Notes sit at key 60, a sampler's default root key. On a Drum Synth or other \
+                  kit, move each lane to its kit_key (General MIDI; null for crash, which \
+                  Drum Synth lacks). write_drum_groove writes every lane in one step on the \
+                  right keys.",
     }))
 }
 
@@ -402,7 +408,8 @@ pub fn register(registry: &mut ToolRegistry) {
         "The genre's drum groove as per-step velocities and as notes per lane (kick, snare, \
          clap, closed_hat, open_hat, perc, crash): accented velocities, ghost notes, choked \
          hats, hat rolls and stutters, fills every 4th/8th bar (a half-bar drum cut in jerk), \
-         swing and subtle humanize. Jerk keeps 6 to 10 hits a bar. A \
+         swing and subtle humanize. Jerk and uk_jerk hold 6 to 10 notes a bar (a roll counts \
+         each hit; busier bars lose rolls, then their softest hits). A \
          grid of per-step probabilities replaces lanes, for grooves taken from a reference. Pure.",
         Effect::Read,
         |_, args| drum_groove(args),

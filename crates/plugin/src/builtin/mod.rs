@@ -84,7 +84,7 @@ pub use convolver::{
 pub use crusher::CRUSHER_ID;
 pub use delay::DELAY_ID;
 pub use distortion::DISTORTION_ID;
-pub use drums::DRUMS_ID;
+pub use drums::{DRUMS_ID, GM_CLAP, GM_CLOSED_HAT, GM_KICK, GM_OPEN_HAT, GM_RIM, GM_SNARE};
 pub use eq::EQ_ID;
 pub use filter::FILTER_ID;
 pub use flanger::FLANGER_ID;

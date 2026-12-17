@@ -368,7 +368,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
 
     let filled = client.call(
         "fill_steps",
-        json!({"pattern": pattern, "channel": copy, "every": 4, "offset": 2}),
+        json!({"pattern": pattern, "channel": copy, "every": 4, "offset": 2, "key": 38}),
     );
     assert!(!filled["added"].as_array().unwrap().is_empty());
     // MIDI files and controller links go through the app's session.
@@ -450,9 +450,19 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "write_drum_groove",
         json!({"pattern": pattern, "genre": "drill", "steps": 64, "crash": true,
                "grid": [{"lane": "kick", "steps": kick}],
-               "channels": [{"lane": "kick", "channel": grain}, {"lane": "crash", "channel": pads}]}),
+               "channels": [{"lane": "kick", "channel": grain, "key": 48}, {"lane": "crash", "channel": pads}]}),
     );
     assert_eq!(written["written"].as_array().unwrap().len(), 2, "{written}");
+    assert_eq!(written["written"][0]["key"], 48, "{written}");
+    // A section's own pattern goes to the app in the arrange batch.
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"].clone();
+    let arranged = client.call(
+        "arrange_sections",
+        json!({"sections": [{"start": 0, "length": 384,
+                             "patterns": [{"element": "drums", "pattern": pattern}]}],
+               "parts": [{"element": "drums", "pattern": 999, "track": track}]}),
+    );
+    assert_eq!(arranged["clips_placed"], 1, "{arranged}");
     client.call("stop", json!({}));
     app.join().unwrap();
 
@@ -1776,6 +1786,7 @@ fn pattern_stats_and_render_report_reach_the_app() {
     assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
     let (pad, lead) = common::verse_and_drop(&sandbox, &mut client);
     common::check_verse_and_drop(&mut client, pad, lead);
+    common::check_render_loudness_matches_report(&sandbox, &mut client);
     client.call("stop", json!({}));
     app.join().unwrap();
 

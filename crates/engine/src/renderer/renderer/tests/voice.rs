@@ -114,6 +114,21 @@ fn mono_steals_the_sounding_voice() {
     assert_level(mono.left(at + 1)[at], 1.0);
 }
 
+/// A sampler cannot bend a sounding voice, so a Slide note starts a new
+/// gliding voice and mono still releases the old one.
+#[test]
+fn a_slide_on_a_mono_sampler_still_steals_the_voice() {
+    let slide = RenderNote {
+        glide: studio_core::Glide::Slide,
+        ..keyed(note(96, 300, 0), 72)
+    };
+    let mut song = song(vec![keyed(note(0, 300, 0), 60), slide]);
+    song.channels[0].voice.mono = true;
+    let at = 96 * TICK + AFTER_FADE;
+    let mut rig = Rig::playing(song);
+    assert_level(rig.left(at + 1)[at], 1.0);
+}
+
 #[test]
 fn portamento_glides_from_the_previous_key() {
     let mut song = song(vec![keyed(note(0, 96, 0), 60), keyed(note(96, 300, 0), 72)]);

@@ -410,3 +410,51 @@ fn underground_genres_keep_their_feel() {
     assert!(hats <= 4, "rage hats stay sparse");
     assert!(groove(Genre::Pluggnb, 16).unwrap().swing > 0.0);
 }
+
+/// Notes per bar of the written groove, humanized as `write_drum_groove`
+/// writes it. Each note counts in the bar of its nearest step, so a
+/// downbeat humanized a tick early still counts in its own bar.
+fn notes_per_bar(groove: &Groove, seed: u64) -> Vec<u32> {
+    let step = studio_core::time::ticks_per_step().0;
+    let mut bars = vec![0; (groove.steps / STEPS_PER_BAR) as usize];
+    for (_, notes) in groove_notes(groove, None, seed) {
+        for note in notes {
+            let nearest = (note.start.0 + step / 2) / step;
+            if let Some(bar) = bars.get_mut((nearest / u64::from(STEPS_PER_BAR)) as usize) {
+                *bar += 1;
+            }
+        }
+    }
+    bars
+}
+
+#[test]
+fn jerk_never_crowds_a_bar_past_ten_notes() {
+    for genre in [Genre::Jerk, Genre::UkJerk] {
+        for variant in 0..2 {
+            for seed in 0..64 {
+                for bars in [1, 4, 8, 16] {
+                    for crash in [false, true] {
+                        let groove = build_groove(&GrooveRequest {
+                            variant: Some(variant),
+                            seed,
+                            crash,
+                            ..GrooveRequest::new(genre, bars * STEPS_PER_BAR)
+                        })
+                        .unwrap();
+                        let counts = notes_per_bar(&groove, seed);
+                        assert!(
+                            counts.iter().all(|count| *count <= 10),
+                            "{genre:?} variant {variant} seed {seed}: {counts:?}"
+                        );
+                        let mean = counts.iter().sum::<u32>() as f32 / counts.len() as f32;
+                        assert!(
+                            mean >= 6.0,
+                            "{genre:?} variant {variant} seed {seed}: {counts:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

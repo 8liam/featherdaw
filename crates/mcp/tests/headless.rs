@@ -160,6 +160,37 @@ fn builds_and_renders_a_drum_and_bass_song() {
         .map(|note| note["start"].as_u64().unwrap())
         .collect::<Vec<_>>();
     assert_eq!(&starts[..2], &[2 * STEP_TICKS, 6 * STEP_TICKS], "{detail}");
+    // An instrument channel plays the key fill_steps is given.
+    let kit = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.drums"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let snare = client.call(
+        "fill_steps",
+        json!({"pattern": pattern, "channel": kit, "every": 8, "offset": 4, "key": 38}),
+    );
+    assert_eq!(snare["added"].as_array().unwrap().len() as u64, steps / 8);
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    let keys: Vec<u64> = detail["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|lane| lane["channel"] == kit)
+        .unwrap()["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["key"].as_u64().unwrap())
+        .collect();
+    assert!(keys.iter().all(|key| *key == 38), "{detail}");
+    let rooted = client.try_call(
+        "set_channel",
+        json!({"channel": kit, "setting": {"setting": "root_key", "value": 36}}),
+    );
+    assert!(rooted.unwrap_err().contains("fill_steps"));
+    client.call("delete_channel", json!({"channel": kit}));
     let late = client.try_call(
         "fill_steps",
         json!({"pattern": pattern, "channel": kick_copy, "every": 4, "offset": 4}),
@@ -177,6 +208,35 @@ fn builds_and_renders_a_drum_and_bass_song() {
                "parts": [{"element": "drums", "pattern": pattern, "track": track}]}),
     );
     assert_eq!(arranged["clips_placed"], 1);
+    // A section can swap in another pattern for one element.
+    let busy = client.call("create_pattern", json!({"name": "Busy drums"}))["pattern"]
+        .as_u64()
+        .unwrap();
+    let swapped = client.call(
+        "arrange_sections",
+        json!({"sections": [{"start": 0, "length": BARS * BAR_TICKS, "elements": ["drums"],
+                             "patterns": [{"element": "drums", "pattern": busy}]}],
+               "parts": [{"element": "drums", "pattern": pattern, "track": track}]}),
+    );
+    assert!(swapped["clips_placed"].as_u64().unwrap() >= 1, "{swapped}");
+    let clips = client.call("project_snapshot", json!({}))["clips"].clone();
+    assert!(
+        clips
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|clip| clip.to_string().contains(&format!("\"pattern\":{busy}"))),
+        "{clips}"
+    );
+    let orphan = client.try_call(
+        "arrange_sections",
+        json!({"sections": [{"start": 0, "length": BAR_TICKS,
+                             "patterns": [{"element": "bass", "pattern": busy}]}],
+               "parts": [{"element": "drums", "pattern": pattern, "track": track}]}),
+    );
+    assert!(orphan.unwrap_err().contains("no part"));
+    client.call("undo", json!({}));
+    client.call("delete_pattern", json!({"pattern": busy}));
 
     let info = client.call("project_info", json!({}));
     assert_eq!(info["song_length"], BARS * BAR_TICKS);
@@ -201,6 +261,13 @@ fn builds_and_renders_a_drum_and_bass_song() {
         "{rendered}"
     );
     assert!(rendered["measured"]["peak_dbfs"].is_number(), "{rendered}");
+    // The project tempo is reported as is; the audio guess is an estimate
+    // kept within half an octave of it.
+    assert_eq!(rendered["measured"]["tempo_bpm"], 124.0, "{rendered}");
+    if let Some(estimate) = rendered["measured"]["tempo_estimate_bpm"].as_f64() {
+        assert!((87.0..=176.0).contains(&estimate), "{rendered}");
+    }
+    assert!(rendered["measured"].get("key").is_none(), "{rendered}");
     assert!(wav.is_file());
 
     // Other formats, a stretch, a tail mode, and stems.
@@ -481,6 +548,62 @@ fn reference_grooves_and_808_glides_reach_the_pattern() {
         .find(|lane| lane["channel"] == bass_channel)
         .unwrap();
     assert!(lane["notes"][0]["start"].as_u64().unwrap() < 24, "{lane}");
+
+    // One Drum Synth channel takes every lane, each on its General MIDI key.
+    let kit = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.drums"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let lanes = ["kick", "snare", "closed_hat", "open_hat", "perc"];
+    let channels: Vec<serde_json::Value> = lanes
+        .iter()
+        .map(|lane| json!({"lane": lane, "channel": kit}))
+        .collect();
+    let kit_groove = client.call(
+        "write_drum_groove",
+        json!({"pattern": pattern, "genre": "jerk", "steps": 64, "channels": channels}),
+    );
+    let keys: Vec<u64> = kit_groove["written"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|lane| lane["key"].as_u64().unwrap())
+        .collect();
+    assert_eq!(keys, [36, 38, 42, 46, 37], "{kit_groove}");
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    let mut played: Vec<u64> = detail["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|lane| lane["channel"] == kit)
+        .unwrap()["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["key"].as_u64().unwrap())
+        .collect();
+    played.sort_unstable();
+    played.dedup();
+    assert_eq!(
+        played,
+        [36, 37, 38, 42, 46],
+        "every lane survives: {detail}"
+    );
+    let overridden = client.call(
+        "write_drum_groove",
+        json!({"pattern": pattern, "genre": "jerk",
+               "channels": [{"lane": "kick", "channel": kit, "key": 35}]}),
+    );
+    assert_eq!(overridden["written"][0]["key"], 35, "{overridden}");
+    let no_crash = client.try_call(
+        "write_drum_groove",
+        json!({"pattern": pattern, "genre": "jerk",
+               "channels": [{"lane": "crash", "channel": kit}]}),
+    );
+    assert!(no_crash.unwrap_err().contains("no Crash sound"));
+    client.call("delete_channel", json!({"channel": kit}));
 
     let line = client.call(
         "bassline",
@@ -2696,6 +2819,37 @@ fn thump_starts_from_a_preset_takes_params_and_renders_a_glide() {
     let left = render_left(&sandbox, &mut client, "thump.wav");
     assert!(left.iter().all(|sample| sample.is_finite()));
     assert!(left.iter().any(|sample| sample.abs() > 0.05));
+
+    // A portamento note glides even with no overlap: it renders differently
+    // from the same note played plain.
+    let mut second = |glide: &str, name: &str| {
+        client.call(
+            "write_notes",
+            json!({"pattern": pattern, "channel": channel, "mode": "replace_lane", "notes": [
+                {"start": 0, "length": 96, "key": 36},
+                {"start": 192, "length": 192, "key": 48, "glide": glide}
+            ]}),
+        );
+        render_left(&sandbox, &mut client, name)
+    };
+    let plain = second("off", "plain.wav");
+    let glided = second("portamento", "porta.wav");
+    // Tick 192 is two beats in; the glide lasts the channel's 100 ms slide
+    // time.
+    let bpm = client.call("project_info", json!({}))["tempo_bpm"]
+        .as_f64()
+        .unwrap();
+    let rate = hound::WavReader::open(sandbox.path("plain.wav"))
+        .unwrap()
+        .spec()
+        .sample_rate;
+    let start = (2.0 * 60.0 / bpm * f64::from(rate)) as usize;
+    let window = |audio: &[f32]| audio[start..start + rate as usize / 10].to_vec();
+    let differs = window(&plain)
+        .iter()
+        .zip(window(&glided))
+        .any(|(a, b)| (a - b).abs() > 0.05);
+    assert!(differs, "the portamento note sounds like a plain one");
 }
 
 #[test]
@@ -2704,4 +2858,5 @@ fn pattern_stats_and_render_report_tell_sections_apart() {
     let mut client = Client::spawn(&sandbox);
     let (pad, lead) = common::verse_and_drop(&sandbox, &mut client);
     common::check_verse_and_drop(&mut client, pad, lead);
+    common::check_render_loudness_matches_report(&sandbox, &mut client);
 }

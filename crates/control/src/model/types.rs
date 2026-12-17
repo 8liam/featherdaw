@@ -90,9 +90,11 @@ pub enum GlideSpec {
     /// A plain note.
     #[default]
     Off,
-    /// Bends the notes already sounding on the channel to this key.
+    /// Bends the notes already sounding on the channel to this key over the
+    /// channel's slide_ms (Thump and Synth; samplers play it as a portamento).
     Slide,
-    /// Glides from the previous note's key.
+    /// Glides from the channel's previous key over its slide_ms (samplers,
+    /// Thump and Synth).
     Portamento,
 }
 

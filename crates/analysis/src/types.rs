@@ -52,6 +52,26 @@ pub struct TempoEstimate {
     pub confidence: f32,
 }
 
+impl TempoEstimate {
+    /// This tempo halved or doubled until it lies within a factor of
+    /// sqrt(2) of `prior`, the tempo the music is known to have. Fixes the
+    /// octave errors of the autocorrelation, such as 95 for a 190 BPM song.
+    /// A prior that is not positive and finite leaves the tempo as it is.
+    pub fn folded_toward(self, prior: f32) -> TempoEstimate {
+        if !(prior.is_finite() && prior > 0.0) {
+            return self;
+        }
+        let mut bpm = self.bpm;
+        while bpm > prior * std::f32::consts::SQRT_2 {
+            bpm /= 2.0;
+        }
+        while bpm * std::f32::consts::SQRT_2 < prior {
+            bpm *= 2.0;
+        }
+        TempoEstimate { bpm, ..self }
+    }
+}
+
 /// One of the twelve pitch classes, C = 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PitchClass(pub u8);

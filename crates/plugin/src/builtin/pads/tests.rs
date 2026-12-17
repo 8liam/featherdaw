@@ -34,6 +34,7 @@ fn note(key: u8, velocity: f32) -> NoteEvent {
         velocity,
         channel: 0,
         note_id: None,
+        glide: Default::default(),
     }
 }
 

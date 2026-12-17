@@ -1,6 +1,6 @@
 //! Channel rack commands: clone, move, fill steps and free mixer routing.
 
-use studio_core::rack::{FillEvery, clone_channels, fill_steps, free_track_routes};
+use studio_core::rack::{FillEvery, clone_channels, fill_steps_on, free_track_routes};
 use studio_core::{ChannelField, ChannelId, ChannelKind, Edit, EditError, PatternId, Project};
 
 use super::types::Built;
@@ -45,7 +45,9 @@ pub(super) fn fill(
     every: u32,
     offset: u32,
     velocity: Option<f32>,
+    key: Option<u8>,
 ) -> Result<Built, ControlError> {
+    let key = key.map(validate::key).transpose()?;
     let spacing = FillEvery::new(every).ok_or(Invalid::ZeroFillSpacing)?;
     if offset >= every {
         return Err(Invalid::FillOffset { offset, every }.into());
@@ -53,7 +55,7 @@ pub(super) fn fill(
     let velocity = validate::velocity(velocity.unwrap_or(DEFAULT_VELOCITY))?;
     validate::channel(project, channel)?;
     validate::pattern(project, pattern)?;
-    let edits = fill_steps(project, pattern, channel, spacing, offset, velocity)?;
+    let edits = fill_steps_on(project, pattern, channel, spacing, offset, velocity, key)?;
     let mut added = Vec::new();
     let mut removed = 0;
     for edit in &edits {

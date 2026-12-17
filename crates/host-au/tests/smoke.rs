@@ -30,6 +30,7 @@ fn apple_units_render() {
             velocity: 0.8,
             channel: 0,
             note_id: None,
+            glide: Default::default(),
         };
         let mut energy = 0.0_f64;
         for block in 0..40 {

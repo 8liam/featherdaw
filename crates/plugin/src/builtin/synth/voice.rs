@@ -2,8 +2,8 @@
 
 use std::f64::consts::{PI, TAU};
 
-use crate::NoteEvent;
 use crate::builtin::instrument::blep;
+use crate::{NoteEvent, NoteGlide};
 
 use super::config::{A4_HZ, A4_KEY, SEMITONES_PER_OCTAVE};
 
@@ -104,6 +104,11 @@ pub(super) struct Voice {
     velocity: f64,
     phase: f64,
     step: f64,
+    /// Pitch factor of a portamento or slide, 1.0 once it has arrived.
+    glide: f64,
+    /// Factor `glide` is multiplied by each frame.
+    glide_rate: f64,
+    glide_left: u32,
     envelope: Envelope,
     /// Filter memory.
     low: f64,
@@ -119,19 +124,59 @@ impl Voice {
         matches!(self.envelope.stage, Stage::Release | Stage::Idle)
     }
 
-    /// Starts a note. A stolen voice keeps its level, so the attack does not click.
+    /// Starts a note. A stolen voice keeps its level, so the attack does not
+    /// click. A portamento note starts at its `from` key and glides.
     pub(super) fn start(&mut self, note: NoteEvent, age: u64, sample_rate: f64) {
-        let hz = A4_HZ * 2.0_f64.powf((f64::from(note.key) - A4_KEY) / SEMITONES_PER_OCTAVE);
         self.note = Some(note);
         self.age = age;
         self.velocity = f64::from(note.velocity.clamp(0.0, 1.0));
-        self.step = hz / sample_rate;
+        self.step = step_for(note.key, sample_rate);
+        self.glide_left = 0;
+        self.glide = 1.0;
+        if let NoteGlide::Portamento { from, frames } = note.glide {
+            self.glide_from(step_for(from, sample_rate), frames);
+        }
         if self.is_idle() {
             self.phase = 0.0;
             self.low = 0.0;
             self.band = 0.0;
         }
         self.envelope.stage = Stage::Attack;
+    }
+
+    /// Bends this voice to `key` over `frames` without restarting it; its
+    /// note, and so its note off, stays.
+    pub(super) fn slide(&mut self, key: u8, frames: u32, sample_rate: f64) {
+        let current = self.step * self.glide;
+        self.step = step_for(key, sample_rate);
+        self.glide_left = 0;
+        self.glide = 1.0;
+        self.glide_from(current, frames);
+    }
+
+    /// Starts a glide from `step` to the voice's own step over `frames`,
+    /// even in log frequency.
+    fn glide_from(&mut self, step: f64, frames: u32) {
+        if frames == 0 || step <= 0.0 || self.step <= 0.0 {
+            return;
+        }
+        self.glide = step / self.step;
+        self.glide_rate = self.glide.recip().powf(1.0 / f64::from(frames));
+        self.glide_left = frames;
+    }
+
+    /// The glide factor for this frame, then one frame on.
+    fn next_glide(&mut self) -> f64 {
+        let factor = self.glide;
+        if self.glide_left > 0 {
+            self.glide_left -= 1;
+            self.glide = if self.glide_left == 0 {
+                1.0
+            } else {
+                self.glide * self.glide_rate
+            };
+        }
+        factor
     }
 
     pub(super) fn release(&mut self, times: &EnvelopeTimes) {
@@ -166,11 +211,11 @@ impl Voice {
         filter: &FilterCoefficients,
         bend: f64,
     ) {
-        let step = self.step * bend;
         for sample in out.iter_mut() {
             if self.is_idle() {
                 return;
             }
+            let step = self.step * bend * self.next_glide();
             let level = self.envelope.next(times) * self.velocity;
             let input = self.oscillator(wave, step);
             self.phase = (self.phase + step).fract();
@@ -182,4 +227,9 @@ impl Voice {
             *sample += (low * level) as f32;
         }
     }
+}
+
+/// Phase step per frame of `key`.
+fn step_for(key: u8, sample_rate: f64) -> f64 {
+    A4_HZ * 2.0_f64.powf((f64::from(key) - A4_KEY) / SEMITONES_PER_OCTAVE) / sample_rate
 }

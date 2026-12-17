@@ -350,6 +350,7 @@ fn start_note(note: &RenderNote, frames: u64, stage: &mut Stage<'_>) {
         pan: note.pan,
         length: Some(frames),
         offset,
+        glide: note.glide,
     });
 }
 

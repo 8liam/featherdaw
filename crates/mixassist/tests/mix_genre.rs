@@ -222,3 +222,47 @@ fn an_existing_sidechain_duck_silences_kick_and_808_masking() {
         );
     }
 }
+
+/// A peak controller from the kick on the Output of a Floorline on the 808
+/// ducks it too, so the masking hint goes.
+#[test]
+fn a_peak_controller_duck_silences_kick_and_808_masking() {
+    use studio_core::{
+        AutomationTarget, Controller, ControllerKind, EffectSlot, PeakSettings, ProcessorKey,
+        TargetLink,
+    };
+    use studio_plugin::builtin::FLOORLINE_ID;
+    use studio_plugin::{ParamId, ProcessorConfig, ProcessorId};
+
+    /// Floorline's Output parameter.
+    const OUTPUT: ParamId = ParamId(10);
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = beat(dir.path(), false);
+    let slot = project.allocate_effect_slot_id();
+    project.mixer.tracks[usize::from(BASS.0)]
+        .effects
+        .push(EffectSlot::new(
+            slot,
+            ProcessorConfig::new(ProcessorId::new(FLOORLINE_ID)),
+        ));
+    let id = project.allocate_controller_id();
+    let mut controller = Controller::new(
+        id,
+        "Duck",
+        ControllerKind::Peak(PeakSettings {
+            base: 0.667,
+            volume: -0.25,
+            ..PeakSettings::new(KICK)
+        }),
+    );
+    controller
+        .targets
+        .push(TargetLink::full(AutomationTarget::Processor {
+            owner: ProcessorKey::Effect(slot),
+            param: OUTPUT,
+        }));
+    project.controllers.push(controller);
+    let analyzed = analyze(&project, None);
+    assert!(!low_hint(&analyzed), "a peak controller duck is flagged");
+}

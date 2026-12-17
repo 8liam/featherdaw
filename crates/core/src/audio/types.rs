@@ -223,6 +223,8 @@ pub struct RenderNote {
     pub release: f32,
     /// -1.0 to 1.0.
     pub pan: f32,
+    /// Porta or Slide flag of the note.
+    pub glide: crate::project::Glide,
 }
 
 /// What a scheduled clip plays.

@@ -195,7 +195,7 @@ pub(super) fn set(
         }
         ChannelSetting::RootKey(key) => {
             let ChannelKind::Sampler { sample, .. } = current else {
-                return Err(Invalid::NotASampler.into());
+                return Err(Invalid::RootKeyNeedsSampler.into());
             };
             ChannelField::Kind(ChannelKind::Sampler {
                 sample,

@@ -12,6 +12,19 @@ use Scale::Linear;
 
 pub const DRUMS_ID: &str = "openstudio.drums";
 
+/// General MIDI drum keys Drum Synth plays: kick.
+pub const GM_KICK: u8 = 36;
+/// Side stick, Drum Synth's rim.
+pub const GM_RIM: u8 = 37;
+/// Acoustic snare.
+pub const GM_SNARE: u8 = 38;
+/// Hand clap.
+pub const GM_CLAP: u8 = 39;
+/// Closed hi-hat.
+pub const GM_CLOSED_HAT: u8 = 42;
+/// Open hi-hat.
+pub const GM_OPEN_HAT: u8 = 46;
+
 const SPECS: [Param; 4] = [
     Param("Tone", 0.0, 1.0, 0.55, Linear(Percent)),
     Param("Decay", 0.25, 2.5, 1.0, Linear(Percent)),
@@ -167,18 +180,18 @@ struct Drums {
 impl Drums {
     fn hit(&mut self, key: u8, velocity: f32) {
         let drum = match key {
-            35 | 36 | 60 => {
-                self.kick.start(36, velocity, self.rate);
+            35 | GM_KICK | 60 => {
+                self.kick.start(GM_KICK, velocity, self.rate);
                 return;
             }
-            38 | 40 | 62 | 69 => Drum::Snare,
-            39 | 63 => Drum::Clap,
-            42 | 66 => Drum::ClosedHat,
-            46 | 70 => Drum::OpenHat,
+            GM_SNARE | 40 | 62 | 69 => Drum::Snare,
+            GM_CLAP | 63 => Drum::Clap,
+            GM_CLOSED_HAT | 66 => Drum::ClosedHat,
+            GM_OPEN_HAT | 70 => Drum::OpenHat,
             41 | 43 | 64 => Drum::LowTom,
             45 | 47 | 65 => Drum::MidTom,
             48 | 50 | 67 => Drum::HighTom,
-            37 | 61 => Drum::Rim,
+            GM_RIM | 61 => Drum::Rim,
             44 | 68 | 71 => Drum::PedalHat,
             _ => return,
         };

@@ -163,6 +163,62 @@ fn choke(lanes: &mut [LaneSteps]) {
     }
 }
 
+/// Notes `lane` plays at `step`: its ratchet count, or none for a rest.
+fn hits_at(lane: &LaneSteps, step: usize) -> u32 {
+    match lane.velocities.get(step) {
+        Some(velocity) if *velocity > 0.0 => {
+            u32::from(lane.ratchets.get(step).copied().unwrap_or(1).max(1))
+        }
+        _ => 0,
+    }
+}
+
+/// Cuts `bar` down to `max` notes: rolls go back to single hits first,
+/// then the softest hit of the `THIN_ORDER` lanes goes, earliest lane first
+/// on a tie. Lanes from a reference grid (`given`) are kept as given.
+fn thin_bar(lanes: &mut [LaneSteps], bar: u32, max: u32, given: &[DrumLane]) {
+    let steps = (bar * STEPS_PER_BAR) as usize..((bar + 1) * STEPS_PER_BAR) as usize;
+    let count = |lanes: &[LaneSteps]| -> u32 {
+        lanes
+            .iter()
+            .map(|lane| steps.clone().map(|step| hits_at(lane, step)).sum::<u32>())
+            .sum()
+    };
+    while count(lanes) > max {
+        let roll = lanes
+            .iter_mut()
+            .filter(|lane| !given.contains(&lane.lane))
+            .flat_map(|lane| {
+                let range =
+                    steps.start.min(lane.ratchets.len())..steps.end.min(lane.ratchets.len());
+                lane.ratchets[range].iter_mut()
+            })
+            .find(|ratchet| **ratchet > 1);
+        if let Some(ratchet) = roll {
+            *ratchet = 1;
+            continue;
+        }
+        let softest = lanes
+            .iter_mut()
+            .filter(|lane| !given.contains(&lane.lane))
+            .filter_map(|lane| {
+                let order = THIN_ORDER.iter().position(|voice| *voice == lane.lane)?;
+                let range =
+                    steps.start.min(lane.velocities.len())..steps.end.min(lane.velocities.len());
+                lane.velocities[range]
+                    .iter_mut()
+                    .filter(|velocity| **velocity > 0.0)
+                    .map(move |velocity| (order, velocity))
+                    .min_by(|a, b| a.1.total_cmp(b.1))
+            })
+            .min_by(|a, b| a.1.total_cmp(b.1).then(a.0.cmp(&b.0)));
+        match softest {
+            Some((_, velocity)) => *velocity = 0.0,
+            None => break,
+        }
+    }
+}
+
 /// A drum groove: a genre variant (or reference grid lanes), with ghost
 /// notes, chokes, hat rolls, fills every 4th and 8th bar and optional crashes.
 pub fn build_groove(request: &GrooveRequest) -> Result<Groove, ComposeError> {
@@ -248,6 +304,12 @@ pub fn build_groove(request: &GrooveRequest) -> Result<Groove, ComposeError> {
             velocities,
             ratchets: Vec::new(),
         });
+    }
+    if let Some(max) = data.max_hits_per_bar {
+        let given: Vec<DrumLane> = request.grid.iter().map(|grid| grid.lane).collect();
+        for bar in 0..bars {
+            thin_bar(&mut lanes, bar, max, &given);
+        }
     }
     Ok(Groove {
         genre: request.genre,

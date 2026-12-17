@@ -15,8 +15,10 @@ pub use classify::{classify, guess_playback};
 pub use envelope::envelope_features;
 pub(crate) use key::{chroma_peakiness, pearson};
 pub use key::{chromagram, estimate_key};
-pub use level::{duration_secs, integrated_loudness, peak_dbfs, rms_dbfs};
-pub(crate) use level::{integrated_loudness_channels, to_db};
+pub(crate) use level::to_db;
+pub use level::{
+    duration_secs, integrated_loudness, integrated_loudness_channels, peak_dbfs, rms_dbfs,
+};
 pub use onset::onset_analysis;
 pub(crate) use onset::pick_peaks;
 pub use pitch::{note_name, root_pitch};

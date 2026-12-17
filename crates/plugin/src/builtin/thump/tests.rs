@@ -168,3 +168,55 @@ fn every_factory_preset_plays_a_clean_note() {
     }
     assert_eq!(count, 4);
 }
+
+/// A note on that carries a glide, as the engine sends a Porta or Slide note.
+fn gliding(key: u8, frame: usize, glide: crate::NoteGlide) -> Event {
+    Event {
+        offset: frame as u32,
+        kind: EventKind::NoteOn(crate::NoteEvent { glide, ..note(key) }),
+    }
+}
+
+#[test]
+fn a_portamento_note_glides_from_the_previous_key_without_overlap() {
+    let mut thump = clean();
+    set(&mut thump, "Drop", 0.0);
+    // The knob is off: the note's own glide time is what plays.
+    set(&mut thump, "Glide", 0.0);
+    let start = 0.5;
+    let glide = crate::NoteGlide::Portamento {
+        from: 45,
+        frames: frames(0.4) as u32,
+    };
+    let events = [
+        on(45, 0),
+        off(45, frames(0.45)),
+        gliding(57, frames(start), glide),
+    ];
+    let audio = play(&mut thump, 1.2, &events);
+    let at = start + 0.2;
+    assert_pitch(
+        pitch(window(&audio, at - 0.02, at + 0.02), hz(51.0)),
+        hz(51.0),
+        40.0,
+    );
+    assert_pitch(pitch(window(&audio, 0.95, 1.15), 220.0), 220.0, 5.0);
+}
+
+#[test]
+fn a_slide_note_bends_the_sounding_note_and_keeps_it() {
+    let mut thump = clean();
+    set(&mut thump, "Drop", 0.0);
+    let glide = crate::NoteGlide::Slide {
+        frames: frames(0.1) as u32,
+    };
+    let events = [
+        on(45, 0),
+        gliding(57, frames(0.3), glide),
+        off(57, frames(0.5)),
+    ];
+    let audio = play(&mut thump, 0.9, &events);
+    assert_pitch(pitch(window(&audio, 0.1, 0.28), 110.0), 110.0, 5.0);
+    // The slide's own note off leaves the bent note sounding at its key.
+    assert_pitch(pitch(window(&audio, 0.6, 0.85), 220.0), 220.0, 5.0);
+}

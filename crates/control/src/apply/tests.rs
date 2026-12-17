@@ -1037,6 +1037,7 @@ fn rack_commands_clone_move_fill_route_and_swing() {
             every: 4,
             offset: 0,
             velocity: None,
+            key: None,
         },
     )
     .unwrap();
@@ -1053,6 +1054,7 @@ fn rack_commands_clone_move_fill_route_and_swing() {
                 every: 0,
                 offset: 0,
                 velocity: None,
+                key: None,
             },
         ),
         Err(ControlError::Invalid(Invalid::ZeroFillSpacing))
@@ -1066,12 +1068,46 @@ fn rack_commands_clone_move_fill_route_and_swing() {
                 every: 4,
                 offset: 4,
                 velocity: None,
+                key: None,
             },
         ),
         Err(ControlError::Invalid(Invalid::FillOffset {
             offset: 4,
             every: 4
         }))
+    ));
+
+    let keyed = apply(
+        &mut project,
+        Command::FillSteps {
+            pattern,
+            channel: first,
+            every: 4,
+            offset: 2,
+            velocity: None,
+            key: Some(38),
+        },
+    )
+    .unwrap();
+    let Response::StepsSet { added, removed } = keyed.response else {
+        panic!("unexpected {:?}", keyed.response);
+    };
+    assert_eq!((added.len(), removed), (4, 0), "steps on another key stay");
+    let lane = project.pattern(pattern).unwrap().lane(first).unwrap();
+    assert_eq!(lane.notes.iter().filter(|note| note.key == 38).count(), 4);
+    assert!(matches!(
+        apply(
+            &mut project,
+            Command::FillSteps {
+                pattern,
+                channel: first,
+                every: 4,
+                offset: 0,
+                velocity: None,
+                key: Some(128),
+            },
+        ),
+        Err(ControlError::Invalid(Invalid::Key(128)))
     ));
 
     let cloned = apply(&mut project, Command::CloneChannel { channel: first }).unwrap();
@@ -1087,7 +1123,8 @@ fn rack_commands_clone_move_fill_route_and_swing() {
             .unwrap()
             .notes
             .len(),
-        4
+        8,
+        "the clone keeps both keys' steps"
     );
 
     apply(
@@ -1443,6 +1480,25 @@ fn add_kit_channel(project: &mut Project, processor: &str) -> ChannelId {
         Response::ChannelAdded { channel, .. } => channel,
         other => panic!("expected channel_added, got {other:?}"),
     }
+}
+
+#[test]
+fn root_key_on_an_instrument_points_at_fill_steps_key() {
+    let mut project = Project::new_default();
+    let drums = add_kit_channel(&mut project, studio_plugin::builtin::DRUMS_ID);
+    let error = apply(
+        &mut project,
+        Command::SetChannel {
+            channel: drums,
+            setting: ChannelSetting::RootKey(36),
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(
+        error,
+        ControlError::Invalid(Invalid::RootKeyNeedsSampler)
+    ));
+    assert!(error.to_string().contains("fill_steps"), "{error}");
 }
 
 #[test]

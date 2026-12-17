@@ -104,6 +104,21 @@ pub fn fill_steps(
     offset: u32,
     velocity: f32,
 ) -> Result<Vec<Edit>, EditError> {
+    fill_steps_on(project, pattern, channel, every, offset, velocity, None)
+}
+
+/// `fill_steps` on `key` when one is given: the new steps play it and only
+/// steps on it are replaced, so one drum kit channel can hold a kick lane on
+/// one key and a snare lane on another. `None` is the lane's key.
+pub fn fill_steps_on(
+    project: &mut Project,
+    pattern: PatternId,
+    channel: ChannelId,
+    every: FillEvery,
+    offset: u32,
+    velocity: f32,
+    key: Option<u8>,
+) -> Result<Vec<Edit>, EditError> {
     let root = channel_root_key(
         &project
             .channel(channel)
@@ -115,7 +130,7 @@ pub fn fill_steps(
         .ok_or(EditError::PatternNotFound(pattern))?;
     let count = pattern_steps(found, project.time_signature);
     let notes = found.lane(channel).map_or(&[][..], |lane| &lane.notes);
-    let key = lane_key(notes, root);
+    let key = key.map_or_else(|| lane_key(notes, root), |key| key.min(MIDI_KEY_MAX));
     let removed = notes
         .iter()
         .filter(|note| step_index(note, key).is_some())

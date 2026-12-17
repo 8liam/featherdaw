@@ -9,7 +9,8 @@ mod swing;
 mod tests;
 
 pub use ops::{
-    FillEvery, channel_root_key, clone_channels, fill_steps, free_track_routes, pattern_steps,
+    FillEvery, channel_root_key, clone_channels, fill_steps, fill_steps_on, free_track_routes,
+    pattern_steps,
 };
 pub use steps::{lane_key, melodic_lane, plain_lane, step_index};
 pub use swing::swung_start;

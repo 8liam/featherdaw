@@ -80,6 +80,35 @@ fn fill_starts_at_the_offset() {
 }
 
 #[test]
+fn fill_on_a_key_keeps_steps_on_other_keys() {
+    let (mut project, pattern) = project();
+    let channel = project.channels[0].id;
+    let every = FillEvery::new(4).unwrap();
+    let kick = fill_steps_on(&mut project, pattern, channel, every, 0, 1.0, Some(36)).unwrap();
+    apply_all(&mut project, kick);
+    let snare = fill_steps_on(&mut project, pattern, channel, every, 2, 1.0, Some(38)).unwrap();
+    apply_all(&mut project, snare);
+    let again = fill_steps_on(&mut project, pattern, channel, every, 0, 1.0, Some(38)).unwrap();
+    apply_all(&mut project, again);
+    let step = ticks_per_step().0;
+    let mut notes = project
+        .pattern(pattern)
+        .unwrap()
+        .lane(channel)
+        .unwrap()
+        .notes
+        .iter()
+        .map(|note| (note.key, note.start.0 / step))
+        .collect::<Vec<_>>();
+    notes.sort_unstable();
+    let expected: Vec<(u8, u64)> = [36, 38]
+        .into_iter()
+        .flat_map(|key| [0, 4, 8, 12].map(|step| (key, step)))
+        .collect();
+    assert_eq!(notes, expected);
+}
+
+#[test]
 fn clone_copies_notes_below_the_source() {
     let (mut project, pattern) = project();
     let source = project.channels[1].id;

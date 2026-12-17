@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use studio_analysis::features::integrated_loudness;
+use studio_analysis::features::integrated_loudness_channels;
 use studio_control::{BitDepthSpec, RenderOptions, RenderSettings, render_wav};
 use studio_core::{MixerTrackIndex, Project};
 use studio_plugin::Registry;
@@ -53,15 +53,10 @@ impl Rendered {
             .collect()
     }
 
-    /// Integrated loudness summed over channels, as BS.1770 sums channel power.
+    /// Integrated loudness over every channel, as BS.1770 sums channel power.
     pub(crate) fn loudness(&self) -> Option<f32> {
-        let power: f32 = self
-            .channels
-            .iter()
-            .filter_map(|channel| integrated_loudness(channel, self.sample_rate))
-            .map(|lufs| 10.0_f32.powf(lufs / 10.0))
-            .sum();
-        (power > 0.0).then(|| 10.0 * power.log10())
+        let channels: Vec<&[f32]> = self.channels.iter().map(Vec::as_slice).collect();
+        integrated_loudness_channels(&channels, self.sample_rate)
     }
 
     /// Level, with `gain_db` added back.
