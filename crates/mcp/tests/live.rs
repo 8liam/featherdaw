@@ -1400,3 +1400,8 @@ fn sampler_channels_take_sampler_params_live() {
 fn choice_params_take_labels_live() {
     with_fake_app(|client, _| common::checks::choice_params_take_labels(client));
 }
+
+#[test]
+fn preset_shapes_match_live() {
+    with_fake_app(|client, _| common::checks::preset_shapes_match(client));
+}

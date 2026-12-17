@@ -59,10 +59,11 @@ pub enum Command {
         #[serde(default)]
         #[schemars(with = "Option<u16>")]
         mixer_track: Option<MixerTrackIndex>,
-        /// Factory preset id from list_presets for the same processor; the
-        /// channel starts with its sound instead of default parameters.
+        /// Preset for the same processor: a factory preset id from
+        /// list_presets, or the same object load_preset takes. The channel
+        /// starts with its sound instead of default parameters.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        preset: Option<String>,
+        preset: Option<PresetSpec>,
     },
     /// Add a layer channel: it plays each note on its children and makes no
     /// sound of its own (FL's Layer channel).

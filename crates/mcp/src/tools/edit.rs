@@ -38,7 +38,7 @@ const BUILD: &[VariantSpec] = &[
         "add_instrument_channel",
         "Add a channel played by an instrument, built-in or hosted plugin; processor ids come from \
          list_processors with kind instrument. Give preset (a factory id from list_presets for the \
-         same processor) to start from that sound; without it the channel plays default \
+         same processor, or the same object load_preset takes) to start from that sound; without it the channel plays default \
          parameters. Returns the new channel id.",
         Effect::Edit,
     ),
@@ -486,8 +486,8 @@ const KITS: &[VariantSpec] = &[
         "load_preset",
         "load_preset",
         "Give an instrument channel or effect slot a ready-made sound: replace its processor state \
-         with a preset for the same processor. preset is {kind: factory, id} with an id from \
-         list_presets, or {kind: file, path} for an absolute .ospreset path. A preset for another \
+         with a preset for the same processor. preset is a factory id string from list_presets \
+         (or {kind: factory, id}), or {kind: file, path} for an absolute .ospreset path. A preset for another \
          processor fails with invalid_argument and lists the compatible factory ids. Channels \
          start on default parameters, so load a preset after add_instrument_channel. One undo \
          step; reads back the owner's parameters.",

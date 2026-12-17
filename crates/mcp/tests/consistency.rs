@@ -30,3 +30,9 @@ fn choice_params_take_labels_headless() {
     let (_sandbox, mut client) = headless();
     checks::choice_params_take_labels(&mut client);
 }
+
+#[test]
+fn preset_shapes_match_headless() {
+    let (_sandbox, mut client) = headless();
+    checks::preset_shapes_match(&mut client);
+}

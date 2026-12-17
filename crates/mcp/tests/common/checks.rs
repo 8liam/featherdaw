@@ -72,3 +72,41 @@ pub fn choice_params_take_labels(client: &mut Client) {
         .unwrap_err();
     assert!(wrong.contains("Saw, Square, Sine"), "{wrong}");
 }
+
+/// `add_instrument_channel` and `load_preset` both take a preset as a
+/// factory id string or as `{kind, id}`.
+pub fn preset_shapes_match(client: &mut Client) {
+    let listed = client.call(
+        "list_presets",
+        json!({"role": "pad", "processor": "openstudio.triosc"}),
+    );
+    let id = listed["presets"][0]["id"].as_str().unwrap().to_owned();
+    let object = json!({"kind": "factory", "id": id});
+    let from_object = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.triosc", "preset": object}),
+    )["channel"]
+        .clone();
+    let from_string = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.triosc", "preset": id}),
+    )["channel"]
+        .clone();
+    let read = |client: &mut Client, channel: &Value| {
+        client.call(
+            "get_processor_params",
+            json!({"owner": {"owner": "channel", "channel": channel}}),
+        )["params"]
+            .clone()
+    };
+    let expected = read(client, &from_object);
+    assert_eq!(read(client, &from_string), expected);
+    let plain = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.triosc"}),
+    )["channel"]
+        .clone();
+    let owner = json!({"owner": "channel", "channel": plain});
+    client.call("load_preset", json!({"owner": owner, "preset": id}));
+    assert_eq!(read(client, &plain), expected);
+}
