@@ -755,6 +755,155 @@ fn shift_gate_preset_chops_a_held_note() {
     }
 }
 
+/// The left channel of a rendered 16-bit WAV.
+fn left_channel(wav: &std::path::Path) -> Vec<f32> {
+    let mut reader = hound::WavReader::open(wav).unwrap();
+    let channels = usize::from(reader.spec().channels);
+    let samples: Vec<f32> = reader
+        .samples::<i16>()
+        .map(|sample| f32::from(sample.unwrap()) / f32::from(i16::MAX))
+        .collect();
+    samples.chunks(channels).map(|frame| frame[0]).collect()
+}
+
+#[test]
+fn shift_step_gate_follows_its_steps() {
+    const SHIFT: &str = "openstudio.shift";
+    const GATE: u32 = 72;
+    // Step n On is id 80 + 2(n-1).
+    const STEP_2_ON: u32 = 82;
+    // A 1/16 step at 120 BPM and 48 kHz.
+    const STEP_FRAMES: usize = 6_000;
+
+    let sandbox = Sandbox::new();
+    let tone = sandbox.write_tone("Held A.wav", 440.0, 3.0, 0.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let channel = client.call("add_sampler_channel", json!({"sample": tone}))["channel"]
+        .as_u64()
+        .unwrap();
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel,
+               "notes": [{"start": 0, "length": BAR_TICKS, "key": 60}]}),
+    );
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let mixer = client.call("assign_free_mixer_track", json!({"channel": channel}))["track"]
+        .as_u64()
+        .unwrap();
+    let slot = client.call("add_effect", json!({"track": mixer, "processor": SHIFT}))["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    for (param, value) in [(GATE, 1.0), (STEP_2_ON, 1.0)] {
+        let set = client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": param, "value": value}),
+        );
+        assert_eq!(set["state"]["param"]["value"], value, "{set}");
+    }
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let step = params["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["id"] == STEP_2_ON)
+        .unwrap();
+    assert_eq!(step["name"], "Step 2 On", "{step}");
+
+    let wav = sandbox.path("stepped.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    let left = left_channel(&wav);
+    let rms = |step: usize| {
+        let margin = STEP_FRAMES / 8;
+        let window = &left[step * STEP_FRAMES + margin..(step + 1) * STEP_FRAMES - margin];
+        (window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32).sqrt()
+    };
+    // Default pattern: odd steps closed. Step 2 is now open too.
+    let open = rms(0);
+    assert!(open > 0.01, "open rms {open}");
+    for (step, expect_open) in [(1, true), (2, true), (3, false), (4, true), (5, false)] {
+        let level = rms(step);
+        if expect_open {
+            assert!(level > open * 0.5, "step {step}: {level} vs {open}");
+        } else {
+            assert!(level < open * 0.01, "step {step}: {level} vs {open}");
+        }
+    }
+}
+
+#[test]
+fn slicer_chop_mode_and_slice_formant_set_over_mcp() {
+    const CHOP_MODE: u32 = 261;
+    const SLICE_1_PITCH: u32 = 5;
+    // Slice n Formant is id 263 + 2(n-1).
+    const SLICE_1_FORMANT: u32 = 263;
+
+    let sandbox = Sandbox::new();
+    let clicks = sandbox.write_clicks("Chant 120.wav", 2.0, 0.5);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    let slicer = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.slicer"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "load_slicer_loop",
+        json!({"channel": slicer, "sample": clicks}),
+    );
+    let owner = json!({"owner": "channel", "channel": slicer});
+    for (param, value) in [
+        (CHOP_MODE, 1.0),
+        (SLICE_1_PITCH, -5.0),
+        (SLICE_1_FORMANT, -3.0),
+    ] {
+        let set = client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": param, "value": value}),
+        );
+        assert_eq!(set["state"]["param"]["value"], value, "{set}");
+    }
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let name = |id: u32| {
+        params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["id"] == id)
+            .unwrap()["name"]
+            .clone()
+    };
+    assert_eq!(name(CHOP_MODE), "Chop Mode");
+    assert_eq!(name(SLICE_1_FORMANT), "Slice 1 Formant");
+
+    client.call(
+        "dump_slices",
+        json!({"pattern": pattern, "channel": slicer}),
+    );
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let wav = sandbox.path("chopped.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    assert!(left_channel(&wav).iter().all(|sample| sample.is_finite()));
+}
+
 #[test]
 fn prism_wavetable_synth_renders_written_notes() {
     let sandbox = Sandbox::new();
