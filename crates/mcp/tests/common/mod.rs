@@ -113,12 +113,15 @@ impl Sandbox {
         for folder in ["snares", "Bass", "chants"] {
             std::fs::create_dir_all(self.lib().join(folder)).unwrap();
         }
+        // Rebuilt from components so the separators match what the server
+        // reports on Windows, where "snares/SN 04.wav" keeps its slash.
         [
             self.write_tone("snares/SN 04.wav", 180.0, 0.3, 20.0),
             self.write_glide("808s/Boom.wav", 110.0, 55.0, 1.5),
             self.write_tone("Bass/rain.wav", 70.0, 1.5, 1.0),
             self.write_tone("chants/hey.wav", 320.0, 0.6, 4.0),
         ]
+        .map(|path| path.components().collect())
     }
 
     /// Writes a mono 16-bit loop of short decaying clicks every `every`
