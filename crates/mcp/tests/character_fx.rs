@@ -298,3 +298,37 @@ fn transient_split_and_drive_process_the_render() {
         ],
     );
 }
+
+#[test]
+fn undertow_macros_process_the_render() {
+    assert_new_params_process("openstudio.undertow", &[("Age", 0.6), ("Submerge", 1.0)]);
+}
+
+#[test]
+fn undertow_submerge_automates_across_the_song() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    song(&mut client);
+    let slot = add_effect(&mut client, "openstudio.undertow");
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let submerge = param_id(&params, "Submerge").expect("Submerge");
+    let open = render(&mut client, &sandbox, "open.wav");
+
+    let lane = client.call("project_snapshot", json!({}))["tracks"][1]["id"]
+        .as_u64()
+        .unwrap();
+    let automation = client.call(
+        "create_automation",
+        json!({"target": {"target": "processor_param", "owner": owner, "param": submerge},
+               "points": [{"time": 0, "value": 0.0}, {"time": 384, "value": 1.0}],
+               "place": {"track": lane, "start": 0}}),
+    );
+    assert_eq!(
+        automation["state"]["automation"]["points"], 2,
+        "{automation}"
+    );
+    let swept = render(&mut client, &sandbox, "swept.wav");
+    let changed = difference(&open, &swept);
+    assert!(changed > 5.0, "mean change {changed}");
+}

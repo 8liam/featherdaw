@@ -1295,3 +1295,67 @@ fn synth_depth_params_reach_the_app_and_read_back() {
         "set_processor_param not in {log:?}"
     );
 }
+
+#[test]
+fn undertow_submerge_reaches_the_app_as_commands() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 2, "processor": "openstudio.undertow"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let submerge = params["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["name"] == "Submerge")
+        .unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": submerge, "value": 0.5}),
+    );
+    let read = client.call("get_processor_params", json!({"owner": owner}));
+    let value = read["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["id"] == submerge)
+        .unwrap()["value"]
+        .clone();
+    assert_eq!(value, 0.5, "{read}");
+    let automation = client.call(
+        "create_automation",
+        json!({"target": {"target": "processor_param", "owner": owner, "param": submerge},
+               "points": [{"time": 0, "value": 0.0}, {"time": 768, "value": 1.0}]}),
+    );
+    assert_eq!(
+        automation["state"]["automation"]["points"], 2,
+        "{automation}"
+    );
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for expected in [
+        "command:add_effect",
+        "command:set_processor_param",
+        "command:create_automation",
+    ] {
+        assert!(
+            log.iter().any(|seen| seen == expected),
+            "{expected} not in {log:?}"
+        );
+    }
+}
