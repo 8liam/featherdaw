@@ -368,7 +368,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
 
     let filled = client.call(
         "fill_steps",
-        json!({"pattern": pattern, "channel": copy, "every": 4, "offset": 2}),
+        json!({"pattern": pattern, "channel": copy, "every": 4, "offset": 2, "key": 38}),
     );
     assert!(!filled["added"].as_array().unwrap().is_empty());
     // MIDI files and controller links go through the app's session.

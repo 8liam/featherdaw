@@ -160,6 +160,37 @@ fn builds_and_renders_a_drum_and_bass_song() {
         .map(|note| note["start"].as_u64().unwrap())
         .collect::<Vec<_>>();
     assert_eq!(&starts[..2], &[2 * STEP_TICKS, 6 * STEP_TICKS], "{detail}");
+    // An instrument channel plays the key fill_steps is given.
+    let kit = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.drums"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let snare = client.call(
+        "fill_steps",
+        json!({"pattern": pattern, "channel": kit, "every": 8, "offset": 4, "key": 38}),
+    );
+    assert_eq!(snare["added"].as_array().unwrap().len() as u64, steps / 8);
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    let keys: Vec<u64> = detail["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|lane| lane["channel"] == kit)
+        .unwrap()["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["key"].as_u64().unwrap())
+        .collect();
+    assert!(keys.iter().all(|key| *key == 38), "{detail}");
+    let rooted = client.try_call(
+        "set_channel",
+        json!({"channel": kit, "setting": {"setting": "root_key", "value": 36}}),
+    );
+    assert!(rooted.unwrap_err().contains("fill_steps"));
+    client.call("delete_channel", json!({"channel": kit}));
     let late = client.try_call(
         "fill_steps",
         json!({"pattern": pattern, "channel": kick_copy, "every": 4, "offset": 4}),

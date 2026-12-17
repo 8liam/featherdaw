@@ -214,6 +214,12 @@ pub enum Invalid {
     /// The channel is not a sampler.
     #[error("channel is not a sampler")]
     NotASampler,
+    /// A root key set on a channel that has none.
+    #[error(
+        "root_key applies to sampler channels only; an instrument plays each note's own key, so \
+         pass key to fill_steps or write the notes on the key you want"
+    )]
+    RootKeyNeedsSampler,
     /// Voice rules set on a layer channel, which plays no notes itself.
     #[error("a layer channel plays no notes itself; set cut, mono, porta and arp on its children")]
     LayerVoice,

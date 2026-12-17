@@ -564,6 +564,12 @@ pub enum Command {
         /// Velocity of the new steps, 0 to 1.
         #[serde(default)]
         velocity: Option<f32>,
+        /// MIDI key the steps play, 0 to 127. Only steps on this key are
+        /// replaced, so one drum kit channel can hold several lanes (36
+        /// kick, 38 snare). Default: the lane's key, else the sampler's
+        /// root key or 60.
+        #[serde(default)]
+        key: Option<u8>,
     },
     /// Route a channel to the lowest mixer insert no channel feeds yet.
     AssignFreeMixerTrack {

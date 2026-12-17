@@ -446,7 +446,9 @@ const RACK: &[VariantSpec] = &[
         "fill_steps",
         "fill_steps",
         "Replace a channel's steps in a pattern with one every N steps from step `offset` (FL's \
-         Fill each 2/4/8 steps). Piano roll notes stay.",
+         Fill each 2/4/8 steps). Piano roll notes stay. key picks the note the steps play, for \
+         instrument and drum kit channels (Drum Synth: 36 kick, 38 snare, 42 hat); only steps on \
+         that key are replaced.",
         Effect::Edit,
     ),
     (
