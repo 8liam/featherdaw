@@ -1393,7 +1393,7 @@ fn mix_analyze_takes_a_genre_against_the_saved_file_in_live_mode() {
 
 #[test]
 fn sampler_channels_take_sampler_params_live() {
-    with_fake_app(|client, sandbox| common::checks::sampler_channel_params(client, sandbox));
+    with_fake_app(common::checks::sampler_channel_params);
 }
 
 #[test]
@@ -1418,5 +1418,5 @@ fn empty_template_is_empty_live() {
 
 #[test]
 fn edits_land_in_renders_live() {
-    with_fake_app(|client, sandbox| common::checks::edits_land_in_renders(client, sandbox));
+    with_fake_app(common::checks::edits_land_in_renders);
 }
