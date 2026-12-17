@@ -1108,3 +1108,53 @@ fn audio_editor_and_visualizer_tools_reach_the_app() {
         assert!(log.iter().any(|seen| seen == kind), "{kind}: {log:?}");
     }
 }
+
+#[test]
+fn synth_depth_params_reach_the_app_and_read_back() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    for (processor, name, value) in [
+        ("openstudio.triosc", "Pitch Env Amount", 30.0),
+        ("openstudio.prism", "A Detune Curve", 2.0),
+        ("openstudio.stack", "Unison Voices", 8.0),
+    ] {
+        let channel =
+            client.call("add_instrument_channel", json!({"processor": processor}))["channel"]
+                .as_u64()
+                .unwrap();
+        let owner = json!({"owner": "channel", "channel": channel});
+        let params = client.call("get_processor_params", json!({"owner": owner}));
+        let id = params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {params}"))["id"]
+            .clone();
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": id, "value": value}),
+        );
+        let read = client.call("get_processor_params", json!({"owner": owner}));
+        let param = read["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap();
+        assert_eq!(param["value"], value, "{processor}: {read}");
+    }
+    client.call("stop", json!({}));
+    app.join().unwrap();
+    let log = seen.lock().unwrap().clone();
+    assert!(
+        log.iter().any(|seen| seen == "command:set_processor_param"),
+        "set_processor_param not in {log:?}"
+    );
+}
