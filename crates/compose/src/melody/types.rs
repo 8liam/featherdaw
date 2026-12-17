@@ -83,6 +83,8 @@ pub enum BassRhythm {
     Glide808,
     /// Rolling sixteenth-feel line with octave and fifth turns, for drum and bass.
     Rolling,
+    /// Short organ or synth stabs on the root, for jerk sections without an 808.
+    Stabs,
 }
 
 /// A bassline from chord roots.

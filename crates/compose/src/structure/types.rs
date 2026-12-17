@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use studio_core::time::{Bpm, Tick};
 
 use crate::genre::Genre;
+use crate::melody::BassRhythm;
 
 /// The role of a section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -32,6 +33,41 @@ pub enum Element {
     Melody,
     Arp,
     Riser,
+}
+
+/// An arrangement move inside a section.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MoveKind {
+    /// Drums stop; everything else plays.
+    DrumCut,
+    /// Every part stops: a silent gap, often followed by a delayed vocal chop.
+    Pause,
+    /// The melody drops out, such as half a beat before a drop.
+    MelodyMute,
+    /// Low-pass the mix and add a big reverb, as a drumless bridge.
+    Underwater,
+    /// The snare pattern switches to a four-on-the-floor clap.
+    ClapSwitch,
+}
+
+/// One arrangement move, placed on the timeline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SectionMove {
+    /// What happens.
+    pub kind: MoveKind,
+    /// Bar from the section start, from zero.
+    pub bar: u32,
+    /// Sixteenth step in that bar where it starts.
+    pub step: u32,
+    /// Length in sixteenth steps.
+    pub steps: u32,
+    /// Start in ticks from the song start.
+    #[schemars(with = "u64")]
+    pub start: Tick,
+    /// Length in ticks.
+    #[schemars(with = "u64")]
+    pub length: Tick,
 }
 
 /// One section of the plan.
@@ -67,6 +103,13 @@ pub struct Section {
     /// A crash should mark the first beat: a chorus or drop, or drums returning.
     #[serde(default)]
     pub crash_at_start: bool,
+    /// Bass rhythm for this section, for genres that alternate it (jerk
+    /// stabs, then 808). Pass it to `bassline` as `rhythm`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bass: Option<BassRhythm>,
+    /// Cuts, pauses and other arrangement moves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moves: Vec<SectionMove>,
 }
 
 /// A full arrangement.

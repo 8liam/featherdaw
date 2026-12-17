@@ -5,11 +5,11 @@ use studio_core::time::Bpm;
 use crate::theory::Key;
 
 use super::config::*;
-use super::types::{Genre, GenreProfile, ProgressionEntry, VibeMatch};
+use super::types::{Genre, GenreProfile, MixTarget, ProgressionEntry, VibeMatch};
 
 impl Genre {
     /// Every supported genre.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 16] = [
         Self::Lofi,
         Self::Trap,
         Self::House,
@@ -20,6 +20,12 @@ impl Genre {
         Self::Ambient,
         Self::Rnb,
         Self::Dnb,
+        Self::Jerk,
+        Self::Plugg,
+        Self::Pluggnb,
+        Self::Rage,
+        Self::JerseyClub,
+        Self::UkJerk,
     ];
 
     fn data(self) -> &'static GenreData {
@@ -34,6 +40,12 @@ impl Genre {
             Self::Ambient => &AMBIENT,
             Self::Rnb => &RNB,
             Self::Dnb => &DNB,
+            Self::Jerk => &JERK,
+            Self::Plugg => &PLUGG,
+            Self::Pluggnb => &PLUGGNB,
+            Self::Rage => &RAGE,
+            Self::JerseyClub => &JERSEY_CLUB,
+            Self::UkJerk => &UK_JERK,
         }
     }
 }
@@ -61,6 +73,19 @@ pub fn genre_profile(genre: Genre) -> GenreProfile {
                 vibes: vibes.iter().map(|vibe| (*vibe).to_owned()).collect(),
             })
             .collect(),
+        mix: genre.mix_target(),
+        notes: data.notes.iter().map(|note| (*note).to_owned()).collect(),
+    }
+}
+
+impl Genre {
+    /// Loudness of full sections and how the mix places the core parts.
+    pub fn mix_target(self) -> MixTarget {
+        let (loudness_lufs, center_core) = self.data().mix;
+        MixTarget {
+            loudness_lufs,
+            center_core,
+        }
     }
 }
 

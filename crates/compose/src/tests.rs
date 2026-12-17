@@ -59,3 +59,33 @@ fn chords_convert_into_a_sorted_pattern_lane() {
     assert!(lane.notes.windows(2).all(|p| p[0].start <= p[1].start));
     assert_eq!(lane.notes[8].start.0, 768);
 }
+
+#[test]
+fn underground_genres_have_wire_names_tempos_and_mix_targets() {
+    for (genre, name) in [
+        (Genre::Jerk, "jerk"),
+        (Genre::Plugg, "plugg"),
+        (Genre::Pluggnb, "pluggnb"),
+        (Genre::Rage, "rage"),
+        (Genre::JerseyClub, "jersey_club"),
+        (Genre::UkJerk, "uk_jerk"),
+        (Genre::Rnb, "rnb"),
+    ] {
+        assert_eq!(serde_json::to_value(genre).unwrap(), name);
+        assert_eq!(serde_json::from_value::<Genre>(name.into()).unwrap(), genre);
+    }
+    let jerk = genre_profile(Genre::Jerk);
+    assert_eq!(jerk.bpm_default.0, 190.0);
+    assert!(!jerk.notes.is_empty());
+    for genre in [Genre::Jerk, Genre::Rage] {
+        let mix = genre.mix_target();
+        assert!((-11.0..=-10.0).contains(&mix.loudness_lufs), "{genre:?}");
+        assert!(mix.center_core);
+    }
+    let rage = genre_profile(Genre::Rage);
+    assert!(rage.bpm_min.0 <= 140.0 && rage.bpm_max.0 >= 170.0);
+    let jersey = genre_profile(Genre::JerseyClub);
+    assert!(jersey.bpm_min.0 >= 130.0 && jersey.bpm_max.0 <= 145.0);
+    assert!(!Genre::House.mix_target().center_core);
+    assert!(genre_profile(Genre::House).notes.is_empty());
+}

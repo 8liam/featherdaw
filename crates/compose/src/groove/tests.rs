@@ -292,3 +292,124 @@ fn humanize_is_seeded_clamped_and_keeps_ends() {
     assert_eq!(ends, loose);
     assert_eq!(humanize(&notes, Humanize::OFF), notes);
 }
+
+/// Average steps with a hit per bar, across every lane.
+fn hits_per_bar(groove: &Groove) -> f32 {
+    let hits = groove
+        .lanes
+        .iter()
+        .flat_map(|lane| lane.velocities.iter())
+        .filter(|v| **v > 0.0)
+        .count();
+    hits as f32 / (groove.steps / STEPS_PER_BAR) as f32
+}
+
+#[test]
+fn jerk_drums_are_sparse() {
+    for genre in [Genre::Jerk, Genre::UkJerk] {
+        for variant in 0..2 {
+            for seed in 0..4 {
+                let groove = build_groove(&GrooveRequest {
+                    variant: Some(variant),
+                    seed,
+                    ..GrooveRequest::new(genre, 8 * STEPS_PER_BAR)
+                })
+                .unwrap();
+                let density = hits_per_bar(&groove);
+                assert!(
+                    (6.0..=10.0).contains(&density),
+                    "{genre:?} variant {variant} has {density} hits per bar"
+                );
+            }
+        }
+    }
+    for genre in [Genre::Trap, Genre::Drill] {
+        assert!(hits_per_bar(&groove(genre, 8 * STEPS_PER_BAR).unwrap()) > 10.0);
+    }
+}
+
+#[test]
+fn jerk_places_snare_hats_and_ghosts() {
+    for variant in 0..2 {
+        let groove = build_groove(&GrooveRequest {
+            variant: Some(variant),
+            fills: Some(false),
+            ..GrooveRequest::new(Genre::Jerk, 2 * STEPS_PER_BAR)
+        })
+        .unwrap();
+        let snare = &lane(&groove, DrumLane::Snare).velocities;
+        let open = &lane(&groove, DrumLane::OpenHat).velocities;
+        let closed = &lane(&groove, DrumLane::ClosedHat).velocities;
+        for bar in 0..2 {
+            let at = |step: usize| bar * 16 + step;
+            assert!(snare[at(8)] > 0.0, "snare on beat 3");
+            assert!(snare[at(0)] == 0.0 && snare[at(4)] == 0.0 && snare[at(12)] == 0.0);
+            assert!(
+                open[at(0)] > 0.0 && open[at(8)] > 0.0,
+                "open hat on 1 and 3"
+            );
+            let closed_hits = (0..16).filter(|s| closed[at(*s)] > 0.0).count();
+            assert_eq!(closed_hits, 2);
+        }
+        assert_eq!(snare[15], 0.0);
+        assert!(
+            snare[31] > 0.0 && snare[31] < snare[24],
+            "ghost before the one"
+        );
+        let rims = lane(&groove, DrumLane::Perc);
+        assert!(
+            rims.velocities
+                .iter()
+                .enumerate()
+                .all(|(step, v)| *v == 0.0 || step % 2 == 0 && step % 4 != 0),
+            "rims only on off-beats"
+        );
+    }
+    let long = groove(Genre::Jerk, 8 * STEPS_PER_BAR).unwrap();
+    let cut = 7 * 16 + 8..8 * 16 - 1;
+    assert!(
+        long.lanes
+            .iter()
+            .all(|lane| lane.velocities[cut.clone()].iter().all(|v| *v == 0.0)),
+        "the 8-bar fill is a half-bar drum cut"
+    );
+    let stutter = (0..8).any(|seed| {
+        let groove = build_groove(&GrooveRequest {
+            seed,
+            ..GrooveRequest::new(Genre::Jerk, 8 * STEPS_PER_BAR)
+        })
+        .unwrap();
+        lane(&groove, DrumLane::ClosedHat)
+            .ratchets
+            .iter()
+            .any(|r| *r == 3)
+    });
+    assert!(stutter, "jerk hats stutter in threes now and then");
+}
+
+#[test]
+fn underground_genres_keep_their_feel() {
+    let jersey = groove(Genre::JerseyClub, 16).unwrap();
+    let kicks = lane(&jersey, DrumLane::Kick)
+        .velocities
+        .iter()
+        .filter(|v| **v > 0.0)
+        .count();
+    assert_eq!(kicks, 5, "jersey club five-kick bounce");
+    for genre in [Genre::Plugg, Genre::Rage] {
+        let groove = groove(genre, 16).unwrap();
+        let snare = &lane(&groove, DrumLane::Snare).velocities;
+        assert!(
+            snare[8] > 0.0 && snare[4] == 0.0,
+            "{genre:?} half-time snare"
+        );
+    }
+    let rage = groove(Genre::Rage, 16).unwrap();
+    let hats = lane(&rage, DrumLane::ClosedHat)
+        .velocities
+        .iter()
+        .filter(|v| **v > 0.0)
+        .count();
+    assert!(hats <= 4, "rage hats stay sparse");
+    assert!(groove(Genre::Pluggnb, 16).unwrap().swing > 0.0);
+}

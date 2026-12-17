@@ -334,6 +334,10 @@ fn genre_name(genre: studio_compose::Genre) -> &'static str {
         Ambient => "ambient",
         Rnb => "rnb",
         Dnb => "dnb",
+        // The palette has no underground rap genres yet; trap kits and house
+        // stabs are the nearest.
+        Jerk | Plugg | Pluggnb | Rage | UkJerk => "trap",
+        JerseyClub => "house",
     }
 }
 

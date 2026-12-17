@@ -24,6 +24,7 @@ fn template(rhythm: BassRhythm) -> &'static [BassHit] {
         BassRhythm::Sub808 => SUB808,
         BassRhythm::Glide808 => GLIDE808,
         BassRhythm::Rolling => ROLLING,
+        BassRhythm::Stabs => STABS,
     }
 }
 

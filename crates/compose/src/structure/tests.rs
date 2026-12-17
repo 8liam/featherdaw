@@ -1,5 +1,6 @@
 use super::*;
 use crate::genre::Genre;
+use crate::melody::BassRhythm;
 use studio_core::time::TimeSignature;
 
 #[test]
@@ -101,5 +102,65 @@ fn energy_curve_peaks_in_the_drop_or_chorus() {
         );
         assert!(plan.energy[0] < 0.5, "{genre:?} starts loud");
         assert!(plan.energy.last().unwrap() < &0.5, "{genre:?} ends loud");
+    }
+}
+
+#[test]
+fn jerk_plan_alternates_bass_and_cuts() {
+    let plan = song_plan(Genre::Jerk, TimeSignature::default());
+    let seconds = f64::from(plan.total_bars) * 4.0 * 60.0 / plan.bpm.0;
+    assert!((75.0..=105.0).contains(&seconds), "jerk runs {seconds} s");
+    let basses: Vec<_> = plan.sections.iter().filter_map(|s| s.bass).collect();
+    assert!(basses.contains(&BassRhythm::Stabs) && basses.contains(&BassRhythm::Glide808));
+    let moves: Vec<MoveKind> = plan
+        .sections
+        .iter()
+        .flat_map(|s| s.moves.iter().map(|m| m.kind))
+        .collect();
+    for kind in [
+        MoveKind::DrumCut,
+        MoveKind::Pause,
+        MoveKind::MelodyMute,
+        MoveKind::Underwater,
+        MoveKind::ClapSwitch,
+    ] {
+        assert!(moves.contains(&kind), "jerk plan has no {kind:?}");
+    }
+    let bridge = plan
+        .sections
+        .iter()
+        .find(|s| s.kind == SectionKind::Break)
+        .unwrap();
+    assert!(!bridge.elements.contains(&Element::Drums));
+    let outro = plan.sections.last().unwrap();
+    assert!(!outro.elements.contains(&Element::Drums));
+    let verse = &plan.sections[1];
+    let cut = &verse.moves[0];
+    assert_eq!(
+        (cut.kind, cut.bar, cut.step, cut.steps),
+        (MoveKind::DrumCut, 15, 8, 8)
+    );
+    assert_eq!(cut.start.0, u64::from(verse.start_bar + 15) * 384 + 8 * 24);
+    assert_eq!(cut.length.0, 8 * 24);
+    for section in &plan.sections {
+        for m in &section.moves {
+            assert!(
+                u64::from(m.bar) * 16 + u64::from(m.step + m.steps) <= u64::from(section.bars) * 16
+            );
+        }
+    }
+}
+
+#[test]
+fn older_genres_have_no_moves_or_bass() {
+    for genre in [Genre::Trap, Genre::House, Genre::Pop] {
+        let plan = song_plan(genre, TimeSignature::default());
+        assert!(
+            plan.sections
+                .iter()
+                .all(|s| s.moves.is_empty() && s.bass.is_none())
+        );
+        let json = serde_json::to_value(&plan).unwrap();
+        assert!(json["sections"][0].get("moves").is_none());
     }
 }

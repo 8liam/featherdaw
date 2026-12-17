@@ -125,5 +125,41 @@ pub(super) const fn genre_table(genre: Genre) -> GenreFeel {
             (Sevenths, Sustained, false, 64),
             (BassRhythm::Rolling, ApproachStyle::Fifth),
         ),
+        Genre::Jerk => feel(
+            (0.95, 0.3, 0.75),
+            (1, 0.03),
+            (Sevenths, Sustained, false, 66),
+            (BassRhythm::Glide808, ApproachStyle::Octave),
+        ),
+        Genre::Plugg => feel(
+            (0.9, 0.3, 0.7),
+            (2, 0.03),
+            (ChordExtension::None, Sustained, false, 68),
+            (BassRhythm::Glide808, ApproachStyle::Octave),
+        ),
+        Genre::Pluggnb => feel(
+            (0.88, 0.25, 0.7),
+            (2, 0.04),
+            (Ninths, Broken, false, 64),
+            (BassRhythm::Glide808, ApproachStyle::Octave),
+        ),
+        Genre::Rage => feel(
+            (0.97, 0.35, 0.7),
+            (1, 0.02),
+            (ChordExtension::None, Sustained, false, 64),
+            (BassRhythm::Glide808, ApproachStyle::Octave),
+        ),
+        Genre::JerseyClub => feel(
+            (0.95, 0.3, 0.7),
+            (1, 0.03),
+            (Sevenths, Stabs, false, 64),
+            (BassRhythm::Syncopated, ApproachStyle::None),
+        ),
+        Genre::UkJerk => feel(
+            (0.95, 0.3, 0.75),
+            (1, 0.03),
+            (ChordExtension::None, Sustained, false, 66),
+            (BassRhythm::Glide808, ApproachStyle::Octave),
+        ),
     }
 }

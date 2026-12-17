@@ -703,8 +703,20 @@ fn bass_style(song: &SongAnalysis, beats_per_chord: u32) -> Field<BassStyle> {
     )
 }
 
-/// Every compose genre.
-const GENRES: [Genre; 10] = Genre::ALL;
+/// Genres the guess picks from. The underground rap genres share tempos and
+/// sparse kits with trap and drill, so the guess leaves them to an override.
+const GENRES: [Genre; 10] = [
+    Genre::Lofi,
+    Genre::Trap,
+    Genre::House,
+    Genre::Techno,
+    Genre::Drill,
+    Genre::Pop,
+    Genre::Cinematic,
+    Genre::Ambient,
+    Genre::Rnb,
+    Genre::Dnb,
+];
 
 fn guess_genre(bpm: f32, drums: &DrumStyle, song: &SongAnalysis) -> Genre {
     let no_drums = drums
@@ -732,6 +744,10 @@ fn guess_genre(bpm: f32, drums: &DrumStyle, song: &SongAnalysis) -> Genre {
             Genre::Trap | Genre::Drill | Genre::Dnb => busy_hats,
             Genre::Ambient | Genre::Cinematic => calm || no_drums,
             Genre::Pop => !drums.four_on_the_floor && !busy_hats,
+            Genre::Jerk | Genre::UkJerk | Genre::Rage | Genre::Plugg | Genre::Pluggnb => {
+                !drums.four_on_the_floor && !busy_hats
+            }
+            Genre::JerseyClub => !busy_hats,
         };
         if traits {
             score += GENRE_TRAIT_BONUS;
