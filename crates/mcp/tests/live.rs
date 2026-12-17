@@ -1185,6 +1185,40 @@ fn atlas_preset_layers_reach_the_app() {
 }
 
 #[test]
+fn prism_jerk_preset_reaches_the_app() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let listed = client.call(
+        "list_presets",
+        json!({"role": "arp", "genre": "jerk", "processor": "openstudio.prism"}),
+    );
+    let id = listed["presets"][0]["id"].as_str().unwrap().to_owned();
+    assert!(id.starts_with("Instruments/Prism/"), "{listed}");
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.prism"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    client.call("load_preset", json!({"owner": owner, "preset": id}));
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    assert!(
+        log.iter().any(|seen| seen == "command:load_preset"),
+        "{log:?}"
+    );
+}
+
+#[test]
 fn render_tools_reach_the_app_as_session_requests() {
     let sandbox = Sandbox::new();
     let first = sandbox.write_tone("Track A.wav", 220.0, 3.0, 0.0);

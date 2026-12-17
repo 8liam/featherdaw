@@ -2795,6 +2795,95 @@ fn underground_presets_list_by_genre_and_load_atlas_layers() {
     assert_eq!(gate["value"], 1.0, "{loaded}");
 }
 
+/// The Prism jerk, plugg and pluggnb presets: every one is listed for its
+/// genres, leads the Prism list for each melodic role, and loads onto a
+/// Prism channel.
+#[test]
+fn prism_jerk_presets_list_by_genre_and_load() {
+    const IDS: [&str; 15] = [
+        "Instruments/Prism/Halo Sine Lead",
+        "Instruments/Prism/Cartridge Square Lead",
+        "Instruments/Prism/Hollow Reed Flute",
+        "Instruments/Prism/Kettle Whistle",
+        "Instruments/Prism/Chant Vowel Lead",
+        "Instruments/Prism/Tin Music Box",
+        "Instruments/Prism/Snow Globe Bell",
+        "Instruments/Prism/Sugar Glass Pluck",
+        "Instruments/Prism/Pixel Stair Arp",
+        "Instruments/Prism/Bitcrumb Arp",
+        "Instruments/Prism/Nimbus Detune Pad",
+        "Instruments/Prism/Lavender Air Pad",
+        "Instruments/Prism/Velvet Dream Keys",
+        "Instruments/Prism/Satin Tine Keys",
+        "Instruments/Prism/Wobble Tape Keys",
+    ];
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let ids = |listed: &serde_json::Value| -> Vec<String> {
+        listed["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|preset| preset["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    for genre in ["jerk", "plugg", "pluggnb"] {
+        let listed = client.call(
+            "list_presets",
+            json!({"genre": genre, "processor": "openstudio.prism", "limit": 200}),
+        );
+        let found = ids(&listed);
+        for id in IDS {
+            assert!(found.iter().any(|item| item == id), "{genre}: {id}");
+        }
+    }
+    for (role, genre) in [
+        ("lead", "jerk"),
+        ("bell", "jerk"),
+        ("pluck", "jerk"),
+        ("arp", "jerk"),
+        ("pad", "pluggnb"),
+        ("keys", "pluggnb"),
+    ] {
+        let listed = client.call(
+            "list_presets",
+            json!({"role": role, "genre": genre, "processor": "openstudio.prism"}),
+        );
+        let first = &listed["presets"][0];
+        assert!(
+            first["genres"]
+                .as_array()
+                .is_some_and(|genres| genres.contains(&json!(genre))),
+            "{role} {genre}: {listed}"
+        );
+        assert_eq!(first["role"], role, "{listed}");
+    }
+
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.prism", "preset": "Instruments/Prism/Halo Sine Lead"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    let loaded = client.call(
+        "load_preset",
+        json!({"owner": owner, "preset": "Instruments/Prism/Tin Music Box"}),
+    );
+    let param = |name: &str| {
+        loaded["state"]["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap()["value"]
+            .clone()
+    };
+    assert_eq!(param("A Octave"), 1.0, "{loaded}");
+    assert_eq!(param("Amp Sustain"), 0.0, "{loaded}");
+    assert_eq!(param("B Table"), 8.0, "{loaded}");
+}
+
 /// The supersaw and pitch envelope parameters of Stack, Prism and Tri Osc
 /// set by name over MCP, read back and render; the new factory presets are
 /// listed for trap leads and plucks.
