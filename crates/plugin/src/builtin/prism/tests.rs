@@ -698,3 +698,61 @@ fn the_detune_range_widens_linear_unison_to_two_hundred_cents() {
         "a 200 cent range reaches 200 cents"
     );
 }
+
+#[test]
+fn new_lfo_shapes_stay_in_range_and_gates_read_open_or_closed() {
+    use super::config::{GATE_PATTERNS, LFO_GATE, LFO_SHAPE_LABELS};
+    use super::patch::lfo_value;
+    for shape in 0..LFO_SHAPE_LABELS.len() {
+        for step in 0..1_000 {
+            let value = lfo_value(shape, step as f64 * 0.0137);
+            assert!((-1.0..=1.0).contains(&value), "{shape}: {value}");
+        }
+    }
+    for (index, pattern) in GATE_PATTERNS.iter().enumerate() {
+        for step in 0..16 {
+            let middle = (step as f64 + 0.5) / 16.0;
+            let open = pattern >> step & 1 == 1;
+            let expected = if open { 0.0 } else { -1.0 };
+            assert_eq!(lfo_value(LFO_GATE + index, middle), expected);
+        }
+    }
+}
+
+#[test]
+fn a_gate_lfo_on_amp_chops_the_sound() {
+    let rms = |samples: &[f32]| {
+        (samples.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / samples.len() as f64).sqrt()
+    };
+    let play = |gated: bool| {
+        let mut synth = prism();
+        sine(&mut synth);
+        for (name, value) in [
+            ("Amp Sustain", 1.0),
+            ("LFO 1 Shape", 9.0),
+            ("LFO 1 Rate", 4.0),
+            ("LFO 1 Retrigger", 1.0),
+            ("Mod 2 Source", 4.0),
+            ("Mod 2 Destination", 15.0),
+            ("Mod 2 Amount", if gated { 1.0 } else { 0.0 }),
+        ] {
+            set(&mut synth, name, value);
+        }
+        let [left, _] = render(&mut synth, frames(0.5), &[on(69, 0.0)]);
+        left
+    };
+    let (gated, open) = (play(true), play(false));
+    // Gate 50% at 4 Hz: open for the first 125 ms of each 250 ms cycle.
+    let window = |from: f64, to: f64| frames(from)..frames(to);
+    let closed_level = rms(&gated[window(0.15, 0.235)]);
+    let reference = rms(&open[window(0.27, 0.36)]);
+    let open_level = rms(&gated[window(0.27, 0.36)]);
+    assert!(
+        closed_level < reference * 0.01,
+        "{closed_level} vs {reference}"
+    );
+    assert!(
+        (open_level / reference - 1.0).abs() < 0.05,
+        "{open_level} vs {reference}"
+    );
+}

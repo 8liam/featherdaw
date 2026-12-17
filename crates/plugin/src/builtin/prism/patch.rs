@@ -207,7 +207,40 @@ pub(super) fn lfo_value(shape: usize, cycles: f64) -> f64 {
             }
         }
         LFO_RANDOM => hash(cycles.floor() as i64),
-        _ => (phase * std::f64::consts::TAU).sin(),
+        LFO_SMOOTH_RANDOM => {
+            let from = hash(cycles.floor() as i64);
+            let to = hash(cycles.floor() as i64 + 1);
+            let eased = 0.5 - 0.5 * (phase * std::f64::consts::PI).cos();
+            from + (to - from) * eased
+        }
+        _ if shape >= LFO_GATE && shape < LFO_SHAPE_LABELS.len() => {
+            gate(GATE_PATTERNS[shape - LFO_GATE], phase)
+        }
+        _ => match LFO_STEPS.iter().find(|(index, _)| *index == shape) {
+            Some(&(_, levels)) => (phase * levels).floor() / (levels - 1.0) * 2.0 - 1.0,
+            None => (phase * std::f64::consts::TAU).sin(),
+        },
+    }
+}
+
+/// A gate pattern at `phase`: 0.0 on open steps, -1.0 on closed ones, with
+/// a short ramp into each change.
+fn gate(pattern: u16, phase: f64) -> f64 {
+    let level = |step: usize| {
+        if pattern >> (step % GATE_STEPS) & 1 == 1 {
+            0.0
+        } else {
+            -1.0
+        }
+    };
+    let at = phase * GATE_STEPS as f64;
+    let step = (at as usize).min(GATE_STEPS - 1);
+    let (current, next) = (level(step), level(step + 1));
+    let ramp = (at - step as f64 - (1.0 - GATE_EDGE)) / GATE_EDGE;
+    if ramp > 0.0 {
+        current + (next - current) * ramp.min(1.0)
+    } else {
+        current
     }
 }
 
