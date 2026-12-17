@@ -47,7 +47,8 @@ pub enum ChannelSetting {
     /// One note at a time: a new note releases the ones still sounding.
     Mono(bool),
     /// Each note glides in pitch from the previous one. Sampler channels
-    /// glide; instrument channels only follow mono.
+    /// glide, and so do instruments that read note glides (Thump, Synth);
+    /// other instruments only follow mono.
     Porta(bool),
     /// Portamento glide time in milliseconds, 0 to 5000.
     SlideMs(f32),

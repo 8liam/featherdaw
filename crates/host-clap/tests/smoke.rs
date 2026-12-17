@@ -40,6 +40,7 @@ fn scans_and_renders() {
                 velocity: 0.8,
                 channel: 0,
                 note_id: None,
+                glide: Default::default(),
             };
             let events = [Event {
                 offset: 10,

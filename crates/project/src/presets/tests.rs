@@ -30,6 +30,7 @@ fn render(config: &ProcessorConfig) -> Vec<f32> {
         velocity: 1.0,
         channel: 0,
         note_id: None,
+        glide: Default::default(),
     };
     let events = [Event {
         offset: 0,

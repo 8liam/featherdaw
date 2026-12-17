@@ -86,6 +86,34 @@ pub struct NoteEvent {
     pub channel: u8,
     /// Host id that pairs a note on with its note off, when the host has one.
     pub note_id: Option<u32>,
+    /// How a note on moves in pitch: FL's Porta and Slide note flags. Plain
+    /// for note offs and for hosted plugins, which ignore it.
+    pub glide: NoteGlide,
+}
+
+/// The pitch move of a note on, from the note's Porta or Slide flag. The
+/// host works out where the glide starts, since it knows the channel's
+/// previous note.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum NoteGlide {
+    /// A plain note.
+    #[default]
+    Off,
+    /// A new voice that starts at `from` and glides to the note's key over
+    /// `frames`.
+    Portamento {
+        /// Key the pitch starts at: the channel's previous note.
+        from: u8,
+        /// Glide length in frames.
+        frames: u32,
+    },
+    /// No new voice: the newest sounding note bends to this key over
+    /// `frames` and keeps its own note off. With nothing sounding it plays
+    /// as a plain note.
+    Slide {
+        /// Glide length in frames.
+        frames: u32,
+    },
 }
 
 /// What happens at an event's offset.

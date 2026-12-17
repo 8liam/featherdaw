@@ -235,6 +235,7 @@ fn note(key: u8) -> NoteEvent {
         velocity: 0.8,
         channel: 0,
         note_id: None,
+        glide: Default::default(),
     }
 }
 

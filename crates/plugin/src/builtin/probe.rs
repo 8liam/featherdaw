@@ -53,6 +53,7 @@ pub(super) fn note(key: u8) -> NoteEvent {
         velocity: 1.0,
         channel: 0,
         note_id: None,
+        glide: Default::default(),
     }
 }
 

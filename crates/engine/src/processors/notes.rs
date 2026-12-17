@@ -1,6 +1,6 @@
 //! Note events for instruments, and the note offs of scheduled notes.
 
-use studio_plugin::{EventKind, NoteEvent};
+use studio_plugin::{EventKind, NoteEvent, NoteGlide};
 
 use super::rack::ProcessorRack;
 
@@ -25,13 +25,16 @@ fn note(key: u8, velocity: f32, id: u32) -> NoteEvent {
         velocity,
         channel: 0,
         note_id: Some(id),
+        glide: Default::default(),
     }
 }
 
 impl ProcessorRack {
     /// Starts a note at `offset`. With `length`, a note off with `release`
     /// velocity follows that many frames later; without, it waits for
-    /// `note_off` (live notes) and `release` is unused.
+    /// `note_off` (live notes) and `release` is unused. `glide` rides on the
+    /// note on.
+    #[allow(clippy::too_many_arguments, reason = "one note's fields")]
     pub(crate) fn note_on(
         &mut self,
         slot: u32,
@@ -40,6 +43,7 @@ impl ProcessorRack {
         velocity: f32,
         release: f32,
         length: Option<u64>,
+        glide: NoteGlide,
     ) {
         let Some(events) = self.slot_events.get(slot as usize) else {
             return;
@@ -52,7 +56,8 @@ impl ProcessorRack {
             }
             let id = self.next_scheduled_id;
             let note = note(key, velocity, id);
-            if self.try_queue(slot, offset, EventKind::NoteOn(note), true) {
+            let start = NoteEvent { glide, ..note };
+            if self.try_queue(slot, offset, EventKind::NoteOn(start), true) {
                 self.held.push(HeldNote {
                     slot,
                     note,
@@ -67,7 +72,10 @@ impl ProcessorRack {
             }
         } else {
             let reserve = !events.live[live];
-            let note = note(key, velocity, u32::from(key));
+            let note = NoteEvent {
+                glide,
+                ..note(key, velocity, u32::from(key))
+            };
             if self.try_queue(slot, offset, EventKind::NoteOn(note), reserve) {
                 self.slot_events[slot as usize].live[live] = true;
             }

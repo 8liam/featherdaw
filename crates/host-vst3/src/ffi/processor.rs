@@ -226,6 +226,7 @@ impl Vst3Processor {
                             velocity: 0.0,
                             channel: channel as u8,
                             note_id: None,
+                            glide: Default::default(),
                         },
                         false,
                         offset,

@@ -2819,6 +2819,37 @@ fn thump_starts_from_a_preset_takes_params_and_renders_a_glide() {
     let left = render_left(&sandbox, &mut client, "thump.wav");
     assert!(left.iter().all(|sample| sample.is_finite()));
     assert!(left.iter().any(|sample| sample.abs() > 0.05));
+
+    // A portamento note glides even with no overlap: it renders differently
+    // from the same note played plain.
+    let mut second = |glide: &str, name: &str| {
+        client.call(
+            "write_notes",
+            json!({"pattern": pattern, "channel": channel, "mode": "replace_lane", "notes": [
+                {"start": 0, "length": 96, "key": 36},
+                {"start": 192, "length": 192, "key": 48, "glide": glide}
+            ]}),
+        );
+        render_left(&sandbox, &mut client, name)
+    };
+    let plain = second("off", "plain.wav");
+    let glided = second("portamento", "porta.wav");
+    // Tick 192 is two beats in; the glide lasts the channel's 100 ms slide
+    // time.
+    let bpm = client.call("project_info", json!({}))["tempo_bpm"]
+        .as_f64()
+        .unwrap();
+    let rate = hound::WavReader::open(sandbox.path("plain.wav"))
+        .unwrap()
+        .spec()
+        .sample_rate;
+    let start = (2.0 * 60.0 / bpm * f64::from(rate)) as usize;
+    let window = |audio: &[f32]| audio[start..start + rate as usize / 10].to_vec();
+    let differs = window(&plain)
+        .iter()
+        .zip(window(&glided))
+        .any(|(a, b)| (a - b).abs() > 0.05);
+    assert!(differs, "the portamento note sounds like a plain one");
 }
 
 #[test]

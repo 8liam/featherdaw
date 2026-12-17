@@ -21,7 +21,7 @@ use super::instrument::*;
 use super::kick::{KickTone, KickVoice};
 use super::segments::{self, Segmented};
 use crate::config::CHANNELS;
-use crate::{EventKind, NoteEvent, ParamId, ProcessBlock, ProcessSetup, Processor};
+use crate::{EventKind, NoteEvent, NoteGlide, ParamId, ProcessBlock, ProcessSetup, Processor};
 use config::*;
 use params::*;
 
@@ -145,10 +145,15 @@ impl Thump {
 
     /// Moves the pitch to `key` over the glide time, starting now.
     fn glide(&mut self, key: f64) {
+        self.glide_over(key, self.frames(self.params[GLIDE]));
+    }
+
+    /// Moves the pitch to `key` over `frames`, starting now.
+    fn glide_over(&mut self, key: f64, frames: f64) {
         self.glide_from = self.pitch;
         self.glide_to = key;
         self.glide_pos = 0.0;
-        self.glide_len = self.frames(self.params[GLIDE]);
+        self.glide_len = frames;
         if self.glide_len < 1.0 {
             self.pitch = key;
             self.glide_len = 0.0;
@@ -162,15 +167,29 @@ impl Thump {
     }
 
     fn note_on(&mut self, note: NoteEvent) {
-        let legato = self.held_len > 0 && self.stage != Stage::Idle;
-        self.press(note.key);
+        let sounding = self.stage != Stage::Idle;
         let key = f64::from(note.key);
-        if legato {
-            self.glide(key);
+        // A slide bends the sounding note and leaves its note off alone.
+        if let NoteGlide::Slide { frames } = note.glide
+            && sounding
+        {
+            self.glide_over(key, f64::from(frames));
             return;
         }
-        let always = self.params[GLIDE_MODE] >= GLIDE_ALWAYS - 0.5;
-        if always && self.stage != Stage::Idle {
+        let legato = self.held_len > 0 && sounding;
+        self.press(note.key);
+        if let NoteGlide::Portamento { from, frames } = note.glide {
+            if !sounding {
+                self.pitch = f64::from(from);
+            }
+            self.glide_over(key, f64::from(frames));
+            if legato {
+                return;
+            }
+        } else if legato {
+            self.glide(key);
+            return;
+        } else if self.params[GLIDE_MODE] >= GLIDE_ALWAYS - 0.5 && sounding {
             self.glide(key);
         } else {
             self.jump(key);

@@ -4,7 +4,8 @@
 
 use std::sync::Arc;
 
-use studio_core::{MAX_CHANNELS, RenderSong};
+use studio_core::{Glide, MAX_CHANNELS, RenderSong};
+use studio_plugin::NoteGlide;
 
 use super::arp::{ArpNote, Arpeggiator};
 use super::pool::VoicePool;
@@ -62,6 +63,8 @@ pub(crate) struct NotePlay {
     pub(crate) length: Option<u64>,
     /// Frame in the block where the note starts.
     pub(crate) offset: usize,
+    /// The note's Porta or Slide flag.
+    pub(crate) glide: Glide,
 }
 
 /// What starting a note drives.
@@ -146,26 +149,51 @@ impl Players<'_> {
             return;
         };
         let voice = channel.voice;
-        if voice.cut > 0 {
+        let previous = self
+            .rules
+            .last_key
+            .get(note.channel as usize)
+            .copied()
+            .flatten();
+        let glide_frames = (f64::from(voice.slide_ms) * f64::from(self.sample_rate)
+            / f64::from(MILLIS_PER_SECOND))
+        .round() as u32;
+        // Where a portamento starts: the channel's previous key, for a
+        // note flagged Porta or Slide or any note on a porta channel.
+        let from = previous.filter(|previous| {
+            *previous != note.key && glide_frames > 0 && (voice.porta || note.glide != Glide::Off)
+        });
+        // A slide on an instrument bends what already sounds, so nothing is
+        // cut for it. A sampler slide starts a new gliding voice, and a slide
+        // with nowhere to glide from is a plain note: both obey cut and mono.
+        let bends = note.glide == Glide::Slide && from.is_some() && channel.instrument.is_some();
+        if voice.cut > 0 && !bends {
             for (index, other) in song.channels.iter().enumerate() {
                 if other.voice.cut_by == voice.cut {
                     self.silence(index as u32, note.offset);
                 }
             }
         }
-        if voice.mono {
+        if voice.mono && !bends {
             self.silence(note.channel, note.offset);
         }
         self.rules
             .tap(note.channel, note.key, note.velocity, note.length);
-        let previous = self
-            .rules
-            .last_key
-            .get_mut(note.channel as usize)
-            .and_then(|last| last.replace(note.key));
+        if let Some(last) = self.rules.last_key.get_mut(note.channel as usize) {
+            *last = Some(note.key);
+        }
         if let Some(slot) = channel.instrument {
-            // Instruments get no glide: a pitch bend only reaches a few
-            // semitones, so mono is all the engine can add.
+            // Instruments glide themselves; the event says from where.
+            let glide = match (note.glide, from) {
+                (Glide::Slide, Some(_)) => NoteGlide::Slide {
+                    frames: glide_frames,
+                },
+                (_, Some(from)) => NoteGlide::Portamento {
+                    from,
+                    frames: glide_frames,
+                },
+                (_, None) => NoteGlide::Off,
+            };
             self.processors.note_on(
                 slot,
                 note.offset,
@@ -173,21 +201,17 @@ impl Players<'_> {
                 note.velocity,
                 note.release,
                 note.length,
+                glide,
             );
             return;
         }
         let Some(buffer) = &channel.sample else {
             return;
         };
-        let glide_frames = (f64::from(voice.slide_ms) * f64::from(self.sample_rate)
-            / f64::from(MILLIS_PER_SECOND))
-        .round() as u32;
-        let glide = previous
-            .filter(|previous| voice.porta && *previous != note.key && glide_frames > 0)
-            .map(|previous| VoiceGlide {
-                from: pitch_ratio(previous, note.key),
-                frames: glide_frames,
-            });
+        let glide = from.map(|previous| VoiceGlide {
+            from: pitch_ratio(previous, note.key),
+            frames: glide_frames,
+        });
         let step = pitch_ratio(note.key, channel.root_key) * f64::from(buffer.sample_rate)
             / f64::from(self.sample_rate);
         let Some(slot) = self.voices.reserve(self.trash) else {
@@ -253,6 +277,7 @@ impl Players<'_> {
                 pan: step.note.pan,
                 length: Some(step.frames),
                 offset,
+                glide: Glide::Off,
             });
         }
     }

@@ -17,6 +17,7 @@ fn note(offset: u32, on: bool) -> Event {
         velocity: 1.0,
         channel: 0,
         note_id: None,
+        glide: Default::default(),
     };
     Event {
         offset,
@@ -107,6 +108,7 @@ fn more_notes_than_voices_steal() {
                 velocity: 0.5,
                 channel: 0,
                 note_id: None,
+                glide: Default::default(),
             }),
         })
         .collect();
@@ -114,4 +116,70 @@ fn more_notes_than_voices_steal() {
     assert!(out.iter().all(|sample| sample.is_finite()));
     synth.reset();
     assert_eq!(peak(&render(&mut synth, &[])), 0.0);
+}
+
+mod glide {
+    use crate::builtin::instrument::hz;
+    use crate::builtin::probe::*;
+    use crate::{Event, EventKind, NoteEvent, NoteGlide, ProcessorInstance, TransportInfo};
+
+    use super::super::config::SYNTH_ID;
+
+    /// A sine with the filter open and full sustain, so pitch reads cleanly.
+    fn sine() -> ProcessorInstance {
+        let mut synth = instance(SYNTH_ID);
+        set(&mut synth, "Wave", 2.0);
+        set(&mut synth, "Sustain", 1.0);
+        set(&mut synth, "Cutoff", 20_000.0);
+        set(&mut synth, "Resonance", 0.0);
+        synth
+    }
+
+    fn gliding(key: u8, frame: usize, glide: NoteGlide) -> Event {
+        Event {
+            offset: frame as u32,
+            kind: EventKind::NoteOn(NoteEvent { glide, ..note(key) }),
+        }
+    }
+
+    fn play(synth: &mut ProcessorInstance, seconds: f64, events: &[Event]) -> Vec<f32> {
+        let audio = render(synth, frames(seconds), events, TransportInfo::default());
+        assert_clean(&audio);
+        let [left, _] = audio;
+        left
+    }
+
+    fn at(audio: &[f32], from: f64, to: f64) -> &[f32] {
+        &audio[frames(from)..frames(to)]
+    }
+
+    #[test]
+    fn a_portamento_note_starts_at_the_previous_key_and_arrives() {
+        let mut synth = sine();
+        let glide = NoteGlide::Portamento {
+            from: 57,
+            frames: frames(0.4) as u32,
+        };
+        let audio = play(&mut synth, 0.8, &[gliding(69, 0, glide)]);
+        // Even in log frequency: half way is 6 semitones up.
+        assert_pitch(pitch(at(&audio, 0.18, 0.22), hz(63.0)), hz(63.0), 40.0);
+        assert_pitch(pitch(at(&audio, 0.5, 0.75), 440.0), 440.0, 5.0);
+    }
+
+    #[test]
+    fn a_slide_bends_the_sounding_voice_instead_of_adding_one() {
+        let mut synth = sine();
+        let glide = NoteGlide::Slide {
+            frames: frames(0.05) as u32,
+        };
+        let events = [
+            on(57, 0),
+            gliding(69, frames(0.3), glide),
+            off(69, frames(0.4)),
+        ];
+        let audio = play(&mut synth, 0.8, &events);
+        assert_pitch(pitch(at(&audio, 0.1, 0.28), 220.0), 220.0, 5.0);
+        // One voice at the new key: the slide's own note off ends nothing.
+        assert_pitch(pitch(at(&audio, 0.5, 0.75), 440.0), 440.0, 5.0);
+    }
 }

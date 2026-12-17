@@ -339,3 +339,47 @@ fn pitch_bend_reaches_the_instrument_and_bends_sampler_voices() {
     let ratio = crossings(1.0) / crossings(0.0);
     assert!((ratio - 2.0_f64.powf(2.0 / 12.0)).abs() < 0.01, "{ratio}");
 }
+
+/// A Porta note tells the instrument where to glide from (the channel's
+/// previous key) and for how long (the channel's slide time); a Slide note
+/// says to bend instead of starting a voice.
+#[test]
+fn porta_and_slide_notes_reach_the_instrument_with_their_glide() {
+    use studio_core::Glide;
+    use studio_plugin::NoteGlide;
+
+    let log = Log::default();
+    let first = note(4, 4, 0);
+    let porta = studio_core::RenderNote {
+        key: 67,
+        glide: Glide::Portamento,
+        ..note(12, 4, 0)
+    };
+    let slide = studio_core::RenderNote {
+        key: 72,
+        glide: Glide::Slide,
+        ..note(14, 1, 0)
+    };
+    let mut rig = Rig::new(instrument_song(vec![first, porta, slide]));
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    rig.send(EngineCommand::Play);
+    rig.left(RATE as usize / 4);
+    let frames = (studio_core::DEFAULT_SLIDE_MS * RATE as f32 / 1000.0).round() as u32;
+    let glides: Vec<(u8, NoteGlide)> = log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|(_, kind)| match kind {
+            EventKind::NoteOn(note) => Some((note.key, note.glide)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        glides,
+        [
+            (60, NoteGlide::Off),
+            (67, NoteGlide::Portamento { from: 60, frames }),
+            (72, NoteGlide::Slide { frames }),
+        ]
+    );
+}
