@@ -118,7 +118,6 @@ pub fn factory_entries() -> impl Iterator<Item = &'static FactoryPreset> {
         .iter()
         .chain(super::prism::PRISM)
         .chain(super::prism_bass::PRISM_BASS)
-
         .chain(super::prism_rage::PRISM_RAGE)
         .chain(super::stack::STACK_PRESETS)
         .chain(super::hexfm::HEXFM_PRESETS)

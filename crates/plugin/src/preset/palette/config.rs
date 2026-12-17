@@ -915,7 +915,6 @@ pub(super) const TAGS: &[SoundTags] = &[
         &[Rage, Jerk, Trap],
         0.8,
     ),
-
     // Prism rage (`prism_rage.rs`).
     tag(
         "Instruments/Prism/Neon Riot Supersaw",
