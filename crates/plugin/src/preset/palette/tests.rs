@@ -35,6 +35,40 @@ fn every_factory_instrument_has_exactly_one_row_and_every_row_a_preset() {
     }
 }
 
+/// Effect folders whose every preset is made for a style.
+const STYLED_EFFECT_FOLDERS: [&str; 4] = [
+    "Effects/Shift/",
+    "Effects/Floorline/",
+    "Effects/Undertow/",
+    "Effects/Grain Haze/",
+];
+
+#[test]
+fn every_effect_genre_row_names_an_effect_preset() {
+    let registry = Registry::with_builtins();
+    let mut seen = HashSet::new();
+    for (id, genres) in config::EFFECT_GENRES {
+        assert!(seen.insert(*id), "{id} is listed twice");
+        let preset =
+            find_factory_preset(id).unwrap_or_else(|| panic!("{id} is not a factory preset"));
+        assert!(!is_instrument(&registry, preset.processor), "{id}");
+        assert!(!genres.is_empty(), "{id} has no genre");
+        assert_eq!(genres_of(id), *genres);
+    }
+    for entry in factory_entries() {
+        let styled = STYLED_EFFECT_FOLDERS
+            .iter()
+            .any(|folder| entry.id().starts_with(folder));
+        if styled {
+            assert!(
+                !genres_of(&entry.id()).is_empty(),
+                "{} has no genre",
+                entry.id()
+            );
+        }
+    }
+}
+
 #[test]
 fn every_role_has_sounds_and_a_recipe() {
     for role in SoundRole::ALL {

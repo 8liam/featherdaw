@@ -60,3 +60,9 @@ fn params_carry_units_headless() {
     let (_sandbox, mut client) = headless();
     checks::params_carry_units(&mut client);
 }
+
+#[test]
+fn style_effect_presets_load_headless() {
+    let (_sandbox, mut client) = headless();
+    checks::style_effect_presets_load(&mut client);
+}

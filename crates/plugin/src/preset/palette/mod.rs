@@ -10,7 +10,9 @@ mod types;
 
 pub use types::{FxRecipe, FxStep, Genre, SoundRole, SoundTags};
 
-use config::{FX_RECIPES, GENRE_RANK_FALLOFF, GENRE_WEIGHT, NEUTRAL_BRIGHTNESS, TAGS};
+use config::{
+    EFFECT_GENRES, FX_RECIPES, GENRE_RANK_FALLOFF, GENRE_WEIGHT, NEUTRAL_BRIGHTNESS, TAGS,
+};
 
 use super::factory::{FactoryPreset, find_factory_preset};
 
@@ -22,6 +24,21 @@ pub fn sound_tags() -> &'static [SoundTags] {
 /// The palette row of a factory preset, by stable id.
 pub fn tags_of(id: &str) -> Option<&'static SoundTags> {
     TAGS.iter().find(|tags| tags.id == id)
+}
+
+/// The genres a factory preset suits, best first: an instrument's palette
+/// row, or the effect table for effect presets made for a style. Empty when
+/// the preset has none.
+pub fn genres_of(id: &str) -> &'static [Genre] {
+    tags_of(id).map_or_else(
+        || {
+            EFFECT_GENRES
+                .iter()
+                .find(|(effect, _)| *effect == id)
+                .map_or(&[][..], |(_, genres)| *genres)
+        },
+        |tags| tags.genres,
+    )
 }
 
 /// The insert chain recipe for a role. Every role has one.

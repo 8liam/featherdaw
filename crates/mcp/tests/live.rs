@@ -1599,6 +1599,11 @@ fn params_carry_units_live() {
     with_fake_app(|client, _| common::checks::params_carry_units(client));
 }
 
+#[test]
+fn style_effect_presets_load_live() {
+    with_fake_app(|client, _| common::checks::style_effect_presets_load(client));
+}
+
 /// Connects to a fresh fake app, runs `check`, then stops the app.
 fn with_fake_app(check: impl FnOnce(&mut Client, &Sandbox)) {
     let sandbox = Sandbox::new();

@@ -222,3 +222,50 @@ pub fn params_carry_units(client: &mut Client) {
     assert_eq!(param(&thump, "Tune")["unit"], "semitones", "{thump}");
     assert_eq!(param(&thump, "Decay")["unit"], "ms", "{thump}");
 }
+
+/// Effect presets made for a style list their genres, a genre filter finds
+/// them, and the Floorline, Undertow and Grain Haze presets load.
+pub fn style_effect_presets_load(client: &mut Client) {
+    let rage = client.call("list_presets", json!({"genre": "rage", "limit": 500}));
+    let ids: Vec<&str> = rage["presets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|preset| preset["id"].as_str().unwrap())
+        .collect();
+    for id in [
+        "Effects/Shift/Rage Stutter Gate",
+        "Effects/Floorline/Rage 808 Grit",
+        "Effects/Grain Haze/Rage Octave Cloud",
+    ] {
+        assert!(ids.contains(&id), "{id} not in {ids:?}");
+    }
+    for processor in [
+        "openstudio.floorline",
+        "openstudio.undertow",
+        "openstudio.grainhaze",
+    ] {
+        let listed = client.call("list_presets", json!({"processor": processor}));
+        let presets = listed["presets"].as_array().unwrap().clone();
+        assert!(presets.len() >= 3, "{listed}");
+        let slot = client.call("add_effect", json!({"track": 1, "processor": processor}))["slot"]
+            .as_u64()
+            .unwrap();
+        let owner = json!({"owner": "effect", "slot": slot});
+        let defaults = client.call("get_processor_params", json!({"owner": owner}));
+        for preset in presets {
+            assert!(
+                preset["genres"]
+                    .as_array()
+                    .is_some_and(|genres| !genres.is_empty()),
+                "{preset}"
+            );
+            client.call(
+                "load_preset",
+                json!({"owner": owner, "preset": preset["id"]}),
+            );
+            let loaded = client.call("get_processor_params", json!({"owner": owner}));
+            assert_ne!(loaded["params"], defaults["params"], "{preset}");
+        }
+    }
+}

@@ -1168,6 +1168,27 @@ const BASS_SQUASH: FxStep = FxStep {
     values: &[("Depth", 0.45), ("Time", 0.6), ("Output", -1.5)],
 };
 
+/// Genres of the factory effect presets made for a style, best first.
+/// Instrument presets carry theirs in `TAGS`.
+pub(super) const EFFECT_GENRES: &[(&str, &[Genre])] = &[
+    ("Effects/Shift/Jerk Lead Chop", &[Jerk, UkJerk]),
+    ("Effects/Shift/Rage Stutter Gate", &[Rage]),
+    ("Effects/Shift/Plugg Triplet Gate", &[Plugg]),
+    ("Effects/Shift/Pluggnb Swing Gate", &[Pluggnb, Plugg]),
+    ("Effects/Floorline/Rage 808 Grit", &[Rage, Trap]),
+    ("Effects/Floorline/Jerk Sub Weight", &[Jerk, UkJerk]),
+    ("Effects/Floorline/Plugg Warm 808", &[Plugg, Pluggnb]),
+    ("Effects/Undertow/Lofi Cassette", &[Lofi]),
+    ("Effects/Undertow/Plugg Haze", &[Plugg, Pluggnb]),
+    ("Effects/Undertow/Drowned Memory", &[Ambient, Lofi]),
+    ("Effects/Grain Haze/Rage Octave Cloud", &[Rage]),
+    ("Effects/Grain Haze/Plugg Shimmer Dust", &[Plugg, Pluggnb]),
+    (
+        "Effects/Grain Haze/Ambient Freeze Bed",
+        &[Ambient, Cinematic],
+    ),
+];
+
 /// One insert chain recipe per role.
 pub(super) const FX_RECIPES: &[FxRecipe] = &[
     FxRecipe {
