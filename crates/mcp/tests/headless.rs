@@ -520,6 +520,62 @@ fn reference_grooves_and_808_glides_reach_the_pattern() {
         .unwrap();
     assert!(lane["notes"][0]["start"].as_u64().unwrap() < 24, "{lane}");
 
+    // One Drum Synth channel takes every lane, each on its General MIDI key.
+    let kit = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.drums"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let lanes = ["kick", "snare", "closed_hat", "open_hat", "perc"];
+    let channels: Vec<serde_json::Value> = lanes
+        .iter()
+        .map(|lane| json!({"lane": lane, "channel": kit}))
+        .collect();
+    let kit_groove = client.call(
+        "write_drum_groove",
+        json!({"pattern": pattern, "genre": "jerk", "steps": 64, "channels": channels}),
+    );
+    let keys: Vec<u64> = kit_groove["written"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|lane| lane["key"].as_u64().unwrap())
+        .collect();
+    assert_eq!(keys, [36, 38, 42, 46, 37], "{kit_groove}");
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    let mut played: Vec<u64> = detail["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|lane| lane["channel"] == kit)
+        .unwrap()["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["key"].as_u64().unwrap())
+        .collect();
+    played.sort_unstable();
+    played.dedup();
+    assert_eq!(
+        played,
+        [36, 37, 38, 42, 46],
+        "every lane survives: {detail}"
+    );
+    let overridden = client.call(
+        "write_drum_groove",
+        json!({"pattern": pattern, "genre": "jerk",
+               "channels": [{"lane": "kick", "channel": kit, "key": 35}]}),
+    );
+    assert_eq!(overridden["written"][0]["key"], 35, "{overridden}");
+    let no_crash = client.try_call(
+        "write_drum_groove",
+        json!({"pattern": pattern, "genre": "jerk",
+               "channels": [{"lane": "crash", "channel": kit}]}),
+    );
+    assert!(no_crash.unwrap_err().contains("no Crash sound"));
+    client.call("delete_channel", json!({"channel": kit}));
+
     let line = client.call(
         "bassline",
         json!({"chords": [{"root": "A", "quality": "minor"}, {"root": "F", "quality": "major"},

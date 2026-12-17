@@ -63,6 +63,20 @@ pub const DEFAULT_GROOVE_STEPS: u32 = 16;
 pub const DEFAULT_STEPS_PER_CHORD: u32 = 16;
 /// Key a step plays when a channel is not a sampler.
 pub const DEFAULT_STEP_KEY: u8 = studio_core::DEFAULT_ROOT_KEY;
+/// Key each drum lane plays on a Drum Synth channel (General MIDI). Drum
+/// Synth has no crash, so a crash lane needs another channel or a `key`.
+pub const DRUM_SYNTH_KEYS: [(studio_compose::DrumLane, u8); 6] = {
+    use studio_compose::DrumLane;
+    use studio_plugin::builtin as kit;
+    [
+        (DrumLane::Kick, kit::GM_KICK),
+        (DrumLane::Snare, kit::GM_SNARE),
+        (DrumLane::Clap, kit::GM_CLAP),
+        (DrumLane::ClosedHat, kit::GM_CLOSED_HAT),
+        (DrumLane::OpenHat, kit::GM_OPEN_HAT),
+        (DrumLane::Perc, kit::GM_RIM),
+    ]
+};
 /// Undo label of `write_drum_groove`.
 pub const GROOVE_UNDO_LABEL: &str = "Write drum groove";
 /// Most pattern clips one `arrange_sections` call places.

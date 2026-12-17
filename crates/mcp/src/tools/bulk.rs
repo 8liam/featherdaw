@@ -9,13 +9,14 @@ use studio_control::{
     ChannelSource, Command, NoteSpec, PatternClipSpec, Query, RequestPayload, Response, Snapshot,
     WriteMode,
 };
-use studio_core::{ChannelId, PatternId, PlaylistTrackId, Tick};
+use studio_core::{ChannelId, MIDI_KEY_MAX, PatternId, PlaylistTrackId, Tick};
+use studio_plugin::builtin::DRUMS_ID;
 
 use super::compose::GrooveStyleArgs;
 use super::registry::{Effect, ToolRegistry, ToolResult};
 use crate::backend::Studio;
 use crate::config::{
-    ARRANGE_MAX_CLIPS, ARRANGE_UNDO_LABEL, DEFAULT_GROOVE_STEPS, DEFAULT_STEP_KEY,
+    ARRANGE_MAX_CLIPS, ARRANGE_UNDO_LABEL, DEFAULT_GROOVE_STEPS, DEFAULT_STEP_KEY, DRUM_SYNTH_KEYS,
     GROOVE_UNDO_LABEL,
 };
 use crate::error::ToolError;
@@ -26,8 +27,14 @@ use crate::error::ToolError;
 pub struct LaneChannel {
     /// Drum voice from the groove.
     pub lane: DrumLane,
-    /// Sampler channel id that plays it.
+    /// Channel id that plays it: a sampler, Drum Synth or any instrument.
+    /// Several lanes may share one kit channel.
     pub channel: u32,
+    /// MIDI key the lane plays, 0 to 127. Default: a sampler's root key,
+    /// the General MIDI key on Drum Synth (36 kick, 38 snare, 39 clap, 42
+    /// closed hat, 46 open hat, 37 perc), else 60.
+    #[serde(default)]
+    pub key: Option<u8>,
 }
 
 /// Arguments of `write_drum_groove`.
@@ -103,16 +110,39 @@ fn snapshot(studio: &mut Studio) -> Result<Snapshot, ToolError> {
     }
 }
 
-fn root_key(snapshot: &Snapshot, channel: ChannelId) -> Result<u8, ToolError> {
+/// The key `target`'s lane plays: its own `key`, a sampler's root key, the
+/// General MIDI key on Drum Synth, else the default step key.
+fn lane_key(snapshot: &Snapshot, target: &LaneChannel) -> Result<u8, ToolError> {
+    let channel = ChannelId(target.channel);
     let summary = snapshot
         .channels
         .iter()
         .find(|summary| summary.id == channel)
         .ok_or_else(|| ToolError::Arguments(format!("no channel {}", channel.0)))?;
-    Ok(match summary.source {
-        ChannelSource::Sampler { root_key, .. } => root_key,
-        _ => DEFAULT_STEP_KEY,
-    })
+    if let Some(key) = target.key {
+        return if key <= MIDI_KEY_MAX {
+            Ok(key)
+        } else {
+            Err(ToolError::Arguments(format!(
+                "key {key} is above {MIDI_KEY_MAX}"
+            )))
+        };
+    }
+    match &summary.source {
+        ChannelSource::Sampler { root_key, .. } => Ok(*root_key),
+        ChannelSource::Instrument { processor, .. } if processor == DRUMS_ID => DRUM_SYNTH_KEYS
+            .iter()
+            .find(|(lane, _)| *lane == target.lane)
+            .map(|(_, key)| *key)
+            .ok_or_else(|| {
+                ToolError::Arguments(format!(
+                    "Drum Synth (channel {}) has no {:?} sound; map that lane to another \
+                     channel or give it a key",
+                    channel.0, target.lane
+                ))
+            }),
+        _ => Ok(DEFAULT_STEP_KEY),
+    }
 }
 
 fn batch(studio: &mut Studio, label: &str, commands: Vec<Command>) -> Result<Response, ToolError> {
@@ -134,32 +164,44 @@ fn write_groove(studio: &mut Studio, args: WriteGrooveArgs) -> ToolResult {
     let groove = build_groove(&request)?;
     let lane_notes = groove_notes(&groove, args.style.humanize, args.style.seed);
     let snapshot = snapshot(studio)?;
-    let mut commands = Vec::new();
+    // Lanes that share a kit channel go into one write, so replacing the
+    // channel's lane keeps every one of them.
+    let mut per_channel: Vec<(ChannelId, Vec<NoteSpec>)> = Vec::new();
     let mut written = Vec::new();
     for target in &args.channels {
         let Some((_, notes)) = lane_notes.iter().find(|(lane, _)| *lane == target.lane) else {
             continue;
         };
         let channel = ChannelId(target.channel);
-        let key = root_key(&snapshot, channel)?;
-        written.push(json!({"lane": target.lane, "channel": target.channel, "notes": notes.len()}));
-        commands.push(Command::WriteNotes {
+        let key = lane_key(&snapshot, target)?;
+        written.push(json!({
+            "lane": target.lane,
+            "channel": target.channel,
+            "key": key,
+            "notes": notes.len(),
+        }));
+        let specs = notes.iter().map(|note| NoteSpec {
+            start: note.start,
+            length: note.length,
+            key,
+            velocity: Some(note.velocity),
+            pan: None,
+            ..Default::default()
+        });
+        match per_channel.iter_mut().find(|(id, _)| *id == channel) {
+            Some((_, all)) => all.extend(specs),
+            None => per_channel.push((channel, specs.collect())),
+        }
+    }
+    let commands: Vec<Command> = per_channel
+        .into_iter()
+        .map(|(channel, notes)| Command::WriteNotes {
             pattern: PatternId(args.pattern),
             channel,
-            notes: notes
-                .iter()
-                .map(|note| NoteSpec {
-                    start: note.start,
-                    length: note.length,
-                    key,
-                    velocity: Some(note.velocity),
-                    pan: None,
-                    ..Default::default()
-                })
-                .collect(),
+            notes,
             mode: WriteMode::ReplaceLane,
-        });
-    }
+        })
+        .collect();
     if commands.is_empty() {
         return Err(ToolError::Arguments(format!(
             "none of the given lanes play in {:?}; its lanes are {:?}",
@@ -242,8 +284,10 @@ pub fn register(registry: &mut ToolRegistry) {
     registry.add::<WriteGrooveArgs, _>(
         "write_drum_groove",
         "Write a genre's whole drum groove into a pattern in one step: each lane (kick, snare, \
-             clap, closed_hat, open_hat, perc, crash) goes to its sampler channel at that \
-             channel's root key, replacing the lane's notes. Same options as drum_groove: \
+             clap, closed_hat, open_hat, perc, crash) goes to its channel, replacing that \
+             channel's notes. Lanes may share a kit channel. A lane plays its key, else a \
+             sampler's root key, the General MIDI key on Drum Synth (36 kick, 38 snare, 39 \
+             clap, 42/46 hats, 37 perc), else 60. Same options as drum_groove: \
              accents, ghosts, hat rolls, fills every 4th/8th bar, crash, swing, seed, variant, \
              subtle humanize and a probability grid from a reference.",
         Effect::Edit,

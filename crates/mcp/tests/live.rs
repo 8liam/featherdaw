@@ -450,9 +450,10 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "write_drum_groove",
         json!({"pattern": pattern, "genre": "drill", "steps": 64, "crash": true,
                "grid": [{"lane": "kick", "steps": kick}],
-               "channels": [{"lane": "kick", "channel": grain}, {"lane": "crash", "channel": pads}]}),
+               "channels": [{"lane": "kick", "channel": grain, "key": 48}, {"lane": "crash", "channel": pads}]}),
     );
     assert_eq!(written["written"].as_array().unwrap().len(), 2, "{written}");
+    assert_eq!(written["written"][0]["key"], 48, "{written}");
     client.call("stop", json!({}));
     app.join().unwrap();
 

@@ -289,6 +289,9 @@ fn drum_groove_takes_a_reference_grid_and_rejects_typos() {
     assert_eq!(result["swing"], 0.3f32 as f64);
     let lanes = result["lanes"].as_array().unwrap();
     let kick_lane = lanes.iter().find(|l| l["lane"] == "kick").unwrap();
+    assert_eq!(kick_lane["kit_key"], 36);
+    let crash_lane = lanes.iter().find(|l| l["lane"] == "crash").unwrap();
+    assert!(crash_lane["kit_key"].is_null());
     let hits: Vec<usize> = kick_lane["velocities"]
         .as_array()
         .unwrap()
