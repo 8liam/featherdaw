@@ -6,6 +6,7 @@ use super::types::SoundRole::{self, *};
 use super::types::{FxRecipe, FxStep, SoundTags};
 use crate::builtin::{
     COMPRESSOR_ID, DELAY_ID, DISTORTION_ID, EQ_ID, FLOORLINE_ID, REVERB_ID, SOFT_CLIPPER_ID,
+    TRISQUASH_ID,
 };
 
 /// Weight of a genre match against a brightness match when ranking.
@@ -908,6 +909,15 @@ const DOTTED_ECHO: FxStep = FxStep {
     ],
 };
 
+const LEAD_SQUASH: FxStep = FxStep {
+    processor: TRISQUASH_ID,
+    values: &[("Depth", 0.6), ("Time", 0.35), ("Output", -2.0)],
+};
+const BASS_SQUASH: FxStep = FxStep {
+    processor: TRISQUASH_ID,
+    values: &[("Depth", 0.45), ("Time", 0.6), ("Output", -1.5)],
+};
+
 /// One insert chain recipe per role.
 pub(super) const FX_RECIPES: &[FxRecipe] = &[
     FxRecipe {
@@ -932,7 +942,7 @@ pub(super) const FX_RECIPES: &[FxRecipe] = &[
     },
     FxRecipe {
         role: SubBass,
-        steps: &[SUB_LOW_PASS, SUB_GRIT, CLIP],
+        steps: &[SUB_LOW_PASS, SUB_GRIT, BASS_SQUASH, CLIP],
     },
     FxRecipe {
         role: Bass,
@@ -952,7 +962,7 @@ pub(super) const FX_RECIPES: &[FxRecipe] = &[
     },
     FxRecipe {
         role: Lead,
-        steps: &[HIGH_PASS_200, DOTTED_ECHO, PLATE],
+        steps: &[HIGH_PASS_200, LEAD_SQUASH, DOTTED_ECHO, PLATE],
     },
     FxRecipe {
         role: Arp,
