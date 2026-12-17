@@ -3,29 +3,44 @@
 
 use serde_json::{Value, json};
 use studio_control::{
-    BouncePatternSpec, ConsolidateSpec, RenderSpec, RequestPayload, Response, SessionCommand,
-    StemSpec,
+    BouncePatternSpec, ConsolidateSpec, Query, RenderSpec, RequestPayload, Response,
+    SessionCommand, StemSpec,
 };
 
 use super::registry::{Effect, ToolRegistry, ToolResult};
 use crate::backend::Studio;
 use crate::error::ToolError;
 
-/// Levels of a rendered file, or why they could not be read.
-fn measure(path: &std::path::Path) -> Value {
+/// Levels of a rendered file, or why they could not be read. `tempo_bpm` is
+/// the project's tempo; what the audio suggests is labelled an estimate,
+/// with its tempo folded toward the project's to undo half or double time.
+fn measure(path: &std::path::Path, project_bpm: f64) -> Value {
     match studio_analysis::analyze_file(path) {
         Ok(analysis) => json!({
             "peak_dbfs": analysis.peak_dbfs,
             "rms_dbfs": analysis.rms_dbfs,
             "loudness_lufs": analysis.loudness_lufs,
-            "tempo_bpm": analysis.tempo.map(|tempo| tempo.bpm),
-            "key": analysis.key.map(|key| key.to_string()),
+            "tempo_bpm": project_bpm,
+            "tempo_estimate_bpm": analysis
+                .tempo
+                .map(|tempo| tempo.folded_toward(project_bpm as f32).bpm),
+            "key_estimate": analysis.key.map(|key| key.to_string()),
+            "key_estimate_relative": analysis.key.map(|key| key.relative().to_string()),
+            "key_confidence": analysis.key.map(|key| key.confidence),
         }),
         Err(error) => json!({"error": error.to_string()}),
     }
 }
 
+fn project_bpm(studio: &mut Studio) -> Result<f64, ToolError> {
+    match studio.request(RequestPayload::Query(Query::Info))? {
+        Response::Info(info) => Ok(info.tempo_bpm),
+        other => Err(ToolError::Unexpected(format!("{other:?}"))),
+    }
+}
+
 fn render(studio: &mut Studio, args: RenderSpec) -> ToolResult {
+    let bpm = project_bpm(studio)?;
     let report = match studio.request(RequestPayload::Session(SessionCommand::Render(args)))? {
         Response::Rendered(report) => report,
         other => return Err(ToolError::Unexpected(format!("{other:?}"))),
@@ -38,7 +53,7 @@ fn render(studio: &mut Studio, args: RenderSpec) -> ToolResult {
         "peak": report.peak,
         "silent": report.peak <= 0.0,
         "skipped_samples": report.skipped_samples,
-        "measured": measure(&report.path),
+        "measured": measure(&report.path, bpm),
     }))
 }
 
@@ -113,7 +128,10 @@ pub fn register(registry: &mut ToolRegistry) {
     registry.add::<RenderSpec, _>(
         "render_wav",
         "Render the song (the playlist) to an audio file and measure it: duration, sample peak, \
-         RMS and approximate integrated loudness. The extension picks the format: .wav \
+         RMS and BS.1770 integrated loudness (channel power summed, as render_report). \
+         measured.tempo_bpm is the project tempo; tempo_estimate_bpm and key_estimate are \
+         guesses from the audio (a key may read as its relative, also given). The extension \
+         picks the format: .wav \
          (pcm16, pcm24 or float32), .flac (pcm16 or pcm24), .mp3 (mp3_kbps, up to 48 kHz) or \
          .ogg (ogg_quality -1 to 10). tail: leave (one second after the end, default), cut, or \
          wrap (the tail is mixed onto the start so the file loops). range: song (default), \

@@ -134,3 +134,15 @@ fn stereo_buffer_loudness_sums_channel_power() {
         .unwrap();
     assert!((stereo - one - 3.01).abs() < 0.05, "{stereo} vs {one}");
 }
+
+#[test]
+fn tempo_folds_toward_a_known_tempo() {
+    let half = studio_analysis::TempoEstimate {
+        bpm: 95.0,
+        confidence: 0.5,
+    };
+    assert_eq!(half.folded_toward(190.0).bpm, 190.0);
+    assert_eq!(half.folded_toward(48.0).bpm, 47.5);
+    assert_eq!(half.folded_toward(110.0).bpm, 95.0);
+    assert_eq!(half.folded_toward(0.0).bpm, 95.0);
+}

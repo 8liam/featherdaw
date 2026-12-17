@@ -201,6 +201,13 @@ fn builds_and_renders_a_drum_and_bass_song() {
         "{rendered}"
     );
     assert!(rendered["measured"]["peak_dbfs"].is_number(), "{rendered}");
+    // The project tempo is reported as is; the audio guess is an estimate
+    // kept within half an octave of it.
+    assert_eq!(rendered["measured"]["tempo_bpm"], 124.0, "{rendered}");
+    if let Some(estimate) = rendered["measured"]["tempo_estimate_bpm"].as_f64() {
+        assert!((87.0..=176.0).contains(&estimate), "{rendered}");
+    }
+    assert!(rendered["measured"].get("key").is_none(), "{rendered}");
     assert!(wav.is_file());
 
     // Other formats, a stretch, a tail mode, and stems.

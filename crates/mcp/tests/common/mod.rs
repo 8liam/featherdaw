@@ -653,6 +653,9 @@ pub fn check_verse_and_drop(client: &mut Client, pad_track: u64, lead_track: u64
 pub fn check_render_loudness_matches_report(sandbox: &Sandbox, client: &mut Client) {
     let wav = sandbox.path("loudness.wav");
     let rendered = client.call("render_wav", json!({"path": wav, "tail": "cut"}));
+    let tempo = client.call("project_info", json!({}))["tempo_bpm"].clone();
+    assert_eq!(rendered["measured"]["tempo_bpm"], tempo, "{rendered}");
+    assert!(rendered["measured"].get("key").is_none(), "{rendered}");
     let measured = rendered["measured"]["loudness_lufs"]
         .as_f64()
         .unwrap_or_else(|| panic!("{rendered}"));
