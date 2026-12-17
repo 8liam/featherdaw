@@ -106,6 +106,8 @@ Built-ins: add a folder under `crates/plugin/src/builtin/`, implement `Processor
 
 Shared DSP lives in `builtin/dsp` (filters, smoothing, followers) and `builtin/dynamics_kit` (Linkwitz-Riley band splitter, halfband oversampler, band compressor, limiter). Floorline (`openstudio.floorline`) shows a split-band effect built from both: it splits at `Split`, keeps the sub clean and mono, drives the upper band at 2x or 4x the rate, delays the sub to match and reports that delay through `latency()`.
 
+Undertow (`openstudio.undertow`) is a larger example with macros. Age and Submerge are plain parameters that the processor folds into its other amounts once per control block. Age adds wow, flutter, saturation, head bump, hiss and crackle and closes the tone low-pass towards 6 kHz. Submerge closes the low-pass towards 300 Hz and adds resonance, a slow wobble, an all-pass smear and some make-up gain, for under-water bridges. Its hiss, crackle and drift come from a seeded generator that draws the same values every frame, so two renders of the same input match sample for sample. The wet path is a delay line read around a fixed 14 ms, and the dry signal is read from the same line at that delay. The effect reports the 14 ms as latency, and with every amount at zero it gives back the input unchanged, 14 ms late.
+
 Hosted plugins: see the next section. A new format gets its own crate that turns a scanned plugin into a `ProcessorFactory`, and `studio-hosting` registers it.
 
 ## Plugin hosting

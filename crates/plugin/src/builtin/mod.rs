@@ -59,6 +59,7 @@ mod transient;
 mod triosc;
 mod trisquash;
 mod tuner;
+mod undertow;
 mod visualizer;
 mod vocoder;
 mod waveshaper;
@@ -113,6 +114,7 @@ pub use transient::TRANSIENT_ID;
 pub use triosc::TRIOSC_ID;
 pub use trisquash::TRISQUASH_ID;
 pub use tuner::{TUNER_ID, note_name};
+pub use undertow::UNDERTOW_ID;
 pub mod visual_params {
     //! Parameter ids and defaults of the Visualizer and Spectrum Analyzer,
     //! for their displays.
@@ -154,6 +156,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(convolver::factory()),
         Arc::new(waveshaper::factory()),
         Arc::new(crusher::factory()),
+        Arc::new(undertow::factory()),
         Arc::new(vocoder::factory()),
         Arc::new(pitch_shifter::factory()),
         Arc::new(pitch_corrector::factory()),
