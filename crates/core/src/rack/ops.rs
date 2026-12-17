@@ -94,13 +94,14 @@ pub fn clone_channels(
 }
 
 /// Edits that replace the steps of one lane with a step every `every`
-/// steps from step 0, as FL's "Fill each N steps". Notes that are not plain
-/// steps stay. New steps get `velocity` and play on the lane's key.
+/// steps from step `offset`, as FL's "Fill each N steps". Notes that are not
+/// plain steps stay. New steps get `velocity` and play on the lane's key.
 pub fn fill_steps(
     project: &mut Project,
     pattern: PatternId,
     channel: ChannelId,
     every: FillEvery,
+    offset: u32,
     velocity: f32,
 ) -> Result<Vec<Edit>, EditError> {
     let root = channel_root_key(
@@ -120,7 +121,7 @@ pub fn fill_steps(
         .filter(|note| step_index(note, key).is_some())
         .map(|note| note.id)
         .collect::<Vec<_>>();
-    let added = (0..count)
+    let added = (offset..count)
         .step_by(every.get() as usize)
         .map(|step| Note {
             id: project.allocate_note_id(),

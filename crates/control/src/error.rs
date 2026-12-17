@@ -329,6 +329,14 @@ pub enum Invalid {
     /// Fill spacing of zero steps.
     #[error("fill spacing must be at least one step")]
     ZeroFillSpacing,
+    /// Fill offset not below the spacing.
+    #[error("fill offset {offset} must be below the spacing {every}")]
+    FillOffset {
+        /// Requested first step.
+        offset: u32,
+        /// Requested spacing.
+        every: u32,
+    },
     /// Grid slice count outside 1 to 64.
     #[error("slice count {0} is outside 1..={max}", max = studio_plugin::builtin::MAX_SLICES)]
     SliceCount(u32),

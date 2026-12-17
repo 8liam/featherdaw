@@ -356,8 +356,9 @@ fn build(
             pattern,
             channel,
             every,
+            offset,
             velocity,
-        } => rack::fill(project, pattern, channel, every, velocity),
+        } => rack::fill(project, pattern, channel, every, offset, velocity),
         Command::AssignFreeMixerTrack { channel } => rack::assign_free_track(project, channel),
         Command::ImportMidi {
             path,

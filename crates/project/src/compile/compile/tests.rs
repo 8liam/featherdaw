@@ -545,6 +545,30 @@ fn swing_delays_odd_steps_inside_the_loop() {
 }
 
 #[test]
+fn channel_swing_mix_scales_the_delay() {
+    let mut project = Project::new_default();
+    let channel = project.channels[0].id;
+    project.swing = studio_core::SWING_MAX;
+    project.patterns[0].lanes = vec![PatternLane {
+        channel,
+        notes: vec![note(1, 24, false), note(2, 72, false)],
+    }];
+    let starts = |project: &Project| {
+        compile_song(project, &SamplePool::default(), &ProcessorSlots::default()).patterns[0]
+            .notes
+            .iter()
+            .map(|note| note.start.0)
+            .collect::<Vec<_>>()
+    };
+    // Full swing on a full mix delays odd steps by half a step (12 ticks).
+    assert_eq!(starts(&project), vec![36, 84]);
+    project.channels[0].voice.swing_mix = 0.5;
+    assert_eq!(starts(&project), vec![30, 78]);
+    project.channels[0].voice.swing_mix = 0.0;
+    assert_eq!(starts(&project), vec![24, 72]);
+}
+
+#[test]
 fn sidechain_flags_and_peak_controllers_are_compiled() {
     use studio_core::{
         AutomationScale, AutomationTarget, ChannelAutomation, Controller, ControllerKind,

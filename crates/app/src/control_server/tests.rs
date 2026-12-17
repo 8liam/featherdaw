@@ -354,6 +354,7 @@ fn rack_commands_change_the_live_project(cx: &mut TestAppContext) {
                     pattern,
                     channel: source,
                     every: 4,
+                    offset: 1,
                     velocity: None,
                 }),
             ),
@@ -384,6 +385,9 @@ fn rack_commands_change_the_live_project(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let project = AppState::global(cx).project.read(cx).project();
         assert_eq!(project.swing, 0.5);
+        let step = studio_core::time::ticks_per_step().0;
+        let lane = project.patterns[0].lane(source).unwrap();
+        assert_eq!(lane.notes[0].start.0, step, "fill starts at the offset");
         assert_eq!(project.channels[0].id, copy);
         assert_eq!(project.channels[1].id, source);
         assert_ne!(project.channels[1].mixer_track.0, 0);

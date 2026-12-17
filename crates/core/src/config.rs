@@ -56,6 +56,8 @@ pub const TIME_SIGNATURE_DENOMINATOR_MAX: u8 = 32;
 pub const SWING_MAX: f32 = 1.0;
 /// Share of one step that full swing delays an off-beat step by.
 pub const SWING_MAX_DELAY: f32 = 0.5;
+/// Share of the global swing a new channel follows (FL's channel Swing mix).
+pub const DEFAULT_SWING_MIX: f32 = 1.0;
 /// Loudest linear gain of a channel (about +2 dB).
 pub const CHANNEL_VOLUME_MAX: f32 = 1.25;
 /// Linear gain of a new channel.

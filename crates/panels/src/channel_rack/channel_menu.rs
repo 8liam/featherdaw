@@ -125,12 +125,12 @@ pub(super) fn channel_menu(
     });
     let menu = FILL_SPACINGS
         .into_iter()
-        .fold(menu.separator(), |menu, every| {
-            let label = fill_label(every);
+        .fold(menu.separator(), |menu, (every, offset)| {
+            let label = fill_label(every, offset);
             let rack = rack.clone();
             menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
                 let _ = rack.update(cx, |this, cx| {
-                    this.command_on(id, RackCommand::Fill(every), window, cx);
+                    this.command_on(id, RackCommand::Fill { every, offset }, window, cx);
                 });
             }))
         });
@@ -146,9 +146,16 @@ pub(super) fn channel_menu(
     crate::controllers::channel_items(menu, id, window, cx)
 }
 
-/// "Fill each N steps".
-pub(super) fn fill_label(every: u32) -> String {
-    format!("{MENU_FILL} {every} {MENU_FILL_ITEM}")
+/// "Fill each N steps", plus "from step M" (counted from 1) when offset.
+pub(super) fn fill_label(every: u32, offset: u32) -> String {
+    if offset == 0 {
+        format!("{MENU_FILL} {every} {MENU_FILL_ITEM}")
+    } else {
+        format!(
+            "{MENU_FILL} {every} {MENU_FILL_ITEM} {MENU_FILL_FROM} {}",
+            offset + 1
+        )
+    }
 }
 
 fn targeted_item(

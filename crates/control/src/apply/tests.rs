@@ -1035,6 +1035,7 @@ fn rack_commands_clone_move_fill_route_and_swing() {
             pattern,
             channel: first,
             every: 4,
+            offset: 0,
             velocity: None,
         },
     )
@@ -1050,10 +1051,27 @@ fn rack_commands_clone_move_fill_route_and_swing() {
                 pattern,
                 channel: first,
                 every: 0,
+                offset: 0,
                 velocity: None,
             },
         ),
         Err(ControlError::Invalid(Invalid::ZeroFillSpacing))
+    ));
+    assert!(matches!(
+        apply(
+            &mut project,
+            Command::FillSteps {
+                pattern,
+                channel: first,
+                every: 4,
+                offset: 4,
+                velocity: None,
+            },
+        ),
+        Err(ControlError::Invalid(Invalid::FillOffset {
+            offset: 4,
+            every: 4
+        }))
     ));
 
     let cloned = apply(&mut project, Command::CloneChannel { channel: first }).unwrap();

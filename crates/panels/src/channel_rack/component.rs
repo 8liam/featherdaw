@@ -98,7 +98,7 @@ impl ChannelRack {
             RackCommand::Cut => self.copy_steps(true, cx),
             RackCommand::Paste => self.paste_steps(cx),
             RackCommand::Shift(delta) => self.shift_steps(delta, cx),
-            RackCommand::Fill(every) => self.fill_selected(every, cx),
+            RackCommand::Fill { every, offset } => self.fill_selected(every, offset, cx),
             RackCommand::ToggleGraph => self.toggle_graph(cx),
         }
     }

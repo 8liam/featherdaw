@@ -121,6 +121,7 @@ pub(super) fn set(
             | ChannelSetting::Mono(_)
             | ChannelSetting::Porta(_)
             | ChannelSetting::SlideMs(_)
+            | ChannelSetting::SwingMix(_)
             | ChannelSetting::Arp(_)
     );
     if voice_setting && matches!(current, ChannelKind::Layer { .. }) {
@@ -174,6 +175,10 @@ pub(super) fn set(
         }
         ChannelSetting::SlideMs(ms) => {
             voice.slide_ms = validate::slide_ms(ms)?;
+            ChannelField::Voice(voice)
+        }
+        ChannelSetting::SwingMix(mix) => {
+            voice.swing_mix = validate::swing_mix(mix)?;
             ChannelField::Voice(voice)
         }
         ChannelSetting::Arp(spec) => {

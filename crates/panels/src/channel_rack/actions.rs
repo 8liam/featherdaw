@@ -18,8 +18,11 @@ pub(super) enum RackCommand {
     Cut,
     Paste,
     Shift(i64),
-    /// FL's "Fill each N steps" on the selected channels.
-    Fill(u32),
+    /// FL's "Fill each N steps" on the selected channels, from step `offset`.
+    Fill {
+        every: u32,
+        offset: u32,
+    },
     /// Show or hide the graph editor (FL: Ctrl+K).
     ToggleGraph,
 }

@@ -41,11 +41,13 @@ pub(super) const MENU_GRAPH_EDITOR: &str = "Graph editor";
 pub(super) const MENU_COLOR: &str = "Color";
 pub(super) const MENU_FILL: &str = "Fill each";
 pub(super) const MENU_FILL_ITEM: &str = "steps";
+pub(super) const MENU_FILL_FROM: &str = "from step";
 pub(super) const FILL_STEPS: &str = "Fill steps";
 pub(super) const SET_COLOR: &str = "Color channels";
 pub(super) const GRAPH_EDIT: &str = "Edit step values";
-/// FL's "Fill each N steps" spacings.
-pub(super) const FILL_SPACINGS: [u32; 3] = [2, 4, 8];
+/// FL's "Fill each N steps" spacings as (every, first step), with the
+/// off-beat fills that put claps on 2 and 4 or a hit on every third beat.
+pub(super) const FILL_SPACINGS: [(u32, u32); 5] = [(2, 0), (4, 0), (8, 0), (4, 2), (8, 4)];
 /// Channel colors offered by the channel menu, with their names.
 pub(super) const CHANNEL_COLORS: [(&str, Rgb); 8] = [
     ("Grey", DEFAULT_CHANNEL_COLOR),
@@ -158,6 +160,9 @@ pub(super) const SETTINGS_PORTA_HINT: &str =
     "Notes glide from the previous key (sampler channels). Click to toggle.";
 pub(super) const SETTINGS_SLIDE: &str = "Slide";
 pub(super) const SETTINGS_SLIDE_HINT: &str = "Glide time in milliseconds. Drag to change.";
+pub(super) const SETTINGS_SWING_MIX: &str = "Swing";
+pub(super) const SETTINGS_SWING_MIX_HINT: &str =
+    "Percent of the rack swing this channel follows. Drag to change.";
 pub(super) const SETTINGS_ON: &str = "On";
 pub(super) const SETTINGS_OFF: &str = "Off";
 pub(super) const SETTINGS_ARP_DIRECTION: &str = "Dir";
@@ -176,6 +181,8 @@ pub(super) const SETTINGS_ARP_CHORD_HINT: &str = "Chord built on each held key. 
 pub(super) const SET_VOICE: &str = "Change channel voice";
 /// Milliseconds one drag step moves the slide time.
 pub(super) const SLIDE_STEP_MS: f32 = 10.0;
+/// Swing mix change per drag step, as a share of 1.
+pub(super) const SWING_MIX_STEP: f32 = 0.05;
 /// Gate percent one drag step moves.
 pub(super) const GATE_STEP: f32 = 0.05;
 pub(super) const VOICE_CHARS: usize = 4;

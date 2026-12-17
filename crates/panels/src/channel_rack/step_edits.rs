@@ -271,8 +271,9 @@ impl ChannelRack {
         }
     }
 
-    /// FL's "Fill each N steps" on every selected channel, as one undo step.
-    pub(super) fn fill_selected(&mut self, every: u32, cx: &mut Context<Self>) {
+    /// FL's "Fill each N steps" from step `offset` on every selected
+    /// channel, as one undo step.
+    pub(super) fn fill_selected(&mut self, every: u32, offset: u32, cx: &mut Context<Self>) {
         let Some(every) = FillEvery::new(every) else {
             return;
         };
@@ -285,7 +286,14 @@ impl ChannelRack {
             let edits = store.plan_with(|project| {
                 let mut edits = Vec::new();
                 for channel in channels.iter().copied() {
-                    edits.extend(fill_steps(project, pattern, channel, every, STEP_VELOCITY)?);
+                    edits.extend(fill_steps(
+                        project,
+                        pattern,
+                        channel,
+                        every,
+                        offset,
+                        STEP_VELOCITY,
+                    )?);
                 }
                 Ok(edits)
             })?;

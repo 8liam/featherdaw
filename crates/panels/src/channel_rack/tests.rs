@@ -355,7 +355,7 @@ fn fill_and_graph_editor_set_step_velocities(cx: &mut TestAppContext) {
         });
     });
     cx.run_until_parked();
-    rack.update(cx, |rack, cx| rack.fill_selected(4, cx));
+    rack.update(cx, |rack, cx| rack.fill_selected(4, 0, cx));
     let step = studio_core::time::ticks_per_step().0;
     assert_eq!(
         first_lane(cx)
@@ -381,6 +381,22 @@ fn fill_and_graph_editor_set_step_velocities(cx: &mut TestAppContext) {
     let notes = first_lane(cx);
     assert!(notes[0].velocity < 0.2, "{}", notes[0].velocity);
     assert_eq!(notes[1].velocity, STEP_VELOCITY);
+
+    // The drag is one undo step, and redo puts it back.
+    cx.update(|_, cx| {
+        AppState::global(cx)
+            .project
+            .clone()
+            .update(cx, |store, cx| store.undo(cx));
+    });
+    assert_eq!(first_lane(cx)[0].velocity, STEP_VELOCITY);
+    cx.update(|_, cx| {
+        AppState::global(cx)
+            .project
+            .clone()
+            .update(cx, |store, cx| store.redo(cx));
+    });
+    assert!(first_lane(cx)[0].velocity < 0.2);
 
     let alt = Modifiers {
         alt: true,
@@ -408,6 +424,15 @@ fn fill_and_graph_editor_set_step_velocities(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("secondary-k");
     assert!(!rack.read_with(cx, |rack, _| rack.graph.visible));
+
+    rack.update(cx, |rack, cx| rack.fill_selected(8, 4, cx));
+    assert_eq!(
+        first_lane(cx)
+            .iter()
+            .map(|note| note.start.0)
+            .collect::<Vec<_>>(),
+        [4 * step, 12 * step]
+    );
 }
 
 #[gpui::test]

@@ -83,8 +83,13 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                     if note.muted {
                         continue;
                     }
-                    let swung = swung_start(note.start, project.swing);
                     for &channel in players {
+                        // Each player follows its own share of the swing.
+                        let mix = project
+                            .channels
+                            .get(channel as usize)
+                            .map_or(0.0, |player| player.voice.clamped().swing_mix);
+                        let swung = swung_start(note.start, project.swing * mix);
                         notes.push(RenderNote {
                             // Swing never pushes a step out of the loop.
                             start: if swung < length { swung } else { note.start },
