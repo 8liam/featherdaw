@@ -45,7 +45,17 @@ pub(super) struct GrooveData {
     pub long_fill: &'static [Row],
     /// Closed hat roll figures; empty when the genre has none.
     pub rolls: &'static [&'static [Roll]],
+    /// Most notes one bar may hold, a ratcheted step counting each hit.
+    /// Busier bars lose rolls first, then their softest hits outside the
+    /// kick. `None` leaves the density as written.
+    pub max_hits_per_bar: Option<u32>,
 }
+
+/// Lanes a crowded bar thins, first to last. Kicks and crashes stay.
+pub(super) const THIN_ORDER: [DrumLane; 5] = [Perc, ClosedHat, OpenHat, Clap, Snare];
+
+/// Jerk's ceiling: 6 to 10 hits a bar at double time.
+const JERK_MAX_HITS_PER_BAR: u32 = 10;
 
 pub(super) const LOFI: GrooveData = GrooveData {
     swing: 0.6,
@@ -66,6 +76,7 @@ pub(super) const LOFI: GrooveData = GrooveData {
     short_fill: &[(Snare, "X.oo"), (Kick, "..x.")],
     long_fill: &[(Snare, "X..o.oX."), (Kick, "..x...x."), (Perc, ".o..o..o")],
     rolls: &[],
+    max_hits_per_bar: None,
 };
 
 pub(super) const TRAP: GrooveData = GrooveData {
@@ -94,6 +105,7 @@ pub(super) const TRAP: GrooveData = GrooveData {
         &[(12, 2), (13, 3), (14, 4), (15, 4)],
         &[(10, 3), (11, 3)],
     ],
+    max_hits_per_bar: None,
 };
 
 pub(super) const HOUSE: GrooveData = GrooveData {
@@ -117,6 +129,7 @@ pub(super) const HOUSE: GrooveData = GrooveData {
     short_fill: &[(Clap, "..oX"), (Perc, "oo..")],
     long_fill: &[(Clap, "X.oXo.XX"), (Perc, "o.o.oooo")],
     rolls: &[],
+    max_hits_per_bar: None,
 };
 
 pub(super) const TECHNO: GrooveData = GrooveData {
@@ -140,6 +153,7 @@ pub(super) const TECHNO: GrooveData = GrooveData {
     short_fill: &[(Perc, "x.xx")],
     long_fill: &[(Clap, "x.x.xxxx"), (Perc, "..x..x.x")],
     rolls: &[],
+    max_hits_per_bar: None,
 };
 
 pub(super) const DRILL: GrooveData = GrooveData {
@@ -163,6 +177,7 @@ pub(super) const DRILL: GrooveData = GrooveData {
     short_fill: &[(Snare, ".oxo")],
     long_fill: &[(Snare, "x..x.xXX"), (Kick, "X.....x.")],
     rolls: &[&[(13, 3), (14, 3)], &[(7, 2), (15, 3)], &[(11, 4), (12, 3)]],
+    max_hits_per_bar: None,
 };
 
 pub(super) const POP: GrooveData = GrooveData {
@@ -184,6 +199,7 @@ pub(super) const POP: GrooveData = GrooveData {
     short_fill: &[(Snare, "x.xx"), (Kick, "x...")],
     long_fill: &[(Snare, "X.x.xxXx"), (Kick, "x...x...")],
     rolls: &[],
+    max_hits_per_bar: None,
 };
 
 pub(super) const CINEMATIC: GrooveData = GrooveData {
@@ -203,6 +219,7 @@ pub(super) const CINEMATIC: GrooveData = GrooveData {
     short_fill: &[(Perc, "xxXX")],
     long_fill: &[(Snare, "oo.ooXXX"), (Kick, "X...X...")],
     rolls: &[],
+    max_hits_per_bar: None,
 };
 
 pub(super) const AMBIENT: GrooveData = GrooveData {
@@ -222,6 +239,7 @@ pub(super) const AMBIENT: GrooveData = GrooveData {
     short_fill: &[(Perc, "..o.")],
     long_fill: &[(Perc, "o...o.o.")],
     rolls: &[],
+    max_hits_per_bar: None,
 };
 
 pub(super) const RNB: GrooveData = GrooveData {
@@ -243,6 +261,7 @@ pub(super) const RNB: GrooveData = GrooveData {
     short_fill: &[(Snare, "o.xo")],
     long_fill: &[(Snare, "X.o.oxXo"), (Kick, "..x.....")],
     rolls: &[],
+    max_hits_per_bar: None,
 };
 
 pub(super) const DNB: GrooveData = GrooveData {
@@ -264,6 +283,7 @@ pub(super) const DNB: GrooveData = GrooveData {
     short_fill: &[(Snare, "xoxx")],
     long_fill: &[(Snare, "X.oxo.XX"), (Kick, "..x...x.")],
     rolls: &[],
+    max_hits_per_bar: None,
 };
 
 /// Jerk at double time: about 9 hits a bar. Snare on beat 3, a ghost before
@@ -296,6 +316,7 @@ pub(super) const JERK: GrooveData = GrooveData {
         (Perc, "........"),
     ],
     rolls: &[&[(12, 3)], &[], &[(14, 3)], &[]],
+    max_hits_per_bar: Some(JERK_MAX_HITS_PER_BAR),
 };
 
 /// Plugg: half-time clap and snare on beat 3, eighth hats, long 808 gaps.
@@ -320,6 +341,7 @@ pub(super) const PLUGG: GrooveData = GrooveData {
     short_fill: &[(Snare, "..xo")],
     long_fill: &[(Snare, "x.x.xxXX"), (Kick, "X.......")],
     rolls: &[&[(10, 2), (11, 2)], &[(12, 3)], &[]],
+    max_hits_per_bar: None,
 };
 
 /// Pluggnb: plugg drums, lighter and a touch swung.
@@ -342,6 +364,7 @@ pub(super) const PLUGGNB: GrooveData = GrooveData {
     short_fill: &[(Clap, "..oX"), (Kick, "x...")],
     long_fill: &[(Clap, "X..o.oXo"), (Kick, "..x.....")],
     rolls: &[&[(12, 3)], &[]],
+    max_hits_per_bar: None,
 };
 
 /// Rage: kick and 808 lead, half-time snare, sparse hats with the odd roll.
@@ -365,6 +388,7 @@ pub(super) const RAGE: GrooveData = GrooveData {
     short_fill: &[(Snare, "..xo")],
     long_fill: &[(Snare, "X...X.XX"), (Kick, "X.......")],
     rolls: &[&[(14, 3), (15, 3)], &[], &[(6, 2), (7, 2)]],
+    max_hits_per_bar: None,
 };
 
 /// Jersey club: the five-kick bounce, claps on 2 and 4, off-beat hats and
@@ -388,6 +412,7 @@ pub(super) const JERSEY_CLUB: GrooveData = GrooveData {
     short_fill: &[(Kick, "X.XX"), (Clap, "..o.")],
     long_fill: &[(Kick, "X.X.XXXX"), (Clap, "....X.XX")],
     rolls: &[],
+    max_hits_per_bar: None,
 };
 
 /// UK jerk: sparse jerk bounce at drill tempos with drill-style hats.
@@ -410,4 +435,5 @@ pub(super) const UK_JERK: GrooveData = GrooveData {
     short_fill: &[(Snare, ".oxo")],
     long_fill: &[(Snare, "x..x.xXX"), (Kick, "X.....x.")],
     rolls: &[&[(13, 3)], &[], &[(7, 2)]],
+    max_hits_per_bar: Some(JERK_MAX_HITS_PER_BAR),
 };

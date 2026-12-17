@@ -402,7 +402,8 @@ pub fn register(registry: &mut ToolRegistry) {
         "The genre's drum groove as per-step velocities and as notes per lane (kick, snare, \
          clap, closed_hat, open_hat, perc, crash): accented velocities, ghost notes, choked \
          hats, hat rolls and stutters, fills every 4th/8th bar (a half-bar drum cut in jerk), \
-         swing and subtle humanize. Jerk keeps 6 to 10 hits a bar. A \
+         swing and subtle humanize. Jerk and uk_jerk hold 6 to 10 notes a bar (a roll counts \
+         each hit; busier bars lose rolls, then their softest hits). A \
          grid of per-step probabilities replaces lanes, for grooves taken from a reference. Pure.",
         Effect::Read,
         |_, args| drum_groove(args),
