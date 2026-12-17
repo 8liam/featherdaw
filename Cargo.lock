@@ -7822,6 +7822,7 @@ dependencies = [
  "studio-core",
  "studio-hosting",
  "studio-library",
+ "studio-media",
  "studio-mixassist",
  "studio-plugin",
  "studio-project",

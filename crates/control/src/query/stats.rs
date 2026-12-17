@@ -5,8 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use studio_core::time::{ticks_per_bar, ticks_per_step};
 use studio_core::{
-    Channel, ChannelId, ChannelKind, ClipSource, EditError, Note, Pattern, PatternId, Project,
-    Tick,
+    Channel, ChannelId, ChannelKind, ClipSource, EditError, Note, Pattern, PatternId, Project, Tick,
 };
 
 use super::config::{COMMON_STEPS_SHOWN, DRUM_WORDS, SECTION_BLOCK_BARS};
@@ -122,8 +121,14 @@ fn velocity(notes: &[&Note]) -> Option<VelocityStats> {
     Some(VelocityStats {
         mean,
         spread: variance.sqrt(),
-        min: notes.iter().map(|note| note.velocity).fold(f32::MAX, f32::min),
-        max: notes.iter().map(|note| note.velocity).fold(f32::MIN, f32::max),
+        min: notes
+            .iter()
+            .map(|note| note.velocity)
+            .fold(f32::MAX, f32::min),
+        max: notes
+            .iter()
+            .map(|note| note.velocity)
+            .fold(f32::MIN, f32::max),
     })
 }
 
@@ -211,7 +216,11 @@ fn bounds(project: &Project, end: Tick) -> Vec<(Option<String>, Tick, Tick)> {
         return (0..end.0.div_ceil(block))
             .map(|index| {
                 let start = index * block;
-                (None, Tick(start), Tick(start.saturating_add(block).min(end.0)))
+                (
+                    None,
+                    Tick(start),
+                    Tick(start.saturating_add(block).min(end.0)),
+                )
             })
             .collect();
     }
@@ -244,14 +253,19 @@ fn song_hits(project: &Project) -> Vec<SongHit> {
             continue;
         };
         let track_muted = project.track(clip.track).is_none_or(|track| track.muted);
-        let Some(pattern) = project.pattern(pattern).filter(|_| !clip.muted && !track_muted)
+        let Some(pattern) = project
+            .pattern(pattern)
+            .filter(|_| !clip.muted && !track_muted)
         else {
             continue;
         };
         let length = pattern.length_ticks(project.time_signature).0.max(1);
         let window_end = offset.0.saturating_add(clip.length.0);
         for lane in &pattern.lanes {
-            if project.channel(lane.channel).is_none_or(|channel| channel.muted) {
+            if project
+                .channel(lane.channel)
+                .is_none_or(|channel| channel.muted)
+            {
                 continue;
             }
             for note in hits(&lane.notes, Tick(length)) {

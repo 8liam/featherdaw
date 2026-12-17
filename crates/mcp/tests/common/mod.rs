@@ -627,7 +627,10 @@ pub fn check_verse_and_drop(client: &mut Client, pad_track: u64, lead_track: u64
     assert_eq!(sections.len(), 2, "{report}");
     let (verse, drop) = (&sections[0], &sections[1]);
     let lufs = |level: &Value| level["loudness_lufs"].as_f64();
-    let (quiet, loud) = (lufs(&verse["master"]).unwrap(), lufs(&drop["master"]).unwrap());
+    let (quiet, loud) = (
+        lufs(&verse["master"]).unwrap(),
+        lufs(&drop["master"]).unwrap(),
+    );
     assert!(loud > quiet + 1.5, "drop {loud} vs verse {quiet}: {report}");
     let track = |section: &Value, index: u64| {
         section["tracks"]

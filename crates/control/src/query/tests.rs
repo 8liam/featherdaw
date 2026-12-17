@@ -174,7 +174,10 @@ fn pattern_stats_count_hits_per_lane() {
     let pattern = &stats.patterns[0];
     assert_eq!(pattern.bars, 2);
     assert_eq!(pattern.hits, 21);
-    assert_eq!((pattern.hits_per_bar.min, pattern.hits_per_bar.max), (8, 13));
+    assert_eq!(
+        (pattern.hits_per_bar.min, pattern.hits_per_bar.max),
+        (8, 13)
+    );
     assert!((pattern.hits_per_bar.mean - 10.5).abs() < 1e-6);
     // Kick, hat and bass share tick 0; kick and hat share 96, 192 and 288.
     assert_eq!(pattern.overlaps.stacked_ticks, 4);
@@ -217,7 +220,12 @@ fn pattern_stats_drum_only_drops_other_lanes() {
     assert!(pattern.lanes.iter().all(|lane| lane.drum));
     assert_eq!(pattern.hits, 20);
     assert_eq!(pattern.overlaps.max_lanes, 2);
-    assert!(stats.sections.iter().all(|s| s.elements.iter().all(|e| e.drum)));
+    assert!(
+        stats
+            .sections
+            .iter()
+            .all(|s| s.elements.iter().all(|e| e.drum))
+    );
 }
 
 #[test]
@@ -252,7 +260,7 @@ fn pattern_stats_follow_markers_and_loops() {
     assert_eq!(drop.elements[0].hits, 32);
     assert_eq!(drop.patterns.len(), 1);
     // A 4/4 bar lasts four beats at the project tempo.
-    let bar_secs = 4.0 * 60.0 / f64::from(project.tempo.0);
+    let bar_secs = 4.0 * 60.0 / project.tempo.0;
     assert!((drop.start_secs - 4.0 * bar_secs).abs() < 1e-6);
     assert!((drop.end_secs - 8.0 * bar_secs).abs() < 1e-6);
 }

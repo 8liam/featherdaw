@@ -146,7 +146,14 @@ fn start() -> (
 fn pattern_stats_read_the_app_project(cx: &mut TestAppContext) {
     init(cx);
     let (_dir, server, queue) = start();
-    let patterns = cx.update(|cx| AppState::global(cx).project.read(cx).project().patterns.len());
+    let patterns = cx.update(|cx| {
+        AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .patterns
+            .len()
+    });
     let read = Query::PatternStats {
         pattern: None,
         drum_only: true,
