@@ -51,6 +51,9 @@ pub enum ChannelSetting {
     Porta(bool),
     /// Portamento glide time in milliseconds, 0 to 5000.
     SlideMs(f32),
+    /// Share of the global swing this channel follows, 0 (straight) to 1
+    /// (FL's channel Swing mix). New channels have 1.
+    SwingMix(f32),
     /// Arpeggiator settings; fields left out keep their value.
     Arp(ArpSpec),
     /// Children of a layer channel, in order; each must be an existing

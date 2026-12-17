@@ -15,6 +15,7 @@ use serde_json::json;
 
 const BAR_TICKS: u64 = 384;
 const BARS: u64 = 4;
+const STEP_TICKS: u64 = 24;
 
 #[test]
 fn builds_and_renders_a_drum_and_bass_song() {
@@ -138,6 +139,30 @@ fn builds_and_renders_a_drum_and_bass_song() {
         json!({"pattern": pattern, "channel": kick_copy, "every": 2}),
     );
     assert_eq!(filled["added"].as_array().unwrap().len() as u64, steps / 2);
+    let offbeat = client.call(
+        "fill_steps",
+        json!({"pattern": pattern, "channel": kick_copy, "every": 4, "offset": 2}),
+    );
+    assert_eq!(offbeat["added"].as_array().unwrap().len() as u64, steps / 4);
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    let lane = detail["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|lane| lane["channel"] == kick_copy)
+        .unwrap();
+    let starts = lane["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["start"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(&starts[..2], &[2 * STEP_TICKS, 6 * STEP_TICKS], "{detail}");
+    let late = client.try_call(
+        "fill_steps",
+        json!({"pattern": pattern, "channel": kick_copy, "every": 4, "offset": 4}),
+    );
+    assert!(late.unwrap_err().contains("invalid_argument"));
     let routed = client.call("assign_free_mixer_track", json!({"channel": kick_copy}));
     assert!(routed["track"].as_u64().unwrap() >= 1);
     client.call("delete_channel", json!({"channel": kick_copy}));
@@ -2052,6 +2077,7 @@ fn arp_mono_and_layer_tools_read_back_and_play() {
         ("mono", json!(true)),
         ("porta", json!(true)),
         ("slide_ms", json!(40.0)),
+        ("swing_mix", json!(0.5)),
     ] {
         let set = client.call(
             "set_channel",

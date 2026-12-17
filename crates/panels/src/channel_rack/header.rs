@@ -239,12 +239,12 @@ fn options_menu(rack: WeakEntity<ChannelRack>, color: gpui::Hsla) -> impl IntoEl
             });
             let menu = FILL_SPACINGS
                 .into_iter()
-                .fold(menu.separator(), |menu, every| {
+                .fold(menu.separator(), |menu, (every, offset)| {
                     let rack = rack.clone();
-                    let label = fill_label(every);
+                    let label = fill_label(every, offset);
                     menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
                         let _ = rack.update(cx, |this, cx| {
-                            this.command(&RackCommand::Fill(every), window, cx);
+                            this.command(&RackCommand::Fill { every, offset }, window, cx);
                         });
                     }))
                 });

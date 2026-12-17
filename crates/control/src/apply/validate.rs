@@ -187,6 +187,10 @@ pub(super) fn slide_ms(ms: f32) -> Result<f32, Invalid> {
     voice_range("slide_ms", ms, 0.0, SLIDE_MS_MAX)
 }
 
+pub(super) fn swing_mix(mix: f32) -> Result<f32, Invalid> {
+    voice_range("swing_mix", mix, 0.0, 1.0)
+}
+
 /// Arpeggiator settings with the given fields changed and checked.
 pub(super) fn arp(current: ArpSettings, spec: ArpSpec) -> Result<ArpSettings, Invalid> {
     let mut arp = current;

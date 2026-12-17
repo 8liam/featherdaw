@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::{
     ARP_GATE_MAX, ARP_GATE_MIN, ARP_RANGE_MAX, ARP_REPEAT_MAX, ARP_TIME_MAX_TICKS,
     ARP_TIME_MIN_TICKS, CUT_GROUP_MAX, DEFAULT_ARP_GATE, DEFAULT_ARP_TIME_TICKS, DEFAULT_SLIDE_MS,
-    SLIDE_MS_MAX,
+    DEFAULT_SWING_MIX, SLIDE_MS_MAX,
 };
 use crate::ids::ChannelId;
 
@@ -30,6 +30,9 @@ pub struct ChannelVoice {
     pub slide_ms: f32,
     /// The arpeggiator.
     pub arp: ArpSettings,
+    /// Share of the global swing this channel's notes follow, 0.0 to 1.0
+    /// (FL's channel Swing mix).
+    pub swing_mix: f32,
 }
 
 impl Default for ChannelVoice {
@@ -41,6 +44,7 @@ impl Default for ChannelVoice {
             porta: false,
             slide_ms: DEFAULT_SLIDE_MS,
             arp: ArpSettings::default(),
+            swing_mix: DEFAULT_SWING_MIX,
         }
     }
 }
@@ -64,6 +68,7 @@ impl ChannelVoice {
             cut_by: self.cut_by.min(CUT_GROUP_MAX),
             slide_ms: finite_or(self.slide_ms, DEFAULT_SLIDE_MS).clamp(0.0, SLIDE_MS_MAX),
             arp: self.arp.clamped(),
+            swing_mix: finite_or(self.swing_mix, DEFAULT_SWING_MIX).clamp(0.0, 1.0),
             ..self
         }
     }
@@ -260,6 +265,7 @@ mod tests {
         let voice = ChannelVoice {
             cut: 255,
             slide_ms: f32::NAN,
+            swing_mix: 3.0,
             arp: ArpSettings {
                 range: 0,
                 time_ticks: 0,
@@ -272,6 +278,7 @@ mod tests {
         .clamped();
         assert_eq!(voice.cut, CUT_GROUP_MAX);
         assert_eq!(voice.slide_ms, DEFAULT_SLIDE_MS);
+        assert_eq!(voice.swing_mix, 1.0);
         assert_eq!(voice.arp.range, 1);
         assert_eq!(voice.arp.time_ticks, ARP_TIME_MIN_TICKS);
         assert_eq!(voice.arp.gate, ARP_GATE_MAX);

@@ -19,7 +19,8 @@ use super::types::{apply, batch};
 /// A value change of one voice control.
 type Change = fn(ChannelVoice, i32) -> ChannelVoice;
 
-/// The Misc section: cut groups, cut itself, mono, portamento and slide.
+/// The Misc section: cut groups, cut itself, mono, portamento, slide and
+/// swing mix.
 pub(super) fn misc_section(id: ChannelId, voice: ChannelVoice, muted: Hsla) -> impl IntoElement {
     let group = |group: u8| {
         if group == 0 {
@@ -87,6 +88,18 @@ pub(super) fn misc_section(id: ChannelId, voice: ChannelVoice, muted: Hsla) -> i
                 muted,
                 |v, d| ChannelVoice {
                     slide_ms: (v.slide_ms + d as f32 * SLIDE_STEP_MS).clamp(0.0, SLIDE_MS_MAX),
+                    ..v
+                },
+            ),
+            control(
+                id,
+                "swing-mix",
+                format!("{:.0}", voice.swing_mix * PERCENT),
+                SETTINGS_SWING_MIX,
+                SETTINGS_SWING_MIX_HINT,
+                muted,
+                |v, d| ChannelVoice {
+                    swing_mix: (v.swing_mix + d as f32 * SWING_MIX_STEP).clamp(0.0, 1.0),
                     ..v
                 },
             ),

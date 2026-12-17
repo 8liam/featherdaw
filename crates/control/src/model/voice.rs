@@ -84,6 +84,8 @@ pub struct VoiceView {
     pub porta: bool,
     /// Glide time in milliseconds.
     pub slide_ms: f32,
+    /// Share of the global swing the channel follows, 0 to 1.
+    pub swing_mix: f32,
     /// Arpeggiator.
     pub arp: ArpView,
 }
@@ -179,6 +181,7 @@ impl From<ChannelVoice> for VoiceView {
             mono: voice.mono,
             porta: voice.porta,
             slide_ms: voice.slide_ms,
+            swing_mix: voice.swing_mix,
             arp: voice.arp.into(),
         }
     }

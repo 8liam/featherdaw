@@ -43,13 +43,17 @@ pub(super) fn fill(
     pattern: PatternId,
     channel: ChannelId,
     every: u32,
+    offset: u32,
     velocity: Option<f32>,
 ) -> Result<Built, ControlError> {
-    let every = FillEvery::new(every).ok_or(Invalid::ZeroFillSpacing)?;
+    let spacing = FillEvery::new(every).ok_or(Invalid::ZeroFillSpacing)?;
+    if offset >= every {
+        return Err(Invalid::FillOffset { offset, every }.into());
+    }
     let velocity = validate::velocity(velocity.unwrap_or(DEFAULT_VELOCITY))?;
     validate::channel(project, channel)?;
     validate::pattern(project, pattern)?;
-    let edits = fill_steps(project, pattern, channel, every, velocity)?;
+    let edits = fill_steps(project, pattern, channel, spacing, offset, velocity)?;
     let mut added = Vec::new();
     let mut removed = 0;
     for edit in &edits {

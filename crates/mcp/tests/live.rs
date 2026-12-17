@@ -368,7 +368,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
 
     let filled = client.call(
         "fill_steps",
-        json!({"pattern": pattern, "channel": copy, "every": 4}),
+        json!({"pattern": pattern, "channel": copy, "every": 4, "offset": 2}),
     );
     assert!(!filled["added"].as_array().unwrap().is_empty());
     // MIDI files and controller links go through the app's session.
@@ -1196,6 +1196,7 @@ fn voice_rules_and_layers_reach_the_app_and_read_back() {
         (open, "cut_by", json!(1)),
         (closed, "cut", json!(1)),
         (closed, "mono", json!(true)),
+        (closed, "swing_mix", json!(0.25)),
         (solo, "cut_itself", json!(true)),
         (
             open,
@@ -1226,6 +1227,7 @@ fn voice_rules_and_layers_reach_the_app_and_read_back() {
     assert_eq!(find(open)["voice"]["arp"]["chord"], "power");
     assert_eq!(find(closed)["voice"]["cut"], 1);
     assert_eq!(find(closed)["voice"]["mono"], true);
+    assert_eq!(find(closed)["voice"]["swing_mix"], 0.25);
     assert_eq!(find(solo)["voice"]["cut_itself"], true);
     assert_eq!(find(solo)["voice"]["cut"], 2, "group 1 is the hats'");
     assert_eq!(find(solo)["voice"]["cut_by"], 2);

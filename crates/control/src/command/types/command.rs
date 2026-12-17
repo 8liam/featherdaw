@@ -548,7 +548,7 @@ pub enum Command {
         index: usize,
     },
     /// Replace a channel's steps in a pattern with one every `every` steps
-    /// from step 0, as FL's "Fill each N steps". Piano roll notes stay.
+    /// from step `offset`, as FL's "Fill each N steps". Piano roll notes stay.
     FillSteps {
         /// Pattern id.
         #[schemars(with = "u32")]
@@ -558,6 +558,9 @@ pub enum Command {
         channel: ChannelId,
         /// Step spacing, 1 or more (2, 4 and 8 in FL's menu).
         every: u32,
+        /// First step to fill, 0 to `every` - 1. Default 0.
+        #[serde(default)]
+        offset: u32,
         /// Velocity of the new steps, 0 to 1.
         #[serde(default)]
         velocity: Option<f32>,

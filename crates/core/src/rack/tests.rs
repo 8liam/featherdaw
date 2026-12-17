@@ -41,10 +41,10 @@ fn swing_moves_only_odd_grid_steps() {
 fn fill_replaces_steps_every_n() {
     let (mut project, pattern) = project();
     let channel = project.channels[0].id;
-    let edits = fill_steps(&mut project, pattern, channel, FillEvery::MIN, 1.0).unwrap();
+    let edits = fill_steps(&mut project, pattern, channel, FillEvery::MIN, 0, 1.0).unwrap();
     apply_all(&mut project, edits);
     let every = FillEvery::new(4).unwrap();
-    let edits = fill_steps(&mut project, pattern, channel, every, 0.5).unwrap();
+    let edits = fill_steps(&mut project, pattern, channel, every, 0, 0.5).unwrap();
     apply_all(&mut project, edits);
     let lane = project.pattern(pattern).unwrap().lane(channel).unwrap();
     let starts = lane
@@ -58,6 +58,28 @@ fn fill_replaces_steps_every_n() {
 }
 
 #[test]
+fn fill_starts_at_the_offset() {
+    let (mut project, pattern) = project();
+    let channel = project.channels[0].id;
+    let every = FillEvery::new(4).unwrap();
+    let edits = fill_steps(&mut project, pattern, channel, every, 0, 1.0).unwrap();
+    apply_all(&mut project, edits);
+    let edits = fill_steps(&mut project, pattern, channel, every, 2, 1.0).unwrap();
+    apply_all(&mut project, edits);
+    let step = ticks_per_step().0;
+    let starts = project
+        .pattern(pattern)
+        .unwrap()
+        .lane(channel)
+        .unwrap()
+        .notes
+        .iter()
+        .map(|note| note.start.0 / step)
+        .collect::<Vec<_>>();
+    assert_eq!(starts, vec![2, 6, 10, 14]);
+}
+
+#[test]
 fn clone_copies_notes_below_the_source() {
     let (mut project, pattern) = project();
     let source = project.channels[1].id;
@@ -66,6 +88,7 @@ fn clone_copies_notes_below_the_source() {
         pattern,
         source,
         FillEvery::new(2).unwrap(),
+        0,
         1.0,
     )
     .unwrap();
