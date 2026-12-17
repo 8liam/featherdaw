@@ -196,7 +196,7 @@ pub mod tools {
     pub const SET_RENDER: &str = "set_render";
 
     /// `mix_analyze` description.
-    pub const MIX_ANALYZE_DESCRIPTION: &str = "Render every mixer insert offline, report peak, loudness, clipping and masking, and suggest routing, pan, EQ, compression, fader levels and a master limiter as commands. Changes nothing.";
+    pub const MIX_ANALYZE_DESCRIPTION: &str = "Render every mixer insert offline, report peak, loudness, clipping and masking, and suggest routing, pan, EQ, compression, fader levels and a master limiter as commands. A genre (such as jerk) sets the loudness target and keeps rap core parts centered. Changes nothing.";
     /// `mix_apply_suggestions` description.
     pub const MIX_APPLY_DESCRIPTION: &str = "Apply a plan returned by mix_analyze or set_plan, stage by stage. Parameter, volume and pan values may be edited and set_* commands dropped first; ids in later commands are predicted, so for any other change (dropping or reordering add_*, place_*, create_* commands) run the planner again.";
     /// `set_plan` description.
