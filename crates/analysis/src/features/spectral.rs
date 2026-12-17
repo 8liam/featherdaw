@@ -4,8 +4,8 @@ use super::key::chroma_peakiness;
 use super::spectrum::for_each_frame;
 use super::types::{EnvelopeFeatures, FrameLayout};
 use crate::config::{
-    BODY_BAND_HZ, EPSILON, HIGH_BAND_HZ, LOW_BAND_HZ, ONSET_FRAME_SECS, ONSET_HOP_FRACTION,
-    ROLLOFF_FRACTION,
+    BODY_BAND_HZ, EPSILON, FLATNESS_EDGE_SHARE, FLATNESS_MIN_BAND_HZ, HIGH_BAND_HZ, LOW_BAND_HZ,
+    ONSET_FRAME_SECS, ONSET_HOP_FRACTION, ROLLOFF_FRACTION,
 };
 use crate::error::AnalysisError;
 use crate::types::SpectralFeatures;
@@ -14,7 +14,12 @@ use crate::types::SpectralFeatures;
 ///
 /// Centroid, rolloff and band shares come from the power spectrum summed
 /// over all frames, so loud frames dominate. Flatness (geometric over
-/// arithmetic mean of power) is averaged per frame, weighted by frame energy.
+/// arithmetic mean of power) is taken on the same long-term spectrum, but
+/// only between the frequencies holding the lowest and highest
+/// `FLATNESS_EDGE_SHARE` of energy, widened to at least one octave and
+/// `FLATNESS_MIN_BAND_HZ`. Real
+/// samples are band-limited, and the empty bins outside their band would
+/// make every noise read as a tone.
 pub fn spectral_summary(
     samples: &[f32],
     sample_rate: u32,
@@ -23,26 +28,14 @@ pub fn spectral_summary(
 ) -> Result<SpectralFeatures, AnalysisError> {
     let layout = FrameLayout::for_duration(sample_rate, ONSET_FRAME_SECS, ONSET_HOP_FRACTION);
     let mut total = vec![0.0_f64; layout.size / 2 + 1];
-    let (mut flatness_sum, mut energy_sum) = (0.0_f64, 0.0_f64);
     for_each_frame(samples, layout, |magnitudes| {
-        let mut energy = 0.0_f64;
-        let mut log_sum = 0.0_f64;
         for (slot, magnitude) in total.iter_mut().zip(magnitudes) {
-            let power = f64::from(magnitude * magnitude);
-            *slot += power;
-            energy += power;
-            log_sum += (power + f64::from(EPSILON)).ln();
-        }
-        let bins = magnitudes.len().max(1) as f64;
-        let arithmetic = energy / bins;
-        if arithmetic > f64::from(EPSILON) {
-            let geometric = (log_sum / bins).exp();
-            flatness_sum += (geometric / arithmetic).min(1.0) * energy;
-            energy_sum += energy;
+            *slot += f64::from(magnitude * magnitude);
         }
     })?;
 
     let hz = |bin: usize| layout.bin_hz(bin, sample_rate);
+    let min_band_bins = (FLATNESS_MIN_BAND_HZ / hz(1).max(EPSILON)).ceil() as usize;
     let energy: f64 = total.iter().sum();
     let share = |range: std::ops::Range<f32>| -> f32 {
         if energy <= f64::from(EPSILON) {
@@ -70,14 +63,12 @@ pub fn spectral_summary(
         low_band_ratio: share(0.0..LOW_BAND_HZ),
         body_band_ratio: share(LOW_BAND_HZ..BODY_BAND_HZ),
         high_band_ratio: share(HIGH_BAND_HZ..f32::MAX),
-        flatness: if energy_sum > 0.0 {
-            (flatness_sum / energy_sum) as f32
-        } else {
-            0.0
-        },
+        flatness: band_flatness(&total, energy, min_band_bins),
         decay_secs: envelope.decay_secs,
         tail_ratio: envelope.tail_ratio,
         chroma_peakiness: chroma_peakiness(chroma),
+        peak_secs: envelope.peak_secs,
+        early_ratio: envelope.early_ratio,
     })
 }
 
@@ -91,4 +82,38 @@ fn rolloff(total: &[f64], energy: f64) -> Option<usize> {
         running += power;
         running >= target
     })
+}
+
+/// Flatness of `total` inside its energy band; 0 for silence.
+fn band_flatness(total: &[f64], energy: f64, min_bins: usize) -> f32 {
+    if energy <= f64::from(EPSILON) {
+        return 0.0;
+    }
+    let edge = |share: f32| {
+        let target = energy * f64::from(share);
+        let mut running = 0.0;
+        total
+            .iter()
+            .position(|power| {
+                running += power;
+                running >= target
+            })
+            .unwrap_or(total.len() - 1)
+    };
+    let top = edge(1.0 - FLATNESS_EDGE_SHARE).max(1);
+    let low = edge(FLATNESS_EDGE_SHARE).min(top / 2).max(1);
+    let high = top.max(low + min_bins).min(total.len() - 1);
+    let band = &total[low..=high];
+    let bins = band.len() as f64;
+    let arithmetic = band.iter().sum::<f64>() / bins;
+    if arithmetic <= f64::from(EPSILON) {
+        return 0.0;
+    }
+    let geometric = (band
+        .iter()
+        .map(|power| (power + f64::from(EPSILON)).ln())
+        .sum::<f64>()
+        / bins)
+        .exp();
+    (geometric / arithmetic).min(1.0) as f32
 }

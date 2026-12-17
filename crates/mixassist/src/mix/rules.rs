@@ -14,13 +14,13 @@ pub(super) fn sound_class(class: SampleClass) -> SoundClass {
         SampleClass::Kick => SoundClass::Kick,
         SampleClass::Snare => SoundClass::Snare,
         SampleClass::Clap => SoundClass::Clap,
-        SampleClass::Hat => SoundClass::Hat,
+        SampleClass::Hat | SampleClass::OpenHat => SoundClass::Hat,
         SampleClass::Cymbal => SoundClass::Cymbal,
-        SampleClass::Perc => SoundClass::Perc,
-        SampleClass::Bass => SoundClass::Bass,
+        SampleClass::Perc | SampleClass::Rim => SoundClass::Perc,
+        SampleClass::Bass | SampleClass::Bass808 => SoundClass::Bass,
         SampleClass::Tonal => SoundClass::Tonal,
-        SampleClass::Vocal => SoundClass::Vocal,
-        SampleClass::Fx => SoundClass::Fx,
+        SampleClass::Vocal | SampleClass::Chant => SoundClass::Vocal,
+        SampleClass::Fx | SampleClass::Riser => SoundClass::Fx,
         SampleClass::Loop => SoundClass::Loop,
     }
 }
@@ -182,6 +182,8 @@ mod tests {
             decay_secs: 0.0,
             tail_ratio: 0.0,
             chroma_peakiness: 1.0,
+            peak_secs: 0.0,
+            early_ratio: 0.0,
         }
     }
 

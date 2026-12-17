@@ -19,6 +19,10 @@ pub struct EnvelopeFeatures {
     pub decay_secs: f32,
     /// Mean level over the final `TAIL_FRACTION` against the peak, 0 to 1.
     pub tail_ratio: f32,
+    /// Seconds from the first window within `SOUND_START_DROP_DB` of the peak to the peak.
+    pub peak_secs: f32,
+    /// Mean level over the first `EARLY_FRACTION` after the sound starts, against the peak.
+    pub early_ratio: f32,
 }
 
 /// Window and hop sizes for one STFT pass.
