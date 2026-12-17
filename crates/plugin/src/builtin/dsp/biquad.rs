@@ -168,6 +168,17 @@ impl Biquad {
         self.z2 = 0.0;
     }
 
+    /// Zeroes state that has decayed below `floor`, so it never goes
+    /// denormal while the input is silent.
+    pub(in crate::builtin) fn flush(&mut self, floor: f64) {
+        if self.z1.abs() < floor {
+            self.z1 = 0.0;
+        }
+        if self.z2.abs() < floor {
+            self.z2 = 0.0;
+        }
+    }
+
     #[inline]
     pub(in crate::builtin) fn process(&mut self, input: f32) -> f32 {
         let x = f64::from(input);
