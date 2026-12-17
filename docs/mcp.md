@@ -84,7 +84,7 @@ Both modes run the same `apply` and `query` code, so a command behaves the same 
 
 ## 3. Conventions for clients
 
-These are repeated in the tool descriptions and in the `Command` schema docs.
+The server sends the shared conventions once, in the `instructions` of its `initialize` result (`INSTRUCTIONS` in `crates/mcp/src/config.rs`): ticks, volume and pan ranges, master track, colors, ids, undo steps, readback and the mix assistant's mode rules. Tool descriptions do not repeat them, which keeps `tools/list` small; a test fails if a description carries one of the shared phrases. Field-level ranges stay in the `Command` schema docs.
 
 - Time is in ticks: 96 per quarter note, 24 per step (a sixteenth), 384 per bar in 4/4. `project_info` returns `ppq`, `ticks_per_step` and `ticks_per_bar` for the current time signature.
 - Where a time counts from: note starts and `clear_notes` ranges from the pattern start, clip starts from the song start, automation point times from the envelope's clip start.
@@ -314,10 +314,60 @@ Every controller kind shares the peak controller's list, limits and links: up to
 - `peak` follows a mixer track's level, as below.
 - `envelope` plays a drawn envelope (up to 64 points, times in ticks from the note start, up to 64 beats) each time a note starts on its channel. With `sustain` set, it holds at that point while the note is held and runs on after the note ends. Before the first note it rests at its last value.
 - `keyboard` outputs the pitch of its channel's last note, mapped from `key_low` to `key_high`, and its velocity.
-- `formula` evaluates `expression` over knobs `a`, `b`, `c` (0 to 1), `time` (seconds since the engine started) and `beat` (playhead beats). It takes numbers, `+ - * / % ^` (`^` binds tighter than unary minus and is right associative), brackets, `pi`, and sin, cos, tan, abs, sqrt, exp, log, floor, ceil, frac, min, max, pow and clamp. The result is clamped to 0..1; a result that is not a number reads 0. Expressions are parsed into a postfix program of at most 128 steps and a 16-deep stack, never run as code. A bad expression is refused with the problem and its byte offset.
+- `formula` evaluates `expression` over knobs `a`, `b`, `c` (0 to 1), `time` (seconds since the engine started) and `beat` (playhead beats). The full grammar and examples are under "Formula expressions" below.
 - `xy` holds two knobs, `x` (output 0) and `y` (output 1).
 
 Peak and envelope controllers have an `lfo`: `shape` (sine, triangle, saw, square), `speed_hz` (0.01 to 40), optional `sync_beats` (1/16 to 64) and `amount` (-1 to 1, 0 off). A synced LFO follows the playhead while the song plays and runs at the tempo while stopped. The LFO is added to the output before the links map it. `project_snapshot` lists every controller under `controllers` with its `kind` and settings flattened in, its `lfo` when it has one and its `targets` as `{target, output, min, max, curve}`. The app opens a controller editor from the mixer track menu (create peak, formula or X-Y) and the channel menu (create envelope or keyboard), and lists every controller under "Edit controller".
+
+#### Formula expressions
+
+A formula controller's `expression` is plain arithmetic. It is parsed into a postfix program and evaluated on a fixed stack, never run as code. The parser lives in `crates/core/src/controller/formula.rs`.
+
+Grammar, loosest binding first:
+
+```text
+expr  = term  (("+" | "-") term)*
+term  = unary (("*" | "/" | "%") unary)*
+unary = "-" unary | power
+power = atom  ("^" unary)?                 right associative
+atom  = number | name | name "(" expr ("," expr)* ")" | "(" expr ")"
+```
+
+- Numbers are decimal, with an optional fraction and exponent: `2`, `0.25`, `.5`, `1e-3`. There are no comparison or logic operators.
+- `%` is the remainder and is never negative: `-1 % 4` is 3. `^` is power and binds tighter than unary minus, so `-2^2` is -4 and `2^3^2` is 512.
+- Whitespace is ignored. Names are lower case and case sensitive.
+
+| Name | Meaning |
+| --- | --- |
+| `a`, `b`, `c` | The controller's three knobs, 0 to 1, set with `set_internal_controller` |
+| `time` | Seconds since the engine started; runs while the transport is stopped |
+| `beat` | Playhead position in beats (quarter notes) |
+| `pi` | 3.14159... |
+
+| Function | Result |
+| --- | --- |
+| `sin(x)`, `cos(x)`, `tan(x)` | Trigonometry in radians |
+| `abs(x)`, `sqrt(x)`, `exp(x)`, `log(x)` | Absolute value, square root, e to the x, natural log |
+| `floor(x)`, `ceil(x)` | Round down, round up |
+| `frac(x)` | Fractional part, always 0 to 1 (`frac(-0.25)` is 0.75) |
+| `min(x, y)`, `max(x, y)`, `pow(x, y)` | Smaller, larger, x to the power y |
+| `clamp(x, lo, hi)` | x kept between lo and hi (either order) |
+
+The result is clamped to 0..1 and a result that is not a finite number (`0 / 0`, `log(0)`) reads 0. A link then maps that output onto the target knob from `min` to `max` along `curve`. Limits: 256 bytes of text, 128 compiled steps, a 16-deep value stack and 32 levels of brackets and calls. A bad expression is refused with the problem and its byte offset, such as `unknown name 'beats' at 6` for `0.5 * beats`, or `clamp takes 3 argument(s), got 2`.
+
+Examples (one beat is a quarter note):
+
+| Effect | Expression | Link it to |
+| --- | --- | --- |
+| Auto-pan, one sweep left and right every 2 beats | `0.5 + 0.5 * sin(beat * pi)` | A channel or mixer pan knob |
+| Tremolo in sixteenths, depth on knob `a` | `1 - a * (0.5 + 0.5 * sin(beat * 8 * pi))` | A channel or mixer volume knob |
+| Sine at a rate set by knob `a` (1 to 8 cycles per beat) | `0.5 + 0.5 * sin(beat * 2 * pi * (1 + 7 * a))` | Any knob |
+| Rising saw, one ramp per 4/4 bar | `frac(beat / 4)` | A filter cutoff |
+| Gate in eighths, on for the second half of each eighth | `floor(frac(beat * 2) * 2)` | A volume knob |
+| Free-running sine at 0.25 Hz, ignores tempo | `0.5 + 0.5 * sin(time * 2 * pi * 0.25)` | Any knob |
+| Mix of knobs `b` and `c` by `a` | `b + (c - b) * a` | Any knob |
+
+To build an auto-pan: `create_internal_controller` with `kind` `formula` and the expression above, then `link_internal_controller` to the pan target with `min` 0 and `max` 1. Narrow the sweep by narrowing the link range, such as `min` 0.25 and `max` 0.75.
 
 ### MIDI files and controllers
 
@@ -547,6 +597,8 @@ Each `call` is its own process with its own mode probe. With the app running, ev
 The mode is picked on the first tool call (section 2). `connection_status` reports it. In headless mode the server starts with a new project from the default template; use `open_project` to edit a file and `save_project` to keep the work. Library tools (`library_folders`, `browse_library`, `search_samples`, `analyze_folder`, `sample_analysis`) always read the library locally, in both modes, since it is the same folder list on the same machine.
 
 ### Tools
+
+`tools/list` is kept small. Each tool's input schema carries only the `$defs` it reaches through `$ref`, directly or through other definitions (`prune_defs` in `crates/mcp/src/tools/registry.rs`, run for every tool on registration). Shared conventions live in the server instructions (section 3). A test fails if any schema holds an unreferenced definition or if the serialized tool list grows past `TOOL_LIST_BUDGET_BYTES` in `crates/mcp/src/config.rs`; raise the budget on purpose when adding tools.
 
 Changes from the table in section 4: `status` is `connection_status` (it also reports the mode), `search_library` is `search_samples` (with analysis filters), and `sample_info` is folded into `sample_analysis`. The compose, bulk and `analyze_folder` tools are new.
 

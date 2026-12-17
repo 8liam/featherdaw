@@ -4,7 +4,9 @@ use serde_json::Value;
 use studio_control::{Command, NoteSpec};
 
 use super::all_tools;
+use super::registry::prune_defs;
 use super::variant::tagged;
+use crate::config::{SHARED_CONVENTION_PHRASES, TOOL_LIST_BUDGET_BYTES};
 
 fn refs(value: &Value, found: &mut Vec<String>) {
     match value {
@@ -402,4 +404,124 @@ fn arpeggio_accents_the_downbeat() {
     let notes = result["notes"].as_array().unwrap();
     let velocity = |i: usize| notes[i]["velocity"].as_f64().unwrap();
     assert!(velocity(0) > velocity(1), "{result}");
+}
+
+#[test]
+fn every_schema_carries_only_the_defs_it_references() {
+    for tool in all_tools().tools() {
+        let schema = tool.input_schema.as_ref();
+        let Some(Value::Object(defs)) = schema.get("$defs") else {
+            continue;
+        };
+        assert!(!defs.is_empty(), "{}: empty $defs", tool.name);
+        let mut pruned = schema.clone();
+        prune_defs(&mut pruned);
+        assert_eq!(
+            pruned
+                .get("$defs")
+                .and_then(Value::as_object)
+                .map(|defs| defs.len()),
+            Some(defs.len()),
+            "{}: unreferenced $defs",
+            tool.name
+        );
+    }
+}
+
+#[test]
+fn prune_defs_follows_refs_through_defs() {
+    let schema = serde_json::json!({
+        "type": "object",
+        "properties": {"x": {"$ref": "#/$defs/A"}},
+        "$defs": {
+            "A": {"items": {"$ref": "#/$defs/B"}},
+            "B": {"type": "integer"},
+            "Unused": {"$ref": "#/$defs/B"}
+        }
+    });
+    let Value::Object(mut schema) = schema else {
+        panic!("object");
+    };
+    prune_defs(&mut schema);
+    let mut kept: Vec<&String> = schema["$defs"].as_object().unwrap().keys().collect();
+    kept.sort_unstable();
+    assert_eq!(kept, ["A", "B"]);
+}
+
+#[test]
+fn descriptions_leave_shared_conventions_to_the_instructions() {
+    for tool in all_tools().tools() {
+        let description = tool.description.as_deref().unwrap_or_default();
+        for phrase in SHARED_CONVENTION_PHRASES {
+            assert!(
+                !description.contains(phrase),
+                "{}: {phrase:?} belongs in INSTRUCTIONS",
+                tool.name
+            );
+        }
+    }
+    for phrase in SHARED_CONVENTION_PHRASES {
+        assert!(
+            crate::config::INSTRUCTIONS.contains(phrase),
+            "INSTRUCTIONS lacks {phrase:?}"
+        );
+    }
+}
+
+#[test]
+fn tool_list_stays_within_its_budget() {
+    let tools = all_tools().tools();
+    let size = serde_json::to_string(&tools).unwrap().len();
+    let text: usize = tools
+        .iter()
+        .map(|tool| tool.name.len() + tool.description.as_deref().map_or(0, str::len))
+        .sum();
+    let schemas: usize = tools
+        .iter()
+        .map(|tool| {
+            serde_json::to_string(tool.input_schema.as_ref())
+                .unwrap()
+                .len()
+        })
+        .sum();
+    eprintln!(
+        "tools/list: {} tools, {size} bytes; names and descriptions {text}, schemas {schemas}, \
+         instructions {}",
+        tools.len(),
+        crate::config::INSTRUCTIONS.len()
+    );
+    assert!(
+        size <= TOOL_LIST_BUDGET_BYTES,
+        "tools/list is {size} bytes, past the {TOOL_LIST_BUDGET_BYTES} byte budget"
+    );
+}
+
+/// The formula examples in docs/mcp.md and the create_internal_controller
+/// description, with the output each gives at beat 0.5 and knob a at 1.
+const FORMULA_EXAMPLES: [(&str, f64); 7] = [
+    ("0.5 + 0.5 * sin(beat * pi)", 1.0),
+    ("1 - a * (0.5 + 0.5 * sin(beat * 8 * pi))", 0.5),
+    ("0.5 + 0.5 * sin(beat * 2 * pi * (1 + 7 * a))", 0.5),
+    ("frac(beat / 4)", 0.125),
+    ("floor(frac(beat * 2) * 2)", 0.0),
+    ("0.5 + 0.5 * sin(time * 2 * pi * 0.25)", 0.5),
+    ("b + (c - b) * a", 0.0),
+];
+
+#[test]
+fn documented_formula_examples_parse_and_evaluate() {
+    let inputs = studio_core::FormulaInputs {
+        a: 1.0,
+        beat: 0.5,
+        ..Default::default()
+    };
+    for (text, expected) in FORMULA_EXAMPLES {
+        let formula = studio_core::parse_formula(text).unwrap();
+        let value = formula.eval(&inputs);
+        assert!((value - expected).abs() < 1e-9, "{text}: {value}");
+    }
+    let docs = include_str!("../../../../docs/mcp.md");
+    for (text, _) in FORMULA_EXAMPLES {
+        assert!(docs.contains(text), "docs/mcp.md lacks {text}");
+    }
 }

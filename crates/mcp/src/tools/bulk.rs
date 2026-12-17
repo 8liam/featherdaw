@@ -16,7 +16,7 @@ use super::registry::{Effect, ToolRegistry, ToolResult};
 use crate::backend::Studio;
 use crate::config::{
     ARRANGE_MAX_CLIPS, ARRANGE_UNDO_LABEL, DEFAULT_GROOVE_STEPS, DEFAULT_STEP_KEY,
-    EDIT_CONVENTIONS, GROOVE_UNDO_LABEL,
+    GROOVE_UNDO_LABEL,
 };
 use crate::error::ToolError;
 
@@ -241,33 +241,27 @@ fn arrange(studio: &mut Studio, args: ArrangeArgs) -> ToolResult {
 pub fn register(registry: &mut ToolRegistry) {
     registry.add::<WriteGrooveArgs, _>(
         "write_drum_groove",
-        format!(
-            "Write a genre's whole drum groove into a pattern in one step: each lane (kick, snare, \
+        "Write a genre's whole drum groove into a pattern in one step: each lane (kick, snare, \
              clap, closed_hat, open_hat, perc, crash) goes to its sampler channel at that \
              channel's root key, replacing the lane's notes. Same options as drum_groove: \
              accents, ghosts, hat rolls, fills every 4th/8th bar, crash, swing, seed, variant, \
-             subtle humanize and a probability grid from a reference.{EDIT_CONVENTIONS}"
-        ),
+             subtle humanize and a probability grid from a reference.",
         Effect::Edit,
         write_groove,
     );
     registry.add::<ArrangeArgs, _>(
         "arrange_sections",
-        format!(
-            "Place pattern clips for a whole arrangement in one step. For each section (start and \
+        "Place pattern clips for a whole arrangement in one step. For each section (start and \
              length in ticks, such as song_plan sections) and each part whose element plays there, \
-             the part's pattern repeats across the section on the part's track.{EDIT_CONVENTIONS}"
-        ),
+             the part's pattern repeats across the section on the part's track.",
         Effect::Edit,
         arrange,
     );
     registry.add::<BatchArgs, _>(
         "apply_batch",
-        format!(
-            "Apply several commands in order as one undo step, all or nothing. Each command is \
-             {{\"op\": <command tool name>, ...that tool's arguments}}. Commands cannot use ids \
-             created earlier in the same batch: create channels and patterns first.{EDIT_CONVENTIONS}"
-        ),
+        "Apply several commands in order as one undo step, all or nothing. Each command is \
+             {\"op\": <command tool name>, ...that tool's arguments}. Commands cannot use ids \
+             created earlier in the same batch: create channels and patterns first.",
         Effect::Edit,
         |studio, args| {
             let payload = RequestPayload::Batch {

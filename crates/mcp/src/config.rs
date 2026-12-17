@@ -61,7 +61,8 @@ pub const ARRANGE_MAX_CLIPS: usize = 10_000;
 /// Undo label of `arrange_sections`.
 pub const ARRANGE_UNDO_LABEL: &str = "Arrange sections";
 
-/// Sent to the client in `initialize`.
+/// Sent to the client in `initialize`. Conventions every tool shares live
+/// here once instead of in each tool description.
 pub const INSTRUCTIONS: &str = "openstudio is a DAW in the style of FL Studio. \
 These tools edit the open project: in the running app when it is up (live mode), \
 otherwise in a project held by this server (headless mode). Call connection_status first. \
@@ -73,22 +74,36 @@ structure (song_plan). Then add sampler channels, create patterns, write the com
 straight into them (write_notes, write_drum_groove), place clips (arrange_sections), mix \
 (set_mixer_track, add_effect, create_automation) and render_wav (WAV, FLAC, MP3 or Ogg), \
 render_stems for one file per mixer track, or consolidate_clips to bounce clips to audio. \
-Time is in ticks: 96 per quarter note, 24 per step, 384 per 4/4 bar. Volumes are linear gain, \
-pan runs -1 to 1, mixer track 0 is master. Never guess ids: read them from project_snapshot or \
-from the result of the tool that created them. Every edit returns the ids it created plus `state`, \
-the changed item as it is now, so no follow-up query is needed. In live mode describe_ui reports \
-what the user sees (current pattern, selected channel, open panels, transport).";
+Conventions for every tool: \
+Time is in ticks: 96 per quarter note, 24 per step, 384 per 4/4 bar. Volumes are linear gain: \
+channel volume 0 to 1.25, mixer volume 0 to 2. Pan runs -1 to 1. Mixer track 0 is master. \
+Colors are #rrggbb. Never guess ids: read them from project_snapshot or from the result of the \
+tool that created them; unknown ids fail with not_found and list the valid ones. \
+Every editing call is one undo step and returns the ids it created plus `state`, the changed \
+item as it is now, so no follow-up query is needed. \
+The mix assistant and set builder tools (mix_analyze, mix_apply_suggestions, set_plan, \
+set_build, set_render) plan with built-in processors only; channels playing third-party plugins measure as silent. In live mode they read the project \
+from its file, so they fail while the app's project has unsaved changes or no file: call \
+save_project first (again after set_build or mix_apply_suggestions). \
+In live mode describe_ui reports what the user sees (current pattern, selected channel, open \
+panels, transport).";
 
-/// Conventions appended to every editing tool description.
-pub const EDIT_CONVENTIONS: &str = " Ticks: 96 per quarter note, 24 per step, 384 per 4/4 bar. \
-Channel volume 0 to 1.25, mixer volume 0 to 2, pan -1 to 1, mixer track 0 is master. \
-Colors are #rrggbb. One call is one undo step. The result holds the ids it created and `state`, \
-the changed item after the edit. Unknown ids fail with not_found and list the valid ones.";
+/// Phrases that belong in `INSTRUCTIONS` only. A tool description holding
+/// one fails the size test.
+pub const SHARED_CONVENTION_PHRASES: [&str; 4] = [
+    "96 per quarter note",
+    "is one undo step",
+    "Colors are #rrggbb",
+    "third-party plugins measure as silent",
+];
+
+/// Budget for the serialized `tools/list` result, in bytes. The size test
+/// fails past it; raise it on purpose when tools are added.
+pub const TOOL_LIST_BUDGET_BYTES: usize = 400_000;
+
+/// Appended to every mix assistant and set builder tool description; the
+/// full mode rules are in `INSTRUCTIONS`.
+pub const MIXASSIST_LIVE_HINT: &str = " Live mode: call save_project first.";
 
 /// Log name of the mix assistant and set builder tools.
 pub const MIXASSIST_PROVIDER: &str = "mixassist";
-/// Appended to every mix assistant and set builder tool description.
-pub const MIXASSIST_MODE_NOTE: &str = " Plans use built-in processors only; channels \
-playing third-party plugins measure as silent. In live mode the tool reads the project from its \
-file: it fails while the app's project has unsaved changes or no file, so call save_project \
-first (again after set_build or mix_apply_suggestions).";

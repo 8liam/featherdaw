@@ -21,7 +21,7 @@ use studio_plugin::Registry;
 
 use super::registry::{Effect, ToolRegistry, ToolResult, object_schema, parse};
 use crate::backend::Studio;
-use crate::config::{MIXASSIST_MODE_NOTE, MIXASSIST_PROVIDER, RENDER_EXTENSION};
+use crate::config::{MIXASSIST_LIVE_HINT, MIXASSIST_PROVIDER, RENDER_EXTENSION};
 use crate::error::ToolError;
 use crate::extension::ToolProvider;
 use crate::paths::{check_in_library, check_output};
@@ -46,7 +46,7 @@ impl ToolProvider for MixAssistTools {
             };
             registry.add_raw(
                 spec.name,
-                format!("{}{MIXASSIST_MODE_NOTE}", spec.description),
+                format!("{}{MIXASSIST_LIVE_HINT}", spec.description),
                 object_schema(spec.input_schema),
                 effect,
                 handler,
