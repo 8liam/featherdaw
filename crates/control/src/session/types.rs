@@ -27,6 +27,9 @@ pub enum SessionCommand {
         /// Project name.
         #[serde(default)]
         name: Option<String>,
+        /// Drop unsaved changes instead of refusing; defaults to false.
+        #[serde(default)]
+        discard_unsaved: bool,
     },
     /// Open a project file.
     Open {
@@ -78,6 +81,9 @@ pub enum SessionCommand {
     NewFromTemplate {
         /// Which template.
         template: TemplateSpec,
+        /// Drop unsaved changes instead of refusing; defaults to false.
+        #[serde(default)]
+        discard_unsaved: bool,
     },
     /// Save the open project as a user template, replacing one with the
     /// same name. The project keeps its own file.

@@ -36,7 +36,7 @@ pub use schema::{command_schema, request_schema, response_schema};
 pub use session::{
     AudioEdit, AudioEditOpSpec, AudioEditSpec, AudioPlaceSpec, ConsolidateSpec, FrameRangeSpec,
     LiveCommand, RenderSpec, Session, SessionCommand, StemSpec, amplitude_db, edit_audio_file,
-    export_midi, export_package, list_templates, save_template, template_project, unpack_package,
-    visualizer_readout,
+    export_midi, export_package, list_templates, new_project, save_template, template_project,
+    unpack_package, visualizer_readout,
 };
 pub use view::*;

@@ -24,6 +24,8 @@ pub const LIBRARY_SEARCH_LIMIT: usize = 200;
 pub const CATALOG_SAMPLE_RATE: u32 = studio_core::DEFAULT_SAMPLE_RATE;
 /// Block size used to read processor parameter lists.
 pub const CATALOG_BLOCK_FRAMES: usize = studio_engine::config::MAX_BLOCK_FRAMES;
+/// Choice labels of an on/off parameter, for values 0 and 1.
+pub const TOGGLE_CHOICES: [&str; 2] = ["Off", "On"];
 /// List argument names used in per-entry errors.
 pub const NOTES_FIELD: &str = "notes";
 /// See `NOTES_FIELD`.

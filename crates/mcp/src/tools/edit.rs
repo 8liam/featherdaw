@@ -3,10 +3,13 @@
 
 use schemars::JsonSchema;
 use serde::Deserialize;
-use studio_control::{CatalogQuery, Command, ProcessorKindSpec, ProcessorOwner, RequestPayload};
+use studio_control::{
+    CatalogQuery, Command, ProcessorKindSpec, ProcessorOwner, RequestPayload, Response,
+};
 
 use super::registry::{Effect, ToolRegistry};
-use super::variant::{VariantSpec, add_variants};
+use super::variant::{VariantSpec, add_variants, run};
+use crate::backend::Studio;
 use crate::error::ToolError;
 
 const BUILD: &[VariantSpec] = &[
@@ -35,7 +38,7 @@ const BUILD: &[VariantSpec] = &[
         "add_instrument_channel",
         "Add a channel played by an instrument, built-in or hosted plugin; processor ids come from \
          list_processors with kind instrument. Give preset (a factory id from list_presets for the \
-         same processor) to start from that sound; without it the channel plays default \
+         same processor, or the same object load_preset takes) to start from that sound; without it the channel plays default \
          parameters. Returns the new channel id.",
         Effect::Edit,
     ),
@@ -385,12 +388,6 @@ const MIX: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
-        "set_processor_param",
-        "set_processor_param",
-        "Set an instrument or effect parameter in its plain units; ids and ranges come from get_processor_params.",
-        Effect::Edit,
-    ),
-    (
         "set_effect_impulse",
         "set_effect_impulse",
         "Load an impulse response audio file (absolute library path, from search_samples or \
@@ -489,8 +486,8 @@ const KITS: &[VariantSpec] = &[
         "load_preset",
         "load_preset",
         "Give an instrument channel or effect slot a ready-made sound: replace its processor state \
-         with a preset for the same processor. preset is {kind: factory, id} with an id from \
-         list_presets, or {kind: file, path} for an absolute .ospreset path. A preset for another \
+         with a preset for the same processor. preset is a factory id string from list_presets \
+         (or {kind: factory, id}), or {kind: file, path} for an absolute .ospreset path. A preset for another \
          processor fails with invalid_argument and lists the compatible factory ids. Channels \
          start on default parameters, so load a preset after add_instrument_channel. One undo \
          step; reads back the owner's parameters.",
@@ -523,6 +520,92 @@ pub struct ListProcessorsArgs {
     pub kind: Option<ProcessorKindSpec>,
 }
 
+/// A parameter value: plain units, or a label from `choices`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum ParamInput {
+    /// Value in the parameter's plain units.
+    Number(f64),
+    /// One of the parameter's `choices`, ignoring case, such as "sine".
+    Label(String),
+}
+
+/// Arguments of `set_processor_param`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetParamArgs {
+    /// Instrument channel, sampler channel or effect slot.
+    pub owner: ProcessorOwner,
+    /// Parameter id from get_processor_params.
+    pub param: u32,
+    /// A number inside the min..max that get_processor_params lists, or one
+    /// of its choices for a choice or on/off parameter; omitted returns it
+    /// to the default.
+    #[serde(default)]
+    pub value: Option<ParamInput>,
+}
+
+/// The value a label stands for: the index of the matching choice from
+/// `min`. Choices come from the owner's parameter list.
+fn label_value(
+    studio: &mut Studio,
+    owner: ProcessorOwner,
+    param: u32,
+    label: &str,
+) -> Result<f64, ToolError> {
+    let read = CatalogQuery::OwnerParams { owner };
+    let Response::Params { params } = studio.request(RequestPayload::Catalog(read))? else {
+        return Err(ToolError::Unexpected("no parameter list".into()));
+    };
+    let view = params
+        .iter()
+        .find(|view| view.id == param)
+        .ok_or_else(|| ToolError::Arguments(format!("parameter {param} not found")))?;
+    let wanted = label.trim();
+    match view
+        .choices
+        .iter()
+        .position(|choice| choice.eq_ignore_ascii_case(wanted))
+    {
+        Some(index) => Ok(view.min + index as f64),
+        None if view.choices.is_empty() => Err(ToolError::Arguments(format!(
+            "{} takes a number from {} to {}, not \"{label}\"",
+            view.name, view.min, view.max
+        ))),
+        None => Err(ToolError::Arguments(format!(
+            "{} has no choice \"{label}\"; choices: {}",
+            view.name,
+            view.choices.join(", ")
+        ))),
+    }
+}
+
+fn set_param(registry: &mut ToolRegistry) {
+    registry.add::<SetParamArgs, _>(
+        "set_processor_param",
+        "Set an instrument or effect parameter in its plain units, or by label for a choice or \
+         on/off parameter (\"sine\", \"on\"); ids, ranges and choices come from \
+         get_processor_params. On a sampler channel (add_sampler_channel) the first change turns \
+         it into an openstudio.sampler instrument channel playing the same file.",
+        Effect::Edit,
+        |studio, args| {
+            let value = match args.value {
+                None => None,
+                Some(ParamInput::Number(value)) => Some(value),
+                Some(ParamInput::Label(label)) => {
+                    Some(label_value(studio, args.owner, args.param, &label)?)
+                }
+            };
+            let command = Command::SetProcessorParam {
+                owner: args.owner,
+                param: args.param,
+                value,
+            };
+            run(studio, RequestPayload::Command(command))
+        },
+    );
+}
+
 /// Arguments of `get_processor_params`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -550,7 +633,9 @@ fn catalog(registry: &mut ToolRegistry) {
     registry.add::<ProcessorParamsArgs, _>(
         "get_processor_params",
         "Parameter ids, ranges and values of a processor kind (give processor) or of an existing \
-         instrument channel or effect slot (give owner).",
+         instrument channel, sampler channel or effect slot (give owner). Choice and on/off \
+         parameters list their labels in choices, value order from min. A sampler channel lists \
+         the openstudio.sampler parameters it takes.",
         Effect::Read,
         |studio, args| {
             let read = match (args.processor, args.owner) {
@@ -575,5 +660,6 @@ pub fn register(registry: &mut ToolRegistry) {
     add_variants::<Command>(registry, "op", MIX, "", RequestPayload::Command);
     add_variants::<Command>(registry, "op", RACK, "", RequestPayload::Command);
     add_variants::<Command>(registry, "op", KITS, "", RequestPayload::Command);
+    set_param(registry);
     catalog(registry);
 }

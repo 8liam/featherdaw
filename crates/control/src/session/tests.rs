@@ -237,8 +237,13 @@ fn open_and_new_refuse_unsaved_changes() {
     session
         .handle(RequestPayload::Command(Command::SetTempo { bpm: 100.0 }))
         .unwrap();
-    let new = session.handle(RequestPayload::Session(SessionCommand::New { name: None }));
-    assert!(matches!(new, Err(ControlError::Unsaved)));
+    let new = session.handle(RequestPayload::Session(SessionCommand::New {
+        name: None,
+        discard_unsaved: false,
+    }));
+    let error = new.unwrap_err();
+    assert!(matches!(error, ControlError::UnsavedNew));
+    assert!(error.to_string().contains("discard_unsaved"), "{error}");
     let open = session.handle(RequestPayload::Session(SessionCommand::Open {
         path: "/nowhere/song.osp".into(),
     }));
@@ -352,4 +357,114 @@ fn midi_export_then_import_round_trips_through_the_session() {
         .handle(RequestPayload::Session(SessionCommand::Undo))
         .unwrap();
     assert!(session.project().pattern(new_pattern).is_none());
+}
+
+#[test]
+fn sampler_channels_expose_and_take_sampler_params() {
+    let dir = tempfile::tempdir().unwrap();
+    let kick = write_wav(dir.path(), "kick.wav", 480);
+    let mut session = session();
+    let added = session
+        .handle(RequestPayload::Command(Command::AddSamplerChannel {
+            name: None,
+            sample: kick,
+            mixer_track: None,
+            root_key: Some(48),
+        }))
+        .unwrap();
+    let Response::ChannelAdded { channel, .. } = added else {
+        panic!("unexpected {added:?}");
+    };
+    let owner = ProcessorOwner::Channel { channel };
+    let read = |session: &mut Session| match session
+        .handle(RequestPayload::Catalog(CatalogQuery::OwnerParams { owner }))
+        .unwrap()
+    {
+        Response::Params { params } => params,
+        other => panic!("unexpected {other:?}"),
+    };
+    let params = read(&mut session);
+    let root = params.iter().find(|p| p.name == "Root Key (MIDI)").unwrap();
+    assert_eq!(root.value, 48.0);
+    for (name, value) in [("Sustain", 1.0), ("Level", 1.0)] {
+        let param = params.iter().find(|p| p.name == name).unwrap();
+        assert_eq!(param.value, value, "{name}");
+    }
+    let reverse = params.iter().find(|p| p.name == "Reverse").unwrap().id;
+    session
+        .handle(RequestPayload::Command(Command::SetProcessorParam {
+            owner,
+            param: reverse,
+            value: Some(1.0),
+        }))
+        .unwrap();
+    let config = session.project().processor(owner.into()).unwrap();
+    assert_eq!(
+        config.processor.as_str(),
+        studio_plugin::builtin::SAMPLER_ID
+    );
+    assert_eq!(
+        config.state.param(studio_plugin::ParamId(reverse)),
+        Some(1.0)
+    );
+    let params = read(&mut session);
+    assert_eq!(params.iter().find(|p| p.id == reverse).unwrap().value, 1.0);
+    assert_eq!(session.history.undo_len(), 2);
+    session
+        .handle(RequestPayload::Session(SessionCommand::Undo))
+        .unwrap();
+    assert!(matches!(
+        session.project().channel(channel).unwrap().kind,
+        studio_core::ChannelKind::Sampler { root_key: 48, .. }
+    ));
+}
+
+#[test]
+fn new_discards_only_when_asked_and_undo_clears_dirty() {
+    let mut session = session();
+    let tempo = |session: &mut Session, bpm| {
+        session
+            .handle(RequestPayload::Command(Command::SetTempo { bpm }))
+            .unwrap()
+    };
+    tempo(&mut session, 100.0);
+    tempo(&mut session, 110.0);
+    session
+        .handle(RequestPayload::Session(SessionCommand::Undo))
+        .unwrap();
+    assert!(session.is_dirty());
+    session
+        .handle(RequestPayload::Session(SessionCommand::Undo))
+        .unwrap();
+    assert!(!session.is_dirty());
+    session
+        .handle(RequestPayload::Session(SessionCommand::Redo))
+        .unwrap();
+    assert!(session.is_dirty());
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.osp");
+    session
+        .handle(RequestPayload::Session(SessionCommand::Save {
+            path: Some(path),
+        }))
+        .unwrap();
+    tempo(&mut session, 120.0);
+    session
+        .handle(RequestPayload::Session(SessionCommand::Undo))
+        .unwrap();
+    assert!(!session.is_dirty());
+    session
+        .handle(RequestPayload::Session(SessionCommand::Undo))
+        .unwrap();
+    assert!(session.is_dirty());
+
+    session
+        .handle(RequestPayload::Session(SessionCommand::New {
+            name: Some("Fresh".into()),
+            discard_unsaved: true,
+        }))
+        .unwrap();
+    assert_eq!(session.project().meta.name, "Fresh");
+    assert!(!session.is_dirty());
 }

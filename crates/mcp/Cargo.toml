@@ -21,6 +21,7 @@ studio-mixassist.workspace = true
 studio-plugin.workspace = true
 studio-project.workspace = true
 studio-reference.workspace = true
+studio-utils.workspace = true
 rmcp.workspace = true
 schemars.workspace = true
 serde.workspace = true

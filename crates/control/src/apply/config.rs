@@ -69,6 +69,21 @@ pub(super) mod labels {
     pub const DELETE_CONTROLLER: &str = "Delete controller";
 }
 
+/// `openstudio.sampler` parameters a sampler channel sets when it becomes
+/// one. Ids follow the order of the sampler's parameter list.
+pub(super) mod sampler {
+    /// "Root Key (MIDI)".
+    pub const ROOT_KEY: u32 = 0;
+    /// "Sustain", 0 to 1.
+    pub const SUSTAIN: u32 = 3;
+    /// "Level", 0 to 1.
+    pub const LEVEL: u32 = 14;
+    /// Sustain of a converted channel: the sample holds while the note does.
+    pub const FULL_SUSTAIN: f64 = 1.0;
+    /// Level of a converted channel: unity, like the sampler channel.
+    pub const FULL_LEVEL: f64 = 1.0;
+}
+
 /// A clip covers every frame of its file: the last frame starts this many
 /// frames after the first.
 pub(super) const LAST_FRAME_OFFSET: f64 = 1.0;

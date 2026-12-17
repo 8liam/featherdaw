@@ -32,12 +32,12 @@ pub(super) fn load(
     }]))
 }
 
-/// The config of factory preset `id`, which must be for `processor`.
-pub(super) fn factory_config(
-    id: &str,
+/// The config of a preset, which must be for `processor`.
+pub(super) fn config_for(
+    spec: &PresetSpec,
     processor: &ProcessorId,
 ) -> Result<ProcessorConfig, ControlError> {
-    let preset = resolve(&PresetSpec::Factory { id: id.to_owned() })?;
+    let preset = resolve(spec)?;
     check_processor(&preset, processor)?;
     Ok(preset.config)
 }

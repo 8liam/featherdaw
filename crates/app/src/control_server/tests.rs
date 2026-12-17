@@ -1313,6 +1313,7 @@ fn templates_list_and_open_over_the_socket(cx: &mut TestAppContext) {
             template: TemplateSpec::Builtin {
                 name: BuiltinTemplateSpec::Trap,
             },
+            discard_unsaved: false,
         }),
     );
     let replies = exchange(&server, &queue, vec![hello, list, new], cx);
@@ -1336,6 +1337,7 @@ fn templates_list_and_open_over_the_socket(cx: &mut TestAppContext) {
             template: TemplateSpec::Builtin {
                 name: BuiltinTemplateSpec::Empty,
             },
+            discard_unsaved: false,
         }),
     );
     let hello = request(
@@ -1347,6 +1349,53 @@ fn templates_list_and_open_over_the_socket(cx: &mut TestAppContext) {
     let replies = exchange(&server, &queue, vec![hello, edit, again], cx);
     ok(&replies[1]);
     assert_eq!(error_code(&replies[2]), ErrorCode::Unavailable);
+
+    // discard_unsaved drops the changes, for templates and plain new alike.
+    let hello = request(
+        1,
+        RequestPayload::Hello {
+            protocol_version: PROTOCOL_VERSION,
+        },
+    );
+    let discard = request(
+        2,
+        RequestPayload::Session(SessionCommand::NewFromTemplate {
+            template: TemplateSpec::Builtin {
+                name: BuiltinTemplateSpec::Empty,
+            },
+            discard_unsaved: true,
+        }),
+    );
+    let edit = request(3, RequestPayload::Command(Command::SetTempo { bpm: 150.0 }));
+    let refused = request(
+        4,
+        RequestPayload::Session(SessionCommand::New {
+            name: None,
+            discard_unsaved: false,
+        }),
+    );
+    let new = request(
+        5,
+        RequestPayload::Session(SessionCommand::New {
+            name: Some("Fresh".into()),
+            discard_unsaved: true,
+        }),
+    );
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![hello, discard, edit, refused, new],
+        cx,
+    );
+    assert!(matches!(ok(&replies[1]), Response::Done));
+    ok(&replies[2]);
+    assert_eq!(error_code(&replies[3]), ErrorCode::Unavailable);
+    assert!(matches!(ok(&replies[4]), Response::Done));
+    cx.update(|cx| {
+        let store = AppState::global(cx).project.read(cx);
+        assert_eq!(store.project().meta.name, "Fresh");
+        assert!(!store.is_dirty());
+    });
 }
 
 #[gpui::test]

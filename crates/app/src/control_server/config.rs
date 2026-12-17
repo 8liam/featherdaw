@@ -72,15 +72,10 @@ pub(crate) const APP_GONE: Refusal = Refusal {
     code: ErrorCode::Unavailable,
     message: "the app is shutting down",
 };
-/// Open or new would discard unsaved changes.
+/// Open would discard unsaved changes.
 pub(crate) const UNSAVED: Refusal = Refusal {
     code: ErrorCode::Unavailable,
     message: "the open project has unsaved changes; save it first",
-};
-/// The app has no new-project flow to drive.
-pub(crate) const NEW_UNSUPPORTED: Refusal = Refusal {
-    code: ErrorCode::Unavailable,
-    message: "the running app cannot start a new project over the socket; use open_project",
 };
 /// The piano roll was wanted but the project has no channel to show.
 pub(crate) const NO_EDITOR: Refusal = Refusal {

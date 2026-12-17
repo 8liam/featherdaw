@@ -1,0 +1,189 @@
+//! Checks that run the same in headless mode and against the fake live app.
+
+use serde_json::{Value, json};
+
+use super::{Client, Sandbox};
+
+fn param<'a>(params: &'a Value, name: &str) -> &'a Value {
+    params["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["name"] == name)
+        .unwrap_or_else(|| panic!("no {name} in {params}"))
+}
+
+/// A sampler channel lists the Sampler's parameters and takes a change,
+/// becoming an `openstudio.sampler` instrument channel.
+pub fn sampler_channel_params(client: &mut Client, sandbox: &Sandbox) {
+    let kick = sandbox.write_tone("Param Kick.wav", 60.0, 0.3, 10.0);
+    let channel = client.call(
+        "add_sampler_channel",
+        json!({"sample": kick, "root_key": 48}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    assert_eq!(param(&params, "Root Key (MIDI)")["value"], 48.0, "{params}");
+    let reverse = param(&params, "Reverse")["id"].clone();
+    let set = client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": reverse, "value": 1.0}),
+    );
+    assert_eq!(set["state"]["param"]["value"], 1.0, "{set}");
+    let snapshot = client.call("project_snapshot", json!({}));
+    let entry = snapshot["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == channel)
+        .unwrap()
+        .clone();
+    assert_eq!(
+        entry["source"]["processor"], "openstudio.sampler",
+        "{entry}"
+    );
+}
+
+/// Choice parameters list their labels and take one by name, any case.
+pub fn choice_params_take_labels(client: &mut Client) {
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.synth"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let wave = param(&params, "Wave").clone();
+    assert_eq!(wave["choices"], json!(["Saw", "Square", "Sine"]), "{wave}");
+    let set = client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": wave["id"], "value": "sine"}),
+    );
+    assert_eq!(set["state"]["param"]["value"], 2.0, "{set}");
+    assert_eq!(set["state"]["param"]["display"], "Sine", "{set}");
+    let wrong = client
+        .try_call(
+            "set_processor_param",
+            json!({"owner": owner, "param": wave["id"], "value": "triangle"}),
+        )
+        .unwrap_err();
+    assert!(wrong.contains("Saw, Square, Sine"), "{wrong}");
+}
+
+/// `add_instrument_channel` and `load_preset` both take a preset as a
+/// factory id string or as `{kind, id}`.
+pub fn preset_shapes_match(client: &mut Client) {
+    let listed = client.call(
+        "list_presets",
+        json!({"role": "pad", "processor": "openstudio.triosc"}),
+    );
+    let id = listed["presets"][0]["id"].as_str().unwrap().to_owned();
+    let object = json!({"kind": "factory", "id": id});
+    let from_object = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.triosc", "preset": object}),
+    )["channel"]
+        .clone();
+    let from_string = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.triosc", "preset": id}),
+    )["channel"]
+        .clone();
+    let read = |client: &mut Client, channel: &Value| {
+        client.call(
+            "get_processor_params",
+            json!({"owner": {"owner": "channel", "channel": channel}}),
+        )["params"]
+            .clone()
+    };
+    let expected = read(client, &from_object);
+    assert_eq!(read(client, &from_string), expected);
+    let plain = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.triosc"}),
+    )["channel"]
+        .clone();
+    let owner = json!({"owner": "channel", "channel": plain});
+    client.call("load_preset", json!({"owner": owner, "preset": id}));
+    assert_eq!(read(client, &plain), expected);
+}
+
+/// `new_project` and `new_from_template` both refuse unsaved changes unless
+/// `discard_unsaved` is set, and undoing every step clears `dirty`.
+pub fn unsaved_changes_need_discard(client: &mut Client) {
+    let template = json!({"kind": "builtin", "name": "house"});
+    client.call(
+        "new_from_template",
+        json!({"template": template, "discard_unsaved": true}),
+    );
+    let dirty = |client: &mut Client| client.call("connection_status", json!({}))["dirty"].clone();
+    assert_eq!(dirty(client), false);
+    client.call("set_tempo", json!({"bpm": 100.0}));
+    client.call("set_tempo", json!({"bpm": 110.0}));
+    assert_eq!(dirty(client), true);
+    client.call("undo", json!({}));
+    client.call("undo", json!({}));
+    let status = client.call("connection_status", json!({}));
+    assert_eq!(status["undo_steps"], 0, "{status}");
+    assert_eq!(status["dirty"], false, "{status}");
+
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    for (tool, args) in [
+        ("new_project", json!({})),
+        ("new_from_template", json!({"template": template})),
+    ] {
+        let error = client.try_call(tool, args).unwrap_err();
+        assert!(error.contains("discard_unsaved"), "{tool}: {error}");
+    }
+    client.call(
+        "new_project",
+        json!({"name": "Fresh", "discard_unsaved": true}),
+    );
+    assert_eq!(dirty(client), false);
+    assert_eq!(
+        client.call("project_info", json!({}))["tempo_bpm"],
+        studio_core::DEFAULT_TEMPO
+    );
+}
+
+/// The `empty` template has no channels and no patterns.
+pub fn empty_template_is_empty(client: &mut Client) {
+    client.call(
+        "new_from_template",
+        json!({"template": {"kind": "builtin", "name": "empty"}, "discard_unsaved": true}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["channels"], json!([]), "{snapshot}");
+    assert_eq!(snapshot["patterns"], json!([]), "{snapshot}");
+}
+
+/// `edit_audio_file` without `output` writes into the Renders library
+/// folder, and a sampler channel can load the result.
+pub fn edits_land_in_renders(client: &mut Client, sandbox: &Sandbox) {
+    let source = sandbox.write_tone("Chant.wav", 330.0, 0.3, 4.0);
+    let edit = |client: &mut Client| {
+        client.call(
+            "edit_audio_file",
+            json!({"source": source, "ops": [{"op": "reverse"}]}),
+        )["path"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let first = edit(client);
+    let renders = sandbox.path("cache").join("Renders");
+    assert_eq!(
+        first,
+        renders.join("Chant edit.wav").to_string_lossy(),
+        "{first}"
+    );
+    let second = edit(client);
+    assert!(second.ends_with("Chant edit 2.wav"), "{second}");
+    assert!(sandbox.lib().join("Chant.wav").is_file());
+    assert!(!sandbox.lib().join("Chant edit.wav").exists());
+    let added = client.call("add_sampler_channel", json!({"sample": first}));
+    assert!(added["channel"].is_u64(), "{added}");
+}

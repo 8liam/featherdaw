@@ -89,9 +89,12 @@ pub enum AtlasPatchSpec {
     },
 }
 
-/// Where a preset comes from.
+/// Where a preset comes from. Reads a bare string as a factory preset id,
+/// so `"Instruments/Synth/Clean Sine Sub"` and
+/// `{"kind": "factory", "id": "Instruments/Synth/Clean Sine Sub"}` are the
+/// same preset.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(tag = "kind", rename_all = "snake_case", from = "PresetInput")]
 pub enum PresetSpec {
     /// A factory preset by its stable id, from list_presets, such as
     /// "Instruments/Synth/Clean Sine Sub".
@@ -104,6 +107,58 @@ pub enum PresetSpec {
         /// Absolute path.
         path: PathBuf,
     },
+}
+
+/// The accepted shapes of a preset argument.
+#[derive(Deserialize, JsonSchema)]
+#[serde(untagged)]
+enum PresetInput {
+    /// A factory preset id from list_presets, such as
+    /// "Instruments/Synth/Clean Sine Sub".
+    FactoryId(String),
+    /// A factory preset or user preset file, by kind.
+    Tagged(TaggedPreset),
+}
+
+/// The object form of a preset argument.
+#[derive(Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum TaggedPreset {
+    /// A factory preset by its stable id, from list_presets.
+    Factory {
+        /// Preset id.
+        id: String,
+    },
+    /// A user `.ospreset` file.
+    File {
+        /// Absolute path.
+        path: PathBuf,
+    },
+}
+
+impl From<String> for PresetSpec {
+    /// A factory preset by id.
+    fn from(id: String) -> Self {
+        Self::Factory { id }
+    }
+}
+
+impl From<&str> for PresetSpec {
+    /// A factory preset by id.
+    fn from(id: &str) -> Self {
+        Self::Factory { id: id.to_owned() }
+    }
+}
+
+impl From<PresetInput> for PresetSpec {
+    fn from(input: PresetInput) -> Self {
+        match input {
+            PresetInput::FactoryId(id) | PresetInput::Tagged(TaggedPreset::Factory { id }) => {
+                Self::Factory { id }
+            }
+            PresetInput::Tagged(TaggedPreset::File { path }) => Self::File { path },
+        }
+    }
 }
 
 /// One pattern setting and its value.

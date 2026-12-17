@@ -60,6 +60,15 @@ impl ProjectStore {
                     store.files.latest_save = request;
                     store.path = Some(path);
                     store.dirty = store.files.revision != revision;
+                    if store.dirty {
+                        // The file holds a state no undo depth is known to match.
+                        store.history.forget_clean();
+                    } else {
+                        store.history.mark_clean();
+                        // Later controller moves start a new undo step, so
+                        // the saved depth keeps matching the file.
+                        store.controller_burst = None;
+                    }
                     cx.emit(ProjectEvent::Saved);
                     cx.notify();
                 }

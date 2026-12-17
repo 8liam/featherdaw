@@ -31,11 +31,11 @@ const SESSION: &[VariantSpec] = &[
         "new_from_template",
         "new_from_template",
         "Replace the open project with a new, untitled one from a template, like FL's File > New \
-         from template. Built-ins: empty (no channels), basic (default channels, limiter on the \
-         master), trap, house and hip_hop (drum synth and bass synth on inserts 1 and 2 with \
+         from template. Built-ins: empty (no channels or patterns; its 16 empty playlist \
+         tracks stay as rows for clips), basic (default channels, limiter on the master), trap, house and hip_hop (drum synth and bass synth on inserts 1 and 2 with \
          effects, a one-bar beat in pattern 1 looped over 4 bars, EQ and limiter on the master). \
-         User templates come from save_template; list_templates gives both. Fails with unsaved \
-         changes; save first.",
+         User templates come from save_template; list_templates gives both. With unsaved changes \
+         it fails unless discard_unsaved is true, which drops them.",
         Effect::Destructive,
     ),
     (

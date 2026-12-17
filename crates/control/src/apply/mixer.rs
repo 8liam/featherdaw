@@ -11,6 +11,7 @@ use studio_plugin::builtin::{
 };
 use studio_plugin::{ParamId, ProcessorConfig, ProcessorId, ProcessorState};
 
+use super::sampler::{conversion, owner_config};
 use super::samples::check_sample_path;
 use super::types::Built;
 use super::validate;
@@ -186,17 +187,17 @@ pub(super) fn set_param(
     value: Option<f64>,
 ) -> Result<Built, ControlError> {
     let target = ProcessorKey::from(owner);
-    project
-        .processor(target)
-        .ok_or(EditError::NoProcessor(target))?;
+    owner_config(project, target).ok_or(EditError::NoProcessor(target))?;
     if value.is_some_and(|value| !value.is_finite()) {
         return Err(Invalid::NonFinite.into());
     }
-    Ok(Built::done(vec![Edit::SetProcessorParam {
+    let mut edits: Vec<Edit> = conversion(project, target).into_iter().collect();
+    edits.push(Edit::SetProcessorParam {
         target,
         param: ParamId(param),
         value,
-    }]))
+    });
+    Ok(Built::done(edits))
 }
 
 pub(super) fn set_impulse(

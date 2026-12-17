@@ -42,7 +42,11 @@ impl BuiltinTemplate {
     pub fn project(self) -> Project {
         let mut project = Project::new_default();
         match self {
-            Self::Empty => project.channels.clear(),
+            // Playlist tracks stay: they are the rows clips go on.
+            Self::Empty => {
+                project.channels.clear();
+                project.patterns.clear();
+            }
             Self::Basic => add_effects(&mut project, MixerTrackIndex::MASTER, BASIC_MASTER_EFFECTS),
             Self::Trap => groove(&mut project, &TRAP),
             Self::House => groove(&mut project, &HOUSE),

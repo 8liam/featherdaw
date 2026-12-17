@@ -1,0 +1,56 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test"
+)]
+
+//! Headless runs of the checks in `common::checks`; `live.rs` runs the same
+//! checks against the fake app.
+
+mod common;
+
+use common::{Client, Sandbox, checks};
+
+fn headless() -> (Sandbox, Client) {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let client = Client::spawn(&sandbox);
+    (sandbox, client)
+}
+
+#[test]
+fn sampler_channels_take_sampler_params_headless() {
+    let (sandbox, mut client) = headless();
+    checks::sampler_channel_params(&mut client, &sandbox);
+}
+
+#[test]
+fn choice_params_take_labels_headless() {
+    let (_sandbox, mut client) = headless();
+    checks::choice_params_take_labels(&mut client);
+}
+
+#[test]
+fn preset_shapes_match_headless() {
+    let (_sandbox, mut client) = headless();
+    checks::preset_shapes_match(&mut client);
+}
+
+#[test]
+fn unsaved_changes_need_discard_headless() {
+    let (_sandbox, mut client) = headless();
+    checks::unsaved_changes_need_discard(&mut client);
+}
+
+#[test]
+fn empty_template_is_empty_headless() {
+    let (_sandbox, mut client) = headless();
+    checks::empty_template_is_empty(&mut client);
+}
+
+#[test]
+fn edits_land_in_renders_headless() {
+    let (sandbox, mut client) = headless();
+    checks::edits_land_in_renders(&mut client, &sandbox);
+}

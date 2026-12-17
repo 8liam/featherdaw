@@ -13,7 +13,7 @@ use super::presets;
 use super::samples::{check_patch_path, sample_for};
 use super::types::Built;
 use super::validate;
-use crate::command::{AtlasLayerSpec, AtlasPatchSpec, ChannelSetting};
+use crate::command::{AtlasLayerSpec, AtlasPatchSpec, ChannelSetting, PresetSpec};
 use crate::config::LAYER_NAME;
 use crate::error::{ControlError, Invalid};
 use crate::view::Response;
@@ -60,13 +60,13 @@ pub(super) fn add_instrument(
     name: Option<String>,
     processor: String,
     mixer_track: Option<MixerTrackIndex>,
-    preset: Option<&str>,
+    preset: Option<&PresetSpec>,
 ) -> Result<Built, ControlError> {
     let route = mixer_track.unwrap_or(MixerTrackIndex::MASTER);
     validate::mixer_track(project, route)?;
     let processor_id = ProcessorId::new(processor.clone());
     let config = match preset {
-        Some(id) => presets::factory_config(id, &processor_id)?,
+        Some(spec) => presets::config_for(spec, &processor_id)?,
         None => ProcessorConfig {
             processor: processor_id,
             state: ProcessorState::default(),

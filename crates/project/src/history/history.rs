@@ -13,10 +13,33 @@ impl History {
     pub fn record(&mut self, label: EditLabel, inverse: Edit) {
         if self.undo.len() == HISTORY_LIMIT {
             self.undo.pop_front();
+            self.clean = self.clean.and_then(|depth| depth.checked_sub(1));
+        }
+        // A saved state on the redo stack is gone once the stack clears.
+        if self.clean.is_some_and(|depth| depth > self.undo.len()) {
+            self.clean = None;
         }
         self.undo.push_back((label, inverse));
         self.redo.clear();
         self.last_was_undo = false;
+    }
+
+    /// Marks the current undo depth as matching the project's file, after a
+    /// save.
+    pub fn mark_clean(&mut self) {
+        self.clean = Some(self.undo.len());
+    }
+
+    /// Forgets the saved depth, when the file was written from a state that
+    /// no undo depth is known to match.
+    pub fn forget_clean(&mut self) {
+        self.clean = None;
+    }
+
+    /// Whether undo and redo have brought the project back to the state it
+    /// was last saved or opened in.
+    pub fn is_clean(&self) -> bool {
+        self.clean == Some(self.undo.len())
     }
 
     /// Number of edits available to undo.

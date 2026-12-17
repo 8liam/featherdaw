@@ -170,7 +170,7 @@ fn build(
             processor,
             mixer_track,
             preset,
-        } => channels::add_instrument(project, name, processor, mixer_track, preset.as_deref()),
+        } => channels::add_instrument(project, name, processor, mixer_track, preset.as_ref()),
         Command::AddLayerChannel { name, children } => channels::add_layer(project, name, children),
         Command::SetChannel { channel, setting } => channels::set(project, channel, setting),
         Command::DeleteChannel { channel } => channels::delete(project, channel),

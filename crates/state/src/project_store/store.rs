@@ -288,6 +288,8 @@ impl ProjectStore {
             Ok(Some(label)) => {
                 files::set_hint(format!("{hint} {}", label.0), cx);
                 self.changed(ChangeScope::All, cx);
+                // Back at the saved depth, nothing is unsaved.
+                self.dirty = !self.history.is_clean();
                 Some(label.0.into_owned())
             }
             Ok(None) => None,
@@ -409,6 +411,28 @@ mod tests {
                 .unwrap();
             assert!(store.is_dirty());
             assert_eq!(store.project().tempo, Bpm(100.0));
+        });
+    }
+
+    #[gpui::test]
+    fn undoing_every_step_clears_dirty(cx: &mut gpui::TestAppContext) {
+        use gpui::AppContext as _;
+
+        let store = cx.new(ProjectStore::new);
+        store.update(cx, |store, cx| {
+            store
+                .apply(Edit::SetTempo { tempo: Bpm(100.0) }, cx)
+                .unwrap();
+            store
+                .apply(Edit::SetTempo { tempo: Bpm(110.0) }, cx)
+                .unwrap();
+            store.undo(cx);
+            assert!(store.is_dirty());
+            store.undo(cx);
+            assert_eq!(store.history_len(), 0);
+            assert!(!store.is_dirty());
+            store.redo(cx);
+            assert!(store.is_dirty());
         });
     }
 

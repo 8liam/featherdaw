@@ -8,12 +8,13 @@ use gpui::App;
 use studio_control::{
     Applied, AudioEditSpec, AudioProbes, ConsolidateSpec, ControlError, EngineHealth, Library,
     LiveCommand, PanelSpec, PatternEditorSpec, PlayModeSpec, RecordFilterView, RenderSettings,
-    RequestPayload, Response, SessionCommand, SessionStatus, StemSettings, TemplateSpec, UiView,
-    WireError, amplitude_db, apply_batch_probed, apply_probed, check_processors, check_sample_path,
-    edit_audio_file, explain, export_midi, export_package, list_templates, query, query_catalog,
-    query_library, render_wav, save_template, template_project, unpack_package, visualizer_readout,
+    RequestPayload, Response, SessionCommand, SessionStatus, StemSettings, UiView, WireError,
+    amplitude_db, apply_batch_probed, apply_probed, check_processors, check_sample_path,
+    edit_audio_file, explain, export_midi, export_package, list_templates, new_project, query,
+    query_catalog, query_library, render_wav, save_template, template_project, unpack_package,
+    visualizer_readout,
 };
-use studio_core::{EditError, EngineCommand, PanelKind, PlayMode};
+use studio_core::{EditError, EngineCommand, PanelKind, PlayMode, Project};
 use studio_library::LibraryConfig;
 use studio_plugin::Registry;
 use studio_project::user_templates_dir;
@@ -21,8 +22,8 @@ use studio_state::steps::PatternEditTarget;
 use studio_state::{AppState, ScoreDumpError};
 
 use super::config::{
-    ENGINE_RUNNING_WITHIN, HINT_PREFIX, NEW_UNSUPPORTED, NO_EDITOR, NO_SCORE_CHANNEL,
-    NOTHING_RECORDED, PANEL_ORDER, REDO_HINT_PREFIX, TASK_DROPPED, UNDO_HINT_PREFIX, UNSAVED,
+    ENGINE_RUNNING_WITHIN, HINT_PREFIX, NO_EDITOR, NO_SCORE_CHANNEL, NOTHING_RECORDED, PANEL_ORDER,
+    REDO_HINT_PREFIX, TASK_DROPPED, UNDO_HINT_PREFIX, UNSAVED,
 };
 use super::server::wire;
 use super::types::{Change, Handled, Reply};
@@ -147,7 +148,12 @@ fn session(command: SessionCommand, cx: &mut App) -> Handled {
         SessionCommand::Redo => Handled::Ready(Ok(history(true, cx))),
         SessionCommand::Save { path } => save(path, cx),
         SessionCommand::Open { path } => open(path, cx),
-        SessionCommand::New { .. } => Handled::Ready(Err(NEW_UNSUPPORTED.into())),
+        SessionCommand::New {
+            name,
+            discard_unsaved,
+        } => Handled::Ready(replace_untitled(discard_unsaved, cx, || {
+            Ok(new_project(name))
+        })),
         SessionCommand::ExportMidi { path, pattern } => {
             let project = AppState::global(cx).project.read(cx).project().clone();
             let task = cx
@@ -179,9 +185,13 @@ fn session(command: SessionCommand, cx: &mut App) -> Handled {
             Handled::Later(cx.spawn(async move |_| task.await.map_err(wire)))
         }
         SessionCommand::OpenPackage { path, dir } => open_package(path, dir, cx),
-        SessionCommand::NewFromTemplate { template } => {
-            Handled::Ready(new_from_template(&template, cx))
-        }
+        SessionCommand::NewFromTemplate {
+            template,
+            discard_unsaved,
+        } => Handled::Ready(replace_untitled(discard_unsaved, cx, || {
+            let dir = user_templates_dir().map_err(|error| wire(error.into()))?;
+            template_project(&template, &dir).map_err(wire)
+        })),
         SessionCommand::SaveTemplate { name } => {
             let dir = match user_templates_dir() {
                 Ok(dir) => dir,
@@ -201,14 +211,17 @@ fn session(command: SessionCommand, cx: &mut App) -> Handled {
     }
 }
 
-/// Replaces the project with a template only when nothing unsaved would
-/// be lost; never asks.
-fn new_from_template(template: &TemplateSpec, cx: &mut App) -> Reply {
-    if AppState::global(cx).project.read(cx).is_dirty() {
-        return Err(UNSAVED.into());
+/// Replaces the project with a new, untitled one only when nothing unsaved
+/// would be lost or `discard` allows it; never asks.
+fn replace_untitled(
+    discard: bool,
+    cx: &mut App,
+    build: impl FnOnce() -> Result<Project, WireError>,
+) -> Reply {
+    if !discard && AppState::global(cx).project.read(cx).is_dirty() {
+        return Err(wire(ControlError::UnsavedNew));
     }
-    let dir = user_templates_dir().map_err(|error| wire(error.into()))?;
-    let project = template_project(template, &dir).map_err(wire)?;
+    let project = build()?;
     open_untitled(project, cx);
     Ok(Response::Done)
 }

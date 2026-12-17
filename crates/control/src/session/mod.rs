@@ -12,7 +12,7 @@ mod types;
 pub use audio_edit::{AudioEdit, edit_audio_file};
 pub use files::{export_package, list_templates, save_template, template_project, unpack_package};
 pub use readout::{amplitude_db, visualizer_readout};
-pub use session::export_midi;
+pub use session::{export_midi, new_project};
 pub use types::{
     AudioEditOpSpec, AudioEditSpec, AudioPlaceSpec, ConsolidateSpec, FrameRangeSpec, LiveCommand,
     RenderSpec, Session, SessionCommand, StemSpec,

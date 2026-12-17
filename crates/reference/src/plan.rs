@@ -267,7 +267,7 @@ fn add_channels(
             name: Some(name.clone()),
             processor: preset.processor.to_owned(),
             mixer_track: None,
-            preset: Some(preset.id()),
+            preset: Some(preset.id().into()),
         })? {
             Response::ChannelAdded { channel, .. } => channel,
             _ => return Err(ReferenceError::UnexpectedResponse("add_instrument_channel")),

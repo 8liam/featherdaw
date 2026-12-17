@@ -137,22 +137,28 @@ impl Session {
 
     fn session(&mut self, command: SessionCommand) -> Result<Response, ControlError> {
         match command {
-            SessionCommand::New { .. }
-            | SessionCommand::Open { .. }
-            | SessionCommand::OpenPackage { .. }
-            | SessionCommand::NewFromTemplate { .. }
-                if self.dirty =>
-            {
+            SessionCommand::Open { .. } | SessionCommand::OpenPackage { .. } if self.dirty => {
                 Err(ControlError::Unsaved)
             }
-            SessionCommand::New { name } => Ok(self.new_project(name)),
+            SessionCommand::New {
+                discard_unsaved: false,
+                ..
+            }
+            | SessionCommand::NewFromTemplate {
+                discard_unsaved: false,
+                ..
+            } if self.dirty => Err(ControlError::UnsavedNew),
+            SessionCommand::New { name, .. } => {
+                self.replace(new_project(name), None);
+                Ok(Response::Done)
+            }
             SessionCommand::Open { path } => self.open(path),
             SessionCommand::ExportPackage { path } => export_package(&self.project, path),
             SessionCommand::OpenPackage { path, dir } => {
                 let project = unpack_package(&path, dir.as_deref())?;
                 self.open(project)
             }
-            SessionCommand::NewFromTemplate { template } => {
+            SessionCommand::NewFromTemplate { template, .. } => {
                 let project = template_project(&template, &self.templates_dir()?)?;
                 self.replace(project, None);
                 Ok(Response::Done)
@@ -223,18 +229,6 @@ impl Session {
         }
     }
 
-    fn new_project(&mut self, name: Option<String>) -> Response {
-        let mut project = Project::new_default();
-        if let Some(name) = name {
-            project.meta.name = name;
-        }
-        project.meta.created_unix_secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_secs());
-        self.replace(project, None);
-        Response::Done
-    }
-
     fn open(&mut self, path: PathBuf) -> Result<Response, ControlError> {
         let loaded = load_project(&path)?;
         self.replace(loaded.project, Some(path.clone()));
@@ -251,6 +245,7 @@ impl Session {
         save_project(&self.project, &path)?;
         self.path = Some(path.clone());
         self.dirty = false;
+        self.history.mark_clean();
         Ok(Response::Saved { path })
     }
 
@@ -267,12 +262,25 @@ impl Session {
     ) -> Result<Response, ControlError> {
         let label = step(&mut self.history, &mut self.project)?;
         if label.is_some() {
-            self.dirty = true;
+            self.dirty = !self.history.is_clean();
         }
         Ok(Response::History {
             label: label.map(|label| label.0.into_owned()),
         })
     }
+}
+
+/// A new project from the default template, created now. Shared by the
+/// headless session and the app.
+pub fn new_project(name: Option<String>) -> Project {
+    let mut project = Project::new_default();
+    if let Some(name) = name {
+        project.meta.name = name;
+    }
+    project.meta.created_unix_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    project
 }
 
 /// Writes a pattern, or the arrangement when `pattern` is `None`, to a
