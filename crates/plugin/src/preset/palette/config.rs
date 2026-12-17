@@ -4,7 +4,9 @@
 use super::types::Genre::{self, *};
 use super::types::SoundRole::{self, *};
 use super::types::{FxRecipe, FxStep, SoundTags};
-use crate::builtin::{COMPRESSOR_ID, DELAY_ID, DISTORTION_ID, EQ_ID, REVERB_ID, SOFT_CLIPPER_ID};
+use crate::builtin::{
+    COMPRESSOR_ID, DELAY_ID, DISTORTION_ID, EQ_ID, FLOORLINE_ID, REVERB_ID, SOFT_CLIPPER_ID,
+};
 
 /// Weight of a genre match against a brightness match when ranking.
 pub(super) const GENRE_WEIGHT: f32 = 2.0;
@@ -862,6 +864,12 @@ const SOFT_SATURATION: FxStep = FxStep {
     processor: DISTORTION_ID,
     values: &[("Shape", 1.0), ("Drive", 6.0), ("Mix", 0.35)],
 };
+/// Drives only what sits above 110 Hz, so a sub gains harmonics that small
+/// speakers can play while its fundamental stays clean and mono.
+const SUB_GRIT: FxStep = FxStep {
+    processor: FLOORLINE_ID,
+    values: &[("Split", 110.0), ("Drive", 9.0), ("Mix", 0.6)],
+};
 const CLIP: FxStep = FxStep {
     processor: SOFT_CLIPPER_ID,
     values: &[("Threshold", -2.0)],
@@ -924,7 +932,7 @@ pub(super) const FX_RECIPES: &[FxRecipe] = &[
     },
     FxRecipe {
         role: SubBass,
-        steps: &[SUB_LOW_PASS, CLIP],
+        steps: &[SUB_LOW_PASS, SUB_GRIT, CLIP],
     },
     FxRecipe {
         role: Bass,

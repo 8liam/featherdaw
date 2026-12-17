@@ -26,11 +26,13 @@ pub(super) const OUTPUT_NAME: &str = "Output";
 pub(super) const MIX_NAME: &str = "Mix";
 
 /// Shaper labels, in value order.
-pub(super) const SHAPE_LABELS: [&str; 4] = ["Off", "Soft clip", "Hard clip", "Tube"];
+pub(super) const SHAPE_LABELS: [&str; 5] = ["Off", "Soft clip", "Hard clip", "Tube", "Thicken"];
 pub(super) const OFF: u32 = 0;
 pub(super) const SOFT: u32 = 1;
 pub(super) const HARD: u32 = 2;
 pub(super) const TUBE: u32 = 3;
+/// Soft clip into a glue compressor with automatic makeup: one Drive knob.
+pub(super) const THICKEN: u32 = 4;
 pub(super) const SHAPE_DEFAULT: usize = SOFT as usize;
 
 /// Ranges and defaults.
@@ -57,3 +59,13 @@ pub(super) const TUBE_NEGATIVE_KNEE: f32 = 1.0;
 /// two sections of a 4th-order Butterworth.
 pub(super) const OVERSAMPLE_CUTOFF_RATIO: f64 = 0.45;
 pub(super) const OVERSAMPLE_Q: [f64; 2] = [0.5412, 1.3066];
+
+/// Thicken: glue compressor threshold, the ratio range it sweeps as Drive
+/// rises to `THICKEN_FULL_DRIVE_DB`, and its attack and release.
+pub(super) const THICKEN_THRESHOLD_DB: f32 = -18.0;
+pub(super) const THICKEN_RATIO_RANGE: (f32, f32) = (2.0, 6.0);
+pub(super) const THICKEN_FULL_DRIVE_DB: f32 = 24.0;
+pub(super) const THICKEN_ATTACK_MS: f64 = 10.0;
+pub(super) const THICKEN_RELEASE_MS: f64 = 100.0;
+/// Most automatic makeup gain Thicken adds, in dB.
+pub(super) const THICKEN_MAX_MAKEUP_DB: f32 = 6.0;

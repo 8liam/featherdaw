@@ -2,6 +2,7 @@ use std::f32::consts::TAU;
 
 use super::config::*;
 use super::distortion::factory;
+use crate::builtin::dsp::db_to_lin;
 use crate::builtin::test_support::*;
 
 const SECOND: usize = 48_000;
@@ -139,7 +140,7 @@ fn the_tone_filter_darkens_the_output() {
 
 #[test]
 fn every_shaper_stays_finite_with_oversampling_at_full_drive() {
-    for kind in [SOFT, HARD, TUBE] {
+    for kind in [SOFT, HARD, TUBE, THICKEN] {
         let mut rig = rig(kind);
         rig.set(OVERSAMPLE, 1.0);
         rig.set(DRIVE, 40.0);
@@ -147,4 +148,65 @@ fn every_shaper_stays_finite_with_oversampling_at_full_drive() {
         assert_finite(&output);
         assert!(peak(&output) < 2.0);
     }
+}
+
+/// A decaying 55 Hz tone with a click on top, like a short bass hit.
+fn bass_hit() -> Vec<f32> {
+    let tone = sine(55.0, 0.6, SECOND);
+    tone.iter()
+        .enumerate()
+        .map(|(n, s)| s * (-(n as f32) / (SECOND as f32 * 0.25)).exp())
+        .collect()
+}
+
+#[test]
+fn thicken_raises_loudness_under_a_bounded_peak() {
+    let input = bass_hit();
+    for drive in [0.0, 12.0, 24.0, 40.0] {
+        let mut rig = rig(THICKEN);
+        rig.set(DRIVE, drive);
+        let output = rig.mono(&input);
+        assert_finite(&output);
+        assert!(peak(&output) < 1.0, "drive {drive}: peak {}", peak(&output));
+        let louder = gain_db(&input, &output);
+        assert!(louder > 1.0, "drive {drive}: {louder} dB");
+        let crest_in = db(peak(&input)) - db(rms(&input));
+        let crest_out = db(peak(&output)) - db(rms(&output));
+        if drive >= 12.0 {
+            assert!(
+                crest_out < crest_in - 1.0,
+                "drive {drive}: crest {crest_out} vs {crest_in}"
+            );
+        }
+    }
+}
+
+#[test]
+fn thicken_makeup_is_capped() {
+    // A quiet tone sits under the threshold, so only the soft clip's
+    // small-signal gain and the makeup reach it.
+    let input = sine(110.0, 0.001, SECOND);
+    for drive in [0.0, 24.0, 40.0] {
+        let mut rig = rig(THICKEN);
+        rig.set(DRIVE, drive);
+        let output = rig.mono(&input);
+        let gain = gain_db(&input[SECOND / 2..], &output[SECOND / 2..]);
+        let small_signal = db_to_lin(drive as f32);
+        let clip_gain = db(small_signal / small_signal.tanh());
+        assert!(
+            gain <= clip_gain + THICKEN_MAX_MAKEUP_DB + 0.1,
+            "drive {drive}: {gain} dB"
+        );
+    }
+}
+
+#[test]
+fn thicken_leaves_silence_clean() {
+    let mut rig = rig(THICKEN);
+    rig.set(DRIVE, 30.0);
+    let mut input = bass_hit();
+    input.extend(std::iter::repeat_n(0.0, SECOND * 3));
+    let output = rig.mono(&input);
+    assert!(output.iter().all(|s| *s == 0.0 || s.is_normal()));
+    assert!(peak(&output[output.len() - SECOND..]) < 1.0e-6);
 }

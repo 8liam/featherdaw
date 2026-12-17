@@ -130,6 +130,18 @@ fn pitch_shifter_processes_the_render() {
 }
 
 #[test]
+fn floorline_processes_the_render() {
+    // Split at 80 Hz, 24 dB of drive, hard clip.
+    assert_processes("openstudio.floorline", &[(0, 80.0), (2, 24.0), (3, 1.0)]);
+}
+
+#[test]
+fn distortion_thicken_processes_the_render() {
+    // Thicken shape, 18 dB of drive.
+    assert_processes("openstudio.distortion", &[(0, 4.0), (1, 18.0)]);
+}
+
+#[test]
 fn set_effect_impulse_loads_a_library_file_and_checks_its_input() {
     let sandbox = Sandbox::new();
     let impulse = sandbox.write_tone("Space.wav", 900.0, 0.5, 9.0);
