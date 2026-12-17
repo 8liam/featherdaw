@@ -97,6 +97,7 @@ fn mastering_effects_change_a_render_as_promised() {
         "openstudio.maximizer",
         "openstudio.soft_clipper",
         "openstudio.transient",
+        "openstudio.trisquash",
     ] {
         assert!(processors.to_string().contains(id), "{id} not listed");
     }
@@ -170,6 +171,32 @@ fn mastering_effects_change_a_render_as_promised() {
         clipped.crest_db() < dry.crest_db() - 3.0,
         "{}",
         clipped.crest_db()
+    );
+
+    let squashed = through(
+        &mut client,
+        &sandbox,
+        "openstudio.trisquash",
+        &[
+            ("Depth", 1.0),
+            ("Time", 0.0),
+            ("Mid Down Threshold", 0.0),
+            ("Mid Up Threshold", -12.0),
+            ("Mid Up Ratio", 8.0),
+        ],
+    );
+    // The decaying tail is lifted toward the attack.
+    assert!(
+        squashed.rms_dbfs > dry.rms_dbfs + 2.0,
+        "rms {} vs {}",
+        squashed.rms_dbfs,
+        dry.rms_dbfs
+    );
+    assert!(
+        squashed.crest_db() < dry.crest_db() - 1.0,
+        "crest {} vs {}",
+        squashed.crest_db(),
+        dry.crest_db()
     );
 
     let shaped = through(

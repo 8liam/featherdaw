@@ -3,6 +3,7 @@
 //! instead of loading as a silent clamp. `gen_presets` writes them to
 //! `assets/presets`.
 
+use crate::builtin::TRISQUASH_ID;
 use crate::builtin::{
     COMPRESSOR_ID, DELAY_ID, DISTORTION_ID, DRUMS_ID, EQ_ID, FM_ID, KICK_ID, REVERB_ID, SAMPLER_ID,
     SYNTH_ID, TRIOSC_ID,
@@ -972,6 +973,36 @@ const TABLE: &[FactoryPreset] = &[
             ("Band 4 Release", 80.0),
             ("Band 5 Threshold", 0.0),
         ],
+    ),
+    effect(
+        TRISQUASH_ID,
+        "Effects/Tri-Squash",
+        "Lead Squash",
+        &[
+            ("Depth", 0.6),
+            ("Time", 0.35),
+            ("High Gain", 2.0),
+            ("Output", -2.0),
+        ],
+    ),
+    effect(
+        TRISQUASH_ID,
+        "Effects/Tri-Squash",
+        "808 Squash",
+        &[
+            ("Depth", 0.45),
+            ("Time", 0.6),
+            ("Low Up Ratio", 1.5),
+            ("Mid Gain", 2.0),
+            ("High Gain", 3.0),
+            ("Output", -1.5),
+        ],
+    ),
+    effect(
+        TRISQUASH_ID,
+        "Effects/Tri-Squash",
+        "Beat Squash",
+        &[("Depth", 0.35), ("Time", 0.5), ("Mix", 0.6)],
     ),
     effect(
         MAXIMIZER_ID,

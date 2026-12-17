@@ -57,6 +57,7 @@ mod test_support;
 mod tests;
 mod transient;
 mod triosc;
+mod trisquash;
 mod tuner;
 mod visualizer;
 mod vocoder;
@@ -110,6 +111,7 @@ pub use strand::STRAND_ID;
 pub use synth::SYNTH_ID;
 pub use transient::TRANSIENT_ID;
 pub use triosc::TRIOSC_ID;
+pub use trisquash::TRISQUASH_ID;
 pub use tuner::{TUNER_ID, note_name};
 pub mod visual_params {
     //! Parameter ids and defaults of the Visualizer and Spectrum Analyzer,
@@ -159,6 +161,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(stereo::factory()),
         Arc::new(shift::factory()),
         Arc::new(multiband::factory()),
+        Arc::new(trisquash::factory()),
         Arc::new(maximizer::factory()),
         Arc::new(soft_clipper::factory()),
         Arc::new(transient::factory()),

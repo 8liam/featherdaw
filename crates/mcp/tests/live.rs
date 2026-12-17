@@ -721,6 +721,63 @@ fn mixer_tools_reach_the_app_as_commands() {
 }
 
 #[test]
+fn trisquash_params_reach_the_app_and_read_back() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.trisquash"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let id_of = |name: &str| {
+        params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {params}"))["id"]
+            .clone()
+    };
+    let wanted = [("Depth", 0.8), ("Time", 0.25), ("High Up Ratio", 6.0)];
+    for (name, value) in wanted {
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": id_of(name), "value": value}),
+        );
+    }
+    let read = client.call("get_processor_params", json!({"owner": owner}));
+    for (name, value) in wanted {
+        let param = read["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap();
+        let got = param["value"].as_f64().unwrap();
+        assert!((got - value).abs() < 1.0e-6, "{name}: {param}");
+    }
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for expected in ["command:add_effect", "command:set_processor_param"] {
+        assert!(
+            log.iter().any(|seen| seen == expected),
+            "{expected} not in {log:?}"
+        );
+    }
+}
+
+#[test]
 fn atlas_layer_reaches_the_app_and_reads_back() {
     let sandbox = Sandbox::new();
     let kit = sandbox.lib().join("kit");
