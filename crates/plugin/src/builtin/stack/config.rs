@@ -18,7 +18,7 @@ pub(super) const LFOS: usize = 2;
 /// Modulation matrix slots.
 pub(super) const MOD_SLOTS: usize = 8;
 /// Most voices one note stacks in unison.
-pub(super) const MAX_UNISON: usize = 4;
+pub(super) const MAX_UNISON: usize = 8;
 /// Voice slots, shared by all notes and their unison copies.
 pub(super) const POLYPHONY: usize = 16;
 
@@ -41,6 +41,11 @@ pub(super) const CENTS: f64 = 100.0;
 
 /// Hyper-saw detune at full amount, in semitones either side.
 pub(super) const HYPER_DETUNE_SEMITONES: f64 = 1.0;
+/// Hyper-saw detune at full amount on the wide curve, in semitones either side.
+pub(super) const HYPER_WIDE_SEMITONES: f64 = 2.0;
+/// Exponent of the wide curve's saw spacing. Inner saws sit close to the
+/// centre and outer ones far out, like the classic hardware supersaw.
+pub(super) const HYPER_WIDE_SPACING: f64 = 1.6;
 /// Share of the centre saw that full density removes.
 pub(super) const HYPER_CENTRE_DUCK: f64 = 0.5;
 /// Pitch rise of a synced oscillator at full amount, in semitones.
@@ -97,6 +102,9 @@ pub(super) const WAVES: &[&str] = &["Sine", "Triangle", "Saw", "Square", "Noise"
 pub(super) const WAVE_HYPER: usize = 5;
 /// The saw position in `WAVES`.
 pub(super) const WAVE_SAW: usize = 2;
+pub(super) const HYPER_CURVES: &[&str] = &["Classic", "Wide"];
+/// The wide position in `HYPER_CURVES`.
+pub(super) const HYPER_CURVE_WIDE: usize = 1;
 pub(super) const PAIR_MODES: &[&str] = &["Off", "Ring", "Sync", "FM"];
 pub(super) const FILTER_TYPES: &[&str] = &[
     "Off",
@@ -186,3 +194,12 @@ pub(super) const MAX_STEP: f64 = 0.45;
 pub(super) const RANDOM_LFO_HASH: u64 = 0x9e37_79b9_7f4a_7c15;
 /// Hash multiplier that gives each started note its own oscillator phases.
 pub(super) const NOTE_SEED_HASH: u32 = 0x9e37_79b9;
+
+/// Pitch wander of each voice at full drift, in cents either side.
+pub(super) const DRIFT_CENTS: f64 = 6.0;
+/// Seconds between new drift targets, and the time the pitch takes to slide
+/// most of the way there.
+pub(super) const DRIFT_PERIOD_SECONDS: f64 = 0.35;
+/// Salt that gives drift and random phase their own random stream, so the
+/// voice's noise stream stays as it was.
+pub(super) const DRIFT_SEED_SALT: u32 = 0x85eb_ca6b;
