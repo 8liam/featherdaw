@@ -45,3 +45,30 @@ pub fn sampler_channel_params(client: &mut Client, sandbox: &Sandbox) {
         "{entry}"
     );
 }
+
+/// Choice parameters list their labels and take one by name, any case.
+pub fn choice_params_take_labels(client: &mut Client) {
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.synth"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let wave = param(&params, "Wave").clone();
+    assert_eq!(wave["choices"], json!(["Saw", "Square", "Sine"]), "{wave}");
+    let set = client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": wave["id"], "value": "sine"}),
+    );
+    assert_eq!(set["state"]["param"]["value"], 2.0, "{set}");
+    assert_eq!(set["state"]["param"]["display"], "Sine", "{set}");
+    let wrong = client
+        .try_call(
+            "set_processor_param",
+            json!({"owner": owner, "param": wave["id"], "value": "triangle"}),
+        )
+        .unwrap_err();
+    assert!(wrong.contains("Saw, Square, Sine"), "{wrong}");
+}

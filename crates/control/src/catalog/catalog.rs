@@ -2,13 +2,15 @@
 
 use studio_core::{EditError, ProcessorKey, Project};
 use studio_plugin::{
-    ParamId, ProcessSetup, ProcessorConfig, ProcessorId, ProcessorInstance, Registry,
+    ParamId, ParamKind, ProcessSetup, ProcessorConfig, ProcessorId, ProcessorInstance, Registry,
 };
 
 use super::types::CatalogQuery;
 use crate::apply::{impulse_config, owner_config};
 use crate::command::Command;
-use crate::config::{CATALOG_BLOCK_FRAMES, CATALOG_SAMPLE_RATE, KIND_EFFECT, KIND_INSTRUMENT};
+use crate::config::{
+    CATALOG_BLOCK_FRAMES, CATALOG_SAMPLE_RATE, KIND_EFFECT, KIND_INSTRUMENT, TOGGLE_CHOICES,
+};
 use crate::error::{ControlError, Invalid};
 use crate::hints::explain;
 use crate::model::ProcessorKindSpec;
@@ -94,10 +96,20 @@ fn params(registry: &Registry, config: &ProcessorConfig) -> Result<Response, Con
                 default: param.default,
                 value,
                 display: controller.format_value(param.id, value),
+                choices: choices(&param.kind),
             }
         })
         .collect();
     Ok(Response::Params { params })
+}
+
+/// The labels a choice or toggle parameter takes, in value order.
+fn choices(kind: &ParamKind) -> Vec<String> {
+    match kind {
+        ParamKind::Choice { labels } => labels.iter().map(|label| label.to_string()).collect(),
+        ParamKind::Toggle => TOGGLE_CHOICES.map(str::to_owned).to_vec(),
+        ParamKind::Continuous { .. } | ParamKind::Stepped { .. } => Vec::new(),
+    }
 }
 
 /// Checks the processor ids and parameter values a command names against

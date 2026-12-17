@@ -172,6 +172,10 @@ pub struct ParamView {
     pub value: f64,
     /// Current value as the editor shows it.
     pub display: String,
+    /// Labels of a choice or on/off parameter, one per value from `min`.
+    /// Empty for numeric parameters.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<String>,
 }
 
 /// One spectrum band of a visualizer readout.

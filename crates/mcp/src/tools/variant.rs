@@ -10,6 +10,7 @@ use studio_control::RequestPayload;
 
 use super::readback;
 use super::registry::{Effect, ToolRegistry, object_schema};
+use crate::backend::Studio;
 use crate::error::ToolError;
 
 /// The schema of the variant of `root` whose `tag` property is `value`, with
@@ -81,29 +82,32 @@ pub fn add_variants<T>(
             format!("{description}{suffix}"),
             schema,
             effect,
-            move |studio, args| {
-                let payload = wrap(tagged::<T>(args, tag, variant)?);
-                let command = match &payload {
-                    RequestPayload::Command(command) => Some(command.clone()),
-                    _ => None,
-                };
-                let navigation = match &payload {
-                    RequestPayload::Live(live) if readback::shows_ui(live) => Some(live.clone()),
-                    _ => None,
-                };
-                let prepared = command
-                    .as_ref()
-                    .map(|command| readback::prepare(studio, command));
-                let response = studio.request(payload)?;
-                let mut result = serde_json::to_value(&response)?;
-                if let (Some(command), Some(prepared)) = (command, prepared) {
-                    readback::attach(studio, &command, prepared, &response, &mut result);
-                }
-                if let Some(live) = navigation {
-                    readback::attach_ui(studio, &live, &mut result);
-                }
-                Ok(result)
-            },
+            move |studio, args| run(studio, wrap(tagged::<T>(args, tag, variant)?)),
         );
     }
+}
+
+/// Sends one request and adds the read-back state of a command or the UI
+/// after a navigation.
+pub fn run(studio: &mut Studio, payload: RequestPayload) -> Result<Value, ToolError> {
+    let command = match &payload {
+        RequestPayload::Command(command) => Some(command.clone()),
+        _ => None,
+    };
+    let navigation = match &payload {
+        RequestPayload::Live(live) if readback::shows_ui(live) => Some(live.clone()),
+        _ => None,
+    };
+    let prepared = command
+        .as_ref()
+        .map(|command| readback::prepare(studio, command));
+    let response = studio.request(payload)?;
+    let mut result = serde_json::to_value(&response)?;
+    if let (Some(command), Some(prepared)) = (command, prepared) {
+        readback::attach(studio, &command, prepared, &response, &mut result);
+    }
+    if let Some(live) = navigation {
+        readback::attach_ui(studio, &live, &mut result);
+    }
+    Ok(result)
 }

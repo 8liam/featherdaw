@@ -1395,3 +1395,8 @@ fn mix_analyze_takes_a_genre_against_the_saved_file_in_live_mode() {
 fn sampler_channels_take_sampler_params_live() {
     with_fake_app(|client, sandbox| common::checks::sampler_channel_params(client, sandbox));
 }
+
+#[test]
+fn choice_params_take_labels_live() {
+    with_fake_app(|client, _| common::checks::choice_params_take_labels(client));
+}

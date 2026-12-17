@@ -24,3 +24,9 @@ fn sampler_channels_take_sampler_params_headless() {
     let (sandbox, mut client) = headless();
     checks::sampler_channel_params(&mut client, &sandbox);
 }
+
+#[test]
+fn choice_params_take_labels_headless() {
+    let (_sandbox, mut client) = headless();
+    checks::choice_params_take_labels(&mut client);
+}
