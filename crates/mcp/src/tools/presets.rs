@@ -162,8 +162,8 @@ pub fn register(registry: &mut ToolRegistry) {
         "list_presets",
         "Factory presets (ready-made sounds) with their stable ids for load_preset. Filter by \
          processor, role (kick, snare, clap, hat, perc, sub_bass, bass, pad, keys, pluck, lead, \
-         arp, bell, stab, fx), genre (lofi, trap, house, techno, drill, pop, cinematic, ambient, \
-         rnb, dnb) and text. Instrument presets carry role, genres, brightness (0 dark to 1 \
+         arp, bell, stab, fx), genre (any genre_profile \
+         genre, such as trap, jerk or jersey_club) and text. Instrument presets carry role, genres, brightness (0 dark to 1 \
          bright) and, for kit instruments, the key that plays the role. With a role the list is \
          ranked best first and fx_chain gives the recommended insert effects: add_effect each \
          processor, then set_processor_param each named parameter (ids from \

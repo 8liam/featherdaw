@@ -8,13 +8,16 @@ use std::path::Path;
 use std::sync::Arc;
 
 use studio_analysis::{Analysis, analyze_file, analyze_samples};
+use studio_compose::Genre;
 use studio_control::{ChannelSetting, Command, MixerSetting, ProcessorOwner, apply};
 use studio_core::{ChannelKind, EffectSlotId, MixerTrackIndex, Project};
 use studio_plugin::Registry;
 use studio_plugin::builtin::{COMPRESSOR_ID, EQ_ID, LIMITER_ID};
 use studio_project::config::MIXER_VOLUME_MAX;
 
-use self::rules::{compress, low_cut_hz, masking_hints, sound_class, spread};
+use self::rules::{
+    centered_by_name, compress, ducked, low_cut_hz, masking_hints, sound_class, spread,
+};
 use crate::config::param_names::{
     COMP_ATTACK, COMP_RATIO, COMP_RELEASE, COMP_THRESHOLD, EQ_LOW_CUT_FREQ, EQ_LOW_CUT_ON,
     LIMITER_CEILING, LIMITER_GAIN,
@@ -22,7 +25,7 @@ use crate::config::param_names::{
 use crate::config::{
     GAIN_STAGING_PASSES, GAIN_STAGING_TOLERANCE_DB, LIMITER_CEILING_DBFS, LIMITER_MAX_GAIN_DB,
     MEASURE_SAMPLE_RATE, PAN_SPREAD, SILENT_DBFS, TARGET_LOUDNESS_LUFS, TARGET_MASTER_PEAK_DBFS,
-    TOGGLE_ON, compression,
+    TOGGLE_ON, compression, genre_mode,
 };
 use crate::error::MixError;
 use crate::measure::{Listen, from_db, measure, render};
@@ -31,8 +34,8 @@ use crate::params::Params;
 use crate::plan::{Recorder, apply_plan, responses};
 use crate::set::set_param;
 use crate::types::{
-    ApplyResponse, LevelView, MixAnalyzeRequest, MixAnalyzeResponse, MixApplyRequest, MixReport,
-    SoundClass, TrackMeasure,
+    ApplyResponse, Band, LevelView, MixAnalyzeRequest, MixAnalyzeResponse, MixApplyRequest,
+    MixReport, SoundClass, TrackMeasure,
 };
 
 /// Request settings with defaults filled in.
@@ -44,18 +47,49 @@ struct Settings {
     eq: bool,
     compression: bool,
     sample_rate: u32,
+    genre: Option<Genre>,
+    /// Keep rap core parts centered by name.
+    center_core: bool,
+    /// Gain staging never lowers a fader below this.
+    fader_floor: f32,
+    limiter_max_gain: f32,
+    limiter_passes: usize,
 }
 
 impl Settings {
     fn from_request(request: &MixAnalyzeRequest) -> Result<Self, MixError> {
+        let genre = request.genre;
+        let mix = genre.map(Genre::mix_target);
+        let (target_peak, fader_floor, limiter_max_gain, limiter_passes) = match genre {
+            Some(_) => (
+                genre_mode::TARGET_MASTER_PEAK_DBFS,
+                genre_mode::FADER_FLOOR,
+                genre_mode::LIMITER_MAX_GAIN_DB,
+                genre_mode::LIMITER_PASSES,
+            ),
+            None => (
+                TARGET_MASTER_PEAK_DBFS,
+                0.0,
+                LIMITER_MAX_GAIN_DB,
+                GAIN_STAGING_PASSES,
+            ),
+        };
         let settings = Self {
-            target_peak: request.target_peak_dbfs.unwrap_or(TARGET_MASTER_PEAK_DBFS),
-            target_lufs: request.target_lufs.unwrap_or(TARGET_LOUDNESS_LUFS),
+            target_peak: request.target_peak_dbfs.unwrap_or(target_peak),
+            target_lufs: request
+                .target_lufs
+                .or(mix.map(|mix| mix.loudness_lufs))
+                .unwrap_or(TARGET_LOUDNESS_LUFS),
             limiter: request.master_limiter.unwrap_or(true),
             pan: request.pan.unwrap_or(true),
             eq: request.eq.unwrap_or(true),
             compression: request.compression.unwrap_or(true),
             sample_rate: request.measure_sample_rate.unwrap_or(MEASURE_SAMPLE_RATE),
+            genre,
+            center_core: mix.is_some_and(|mix| mix.center_core),
+            fader_floor,
+            limiter_max_gain,
+            limiter_passes,
         };
         if !settings.target_peak.is_finite() || settings.target_peak > 0.0 {
             return Err(MixError::Invalid("target_peak_dbfs must be 0 or below"));
@@ -105,7 +139,7 @@ pub fn mix_analyze(
 
     recorder.next_stage("Mix: pan and effects");
     if settings.pan {
-        suggest_pan(&mut recorder, &mut inserts)?;
+        suggest_pan(&mut recorder, &mut inserts, settings.center_core)?;
     }
     let effects = add_effects(&mut recorder, &inserts, &settings, &registry, &mut notes)?;
 
@@ -142,6 +176,15 @@ pub fn mix_analyze(
     }
     let (plan, sim) = recorder.finish();
     let master_after = render(&sim, &registry, dir.path().join("after.wav"), rate)?.level(0.0);
+    if let (Some(genre), Some(reached)) = (settings.genre, master_after.loudness_lufs) {
+        let short = settings.target_lufs - reached;
+        if short >= genre_mode::SHORTFALL_DB {
+            notes.push(format!(
+                "Output reaches {reached:.1} LUFS, {short:.1} dB under the {genre:?} target of {} LUFS; raise the insert faders or the limiter gain by about {short:.1} dB.",
+                settings.target_lufs
+            ));
+        }
+    }
 
     let masking = masking_hints(
         &inserts
@@ -154,6 +197,16 @@ pub fn mix_analyze(
             })
             .collect::<Vec<_>>(),
     );
+    let (masking, handled): (Vec<_>, Vec<_>) = masking.into_iter().partition(|hint| {
+        let [a, b] = hint.tracks.map(MixerTrackIndex);
+        hint.band != Band::Low || !(ducked(&sim, a, b) || ducked(&sim, b, a))
+    });
+    for hint in handled {
+        let [a, b] = hint.tracks;
+        notes.push(format!(
+            "Inserts {a} and {b} share the lows, but one already ducks under the other through a sidechain; no change needed."
+        ));
+    }
     let tracks: Vec<TrackMeasure> = inserts
         .iter()
         .map(|insert| TrackMeasure {
@@ -299,10 +352,24 @@ fn measure_inserts(
     Ok(inserts)
 }
 
-fn suggest_pan(recorder: &mut Recorder, inserts: &mut [Insert]) -> Result<(), MixError> {
+/// Whether an insert or a channel feeding it is named as a rap core part.
+fn core_part(project: &Project, insert: &Insert) -> bool {
+    centered_by_name(&insert.name)
+        || project
+            .channels
+            .iter()
+            .any(|channel| channel.mixer_track == insert.index && centered_by_name(&channel.name))
+}
+
+fn suggest_pan(
+    recorder: &mut Recorder,
+    inserts: &mut [Insert],
+    center_core: bool,
+) -> Result<(), MixError> {
     let mut next = PAN_SPREAD.iter().cycle();
     for insert in inserts.iter_mut() {
-        let pan = match spread(insert.class) {
+        let centered = center_core && core_part(recorder.sim(), insert);
+        let pan = match spread(insert.class) && !centered {
             true => next.next().copied().unwrap_or(0.0),
             false => 0.0,
         };
@@ -470,8 +537,9 @@ impl LimiterTarget {
         let Some(lufs) = input.loudness_lufs else {
             return Ok(0.0);
         };
-        let mut gain = (settings.target_lufs - lufs).clamp(0.0, LIMITER_MAX_GAIN_DB);
-        for pass in 0..GAIN_STAGING_PASSES {
+        let max = settings.limiter_max_gain;
+        let mut gain = (settings.target_lufs - lufs).clamp(0.0, max);
+        for pass in 0..settings.limiter_passes {
             let mut copy = project.clone();
             apply(
                 &mut copy,
@@ -490,7 +558,7 @@ impl LimiterTarget {
             if delta.abs() < GAIN_STAGING_TOLERANCE_DB {
                 return Ok(gain);
             }
-            let next = (gain + delta).clamp(0.0, LIMITER_MAX_GAIN_DB);
+            let next = (gain + delta).clamp(0.0, max);
             if (next - gain).abs() < f32::EPSILON {
                 notes.push(format!(
                     "Limiter gain stops at {gain:.1} dB; the output reaches about {reached:.1} LUFS."
@@ -539,6 +607,7 @@ fn stage_gain(
         .map(|(_, level)| level)
     };
     let mut level = measure_mix(inserts, 0)?;
+    let mut held = false;
     for pass in 1..=GAIN_STAGING_PASSES {
         // Accept a peak just under the target, never over it.
         let reached = level.peak_dbfs <= settings.target_peak
@@ -554,8 +623,10 @@ fn stage_gain(
             .filter(|insert| insert.class != SoundClass::Silent)
         {
             let wanted = insert.volume * gain;
+            let floor = settings.fader_floor.min(insert.volume);
             limited |= wanted > MIXER_VOLUME_MAX;
-            insert.volume = wanted.clamp(0.0, MIXER_VOLUME_MAX);
+            held |= wanted < floor;
+            insert.volume = wanted.clamp(floor, MIXER_VOLUME_MAX);
         }
         if limited {
             notes.push(
@@ -563,6 +634,12 @@ fn stage_gain(
             );
         }
         level = measure_mix(inserts, pass)?;
+    }
+    if held {
+        notes.push(format!(
+            "Faders stay at {} or above so the mix keeps its level; the master limiter catches the peaks.",
+            settings.fader_floor
+        ));
     }
     for insert in inserts.iter() {
         let current = recorder

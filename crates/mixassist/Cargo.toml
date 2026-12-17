@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 studio-analysis.workspace = true
+studio-compose.workspace = true
 studio-control.workspace = true
 studio-core.workspace = true
 studio-plugin.workspace = true

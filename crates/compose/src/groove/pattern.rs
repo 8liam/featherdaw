@@ -26,6 +26,12 @@ fn data(genre: Genre) -> &'static GrooveData {
         Genre::Ambient => &AMBIENT,
         Genre::Rnb => &RNB,
         Genre::Dnb => &DNB,
+        Genre::Jerk => &JERK,
+        Genre::Plugg => &PLUGG,
+        Genre::Pluggnb => &PLUGGNB,
+        Genre::Rage => &RAGE,
+        Genre::JerseyClub => &JERSEY_CLUB,
+        Genre::UkJerk => &UK_JERK,
     }
 }
 

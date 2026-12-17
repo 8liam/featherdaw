@@ -44,6 +44,10 @@ fn every_role_has_sounds_and_a_recipe() {
     }
     for genre in Genre::ALL {
         assert_eq!(Genre::parse(genre.as_str()), Some(genre));
+        assert!(
+            sound_tags().iter().any(|tags| tags.genres.contains(&genre)),
+            "no preset is tagged {genre:?}"
+        );
     }
 }
 

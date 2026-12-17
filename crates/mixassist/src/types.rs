@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use studio_compose::Genre;
 use studio_control::{Command, Response};
 
 /// Commands grouped into stages. A stage refers only to ids created by
@@ -52,9 +53,17 @@ pub struct MixAnalyzeRequest {
     /// Master peak before the limiter, in dBFS; defaults to -6.
     #[serde(default)]
     pub target_peak_dbfs: Option<f32>,
-    /// Loudness the master chain aims for, in LUFS; defaults to -14.
+    /// Loudness the master chain aims for, in LUFS; defaults to the genre's
+    /// target, else -14.
     #[serde(default)]
     pub target_lufs: Option<f32>,
+    /// Genre of the song. Aims the master at the genre's loudness (jerk and
+    /// rage about -10.5 LUFS), keeps faders at mix level instead of pulling
+    /// them down to a quiet peak, and for rap genres keeps kick, snare, clap,
+    /// snap, 808, bass and vocal inserts centered by name whatever their
+    /// sound class. Without it the generic rules apply.
+    #[serde(default)]
+    pub genre: Option<Genre>,
     /// Suggest a master limiter; defaults to true.
     #[serde(default)]
     pub master_limiter: Option<bool>,

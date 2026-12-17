@@ -28,10 +28,11 @@ const TOM_KEY: u8 = 45;
 const KICK_KEY: u8 = 36;
 
 const CLUB: &[Genre] = &[House, Techno, Dnb];
-const URBAN: &[Genre] = &[Trap, Drill, Rnb];
+const URBAN: &[Genre] = &[Trap, Drill, Rnb, Plugg, Jerk, Rage, UkJerk, Pluggnb];
 const CHILL: &[Genre] = &[Lofi, Rnb, Ambient];
 const WIDE: &[Genre] = &[Ambient, Cinematic, Pop];
 const POP: &[Genre] = &[Pop, House, Rnb];
+const PLUGG_BELL: &[Genre] = &[Ambient, Cinematic, Pop, Plugg, Pluggnb];
 
 const fn tag(
     id: &'static str,
@@ -82,7 +83,7 @@ pub(super) const TAGS: &[SoundTags] = &[
     tag(
         "Instruments/Synth/Long 808 Tail",
         SubBass,
-        &[Trap, Drill, Rnb],
+        &[Trap, Drill, Rnb, Plugg, Pluggnb, Jerk, Rage],
         0.1,
     ),
     tag(
@@ -96,7 +97,7 @@ pub(super) const TAGS: &[SoundTags] = &[
     tag(
         "Instruments/Synth/Bright Saw Lead",
         Lead,
-        &[Pop, House, Dnb],
+        &[Pop, House, Dnb, Rage],
         0.85,
     ),
     tag(
@@ -115,7 +116,7 @@ pub(super) const TAGS: &[SoundTags] = &[
     tag(
         "Instruments/Tri Osc/Fat Unison Lead",
         Lead,
-        &[Pop, House, Dnb],
+        &[Pop, House, Dnb, Rage],
         0.75,
     ),
     tag(
@@ -127,12 +128,17 @@ pub(super) const TAGS: &[SoundTags] = &[
     tag("Instruments/Tri Osc/Analog Pad", Pad, WIDE, 0.45),
     tag("Instruments/Tri Osc/Pluck Arp", Arp, CLUB, 0.55),
     tag("Instruments/Tri Osc/Acid Mono", Bass, &[Techno, House], 0.6),
-    tag("Instruments/Tri Osc/Glass Bell", Bell, WIDE, 0.8),
-    tag("Instruments/Tri Osc/Zap Pluck", Pluck, &[Trap, Pop], 0.75),
+    tag("Instruments/Tri Osc/Glass Bell", Bell, PLUGG_BELL, 0.8),
+    tag(
+        "Instruments/Tri Osc/Zap Pluck",
+        Pluck,
+        &[Trap, Rage, Jerk],
+        0.75,
+    ),
     tag(
         "Instruments/Tri Osc/Gliding 808",
         SubBass,
-        &[Trap, Drill],
+        &[Trap, Drill, UkJerk, Rage, Jerk],
         0.15,
     ),
     tag(
@@ -175,7 +181,7 @@ pub(super) const TAGS: &[SoundTags] = &[
     tag(
         "Instruments/Tri Osc/Music Box",
         Bell,
-        &[Lofi, Cinematic, Pop],
+        &[Lofi, Cinematic, Pop, Plugg],
         0.75,
     ),
     tag(
@@ -187,7 +193,7 @@ pub(super) const TAGS: &[SoundTags] = &[
     tag(
         "Instruments/Tri Osc/Wide Super Lead",
         Lead,
-        &[House, Pop, Dnb],
+        &[House, Pop, Dnb, Rage],
         0.85,
     ),
     tag(
@@ -211,14 +217,14 @@ pub(super) const TAGS: &[SoundTags] = &[
     tag(
         "Instruments/Tri Osc/Noise Sweep Riser",
         Fx,
-        &[House, Techno, Pop, Dnb],
+        &[House, Techno, Pop, Dnb, JerseyClub],
         0.7,
     ),
     // FM Synth.
     tag(
         "Instruments/FM Synth/Electric Piano",
         Keys,
-        &[Rnb, Lofi, Pop],
+        &[Rnb, Lofi, Pop, Pluggnb],
         0.5,
     ),
     tag("Instruments/FM Synth/Glass Bell", Bell, WIDE, 0.8),
@@ -244,7 +250,7 @@ pub(super) const TAGS: &[SoundTags] = &[
     tag(
         "Instruments/FM Synth/Mellow Tines",
         Keys,
-        &[Rnb, Lofi, Pop],
+        &[Rnb, Lofi, Pop, Pluggnb],
         0.4,
     ),
     tag("Instruments/FM Synth/Dusty Keys", Keys, &[Lofi, Rnb], 0.3),
@@ -269,7 +275,7 @@ pub(super) const TAGS: &[SoundTags] = &[
     tag(
         "Instruments/FM Synth/Laser Drop",
         Fx,
-        &[Dnb, Trap, Techno],
+        &[Dnb, Trap, Techno, Rage],
         0.6,
     ),
     // Hex FM.
@@ -518,7 +524,7 @@ pub(super) const TAGS: &[SoundTags] = &[
     keyed(
         "Instruments/Bass Drum/Punchy Kick",
         Kick,
-        &[House, Pop, Dnb],
+        &[House, Pop, Dnb, JerseyClub],
         0.5,
         KICK_KEY,
     ),
@@ -546,14 +552,14 @@ pub(super) const TAGS: &[SoundTags] = &[
     keyed(
         "Instruments/Bass Drum/Dirty Boom",
         Kick,
-        &[Trap, Drill, Techno],
+        &[Trap, Drill, Techno, Rage, UkJerk],
         0.45,
         KICK_KEY,
     ),
     keyed(
         "Instruments/Bass Drum/House Punch",
         Kick,
-        &[House, Pop],
+        &[House, Pop, JerseyClub],
         0.5,
         KICK_KEY,
     ),
@@ -603,7 +609,7 @@ pub(super) const TAGS: &[SoundTags] = &[
     keyed(
         "Instruments/Drum Synth/Bright Kit",
         Clap,
-        &[Pop, House, Trap],
+        &[Pop, House, Trap, Jerk, JerseyClub, Pluggnb],
         0.75,
         CLAP_KEY,
     ),
@@ -624,7 +630,7 @@ pub(super) const TAGS: &[SoundTags] = &[
     keyed(
         "Instruments/Drum Synth/Crisp Snare Kit",
         Snare,
-        &[Trap, Dnb, Pop],
+        &[Trap, Dnb, Pop, Jerk, UkJerk, Rage, Plugg],
         0.7,
         SNARE_KEY,
     ),
@@ -638,7 +644,7 @@ pub(super) const TAGS: &[SoundTags] = &[
     keyed(
         "Instruments/Drum Synth/Tick Hat Kit",
         Hat,
-        &[Trap, Drill, Techno],
+        &[Trap, Drill, Techno, Plugg, Rage, Jerk, UkJerk],
         0.85,
         HAT_KEY,
     ),
@@ -683,7 +689,12 @@ pub(super) const TAGS: &[SoundTags] = &[
     tag("Instruments/Prism/Comb Pluck", Pluck, &[Techno, Pop], 0.6),
     tag("Instruments/Prism/Detuned Growl", Bass, &[Dnb, Trap], 0.6),
     tag("Instruments/Prism/Digital Pluck", Pluck, &[Pop, House], 0.7),
-    tag("Instruments/Prism/Zap Supersaw", Pluck, &[Trap, Pop], 0.8),
+    tag(
+        "Instruments/Prism/Zap Supersaw",
+        Pluck,
+        &[Trap, Rage, Jerk],
+        0.8,
+    ),
     tag("Instruments/Prism/FM Bite", Bass, &[Dnb, Techno], 0.65),
     tag("Instruments/Prism/Folded Lead", Lead, &[Techno, Dnb], 0.75),
     tag(
@@ -813,7 +824,7 @@ pub(super) const TAGS: &[SoundTags] = &[
     tag(
         "Instruments/Stack/Rage Supersaw",
         Lead,
-        &[Trap, Drill],
+        &[Rage, Trap, Drill],
         0.85,
     ),
     tag("Instruments/Stack/Sparkle Arp", Arp, &[Pop, Ambient], 0.8),

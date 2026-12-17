@@ -1359,3 +1359,34 @@ fn undertow_submerge_reaches_the_app_as_commands() {
         );
     }
 }
+
+#[test]
+fn mix_analyze_takes_a_genre_against_the_saved_file_in_live_mode() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let beat = common::rap_beat(&sandbox, &mut client);
+    client.call("save_project", json!({"path": sandbox.path("beat.osp")}));
+
+    let jerk = client.call(
+        "mix_analyze",
+        json!({"genre": "jerk", "target_lufs": -11.0}),
+    );
+    for insert in [beat.kick, beat.bass, beat.snap] {
+        assert_eq!(common::pan_after(&jerk, insert), 0.0, "insert {insert}");
+    }
+    let applied = client.call("mix_apply_suggestions", json!({"plan": jerk["plan"]}));
+    let stages = jerk["plan"]["stages"].as_array().unwrap().len();
+    assert_eq!(applied["stages"].as_array().unwrap().len(), stages);
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    let batches = log.iter().filter(|seen| *seen == "batch").count();
+    assert_eq!(batches, stages, "one batch per stage: {log:?}");
+}

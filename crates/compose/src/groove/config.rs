@@ -265,3 +265,149 @@ pub(super) const DNB: GrooveData = GrooveData {
     long_fill: &[(Snare, "X.oxo.XX"), (Kick, "..x...x.")],
     rolls: &[],
 };
+
+/// Jerk at double time: about 9 hits a bar. Snare on beat 3, a ghost before
+/// the one every second bar, open hats on 1 and 3, two closed hats, rims on
+/// off-beats. The long fill is a half-bar drum cut with a ghost pickup.
+pub(super) const JERK: GrooveData = GrooveData {
+    swing: 0.0,
+    variants: &[
+        &[
+            (Kick, "X.........x.....X......x........"),
+            (Snare, "........X...............X......o"),
+            (OpenHat, "x.......x......."),
+            (ClosedHat, "....x.......x..."),
+            (Perc, "......o.......x.......x...o....."),
+        ],
+        &[
+            (Kick, "X......x..x.....X.........x....."),
+            (Snare, "........X...............X......o"),
+            (OpenHat, "x.......x......."),
+            (ClosedHat, "......x.......x."),
+            (Perc, "..o.......x.......x.......o....."),
+        ],
+    ],
+    short_fill: &[(Snare, "o..o"), (Perc, "..x.")],
+    long_fill: &[
+        (Kick, "........"),
+        (Snare, ".......o"),
+        (OpenHat, "........"),
+        (ClosedHat, "........"),
+        (Perc, "........"),
+    ],
+    rolls: &[&[(12, 3)], &[], &[(14, 3)], &[]],
+};
+
+/// Plugg: half-time clap and snare on beat 3, eighth hats, long 808 gaps.
+pub(super) const PLUGG: GrooveData = GrooveData {
+    swing: 0.0,
+    variants: &[
+        &[
+            (Kick, "X.........x.....X......x.x......"),
+            (Snare, "........X......."),
+            (Clap, "........X......."),
+            (ClosedHat, "x.x.x.x.x.x.x.x."),
+            (OpenHat, "..............x."),
+        ],
+        &[
+            (Kick, "X......x........X.........x....."),
+            (Snare, "........X...............X.....o."),
+            (Clap, "........X......."),
+            (ClosedHat, "x.x.x.xxx.x.x.x."),
+            (OpenHat, "......x........."),
+        ],
+    ],
+    short_fill: &[(Snare, "..xo")],
+    long_fill: &[(Snare, "x.x.xxXX"), (Kick, "X.......")],
+    rolls: &[&[(10, 2), (11, 2)], &[(12, 3)], &[]],
+};
+
+/// Pluggnb: plugg drums, lighter and a touch swung.
+pub(super) const PLUGGNB: GrooveData = GrooveData {
+    swing: 0.1,
+    variants: &[
+        &[
+            (Kick, "X......x..x.....X.........x....."),
+            (Clap, "........X..............oX......."),
+            (ClosedHat, "x.x.x.x.x.x.x.x."),
+            (OpenHat, "......x........."),
+        ],
+        &[
+            (Kick, "X.........x.....X.....x.....x..."),
+            (Clap, "........X......."),
+            (ClosedHat, "x.xox.x.x.xox.x."),
+            (Perc, "...........o...."),
+        ],
+    ],
+    short_fill: &[(Clap, "..oX"), (Kick, "x...")],
+    long_fill: &[(Clap, "X..o.oXo"), (Kick, "..x.....")],
+    rolls: &[&[(12, 3)], &[]],
+};
+
+/// Rage: kick and 808 lead, half-time snare, sparse hats with the odd roll.
+pub(super) const RAGE: GrooveData = GrooveData {
+    swing: 0.0,
+    variants: &[
+        &[
+            (Kick, "X.....x...x.....X.x.......x....."),
+            (Snare, "........X......."),
+            (Clap, "........X......."),
+            (ClosedHat, "x...x...x...x..."),
+            (OpenHat, "..........x....."),
+        ],
+        &[
+            (Kick, "X.x.......x.....X.....x...x..x.."),
+            (Snare, "........X.......o.......X......."),
+            (Clap, "........X......."),
+            (ClosedHat, "x.....x.x.....x."),
+        ],
+    ],
+    short_fill: &[(Snare, "..xo")],
+    long_fill: &[(Snare, "X...X.XX"), (Kick, "X.......")],
+    rolls: &[&[(14, 3), (15, 3)], &[], &[(6, 2), (7, 2)]],
+};
+
+/// Jersey club: the five-kick bounce, claps on 2 and 4, off-beat hats and
+/// bed-squeak percussion.
+pub(super) const JERSEY_CLUB: GrooveData = GrooveData {
+    swing: 0.0,
+    variants: &[
+        &[
+            (Kick, "X...X...X..X..X."),
+            (Clap, "....X.......X..."),
+            (ClosedHat, "..x...x...x...x."),
+            (Perc, "...o......o....o"),
+        ],
+        &[
+            (Kick, "X..X..X.X...X..."),
+            (Clap, "....X.......X..X"),
+            (ClosedHat, "..x...x...x...x."),
+            (Perc, ".o.....o...o...."),
+        ],
+    ],
+    short_fill: &[(Kick, "X.XX"), (Clap, "..o.")],
+    long_fill: &[(Kick, "X.X.XXXX"), (Clap, "....X.XX")],
+    rolls: &[],
+};
+
+/// UK jerk: sparse jerk bounce at drill tempos with drill-style hats.
+pub(super) const UK_JERK: GrooveData = GrooveData {
+    swing: 0.0,
+    variants: &[
+        &[
+            (Kick, "X.....x...x.....X.......x......."),
+            (Snare, "........X...............X....o.."),
+            (ClosedHat, "x.....x...x....."),
+            (Perc, "......o........."),
+        ],
+        &[
+            (Kick, "X.......x.x.....X.....x........."),
+            (Snare, "........X...............X.....o."),
+            (ClosedHat, "x.....x.x......."),
+            (OpenHat, "..........x....."),
+        ],
+    ],
+    short_fill: &[(Snare, ".oxo")],
+    long_fill: &[(Snare, "x..x.xXX"), (Kick, "X.....x.")],
+    rolls: &[&[(13, 3)], &[], &[(7, 2)]],
+};

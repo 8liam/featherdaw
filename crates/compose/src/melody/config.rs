@@ -66,6 +66,13 @@ pub(super) const ROLLING: &[BassHit] = &[
     (11, 3, FIFTH, 0.8),
     (14, 2, 0, 0.85),
 ];
+/// Jerk stabs: short root hits on the one, its pickup and the off-beats.
+pub(super) const STABS: &[BassHit] = &[
+    (0, 1, 0, 1.0),
+    (3, 1, 0, 0.8),
+    (6, 1, OCTAVE, 0.85),
+    (10, 1, 0, 0.9),
+];
 
 /// Steps before a chord change that a lead-in note takes.
 pub(super) const APPROACH_STEPS: u32 = 2;

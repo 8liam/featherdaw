@@ -374,7 +374,9 @@ pub fn register(registry: &mut ToolRegistry) {
     );
     registry.add::<GenreArgs, _>(
         "genre_profile",
-        "Tempo range, common keys and chord progressions (with vibe words) for a genre. Pure.",
+        "Tempo range, common keys and chord progressions (with vibe words) for a genre, its mix \
+         target (loudness in LUFS, whether rap core parts stay centered) and production notes. \
+         Genres include jerk, plugg, pluggnb, rage, jersey_club and uk_jerk. Pure.",
         Effect::Read,
         |_, args| Ok(serde_json::to_value(genre_profile(args.genre))?),
     );
@@ -399,7 +401,8 @@ pub fn register(registry: &mut ToolRegistry) {
         "drum_groove",
         "The genre's drum groove as per-step velocities and as notes per lane (kick, snare, \
          clap, closed_hat, open_hat, perc, crash): accented velocities, ghost notes, choked \
-         hats, trap/drill hat rolls, fills every 4th/8th bar, swing and subtle humanize. A \
+         hats, hat rolls and stutters, fills every 4th/8th bar (a half-bar drum cut in jerk), \
+         swing and subtle humanize. Jerk keeps 6 to 10 hits a bar. A \
          grid of per-step probabilities replaces lanes, for grooves taken from a reference. Pure.",
         Effect::Read,
         |_, args| drum_groove(args),
@@ -407,7 +410,8 @@ pub fn register(registry: &mut ToolRegistry) {
     registry.add::<BassRequest, _>(
         "bassline",
         "A bassline from chord roots: a rhythm template (sustain, eighths, offbeat, octaves, \
-         syncopated, sub808, glide808, rolling; the genre's by default), a kick grid to lock to \
+         syncopated, sub808, glide808, rolling, stabs; the genre's by default, or a song_plan \
+         section's bass), a kick grid to lock to \
          or per-beat notes, busyness, lead-in notes into chord changes, 808 glides and accents. \
          Returns notes for write_notes. Pure.",
         Effect::Read,
@@ -433,7 +437,9 @@ pub fn register(registry: &mut ToolRegistry) {
         "song_plan",
         "A full arrangement for a genre: sections (intro, verse, build, drop...) with start and \
          length in ticks, energy, the elements that play, enter and exit, fill and crash hints, \
-         and a per-bar energy curve. Feed it to arrange_sections. Pure.",
+         and a per-bar energy curve. Jerk, rage and jersey club sections also carry a bass \
+         rhythm (stabs or 808) and moves (drum_cut, pause, melody_mute, underwater, \
+         clap_switch) with ticks. Feed it to arrange_sections. Pure.",
         Effect::Read,
         |_, args| plan(args),
     );

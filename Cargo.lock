@@ -7865,6 +7865,7 @@ dependencies = [
  "serde",
  "serde_json",
  "studio-analysis",
+ "studio-compose",
  "studio-control",
  "studio-core",
  "studio-plugin",

@@ -382,3 +382,78 @@ pub fn write_reference_song(path: &Path) {
     }
     writer.finalize().unwrap();
 }
+
+/// Ticks in one 4/4 bar.
+const RAP_BAR_TICKS: u64 = 384;
+/// Ticks in one sixteenth.
+const RAP_STEP_TICKS: u64 = 24;
+
+/// Mixer inserts of a small rap beat built by [`rap_beat`].
+pub struct RapBeat {
+    pub kick: u64,
+    pub bass: u64,
+    pub snap: u64,
+    pub hat: u64,
+}
+
+/// Builds a one-bar beat of sampler channels named Kick, 808, Snap and Hat,
+/// each on its own mixer insert, through the tools. Returns the inserts.
+pub fn rap_beat(sandbox: &Sandbox, client: &mut Client) -> RapBeat {
+    let parts = [
+        // name, sample hz, seconds, decay, hit every n steps
+        ("Kick.wav", 55.0, 0.4, 12.0, 4),
+        ("808.wav", 45.0, 1.5, 1.5, 8),
+        ("Snap.wav", 2_500.0, 0.15, 40.0, 8),
+        ("Hat.wav", 7_000.0, 0.08, 60.0, 2),
+    ];
+    let samples: Vec<_> = parts
+        .iter()
+        .map(|(name, hz, secs, decay, _)| sandbox.write_tone(name, *hz, *secs, *decay))
+        .collect();
+    sandbox.write_library_config();
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    let mut inserts = Vec::new();
+    for (sample, (_, _, _, _, every)) in samples.iter().zip(parts) {
+        let channel = client.call("add_sampler_channel", json!({"sample": sample}))["channel"]
+            .as_u64()
+            .unwrap();
+        let notes: Vec<_> = (0..16)
+            .step_by(every)
+            .map(
+                |step| json!({"start": step * RAP_STEP_TICKS, "length": RAP_STEP_TICKS, "key": 60}),
+            )
+            .collect();
+        client.call(
+            "write_notes",
+            json!({"pattern": pattern, "channel": channel, "notes": notes}),
+        );
+        let insert = client.call("assign_free_mixer_track", json!({"channel": channel}))["track"]
+            .as_u64()
+            .unwrap();
+        inserts.push(insert);
+    }
+    let clips: Vec<_> = (0..4)
+        .map(|bar| json!({"track": track, "pattern": pattern, "start": bar * RAP_BAR_TICKS}))
+        .collect();
+    client.call("place_pattern_clips", json!({"clips": clips}));
+    RapBeat {
+        kick: inserts[0],
+        bass: inserts[1],
+        snap: inserts[2],
+        hat: inserts[3],
+    }
+}
+
+/// The suggested pan of an insert in a `mix_analyze` result.
+pub fn pan_after(analyzed: &Value, insert: u64) -> f64 {
+    analyzed["report"]["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|track| track["track"] == insert)
+        .unwrap_or_else(|| panic!("no insert {insert}: {analyzed}"))["pan_after"]
+        .as_f64()
+        .unwrap()
+}

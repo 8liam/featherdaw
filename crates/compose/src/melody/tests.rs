@@ -83,6 +83,7 @@ fn bass_follows_roots_and_cuts_at_changes() {
         BassRhythm::Sub808,
         BassRhythm::Glide808,
         BassRhythm::Rolling,
+        BassRhythm::Stabs,
     ] {
         for genre in [None, Some(Genre::Lofi), Some(Genre::Trap)] {
             let request = BassRequest {
