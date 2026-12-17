@@ -60,6 +60,8 @@ The EQ's controller returns `Some` from `spectrum`. Its processor writes each ou
 
 A project stores each processor as a `ProcessorConfig`: the processor id plus `ProcessorState`, which holds the parameter values that were set (sorted by id; unset ones use the default) and an opaque `StateBlob` (base64 in JSON). On load the factory restores the blob first, then applies the saved values with `set_param`. Before a save, `ProcessorHost::capture_blobs` asks each controller for `save_blob`.
 
+A parameter's id is its position in the processor's list, so new parameters are only ever appended, and their defaults keep the old sound. `builtin/legacy_tests.rs` renders effects and the Stack, Prism and Tri Osc synths from old saved values and compares bit-exact hashes recorded before each upgrade. Widening an existing range (Stack's Unison Voices went from 1-4 to 1-8) keeps saved plain values but moves what a normalized automation value maps to.
+
 A processor whose id is not registered keeps its config untouched through load and save. Its instrument channel is silent, its effect slot is skipped, the mixer shows the id with "(not installed)", and the editor says the plugin is not installed and that its settings are kept. When a later scan finds the plugin, the instance is created with the saved state.
 
 ## Presets
