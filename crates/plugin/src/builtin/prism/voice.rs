@@ -188,6 +188,8 @@ pub(super) struct Voice {
     key: f64,
     target: f64,
     glide_distance: f64,
+    /// Frames since the pitch envelope last started.
+    pitch_clock: f64,
     lfo_offset: [f64; LFOS],
     phases: [[f64; MAX_UNISON]; OSCILLATORS],
     sub_phase: f64,
@@ -211,6 +213,7 @@ impl Default for Voice {
             key: 0.0,
             target: 0.0,
             glide_distance: 0.0,
+            pitch_clock: 0.0,
             lfo_offset: [0.0; LFOS],
             phases: [[0.0; MAX_UNISON]; OSCILLATORS],
             sub_phase: 0.0,
@@ -248,6 +251,7 @@ impl Voice {
         self.key = from;
         self.target = f64::from(note.key);
         self.glide_distance = (self.target - self.key).abs();
+        self.pitch_clock = 0.0;
         for (offset, (lfo, cycles)) in self
             .lfo_offset
             .iter_mut()
@@ -284,6 +288,7 @@ impl Voice {
         }
         self.glide_distance = (self.target - self.key).abs();
         if retrigger {
+            self.pitch_clock = 0.0;
             self.amp.trigger();
             self.envs.iter_mut().for_each(Envelope::trigger);
         }
@@ -338,6 +343,15 @@ impl Voice {
         let rate = patch.rate;
         let len = left.len();
         let dests = self.destinations(patch, lfo_cycles);
+        // The pitch envelope moves the oscillators and sub once per control
+        // block, read at the block's middle. Off, it adds nothing at all.
+        let shift = if patch.pitch_env.sweeping(self.pitch_clock) {
+            let middle = self.pitch_clock + len as f64 * 0.5;
+            self.pitch_clock += len as f64;
+            patch.pitch_env.semitones(middle)
+        } else {
+            0.0
+        };
         // Mod envelopes run at the control rate.
         for ((env, level), adsr) in self
             .envs
@@ -380,7 +394,7 @@ impl Voice {
             } else {
                 1.0
             };
-            let step = hz(self.key + pitch + bend) / rate;
+            let step = hz(self.key + shift + pitch + bend) / rate;
             OscBlock {
                 table: osc.table,
                 first,
@@ -409,7 +423,7 @@ impl Voice {
             }
             steps
         };
-        let mut step = steps(self.key);
+        let mut step = steps(self.key + shift);
         for frame in 0..len {
             if !self.amp.active() {
                 break;
@@ -417,7 +431,7 @@ impl Voice {
             if self.key != self.target {
                 let glide = self.glide_distance * patch.glide_step;
                 self.key += (self.target - self.key).clamp(-glide, glide);
-                step = steps(self.key);
+                step = steps(self.key + shift);
             }
             let amp = self.amp.next(patch.envs[0]);
             let mut mix = [0.0; CHANNELS];

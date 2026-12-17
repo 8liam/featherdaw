@@ -202,6 +202,17 @@ pub(super) const VOICE_MONO: usize = 1;
 
 /// Unison detune at full amount, in cents either side.
 pub(super) const UNISON_MAX_CENTS: f64 = 100.0;
+/// Shapes of the unison detune spread. Linear spaces the voices evenly up to
+/// `UNISON_MAX_CENTS`; the other two reach `UNISON_WIDE_CENTS` with the inner
+/// voices packed near the centre.
+pub(super) const DETUNE_CURVE_LABELS: [&str; 3] = ["Linear", "Exponential", "Supersaw"];
+pub(super) const DETUNE_EXPONENTIAL: usize = 1;
+pub(super) const DETUNE_SUPERSAW: usize = 2;
+/// Unison detune at full amount on the wide curves, in cents either side.
+pub(super) const UNISON_WIDE_CENTS: f64 = 200.0;
+/// The supersaw curve: detune share at evenly spaced places from the centre
+/// out, after the uneven spacing of the classic hardware supersaw.
+pub(super) const SUPERSAW_SPACING: [f64; 4] = [0.0, 0.18, 0.57, 1.0];
 pub(super) const CENTS_PER_SEMITONE: f64 = 100.0;
 pub(super) const SEMITONES_PER_OCTAVE: f64 = 12.0;
 /// Highest oscillator step, in cycles per frame.
