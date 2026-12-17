@@ -779,6 +779,55 @@ fn convolver_impulse_reaches_the_app_as_a_command() {
 }
 
 #[test]
+fn floorline_is_added_and_set_through_the_app() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.floorline"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let drive = params["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["name"] == "Drive")
+        .unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": drive, "value": 30.0}),
+    );
+    let after = client.call("get_processor_params", json!({"owner": owner}));
+    let value = after["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["id"] == drive)
+        .unwrap()["value"]
+        .as_f64()
+        .unwrap();
+    assert!((value - 30.0).abs() < 1.0e-9, "{after}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for op in ["command:add_effect", "command:set_processor_param"] {
+        assert!(log.iter().any(|seen| seen == op), "{op} missing: {log:?}");
+    }
+}
+
+#[test]
 fn load_preset_reaches_the_app_as_a_command() {
     let sandbox = Sandbox::new();
     let socket = sandbox.config().join(SOCKET_FILE_NAME);
