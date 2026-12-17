@@ -71,6 +71,18 @@ const QUERIES: &[VariantSpec] = &[
         "One automation envelope with its target and points.",
         Effect::Read,
     ),
+    (
+        "pattern_stats",
+        "pattern_stats",
+        "Groove density, to check a beat is not too busy. Per pattern: hits per bar (mean, min, \
+         max), hits that stack on one tick across lanes, and per lane (channel) hits per bar, \
+         velocity mean and spread, and the most used steps of the bar. Per song section (marker \
+         ranges, or 8-bar blocks without markers): the patterns and audio clips that play, the \
+         channels that hit with hits per bar, and drum hits per bar. drum_only counts only lanes \
+         whose channel or sample name has a drum word (kick, snare, clap, hat, perc, ...); each \
+         lane says whether it counted as a drum. pattern limits the pattern list to one.",
+        Effect::Read,
+    ),
 ];
 
 fn session(registry: &mut ToolRegistry) {

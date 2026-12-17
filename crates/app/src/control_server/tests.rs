@@ -143,6 +143,43 @@ fn start() -> (
 }
 
 #[gpui::test]
+fn pattern_stats_read_the_app_project(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let patterns = cx.update(|cx| {
+        AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .patterns
+            .len()
+    });
+    let read = Query::PatternStats {
+        pattern: None,
+        drum_only: true,
+    };
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(2, RequestPayload::Query(read)),
+        ],
+        cx,
+    );
+    let Response::PatternStats(stats) = ok(&replies[1]) else {
+        panic!("expected pattern stats, got {:?}", replies[1]);
+    };
+    assert!(stats.drum_only);
+    assert_eq!(stats.patterns.len(), patterns);
+}
+
+#[gpui::test]
 fn command_query_and_undo_over_the_socket(cx: &mut TestAppContext) {
     init(cx);
     let (_dir, server, queue) = start();

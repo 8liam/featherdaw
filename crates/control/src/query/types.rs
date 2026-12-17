@@ -32,4 +32,15 @@ pub enum Query {
     },
     /// Every MIDI controller link.
     ControllerLinks,
+    /// Hit density per pattern and lane, and what plays in each song
+    /// section.
+    PatternStats {
+        /// Only this pattern; omit for every pattern.
+        #[serde(default)]
+        #[schemars(with = "Option<u32>")]
+        pattern: Option<PatternId>,
+        /// Count only lanes of channels that look like drums.
+        #[serde(default)]
+        drum_only: bool,
+    },
 }

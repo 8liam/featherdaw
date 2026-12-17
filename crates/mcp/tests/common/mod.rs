@@ -553,3 +553,97 @@ pub fn pan_after(analyzed: &Value, insert: u64) -> f64 {
         .as_f64()
         .unwrap()
 }
+
+/// A song in two marked sections at 120 BPM: "Verse" (bars 0 and 1) plays a
+/// pad note per bar, "Drop" (bars 2 and 3) adds a lead note per bar on its
+/// own mixer track. Returns the pad and lead mixer tracks.
+pub fn verse_and_drop(sandbox: &Sandbox, client: &mut Client) -> (u64, u64) {
+    let pad = sandbox.write_tone("Pad A.wav", 220.0, 2.0, 0.0);
+    let lead = sandbox.write_tone("Lead A.wav", 440.0, 2.0, 0.0);
+    sandbox.write_library_config();
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let mut channel = |sample: &Path| {
+        let channel = client.call("add_sampler_channel", json!({"sample": sample}))["channel"]
+            .as_u64()
+            .unwrap();
+        let track = client.call("assign_free_mixer_track", json!({"channel": channel}))["track"]
+            .as_u64()
+            .unwrap();
+        (channel, track)
+    };
+    let ((pad, pad_track), (lead, lead_track)) = (channel(&pad), channel(&lead));
+    let bars = json!([{"start": 0, "length": 384, "key": 60},
+                      {"start": 384, "length": 384, "key": 60}]);
+    let mut pattern = |name: &str, channels: &[u64]| {
+        let pattern = client.call("create_pattern", json!({"name": name}))["pattern"]
+            .as_u64()
+            .unwrap();
+        for channel in channels {
+            client.call(
+                "write_notes",
+                json!({"pattern": pattern, "channel": channel, "notes": bars}),
+            );
+        }
+        pattern
+    };
+    let (verse, drop) = (pattern("Verse", &[pad]), pattern("Drop", &[pad, lead]));
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": verse, "start": 0},
+                         {"track": track, "pattern": drop, "start": 768}]}),
+    );
+    client.call("add_time_marker", json!({"at": 0, "name": "Verse"}));
+    client.call("add_time_marker", json!({"at": 768, "name": "Drop"}));
+    (pad_track, lead_track)
+}
+
+/// Checks `pattern_stats` and `render_report` on the `verse_and_drop` song.
+pub fn check_verse_and_drop(client: &mut Client, pad_track: u64, lead_track: u64) {
+    let stats = client.call("pattern_stats", json!({}));
+    let sections = stats["sections"].as_array().unwrap();
+    let names: Vec<&str> = sections
+        .iter()
+        .map(|section| section["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Verse", "Drop"], "{stats}");
+    assert_eq!(sections[0]["hits_per_bar"], 1.0, "{stats}");
+    assert_eq!(sections[1]["hits_per_bar"], 2.0, "{stats}");
+    assert_eq!(sections[1]["elements"].as_array().unwrap().len(), 2);
+    assert_eq!(sections[1]["drum_hits_per_bar"], 0.0);
+    assert_eq!(sections[1]["end_secs"], 8.0, "{stats}");
+    let drop = stats["patterns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|pattern| pattern["name"] == "Drop")
+        .unwrap();
+    assert_eq!(drop["overlaps"]["stacked_ticks"], 2, "{drop}");
+    assert_eq!(drop["hits_per_bar"]["mean"], 2.0);
+
+    let report = client.call("render_report", json!({}));
+    let sections = report["sections"].as_array().unwrap();
+    assert_eq!(sections.len(), 2, "{report}");
+    let (verse, drop) = (&sections[0], &sections[1]);
+    let lufs = |level: &Value| level["loudness_lufs"].as_f64();
+    let (quiet, loud) = (
+        lufs(&verse["master"]).unwrap(),
+        lufs(&drop["master"]).unwrap(),
+    );
+    assert!(loud > quiet + 1.5, "drop {loud} vs verse {quiet}: {report}");
+    let track = |section: &Value, index: u64| {
+        section["tracks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|track| track["track"] == index)
+            .cloned()
+            .unwrap_or_else(|| panic!("no track {index}: {section}"))
+    };
+    assert!(lufs(&track(verse, pad_track)).is_some(), "{report}");
+    assert!(lufs(&track(verse, lead_track)).is_none(), "{report}");
+    assert!(lufs(&track(drop, lead_track)).is_some(), "{report}");
+    assert!(report["whole_song"]["peak_dbfs"].as_f64().unwrap() > -20.0);
+}

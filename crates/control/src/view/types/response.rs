@@ -11,6 +11,7 @@ use studio_core::{
 
 use super::detail::*;
 use super::snapshot::{ClipSummary, ProjectInfo, Snapshot};
+use super::stats::PatternStatsView;
 use super::ui::UiView;
 use crate::model::TemplateView;
 
@@ -260,6 +261,8 @@ pub enum Response {
     MixerTrack(MixerTrackDetail),
     /// One automation envelope with its points.
     Automation(AutomationDetail),
+    /// Hit density of patterns and song sections.
+    PatternStats(PatternStatsView),
     /// Processor kinds that can be added.
     Processors {
         /// Catalog entries.

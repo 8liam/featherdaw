@@ -116,3 +116,7 @@ pub const MIXASSIST_LIVE_HINT: &str = " Live mode: call save_project first.";
 
 /// Log name of the mix assistant and set builder tools.
 pub const MIXASSIST_PROVIDER: &str = "mixassist";
+/// Start of the temp folder name `render_report` renders into.
+pub const RENDER_REPORT_DIR_PREFIX: &str = "openstudio-report";
+/// Start of every file name `render_report` renders.
+pub const RENDER_REPORT_STEM_NAME: &str = "report";

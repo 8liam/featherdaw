@@ -15,6 +15,7 @@ mod readback;
 pub(crate) mod reference;
 mod registry;
 mod render;
+mod render_report;
 mod variant;
 
 pub use registry::{
@@ -34,6 +35,7 @@ pub fn all_tools() -> ToolRegistry {
     presets::register(&mut registry);
     bulk::register(&mut registry);
     render::register(&mut registry);
+    render_report::register(&mut registry);
     audio::register(&mut registry);
     midi::register(&mut registry);
     files::register(&mut registry);

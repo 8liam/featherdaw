@@ -17,6 +17,7 @@ studio-control.workspace = true
 studio-core.workspace = true
 studio-hosting.workspace = true
 studio-library.workspace = true
+studio-media.workspace = true
 studio-mixassist.workspace = true
 studio-plugin.workspace = true
 studio-project.workspace = true

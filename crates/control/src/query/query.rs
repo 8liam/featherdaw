@@ -3,7 +3,7 @@
 use studio_core::Project;
 
 use super::types::Query;
-use super::{detail, snapshot};
+use super::{detail, snapshot, stats};
 use crate::error::ControlError;
 use crate::hints::explain;
 use crate::view::{ControllerLinkView, Response};
@@ -21,6 +21,9 @@ fn read(project: &Project, query: Query) -> Result<Response, ControlError> {
         Query::MixerTrack { track } => Response::MixerTrack(detail::mixer_track(project, track)?),
         Query::Automation { automation } => {
             Response::Automation(detail::automation(project, automation)?)
+        }
+        Query::PatternStats { pattern, drum_only } => {
+            Response::PatternStats(stats::pattern_stats(project, pattern, drum_only)?)
         }
         Query::ControllerLinks => Response::ControllerLinks {
             links: project
