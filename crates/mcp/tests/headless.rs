@@ -1834,19 +1834,27 @@ fn audio_clips_fade_crossfade_stretch_and_pitch_headless() {
         "set_audio_clip_stretch",
         json!({"clip": clip, "semitones": 7}),
     );
-    // Varispeed: the shift also speeds the clip up, so the length shrinks.
+    // Varispeed: the shift also speeds the clip up. The tempo fit above
+    // plays at half length; an octave of varispeed with no stretch halves
+    // it the same way, so the clip keeps its 384 ticks.
     let tape = client.call(
         "set_audio_clip_stretch",
         json!({"clip": clip, "stretch": {"mode": "off"}, "semitones": 12, "cents": 0,
                "varispeed": true, "reverse": true}),
     );
-    assert_eq!(tape["clip"]["length"], 96, "{tape}");
+    assert_eq!(tape["clip"]["length"], 384, "{tape}");
     assert_eq!(tape["clip"]["audio"]["varispeed"], true);
     assert_eq!(tape["clip"]["audio"]["reverse"], true);
+    // Dropping varispeed at +12 plays at full length: twice as long.
+    let slow = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "varispeed": false}),
+    );
+    assert_eq!(slow["clip"]["length"], 768, "{slow}");
     let back = client.call(
         "set_audio_clip_stretch",
-        json!({"clip": clip, "stretch": {"mode": "ratio", "ratio": 2.0}, "semitones": 7,
-               "cents": -20, "varispeed": false, "reverse": false}),
+        json!({"clip": clip, "stretch": {"mode": "tempo", "source_bpm": 60.0}, "semitones": 7,
+               "cents": -20, "reverse": false}),
     );
     assert_eq!(back["clip"]["length"], 384, "{back}");
 
