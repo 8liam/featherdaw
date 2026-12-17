@@ -159,3 +159,31 @@ pub fn empty_template_is_empty(client: &mut Client) {
     assert_eq!(snapshot["channels"], json!([]), "{snapshot}");
     assert_eq!(snapshot["patterns"], json!([]), "{snapshot}");
 }
+
+/// `edit_audio_file` without `output` writes into the Renders library
+/// folder, and a sampler channel can load the result.
+pub fn edits_land_in_renders(client: &mut Client, sandbox: &Sandbox) {
+    let source = sandbox.write_tone("Chant.wav", 330.0, 0.3, 4.0);
+    let edit = |client: &mut Client| {
+        client.call(
+            "edit_audio_file",
+            json!({"source": source, "ops": [{"op": "reverse"}]}),
+        )["path"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let first = edit(client);
+    let renders = sandbox.path("cache").join("Renders");
+    assert_eq!(
+        first,
+        renders.join("Chant edit.wav").to_string_lossy(),
+        "{first}"
+    );
+    let second = edit(client);
+    assert!(second.ends_with("Chant edit 2.wav"), "{second}");
+    assert!(sandbox.lib().join("Chant.wav").is_file());
+    assert!(!sandbox.lib().join("Chant edit.wav").exists());
+    let added = client.call("add_sampler_channel", json!({"sample": first}));
+    assert!(added["channel"].is_u64(), "{added}");
+}

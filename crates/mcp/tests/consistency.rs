@@ -48,3 +48,9 @@ fn empty_template_is_empty_headless() {
     let (_sandbox, mut client) = headless();
     checks::empty_template_is_empty(&mut client);
 }
+
+#[test]
+fn edits_land_in_renders_headless() {
+    let (sandbox, mut client) = headless();
+    checks::edits_land_in_renders(&mut client, &sandbox);
+}

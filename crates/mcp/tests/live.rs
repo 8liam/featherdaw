@@ -1415,3 +1415,8 @@ fn unsaved_changes_need_discard_live() {
 fn empty_template_is_empty_live() {
     with_fake_app(|client, _| common::checks::empty_template_is_empty(client));
 }
+
+#[test]
+fn edits_land_in_renders_live() {
+    with_fake_app(|client, sandbox| common::checks::edits_land_in_renders(client, sandbox));
+}

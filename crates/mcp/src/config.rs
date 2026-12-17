@@ -27,6 +27,13 @@ pub const PROJECT_EXTENSION: &str = "osp";
 pub const RENDER_EXTENSION: &str = "wav";
 /// MIDI file extension of exports.
 pub const MIDI_EXTENSION: &str = "mid";
+/// Folder in the cache directory that edited audio goes to when the call
+/// names no output. Registered as a library folder on first use.
+pub const RENDERS_DIR: &str = "Renders";
+/// Added to the source's file stem to name an edited file.
+pub const EDIT_SUFFIX: &str = " edit";
+/// Most numbered names tried for an edited file before giving up.
+pub const EDIT_MAX_FILES: u32 = 10_000;
 /// Zipped project package extension.
 pub const PACKAGE_EXTENSION: &str = "zip";
 /// Result key that holds the state an edit left behind.
