@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use studio_plugin::{
-    FactoryPreset, Genre, SoundRole, SoundTags, factory_entries, fx_recipe, genres_of, ranked,
+    FactoryPreset, Genre, SoundRole, SoundTags, factory_entries, fx_recipe_for, genres_of, ranked,
     tags_of,
 };
 
@@ -89,8 +89,8 @@ fn view(preset: &FactoryPreset, tags: Option<&SoundTags>) -> Value {
     Value::Object(object)
 }
 
-fn recipe_view(role: SoundRole) -> Value {
-    let steps: Vec<Value> = fx_recipe(role)
+fn recipe_view(role: SoundRole, genre: Option<Genre>) -> Value {
+    let steps: Vec<Value> = fx_recipe_for(role, genre)
         .map(|recipe| recipe.steps)
         .unwrap_or_default()
         .iter()
@@ -156,7 +156,7 @@ fn list(args: ListPresetsArgs) -> ToolResult {
         .collect();
     let mut result = json!({"presets": presets, "total": total});
     if let Some(role) = role {
-        result["fx_chain"] = recipe_view(role);
+        result["fx_chain"] = recipe_view(role, genre);
     }
     Ok(result)
 }
@@ -171,7 +171,8 @@ pub fn register(registry: &mut ToolRegistry) {
          genre, such as trap, jerk or jersey_club) and text. Instrument presets carry role, genres, brightness (0 dark to 1 \
          bright) and, for kit instruments, the key that plays the role; effect presets made for a style \
          carry genres. With a role the list is \
-         ranked best first and fx_chain gives the recommended insert effects: add_effect each \
+         ranked best first and fx_chain gives the recommended insert effects, tuned to the genre \
+         where it has its own chain: add_effect each \
          processor, then set_processor_param each named parameter (ids from \
          get_processor_params). total counts matches before limit.",
         Effect::Read,

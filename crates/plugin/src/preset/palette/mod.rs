@@ -11,7 +11,8 @@ mod types;
 pub use types::{FxRecipe, FxStep, Genre, SoundRole, SoundTags};
 
 use config::{
-    EFFECT_GENRES, FX_RECIPES, GENRE_RANK_FALLOFF, GENRE_WEIGHT, NEUTRAL_BRIGHTNESS, TAGS,
+    EFFECT_GENRES, FX_RECIPES, GENRE_FX_RECIPES, GENRE_RANK_FALLOFF, GENRE_WEIGHT,
+    NEUTRAL_BRIGHTNESS, TAGS,
 };
 
 use super::factory::{FactoryPreset, find_factory_preset};
@@ -44,6 +45,19 @@ pub fn genres_of(id: &str) -> &'static [Genre] {
 /// The insert chain recipe for a role. Every role has one.
 pub fn fx_recipe(role: SoundRole) -> Option<&'static FxRecipe> {
     FX_RECIPES.iter().find(|recipe| recipe.role == role)
+}
+
+/// The insert chain for a role in a genre: the genre's own chain where it
+/// has one, otherwise the role's recipe.
+pub fn fx_recipe_for(role: SoundRole, genre: Option<Genre>) -> Option<&'static FxRecipe> {
+    genre
+        .and_then(|genre| {
+            GENRE_FX_RECIPES
+                .iter()
+                .find(|(owner, recipe)| *owner == genre && recipe.role == role)
+                .map(|(_, recipe)| recipe)
+        })
+        .or_else(|| fx_recipe(role))
 }
 
 /// How well a row fits: a genre match counts most, then closeness to the

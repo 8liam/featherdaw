@@ -269,3 +269,75 @@ pub fn style_effect_presets_load(client: &mut Client) {
         }
     }
 }
+
+/// A genre with its own chain for a role changes `fx_chain`; other roles
+/// keep the role's chain.
+pub fn genre_chains_place_new_effects(client: &mut Client) {
+    let chain = |client: &mut Client, role: &str, genre: Option<&str>| {
+        let mut args = json!({"role": role, "limit": 1});
+        if let Some(genre) = genre {
+            args["genre"] = json!(genre);
+        }
+        client.call("list_presets", args)["fx_chain"].clone()
+    };
+    let processors = |chain: &Value| -> Vec<String> {
+        chain
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|step| step["processor"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let plain = chain(client, "sub_bass", None);
+    let rage = chain(client, "sub_bass", Some("rage"));
+    assert_ne!(rage, plain, "{rage}");
+    let jerk_lead = processors(&chain(client, "lead", Some("jerk")));
+    assert!(
+        jerk_lead.contains(&"openstudio.shift".to_owned()),
+        "{jerk_lead:?}"
+    );
+    let plugg_bell = processors(&chain(client, "bell", Some("plugg")));
+    assert!(
+        plugg_bell.contains(&"openstudio.undertow".to_owned()),
+        "{plugg_bell:?}"
+    );
+    let ambient_pad = processors(&chain(client, "pad", Some("ambient")));
+    assert!(
+        ambient_pad.contains(&"openstudio.grainhaze".to_owned()),
+        "{ambient_pad:?}"
+    );
+    assert_eq!(
+        chain(client, "kick", Some("rage")),
+        chain(client, "kick", None)
+    );
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.synth", "mixer_track": 2}),
+    );
+    assert!(channel["channel"].is_u64(), "{channel}");
+    for step in chain(client, "lead", Some("rage")).as_array().unwrap() {
+        let slot = client.call(
+            "add_effect",
+            json!({"track": 2, "processor": step["processor"]}),
+        )["slot"]
+            .as_u64()
+            .unwrap();
+        let owner = json!({"owner": "effect", "slot": slot});
+        let params = client.call("get_processor_params", json!({"owner": owner}));
+        for (name, value) in step["params"].as_object().unwrap() {
+            let id = param(&params, name)["id"].clone();
+            client.call(
+                "set_processor_param",
+                json!({"owner": owner, "param": id, "value": value}),
+            );
+        }
+        let read = client.call("get_processor_params", json!({"owner": owner}));
+        for (name, value) in step["params"].as_object().unwrap() {
+            let got = param(&read, name)["value"].as_f64().unwrap();
+            assert!(
+                (got - value.as_f64().unwrap()).abs() < 1e-6,
+                "{name}: {read}"
+            );
+        }
+    }
+}
