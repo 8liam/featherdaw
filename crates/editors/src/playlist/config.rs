@@ -235,3 +235,7 @@ pub(crate) const PITCH_STEPS: [(&str, i16); 4] = [
 ];
 pub(crate) const FIT_TO_TEMPO_ITEM: &str = "Fit length to tempo grid";
 pub(crate) const RESET_STRETCH_ITEM: &str = "Reset stretch and pitch";
+/// Plays the clip's sample backwards.
+pub(crate) const REVERSE_ITEM: &str = "Reverse";
+/// Ties the clip's speed to its pitch, like a tape machine.
+pub(crate) const VARISPEED_ITEM: &str = "Varispeed (pitch changes speed)";
