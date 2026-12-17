@@ -1420,3 +1420,18 @@ fn empty_template_is_empty_live() {
 fn edits_land_in_renders_live() {
     with_fake_app(common::checks::edits_land_in_renders);
 }
+
+/// Connects to a fresh fake app, runs `check`, then stops the app.
+fn with_fake_app(check: impl FnOnce(&mut Client, &Sandbox)) {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket, seen);
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    check(&mut client, &sandbox);
+    client.call("stop", json!({}));
+    app.join().unwrap();
+}
