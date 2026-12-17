@@ -100,6 +100,14 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 
 Depth multiplies every band's gain change in dB, the band gains included, so Depth 0 leaves the bands untouched. Mix blends against the sum of the unprocessed bands rather than the raw input, so a parallel blend does not comb filter at the crossovers. That sum is an allpass: at Depth 0 the output has a flat magnitude but is not a sample-exact copy of the input.
 
+## Grain Haze
+
+`openstudio.grainhaze` granulates live input. Each channel is written into a circular buffer that holds up to 4 s; Buffer (250 ms to 4 s) sets how much of it the grains reach. A scheduler starts grains at Density per second with 30% timing jitter, at most 64 at once, each Grain Size long and shaped by the Grain Cloud windows (Hann, Triangle, Trapezoid, Gaussian). A grain starts up to Position Spread behind the write head, plus whatever a pitched-up grain needs so it never overtakes the head, and a grain too long to fit the buffer at its rate is shortened.
+
+Each grain plays at Pitch plus a random offset of up to Random Pitch semitones either way. Scale Lock (Off, Major, Minor, Pentatonic, Chromatic) snaps that sum to the nearest scale step, counted from the input's own pitch: there is no pitch detection, so the scale's root is whatever note comes in. Reverse is the chance a grain plays backwards, and Stereo Spread pans each grain at random.
+
+Freeze stops all writes, so the grains keep reading the last Buffer of audio after the input stops, wrapping inside it. Feedback writes the wet signal back into the buffer through a 5 kHz one-pole low-pass and a tanh, so it stays bounded at its 95% maximum. Mix 0 returns the input unchanged. The random source has a fixed seed and restarts on `prepare` and `reset`, so renders repeat exactly. The buffers are allocated in `prepare`, where the sample rate is known, never in `process`.
+
 ## Adding a processor
 
 Built-ins: add a folder under `crates/plugin/src/builtin/`, implement `Processor` and a parameter list, wrap them in the crate's `BuiltinFactory` and list it in `builtin::factories()`, with an id under `openstudio.`. The synth (`openstudio.synth`) and delay (`openstudio.delay`) are small examples.
