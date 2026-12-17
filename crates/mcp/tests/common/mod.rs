@@ -75,6 +75,55 @@ impl Sandbox {
         path
     }
 
+    /// Writes a sine that glides from `from_hz` to `hz` over 60 ms, then
+    /// decays over `secs`, like an 808, at `lib/<name>`, creating folders.
+    pub fn write_glide(&self, name: &str, from_hz: f32, hz: f32, secs: f32) -> PathBuf {
+        let path = self.lib().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let rate = 48_000u32;
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: rate,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+        let mut phase = 0.0_f32;
+        for frame in 0..(secs * rate as f32) as u32 {
+            let t = frame as f32 / rate as f32;
+            let freq = if t < 0.06 {
+                from_hz + (hz - from_hz) * t / 0.06
+            } else {
+                hz
+            };
+            phase += std::f32::consts::TAU * freq / rate as f32;
+            writer
+                .write_sample((phase.sin() * (-t / 0.6).exp() * 20_000.0) as i16)
+                .unwrap();
+        }
+        writer.finalize().unwrap();
+        path
+    }
+
+    /// A small kit whose folder and file names disagree with the audio:
+    /// a low tone under `snares/`, an 808 under `808s/`, a tone named
+    /// `rain` under `Bass/` and a tone under `chants/`. Returns the paths
+    /// in that order.
+    pub fn write_class_kit(&self) -> [PathBuf; 4] {
+        for folder in ["snares", "Bass", "chants"] {
+            std::fs::create_dir_all(self.lib().join(folder)).unwrap();
+        }
+        // Rebuilt from components so the separators match what the server
+        // reports on Windows, where "snares/SN 04.wav" keeps its slash.
+        [
+            self.write_tone("snares/SN 04.wav", 180.0, 0.3, 20.0),
+            self.write_glide("808s/Boom.wav", 110.0, 55.0, 1.5),
+            self.write_tone("Bass/rain.wav", 70.0, 1.5, 1.0),
+            self.write_tone("chants/hey.wav", 320.0, 0.6, 4.0),
+        ]
+        .map(|path| path.components().collect())
+    }
+
     /// Writes a mono 16-bit loop of short decaying clicks every `every`
     /// seconds into `lib`.
     pub fn write_clicks(&self, name: &str, secs: f32, every: f32) -> PathBuf {
@@ -115,6 +164,51 @@ pub fn write_tone(path: &Path, hz: f32, secs: f32, decay: f32) {
         writer.write_sample(value as i16).unwrap();
     }
     writer.finalize().unwrap();
+}
+
+/// Analyzes the kit from `Sandbox::write_class_kit` and checks that classes
+/// follow the names and that the 808 reports A1 as its root.
+pub fn check_class_kit(client: &mut Client, kit: &[PathBuf; 4]) {
+    let [snare, boom, rain, chant] = kit;
+    let analyzed = client.call("analyze_folder", json!({}));
+    assert_eq!(analyzed["failed"], 0, "{analyzed}");
+    let paths = |result: &Value| -> Vec<Value> {
+        result["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|found| found["path"].clone())
+            .collect()
+    };
+    let snares = client.call("search_samples", json!({"class": "snare"}));
+    assert_eq!(paths(&snares), [json!(snare)], "{snares}");
+    assert_eq!(snares["results"][0]["analysis"]["class_source"], "path");
+    let basses = client.call("search_samples", json!({"class": "bass"}));
+    assert_eq!(paths(&basses), [json!(boom)], "rain is fx: {basses}");
+    let fx = client.call("search_samples", json!({"class": "fx"}));
+    assert_eq!(paths(&fx), [json!(rain)], "{fx}");
+    let vocals = client.call("search_samples", json!({"class": "vocal"}));
+    assert_eq!(paths(&vocals), [json!(chant)], "{vocals}");
+
+    let detail = client.call("sample_analysis", json!({"path": boom}));
+    let analysis = &detail["analysis"];
+    assert_eq!(analysis["class"], "808", "{detail}");
+    assert_eq!(analysis["audio_class"], "808", "{detail}");
+    assert_eq!(analysis["root_pitch"]["midi"], 33, "{detail}");
+    assert_eq!(analysis["root_pitch"]["name"], "A1", "{detail}");
+    assert!(analysis["root_pitch"]["cents"].as_f64().unwrap().abs() < 5.0);
+    assert!(analysis["key"].is_null(), "one-shots have no key: {detail}");
+
+    let in_a = client.call(
+        "search_samples",
+        json!({"class": "808", "key": {"root": "A", "mode": "minor"}}),
+    );
+    assert_eq!(paths(&in_a), [json!(boom)], "{in_a}");
+    let in_d = client.call(
+        "search_samples",
+        json!({"class": "808", "key": {"root": "D", "mode": "minor"}}),
+    );
+    assert_eq!(in_d["matched"], 0, "{in_d}");
 }
 
 /// The server process and its reply stream.

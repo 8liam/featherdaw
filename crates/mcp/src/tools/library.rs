@@ -6,20 +6,24 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use studio_analysis::{Analysis, BatchOutcome, Mode, Playback, SampleClass, analyze_folder};
+use studio_analysis::{
+    Analysis, BatchOutcome, KeyEstimate, Mode, Playback, SampleClass, analyze_folder,
+};
 use studio_control::{LibraryQuery, RequestPayload};
 use studio_library::{EntryKind, SearchQuery};
 
 use super::registry::{Effect, ToolRegistry, ToolResult};
 use crate::backend::Studio;
 use crate::config::{
-    ANALYZE_FAILED_SHOWN, ANALYZE_LOG_EVERY, SEARCH_CANDIDATE_LIMIT, SEARCH_DEFAULT_LIMIT,
-    SEARCH_MAX_LIMIT,
+    ANALYZE_FAILED_SHOWN, ANALYZE_LOG_EVERY, NOTES_PER_OCTAVE, SEARCH_CANDIDATE_LIMIT,
+    SEARCH_DEFAULT_LIMIT, SEARCH_MAX_LIMIT,
 };
 use crate::error::ToolError;
 use crate::paths::{check_in_library, library_roots};
 
-/// Sample class filter.
+/// Sample class filter. A family name also matches its members: `hat` takes
+/// open hats, `perc` rims, `bass` 808s, `vocal` chants, `fx` risers, and
+/// `loop` anything that plays as a loop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[allow(missing_docs)]
@@ -28,31 +32,42 @@ pub enum ClassFilter {
     Snare,
     Clap,
     Hat,
+    OpenHat,
     Cymbal,
+    Rim,
     Perc,
     Bass,
+    #[serde(rename = "808")]
+    Bass808,
     Tonal,
     Vocal,
+    Chant,
     Fx,
+    Riser,
     Loop,
 }
 
 impl ClassFilter {
-    fn matches(self, class: SampleClass) -> bool {
-        let wanted = match self {
-            Self::Kick => SampleClass::Kick,
-            Self::Snare => SampleClass::Snare,
-            Self::Clap => SampleClass::Clap,
-            Self::Hat => SampleClass::Hat,
-            Self::Cymbal => SampleClass::Cymbal,
-            Self::Perc => SampleClass::Perc,
-            Self::Bass => SampleClass::Bass,
-            Self::Tonal => SampleClass::Tonal,
-            Self::Vocal => SampleClass::Vocal,
-            Self::Fx => SampleClass::Fx,
-            Self::Loop => SampleClass::Loop,
-        };
-        wanted == class
+    fn matches(self, analysis: &Analysis) -> bool {
+        let class = analysis.class;
+        match self {
+            Self::Kick => class == SampleClass::Kick,
+            Self::Snare => class == SampleClass::Snare,
+            Self::Clap => class == SampleClass::Clap,
+            Self::Hat => matches!(class, SampleClass::Hat | SampleClass::OpenHat),
+            Self::OpenHat => class == SampleClass::OpenHat,
+            Self::Cymbal => class == SampleClass::Cymbal,
+            Self::Rim => class == SampleClass::Rim,
+            Self::Perc => matches!(class, SampleClass::Perc | SampleClass::Rim),
+            Self::Bass => matches!(class, SampleClass::Bass | SampleClass::Bass808),
+            Self::Bass808 => class == SampleClass::Bass808,
+            Self::Tonal => class == SampleClass::Tonal,
+            Self::Vocal => matches!(class, SampleClass::Vocal | SampleClass::Chant),
+            Self::Chant => class == SampleClass::Chant,
+            Self::Fx => matches!(class, SampleClass::Fx | SampleClass::Riser),
+            Self::Riser => class == SampleClass::Riser,
+            Self::Loop => class == SampleClass::Loop || analysis.playback == Playback::Loop,
+        }
     }
 }
 
@@ -97,7 +112,8 @@ pub struct SearchArgs {
     /// Omit to filter the whole library by analysis only.
     #[serde(default)]
     pub text: Option<String>,
-    /// Sample class from audio analysis.
+    /// Sample class: from file and folder names (snares/, Open Hat 2.wav) when they name
+    /// one, else from the audio. Family names include their members.
     #[serde(default)]
     pub class: Option<ClassFilter>,
     /// One-shot or loop.
@@ -109,7 +125,7 @@ pub struct SearchArgs {
     /// Highest tempo, for loops.
     #[serde(default)]
     pub bpm_max: Option<f32>,
-    /// Musical key.
+    /// Musical key. Loops match on their key, one-shots on their root pitch.
     #[serde(default)]
     pub key: Option<KeyFilter>,
     /// Most results, up to 200; defaults to 50.
@@ -130,10 +146,7 @@ impl SearchArgs {
     }
 
     fn accepts(&self, analysis: &Analysis) -> bool {
-        if self
-            .class
-            .is_some_and(|class| !class.matches(analysis.class))
-        {
+        if self.class.is_some_and(|class| !class.matches(analysis)) {
             return false;
         }
         let playback = match analysis.playback {
@@ -154,18 +167,29 @@ impl SearchArgs {
             }
         }
         if let Some(filter) = &self.key {
-            let Some(key) = analysis.key else {
-                return false;
-            };
             let mode = match filter.mode {
                 ModeFilter::Major => Mode::Major,
                 ModeFilter::Minor => Mode::Minor,
             };
-            let same = |tonic: u8, found: Mode| tonic == filter.root.value() && found == mode;
-            let relative = key.relative();
-            let direct = same(key.tonic.0, key.mode);
-            let related = filter.relative.unwrap_or(true) && same(relative.tonic.0, relative.mode);
-            if !direct && !related {
+            let wanted = KeyEstimate {
+                tonic: studio_analysis::PitchClass(filter.root.value()),
+                mode,
+                confidence: 0.0,
+            };
+            let relative_ok = filter.relative.unwrap_or(true);
+            let Some(found) = key_or_root(analysis) else {
+                return false;
+            };
+            let fits = match found {
+                KeyOrRoot::Key(key) => {
+                    let same = |a: KeyEstimate| a.tonic == wanted.tonic && a.mode == wanted.mode;
+                    same(key) || (relative_ok && same(key.relative()))
+                }
+                KeyOrRoot::Root(class) => {
+                    class == wanted.tonic.0 || (relative_ok && class == wanted.relative().tonic.0)
+                }
+            };
+            if !fits {
                 return false;
             }
         }
@@ -190,13 +214,39 @@ pub struct PathArgs {
     pub path: PathBuf,
 }
 
+/// What a sample's key filter compares against.
+enum KeyOrRoot {
+    /// A loop's key.
+    Key(KeyEstimate),
+    /// A one-shot's root pitch class, C = 0.
+    Root(u8),
+}
+
+/// Loops have a key; one-shots have a root pitch instead.
+fn key_or_root(analysis: &Analysis) -> Option<KeyOrRoot> {
+    match analysis.playback {
+        Playback::Loop => analysis.key.map(KeyOrRoot::Key),
+        Playback::OneShot => analysis
+            .root_pitch
+            .as_ref()
+            .map(|root| KeyOrRoot::Root(root.midi % NOTES_PER_OCTAVE)),
+    }
+}
+
+/// The key, shown for loops only: a one-shot's key guess is noise.
+fn loop_key(analysis: &Analysis) -> Option<KeyEstimate> {
+    analysis.key.filter(|_| analysis.playback == Playback::Loop)
+}
+
 /// Short analysis summary for search results.
 fn summary(analysis: &Analysis) -> Value {
     json!({
         "class": analysis.class,
+        "class_source": analysis.class_source,
         "playback": analysis.playback,
         "bpm": analysis.tempo.map(|tempo| tempo.bpm),
-        "key": analysis.key.map(|key| key.to_string()),
+        "key": loop_key(analysis).map(|key| key.to_string()),
+        "root_pitch": analysis.root_pitch,
         "duration_secs": analysis.duration_secs,
         "loudness_lufs": analysis.loudness_lufs,
         "peak_dbfs": analysis.peak_dbfs,
@@ -314,7 +364,8 @@ fn analyze(studio: &mut Studio, args: AnalyzeFolderArgs) -> ToolResult {
 fn sample_analysis(studio: &mut Studio, args: PathArgs) -> ToolResult {
     let config = studio.library_config()?;
     let path = check_in_library(&args.path, &config)?;
-    let (analysis, cached) = studio.analysis_cache()?.get_or_analyze(&path)?;
+    let (mut analysis, cached) = studio.analysis_cache()?.get_or_analyze(&path)?;
+    analysis.key = loop_key(&analysis);
     Ok(json!({"path": path, "cached": cached, "analysis": analysis}))
 }
 
@@ -341,8 +392,12 @@ pub fn register(registry: &mut ToolRegistry) {
     registry.add::<SearchArgs, _>(
         "search_samples",
         "Find audio files in the user's library by name words and by analysis: class (kick, \
-         snare, clap, hat, cymbal, perc, bass, tonal, vocal, fx, loop), one-shot or loop, tempo \
-         range and key. Analysis filters only see analyzed files; run analyze_folder first. \
+         snare, clap, hat, open_hat, cymbal, rim, perc, bass, 808, tonal, vocal, chant, fx, \
+         riser, loop), one-shot or loop, tempo range and key. Class comes from file and folder \
+         names when they name one (class_source path), else from the audio; hat also matches \
+         open_hat, perc rim, bass 808, vocal chant, fx riser. Loops report a key; one-shots \
+         report root_pitch (midi, name, hz, cents, confidence) instead and match a key filter \
+         by root note. Analysis filters only see analyzed files; run analyze_folder first. \
          Returns absolute paths for add_sampler_channel.",
         Effect::Read,
         search,
@@ -350,15 +405,18 @@ pub fn register(registry: &mut ToolRegistry) {
     registry.add::<AnalyzeFolderArgs, _>(
         "analyze_folder",
         "Analyze every audio file in a library folder (or all of them): class, one-shot or loop, \
-         tempo, key, loudness. Results are cached, so a second run is fast. Can take minutes on \
+         tempo, key or root pitch, loudness. Results are cached, so a second run is fast. Can take minutes on \
          a large library.",
         Effect::Read,
         analyze,
     );
     registry.add::<PathArgs, _>(
         "sample_analysis",
-        "Full analysis of one library audio file: duration, peak, RMS and loudness, tempo, key, \
-         class, one-shot or loop, spectral features. Every estimate is a heuristic.",
+        "Full analysis of one library audio file: duration, peak, RMS and loudness, tempo, \
+         class (class_source path or audio, audio_class), one-shot or loop, spectral features. \
+         Loops get a key; one-shots get root_pitch (midi 60 = C4, hz, cents, confidence) and a \
+         null key. Pass root_pitch.midi as root_key to add_sampler_channel or set_channel so the \
+         sample plays in tune. Every estimate is a heuristic.",
         Effect::Read,
         sample_analysis,
     );

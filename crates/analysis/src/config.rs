@@ -1,7 +1,7 @@
 //! Analysis thresholds and constants. Every heuristic knob lives here.
 
 /// Bump when any algorithm or threshold changes, so cached results recompute.
-pub const ANALYSIS_VERSION: u32 = 1;
+pub const ANALYSIS_VERSION: u32 = 2;
 
 /// Folder inside the app cache directory that holds analysis files.
 pub const ANALYSIS_CACHE_DIR: &str = "analysis";
@@ -95,6 +95,40 @@ pub const ENVELOPE_WINDOW_SECS: f32 = 0.01;
 pub const DECAY_DROP_DB: f32 = 30.0;
 /// Final share of the envelope used for the tail ratio.
 pub const TAIL_FRACTION: f32 = 0.1;
+/// The sound starts at the first envelope window within this many dB of the peak.
+pub const SOUND_START_DROP_DB: f32 = 40.0;
+
+/// Share of energy cut from each end of the spectrum before measuring flatness.
+pub const FLATNESS_EDGE_SHARE: f32 = 0.02;
+/// Narrowest band flatness is measured over, in Hz.
+pub const FLATNESS_MIN_BAND_HZ: f32 = 1_500.0;
+/// Share of the length, from the first sound, averaged for the early ratio.
+pub const EARLY_FRACTION: f32 = 0.25;
+
+// Root pitch (YIN on the steady part of a one-shot).
+
+/// Rate the audio is box-filtered and decimated to before YIN, in Hz.
+pub const PITCH_DECIMATED_RATE: u32 = 11_025;
+/// Lowest root pitch found, in Hz.
+pub const PITCH_MIN_HZ: f32 = 27.5;
+/// Highest root pitch found, in Hz.
+pub const PITCH_MAX_HZ: f32 = 2_000.0;
+/// YIN frame length in seconds; stretched to cover the longest lag.
+pub const PITCH_FRAME_SECS: f32 = 0.06;
+/// Seconds between YIN frames.
+pub const PITCH_HOP_SECS: f32 = 0.015;
+/// Only this much audio after the first sound is searched, in seconds.
+pub const PITCH_MAX_SECS: f32 = 1.5;
+/// YIN absolute threshold on the normalized difference.
+pub const PITCH_YIN_THRESHOLD: f32 = 0.15;
+/// Frames this far under the loudest frame are ignored, in dB.
+pub const PITCH_SILENCE_DB: f32 = 35.0;
+/// Frames of a stable run stay within this many cents of its first frame.
+pub const PITCH_STABLE_CENTS: f32 = 35.0;
+/// Fewest frames in the stable run.
+pub const PITCH_MIN_STABLE_FRAMES: usize = 4;
+/// Lowest confidence that still reports a root pitch.
+pub const PITCH_MIN_CONFIDENCE: f32 = 0.3;
 
 // Onsets (spectral flux on log-compressed magnitudes).
 
@@ -182,7 +216,7 @@ pub const KICK_MAX_CENTROID_HZ: f32 = 600.0;
 pub const NOISY_MIN_FLATNESS: f32 = 0.3;
 /// Centroid floor for hats and cymbals in Hz.
 pub const METAL_MIN_CENTROID_HZ: f32 = 4000.0;
-/// Decay ceiling for a hat; longer metal is a cymbal, in seconds.
+/// Decay ceiling for a closed hat; longer metal hits are open hats, in seconds.
 pub const HAT_MAX_DECAY_SECS: f32 = 0.25;
 /// Centroid floor for snares and claps in Hz.
 pub const SNARE_MIN_CENTROID_HZ: f32 = 800.0;
@@ -198,3 +232,27 @@ pub const VOCAL_MIN_CENTROID_HZ: f32 = 300.0;
 pub const VOCAL_MAX_CENTROID_HZ: f32 = 3000.0;
 /// Highest flatness for a voice.
 pub const VOCAL_MAX_FLATNESS: f32 = 0.2;
+/// Early level against the peak under which a late-peaking sound is a riser.
+pub const RISER_MAX_EARLY_RATIO: f32 = 0.2;
+/// High band share a hat needs; brighter claps and snares stay under it.
+pub const HAT_MIN_HIGH_RATIO: f32 = 0.5;
+/// Low plus body band share under which a bright noise can be a hat.
+pub const HAT_MAX_LOW_BODY_RATIO: f32 = 0.1;
+/// A loudest point at least this late, in seconds, can mark a riser.
+pub const RISER_MIN_PEAK_SECS: f32 = 0.4;
+/// ...when it also sits past this share of the length.
+pub const RISER_MIN_PEAK_SHARE: f64 = 0.6;
+/// A hit reaches its loudest point within this many seconds.
+pub const HIT_MAX_PEAK_SECS: f32 = 0.08;
+/// Root pitch at or under this counts as low (kick, 808, bass), in Hz.
+pub const LOW_PITCH_MAX_HZ: f32 = 130.0;
+/// Root pitch confidence that counts a sound as pitched.
+pub const LOW_PITCH_MIN_CONFIDENCE: f32 = 0.5;
+/// A low pitched hit that rings at least this long is an 808, in seconds.
+pub const BASS808_MIN_DECAY_SECS: f32 = 0.4;
+/// A one-shot with this many onsets is an effect (scratch, stutter).
+pub const FX_MIN_ONSETS: u32 = 3;
+/// Decay ceiling for a rim, in seconds.
+pub const RIM_MAX_DECAY_SECS: f32 = 0.12;
+/// Centroid floor for a rim, in Hz.
+pub const RIM_MIN_CENTROID_HZ: f32 = 1_000.0;

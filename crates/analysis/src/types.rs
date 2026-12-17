@@ -28,8 +28,17 @@ pub struct Analysis {
     pub key: Option<KeyEstimate>,
     /// One-shot or loop guess.
     pub playback: Playback,
-    /// Sample class guess.
+    /// Sample class guess: from file and folder names when they name one, else from audio.
     pub class: SampleClass,
+    /// Class guessed from the audio alone.
+    #[serde(default = "SampleClass::unknown")]
+    pub audio_class: SampleClass,
+    /// Where `class` came from.
+    #[serde(default)]
+    pub class_source: ClassSource,
+    /// Root pitch of a one-shot, when it holds a steady pitch. `None` for loops.
+    #[serde(default)]
+    pub root_pitch: Option<RootPitch>,
     /// Spectral and envelope features behind the class guess.
     pub features: SpectralFeatures,
 }
@@ -120,22 +129,66 @@ pub enum SampleClass {
     Snare,
     /// Hand clap.
     Clap,
-    /// Hi-hat.
+    /// Closed hi-hat.
     Hat,
+    /// Open hi-hat.
+    OpenHat,
     /// Crash, ride or other cymbal.
     Cymbal,
+    /// Rimshot or side stick.
+    Rim,
     /// Other percussion.
     Perc,
     /// Sustained low pitched sound.
     Bass,
+    /// 808 bass: a long pitched low hit, often with a pitch glide.
+    #[serde(rename = "808")]
+    Bass808,
     /// Pitched instrument or melody.
     Tonal,
     /// Voice.
     Vocal,
-    /// Effect, riser, texture.
+    /// Group chant or shout.
+    Chant,
+    /// Effect, texture, impact.
     Fx,
+    /// Build-up that grows towards its end.
+    Riser,
     /// Rhythmic loop.
     Loop,
+}
+
+impl SampleClass {
+    /// Placeholder for cache entries written before `audio_class` existed.
+    pub fn unknown() -> SampleClass {
+        SampleClass::Perc
+    }
+}
+
+/// Where a sample's class came from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClassSource {
+    /// A word in the file or folder name, such as "snares" or "open hat".
+    Path,
+    /// The audio classifier.
+    #[default]
+    Audio,
+}
+
+/// The steady pitch of a one-shot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RootPitch {
+    /// Nearest MIDI note, 60 = C4 (the sampler's default root key).
+    pub midi: u8,
+    /// Note name with octave, such as "A1".
+    pub name: String,
+    /// Measured frequency in Hz.
+    pub hz: f32,
+    /// Offset from `midi` in cents, -50 to 50.
+    pub cents: f32,
+    /// 0 to 1. Share of the sounding part that holds this pitch, times its periodicity.
+    pub confidence: f32,
 }
 
 /// Features summarized over the whole signal.
@@ -160,6 +213,12 @@ pub struct SpectralFeatures {
     pub tail_ratio: f32,
     /// Strongest pitch class against the chroma mean, 1 for flat chroma.
     pub chroma_peakiness: f32,
+    /// Seconds from the first sound to the loudest point. Late for risers and swells.
+    #[serde(default)]
+    pub peak_secs: f32,
+    /// Mean level over the first quarter of the sound against the peak, 0 to 1. Low for risers.
+    #[serde(default)]
+    pub early_ratio: f32,
 }
 
 /// Counts from a folder batch.

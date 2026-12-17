@@ -2333,3 +2333,16 @@ fn synth_depth_params_set_read_back_and_render() {
         );
     }
 }
+
+#[test]
+fn sample_classes_follow_names_and_one_shots_get_a_root() {
+    let sandbox = Sandbox::new();
+    let kit = sandbox.write_class_kit();
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(
+        client.call("connection_status", json!({}))["mode"],
+        "headless"
+    );
+    common::check_class_kit(&mut client, &kit);
+}

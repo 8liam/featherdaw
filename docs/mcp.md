@@ -622,7 +622,16 @@ Changes from the table in section 4: `status` is `connection_status` (it also re
 | Reference songs | `analyze_reference`, `plan_from_reference`, `build_from_reference`, `compare_to_reference` |
 | Live only | `play`, `stop`, `set_play_mode`, `set_position`, `select_pattern`, `show_panel`, `select_channel`, `open_piano_roll`, `edit_pattern`, `set_edit_patterns_in`, `describe_ui`, `dump_score_log`, `set_record_filter`, `open_audio_editor`, `read_visualizer` |
 
-`search_samples` filters by name words and by analysis: class, one-shot or loop, tempo range and key. Analysis filters only see files that `analyze_folder` has analyzed; results are cached by path, size and modification time.
+`search_samples` filters by name words and by analysis: class, one-shot or loop, tempo range and key. Analysis filters only see files that `analyze_folder` has analyzed; results are cached by path, size and modification time. The cache carries an analysis version, so after an upgrade that changes analysis every file reads as unanalyzed until `analyze_folder` runs again.
+
+Sample classes are `kick`, `snare`, `clap`, `hat`, `open_hat`, `cymbal`, `rim`, `perc`, `bass`, `808`, `tonal`, `vocal`, `chant`, `fx`, `riser` and `loop`.
+
+- Names come first. The file stem, then up to three parent folders (innermost first), are split into words at punctuation, spaces and letter-digit boundaries. A word matches a known word directly, without a plural ending, or by starting or ending with a known word of 4 or more letters: `snares/`, `Cclaps/`, `hats/`, `chants/`, `808s/`, `Open Hat 2.wav`, `rim`, `fx`, `riser`, `scratch`, `vox` and `tag` all count. The first name with a class word decides, so `Bass/rain.wav` is `fx`. Inside one name the more specific class wins: `808 Kick` is a kick, `Snare Rim` a rim. The word tables live in `crates/analysis/src/path_class/config.rs`.
+- Without a class word, the audio decides. A quiet start with a late peak is a riser, a low pitched hit is a kick (short) or an 808 (rings on), and a one-shot with three or more onsets is fx. Hits split by low energy, noisiness (spectral flatness inside the sound's own band), brightness and 150 to 500 Hz body into kick, hat, open hat, snare, clap, rim and perc. Low sounds without a steady pitch (rain, wooshes) are fx, not bass.
+- Every analysis reports `class`, `audio_class` (the audio guess alone) and `class_source` (`path` or `audio`).
+- Filters match families: `hat` also returns `open_hat`, `perc` returns `rim`, `bass` returns `808`, `vocal` returns `chant`, `fx` returns `riser`, and `loop` returns anything that plays as a loop.
+
+Loops report a `key`. One-shots report `root_pitch` instead (`key` is null): `midi` (60 is C4, the sampler's default root key), `name` such as `A1`, `hz`, `cents` (-50 to 50) and `confidence`. It comes from YIN on the first 1.5 s, taking the median of the longest run of frames that hold one pitch within 35 cents, so an 808's opening glide is skipped. Noisy hits get none. Pass `root_pitch.midi` as `root_key` to `add_sampler_channel` or `set_channel` so the sample plays in tune. A `key` filter matches loops by key and one-shots by root note (the tonic, or the relative key's tonic when `relative` is on).
 
 The compose helpers return `notes` arrays in the shape `write_notes` takes, so a client passes them through unchanged.
 
