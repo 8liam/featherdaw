@@ -298,3 +298,67 @@ fn ducking_lowers_the_echoes_under_the_input() {
     // Once the input stops the echoes come back.
     assert!(level(&ducked[900..]) > level(&open[900..]) * 0.5);
 }
+
+/// A delay at 48 kHz with full wet, `time` ms and `feedback`, and `smear`.
+fn smear_delay(time: f64, feedback: f64, smear: f64) -> Delay {
+    let mut delay = Delay::new();
+    delay.set_param(ParamId(TIME), time);
+    delay.set_param(ParamId(FEEDBACK), feedback);
+    delay.set_param(ParamId(MIX), 1.0);
+    delay.set_param(ParamId(SMEAR), smear);
+    delay.prepare(&ProcessSetup {
+        sample_rate: SMEAR_RATE,
+        max_block_frames: 512,
+    });
+    delay
+}
+
+const SMEAR_RATE: u32 = 48_000;
+const SMEAR_MS_FRAMES: usize = 48;
+
+fn crest(signal: &[f32]) -> f32 {
+    let peak = signal.iter().fold(0.0_f32, |peak, s| peak.max(s.abs()));
+    let rms = (signal.iter().map(|s| s * s).sum::<f32>() / signal.len() as f32).sqrt();
+    peak / rms.max(1.0e-12)
+}
+
+#[test]
+fn smear_blurs_the_repeats() {
+    let input = impulse(1_200 * SMEAR_MS_FRAMES);
+    let repeats = |smear: f64| {
+        let mut delay = smear_delay(300.0, 0.7, smear);
+        let (left, _) = process_stereo(&mut delay, &input, &input, 0.0);
+        left
+    };
+    let sharp = repeats(0.0);
+    let smeared = repeats(1.0);
+    // The second and third repeats, each with room to spread.
+    for (from, to) in [(550, 850), (850, 1_150)] {
+        let window = from * SMEAR_MS_FRAMES..to * SMEAR_MS_FRAMES;
+        let sharp = crest(&sharp[window.clone()]);
+        let smeared = crest(&smeared[window]);
+        assert!(
+            smeared < sharp * 0.5,
+            "{from} ms: {smeared} against {sharp}"
+        );
+    }
+}
+
+#[test]
+fn smear_at_full_feedback_stays_bounded_and_silence_stays_silent() {
+    let mut delay = smear_delay(120.0, FEEDBACK_RANGE.1, 1.0);
+    let silence = vec![0.0; 4_800];
+    let (quiet, _) = process_stereo(&mut delay, &silence, &silence, 0.0);
+    assert!(quiet.iter().all(|sample| *sample == 0.0));
+    let mut input: Vec<f32> = (0..24_000)
+        .map(|frame| (frame as f32 * 0.37).sin() * 0.9)
+        .collect();
+    input.resize(480_000, 0.0);
+    let (left, right) = process_stereo(&mut delay, &input, &input, 0.0);
+    for channel in [&left, &right] {
+        assert!(channel.iter().all(|sample| sample.is_finite()));
+        assert!(channel.iter().all(|sample| sample.abs() < 2.0));
+    }
+    let level = |signal: &[f32]| signal.iter().map(|s| s * s).sum::<f32>();
+    assert!(level(&left[432_000..]) < level(&left[48_000..96_000]));
+}

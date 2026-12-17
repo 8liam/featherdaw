@@ -31,6 +31,7 @@ pub(super) const MOD_DEPTH: u32 = 10;
 pub(super) const DIFFUSION: u32 = 11;
 pub(super) const DRIVE: u32 = 12;
 pub(super) const DUCKING: u32 = 13;
+pub(super) const SMEAR: u32 = 14;
 
 /// Parameter names.
 pub(super) const TIME_NAME: &str = "Time";
@@ -47,6 +48,7 @@ pub(super) const MOD_DEPTH_NAME: &str = "Mod depth";
 pub(super) const DIFFUSION_NAME: &str = "Diffusion";
 pub(super) const DRIVE_NAME: &str = "Drive";
 pub(super) const DUCKING_NAME: &str = "Ducking";
+pub(super) const SMEAR_NAME: &str = "Smear";
 
 /// Sync choices: labels and their length in beats (quarter notes). Zero is
 /// free time.
@@ -116,3 +118,11 @@ pub(super) const DUCK_FULL_LEVEL: f32 = 0.25;
 /// Ducking follower times, in ms.
 pub(super) const DUCK_ATTACK_MS: f64 = 5.0;
 pub(super) const DUCK_RELEASE_MS: f64 = 250.0;
+/// Smear runs each repeat through a longer all-pass chain inside the loop,
+/// so the repeats blur into a pad.
+pub(super) const SMEAR_RANGE: (f64, f64) = (0.0, 1.0);
+pub(super) const SMEAR_DEFAULT: f64 = 0.0;
+/// All-pass gain of the smear chain at full smear.
+pub(super) const SMEAR_MAX_GAIN: f32 = 0.7;
+/// Smear all-pass lengths in ms, per channel; the right is detuned.
+pub(super) const SMEAR_MS: [[f64; 4]; 2] = [[13.7, 23.3, 37.1, 59.3], [14.9, 25.1, 39.7, 61.7]];
