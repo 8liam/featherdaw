@@ -1,9 +1,10 @@
 //! Rendering the song to an audio file and measuring it, rendering stems,
-//! and consolidating clips to audio.
+//! consolidating clips and bouncing patterns to audio.
 
 use serde_json::{Value, json};
 use studio_control::{
-    ConsolidateSpec, RenderSpec, RequestPayload, Response, SessionCommand, StemSpec,
+    BouncePatternSpec, ConsolidateSpec, RenderSpec, RequestPayload, Response, SessionCommand,
+    StemSpec,
 };
 
 use super::registry::{Effect, ToolRegistry, ToolResult};
@@ -70,7 +71,21 @@ fn render_stems(studio: &mut Studio, args: StemSpec) -> ToolResult {
 }
 
 fn consolidate(studio: &mut Studio, args: ConsolidateSpec) -> ToolResult {
-    let payload = RequestPayload::Session(SessionCommand::Consolidate(args));
+    placed(
+        studio,
+        RequestPayload::Session(SessionCommand::Consolidate(args)),
+    )
+}
+
+fn bounce_pattern(studio: &mut Studio, args: BouncePatternSpec) -> ToolResult {
+    placed(
+        studio,
+        RequestPayload::Session(SessionCommand::BouncePattern(args)),
+    )
+}
+
+/// The audio clip a consolidate or pattern bounce placed.
+fn placed(studio: &mut Studio, payload: RequestPayload) -> ToolResult {
     match studio.request(payload)? {
         Response::Consolidated {
             path,
@@ -128,5 +143,12 @@ pub fn register(registry: &mut ToolRegistry) {
          the clips.",
         Effect::Edit,
         consolidate,
+    );
+    registry.add::<BouncePatternSpec, _>(
+        "bounce_pattern",
+        "Render a pattern to a WAV file the way consolidate_clips does and place it as an audio \
+         clip on track at start, as one undo step. The pattern and its clips stay.",
+        Effect::Edit,
+        bounce_pattern,
     );
 }

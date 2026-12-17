@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use studio_control::{
-    AtlasLayerSpec, AtlasPatchSpec, ChannelSetting, Command, LiveCommand, RequestPayload,
-    SessionCommand, format_of_path,
+    AtlasLayerSpec, AtlasPatchSpec, BouncePatternSpec, ChannelSetting, Command, ConsolidateSpec,
+    LiveCommand, RequestPayload, SessionCommand, format_of_path,
 };
 use studio_library::LibraryConfig;
 
@@ -220,8 +220,11 @@ pub fn check_request(
         RequestPayload::Session(SessionCommand::RenderStems(spec)) => {
             return check_folder(&spec.dir);
         }
-        RequestPayload::Session(SessionCommand::Consolidate(spec)) => {
-            return match &spec.dir {
+        RequestPayload::Session(SessionCommand::Consolidate(ConsolidateSpec { dir, .. }))
+        | RequestPayload::Session(SessionCommand::BouncePattern(BouncePatternSpec {
+            dir, ..
+        })) => {
+            return match dir {
                 Some(dir) if !dir.is_absolute() => Err(path_error(dir, "must be an absolute path")),
                 _ => Ok(()),
             };

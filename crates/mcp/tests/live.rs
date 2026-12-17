@@ -310,6 +310,12 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     );
     assert_eq!(stretched["clip"]["audio"]["pitch_cents"], 50, "{stretched}");
     assert_eq!(stretched["clip"]["audio"]["stretch"]["ratio"], 1.5);
+    let tape = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": audio, "varispeed": true, "reverse": true}),
+    );
+    assert_eq!(tape["clip"]["audio"]["varispeed"], true, "{tape}");
+    assert_eq!(tape["clip"]["audio"]["reverse"], true);
     client.call("delete_time_marker", json!({"marker": marker}));
     client.call("clone_playlist_track", json!({"track": track}));
     client.call("delete_playlist_track", json!({"track": track}));
@@ -1108,13 +1114,20 @@ fn render_tools_reach_the_app_as_session_requests() {
         client.call("project_snapshot", json!({}))["clips"],
         snapshot["clips"]
     );
+    let pattern = snapshot["patterns"][0]["id"].clone();
+    let bounced = client.call(
+        "bounce_pattern",
+        json!({"pattern": pattern, "track": clip["track"], "start": 0}),
+    );
+    assert_eq!(bounced["replaced"], json!([]), "{bounced}");
+    assert!(rendered_dir.join("Consolidated 2.wav").is_file());
     client.call("stop", json!({}));
     app.join().unwrap();
 
     let log = seen.lock().unwrap().clone();
     let sessions = log.iter().filter(|seen| *seen == "session").count();
-    // save, render, stems, consolidate, undo.
-    assert!(sessions >= 5, "{log:?}");
+    // save, render, stems, consolidate, undo, bounce.
+    assert!(sessions >= 6, "{log:?}");
 }
 
 #[test]
