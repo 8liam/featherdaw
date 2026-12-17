@@ -552,6 +552,7 @@ pub fn pan_after(analyzed: &Value, insert: u64) -> f64 {
         .unwrap_or_else(|| panic!("no insert {insert}: {analyzed}"))["pan_after"]
         .as_f64()
         .unwrap()
+}
 
 /// A song in two marked sections at 120 BPM: "Verse" (bars 0 and 1) plays a
 /// pad note per bar, "Drop" (bars 2 and 3) adds a lead note per bar on its
