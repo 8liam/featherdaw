@@ -8,8 +8,8 @@ use gpui::App;
 use studio_control::{
     Applied, AudioEditSpec, AudioProbes, ConsolidateSpec, ControlError, EngineHealth, Library,
     LiveCommand, PanelSpec, PatternEditorSpec, PlayModeSpec, RecordFilterView, RenderSettings,
-    RequestPayload, Response, SessionCommand, SessionStatus, StemSettings, TemplateSpec, UiView,
-    WireError, amplitude_db, apply_batch_probed, apply_probed, check_processors, check_sample_path,
+    RequestPayload, Response, SessionCommand, SessionStatus, StemSettings, UiView, WireError,
+    amplitude_db, apply_batch_probed, apply_probed, check_processors, check_sample_path,
     edit_audio_file, explain, export_midi, export_package, list_templates, new_project, query,
     query_catalog, query_library, render_wav, save_template, template_project, unpack_package,
     visualizer_readout,
@@ -22,8 +22,8 @@ use studio_state::steps::PatternEditTarget;
 use studio_state::{AppState, ScoreDumpError};
 
 use super::config::{
-    ENGINE_RUNNING_WITHIN, HINT_PREFIX, NO_EDITOR, NO_SCORE_CHANNEL, NOTHING_RECORDED,
-    PANEL_ORDER, REDO_HINT_PREFIX, TASK_DROPPED, UNDO_HINT_PREFIX, UNSAVED,
+    ENGINE_RUNNING_WITHIN, HINT_PREFIX, NO_EDITOR, NO_SCORE_CHANNEL, NOTHING_RECORDED, PANEL_ORDER,
+    REDO_HINT_PREFIX, TASK_DROPPED, UNDO_HINT_PREFIX, UNSAVED,
 };
 use super::server::wire;
 use super::types::{Change, Handled, Reply};
