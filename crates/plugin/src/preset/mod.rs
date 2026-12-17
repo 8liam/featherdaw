@@ -11,6 +11,7 @@ mod grain;
 mod hexfm;
 mod palette;
 mod prism;
+mod prism_bass;
 mod stack;
 mod stepbass;
 mod strand;

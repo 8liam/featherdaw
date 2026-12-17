@@ -2957,3 +2957,76 @@ fn pattern_stats_and_render_report_tell_sections_apart() {
     common::check_verse_and_drop(&mut client, pad, lead);
     common::check_render_loudness_matches_report(&sandbox, &mut client);
 }
+
+/// The Prism bass, pad and FX bank lists for trap and drill roles, loads
+/// onto a channel and renders a bass line.
+#[test]
+fn prism_bass_bank_lists_by_role_loads_and_renders() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    for (role, genre, preset) in [
+        ("bass", "drill", "Instruments/Prism/Midnight Reese"),
+        ("sub_bass", "trap", "Instruments/Prism/Pressure Sub"),
+        ("pad", "drill", "Instruments/Prism/Cold Cathedral Drone"),
+        ("fx", "rage", "Instruments/Prism/Shard Glitch"),
+    ] {
+        let listed = client.call(
+            "list_presets",
+            json!({"role": role, "genre": genre, "processor": "openstudio.prism"}),
+        );
+        assert!(
+            listed["presets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["id"] == preset),
+            "{preset} not listed: {listed}"
+        );
+    }
+
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.prism", "preset": "Instruments/Prism/Midnight Reese"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let pattern = client.call(
+        "create_pattern",
+        json!({"name": "Reese", "length_steps": 16}),
+    )["pattern"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 96, "key": 36},
+            {"start": 96, "length": 96, "key": 43},
+            {"start": 192, "length": 192, "key": 34}
+        ]}),
+    );
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let rendered = client.call("render_wav", json!({"path": sandbox.path("reese.wav")}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    let peak = rendered["peak"].as_f64().unwrap();
+    assert!((0.01..1.0).contains(&peak), "{rendered}");
+
+    let owner = json!({"owner": "channel", "channel": channel});
+    let loaded = client.call(
+        "load_preset",
+        json!({"owner": owner, "preset": "Instruments/Prism/Skyline Riser"}),
+    );
+    let attack = loaded["state"]["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["name"] == "Amp Attack")
+        .unwrap()
+        .clone();
+    assert_eq!(attack["value"], 3_000.0, "{loaded}");
+}

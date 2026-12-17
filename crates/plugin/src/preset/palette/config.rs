@@ -824,6 +824,97 @@ pub(super) const TAGS: &[SoundTags] = &[
         &[Pluggnb, Plugg, Rage],
         0.5,
     ),
+    // Prism bass, pads and FX.
+    tag(
+        "Instruments/Prism/Midnight Reese",
+        Bass,
+        &[Drill, Trap, Rage],
+        0.35,
+    ),
+    tag(
+        "Instruments/Prism/Gravel Growl",
+        Bass,
+        &[Trap, Rage, Drill],
+        0.5,
+    ),
+    tag(
+        "Instruments/Prism/Scanline Bass",
+        Bass,
+        &[Trap, Rage, Jerk],
+        0.45,
+    ),
+    tag(
+        "Instruments/Prism/Warp Grit Bass",
+        Bass,
+        &[Rage, Trap, Jerk],
+        0.55,
+    ),
+    tag(
+        "Instruments/Prism/Pressure Sub",
+        SubBass,
+        &[Trap, Drill, Jerk],
+        0.15,
+    ),
+    tag(
+        "Instruments/Prism/Slide Sub Drill",
+        SubBass,
+        &[Drill, UkJerk, Trap],
+        0.2,
+    ),
+    tag(
+        "Instruments/Prism/Wobble Pulse Bass",
+        Bass,
+        &[Trap, Jerk, Rage],
+        0.35,
+    ),
+    tag(
+        "Instruments/Prism/Ashen Pad",
+        Pad,
+        &[Trap, Drill, Cinematic],
+        0.25,
+    ),
+    tag(
+        "Instruments/Prism/Throat Choir Pad",
+        Pad,
+        &[Drill, Trap, Rage],
+        0.4,
+    ),
+    tag(
+        "Instruments/Prism/Cold Cathedral Drone",
+        Pad,
+        &[Cinematic, Drill, Trap],
+        0.2,
+    ),
+    tag(
+        "Instruments/Prism/Tremor Pulse Pad",
+        Pad,
+        &[Rage, Jerk, Trap],
+        0.4,
+    ),
+    tag(
+        "Instruments/Prism/Smog Atmosphere",
+        Fx,
+        &[Trap, Drill, Ambient],
+        0.35,
+    ),
+    tag(
+        "Instruments/Prism/Skyline Riser",
+        Fx,
+        &[Trap, Rage, Drill],
+        0.75,
+    ),
+    tag(
+        "Instruments/Prism/Floor Drop Impact",
+        Fx,
+        &[Trap, Drill, Rage],
+        0.3,
+    ),
+    tag(
+        "Instruments/Prism/Shard Glitch",
+        Fx,
+        &[Rage, Jerk, Trap],
+        0.8,
+    ),
     // Atlas.
     tag(
         "Instruments/Atlas/Frost Music Box",
