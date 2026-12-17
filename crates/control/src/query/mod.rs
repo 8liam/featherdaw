@@ -5,6 +5,7 @@ mod detail;
 #[allow(clippy::module_inception)]
 mod query;
 mod snapshot;
+mod stats;
 mod types;
 
 pub use query::query;
