@@ -1435,3 +1435,20 @@ fn with_fake_app(check: impl FnOnce(&mut Client, &Sandbox)) {
     client.call("stop", json!({}));
     app.join().unwrap();
 }
+
+#[test]
+fn sample_classes_and_roots_work_in_live_mode() {
+    let sandbox = Sandbox::new();
+    let kit = sandbox.write_class_kit();
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    common::check_class_kit(&mut client, &kit);
+    client.call("stop", json!({}));
+    app.join().unwrap();
+}

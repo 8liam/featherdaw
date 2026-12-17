@@ -51,6 +51,8 @@ pub const SEARCH_DEFAULT_LIMIT: usize = 50;
 pub const SEARCH_MAX_LIMIT: usize = 200;
 /// Library entries `search_samples` looks at before filtering.
 pub const SEARCH_CANDIDATE_LIMIT: usize = 1_000_000;
+/// MIDI notes per octave, to turn a one-shot's root note into a pitch class.
+pub const NOTES_PER_OCTAVE: u8 = 12;
 /// `analyze_folder` logs progress every this many files.
 pub const ANALYZE_LOG_EVERY: usize = 25;
 /// Failed files listed in an `analyze_folder` result.
