@@ -1,5 +1,5 @@
-//! Stretched and pitched clip audio, kept between compiles so an edit does
-//! not stretch every clip again. Holding the buffers here also means the
+//! Stretched, pitched and reversed clip audio, kept between compiles so an
+//! edit does not stretch every clip again. Holding the buffers here also means the
 //! audio thread never drops the last reference to one.
 
 use std::collections::HashMap;
@@ -15,6 +15,7 @@ struct Key {
     sample_rate: u32,
     frames: usize,
     ratio_ppm: u32,
+    reverse: bool,
 }
 
 #[derive(Default)]
@@ -25,17 +26,20 @@ struct Cache {
 
 static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Mutex::default);
 
-/// `buffer` of `sample` stretched to `ratio_ppm / 1_000_000` of its length.
+/// `buffer` of `sample` stretched to `ratio_ppm / 1_000_000` of its length,
+/// then played backwards when `reverse` is set.
 pub(crate) fn stretched(
     sample: SampleId,
     buffer: &SampleBuffer,
     ratio_ppm: u32,
+    reverse: bool,
 ) -> Arc<SampleBuffer> {
     let key = Key {
         sample,
         sample_rate: buffer.sample_rate,
         frames: buffer.frames,
         ratio_ppm,
+        reverse,
     };
     let lock = || CACHE.lock().unwrap_or_else(PoisonError::into_inner);
     {
@@ -49,8 +53,16 @@ pub(crate) fn stretched(
     }
     // Stretch unlocked, so a render on another thread does not hold up the
     // UI. Two threads may stretch the same buffer once each; the last wins.
-    let ratio = f64::from(ratio_ppm) / f64::from(STRETCH_UNITY_PPM);
-    let made = Arc::new(studio_media::time_stretch(buffer, ratio));
+    let mut made = if ratio_ppm == STRETCH_UNITY_PPM {
+        buffer.clone()
+    } else {
+        let ratio = f64::from(ratio_ppm) / f64::from(STRETCH_UNITY_PPM);
+        studio_media::time_stretch(buffer, ratio)
+    };
+    if reverse {
+        reversed(&mut made);
+    }
+    let made = Arc::new(made);
     let mut cache = lock();
     cache.clock += 1;
     let clock = cache.clock;
@@ -65,4 +77,14 @@ pub(crate) fn stretched(
     }
     cache.entries.insert(key, (Arc::clone(&made), clock));
     made
+}
+
+/// Turns `buffer` around in place, one channel at a time.
+fn reversed(buffer: &mut SampleBuffer) {
+    if buffer.frames == 0 {
+        return;
+    }
+    for channel in buffer.data.chunks_exact_mut(buffer.frames) {
+        channel.reverse();
+    }
 }
