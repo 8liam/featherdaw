@@ -2,15 +2,23 @@
 //! all-passes in series per channel, after a predelay and beside a set of
 //! early reflection taps. The input of every comb is scaled so the wet level
 //! does not move with the decay time.
+//!
+//! Cloud mode swaps the combs for a sixteen-line feedback delay network.
+//! Shimmer pitch-shifts the tail, band-limits it and feeds it back into
+//! either engine. The band limit lets shifted energy leave the loop: up
+//! past the low-pass, or down past the high-pass, where a pitch shifter
+//! would otherwise keep DC circling forever.
 
+use super::cloud::{Cloud, CloudFrame};
 use super::config::*;
 use crate::builtin::dsp::{
-    DelayLine, Lfo, MS_PER_SECOND, NOTE_LABELS, PhaseOffset, SmoothedParam, flush_denormal,
-    ms_to_frames, note_index, note_seconds, one_pole_coef, phase_offset,
+    Biquad, Coeffs, DelayLine, Lfo, MS_PER_SECOND, NOTE_LABELS, PhaseOffset, SmoothedParam,
+    TapShifter, flush_denormal, ms_to_frames, note_index, note_seconds, one_pole_coef,
+    phase_offset,
 };
 use crate::builtin::effect::{
     DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, effect_factory, hz_param, is_on, ms_linear_param,
-    ms_param, percent_param, toggle_param,
+    ms_param, number_param, percent_param, toggle_param,
 };
 use crate::builtin::factory::BuiltinFactory;
 use crate::config::CHANNELS;
@@ -60,6 +68,20 @@ fn params() -> Vec<ParamDescriptor> {
         percent_param(EARLY, EARLY_NAME, EARLY_RANGE, EARLY_DEFAULT),
         percent_param(LATE, LATE_NAME, LATE_RANGE, LATE_DEFAULT),
         toggle_param(FREEZE, FREEZE_NAME, false),
+        number_param(
+            DECAY_SCALE,
+            DECAY_SCALE_NAME,
+            DECAY_SCALE_RANGE,
+            DECAY_SCALE_DEFAULT,
+        ),
+        percent_param(SHIMMER, SHIMMER_NAME, SHIMMER_RANGE, SHIMMER_DEFAULT),
+        ParamDescriptor::choice(
+            SHIMMER_PITCH,
+            SHIMMER_PITCH_NAME,
+            &SHIMMER_PITCH_LABELS,
+            SHIMMER_PITCH_DEFAULT,
+        ),
+        ParamDescriptor::choice(MODE, MODE_NAME, &MODE_LABELS, MODE_DEFAULT),
     ]
 }
 
@@ -185,6 +207,31 @@ struct Channel {
     allpasses: [Allpass; 4],
     /// Early reflection taps: frames after the predelay and gain.
     taps: [(usize, f32); 6],
+    shimmer: Shimmer,
+}
+
+/// One channel's shimmer return: the tail's history, the band-limit
+/// filters and the shifted sample waiting to enter the loop.
+struct Shimmer {
+    line: DelayLine,
+    /// Low-passes before and after the shifter. Before, an octave up never
+    /// folds back below Nyquist; after, no fold-back image re-enters.
+    guard: Biquad,
+    tone: Biquad,
+    high: f32,
+    back: f32,
+}
+
+impl Default for Shimmer {
+    fn default() -> Self {
+        Self {
+            line: DelayLine::default(),
+            guard: Biquad::new(),
+            tone: Biquad::new(),
+            high: 0.0,
+            back: 0.0,
+        }
+    }
 }
 
 impl Channel {
@@ -223,6 +270,15 @@ pub(super) struct Reverb {
     early: f32,
     late: f32,
     freeze: bool,
+    decay_scale: f64,
+    /// Loop gain of the shimmer return, zero when off.
+    shimmer: f32,
+    shimmer_pitch: usize,
+    shimmer_taps: TapShifter,
+    shimmer_speed: f64,
+    shimmer_high_coef: f32,
+    mode: usize,
+    cloud: Cloud,
     pre: DelayLine,
     channels: [Channel; CHANNELS],
 }
@@ -250,6 +306,14 @@ impl Reverb {
             early: EARLY_DEFAULT as f32,
             late: LATE_DEFAULT as f32,
             freeze: false,
+            decay_scale: DECAY_SCALE_DEFAULT,
+            shimmer: SHIMMER_DEFAULT as f32,
+            shimmer_pitch: SHIMMER_PITCH_DEFAULT,
+            shimmer_taps: TapShifter::default(),
+            shimmer_speed: 0.0,
+            shimmer_high_coef: 0.0,
+            mode: MODE_DEFAULT,
+            cloud: Cloud::default(),
             pre: DelayLine::default(),
             channels: std::array::from_fn(Channel::new),
         }
@@ -257,7 +321,7 @@ impl Reverb {
 
     fn update(&mut self) {
         let size_scale = SIZE_SCALE_MIN + self.size;
-        let decay = self.decay_ms / MS_PER_SECOND;
+        let decay = self.decay_ms * self.decay_scale / MS_PER_SECOND;
         for channel in &mut self.channels {
             for comb in &mut channel.combs {
                 let length = (comb.base as f64 * size_scale).round() as usize;
@@ -278,6 +342,33 @@ impl Reverb {
         }
         self.swing = (self.mod_depth * MOD_SWING_MS / MS_PER_SECOND * self.rate) as f32;
         self.low_coef = one_pole_coef(LOW_DAMPING_HZ, self.rate);
+        let cloud_swing = self
+            .swing
+            .max((CLOUD_SWING_MS / MS_PER_SECOND * self.rate) as f32);
+        self.cloud
+            .set(size_scale, decay, self.rate, self.freeze, cloud_swing);
+        let guard = Coeffs::low_pass(SHIMMER_LOW_PASS_HZ, SHIMMER_LOW_PASS_Q, self.rate);
+        for channel in &mut self.channels {
+            channel.shimmer.guard.set(guard);
+            channel.shimmer.tone.set(guard);
+        }
+        self.shimmer_high_coef = one_pole_coef(SHIMMER_HIGH_PASS_HZ, self.rate);
+        let semitones = SHIMMER_PITCH_SEMITONES[self.shimmer_pitch];
+        self.shimmer_speed = self
+            .shimmer_taps
+            .speed(2.0_f64.powf(semitones / SEMITONES_PER_OCTAVE));
+    }
+
+    /// Clears the shimmer's pitch shifters.
+    fn clear_shimmer(&mut self) {
+        for channel in &mut self.channels {
+            let shimmer = &mut channel.shimmer;
+            shimmer.line.clear();
+            shimmer.guard.reset();
+            shimmer.tone.reset();
+            (shimmer.high, shimmer.back) = (0.0, 0.0);
+        }
+        self.shimmer_taps.reset();
     }
 }
 
@@ -300,6 +391,12 @@ impl Effect for Reverb {
         }
         let longest = PREDELAY_RANGE.1.max(PREDELAY_SYNC_MAX_MS) + EARLY_MAX_MS;
         self.pre.allocate(ms_to_frames(longest, sample_rate) + 4);
+        let window = ms_to_frames(SHIMMER_WINDOW_MS, sample_rate);
+        self.shimmer_taps.set_half(window / 2);
+        for channel in &mut self.channels {
+            channel.shimmer.line.allocate(window + SHIMMER_ROOM);
+        }
+        self.cloud.allocate(sample_rate);
         self.update();
         self.reset();
     }
@@ -307,6 +404,8 @@ impl Effect for Reverb {
     fn reset(&mut self) {
         self.pre.clear();
         self.lfo.reset();
+        self.cloud.clear();
+        self.clear_shimmer();
         for channel in &mut self.channels {
             channel.combs.iter_mut().for_each(Comb::clear);
             for allpass in &mut channel.allpasses {
@@ -339,6 +438,31 @@ impl Effect for Reverb {
             EARLY => self.early = value.clamp(EARLY_RANGE.0, EARLY_RANGE.1) as f32,
             LATE => self.late = value.clamp(LATE_RANGE.0, LATE_RANGE.1) as f32,
             FREEZE => self.freeze = is_on(value),
+            DECAY_SCALE => {
+                self.decay_scale = value.clamp(DECAY_SCALE_RANGE.0, DECAY_SCALE_RANGE.1);
+            }
+            SHIMMER => {
+                let shimmer = value.clamp(SHIMMER_RANGE.0, SHIMMER_RANGE.1) as f32;
+                if shimmer > 0.0 && self.shimmer <= 0.0 {
+                    self.clear_shimmer();
+                }
+                self.shimmer = shimmer;
+            }
+            SHIMMER_PITCH => {
+                self.shimmer_pitch =
+                    (value.round().max(0.0) as usize).min(SHIMMER_PITCH_SEMITONES.len() - 1);
+            }
+            MODE => {
+                let mode = (value.round().max(0.0) as usize).min(MODE_LABELS.len() - 1);
+                if mode != self.mode {
+                    // The engine coming in starts silent.
+                    self.cloud.clear();
+                    for channel in &mut self.channels {
+                        channel.combs.iter_mut().for_each(Comb::clear);
+                    }
+                    self.mode = mode;
+                }
+            }
             _ => return,
         }
         self.update();
@@ -375,8 +499,13 @@ impl Effect for Reverb {
             }
         };
         let mod_step = (self.mod_rate / self.rate) as f32;
+        let cloud = self.mode == MODE_CLOUD;
+        let moving = self.swing > 0.0 || cloud;
+        let shimmering = self.shimmer > 0.0;
+        let shimmer_gain = self.shimmer * SHIMMER_MAX_GAIN;
+        let cloud_diffusion = CLOUD_ALLPASS_MIN + self.diffusion * CLOUD_DIFFUSION_SCALE;
         for (frame, (left, right)) in in_left.iter().zip(in_right).enumerate() {
-            let lfo = if self.swing > 0.0 {
+            let lfo = if moving {
                 self.lfo.sin_cos()
             } else {
                 (0.0, 1.0)
@@ -385,18 +514,41 @@ impl Effect for Reverb {
             let mono = (left + right) * 0.5;
             self.pre.push(mono);
             let fed = self.pre.read(self.predelay + 1);
-            let mut wet = [0.0_f32; CHANNELS];
-            for (channel, wet) in self.channels.iter_mut().zip(&mut wet) {
-                let mut sum = 0.0;
-                for (comb, phase) in channel.combs.iter_mut().zip(channel.phases) {
-                    let swing = if self.swing > 0.0 {
-                        self.swing * 0.5 * (1.0 + phase.sine(lfo))
-                    } else {
-                        0.0
-                    };
-                    sum += comb.process(fed, shared, swing);
+            let inputs = if shimmering {
+                let [left, right] = &self.channels;
+                [fed + left.shimmer.back, fed + right.shimmer.back]
+            } else {
+                [fed; CHANNELS]
+            };
+            let tails = if cloud {
+                self.cloud.process(
+                    inputs,
+                    CloudFrame {
+                        damping: shared.damping,
+                        low_damping: shared.low_damping,
+                        low_coef: shared.low_coef,
+                        diffusion: cloud_diffusion,
+                        lfo,
+                    },
+                )
+            } else {
+                let mut sums = [0.0_f32; CHANNELS];
+                for ((channel, sum), input) in self.channels.iter_mut().zip(&mut sums).zip(inputs) {
+                    for (comb, phase) in channel.combs.iter_mut().zip(channel.phases) {
+                        let swing = if self.swing > 0.0 {
+                            self.swing * 0.5 * (1.0 + phase.sine(lfo))
+                        } else {
+                            0.0
+                        };
+                        *sum += comb.process(input, shared, swing);
+                    }
+                    *sum *= norm;
                 }
-                let mut tail = sum * norm;
+                sums
+            };
+            let mut wet = [0.0_f32; CHANNELS];
+            for (channel, (wet, tail)) in self.channels.iter_mut().zip(wet.iter_mut().zip(tails)) {
+                let mut tail = tail;
                 for allpass in &mut channel.allpasses {
                     tail = allpass.process(tail, self.diffusion);
                 }
@@ -409,8 +561,25 @@ impl Effect for Reverb {
                         .sum();
                     *wet += early * self.early;
                 }
+                if shimmering {
+                    let guarded = channel.shimmer.guard.process(tail);
+                    channel.shimmer.line.push(guarded);
+                }
             }
-            if self.swing > 0.0 {
+            if shimmering {
+                let taps = self.shimmer_taps.taps();
+                for channel in &mut self.channels {
+                    let shimmer = &mut channel.shimmer;
+                    let shifted = shimmer.tone.process(taps.read(&shimmer.line));
+                    shimmer.high = flush_denormal(
+                        shimmer.high * self.shimmer_high_coef
+                            + shifted * (1.0 - self.shimmer_high_coef),
+                    );
+                    shimmer.back = (shifted - shimmer.high).tanh() * shimmer_gain;
+                }
+                self.shimmer_taps.advance(self.shimmer_speed);
+            }
+            if moving {
                 self.lfo.advance(mod_step);
             }
             let (wet_left, wet_right) =

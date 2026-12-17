@@ -13,7 +13,7 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
                 "Feedback high-pass",
                 "Feedback resonance",
             ]),
-            SectionSpec::new("Character").params(["Diffusion", "Drive"]),
+            SectionSpec::new("Character").params(["Diffusion", "Smear", "Drive"]),
             SectionSpec::new("Modulation")
                 .prefix("Mod ")
                 .params(["Mod rate", "Mod depth"]),

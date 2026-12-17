@@ -332,3 +332,50 @@ fn undertow_submerge_automates_across_the_song() {
     let changed = difference(&open, &swept);
     assert!(changed > 5.0, "mean change {changed}");
 }
+
+#[test]
+fn reverb_shimmer_and_cloud_process_the_render() {
+    assert_new_params_process(
+        "openstudio.reverb",
+        &[
+            ("Mode", 1.0),
+            ("Decay scale", 5.0),
+            ("Shimmer", 1.0),
+            ("Shimmer pitch", 1.0),
+            ("Mix", 0.6),
+        ],
+    );
+}
+
+#[test]
+fn reverb_shimmer_settings_read_back_by_label() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let slot = add_effect(&mut client, "openstudio.reverb");
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    for (name, value) in [("Mode", 1.0), ("Shimmer pitch", 2.0), ("Decay scale", 4.0)] {
+        let id = param_id(&params, name).unwrap();
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": id, "value": value}),
+        );
+    }
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let display = |name: &str| {
+        params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap()["display"]
+            .clone()
+    };
+    assert_eq!(display("Mode"), "Cloud", "{params}");
+    assert_eq!(display("Shimmer pitch"), "-12", "{params}");
+}
+
+#[test]
+fn delay_smear_processes_the_render() {
+    assert_new_params_process("openstudio.delay", &[("Smear", 1.0), ("Feedback", 0.8)]);
+}

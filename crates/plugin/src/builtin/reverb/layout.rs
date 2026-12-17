@@ -6,7 +6,15 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
     LayoutSpec::new(LayoutWidth::Medium).tab(
         "Main",
         vec![
-            SectionSpec::new("Room").params(["Size", "Decay", "Diffusion", "Freeze"]),
+            SectionSpec::new("Room").params([
+                "Mode",
+                "Size",
+                "Decay",
+                "Decay scale",
+                "Diffusion",
+                "Freeze",
+            ]),
+            SectionSpec::new("Shimmer").params(["Shimmer", "Shimmer pitch"]),
             SectionSpec::new("Damping").params(["Damping", "Low damping"]),
             SectionSpec::new("Space").params(["Predelay", "Predelay sync", "Width"]),
             SectionSpec::new("Modulation")

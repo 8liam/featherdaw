@@ -93,6 +93,7 @@ fn params() -> Vec<ParamDescriptor> {
         ),
         db_param(DRIVE, DRIVE_NAME, DRIVE_RANGE, DRIVE_DEFAULT),
         percent_param(DUCKING, DUCKING_NAME, DUCKING_RANGE, DUCKING_DEFAULT),
+        percent_param(SMEAR, SMEAR_NAME, SMEAR_RANGE, SMEAR_DEFAULT),
     ]
 }
 
@@ -117,14 +118,35 @@ impl Default for FeedbackFilter {
     }
 }
 
-/// Two Schroeder all-passes that smear each echo.
-#[derive(Clone, Default)]
-struct Diffuser {
-    lines: [DelayLine; 2],
-    lengths: [usize; 2],
+/// Schroeder all-passes in series that smear each echo.
+#[derive(Clone)]
+struct Diffuser<const N: usize> {
+    lines: [DelayLine; N],
+    lengths: [usize; N],
 }
 
-impl Diffuser {
+impl<const N: usize> Default for Diffuser<N> {
+    fn default() -> Self {
+        Self {
+            lines: std::array::from_fn(|_| DelayLine::default()),
+            lengths: [0; N],
+        }
+    }
+}
+
+impl<const N: usize> Diffuser<N> {
+    /// Sizes the stages to `ms` each. Allocates.
+    fn allocate(&mut self, ms: [f64; N], sample_rate: f64) {
+        for ((line, length), ms) in self.lines.iter_mut().zip(&mut self.lengths).zip(ms) {
+            *length = ms_to_frames(ms, sample_rate).max(1);
+            line.allocate(*length + 1);
+        }
+    }
+
+    fn clear(&mut self) {
+        self.lines.iter_mut().for_each(DelayLine::clear);
+    }
+
     #[inline]
     fn process(&mut self, input: f32, gain: f32) -> f32 {
         let mut signal = input;
@@ -167,7 +189,9 @@ pub(super) struct Delay {
     mod_depth: f32,
     lfo: Lfo,
     diffusion: f32,
-    diffusers: [Diffuser; CHANNELS],
+    diffusers: [Diffuser<2>; CHANNELS],
+    smear: f32,
+    smearers: [Diffuser<4>; CHANNELS],
     drive_db: f32,
     drive: f32,
     ducking: f32,
@@ -204,6 +228,8 @@ impl Delay {
             lfo: Lfo::default(),
             diffusion: DIFFUSION_DEFAULT as f32,
             diffusers: [Diffuser::default(), Diffuser::default()],
+            smear: SMEAR_DEFAULT as f32,
+            smearers: [Diffuser::default(), Diffuser::default()],
             drive_db: DRIVE_DEFAULT as f32,
             drive: 1.0,
             ducking: DUCKING_DEFAULT as f32,
@@ -285,12 +311,18 @@ impl Delay {
         signal
     }
 
-    /// Diffusion and drive on the feedback path, each skipped when off.
+    /// Diffusion, smear and drive on the feedback path, each skipped when
+    /// off. Smear also soft-clips, so a dense loop cannot build up.
     #[inline]
     fn color(&mut self, channel: usize, signal: f32) -> f32 {
         let mut signal = signal;
         if self.diffusion > 0.0 {
             signal = self.diffusers[channel].process(signal, self.diffusion * DIFFUSION_MAX_GAIN);
+        }
+        if self.smear > 0.0 {
+            signal = self.smearers[channel]
+                .process(signal, self.smear * SMEAR_MAX_GAIN)
+                .tanh();
         }
         if self.drive_db > 0.0 {
             signal = saturate(signal, self.drive, self.drive_db / DRIVE_FADE_DB);
@@ -388,16 +420,11 @@ impl Processor for Delay {
         self.lines = [vec![0.0; length], vec![0.0; length]];
         self.write = 0;
         self.filters = [FeedbackFilter::default(); CHANNELS];
-        for (diffuser, lengths) in self.diffusers.iter_mut().zip(DIFFUSER_MS) {
-            for ((line, length), ms) in diffuser
-                .lines
-                .iter_mut()
-                .zip(&mut diffuser.lengths)
-                .zip(lengths)
-            {
-                *length = ms_to_frames(ms, self.sample_rate).max(1);
-                line.allocate(*length + 1);
-            }
+        for (diffuser, ms) in self.diffusers.iter_mut().zip(DIFFUSER_MS) {
+            diffuser.allocate(ms, self.sample_rate);
+        }
+        for (smearer, ms) in self.smearers.iter_mut().zip(SMEAR_MS) {
+            smearer.allocate(ms, self.sample_rate);
         }
         self.duck
             .set(DUCK_ATTACK_MS, DUCK_RELEASE_MS, self.sample_rate);
@@ -409,9 +436,8 @@ impl Processor for Delay {
         self.lines.iter_mut().for_each(|line| line.fill(0.0));
         self.filters = [FeedbackFilter::default(); CHANNELS];
         self.update();
-        for diffuser in &mut self.diffusers {
-            diffuser.lines.iter_mut().for_each(DelayLine::clear);
-        }
+        self.diffusers.iter_mut().for_each(Diffuser::clear);
+        self.smearers.iter_mut().for_each(Diffuser::clear);
         self.duck.reset();
         self.lfo.reset();
     }
@@ -451,6 +477,13 @@ impl Processor for Delay {
             }
             DRIVE => self.drive_db = value.clamp(DRIVE_RANGE.0, DRIVE_RANGE.1) as f32,
             DUCKING => self.ducking = value.clamp(DUCKING_RANGE.0, DUCKING_RANGE.1) as f32,
+            SMEAR => {
+                let smear = value.clamp(SMEAR_RANGE.0, SMEAR_RANGE.1) as f32;
+                if smear > 0.0 && self.smear <= 0.0 {
+                    self.smearers.iter_mut().for_each(Diffuser::clear);
+                }
+                self.smear = smear;
+            }
             _ => return,
         }
         self.update();

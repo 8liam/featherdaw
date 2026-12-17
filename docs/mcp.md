@@ -266,6 +266,8 @@ A sidechain send is FL's "Sidechain to this track": it feeds the destination's s
 
 Shift (`openstudio.shift`) needs no tool of its own. Its time and volume envelopes are plain parameters: `Time Shape` (id 1) and `Volume Shape` (id 2) pick a preset, where value 0 is Custom and 1 is the neutral shape. Custom plays eight breakpoints per envelope: X, Y and Tension of time point n (1 to 8) are ids `16 + 3(n-1)` to `18 + 3(n-1)`, and volume points start at id 48 in the same layout. `Time Points` (10) and `Volume Points` (11) set how many are used. `get_processor_params` shows the selected preset's name in `display` and lists every preset name in `choices`.
 
+The reverb (`openstudio.reverb`) and delay (`openstudio.delay`) need no tools of their own either. Reverb `Decay scale` (id 14, 1 to 5) multiplies `Decay`, for tails up to 100 s. `Shimmer` (15, 0 to 1) feeds a pitch-shifted copy of the tail back in, at the interval `Shimmer pitch` (16) picks: 0 is +12, 1 is +7, 2 is -12 semitones. `Mode` (17) is 0 for Classic, the comb reverb, or 1 for Cloud, a diffuse, always-drifting 16-line network for huge spaces. Delay `Smear` (id 14, 0 to 1) runs each repeat through a long all-pass chain, so the repeats blur into a pad. All four default to the old sound.
+
 ### Automation
 
 | Tool | Purpose | Maps to |
