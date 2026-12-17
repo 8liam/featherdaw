@@ -92,6 +92,12 @@ The Sampler's blob is a UTF-8 path. A file inside the packs folder is stored as 
 
 Offline export builds fresh instances with `studio_project::compile_offline_hosted` so a render never shares state with live playback. The app keeps the returned `ProcessorHost` (the controllers) on the UI thread until the render ends, so plugins shut down on the thread that created them.
 
+## Tri-Squash
+
+`openstudio.trisquash` splits the signal into three Linkwitz-Riley bands (Low Crossover 60 to 500 Hz, default 88 Hz; High Crossover 1 to 8 kHz, default 2.5 kHz). Each band has a stereo-linked RMS detector with a 10 ms window. Above the band's Down Threshold it cuts by the Down Ratio. Below its Up Threshold it lifts by the Up Ratio, by at most 36 dB, and the lift fades out between -70 and -80 dBFS so silence and hiss stay down. Attack and release are fixed per band (47.8/282 ms low, 22.4/282 ms mid, 13.5/132 ms high) and Time scales them from 0.2x at 0% to 5x at 100%.
+
+Depth multiplies every band's gain change in dB, the band gains included, so Depth 0 leaves the bands untouched. Mix blends against the sum of the unprocessed bands rather than the raw input, so a parallel blend does not comb filter at the crossovers. That sum is an allpass: at Depth 0 the output has a flat magnitude but is not a sample-exact copy of the input.
+
 ## Adding a processor
 
 Built-ins: add a folder under `crates/plugin/src/builtin/`, implement `Processor` and a parameter list, wrap them in the crate's `BuiltinFactory` and list it in `builtin::factories()`, with an id under `openstudio.`. The synth (`openstudio.synth`) and delay (`openstudio.delay`) are small examples.
