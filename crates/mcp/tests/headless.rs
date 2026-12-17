@@ -2495,3 +2495,62 @@ fn sample_classes_follow_names_and_one_shots_get_a_root() {
     );
     common::check_class_kit(&mut client, &kit);
 }
+
+#[test]
+fn thump_starts_from_a_preset_takes_params_and_renders_a_glide() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+
+    let listed = client.call(
+        "list_presets",
+        json!({"role": "bass", "processor": "openstudio.thump"}),
+    );
+    assert_eq!(
+        listed["presets"][0]["processor"], "openstudio.thump",
+        "{listed}"
+    );
+    let added = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.thump", "preset": "Instruments/Thump/Plugg Late Thump"}),
+    );
+    let channel = added["channel"].as_u64().unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let by_name = |name: &str| {
+        params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("{name} in {params}"))
+            .clone()
+    };
+    assert_eq!(by_name("Kick Offset")["value"], 12.0, "{params}");
+    let set = client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": by_name("Glide")["id"], "value": 150.0}),
+    );
+    assert_eq!(set["state"]["param"]["value"], 150.0, "{set}");
+
+    let pattern =
+        client.call("create_pattern", json!({"name": "808", "length_steps": 16}))["pattern"]
+            .as_u64()
+            .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 384, "key": 36},
+            {"start": 192, "length": 192, "key": 43}
+        ]}),
+    );
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let left = render_left(&sandbox, &mut client, "thump.wav");
+    assert!(left.iter().all(|sample| sample.is_finite()));
+    assert!(left.iter().any(|sample| sample.abs() > 0.05));
+}
