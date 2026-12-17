@@ -200,11 +200,14 @@ pub(super) const VOICE_MODE_LABELS: [&str; 3] = ["Poly", "Mono", "Legato"];
 pub(super) const VOICE_POLY: usize = 0;
 pub(super) const VOICE_MONO: usize = 1;
 
-/// Unison detune at full amount, in cents either side.
+/// Default detune range: linear unison detune at full amount, in cents
+/// either side.
 pub(super) const UNISON_MAX_CENTS: f64 = 100.0;
+/// Widest detune range, in cents either side.
+pub(super) const MAX_DETUNE_RANGE: f64 = 200.0;
 /// Shapes of the unison detune spread. Linear spaces the voices evenly up to
-/// `UNISON_MAX_CENTS`; the other two reach `UNISON_WIDE_CENTS` with the inner
-/// voices packed near the centre.
+/// the detune range; the other two reach `UNISON_WIDE_CENTS` times the range
+/// over `UNISON_MAX_CENTS` with the inner voices packed near the centre.
 pub(super) const DETUNE_CURVE_LABELS: [&str; 3] = ["Linear", "Exponential", "Supersaw"];
 pub(super) const DETUNE_EXPONENTIAL: usize = 1;
 pub(super) const DETUNE_SUPERSAW: usize = 2;

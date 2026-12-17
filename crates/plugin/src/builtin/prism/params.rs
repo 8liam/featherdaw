@@ -95,8 +95,10 @@ pub(super) const LEVEL: usize = 135;
 pub(super) const DETUNE_CURVE: [usize; OSCILLATORS] = [136, 137];
 /// Amount, decay and curve of the pitch envelope.
 pub(super) const PITCH_ENV: usize = 138;
+/// Linear unison detune at full amount, in cents, of each oscillator.
+pub(super) const DETUNE_RANGE: [usize; OSCILLATORS] = [141, 142];
 
-pub(super) const PARAM_COUNT: usize = 141;
+pub(super) const PARAM_COUNT: usize = 143;
 
 pub(super) const SPECS: [Param; PARAM_COUNT] = [
     // Oscillator A.
@@ -269,4 +271,19 @@ pub(super) const SPECS: [Param; PARAM_COUNT] = [
     PITCH_ENV_SPECS[0],
     PITCH_ENV_SPECS[1],
     PITCH_ENV_SPECS[2],
+    // Appended: detune ranges.
+    Param(
+        "A Detune Range (cents)",
+        0.0,
+        MAX_DETUNE_RANGE,
+        UNISON_MAX_CENTS,
+        Linear(Unitless),
+    ),
+    Param(
+        "B Detune Range (cents)",
+        0.0,
+        MAX_DETUNE_RANGE,
+        UNISON_MAX_CENTS,
+        Linear(Unitless),
+    ),
 ];

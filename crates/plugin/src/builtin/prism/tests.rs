@@ -663,3 +663,38 @@ fn wide_detune_curves_reach_two_hundred_cents() {
         );
     }
 }
+
+#[test]
+fn the_detune_range_widens_linear_unison_to_two_hundred_cents() {
+    let outer = |range: Option<f64>| {
+        let mut synth = prism();
+        sine(&mut synth);
+        for (name, value) in [
+            ("A Unison", 7.0),
+            ("A Detune", 1.0),
+            ("A Blend", 1.0),
+            ("A Spread", 0.0),
+        ] {
+            set(&mut synth, name, value);
+        }
+        if let Some(range) = range {
+            set(&mut synth, "A Detune Range (cents)", range);
+        }
+        let [left, _] = render(&mut synth, frames(1.0), &[on(69, 0.0)]);
+        left
+    };
+    let power = |left: &[f32], cents: f64| {
+        crate::builtin::test_support::tone_power(
+            &left[frames(0.1)..],
+            440.0 * (cents / 1_200.0).exp2(),
+        )
+    };
+    // The default range is the old fixed 100 cents, sample for sample.
+    assert_eq!(outer(None), outer(Some(100.0)));
+    let wide = outer(Some(200.0));
+    let narrow = outer(None);
+    assert!(
+        power(&wide, 200.0) > power(&narrow, 200.0) * 10.0,
+        "a 200 cent range reaches 200 cents"
+    );
+}
