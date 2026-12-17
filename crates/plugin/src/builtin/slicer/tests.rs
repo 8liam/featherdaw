@@ -199,3 +199,45 @@ fn base_key_reads_from_saved_params() {
     state.set_param(SLICER_BASE_KEY, Some(48.0));
     assert_eq!(slicer_base_key(&state), 48);
 }
+
+/// FNV-1a over the bits of both channels.
+fn hash(output: &[Vec<f32>; 2]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for sample in output.iter().flatten() {
+        for byte in sample.to_bits().to_le_bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    hash
+}
+
+#[test]
+#[cfg_attr(
+    not(all(target_os = "macos", target_arch = "aarch64")),
+    ignore = "hash was recorded on macOS arm64; libm rounds exp2 differently elsewhere"
+)]
+fn old_projects_render_as_before() {
+    let (sample, layout) = steps();
+    let mut slicer = Slicer::new(Some(sample), Some(&layout), BANK.descriptors());
+    slicer.prepare(&SETUP);
+    // Ids saved before chop mode existed: pitch, reverse, gain and pan of
+    // slices 1 to 3, attack and level.
+    for (id, value) in [
+        (1, 2.0),
+        (4, 0.7),
+        (5, -5.0),
+        (8 + 3, 1.0),
+        (9, 7.0),
+        (10, 0.5),
+        (11, -0.5),
+    ] {
+        slicer.set_param(ParamId(id), value);
+    }
+    let output = render(
+        &mut slicer,
+        SLICE * 3,
+        &[on(0, 60), on(3_000, 61), on(7_000, 62)],
+    );
+    assert_eq!(hash(&output), 0x826b_62e5_b2fc_8ad1);
+}
