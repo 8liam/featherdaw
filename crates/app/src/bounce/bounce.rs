@@ -47,7 +47,8 @@ pub(crate) fn consolidate(
 
 /// Renders the pattern of `spec` through the app's processors and samples
 /// into `dir`, then places it as one audio clip as one undo step. The
-/// pattern and its clips stay.
+/// pattern and its clips stay. Only the Unix control socket calls it.
+#[cfg(unix)]
 pub(crate) fn bounce_pattern(
     spec: BouncePatternSpec,
     dir: PathBuf,

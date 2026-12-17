@@ -6,4 +6,6 @@ mod bounce;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use bounce::{bounce_pattern, consolidate, consolidate_dir};
+#[cfg(unix)]
+pub(crate) use bounce::bounce_pattern;
+pub(crate) use bounce::{consolidate, consolidate_dir};
