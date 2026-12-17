@@ -645,6 +645,8 @@ pub fn check_verse_and_drop(client: &mut Client, pad_track: u64, lead_track: u64
     assert!(lufs(&track(verse, pad_track)).is_some(), "{report}");
     assert!(lufs(&track(verse, lead_track)).is_none(), "{report}");
     assert!(lufs(&track(drop, lead_track)).is_some(), "{report}");
+    assert_eq!(track(verse, lead_track)["playing"], false, "{report}");
+    assert_eq!(track(drop, lead_track)["playing"], true, "{report}");
     assert!(report["whole_song"]["peak_dbfs"].as_f64().unwrap() > -20.0);
 }
 
