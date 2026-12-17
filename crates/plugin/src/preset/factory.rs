@@ -3,7 +3,7 @@
 //! instead of loading as a silent clamp. `gen_presets` writes them to
 //! `assets/presets`.
 
-use crate::builtin::TRISQUASH_ID;
+use crate::builtin::{ATLAS_ID, TRISQUASH_ID};
 use crate::builtin::{
     COMPRESSOR_ID, DELAY_ID, DISTORTION_ID, DRUMS_ID, EQ_ID, FM_ID, KICK_ID, REVERB_ID, SAMPLER_ID,
     SYNTH_ID, TRIOSC_ID,
@@ -50,9 +50,16 @@ impl FactoryPreset {
         let factory = registry
             .get(&id)
             .ok_or_else(|| PresetError::UnknownProcessor(self.processor.to_owned()))?;
+        let blob = self.blob();
         let instance = factory
-            .create(&ProcessorState::default())
-            .map_err(|_| PresetError::UnknownProcessor(self.processor.to_owned()))?;
+            .create(&ProcessorState {
+                params: Vec::new(),
+                blob: blob.clone(),
+            })
+            .map_err(|error| PresetError::InvalidState {
+                processor: self.processor.to_owned(),
+                reason: error.to_string(),
+            })?;
         let descriptors = instance.controller.params();
         for (name, _) in self.values {
             if !descriptors.iter().any(|param| param.name == *name) {
@@ -81,10 +88,6 @@ impl FactoryPreset {
                 value,
             });
         }
-        let blob = self
-            .sample
-            .map(|sample| StateBlob(format!("pack:/{sample}").into_bytes()))
-            .unwrap_or_default();
         Ok(Preset::new(
             self.name,
             ProcessorConfig {
@@ -92,6 +95,19 @@ impl FactoryPreset {
                 state: ProcessorState { params, blob },
             },
         ))
+    }
+}
+
+impl FactoryPreset {
+    /// The saved non-parameter state: the Sampler's pack file, or the layer
+    /// patches of an Atlas preset.
+    fn blob(&self) -> StateBlob {
+        if self.processor == ATLAS_ID {
+            return super::atlas::layers_blob(self);
+        }
+        self.sample
+            .map(|sample| StateBlob(format!("pack:/{sample}").into_bytes()))
+            .unwrap_or_default()
     }
 }
 
@@ -108,6 +124,12 @@ pub fn factory_entries() -> impl Iterator<Item = &'static FactoryPreset> {
         .chain(super::stepbass::STEPBASS_PRESETS)
         .chain(super::thump::THUMP_PRESETS)
         .chain(super::bank::BANK)
+        .chain(super::underground::UNDERGROUND)
+        .chain(
+            super::atlas::ATLAS_PRESETS
+                .iter()
+                .map(|atlas| &atlas.preset),
+        )
 }
 
 /// Every factory preset, built against the built-in registry.

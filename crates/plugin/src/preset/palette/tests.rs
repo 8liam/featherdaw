@@ -111,3 +111,24 @@ fn recipes_name_real_effect_parameters_in_range() {
         }
     }
 }
+
+#[test]
+fn underground_genres_cover_every_melodic_role() {
+    const LEAST: usize = 3;
+    for genre in [Genre::Jerk, Genre::Plugg, Genre::Rage] {
+        for role in [
+            SoundRole::Lead,
+            SoundRole::Bell,
+            SoundRole::Keys,
+            SoundRole::Pad,
+            SoundRole::Pluck,
+            SoundRole::Bass,
+        ] {
+            let count = sound_tags()
+                .iter()
+                .filter(|tags| tags.role == role && tags.genres.contains(&genre))
+                .count();
+            assert!(count >= LEAST, "{genre:?} {role:?} has {count} presets");
+        }
+    }
+}
