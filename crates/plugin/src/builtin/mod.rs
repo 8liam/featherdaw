@@ -56,6 +56,7 @@ mod synth;
 mod test_support;
 #[cfg(test)]
 mod tests;
+mod thump;
 mod transient;
 mod triosc;
 mod trisquash;
@@ -112,6 +113,7 @@ pub use stepbass::STEPBASS_ID;
 pub use stereo::STEREO_ID;
 pub use strand::STRAND_ID;
 pub use synth::SYNTH_ID;
+pub use thump::THUMP_ID;
 pub use transient::TRANSIENT_ID;
 pub use triosc::TRIOSC_ID;
 pub use trisquash::TRISQUASH_ID;
@@ -177,6 +179,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(strand::factory()),
         Arc::new(grain::factory()),
         Arc::new(stepbass::factory()),
+        Arc::new(thump::factory()),
     ]
 }
 
@@ -208,6 +211,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         GRAIN_ID => grain::layout(),
         GRAINHAZE_ID => grainhaze::layout(),
         STEPBASS_ID => stepbass::layout(),
+        THUMP_ID => thump::layout(),
         PITCH_SHIFTER_ID => pitch_shifter::layout(),
         PITCH_CORRECTOR_ID => pitch_corrector::layout(),
         TUNER_ID => tuner::layout(),

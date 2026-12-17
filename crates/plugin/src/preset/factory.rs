@@ -106,6 +106,7 @@ pub fn factory_entries() -> impl Iterator<Item = &'static FactoryPreset> {
         .chain(super::strand::STRAND_PRESETS)
         .chain(super::grain::GRAIN_PRESETS)
         .chain(super::stepbass::STEPBASS_PRESETS)
+        .chain(super::thump::THUMP_PRESETS)
         .chain(super::bank::BANK)
 }
 
