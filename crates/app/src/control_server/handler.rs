@@ -9,14 +9,13 @@ use studio_control::{
     Applied, AudioEditSpec, AudioProbes, ConsolidateSpec, ControlError, EngineHealth, Library,
     LiveCommand, PanelSpec, PatternEditorSpec, PlayModeSpec, RecordFilterView, RenderSettings,
     RequestPayload, Response, SessionCommand, SessionStatus, StemSettings, TemplateSpec, UiView,
-    WireError, apply_batch_probed, apply_probed, check_processors, check_sample_path,
+    WireError, amplitude_db, apply_batch_probed, apply_probed, check_processors, check_sample_path,
     edit_audio_file, explain, export_midi, export_package, list_templates, query, query_catalog,
     query_library, render_wav, save_template, template_project, unpack_package, visualizer_readout,
 };
 use studio_core::{EditError, EngineCommand, PanelKind, PlayMode};
 use studio_library::LibraryConfig;
 use studio_plugin::Registry;
-use studio_plugin::visual::SILENCE_DB;
 use studio_project::user_templates_dir;
 use studio_state::steps::PatternEditTarget;
 use studio_state::{AppState, ScoreDumpError};
@@ -92,11 +91,7 @@ pub(super) fn engine_health(cx: &mut App) -> EngineHealth {
         last_callback_ms: health
             .since_callback
             .map(|since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX)),
-        master_peak_db: if peak > 0.0 {
-            (20.0 * peak.log10()).max(SILENCE_DB)
-        } else {
-            SILENCE_DB
-        },
+        master_peak_db: amplitude_db(peak),
     }
 }
 

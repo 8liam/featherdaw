@@ -7,7 +7,8 @@ use super::config::{DEFAULT_READOUT_BANDS, MAX_READOUT_BANDS};
 use crate::error::{ControlError, Invalid};
 use crate::view::{Response, SpectrumBandView};
 
-fn db(amplitude: f32) -> f32 {
+/// A linear amplitude in dBFS, floored at the visualizer's silence level.
+pub fn amplitude_db(amplitude: f32) -> f32 {
     if amplitude > 0.0 {
         (20.0 * amplitude.log10()).max(studio_plugin::visual::SILENCE_DB)
     } else {
@@ -50,8 +51,8 @@ pub fn visualizer_readout(
     Ok(Response::VisualizerReadout {
         slot,
         sample_rate: rate,
-        peak_db: now.peak.map(db),
-        rms_db: now.rms.map(db),
+        peak_db: now.peak.map(amplitude_db),
+        rms_db: now.rms.map(amplitude_db),
         bands,
     })
 }
