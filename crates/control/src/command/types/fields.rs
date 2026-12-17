@@ -75,8 +75,8 @@ pub struct AtlasLayerSpec {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AtlasPatchSpec {
-    /// A built-in patch: Glass Keys, Soft Pad, Round Bass, Nylon Pluck or
-    /// Drawbar Organ.
+    /// A built-in patch by name, such as Glass Keys, Air Choir or Music
+    /// Box. An unknown name fails with the full list.
     Builtin {
         /// Patch name.
         name: String,
