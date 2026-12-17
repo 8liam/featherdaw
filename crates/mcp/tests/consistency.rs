@@ -42,3 +42,9 @@ fn unsaved_changes_need_discard_headless() {
     let (_sandbox, mut client) = headless();
     checks::unsaved_changes_need_discard(&mut client);
 }
+
+#[test]
+fn empty_template_is_empty_headless() {
+    let (_sandbox, mut client) = headless();
+    checks::empty_template_is_empty(&mut client);
+}

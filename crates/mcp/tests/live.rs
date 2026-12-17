@@ -1410,3 +1410,8 @@ fn preset_shapes_match_live() {
 fn unsaved_changes_need_discard_live() {
     with_fake_app(|client, _| common::checks::unsaved_changes_need_discard(client));
 }
+
+#[test]
+fn empty_template_is_empty_live() {
+    with_fake_app(|client, _| common::checks::empty_template_is_empty(client));
+}

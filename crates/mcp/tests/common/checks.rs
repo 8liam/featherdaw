@@ -148,3 +148,14 @@ pub fn unsaved_changes_need_discard(client: &mut Client) {
         studio_core::DEFAULT_TEMPO
     );
 }
+
+/// The `empty` template has no channels and no patterns.
+pub fn empty_template_is_empty(client: &mut Client) {
+    client.call(
+        "new_from_template",
+        json!({"template": {"kind": "builtin", "name": "empty"}, "discard_unsaved": true}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["channels"], json!([]), "{snapshot}");
+    assert_eq!(snapshot["patterns"], json!([]), "{snapshot}");
+}

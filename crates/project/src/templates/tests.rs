@@ -53,7 +53,10 @@ fn templates_differ_and_names_round_trip() {
         BuiltinTemplate::from_name(" hip HOP "),
         Some(BuiltinTemplate::HipHop)
     );
-    assert!(BuiltinTemplate::Empty.project().channels.is_empty());
+    let empty = BuiltinTemplate::Empty.project();
+    assert!(empty.channels.is_empty());
+    assert!(empty.patterns.is_empty());
+    assert_eq!(empty.playlist.tracks.len(), 16);
     let basic = BuiltinTemplate::Basic.project();
     assert_eq!(basic.mixer.tracks[0].effects.len(), 1);
     let trap = BuiltinTemplate::Trap.project();
