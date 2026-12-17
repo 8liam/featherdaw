@@ -1452,3 +1452,64 @@ fn sample_classes_and_roots_work_in_live_mode() {
     client.call("stop", json!({}));
     app.join().unwrap();
 }
+
+#[test]
+fn shimmer_cloud_and_smear_reach_the_app_and_read_back() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let settings = [
+        (
+            "openstudio.reverb",
+            [("Mode", 1.0), ("Shimmer", 0.8), ("Shimmer pitch", 1.0)],
+        ),
+        (
+            "openstudio.delay",
+            [("Smear", 0.9), ("Feedback", 0.8), ("Diffusion", 0.5)],
+        ),
+    ];
+    for (processor, values) in settings {
+        let slot = client.call("add_effect", json!({"track": 2, "processor": processor}))["slot"]
+            .as_u64()
+            .unwrap();
+        let owner = json!({"owner": "effect", "slot": slot});
+        let params = client.call("get_processor_params", json!({"owner": owner}));
+        let find = |params: &serde_json::Value, name: &str| {
+            params["params"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|param| param["name"] == name)
+                .unwrap_or_else(|| panic!("{processor} has no {name}"))
+                .clone()
+        };
+        for (name, value) in values {
+            let id = find(&params, name)["id"].as_u64().unwrap();
+            client.call(
+                "set_processor_param",
+                json!({"owner": owner, "param": id, "value": value}),
+            );
+        }
+        let after = client.call("get_processor_params", json!({"owner": owner}));
+        for (name, value) in values {
+            assert_eq!(find(&after, name)["value"], value, "{processor} {name}");
+        }
+        if processor == "openstudio.reverb" {
+            assert_eq!(find(&after, "Mode")["display"], "Cloud");
+            assert_eq!(find(&after, "Shimmer pitch")["display"], "+7");
+        }
+    }
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    assert!(
+        log.iter().any(|seen| seen == "command:set_processor_param"),
+        "{log:?}"
+    );
+}
