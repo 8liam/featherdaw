@@ -264,6 +264,12 @@ pub enum Invalid {
     /// The channel is not an Atlas instrument.
     #[error("channel is not an Atlas instrument (openstudio.atlas)")]
     NotAtlas,
+    /// The channel is not a Prism instrument.
+    #[error("channel is not a Prism instrument (openstudio.prism)")]
+    NotPrism,
+    /// A wavetable file that cannot be loaded, with the reason.
+    #[error("wavetable could not be loaded: {0}")]
+    Wavetable(String),
     /// Atlas layer index out of range.
     #[error("Atlas layer {0} does not exist; layers are 0 to {max}", max = studio_plugin::builtin::ATLAS_LAYERS - 1)]
     AtlasLayer(u8),

@@ -6,14 +6,19 @@ use studio_core::{
     Channel, ChannelField, ChannelId, ChannelKind, DEFAULT_ROOT_KEY, Edit, MixerTrackIndex,
     ProcessorKey, Project,
 };
-use studio_plugin::builtin::{ATLAS_ID, ATLAS_LAYERS, AtlasPatch, AtlasState, check_atlas_patch};
+use studio_plugin::builtin::{
+    ATLAS_ID, ATLAS_LAYERS, AtlasPatch, AtlasState, PRISM_ID, check_atlas_patch, check_wavetable,
+    sample_blob, set_prism_wavetable,
+};
 use studio_plugin::{PluginError, ProcessorConfig, ProcessorId, ProcessorState};
 
 use super::presets;
 use super::samples::{check_patch_path, sample_for};
 use super::types::Built;
 use super::validate;
-use crate::command::{AtlasLayerSpec, AtlasPatchSpec, ChannelSetting, PresetSpec};
+use crate::command::{
+    AtlasLayerSpec, AtlasPatchSpec, ChannelSetting, PresetSpec, PrismWavetableSpec,
+};
 use crate::config::LAYER_NAME;
 use crate::error::{ControlError, Invalid};
 use crate::view::Response;
@@ -151,6 +156,9 @@ pub(super) fn set(
         ChannelSetting::AtlasLayer(spec) => {
             return atlas_layer(id, &current, spec);
         }
+        ChannelSetting::PrismWavetable(spec) => {
+            return prism_wavetable(id, &current, spec);
+        }
         ChannelSetting::Cut(group) => {
             voice.cut = validate::cut_group("cut", group)?;
             ChannelField::Voice(voice)
@@ -249,6 +257,43 @@ fn atlas_layer(
     state.layers[slot] = patch;
     let mut config = processor.clone();
     config.state.blob = state.to_blob();
+    Ok(Built::done(vec![Edit::SetProcessor {
+        target: ProcessorKey::Channel(id),
+        config,
+    }]))
+}
+
+/// Points one or both Prism oscillators at a wavetable file, or clears it,
+/// keeping the other parameters. The file is decoded here so a bad one
+/// fails the command instead of falling back to the first table.
+fn prism_wavetable(
+    id: ChannelId,
+    current: &ChannelKind,
+    PrismWavetableSpec { oscillator, file }: PrismWavetableSpec,
+) -> Result<Built, ControlError> {
+    let ChannelKind::Instrument { processor } = current else {
+        return Err(Invalid::NotPrism.into());
+    };
+    if processor.processor.as_str() != PRISM_ID {
+        return Err(Invalid::NotPrism.into());
+    }
+    let reference = match &file {
+        Some(path) => {
+            if !path.is_absolute() {
+                return Err(Invalid::Wavetable(format!(
+                    "{}: must be an absolute path",
+                    path.display()
+                ))
+                .into());
+            }
+            check_wavetable(path).map_err(|error| Invalid::Wavetable(reason(error)))?;
+            Some(String::from_utf8_lossy(&sample_blob(path).0).into_owned())
+        }
+        None => None,
+    };
+    let mut config = processor.clone();
+    set_prism_wavetable(&mut config.state, oscillator.index(), reference)
+        .map_err(|error| Invalid::Wavetable(reason(error)))?;
     Ok(Built::done(vec![Edit::SetProcessor {
         target: ProcessorKey::Channel(id),
         config,

@@ -14,7 +14,7 @@ use std::sync::Arc;
 use studio_control::*;
 use studio_core::{ChannelId, MixerTrackIndex, PatternId, PlaylistTrackId, Project, Tick};
 use studio_plugin::Registry;
-use studio_plugin::builtin::{CONVOLVER_ID, REVERB_ID, SYNTH_ID};
+use studio_plugin::builtin::{CONVOLVER_ID, PRISM_ID, REVERB_ID, SYNTH_ID};
 use studio_project::{load_project, save_project};
 
 const RATE: u32 = 48_000;
@@ -234,6 +234,31 @@ fn convolve(project: &mut Project, impulse: &Path) {
     );
 }
 
+/// A Prism channel with its own wavetable on oscillator B only.
+fn prism(project: &mut Project, table: &Path) {
+    let Response::ChannelAdded { channel, .. } = run(
+        project,
+        Command::AddInstrumentChannel {
+            name: Some("Prism".into()),
+            processor: PRISM_ID.into(),
+            mixer_track: None,
+            preset: None,
+        },
+    ) else {
+        panic!("channel");
+    };
+    run(
+        project,
+        Command::SetChannel {
+            channel,
+            setting: ChannelSetting::PrismWavetable(PrismWavetableSpec {
+                oscillator: PrismOscillator::B,
+                file: Some(table.to_path_buf()),
+            }),
+        },
+    );
+}
+
 fn build(dir: &Path) -> Song {
     let kick_wav = write_wav(dir, "kick.wav", 0.2, 60.0);
     let loop_wav = write_wav(dir, "pad loop.wav", 1.0, 220.0);
@@ -251,6 +276,7 @@ fn build(dir: &Path) -> Song {
     let automation_track = arrange(&mut project, drums, &loop_wav);
     mix(&mut project, kick, automation_track);
     convolve(&mut project, &kick_wav);
+    prism(&mut project, &loop_wav);
     Song {
         project,
         drums,
@@ -290,6 +316,16 @@ fn song_built_with_commands_survives_save_and_load() {
     let mixer: Vec<u16> = summary.mixer.iter().map(|m| m.index.0).collect();
     assert_eq!(mixer, [0, 1, 2, 3]);
     assert_eq!(summary.automation.len(), 1);
+    let prism = loaded
+        .project
+        .channels
+        .iter()
+        .find(|channel| channel.name == "Prism")
+        .and_then(|channel| channel.processor())
+        .unwrap();
+    let tables = studio_plugin::builtin::PrismWavetables::from_blob(&prism.state.blob).unwrap();
+    assert_eq!(tables.a, None);
+    assert!(tables.b.unwrap().ends_with("pad loop.wav"));
 }
 
 #[test]

@@ -106,18 +106,56 @@ pub(super) const DRIVE_MAX_GAIN: f64 = 7.0;
 /// Key whose cutoff key tracking leaves alone.
 pub(super) const TRACKING_KEY: f64 = 60.0;
 
-pub(super) const LFO_SHAPE_LABELS: [&str; 6] =
-    ["Sine", "Triangle", "Saw Up", "Saw Down", "Square", "Random"];
+/// LFO shapes in parameter value order. New shapes are appended, so saved
+/// values keep their shape.
+pub(super) const LFO_SHAPE_LABELS: [&str; 14] = [
+    "Sine",
+    "Triangle",
+    "Saw Up",
+    "Saw Down",
+    "Square",
+    "Random",
+    "Smooth Random",
+    "Steps 4",
+    "Steps 8",
+    "Gate 50%",
+    "Gate 25%",
+    "Trance 1",
+    "Trance 2",
+    "Trance 3",
+];
 pub(super) const LFO_TRIANGLE: usize = 1;
 pub(super) const LFO_SAW_UP: usize = 2;
 pub(super) const LFO_SAW_DOWN: usize = 3;
 pub(super) const LFO_SQUARE: usize = 4;
+/// Sample and hold: a new random level each cycle.
 pub(super) const LFO_RANDOM: usize = 5;
-pub(super) const DIVISION_LABELS: [&str; 12] = [
+pub(super) const LFO_SMOOTH_RANDOM: usize = 6;
+/// Staircase shapes and their number of levels.
+pub(super) const LFO_STEPS: [(usize, f64); 2] = [(7, 4.0), (8, 8.0)];
+/// First gate shape. Each gate is a pattern of `GATE_STEPS` steps per cycle
+/// that reads 0.0 while open and -1.0 while closed, so a gate routed to Amp
+/// at amount 1.0 plays open steps at full level and silences closed ones.
+pub(super) const LFO_GATE: usize = 9;
+pub(super) const GATE_STEPS: usize = 16;
+/// Open steps of each gate shape, first step in the lowest bit.
+pub(super) const GATE_PATTERNS: [u16; 5] = [
+    0b0000_0000_1111_1111,
+    0b0000_0000_0000_1111,
+    0b0110_1101_1011_0101,
+    0b0101_1011_0110_1101,
+    0b0111_0111_0111_0111,
+];
+/// Share of a gate step spent ramping into the next one, against clicks.
+pub(super) const GATE_EDGE: f64 = 0.05;
+/// LFO divisions in parameter value order. New divisions are appended, so
+/// saved values keep their division.
+pub(super) const DIVISION_LABELS: [&str; 21] = [
     "1/32", "1/16", "1/8T", "1/8", "1/8D", "1/4T", "1/4", "1/4D", "1/2", "1/1", "2/1", "4/1",
+    "1/64", "1/32T", "1/32D", "1/16T", "1/16D", "1/2T", "1/2D", "1/1T", "1/1D",
 ];
 /// Quarter notes per LFO cycle for each division.
-pub(super) const DIVISION_BEATS: [f64; 12] = [
+pub(super) const DIVISION_BEATS: [f64; 21] = [
     0.125,
     0.25,
     1.0 / 3.0,
@@ -130,6 +168,15 @@ pub(super) const DIVISION_BEATS: [f64; 12] = [
     4.0,
     8.0,
     16.0,
+    0.0625,
+    0.125 * 2.0 / 3.0,
+    0.1875,
+    0.25 * 2.0 / 3.0,
+    0.375,
+    2.0 * 2.0 / 3.0,
+    3.0,
+    4.0 * 2.0 / 3.0,
+    6.0,
 ];
 /// Tempo synced LFOs assume while the host reports none.
 pub(super) const FALLBACK_TEMPO: f64 = 120.0;
@@ -200,11 +247,14 @@ pub(super) const VOICE_MODE_LABELS: [&str; 3] = ["Poly", "Mono", "Legato"];
 pub(super) const VOICE_POLY: usize = 0;
 pub(super) const VOICE_MONO: usize = 1;
 
-/// Unison detune at full amount, in cents either side.
+/// Default detune range: linear unison detune at full amount, in cents
+/// either side.
 pub(super) const UNISON_MAX_CENTS: f64 = 100.0;
+/// Widest detune range, in cents either side.
+pub(super) const MAX_DETUNE_RANGE: f64 = 200.0;
 /// Shapes of the unison detune spread. Linear spaces the voices evenly up to
-/// `UNISON_MAX_CENTS`; the other two reach `UNISON_WIDE_CENTS` with the inner
-/// voices packed near the centre.
+/// the detune range; the other two reach `UNISON_WIDE_CENTS` times the range
+/// over `UNISON_MAX_CENTS` with the inner voices packed near the centre.
 pub(super) const DETUNE_CURVE_LABELS: [&str; 3] = ["Linear", "Exponential", "Supersaw"];
 pub(super) const DETUNE_EXPONENTIAL: usize = 1;
 pub(super) const DETUNE_SUPERSAW: usize = 2;

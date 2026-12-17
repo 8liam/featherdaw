@@ -3,7 +3,7 @@ use std::time::Instant;
 use assert_no_alloc::assert_no_alloc;
 
 use super::config::{FRAME_SIZE, PRISM_ID, TABLE_LABELS, USER_TABLE, WARP_LABELS};
-use super::wavetable_name;
+use super::{PrismWavetables, check_wavetable, set_wavetable, wavetable_name};
 use crate::preset::factory_presets;
 use crate::{
     Event, EventKind, NoteEvent, ParamId, PluginError, ProcessBlock, ProcessSetup, ProcessorConfig,
@@ -517,7 +517,8 @@ fn an_imported_wavetable_plays_and_is_saved() {
         .collect();
     write_wav(&path, &samples);
     let blob = StateBlob(path.to_string_lossy().as_bytes().to_vec());
-    assert_eq!(wavetable_name(&blob), "Two Frames.wav");
+    assert_eq!(wavetable_name(&blob, 0), "Two Frames.wav");
+    assert_eq!(wavetable_name(&blob, 1), "Two Frames.wav");
     let mut synth = prism_with(blob.clone()).expect("imported table");
     assert_eq!(synth.controller.save_blob(), Some(blob));
     sine(&mut synth);
@@ -546,16 +547,17 @@ fn an_imported_wavetable_plays_and_is_saved() {
             .as_bytes()
             .to_vec(),
     );
-    assert!(matches!(
-        prism_with(missing),
-        Err(PluginError::CreateFailed { .. })
-    ));
+    // A missing file keeps its reference and plays the first built-in table.
+    let mut synth = prism_with(missing.clone()).expect("missing file falls back");
+    assert_eq!(synth.controller.save_blob(), Some(missing));
+    set(&mut synth, "A Table", USER_TABLE as f64);
+    assert!(peak(&render(&mut synth, frames(0.05), &[on(60, 0.0)])) > 0.01);
     assert!(matches!(
         prism_with(StateBlob(vec![0xff])),
         Err(PluginError::InvalidState { .. })
     ));
     assert_eq!(
-        wavetable_name(&StateBlob::default()),
+        wavetable_name(&StateBlob::default(), 0),
         "No wavetable imported"
     );
     std::fs::remove_dir_all(&dir).ok();
@@ -662,4 +664,163 @@ fn wide_detune_curves_reach_two_hundred_cents() {
             "curve {curve} reaches 200 cents: {wide_200} against {linear_200}"
         );
     }
+}
+
+#[test]
+fn the_detune_range_widens_linear_unison_to_two_hundred_cents() {
+    let outer = |range: Option<f64>| {
+        let mut synth = prism();
+        sine(&mut synth);
+        for (name, value) in [
+            ("A Unison", 7.0),
+            ("A Detune", 1.0),
+            ("A Blend", 1.0),
+            ("A Spread", 0.0),
+        ] {
+            set(&mut synth, name, value);
+        }
+        if let Some(range) = range {
+            set(&mut synth, "A Detune Range (cents)", range);
+        }
+        let [left, _] = render(&mut synth, frames(1.0), &[on(69, 0.0)]);
+        left
+    };
+    let power = |left: &[f32], cents: f64| {
+        crate::builtin::test_support::tone_power(
+            &left[frames(0.1)..],
+            440.0 * (cents / 1_200.0).exp2(),
+        )
+    };
+    // The default range is the old fixed 100 cents, sample for sample.
+    assert_eq!(outer(None), outer(Some(100.0)));
+    let wide = outer(Some(200.0));
+    let narrow = outer(None);
+    assert!(
+        power(&wide, 200.0) > power(&narrow, 200.0) * 10.0,
+        "a 200 cent range reaches 200 cents"
+    );
+}
+
+#[test]
+fn new_lfo_shapes_stay_in_range_and_gates_read_open_or_closed() {
+    use super::config::{GATE_PATTERNS, LFO_GATE, LFO_SHAPE_LABELS};
+    use super::patch::lfo_value;
+    for shape in 0..LFO_SHAPE_LABELS.len() {
+        for step in 0..1_000 {
+            let value = lfo_value(shape, step as f64 * 0.0137);
+            assert!((-1.0..=1.0).contains(&value), "{shape}: {value}");
+        }
+    }
+    for (index, pattern) in GATE_PATTERNS.iter().enumerate() {
+        for step in 0..16 {
+            let middle = (step as f64 + 0.5) / 16.0;
+            let open = pattern >> step & 1 == 1;
+            let expected = if open { 0.0 } else { -1.0 };
+            assert_eq!(lfo_value(LFO_GATE + index, middle), expected);
+        }
+    }
+}
+
+#[test]
+fn a_gate_lfo_on_amp_chops_the_sound() {
+    let rms = |samples: &[f32]| {
+        (samples.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / samples.len() as f64).sqrt()
+    };
+    let play = |gated: bool| {
+        let mut synth = prism();
+        sine(&mut synth);
+        for (name, value) in [
+            ("Amp Sustain", 1.0),
+            ("LFO 1 Shape", 9.0),
+            ("LFO 1 Rate", 4.0),
+            ("LFO 1 Retrigger", 1.0),
+            ("Mod 2 Source", 4.0),
+            ("Mod 2 Destination", 15.0),
+            ("Mod 2 Amount", if gated { 1.0 } else { 0.0 }),
+        ] {
+            set(&mut synth, name, value);
+        }
+        let [left, _] = render(&mut synth, frames(0.5), &[on(69, 0.0)]);
+        left
+    };
+    let (gated, open) = (play(true), play(false));
+    // Gate 50% at 4 Hz: open for the first 125 ms of each 250 ms cycle.
+    let window = |from: f64, to: f64| frames(from)..frames(to);
+    let closed_level = rms(&gated[window(0.15, 0.235)]);
+    let reference = rms(&open[window(0.27, 0.36)]);
+    let open_level = rms(&gated[window(0.27, 0.36)]);
+    assert!(
+        closed_level < reference * 0.01,
+        "{closed_level} vs {reference}"
+    );
+    assert!(
+        (open_level / reference - 1.0).abs() < 0.05,
+        "{open_level} vs {reference}"
+    );
+}
+
+#[test]
+fn each_oscillator_imports_its_own_wavetable() {
+    let dir = std::env::temp_dir().join(format!("prism-osc-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let square = dir.join("Square.wav");
+    let samples: Vec<f64> = (0..FRAME_SIZE)
+        .map(|n| if n < FRAME_SIZE / 2 { 0.8 } else { -0.8 })
+        .collect();
+    write_wav(&square, &samples);
+    assert!(check_wavetable(&square).is_ok());
+    assert!(check_wavetable(&dir.join("missing.wav")).is_err());
+    let file = square.to_string_lossy().into_owned();
+
+    let mut config = ProcessorConfig::new(ProcessorId::new(PRISM_ID));
+    set_wavetable(&mut config.state, Some(1), Some(file.clone())).expect("set B");
+    let tables = PrismWavetables::from_blob(&config.state.blob).expect("blob");
+    assert_eq!(
+        (tables.file(0), tables.file(1)),
+        (None, Some(file.as_str()))
+    );
+    assert_eq!(
+        wavetable_name(&config.state.blob, 0),
+        "No wavetable imported"
+    );
+    assert_eq!(wavetable_name(&config.state.blob, 1), "Square.wav");
+    // Loading selects the imported table of that oscillator only.
+    let table = |state: &crate::ProcessorState, id: u32| {
+        state
+            .params
+            .iter()
+            .find(|param| param.id == ParamId(id))
+            .map(|param| param.value)
+    };
+    assert_eq!(table(&config.state, 17), Some(USER_TABLE as f64));
+    assert_eq!(table(&config.state, 1), None);
+
+    // A on its imported slot without a file plays the first built-in; B
+    // plays the square. Both on the imported slot sound different.
+    let render_osc = |blob: StateBlob, osc: &str| {
+        let mut synth = prism_with(blob).expect("prism");
+        sine(&mut synth);
+        for (name, value) in [
+            ("A On", if osc == "A" { 1.0 } else { 0.0 }),
+            ("B On", if osc == "B" { 1.0 } else { 0.0 }),
+            ("A Table", USER_TABLE as f64),
+            ("B Table", USER_TABLE as f64),
+            ("B Position", 0.0),
+        ] {
+            set(&mut synth, name, value);
+        }
+        render(&mut synth, frames(0.1), &[on(57, 0.0)])
+    };
+    let a = render_osc(config.state.blob.clone(), "A");
+    let b = render_osc(config.state.blob.clone(), "B");
+    assert!(peak(&a) > 0.01 && peak(&b) > 0.01);
+    assert_ne!(a[0], b[0]);
+
+    // Matching files go back to the original single-path blob.
+    set_wavetable(&mut config.state, Some(0), Some(file.clone())).expect("set A");
+    assert_eq!(config.state.blob, StateBlob(file.clone().into_bytes()));
+    set_wavetable(&mut config.state, None, None).expect("clear");
+    assert!(config.state.blob.0.is_empty());
+    assert!(set_wavetable(&mut config.state, Some(2), None).is_err());
+    std::fs::remove_dir_all(&dir).ok();
 }

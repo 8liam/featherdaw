@@ -58,6 +58,8 @@ const BUILD: &[VariantSpec] = &[
          mixer_track (0 is master, inserts 1 to 32), sample (absolute library path, samplers only), \
          root_key (0 to 127), atlas_layer (Atlas channels only: {layer: 0-3, patch: {kind: \
          builtin, name} | {kind: file, path: .sfz/.sf2 from browse_library, preset} | null}), \
+         prism_wavetable (Prism channels only: {oscillator: a|b|both, file: absolute library \
+         audio path, 2048-sample frames or one cycle, also selects the Imported table | null}), \
          cut and cut_by (cut groups 0-99, 0 is none: a note on a channel with cut N releases \
          every channel with cut_by N, e.g. open and closed hats both cut 1, cut_by 1), cut_itself (FL's Cut itself: \
          true puts cut and cut_by on a free shared group so each note silences the channel's \
@@ -67,7 +69,7 @@ const BUILD: &[VariantSpec] = &[
          off|up|down|up_down|sticky|random, range: 1-4 octaves, time_ticks: 3-384 (24 is a \
          sixteenth), gate: 0.05-1, repeat: 1-16, chord: off|major|minor|major7|minor7|power}; \
          fields left out keep their value) or layer_children (layer channels only). \
-         project_snapshot lists each Atlas layer's patch and each channel's voice rules.",
+         project_snapshot lists each Atlas layer's patch, each Prism oscillator's wavetable and each channel's voice rules.",
         Effect::Edit,
     ),
     (

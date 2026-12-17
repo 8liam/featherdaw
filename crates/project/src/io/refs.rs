@@ -8,7 +8,7 @@ use studio_core::{ChannelKind, Project};
 use studio_library::packs;
 use studio_plugin::builtin::{
     ATLAS_ID, AtlasPatch, AtlasState, CONVOLVER_ID, ImpulseSettings, PADS_ID, PRISM_ID, PadKit,
-    SAMPLER_ID, SLICER_ID, SlicerLoop,
+    PrismWavetables, SAMPLER_ID, SLICER_ID, SlicerLoop,
 };
 use studio_plugin::{ProcessorConfig, StateBlob};
 
@@ -57,7 +57,8 @@ type Visit<'a> = dyn FnMut(&Path, FileKind) -> Option<PathBuf> + 'a;
 fn map_processor(processor: &mut ProcessorConfig, visit: &mut Visit<'_>) {
     let blob = &processor.state.blob;
     let rewritten = match processor.processor.as_str() {
-        SAMPLER_ID | PRISM_ID => map_text(blob, visit),
+        SAMPLER_ID => map_text(blob, visit),
+        PRISM_ID => map_prism(blob, visit),
         CONVOLVER_ID => map_impulse(blob, visit),
         ATLAS_ID => map_atlas(blob, visit),
         SLICER_ID => map_slicer(blob, visit),
@@ -77,6 +78,25 @@ fn map_text(blob: &StateBlob, visit: &mut Visit<'_>) -> Option<StateBlob> {
     let text = std::str::from_utf8(&blob.0).ok()?;
     let path = visit(Path::new(text), FileKind::Audio)?;
     Some(StateBlob(path_string(path).into_bytes()))
+}
+
+fn map_prism(blob: &StateBlob, visit: &mut Visit<'_>) -> Option<StateBlob> {
+    let mut tables = PrismWavetables::from_blob(blob).ok()?;
+    let shared = tables.a == tables.b;
+    let mut changed = false;
+    for index in 0..if shared { 1 } else { 2 } {
+        let Some(Some(file)) = tables.file_mut(index) else {
+            continue;
+        };
+        if let Some(path) = visit(Path::new(file.as_str()), FileKind::Audio) {
+            *file = path_string(path);
+            changed = true;
+        }
+    }
+    if shared {
+        tables.b.clone_from(&tables.a);
+    }
+    changed.then(|| tables.to_blob())
 }
 
 fn map_impulse(blob: &StateBlob, visit: &mut Visit<'_>) -> Option<StateBlob> {

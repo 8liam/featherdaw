@@ -1,7 +1,8 @@
 //! Prism: a wavetable synthesizer with two scanning oscillators, warp modes,
 //! unison, sub and noise, two filters, four envelopes, four LFOs, a
 //! modulation matrix and an effect chain. Its tables are generated from
-//! formulas; the blob may name one of the user's own wavetable files.
+//! formulas; the blob may name the user's own wavetable file for each
+//! oscillator.
 
 mod layout;
 pub(super) use layout::layout;
@@ -20,4 +21,4 @@ mod tests;
 
 pub use config::PRISM_ID;
 pub(super) use prism::factory;
-pub use wav::wavetable_name;
+pub use wav::{PrismWavetables, check_wavetable, set_wavetable, wavetable_name};

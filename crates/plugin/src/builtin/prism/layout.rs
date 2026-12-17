@@ -29,6 +29,7 @@ fn oscillator(name: &str) -> SectionSpec {
             field("Blend"),
             field("Spread"),
             field("Detune Curve"),
+            field("Detune Range (cents)"),
         ])
         .params([field("Phase"), field("Random Phase")])
 }

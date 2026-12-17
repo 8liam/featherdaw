@@ -1337,6 +1337,68 @@ fn convolver_impulse_reaches_the_store(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn prism_wavetable_reaches_the_store(cx: &mut TestAppContext) {
+    use studio_control::{ChannelSetting, PrismOscillator, PrismWavetableSpec};
+    use studio_core::ProcessorKey;
+    use studio_plugin::ParamId;
+    use studio_plugin::builtin::{PRISM_ID, PrismWavetables};
+
+    init(cx);
+    let (dir, server, queue) = start();
+    let table = dir.path().join("table.wav");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(&table, spec).unwrap();
+    for n in 0..2_048 {
+        let phase = f64::from(n) / 2_048.0 * std::f64::consts::TAU;
+        writer
+            .write_sample((phase.sin() * 20_000.0) as i16)
+            .unwrap();
+    }
+    writer.finalize().unwrap();
+    let hello = || {
+        request(
+            1,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let add = RequestPayload::Command(Command::AddInstrumentChannel {
+        name: None,
+        processor: PRISM_ID.into(),
+        mixer_track: None,
+        preset: None,
+    });
+    let replies = exchange(&server, &queue, vec![hello(), request(2, add)], cx);
+    let Response::ChannelAdded { channel, .. } = ok(&replies[1]) else {
+        panic!("expected a channel, got {:?}", replies[1]);
+    };
+    let channel = *channel;
+    let set = RequestPayload::Command(Command::SetChannel {
+        channel,
+        setting: ChannelSetting::PrismWavetable(PrismWavetableSpec {
+            oscillator: PrismOscillator::A,
+            file: Some(table.clone()),
+        }),
+    });
+    let replies = exchange(&server, &queue, vec![hello(), request(3, set)], cx);
+    ok(&replies[1]);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let config = project.processor(ProcessorKey::Channel(channel)).unwrap();
+        let tables = PrismWavetables::from_blob(&config.state.blob).unwrap();
+        assert_eq!(tables.a.as_deref(), Some(table.to_string_lossy().as_ref()));
+        assert_eq!(tables.b, None);
+        assert_eq!(config.state.param(ParamId(1)), Some(10.0));
+    });
+}
+
+#[gpui::test]
 fn templates_list_and_open_over_the_socket(cx: &mut TestAppContext) {
     use studio_control::{BuiltinTemplateSpec, TemplateSpec};
 

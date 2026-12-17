@@ -256,7 +256,8 @@ pub enum ChannelSource {
     Instrument {
         /// Processor id.
         processor: String,
-        /// Atlas only: the patch of each layer, null for an empty layer.
+        /// Atlas: the patch of each layer, null for an empty layer. Prism:
+        /// the wavetable file of oscillators A and B, null for none.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         layers: Vec<Option<String>>,
     },

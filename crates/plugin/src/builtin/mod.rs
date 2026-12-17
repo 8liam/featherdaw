@@ -102,7 +102,10 @@ pub use pads::{MAX_PAD_LAYERS, PAD_COUNT, PADS_ID, PadError, PadKit, PadSamples,
 pub use phaser::PHASER_ID;
 pub use pitch_corrector::PITCH_CORRECTOR_ID;
 pub use pitch_shifter::PITCH_SHIFTER_ID;
-pub use prism::{PRISM_ID, wavetable_name};
+pub use prism::{
+    PRISM_ID, PrismWavetables, check_wavetable, set_wavetable as set_prism_wavetable,
+    wavetable_name,
+};
 pub use reverb::REVERB_ID;
 pub use sampler::{SAMPLER_ID, sample_blob, sample_file, sample_name};
 pub use shift::SHIFT_ID;

@@ -385,7 +385,7 @@ impl Voice {
         let osc: [OscBlock; OSCILLATORS] = std::array::from_fn(|index| {
             let osc = &patch.osc[index];
             let base = DEST_OSC[index];
-            let table = tables.get(osc.table);
+            let table = tables.get(index, osc.table);
             let (first, mix) = frame_position(table, osc.position + dests[base + DEST_POSITION]);
             let warp = (osc.warp + dests[base + DEST_WARP]).clamp(0.0, 1.0);
             let pitch = osc.semitones + dests[base + DEST_PITCH] * MOD_PITCH_SEMITONES;
@@ -443,7 +443,7 @@ impl Voice {
                 if !osc_patch.on {
                     continue;
                 }
-                let table = tables.get(block.table);
+                let table = tables.get(index, block.table);
                 let step = step[index];
                 let other = self.last[1 - index];
                 let mut mono = 0.0;

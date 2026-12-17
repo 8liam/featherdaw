@@ -1,7 +1,12 @@
-//! Importing a wavetable from one of the user's own audio files. The blob
-//! stores a UTF-8 path or a `pack:/` reference. Every `FRAME_SIZE` samples
-//! of the file are one frame; a file shorter than that is one cycle,
-//! stretched to fit. Decoding happens in factory creation, on the UI thread.
+//! Importing wavetables from the user's own audio files, one per
+//! oscillator. The blob stores a UTF-8 path or `pack:/` reference that both
+//! oscillators share (the original format, still written when they match),
+//! or a JSON object `{"a": path, "b": path}` when they differ. Every
+//! `FRAME_SIZE` samples of a file are one frame; a file shorter than that is
+//! one cycle, stretched to fit. Decoding happens in factory creation, on the
+//! UI thread. A file that cannot be read leaves its oscillator on the first
+//! built-in table and keeps the reference, so a project survives a missing
+//! file.
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -15,36 +20,128 @@ use symphonia::core::formats::{FormatOptions, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 
-use super::config::{FRAME_SIZE, MAX_USER_FRAMES, PRISM_ID};
+use serde::{Deserialize, Serialize};
+
+use super::config::{FRAME_SIZE, MAX_USER_FRAMES, OSCILLATORS, PRISM_ID, USER_TABLE};
+use super::params::{OSC, OSC_TABLE};
 use super::tables::Wavetable;
-use crate::{PluginError, ProcessorId, StateBlob};
+use crate::{ParamId, PluginError, ProcessorId, ProcessorState, StateBlob};
 
 /// Shown while no file is imported.
 const NO_FILE: &str = "No wavetable imported";
+/// First byte of the per-oscillator form. No path starts with it.
+const OBJECT_START: u8 = b'{';
 
-/// The file name an imported wavetable came from, for display.
-pub fn wavetable_name(blob: &StateBlob) -> String {
-    match std::str::from_utf8(&blob.0) {
-        Ok("") | Err(_) => NO_FILE.to_owned(),
-        Ok(text) => Path::new(text).file_name().map_or_else(
+/// The wavetable file each Prism oscillator imports, A then B.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrismWavetables {
+    /// Oscillator A's file: a path or `pack:/` reference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a: Option<String>,
+    /// Oscillator B's file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub b: Option<String>,
+}
+
+impl PrismWavetables {
+    /// Reads a Prism blob: empty, one shared path, or the per-oscillator object.
+    pub fn from_blob(blob: &StateBlob) -> Result<Self, PluginError> {
+        if blob.0.first() == Some(&OBJECT_START) {
+            return serde_json::from_slice(&blob.0).map_err(invalid);
+        }
+        let text = std::str::from_utf8(&blob.0)
+            .map_err(|error| invalid(format!("expected a UTF-8 wavetable path: {error}")))?;
+        let shared = (!text.is_empty()).then(|| text.to_owned());
+        Ok(Self {
+            a: shared.clone(),
+            b: shared,
+        })
+    }
+
+    /// The blob: the original single-path form while both oscillators share
+    /// a file (or neither has one), the object otherwise.
+    pub fn to_blob(&self) -> StateBlob {
+        if self.a == self.b {
+            return StateBlob(self.a.clone().unwrap_or_default().into_bytes());
+        }
+        StateBlob(serde_json::to_vec(self).unwrap_or_default())
+    }
+
+    /// The file of oscillator `index` (0 is A).
+    pub fn file(&self, index: usize) -> Option<&str> {
+        [&self.a, &self.b]
+            .get(index)
+            .and_then(|file| file.as_deref())
+    }
+
+    /// The file of oscillator `index`, for changing it.
+    pub fn file_mut(&mut self, index: usize) -> Option<&mut Option<String>> {
+        [&mut self.a, &mut self.b].into_iter().nth(index)
+    }
+}
+
+fn invalid(error: impl std::fmt::Display) -> PluginError {
+    PluginError::InvalidState {
+        id: ProcessorId::new(PRISM_ID),
+        reason: error.to_string(),
+    }
+}
+
+/// The file name oscillator `oscillator` imports, for display.
+pub fn wavetable_name(blob: &StateBlob, oscillator: usize) -> String {
+    let tables = PrismWavetables::from_blob(blob).unwrap_or_default();
+    match tables.file(oscillator) {
+        None => NO_FILE.to_owned(),
+        Some(text) => Path::new(text).file_name().map_or_else(
             || text.to_owned(),
             |name| name.to_string_lossy().into_owned(),
         ),
     }
 }
 
-/// The imported table a blob names, or none for an empty blob.
-pub(super) fn load(blob: &StateBlob) -> Result<Option<Wavetable>, PluginError> {
-    if blob.0.is_empty() {
-        return Ok(None);
+/// Points one oscillator (or, with `None`, both) of a Prism state at a
+/// wavetable file, or clears it with `None`. Loading a file also selects the
+/// oscillator's imported table; other parameters keep their values.
+pub fn set_wavetable(
+    state: &mut ProcessorState,
+    oscillator: Option<usize>,
+    file: Option<String>,
+) -> Result<(), PluginError> {
+    let mut tables = PrismWavetables::from_blob(&state.blob)?;
+    let targets = match oscillator {
+        Some(index) if index < OSCILLATORS => index..index + 1,
+        Some(index) => return Err(invalid(format!("no oscillator {index}"))),
+        None => 0..OSCILLATORS,
+    };
+    for index in targets {
+        if let Some(slot) = tables.file_mut(index) {
+            slot.clone_from(&file);
+        }
+        if file.is_some() {
+            let id = ParamId((OSC[index] + OSC_TABLE) as u32);
+            state.set_param(id, Some(USER_TABLE as f64));
+        }
     }
-    let text = std::str::from_utf8(&blob.0).map_err(|error| PluginError::InvalidState {
-        id: ProcessorId::new(PRISM_ID),
-        reason: format!("expected a UTF-8 wavetable path: {error}"),
-    })?;
-    let path = resolve(text)?;
-    let samples = decode(&path)?;
-    Ok(Some(Wavetable::from_cycles(&cycles(&samples))))
+    state.blob = tables.to_blob();
+    Ok(())
+}
+
+/// Decodes a wavetable file, so a caller can refuse a bad one up front.
+pub fn check_wavetable(path: &Path) -> Result<(), PluginError> {
+    let text = path.to_string_lossy();
+    decode(&resolve(&text)?).map(|_| ())
+}
+
+/// The imported table of each oscillator. A file that cannot be read gives
+/// none, so that oscillator plays the first built-in table.
+pub(super) fn load(blob: &StateBlob) -> Result<[Option<Wavetable>; OSCILLATORS], PluginError> {
+    let tables = PrismWavetables::from_blob(blob)?;
+    let read = |file: Option<&str>| {
+        let path = resolve(file?).ok()?;
+        let samples = decode(&path).ok()?;
+        Some(Wavetable::from_cycles(&cycles(&samples)))
+    };
+    Ok(std::array::from_fn(|index| read(tables.file(index))))
 }
 
 fn resolve(text: &str) -> Result<PathBuf, PluginError> {

@@ -145,9 +145,8 @@ impl ParamEditor {
             .into_any_element()
     }
 
-    /// The Sampler's sample or Prism's imported wavetable, with a load
-    /// button, or nothing for other processors. A sample dragged from the
-    /// browser onto the row loads too.
+    /// The Sampler's sample, with a load button, or nothing for other
+    /// processors. A sample dragged from the browser onto the row loads too.
     pub(super) fn sampler_row(
         &self,
         config: &ProcessorConfig,
@@ -159,11 +158,6 @@ impl ParamEditor {
                 LOAD_SAMPLE,
                 LOAD_SAMPLE_TOOLTIP,
                 sample_name(&config.state.blob),
-            ),
-            PRISM_ID => (
-                LOAD_WAVETABLE,
-                LOAD_WAVETABLE_TOOLTIP,
-                wavetable_name(&config.state.blob),
             ),
             _ => return None,
         };
@@ -208,6 +202,70 @@ impl ParamEditor {
                         .text_color(colors.text_muted)
                         .child(SharedString::from(name)),
                 )
+                .into_any_element(),
+        )
+    }
+
+    /// One row per Prism oscillator: load and clear buttons and the
+    /// imported wavetable's name, or nothing for other processors. A sample
+    /// dragged from the browser onto a row loads into that oscillator.
+    pub(super) fn wavetable_rows(
+        &self,
+        config: &ProcessorConfig,
+        colors: ThemeColors,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if config.processor.as_str() != PRISM_ID {
+            return None;
+        }
+        let key = self.key;
+        let rows = WAVETABLE_OSCILLATORS
+            .iter()
+            .enumerate()
+            .map(|(index, name)| {
+                div()
+                    .id((WAVETABLE_ROW_ID, index))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .on_drop(cx.listener(move |_, sample: &DraggedSample, _, cx| {
+                        load_wavetable(key, index, Some(&sample.path), cx);
+                        cx.stop_propagation();
+                    }))
+                    .child(
+                        Button::new((WAVETABLE_LOAD_ID, index))
+                            .small()
+                            .label(format!("{LOAD_WAVETABLE} {name}"))
+                            .tooltip(LOAD_WAVETABLE_TOOLTIP)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.pick_wavetable(index, window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new((WAVETABLE_CLEAR_ID, index))
+                            .small()
+                            .label(CLEAR_WAVETABLE)
+                            .tooltip(CLEAR_WAVETABLE_TOOLTIP)
+                            .on_click(move |_, _, cx| load_wavetable(key, index, None, cx)),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .text_color(colors.text_muted)
+                            .child(SharedString::from(wavetable_name(
+                                &config.state.blob,
+                                index,
+                            ))),
+                    )
+            });
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .children(rows)
                 .into_any_element(),
         )
     }
@@ -449,6 +507,29 @@ impl ParamEditor {
         .detach();
     }
 
+    fn pick_wavetable(&mut self, oscillator: usize, _: &mut Window, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(LOAD_WAVETABLE.into()),
+        });
+        let key = self.key;
+        cx.spawn(async move |this, cx| {
+            let result = picked.await;
+            let _ = this.update(cx, |_, cx| match result {
+                Ok(Ok(Some(paths))) => {
+                    if let Some(path) = paths.first() {
+                        load_wavetable(key, oscillator, Some(path), cx);
+                    }
+                }
+                Ok(Err(error)) => hint(error.to_string(), cx),
+                _ => {}
+            });
+        })
+        .detach();
+    }
+
     fn pick_sample(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -481,6 +562,12 @@ fn load_atlas(key: ProcessorKey, layer: usize, patch: Option<AtlasPatch>, cx: &m
 
 fn load_sample(key: ProcessorKey, path: &Path, cx: &mut App) {
     if let Err(error) = presets::load_sample(key, path, cx) {
+        hint(error, cx);
+    }
+}
+
+fn load_wavetable(key: ProcessorKey, oscillator: usize, path: Option<&Path>, cx: &mut App) {
+    if let Err(error) = presets::load_wavetable(key, oscillator, path, cx) {
         hint(error, cx);
     }
 }

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use studio_control::{
     AtlasLayerSpec, AtlasPatchSpec, BouncePatternSpec, ChannelSetting, Command, ConsolidateSpec,
-    LiveCommand, RequestPayload, SessionCommand, format_of_path,
+    LiveCommand, PrismWavetableSpec, RequestPayload, SessionCommand, format_of_path,
 };
 use studio_library::LibraryConfig;
 
@@ -175,6 +175,13 @@ fn command_samples(command: &Command) -> Option<&Path> {
         } => Some(sample),
         Command::SetEffectImpulse {
             file: Some(file), ..
+        } => Some(file),
+        Command::SetChannel {
+            setting:
+                ChannelSetting::PrismWavetable(PrismWavetableSpec {
+                    file: Some(file), ..
+                }),
+            ..
         } => Some(file),
         Command::SetChannel {
             setting:

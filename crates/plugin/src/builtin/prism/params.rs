@@ -95,8 +95,10 @@ pub(super) const LEVEL: usize = 135;
 pub(super) const DETUNE_CURVE: [usize; OSCILLATORS] = [136, 137];
 /// Amount, decay and curve of the pitch envelope.
 pub(super) const PITCH_ENV: usize = 138;
+/// Linear unison detune at full amount, in cents, of each oscillator.
+pub(super) const DETUNE_RANGE: [usize; OSCILLATORS] = [141, 142];
 
-pub(super) const PARAM_COUNT: usize = 141;
+pub(super) const PARAM_COUNT: usize = 143;
 
 pub(super) const SPECS: [Param; PARAM_COUNT] = [
     // Oscillator A.
@@ -174,25 +176,25 @@ pub(super) const SPECS: [Param; PARAM_COUNT] = [
     Param("Env 4 Sustain", 0.0, 1.0, 0.0, Linear(Percent)),
     Param("Env 4 Release", 1.0, 10_000.0, 120.0, Log(Milliseconds)),
     // LFOs.
-    Param("LFO 1 Shape", 0.0, 5.0, 0.0, Choice(&LFO_SHAPE_LABELS)),
+    Param("LFO 1 Shape", 0.0, 13.0, 0.0, Choice(&LFO_SHAPE_LABELS)),
     Param("LFO 1 Rate", 0.01, 40.0, 2.0, Log(Hertz)),
     Param("LFO 1 Sync", 0.0, 1.0, 0.0, Toggle),
-    Param("LFO 1 Division", 0.0, 11.0, 6.0, Choice(&DIVISION_LABELS)),
+    Param("LFO 1 Division", 0.0, 20.0, 6.0, Choice(&DIVISION_LABELS)),
     Param("LFO 1 Retrigger", 0.0, 1.0, 0.0, Toggle),
-    Param("LFO 2 Shape", 0.0, 5.0, 1.0, Choice(&LFO_SHAPE_LABELS)),
+    Param("LFO 2 Shape", 0.0, 13.0, 1.0, Choice(&LFO_SHAPE_LABELS)),
     Param("LFO 2 Rate", 0.01, 40.0, 0.5, Log(Hertz)),
     Param("LFO 2 Sync", 0.0, 1.0, 0.0, Toggle),
-    Param("LFO 2 Division", 0.0, 11.0, 9.0, Choice(&DIVISION_LABELS)),
+    Param("LFO 2 Division", 0.0, 20.0, 9.0, Choice(&DIVISION_LABELS)),
     Param("LFO 2 Retrigger", 0.0, 1.0, 0.0, Toggle),
-    Param("LFO 3 Shape", 0.0, 5.0, 2.0, Choice(&LFO_SHAPE_LABELS)),
+    Param("LFO 3 Shape", 0.0, 13.0, 2.0, Choice(&LFO_SHAPE_LABELS)),
     Param("LFO 3 Rate", 0.01, 40.0, 4.0, Log(Hertz)),
     Param("LFO 3 Sync", 0.0, 1.0, 1.0, Toggle),
-    Param("LFO 3 Division", 0.0, 11.0, 3.0, Choice(&DIVISION_LABELS)),
+    Param("LFO 3 Division", 0.0, 20.0, 3.0, Choice(&DIVISION_LABELS)),
     Param("LFO 3 Retrigger", 0.0, 1.0, 0.0, Toggle),
-    Param("LFO 4 Shape", 0.0, 5.0, 5.0, Choice(&LFO_SHAPE_LABELS)),
+    Param("LFO 4 Shape", 0.0, 13.0, 5.0, Choice(&LFO_SHAPE_LABELS)),
     Param("LFO 4 Rate", 0.01, 40.0, 6.0, Log(Hertz)),
     Param("LFO 4 Sync", 0.0, 1.0, 1.0, Toggle),
-    Param("LFO 4 Division", 0.0, 11.0, 1.0, Choice(&DIVISION_LABELS)),
+    Param("LFO 4 Division", 0.0, 20.0, 1.0, Choice(&DIVISION_LABELS)),
     Param("LFO 4 Retrigger", 0.0, 1.0, 1.0, Toggle),
     // Modulation matrix.
     Param("Mod 1 Source", 0.0, 10.0, 1.0, Choice(&SOURCE_LABELS)),
@@ -269,4 +271,19 @@ pub(super) const SPECS: [Param; PARAM_COUNT] = [
     PITCH_ENV_SPECS[0],
     PITCH_ENV_SPECS[1],
     PITCH_ENV_SPECS[2],
+    // Appended: detune ranges.
+    Param(
+        "A Detune Range (cents)",
+        0.0,
+        MAX_DETUNE_RANGE,
+        UNISON_MAX_CENTS,
+        Linear(Unitless),
+    ),
+    Param(
+        "B Detune Range (cents)",
+        0.0,
+        MAX_DETUNE_RANGE,
+        UNISON_MAX_CENTS,
+        Linear(Unitless),
+    ),
 ];

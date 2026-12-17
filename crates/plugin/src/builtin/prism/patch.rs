@@ -24,7 +24,7 @@ pub(super) struct OscPatch {
 }
 
 impl OscPatch {
-    fn new(params: &[f64; PARAM_COUNT], base: usize, curve: usize) -> Self {
+    fn new(params: &[f64; PARAM_COUNT], base: usize, curve: usize, range: f64) -> Self {
         let get = |offset: usize| params[base + offset];
         let unison = (get(OSC_UNISON) as usize).clamp(1, MAX_UNISON);
         let (detune, blend, spread, pan) = (
@@ -48,6 +48,8 @@ impl OscPatch {
             random: get(OSC_RANDOM),
             ..Self::default()
         };
+        // The wide curves keep their reach relative to the linear range.
+        let wide = range / UNISON_MAX_CENTS * UNISON_WIDE_CENTS;
         let middle = (unison - 1) as f64 / 2.0;
         let mut levels = [0.0; MAX_UNISON];
         let mut power = 0.0;
@@ -68,11 +70,9 @@ impl OscPatch {
                 0.0
             };
             let cents = match curve {
-                DETUNE_EXPONENTIAL => place * place.abs() * detune * UNISON_WIDE_CENTS,
-                DETUNE_SUPERSAW => {
-                    place.signum() * supersaw(place.abs()) * detune * UNISON_WIDE_CENTS
-                }
-                _ => place * detune * UNISON_MAX_CENTS,
+                DETUNE_EXPONENTIAL => place * place.abs() * detune * wide,
+                DETUNE_SUPERSAW => place.signum() * supersaw(place.abs()) * detune * wide,
+                _ => place * detune * range,
             };
             patch.ratios[index] = ratio(cents / CENTS_PER_SEMITONE);
             let pan = (pan + place * spread).clamp(-1.0, 1.0);
@@ -144,7 +144,12 @@ impl Patch {
         let color = params[NOISE_COLOR];
         Self {
             osc: std::array::from_fn(|index| {
-                OscPatch::new(params, OSC[index], params[DETUNE_CURVE[index]] as usize)
+                OscPatch::new(
+                    params,
+                    OSC[index],
+                    params[DETUNE_CURVE[index]] as usize,
+                    params[DETUNE_RANGE[index]],
+                )
             }),
             sub_on: params[SUB_ON] > 0.0,
             sub_shape: params[SUB_SHAPE] as usize,
@@ -202,7 +207,40 @@ pub(super) fn lfo_value(shape: usize, cycles: f64) -> f64 {
             }
         }
         LFO_RANDOM => hash(cycles.floor() as i64),
-        _ => (phase * std::f64::consts::TAU).sin(),
+        LFO_SMOOTH_RANDOM => {
+            let from = hash(cycles.floor() as i64);
+            let to = hash(cycles.floor() as i64 + 1);
+            let eased = 0.5 - 0.5 * (phase * std::f64::consts::PI).cos();
+            from + (to - from) * eased
+        }
+        _ if shape >= LFO_GATE && shape < LFO_SHAPE_LABELS.len() => {
+            gate(GATE_PATTERNS[shape - LFO_GATE], phase)
+        }
+        _ => match LFO_STEPS.iter().find(|(index, _)| *index == shape) {
+            Some(&(_, levels)) => (phase * levels).floor() / (levels - 1.0) * 2.0 - 1.0,
+            None => (phase * std::f64::consts::TAU).sin(),
+        },
+    }
+}
+
+/// A gate pattern at `phase`: 0.0 on open steps, -1.0 on closed ones, with
+/// a short ramp into each change.
+fn gate(pattern: u16, phase: f64) -> f64 {
+    let level = |step: usize| {
+        if pattern >> (step % GATE_STEPS) & 1 == 1 {
+            0.0
+        } else {
+            -1.0
+        }
+    };
+    let at = phase * GATE_STEPS as f64;
+    let step = (at as usize).min(GATE_STEPS - 1);
+    let (current, next) = (level(step), level(step + 1));
+    let ramp = (at - step as f64 - (1.0 - GATE_EDGE)) / GATE_EDGE;
+    if ramp > 0.0 {
+        current + (next - current) * ramp.min(1.0)
+    } else {
+        current
     }
 }
 

@@ -5,6 +5,8 @@ use std::path::PathBuf;
 pub(crate) const LOAD_PRESET: &str = "Load preset";
 pub(crate) const ADD_PRESET: &str = "Add preset instrument";
 pub(crate) const LOAD_SAMPLE: &str = "Load sample";
+pub(crate) const LOAD_WAVETABLE: &str = "Load wavetable";
+pub(crate) const NOT_PRISM: &str = "Only Prism loads wavetables.";
 pub(crate) const REMOVED: &str = "That instrument or effect was removed.";
 pub(crate) const EFFECT_NEEDS_SLOT: &str =
     "Open the effect's editor and load the preset there. It is not an instrument.";
