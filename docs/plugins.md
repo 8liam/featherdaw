@@ -108,6 +108,16 @@ Each grain plays at Pitch plus a random offset of up to Random Pitch semitones e
 
 Freeze stops all writes, so the grains keep reading the last Buffer of audio after the input stops, wrapping inside it. Feedback writes the wet signal back into the buffer through a 5 kHz one-pole low-pass and a tanh, so it stays bounded at its 95% maximum. Mix 0 returns the input unchanged. The random source has a fixed seed and restarts on `prepare` and `reset`, so renders repeat exactly. The buffers are allocated in `prepare`, where the sample rate is known, never in `process`.
 
+## Dust Deck
+
+`openstudio.dustdeck` ages a loop or melody like a worn tape played back off a dusty record. Undertow covers lo-fi filtering and under-water sounds; Dust Deck is about the playback medium.
+
+The tape half reads the signal from a delay line around a fixed 12 ms, swung by Wow (up to 25 cents, 0.1 to 4 Hz, plus slow random drift) and Flutter (up to 8 cents, 2 to 20 Hz). Stereo wobble runs the right channel's wow and flutter up to a quarter cycle behind the left, so the image drifts like a misaligned head. Tape speed (1.875, 3.75, 7.5 or 15 ips) sets the high roll-off corner (6.5, 10, 15 kHz or open), the Head bump centre (50, 65, 80 or 100 Hz) and how hard Saturation drives the tape: slower tape saturates sooner. Hiss is soft noise added before the roll-off.
+
+The vinyl half adds Crackle (clicks at Crackle density per second, panned at random), Dust (up to 400 fine ticks a second), Pops (rare low thumps, in both channels) and Rumble (noise under 32 Hz that swells at 33 1/3 rpm). Wear is the macro: it adds wow, flutter, saturation, hiss, crackle, dust, pops, rumble and up to 2 dB of head bump, and pulls the roll-off down towards 4 kHz.
+
+Every noise layer comes from one seeded generator that draws the same values every frame, so renders repeat sample for sample. The dry signal is read from the same line at the base delay and the effect reports 12 ms of latency. With every amount at zero and the tape at 15 ips it gives back the input unchanged, and Mix at 0 is the dry signal exactly. Six presets live under `Effects/Dust Deck/`: Light Tape, Worn Cassette, Dusty Vinyl, Broken VHS, Lofi Melody and Plugg Dust.
+
 ## Adding a processor
 
 Built-ins: add a folder under `crates/plugin/src/builtin/`, implement `Processor` and a parameter list, wrap them in the crate's `BuiltinFactory` and list it in `builtin::factories()`, with an id under `openstudio.`. The synth (`openstudio.synth`) and delay (`openstudio.delay`) are small examples. Thump (`openstudio.thump`) shows a mono voice with legato glide and a second, delayed voice (its kick layer) reused from another built-in.
