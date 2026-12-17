@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 
 use studio_core::{Channel, ChannelKind, EffectSlot, Project, SampleRef};
 use studio_plugin::builtin::{
-    ATLAS_ID, AtlasPatch, AtlasState, CONVOLVER_ID, ImpulseSettings, SAMPLER_ID,
+    ATLAS_ID, AtlasPatch, AtlasState, CONVOLVER_ID, ImpulseSettings, PRISM_ID, PrismWavetables,
+    SAMPLER_ID,
 };
 use studio_plugin::{ProcessorConfig, ProcessorId, StateBlob};
 use zip::ZipArchive;
@@ -316,4 +317,49 @@ fn unpack_needs_one_project_and_an_empty_folder() {
     let empty = root.join("empty");
     fs::create_dir(&empty).unwrap();
     assert_eq!(unpack_package(&good, &empty).unwrap(), empty.join("p.osp"));
+}
+
+#[test]
+fn prism_wavetable_refs_cover_each_oscillator() {
+    let mut project = Project::new_default();
+    let tables = PrismWavetables {
+        a: Some("/lib/a.wav".to_owned()),
+        b: Some("/lib/b.wav".to_owned()),
+    };
+    let id = project.allocate_channel_id();
+    project.channels.push(Channel::instrument(
+        id,
+        "Prism",
+        processor(PRISM_ID, tables.to_blob()),
+    ));
+    let shared = project.allocate_channel_id();
+    project.channels.push(Channel::instrument(
+        shared,
+        "Prism shared",
+        processor(PRISM_ID, StateBlob(b"/lib/shared.wav".to_vec())),
+    ));
+    assert_eq!(
+        refs(&project),
+        [
+            PathBuf::from("/lib/a.wav"),
+            PathBuf::from("/lib/b.wav"),
+            PathBuf::from("/lib/shared.wav"),
+        ]
+    );
+    map_file_refs(&mut project, |path, _| {
+        Some(PathBuf::from("/moved").join(path.file_name().unwrap()))
+    });
+    let blob = |channel: usize| {
+        let ChannelKind::Instrument { processor } = &project.channels[channel].kind else {
+            panic!("instrument");
+        };
+        PrismWavetables::from_blob(&processor.state.blob).unwrap()
+    };
+    let count = project.channels.len();
+    let moved = blob(count - 2);
+    assert_eq!(moved.a.as_deref(), Some("/moved/a.wav"));
+    assert_eq!(moved.b.as_deref(), Some("/moved/b.wav"));
+    let moved = blob(count - 1);
+    assert_eq!(moved.a.as_deref(), Some("/moved/shared.wav"));
+    assert_eq!(moved.b, moved.a);
 }

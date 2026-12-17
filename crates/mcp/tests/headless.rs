@@ -1130,6 +1130,103 @@ fn prism_wavetable_synth_renders_written_notes() {
 }
 
 #[test]
+fn prism_imports_a_wavetable_per_oscillator() {
+    let sandbox = Sandbox::new();
+    let table = sandbox.write_tone("Growl.wav", 220.0, 0.2, 1.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.prism", "name": "Prism"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let wavetable = |oscillator: &str, file: serde_json::Value| {
+        json!({"channel": channel, "setting": {"setting": "prism_wavetable",
+               "value": {"oscillator": oscillator, "file": file}}})
+    };
+    let source = |client: &mut Client| {
+        let snapshot = client.call("project_snapshot", json!({}));
+        snapshot["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == channel)
+            .unwrap()["source"]
+            .clone()
+    };
+    client.call("set_channel", wavetable("b", json!(table)));
+    let loaded = source(&mut client);
+    assert_eq!(loaded["layers"], json!([null, "Growl.wav"]), "{loaded}");
+
+    // Loading selects B's Imported table and leaves A alone.
+    let owner = json!({"owner": "channel", "channel": channel});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let value = |name: &str| {
+        params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("{name}: {params}"))["value"]
+            .clone()
+    };
+    assert_eq!(value("B Table"), json!(10.0));
+    assert_eq!(value("A Table"), json!(0.0));
+
+    // Bad files and other instruments fail with the reason.
+    let outside = sandbox.path("outside.wav");
+    common::write_tone(&outside, 220.0, 0.1, 1.0);
+    let rejected = client.try_call("set_channel", wavetable("a", json!(outside)));
+    assert!(rejected.unwrap_err().contains("outside the library"));
+    let text = sandbox.lib().join("notes.wav");
+    std::fs::write(&text, "not audio").unwrap();
+    let broken = client.try_call("set_channel", wavetable("a", json!(text)));
+    assert!(broken.unwrap_err().contains("wavetable"), "broken file");
+    let synth = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.synth"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let not_prism = client.try_call(
+        "set_channel",
+        json!({"channel": synth, "setting": {"setting": "prism_wavetable",
+               "value": {"oscillator": "a", "file": null}}}),
+    );
+    assert!(not_prism.unwrap_err().contains("not a Prism"));
+
+    // Both, then clearing B.
+    client.call("set_channel", wavetable("both", json!(table)));
+    assert_eq!(
+        source(&mut client)["layers"],
+        json!(["Growl.wav", "Growl.wav"])
+    );
+    client.call("set_channel", wavetable("b", json!(null)));
+    assert_eq!(source(&mut client)["layers"], json!(["Growl.wav", null]));
+
+    let pattern = client.call("create_pattern", json!({"name": "Prism"}))["pattern"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 192, "key": 57}
+        ]}),
+    );
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let wav = sandbox.path("prism-table.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+}
+
+#[test]
 fn stack_arpeggiates_a_written_chord_into_a_headless_render() {
     const STACK: &str = "openstudio.stack";
     let sandbox = Sandbox::new();

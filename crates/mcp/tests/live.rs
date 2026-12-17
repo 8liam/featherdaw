@@ -900,6 +900,55 @@ fn atlas_layer_reaches_the_app_and_reads_back() {
 }
 
 #[test]
+fn prism_wavetable_reaches_the_app_and_reads_back() {
+    let sandbox = Sandbox::new();
+    let table = sandbox.write_tone("Table.wav", 330.0, 0.2, 1.0);
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.prism"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "set_channel",
+        json!({"channel": channel, "setting": {"setting": "prism_wavetable",
+               "value": {"oscillator": "a", "file": table}}}),
+    );
+    let outside = sandbox.path("outside.wav");
+    common::write_tone(&outside, 330.0, 0.1, 1.0);
+    let rejected = client.try_call(
+        "set_channel",
+        json!({"channel": channel, "setting": {"setting": "prism_wavetable",
+               "value": {"oscillator": "b", "file": outside}}}),
+    );
+    assert!(rejected.unwrap_err().contains("outside the library"));
+    let snapshot = client.call("project_snapshot", json!({}));
+    let source = snapshot["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == channel)
+        .unwrap()["source"]
+        .clone();
+    assert_eq!(source["layers"], json!(["Table.wav", null]), "{source}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+    let log = seen.lock().unwrap().clone();
+    assert!(
+        log.iter().any(|seen| seen == "command:set_channel"),
+        "set_channel not in {log:?}"
+    );
+}
+
+#[test]
 fn convolver_impulse_reaches_the_app_as_a_command() {
     let sandbox = Sandbox::new();
     let impulse = sandbox.write_tone("Hall.wav", 700.0, 0.4, 8.0);

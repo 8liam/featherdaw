@@ -354,21 +354,23 @@ pub(super) fn builtin() -> Arc<Vec<Wavetable>> {
 #[derive(Clone)]
 pub(super) struct TableSet {
     builtin: Arc<Vec<Wavetable>>,
-    user: Option<Arc<Wavetable>>,
+    /// Each oscillator's imported table.
+    user: [Option<Arc<Wavetable>>; OSCILLATORS],
 }
 
 impl TableSet {
-    pub(super) fn new(user: Option<Wavetable>) -> Self {
+    pub(super) fn new(user: [Option<Wavetable>; OSCILLATORS]) -> Self {
         Self {
             builtin: builtin(),
-            user: user.map(Arc::new),
+            user: user.map(|table| table.map(Arc::new)),
         }
     }
 
-    /// The table for a parameter value. The imported slot falls back to the
-    /// first built-in while no file is loaded.
-    pub(super) fn get(&self, index: usize) -> &Wavetable {
-        match (&self.user, index >= USER_TABLE) {
+    /// The table oscillator `oscillator` plays for a parameter value. The
+    /// imported slot falls back to the first built-in while no file is loaded.
+    pub(super) fn get(&self, oscillator: usize, index: usize) -> &Wavetable {
+        let user = self.user.get(oscillator).and_then(Option::as_ref);
+        match (user, index >= USER_TABLE) {
             (Some(user), true) => user,
             (_, true) => &self.builtin[0],
             _ => &self.builtin[index],

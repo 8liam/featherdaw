@@ -87,7 +87,15 @@ pub(super) const LOAD_SAMPLE: &str = "Load sample";
 pub(super) const LOAD_SAMPLE_TOOLTIP: &str = "Pick an audio file for the Sampler";
 pub(super) const LOAD_WAVETABLE: &str = "Load wavetable";
 pub(super) const LOAD_WAVETABLE_TOOLTIP: &str =
-    "Pick a wavetable file for Prism's Imported table (2048 samples per frame)";
+    "Pick a wavetable file for this oscillator's Imported table (2048 samples per frame)";
+pub(super) const CLEAR_WAVETABLE: &str = "Clear";
+pub(super) const CLEAR_WAVETABLE_TOOLTIP: &str =
+    "Forget this oscillator's wavetable file; its Imported table plays the first table";
+/// Prism's oscillators, in blob order.
+pub(super) const WAVETABLE_OSCILLATORS: [&str; 2] = ["A", "B"];
+pub(super) const WAVETABLE_ROW_ID: &str = "prism-wavetable";
+pub(super) const WAVETABLE_LOAD_ID: &str = "prism-wavetable-load";
+pub(super) const WAVETABLE_CLEAR_ID: &str = "prism-wavetable-clear";
 pub(super) const SAMPLE_NAME_ID: &str = "sampler-file";
 pub(super) const EDIT_SAMPLE_ID: &str = "sampler-edit";
 pub(super) const EDIT_SAMPLE: &str = "Edit";

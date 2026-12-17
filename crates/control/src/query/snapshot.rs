@@ -9,7 +9,7 @@ use studio_core::{
 };
 
 use studio_plugin::ProcessorConfig;
-use studio_plugin::builtin::{ATLAS_ID, AtlasPatch, AtlasState};
+use studio_plugin::builtin::{ATLAS_ID, AtlasPatch, AtlasState, PRISM_ID, PrismWavetables};
 
 use super::config::{STEP_OFF, STEP_ON};
 use crate::command::{ControllerLinkSpec, LfoShapeSpec, LfoSpec, PointSpec};
@@ -147,8 +147,22 @@ fn source_of(project: &Project, kind: &ChannelKind) -> ChannelSource {
     }
 }
 
-/// Layer patch labels of an Atlas, empty for any other processor.
+/// Layer patch labels of an Atlas, the wavetable file names of Prism's
+/// oscillators, empty for any other processor.
 fn atlas_layers(config: &ProcessorConfig) -> Vec<Option<String>> {
+    if config.processor.as_str() == PRISM_ID {
+        let tables = PrismWavetables::from_blob(&config.state.blob).unwrap_or_default();
+        return [tables.a, tables.b]
+            .into_iter()
+            .map(|file| {
+                file.map(|file| {
+                    Path::new(&file)
+                        .file_name()
+                        .map_or(file.clone(), |name| name.to_string_lossy().into_owned())
+                })
+            })
+            .collect();
+    }
     if config.processor.as_str() != ATLAS_ID {
         return Vec::new();
     }

@@ -14,5 +14,5 @@ pub(crate) use apply::{apply_to, open_in_project};
 pub use atlas::load_atlas_layer;
 pub(crate) use config::*;
 pub(crate) use kits::{dump_slices, load_loop, load_pad};
-pub use sample::load_sample;
+pub use sample::{load_sample, load_wavetable};
 pub(crate) use save::save_from;

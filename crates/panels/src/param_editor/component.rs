@@ -133,6 +133,7 @@ impl Render for ParamEditor {
         let slicer = self.slicer_row(&config, colors, cx);
         let pads = self.pads_row(&config, cx);
         let atlas = self.atlas_rows(&config, cx);
+        let wavetables = self.wavetable_rows(&config, colors, cx);
         let visual = self.visual_row(&config, colors, window, cx);
         let readout = readout.map(|readout| self.readout_row(readout, colors, cx));
         let column = div()
@@ -144,6 +145,7 @@ impl Render for ParamEditor {
             .children(slicer)
             .children(pads)
             .children(atlas)
+            .children(wavetables)
             .children(visual)
             .children(readout);
         let Some((params, _)) = loaded else {
