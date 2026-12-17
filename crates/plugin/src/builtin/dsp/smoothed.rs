@@ -31,7 +31,13 @@ impl SmoothedParam {
 
     /// Sets the ramp length for `sample_rate`.
     pub(in crate::builtin) fn set_rate(&mut self, sample_rate: f64) {
-        self.ramp = ((sample_rate * PARAM_SMOOTHING_SECONDS).round() as u32).max(1);
+        self.set_ramp(sample_rate, PARAM_SMOOTHING_SECONDS);
+    }
+
+    /// Sets a ramp of `seconds` for `sample_rate`, for values that need a
+    /// slower glide than the default.
+    pub(in crate::builtin) fn set_ramp(&mut self, sample_rate: f64, seconds: f64) {
+        self.ramp = ((sample_rate * seconds).round() as u32).max(1);
     }
 
     /// Starts a ramp to `target`. Repeating the target changes nothing.
