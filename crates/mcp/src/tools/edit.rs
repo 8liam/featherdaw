@@ -281,7 +281,9 @@ const MIX: &[VariantSpec] = &[
         "set_peak_controller",
         "Change one peak controller setting: name, source (mixer track), base (0 to 1, knob \
          position in silence), volume (-1 to 1 depth; negative ducks), tension (-1 to 1 curve), \
-         attack_ms or release_ms (0 to 5000).",
+         attack_ms or release_ms (0 to 5000). base and volume are knob positions, not plain \
+         units: on a processor parameter 0 is its min and 1 its max from get_processor_params \
+         (log ranges along the knob), so a -24 to 12 dB output sits at 0 dB with base 0.667.",
         Effect::Edit,
     ),
     (

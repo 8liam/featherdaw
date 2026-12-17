@@ -163,3 +163,24 @@ fn oversampling_cuts_aliasing() {
     let four = aliased_at(2.0);
     assert!(four < plain * 0.1, "plain {plain}, 4x {four}");
 }
+
+/// The worked example in the `set_peak_controller` docs: controllers drive
+/// knob positions, so a peak controller base of 0.667 rests Output at 0 dB
+/// and a volume of -0.25 dips it to -9 dB at full level.
+#[test]
+fn peak_controller_knob_positions_map_onto_the_output_range() {
+    use crate::registry::ProcessorFactory;
+    use crate::state::ProcessorState;
+    let instance = factory()
+        .create(&ProcessorState::default())
+        .expect("creates");
+    let output = instance
+        .controller
+        .params()
+        .iter()
+        .find(|param| param.id.0 == OUTPUT)
+        .expect("output param");
+    let base = 0.667;
+    assert!(output.from_normalized(base).abs() < 0.05);
+    assert!((output.from_normalized(base - 0.25) + 9.0).abs() < 0.05);
+}
