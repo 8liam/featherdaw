@@ -10,6 +10,7 @@ mod params;
 mod tests;
 
 pub use config::GRAIN_ID;
+pub(super) use config::WINDOW_LABELS;
 pub(super) use layout::layout;
 
 use std::f64::consts::{FRAC_PI_4, PI, SQRT_2};
@@ -91,8 +92,8 @@ struct GrainCloud {
     bend: f64,
 }
 
-/// The window's level at `x`, 0 to 1 across the grain.
-fn window(shape: usize, x: f64) -> f64 {
+/// The window's level at `x`, 0 to 1 across the grain. Grain Haze shares it.
+pub(super) fn window(shape: usize, x: f64) -> f64 {
     match shape {
         1 => 1.0 - (2.0 * x - 1.0).abs(),
         2 => (x / TRAPEZOID_EDGE)
