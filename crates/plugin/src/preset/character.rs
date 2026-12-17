@@ -115,7 +115,7 @@ pub(super) const CHARACTER: &[FactoryPreset] = &[
         ],
     ),
     grainhaze(
-        "Ambient Freeze Bed",
+        "Ambient Drift Bed",
         &[
             ("Grain Size", 250.0),
             ("Density", 32.0),

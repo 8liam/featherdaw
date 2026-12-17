@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "name": "Ambient Freeze Bed",
+  "name": "Ambient Drift Bed",
   "config": {
     "processor": "openstudio.grainhaze",
     "state": {
