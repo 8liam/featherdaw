@@ -14,7 +14,7 @@ pub(super) const fn step_id(index: usize, field: u32) -> u32 {
 
 /// Default pattern: every other step open, a straight chop at the rate.
 const fn default_on(index: usize) -> bool {
-    index % 2 == 0
+    index.is_multiple_of(2)
 }
 
 /// Descriptors of the gate parameters.
