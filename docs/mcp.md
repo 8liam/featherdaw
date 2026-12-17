@@ -482,6 +482,7 @@ Mix assistant:
 - `suggest_gain_staging`: from `measure_mix`, propose `set_mixer_track` volume commands that bring inserts to a target loudness with headroom on master. The client reviews and applies them with `apply_batch`.
 - EQ and effects stay client-driven through `list_processors`, `get_processor_params` and `set_processor_param`.
 - Mastering needs no tools of its own: `openstudio.multiband`, `openstudio.maximizer`, `openstudio.soft_clipper` and `openstudio.transient` are registry processors, added with `add_effect` and set by parameter name through `get_processor_params`. `crates/mcp/tests/mastering.rs` renders each one headlessly. The same holds for the upgraded delay, EQ, filter, stereo, reverb and transient parameters (band types and slopes, filter slots and LFOs, freeze, split and so on): they are plain parameters, and `crates/mcp/tests/character_fx.rs` sets each group by name and checks the render changes. The EQ's live spectrum is editor-only: an agent gets the same information from `mix_analyze` or a render.
+- Floorline (`openstudio.floorline`) and the distortion's Thicken shape (`Shape` 4) need no tools either. `character_fx.rs` renders both headlessly, and `live.rs` adds Floorline and sets its `Drive` through the fake app. The `sub_bass` chain that `list_presets` returns as `fx_chain` now runs through Floorline between the EQ and the clipper.
 
 Set builder:
 

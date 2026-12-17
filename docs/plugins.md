@@ -96,6 +96,8 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 
 Built-ins: add a folder under `crates/plugin/src/builtin/`, implement `Processor` and a parameter list, wrap them in the crate's `BuiltinFactory` and list it in `builtin::factories()`, with an id under `openstudio.`. The synth (`openstudio.synth`) and delay (`openstudio.delay`) are small examples.
 
+Shared DSP lives in `builtin/dsp` (filters, smoothing, followers) and `builtin/dynamics_kit` (Linkwitz-Riley band splitter, halfband oversampler, band compressor, limiter). Floorline (`openstudio.floorline`) shows a split-band effect built from both: it splits at `Split`, keeps the sub clean and mono, drives the upper band at 2x or 4x the rate, delays the sub to match and reports that delay through `latency()`.
+
 Hosted plugins: see the next section. A new format gets its own crate that turns a scanned plugin into a `ProcessorFactory`, and `studio-hosting` registers it.
 
 ## Plugin hosting
