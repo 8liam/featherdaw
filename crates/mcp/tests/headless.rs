@@ -2493,6 +2493,29 @@ fn underground_presets_list_by_genre_and_load_atlas_layers() {
     let owner = json!({"owner": "channel", "channel": channel});
     client.call("load_preset", json!({"owner": owner, "preset": id}));
     assert_ne!(layers(&mut client)[0], json!("Air Choir"));
+
+    // Shift step gates for chopped leads load onto an effect slot.
+    let gates = client.call("list_presets", json!({"processor": "openstudio.shift"}));
+    assert!(gates["total"].as_u64().unwrap() >= 4, "{gates}");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.shift"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let loaded = client.call(
+        "load_preset",
+        json!({"owner": {"owner": "effect", "slot": slot},
+               "preset": "Effects/Shift/Jerk Lead Chop"}),
+    );
+    let gate = loaded["state"]["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["name"] == "Gate")
+        .unwrap()
+        .clone();
+    assert_eq!(gate["value"], 1.0, "{loaded}");
 }
 
 /// The supersaw and pitch envelope parameters of Stack, Prism and Tri Osc

@@ -7,6 +7,7 @@ use super::factory::FactoryPreset;
 use super::hexfm::hexfm;
 use super::prism::prism;
 use super::stack::stack;
+use crate::builtin::SHIFT_ID;
 
 pub(super) const UNDERGROUND: &[FactoryPreset] = &[
     // Stack.
@@ -348,6 +349,125 @@ pub(super) const UNDERGROUND: &[FactoryPreset] = &[
             ("Filter Type", 1.0),
             ("Filter Cutoff", 1_500.0),
             ("Level", 0.5),
+        ],
+    ),
+];
+
+/// Shift step gates that chop a held lead or pad into a rhythm. Rates: 1
+/// is 1/16, 2 is 1/32, 4 is 1/16T. Unlisted steps keep their default.
+const fn shift(name: &'static str, values: &'static [(&'static str, f64)]) -> FactoryPreset {
+    FactoryPreset {
+        processor: SHIFT_ID,
+        folder: "Effects/Shift",
+        name,
+        values,
+        sample: None,
+    }
+}
+
+pub(super) const GATES: &[FactoryPreset] = &[
+    shift(
+        "Jerk Lead Chop",
+        &[
+            ("Gate", 1.0),
+            ("Gate Rate", 1.0),
+            ("Gate Depth", 1.0),
+            ("Gate Steps", 16.0),
+            ("Step 1 On", 1.0),
+            ("Step 2 On", 0.0),
+            ("Step 3 On", 1.0),
+            ("Step 4 On", 1.0),
+            ("Step 5 On", 1.0),
+            ("Step 6 On", 0.0),
+            ("Step 7 On", 1.0),
+            ("Step 8 On", 1.0),
+            ("Step 9 On", 1.0),
+            ("Step 10 On", 0.0),
+            ("Step 11 On", 1.0),
+            ("Step 12 On", 1.0),
+            ("Step 13 On", 1.0),
+            ("Step 14 On", 0.0),
+            ("Step 15 On", 1.0),
+            ("Step 16 On", 0.0),
+            ("Step 4 Level", 0.7),
+            ("Step 8 Level", 0.7),
+            ("Step 12 Level", 0.7),
+        ],
+    ),
+    shift(
+        "Rage Stutter Gate",
+        &[
+            ("Gate", 1.0),
+            ("Gate Rate", 2.0),
+            ("Gate Steps", 16.0),
+            ("Gate Depth", 0.9),
+            ("Step 1 On", 1.0),
+            ("Step 2 On", 1.0),
+            ("Step 3 On", 1.0),
+            ("Step 4 On", 1.0),
+            ("Step 5 On", 0.0),
+            ("Step 6 On", 0.0),
+            ("Step 7 On", 0.0),
+            ("Step 8 On", 0.0),
+            ("Step 9 On", 1.0),
+            ("Step 10 On", 1.0),
+            ("Step 11 On", 0.0),
+            ("Step 12 On", 0.0),
+            ("Step 13 On", 1.0),
+            ("Step 14 On", 0.0),
+            ("Step 15 On", 1.0),
+            ("Step 16 On", 0.0),
+        ],
+    ),
+    shift(
+        "Plugg Triplet Gate",
+        &[
+            ("Gate", 1.0),
+            ("Gate Rate", 4.0),
+            ("Gate Steps", 12.0),
+            ("Gate Depth", 0.85),
+            ("Step 1 On", 1.0),
+            ("Step 2 On", 1.0),
+            ("Step 3 On", 0.0),
+            ("Step 4 On", 1.0),
+            ("Step 5 On", 1.0),
+            ("Step 6 On", 0.0),
+            ("Step 7 On", 1.0),
+            ("Step 8 On", 1.0),
+            ("Step 9 On", 0.0),
+            ("Step 10 On", 1.0),
+            ("Step 11 On", 1.0),
+            ("Step 12 On", 0.0),
+            ("Step 3 Level", 0.6),
+            ("Step 6 Level", 0.6),
+            ("Step 9 Level", 0.6),
+            ("Step 12 Level", 0.6),
+        ],
+    ),
+    shift(
+        "Pluggnb Swing Gate",
+        &[
+            ("Gate", 1.0),
+            ("Gate Rate", 1.0),
+            ("Gate Depth", 0.75),
+            ("Gate Swing", 0.45),
+            ("Gate Steps", 16.0),
+            ("Step 1 On", 1.0),
+            ("Step 2 On", 0.0),
+            ("Step 3 On", 1.0),
+            ("Step 4 On", 0.0),
+            ("Step 5 On", 1.0),
+            ("Step 6 On", 1.0),
+            ("Step 7 On", 1.0),
+            ("Step 8 On", 0.0),
+            ("Step 9 On", 1.0),
+            ("Step 10 On", 0.0),
+            ("Step 11 On", 1.0),
+            ("Step 12 On", 0.0),
+            ("Step 13 On", 1.0),
+            ("Step 14 On", 1.0),
+            ("Step 15 On", 1.0),
+            ("Step 16 On", 0.0),
         ],
     ),
 ];
