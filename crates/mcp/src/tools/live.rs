@@ -24,7 +24,7 @@ const LIVE: &[VariantSpec] = &[
     (
         "set_position",
         "set_position",
-        "Move the playhead, in ticks (96 per quarter note).",
+        "Move the playhead, in ticks.",
         Effect::Edit,
     ),
     (

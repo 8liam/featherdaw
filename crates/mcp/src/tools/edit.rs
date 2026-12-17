@@ -7,7 +7,6 @@ use studio_control::{CatalogQuery, Command, ProcessorKindSpec, ProcessorOwner, R
 
 use super::registry::{Effect, ToolRegistry};
 use super::variant::{VariantSpec, add_variants};
-use crate::config::EDIT_CONVENTIONS;
 use crate::error::ToolError;
 
 const BUILD: &[VariantSpec] = &[
@@ -304,10 +303,14 @@ const MIX: &[VariantSpec] = &[
         "create_internal_controller",
         "Create an internal controller of any kind: peak (follows a mixer track's level), envelope \
          (a drawn envelope restarted by each note of a channel), keyboard (a channel's last note: \
-         pitch is output 0, velocity output 1), formula (an expression of knobs a, b, c, time in \
-         seconds and beat; functions sin cos tan abs sqrt exp log floor ceil frac min max pow \
-         clamp, constant pi; the result is clamped to 0..1) or xy (a pad: X is output 0, Y output \
-         1). Optional targets link right away, as for link_internal_controller. Returns the id.",
+         pitch is output 0, velocity output 1), formula (an expression over knobs a, b, c (0 to 1), \
+         time (seconds) and beat (playhead beats), with numbers, + - * / % ^ (power, right \
+         associative, tighter than unary minus), brackets, pi and functions sin cos tan abs sqrt \
+         exp log floor ceil frac min max pow clamp(x, lo, hi); at most 256 bytes; the result is \
+         clamped to 0..1. Auto-pan: link \"0.5 + 0.5 * sin(beat * pi)\" to a pan knob. Tremolo: \
+         \"1 - a * (0.5 + 0.5 * sin(beat * 8 * pi))\" on a volume knob, a is depth) or xy (a \
+         pad: X is output 0, Y output 1). Optional targets link right away, as for \
+         link_internal_controller. Returns the id.",
         Effect::Edit,
     ),
     (
@@ -568,33 +571,9 @@ fn catalog(registry: &mut ToolRegistry) {
 
 /// Registers the command tools.
 pub fn register(registry: &mut ToolRegistry) {
-    add_variants::<Command>(
-        registry,
-        "op",
-        BUILD,
-        EDIT_CONVENTIONS,
-        RequestPayload::Command,
-    );
-    add_variants::<Command>(
-        registry,
-        "op",
-        MIX,
-        EDIT_CONVENTIONS,
-        RequestPayload::Command,
-    );
-    add_variants::<Command>(
-        registry,
-        "op",
-        RACK,
-        EDIT_CONVENTIONS,
-        RequestPayload::Command,
-    );
-    add_variants::<Command>(
-        registry,
-        "op",
-        KITS,
-        EDIT_CONVENTIONS,
-        RequestPayload::Command,
-    );
+    add_variants::<Command>(registry, "op", BUILD, "", RequestPayload::Command);
+    add_variants::<Command>(registry, "op", MIX, "", RequestPayload::Command);
+    add_variants::<Command>(registry, "op", RACK, "", RequestPayload::Command);
+    add_variants::<Command>(registry, "op", KITS, "", RequestPayload::Command);
     catalog(registry);
 }

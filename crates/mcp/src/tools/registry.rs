@@ -47,6 +47,53 @@ pub fn schema_of<T: JsonSchema>() -> JsonObject {
     object_schema(value)
 }
 
+/// Key of a schema's shared definitions.
+const DEFS_KEY: &str = "$defs";
+/// Prefix of a `$ref` into `DEFS_KEY`.
+const DEFS_REF_PREFIX: &str = "#/$defs/";
+
+/// Collects the definition names that `$ref`s under `value` point at.
+fn referenced_defs(value: &Value, found: &mut Vec<String>) {
+    match value {
+        Value::Object(object) => {
+            if let Some(name) = object
+                .get("$ref")
+                .and_then(Value::as_str)
+                .and_then(|target| target.strip_prefix(DEFS_REF_PREFIX))
+            {
+                found.push(name.to_owned());
+            }
+            object
+                .values()
+                .for_each(|child| referenced_defs(child, found));
+        }
+        Value::Array(items) => items.iter().for_each(|child| referenced_defs(child, found)),
+        _ => {}
+    }
+}
+
+/// Keeps only the `$defs` the schema reaches through `$ref`, directly or
+/// through other definitions, and drops `$defs` when none are left.
+pub fn prune_defs(schema: &mut JsonObject) {
+    let Some(Value::Object(mut defs)) = schema.remove(DEFS_KEY) else {
+        return;
+    };
+    let mut pending = Vec::new();
+    schema
+        .values()
+        .for_each(|child| referenced_defs(child, &mut pending));
+    let mut kept = JsonObject::new();
+    while let Some(name) = pending.pop() {
+        if let Some(def) = defs.remove(&name) {
+            referenced_defs(&def, &mut pending);
+            kept.insert(name, def);
+        }
+    }
+    if !kept.is_empty() {
+        schema.insert(DEFS_KEY.into(), Value::Object(kept));
+    }
+}
+
 /// Makes sure a schema is an object schema, as MCP requires.
 pub fn object_schema(value: Value) -> JsonObject {
     let mut object = match value {
@@ -95,11 +142,12 @@ impl ToolRegistry {
         &mut self,
         name: &'static str,
         description: impl Into<Cow<'static, str>>,
-        schema: JsonObject,
+        mut schema: JsonObject,
         effect: Effect,
         handler: impl Fn(&mut Studio, Value) -> ToolResult + Send + Sync + 'static,
     ) {
         debug_assert!(self.get(name).is_none(), "duplicate tool {name}");
+        prune_defs(&mut schema);
         let tool =
             Tool::new(name, description, Arc::new(schema)).with_annotations(annotations(effect));
         self.entries.push(ToolEntry {

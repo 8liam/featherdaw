@@ -14,6 +14,7 @@ use crate::error::ToolError;
 
 /// The schema of the variant of `root` whose `tag` property is `value`, with
 /// the tag removed and the root `$defs` copied in so every `$ref` resolves.
+/// `ToolRegistry::add_raw` later drops the definitions it does not reach.
 pub fn variant_schema(root: &Value, tag: &str, value: &str) -> Option<JsonObject> {
     let variants = root
         .get("oneOf")

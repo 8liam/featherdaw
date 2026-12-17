@@ -4,7 +4,6 @@ use studio_control::{Command, Query, RequestPayload, SessionCommand};
 
 use super::registry::{Effect, ToolRegistry};
 use super::variant::{VariantSpec, add_variants};
-use crate::config::EDIT_CONVENTIONS;
 
 const COMMANDS: &[VariantSpec] = &[
     (
@@ -59,13 +58,7 @@ const SESSION: &[VariantSpec] = &[(
 
 /// Registers the MIDI tools.
 pub fn register(registry: &mut ToolRegistry) {
-    add_variants::<Command>(
-        registry,
-        "op",
-        COMMANDS,
-        EDIT_CONVENTIONS,
-        RequestPayload::Command,
-    );
+    add_variants::<Command>(registry, "op", COMMANDS, "", RequestPayload::Command);
     add_variants::<Query>(registry, "query", QUERIES, "", RequestPayload::Query);
     add_variants::<SessionCommand>(registry, "op", SESSION, "", RequestPayload::Session);
 }
