@@ -16,6 +16,7 @@ mod eq;
 mod factory;
 mod filter;
 mod flanger;
+mod floorline;
 mod fm;
 mod gate;
 mod grain;
@@ -83,6 +84,7 @@ pub use drums::DRUMS_ID;
 pub use eq::EQ_ID;
 pub use filter::FILTER_ID;
 pub use flanger::FLANGER_ID;
+pub use floorline::FLOORLINE_ID;
 pub use fm::FM_ID;
 pub use gate::GATE_ID;
 pub use grain::GRAIN_ID;
@@ -142,6 +144,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(gate::factory()),
         Arc::new(filter::factory()),
         Arc::new(distortion::factory()),
+        Arc::new(floorline::factory()),
         Arc::new(chorus::factory()),
         Arc::new(flanger::factory()),
         Arc::new(phaser::factory()),
@@ -185,6 +188,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         MULTIBAND_ID => multiband::layout(),
         MAXIMIZER_ID => maximizer::layout(),
         SOFT_CLIPPER_ID => soft_clipper::layout(),
+        FLOORLINE_ID => floorline::layout(),
         TRANSIENT_ID => transient::layout(),
         FILTER_ID => filter::layout(),
         STEREO_ID => stereo::layout(),

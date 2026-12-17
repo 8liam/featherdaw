@@ -14,6 +14,7 @@ pub(super) mod test_signals;
 mod tests;
 
 pub(super) use band_engine::{BandEngine, BandSettings};
+pub(super) use crossover::BandSplitter;
 pub(super) use config::{MAX_BANDS, MAX_CROSSOVERS};
 pub(super) use oversampler::{Factor, Oversampler};
 pub(super) use peak_limiter::PeakLimiter;
