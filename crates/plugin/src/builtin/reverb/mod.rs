@@ -1,7 +1,9 @@
-//! A Freeverb-style reverb with size, decay, damping, predelay and width.
+//! A Freeverb-style reverb with size, decay, damping, predelay and width,
+//! a pitch-shifted shimmer loop and a large modulated Cloud engine.
 
 mod layout;
 pub(super) use layout::layout;
+mod cloud;
 mod config;
 #[allow(clippy::module_inception)]
 mod reverb;

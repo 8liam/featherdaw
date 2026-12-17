@@ -20,6 +20,10 @@ pub(super) const LOW_DAMPING: u32 = 10;
 pub(super) const EARLY: u32 = 11;
 pub(super) const LATE: u32 = 12;
 pub(super) const FREEZE: u32 = 13;
+pub(super) const DECAY_SCALE: u32 = 14;
+pub(super) const SHIMMER: u32 = 15;
+pub(super) const SHIMMER_PITCH: u32 = 16;
+pub(super) const MODE: u32 = 17;
 
 /// Parameter names.
 pub(super) const SIZE_NAME: &str = "Size";
@@ -36,6 +40,10 @@ pub(super) const LOW_DAMPING_NAME: &str = "Low damping";
 pub(super) const EARLY_NAME: &str = "Early";
 pub(super) const LATE_NAME: &str = "Late";
 pub(super) const FREEZE_NAME: &str = "Freeze";
+pub(super) const DECAY_SCALE_NAME: &str = "Decay scale";
+pub(super) const SHIMMER_NAME: &str = "Shimmer";
+pub(super) const SHIMMER_PITCH_NAME: &str = "Shimmer pitch";
+pub(super) const MODE_NAME: &str = "Mode";
 
 /// Ranges and defaults.
 pub(super) const SIZE_RANGE: (f64, f64) = (0.0, 1.0);
@@ -110,3 +118,57 @@ pub(super) const SIZE_SCALE_MIN: f64 = 0.5;
 pub(super) const SIZE_SCALE_MAX: f64 = SIZE_SCALE_MIN + 1.0;
 /// Damping reaches this one-pole coefficient at full damping.
 pub(super) const DAMPING_MAX_COEF: f32 = 0.9;
+
+/// Multiplies the decay time, so the longest tail is 20 s times 5. A
+/// separate parameter keeps the decay range, and so saved automation of it,
+/// as it was.
+pub(super) const DECAY_SCALE_RANGE: (f64, f64) = (1.0, 5.0);
+pub(super) const DECAY_SCALE_DEFAULT: f64 = 1.0;
+
+/// How much pitch-shifted tail goes back into the loop.
+pub(super) const SHIMMER_RANGE: (f64, f64) = (0.0, 1.0);
+pub(super) const SHIMMER_DEFAULT: f64 = 0.0;
+/// Shimmer intervals: labels and semitones.
+pub(super) const SHIMMER_PITCH_LABELS: [&str; 3] = ["+12", "+7", "-12"];
+pub(super) const SHIMMER_PITCH_SEMITONES: [f64; 3] = [12.0, 7.0, -12.0];
+pub(super) const SHIMMER_PITCH_DEFAULT: usize = 0;
+/// Grain window of the shimmer's pitch shifter, in ms.
+pub(super) const SHIMMER_WINDOW_MS: f64 = 60.0;
+/// Gain of the shimmer return at full shimmer. The soft clip after the
+/// shift is a backstop.
+pub(super) const SHIMMER_MAX_GAIN: f32 = 0.6;
+/// Band the shimmer return keeps. Shifted energy leaves the loop past
+/// these, so it cannot circle forever.
+pub(super) const SHIMMER_HIGH_PASS_HZ: f64 = 150.0;
+pub(super) const SHIMMER_LOW_PASS_HZ: f64 = 6_000.0;
+pub(super) const SHIMMER_LOW_PASS_Q: f64 = 0.707;
+/// Extra frames in each shimmer history past the window.
+pub(super) const SHIMMER_ROOM: usize = 4;
+pub(super) const SEMITONES_PER_OCTAVE: f64 = 12.0;
+
+/// Engines: the comb reverb, and a large modulated feedback delay network.
+pub(super) const MODE_LABELS: [&str; 2] = ["Classic", "Cloud"];
+pub(super) const MODE_CLASSIC: usize = 0;
+pub(super) const MODE_CLOUD: usize = 1;
+pub(super) const MODE_DEFAULT: usize = MODE_CLASSIC;
+
+/// Cloud line lengths at size 0.5, in ms. Spread so no two share a
+/// common factor in frames at usual rates.
+pub(super) const CLOUD_LINE_MS: [f64; 16] = [
+    41.3, 47.9, 53.1, 59.7, 64.3, 71.9, 77.3, 83.9, 89.1, 97.3, 103.9, 109.7, 117.1, 124.3, 131.9,
+    139.7,
+];
+/// Length of the all-pass inside each Cloud line, in ms.
+pub(super) const CLOUD_ALLPASS_MS: [f64; 16] = [
+    3.1, 3.7, 4.3, 4.9, 5.3, 5.9, 6.7, 7.1, 7.9, 8.3, 8.9, 9.7, 10.3, 10.9, 11.3, 12.7,
+];
+/// Lowest all-pass gain inside the Cloud lines; diffusion adds to it.
+pub(super) const CLOUD_ALLPASS_MIN: f32 = 0.5;
+/// All-pass gain added per unit of diffusion, so full diffusion gives 0.7.
+pub(super) const CLOUD_DIFFUSION_SCALE: f32 = 0.25;
+/// Line swing in ms with modulation off. Cloud always drifts.
+pub(super) const CLOUD_SWING_MS: f64 = 2.0;
+/// Extra frames per line for the swing and the interpolation.
+pub(super) const CLOUD_SWING_ROOM_MS: f64 = CLOUD_SWING_MS + MOD_SWING_MS + 1.0;
+/// Scale of a 16-point Hadamard mix that keeps it lossless.
+pub(super) const CLOUD_MIX_SCALE: f32 = 0.25;
