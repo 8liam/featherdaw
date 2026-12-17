@@ -12,16 +12,20 @@ use crate::features::{
     spectral_summary,
 };
 use crate::path_class::class_from_path;
-use crate::types::{Analysis, ClassSource, Playback};
+use crate::types::{Analysis, ClassSource, Playback, SampleClass};
 
 /// Decodes `path` at its own sample rate, folds it to mono and analyzes it.
 ///
 /// When the file or a nearby folder name names a class ("snares/", "Open
 /// Hat 2.wav"), that class wins over the audio guess; see `class_from_path`.
+/// A name that says loop only counts when the audio also plays as a loop.
 pub fn analyze_file(path: &Path) -> Result<Analysis, AnalysisError> {
     let buffer = studio_media::decode_file(path, NATIVE_SAMPLE_RATE)?;
     let mut analysis = analyze_buffer(&buffer)?;
-    if let Some(class) = class_from_path(path) {
+    // A "loop" word several folders up ("Loops & One Shots") must not turn a one-shot into a loop.
+    let named = class_from_path(path)
+        .filter(|class| *class != SampleClass::Loop || analysis.playback == Playback::Loop);
+    if let Some(class) = named {
         analysis.class = class;
         analysis.class_source = ClassSource::Path;
     }

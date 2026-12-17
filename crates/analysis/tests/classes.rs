@@ -2,7 +2,10 @@
 
 mod common;
 
-use common::{RATE, clap, closed_hat, eight_o_eight, kick, riser, snare, tone, write_wav};
+use common::{
+    RATE, clap, closed_hat, eight_o_eight, kick, low_noise, phrase, riser, snare, swelled_tone,
+    tone, write_wav,
+};
 use studio_analysis::{ClassSource, SampleClass, analyze_file, analyze_samples};
 
 fn class_of(samples: &[f32]) -> Option<SampleClass> {
@@ -26,7 +29,33 @@ fn snare_with_body_is_a_snare() {
 
 #[test]
 fn clap_without_body_is_a_clap() {
-    assert_eq!(class_of(&clap()), Some(SampleClass::Clap));
+    assert_eq!(class_of(&clap(2_500.0)), Some(SampleClass::Clap));
+}
+
+#[test]
+fn bright_clap_is_still_a_clap_not_a_hat() {
+    assert_eq!(class_of(&clap(4_000.0)), Some(SampleClass::Clap));
+}
+
+#[test]
+fn low_noise_is_fx_not_bass() {
+    assert_eq!(class_of(&low_noise(400.0, 2.0)), Some(SampleClass::Fx));
+}
+
+#[test]
+fn sustained_low_tone_with_a_soft_attack_is_bass() {
+    assert_eq!(
+        class_of(&swelled_tone(65.0, 2.0, 0.15)),
+        Some(SampleClass::Bass)
+    );
+}
+
+#[test]
+fn short_melodic_phrase_stays_tonal() {
+    assert_eq!(
+        class_of(&phrase(&[440.0, 523.25, 659.26], 0.3)),
+        Some(SampleClass::Tonal)
+    );
 }
 
 #[test]
@@ -89,7 +118,7 @@ fn mid_one_shot_root_and_middle_c_naming() {
 
 #[test]
 fn noisy_hits_have_no_root_pitch() {
-    for samples in [closed_hat(), snare(), clap()] {
+    for samples in [closed_hat(), snare(), clap(2_500.0), clap(4_000.0)] {
         let analysis = analyze_samples(&samples, RATE).unwrap();
         assert!(analysis.root_pitch.is_none(), "{:?}", analysis.root_pitch);
     }
@@ -111,6 +140,22 @@ fn folder_words_override_the_audio_guess() {
     let plain = dir.path().join("untitled.wav");
     write_wav(&plain, &kick(0.5)).unwrap();
     let analysis = analyze_file(&plain).unwrap();
+    assert_eq!(analysis.class, SampleClass::Kick);
+    assert_eq!(analysis.class_source, ClassSource::Audio);
+}
+
+#[test]
+fn a_far_loops_folder_does_not_make_a_one_shot_a_loop() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir
+        .path()
+        .join("Loops & One Shots")
+        .join("Melodic")
+        .join("Misc");
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("untitled.wav");
+    write_wav(&path, &kick(0.5)).unwrap();
+    let analysis = analyze_file(&path).unwrap();
     assert_eq!(analysis.class, SampleClass::Kick);
     assert_eq!(analysis.class_source, ClassSource::Audio);
 }

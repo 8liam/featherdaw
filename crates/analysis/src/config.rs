@@ -234,6 +234,8 @@ pub const VOCAL_MAX_CENTROID_HZ: f32 = 3000.0;
 pub const VOCAL_MAX_FLATNESS: f32 = 0.2;
 /// Early level against the peak under which a late-peaking sound is a riser.
 pub const RISER_MAX_EARLY_RATIO: f32 = 0.2;
+/// High band share a hat needs; brighter claps and snares stay under it.
+pub const HAT_MIN_HIGH_RATIO: f32 = 0.5;
 /// Low plus body band share under which a bright noise can be a hat.
 pub const HAT_MAX_LOW_BODY_RATIO: f32 = 0.1;
 /// A loudest point at least this late, in seconds, can mark a riser.

@@ -138,11 +138,12 @@ pub fn snare() -> Vec<f32> {
         .collect()
 }
 
-/// Clap: three quick band-passed noise bursts and a short tail, no body.
-pub fn clap() -> Vec<f32> {
+/// Clap: three quick noise bursts band-passed from 900 Hz to `top_hz`, a
+/// short tail, no body.
+pub fn clap(top_hz: f32) -> Vec<f32> {
     let band = lowpass(
-        &lowpass(&highpass(&highpass(&noise(0.4, 9), 900.0), 900.0), 2_500.0),
-        2_500.0,
+        &lowpass(&highpass(&highpass(&noise(0.4, 9), 900.0), 900.0), top_hz),
+        top_hz,
     );
     band.iter()
         .enumerate()
@@ -195,9 +196,30 @@ pub fn riser(secs: f32) -> Vec<f32> {
         .collect()
 }
 
-/// Sustained sine with a little vibrato-free harmonics, short fades.
+/// Sustained sine with short fades.
 pub fn tone(hz: f32, secs: f32) -> Vec<f32> {
     chord(&[hz], secs)
+}
+
+/// Sustained sine that fades in over `attack` seconds.
+pub fn swelled_tone(hz: f32, secs: f32, attack: f32) -> Vec<f32> {
+    tone(hz, secs)
+        .into_iter()
+        .enumerate()
+        .map(|(index, sample)| sample * (index as f32 / RATE as f32 / attack).min(1.0))
+        .collect()
+}
+
+/// Steady noise low-passed at `hz`, like rain or a low woosh.
+pub fn low_noise(hz: f32, secs: f32) -> Vec<f32> {
+    let mut rumble = lowpass(&lowpass(&noise(secs, 13), hz), hz);
+    decay(&mut rumble, 1_000.0, 2.0);
+    rumble
+}
+
+/// `notes` sine notes of `each` seconds in a row, with short fades.
+pub fn phrase(freqs: &[f32], each: f32) -> Vec<f32> {
+    freqs.iter().flat_map(|hz| tone(*hz, each)).collect()
 }
 
 /// Writes 16-bit mono PCM.
