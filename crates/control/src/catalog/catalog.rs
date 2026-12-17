@@ -6,7 +6,7 @@ use studio_plugin::{
 };
 
 use super::types::CatalogQuery;
-use crate::apply::impulse_config;
+use crate::apply::{impulse_config, owner_config};
 use crate::command::Command;
 use crate::config::{CATALOG_BLOCK_FRAMES, CATALOG_SAMPLE_RATE, KIND_EFFECT, KIND_INSTRUMENT};
 use crate::error::{ControlError, Invalid};
@@ -55,8 +55,8 @@ fn read(
         }
         CatalogQuery::OwnerParams { owner } => {
             let key = ProcessorKey::from(owner);
-            let config = project.processor(key).ok_or(EditError::NoProcessor(key))?;
-            params(registry, config)
+            let config = owner_config(project, key).ok_or(EditError::NoProcessor(key))?;
+            params(registry, &config)
         }
     }
 }
@@ -127,8 +127,8 @@ fn check(registry: &Registry, project: &Project, command: &Command) -> Result<()
             value: Some(value),
         } => {
             let key = ProcessorKey::from(*owner);
-            let config = project.processor(key).ok_or(EditError::NoProcessor(key))?;
-            check_param(registry, config, *param, *value)
+            let config = owner_config(project, key).ok_or(EditError::NoProcessor(key))?;
+            check_param(registry, &config, *param, *value)
         }
         // The impulse file decodes here, so a bad file fails before the edit.
         Command::SetEffectImpulse {

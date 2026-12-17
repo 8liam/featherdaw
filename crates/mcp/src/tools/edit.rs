@@ -387,7 +387,9 @@ const MIX: &[VariantSpec] = &[
     (
         "set_processor_param",
         "set_processor_param",
-        "Set an instrument or effect parameter in its plain units; ids and ranges come from get_processor_params.",
+        "Set an instrument or effect parameter in its plain units; ids and ranges come from \
+         get_processor_params. On a sampler channel (add_sampler_channel) the first change turns \
+         it into an openstudio.sampler instrument channel playing the same file.",
         Effect::Edit,
     ),
     (
@@ -550,7 +552,8 @@ fn catalog(registry: &mut ToolRegistry) {
     registry.add::<ProcessorParamsArgs, _>(
         "get_processor_params",
         "Parameter ids, ranges and values of a processor kind (give processor) or of an existing \
-         instrument channel or effect slot (give owner).",
+         instrument channel, sampler channel or effect slot (give owner). A sampler channel lists \
+         the openstudio.sampler parameters it takes.",
         Effect::Read,
         |studio, args| {
             let read = match (args.processor, args.owner) {

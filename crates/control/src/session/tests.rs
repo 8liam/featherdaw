@@ -353,3 +353,63 @@ fn midi_export_then_import_round_trips_through_the_session() {
         .unwrap();
     assert!(session.project().pattern(new_pattern).is_none());
 }
+
+#[test]
+fn sampler_channels_expose_and_take_sampler_params() {
+    let dir = tempfile::tempdir().unwrap();
+    let kick = write_wav(dir.path(), "kick.wav", 480);
+    let mut session = session();
+    let added = session
+        .handle(RequestPayload::Command(Command::AddSamplerChannel {
+            name: None,
+            sample: kick,
+            mixer_track: None,
+            root_key: Some(48),
+        }))
+        .unwrap();
+    let Response::ChannelAdded { channel, .. } = added else {
+        panic!("unexpected {added:?}");
+    };
+    let owner = ProcessorOwner::Channel { channel };
+    let read = |session: &mut Session| match session
+        .handle(RequestPayload::Catalog(CatalogQuery::OwnerParams { owner }))
+        .unwrap()
+    {
+        Response::Params { params } => params,
+        other => panic!("unexpected {other:?}"),
+    };
+    let params = read(&mut session);
+    let root = params.iter().find(|p| p.name == "Root Key (MIDI)").unwrap();
+    assert_eq!(root.value, 48.0);
+    for (name, value) in [("Sustain", 1.0), ("Level", 1.0)] {
+        let param = params.iter().find(|p| p.name == name).unwrap();
+        assert_eq!(param.value, value, "{name}");
+    }
+    let reverse = params.iter().find(|p| p.name == "Reverse").unwrap().id;
+    session
+        .handle(RequestPayload::Command(Command::SetProcessorParam {
+            owner,
+            param: reverse,
+            value: Some(1.0),
+        }))
+        .unwrap();
+    let config = session.project().processor(owner.into()).unwrap();
+    assert_eq!(
+        config.processor.as_str(),
+        studio_plugin::builtin::SAMPLER_ID
+    );
+    assert_eq!(
+        config.state.param(studio_plugin::ParamId(reverse)),
+        Some(1.0)
+    );
+    let params = read(&mut session);
+    assert_eq!(params.iter().find(|p| p.id == reverse).unwrap().value, 1.0);
+    assert_eq!(session.history.undo_len(), 2);
+    session
+        .handle(RequestPayload::Session(SessionCommand::Undo))
+        .unwrap();
+    assert!(matches!(
+        session.project().channel(channel).unwrap().kind,
+        studio_core::ChannelKind::Sampler { root_key: 48, .. }
+    ));
+}

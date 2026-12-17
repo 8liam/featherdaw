@@ -5,6 +5,7 @@ use std::fmt::Write;
 
 use studio_core::{EditError, ProcessorKey, Project};
 
+use crate::apply::owner_config;
 use crate::config::{NEARBY_IDS_SHOWN, SNAPSHOT_TOOL};
 use crate::error::ControlError;
 
@@ -103,11 +104,7 @@ fn processor_owner(project: &Project, key: ProcessorKey) -> ControlError {
     let instruments = project
         .channels
         .iter()
-        .filter(|channel| {
-            project
-                .processor(ProcessorKey::Channel(channel.id))
-                .is_some()
-        })
+        .filter(|channel| owner_config(project, ProcessorKey::Channel(channel.id)).is_some())
         .map(|channel| u64::from(channel.id.0));
     let (kind, id, hint) = match key {
         ProcessorKey::Channel(id) => (

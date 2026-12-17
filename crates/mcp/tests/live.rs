@@ -1390,3 +1390,8 @@ fn mix_analyze_takes_a_genre_against_the_saved_file_in_live_mode() {
     let batches = log.iter().filter(|seen| *seen == "batch").count();
     assert_eq!(batches, stages, "one batch per stage: {log:?}");
 }
+
+#[test]
+fn sampler_channels_take_sampler_params_live() {
+    with_fake_app(|client, sandbox| common::checks::sampler_channel_params(client, sandbox));
+}
