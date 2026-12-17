@@ -125,6 +125,7 @@ pub(super) const TAGS: &[SoundTags] = &[
     tag("Instruments/Tri Osc/Pluck Arp", Arp, CLUB, 0.55),
     tag("Instruments/Tri Osc/Acid Mono", Bass, &[Techno, House], 0.6),
     tag("Instruments/Tri Osc/Glass Bell", Bell, WIDE, 0.8),
+    tag("Instruments/Tri Osc/Zap Pluck", Pluck, &[Trap, Pop], 0.75),
     tag(
         "Instruments/Tri Osc/Gliding 808",
         SubBass,
@@ -679,6 +680,7 @@ pub(super) const TAGS: &[SoundTags] = &[
     tag("Instruments/Prism/Comb Pluck", Pluck, &[Techno, Pop], 0.6),
     tag("Instruments/Prism/Detuned Growl", Bass, &[Dnb, Trap], 0.6),
     tag("Instruments/Prism/Digital Pluck", Pluck, &[Pop, House], 0.7),
+    tag("Instruments/Prism/Zap Supersaw", Pluck, &[Trap, Pop], 0.8),
     tag("Instruments/Prism/FM Bite", Bass, &[Dnb, Techno], 0.65),
     tag("Instruments/Prism/Folded Lead", Lead, &[Techno, Dnb], 0.75),
     tag(
@@ -805,6 +807,12 @@ pub(super) const TAGS: &[SoundTags] = &[
         0.6,
     ),
     tag("Instruments/Stack/Skyline Lead", Lead, &[Pop, House], 0.75),
+    tag(
+        "Instruments/Stack/Rage Supersaw",
+        Lead,
+        &[Trap, Drill],
+        0.85,
+    ),
     tag("Instruments/Stack/Sparkle Arp", Arp, &[Pop, Ambient], 0.8),
     tag("Instruments/Stack/Sync Sweep", Fx, &[Techno, Dnb], 0.65),
     tag(
