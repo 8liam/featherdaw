@@ -11,6 +11,8 @@ mod server;
 mod types;
 
 #[cfg(test)]
+mod engine_tests;
+#[cfg(test)]
 mod tests;
 
 use gpui::App;

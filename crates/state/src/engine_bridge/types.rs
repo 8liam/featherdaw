@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui::{Entity, Subscription, Task};
 use studio_core::{AutomationTarget, EngineControl, EngineState, PlayMode, Tick};
@@ -27,6 +27,10 @@ pub struct EngineBridge {
     /// Pattern index last accepted by the engine.
     pub(crate) sent_pattern: Option<u32>,
     pub(crate) device_error: Option<Arc<AtomicBool>>,
+    /// Name of the output device the engine opened.
+    pub(crate) device_name: Option<String>,
+    /// When the engine's callback count last moved.
+    pub(crate) last_callback: Option<Instant>,
     /// Commands lost to a full queue.
     pub(crate) dropped: u64,
     pub(crate) last_drop_warning: Option<Instant>,
@@ -48,4 +52,19 @@ pub struct AutomationCapture {
     pub time: Tick,
     /// Its new plain value: gain, pan, BPM or parameter value.
     pub plain: f64,
+}
+
+/// How the audio engine is doing, as of the last poll.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EngineHealth {
+    /// Whether an engine is attached. False when the app runs without audio.
+    pub attached: bool,
+    /// Output device name, when known.
+    pub device: Option<String>,
+    /// Rate the device runs at.
+    pub sample_rate: u32,
+    /// Time since the device last asked for audio, if it ever did.
+    pub since_callback: Option<Duration>,
+    /// Loudest master channel peak, linear.
+    pub master_peak: f32,
 }

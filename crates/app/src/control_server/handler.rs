@@ -6,23 +6,24 @@ use std::time::Instant;
 
 use gpui::App;
 use studio_control::{
-    Applied, AudioEditSpec, AudioProbes, ConsolidateSpec, ControlError, Library, LiveCommand,
-    PanelSpec, PatternEditorSpec, PlayModeSpec, RecordFilterView, RenderSettings, RequestPayload,
-    Response, SessionCommand, SessionStatus, StemSettings, TemplateSpec, UiView, WireError,
-    apply_batch_probed, apply_probed, check_processors, check_sample_path, edit_audio_file,
-    explain, export_midi, export_package, list_templates, query, query_catalog, query_library,
-    render_wav, save_template, template_project, unpack_package, visualizer_readout,
+    Applied, AudioEditSpec, AudioProbes, ConsolidateSpec, ControlError, EngineHealth, Library,
+    LiveCommand, PanelSpec, PatternEditorSpec, PlayModeSpec, RecordFilterView, RenderSettings,
+    RequestPayload, Response, SessionCommand, SessionStatus, StemSettings, TemplateSpec, UiView,
+    WireError, apply_batch_probed, apply_probed, check_processors, check_sample_path,
+    edit_audio_file, explain, export_midi, export_package, list_templates, query, query_catalog,
+    query_library, render_wav, save_template, template_project, unpack_package, visualizer_readout,
 };
 use studio_core::{EditError, EngineCommand, PanelKind, PlayMode};
 use studio_library::LibraryConfig;
 use studio_plugin::Registry;
+use studio_plugin::visual::SILENCE_DB;
 use studio_project::user_templates_dir;
 use studio_state::steps::PatternEditTarget;
 use studio_state::{AppState, ScoreDumpError};
 
 use super::config::{
-    HINT_PREFIX, NEW_UNSUPPORTED, NO_EDITOR, NO_SCORE_CHANNEL, NOTHING_RECORDED, PANEL_ORDER,
-    REDO_HINT_PREFIX, TASK_DROPPED, UNDO_HINT_PREFIX, UNSAVED,
+    ENGINE_RUNNING_WITHIN, HINT_PREFIX, NEW_UNSUPPORTED, NO_EDITOR, NO_SCORE_CHANNEL,
+    NOTHING_RECORDED, PANEL_ORDER, REDO_HINT_PREFIX, TASK_DROPPED, UNDO_HINT_PREFIX, UNSAVED,
 };
 use super::server::wire;
 use super::types::{Change, Handled, Reply};
@@ -63,14 +64,40 @@ pub(crate) fn handle(payload: RequestPayload, probes: &AudioProbes, cx: &mut App
     }
 }
 
-fn status(cx: &App) -> Response {
+fn status(cx: &mut App) -> Response {
+    let engine = engine_health(cx);
     let store = AppState::global(cx).project.read(cx);
     Response::Status(SessionStatus {
         path: store.path().map(PathBuf::from),
         dirty: store.is_dirty(),
         undo_steps: store.history_len(),
         live: true,
+        engine: Some(engine),
     })
+}
+
+/// Polls the engine, then reports whether it runs and the master level.
+pub(super) fn engine_health(cx: &mut App) -> EngineHealth {
+    let bridge = AppState::global(cx).engine.clone();
+    bridge.update(cx, |bridge, cx| bridge.tick(cx));
+    let health = bridge.read(cx).health();
+    let peak = health.master_peak;
+    EngineHealth {
+        device: health.device,
+        running: health.attached
+            && health
+                .since_callback
+                .is_some_and(|since| since <= ENGINE_RUNNING_WITHIN),
+        sample_rate: health.sample_rate,
+        last_callback_ms: health
+            .since_callback
+            .map(|since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX)),
+        master_peak_db: if peak > 0.0 {
+            (20.0 * peak.log10()).max(SILENCE_DB)
+        } else {
+            SILENCE_DB
+        },
+    }
 }
 
 fn registry(cx: &App) -> Arc<Registry> {
@@ -361,8 +388,9 @@ fn state_error(error: studio_state::StateError) -> WireError {
     }
 }
 
-/// What the app shows now: selection, panels and transport.
-fn describe_ui(cx: &App) -> Response {
+/// What the app shows now: selection, panels, transport and engine health.
+fn describe_ui(cx: &mut App) -> Response {
+    let health = engine_health(cx);
     let app = AppState::global(cx);
     let workspace = app.workspace.read(cx);
     let project = app.project.read(cx).project();
@@ -393,6 +421,7 @@ fn describe_ui(cx: &App) -> Response {
             loop_takes: workspace.record_filter.loop_takes,
         },
         audio_editor_file: workspace.audio_editor_file.clone(),
+        engine: Some(health),
     })
 }
 

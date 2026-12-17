@@ -282,7 +282,7 @@ pub struct StemsReport {
 }
 
 /// Headless session state.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SessionStatus {
     /// File the project was opened from or saved to.
     pub path: Option<PathBuf>,
@@ -292,6 +292,9 @@ pub struct SessionStatus {
     pub undo_steps: usize,
     /// Whether this is the running app.
     pub live: bool,
+    /// The running app's audio engine; null in headless mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<super::ui::EngineHealth>,
 }
 
 /// One MIDI controller link.

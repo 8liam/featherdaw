@@ -132,6 +132,7 @@ impl Studio {
             dirty: status.dirty,
             undo_steps: status.undo_steps,
             needs_open,
+            engine: status.engine,
             hint,
         })
     }

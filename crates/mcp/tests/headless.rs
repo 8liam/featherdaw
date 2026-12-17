@@ -41,6 +41,8 @@ fn builds_and_renders_a_drum_and_bass_song() {
 
     let status = client.call("connection_status", json!({}));
     assert_eq!(status["mode"], "headless");
+    // Only the running app has an engine to report.
+    assert!(status.get("engine").is_none(), "{status}");
 
     // Library: search by name, analyze, search by class.
     let found = client.call("search_samples", json!({"text": "kick"}));

@@ -71,6 +71,8 @@ pub struct Renderer {
     activity: [f32; MAX_CHANNELS],
     cpu_load: f32,
     xruns: u32,
+    /// Calls to `render` so far, published as `EngineState::callbacks`.
+    callbacks: u64,
     /// Start and length in seconds of the previous callback.
     previous: Option<(Instant, f64)>,
 }
@@ -112,6 +114,7 @@ impl Renderer {
             activity: [0.0; MAX_CHANNELS],
             cpu_load: 0.0,
             xruns: 0,
+            callbacks: 0,
             previous: None,
         };
         let handle = EngineHandle::new(
@@ -174,6 +177,7 @@ impl Renderer {
             );
         }
         self.measure(started, frames);
+        self.callbacks = self.callbacks.wrapping_add(1);
         self.publish();
         song_end
     }
@@ -369,6 +373,7 @@ impl Renderer {
         });
         state.cpu_load = self.cpu_load;
         state.xruns = self.xruns;
+        state.callbacks = self.callbacks;
         self.mixer.meters(&mut state.meters);
         state.channel_activity = self.activity;
         self.state.publish();

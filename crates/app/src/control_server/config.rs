@@ -26,6 +26,10 @@ pub(crate) const PANEL_ORDER: [PanelKind; 6] = [
     PanelKind::Browser,
     PanelKind::AudioEditor,
 ];
+/// The engine counts as running when the device asked for audio within
+/// this long. Device callbacks come every few milliseconds and the bridge
+/// polls every 50 ms at most when idle.
+pub(crate) const ENGINE_RUNNING_WITHIN: Duration = Duration::from_secs(1);
 /// Connections served at once. Further ones are closed at accept.
 pub(crate) const MAX_CONNECTIONS: usize = 16;
 /// How long a connection may sit without sending a line before it is

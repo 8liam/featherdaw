@@ -15,7 +15,7 @@ use super::config::{
     ACTIVE_POLL_INTERVAL, DEFAULT_SAMPLE_RATE, DEVICE_ERROR_MESSAGE, DROP_WARNING_INTERVAL,
     IDLE_POLL_INTERVAL, MAX_BLOCK_FRAMES, NO_MONITOR_ROUTES,
 };
-use super::types::{AutomationCapture, EngineBridge};
+use super::types::{AutomationCapture, EngineBridge, EngineHealth};
 use crate::app_state::AppState;
 use crate::project_store::ProjectStore;
 use crate::types::{ChangeScope, EngineEvent, ProjectEvent};
@@ -75,6 +75,8 @@ impl EngineBridge {
             sent_mode: None,
             sent_pattern: None,
             device_error: None,
+            device_name: None,
+            last_callback: None,
             dropped: 0,
             last_drop_warning: None,
             automation_capture: None,
@@ -208,12 +210,31 @@ impl EngineBridge {
         self.device_error = Some(flag);
     }
 
+    /// Names the output device the engine opened, for health reports.
+    pub fn set_device_name(&mut self, name: Option<String>) {
+        self.device_name = name;
+    }
+
+    /// Whether the engine runs and what the master plays, as of the last
+    /// poll. Call `tick` first for a fresh reading.
+    pub fn health(&self) -> EngineHealth {
+        let master = self.state.meters[0];
+        EngineHealth {
+            attached: self.engine.is_some(),
+            device: self.device_name.clone(),
+            sample_rate: self.sample_rate,
+            since_callback: self.last_callback.map(|at| at.elapsed()),
+            master_peak: master.left.max(master.right),
+        }
+    }
+
     /// Swaps in a new engine, for "Restart audio". The song, play mode and
     /// pattern are sent again. Follow with `set_sample_rate` and
     /// `set_device_error_flag`.
     pub fn replace_engine(&mut self, engine: Box<dyn EngineControl>, cx: &mut Context<Self>) {
         self.engine = Some(engine);
         self.device_error = None;
+        self.last_callback = None;
         self.song_dirty = true;
         self.processors.reinstall_all();
         self.sent_mode = None;
@@ -372,6 +393,9 @@ impl EngineBridge {
         };
         engine.collect_garbage();
         let next = engine.latest_state();
+        if next.callbacks != self.state.callbacks {
+            self.last_callback = Some(Instant::now());
+        }
         let moved = next.playhead != self.state.playhead;
         let transport = next.playing != self.state.playing
             || next.mode != self.state.mode

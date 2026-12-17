@@ -18,6 +18,7 @@ pub struct AudioEngine {
     /// Where the callback parks the renderer when the stream lets go of it.
     renderer: Home<Renderer>,
     sample_rate: u32,
+    device_name: Option<String>,
 }
 
 /// Shared slot a [`ReturnOnDrop`] parks its value in.
@@ -65,6 +66,7 @@ impl AudioEngine {
     /// Opens the output device and starts rendering.
     pub fn start(config: &EngineConfig) -> Result<(AudioEngine, EngineHandle), EngineError> {
         let device = find_device(config.device_name.as_deref())?;
+        let name = device_name(&device);
         let supported = output_config(&device, config.preferred_sample_rate)?;
         let mut stream_config = supported.config();
         if let cpal::SupportedBufferSize::Range { min, max } = supported.buffer_size()
@@ -101,6 +103,7 @@ impl AudioEngine {
                 stream: Some(stream),
                 renderer: home,
                 sample_rate,
+                device_name: name,
             },
             handle,
         ))
@@ -109,6 +112,11 @@ impl AudioEngine {
     /// Rate the stream runs at.
     pub fn sample_rate(&self) -> u32 {
         self.sample_rate
+    }
+
+    /// Name of the device the stream plays on, when it reports one.
+    pub fn device_name(&self) -> Option<&str> {
+        self.device_name.as_deref()
     }
 
     /// The available output devices.

@@ -16,11 +16,13 @@ pub(crate) fn init(settings: &AudioSettings, cx: &mut App) -> Option<EngineError
         Ok((engine, handle)) => {
             let sample_rate = engine.sample_rate();
             let device_error = handle.device_error_flag();
+            let device_name = engine.device_name().map(str::to_owned);
             AppState::init(cx, Some(Box::new(handle)));
             // Before any sample loads, so samples are decoded for this rate.
             AppState::global(cx).engine.clone().update(cx, |bridge, _| {
                 bridge.set_sample_rate(sample_rate);
                 bridge.set_device_error_flag(device_error);
+                bridge.set_device_name(device_name);
             });
             tracing::info!(sample_rate, frames = config.buffer_frames, "audio started");
             cx.set_global(Audio {
@@ -48,6 +50,7 @@ pub(crate) fn restart(cx: &mut App) -> Result<(), EngineError> {
         AudioEngine::start(&engine_config(&settings))?;
     let sample_rate = engine.sample_rate();
     let device_error = handle.device_error_flag();
+    let device_name = engine.device_name().map(str::to_owned);
     // The old stream stops when the global is replaced.
     cx.set_global(Audio {
         _engine: Some(engine),
@@ -60,6 +63,7 @@ pub(crate) fn restart(cx: &mut App) -> Result<(), EngineError> {
         bridge.replace_engine(Box::new(handle), cx);
         bridge.set_sample_rate(sample_rate);
         bridge.set_device_error_flag(device_error);
+        bridge.set_device_name(device_name);
         bridge.send(EngineCommand::SetMetronome(metronome));
     });
     Ok(())

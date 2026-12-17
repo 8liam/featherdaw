@@ -183,9 +183,29 @@ fn ui_view_round_trips() {
             ..Default::default()
         },
         audio_editor_file: Some("/tmp/take.wav".into()),
+        engine: Some(crate::view::EngineHealth {
+            device: Some("Speakers".into()),
+            running: true,
+            sample_rate: 48_000,
+            last_callback_ms: Some(4),
+            master_peak_db: -6.0,
+        }),
     };
     let envelope = ResponseEnvelope::new(RequestId(4), Ok(Response::Ui(view)));
     let line = encode_line(&envelope).unwrap();
     assert!(line.contains(r#""kind":"ui""#), "{line}");
+    assert!(line.contains(r#""running":true"#), "{line}");
     assert_eq!(decode_response(&line).unwrap(), envelope);
+}
+
+#[test]
+fn a_status_without_engine_health_still_decodes() {
+    let line = r#"{"id":5,"result":{"ok":{"kind":"status","path":null,"dirty":false,"undo_steps":0,"live":false}}}"#;
+    let Outcome::Ok(response) = decode_response(line).unwrap().result else {
+        panic!("not ok");
+    };
+    let Response::Status(status) = *response else {
+        panic!("not a status");
+    };
+    assert_eq!(status.engine, None);
 }
