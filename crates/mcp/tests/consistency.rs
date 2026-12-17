@@ -54,3 +54,9 @@ fn edits_land_in_renders_headless() {
     let (sandbox, mut client) = headless();
     checks::edits_land_in_renders(&mut client, &sandbox);
 }
+
+#[test]
+fn params_carry_units_headless() {
+    let (_sandbox, mut client) = headless();
+    checks::params_carry_units(&mut client);
+}

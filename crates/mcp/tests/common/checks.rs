@@ -187,3 +187,38 @@ pub fn edits_land_in_renders(client: &mut Client, sandbox: &Sandbox) {
     let added = client.call("add_sampler_channel", json!({"sample": first}));
     assert!(added["channel"].is_u64(), "{added}");
 }
+
+/// Numeric parameters carry their unit, choices carry none, and a percent
+/// parameter takes a 0 to 1 fraction.
+pub fn params_carry_units(client: &mut Client) {
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.floorline"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    for (name, unit) in [
+        ("Drive", json!("db")),
+        ("Split", json!("hz")),
+        ("Mix", json!("percent")),
+        ("Bias", Value::Null),
+        ("Shape", Value::Null),
+    ] {
+        assert_eq!(param(&params, name)["unit"], unit, "{name}: {params}");
+    }
+    let mix = param(&params, "Mix")["id"].clone();
+    client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": mix, "value": 0.6}),
+    );
+    let read = client.call("get_processor_params", json!({"owner": owner}));
+    assert_eq!(param(&read, "Mix")["display"], "60%", "{read}");
+    let thump = client.call(
+        "get_processor_params",
+        json!({"processor": "openstudio.thump"}),
+    );
+    assert_eq!(param(&thump, "Tune")["unit"], "semitones", "{thump}");
+    assert_eq!(param(&thump, "Decay")["unit"], "ms", "{thump}");
+}

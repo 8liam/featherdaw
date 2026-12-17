@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use studio_core::{AutomationId, ChannelId, MixerTrackIndex, NoteId, PatternId, Tick};
 
 use super::snapshot::{EffectSummary, MixerTrackTools};
-use crate::model::{AutomationTargetSpec, CurveSpec, GlideSpec, ProcessorKindSpec};
+use crate::model::{AutomationTargetSpec, CurveSpec, GlideSpec, ParamUnitSpec, ProcessorKindSpec};
 
 /// Every note of a pattern.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -172,6 +172,9 @@ pub struct ParamView {
     pub value: f64,
     /// Current value as the editor shows it.
     pub display: String,
+    /// Unit of a numeric parameter; absent for plain numbers and choices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<ParamUnitSpec>,
     /// Labels of a choice or on/off parameter, one per value from `min`.
     /// Empty for numeric parameters.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -2,7 +2,8 @@
 
 use studio_core::{EditError, ProcessorKey, Project};
 use studio_plugin::{
-    ParamId, ParamKind, ProcessSetup, ProcessorConfig, ProcessorId, ProcessorInstance, Registry,
+    ParamId, ParamKind, ParamUnit, ProcessSetup, ProcessorConfig, ProcessorId, ProcessorInstance,
+    Registry,
 };
 
 use super::types::CatalogQuery;
@@ -13,7 +14,7 @@ use crate::config::{
 };
 use crate::error::{ControlError, Invalid};
 use crate::hints::explain;
-use crate::model::ProcessorKindSpec;
+use crate::model::{ParamUnitSpec, ProcessorKindSpec};
 use crate::view::{ParamView, ProcessorView, Response};
 
 const SETUP: ProcessSetup = ProcessSetup {
@@ -96,11 +97,24 @@ fn params(registry: &Registry, config: &ProcessorConfig) -> Result<Response, Con
                 default: param.default,
                 value,
                 display: controller.format_value(param.id, value),
+                unit: unit(param.unit()),
                 choices: choices(&param.kind),
             }
         })
         .collect();
     Ok(Response::Params { params })
+}
+
+/// The wire form of a display unit; `None` for a bare number.
+fn unit(unit: ParamUnit) -> Option<ParamUnitSpec> {
+    match unit {
+        ParamUnit::None => None,
+        ParamUnit::Decibels => Some(ParamUnitSpec::Db),
+        ParamUnit::Hertz => Some(ParamUnitSpec::Hz),
+        ParamUnit::Milliseconds => Some(ParamUnitSpec::Ms),
+        ParamUnit::Percent => Some(ParamUnitSpec::Percent),
+        ParamUnit::Semitones => Some(ParamUnitSpec::Semitones),
+    }
 }
 
 /// The labels a choice or toggle parameter takes, in value order.
