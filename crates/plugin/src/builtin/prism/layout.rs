@@ -28,6 +28,7 @@ fn oscillator(name: &str) -> SectionSpec {
             field("Detune"),
             field("Blend"),
             field("Spread"),
+            field("Detune Curve"),
         ])
         .params([field("Phase"), field("Random Phase")])
 }
@@ -100,6 +101,9 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
             .prefix("Noise ")
             .enable("Noise On")
             .params(["Noise Color", "Noise Level"]),
+        SectionSpec::new("Pitch envelope")
+            .prefix("Pitch Env ")
+            .params(["Pitch Env Amount", "Pitch Env Decay", "Pitch Env Curve"]),
         voice,
     ]);
     let mut filters: Vec<SectionSpec> = FILTER_NAMES.map(filter).into();

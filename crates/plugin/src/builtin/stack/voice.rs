@@ -41,6 +41,8 @@ struct OscPatch {
     transpose: f64,
     level: f64,
     detune: f64,
+    /// Detune in semitones either side at full detune amount.
+    range: f64,
     /// Detune position of each saw, -1 to 1.
     offsets: [f64; MAX_HYPER],
     /// Left and right gain of each saw before the level.
@@ -115,6 +117,12 @@ pub(super) struct Patch {
     /// Pitch bend in semitones.
     pub bend: f64,
     pub lfo: LfoFrame,
+    /// Pitch wander at full drift, in semitones. Zero turns drift off.
+    drift: f64,
+    /// Share of the way to its target the drift moves per frame.
+    drift_slew: f64,
+    /// Frames between drift targets.
+    drift_period: f64,
 }
 
 impl Patch {
@@ -125,6 +133,7 @@ impl Patch {
                 params[PAIR + 2 * pair + 1],
             )
         });
+        let wide = params[HYPER_CURVE] as usize == HYPER_CURVE_WIDE;
         let osc = std::array::from_fn(|index| {
             let p = |field: usize| params[OSC + index * OSC_LEN + field];
             let on = p(OSC_ON) >= 0.5;
@@ -142,6 +151,7 @@ impl Patch {
                 if hyper { p(OSC_HYPER_DENSITY) } else { 0.0 },
                 if hyper { p(OSC_HYPER_SPREAD) } else { 0.0 },
                 p(OSC_PAN),
+                wide,
             );
             OscPatch {
                 on,
@@ -151,6 +161,11 @@ impl Patch {
                 transpose: p(OSC_OCTAVE) * OCTAVE + p(OSC_SEMITONE) + p(OSC_FINE) / CENTS,
                 level: p(OSC_LEVEL),
                 detune: if hyper { p(OSC_HYPER_DETUNE) } else { 0.0 },
+                range: if wide {
+                    HYPER_WIDE_SEMITONES
+                } else {
+                    HYPER_DETUNE_SEMITONES
+                },
                 offsets,
                 gains,
             }
@@ -207,16 +222,21 @@ impl Patch {
             rate,
             bend: 0.0,
             lfo: LfoFrame::default(),
+            drift: params[UNISON_DRIFT] * DRIFT_CENTS / CENTS,
+            drift_slew: 1.0 / (DRIFT_PERIOD_SECONDS * rate),
+            drift_period: DRIFT_PERIOD_SECONDS * rate,
         }
     }
 }
 
-/// Detune positions and stereo gains of `count` saws.
+/// Detune positions and stereo gains of `count` saws. The wide curve spaces
+/// the saws unevenly, tight near the centre.
 fn spread(
     count: usize,
     density: f64,
     width: f64,
     pan: f64,
+    wide: bool,
 ) -> ([f64; MAX_HYPER], [[f64; CHANNELS]; MAX_HYPER]) {
     let mut offsets = [0.0; MAX_HYPER];
     let mut amps = [0.0; MAX_HYPER];
@@ -231,7 +251,11 @@ fn spread(
         } else {
             let rank = index.div_ceil(2) as f64;
             let sign = if index % 2 == 1 { -1.0 } else { 1.0 };
-            *offset = sign * rank / half;
+            *offset = if wide {
+                sign * (rank / half).powf(HYPER_WIDE_SPACING)
+            } else {
+                sign * rank / half
+            };
             *amp = density;
         }
     }
@@ -250,6 +274,41 @@ fn spread(
     (offsets, gains)
 }
 
+/// Where one unison copy of a note sits.
+#[derive(Clone, Copy)]
+pub(super) struct Unison {
+    /// Detune in semitones.
+    pub detune: f64,
+    pub pan: f64,
+    /// Level against the other copies, from the unison mix.
+    pub gain: f64,
+}
+
+/// A small random stream for drift and random phase, apart from the voice's
+/// noise so turning them on leaves every other random value alone.
+#[derive(Clone, Copy, Default)]
+struct Wander(u32);
+
+impl Wander {
+    fn seeded(seed: u32) -> Self {
+        Self((seed ^ DRIFT_SEED_SALT) | 1)
+    }
+
+    /// The next value, 0.0 up to 1.0.
+    fn unit(&mut self) -> f64 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.0 = x;
+        f64::from(x) / f64::from(u32::MAX)
+    }
+
+    fn bipolar(&mut self) -> f64 {
+        self.unit() * 2.0 - 1.0
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Voice {
     phases: [[f64; MAX_HYPER]; OSCILLATORS],
@@ -263,20 +322,41 @@ pub(super) struct Voice {
     random: f64,
     detune: f64,
     pan: f64,
+    /// Unison mix gain of this copy.
+    mix: f64,
+    wander: Wander,
+    /// Drift position, -1 to 1, its target, and frames since the target moved.
+    drift: f64,
+    drift_target: f64,
+    drift_clock: f64,
     released: bool,
 }
 
 impl Voice {
-    /// Starts a note at `from` (the previous key when gliding), with this
-    /// unison copy's detune in semitones and pan.
-    pub(super) fn start(&mut self, note: NoteEvent, from: f64, detune: f64, pan: f64, seed: u32) {
+    /// Starts a note at `from` (the previous key when gliding), placed as
+    /// unison copy `unison`. `random_phase` also scatters the first saw of
+    /// each oscillator, which otherwise starts at zero.
+    pub(super) fn start(
+        &mut self,
+        note: NoteEvent,
+        from: f64,
+        unison: Unison,
+        seed: u32,
+        random_phase: bool,
+    ) {
         let mut noise = Noise::seeded(seed);
+        let mut wander = Wander::seeded(seed);
         let mut phases = [[0.0; MAX_HYPER]; OSCILLATORS];
         for osc in &mut phases {
             for phase in osc.iter_mut().skip(1) {
                 *phase = noise.next() * 0.5 + 0.5;
             }
+            if random_phase {
+                osc[0] = wander.unit();
+            }
         }
+        let drift = wander.bipolar();
+        let drift_target = wander.bipolar();
         *self = Self {
             phases,
             random: noise.next(),
@@ -284,8 +364,12 @@ impl Voice {
             key: from,
             target: f64::from(note.key),
             velocity: f64::from(note.velocity.clamp(0.0, 1.0)),
-            detune,
-            pan,
+            detune: unison.detune,
+            pan: unison.pan,
+            mix: unison.gain,
+            wander,
+            drift,
+            drift_target,
             ..Self::default()
         };
         self.glide_distance = (self.target - self.key).abs();
@@ -334,6 +418,9 @@ impl Voice {
                 let step = self.glide_distance * patch.glide_step * count as f64;
                 self.key += (self.target - self.key).clamp(-step, step);
             }
+            if patch.drift > 0.0 {
+                self.wander_drift(patch, count as f64);
+            }
             let mut sources = [0.0; SOURCE_COUNT];
             sources[SOURCE_ENV] = self.envs[0].level();
             for env in 1..ENVELOPES {
@@ -350,7 +437,7 @@ impl Voice {
                 mods[slot.destination] += sources[slot.source] * slot.amount;
             }
             let tick = Tick::new(self, patch, &mods, sources[SOURCE_ENV + 1]);
-            let gain = velocity * patch.gain * (1.0 + mods[DEST_AMP]).clamp(0.0, 2.0);
+            let gain = velocity * patch.gain * (1.0 + mods[DEST_AMP]).clamp(0.0, 2.0) * self.mix;
             for frame in done..done + count {
                 let amp = self.envs[0].advance(&patch.envs[0], 1.0);
                 let [l, r] = self.frame(patch, &tick);
@@ -364,6 +451,18 @@ impl Voice {
             done += count;
         }
         true
+    }
+
+    /// Slides the drift toward its target over `frames`, picking a new
+    /// target once a period has passed.
+    fn wander_drift(&mut self, patch: &Patch, frames: f64) {
+        self.drift_clock += frames;
+        if self.drift_clock >= patch.drift_period {
+            self.drift_clock -= patch.drift_period;
+            self.drift_target = self.wander.bipolar();
+        }
+        let share = (patch.drift_slew * frames).min(1.0);
+        self.drift += (self.drift_target - self.drift) * share;
     }
 
     fn frame(&mut self, patch: &Patch, tick: &Tick) -> [f64; CHANNELS] {
@@ -454,7 +553,11 @@ impl Tick {
         let pair_amount = std::array::from_fn(|pair| {
             (patch.pairs[pair].1 + mods[DEST_PAIR_AMOUNT + pair]).clamp(0.0, 1.0)
         });
-        let base = voice.key + patch.bend + voice.detune + mods[DEST_PITCH] * MOD_PITCH_SEMITONES;
+        let mut base =
+            voice.key + patch.bend + voice.detune + mods[DEST_PITCH] * MOD_PITCH_SEMITONES;
+        if patch.drift > 0.0 {
+            base += voice.drift * patch.drift;
+        }
         let mut steps = [[0.0; MAX_HYPER]; OSCILLATORS];
         let mut level = [0.0; OSCILLATORS];
         for (index, osc) in patch.osc.iter().enumerate() {
@@ -468,7 +571,7 @@ impl Tick {
             }
             let step = hz(pitch) / patch.rate;
             let detune = (osc.detune + mods[DEST_DETUNE]).clamp(0.0, 1.0);
-            let width = detune * detune * HYPER_DETUNE_SEMITONES;
+            let width = detune * detune * osc.range;
             for (saw, out) in steps[index].iter_mut().take(osc.count).enumerate() {
                 *out = (step * ratio(osc.offsets[saw] * width)).min(MAX_STEP);
             }

@@ -75,7 +75,12 @@ pub(super) const PHASER: usize = CHORUS + 4;
 pub(super) const DELAY: usize = PHASER + 5;
 pub(super) const EQ: usize = DELAY + 6;
 pub(super) const REVERB: usize = EQ + 5;
-pub(super) const COUNT: usize = REVERB + 5;
+/// Supersaw depth, appended after the effects so older ids keep their place.
+pub(super) const HYPER_CURVE: usize = REVERB + 5;
+pub(super) const UNISON_MIX: usize = HYPER_CURVE + 1;
+pub(super) const UNISON_DRIFT: usize = HYPER_CURVE + 2;
+pub(super) const RANDOM_PHASE: usize = HYPER_CURVE + 3;
+pub(super) const COUNT: usize = HYPER_CURVE + 4;
 
 macro_rules! osc {
     ($n:literal, $on:expr, $wave:expr, $octave:expr, $level:expr, $pan:expr) => {
@@ -347,7 +352,7 @@ const ARPEGGIATOR: [Param; 6] = [
 const VOICING: [Param; 7] = [
     Param("Voice Mode", 0.0, 2.0, 0.0, Choice(VOICE_MODES)),
     Param("Glide", 0.0, 2_000.0, 0.0, Linear(Milliseconds)),
-    Param("Unison Voices", 1.0, 4.0, 1.0, Steps(None)),
+    Param("Unison Voices", 1.0, MAX_UNISON as f64, 1.0, Steps(None)),
     Param("Unison Detune (cents)", 0.0, 50.0, 12.0, Linear(None)),
     Param("Unison Width", 0.0, 1.0, 0.6, Linear(Percent)),
     Param("Velocity Sensitivity", 0.0, 1.0, 0.6, Linear(Percent)),
@@ -394,7 +399,14 @@ const REVERB_FX: [Param; 5] = [
     Param("Reverb Mix", 0.0, 1.0, 0.25, Linear(Percent)),
 ];
 
-const GROUPS: [&[Param]; 22] = [
+const SUPERSAW: [Param; 4] = [
+    Param("Hyper Curve", 0.0, 1.0, 0.0, Choice(HYPER_CURVES)),
+    Param("Unison Mix", 0.0, 1.0, 0.5, Linear(Percent)),
+    Param("Unison Drift", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("Random Phase", 0.0, 1.0, 0.0, Toggle),
+];
+
+const GROUPS: [&[Param]; 23] = [
     OSCS[0],
     OSCS[1],
     OSCS[2],
@@ -417,6 +429,7 @@ const GROUPS: [&[Param]; 22] = [
     &DELAY_FX,
     &EQ_FX,
     &REVERB_FX,
+    &SUPERSAW,
 ];
 
 const SLOTS_FLAT: [Param; MOD_SLOTS * MOD_LEN] = join(&SLOTS);

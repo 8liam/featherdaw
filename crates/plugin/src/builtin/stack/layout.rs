@@ -111,7 +111,10 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
             "Unison Voices",
             "Unison Detune (cents)",
             "Unison Width",
+            "Unison Mix",
+            "Unison Drift",
         ]),
+        SectionSpec::new("Supersaw").params(["Hyper Curve", "Random Phase"]),
         SectionSpec::new("Voice").row([
             param("Voice Mode"),
             param("Glide"),

@@ -581,3 +581,84 @@ fn sixteen_factory_presets_load() {
         assert!((0.01..1.0).contains(&level), "{}: {level}", entry.name);
     }
 }
+
+/// Upward zero crossings of `samples`.
+fn crossings(samples: &[f32]) -> usize {
+    samples
+        .windows(2)
+        .filter(|pair| pair[0] < 0.0 && pair[1] >= 0.0)
+        .count()
+}
+
+/// A clean sine on A4 with the pitch envelope set, rendered for `seconds`.
+fn sweep(amount: f64, decay_ms: f64, curve: f64, seconds: f64) -> Vec<f32> {
+    let mut synth = prism();
+    sine(&mut synth);
+    for (name, value) in [
+        ("Amp Attack", 0.5),
+        ("Pitch Env Amount", amount),
+        ("Pitch Env Decay", decay_ms),
+        ("Pitch Env Curve", curve),
+    ] {
+        set(&mut synth, name, value);
+    }
+    let [left, _] = render(&mut synth, frames(seconds), &[on(69, 0.0)]);
+    left
+}
+
+#[test]
+fn the_pitch_envelope_sweeps_down_to_the_note() {
+    // A straight fall from +24 st over 100 ms starts at four times the note
+    // and holds (4 - 1) / ln 4 times the note's cycles.
+    let left = sweep(24.0, 100.0, 0.0, 0.3);
+    assert_pitch(pitch(&left[..frames(0.003)]), 440.0 * 4.0);
+    let expected = 440.0 * 0.1 * 3.0 / 4.0_f64.ln();
+    let counted = crossings(&left[..frames(0.1)]) as f64;
+    assert!(
+        (counted - expected).abs() <= 2.0,
+        "{counted} crossings in the sweep, expected {expected:.1}"
+    );
+    assert_pitch(pitch(&left[frames(0.12)..frames(0.3)]), 440.0);
+}
+
+#[test]
+fn a_zap_pluck_sweeps_three_octaves_in_forty_milliseconds() {
+    let left = sweep(36.0, 40.0, 0.5, 0.2);
+    let start = pitch(&left[..frames(0.0015)]);
+    assert!(start > 440.0 * 6.0, "starts high: {start:.0} Hz");
+    assert_pitch(pitch(&left[frames(0.05)..frames(0.2)]), 440.0);
+}
+
+#[test]
+fn wide_detune_curves_reach_two_hundred_cents() {
+    let outer = |curve: f64| {
+        let mut synth = prism();
+        sine(&mut synth);
+        for (name, value) in [
+            ("A Unison", 7.0),
+            ("A Detune", 1.0),
+            ("A Blend", 1.0),
+            ("A Spread", 0.0),
+            ("A Detune Curve", curve),
+        ] {
+            set(&mut synth, name, value);
+        }
+        let [left, _] = render(&mut synth, frames(1.0), &[on(69, 0.0)]);
+        let power = |cents: f64| {
+            crate::builtin::test_support::tone_power(
+                &left[frames(0.1)..],
+                440.0 * (cents / 1_200.0).exp2(),
+            )
+        };
+        (power(100.0), power(200.0))
+    };
+    let (linear_100, linear_200) = outer(0.0);
+    assert!(linear_100 > linear_200 * 10.0, "linear stops at 100 cents");
+    for curve in [1.0, 2.0] {
+        let (_, wide_200) = outer(curve);
+        assert!(
+            wide_200 > linear_200 * 10.0,
+            "curve {curve} reaches 200 cents: {wide_200} against {linear_200}"
+        );
+    }
+}

@@ -1,4 +1,4 @@
-use super::super::instrument::{Param, Scale};
+use super::super::instrument::{PITCH_ENV_SPECS, Param, Scale};
 use crate::ParamUnit::{Hertz, Milliseconds, None, Percent, Semitones};
 use Scale::{Choice, Linear, Log, Steps};
 
@@ -6,8 +6,11 @@ const WAVES: &[&str] = &["Sine", "Triangle", "Saw", "Square", "Noise"];
 pub(super) const AMP: std::ops::Range<usize> = 18..22;
 pub(super) const FILTER_ENV: std::ops::Range<usize> = 27..31;
 pub(super) const MODE: usize = 35;
+/// Amount, decay and curve of the pitch envelope, appended after the
+/// original parameters.
+pub(super) const PITCH_ENV: std::ops::Range<usize> = 38..41;
 
-pub(super) const SPECS: [Param; 38] = [
+pub(super) const SPECS: [Param; 41] = [
     Param("Osc 1 Wave", 0.0, 4.0, 2.0, Choice(WAVES)),
     Param("Osc 1 Coarse", -48.0, 48.0, 0.0, Steps(Semitones)),
     Param("Osc 1 Fine (cents)", -100.0, 100.0, 0.0, Linear(None)),
@@ -64,4 +67,7 @@ pub(super) const SPECS: [Param; 38] = [
     ),
     Param("Velocity Sensitivity", 0.0, 1.0, 0.72, Linear(Percent)),
     Param("Level", 0.0, 1.0, 0.66, Linear(Percent)),
+    PITCH_ENV_SPECS[0],
+    PITCH_ENV_SPECS[1],
+    PITCH_ENV_SPECS[2],
 ];

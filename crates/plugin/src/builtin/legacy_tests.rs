@@ -6,7 +6,7 @@
 
 use super::dynamics_kit::test_signals::hits;
 use super::test_support::*;
-use crate::processor::TransportInfo;
+use crate::processor::{Event, EventKind, NoteEvent, ProcessBlock, TransportInfo};
 use crate::registry::ProcessorFactory;
 
 const FRAMES: usize = 24_000;
@@ -161,6 +161,141 @@ fn old_projects_render_as_before() {
     let mut failures = Vec::new();
     for case in CASES {
         let got = render((case.factory)().as_ref(), case.params);
+        if got != case.expected {
+            failures.push(format!("{}: {got:#018x}", case.name));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Notes of the instrument cases: a rising triad that overlaps, so mono modes
+/// glide and poly modes stack, then every key lifts.
+const NOTES: [(u8, usize, usize); 3] = [(48, 0, 14_000), (55, 3_000, 15_000), (64, 6_000, 16_000)];
+
+fn note(key: u8) -> NoteEvent {
+    NoteEvent {
+        key,
+        velocity: 0.8,
+        channel: 0,
+        note_id: None,
+    }
+}
+
+/// Renders the triad through an instrument restored from `params` and
+/// hashes the output.
+fn play(factory: &dyn ProcessorFactory, params: &[(u32, f64)]) -> u64 {
+    let mut rig = Rig::with_state(factory, params);
+    let mut events: Vec<Event> = NOTES
+        .iter()
+        .flat_map(|&(key, on, off)| {
+            [
+                (on, EventKind::NoteOn(note(key))),
+                (off, EventKind::NoteOff(note(key))),
+            ]
+        })
+        .map(|(offset, kind)| Event {
+            offset: offset as u32,
+            kind,
+        })
+        .collect();
+    events.sort_by_key(|event| event.offset);
+    let silence = [0.0; BLOCK];
+    let mut output = [vec![0.0; FRAMES], vec![0.0; FRAMES]];
+    let [left, right] = &mut output;
+    let mut local = Vec::with_capacity(events.len());
+    for start in (0..FRAMES).step_by(BLOCK) {
+        let end = (start + BLOCK).min(FRAMES);
+        local.clear();
+        local.extend(events.iter().filter_map(|event| {
+            let offset = event.offset as usize;
+            (start..end).contains(&offset).then(|| Event {
+                offset: (offset - start) as u32,
+                kind: event.kind,
+            })
+        }));
+        let mut block = ProcessBlock {
+            frames: end - start,
+            inputs: [&silence[..end - start]; 2],
+            outputs: [&mut left[start..end], &mut right[start..end]],
+            sidechain: None,
+            events: &local,
+            transport: TransportInfo::default(),
+        };
+        rig.processor.process(&mut block);
+    }
+    output.iter().for_each(|channel| assert_finite(channel));
+    assert!(peak(&output[0]) > 0.0, "the instrument is silent");
+    hash(&output)
+}
+
+const INSTRUMENTS: &[Case] = &[
+    Case {
+        name: "stack default",
+        factory: || Box::new(super::stack::factory()),
+        params: &[],
+        expected: 0x4ab9_c96b_8a3f_8d95,
+    },
+    Case {
+        name: "stack old project",
+        factory: || Box::new(super::stack::factory()),
+        params: &[
+            (7, 9.0),
+            (8, 0.8),
+            (12, 3.0),
+            (121, 4.0),
+            (122, 25.0),
+            (123, 0.9),
+        ],
+        expected: 0xd970_3eac_a7aa_3722,
+    },
+    Case {
+        name: "stack old mono project",
+        factory: || Box::new(super::stack::factory()),
+        params: &[(119, 2.0), (120, 90.0), (121, 3.0)],
+        expected: 0x5417_098a_7dcc_8bec,
+    },
+    Case {
+        name: "prism default",
+        factory: || Box::new(super::prism::factory()),
+        params: &[],
+        expected: 0x2741_b64a_b47b_8cd9,
+    },
+    Case {
+        name: "prism old project",
+        factory: || Box::new(super::prism::factory()),
+        params: &[
+            (10, 7.0),
+            (11, 0.5),
+            (12, 0.3),
+            (16, 1.0),
+            (26, 3.0),
+            (113, 60.0),
+        ],
+        expected: 0xb0da_9eb7_9010_0eaf,
+    },
+    Case {
+        name: "triosc default",
+        factory: || Box::new(super::triosc::factory()),
+        params: &[],
+        expected: 0x5220_6eb5_c6cb_7ee2,
+    },
+    Case {
+        name: "triosc old project",
+        factory: || Box::new(super::triosc::factory()),
+        params: &[(0, 3.0), (31, 5.0), (32, 40.0), (34, 80.0), (35, 1.0)],
+        expected: 0xdb53_c6f6_a188_ebf0,
+    },
+];
+
+#[test]
+#[cfg_attr(
+    not(all(target_os = "macos", target_arch = "aarch64")),
+    ignore = "hashes were recorded on macOS arm64; libm rounds sin and exp differently elsewhere"
+)]
+fn old_instrument_projects_render_as_before() {
+    let mut failures = Vec::new();
+    for case in INSTRUMENTS {
+        let got = play((case.factory)().as_ref(), case.params);
         if got != case.expected {
             failures.push(format!("{}: {got:#018x}", case.name));
         }

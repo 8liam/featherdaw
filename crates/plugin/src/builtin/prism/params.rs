@@ -3,7 +3,7 @@
 
 use super::config::*;
 use crate::ParamUnit::{Decibels, Hertz, Milliseconds, None as Unitless, Percent, Semitones};
-use crate::builtin::instrument::{Param, Scale};
+use crate::builtin::instrument::{PITCH_ENV_SPECS, Param, Scale};
 use Scale::{Choice, Linear, Log, Steps, Toggle};
 
 /// Offsets inside one oscillator's block.
@@ -91,7 +91,12 @@ pub(super) const REVERB_DAMPING: usize = 133;
 pub(super) const REVERB_MIX: usize = 134;
 pub(super) const LEVEL: usize = 135;
 
-pub(super) const PARAM_COUNT: usize = 136;
+/// Detune curve of each oscillator, appended after the original list.
+pub(super) const DETUNE_CURVE: [usize; OSCILLATORS] = [136, 137];
+/// Amount, decay and curve of the pitch envelope.
+pub(super) const PITCH_ENV: usize = 138;
+
+pub(super) const PARAM_COUNT: usize = 141;
 
 pub(super) const SPECS: [Param; PARAM_COUNT] = [
     // Oscillator A.
@@ -246,4 +251,22 @@ pub(super) const SPECS: [Param; PARAM_COUNT] = [
     Param("Reverb Damping", 0.0, 1.0, 0.5, Linear(Percent)),
     Param("Reverb Mix", 0.0, 1.0, 0.25, Linear(Percent)),
     Param("Level", 0.0, 1.0, 0.7, Linear(Percent)),
+    // Appended: detune curves, then the pitch envelope.
+    Param(
+        "A Detune Curve",
+        0.0,
+        2.0,
+        0.0,
+        Choice(&DETUNE_CURVE_LABELS),
+    ),
+    Param(
+        "B Detune Curve",
+        0.0,
+        2.0,
+        0.0,
+        Choice(&DETUNE_CURVE_LABELS),
+    ),
+    PITCH_ENV_SPECS[0],
+    PITCH_ENV_SPECS[1],
+    PITCH_ENV_SPECS[2],
 ];

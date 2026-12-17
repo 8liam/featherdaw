@@ -27,7 +27,7 @@ use crate::{EventKind, NoteEvent, ParamId, ProcessBlock, ProcessSetup, Processor
 pub use config::STACK_ID;
 use config::*;
 use params::*;
-use voice::{Patch, Voice};
+use voice::{Patch, Unison, Voice};
 
 pub(super) fn factory() -> BuiltinFactory {
     BuiltinFactory {
@@ -142,16 +142,30 @@ impl Engine {
         (params[UNISON] as usize).clamp(1, MAX_UNISON)
     }
 
-    /// Detune in semitones and pan of unison copy `index` of `count`.
-    fn unison_offset(params: &[f64; COUNT], index: usize, count: usize) -> (f64, f64) {
+    /// Detune, pan and level of unison copy `index` of `count`. The unison
+    /// mix trades the centre copies against the outer ones; at its default
+    /// every copy plays at full level.
+    fn unison_offset(params: &[f64; COUNT], index: usize, count: usize) -> Unison {
         if count < 2 {
-            return (0.0, 0.0);
+            return Unison {
+                detune: 0.0,
+                pan: 0.0,
+                gain: 1.0,
+            };
         }
         let position = 2.0 * index as f64 / (count - 1) as f64 - 1.0;
-        (
-            position * params[UNISON_DETUNE] / CENTS,
-            position * params[UNISON_WIDTH],
-        )
+        let middle = (count - 1) as f64 / 2.0;
+        let centre = (index as f64 - middle).abs() < 1.0;
+        let mix = params[UNISON_MIX];
+        Unison {
+            detune: position * params[UNISON_DETUNE] / CENTS,
+            pan: position * params[UNISON_WIDTH],
+            gain: if centre {
+                (2.0 * (1.0 - mix)).min(1.0)
+            } else {
+                (2.0 * mix).min(1.0)
+            },
+        }
     }
 
     fn seed(&mut self, note: NoteEvent) -> u32 {
@@ -163,6 +177,7 @@ impl Engine {
         let key = f64::from(note.key);
         let glides = params[GLIDE] > 0.0;
         let count = Self::unison(params);
+        let random_phase = params[RANDOM_PHASE] >= 0.5;
         let mode = VoiceMode::from_choice(params[VOICE_MODE]);
         if mode == VoiceMode::Poly {
             let from = if glides {
@@ -171,18 +186,21 @@ impl Engine {
                 key
             };
             for index in 0..count {
-                let (detune, pan) = Self::unison_offset(params, index, count);
+                let unison = Self::unison_offset(params, index, count);
                 let seed = self.seed(note);
-                self.voices
-                    .start(note, POLYPHONY)
-                    .data
-                    .start(note, from, detune, pan, seed);
+                self.voices.start(note, POLYPHONY).data.start(
+                    note,
+                    from,
+                    unison,
+                    seed,
+                    random_phase,
+                );
             }
         } else {
             self.held.push(note);
             let seed = self.seed(note);
             for index in 0..count {
-                let (detune, pan) = Self::unison_offset(params, index, count);
+                let unison = Self::unison_offset(params, index, count);
                 let slot = &mut self.voices.slots[index];
                 let connected = slot.data.active() && slot.note.is_some() && !slot.amp.released();
                 if connected {
@@ -193,8 +211,13 @@ impl Engine {
                     } else {
                         key
                     };
-                    slot.data
-                        .start(note, from, detune, pan, seed.wrapping_add(index as u32));
+                    slot.data.start(
+                        note,
+                        from,
+                        unison,
+                        seed.wrapping_add(index as u32),
+                        random_phase,
+                    );
                 }
                 if mode == VoiceMode::Mono || !connected {
                     slot.amp.trigger();

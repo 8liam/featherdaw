@@ -2225,3 +2225,111 @@ fn load_preset_changes_how_a_channel_renders() {
         .clone();
     assert_eq!(decay["value"], 420.0, "{params}");
 }
+
+/// The supersaw and pitch envelope parameters of Stack, Prism and Tri Osc
+/// set by name over MCP, read back and render; the new factory presets are
+/// listed for trap leads and plucks.
+#[test]
+fn synth_depth_params_set_read_back_and_render() {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    let settings: [(&str, &[(&str, f64)]); 3] = [
+        (
+            "openstudio.stack",
+            &[
+                ("Unison Voices", 8.0),
+                ("Unison Mix", 0.7),
+                ("Unison Drift", 0.5),
+                ("Random Phase", 1.0),
+                ("Hyper Curve", 1.0),
+            ],
+        ),
+        (
+            "openstudio.prism",
+            &[
+                ("A Unison", 9.0),
+                ("A Detune Curve", 2.0),
+                ("Pitch Env Amount", 24.0),
+                ("Pitch Env Decay", 45.0),
+            ],
+        ),
+        (
+            "openstudio.triosc",
+            &[
+                ("Pitch Env Amount", 36.0),
+                ("Pitch Env Decay", 30.0),
+                ("Pitch Env Curve", 0.7),
+            ],
+        ),
+    ];
+    let pattern = client.call("create_pattern", json!({"length_steps": 16}))["pattern"]
+        .as_u64()
+        .unwrap();
+    for (index, (processor, values)) in settings.iter().enumerate() {
+        let channel =
+            client.call("add_instrument_channel", json!({"processor": processor}))["channel"]
+                .as_u64()
+                .unwrap();
+        let owner = json!({"owner": "channel", "channel": channel});
+        let params = client.call("get_processor_params", json!({"owner": owner}));
+        let id = |name: &str| {
+            params["params"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|param| param["name"] == name)
+                .unwrap_or_else(|| panic!("no {name} in {params}"))["id"]
+                .as_u64()
+                .unwrap()
+        };
+        for (name, value) in *values {
+            client.call(
+                "set_processor_param",
+                json!({"owner": owner, "param": id(name), "value": value}),
+            );
+        }
+        let read = client.call("get_processor_params", json!({"owner": owner}));
+        for (name, value) in *values {
+            let param = read["params"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|param| param["name"] == *name)
+                .unwrap();
+            assert_eq!(param["value"], *value, "{processor} {name}: {read}");
+        }
+        client.call(
+            "write_notes",
+            json!({"pattern": pattern, "channel": channel,
+                   "notes": [{"start": 0, "length": BAR_TICKS / 2, "key": 60 + index * 4}]}),
+        );
+    }
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let wav = sandbox.path("depth.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    assert!(rendered["peak"].as_f64().unwrap() > 0.01, "{rendered}");
+
+    for (role, preset) in [
+        ("lead", "Instruments/Stack/Rage Supersaw"),
+        ("pluck", "Instruments/Tri Osc/Zap Pluck"),
+        ("pluck", "Instruments/Prism/Zap Supersaw"),
+    ] {
+        let listed = client.call("list_presets", json!({"role": role, "genre": "trap"}));
+        assert!(
+            listed["presets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["id"] == preset),
+            "{preset} not listed: {listed}"
+        );
+    }
+}

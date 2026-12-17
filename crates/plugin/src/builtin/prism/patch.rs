@@ -2,7 +2,7 @@
 
 use super::config::*;
 use super::params::*;
-use crate::builtin::instrument::{Adsr, ratio};
+use crate::builtin::instrument::{Adsr, PitchEnv, ratio};
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct OscPatch {
@@ -24,7 +24,7 @@ pub(super) struct OscPatch {
 }
 
 impl OscPatch {
-    fn new(params: &[f64; PARAM_COUNT], base: usize) -> Self {
+    fn new(params: &[f64; PARAM_COUNT], base: usize, curve: usize) -> Self {
         let get = |offset: usize| params[base + offset];
         let unison = (get(OSC_UNISON) as usize).clamp(1, MAX_UNISON);
         let (detune, blend, spread, pan) = (
@@ -67,7 +67,13 @@ impl OscPatch {
             } else {
                 0.0
             };
-            let cents = place * detune * UNISON_MAX_CENTS;
+            let cents = match curve {
+                DETUNE_EXPONENTIAL => place * place.abs() * detune * UNISON_WIDE_CENTS,
+                DETUNE_SUPERSAW => {
+                    place.signum() * supersaw(place.abs()) * detune * UNISON_WIDE_CENTS
+                }
+                _ => place * detune * UNISON_MAX_CENTS,
+            };
             patch.ratios[index] = ratio(cents / CENTS_PER_SEMITONE);
             let pan = (pan + place * spread).clamp(-1.0, 1.0);
             let level = levels[index] * normalize;
@@ -75,6 +81,15 @@ impl OscPatch {
         }
         patch
     }
+}
+
+/// The supersaw curve's detune share at `place` (0 centre, 1 outermost).
+fn supersaw(place: f64) -> f64 {
+    let steps = (SUPERSAW_SPACING.len() - 1) as f64;
+    let at = place.clamp(0.0, 1.0) * steps;
+    let index = (at as usize).min(SUPERSAW_SPACING.len() - 2);
+    let fraction = at - index as f64;
+    SUPERSAW_SPACING[index] + (SUPERSAW_SPACING[index + 1] - SUPERSAW_SPACING[index]) * fraction
 }
 
 #[derive(Clone, Copy, Default)]
@@ -117,6 +132,7 @@ pub(super) struct Patch {
     pub(super) envs: [Adsr; ENVELOPES],
     pub(super) lfos: [LfoPatch; LFOS],
     pub(super) mods: [ModRow; MOD_SLOTS],
+    pub(super) pitch_env: PitchEnv,
     pub(super) glide_step: f64,
     pub(super) velocity: f64,
     pub(super) level: f64,
@@ -127,7 +143,9 @@ impl Patch {
     pub(super) fn new(params: &[f64; PARAM_COUNT], rate: f64) -> Self {
         let color = params[NOISE_COLOR];
         Self {
-            osc: OSC.map(|base| OscPatch::new(params, base)),
+            osc: std::array::from_fn(|index| {
+                OscPatch::new(params, OSC[index], params[DETUNE_CURVE[index]] as usize)
+            }),
             sub_on: params[SUB_ON] > 0.0,
             sub_shape: params[SUB_SHAPE] as usize,
             sub_ratio: (-params[SUB_OCTAVE]).exp2(),
@@ -160,6 +178,7 @@ impl Patch {
                 dest: params[base + MOD_DEST] as usize,
                 amount: params[base + MOD_AMOUNT],
             }),
+            pitch_env: PitchEnv::new(std::array::from_fn(|i| params[PITCH_ENV + i]), rate),
             glide_step: 1.0 / (params[GLIDE] * 0.001 * rate).max(1.0),
             velocity: params[VELOCITY],
             level: params[LEVEL],

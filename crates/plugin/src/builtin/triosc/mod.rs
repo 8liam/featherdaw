@@ -10,7 +10,7 @@ use super::segments::{self, Segmented};
 use crate::config::CHANNELS;
 use crate::{EventKind, NoteEvent, ParamId, ProcessBlock, ProcessSetup, Processor};
 
-use params::{AMP, FILTER_ENV, MODE, SPECS};
+use params::{AMP, FILTER_ENV, MODE, PITCH_ENV, SPECS};
 
 pub const TRIOSC_ID: &str = "openstudio.triosc";
 
@@ -39,6 +39,7 @@ struct Patch {
     unison: usize,
     amp: Adsr,
     filter_env: Adsr,
+    pitch_env: PitchEnv,
     filter_mode: usize,
     filter_cutoff: f64,
     filter_damping: f64,
@@ -84,6 +85,7 @@ impl Patch {
             unison,
             amp: Adsr::new(std::array::from_fn(|i| params[AMP.start + i]), rate),
             filter_env: Adsr::new(std::array::from_fn(|i| params[FILTER_ENV.start + i]), rate),
+            pitch_env: PitchEnv::new(std::array::from_fn(|i| params[PITCH_ENV.start + i]), rate),
             filter_mode: mode as usize,
             filter_cutoff: cutoff,
             filter_damping: 2.0 - resonance * 1.83,
@@ -108,6 +110,8 @@ struct Voice {
     target: f64,
     frequency: f64,
     glide_distance: f64,
+    /// Frames since the pitch envelope last started.
+    pitch_clock: f64,
 }
 
 impl Voice {
@@ -139,10 +143,17 @@ impl Voice {
             self.key += (self.target - self.key).clamp(-key_step, key_step);
             self.frequency = hz(self.key);
         }
+        let frequency = if patch.pitch_env.sweeping(self.pitch_clock) {
+            let sweep = ratio(patch.pitch_env.semitones(self.pitch_clock));
+            self.pitch_clock += 1.0;
+            self.frequency * sweep
+        } else {
+            self.frequency
+        };
         let mut mix = [0.0; CHANNELS];
         for (oscillators, phases) in patch.oscillators.iter().zip(self.phase.iter_mut()) {
             for (osc, phase) in oscillators[..patch.unison].iter().zip(phases) {
-                let step = (self.frequency * osc.tuning * patch.bend).min(0.45);
+                let step = (frequency * osc.tuning * patch.bend).min(0.45);
                 let sample = oscillator(
                     osc.wave,
                     (*phase + osc.phase).fract(),
@@ -255,6 +266,7 @@ impl TriOsc {
             if mode == 1 || !connected {
                 slot.amp.trigger();
                 slot.data.filter_env.trigger();
+                slot.data.pitch_clock = 0.0;
             }
             slot.note = Some(note);
         }

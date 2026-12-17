@@ -531,3 +531,121 @@ fn every_factory_preset_loads_and_plays_without_allocating() {
     }
     assert!(count >= 16, "only {count} Stack presets");
 }
+
+/// Pearson correlation of the two channels: 1 is mono, lower is wider.
+fn correlation([left, right]: &[Vec<f32>; 2]) -> f64 {
+    let (mut lr, mut ll, mut rr) = (0.0, 0.0, 0.0);
+    for (l, r) in left.iter().zip(right) {
+        let (l, r) = (f64::from(*l), f64::from(*r));
+        lr += l * r;
+        ll += l * l;
+        rr += r * r;
+    }
+    lr / (ll * rr).sqrt().max(f64::MIN_POSITIVE)
+}
+
+/// A plain saw (no hyper saw) through an open filter, held for `seconds`,
+/// with the settle-in skipped.
+fn saw_unison(settings: &[(&str, f64)], seconds: f64) -> [Vec<f32>; 2] {
+    let mut synth = stack();
+    sine_patch(&mut synth);
+    set(&mut synth, "Osc 1 Wave", 2.0);
+    set(&mut synth, "Unison Width", 1.0);
+    set(&mut synth, "Unison Detune (cents)", 20.0);
+    for (name, value) in settings {
+        set(&mut synth, name, *value);
+    }
+    let length = frames(seconds);
+    let audio = render(&mut synth, length, &[on(57, 0)], None);
+    let skip = frames(0.1);
+    audio.map(|channel| channel[skip..].to_vec())
+}
+
+#[test]
+fn eight_unison_voices_widen_the_stereo_image() {
+    let one = correlation(&saw_unison(&[("Unison Voices", 1.0)], 1.0));
+    let eight = correlation(&saw_unison(&[("Unison Voices", 8.0)], 1.0));
+    let narrow = correlation(&saw_unison(
+        &[("Unison Voices", 8.0), ("Unison Width", 0.2)],
+        1.0,
+    ));
+    assert!(one > 0.999, "one voice is mono: {one}");
+    assert!(eight < 0.6, "eight detuned voices spread: {eight}");
+    assert!(
+        narrow > eight,
+        "less width, less spread: {narrow} against {eight}"
+    );
+}
+
+#[test]
+fn unison_mix_trades_the_centre_copy_against_the_sides() {
+    let centre = correlation(&saw_unison(
+        &[("Unison Voices", 5.0), ("Unison Mix", 0.0)],
+        1.0,
+    ));
+    let even = correlation(&saw_unison(&[("Unison Voices", 5.0)], 1.0));
+    let sides = correlation(&saw_unison(
+        &[("Unison Voices", 5.0), ("Unison Mix", 1.0)],
+        1.0,
+    ));
+    assert!(centre > 0.999, "only the centre copy plays: {centre}");
+    assert!(sides < even, "sides only are wider: {sides} against {even}");
+}
+
+#[test]
+fn drift_wanders_the_pitch_by_a_few_cents() {
+    let length = 2.0;
+    let steady = saw_unison(&[], length);
+    let drifting = saw_unison(&[("Unison Drift", 1.0)], length);
+    assert_ne!(steady, drifting);
+    let expected = 220.0;
+    let window = frames(0.25);
+    let mut spread = (f64::MAX, f64::MIN);
+    for chunk in drifting[0].chunks_exact(window) {
+        let hz = pitch(chunk);
+        let cents = 1_200.0 * (hz / expected).log2();
+        assert!(cents.abs() < 8.0, "drift stays within a few cents: {cents}");
+        spread = (spread.0.min(cents), spread.1.max(cents));
+    }
+    assert!(spread.1 - spread.0 > 0.5, "the pitch moves: {spread:?}");
+}
+
+#[test]
+fn random_phase_scatters_the_unison_copies_at_the_attack() {
+    let start = |random: f64| {
+        let mut synth = stack();
+        sine_patch(&mut synth);
+        set(&mut synth, "Osc 1 Wave", 2.0);
+        set(&mut synth, "Unison Voices", 8.0);
+        set(&mut synth, "Unison Detune (cents)", 0.0);
+        set(&mut synth, "Unison Width", 0.0);
+        set(&mut synth, "Random Phase", random);
+        set(&mut synth, "Level", 0.05);
+        let audio = render(&mut synth, frames(0.05), &[on(57, 0)], None);
+        level(&audio).0
+    };
+    // Copies in phase add up to eight times one saw; scattered ones do not.
+    let aligned = start(0.0);
+    let scattered = start(1.0);
+    assert!(scattered < aligned * 0.7, "{scattered} against {aligned}");
+}
+
+#[test]
+fn the_wide_hyper_curve_spreads_the_saws_further() {
+    let width = |curve: f64| {
+        let mut synth = stack();
+        sine_patch(&mut synth);
+        set(&mut synth, "Osc 1 Wave", 5.0);
+        set(&mut synth, "Osc 1 Hyper Detune", 1.0);
+        set(&mut synth, "Osc 1 Hyper Spread", 0.0);
+        set(&mut synth, "Hyper Curve", curve);
+        let audio = render(&mut synth, frames(1.0), &[on(57, 0)], None);
+        // The outermost saw sits 1 semitone up on the classic curve and 2 on
+        // the wide one.
+        let outer = 220.0 * 2.0_f64.powf(2.0 / 12.0);
+        crate::builtin::test_support::tone_power(&audio[0][frames(0.1)..], outer)
+    };
+    let classic = width(0.0);
+    let wide = width(1.0);
+    assert!(wide > classic * 10.0, "{wide} against {classic}");
+}

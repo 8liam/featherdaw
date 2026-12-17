@@ -32,6 +32,9 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
             .prefix("Amp ")
             .row([envelope("Amp ")])
             .row(adsr("Amp ")),
+        SectionSpec::new("Pitch envelope")
+            .prefix("Pitch Env ")
+            .params(["Pitch Env Amount", "Pitch Env Decay", "Pitch Env Curve"]),
         SectionSpec::new("Unison").prefix("Unison ").params([
             "Unison Voices",
             "Unison Spread (cents)",
