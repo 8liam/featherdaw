@@ -67,6 +67,12 @@ pub const CONSOLIDATE_DIR: &str = "Rendered";
 pub const CONSOLIDATE_FILE_STEM: &str = "Consolidated";
 /// Label of the consolidate undo step.
 pub const CONSOLIDATE_LABEL: &str = "Consolidate";
+/// Master gain of a consolidate render: +3 dB, so the audio clip, which
+/// plays through a centred voice's constant-power pan law, matches the clips
+/// it replaces.
+pub const CONSOLIDATE_MASTER_GAIN: f32 = std::f32::consts::SQRT_2;
+/// Undo label of a pattern bounce.
+pub const BOUNCE_PATTERN_LABEL: &str = "Render pattern to audio";
 /// Most numbered consolidate files tried before giving up on a free name.
 pub const CONSOLIDATE_MAX_FILES: u32 = 10_000;
 /// Shown in a preset mismatch error when the target's processor has no

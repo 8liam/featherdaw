@@ -49,6 +49,9 @@ pub enum SessionCommand {
     /// Render clips to one audio file and replace them with an audio clip
     /// on the earliest clip's track, as one undo step.
     Consolidate(ConsolidateSpec),
+    /// Render a pattern to one audio file and place it as an audio clip,
+    /// keeping the pattern and its clips, as one undo step.
+    BouncePattern(BouncePatternSpec),
     /// Write notes to a Standard MIDI File (type 1, one track per channel,
     /// with the tempo and time signature), as FL's File > Export > MIDI file.
     ExportMidi {
@@ -179,6 +182,33 @@ pub struct ConsolidateSpec {
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Sound past the clips' end: leave (default, one second), cut or wrap.
+    #[serde(default)]
+    pub tail: Option<TailSpec>,
+}
+
+/// A pattern bounce request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BouncePatternSpec {
+    /// Pattern id, from project_snapshot.
+    #[schemars(with = "u32")]
+    pub pattern: PatternId,
+    /// Playlist track for the audio clip.
+    #[schemars(with = "u32")]
+    pub track: PlaylistTrackId,
+    /// Start of the audio clip in ticks; the pattern renders as if it
+    /// started there, with any automation.
+    #[schemars(with = "u64")]
+    pub start: Tick,
+    /// Absolute folder for the audio file, created if missing; defaults to
+    /// a "Rendered" folder next to the project file.
+    #[serde(default)]
+    pub dir: Option<PathBuf>,
+    /// Frames per second; defaults to 48000.
+    #[serde(default)]
+    pub sample_rate: Option<u32>,
+    /// Sound past the pattern's end: leave (default, one second), cut or
+    /// wrap.
     #[serde(default)]
     pub tail: Option<TailSpec>,
 }

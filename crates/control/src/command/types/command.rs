@@ -279,8 +279,8 @@ pub enum Command {
         #[serde(default)]
         fade_out_curve: Option<FadeCurveSpec>,
     },
-    /// Time stretch and pitch shift an audio clip independently. Omitted
-    /// fields keep their value.
+    /// Time stretch, pitch shift and reverse an audio clip. Omitted fields
+    /// keep their value.
     SetAudioClipStretch {
         /// Audio clip id.
         #[schemars(with = "u64")]
@@ -300,6 +300,13 @@ pub enum Command {
         /// in the clip. Defaults to true.
         #[serde(default)]
         resize: Option<bool>,
+        /// Play the sample backwards.
+        #[serde(default)]
+        reverse: Option<bool>,
+        /// Tape-style pitch: the shift also changes the speed, so +12
+        /// semitones plays twice as fast.
+        #[serde(default)]
+        varispeed: Option<bool>,
     },
     /// Add a named time marker to the playlist.
     AddTimeMarker {

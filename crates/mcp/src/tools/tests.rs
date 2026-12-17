@@ -86,6 +86,7 @@ fn tool_names_are_unique_and_cover_the_design() {
         "render_wav",
         "render_stems",
         "consolidate_clips",
+        "bounce_pattern",
         "play",
         "stop",
         "select_pattern",

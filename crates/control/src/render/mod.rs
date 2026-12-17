@@ -5,7 +5,8 @@ mod render;
 mod types;
 
 pub use render::{
-    check_stems, consolidate_options, extension_of, format_of_path, plan_consolidation, plan_stems,
-    render_consolidation, render_song_file, render_stems, render_wav, resolve_range, stem_tracks,
+    check_stems, consolidate_options, extension_of, format_of_path, plan_consolidation,
+    plan_pattern_bounce, plan_stems, render_consolidation, render_song_file, render_stems,
+    render_wav, resolve_range, stem_tracks,
 };
 pub use types::{Consolidation, RenderOptions, RenderSettings, StemJob, StemSettings};

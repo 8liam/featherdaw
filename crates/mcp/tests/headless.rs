@@ -33,6 +33,7 @@ fn builds_and_renders_a_drum_and_bass_song() {
         "render_wav",
         "render_stems",
         "consolidate_clips",
+        "bounce_pattern",
         "arrange_sections",
         "connection_status",
     ] {
@@ -225,6 +226,22 @@ fn builds_and_renders_a_drum_and_bass_song() {
     client.call("undo", json!({}));
     let restored = client.call("project_snapshot", json!({}));
     assert_eq!(restored["clips"], snapshot["clips"]);
+
+    // Bounce the same pattern to audio on another track; the pattern stays.
+    let other = snapshot["tracks"][3]["id"].clone();
+    let bounced = client.call(
+        "bounce_pattern",
+        json!({"pattern": clip["source"]["pattern"], "track": other, "start": 0, "tail": "cut"}),
+    );
+    assert_eq!(bounced["track"], other, "{bounced}");
+    assert_eq!(bounced["replaced"], json!([]));
+    assert!(std::path::Path::new(bounced["path"].as_str().unwrap()).is_file());
+    let after = client.call("project_snapshot", json!({}));
+    assert_eq!(
+        after["clips"].as_array().unwrap().len(),
+        snapshot["clips"].as_array().unwrap().len() + 1
+    );
+    client.call("undo", json!({}));
     let bad = client.try_call("render_wav", json!({"path": "relative.wav"}));
     assert!(bad.unwrap_err().contains("absolute"));
     for (tool, args) in [
@@ -1817,6 +1834,29 @@ fn audio_clips_fade_crossfade_stretch_and_pitch_headless() {
         "set_audio_clip_stretch",
         json!({"clip": clip, "semitones": 7}),
     );
+    // Varispeed: the shift also speeds the clip up. The tempo fit above
+    // plays at half length; an octave of varispeed with no stretch halves
+    // it the same way, so the clip keeps its 384 ticks.
+    let tape = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "stretch": {"mode": "off"}, "semitones": 12, "cents": 0,
+               "varispeed": true, "reverse": true}),
+    );
+    assert_eq!(tape["clip"]["length"], 384, "{tape}");
+    assert_eq!(tape["clip"]["audio"]["varispeed"], true);
+    assert_eq!(tape["clip"]["audio"]["reverse"], true);
+    // Dropping varispeed at +12 plays at full length: twice as long.
+    let slow = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "varispeed": false}),
+    );
+    assert_eq!(slow["clip"]["length"], 768, "{slow}");
+    let back = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "stretch": {"mode": "tempo", "source_bpm": 60.0}, "semitones": 7,
+               "cents": -20, "reverse": false}),
+    );
+    assert_eq!(back["clip"]["length"], 384, "{back}");
 
     // A second clip overlapping the first crossfades in the render.
     client.call(

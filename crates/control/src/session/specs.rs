@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::types::{ConsolidateSpec, RenderSpec, StemSpec};
+use super::types::{BouncePatternSpec, ConsolidateSpec, RenderSpec, StemSpec};
 use crate::config::CONSOLIDATE_DIR;
 use crate::error::{ControlError, Invalid};
 use crate::model::{AudioFormatSpec, BitDepthSpec, RangeSpec, TailSpec};
@@ -77,12 +77,24 @@ impl ConsolidateSpec {
     /// Folder for the audio: the request's, or `Rendered` next to the
     /// project file.
     pub fn dir(&self, project_path: Option<&Path>) -> Result<PathBuf, ControlError> {
-        if let Some(dir) = &self.dir {
-            return Ok(dir.clone());
-        }
-        project_path
-            .and_then(Path::parent)
-            .map(|parent| parent.join(CONSOLIDATE_DIR))
-            .ok_or(ControlError::NoPath)
+        render_dir(self.dir.as_ref(), project_path)
     }
+}
+
+impl BouncePatternSpec {
+    /// Folder for the audio: the request's, or `Rendered` next to the
+    /// project file.
+    pub fn dir(&self, project_path: Option<&Path>) -> Result<PathBuf, ControlError> {
+        render_dir(self.dir.as_ref(), project_path)
+    }
+}
+
+fn render_dir(dir: Option<&PathBuf>, project_path: Option<&Path>) -> Result<PathBuf, ControlError> {
+    if let Some(dir) = dir {
+        return Ok(dir.clone());
+    }
+    project_path
+        .and_then(Path::parent)
+        .map(|parent| parent.join(CONSOLIDATE_DIR))
+        .ok_or(ControlError::NoPath)
 }

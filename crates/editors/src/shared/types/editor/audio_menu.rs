@@ -1,5 +1,5 @@
-//! The audio clip entries of the clip menu: fade curves, time stretch and
-//! pitch shift.
+//! The audio clip entries of the clip menu: fade curves, time stretch,
+//! pitch shift, varispeed and reverse.
 
 use gpui::component::menu::{PopupMenu, PopupMenuItem};
 use gpui::{Context, WeakEntity, Window};
@@ -24,6 +24,17 @@ pub(super) fn submenus(
 ) -> PopupMenu {
     let curves = editor.clone();
     let stretches = editor.clone();
+    let audio = match item {
+        Item::Clip {
+            clip:
+                Clip {
+                    source: ClipSource::Audio { audio, .. },
+                    ..
+                },
+            ..
+        } => audio,
+        _ => AudioClipParams::default(),
+    };
     menu.item(
         PopupMenuItem::new(EDIT_AUDIO_ITEM).on_click(move |_, _, cx| {
             open_in_audio_editor(item, cx);
@@ -56,6 +67,9 @@ pub(super) fn submenus(
         });
         menu.item(entry(FIT_TO_TEMPO_ITEM, AudioChange::FitTempo))
             .item(entry(RESET_STRETCH_ITEM, AudioChange::Reset))
+            .separator()
+            .item(entry(VARISPEED_ITEM, AudioChange::Varispeed).checked(audio.varispeed))
+            .item(entry(REVERSE_ITEM, AudioChange::Reverse).checked(audio.reverse))
     })
 }
 
@@ -93,6 +107,10 @@ enum AudioChange {
     FitTempo,
     /// Original speed and pitch.
     Reset,
+    /// Toggles tape-style pitch that also changes the speed.
+    Varispeed,
+    /// Toggles playing backwards.
+    Reverse,
 }
 
 fn set_curve(audio: &mut AudioClipParams, curve: FadeCurve) {
@@ -115,8 +133,19 @@ fn whole_bar_tempo(seconds: f64, tempo: Bpm, signature: TimeSignature) -> Option
 
 /// Sets the stretch and scales the clip so it keeps the same audio.
 fn restretch(clip: &mut Clip, audio: &mut AudioClipParams, stretch: ClipStretch, tempo: Bpm) {
+    rescaled(clip, audio, tempo, |audio| audio.stretch = stretch);
+}
+
+/// Applies `change` and scales the clip by the change in time ratio, so it
+/// keeps the same audio.
+fn rescaled(
+    clip: &mut Clip,
+    audio: &mut AudioClipParams,
+    tempo: Bpm,
+    change: impl FnOnce(&mut AudioClipParams),
+) {
     let before = audio.time_ratio(tempo);
-    audio.stretch = stretch;
+    change(audio);
     let after = audio.time_ratio(tempo);
     clip.length = Tick(((clip.length.0 as f64 * after / before).round() as u64).max(1));
     audio.fade_in = audio.fade_in.min(clip.length);
@@ -181,15 +210,15 @@ impl Editor {
             .time_signature;
         self.edit_audio(item, STRETCH, cx, |clip, audio, tempo| match change {
             AudioChange::Stretch(factor) => {
-                let stretch = ClipStretch::from_ratio(audio.time_ratio(tempo) * factor);
+                let stretch = ClipStretch::from_ratio(audio.stretch_ratio(tempo) * factor);
                 restretch(clip, audio, stretch, tempo);
             }
-            AudioChange::Pitch(cents) => {
+            AudioChange::Pitch(cents) => rescaled(clip, audio, tempo, |audio| {
                 audio.pitch_cents = audio
                     .pitch_cents
                     .saturating_add(cents)
                     .clamp(CLIP_PITCH_CENTS_MIN, CLIP_PITCH_CENTS_MAX);
-            }
+            }),
             AudioChange::FitTempo => {
                 if let Some(source) =
                     source_seconds.and_then(|seconds| whole_bar_tempo(seconds, tempo, signature))
@@ -197,10 +226,14 @@ impl Editor {
                     restretch(clip, audio, ClipStretch::from_source_tempo(source), tempo);
                 }
             }
-            AudioChange::Reset => {
+            AudioChange::Reset => rescaled(clip, audio, tempo, |audio| {
                 audio.pitch_cents = 0;
-                restretch(clip, audio, ClipStretch::Off, tempo);
-            }
+                audio.stretch = ClipStretch::Off;
+            }),
+            AudioChange::Varispeed => rescaled(clip, audio, tempo, |audio| {
+                audio.varispeed = !audio.varispeed;
+            }),
+            AudioChange::Reverse => audio.reverse = !audio.reverse,
         });
     }
 }

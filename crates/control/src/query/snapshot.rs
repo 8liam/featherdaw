@@ -272,6 +272,8 @@ fn audio_view(source: ClipSource) -> Option<crate::view::AudioClipView> {
         fade_out_curve: audio.fade_out_curve.into(),
         pitch_cents: audio.pitch_cents,
         stretch: audio.stretch.into(),
+        reverse: audio.reverse,
+        varispeed: audio.varispeed,
     })
 }
 

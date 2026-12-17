@@ -1453,6 +1453,8 @@ fn audio_clip_fades_and_stretch_change_the_live_project(cx: &mut TestAppContext)
                     semitones: Some(-3),
                     cents: None,
                     resize: None,
+                    reverse: Some(true),
+                    varispeed: Some(true),
                 }),
             ),
         ],
@@ -1471,6 +1473,7 @@ fn audio_clip_fades_and_stretch_change_the_live_project(cx: &mut TestAppContext)
     assert_eq!(audio.fade_in_curve, FadeCurve::SCurve);
     assert_eq!(audio.pitch_cents, -300);
     assert_eq!(audio.stretch, ClipStretch::Ratio { ppm: 2_000_000 });
+    assert!(audio.reverse && audio.varispeed);
 }
 
 #[gpui::test]

@@ -72,6 +72,7 @@ pub fn song(channels: u32, seed: u64) -> RenderSong {
                 },
                 buffer_ppm: 1_500_000,
                 pitch_cents: 300,
+                reverse: false,
             },
         },
     });

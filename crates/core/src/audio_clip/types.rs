@@ -63,6 +63,13 @@ pub struct AudioClipParams {
     /// Length change that keeps the pitch.
     #[serde(skip_serializing_if = "is_unstretched")]
     pub stretch: ClipStretch,
+    /// Plays the sample backwards.
+    #[serde(skip_serializing_if = "is_false")]
+    pub reverse: bool,
+    /// Tape-style pitch: the shift also changes the speed, so +1200 cents
+    /// plays twice as fast and an octave up.
+    #[serde(skip_serializing_if = "is_false")]
+    pub varispeed: bool,
 }
 
 /// The fades an audio clip plays with, after crossfades with its neighbors.
@@ -88,6 +95,10 @@ fn is_zero_cents(cents: &i16) -> bool {
 
 fn is_unstretched(stretch: &ClipStretch) -> bool {
     *stretch == ClipStretch::Off
+}
+
+fn is_false(flag: &bool) -> bool {
+    !*flag
 }
 
 fn is_zero_tick(tick: &Tick) -> bool {

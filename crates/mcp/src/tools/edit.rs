@@ -205,11 +205,12 @@ const BUILD: &[VariantSpec] = &[
     (
         "set_audio_clip_stretch",
         "set_audio_clip_stretch",
-        "Time stretch and pitch shift an audio clip independently. stretch is {mode: off}, \
+        "Time stretch, pitch shift and reverse an audio clip. stretch is {mode: off}, \
          {mode: ratio, ratio: 0.25-4} (2 doubles the length) or {mode: tempo, source_bpm} to fit \
          a loop recorded at source_bpm to the song tempo. semitones (-12 to 12) and cents (-100 \
-         to 100) shift the pitch without changing the length. The clip length follows the \
-         stretch unless resize is false. Omitted fields keep their value.",
+         to 100) shift the pitch without changing the length, unless varispeed is true (tape \
+         style: +12 plays twice as fast). reverse plays the sample backwards. The clip length \
+         follows the stretch unless resize is false. Omitted fields keep their value.",
         Effect::Edit,
     ),
     (

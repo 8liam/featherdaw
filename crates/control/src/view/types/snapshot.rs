@@ -356,6 +356,12 @@ pub struct AudioClipView {
     pub pitch_cents: i16,
     /// Time stretch.
     pub stretch: ClipStretchSpec,
+    /// Plays the sample backwards.
+    #[serde(default)]
+    pub reverse: bool,
+    /// The pitch shift also changes the speed.
+    #[serde(default)]
+    pub varispeed: bool,
 }
 
 /// What a clip plays.

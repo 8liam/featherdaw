@@ -258,6 +258,8 @@ pub struct RenderClipAudio {
     pub buffer_ppm: u32,
     /// Pitch shift in cents, applied as playback speed.
     pub pitch_cents: i16,
+    /// Whether the prepared audio is the sample backwards.
+    pub reverse: bool,
 }
 
 impl Default for RenderClipAudio {
@@ -267,6 +269,7 @@ impl Default for RenderClipAudio {
             fades: ClipFades::default(),
             buffer_ppm: STRETCH_UNITY_PPM,
             pitch_cents: 0,
+            reverse: false,
         }
     }
 }

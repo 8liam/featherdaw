@@ -55,8 +55,9 @@ impl AudioClipParams {
         2.0_f64.powf(f64::from(cents) / CENTS_PER_OCTAVE)
     }
 
-    /// New length over original length at the project `tempo`.
-    pub fn time_ratio(&self, tempo: Bpm) -> f64 {
+    /// New length over original length from the stretch alone, at the
+    /// project `tempo`.
+    pub fn stretch_ratio(&self, tempo: Bpm) -> f64 {
         let ratio = match self.stretch {
             ClipStretch::Off => return 1.0,
             ClipStretch::Ratio { ppm } => f64::from(ppm) / f64::from(STRETCH_UNITY_PPM),
@@ -67,16 +68,28 @@ impl AudioClipParams {
         ratio.clamp(STRETCH_RATIO_MIN, STRETCH_RATIO_MAX)
     }
 
+    /// New length over original length at the project `tempo`: the stretch
+    /// ratio, divided by the pitch factor under varispeed.
+    pub fn time_ratio(&self, tempo: Bpm) -> f64 {
+        let ratio = self.stretch_ratio(tempo);
+        if self.varispeed {
+            ratio / self.pitch_factor()
+        } else {
+            ratio
+        }
+    }
+
     /// Length of the prepared audio over the sample length: the time
     /// ratio times the pitch factor. Playback then runs `pitch_factor`
     /// times faster, so the clip keeps `time_ratio` and shifts the pitch.
+    /// Under varispeed this is the stretch ratio alone.
     pub fn buffer_ratio(&self, tempo: Bpm) -> f64 {
         self.time_ratio(tempo) * self.pitch_factor()
     }
 
     /// Whether the clip plays its sample untouched.
     pub fn is_unprocessed(&self, tempo: Bpm) -> bool {
-        (self.buffer_ratio(tempo) - 1.0).abs() < STRETCH_EPSILON
+        !self.reverse && (self.buffer_ratio(tempo) - 1.0).abs() < STRETCH_EPSILON
     }
 }
 

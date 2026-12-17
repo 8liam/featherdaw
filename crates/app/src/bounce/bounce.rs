@@ -1,4 +1,4 @@
-//! Consolidate in the running app.
+//! Consolidate and pattern bounce in the running app.
 
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -7,10 +7,10 @@ use std::sync::Arc;
 use gpui::{App, Task};
 use studio_control::config::{CONSOLIDATE_DIR, CONSOLIDATE_LABEL};
 use studio_control::{
-    Applied, ControlError, Response, TailSpec, apply_batch, consolidate_options,
+    Applied, Consolidation, ControlError, Response, TailSpec, apply_batch, consolidate_options,
     plan_consolidation, render_song_file,
 };
-use studio_core::ClipId;
+use studio_core::{ClipId, Project};
 use studio_engine::config::MAX_BLOCK_FRAMES;
 use studio_plugin::ProcessSetup;
 use studio_project::compile_offline_hosted;
@@ -35,6 +35,52 @@ pub(crate) fn consolidate(
     tail: TailSpec,
     cx: &mut App,
 ) -> Task<Result<Response, ControlError>> {
+    let plan_dir = dir.clone();
+    render_and_place(
+        move |project| plan_consolidation(project, &clips, &plan_dir),
+        dir,
+        tail,
+        CONSOLIDATE_LABEL,
+        cx,
+    )
+}
+
+/// Renders the pattern of `spec` through the app's processors and samples
+/// into `dir`, then places it as one audio clip as one undo step. The
+/// pattern and its clips stay. Only the Unix control socket calls it.
+#[cfg(unix)]
+pub(crate) fn bounce_pattern(
+    spec: studio_control::BouncePatternSpec,
+    dir: PathBuf,
+    cx: &mut App,
+) -> Task<Result<Response, ControlError>> {
+    let plan_dir = dir.clone();
+    render_and_place(
+        move |project| {
+            studio_control::plan_pattern_bounce(
+                project,
+                spec.pattern,
+                spec.track,
+                spec.start,
+                &plan_dir,
+            )
+        },
+        dir,
+        spec.tail.unwrap_or_default(),
+        studio_control::config::BOUNCE_PATTERN_LABEL,
+        cx,
+    )
+}
+
+/// Plans with `plan` against the live project, renders at the engine rate
+/// and applies the plan's edits under `label`.
+fn render_and_place(
+    plan: impl FnOnce(&Project) -> Result<Consolidation, ControlError>,
+    dir: PathBuf,
+    tail: TailSpec,
+    label: &'static str,
+    cx: &mut App,
+) -> Task<Result<Response, ControlError>> {
     let app = AppState::global(cx);
     let store = app.project.clone();
     let engine = app.engine.clone();
@@ -44,7 +90,7 @@ pub(crate) fn consolidate(
         });
     });
     let app = AppState::global(cx);
-    let plan = match plan_consolidation(app.project.read(cx).project(), &clips, &dir) {
+    let plan = match plan(app.project.read(cx).project()) {
         Ok(plan) => plan,
         Err(error) => return Task::ready(Err(error)),
     };
@@ -74,7 +120,7 @@ pub(crate) fn consolidate(
             store.update(cx, |store, cx| {
                 store.apply_with(
                     |project| {
-                        let label = Some(CONSOLIDATE_LABEL.to_owned());
+                        let label = Some(label.to_owned());
                         let Applied { response, undo } =
                             apply_batch(project, label, plan.commands())?;
                         let undo = undo.map(|undo| (undo.label, undo.inverse));

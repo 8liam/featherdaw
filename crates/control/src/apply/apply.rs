@@ -240,6 +240,8 @@ fn build(
             semitones,
             cents,
             resize,
+            reverse,
+            varispeed,
         } => playlist::set_stretch(
             project,
             clip,
@@ -248,6 +250,8 @@ fn build(
                 semitones,
                 cents,
                 resize: resize.unwrap_or(true),
+                reverse,
+                varispeed,
             },
         ),
         Command::AddTimeMarker { at, name } => Ok(playlist::add_marker(project, at, name)),

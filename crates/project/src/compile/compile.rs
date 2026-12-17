@@ -127,6 +127,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                         fades: neighbors.fades(clip).unwrap_or_default(),
                         buffer_ppm: buffer_ppm(audio, project.tempo),
                         pitch_cents: audio.pitch_cents,
+                        reverse: audio.reverse,
                     },
                 },
                 ClipSource::Automation { .. } => return None,
@@ -177,11 +178,12 @@ fn buffer_ppm(audio: AudioClipParams, tempo: Bpm) -> u32 {
     (audio.buffer_ratio(tempo) * f64::from(STRETCH_UNITY_PPM)).round() as u32
 }
 
-/// Stretched clip audio of one snapshot, one buffer per sample and ratio.
+/// Stretched or reversed clip audio of one snapshot, one buffer per sample,
+/// ratio and direction.
 #[derive(Default)]
 struct ClipBuffers {
     buffers: Vec<Arc<SampleBuffer>>,
-    indices: HashMap<(SampleId, u32), u32>,
+    indices: HashMap<(SampleId, u32, bool), u32>,
 }
 
 impl ClipBuffers {
@@ -195,20 +197,25 @@ impl ClipBuffers {
         audio: AudioClipParams,
     ) -> Option<u32> {
         let ratio_ppm = buffer_ppm(audio, project.tempo);
-        if ratio_ppm == STRETCH_UNITY_PPM {
+        if ratio_ppm == STRETCH_UNITY_PPM && !audio.reverse {
             return None;
         }
         let ChannelKind::AudioClip { sample } = project.channel(channel)?.kind else {
             return None;
         };
-        if let Some(&index) = self.indices.get(&(sample, ratio_ppm)) {
+        let key = (sample, ratio_ppm, audio.reverse);
+        if let Some(&index) = self.indices.get(&key) {
             return Some(index);
         }
         let source = pool.get(sample)?;
         let index = u32::try_from(self.buffers.len()).ok()?;
-        self.buffers
-            .push(stretch_cache::stretched(sample, source, ratio_ppm));
-        self.indices.insert((sample, ratio_ppm), index);
+        self.buffers.push(stretch_cache::stretched(
+            sample,
+            source,
+            ratio_ppm,
+            audio.reverse,
+        ));
+        self.indices.insert(key, index);
         Some(index)
     }
 }

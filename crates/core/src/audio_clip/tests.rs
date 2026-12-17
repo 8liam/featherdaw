@@ -166,6 +166,32 @@ fn stretch_and_pitch_factors() {
 }
 
 #[test]
+fn varispeed_ties_the_length_to_the_pitch() {
+    let tempo = Bpm(140.0);
+    let tape = AudioClipParams {
+        pitch_cents: 1200,
+        varispeed: true,
+        ..AudioClipParams::default()
+    };
+    // An octave up plays twice as fast: half the length, no stretching.
+    assert!((tape.time_ratio(tempo) - 0.5).abs() < 1e-12);
+    assert!((tape.buffer_ratio(tempo) - 1.0).abs() < 1e-12);
+    assert!(tape.is_unprocessed(tempo));
+    let stretched = AudioClipParams {
+        stretch: ClipStretch::from_ratio(2.0),
+        ..tape
+    };
+    assert!((stretched.stretch_ratio(tempo) - 2.0).abs() < 1e-12);
+    assert!((stretched.time_ratio(tempo) - 1.0).abs() < 1e-12);
+    assert!((stretched.buffer_ratio(tempo) - 2.0).abs() < 1e-12);
+    let reversed = AudioClipParams {
+        reverse: true,
+        ..AudioClipParams::default()
+    };
+    assert!(!reversed.is_unprocessed(tempo));
+}
+
+#[test]
 fn old_clip_json_without_settings_loads_with_defaults() {
     let json = r#"{"Audio":{"channel":1,"offset_frames":5}}"#;
     let source: ClipSource = serde_json::from_str(json).unwrap();
@@ -184,6 +210,8 @@ fn old_clip_json_without_settings_loads_with_defaults() {
         audio: AudioClipParams {
             fade_in: Tick(48),
             stretch: ClipStretch::Ratio { ppm: 1_500_000 },
+            reverse: true,
+            varispeed: true,
             ..AudioClipParams::default()
         },
     };

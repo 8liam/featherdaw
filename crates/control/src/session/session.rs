@@ -14,18 +14,22 @@ use super::config::DEFAULT_RENDER_SAMPLE_RATE;
 use super::files::{
     export_package, list_templates, save_template, template_project, unpack_package,
 };
-use super::types::{AudioEditSpec, ConsolidateSpec, Session, SessionCommand};
+use super::types::{AudioEditSpec, BouncePatternSpec, ConsolidateSpec, Session, SessionCommand};
 use crate::apply::{Applied, apply, apply_batch};
 use crate::catalog::{check_processors, query_catalog};
 use crate::command::Command;
-use crate::config::CONSOLIDATE_LABEL;
+use crate::config::{BOUNCE_PATTERN_LABEL, CONSOLIDATE_LABEL};
 use crate::error::{ControlError, Invalid};
 use crate::hints::explain;
 use crate::library::{Library, query_library};
+use crate::model::TailSpec;
 use crate::protocol::RequestPayload;
 use crate::protocol::config::PROTOCOL_VERSION;
 use crate::query::query;
-use crate::render::{render_consolidation, render_stems, render_wav};
+use crate::render::{
+    Consolidation, plan_consolidation, plan_pattern_bounce, render_consolidation, render_stems,
+    render_wav,
+};
 use crate::view::{Response, SessionStatus};
 
 impl Session {
@@ -182,6 +186,7 @@ impl Session {
                 Ok(Response::StemsRendered(report))
             }
             SessionCommand::Consolidate(spec) => self.consolidate(&spec),
+            SessionCommand::BouncePattern(spec) => self.bounce_pattern(&spec),
             SessionCommand::EditAudioFile(spec) => self.edit_audio_file(&spec),
             SessionCommand::Undo => self.step(History::undo),
             SessionCommand::Redo => self.step(History::redo),
@@ -192,15 +197,41 @@ impl Session {
     /// The file is removed again if the swap fails.
     fn consolidate(&mut self, spec: &ConsolidateSpec) -> Result<Response, ControlError> {
         let dir = spec.dir(self.path.as_deref())?;
-        let (plan, _) = render_consolidation(
-            &self.project,
-            Arc::clone(&self.registry),
-            &spec.clips,
+        let plan = plan_consolidation(&self.project, &spec.clips, &dir)?;
+        self.render_and_place(plan, &dir, spec.sample_rate, spec.tail, CONSOLIDATE_LABEL)
+    }
+
+    /// Renders the pattern, then places the audio as one undo step.
+    fn bounce_pattern(&mut self, spec: &BouncePatternSpec) -> Result<Response, ControlError> {
+        let dir = spec.dir(self.path.as_deref())?;
+        let plan = plan_pattern_bounce(&self.project, spec.pattern, spec.track, spec.start, &dir)?;
+        self.render_and_place(
+            plan,
             &dir,
-            spec.sample_rate.unwrap_or(DEFAULT_RENDER_SAMPLE_RATE),
-            spec.tail.unwrap_or_default(),
+            spec.sample_rate,
+            spec.tail,
+            BOUNCE_PATTERN_LABEL,
+        )
+    }
+
+    /// Renders `plan`, then applies its edits as one undo step. The file is
+    /// removed again if the edits fail.
+    fn render_and_place(
+        &mut self,
+        plan: Consolidation,
+        dir: &Path,
+        sample_rate: Option<u32>,
+        tail: Option<TailSpec>,
+        label: &str,
+    ) -> Result<Response, ControlError> {
+        let (plan, _) = render_consolidation(
+            plan,
+            Arc::clone(&self.registry),
+            dir,
+            sample_rate.unwrap_or(DEFAULT_RENDER_SAMPLE_RATE),
+            tail.unwrap_or_default(),
         )?;
-        let label = Some(CONSOLIDATE_LABEL.to_owned());
+        let label = Some(label.to_owned());
         match apply_batch(&mut self.project, label, plan.commands()) {
             Ok(applied) => Ok(plan.response(self.record(applied))),
             Err(error) => {
