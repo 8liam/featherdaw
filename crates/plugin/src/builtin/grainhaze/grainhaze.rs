@@ -124,12 +124,10 @@ pub(super) struct Grain {
     /// Frames behind the newest written frame.
     delay: f64,
     /// Buffer frames per output frame; negative plays backwards.
-    step: f64,
+    pub(super) step: f64,
     age: f64,
     length: f64,
     gains: [f64; CHANNELS],
-    /// The grain's pitch offset in semitones, after the scale lock.
-    pub(super) semitones: f64,
 }
 
 pub(super) struct GrainHaze {
@@ -228,7 +226,6 @@ impl GrainHaze {
             age: 0.0,
             length,
             gains: [angle.cos() * SQRT_2, angle.sin() * SQRT_2],
-            semitones,
         };
     }
 

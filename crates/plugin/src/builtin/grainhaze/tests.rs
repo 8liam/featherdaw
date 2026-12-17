@@ -31,6 +31,16 @@ fn plain(extra: &[(u32, f64)]) -> Rig {
     rig(&params)
 }
 
+/// A grain's pitch offset in semitones, from its read rate.
+fn semitones(step: f64) -> f64 {
+    f64::from(OCTAVE) * step.abs().log2()
+}
+
+/// Whether `semitones` is a whole step of the scale, to rounding error.
+fn on_scale(steps: &[i32], semitones: f64) -> bool {
+    (semitones - semitones.round()).abs() < 1.0e-9 && in_scale(steps, semitones.round())
+}
+
 fn in_scale(steps: &[i32], semitones: f64) -> bool {
     semitones.fract() == 0.0 && steps.contains(&(semitones as i32).rem_euclid(OCTAVE))
 }
@@ -130,7 +140,7 @@ fn scale_lock_snaps_random_pitches() {
         );
         for grain in haze.grains.iter().filter(|grain| grain.active) {
             seen += 1;
-            if !in_scale(MINOR_STEPS, grain.semitones) {
+            if !on_scale(MINOR_STEPS, semitones(grain.step)) {
                 off_scale += 1;
             }
         }
@@ -150,7 +160,7 @@ fn scale_lock_snaps_random_pitches() {
     assert!(
         haze.grains
             .iter()
-            .any(|grain| grain.active && grain.semitones.fract() != 0.0),
+            .any(|grain| grain.active && !on_scale(CHROMATIC_STEPS, semitones(grain.step))),
         "off keeps unsnapped pitches"
     );
 }
