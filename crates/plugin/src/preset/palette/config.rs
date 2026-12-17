@@ -1006,6 +1006,97 @@ pub(super) const TAGS: &[SoundTags] = &[
         &[Rage, Trap, Jerk],
         0.6,
     ),
+    // Prism jerk, plugg and pluggnb.
+    tag(
+        "Instruments/Prism/Halo Sine Lead",
+        Lead,
+        &[Jerk, Plugg, Pluggnb],
+        0.4,
+    ),
+    tag(
+        "Instruments/Prism/Cartridge Square Lead",
+        Lead,
+        &[Jerk, Plugg, Pluggnb, Rage],
+        0.7,
+    ),
+    tag(
+        "Instruments/Prism/Hollow Reed Flute",
+        Lead,
+        &[Plugg, Pluggnb, Jerk],
+        0.45,
+    ),
+    tag(
+        "Instruments/Prism/Kettle Whistle",
+        Lead,
+        &[Plugg, Jerk, Pluggnb],
+        0.75,
+    ),
+    tag(
+        "Instruments/Prism/Chant Vowel Lead",
+        Lead,
+        &[Jerk, Pluggnb, Plugg],
+        0.8,
+    ),
+    tag(
+        "Instruments/Prism/Tin Music Box",
+        Bell,
+        &[Jerk, Plugg, Pluggnb],
+        0.85,
+    ),
+    tag(
+        "Instruments/Prism/Snow Globe Bell",
+        Bell,
+        &[Plugg, Pluggnb, Jerk],
+        0.75,
+    ),
+    tag(
+        "Instruments/Prism/Sugar Glass Pluck",
+        Pluck,
+        &[Jerk, Plugg, Pluggnb],
+        0.7,
+    ),
+    tag(
+        "Instruments/Prism/Pixel Stair Arp",
+        Arp,
+        &[Jerk, Plugg, Pluggnb, Rage],
+        0.75,
+    ),
+    tag(
+        "Instruments/Prism/Bitcrumb Arp",
+        Arp,
+        &[Jerk, Plugg, Pluggnb],
+        0.65,
+    ),
+    tag(
+        "Instruments/Prism/Nimbus Detune Pad",
+        Pad,
+        &[Pluggnb, Jerk, Plugg],
+        0.45,
+    ),
+    tag(
+        "Instruments/Prism/Lavender Air Pad",
+        Pad,
+        &[Pluggnb, Plugg, Jerk],
+        0.55,
+    ),
+    tag(
+        "Instruments/Prism/Velvet Dream Keys",
+        Keys,
+        &[Pluggnb, Plugg, Jerk],
+        0.55,
+    ),
+    tag(
+        "Instruments/Prism/Satin Tine Keys",
+        Keys,
+        &[Pluggnb, Jerk, Plugg],
+        0.45,
+    ),
+    tag(
+        "Instruments/Prism/Wobble Tape Keys",
+        Keys,
+        &[Plugg, Pluggnb, Jerk, Lofi],
+        0.3,
+    ),
     // Atlas.
     tag(
         "Instruments/Atlas/Frost Music Box",
