@@ -14,8 +14,8 @@ pub use files::{export_package, list_templates, save_template, template_project,
 pub use readout::{amplitude_db, visualizer_readout};
 pub use session::{export_midi, new_project};
 pub use types::{
-    AudioEditOpSpec, AudioEditSpec, AudioPlaceSpec, ConsolidateSpec, FrameRangeSpec, LiveCommand,
-    RenderSpec, Session, SessionCommand, StemSpec,
+    AudioEditOpSpec, AudioEditSpec, AudioPlaceSpec, BouncePatternSpec, ConsolidateSpec,
+    FrameRangeSpec, LiveCommand, RenderSpec, Session, SessionCommand, StemSpec,
 };
 
 #[cfg(test)]

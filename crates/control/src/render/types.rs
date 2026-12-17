@@ -106,7 +106,7 @@ pub struct Consolidation {
     pub path: PathBuf,
     /// Track of the earliest chosen clip, where the audio clip goes.
     pub track: PlaylistTrackId,
-    /// Clips replaced by the audio clip.
+    /// Clips replaced by the audio clip; empty for a pattern bounce.
     pub clips: Vec<ClipId>,
 }
 
@@ -145,20 +145,21 @@ impl Consolidation {
         }
     }
 
-    /// Commands that delete the chosen clips and place the rendered file,
-    /// to apply as one batch once the file exists.
+    /// Commands that delete the chosen clips, if any, and place the
+    /// rendered file, to apply as one batch once the file exists.
     pub fn commands(&self) -> Vec<Command> {
-        vec![
-            Command::DeleteClips {
-                clips: self.clips.clone(),
-            },
-            Command::PlaceAudioClip {
+        let delete = (!self.clips.is_empty()).then(|| Command::DeleteClips {
+            clips: self.clips.clone(),
+        });
+        delete
+            .into_iter()
+            .chain([Command::PlaceAudioClip {
                 track: self.track,
                 sample: self.path.clone(),
                 start: self.range.start,
                 length: None,
                 mixer_track: None,
-            },
-        ]
+            }])
+            .collect()
     }
 }

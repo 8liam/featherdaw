@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use studio_core::{
-    ClipId, ClipSource, EditError, EngineCommand, MixerTrack, MixerTrackIndex, Project, RenderSong,
-    SamplePool, Tick,
+    ClipId, ClipSource, EditError, EngineCommand, MixerTrack, MixerTrackIndex, PatternId,
+    PlaylistTrackId, Project, RenderSong, SamplePool, Tick,
 };
 use studio_engine::config::MAX_BLOCK_FRAMES;
 use studio_engine::{
@@ -19,13 +19,15 @@ use studio_plugin::{ProcessSetup, Registry};
 use studio_project::compile_offline_hosted;
 
 use super::types::{Consolidation, RenderOptions, RenderSettings, StemJob, StemSettings};
+use crate::command::{Command, PatternClipSpec};
 use crate::config::{
-    CONSOLIDATE_FILE_STEM, CONSOLIDATE_MAX_FILES, FLAC_EXTENSION, MASTER_STEM_NAME, MP3_EXTENSION,
-    OGG_EXTENSION, OGG_QUALITY_MAX, OGG_QUALITY_MIN, STEM_SEPARATOR, WAV_EXTENSION,
+    CONSOLIDATE_FILE_STEM, CONSOLIDATE_MASTER_GAIN, CONSOLIDATE_MAX_FILES, FLAC_EXTENSION,
+    MASTER_STEM_NAME, MP3_EXTENSION, OGG_EXTENSION, OGG_QUALITY_MAX, OGG_QUALITY_MIN,
+    STEM_SEPARATOR, WAV_EXTENSION,
 };
 use crate::error::{ControlError, Invalid};
 use crate::model::{AudioFormatSpec, BitDepthSpec, RangeSpec};
-use crate::view::{RenderReport, StemsReport};
+use crate::view::{RenderReport, Response, StemsReport};
 
 /// The format a path's extension names, if any.
 pub fn format_of_path(path: &Path) -> Option<AudioFormatSpec> {
@@ -361,8 +363,9 @@ fn free_consolidate_path(project: &Project, dir: &Path) -> Result<PathBuf, Inval
 /// Works out a consolidate of `clips` into a new file in `dir`: the stretch
 /// they cover, a project copy that plays only them (plus automation) through
 /// a neutral master, and the edits that swap them for the audio. The master
-/// is neutral because the audio clip plays through it again. Renders and
-/// writes nothing.
+/// is neutral because the audio clip plays through it again, apart from a
+/// 3 dB lift that undoes the centre pan law the clip's voice adds. Renders
+/// and writes nothing.
 pub fn plan_consolidation(
     project: &Project,
     clips: &[ClipId],
@@ -420,6 +423,7 @@ pub fn plan_consolidation(
         .get_mut(usize::from(MixerTrackIndex::MASTER.0))
     {
         *master = MixerTrack::new(master.name.clone(), master.color);
+        master.volume = CONSOLIDATE_MASTER_GAIN;
     }
     Ok(Consolidation {
         project: copy,
@@ -428,6 +432,42 @@ pub fn plan_consolidation(
         track: first.track,
         clips: ids,
     })
+}
+
+/// Works out a bounce of `pattern` to a new file in `dir`, placed on
+/// `track` at `start`: a consolidate of a pattern clip that exists only in
+/// the rendered copy, so nothing in the project is replaced. The track is
+/// unmuted in the copy so the render is never silent. Renders and writes
+/// nothing.
+pub fn plan_pattern_bounce(
+    project: &Project,
+    pattern: PatternId,
+    track: PlaylistTrackId,
+    start: Tick,
+    dir: &Path,
+) -> Result<Consolidation, ControlError> {
+    let mut copy = project.clone();
+    let placed = crate::apply::apply(
+        &mut copy,
+        Command::PlacePatternClips {
+            clips: vec![PatternClipSpec {
+                track,
+                pattern,
+                start,
+                length: None,
+            }],
+        },
+    )?;
+    let Response::ClipsPlaced { clips } = placed.response else {
+        return Err(Invalid::NoClips.into());
+    };
+    if let Some(row) = copy.playlist.tracks.iter_mut().find(|row| row.id == track) {
+        row.muted = false;
+    }
+    let mut plan = plan_consolidation(&copy, &clips, dir)?;
+    plan.path = free_consolidate_path(project, dir)?;
+    plan.clips.clear();
+    Ok(plan)
 }
 
 /// Options of a consolidate render: 32-bit float WAV over the clips'
@@ -448,18 +488,16 @@ pub fn consolidate_options(
     }
 }
 
-/// Plans and renders a consolidate of `clips` into `dir`, which is created
-/// if needed. The caller applies `plan.commands()` as one undo step.
+/// Renders a consolidate or pattern bounce `plan` into its folder, which is
+/// created if needed. The caller applies `plan.commands()` as one undo step.
 /// Blocking.
 pub fn render_consolidation(
-    project: &Project,
+    plan: Consolidation,
     registry: Arc<Registry>,
-    clips: &[ClipId],
     dir: &Path,
     sample_rate: u32,
     tail: crate::model::TailSpec,
 ) -> Result<(Consolidation, RenderReport), ControlError> {
-    let plan = plan_consolidation(project, clips, dir)?;
     std::fs::create_dir_all(dir).map_err(|source| ControlError::Io {
         path: dir.to_path_buf(),
         source,

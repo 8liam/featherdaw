@@ -563,3 +563,199 @@ fn consolidate_replaces_clips_with_audio_in_one_undo_step() {
     assert_eq!(undone.clips, before.clips);
     assert_eq!(undone.channels, before.channels);
 }
+
+/// Renders `project` as 32-bit float with the tail cut and returns the
+/// left channel.
+fn render_left(project: &Project, path: PathBuf, range: RangeSpec) -> Vec<f32> {
+    let settings = RenderSettings {
+        path: path.clone(),
+        options: RenderOptions {
+            bit_depth: BitDepthSpec::Float32,
+            tail: TailSpec::Cut,
+            range,
+            ..RenderOptions::new(RATE)
+        },
+    };
+    render_wav(project, Arc::new(Registry::with_builtins()), &settings).expect("render");
+    read_float(&path).into_iter().step_by(2).collect()
+}
+
+/// A one second mono float WAV whose samples rise from 0 to 0.5.
+fn write_ramp(dir: &Path) -> PathBuf {
+    let path = dir.join("ramp.wav");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: RATE,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+    for frame in 0..RATE {
+        writer
+            .write_sample(0.5 * frame as f32 / RATE as f32)
+            .unwrap();
+    }
+    writer.finalize().unwrap();
+    path
+}
+
+/// A project at 120 bpm with `wav` placed at the start of the first track.
+fn one_audio_clip(wav: &Path) -> (Project, studio_core::ClipId) {
+    let mut project = Project::new_default();
+    run(&mut project, Command::SetTempo { bpm: 120.0 });
+    let track = project.playlist.tracks[0].id;
+    let Response::AudioClipPlaced { clip, length, .. } = run(
+        &mut project,
+        Command::PlaceAudioClip {
+            track,
+            sample: wav.to_path_buf(),
+            start: Tick::ZERO,
+            length: None,
+            mixer_track: None,
+        },
+    ) else {
+        panic!("audio clip");
+    };
+    // One second at 120 bpm is two beats.
+    assert_eq!(length, Tick(2 * 96));
+    (project, clip)
+}
+
+fn stretch(project: &mut Project, clip: studio_core::ClipId, semitones: i16, reverse: bool) {
+    run(
+        project,
+        Command::SetAudioClipStretch {
+            clip,
+            stretch: None,
+            semitones: Some(semitones),
+            cents: None,
+            resize: None,
+            reverse: Some(reverse),
+            varispeed: Some(semitones != 0),
+        },
+    );
+}
+
+#[test]
+fn a_reversed_clip_renders_its_sample_backwards() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut project, clip) = one_audio_clip(&write_ramp(dir.path()));
+    let forward = render_left(&project, dir.path().join("forward.wav"), RangeSpec::Song);
+    stretch(&mut project, clip, 0, true);
+    let backward = render_left(&project, dir.path().join("backward.wav"), RangeSpec::Song);
+    let frames = RATE as usize;
+    assert!(forward.len() >= frames && backward.len() >= frames);
+    assert!(forward[frames - 10] > forward[10], "the ramp rises");
+    // Leave the clip edges out, where a declick may shape the level.
+    for frame in (frames / 100..frames - frames / 100).step_by(97) {
+        let mirrored = forward[frames - 1 - frame];
+        assert!(
+            (backward[frame] - mirrored).abs() < 1e-4,
+            "frame {frame}: {} vs {mirrored}",
+            backward[frame]
+        );
+    }
+}
+
+/// Upward zero crossings per second over `samples`.
+fn crossing_rate(samples: &[f32]) -> f64 {
+    let ups = samples
+        .windows(2)
+        .filter(|pair| pair[0] < 0.0 && pair[1] >= 0.0)
+        .count();
+    ups as f64 * f64::from(RATE) / samples.len() as f64
+}
+
+#[test]
+fn varispeed_up_an_octave_halves_the_length_and_doubles_the_pitch() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = write_wav(dir.path(), "tone.wav", 1.0, 440.0);
+    let (mut project, clip) = one_audio_clip(&wav);
+    stretch(&mut project, clip, 12, false);
+    let placed = *project.clip(clip).unwrap();
+    assert_eq!(placed.length, Tick(96), "half the length");
+    let range = RangeSpec::Ticks {
+        start: Tick::ZERO,
+        end: Tick(2 * 96),
+    };
+    let left = render_left(&project, dir.path().join("tape.wav"), range);
+    let half = RATE as usize / 2;
+    let heard = &left[half / 10..half - half / 10];
+    let rate = crossing_rate(heard);
+    assert!((rate - 880.0).abs() < 5.0, "an octave up: {rate} Hz");
+    let after = &left[half + half / 10..];
+    let loudest = after.iter().fold(0.0_f32, |peak, s| peak.max(s.abs()));
+    assert!(loudest < 1e-4, "silent after half a second: {loudest}");
+}
+
+#[test]
+fn a_bounced_pattern_nulls_against_the_pattern() {
+    let dir = tempfile::tempdir().unwrap();
+    let kick_wav = write_wav(dir.path(), "kick.wav", 0.2, 60.0);
+    let mut project = Project::new_default();
+    run(&mut project, Command::SetTempo { bpm: 120.0 });
+    let (kick, lead) = channels(&mut project, &kick_wav);
+    let pattern = patterns(&mut project, kick, lead);
+    let tracks: Vec<PlaylistTrackId> = project.playlist.tracks.iter().map(|t| t.id).collect();
+    run(
+        &mut project,
+        Command::PlacePatternClips {
+            clips: vec![PatternClipSpec {
+                track: tracks[0],
+                pattern,
+                start: Tick::ZERO,
+                length: None,
+            }],
+        },
+    );
+    let range = RangeSpec::Ticks {
+        start: Tick::ZERO,
+        end: Tick(2 * BAR),
+    };
+    let original = render_left(&project, dir.path().join("pattern.wav"), range);
+
+    let file = dir.path().join("song.osp");
+    save_project(&project, &file).unwrap();
+    let mut session = Session::new(Arc::new(Registry::with_builtins()));
+    session
+        .handle(RequestPayload::Session(SessionCommand::Open { path: file }))
+        .unwrap();
+    let Response::Consolidated {
+        path,
+        track,
+        start,
+        replaced,
+        ..
+    } = session
+        .handle(RequestPayload::Session(SessionCommand::BouncePattern(
+            BouncePatternSpec {
+                pattern,
+                track: tracks[1],
+                start: Tick::ZERO,
+                dir: None,
+                sample_rate: None,
+                tail: None,
+            },
+        )))
+        .expect("bounce")
+    else {
+        panic!("not bounced");
+    };
+    assert!(path.is_file());
+    assert_eq!((track, start), (tracks[1], Tick::ZERO));
+    assert!(replaced.is_empty(), "the pattern clip stays");
+    session
+        .handle(RequestPayload::Command(Command::SetPlaylistTrack {
+            track: tracks[0],
+            setting: PlaylistTrackSetting::Muted(true),
+        }))
+        .unwrap();
+    let audio = render_left(session.project(), dir.path().join("bounced.wav"), range);
+    let peak = original.iter().fold(0.0_f32, |peak, s| peak.max(s.abs()));
+    assert!(peak > 0.01, "the pattern is audible: {peak}");
+    let residue = original
+        .iter()
+        .zip(&audio)
+        .fold(0.0_f32, |worst, (a, b)| worst.max((a - b).abs()));
+    assert!(residue < peak * 1e-3, "residue {residue} of peak {peak}");
+}

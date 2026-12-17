@@ -269,6 +269,8 @@ pub(super) struct StretchChange {
     pub(super) semitones: Option<i16>,
     pub(super) cents: Option<i16>,
     pub(super) resize: bool,
+    pub(super) reverse: Option<bool>,
+    pub(super) varispeed: Option<bool>,
 }
 
 fn audio_clip(project: &Project, id: ClipId) -> Result<(Clip, AudioClipParams), ControlError> {
@@ -326,6 +328,7 @@ pub(super) fn set_stretch(
     change: StretchChange,
 ) -> Result<Built, ControlError> {
     let (mut clip, mut audio) = audio_clip(project, id)?;
+    let before = audio.time_ratio(project.tempo);
     if change.semitones.is_some() || change.cents.is_some() {
         // The kept part comes from the current shift split at the nearest
         // semitone, so 680 cents is 7 semitones and -20 cents.
@@ -343,7 +346,6 @@ pub(super) fn set_stretch(
         audio.pitch_cents = i16::try_from(total).map_err(|_| Invalid::ClipPitch(total))?;
     }
     if let Some(stretch) = change.stretch {
-        let before = audio.time_ratio(project.tempo);
         audio.stretch = match stretch {
             ClipStretchSpec::Off => ClipStretch::Off,
             ClipStretchSpec::Ratio { ratio } => {
@@ -357,13 +359,19 @@ pub(super) fn set_stretch(
                 ClipStretch::from_source_tempo(Bpm(validate::tempo(source_bpm)?))
             }
         };
-        let after = audio.time_ratio(project.tempo);
-        if change.resize {
-            let length = (clip.length.0 as f64 * after / before).round() as u64;
-            clip.length = Tick(length.max(1));
-            audio.fade_in = audio.fade_in.min(clip.length);
-            audio.fade_out = audio.fade_out.min(clip.length);
-        }
+    }
+    if let Some(reverse) = change.reverse {
+        audio.reverse = reverse;
+    }
+    if let Some(varispeed) = change.varispeed {
+        audio.varispeed = varispeed;
+    }
+    let after = audio.time_ratio(project.tempo);
+    if change.resize && after != before {
+        let length = (clip.length.0 as f64 * after / before).round() as u64;
+        clip.length = Tick(length.max(1));
+        audio.fade_in = audio.fade_in.min(clip.length);
+        audio.fade_out = audio.fade_out.min(clip.length);
     }
     Ok(with_audio(clip, audio))
 }
