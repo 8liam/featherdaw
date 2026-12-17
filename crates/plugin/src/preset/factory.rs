@@ -126,6 +126,7 @@ pub fn factory_entries() -> impl Iterator<Item = &'static FactoryPreset> {
         .chain(super::bank::BANK)
         .chain(super::underground::UNDERGROUND)
         .chain(super::underground::GATES)
+        .chain(super::character::CHARACTER)
         .chain(
             super::atlas::ATLAS_PRESETS
                 .iter()

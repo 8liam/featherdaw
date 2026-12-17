@@ -17,7 +17,18 @@ const SETUP: ProcessSetup = ProcessSetup {
 const SECONDS: usize = 1;
 const AUDIBLE: f32 = 0.01;
 const INSTRUMENT_IDS: [&str; 6] = [SYNTH_ID, TRIOSC_ID, KICK_ID, DRUMS_ID, SAMPLER_ID, FM_ID];
-const EFFECT_IDS: [&str; 5] = [REVERB_ID, DELAY_ID, COMPRESSOR_ID, EQ_ID, DISTORTION_ID];
+const EFFECT_IDS: [&str; 10] = [
+    REVERB_ID,
+    DELAY_ID,
+    COMPRESSOR_ID,
+    EQ_ID,
+    DISTORTION_ID,
+    FLOORLINE_ID,
+    UNDERTOW_ID,
+    GRAINHAZE_ID,
+    SHIFT_ID,
+    TRISQUASH_ID,
+];
 
 fn all() -> Vec<(FactoryPreset, Preset)> {
     factory_presets(&Registry::with_builtins()).expect("factory presets build")

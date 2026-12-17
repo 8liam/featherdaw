@@ -3,6 +3,7 @@
 
 mod atlas;
 mod bank;
+mod character;
 mod config;
 mod factory;
 mod format;

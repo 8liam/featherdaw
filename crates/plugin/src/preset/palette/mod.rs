@@ -10,7 +10,10 @@ mod types;
 
 pub use types::{FxRecipe, FxStep, Genre, SoundRole, SoundTags};
 
-use config::{FX_RECIPES, GENRE_RANK_FALLOFF, GENRE_WEIGHT, NEUTRAL_BRIGHTNESS, TAGS};
+use config::{
+    EFFECT_GENRES, FX_RECIPES, GENRE_FX_RECIPES, GENRE_RANK_FALLOFF, GENRE_WEIGHT,
+    NEUTRAL_BRIGHTNESS, TAGS,
+};
 
 use super::factory::{FactoryPreset, find_factory_preset};
 
@@ -24,9 +27,37 @@ pub fn tags_of(id: &str) -> Option<&'static SoundTags> {
     TAGS.iter().find(|tags| tags.id == id)
 }
 
+/// The genres a factory preset suits, best first: an instrument's palette
+/// row, or the effect table for effect presets made for a style. Empty when
+/// the preset has none.
+pub fn genres_of(id: &str) -> &'static [Genre] {
+    tags_of(id).map_or_else(
+        || {
+            EFFECT_GENRES
+                .iter()
+                .find(|(effect, _)| *effect == id)
+                .map_or(&[][..], |(_, genres)| *genres)
+        },
+        |tags| tags.genres,
+    )
+}
+
 /// The insert chain recipe for a role. Every role has one.
 pub fn fx_recipe(role: SoundRole) -> Option<&'static FxRecipe> {
     FX_RECIPES.iter().find(|recipe| recipe.role == role)
+}
+
+/// The insert chain for a role in a genre: the genre's own chain where it
+/// has one, otherwise the role's recipe.
+pub fn fx_recipe_for(role: SoundRole, genre: Option<Genre>) -> Option<&'static FxRecipe> {
+    genre
+        .and_then(|genre| {
+            GENRE_FX_RECIPES
+                .iter()
+                .find(|(owner, recipe)| *owner == genre && recipe.role == role)
+                .map(|(_, recipe)| recipe)
+        })
+        .or_else(|| fx_recipe(role))
 }
 
 /// How well a row fits: a genre match counts most, then closeness to the

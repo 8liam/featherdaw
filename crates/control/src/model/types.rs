@@ -259,6 +259,23 @@ pub enum ProcessorKindSpec {
     Effect,
 }
 
+/// The unit of a numeric processor parameter. Values are always sent in
+/// these plain units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ParamUnitSpec {
+    /// Decibels.
+    Db,
+    /// Hertz.
+    Hz,
+    /// Milliseconds.
+    Ms,
+    /// A fraction from 0 to 1, shown as 0 to 100%: send 0.6 for 60%.
+    Percent,
+    /// Semitones.
+    Semitones,
+}
+
 /// A template that ships with the app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

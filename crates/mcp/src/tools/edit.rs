@@ -636,8 +636,9 @@ fn catalog(registry: &mut ToolRegistry) {
         "get_processor_params",
         "Parameter ids, ranges and values of a processor kind (give processor) or of an existing \
          instrument channel, sampler channel or effect slot (give owner). Choice and on/off \
-         parameters list their labels in choices, value order from min. A sampler channel lists \
-         the openstudio.sampler parameters it takes.",
+         parameters list their labels in choices, value order from min. unit is db, hz, ms, \
+         semitones or percent (a 0 to 1 fraction: 0.6 is 60%). A sampler channel lists the \
+         openstudio.sampler parameters it takes.",
         Effect::Read,
         |studio, args| {
             let read = match (args.processor, args.owner) {

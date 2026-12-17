@@ -5,8 +5,8 @@ use super::types::Genre::{self, *};
 use super::types::SoundRole::{self, *};
 use super::types::{FxRecipe, FxStep, SoundTags};
 use crate::builtin::{
-    COMPRESSOR_ID, DELAY_ID, DISTORTION_ID, EQ_ID, FLOORLINE_ID, REVERB_ID, SOFT_CLIPPER_ID,
-    TRISQUASH_ID,
+    COMPRESSOR_ID, DELAY_ID, DISTORTION_ID, EQ_ID, FLOORLINE_ID, GRAINHAZE_ID, REVERB_ID, SHIFT_ID,
+    SOFT_CLIPPER_ID, TRISQUASH_ID, UNDERTOW_ID,
 };
 
 /// Weight of a genre match against a brightness match when ranking.
@@ -1167,6 +1167,188 @@ const BASS_SQUASH: FxStep = FxStep {
     processor: TRISQUASH_ID,
     values: &[("Depth", 0.45), ("Time", 0.6), ("Output", -1.5)],
 };
+
+/// Floorline pushed hard with the asymmetric shape, for distorted rage 808s.
+const RAGE_GRIT: FxStep = FxStep {
+    processor: FLOORLINE_ID,
+    values: &[
+        ("Split", 120.0),
+        ("Drive", 26.0),
+        ("Shape", 3.0),
+        ("Output", -4.0),
+    ],
+};
+/// Floorline kept gentle with a lifted sub, for deep jerk subs.
+const JERK_WEIGHT: FxStep = FxStep {
+    processor: FLOORLINE_ID,
+    values: &[("Split", 90.0), ("Drive", 10.0), ("Sub level", 2.0)],
+};
+/// The distortion's Thicken shape, for rage bass with harmonics.
+const THICKEN: FxStep = FxStep {
+    processor: DISTORTION_ID,
+    values: &[("Shape", 4.0), ("Drive", 12.0), ("Mix", 0.5)],
+};
+/// A plate with shimmer an octave up, for wide rage leads.
+const SHIMMER_PLATE: FxStep = FxStep {
+    processor: REVERB_ID,
+    values: &[
+        ("Size", 0.6),
+        ("Decay", 2_500.0),
+        ("Mix", 0.25),
+        ("Shimmer", 0.35),
+    ],
+};
+/// Reverb in Cloud mode, for soft plugg bells and ambient pads.
+const CLOUD: FxStep = FxStep {
+    processor: REVERB_ID,
+    values: &[
+        ("Mode", 1.0),
+        ("Size", 0.8),
+        ("Decay", 5_000.0),
+        ("Mix", 0.3),
+    ],
+};
+/// A dotted eighth echo smeared into a wash.
+const SMEAR_ECHO: FxStep = FxStep {
+    processor: DELAY_ID,
+    values: &[
+        ("Sync", 4.0),
+        ("Feedback", 0.35),
+        ("Smear", 0.5),
+        ("Mix", 0.2),
+    ],
+};
+/// Shift's step gate on sixteenths with every fourth step cut, the jerk
+/// lead chop.
+const JERK_CHOP: FxStep = FxStep {
+    processor: SHIFT_ID,
+    values: &[
+        ("Gate", 1.0),
+        ("Gate Rate", 1.0),
+        ("Step 2 On", 0.0),
+        ("Step 6 On", 0.0),
+        ("Step 10 On", 0.0),
+        ("Step 14 On", 0.0),
+    ],
+};
+/// A little Undertow Submerge at half mix, for hazy plugg keys.
+const PLUGG_HAZE: FxStep = FxStep {
+    processor: UNDERTOW_ID,
+    values: &[("Submerge", 0.25), ("Wow", 0.15), ("Mix", 0.5)],
+};
+/// Undertow Age, for worn lo-fi keys.
+const TAPE: FxStep = FxStep {
+    processor: UNDERTOW_ID,
+    values: &[("Age", 0.45), ("Mix", 0.8)],
+};
+/// A quiet Grain Haze cloud under an ambient pad.
+const GRAIN_BED: FxStep = FxStep {
+    processor: GRAINHAZE_ID,
+    values: &[("Grain Size", 250.0), ("Density", 32.0), ("Mix", 0.3)],
+};
+
+/// Chains that replace a role's recipe in one genre. Roles a genre leaves
+/// out keep the role's recipe.
+pub(super) const GENRE_FX_RECIPES: &[(Genre, FxRecipe)] = &[
+    (
+        Rage,
+        FxRecipe {
+            role: SubBass,
+            steps: &[SUB_LOW_PASS, RAGE_GRIT, BASS_SQUASH, CLIP],
+        },
+    ),
+    (
+        Rage,
+        FxRecipe {
+            role: Bass,
+            steps: &[BASS_EQ, THICKEN],
+        },
+    ),
+    (
+        Rage,
+        FxRecipe {
+            role: Lead,
+            steps: &[HIGH_PASS_200, LEAD_SQUASH, SHIMMER_PLATE, DOTTED_ECHO],
+        },
+    ),
+    (
+        Jerk,
+        FxRecipe {
+            role: SubBass,
+            steps: &[SUB_LOW_PASS, JERK_WEIGHT, BASS_SQUASH, CLIP],
+        },
+    ),
+    (
+        Jerk,
+        FxRecipe {
+            role: Lead,
+            steps: &[HIGH_PASS_200, JERK_CHOP, LEAD_SQUASH, PLATE],
+        },
+    ),
+    (
+        UkJerk,
+        FxRecipe {
+            role: Lead,
+            steps: &[HIGH_PASS_200, JERK_CHOP, LEAD_SQUASH, PLATE],
+        },
+    ),
+    (
+        Plugg,
+        FxRecipe {
+            role: Bell,
+            steps: &[HIGH_PASS_200, PLUGG_HAZE, CLOUD, SMEAR_ECHO],
+        },
+    ),
+    (
+        Plugg,
+        FxRecipe {
+            role: Keys,
+            steps: &[HIGH_PASS_150, PLUGG_HAZE, CLOUD],
+        },
+    ),
+    (
+        Pluggnb,
+        FxRecipe {
+            role: Keys,
+            steps: &[HIGH_PASS_150, PLUGG_HAZE, CLOUD],
+        },
+    ),
+    (
+        Lofi,
+        FxRecipe {
+            role: Keys,
+            steps: &[HIGH_PASS_150, TAPE, PLATE],
+        },
+    ),
+    (
+        Ambient,
+        FxRecipe {
+            role: Pad,
+            steps: &[HIGH_PASS_200, GRAIN_BED, CLOUD],
+        },
+    ),
+];
+
+/// Genres of the factory effect presets made for a style, best first.
+/// Instrument presets carry theirs in `TAGS`.
+pub(super) const EFFECT_GENRES: &[(&str, &[Genre])] = &[
+    ("Effects/Shift/Jerk Lead Chop", &[Jerk, UkJerk]),
+    ("Effects/Shift/Rage Stutter Gate", &[Rage]),
+    ("Effects/Shift/Plugg Triplet Gate", &[Plugg]),
+    ("Effects/Shift/Pluggnb Swing Gate", &[Pluggnb, Plugg]),
+    ("Effects/Floorline/Rage 808 Grit", &[Rage, Trap]),
+    ("Effects/Floorline/Jerk Sub Weight", &[Jerk, UkJerk]),
+    ("Effects/Floorline/Plugg Warm 808", &[Plugg, Pluggnb]),
+    ("Effects/Undertow/Lofi Cassette", &[Lofi]),
+    ("Effects/Undertow/Plugg Haze", &[Plugg, Pluggnb]),
+    ("Effects/Undertow/Drowned Memory", &[Ambient, Lofi]),
+    ("Effects/Grain Haze/Rage Octave Cloud", &[Rage]),
+    ("Effects/Grain Haze/Plugg Shimmer Dust", &[Plugg, Pluggnb]),
+    (
+        "Effects/Grain Haze/Ambient Drift Bed",
+        &[Ambient, Cinematic],
+    ),
+];
 
 /// One insert chain recipe per role.
 pub(super) const FX_RECIPES: &[FxRecipe] = &[

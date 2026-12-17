@@ -187,3 +187,157 @@ pub fn edits_land_in_renders(client: &mut Client, sandbox: &Sandbox) {
     let added = client.call("add_sampler_channel", json!({"sample": first}));
     assert!(added["channel"].is_u64(), "{added}");
 }
+
+/// Numeric parameters carry their unit, choices carry none, and a percent
+/// parameter takes a 0 to 1 fraction.
+pub fn params_carry_units(client: &mut Client) {
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.floorline"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    for (name, unit) in [
+        ("Drive", json!("db")),
+        ("Split", json!("hz")),
+        ("Mix", json!("percent")),
+        ("Bias", Value::Null),
+        ("Shape", Value::Null),
+    ] {
+        assert_eq!(param(&params, name)["unit"], unit, "{name}: {params}");
+    }
+    let mix = param(&params, "Mix")["id"].clone();
+    client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": mix, "value": 0.6}),
+    );
+    let read = client.call("get_processor_params", json!({"owner": owner}));
+    assert_eq!(param(&read, "Mix")["display"], "60%", "{read}");
+    let thump = client.call(
+        "get_processor_params",
+        json!({"processor": "openstudio.thump"}),
+    );
+    assert_eq!(param(&thump, "Tune")["unit"], "semitones", "{thump}");
+    assert_eq!(param(&thump, "Decay")["unit"], "ms", "{thump}");
+}
+
+/// Effect presets made for a style list their genres, a genre filter finds
+/// them, and the Floorline, Undertow and Grain Haze presets load.
+pub fn style_effect_presets_load(client: &mut Client) {
+    let rage = client.call("list_presets", json!({"genre": "rage", "limit": 500}));
+    let ids: Vec<&str> = rage["presets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|preset| preset["id"].as_str().unwrap())
+        .collect();
+    for id in [
+        "Effects/Shift/Rage Stutter Gate",
+        "Effects/Floorline/Rage 808 Grit",
+        "Effects/Grain Haze/Rage Octave Cloud",
+    ] {
+        assert!(ids.contains(&id), "{id} not in {ids:?}");
+    }
+    for processor in [
+        "openstudio.floorline",
+        "openstudio.undertow",
+        "openstudio.grainhaze",
+    ] {
+        let listed = client.call("list_presets", json!({"processor": processor}));
+        let presets = listed["presets"].as_array().unwrap().clone();
+        assert!(presets.len() >= 3, "{listed}");
+        let slot = client.call("add_effect", json!({"track": 1, "processor": processor}))["slot"]
+            .as_u64()
+            .unwrap();
+        let owner = json!({"owner": "effect", "slot": slot});
+        let defaults = client.call("get_processor_params", json!({"owner": owner}));
+        for preset in presets {
+            assert!(
+                preset["genres"]
+                    .as_array()
+                    .is_some_and(|genres| !genres.is_empty()),
+                "{preset}"
+            );
+            client.call(
+                "load_preset",
+                json!({"owner": owner, "preset": preset["id"]}),
+            );
+            let loaded = client.call("get_processor_params", json!({"owner": owner}));
+            assert_ne!(loaded["params"], defaults["params"], "{preset}");
+        }
+    }
+}
+
+/// A genre with its own chain for a role changes `fx_chain`; other roles
+/// keep the role's chain.
+pub fn genre_chains_place_new_effects(client: &mut Client) {
+    let chain = |client: &mut Client, role: &str, genre: Option<&str>| {
+        let mut args = json!({"role": role, "limit": 1});
+        if let Some(genre) = genre {
+            args["genre"] = json!(genre);
+        }
+        client.call("list_presets", args)["fx_chain"].clone()
+    };
+    let processors = |chain: &Value| -> Vec<String> {
+        chain
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|step| step["processor"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let plain = chain(client, "sub_bass", None);
+    let rage = chain(client, "sub_bass", Some("rage"));
+    assert_ne!(rage, plain, "{rage}");
+    let jerk_lead = processors(&chain(client, "lead", Some("jerk")));
+    assert!(
+        jerk_lead.contains(&"openstudio.shift".to_owned()),
+        "{jerk_lead:?}"
+    );
+    let plugg_bell = processors(&chain(client, "bell", Some("plugg")));
+    assert!(
+        plugg_bell.contains(&"openstudio.undertow".to_owned()),
+        "{plugg_bell:?}"
+    );
+    let ambient_pad = processors(&chain(client, "pad", Some("ambient")));
+    assert!(
+        ambient_pad.contains(&"openstudio.grainhaze".to_owned()),
+        "{ambient_pad:?}"
+    );
+    assert_eq!(
+        chain(client, "kick", Some("rage")),
+        chain(client, "kick", None)
+    );
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.synth", "mixer_track": 2}),
+    );
+    assert!(channel["channel"].is_u64(), "{channel}");
+    for step in chain(client, "lead", Some("rage")).as_array().unwrap() {
+        let slot = client.call(
+            "add_effect",
+            json!({"track": 2, "processor": step["processor"]}),
+        )["slot"]
+            .as_u64()
+            .unwrap();
+        let owner = json!({"owner": "effect", "slot": slot});
+        let params = client.call("get_processor_params", json!({"owner": owner}));
+        for (name, value) in step["params"].as_object().unwrap() {
+            let id = param(&params, name)["id"].clone();
+            client.call(
+                "set_processor_param",
+                json!({"owner": owner, "param": id, "value": value}),
+            );
+        }
+        let read = client.call("get_processor_params", json!({"owner": owner}));
+        for (name, value) in step["params"].as_object().unwrap() {
+            let got = param(&read, name)["value"].as_f64().unwrap();
+            assert!(
+                (got - value.as_f64().unwrap()).abs() < 1e-6,
+                "{name}: {read}"
+            );
+        }
+    }
+}

@@ -5,7 +5,8 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use studio_plugin::{
-    FactoryPreset, Genre, SoundRole, SoundTags, factory_entries, fx_recipe, ranked, tags_of,
+    FactoryPreset, Genre, SoundRole, SoundTags, factory_entries, fx_recipe_for, genres_of, ranked,
+    tags_of,
 };
 
 use super::registry::{Effect, ToolRegistry, ToolResult};
@@ -27,9 +28,8 @@ pub struct ListPresetsArgs {
     /// effect recipe is returned.
     #[serde(default)]
     pub role: Option<String>,
-    /// Genre: lofi, trap, house, techno, drill, pop, cinematic, ambient, rnb
-    /// or dnb. Without a role it filters; with a role it ranks presets
-    /// tagged with it first.
+    /// Any genre_profile genre, such as lofi, jerk or rage. Without a role it
+    /// filters; with a role it ranks presets tagged with it first.
     #[serde(default)]
     pub genre: Option<String>,
     /// Wanted brightness, 0 (dark) to 1 (bright); ranks within a role.
@@ -80,12 +80,17 @@ fn view(preset: &FactoryPreset, tags: Option<&SoundTags>) -> Value {
         if let Some(key) = tags.key {
             object.insert("key".into(), json!(key));
         }
+    } else {
+        let genres = genres_of(&preset.id());
+        if !genres.is_empty() {
+            object.insert("genres".into(), json!(genres));
+        }
     }
     Value::Object(object)
 }
 
-fn recipe_view(role: SoundRole) -> Value {
-    let steps: Vec<Value> = fx_recipe(role)
+fn recipe_view(role: SoundRole, genre: Option<Genre>) -> Value {
+    let steps: Vec<Value> = fx_recipe_for(role, genre)
         .map(|recipe| recipe.steps)
         .unwrap_or_default()
         .iter()
@@ -138,8 +143,8 @@ fn list(args: ListPresetsArgs) -> ToolResult {
         None => factory_entries()
             .filter(|preset| keep(preset))
             .map(|preset| (preset, tags_of(&preset.id())))
-            .filter(|(_, tags)| {
-                genre.is_none_or(|genre| tags.is_some_and(|tags| tags.genres.contains(&genre)))
+            .filter(|(preset, _)| {
+                genre.is_none_or(|genre| genres_of(&preset.id()).contains(&genre))
             })
             .map(|(preset, tags)| view(preset, tags))
             .collect(),
@@ -151,7 +156,7 @@ fn list(args: ListPresetsArgs) -> ToolResult {
         .collect();
     let mut result = json!({"presets": presets, "total": total});
     if let Some(role) = role {
-        result["fx_chain"] = recipe_view(role);
+        result["fx_chain"] = recipe_view(role, genre);
     }
     Ok(result)
 }
@@ -164,8 +169,10 @@ pub fn register(registry: &mut ToolRegistry) {
          processor, role (kick, snare, clap, hat, perc, sub_bass, bass, pad, keys, pluck, lead, \
          arp, bell, stab, fx), genre (any genre_profile \
          genre, such as trap, jerk or jersey_club) and text. Instrument presets carry role, genres, brightness (0 dark to 1 \
-         bright) and, for kit instruments, the key that plays the role. With a role the list is \
-         ranked best first and fx_chain gives the recommended insert effects: add_effect each \
+         bright) and, for kit instruments, the key that plays the role; effect presets made for a style \
+         carry genres. With a role the list is \
+         ranked best first and fx_chain gives the recommended insert effects, tuned to the genre \
+         where it has its own chain: add_effect each \
          processor, then set_processor_param each named parameter (ids from \
          get_processor_params). total counts matches before limit.",
         Effect::Read,
