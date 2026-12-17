@@ -284,6 +284,7 @@ const GENRE_FLOOR: f32 = 0.0316;
 fn genre_bank_presets_peak_between_minus_30_and_minus_3_dbfs() {
     let genre: Vec<String> = super::underground::UNDERGROUND
         .iter()
+        .chain(super::prism_rage::PRISM_RAGE)
         .chain(
             super::atlas::ATLAS_PRESETS
                 .iter()
