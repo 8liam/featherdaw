@@ -12,7 +12,9 @@ mod hexfm;
 mod palette;
 mod prism;
 mod prism_bass;
-
+mod prism_jerk;
+#[cfg(test)]
+mod prism_jerk_tests;
 mod prism_rage;
 mod stack;
 mod stepbass;
