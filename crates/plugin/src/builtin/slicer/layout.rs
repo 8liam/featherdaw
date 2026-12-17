@@ -13,6 +13,8 @@ fn slice(index: usize) -> SectionSpec {
         .prefix(prefix.clone())
         .params([
             field("Pitch"),
+            field("Fine"),
+            field("Formant"),
             field("Gain"),
             field("Pan"),
             field("Reverse"),
@@ -21,7 +23,7 @@ fn slice(index: usize) -> SectionSpec {
 
 pub(in crate::builtin) fn layout() -> LayoutSpec {
     let main = vec![
-        SectionSpec::new("Playback").params(["Base Key (MIDI)", "Cut Itself"]),
+        SectionSpec::new("Playback").params(["Base Key (MIDI)", "Cut Itself", "Chop Mode"]),
         SectionSpec::new("Envelope").params(["Attack", "Release"]),
         SectionSpec::new("Output").params(["Level"]),
     ];

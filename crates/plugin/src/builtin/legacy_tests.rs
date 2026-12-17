@@ -195,6 +195,18 @@ const CASES: &[Case] = &[
         params: &[(0, 9.0), (1, -6.0), (2, 0.7), (3, -2.0)],
         expected: 0xf92a_b873_b21d_f971,
     },
+    Case {
+        name: "shift default",
+        factory: || Box::new(super::shift::factory()),
+        params: &[],
+        expected: 0x108a_07df_5171_626c,
+    },
+    Case {
+        name: "shift old project",
+        factory: || Box::new(super::shift::factory()),
+        params: &[(0, 0.8), (2, 3.0), (5, 2.0), (6, 8.0), (1, 5.0)],
+        expected: 0xe0b9_96d8_02a2_3a4b,
+    },
 ];
 
 #[test]

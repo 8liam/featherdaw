@@ -1570,3 +1570,65 @@ fn shimmer_cloud_and_smear_reach_the_app_and_read_back() {
         "{log:?}"
     );
 }
+
+#[test]
+fn shift_gate_steps_and_slicer_chop_reach_the_app_as_params() {
+    // Shift: Gate is id 72, Step 5 Level is 81 + 2(5-1). Slicer: Chop Mode
+    // is id 261, Slice 2 Formant is 263 + 2(2-1).
+    const EDITS: [(&str, u32, f64); 4] = [
+        ("effect", 72, 1.0),
+        ("effect", 89, 0.25),
+        ("channel", 261, 1.0),
+        ("channel", 265, -3.0),
+    ];
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.shift"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.slicer"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    for (kind, param, value) in EDITS {
+        let owner = if kind == "effect" {
+            json!({"owner": "effect", "slot": slot})
+        } else {
+            json!({"owner": "channel", "channel": channel})
+        };
+        let set = client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": param, "value": value}),
+        );
+        assert_eq!(set["state"]["param"]["value"], value, "{set}");
+        let params = client.call("get_processor_params", json!({"owner": owner}));
+        let read = params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == param)
+            .unwrap()
+            .clone();
+        assert_eq!(read["value"], value, "{read}");
+    }
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    let sent = log
+        .iter()
+        .filter(|seen| *seen == "command:set_processor_param")
+        .count();
+    assert_eq!(sent, EDITS.len(), "{log:?}");
+}

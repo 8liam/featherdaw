@@ -2,6 +2,12 @@
 //! holds the loop file and the slice starts; slicing runs where the loop is
 //! loaded (the app or the control crate), decoding in factory creation, never
 //! on the audio thread.
+//!
+//! Each slice repitches by resampling. Its formant shift runs a spectral
+//! envelope warp per voice; Chop Mode keeps the formants where the loop had
+//! them while the pitch moves, for vocal chops and pitched-down tags. The
+//! warp's latency is pre-rolled from the slice at note-on, so chops stay on
+//! the beat.
 
 mod layout;
 pub(super) use layout::layout;
@@ -10,6 +16,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 
+use super::dsp::FormantWarp;
 use super::instrument::*;
 use super::sample_kit::{Bank, BlobController, CUT_FADE_MS, Playhead, balance, load, same_default};
 use super::sampler::sample::Sample;
@@ -23,7 +30,7 @@ use crate::{
 use crate::ParamUnit::{Milliseconds, None as Unitless, Percent, Semitones};
 use Scale::{Linear, Log, Steps, Toggle};
 pub use config::MAX_SLICES;
-use config::VOICES;
+use config::{CENTS_PER_SEMITONE, VOICES, WARP_UNITY};
 pub use state::SlicerLoop;
 
 pub const SLICER_ID: &str = "openstudio.slicer";
@@ -48,6 +55,22 @@ const BANK: Bank = Bank {
     group: "Slice",
     default_for: same_default,
 };
+/// Chop mode settings, appended after the first bank so saved ids keep
+/// their meaning. Off and zero by default, so old projects sound the same.
+const CHOP_GLOBALS: [Param; 1] = [Param("Chop Mode", 0.0, 1.0, 0.0, Toggle)];
+const CHOP_FIELDS: [Param; 2] = [
+    Param("Fine", -100.0, 100.0, 0.0, Linear(Unitless)),
+    Param("Formant", -12.0, 12.0, 0.0, Linear(Semitones)),
+];
+const CHOP_BANK: Bank = Bank {
+    globals: &CHOP_GLOBALS,
+    fields: &CHOP_FIELDS,
+    count: MAX_SLICES,
+    group: "Slice",
+    default_for: same_default,
+};
+/// First id of the chop bank: one past the last id of the first.
+const CHOP_BASE: usize = GLOBALS.len() + MAX_SLICES * FIELDS.len();
 
 /// Id of the base key parameter: the key that plays slice 1.
 pub const SLICER_BASE_KEY: ParamId = ParamId(0);
@@ -59,6 +82,24 @@ const PITCH: usize = 0;
 const GAIN: usize = 1;
 const PAN: usize = 2;
 const REVERSE: usize = 3;
+const CHOP: usize = CHOP_BASE;
+const FINE: usize = 0;
+const FORMANT: usize = 1;
+
+/// Every parameter: the first bank, then the chop bank after it.
+fn descriptors() -> Vec<ParamDescriptor> {
+    let mut all = BANK.descriptors();
+    all.extend(CHOP_BANK.descriptors().into_iter().map(|mut descriptor| {
+        descriptor.id = ParamId(descriptor.id.0 + CHOP_BASE as u32);
+        descriptor
+    }));
+    all
+}
+
+/// Id of a chop bank `field` of `slice`.
+fn chop_id(slice: usize, field: usize) -> usize {
+    CHOP_BASE + CHOP_BANK.id(slice, field)
+}
 
 /// The key that plays slice 1 for a slicer saved as `state`.
 pub fn slicer_base_key(state: &ProcessorState) -> u8 {
@@ -91,7 +132,7 @@ impl ProcessorFactory for SlicerFactory {
             )
         };
         let audio = layout.as_ref().and_then(|layout| load(&layout.path));
-        let params = BANK.descriptors();
+        let params = descriptors();
         let mut processor = Slicer::new(audio, layout.as_ref(), params.clone());
         for param in &params {
             let value = state.param(param.id).unwrap_or(param.default);
@@ -111,6 +152,11 @@ impl ProcessorFactory for SlicerFactory {
 struct SliceVoice {
     head: Playhead,
     gains: [f64; CHANNELS],
+    /// Formant warp of the voice's own `FormantWarp`, or `None` to play the
+    /// slice as read.
+    warp: Option<f64>,
+    /// Frames still to flush out of the warp once the slice has ended.
+    tail: usize,
 }
 
 struct Slicer {
@@ -121,6 +167,26 @@ struct Slicer {
     limits: Vec<ParamDescriptor>,
     rate: f64,
     voices: Voices<SliceVoice>,
+    /// One formant warp per voice slot, allocated in `prepare`.
+    warps: Vec<FormantWarp>,
+}
+
+/// The next frame of a voice: read straight, or through its formant warp,
+/// which is `latency` frames behind and flushed with silence at the end.
+fn next_frame(
+    data: &mut SliceVoice,
+    warp: Option<&mut FormantWarp>,
+    audio: &Sample,
+) -> Option<[f64; CHANNELS]> {
+    let read = data.head.read(audio);
+    let (Some(amount), Some(warp)) = (data.warp, warp) else {
+        return read;
+    };
+    if read.is_none() {
+        data.tail = data.tail.checked_sub(1)?;
+    }
+    let input = read.unwrap_or_default().map(|sample| sample as f32);
+    Some(warp.tick(input, amount).map(f64::from))
 }
 
 impl Slicer {
@@ -150,6 +216,7 @@ impl Slicer {
             limits,
             rate: DEFAULT_RATE,
             voices: Voices::default(),
+            warps: Vec::new(),
         }
     }
 
@@ -177,14 +244,45 @@ impl Slicer {
         } else {
             1.0
         };
-        let step = direction * audio.rate / self.rate * ratio(self.field(slice, PITCH));
+        let fine = self.params[chop_id(slice, FINE)] / CENTS_PER_SEMITONE;
+        let pitch = ratio(self.field(slice, PITCH) + fine);
+        let step = direction * audio.rate / self.rate * pitch;
         let gain = self.field(slice, GAIN) * f64::from(note.velocity.clamp(0.0, 1.0));
         let [left, right] = balance(self.field(slice, PAN));
+        // Resampling moves the formants with the pitch; chop mode moves them
+        // back, and the formant shift moves them on from there.
+        let kept = if self.params[CHOP] > 0.0 { pitch } else { 1.0 };
+        let warp = kept / ratio(self.params[chop_id(slice, FORMANT)]);
+        let warp = ((warp - 1.0).abs() > WARP_UNITY).then_some(warp);
         let slot = self.voices.start(note, VOICES);
         slot.data = SliceVoice {
             head: Playhead::start(first, end, step),
             gains: [left * gain, right * gain],
+            warp,
+            tail: 0,
         };
+        let started: *const Slot<SliceVoice> = slot;
+        let Some(index) = self
+            .voices
+            .slots
+            .iter()
+            .position(|slot| std::ptr::eq(slot, started))
+        else {
+            return;
+        };
+        let data = &mut self.voices.slots[index].data;
+        match self.warps.get_mut(index) {
+            Some(formants) if warp.is_some() => {
+                // Fill the warp's latency from the slice, so its output lines
+                // up with the note.
+                formants.reset();
+                data.tail = formants.latency();
+                for _ in 0..formants.latency() {
+                    next_frame(data, Some(formants), audio);
+                }
+            }
+            _ => data.warp = None,
+        }
     }
 }
 
@@ -208,15 +306,16 @@ impl Segmented for Slicer {
             self.rate,
         );
         let level = self.params[LEVEL];
-        for slot in &mut self.voices.slots {
+        for (index, slot) in self.voices.slots.iter_mut().enumerate() {
             if slot.note.is_none() {
                 continue;
             }
+            let mut warp = self.warps.get_mut(index);
             for (left, right) in left.iter_mut().zip(right.iter_mut()) {
                 if !slot.amp.active() {
                     break;
                 }
-                let Some(frame) = slot.data.head.read(audio) else {
+                let Some(frame) = next_frame(&mut slot.data, warp.as_deref_mut(), audio) else {
                     slot.amp = Envelope::default();
                     break;
                 };
@@ -233,7 +332,17 @@ impl Segmented for Slicer {
 
 impl Processor for Slicer {
     fn prepare(&mut self, setup: &ProcessSetup) {
-        self.rate = f64::from(setup.sample_rate.max(1));
+        let rate = f64::from(setup.sample_rate.max(1));
+        if rate != self.rate || self.warps.is_empty() {
+            self.warps = (0..VOICES)
+                .map(|_| {
+                    let mut warp = FormantWarp::default();
+                    warp.allocate(rate);
+                    warp
+                })
+                .collect();
+        }
+        self.rate = rate;
     }
 
     fn reset(&mut self) {

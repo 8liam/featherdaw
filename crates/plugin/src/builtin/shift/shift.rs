@@ -2,6 +2,7 @@
 //! envelope, then shaped by a volume envelope.
 
 use super::config::*;
+use super::gate::{self, Gate};
 use super::presets::{TIME_PRESETS, VOLUME_PRESETS, time_shape, volume_shape};
 use super::shape::{Point, Shape};
 use crate::builtin::dsp::{ms_to_frames, time_coef};
@@ -141,6 +142,7 @@ fn params() -> Vec<ParamDescriptor> {
             }
         }
     }
+    params.extend(gate::params());
     params
 }
 
@@ -225,6 +227,7 @@ pub(super) struct Shift {
     crossfade: usize,
     time: Lane,
     volume: Lane,
+    gate: Gate,
     buffers: [Vec<f32>; CHANNELS],
     write: usize,
     /// Song position in beats of the frame being rendered.
@@ -252,6 +255,7 @@ impl Shift {
             crossfade: 0,
             time: Lane::new(Envelope::Time),
             volume: Lane::new(Envelope::Volume),
+            gate: Gate::default(),
             buffers: [Vec::new(), Vec::new()],
             write: 0,
             beat: 0.0,
@@ -293,6 +297,19 @@ impl Shift {
         buffer[at] + (buffer[before] - buffer[at]) * frac
     }
 
+    /// Volume envelope times the step gate, while it is on, at `beat`.
+    fn volume_target(&self, beat: f64, volume_beats: f64) -> f32 {
+        let target = self
+            .volume
+            .shape()
+            .value(phase(beat, volume_beats), self.volume.tension);
+        if self.gate.on {
+            target * self.gate.gain(beat)
+        } else {
+            target
+        }
+    }
+
     fn largest_delay(&self) -> f64 {
         self.buffers[0].len().saturating_sub(BUFFER_GUARD) as f64
     }
@@ -323,7 +340,7 @@ impl Effect for Shift {
         self.delay = 0.0;
         self.old_delay = 0.0;
         self.fade_left = 0;
-        self.gain = self.volume.shape().value(0.0, self.volume.tension);
+        self.gain = self.volume_target(0.0, 1.0);
     }
 
     fn set_param(&mut self, id: u32, value: f64) {
@@ -352,6 +369,7 @@ impl Effect for Shift {
                 self.volume.custom_len = points(value);
                 self.volume.rebuild_custom();
             }
+            _ if self.gate.set(id, value) => return,
             _ => {
                 let _ = self.time.set_point(Envelope::Time, id, value)
                     || self.volume.set_point(Envelope::Volume, id, value);
@@ -418,10 +436,7 @@ impl Effect for Shift {
                 self.fade_left -= 1;
             }
 
-            let target = self
-                .volume
-                .shape()
-                .value(phase(self.beat, volume_beats), self.volume.tension);
+            let target = self.volume_target(self.beat, volume_beats);
             let coef = if target > self.gain {
                 self.attack
             } else {
