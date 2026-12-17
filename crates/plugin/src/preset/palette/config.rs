@@ -517,17 +517,22 @@ pub(super) const TAGS: &[SoundTags] = &[
     tag(
         "Instruments/Thump/Plugg Late Thump",
         Bass,
-        &[Trap, Drill],
+        &[Plugg, Pluggnb, Trap],
         0.45,
     ),
     tag(
         "Instruments/Thump/Jerk Deep Sub",
         SubBass,
-        &[Trap, Rnb],
+        &[Jerk, UkJerk],
         0.05,
     ),
-    tag("Instruments/Thump/Rage Grit 808", Bass, &[Trap, Drill], 0.6),
-    tag("Instruments/Thump/Long Glide 808", SubBass, URBAN, 0.2),
+    tag("Instruments/Thump/Rage Grit 808", Bass, &[Rage, Trap], 0.6),
+    tag(
+        "Instruments/Thump/Long Glide 808",
+        SubBass,
+        &[Trap, Rage, Plugg],
+        0.2,
+    ),
     // Bass Drum.
     keyed(
         "Instruments/Bass Drum/Classic 808",
