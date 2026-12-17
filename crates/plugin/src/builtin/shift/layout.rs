@@ -1,7 +1,8 @@
 //! Shift's editor: the two envelopes with their curves, then the custom
-//! points of each on their own tabs.
+//! points of each on their own tabs, and the step gate on its own.
 
 use super::config::*;
+use super::gate::{Gate, step_id};
 use super::presets::{TIME_PRESETS, VOLUME_PRESETS, time_shape, volume_shape};
 use super::shape::{Point, Shape};
 use super::shift::{Envelope, point_id};
@@ -12,6 +13,10 @@ use crate::param::ParamId;
 const CURVE_SAMPLES: usize = 128;
 /// Custom points shown side by side on a points tab row.
 const POINTS_PER_ROW: usize = 2;
+/// Gate steps shown side by side on a steps row.
+const STEPS_PER_ROW: usize = 4;
+/// Samples drawn across each gate step.
+const SAMPLES_PER_STEP: usize = 8;
 
 /// The shape `envelope` plays now, sampled across one cycle.
 fn sample(envelope: Envelope, value: ValueOf<'_>) -> CurvePoints {
@@ -56,6 +61,50 @@ fn time_curve(value: ValueOf<'_>) -> CurvePoints {
 
 fn volume_curve(value: ValueOf<'_>) -> CurvePoints {
     sample(Envelope::Volume, value)
+}
+
+/// The gate's gain across one pattern, ignoring swing and depth so every
+/// step reads at its own level.
+fn gate_curve(value: ValueOf<'_>) -> CurvePoints {
+    let mut gate = Gate::default();
+    let ids = (0..GATE_MAX_STEPS)
+        .flat_map(|index| [step_id(index, STEP_ON), step_id(index, STEP_LEVEL)])
+        .chain([GATE_STEPS, GATE_RATE]);
+    for id in ids {
+        gate.set(id, value(ParamId(id)));
+    }
+    let samples = gate.steps() * SAMPLES_PER_STEP;
+    let pattern_beats = gate.steps() as f64 * gate.step_beats();
+    (0..=samples)
+        .map(|sample| {
+            let x = sample as f32 / samples as f32;
+            // Read just inside each sample so the last one stays in the pattern.
+            let beat = (f64::from(x) * pattern_beats).min(pattern_beats * (1.0 - f64::EPSILON));
+            [x, gate.gain(beat)]
+        })
+        .collect()
+}
+
+/// The step gate: its settings, the pattern curve, then the steps.
+fn gate() -> Vec<SectionSpec> {
+    let settings = SectionSpec::new("Gate".to_owned())
+        .row([curve(gate_curve)])
+        .params([
+            GATE_NAME,
+            GATE_STEPS_NAME,
+            GATE_RATE_NAME,
+            GATE_DEPTH_NAME,
+            GATE_SWING_NAME,
+        ]);
+    let mut steps = SectionSpec::new("Steps".to_owned()).prefix(format!("{STEP_PREFIX} "));
+    let indices: Vec<usize> = (0..GATE_MAX_STEPS).collect();
+    for chunk in indices.chunks(STEPS_PER_ROW) {
+        steps = steps.params(chunk.iter().flat_map(|index| {
+            [STEP_ON_SUFFIX, STEP_LEVEL_SUFFIX]
+                .map(|suffix| format!("{STEP_PREFIX} {} {suffix}", index + 1))
+        }));
+    }
+    vec![settings, steps]
 }
 
 /// The custom points of `envelope`, two points to a row.
@@ -119,4 +168,5 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
         )
         .tab("Time points", vec![points(Envelope::Time)])
         .tab("Volume points", vec![points(Envelope::Volume)])
+        .tab("Gate", gate())
 }

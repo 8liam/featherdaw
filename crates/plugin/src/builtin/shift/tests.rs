@@ -1,11 +1,13 @@
 use std::time::Instant;
 
 use super::config::*;
+use super::gate::step_id;
 use super::presets::{TIME_PRESETS, VOLUME_PRESETS, time_shape, volume_shape};
 use super::shape::Shape;
 use super::shift::{Envelope, factory, point_id, preset_labels};
 use crate::builtin::test_support::*;
 use crate::processor::TransportInfo;
+use crate::registry::ProcessorFactory;
 
 /// One beat at the fallback 120 BPM.
 const BEAT: usize = 24_000;
@@ -305,5 +307,120 @@ fn renders_ten_seconds_well_inside_real_time() {
     assert!(
         elapsed < seconds,
         "took {elapsed} s for {seconds} s of audio"
+    );
+}
+
+/// A tempo that is not the fallback, so the gate must follow the host.
+const GATE_TEMPO: f64 = 100.0;
+/// Frames in one 1/16 step at `GATE_TEMPO`.
+const SIXTEENTH: usize = 7_200;
+/// Index of the 1/16T rate.
+const SIXTEENTH_TRIPLET: f64 = 4.0;
+
+/// A hard rig with the gate on.
+fn gate_rig() -> Rig {
+    let mut rig = hard_rig();
+    rig.set(GATE, 1.0);
+    rig
+}
+
+/// Renders a held level of 1 through `rig` at `GATE_TEMPO`.
+fn gate_output(rig: &mut Rig, frames: usize) -> Vec<f32> {
+    play_with_tempo_change(rig, &vec![1.0; frames], GATE_TEMPO, GATE_TEMPO, usize::MAX).0
+}
+
+#[test]
+fn gate_steps_mute_and_pass_at_the_right_frames() {
+    let mut rig = gate_rig();
+    let output = gate_output(&mut rig, 17 * SIXTEENTH);
+    // The default pattern opens every other step, so step 16 wraps to 0.
+    for step in 0..17 {
+        let start = step * SIXTEENTH;
+        let expected = if step % 2 == 0 { 1.0 } else { 0.0 };
+        for frame in [start + 2, start + SIXTEENTH / 2, start + SIXTEENTH - 2] {
+            assert!(
+                (output[frame] - expected).abs() < 1e-6,
+                "step {step} frame {frame}: {}",
+                output[frame]
+            );
+        }
+    }
+}
+
+#[test]
+fn gate_levels_depth_rate_and_swing_shape_the_steps() {
+    let mut rig = gate_rig();
+    rig.set(step_id(1, STEP_ON), 1.0);
+    rig.set(step_id(1, STEP_LEVEL), 0.25);
+    rig.set(GATE_DEPTH, 0.5);
+    rig.set(GATE_STEPS, 4.0);
+    let output = gate_output(&mut rig, 4 * SIXTEENTH);
+    let middle = |step: usize| output[step * SIXTEENTH + SIXTEENTH / 2];
+    // Open at full level, open at a quarter, then closed at half depth.
+    for (step, expected) in [(0, 1.0), (1, 0.625), (2, 1.0), (3, 0.5)] {
+        assert!((middle(step) - expected).abs() < 1e-6, "step {step}");
+    }
+
+    let mut triplets = gate_rig();
+    triplets.set(GATE_RATE, SIXTEENTH_TRIPLET);
+    let output = gate_output(&mut triplets, 4 * SIXTEENTH);
+    let step = SIXTEENTH * 2 / 3;
+    assert_eq!(output[step - 2], 1.0);
+    assert_eq!(output[step + 2], 0.0);
+    assert_eq!(output[2 * step + 2], 1.0);
+
+    let mut swung = gate_rig();
+    swung.set(GATE_SWING, 1.0);
+    let output = gate_output(&mut swung, 2 * SIXTEENTH);
+    // Full swing holds step 1 open for one and a half steps.
+    let late = SIXTEENTH * 3 / 2;
+    assert_eq!(output[late - 2], 1.0);
+    assert_eq!(output[late + 2], 0.0);
+}
+
+#[test]
+fn gate_edges_do_not_click_with_the_default_smoothing() {
+    // 125 Hz puts the step edges on the sine peaks.
+    let input = sine(125.0, 0.5, 4 * SIXTEENTH);
+    let own = max_step(&input);
+    let mut smooth = Rig::new(&factory());
+    smooth.set(GATE, 1.0);
+    let (output, _) =
+        play_with_tempo_change(&mut smooth, &input, GATE_TEMPO, GATE_TEMPO, usize::MAX);
+    assert_finite(&output);
+    assert!(
+        max_step(&output) < own * 2.5,
+        "smoothed {} vs sine {own}",
+        max_step(&output)
+    );
+    let mut hard = gate_rig();
+    let (output, _) = play_with_tempo_change(&mut hard, &input, GATE_TEMPO, GATE_TEMPO, usize::MAX);
+    assert!(max_step(&output) > own * 10.0, "a hard gate clicks");
+}
+
+#[test]
+fn gate_off_by_default_and_old_ids_keep_their_names() {
+    let mut rig = hard_rig();
+    let input = sine(300.0, 0.5, 2 * SIXTEENTH);
+    let (output, _) = play_with_tempo_change(&mut rig, &input, GATE_TEMPO, GATE_TEMPO, usize::MAX);
+    assert_eq!(output, input);
+
+    let instance = factory()
+        .create(&crate::state::ProcessorState::default())
+        .expect("shift builds");
+    let name = |id: u32| {
+        instance
+            .controller
+            .params()
+            .iter()
+            .find(|param| param.id.0 == id)
+            .map(|param| param.name.to_string())
+    };
+    assert_eq!(name(71).as_deref(), Some("Volume 8 Tension"));
+    assert_eq!(name(GATE).as_deref(), Some("Gate"));
+    assert_eq!(name(step_id(0, STEP_ON)).as_deref(), Some("Step 1 On"));
+    assert_eq!(
+        name(step_id(31, STEP_LEVEL)).as_deref(),
+        Some("Step 32 Level")
     );
 }
