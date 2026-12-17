@@ -6,13 +6,13 @@ use std::time::Instant;
 
 use gpui::App;
 use studio_control::{
-    Applied, AudioEditSpec, AudioProbes, ConsolidateSpec, ControlError, EngineHealth, Library,
-    LiveCommand, PanelSpec, PatternEditorSpec, PlayModeSpec, RecordFilterView, RenderSettings,
-    RequestPayload, Response, SessionCommand, SessionStatus, StemSettings, UiView, WireError,
-    amplitude_db, apply_batch_probed, apply_probed, check_processors, check_sample_path,
-    edit_audio_file, explain, export_midi, export_package, list_templates, new_project, query,
-    query_catalog, query_library, render_wav, save_template, template_project, unpack_package,
-    visualizer_readout,
+    Applied, AudioEditSpec, AudioProbes, BouncePatternSpec, ConsolidateSpec, ControlError,
+    EngineHealth, Library, LiveCommand, PanelSpec, PatternEditorSpec, PlayModeSpec,
+    RecordFilterView, RenderSettings, RequestPayload, Response, SessionCommand, SessionStatus,
+    StemSettings, UiView, WireError, amplitude_db, apply_batch_probed, apply_probed,
+    check_processors, check_sample_path, edit_audio_file, explain, export_midi, export_package,
+    list_templates, new_project, query, query_catalog, query_library, render_wav, save_template,
+    template_project, unpack_package, visualizer_readout,
 };
 use studio_core::{EditError, EngineCommand, PanelKind, PlayMode, Project};
 use studio_library::LibraryConfig;
@@ -176,6 +176,7 @@ fn session(command: SessionCommand, cx: &mut App) -> Handled {
             render_stems(spec.settings(&name, studio_core::DEFAULT_SAMPLE_RATE), cx)
         }
         SessionCommand::Consolidate(spec) => consolidate(spec, cx),
+        SessionCommand::BouncePattern(spec) => bounce_pattern(spec, cx),
         SessionCommand::EditAudioFile(spec) => edit_audio(spec, cx),
         SessionCommand::ExportPackage { path } => {
             let project = synced_project(cx);
@@ -354,6 +355,22 @@ fn consolidate(spec: ConsolidateSpec, cx: &mut App) -> Handled {
         Err(error) => return Handled::Ready(Err(wire(error))),
     };
     let task = crate::bounce::consolidate(spec.clips, dir, spec.tail.unwrap_or_default(), cx);
+    Handled::Later(cx.spawn(async move |_| task.await.map_err(wire)))
+}
+
+/// Bounces a pattern through the app's own processors and samples, as
+/// consolidate does.
+fn bounce_pattern(spec: BouncePatternSpec, cx: &mut App) -> Handled {
+    let path = AppState::global(cx)
+        .project
+        .read(cx)
+        .path()
+        .map(PathBuf::from);
+    let dir = match spec.dir(path.as_deref()) {
+        Ok(dir) => dir,
+        Err(error) => return Handled::Ready(Err(wire(error))),
+    };
+    let task = crate::bounce::bounce_pattern(spec, dir, cx);
     Handled::Later(cx.spawn(async move |_| task.await.map_err(wire)))
 }
 
