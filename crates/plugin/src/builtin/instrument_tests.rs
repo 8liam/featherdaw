@@ -431,3 +431,67 @@ fn midi_pitch_bend_bytes_map_to_the_unit_range() {
         assert!((pitch_bend_from_midi(lsb, msb) - value).abs() < 1e-3);
     }
 }
+
+/// Upward zero crossings of `samples`.
+fn crossings(samples: &[f32]) -> usize {
+    samples
+        .windows(2)
+        .filter(|pair| pair[0] < 0.0 && pair[1] >= 0.0)
+        .count()
+}
+
+/// A clean Tri Osc sine on A4 with the pitch envelope set to `amount`
+/// semitones over `decay_ms`, rendered for `seconds`.
+fn tri_osc_sweep(amount: f64, decay_ms: f64, curve: f64, seconds: f64) -> Vec<f32> {
+    let mut synth = instrument(TRIOSC_ID);
+    for (name, value) in [
+        ("Osc 1 Wave", 0.0),
+        ("Osc 2 Level", 0.0),
+        ("Osc 3 Level", 0.0),
+        ("Cutoff", 20_000.0),
+        ("Filter Envelope Amount", 0.0),
+        ("Amp Attack", 0.5),
+        ("Amp Sustain", 1.0),
+        ("Pitch Env Amount", amount),
+        ("Pitch Env Decay", decay_ms),
+        ("Pitch Env Curve", curve),
+    ] {
+        set(&mut synth, name, value);
+    }
+    let [left, _] = render(synth.processor.as_mut(), frames(seconds), &[on(69, 0)]);
+    left
+}
+
+#[test]
+fn tri_osc_pitch_envelope_sweeps_down_to_the_note() {
+    // A straight fall from +24 st over 100 ms: the pitch starts at four times
+    // the note, and the sweep holds (4 - 1) / ln 4 times the note's cycles.
+    let left = tri_osc_sweep(24.0, 100.0, 0.0, 0.3);
+    assert_pitch(pitch(&left[..frames(0.003)]), 440.0 * 4.0);
+    let expected = 440.0 * 0.1 * 3.0 / 4.0_f64.ln();
+    let counted = crossings(&left[..frames(0.1)]) as f64;
+    assert!(
+        (counted - expected).abs() <= 2.0,
+        "{counted} crossings in the sweep, expected {expected:.1}"
+    );
+    assert_pitch(pitch(&left[frames(0.12)..frames(0.3)]), 440.0);
+
+    // A steeper curve leaves the high pitch sooner, so the same sweep holds
+    // fewer cycles.
+    let steep = tri_osc_sweep(24.0, 100.0, 1.0, 0.3);
+    assert!(crossings(&steep[..frames(0.1)]) < crossings(&left[..frames(0.1)]) - 10);
+
+    // A downward sweep starts an octave low: over its first 30 ms (0.15 of
+    // the decay) the pitch averages 2^0.075 times A3.
+    let down = tri_osc_sweep(-12.0, 200.0, 0.0, 0.3);
+    assert_pitch(pitch(&down[..frames(0.03)]), 220.0 * 0.075_f64.exp2());
+}
+
+#[test]
+fn tri_osc_zap_pluck_sweeps_three_octaves_in_forty_milliseconds() {
+    let left = tri_osc_sweep(36.0, 40.0, 0.5, 0.2);
+    // Within the first millisecond the pitch is close to eight times A4.
+    let start = pitch(&left[..frames(0.0015)]);
+    assert!(start > 440.0 * 6.0, "starts high: {start:.0} Hz");
+    assert_pitch(pitch(&left[frames(0.05)..frames(0.2)]), 440.0);
+}
