@@ -13,7 +13,10 @@
 use super::factory::FactoryPreset;
 use crate::builtin::STACK_ID;
 
-const fn stack(name: &'static str, values: &'static [(&'static str, f64)]) -> FactoryPreset {
+pub(super) const fn stack(
+    name: &'static str,
+    values: &'static [(&'static str, f64)],
+) -> FactoryPreset {
     FactoryPreset {
         processor: STACK_ID,
         folder: "Instruments/Stack",

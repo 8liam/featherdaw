@@ -1071,6 +1071,61 @@ fn thump_channel_and_param_reach_the_app_as_commands() {
 }
 
 #[test]
+fn atlas_preset_layers_reach_the_app() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let listed = client.call(
+        "list_presets",
+        json!({"role": "bell", "genre": "jerk", "processor": "openstudio.atlas"}),
+    );
+    let first = &listed["presets"][0];
+    assert!(
+        first["genres"]
+            .as_array()
+            .is_some_and(|genres| genres.contains(&json!("jerk"))),
+        "{listed}"
+    );
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.atlas"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    client.call(
+        "load_preset",
+        json!({"owner": owner, "preset": "Instruments/Atlas/Ghost Choir"}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let source = snapshot["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == channel)
+        .unwrap()["source"]
+        .clone();
+    assert_eq!(
+        source["layers"],
+        json!(["Air Choir", "Air Choir", null, null]),
+        "{source}"
+    );
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    assert!(
+        log.iter().any(|seen| seen == "command:load_preset"),
+        "{log:?}"
+    );
+}
+
+#[test]
 fn render_tools_reach_the_app_as_session_requests() {
     let sandbox = Sandbox::new();
     let first = sandbox.write_tone("Track A.wav", 220.0, 3.0, 0.0);

@@ -51,4 +51,13 @@ pub enum PresetError {
     /// The processor of a factory preset is not registered.
     #[error("processor {0} is not registered")]
     UnknownProcessor(String),
+    /// The processor refuses the saved state of a factory preset, such as an
+    /// Atlas layer naming a patch that does not exist.
+    #[error("{processor} refuses the preset state: {reason}")]
+    InvalidState {
+        /// Processor id.
+        processor: String,
+        /// Why the processor refused it.
+        reason: String,
+    },
 }

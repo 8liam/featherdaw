@@ -1,6 +1,7 @@
 //! Presets: a processor config plus a name, as a small versioned JSON file,
 //! and the factory presets that ship with the app.
 
+mod atlas;
 mod bank;
 mod config;
 mod factory;
@@ -16,6 +17,7 @@ mod strand;
 mod tests;
 mod thump;
 mod types;
+mod underground;
 
 pub use config::PRESET_VERSION;
 pub use factory::{

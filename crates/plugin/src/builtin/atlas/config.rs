@@ -81,13 +81,29 @@ pub(super) const RELEASE_FLOOR: f64 = 0.001;
 
 /// Built-in patches, generated at first use. Original sounds made from
 /// simple waveforms; nothing is bundled or fetched.
-pub const ATLAS_BUILTIN_PATCHES: [&str; 5] =
-    [GLASS_KEYS, SOFT_PAD, ROUND_BASS, NYLON_PLUCK, DRAWBAR_ORGAN];
+/// Append new names only: projects save patches by name.
+pub const ATLAS_BUILTIN_PATCHES: [&str; 10] = [
+    GLASS_KEYS,
+    SOFT_PAD,
+    ROUND_BASS,
+    NYLON_PLUCK,
+    DRAWBAR_ORGAN,
+    MUSIC_BOX,
+    TINE_EP,
+    TUBULAR_BELL,
+    AIR_CHOIR,
+    BREATH_FLUTE,
+];
 pub(super) const GLASS_KEYS: &str = "Glass Keys";
 pub(super) const SOFT_PAD: &str = "Soft Pad";
 pub(super) const ROUND_BASS: &str = "Round Bass";
 pub(super) const NYLON_PLUCK: &str = "Nylon Pluck";
 pub(super) const DRAWBAR_ORGAN: &str = "Drawbar Organ";
+pub(super) const MUSIC_BOX: &str = "Music Box";
+pub(super) const TINE_EP: &str = "Tine EP";
+pub(super) const TUBULAR_BELL: &str = "Tubular Bell";
+pub(super) const AIR_CHOIR: &str = "Air Choir";
+pub(super) const BREATH_FLUTE: &str = "Breath Flute";
 /// Patch on layer 1 of a new Atlas.
 pub(super) const DEFAULT_PATCH: &str = GLASS_KEYS;
 /// Rate of the generated built-in samples.
@@ -100,3 +116,27 @@ pub(super) const CYCLE_ROOTS: [u8; 8] = [24, 36, 48, 60, 72, 84, 96, 108];
 pub(super) const CYCLE_FRAMES: usize = 2_048;
 /// Length of a one-shot built-in sample in seconds.
 pub(super) const ONE_SHOT_SECONDS: f64 = 1.2;
+/// Formants of the choir's open "ah" vowel: centre and width in hertz, and
+/// weight.
+pub(super) const CHOIR_FORMANTS: [(f64, f64, f64); 3] = [
+    (700.0, 140.0, 1.0),
+    (1_150.0, 180.0, 0.6),
+    (2_700.0, 300.0, 0.25),
+];
+/// Choir harmonics outside every formant keep this much of their level.
+pub(super) const CHOIR_FLOOR: f64 = 0.06;
+/// Partials of the struck bells: frequency ratio, level and decay rate per
+/// second. Inharmonic ratios give the metallic strike.
+pub(super) const TUBULAR_PARTIALS: [(f64, f64, f64); 5] = [
+    (1.0, 1.0, 0.9),
+    (2.76, 0.55, 1.6),
+    (5.40, 0.35, 2.6),
+    (8.93, 0.2, 4.0),
+    (13.34, 0.1, 6.0),
+];
+pub(super) const MUSIC_BOX_PARTIALS: [(f64, f64, f64); 4] = [
+    (1.0, 1.0, 2.6),
+    (2.0, 0.12, 4.0),
+    (5.4, 0.3, 9.0),
+    (9.1, 0.12, 16.0),
+];

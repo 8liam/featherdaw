@@ -2443,6 +2443,81 @@ fn load_preset_changes_how_a_channel_renders() {
     assert_eq!(decay["value"], 420.0, "{params}");
 }
 
+/// The underground bank: jerk bells and leads are listed first for their
+/// genre, and an Atlas rompler preset brings its layer patches with it.
+#[test]
+fn underground_presets_list_by_genre_and_load_atlas_layers() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    for role in ["bell", "lead"] {
+        let listed = client.call("list_presets", json!({"role": role, "genre": "jerk"}));
+        let presets = listed["presets"].as_array().unwrap();
+        let jerk = presets
+            .iter()
+            .take(3)
+            .filter(|preset| {
+                preset["genres"]
+                    .as_array()
+                    .is_some_and(|genres| genres.contains(&json!("jerk")))
+            })
+            .count();
+        assert_eq!(jerk, 3, "{role}: {listed}");
+    }
+    let listed = client.call(
+        "list_presets",
+        json!({"role": "bell", "genre": "jerk", "processor": "openstudio.atlas"}),
+    );
+    let id = listed["presets"][0]["id"].as_str().unwrap().to_owned();
+    assert!(id.starts_with("Instruments/Atlas/"), "{listed}");
+
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.atlas", "preset": "Instruments/Atlas/Cathedral Ahh"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let layers = |client: &mut Client| {
+        let snapshot = client.call("project_snapshot", json!({}));
+        snapshot["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == channel)
+            .unwrap()["source"]["layers"]
+            .clone()
+    };
+    assert_eq!(
+        layers(&mut client),
+        json!(["Air Choir", "Soft Pad", null, null])
+    );
+    let owner = json!({"owner": "channel", "channel": channel});
+    client.call("load_preset", json!({"owner": owner, "preset": id}));
+    assert_ne!(layers(&mut client)[0], json!("Air Choir"));
+
+    // Shift step gates for chopped leads load onto an effect slot.
+    let gates = client.call("list_presets", json!({"processor": "openstudio.shift"}));
+    assert!(gates["total"].as_u64().unwrap() >= 4, "{gates}");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.shift"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let loaded = client.call(
+        "load_preset",
+        json!({"owner": {"owner": "effect", "slot": slot},
+               "preset": "Effects/Shift/Jerk Lead Chop"}),
+    );
+    let gate = loaded["state"]["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["name"] == "Gate")
+        .unwrap()
+        .clone();
+    assert_eq!(gate["value"], 1.0, "{loaded}");
+}
+
 /// The supersaw and pitch envelope parameters of Stack, Prism and Tri Osc
 /// set by name over MCP, read back and render; the new factory presets are
 /// listed for trap leads and plucks.

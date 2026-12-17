@@ -155,6 +155,7 @@ fn every_built_in_has_the_promised_number_of_presets() {
         (GRAIN_ID, 6),
         (STEPBASS_ID, 8),
         (THUMP_ID, 4),
+        (ATLAS_ID, 16),
     ] {
         let count = presets
             .iter()
@@ -261,6 +262,58 @@ fn bank_presets_are_gain_staged_on_their_role_key() {
             entry.id()
         );
     }
+}
+
+/// Quietest peak a genre bank preset may have on one full-velocity note:
+/// -30 dBFS, so every one is clearly audible on its own.
+const GENRE_FLOOR: f32 = 0.0316;
+
+#[test]
+fn genre_bank_presets_peak_between_minus_30_and_minus_3_dbfs() {
+    let genre: Vec<String> = super::underground::UNDERGROUND
+        .iter()
+        .chain(
+            super::atlas::ATLAS_PRESETS
+                .iter()
+                .map(|atlas| &atlas.preset),
+        )
+        .map(FactoryPreset::id)
+        .collect();
+    let mut checked = 0;
+    for (entry, preset) in all() {
+        if !genre.contains(&entry.id()) {
+            continue;
+        }
+        let key = tags_of(&entry.id()).and_then(|tags| tags.key).unwrap_or(48);
+        let peak = render_key(&preset.config, true, key);
+        assert!(
+            (GENRE_FLOOR..BANK_PEAK).contains(&peak),
+            "{} peaks at {peak} on key {key}",
+            entry.id()
+        );
+        checked += 1;
+    }
+    assert_eq!(checked, genre.len());
+}
+
+#[test]
+fn atlas_presets_save_their_layer_patches() {
+    let entry = find_factory_preset("Instruments/Atlas/Cathedral Ahh").expect("in the bank");
+    let preset = build_factory_preset(entry).expect("builds");
+    let state = AtlasState::from_blob(&preset.config.state.blob).expect("layer JSON");
+    assert_eq!(
+        state.layers[0],
+        Some(AtlasPatch::Builtin {
+            name: "Air Choir".to_owned()
+        })
+    );
+    assert!(state.layers[2].is_none());
+    let typo = FactoryPreset {
+        name: "Not In The Table",
+        ..*entry
+    };
+    // A name missing from the Atlas table falls back to the default patch.
+    assert!(typo.build(&Registry::with_builtins()).is_ok());
 }
 
 #[test]

@@ -10,7 +10,10 @@
 use super::factory::FactoryPreset;
 use crate::builtin::PRISM_ID;
 
-const fn prism(name: &'static str, values: &'static [(&'static str, f64)]) -> FactoryPreset {
+pub(super) const fn prism(
+    name: &'static str,
+    values: &'static [(&'static str, f64)],
+) -> FactoryPreset {
     FactoryPreset {
         processor: PRISM_ID,
         folder: "Instruments/Prism",
