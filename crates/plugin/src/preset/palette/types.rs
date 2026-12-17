@@ -111,11 +111,23 @@ pub enum Genre {
     Rnb,
     /// Drum and bass.
     Dnb,
+    /// New jerk.
+    Jerk,
+    /// Plugg.
+    Plugg,
+    /// Plugg with R&B chords.
+    Pluggnb,
+    /// Rage.
+    Rage,
+    /// Jersey club.
+    JerseyClub,
+    /// UK jerk.
+    UkJerk,
 }
 
 impl Genre {
     /// Every genre.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 16] = [
         Self::Lofi,
         Self::Trap,
         Self::House,
@@ -126,6 +138,12 @@ impl Genre {
         Self::Ambient,
         Self::Rnb,
         Self::Dnb,
+        Self::Jerk,
+        Self::Plugg,
+        Self::Pluggnb,
+        Self::Rage,
+        Self::JerseyClub,
+        Self::UkJerk,
     ];
 
     /// The snake_case name used on the wire.
@@ -141,6 +159,12 @@ impl Genre {
             Self::Ambient => "ambient",
             Self::Rnb => "rnb",
             Self::Dnb => "dnb",
+            Self::Jerk => "jerk",
+            Self::Plugg => "plugg",
+            Self::Pluggnb => "pluggnb",
+            Self::Rage => "rage",
+            Self::JerseyClub => "jersey_club",
+            Self::UkJerk => "uk_jerk",
         }
     }
 
