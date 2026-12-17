@@ -31,6 +31,9 @@ const SNAP: u16 = 3;
 const HAT: u16 = 4;
 const KEYS: u16 = 5;
 
+/// A quieter loudness than jerk's, given explicitly.
+const EXPLICIT_LUFS: f32 = -16.0;
+
 fn run(project: &mut Project, command: Command) -> Response {
     apply(project, command).unwrap().response
 }
@@ -192,10 +195,17 @@ fn jerk_keeps_the_snap_centered_and_aims_at_its_loudness() {
 
     let explicit = MixAnalyzeRequest {
         genre: Some(Genre::Jerk),
-        target_lufs: Some(-14.0),
+        target_lufs: Some(EXPLICIT_LUFS),
+        measure_sample_rate: Some(common::RATE),
         ..MixAnalyzeRequest::default()
     };
-    assert!(explicit.target_lufs.is_some(), "an explicit target wins");
+    let quieter = mix_analyze(&project, Arc::new(Registry::with_builtins()), &explicit).unwrap();
+    let quieter_lufs = quieter.report.master_after.loudness_lufs.unwrap();
+    assert!(
+        quieter_lufs < reached - 2.0,
+        "an explicit target wins: {quieter_lufs} vs {reached}"
+    );
+    assert_eq!(pan(&quieter, SNAP), 0.0, "the genre still centers the snap");
 }
 
 #[test]

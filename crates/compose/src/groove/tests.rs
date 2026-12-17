@@ -379,10 +379,7 @@ fn jerk_places_snare_hats_and_ghosts() {
             ..GrooveRequest::new(Genre::Jerk, 8 * STEPS_PER_BAR)
         })
         .unwrap();
-        lane(&groove, DrumLane::ClosedHat)
-            .ratchets
-            .iter()
-            .any(|r| *r == 3)
+        lane(&groove, DrumLane::ClosedHat).ratchets.contains(&3)
     });
     assert!(stutter, "jerk hats stutter in threes now and then");
 }
