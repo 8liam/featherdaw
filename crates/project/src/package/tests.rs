@@ -355,11 +355,18 @@ fn prism_wavetable_refs_cover_each_oscillator() {
         };
         PrismWavetables::from_blob(&processor.state.blob).unwrap()
     };
+    // Joined with the platform separator, so `\` on Windows.
+    let moved_path = |name: &str| {
+        Path::new("/moved")
+            .join(name)
+            .to_string_lossy()
+            .into_owned()
+    };
     let count = project.channels.len();
     let moved = blob(count - 2);
-    assert_eq!(moved.a.as_deref(), Some("/moved/a.wav"));
-    assert_eq!(moved.b.as_deref(), Some("/moved/b.wav"));
+    assert_eq!(moved.a, Some(moved_path("a.wav")));
+    assert_eq!(moved.b, Some(moved_path("b.wav")));
     let moved = blob(count - 1);
-    assert_eq!(moved.a.as_deref(), Some("/moved/shared.wav"));
+    assert_eq!(moved.a, Some(moved_path("shared.wav")));
     assert_eq!(moved.b, moved.a);
 }
