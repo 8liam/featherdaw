@@ -224,7 +224,7 @@ pub fn params_carry_units(client: &mut Client) {
 }
 
 /// Effect presets made for a style list their genres, a genre filter finds
-/// them, and the Floorline, Undertow and Grain Haze presets load.
+/// them, and the Floorline, Undertow, Grain Haze and Dust Deck presets load.
 pub fn style_effect_presets_load(client: &mut Client) {
     let rage = client.call("list_presets", json!({"genre": "rage", "limit": 500}));
     let ids: Vec<&str> = rage["presets"]
@@ -240,10 +240,24 @@ pub fn style_effect_presets_load(client: &mut Client) {
     ] {
         assert!(ids.contains(&id), "{id} not in {ids:?}");
     }
+    let lofi = client.call("list_presets", json!({"genre": "lofi", "limit": 500}));
+    let lofi_ids: Vec<&str> = lofi["presets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|preset| preset["id"].as_str().unwrap())
+        .collect();
+    for id in [
+        "Effects/Dust Deck/Dusty Vinyl",
+        "Effects/Dust Deck/Lofi Melody",
+    ] {
+        assert!(lofi_ids.contains(&id), "{id} not in {lofi_ids:?}");
+    }
     for processor in [
         "openstudio.floorline",
         "openstudio.undertow",
         "openstudio.grainhaze",
+        "openstudio.dustdeck",
     ] {
         let listed = client.call("list_presets", json!({"processor": processor}));
         let presets = listed["presets"].as_array().unwrap().clone();
@@ -301,6 +315,13 @@ pub fn genre_chains_place_new_effects(client: &mut Client) {
         plugg_bell.contains(&"openstudio.undertow".to_owned()),
         "{plugg_bell:?}"
     );
+    for (role, genre) in [("pluck", "lofi"), ("bell", "trap")] {
+        let dusty = processors(&chain(client, role, Some(genre)));
+        assert!(
+            dusty.contains(&"openstudio.dustdeck".to_owned()),
+            "{genre} {role}: {dusty:?}"
+        );
+    }
     let ambient_pad = processors(&chain(client, "pad", Some("ambient")));
     assert!(
         ambient_pad.contains(&"openstudio.grainhaze".to_owned()),
