@@ -384,6 +384,60 @@ fn undertow_submerge_automates_across_the_song() {
 }
 
 #[test]
+fn dust_deck_tape_and_vinyl_process_the_render() {
+    assert_new_params_process(
+        "openstudio.dustdeck",
+        &[
+            ("Tape speed", 0.0),
+            ("Wow", 0.6),
+            ("Stereo wobble", 0.5),
+            ("Crackle", 0.8),
+            ("Rumble", 0.5),
+        ],
+    );
+}
+
+#[test]
+fn dust_deck_wear_automates_across_the_song() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    song(&mut client);
+    let slot = add_effect(&mut client, "openstudio.dustdeck");
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let wear = param_id(&params, "Wear").expect("Wear");
+    let speed = params["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["name"] == "Tape speed")
+        .expect("Tape speed")
+        .clone();
+    assert!(
+        speed.to_string().contains("3.75 ips"),
+        "tape speed lists its choices: {speed}"
+    );
+    let clean = render(&mut client, &sandbox, "clean.wav");
+
+    let lane = client.call("project_snapshot", json!({}))["tracks"][1]["id"]
+        .as_u64()
+        .unwrap();
+    let automation = client.call(
+        "create_automation",
+        json!({"target": {"target": "processor_param", "owner": owner, "param": wear},
+               "points": [{"time": 0, "value": 0.0}, {"time": 384, "value": 1.0}],
+               "place": {"track": lane, "start": 0}}),
+    );
+    assert_eq!(
+        automation["state"]["automation"]["points"], 2,
+        "{automation}"
+    );
+    let worn = render(&mut client, &sandbox, "worn.wav");
+    let changed = difference(&clean, &worn);
+    assert!(changed > 5.0, "mean change {changed}");
+}
+
+#[test]
 fn reverb_shimmer_and_cloud_process_the_render() {
     assert_new_params_process(
         "openstudio.reverb",

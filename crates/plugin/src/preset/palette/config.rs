@@ -5,8 +5,8 @@ use super::types::Genre::{self, *};
 use super::types::SoundRole::{self, *};
 use super::types::{FxRecipe, FxStep, SoundTags};
 use crate::builtin::{
-    COMPRESSOR_ID, DELAY_ID, DISTORTION_ID, EQ_ID, FLOORLINE_ID, GRAINHAZE_ID, REVERB_ID, SHIFT_ID,
-    SOFT_CLIPPER_ID, TRISQUASH_ID, UNDERTOW_ID,
+    COMPRESSOR_ID, DELAY_ID, DISTORTION_ID, DUSTDECK_ID, EQ_ID, FLOORLINE_ID, GRAINHAZE_ID,
+    REVERB_ID, SHIFT_ID, SOFT_CLIPPER_ID, TRISQUASH_ID, UNDERTOW_ID,
 };
 
 /// Weight of a genre match against a brightness match when ranking.
@@ -1514,6 +1514,26 @@ const TAPE: FxStep = FxStep {
     processor: UNDERTOW_ID,
     values: &[("Age", 0.45), ("Mix", 0.8)],
 };
+/// Dust Deck wear with a little crackle, for dusty lo-fi plucks.
+const DUSTY_MELODY: FxStep = FxStep {
+    processor: DUSTDECK_ID,
+    values: &[
+        ("Wear", 0.4),
+        ("Tape speed", 1.0),
+        ("Crackle", 0.3),
+        ("Mix", 0.8),
+    ],
+};
+/// Light Dust Deck tape, for trap bells that should sound sampled.
+const LIGHT_TAPE: FxStep = FxStep {
+    processor: DUSTDECK_ID,
+    values: &[
+        ("Tape speed", 2.0),
+        ("Wow", 0.15),
+        ("Saturation", 0.25),
+        ("Hiss", 0.1),
+    ],
+};
 /// A quiet Grain Haze cloud under an ambient pad.
 const GRAIN_BED: FxStep = FxStep {
     processor: GRAINHAZE_ID,
@@ -1594,6 +1614,20 @@ pub(super) const GENRE_FX_RECIPES: &[(Genre, FxRecipe)] = &[
         },
     ),
     (
+        Lofi,
+        FxRecipe {
+            role: Pluck,
+            steps: &[HIGH_PASS_150, DUSTY_MELODY, PLATE],
+        },
+    ),
+    (
+        Trap,
+        FxRecipe {
+            role: Bell,
+            steps: &[HIGH_PASS_200, LIGHT_TAPE, HALL],
+        },
+    ),
+    (
         Ambient,
         FxRecipe {
             role: Pad,
@@ -1617,6 +1651,12 @@ pub(super) const EFFECT_GENRES: &[(&str, &[Genre])] = &[
     ("Effects/Undertow/Drowned Memory", &[Ambient, Lofi]),
     ("Effects/Grain Haze/Rage Octave Cloud", &[Rage]),
     ("Effects/Grain Haze/Plugg Shimmer Dust", &[Plugg, Pluggnb]),
+    ("Effects/Dust Deck/Light Tape", &[Trap, Lofi]),
+    ("Effects/Dust Deck/Worn Cassette", &[Lofi]),
+    ("Effects/Dust Deck/Dusty Vinyl", &[Lofi, Trap]),
+    ("Effects/Dust Deck/Broken VHS", &[Jerk, UkJerk]),
+    ("Effects/Dust Deck/Lofi Melody", &[Lofi]),
+    ("Effects/Dust Deck/Plugg Dust", &[Plugg, Pluggnb]),
     (
         "Effects/Grain Haze/Ambient Drift Bed",
         &[Ambient, Cinematic],

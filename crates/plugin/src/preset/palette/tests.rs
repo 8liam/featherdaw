@@ -36,11 +36,12 @@ fn every_factory_instrument_has_exactly_one_row_and_every_row_a_preset() {
 }
 
 /// Effect folders whose every preset is made for a style.
-const STYLED_EFFECT_FOLDERS: [&str; 4] = [
+const STYLED_EFFECT_FOLDERS: [&str; 5] = [
     "Effects/Shift/",
     "Effects/Floorline/",
     "Effects/Undertow/",
     "Effects/Grain Haze/",
+    "Effects/Dust Deck/",
 ];
 
 #[test]

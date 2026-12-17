@@ -10,6 +10,7 @@ mod delay;
 mod distortion;
 mod drums;
 mod dsp;
+mod dustdeck;
 mod dynamics_kit;
 mod effect;
 mod eq;
@@ -85,6 +86,7 @@ pub use crusher::CRUSHER_ID;
 pub use delay::DELAY_ID;
 pub use distortion::DISTORTION_ID;
 pub use drums::{DRUMS_ID, GM_CLAP, GM_CLOSED_HAT, GM_KICK, GM_OPEN_HAT, GM_RIM, GM_SNARE};
+pub use dustdeck::DUSTDECK_ID;
 pub use eq::EQ_ID;
 pub use filter::FILTER_ID;
 pub use flanger::FLANGER_ID;
@@ -165,6 +167,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(crusher::factory()),
         Arc::new(undertow::factory()),
         Arc::new(grainhaze::factory()),
+        Arc::new(dustdeck::factory()),
         Arc::new(vocoder::factory()),
         Arc::new(pitch_shifter::factory()),
         Arc::new(pitch_corrector::factory()),
@@ -213,6 +216,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         STRAND_ID => strand::layout(),
         GRAIN_ID => grain::layout(),
         GRAINHAZE_ID => grainhaze::layout(),
+        DUSTDECK_ID => dustdeck::layout(),
         STEPBASS_ID => stepbass::layout(),
         THUMP_ID => thump::layout(),
         PITCH_SHIFTER_ID => pitch_shifter::layout(),
