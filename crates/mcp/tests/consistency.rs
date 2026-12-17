@@ -68,6 +68,12 @@ fn style_effect_presets_load_headless() {
 }
 
 #[test]
+fn prism_rage_presets_list_and_load_headless() {
+    let (_sandbox, mut client) = headless();
+    checks::prism_rage_presets_list_and_load(&mut client);
+}
+
+#[test]
 fn genre_chains_place_new_effects_headless() {
     let (_sandbox, mut client) = headless();
     checks::genre_chains_place_new_effects(&mut client);

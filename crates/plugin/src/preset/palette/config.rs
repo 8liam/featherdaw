@@ -915,6 +915,97 @@ pub(super) const TAGS: &[SoundTags] = &[
         &[Rage, Jerk, Trap],
         0.8,
     ),
+    // Prism rage (`prism_rage.rs`).
+    tag(
+        "Instruments/Prism/Neon Riot Supersaw",
+        Lead,
+        &[Rage, Trap, Jerk],
+        0.85,
+    ),
+    tag(
+        "Instruments/Prism/Hyper Smear Lead",
+        Lead,
+        &[Rage, Trap, Plugg],
+        0.75,
+    ),
+    tag(
+        "Instruments/Prism/Scorch Glide Lead",
+        Lead,
+        &[Rage, Trap, Jerk],
+        0.7,
+    ),
+    tag(
+        "Instruments/Prism/Tar Slide Lead",
+        Lead,
+        &[Rage, Trap, Plugg],
+        0.45,
+    ),
+    tag(
+        "Instruments/Prism/Frost Spire Bell Lead",
+        Lead,
+        &[Rage, Plugg, Trap],
+        0.8,
+    ),
+    tag(
+        "Instruments/Prism/Shard Saw Pluck",
+        Pluck,
+        &[Rage, Trap, Jerk],
+        0.75,
+    ),
+    tag(
+        "Instruments/Prism/Laser Tick Pluck",
+        Pluck,
+        &[Rage, Jerk, Trap],
+        0.8,
+    ),
+    tag(
+        "Instruments/Prism/Gate Bait Chords",
+        Stab,
+        &[Rage, Trap, Jerk],
+        0.7,
+    ),
+    tag(
+        "Instruments/Prism/Sixteenth Gate Stack",
+        Arp,
+        &[Rage, Trap, Jerk],
+        0.65,
+    ),
+    tag(
+        "Instruments/Prism/Bent Halo Stab",
+        Stab,
+        &[Rage, Trap, Jerk],
+        0.6,
+    ),
+    tag(
+        "Instruments/Prism/Dive Hook Stab",
+        Stab,
+        &[Rage, Trap, Drill],
+        0.55,
+    ),
+    tag(
+        "Instruments/Prism/Opal Glass Bell",
+        Pluck,
+        &[Rage, Plugg, Trap],
+        0.85,
+    ),
+    tag(
+        "Instruments/Prism/Crimson Buzz Lead",
+        Lead,
+        &[Rage, Trap, Drill],
+        0.35,
+    ),
+    tag(
+        "Instruments/Prism/Grave Hum Synth",
+        Lead,
+        &[Rage, Trap, Drill],
+        0.25,
+    ),
+    tag(
+        "Instruments/Prism/Fever Saw Arp",
+        Arp,
+        &[Rage, Trap, Jerk],
+        0.6,
+    ),
     // Atlas.
     tag(
         "Instruments/Atlas/Frost Music Box",

@@ -341,3 +341,76 @@ pub fn genre_chains_place_new_effects(client: &mut Client) {
         }
     }
 }
+
+/// The Prism rage presets by role, as `list_presets` should rank them.
+const PRISM_RAGE: [(&str, &[&str]); 4] = [
+    (
+        "lead",
+        &[
+            "Neon Riot Supersaw",
+            "Hyper Smear Lead",
+            "Scorch Glide Lead",
+            "Tar Slide Lead",
+            "Frost Spire Bell Lead",
+            "Crimson Buzz Lead",
+            "Grave Hum Synth",
+        ],
+    ),
+    (
+        "pluck",
+        &["Shard Saw Pluck", "Laser Tick Pluck", "Opal Glass Bell"],
+    ),
+    (
+        "stab",
+        &["Gate Bait Chords", "Bent Halo Stab", "Dive Hook Stab"],
+    ),
+    ("arp", &["Sixteenth Gate Stack", "Fever Saw Arp"]),
+];
+
+/// Every Prism rage preset is listed for its role under rage and trap with
+/// the default limit, and loads onto a Prism channel.
+pub fn prism_rage_presets_list_and_load(client: &mut Client) {
+    for (role, names) in PRISM_RAGE {
+        for genre in ["rage", "trap"] {
+            let listed = client.call("list_presets", json!({"role": role, "genre": genre}));
+            let ids: Vec<&str> = listed["presets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|preset| preset["id"].as_str().unwrap())
+                .collect();
+            for name in names {
+                let id = format!("Instruments/Prism/{name}");
+                assert!(
+                    ids.contains(&id.as_str()),
+                    "{id} not in {role} {genre}: {ids:?}"
+                );
+            }
+        }
+    }
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.prism"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    let defaults = client.call("get_processor_params", json!({"owner": owner}));
+    for (_, names) in PRISM_RAGE {
+        for name in names {
+            let id = format!("Instruments/Prism/{name}");
+            client.call("load_preset", json!({"owner": owner, "preset": id}));
+            let loaded = client.call("get_processor_params", json!({"owner": owner}));
+            assert_ne!(loaded["params"], defaults["params"], "{id}");
+        }
+    }
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    assert_eq!(param(&params, "Glide")["value"], 0.0, "{params}");
+    client.call(
+        "load_preset",
+        json!({"owner": owner, "preset": "Instruments/Prism/Scorch Glide Lead"}),
+    );
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    assert_eq!(param(&params, "Glide")["value"], 140.0, "{params}");
+    assert_eq!(param(&params, "Voice Mode")["value"], 2.0, "{params}");
+}

@@ -12,6 +12,8 @@ mod hexfm;
 mod palette;
 mod prism;
 mod prism_bass;
+
+mod prism_rage;
 mod stack;
 mod stepbass;
 mod strand;

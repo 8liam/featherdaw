@@ -1129,6 +1129,63 @@ fn prism_wavetable_synth_renders_written_notes() {
     assert!(rendered["peak"].as_f64().unwrap() > 0.01, "{rendered}");
 }
 
+/// Rage presets on Prism render a phrase: a legato glide lead over
+/// overlapping notes, a gated chord stack and a pitch-bend stab.
+#[test]
+fn prism_rage_presets_render_a_phrase() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let pattern = client.call(
+        "create_pattern",
+        json!({"name": "Rage", "length_steps": 16}),
+    )["pattern"]
+        .as_u64()
+        .unwrap();
+    /// Start and length in ticks, then the key.
+    type Notes = &'static [(u64, u64, u8)];
+    let parts: [(&str, Notes); 3] = [
+        (
+            "Scorch Glide Lead",
+            &[(0, 120, 67), (96, 120, 70), (192, 192, 74)],
+        ),
+        (
+            "Sixteenth Gate Stack",
+            &[(0, 384, 55), (0, 384, 58), (0, 384, 62)],
+        ),
+        ("Dive Hook Stab", &[(0, 48, 43), (192, 48, 46)]),
+    ];
+    for (name, notes) in parts {
+        let channel = client.call(
+            "add_instrument_channel",
+            json!({"processor": "openstudio.prism",
+                   "preset": format!("Instruments/Prism/{name}")}),
+        )["channel"]
+            .as_u64()
+            .unwrap();
+        let notes: Vec<_> = notes
+            .iter()
+            .map(|(start, length, key)| json!({"start": start, "length": length, "key": key}))
+            .collect();
+        client.call(
+            "write_notes",
+            json!({"pattern": pattern, "channel": channel, "notes": notes}),
+        );
+    }
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let wav = sandbox.path("rage.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+    let peak = rendered["peak"].as_f64().unwrap();
+    assert!((0.01..1.0).contains(&peak), "{rendered}");
+    assert!(left_channel(&wav).iter().all(|sample| sample.is_finite()));
+}
+
 #[test]
 fn prism_imports_a_wavetable_per_oscillator() {
     let sandbox = Sandbox::new();
