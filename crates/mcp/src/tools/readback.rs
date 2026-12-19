@@ -179,6 +179,10 @@ fn state(
             let ids: Vec<ClipId> = moves.iter().map(|change| change.clip).collect();
             clips_state(&snapshot(studio)?, &ids)?
         }
+        (Command::ResizeClips { resizes }, _) => {
+            let ids: Vec<ClipId> = resizes.iter().map(|change| change.clip).collect();
+            clips_state(&snapshot(studio)?, &ids)?
+        }
         (
             Command::SetMixerTrack { track, .. }
             | Command::SetMixerSend { track, .. }

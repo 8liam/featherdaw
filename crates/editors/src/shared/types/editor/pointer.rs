@@ -1,8 +1,8 @@
 //! Pointer routing and local gesture previews.
 
 use gpui::{
-    App, Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, ScrollEvent, Window,
-    px,
+    App, Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point,
+    ScrollEvent, Window, px,
 };
 use studio_core::{
     Clip, ClipId, ClipSource, Edit, EngineCommand, Note, NoteId, PatternId, PlaylistTrackField,
@@ -14,6 +14,7 @@ use super::{Editor, edits::apply_batch};
 use crate::piano_roll::chord::stamp;
 use crate::piano_roll::config::LANE_EDIT_LABEL;
 use crate::piano_roll::velocity_lane;
+use crate::shared::resize::{ResizeEdge, edge_at};
 use crate::shared::snap::snap_tick;
 use crate::shared::{
     config::*,
@@ -252,7 +253,18 @@ impl Editor {
             (_, EditTool::Slip, Kind::PianoRoll) => EditTool::Draw,
             (_, tool, _) => tool,
         };
+        let resize = (event.button == MouseButton::Left)
+            .then(|| self.resize_target(position, event.modifiers, cx))
+            .flatten();
         let mode = match (control, tool, hit) {
+            _ if let Some((item, edge)) = resize => {
+                self.grab(item);
+                Mode::Resize {
+                    anchor: item,
+                    originals: self.selected(),
+                    edge,
+                }
+            }
             (true, _, hit) => Mode::Select {
                 base: if event.modifiers.shift {
                     self.selection.clone()
@@ -285,7 +297,15 @@ impl Editor {
                 return;
             }
             (false, EditTool::Zoom, _) => Mode::Zoom,
-            (false, EditTool::Draw, Some(item)) => self.drag_hit(item, event),
+            (false, EditTool::Draw, Some(item)) => {
+                self.grab(item);
+                Mode::Move {
+                    anchor: item,
+                    originals: self.selected(),
+                    clone: event.modifiers.shift,
+                    new: false,
+                }
+            }
             (false, EditTool::Draw, None) => {
                 let Some(row) = self.row_at(position) else {
                     return;
@@ -318,7 +338,8 @@ impl Editor {
         self.update_gesture(position, event.modifiers, cx);
     }
 
-    fn drag_hit(&mut self, item: Item, event: &MouseDownEvent) -> Mode {
+    /// Selects `item` for a drag, keeping a selection that already has it.
+    fn grab(&mut self, item: Item) {
         if let Item::Note(note) = item {
             self.last_length = note.length.max(Tick(1));
         }
@@ -326,20 +347,31 @@ impl Editor {
             self.selection.clear();
             self.selection.insert(item.id());
         }
-        let bounds = self
-            .model
-            .item_bounds(item, self.layout.get(), self.viewport);
-        let edge = px(RESIZE_HANDLE).min(bounds.size.width / 3.0);
-        if !event.modifiers.shift && event.position.x >= bounds.right() - edge {
-            Mode::Resize(item)
-        } else {
-            Mode::Move {
-                anchor: item,
-                originals: self.selected(),
-                clone: event.modifiers.shift,
-                new: false,
-            }
+    }
+
+    /// The item edge a left drag from `position` would resize. The clip menu
+    /// and fade handles win over it; Shift clones and Ctrl selects instead.
+    pub(super) fn resize_target(
+        &self,
+        position: Point<Pixels>,
+        modifiers: Modifiers,
+        cx: &App,
+    ) -> Option<(Item, ResizeEdge)> {
+        let resizes = match self.settings.tool {
+            EditTool::Draw | EditTool::Paint => true,
+            EditTool::Slip => self.kind == Kind::PianoRoll,
+            _ => false,
+        };
+        if !resizes || modifiers.shift || modifiers.secondary(cx) {
+            return None;
         }
+        let layout = self.layout.get();
+        let item = self.model.hit(position, layout, self.viewport)?;
+        if self.clip_menu_hit(item, position) || self.fade_hit(item, position).is_some() {
+            return None;
+        }
+        let bounds = self.model.item_bounds(item, layout, self.viewport);
+        Some((item, edge_at(bounds, position.x)?))
     }
 
     fn press_header(&mut self, row: usize, position: Point<Pixels>, cx: &mut Context<Self>) {
@@ -444,6 +476,14 @@ impl Editor {
             .is_some_and(|gesture| Some(gesture.button) == event.pressed_button)
         {
             self.update_gesture(event.position, event.modifiers, cx);
+        } else if self.gesture.is_none() {
+            let hover = self
+                .resize_target(event.position, event.modifiers, cx)
+                .is_some();
+            if self.resize_hover != hover {
+                self.resize_hover = hover;
+                cx.notify();
+            }
         }
     }
 

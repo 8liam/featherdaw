@@ -12,8 +12,8 @@ use studio_core::{
 use super::samples::{audio_length, sample_for};
 use super::types::{AudioProbes, Built};
 use super::validate;
-use crate::command::{ClipMove, PatternClipSpec, PlaylistTrackSetting};
-use crate::config::CLIPS_FIELD;
+use crate::command::{ClipMove, ClipResize, PatternClipSpec, PlaylistTrackSetting};
+use crate::config::{CLIPS_FIELD, RESIZES_FIELD};
 use crate::error::{ControlError, Invalid};
 use crate::model::{ClipStretchSpec, FadeCurveSpec};
 use crate::query::clip_summary;
@@ -182,6 +182,22 @@ pub(super) fn move_clips(project: &Project, moves: &[ClipMove]) -> Result<Built,
             validate::track(project, track)?;
             clip.track = track;
         }
+        clips.push(clip);
+    }
+    Ok(Built::done(vec![Edit::ReplaceClips { clips }]))
+}
+
+pub(super) fn resize_clips(
+    project: &Project,
+    resizes: &[ClipResize],
+) -> Result<Built, ControlError> {
+    let mut clips = Vec::with_capacity(resizes.len());
+    for (index, resize) in resizes.iter().enumerate() {
+        let mut clip = *project
+            .clip(resize.clip)
+            .ok_or(studio_core::EditError::ClipNotFound(resize.clip))?;
+        clip.length =
+            validate::length(resize.length).map_err(|error| error.at(RESIZES_FIELD, index))?;
         clips.push(clip);
     }
     Ok(Built::done(vec![Edit::ReplaceClips { clips }]))

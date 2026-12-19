@@ -20,7 +20,16 @@ pub(super) const MAX_ZOOM_SLOTS: [f64; 3] = [0.25, 0.9, 2.4];
 pub(super) const ZOOM_FACTOR: f64 = 1.4;
 pub(super) const WHEEL_ZOOM_GAIN: f64 = 0.009;
 pub(super) const WHEEL_LINE: f32 = 24.0;
-pub(super) const RESIZE_HANDLE: f32 = 5.0;
+/// Width of the resize handle at the end of a note or clip.
+pub(super) const RESIZE_HANDLE: f32 = 8.0;
+/// Largest share of a narrow item's width its end handle takes.
+pub(super) const RESIZE_END_SHARE: f32 = 0.4;
+/// Width of the resize handle at the start of a note or clip.
+pub(super) const RESIZE_START_HANDLE: f32 = 6.0;
+/// Narrowest item with a start handle.
+pub(super) const RESIZE_START_MIN_WIDTH: f32 = 24.0;
+/// Pixels between the points where a delete or mute drag looks for items.
+pub(super) const BRUSH_STEP: f32 = 5.0;
 pub(super) const DRAG_THRESHOLD: f32 = 3.0;
 pub(super) const LINE: f32 = 1.0;
 pub(super) const LABEL_INSET: f32 = 5.0;
@@ -115,7 +124,7 @@ pub(super) const ADD_NOTES: &str = "Draw notes";
 pub(super) const ADD_CLIPS: &str = "Draw clips";
 pub(super) const MOVE: &str = "Move selection";
 pub(super) const CLONE: &str = "Clone selection";
-pub(super) const RESIZE: &str = "Resize item";
+pub(super) const RESIZE: &str = "Resize selection";
 pub(super) const QUANTIZE: &str = "Quantize notes";
 pub(super) const LEGATO: &str = "Legato";
 pub(super) const PASTE: &str = "Paste";

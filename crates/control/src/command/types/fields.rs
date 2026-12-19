@@ -440,6 +440,18 @@ pub struct ClipMove {
     pub track: Option<PlaylistTrackId>,
 }
 
+/// New length of a clip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ClipResize {
+    /// Clip id from project_snapshot.
+    #[schemars(with = "u64")]
+    pub clip: ClipId,
+    /// New length in ticks, at least 1.
+    #[schemars(with = "u64")]
+    pub length: Tick,
+}
+
 /// An automation envelope point.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

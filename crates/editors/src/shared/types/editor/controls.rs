@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Context, DispatchPhase, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, ParentElement as _, Styled as _, Window, canvas, div, px,
@@ -44,6 +45,7 @@ impl Editor {
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
+            .when(self.resize_hover, |this| this.cursor_ew_resize())
             .child(self.layers())
             .on_any_mouse_down(cx.listener(|this, event: &MouseDownEvent, window, cx| {
                 if matches!(

@@ -32,6 +32,8 @@ pub const NOTES_FIELD: &str = "notes";
 pub const POINTS_FIELD: &str = "points";
 /// See `NOTES_FIELD`.
 pub const CLIPS_FIELD: &str = "clips";
+/// See `NOTES_FIELD`.
+pub const RESIZES_FIELD: &str = "resizes";
 /// Most valid ids a not-found error lists, the ones closest to the bad id.
 pub const NEARBY_IDS_SHOWN: usize = 12;
 /// Tool that lists every id, named in not-found errors.

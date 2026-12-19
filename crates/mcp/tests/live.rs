@@ -287,6 +287,11 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     )["clips"][0]
         .as_u64()
         .unwrap();
+    let resized = client.call(
+        "resize_clips",
+        json!({"resizes": [{"clip": clip, "length": 768}]}),
+    );
+    assert_eq!(resized["state"]["clips"][0]["length"], 768, "{resized}");
     client.call("make_clips_unique", json!({"clips": [clip]}));
     client.call(
         "set_clip_source",
@@ -494,6 +499,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "command:set_loop_region",
         "command:clear_loop_region",
         "command:add_playlist_track",
+        "command:resize_clips",
         "command:make_clips_unique",
         "command:set_clip_source",
         "command:place_audio_clip",
