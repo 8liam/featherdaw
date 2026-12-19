@@ -203,7 +203,7 @@ fn background(bounds: Bounds<Pixels>, frame: &Frame, window: &mut Window) {
     window.paint_quad(fill(bounds, frame.colors.background));
 }
 
-fn line(points: &[Point<Pixels>], color: Hsla, window: &mut Window) {
+pub(super) fn line(points: &[Point<Pixels>], color: Hsla, window: &mut Window) {
     let Some((first, rest)) = points.split_first() else {
         return;
     };
