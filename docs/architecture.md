@@ -119,6 +119,7 @@ Decisions:
 - The Browser docks left in a horizontal resizable split (`gpui::component::resizable::h_resizable`). Width persists in settings.
 - The Playlist fills the workspace and is always present behind floating panels, as in FL. Enter maximizes or restores it.
 - Channel rack, Piano roll and Mixer are floating panels inside the main window. openstudio implements them as a `floating_panel` component: title bar with drag to move, close button, resize from the bottom-right corner, click to raise. F6, F7 and F9 toggle visibility. Escape closes the focused panel. F12 closes all. Tab cycles focus between open panels. Panel geometry persists per project, like FL.
+- A corner notice asks for a GitHub star once, 15 minutes into a session. It waits while a dialog or a recording is open. `star_prompt_shown` in settings is written before it appears, so it never comes back.
 - Panels do not snap to each other in v1. That is a deliberate deviation.
 - The macOS native menu bar carries File, Edit, Add, Patterns, View, Options, Tools and Help in FL's order, set with `cx.set_menus`. The toolbar also has a compact menu button at its left for FL muscle memory. Both build from one spec, `studio_state::menu::MAIN_MENU`, so items, labels and check marks match.
 - Dark theme only in v1, with FL-like colors: dark slate background, orange accent, green step buttons. All colors live in `crates/ui/src/theme/config.rs`.
@@ -752,7 +753,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool) -> RenderSong;
 pub fn save_project(project: &Project, path: &Path) -> Result<(), ProjectError>;     // atomic write: temp file then rename
 pub fn load_project(path: &Path) -> Result<LoadedProject, ProjectError>;            // migrates older format_version
 pub fn resolve_missing_samples(project: &mut Project, search_roots: &[PathBuf]) -> Vec<SampleId>;
-pub struct AppSettings { pub audio: AudioSettings, pub recent_files: Vec<PathBuf>, pub browser_width: f32, pub panels: Vec<PanelKind> }
+pub struct AppSettings { pub audio: AudioSettings, pub recent_files: Vec<PathBuf>, pub browser_width: f32, pub panels: Vec<PanelKind>, pub star_prompt_shown: bool }
 pub fn load_settings() -> Result<AppSettings, ProjectError>;
 pub fn save_settings(settings: &AppSettings) -> Result<(), ProjectError>;
 ```

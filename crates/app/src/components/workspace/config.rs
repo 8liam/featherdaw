@@ -1,5 +1,7 @@
 //! Workspace constants and strings.
 
+use std::time::Duration;
+
 use studio_control::TailSpec;
 use studio_core::PanelKind;
 
@@ -133,3 +135,17 @@ pub(super) const AUTOMATION_SONG_ONLY: &str =
     "Automation records in song mode only. Notes and audio still record.";
 pub(super) const MONITOR_FAILED: &str = "Could not open the audio input for monitoring.";
 pub(super) const NOTHING_CAPTURED: &str = "No notes, audio or automation captured";
+
+/// How long the app runs before it asks for a GitHub star.
+pub(super) const STAR_PROMPT_DELAY: Duration = Duration::from_secs(15 * 60);
+/// Wait before trying again when a dialog or a recording is in the way.
+pub(super) const STAR_PROMPT_RETRY: Duration = Duration::from_secs(60);
+pub(super) const STAR_PROMPT_WIDTH: f32 = 340.0;
+pub(super) const STAR_PROMPT_LOGO: &[u8] =
+    include_bytes!("../../../../../assets/icons/openstudio-256.png");
+pub(super) const STAR_PROMPT_LOGO_SIZE: f32 = 44.0;
+pub(super) const STAR_PROMPT_TITLE: &str = "Enjoying openstudio?";
+pub(super) const STAR_PROMPT_BODY: &str =
+    "It's free and open source. A star on GitHub helps other producers find it.";
+pub(super) const STAR_PROMPT_DISMISS: &str = "No thanks";
+pub(super) const STAR_PROMPT_OPEN: &str = "Star on GitHub";

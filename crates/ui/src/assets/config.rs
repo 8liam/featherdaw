@@ -11,5 +11,6 @@ gpui::assets::icon_assets!(
         Scissors,
         VolumeX,
         ZoomIn,
+        StarFill,
     ]
 );
