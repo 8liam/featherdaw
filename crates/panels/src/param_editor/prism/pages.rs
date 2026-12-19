@@ -89,7 +89,7 @@ pub(super) fn fx(view: &View<'_>) -> AnyElement {
     let modules: Vec<AnyElement> = EFFECTS
         .iter()
         .map(|(effect, fields)| {
-            let body = row().children(
+            let body = row().flex_wrap().children(
                 fields
                     .iter()
                     .map(|part| control(view, &field(effect, part), part)),
