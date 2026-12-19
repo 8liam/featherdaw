@@ -1,47 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="1024" height="1024"><title>openstudio</title>
-<defs>
-<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0877dc" stop-opacity="1"/>
-<stop offset="0.6" stop-color="#6fd0fb" stop-opacity="1"/>
-<stop offset="1" stop-color="#d9f7ff" stop-opacity="1"/>
-</linearGradient>
-<linearGradient id="hill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c4f25a" stop-opacity="1"/>
-<stop offset="1" stop-color="#259a35" stop-opacity="1"/>
-</linearGradient>
-<linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.62"/>
-<stop offset="0.5" stop-color="#fff" stop-opacity="0.22"/>
-<stop offset="1" stop-color="#fff" stop-opacity="0.4"/>
-</linearGradient>
-<linearGradient id="shine" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.95"/>
-<stop offset="1" stop-color="#fff" stop-opacity="0.08"/>
-</linearGradient>
-<linearGradient id="green" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9ff7a" stop-opacity="1"/>
-<stop offset="0.5" stop-color="#52d12f" stop-opacity="1"/>
-<stop offset="1" stop-color="#128a45" stop-opacity="1"/>
-</linearGradient>
-<linearGradient id="orange" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe08a" stop-opacity="1"/>
-<stop offset="0.5" stop-color="#ff9d1f" stop-opacity="1"/>
-<stop offset="1" stop-color="#e05f00" stop-opacity="1"/>
-</linearGradient>
-<filter id="sh" x="-60%" y="-90%" width="220%" height="300%"><feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#04467e" flood-opacity=".35"/>
-</filter>
-<clipPath id="clip"><rect x="50" y="50" width="412" height="412" rx="96"/>
-</clipPath>
-</defs>
-<g clip-path="url(#clip)"><rect width="512" height="512" fill="url(#sky)"/>
-<path d="M0 408C120 344 224 390 308 408S446 376 512 358V512H0Z" fill="url(#hill)"/>
-<g filter="url(#sh)"><rect x="104" y="118" width="304" height="272" rx="44" fill="url(#glass)"/>
-</g>
-<rect x="104" y="118" width="304" height="272" rx="44" fill="none" stroke="#fff" stroke-width="5" stroke-opacity=".9"/>
-<g filter="url(#sh)"><rect x="134" y="296" width="118" height="58" rx="29" fill="url(#green)"/>
-</g>
-<rect x="142" y="301" width="102" height="24.36" rx="12.18" fill="url(#shine)" opacity=".75"/>
-<g filter="url(#sh)"><rect x="198" y="225" width="146" height="58" rx="29" fill="url(#green)"/>
-</g>
-<rect x="206" y="230" width="130" height="24.36" rx="12.18" fill="url(#shine)" opacity=".75"/>
-<g filter="url(#sh)"><rect x="274" y="154" width="106" height="58" rx="29" fill="url(#orange)"/>
-</g>
-<rect x="282" y="159" width="90" height="24.36" rx="12.18" fill="url(#shine)" opacity=".75"/>
-<path d="M50 50H462V160C350 210 180 190 50 238Z" fill="url(#shine)" opacity=".28"/>
-</g>
-<rect x="50" y="50" width="412" height="412" rx="96" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="4"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="1024" height="1024">
+  <title>openstudio</title>
+  <!-- Three piano-roll notes in a rising staircase, snapped to a 7x7 grid of 56 px cells. -->
+  <defs>
+    <linearGradient id="tile-fill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a3139"/>
+      <stop offset="1" stop-color="#181c21"/>
+    </linearGradient>
+    <clipPath id="tile">
+      <rect x="50" y="50" width="412" height="412" rx="92"/>
+    </clipPath>
+  </defs>
+  <rect x="50" y="50" width="412" height="412" rx="92" fill="url(#tile-fill)"/>
+  <g clip-path="url(#tile)" stroke="#3a434d" stroke-width="3" fill="none">
+    <path d="M116 50V462M172 50V462M228 50V462M284 50V462M340 50V462M396 50V462"/>
+    <path d="M50 116H462M50 172H462M50 228H462M50 284H462M50 340H462M50 396H462"/>
+  </g>
+  <!-- Faint rim so the tile edge holds on dark docks. -->
+  <rect x="51.5" y="51.5" width="409" height="409" rx="90.5" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="3"/>
+  <rect x="116" y="340" width="112" height="56" rx="10" fill="#7f8c99"/>
+  <rect x="172" y="228" width="168" height="56" rx="10" fill="#b8c3cd"/>
+  <rect x="284" y="116" width="112" height="56" rx="10" fill="#f1f4f7"/>
 </svg>
