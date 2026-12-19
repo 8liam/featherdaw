@@ -41,9 +41,10 @@ pub(super) fn choice_index(param: &ParamDescriptor, value: f64) -> usize {
     (value - param.min).round().max(0.0) as usize
 }
 
-/// Whether a source routed by `label` feeds the filter tagged `filter`.
+/// Whether a source routed by `label` feeds the filter whose own route
+/// label is `filter`.
 pub(super) fn routes_to(label: &str, filter: &str) -> bool {
-    label == ROUTE_BOTH || label.contains(filter)
+    label == ROUTE_BOTH || label == filter
 }
 
 /// The route choice that adds `filter` to the route `labels[current]`, or
@@ -92,7 +93,7 @@ mod tests {
             7,
             "A Route",
             ParamKind::Choice {
-                labels: ["Off", "F1", "F2", "Both"]
+                labels: ["Filter 1", "Filter 2", "Both", "Direct"]
                     .map(Cow::Borrowed)
                     .into_iter()
                     .collect(),
@@ -121,21 +122,26 @@ mod tests {
     #[test]
     fn choice_labels_and_index() {
         let route = routes();
-        assert_eq!(choice_labels(&route), ["Off", "F1", "F2", "Both"]);
+        assert_eq!(
+            choice_labels(&route),
+            ["Filter 1", "Filter 2", "Both", "Direct"]
+        );
         assert_eq!(choice_index(&route, 2.0), 2);
         assert!(choice_labels(&param(0, "A On", ParamKind::Toggle)).is_empty());
     }
 
     #[test]
     fn route_buttons_add_and_remove_one_filter() {
-        let labels = ["Off", "F1", "F2", "Both"];
-        let filters = ["F1", "F2"];
-        assert!(routes_to("Both", "F2") && routes_to("F1", "F1") && !routes_to("Off", "F1"));
-        assert_eq!(toggled_route(&labels, 0, "F1", &filters), Some(1));
-        assert_eq!(toggled_route(&labels, 1, "F2", &filters), Some(3));
-        assert_eq!(toggled_route(&labels, 3, "F1", &filters), Some(2));
-        assert_eq!(toggled_route(&labels, 2, "F2", &filters), Some(0));
-        assert_eq!(toggled_route(&["F1"], 0, "F1", &filters), None);
-        assert_eq!(toggled_route(&labels, 9, "F1", &filters), None);
+        let labels = ["Filter 1", "Filter 2", "Both", "Direct"];
+        let filters = ["Filter 1", "Filter 2"];
+        assert!(routes_to("Both", "Filter 2") && routes_to("Filter 1", "Filter 1"));
+        assert!(!routes_to("Direct", "Filter 1") && !routes_to("Filter 2", "Filter 1"));
+        // Direct, then Filter 1, then both, then Filter 2, then Direct again.
+        assert_eq!(toggled_route(&labels, 3, "Filter 1", &filters), Some(0));
+        assert_eq!(toggled_route(&labels, 0, "Filter 2", &filters), Some(2));
+        assert_eq!(toggled_route(&labels, 2, "Filter 1", &filters), Some(1));
+        assert_eq!(toggled_route(&labels, 1, "Filter 2", &filters), Some(3));
+        assert_eq!(toggled_route(&["Filter 1"], 0, "Filter 1", &filters), None);
+        assert_eq!(toggled_route(&labels, 9, "Filter 1", &filters), None);
     }
 }

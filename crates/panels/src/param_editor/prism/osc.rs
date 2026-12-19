@@ -33,7 +33,7 @@ pub(super) fn top(view: &View<'_>) -> AnyElement {
         .flex()
         .flex_col()
         .gap(px(GAP))
-        .children(FILTERS.iter().map(|filter| filter_strip(view, *filter)))
+        .children((0..FILTERS.len()).map(|index| filter_strip(view, index)))
         .child(strip(
             view,
             ROUTING_TITLE,
@@ -127,9 +127,10 @@ fn noise(view: &View<'_>) -> gpui::Div {
     strip(view, NOISE_TITLE, Some(&name(ON)), body)
 }
 
-/// One filter: type and source routing, its response, then its knobs.
-fn filter_strip(view: &View<'_>, (filter, title): (&str, &str)) -> AnyElement {
-    let name = |part: &str| field(filter, part);
+/// Filter `index`: type and source routing, its response, then its knobs.
+fn filter_strip(view: &View<'_>, index: usize) -> AnyElement {
+    let filter = &FILTERS[index % FILTERS.len()];
+    let name = |part: &str| field(filter.prefix, part);
     let kind = view
         .param(&name(TYPE))
         .map_or(0, |param| choice_index(param, view.value_of(param)));
@@ -138,7 +139,7 @@ fn filter_strip(view: &View<'_>, (filter, title): (&str, &str)) -> AnyElement {
     let routes = row().children(
         ROUTE_SOURCES
             .iter()
-            .map(|(source, letter)| route_button(view, filter, source, letter)),
+            .map(|(source, letter)| route_button(view, index, source, letter)),
     );
     let head = row()
         .items_center()
@@ -162,30 +163,27 @@ fn filter_strip(view: &View<'_>, (filter, title): (&str, &str)) -> AnyElement {
             FILTER_DISPLAY,
         ))
         .child(knobs);
-    strip(view, title, Some(&name(ON)), body).into_any_element()
+    strip(view, filter.title, Some(&name(ON)), body).into_any_element()
 }
 
-/// A letter that is lit while `source` feeds `filter`; clicking adds or
+/// A letter that is lit while `source` feeds filter `filter`; clicking adds or
 /// removes the filter from the source's route. Hidden while Prism has no
 /// route for the source.
-fn route_button(view: &View<'_>, filter: &str, source: &str, letter: &str) -> AnyElement {
+fn route_button(view: &View<'_>, filter: usize, source: &str, letter: &str) -> AnyElement {
     let Some(param) = view.param(&field(source, ROUTE)) else {
         return div().into_any_element();
     };
     let labels = choice_labels(param);
     let current = choice_index(param, view.value_of(param));
+    let tags = FILTERS.map(|filter| filter.route);
+    let tag = tags[filter % tags.len()];
     let active = labels
         .get(current)
-        .is_some_and(|label| routes_to(label, filter));
-    let tags = FILTERS.map(|(tag, _)| tag);
-    let next = toggled_route(&labels, current, filter, &tags);
+        .is_some_and(|label| routes_to(label, tag));
+    let next = toggled_route(&labels, current, tag, &tags);
     let (key, id, min) = (view.key, param.id, param.min);
-    let index = FILTERS
-        .iter()
-        .position(|(tag, _)| *tag == filter)
-        .unwrap_or_default();
     button(
-        (ROUTE_ID, id.0 as usize * FILTERS.len() + index),
+        (ROUTE_ID, id.0 as usize * FILTERS.len() + filter),
         letter,
         active,
         ROUTE_WIDTH,

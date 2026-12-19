@@ -1,6 +1,8 @@
 //! The MIX, FX, MATRIX and GLOBAL pages.
 
-use gpui::{AnyElement, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui::{
+    AnyElement, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div, px,
+};
 
 use super::config::*;
 use super::widgets::*;
@@ -27,7 +29,8 @@ pub(super) fn mix(view: &View<'_>) -> AnyElement {
     let oscillators = OSCILLATORS
         .iter()
         .map(|osc| channel(osc, field(OSC_TITLE, osc)));
-    let filters = FILTERS.iter().map(|(filter, title)| {
+    let filters = FILTERS.iter().map(|filter| {
+        let (title, filter) = (filter.title, filter.prefix);
         let body = div()
             .flex()
             .flex_col()
@@ -80,7 +83,8 @@ pub(super) fn mix(view: &View<'_>) -> AnyElement {
                 .children(filters)
                 .child(master),
         )
-        .child(div().flex().gap(px(GAP)).children(unison))
+        // Its own id: the unison strips repeat the oscillator switches.
+        .child(div().id(UNISON_ROW_ID).flex().gap(px(GAP)).children(unison))
         .into_any_element()
 }
 

@@ -2,8 +2,8 @@
 //! (envelopes, LFOs, velocity and note) and the voicing box.
 
 use gpui::{
-    AnyElement, Context, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _, div, px,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use studio_plugin::builtin::prism_preview::{EnvelopeShape, envelope_curve, lfo_curve};
 
@@ -84,12 +84,14 @@ fn sources(view: &View<'_>, selected: SourceTab, cx: &mut Context<ParamEditor>) 
             .children(
                 FILTERS
                     .iter()
-                    .map(|(filter, _)| knob_cell(view, &field(filter, KEY_TRACK), filter)),
+                    .map(|filter| knob_cell(view, &field(filter.prefix, KEY_TRACK), filter.prefix)),
             )
             .child(knob_cell(view, &field(NOISE, KEY_TRACK), NOISE_TITLE))
             .into_any_element(),
     };
+    // Its own id: the NOTE tab repeats knobs the filter strips show.
     div()
+        .id(SOURCE_BODY_ID)
         .flex_1()
         .flex()
         .flex_col()

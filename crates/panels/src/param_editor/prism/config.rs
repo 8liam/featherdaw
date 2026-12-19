@@ -104,6 +104,8 @@ pub(super) const ROUTE_ID: &str = "prism-route";
 pub(super) const PREVIOUS_ID: &str = "prism-preset-previous";
 pub(super) const NEXT_ID: &str = "prism-preset-next";
 pub(super) const PAGE_ID: &str = "prism-page-body";
+pub(super) const SOURCE_BODY_ID: &str = "prism-source-body";
+pub(super) const UNISON_ROW_ID: &str = "prism-unison";
 /// Segment ids are the parameter id times this, plus the choice.
 pub(super) const SEGMENT_STRIDE: usize = 64;
 pub(super) const PREVIOUS: &str = "<";
@@ -114,8 +116,27 @@ pub(super) const PAGE_TITLES: [&str; 5] = ["OSC", "MIX", "FX", "MATRIX", "GLOBAL
 
 /// Name prefixes of the oscillators.
 pub(super) const OSCILLATORS: [&str; 3] = ["A", "B", "C"];
-/// Name prefixes and titles of the filters, and their route tags.
-pub(super) const FILTERS: [(&str, &str); 2] = [("F1", "FILTER 1"), ("F2", "FILTER 2")];
+/// One filter's names.
+pub(super) struct FilterNames {
+    /// Prefix of its parameter names.
+    pub prefix: &'static str,
+    pub title: &'static str,
+    /// The route label of a source that feeds only this filter.
+    pub route: &'static str,
+}
+
+pub(super) const FILTERS: [FilterNames; 2] = [
+    FilterNames {
+        prefix: "F1",
+        title: "FILTER 1",
+        route: "Filter 1",
+    },
+    FilterNames {
+        prefix: "F2",
+        title: "FILTER 2",
+        route: "Filter 2",
+    },
+];
 /// A route label that feeds every filter.
 pub(super) const ROUTE_BOTH: &str = "Both";
 /// Sources a filter's route buttons switch, with their button letters.
