@@ -10,6 +10,7 @@ mod config;
 mod fx;
 mod params;
 mod patch;
+pub mod preview;
 #[allow(clippy::module_inception)]
 mod prism;
 mod tables;

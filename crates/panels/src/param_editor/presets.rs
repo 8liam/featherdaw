@@ -41,13 +41,7 @@ impl ParamEditor {
         let this = cx.entity().downgrade();
         let processor = config.processor.clone();
         let current = self.current.as_ref().map(|loaded| loaded.path.clone());
-        let label = match &self.current {
-            Some(loaded) if loaded.config.state != config.state => {
-                format!("{}{MODIFIED_MARK}", loaded.name)
-            }
-            Some(loaded) => loaded.name.clone(),
-            None => PRESETS_LABEL.to_owned(),
-        };
+        let label = self.preset_label(config);
         let menu = Button::new(PRESET_MENU)
             .xsmall()
             .w(px(PRESET_MENU_WIDTH))
@@ -143,6 +137,18 @@ impl ParamEditor {
                     .on_click(|_, window, cx| window.close_dialog(cx)),
             )
             .into_any_element()
+    }
+
+    /// The name of the last preset loaded or saved, marked once the
+    /// settings differ from it.
+    pub(super) fn preset_label(&self, config: &ProcessorConfig) -> String {
+        match &self.current {
+            Some(loaded) if loaded.config.state != config.state => {
+                format!("{}{MODIFIED_MARK}", loaded.name)
+            }
+            Some(loaded) => loaded.name.clone(),
+            None => PRESETS_LABEL.to_owned(),
+        }
     }
 
     /// The Sampler's sample, with a load button, or nothing for other
@@ -411,7 +417,7 @@ impl ParamEditor {
     }
 
     /// Loads the preset `delta` places after the current one, wrapping around.
-    fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
+    pub(super) fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
         let Some(config) = AppState::global(cx)
             .project
             .read(cx)

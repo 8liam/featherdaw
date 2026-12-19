@@ -120,22 +120,33 @@ pub(super) fn has_analyzer(page: &Tab) -> bool {
         .any(|item| matches!(item, Item::Display(Display::Analyzer(_))))
 }
 
-/// Display text of every parameter on `page`, from the controller so hosted
-/// plugins format their own values.
+/// Display text of every parameter on `page`.
 fn shown_text(key: ProcessorKey, page: &Tab, cx: &App) -> HashMap<ParamId, String> {
+    let ids = page
+        .sections
+        .iter()
+        .flat_map(|section| section.rows.iter().flatten())
+        .filter_map(|item| match item {
+            Item::Control(control) => Some(control.param),
+            Item::Display(_) => None,
+        });
+    param_text(key, ids, cx)
+}
+
+/// Display text of the parameters `ids`, from the controller so hosted
+/// plugins format their own values.
+pub(super) fn param_text(
+    key: ProcessorKey,
+    ids: impl IntoIterator<Item = ParamId>,
+    cx: &App,
+) -> HashMap<ParamId, String> {
     let app = AppState::global(cx);
     let host = app.engine.read(cx).processors();
     let project = app.project.read(cx).project();
     let (Some(controller), Some(config)) = (host.controller(key), project.processor(key)) else {
         return HashMap::new();
     };
-    page.sections
-        .iter()
-        .flat_map(|section| section.rows.iter().flatten())
-        .filter_map(|item| match item {
-            Item::Control(control) => Some(control.param),
-            Item::Display(_) => None,
-        })
+    ids.into_iter()
         .map(|id| {
             let default = controller
                 .params()
@@ -254,7 +265,7 @@ fn control_element(control: &Control, values: &Values<'_>) -> AnyElement {
             key,
             param.id,
             labeled(
-                choice(key, param, value, text),
+                choice(key, param, value, text, CHOICE_WIDTH),
                 label,
                 String::new(),
                 CHOICE_WIDTH,
@@ -277,7 +288,7 @@ fn control_element(control: &Control, values: &Values<'_>) -> AnyElement {
 
 /// `element` with the "Create automation clip" right-click menu that knobs
 /// and faders carry themselves.
-fn automatable(key: ProcessorKey, param: ParamId, element: AnyElement) -> AnyElement {
+pub(super) fn automatable(key: ProcessorKey, param: ParamId, element: AnyElement) -> AnyElement {
     let target = AutomationTarget::Processor { owner: key, param };
     div()
         .id((AUTOMATE_ID, param.0 as usize))
@@ -293,7 +304,7 @@ fn automatable(key: ProcessorKey, param: ParamId, element: AnyElement) -> AnyEle
 }
 
 /// A control with its name under it and, for knobs and faders, its value.
-fn labeled(
+pub(super) fn labeled(
     element: AnyElement,
     label: String,
     text: String,
@@ -354,7 +365,7 @@ fn preview(key: ProcessorKey, param: &ParamDescriptor, position: f32, cx: &mut A
     }
 }
 
-fn set(key: ProcessorKey, id: ParamId, value: f64, cx: &mut App) {
+pub(super) fn set(key: ProcessorKey, id: ParamId, value: f64, cx: &mut App) {
     apply(
         Edit::SetProcessorParam {
             target: key,
@@ -365,7 +376,7 @@ fn set(key: ProcessorKey, id: ParamId, value: f64, cx: &mut App) {
     );
 }
 
-fn knob(key: ProcessorKey, param: ParamDescriptor, value: f64) -> Knob {
+pub(super) fn knob(key: ProcessorKey, param: ParamDescriptor, value: f64) -> Knob {
     let (live, id) = (param.clone(), param.id);
     let bipolar = param.min < 0.0 && param.max > 0.0;
     Knob::new((PARAM_ID, id.0 as usize), param.to_normalized(value) as f32)
@@ -384,7 +395,7 @@ fn knob(key: ProcessorKey, param: ParamDescriptor, value: f64) -> Knob {
         })
 }
 
-fn slider(key: ProcessorKey, param: ParamDescriptor, value: f64) -> Fader {
+pub(super) fn slider(key: ProcessorKey, param: ParamDescriptor, value: f64) -> Fader {
     let (live, id) = (param.clone(), param.id);
     Fader::new((PARAM_ID, id.0 as usize), param.to_normalized(value) as f32)
         .default_value(param.to_normalized(param.default) as f32)
@@ -401,7 +412,7 @@ fn slider(key: ProcessorKey, param: ParamDescriptor, value: f64) -> Fader {
 }
 
 /// A value display stepped by dragging or clicking its edges.
-fn lcd(key: ProcessorKey, param: ParamDescriptor, text: String) -> AnyElement {
+pub(super) fn lcd(key: ProcessorKey, param: ParamDescriptor, text: String) -> AnyElement {
     let step = if param.is_discrete() {
         1.0
     } else {
@@ -432,7 +443,13 @@ fn lcd(key: ProcessorKey, param: ParamDescriptor, text: String) -> AnyElement {
 }
 
 /// A dropdown of a choice parameter's labels.
-fn choice(key: ProcessorKey, param: ParamDescriptor, value: f64, text: String) -> AnyElement {
+pub(super) fn choice(
+    key: ProcessorKey,
+    param: ParamDescriptor,
+    value: f64,
+    text: String,
+    width: f32,
+) -> AnyElement {
     let id = param.id;
     let labels: Vec<SharedString> = match &param.kind {
         ParamKind::Choice { labels } => labels
@@ -445,7 +462,7 @@ fn choice(key: ProcessorKey, param: ParamDescriptor, value: f64, text: String) -
     let min = param.min;
     Button::new((CHOICE_ID, id.0 as usize))
         .xsmall()
-        .w(px(CHOICE_WIDTH))
+        .w(px(width))
         .label(text)
         .dropdown_caret(true)
         .dropdown_menu(move |mut menu, _, _| {
@@ -463,7 +480,7 @@ fn choice(key: ProcessorKey, param: ParamDescriptor, value: f64, text: String) -
 }
 
 /// An FL-style LED switch.
-fn led(
+pub(super) fn led(
     element: impl Into<gpui::ElementId>,
     key: ProcessorKey,
     id: ParamId,
