@@ -80,6 +80,8 @@ pub struct AppSettings {
     pub browser_width: f32,
     /// Panels to show when starting a new session.
     pub panels: Vec<PanelKind>,
+    /// Whether the one-time request for a GitHub star was shown.
+    pub star_prompt_shown: bool,
 }
 
 impl Default for AppSettings {
@@ -93,6 +95,7 @@ impl Default for AppSettings {
                 .filter(|panel| panel.visible)
                 .map(|panel| panel.kind)
                 .collect(),
+            star_prompt_shown: false,
         }
     }
 }

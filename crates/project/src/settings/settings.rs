@@ -80,6 +80,7 @@ mod tests {
         settings.audio.sample_rate = 44_100;
         settings.browser_width = 320.0;
         settings.panels.push(PanelKind::Mixer);
+        settings.star_prompt_shown = true;
         settings.remember_project("song.osp".into());
         save_to(&path, &settings).unwrap();
         assert_eq!(read_from(&path).unwrap(), settings);
@@ -100,6 +101,7 @@ mod tests {
         assert_eq!(settings.audio.device_name.as_deref(), Some("Speakers"));
         assert_eq!(settings.audio.input_device_name, None);
         assert_eq!(settings.audio.midi_inputs, None);
+        assert!(!settings.star_prompt_shown);
     }
 
     #[test]

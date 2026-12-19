@@ -17,6 +17,7 @@ use studio_core::{
 use studio_project::AppSettings;
 use studio_state::{AppState, EditTool};
 
+use super::config::{STAR_PROMPT_DELAY, STAR_PROMPT_RETRY};
 use super::types::{Launch, Workspace};
 use crate::keymap;
 use crate::utils::LaunchOptions;
@@ -233,6 +234,34 @@ fn quitting_with_unsaved_changes_replaces_the_shortcuts_sheet_with_the_question(
     assert!(app.cx.did_prompt_for_new_path());
     app.cx.simulate_new_path_selection(|_| None);
     app.settle();
+}
+
+#[gpui::test]
+fn the_star_prompt_waits_for_dialogs_then_opens_the_repository(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    let notices = |app: &mut Harness| app.cx.update(|window, cx| window.notifications(cx).len());
+    let wait = |app: &mut Harness, time: Duration| {
+        app.cx.executor().advance_clock(time);
+        app.settle();
+    };
+    app.keys("f1");
+    wait(&mut app, STAR_PROMPT_DELAY);
+    assert_eq!(notices(&mut app), 0);
+    app.keys("escape");
+    wait(&mut app, STAR_PROMPT_RETRY);
+    assert_eq!(notices(&mut app), 1);
+    // Let the slide-in finish, then click.
+    wait(&mut app, Duration::from_secs(1));
+    let button = app.cx.debug_bounds("star-open").unwrap();
+    app.cx.simulate_click(button.center(), Modifiers::default());
+    wait(&mut app, Duration::from_secs(1));
+    assert_eq!(
+        app.cx.opened_url().as_deref(),
+        Some(studio_host_common::config::HOST_URL)
+    );
+    assert_eq!(notices(&mut app), 0);
+    wait(&mut app, STAR_PROMPT_DELAY);
+    assert_eq!(notices(&mut app), 0);
 }
 
 #[gpui::test]

@@ -172,6 +172,9 @@ impl Workspace {
                 this.audio_notice(message, window, cx);
             });
         }
+        if !launch.settings.star_prompt_shown {
+            self.schedule_star_prompt(window, cx);
+        }
         let recovery = launch.autosave.take().and_then(|mut autosave| {
             self.schedule_autosave(autosave.directory, autosave.interval, window, cx);
             autosave.recovery.take()

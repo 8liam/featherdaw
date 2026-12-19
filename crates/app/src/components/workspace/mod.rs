@@ -14,6 +14,7 @@ mod patterns;
 mod project_files;
 mod recording;
 mod settings;
+mod star_prompt;
 mod transport;
 mod types;
 mod typing;
