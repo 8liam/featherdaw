@@ -2,10 +2,14 @@
 //!
 //! Tables: 0 Classic Morph, 1 Harmonic Ladder, 2 Pulse Width, 3 Vowel Sweep,
 //! 4 Odd Even, 5 Single Partial, 6 Sync Sweep, 7 Sine Fold, 8 Prime Partials,
-//! 9 Digital Steps. Warps: 1 Sync, 2 Bend, 3 Pulse, 4 Mirror, 5 FM. Mod
-//! sources: 1-3 Env 2-4, 4-7 LFO 1-4, 8 Velocity. Destinations: 1 A Position,
-//! 2 A Warp, 3 A Pitch, 4 A Level, 11 F1 Cutoff, 15 Amp. Filter types: 0 low,
-//! 1 high, 2 band, 3 notch, 4 comb.
+//! 9 Digital Steps. Warps: 1 Sync, 2 Bend, 3 Pulse, 4 Mirror, 5 FM, 6 Bend -,
+//! 7 Asym, 8 Quantize, 9 AM, 10 RM, 11 PWM. Mod sources: 1-3 Env 2-4, 4-7
+//! LFO 1-4, 8 Velocity, 9 Key, 10 Note Random, 11 Env 1, 12-15 LFO 5-8,
+//! 16 Mod Wheel, 17 Aftertouch, 18 Pitch Bend, 19-26 Macro 1-8, 27 Random,
+//! 28 Constant. Destinations: 1 A Position, 2 A Warp, 3 A Pitch, 4 A Level,
+//! 11 F1 Cutoff, 15 Amp (the full list is `DEST_LABELS` in Prism's config).
+//! Filter types: 0 low, 1 high, 2 band, 3 notch, 4 comb, 5-7 low, high and
+//! band 24, 8 peak, 9 comb -, 10 formant, 11 drive LP.
 
 use super::factory::FactoryPreset;
 use crate::builtin::PRISM_ID;
