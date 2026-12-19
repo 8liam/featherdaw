@@ -6,7 +6,7 @@ use gpui::{
     Styled as _, Window, div, px,
 };
 use studio_core::ProcessorKey;
-use studio_plugin::builtin::{editor_layout, layout_spec};
+use studio_plugin::builtin::{PRISM_ID, editor_layout, layout_spec};
 use studio_plugin::layout::{LayoutWidth, ParamLayout};
 use studio_plugin::{ParamDescriptor, PluginError};
 use studio_state::{AppState, ProjectEvent};
@@ -14,18 +14,26 @@ use studio_ui::ThemeColors;
 
 use super::config::*;
 use super::layout_view::has_analyzer;
+use super::prism::{self, PrismState};
 use super::types::ParamEditor;
 
 impl ParamEditor {
     /// Opens a dialog with the parameters of `key`.
     pub fn open(key: ProcessorKey, title: String, window: &mut Window, cx: &mut App) {
-        let width = AppState::global(cx)
+        let processor = AppState::global(cx)
             .project
             .read(cx)
             .project()
             .processor(key)
-            .and_then(|config| layout_spec(config.processor.as_str()))
-            .map_or(LayoutWidth::Medium, |spec| spec.width);
+            .map(|config| config.processor.clone());
+        let width = match processor.as_ref().map(|processor| processor.as_str()) {
+            Some(PRISM_ID) => prism::DIALOG_WIDTH,
+            processor => dialog_width(
+                processor
+                    .and_then(layout_spec)
+                    .map_or(LayoutWidth::Medium, |spec| spec.width),
+            ),
+        };
         let editor = cx.new(|cx| {
             let mut editor = Self::new(key, cx);
             editor.title = title.into();
@@ -34,7 +42,7 @@ impl ParamEditor {
         window.open_dialog(cx, move |dialog, _, _| {
             dialog
                 .close_button(false)
-                .w(px(dialog_width(width)))
+                .w(px(width))
                 .child(editor.clone())
         });
     }
@@ -49,6 +57,7 @@ impl ParamEditor {
             tab: 0,
             layout: None,
             visual: None,
+            prism: PrismState::default(),
             refresh: None,
             analyzer_refresh: None,
             _subscriptions: [
@@ -133,7 +142,6 @@ impl Render for ParamEditor {
         let slicer = self.slicer_row(&config, colors, cx);
         let pads = self.pads_row(&config, cx);
         let atlas = self.atlas_rows(&config, cx);
-        let wavetables = self.wavetable_rows(&config, colors, cx);
         let visual = self.visual_row(&config, colors, window, cx);
         let readout = readout.map(|readout| self.readout_row(readout, colors, cx));
         let column = div()
@@ -145,7 +153,6 @@ impl Render for ParamEditor {
             .children(slicer)
             .children(pads)
             .children(atlas)
-            .children(wavetables)
             .children(visual)
             .children(readout);
         let Some((params, _)) = loaded else {
@@ -156,6 +163,11 @@ impl Render for ParamEditor {
             return column
                 .child(message(NO_PARAMS.to_owned(), colors))
                 .into_any_element();
+        }
+        if config.processor.as_str() == PRISM_ID {
+            self.keep_refreshing(false, cx);
+            let body = self.prism_body(&config, &params, cx);
+            return column.child(body).into_any_element();
         }
         let selected = self.tab;
         let layout = self.layout(config.processor.as_str(), &params);

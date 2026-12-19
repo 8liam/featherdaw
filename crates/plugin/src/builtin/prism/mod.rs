@@ -13,6 +13,7 @@ mod fx;
 mod hyper;
 mod params;
 mod patch;
+pub mod preview;
 #[allow(clippy::module_inception)]
 mod prism;
 mod tables;
