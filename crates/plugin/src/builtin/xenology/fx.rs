@@ -136,22 +136,14 @@ const UNITS: [Option<UnitSpec>; 9] = [
 
 const CHORUS: UnitSpec = (
     chorus::factory,
-    &[
-        (CHORUS_SEND, "Mix", |v| v),
-        (CHORUS_RATE, "Rate", |v| v),
-        (CHORUS_DEPTH, "Depth", |v| v),
-    ],
-    &[],
+    &[(CHORUS_RATE, "Rate", |v| v), (CHORUS_DEPTH, "Depth", |v| v)],
+    &[("Mix", 1.0)],
 );
 
 const REVERB: UnitSpec = (
     reverb::factory,
-    &[
-        (REVERB_SEND, "Mix", |v| v),
-        (REVERB_SIZE, "Size", |v| v),
-        (REVERB_DECAY, "Decay", |v| v),
-    ],
-    &[],
+    &[(REVERB_SIZE, "Size", |v| v), (REVERB_DECAY, "Decay", |v| v)],
+    &[("Mix", 1.0)],
 );
 
 fn build((factory, forwarded, fixed): &UnitSpec) -> Result<Unit, PluginError> {
@@ -289,6 +281,8 @@ pub(super) struct Fx {
     chorus_send: f64,
     reverb_send: f64,
     scratch: [Vec<f32>; CHANNELS],
+    /// A send's wet output, added to the dry signal at the send level.
+    wet: [Vec<f32>; CHANNELS],
 }
 
 impl Fx {
@@ -307,6 +301,7 @@ impl Fx {
             chorus_send: 0.0,
             reverb_send: 0.0,
             scratch: Default::default(),
+            wet: Default::default(),
         })
     }
 
@@ -317,6 +312,7 @@ impl Fx {
         }
         self.rotary.prepare(f64::from(setup.sample_rate.max(1)));
         self.scratch = std::array::from_fn(|_| vec![0.0; setup.max_block_frames.max(1)]);
+        self.wet = std::array::from_fn(|_| vec![0.0; setup.max_block_frames.max(1)]);
     }
 
     pub(super) fn reset(&mut self) {
@@ -358,7 +354,8 @@ impl Fx {
         self.kind != 0 || self.chorus_send > 0.0 || self.reverb_send > 0.0
     }
 
-    /// Runs the multi-effect and the sends over `left` and `right` in place.
+    /// Runs the multi-effect over `left` and `right` in place, then adds
+    /// each send's wet signal at its send level.
     pub(super) fn process(
         &mut self,
         left: &mut [f32],
@@ -372,15 +369,13 @@ impl Fx {
         if self.kind == FX_ROTARY {
             self.rotary.process(left, right);
         }
+        let [scratch_left, scratch_right] = &mut self.scratch;
         let selected = self
             .kind
             .checked_sub(1)
             .and_then(|index| self.units.get_mut(index))
             .and_then(Option::as_mut);
-        let chorus = (self.chorus_send > 0.0).then_some(&mut self.chorus);
-        let reverb = (self.reverb_send > 0.0).then_some(&mut self.reverb);
-        let [scratch_left, scratch_right] = &mut self.scratch;
-        for unit in [selected, chorus, reverb].into_iter().flatten() {
+        if let Some(unit) = selected {
             for (left, right) in left.chunks_mut(chunk).zip(right.chunks_mut(chunk)) {
                 let frames = left.len();
                 scratch_left[..frames].copy_from_slice(left);
@@ -394,6 +389,37 @@ impl Fx {
                     transport,
                 };
                 unit.processor.process(&mut block);
+            }
+        }
+        let mut sends = [
+            (&mut self.chorus, self.chorus_send),
+            (&mut self.reverb, self.reverb_send),
+        ];
+        let [wet_left, wet_right] = &mut self.wet;
+        for (left, right) in left.chunks_mut(chunk).zip(right.chunks_mut(chunk)) {
+            let frames = left.len();
+            scratch_left[..frames].copy_from_slice(left);
+            scratch_right[..frames].copy_from_slice(right);
+            for (unit, send) in sends.iter_mut() {
+                if *send <= 0.0 {
+                    continue;
+                }
+                let mut block = ProcessBlock {
+                    frames,
+                    inputs: [&scratch_left[..frames], &scratch_right[..frames]],
+                    outputs: [&mut wet_left[..frames], &mut wet_right[..frames]],
+                    sidechain: None,
+                    events: &[],
+                    transport,
+                };
+                unit.processor.process(&mut block);
+                let level = *send as f32;
+                for (out, wet) in left.iter_mut().zip(&wet_left[..frames]) {
+                    *out += wet * level;
+                }
+                for (out, wet) in right.iter_mut().zip(&wet_right[..frames]) {
+                    *out += wet * level;
+                }
             }
         }
     }
