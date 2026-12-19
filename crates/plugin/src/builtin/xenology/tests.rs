@@ -369,3 +369,37 @@ fn the_editor_curves_stay_in_the_unit_square() {
         );
     }
 }
+
+#[test]
+fn every_factory_preset_plays_clean_notes() {
+    let registry = crate::Registry::with_builtins();
+    let presets = crate::factory_presets(&registry).expect("presets build");
+    let setup = crate::ProcessSetup {
+        sample_rate: RATE,
+        max_block_frames: BLOCK,
+    };
+    let mut count = 0;
+    for (entry, preset) in presets
+        .iter()
+        .filter(|(entry, _)| entry.processor == XENOLOGY_ID)
+    {
+        let mut xen = registry
+            .instantiate(&preset.config, &setup)
+            .expect("preset instantiates");
+        let events = [
+            on(48, 0),
+            on(60, 0),
+            off(48, frames(0.6)),
+            off(60, frames(0.6)),
+        ];
+        let audio = play(&mut xen, 1.0, &events);
+        let loudest = peak(&audio[0]).max(peak(&audio[1]));
+        assert!(
+            (0.05..0.98).contains(&loudest),
+            "{}: peak {loudest}",
+            entry.name
+        );
+        count += 1;
+    }
+    assert!(count >= 24, "{count} presets");
+}
