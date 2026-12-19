@@ -82,6 +82,7 @@ To try it out, choose Help > Open demo song. It loads Night drive, an 83 second 
 ### Piano roll
 
 - Draw, paint, delete, select, slice, mute and zoom tools.
+- Drag either end of a note to change its length. Selected notes change together. Hold Opt (Alt) to ignore the grid.
 - Velocity lane, quantize, legato, octave shifts, copy and paste.
 - A sample plays at its own pitch on C4 and is repitched on other keys.
 - Click the on-screen keys to audition, or turn on the typing keyboard (Cmd+T) and play from your computer keys.
@@ -90,7 +91,8 @@ To try it out, choose Help > Open demo song. It loads Night drive, an 83 second 
 
 - Draw pattern clips, or drag patterns in from the list on the left.
 - Drop a sample on a track to place it as an audio clip with its waveform.
-- Move, resize, slice, mute and duplicate clips. Mute whole tracks.
+- Move, slice, mute and duplicate clips. Mute whole tracks.
+- Drag either end of a clip to resize it. A pattern clip longer than its pattern repeats it.
 
 ### Mixer and effects
 
@@ -147,6 +149,8 @@ The repository includes `openstudio-mcp`, an [MCP](https://modelcontextprotocol.
 Sounds come only from your local library. Nothing is fetched from the network and no API keys are involved.
 
 See [docs/mcp.md](docs/mcp.md#10-using-openstudio-mcp) to build the server and register it with your client, and for the full tool list.
+
+Agent skills for openstudio are in [openstudio-skills](https://github.com/8liam/openstudio-skills/).
 
 ## Keyboard shortcuts
 
