@@ -24,6 +24,7 @@ mod tests;
 mod thump;
 mod types;
 mod underground;
+mod xenology;
 
 pub use config::PRESET_VERSION;
 pub use factory::{

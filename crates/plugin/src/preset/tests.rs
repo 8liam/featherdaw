@@ -168,6 +168,7 @@ fn every_built_in_has_the_promised_number_of_presets() {
         (DUSTDECK_ID, 6),
         (STEPBASS_ID, 8),
         (THUMP_ID, 4),
+        (XENOLOGY_ID, 24),
         (ATLAS_ID, 16),
     ] {
         let count = presets
