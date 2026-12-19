@@ -1525,6 +1525,9 @@ fn synth_depth_params_reach_the_app_and_read_back() {
     for (processor, name, value) in [
         ("openstudio.triosc", "Pitch Env Amount", 30.0),
         ("openstudio.prism", "A Detune Curve", 2.0),
+        ("openstudio.prism", "C On", 1.0),
+        ("openstudio.prism", "Macro 1", 0.5),
+        ("openstudio.prism", "Hyper Mix", 0.75),
         ("openstudio.stack", "Unison Voices", 8.0),
     ] {
         let channel =
