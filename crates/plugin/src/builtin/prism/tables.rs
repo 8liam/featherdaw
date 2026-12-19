@@ -350,16 +350,36 @@ pub(super) fn builtin() -> Arc<Vec<Wavetable>> {
         .clone()
 }
 
+/// One cycle of built-in table `table` (a `TABLE_LABELS` index; the
+/// imported slot draws the first table) at scan `position` from 0.0 to 1.0,
+/// as `out.len()` evenly spaced samples, for drawing.
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "for the editor's wavetable preview")
+)]
+pub fn draw_cycle(table: usize, position: f64, out: &mut [f32]) {
+    let tables = builtin();
+    let index = if table >= USER_TABLE { 0 } else { table };
+    let Some(table) = tables.get(index) else {
+        return;
+    };
+    let (first, mix) = frame_position(table, position);
+    let points = out.len().max(1) as f64;
+    for (index, sample) in out.iter_mut().enumerate() {
+        *sample = table.read(first, mix, 0, index as f64 / points);
+    }
+}
+
 /// The tables one instance plays.
 #[derive(Clone)]
 pub(super) struct TableSet {
     builtin: Arc<Vec<Wavetable>>,
-    /// Each oscillator's imported table.
-    user: [Option<Arc<Wavetable>>; OSCILLATORS],
+    /// The imported table of A and B. C plays A's.
+    user: [Option<Arc<Wavetable>>; IMPORTED],
 }
 
 impl TableSet {
-    pub(super) fn new(user: [Option<Wavetable>; OSCILLATORS]) -> Self {
+    pub(super) fn new(user: [Option<Wavetable>; IMPORTED]) -> Self {
         Self {
             builtin: builtin(),
             user: user.map(|table| table.map(Arc::new)),
@@ -369,7 +389,8 @@ impl TableSet {
     /// The table oscillator `oscillator` plays for a parameter value. The
     /// imported slot falls back to the first built-in while no file is loaded.
     pub(super) fn get(&self, oscillator: usize, index: usize) -> &Wavetable {
-        let user = self.user.get(oscillator).and_then(Option::as_ref);
+        let slot = if oscillator < IMPORTED { oscillator } else { 0 };
+        let user = self.user.get(slot).and_then(Option::as_ref);
         match (user, index >= USER_TABLE) {
             (Some(user), true) => user,
             (_, true) => &self.builtin[0],

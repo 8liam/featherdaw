@@ -22,7 +22,7 @@ use symphonia::core::meta::MetadataOptions;
 
 use serde::{Deserialize, Serialize};
 
-use super::config::{FRAME_SIZE, MAX_USER_FRAMES, OSCILLATORS, PRISM_ID, USER_TABLE};
+use super::config::{FRAME_SIZE, IMPORTED, MAX_USER_FRAMES, PRISM_ID, USER_TABLE};
 use super::params::{OSC, OSC_TABLE};
 use super::tables::Wavetable;
 use crate::{ParamId, PluginError, ProcessorId, ProcessorState, StateBlob};
@@ -109,9 +109,9 @@ pub fn set_wavetable(
 ) -> Result<(), PluginError> {
     let mut tables = PrismWavetables::from_blob(&state.blob)?;
     let targets = match oscillator {
-        Some(index) if index < OSCILLATORS => index..index + 1,
+        Some(index) if index < IMPORTED => index..index + 1,
         Some(index) => return Err(invalid(format!("no oscillator {index}"))),
-        None => 0..OSCILLATORS,
+        None => 0..IMPORTED,
     };
     for index in targets {
         if let Some(slot) = tables.file_mut(index) {
@@ -134,7 +134,7 @@ pub fn check_wavetable(path: &Path) -> Result<(), PluginError> {
 
 /// The imported table of each oscillator. A file that cannot be read gives
 /// none, so that oscillator plays the first built-in table.
-pub(super) fn load(blob: &StateBlob) -> Result<[Option<Wavetable>; OSCILLATORS], PluginError> {
+pub(super) fn load(blob: &StateBlob) -> Result<[Option<Wavetable>; IMPORTED], PluginError> {
     let tables = PrismWavetables::from_blob(blob)?;
     let read = |file: Option<&str>| {
         let path = resolve(file?).ok()?;

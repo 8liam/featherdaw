@@ -1129,6 +1129,72 @@ fn prism_wavetable_synth_renders_written_notes() {
     assert!(rendered["peak"].as_f64().unwrap() > 0.01, "{rendered}");
 }
 
+/// The flagship Prism blocks are plain parameters: oscillator C, a macro,
+/// a label-valued filter type and the Hyper effect set by name, and the
+/// patch still renders.
+#[test]
+fn prism_flagship_params_set_by_name_and_render() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.prism", "name": "Prism"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let list = params["params"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{params}"));
+    assert_eq!(list.len(), 370, "{params}");
+    let id = |name: &str| {
+        list.iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("no {name}"))["id"]
+            .clone()
+    };
+    assert_eq!(id("C On"), json!(143));
+    assert_eq!(id("Distortion Mode"), json!(367));
+    for (name, value) in [
+        ("A On", json!(0.0)),
+        ("C On", json!(1.0)),
+        ("C Unison", json!(5.0)),
+        ("C Warp Mode", json!("PWM")),
+        ("Macro 1", json!(0.5)),
+        ("F1 Type", json!("Formant")),
+        ("Hyper On", json!(1.0)),
+    ] {
+        let set = client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": id(name), "value": value}),
+        );
+        assert!(set["state"]["param"]["value"].is_number(), "{name}: {set}");
+    }
+    let pattern = client.call(
+        "create_pattern",
+        json!({"name": "Prism", "length_steps": 16}),
+    )["pattern"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 192, "key": 60}
+        ]}),
+    );
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let wav = sandbox.path("prism-flagship.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], false, "{rendered}");
+}
+
 /// Rage presets on Prism render a phrase: a legato glide lead over
 /// overlapping notes, a gated chord stack and a pitch-bend stab.
 #[test]

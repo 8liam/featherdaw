@@ -10,14 +10,14 @@ use crate::{
     ProcessorId, ProcessorInstance, Registry, StateBlob, TransportInfo,
 };
 
-const RATE: u32 = 48_000;
+pub(super) const RATE: u32 = 48_000;
 const BLOCK: usize = 256;
 const SETUP: ProcessSetup = ProcessSetup {
     sample_rate: RATE,
     max_block_frames: BLOCK,
 };
 
-fn prism() -> ProcessorInstance {
+pub(super) fn prism() -> ProcessorInstance {
     prism_with(StateBlob::default()).expect("prism")
 }
 
@@ -27,7 +27,7 @@ fn prism_with(blob: StateBlob) -> Result<ProcessorInstance, PluginError> {
     Registry::with_builtins().instantiate(&config, &SETUP)
 }
 
-fn id(instance: &ProcessorInstance, name: &str) -> ParamId {
+pub(super) fn id(instance: &ProcessorInstance, name: &str) -> ParamId {
     instance
         .controller
         .params()
@@ -37,12 +37,12 @@ fn id(instance: &ProcessorInstance, name: &str) -> ParamId {
         .id
 }
 
-fn set(instance: &mut ProcessorInstance, name: &str, value: f64) {
+pub(super) fn set(instance: &mut ProcessorInstance, name: &str, value: f64) {
     let id = id(instance, name);
     assert_no_alloc(|| instance.processor.set_param(id, value));
 }
 
-fn note(key: u8) -> NoteEvent {
+pub(super) fn note(key: u8) -> NoteEvent {
     NoteEvent {
         key,
         velocity: 1.0,
@@ -52,27 +52,27 @@ fn note(key: u8) -> NoteEvent {
     }
 }
 
-fn at(seconds: f64, kind: EventKind) -> Event {
+pub(super) fn at(seconds: f64, kind: EventKind) -> Event {
     Event {
         offset: frames(seconds) as u32,
         kind,
     }
 }
 
-fn on(key: u8, seconds: f64) -> Event {
+pub(super) fn on(key: u8, seconds: f64) -> Event {
     at(seconds, EventKind::NoteOn(note(key)))
 }
 
-fn off(key: u8, seconds: f64) -> Event {
+pub(super) fn off(key: u8, seconds: f64) -> Event {
     at(seconds, EventKind::NoteOff(note(key)))
 }
 
-fn frames(seconds: f64) -> usize {
+pub(super) fn frames(seconds: f64) -> usize {
     (seconds * f64::from(RATE)) as usize
 }
 
 /// Renders in blocks without allocating, with the transport advancing from `transport`.
-fn render_from(
+pub(super) fn render_from(
     instance: &mut ProcessorInstance,
     length: usize,
     events: &[Event],
@@ -111,18 +111,22 @@ fn render_from(
     result
 }
 
-fn render(instance: &mut ProcessorInstance, length: usize, events: &[Event]) -> [Vec<f32>; 2] {
+pub(super) fn render(
+    instance: &mut ProcessorInstance,
+    length: usize,
+    events: &[Event],
+) -> [Vec<f32>; 2] {
     render_from(instance, length, events, TransportInfo::default())
 }
 
-fn peak(audio: &[Vec<f32>; 2]) -> f32 {
+pub(super) fn peak(audio: &[Vec<f32>; 2]) -> f32 {
     audio.iter().flatten().fold(0.0, |peak, &sample| {
         assert!(sample.is_finite(), "non-finite sample");
         peak.max(sample.abs())
     })
 }
 
-fn pitch(samples: &[f32]) -> f64 {
+pub(super) fn pitch(samples: &[f32]) -> f64 {
     let crossings: Vec<_> = samples
         .windows(2)
         .enumerate()
@@ -135,7 +139,7 @@ fn pitch(samples: &[f32]) -> f64 {
     f64::from(RATE) * (crossings.len() - 1) as f64 / (crossings[crossings.len() - 1] - crossings[0])
 }
 
-fn assert_pitch(observed: f64, expected: f64) {
+pub(super) fn assert_pitch(observed: f64, expected: f64) {
     assert!(
         (observed / expected - 1.0).abs() < 0.03,
         "expected {expected:.2} Hz, got {observed:.2} Hz"
@@ -143,7 +147,7 @@ fn assert_pitch(observed: f64, expected: f64) {
 }
 
 /// A clean sine patch, for pitch checks.
-fn sine(instance: &mut ProcessorInstance) {
+pub(super) fn sine(instance: &mut ProcessorInstance) {
     for (name, value) in [("A Position", 0.0), ("F1 On", 0.0), ("Mod 1 Amount", 0.0)] {
         set(instance, name, value);
     }
@@ -424,7 +428,18 @@ fn parameters_have_sane_ranges_and_never_allocate() {
             assert_no_alloc(|| synth.processor.set_param(id, value));
         }
         // Keep the effects off so the extremes stay comparable.
-        for switch in ["Distortion On", "Chorus On", "Delay On", "Reverb On"] {
+        for switch in [
+            "Distortion On",
+            "Chorus On",
+            "Delay On",
+            "Reverb On",
+            "Hyper On",
+            "Flanger On",
+            "Phaser On",
+            "Compressor On",
+            "EQ On",
+            "FX Filter On",
+        ] {
             set(&mut synth, switch, 0.0);
         }
         synth.processor.reset();
