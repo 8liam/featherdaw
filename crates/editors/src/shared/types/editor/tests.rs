@@ -368,10 +368,11 @@ fn dragging_a_clip_start_keeps_the_pattern_in_place(cx: &mut TestAppContext) {
     let clip = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
             let clip = project.read(cx).project().playlist.clips[0];
-            let studio_core::ClipSource::Pattern { offset, .. } = clip.source else {
-                panic!("a pattern clip");
+            let offset = match clip.source {
+                studio_core::ClipSource::Pattern { offset, .. } => Some(offset.0),
+                _ => None,
             };
-            (clip.start.0, clip.length.0, offset.0)
+            (clip.start.0, clip.length.0, offset)
         })
     };
     // Below the caption, clear of the clip menu glyph.
@@ -381,10 +382,10 @@ fn dragging_a_clip_start_keeps_the_pattern_in_place(cx: &mut TestAppContext) {
     };
     let (from, to) = (low(390, cx), low(486, cx));
     drag(from, to, plain, cx);
-    assert_eq!(clip(cx), (480, 288, 96));
+    assert_eq!(clip(cx), (480, 288, Some(96)));
     let (from, to) = (low(486, cx), low(294, cx));
     drag(from, to, plain, cx);
-    assert_eq!(clip(cx), (288, 480, 288));
+    assert_eq!(clip(cx), (288, 480, Some(288)));
 }
 
 #[gpui::test]
