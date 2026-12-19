@@ -120,7 +120,7 @@ Every noise layer comes from one seeded generator that draws the same values eve
 
 ## Adding a processor
 
-Built-ins: add a folder under `crates/plugin/src/builtin/`, implement `Processor` and a parameter list, wrap them in the crate's `BuiltinFactory` and list it in `builtin::factories()`, with an id under `openstudio.`. The synth (`openstudio.synth`) and delay (`openstudio.delay`) are small examples. Thump (`openstudio.thump`) shows a mono voice with legato glide and a second, delayed voice (its kick layer) reused from another built-in.
+Built-ins: add a folder under `crates/plugin/src/builtin/`, implement `Processor` and a parameter list, wrap them in the crate's `BuiltinFactory` and list it in `builtin::factories()`, with an id under `openstudio.`. The synth (`openstudio.synth`) and delay (`openstudio.delay`) are small examples. Thump (`openstudio.thump`) shows a mono voice with legato glide and a second, delayed voice (its kick layer) reused from another built-in. Xenology (`openstudio.xenology`) shows a large instrument: a parameter list built by macros from per-partial blocks, procedurally generated wave tables shared through a `OnceLock`, other built-in effects driven as its multi-effect and sends, and per-partial editor curves drawn by const-generic `CurveFn`s.
 
 Shared DSP lives in `builtin/dsp` (filters, smoothing, followers) and `builtin/dynamics_kit` (Linkwitz-Riley band splitter, halfband oversampler, band compressor, limiter). Floorline (`openstudio.floorline`) shows a split-band effect built from both: it splits at `Split`, keeps the sub clean and mono, drives the upper band at 2x or 4x the rate, delays the sub to match and reports that delay through `latency()`.
 
