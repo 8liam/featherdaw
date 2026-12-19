@@ -5,7 +5,7 @@ use super::fx::FxChain;
 use super::params::*;
 use super::patch::Patch;
 use super::tables::TableSet;
-use super::voice::Voice;
+use super::voice::{Shared, Voice};
 use super::wav;
 use crate::builtin::factory::apply_params;
 use crate::builtin::instrument::{
@@ -104,11 +104,15 @@ pub(super) struct Prism {
     age: u64,
     /// Pitch bend in semitones.
     bend: f64,
+    /// The pitch wheel, -1.0 to 1.0, as a modulation source.
+    wheel: f64,
     transport: TransportInfo,
     /// Frames rendered since the start of the current block.
     block_frame: usize,
     /// Cycles each LFO has run, shared by voices that do not retrigger.
     lfo_cycles: [f64; LFOS],
+    /// Cycles per frame of each LFO in the current control block.
+    lfo_rates: [f64; LFOS],
     fx: FxChain,
 }
 
@@ -128,9 +132,11 @@ impl Prism {
             last_key: None,
             age: 0,
             bend: 0.0,
+            wheel: 0.0,
             transport: TransportInfo::default(),
             block_frame: 0,
             lfo_cycles: [0.0; LFOS],
+            lfo_rates: [0.0; LFOS],
             fx,
         }
     }
@@ -144,7 +150,13 @@ impl Prism {
         let glides = self.params[GLIDE] > 0.0;
         self.age = self.age.wrapping_add(1);
         if self.mode() == VOICE_POLY {
-            let from = if glides {
+            // Legato glides only out of a note still held.
+            let held = !self.patch.legato
+                || self
+                    .voices
+                    .iter()
+                    .any(|voice| voice.active() && !voice.released());
+            let from = if glides && held {
                 self.last_key.unwrap_or(key)
             } else {
                 key
@@ -157,12 +169,18 @@ impl Prism {
                 .map_or(0, |(index, _)| index);
             self.voices[slot].start(note, from, self.age, &self.patch, &self.lfo_cycles);
         } else {
-            let retrigger = self.mode() == VOICE_MONO;
+            let retrigger = self.mode() == VOICE_MONO && !self.patch.legato;
+            // Always Glide slides into a fresh note from the last one too.
+            let from = if glides && self.patch.always_glide {
+                self.last_key.unwrap_or(key)
+            } else {
+                key
+            };
             let voice = &mut self.voices[0];
             if voice.active() && !voice.released() {
                 voice.retarget(note, glides, retrigger);
             } else {
-                voice.start(note, key, self.age, &self.patch, &self.lfo_cycles);
+                voice.start(note, from, self.age, &self.patch, &self.lfo_cycles);
             }
         }
         self.last_key = Some(key);
@@ -198,6 +216,13 @@ impl Prism {
             FALLBACK_TEMPO
         };
         let beats_per_frame = tempo / SECONDS_PER_MINUTE / self.rate;
+        for (rate, lfo) in self.lfo_rates.iter_mut().zip(&self.patch.lfos) {
+            *rate = if lfo.sync {
+                beats_per_frame / lfo.beats
+            } else {
+                lfo.hz / self.rate
+            };
+        }
         for (cycles, lfo) in self.lfo_cycles.iter_mut().zip(&self.patch.lfos) {
             if lfo.sync && transport.playing {
                 let beats = transport.position_beats + self.block_frame as f64 * beats_per_frame;
@@ -227,7 +252,10 @@ impl Segmented for Prism {
                 self.voices.iter_mut().for_each(Voice::release);
             }
             EventKind::Param { id, value } => self.set_param(id, value),
-            EventKind::PitchBend { value, .. } => self.bend = bend_semitones(value),
+            EventKind::PitchBend { value, .. } => {
+                self.bend = bend_semitones(value);
+                self.wheel = f64::from(value.clamp(-1.0, 1.0));
+            }
         }
     }
 
@@ -242,12 +270,30 @@ impl Segmented for Prism {
                 &mut left[start..start + len],
                 &mut right[start..start + len],
             );
+            let shared = Shared {
+                lfo_cycles: self.lfo_cycles,
+                lfo_rates: self.lfo_rates,
+                bend: if self.patch.tune == 0.0 {
+                    self.bend
+                } else {
+                    self.bend + self.patch.tune
+                },
+                wheel: self.wheel,
+            };
             for voice in self.voices.iter_mut() {
-                voice.render(l, r, &self.patch, &self.tables, &self.lfo_cycles, self.bend);
+                voice.render(l, r, &self.patch, &self.tables, &shared);
             }
             start += len;
             self.block_frame += len;
         }
+        // Effects follow the newest sounding voice's modulation.
+        let newest = self
+            .voices
+            .iter()
+            .filter(|voice| voice.active())
+            .max_by_key(|voice| voice.age)
+            .map_or([0.0; FX_DESTS], |voice| voice.fx_mods);
+        self.fx.modulate(&newest, &self.params);
         self.fx.process(left, right, self.transport);
         for sample in left.iter_mut().chain(right.iter_mut()) {
             *sample = output(f64::from(*sample));
@@ -267,6 +313,7 @@ impl Processor for Prism {
         self.held.len = 0;
         self.last_key = None;
         self.bend = 0.0;
+        self.wheel = 0.0;
         self.lfo_cycles = [0.0; LFOS];
         self.age = 0;
         self.fx.reset();

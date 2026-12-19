@@ -1,180 +1,30 @@
-//! One Prism voice: two wavetable oscillators with unison, sub, noise, two
-//! filters, envelopes and per-voice modulation.
-
-use std::f64::consts::PI;
+//! One Prism voice: three wavetable oscillators with unison, sub, noise,
+//! two filters, envelopes and per-voice modulation.
 
 use super::config::*;
-use super::patch::{FilterPatch, Patch, hash, lfo_value};
+use super::envelope::{Envelope, Shape, bend};
+use super::filter::{Buses, FilterBlock, FilterMods, Filters};
+use super::params::{ROUTE_NOISE, ROUTE_SOURCES, ROUTE_SUB};
+use super::patch::{OscPatch, Patch, hash, lfo_value};
 use super::tables::{TableSet, frame_position, mip_level};
 use crate::NoteEvent;
-use crate::builtin::instrument::{Envelope, Noise, hz, oscillator};
+use crate::builtin::instrument::{Noise, hz, oscillator};
 use crate::config::CHANNELS;
-
-/// A state-variable filter (topology-preserving form) for one channel.
-#[derive(Clone, Copy, Default)]
-struct Svf {
-    band: f64,
-    low: f64,
-}
-
-#[derive(Clone, Copy, Default)]
-struct SvfCoefficients {
-    a1: f64,
-    a2: f64,
-    a3: f64,
-    damping: f64,
-}
-
-impl SvfCoefficients {
-    fn new(cutoff: f64, resonance: f64, rate: f64) -> Self {
-        let g = (PI * cutoff / rate).tan();
-        let damping = DAMPING_OPEN + (DAMPING_RESONANT - DAMPING_OPEN) * resonance.clamp(0.0, 1.0);
-        let a1 = 1.0 / (1.0 + g * (g + damping));
-        let a2 = g * a1;
-        Self {
-            a1,
-            a2,
-            a3: g * a2,
-            damping,
-        }
-    }
-}
-
-impl Svf {
-    fn next(&mut self, input: f64, c: &SvfCoefficients, kind: usize) -> f64 {
-        let v3 = input - self.low;
-        let v1 = c.a1 * self.band + c.a2 * v3;
-        let v2 = self.low + c.a2 * self.band + c.a3 * v3;
-        self.band = 2.0 * v1 - self.band;
-        self.low = 2.0 * v2 - self.low;
-        let high = input - c.damping * v1 - v2;
-        match kind {
-            FILTER_LOW => v2,
-            FILTER_HIGH => high,
-            FILTER_BAND => v1,
-            FILTER_NOTCH => v2 + high,
-            _ => input,
-        }
-    }
-}
-
-/// A feedback comb tuned to the cutoff. The buffer is allocated once, when
-/// the voice is built.
-struct Comb {
-    buffer: Box<[f32]>,
-    write: usize,
-}
-
-impl Default for Comb {
-    fn default() -> Self {
-        Self {
-            buffer: vec![0.0; COMB_LEN].into_boxed_slice(),
-            write: 0,
-        }
-    }
-}
-
-impl Comb {
-    fn clear(&mut self) {
-        self.buffer.fill(0.0);
-        self.write = 0;
-    }
-
-    fn next(&mut self, input: f64, delay: f64, feedback: f64) -> f64 {
-        let whole = delay as usize;
-        let fraction = delay - whole as f64;
-        let read =
-            |offset: usize| f64::from(self.buffer[(self.write + COMB_LEN - offset) % COMB_LEN]);
-        let delayed = read(whole) + (read(whole + 1) - read(whole)) * fraction;
-        let output = input + feedback * delayed;
-        self.buffer[self.write] = output as f32;
-        self.write = (self.write + 1) % COMB_LEN;
-        output * (1.0 - feedback * 0.5)
-    }
-}
-
-/// Coefficients of one filter for one control block.
-#[derive(Clone, Copy, Default)]
-struct FilterBlock {
-    on: bool,
-    kind: usize,
-    svf: SvfCoefficients,
-    comb_delay: f64,
-    comb_feedback: f64,
-    drive: f64,
-}
-
-impl FilterBlock {
-    fn new(patch: &FilterPatch, key: f64, cutoff_mod: f64, resonance_mod: f64, rate: f64) -> Self {
-        let semitones = (key - TRACKING_KEY) * patch.key + cutoff_mod * MOD_CUTOFF_SEMITONES;
-        let cutoff = (patch.cutoff * (semitones / SEMITONES_PER_OCTAVE).exp2())
-            .clamp(MIN_CUTOFF_HZ, rate * MAX_CUTOFF_RATIO);
-        let resonance = (patch.resonance + resonance_mod).clamp(0.0, 1.0);
-        Self {
-            on: patch.on,
-            kind: patch.kind,
-            svf: SvfCoefficients::new(cutoff, resonance, rate),
-            comb_delay: (rate / cutoff).clamp(2.0, (COMB_LEN - 2) as f64),
-            comb_feedback: resonance * COMB_MAX_FEEDBACK,
-            drive: 1.0 + patch.drive * DRIVE_MAX_GAIN,
-        }
-    }
-}
-
-/// Per-voice filter memory: one state per filter and channel.
-#[derive(Default)]
-struct Filters {
-    svf: [[Svf; CHANNELS]; FILTERS],
-    comb: [[Comb; CHANNELS]; FILTERS],
-}
-
-impl Filters {
-    fn clear(&mut self) {
-        self.svf = Default::default();
-        self.comb.iter_mut().flatten().for_each(Comb::clear);
-    }
-
-    fn one(&mut self, index: usize, channel: usize, input: f64, block: &FilterBlock) -> f64 {
-        // Gain into a soft knee: unity while the drive is off.
-        let input = input * block.drive / (1.0 + input.abs() * (block.drive - 1.0));
-        if block.kind == FILTER_TYPE_LABELS.len() - 1 {
-            self.comb[index][channel].next(input, block.comb_delay, block.comb_feedback)
-        } else {
-            self.svf[index][channel].next(input, &block.svf, block.kind)
-        }
-    }
-
-    fn run(
-        &mut self,
-        channel: usize,
-        input: f64,
-        blocks: &[FilterBlock; FILTERS],
-        parallel: bool,
-    ) -> f64 {
-        if parallel {
-            let mut sum = 0.0;
-            let mut any = false;
-            for (index, block) in blocks.iter().enumerate() {
-                if block.on {
-                    sum += self.one(index, channel, input, block);
-                    any = true;
-                }
-            }
-            if any { sum } else { input }
-        } else {
-            let mut signal = input;
-            for (index, block) in blocks.iter().enumerate() {
-                if block.on {
-                    signal = self.one(index, channel, signal, block);
-                }
-            }
-            signal
-        }
-    }
-}
 
 /// Modulation of one control block, summed from the matrix.
 type Destinations = [f64; DESTS];
+
+/// What every voice reads in one control block.
+pub(super) struct Shared {
+    /// Cycles each LFO has run.
+    pub(super) lfo_cycles: [f64; LFOS],
+    /// Cycles per frame of each LFO.
+    pub(super) lfo_rates: [f64; LFOS],
+    /// Pitch bend plus master tune, in semitones.
+    pub(super) bend: f64,
+    /// The pitch wheel, -1.0 to 1.0.
+    pub(super) wheel: f64,
+}
 
 pub(super) struct Voice {
     pub(super) note: Option<NoteEvent>,
@@ -183,6 +33,8 @@ pub(super) struct Voice {
     envs: [Envelope; ENVELOPES - 1],
     /// Level of each mod envelope at the end of the last control block.
     env_levels: [f64; ENVELOPES - 1],
+    /// Level of the amplitude envelope at the end of the last block.
+    amp_level: f64,
     velocity: f64,
     random: f64,
     key: f64,
@@ -190,14 +42,29 @@ pub(super) struct Voice {
     glide_distance: f64,
     /// Frames since the pitch envelope last started.
     pitch_clock: f64,
+    /// Frames since the note started.
+    clock: f64,
+    /// Control blocks rendered, for the block random source.
+    blocks: u64,
     lfo_offset: [f64; LFOS],
+    /// Extra cycles from LFO rate modulation.
+    lfo_drift: [f64; LFOS],
+    /// Smoothed output of each LFO.
+    lfo_smooth: [f64; LFOS],
     phases: [[f64; MAX_UNISON]; OSCILLATORS],
     sub_phase: f64,
     noise: Noise,
     noise_low: f64,
-    /// Last mono output of each oscillator, for FM warp.
+    /// Phase and value of the pitched (held) noise.
+    noise_phase: f64,
+    noise_held: f64,
+    /// Last mono output of each oscillator, for the FM, AM and RM warps.
     last: [f64; OSCILLATORS],
     filters: Filters,
+    /// Modulation of the last block, for macro and rate feedback.
+    last_dests: Destinations,
+    /// Effect modulation of the last block, read by the effect rack.
+    pub(super) fx_mods: [f64; FX_DESTS],
 }
 
 impl Default for Voice {
@@ -208,21 +75,45 @@ impl Default for Voice {
             amp: Envelope::default(),
             envs: [Envelope::default(); ENVELOPES - 1],
             env_levels: [0.0; ENVELOPES - 1],
+            amp_level: 0.0,
             velocity: 0.0,
             random: 0.0,
             key: 0.0,
             target: 0.0,
             glide_distance: 0.0,
             pitch_clock: 0.0,
+            clock: 0.0,
+            blocks: 0,
             lfo_offset: [0.0; LFOS],
+            lfo_drift: [0.0; LFOS],
+            lfo_smooth: [0.0; LFOS],
             phases: [[0.0; MAX_UNISON]; OSCILLATORS],
             sub_phase: 0.0,
             noise: Noise::default(),
             noise_low: 0.0,
+            noise_phase: 0.0,
+            noise_held: 0.0,
             last: [0.0; OSCILLATORS],
             filters: Filters::default(),
+            last_dests: [0.0; DESTS],
+            fx_mods: [0.0; FX_DESTS],
         }
     }
+}
+
+/// One oscillator's settings for one control block.
+struct OscBlock {
+    table: usize,
+    first: usize,
+    mix: f32,
+    level: usize,
+    warp: f64,
+    gain: f64,
+    pitch: f64,
+    /// Hard sync ratio, for the mip level.
+    sync: f64,
+    /// Unison ratios and gains rebuilt for modulated detune or pan.
+    spread: Option<([f64; MAX_UNISON], [[f64; 2]; MAX_UNISON])>,
 }
 
 impl Voice {
@@ -252,13 +143,20 @@ impl Voice {
         self.target = f64::from(note.key);
         self.glide_distance = (self.target - self.key).abs();
         self.pitch_clock = 0.0;
+        self.clock = 0.0;
+        self.blocks = 0;
         for (offset, (lfo, cycles)) in self
             .lfo_offset
             .iter_mut()
             .zip(patch.lfos.iter().zip(lfo_cycles))
         {
-            *offset = if lfo.retrigger { -cycles } else { 0.0 };
+            *offset = if lfo.restarts() { -cycles } else { 0.0 };
+            if lfo.phase != 0.0 {
+                *offset += lfo.phase;
+            }
         }
+        self.lfo_drift = [0.0; LFOS];
+        self.lfo_smooth = [0.0; LFOS];
         for (osc_index, (phases, osc)) in self.phases.iter_mut().zip(&patch.osc).enumerate() {
             for (index, phase) in phases.iter_mut().enumerate() {
                 let spread = hash(seed ^ ((osc_index * MAX_UNISON + index) as i64 + 1)) * 0.5 + 0.5;
@@ -268,8 +166,11 @@ impl Voice {
         self.sub_phase = 0.0;
         self.noise = Noise::seeded(age as u32);
         self.noise_low = 0.0;
+        self.noise_phase = 1.0;
+        self.noise_held = 0.0;
         self.last = [0.0; OSCILLATORS];
         self.filters.clear();
+        self.last_dests = [0.0; DESTS];
         self.amp = Envelope::default();
         self.amp.trigger();
         for env in &mut self.envs {
@@ -277,6 +178,7 @@ impl Voice {
             env.trigger();
         }
         self.env_levels = [0.0; ENVELOPES - 1];
+        self.amp_level = 0.0;
     }
 
     /// Moves a sounding mono voice to `key`, sliding when `glide`.
@@ -303,46 +205,183 @@ impl Voice {
         self.note = None;
         self.amp = Envelope::default();
         self.envs = [Envelope::default(); ENVELOPES - 1];
+        self.fx_mods = [0.0; FX_DESTS];
     }
 
-    fn destinations(&self, patch: &Patch, lfo_cycles: &[f64; LFOS]) -> Destinations {
+    /// The value of LFO `index` for this voice, shaped by its mode, delay,
+    /// rise and smoothing.
+    fn lfo(&mut self, index: usize, patch: &Patch, shared: &Shared, len: usize) -> f64 {
+        let lfo = &patch.lfos[index];
+        if lfo.shaped() && self.clock < lfo.delay {
+            // A restarting LFO starts its cycle when the delay ends.
+            if lfo.restarts() {
+                self.lfo_offset[index] = lfo.phase - shared.lfo_cycles[index];
+                self.lfo_drift[index] = 0.0;
+            }
+            self.lfo_smooth[index] = 0.0;
+            return 0.0;
+        }
+        let mut cycles = shared.lfo_cycles[index] + self.lfo_offset[index];
+        if self.lfo_drift[index] != 0.0 {
+            cycles += self.lfo_drift[index];
+        }
+        if lfo.mode == LFO_ENVELOPE {
+            cycles = cycles.min(lfo.phase + ONE_SHOT_END);
+        }
+        let mut value = lfo_value(lfo.shape, cycles);
+        if !lfo.shaped() {
+            return value;
+        }
+        if lfo.rise > 0.0 {
+            value *= ((self.clock - lfo.delay) / lfo.rise).min(1.0);
+        }
+        if lfo.smooth_ms > 0.0 {
+            let coef = 1.0 - (-(len as f64) / (lfo.smooth_ms * 0.001 * patch.rate)).exp();
+            self.lfo_smooth[index] += coef * (value - self.lfo_smooth[index]);
+            value = self.lfo_smooth[index];
+        }
+        value
+    }
+
+    fn destinations(&mut self, patch: &Patch, shared: &Shared, len: usize) -> Destinations {
         let mut sources = [0.0; SOURCES];
         for (index, level) in self.env_levels.iter().enumerate() {
             sources[SOURCE_ENV + index] = *level;
         }
-        for (index, lfo) in patch.lfos.iter().enumerate() {
-            sources[SOURCE_LFO + index] =
-                lfo_value(lfo.shape, lfo_cycles[index] + self.lfo_offset[index]);
+        for index in 0..LFOS {
+            let slot = if index < SOURCE_VELOCITY - SOURCE_LFO {
+                SOURCE_LFO + index
+            } else {
+                SOURCE_LFO_LATE + index - (SOURCE_VELOCITY - SOURCE_LFO)
+            };
+            sources[slot] = self.lfo(index, patch, shared, len);
         }
         sources[SOURCE_VELOCITY] = self.velocity;
         sources[SOURCE_KEY] = (self.key - TRACKING_KEY) / KEY_SOURCE_SPAN;
         sources[SOURCE_RANDOM] = self.random;
+        sources[SOURCE_AMP_ENV] = self.amp_level;
+        sources[SOURCE_MOD_WHEEL] = patch.mod_wheel;
+        sources[SOURCE_AFTERTOUCH] = patch.aftertouch;
+        sources[SOURCE_BEND] = shared.wheel;
+        for (index, value) in patch.macros.iter().enumerate() {
+            let moved = self.last_dests[DEST_MACRO + index];
+            sources[SOURCE_MACRO + index] = if moved == 0.0 {
+                *value
+            } else {
+                (value + moved).clamp(0.0, 1.0)
+            };
+        }
+        sources[SOURCE_BLOCK_RANDOM] = hash(((self.age as i64) << 24) ^ self.blocks as i64);
+        sources[SOURCE_CONSTANT] = 1.0;
         let mut dests = [0.0; DESTS];
         for row in &patch.mods {
             if row.source > 0 && row.source < SOURCES && row.dest > 0 && row.dest < DESTS {
-                dests[row.dest] += sources[row.source] * row.amount;
+                let mut value = sources[row.source];
+                if row.bipolar {
+                    value = 2.0 * value - 1.0;
+                }
+                if row.bend != 0.0 {
+                    value = value.signum() * bend(value.abs().min(1.0), row.bend);
+                }
+                if row.aux > 0 && row.aux < SOURCES {
+                    value *= sources[row.aux];
+                }
+                dests[row.dest] += value * row.amount;
             }
         }
         dests
     }
 
+    /// The envelope shape of envelope `index`, with its times modulated.
+    fn env_shape(patch: &Patch, dests: &Destinations, index: usize) -> Shape {
+        let base = DEST_ENV + index * DEST_ENV_STRIDE;
+        let moves = [dests[base], dests[base + 1], dests[base + 2]];
+        if moves.iter().all(|amount| *amount == 0.0) {
+            return patch.envs[index];
+        }
+        let [attack, decay, sustain, release] = patch.env_times[index];
+        let scale = |ms: f64, amount: f64| ms * (amount * MOD_ENV_OCTAVES).exp2();
+        Shape::new(
+            [
+                scale(attack, moves[0]),
+                scale(decay, moves[1]),
+                sustain,
+                scale(release, moves[2]),
+            ],
+            patch.env_holds[index],
+            patch.env_curves[index],
+            patch.rate,
+        )
+    }
+
+    fn osc_block(
+        &self,
+        index: usize,
+        patch: &Patch,
+        tables: &TableSet,
+        dests: &Destinations,
+    ) -> OscBlock {
+        let osc: &OscPatch = &patch.osc[index];
+        let base = DEST_OSC[index];
+        let extra = DEST_OSC_EXTRA[index];
+        let table = tables.get(index, osc.table);
+        let (first, mix) = frame_position(table, osc.position + dests[base + DEST_POSITION]);
+        let warp = (osc.warp + dests[base + DEST_WARP]).clamp(0.0, 1.0);
+        let mut pitch = osc.semitones + dests[base + DEST_PITCH] * MOD_PITCH_SEMITONES;
+        let fine = dests[extra + DEST_FINE];
+        if fine != 0.0 {
+            pitch += fine * MOD_FINE_CENTS / CENTS_PER_SEMITONE;
+        }
+        let sync = if osc.warp_mode == WARP_SYNC {
+            1.0 + warp * (SYNC_MAX_RATIO - 1.0)
+        } else {
+            1.0
+        };
+        let (detune, pan) = (dests[extra + DEST_DETUNE], dests[extra + DEST_PAN_OFFSET]);
+        let spread = (detune != 0.0 || pan != 0.0).then(|| {
+            let mut ratios = osc.ratios;
+            let mut gains = osc.gains;
+            osc.spread_into(
+                (osc.detune + detune).clamp(0.0, 1.0),
+                osc.pan + pan,
+                &mut ratios,
+                &mut gains,
+            );
+            (ratios, gains)
+        });
+        OscBlock {
+            table: osc.table,
+            first,
+            mix,
+            level: 0,
+            warp,
+            gain: if osc.on {
+                (osc.level + dests[base + DEST_LEVEL]).clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
+            pitch,
+            sync,
+            spread,
+        }
+    }
+
     /// Adds one control block of this voice into `left` and `right`.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn render(
         &mut self,
         left: &mut [f32],
         right: &mut [f32],
         patch: &Patch,
         tables: &TableSet,
-        lfo_cycles: &[f64; LFOS],
-        bend: f64,
+        shared: &Shared,
     ) {
         if !self.active() {
             return;
         }
         let rate = patch.rate;
         let len = left.len();
-        let dests = self.destinations(patch, lfo_cycles);
+        let bend = shared.bend;
+        let dests = self.destinations(patch, shared, len);
         // The pitch envelope moves the oscillators and sub once per control
         // block, read at the block's middle. Off, it adds nothing at all.
         let shift = if patch.pitch_env.sweeping(self.pitch_clock) {
@@ -353,73 +392,69 @@ impl Voice {
             0.0
         };
         // Mod envelopes run at the control rate.
-        for ((env, level), adsr) in self
-            .envs
-            .iter_mut()
-            .zip(&mut self.env_levels)
-            .zip(&patch.envs[1..])
-        {
+        for (index, (env, level)) in self.envs.iter_mut().zip(&mut self.env_levels).enumerate() {
+            let shape = Self::env_shape(patch, &dests, index + 1);
             for _ in 0..len {
-                *level = env.next(*adsr);
+                *level = env.next(&shape);
             }
         }
+        let amp_shape = Self::env_shape(patch, &dests, 0);
         let filters: [FilterBlock; FILTERS] = std::array::from_fn(|index| {
             let base = DEST_FILTER[index];
+            let extra = DEST_FILTER_EXTRA[index];
             FilterBlock::new(
                 &patch.filters[index],
                 self.key,
-                dests[base + DEST_CUTOFF],
-                dests[base + DEST_RESONANCE],
+                &FilterMods {
+                    cutoff: dests[base + DEST_CUTOFF],
+                    resonance: dests[base + DEST_RESONANCE],
+                    drive: dests[extra + DEST_DRIVE],
+                    mix: dests[extra + DEST_MIX],
+                    pan: dests[extra + DEST_FILTER_PAN],
+                },
                 rate,
             )
         });
-        struct OscBlock {
-            table: usize,
-            first: usize,
-            mix: f32,
-            level: usize,
-            warp: f64,
-            gain: f64,
-            pitch: f64,
+        let mut osc: [OscBlock; OSCILLATORS] =
+            std::array::from_fn(|index| self.osc_block(index, patch, tables, &dests));
+        for block in &mut osc {
+            let step = hz(self.key + shift + block.pitch + bend) / rate;
+            block.level = mip_level(step * block.sync);
         }
-        let osc: [OscBlock; OSCILLATORS] = std::array::from_fn(|index| {
-            let osc = &patch.osc[index];
-            let base = DEST_OSC[index];
-            let table = tables.get(index, osc.table);
-            let (first, mix) = frame_position(table, osc.position + dests[base + DEST_POSITION]);
-            let warp = (osc.warp + dests[base + DEST_WARP]).clamp(0.0, 1.0);
-            let pitch = osc.semitones + dests[base + DEST_PITCH] * MOD_PITCH_SEMITONES;
-            let sync = if osc.warp_mode == WARP_SYNC {
-                1.0 + warp * (SYNC_MAX_RATIO - 1.0)
-            } else {
-                1.0
-            };
-            let step = hz(self.key + shift + pitch + bend) / rate;
-            OscBlock {
-                table: osc.table,
-                first,
-                mix,
-                level: mip_level(step * sync),
-                warp,
-                gain: if osc.on {
-                    (osc.level + dests[base + DEST_LEVEL]).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                },
-                pitch,
-            }
-        });
         let sub_level = (patch.sub_level + dests[DEST_SUB]).clamp(0.0, 1.0);
         let noise_level = (patch.noise_level + dests[DEST_NOISE]).clamp(0.0, 1.0);
         let amp_mod = (1.0 + dests[DEST_AMP]).clamp(0.0, 2.0);
         let pan = dests[DEST_PAN].clamp(-1.0, 1.0);
         let balance = [(1.0 - pan).min(1.0), (1.0 + pan).min(1.0)];
+        let place = |pan: f64| {
+            let pan = pan.clamp(-1.0, 1.0);
+            (pan != 0.0).then(|| [(1.0 - pan).min(1.0), (1.0 + pan).min(1.0)])
+        };
+        let sub_balance = place(patch.sub_pan + dests[DEST_SUB_PAN]);
+        let noise_balance = place(patch.noise_pan + dests[DEST_NOISE_PAN]);
+        let noise_step = if patch.noise_key == 0.0 {
+            patch.noise_rate
+        } else {
+            patch.noise_rate
+                * ((self.key - TRACKING_KEY) * patch.noise_key / SEMITONES_PER_OCTAVE).exp2()
+        };
         let velocity = 1.0 + patch.velocity * (self.velocity - 1.0);
         let gain = velocity * patch.level * amp_mod;
+        let route = |source: usize| {
+            if patch.routed {
+                patch.routes[source].min(ROUTES - 1)
+            } else {
+                ROUTE_BOTH
+            }
+        };
+        let routes: [usize; ROUTE_SOURCES] = std::array::from_fn(route);
+        let on: [bool; OSCILLATORS] = std::array::from_fn(|index| patch.osc[index].on);
         let steps = |key: f64| -> [f64; OSCILLATORS + 1] {
             let mut steps = [hz(key + bend) * patch.sub_ratio / rate; OSCILLATORS + 1];
-            for (step, block) in steps.iter_mut().zip(&osc) {
-                *step = hz(key + block.pitch + bend) / rate;
+            for ((step, block), on) in steps.iter_mut().zip(&osc).zip(on) {
+                if on {
+                    *step = hz(key + block.pitch + bend) / rate;
+                }
             }
             steps
         };
@@ -430,13 +465,23 @@ impl Voice {
             }
             if self.key != self.target {
                 let glide = self.glide_distance * patch.glide_step;
-                self.key += (self.target - self.key).clamp(-glide, glide);
+                let distance = self.target - self.key;
+                if patch.glide_curve == 0.0 {
+                    self.key += distance.clamp(-glide, glide);
+                } else {
+                    let eased = distance * (1.0 - (-GLIDE_EXP_RATE * patch.glide_step).exp());
+                    self.key += distance.clamp(-glide, glide) * (1.0 - patch.glide_curve)
+                        + eased * patch.glide_curve;
+                    if (self.target - self.key).abs() < GLIDE_SNAP {
+                        self.key = self.target;
+                    }
+                }
                 step = steps(self.key + shift);
             }
-            let amp = self.amp.next(patch.envs[0]);
-            let mut mix = [0.0; CHANNELS];
-            // B first, so A can read B's sample of this frame for FM.
-            for index in [1, 0] {
+            let amp = self.amp.next(&amp_shape);
+            let mut buses: [Buses; CHANNELS] = [[0.0; ROUTES]; CHANNELS];
+            // C, then B, then A, so A can read B's sample of this frame for FM.
+            for index in [2, 1, 0] {
                 let block = &osc[index];
                 let osc_patch = &patch.osc[index];
                 // A silent oscillator still runs, so it can drive FM.
@@ -445,18 +490,38 @@ impl Voice {
                 }
                 let table = tables.get(index, block.table);
                 let step = step[index];
-                let other = self.last[1 - index];
+                let other = self.last[MOD_SOURCE_OSC[index]];
+                let (ratios, gains) = match &block.spread {
+                    Some((ratios, gains)) => (ratios, gains),
+                    None => (&osc_patch.ratios, &osc_patch.gains),
+                };
+                let ring = match osc_patch.warp_mode {
+                    WARP_AM => Some(1.0 - block.warp + block.warp * (0.5 + 0.5 * other)),
+                    WARP_RM => Some(1.0 - block.warp + block.warp * other),
+                    _ => None,
+                };
+                let bus = routes[index];
                 let mut mono = 0.0;
                 for unison in 0..osc_patch.unison {
                     let phase = &mut self.phases[index][unison];
-                    let unison_step = (step * osc_patch.ratios[unison]).min(MAX_STEP);
+                    let unison_step = (step * ratios[unison]).min(MAX_STEP);
                     let read = warp(*phase, osc_patch.warp_mode, block.warp, other);
                     *phase += unison_step;
                     *phase -= phase.floor();
-                    let sample = f64::from(table.read(block.first, block.mix, block.level, read));
-                    let [l, r] = osc_patch.gains[unison];
-                    mix[0] += sample * l * block.gain;
-                    mix[1] += sample * r * block.gain;
+                    let mut sample =
+                        f64::from(table.read(block.first, block.mix, block.level, read));
+                    if osc_patch.warp_mode == WARP_PWM {
+                        let shifted = read + PWM_OFFSET.0 + block.warp * PWM_OFFSET.1;
+                        let other =
+                            table.read(block.first, block.mix, block.level, shifted.fract());
+                        sample = (sample - f64::from(other)) * 0.5;
+                    }
+                    if let Some(ring) = ring {
+                        sample *= ring;
+                    }
+                    let [l, r] = gains[unison];
+                    buses[0][bus] += sample * l * block.gain;
+                    buses[1][bus] += sample * r * block.gain;
                     mono += sample;
                 }
                 self.last[index] = mono / osc_patch.unison as f64;
@@ -466,28 +531,78 @@ impl Voice {
                 let sample =
                     oscillator(patch.sub_shape, self.sub_phase, step, &mut self.noise) * sub_level;
                 self.sub_phase = (self.sub_phase + step).fract();
-                mix[0] += sample;
-                mix[1] += sample;
+                let bus = routes[ROUTE_SUB];
+                match sub_balance {
+                    None => {
+                        buses[0][bus] += sample;
+                        buses[1][bus] += sample;
+                    }
+                    Some([l, r]) => {
+                        buses[0][bus] += sample * l;
+                        buses[1][bus] += sample * r;
+                    }
+                }
             }
             if patch.noise_on && noise_level > 0.0 {
-                self.noise_low += patch.noise_coef * (self.noise.next() - self.noise_low);
+                let white = if noise_step < 1.0 {
+                    self.noise_phase += noise_step;
+                    if self.noise_phase >= 1.0 {
+                        self.noise_phase -= self.noise_phase.floor();
+                        self.noise_held = self.noise.next();
+                    }
+                    self.noise_held
+                } else {
+                    self.noise.next()
+                };
+                self.noise_low += patch.noise_coef * (white - self.noise_low);
                 let sample = self.noise_low * noise_level;
-                mix[0] += sample;
-                mix[1] += sample;
+                let bus = routes[ROUTE_NOISE];
+                match noise_balance {
+                    None => {
+                        buses[0][bus] += sample;
+                        buses[1][bus] += sample;
+                    }
+                    Some([l, r]) => {
+                        buses[0][bus] += sample * l;
+                        buses[1][bus] += sample * r;
+                    }
+                }
             }
             let level = amp * gain;
             for (channel, out) in [&mut left[frame], &mut right[frame]]
                 .into_iter()
                 .enumerate()
             {
-                let filtered = self
-                    .filters
-                    .run(channel, mix[channel], &filters, patch.parallel);
+                let filtered = if patch.routed {
+                    self.filters
+                        .run_routed(channel, &buses[channel], &filters, patch.parallel)
+                } else {
+                    self.filters.run(
+                        channel,
+                        buses[channel][ROUTE_BOTH],
+                        &filters,
+                        patch.parallel,
+                    )
+                };
                 *out += (filtered * level * balance[channel]) as f32;
             }
         }
+        self.amp_level = self.amp.output();
+        self.clock += len as f64;
+        self.blocks = self.blocks.wrapping_add(1);
+        for (index, rate) in shared.lfo_rates.iter().enumerate() {
+            let amount = dests[DEST_LFO_RATE + index];
+            if amount != 0.0 {
+                self.lfo_drift[index] +=
+                    len as f64 * rate * ((amount * MOD_RATE_OCTAVES).exp2() - 1.0);
+            }
+        }
+        self.fx_mods
+            .copy_from_slice(&dests[DEST_FX..DEST_FX + FX_DESTS]);
+        self.last_dests = dests;
         if !self.amp.active() {
             self.note = None;
+            self.fx_mods = [0.0; FX_DESTS];
         }
     }
 }
@@ -504,6 +619,10 @@ fn warp(phase: f64, mode: usize, amount: f64, other: f64) -> f64 {
             let g = 1.0 + amount * BEND_MAX;
             phase / (g - (g - 1.0) * phase)
         }
+        WARP_BEND_DOWN => {
+            let g = 1.0 + amount * BEND_MAX;
+            g * phase / (1.0 + (g - 1.0) * phase)
+        }
         WARP_PULSE => {
             let width = 1.0 - amount * (1.0 - PULSE_MIN_WIDTH);
             if phase < width { phase / width } else { 0.0 }
@@ -519,6 +638,19 @@ fn warp(phase: f64, mode: usize, amount: f64, other: f64) -> f64 {
         WARP_FM => {
             let read = phase + amount * FM_INDEX * other;
             read - read.floor()
+        }
+        WARP_ASYM => {
+            let middle = 0.5 + amount * ASYM_MAX;
+            if phase < middle {
+                0.5 * phase / middle
+            } else {
+                0.5 + 0.5 * (phase - middle) / (1.0 - middle)
+            }
+        }
+        WARP_QUANTIZE => {
+            let bits = QUANTIZE_BITS.0 + (QUANTIZE_BITS.1 - QUANTIZE_BITS.0) * amount;
+            let steps = bits.exp2().round();
+            (phase * steps).floor() / steps
         }
         _ => phase,
     }

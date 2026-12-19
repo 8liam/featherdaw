@@ -24,8 +24,10 @@ pub(super) const OSC_SPREAD: usize = 13;
 pub(super) const OSC_PHASE: usize = 14;
 pub(super) const OSC_RANDOM: usize = 15;
 const OSC_STRIDE: usize = 16;
-/// First parameter of each oscillator.
-pub(super) const OSC: [usize; OSCILLATORS] = [0, OSC_STRIDE];
+/// First parameter of each oscillator. C's block was appended, so it sits
+/// after the original list.
+pub(super) const OSC: [usize; OSCILLATORS] = [0, OSC_STRIDE, OSC_C];
+const OSC_C: usize = 143;
 
 pub(super) const SUB_ON: usize = 32;
 pub(super) const SUB_SHAPE: usize = 33;
@@ -55,15 +57,36 @@ pub(super) const LFO_RATE: usize = 1;
 pub(super) const LFO_SYNC: usize = 2;
 pub(super) const LFO_DIVISION: usize = 3;
 pub(super) const LFO_RETRIGGER: usize = 4;
-/// First parameter of each LFO.
-pub(super) const LFO: [usize; LFOS] = [68, 73, 78, 83];
+/// First parameter of each LFO. LFOs 5 to 8 were appended.
+pub(super) const LFO: [usize; LFOS] = [68, 73, 78, 83, 169, 174, 179, 184];
+/// Offsets inside one LFO's appended block of extras.
+pub(super) const LFO_MODE: usize = 0;
+pub(super) const LFO_RISE: usize = 1;
+pub(super) const LFO_DELAY: usize = 2;
+pub(super) const LFO_SMOOTH: usize = 3;
+pub(super) const LFO_PHASE: usize = 4;
+const LFO_EXTRA_FIRST: usize = 189;
+const LFO_EXTRA_STRIDE: usize = 5;
+/// First extra of each LFO.
+pub(super) const LFO_EXTRA: [usize; LFOS] = const_blocks::<LFOS>(LFO_EXTRA_FIRST, LFO_EXTRA_STRIDE);
 
 /// Offsets inside one modulation row.
 pub(super) const MOD_SOURCE: usize = 0;
 pub(super) const MOD_DEST: usize = 1;
 pub(super) const MOD_AMOUNT: usize = 2;
-/// First parameter of each modulation row.
-pub(super) const MOD: [usize; MOD_SLOTS] = [88, 91, 94, 97, 100, 103, 106, 109];
+/// First parameter of each modulation row. Rows 9 to 16 were appended.
+pub(super) const MOD: [usize; MOD_SLOTS] = [
+    88, 91, 94, 97, 100, 103, 106, 109, 229, 232, 235, 238, 241, 244, 247, 250,
+];
+/// Offsets inside one modulation row's appended block of extras.
+pub(super) const MOD_AUX: usize = 0;
+pub(super) const MOD_CURVE: usize = 1;
+pub(super) const MOD_BIPOLAR: usize = 2;
+const MOD_EXTRA_FIRST: usize = 253;
+const MOD_EXTRA_STRIDE: usize = 3;
+/// First extra of each modulation row.
+pub(super) const MOD_EXTRA: [usize; MOD_SLOTS] =
+    const_blocks::<MOD_SLOTS>(MOD_EXTRA_FIRST, MOD_EXTRA_STRIDE);
 
 pub(super) const VOICE_MODE: usize = 112;
 pub(super) const GLIDE: usize = 113;
@@ -92,20 +115,118 @@ pub(super) const REVERB_MIX: usize = 134;
 pub(super) const LEVEL: usize = 135;
 
 /// Detune curve of each oscillator, appended after the original list.
-pub(super) const DETUNE_CURVE: [usize; OSCILLATORS] = [136, 137];
+pub(super) const DETUNE_CURVE: [usize; OSCILLATORS] = [136, 137, C_DETUNE_CURVE];
 /// Amount, decay and curve of the pitch envelope.
 pub(super) const PITCH_ENV: usize = 138;
 /// Linear unison detune at full amount, in cents, of each oscillator.
-pub(super) const DETUNE_RANGE: [usize; OSCILLATORS] = [141, 142];
+pub(super) const DETUNE_RANGE: [usize; OSCILLATORS] = [141, 142, C_DETUNE_RANGE];
 
-pub(super) const PARAM_COUNT: usize = 143;
+/// Oscillator C's detune curve and range sit after its block.
+const C_DETUNE_CURVE: usize = 159;
+const C_DETUNE_RANGE: usize = 160;
+pub(super) const MACRO: usize = 161;
+/// Hold of each envelope.
+pub(super) const ENV_HOLD: [usize; ENVELOPES] = [301, 302, 303, 304];
+/// Attack, decay and release curves of each envelope.
+pub(super) const ENV_CURVE: [usize; ENVELOPES] = [305, 308, 311, 314];
+/// Route of A, B, C, the sub and the noise, in `ROUTE_SOURCES` order.
+pub(super) const ROUTE: usize = 317;
+pub(super) const ROUTE_SOURCES: usize = 5;
+pub(super) const ROUTE_SUB: usize = OSCILLATORS;
+pub(super) const ROUTE_NOISE: usize = OSCILLATORS + 1;
+pub(super) const SUB_PAN: usize = 322;
+pub(super) const NOISE_PITCH: usize = 323;
+pub(super) const NOISE_PAN: usize = 324;
+pub(super) const NOISE_KEY: usize = 325;
+/// Offsets inside one filter's appended block of extras.
+pub(super) const FILTER_MIX: usize = 0;
+pub(super) const FILTER_PAN: usize = 1;
+pub(super) const FILTER_FAT: usize = 2;
+/// First extra of each filter.
+pub(super) const FILTER_EXTRA: [usize; FILTERS] = [326, 329];
+pub(super) const LEGATO: usize = 332;
+pub(super) const ALWAYS_GLIDE: usize = 333;
+pub(super) const GLIDE_CURVE: usize = 334;
+pub(super) const MASTER_TUNE: usize = 335;
+pub(super) const HYPER_ON: usize = 336;
+pub(super) const HYPER_RATE: usize = 337;
+pub(super) const HYPER_DETUNE: usize = 338;
+pub(super) const HYPER_UNISON: usize = 339;
+pub(super) const HYPER_MIX: usize = 340;
+pub(super) const FLANGER_ON: usize = 341;
+pub(super) const FLANGER_RATE: usize = 342;
+pub(super) const FLANGER_DEPTH: usize = 343;
+pub(super) const FLANGER_FEEDBACK: usize = 344;
+pub(super) const FLANGER_MIX: usize = 345;
+pub(super) const PHASER_ON: usize = 346;
+pub(super) const PHASER_RATE: usize = 347;
+pub(super) const PHASER_DEPTH: usize = 348;
+pub(super) const PHASER_FEEDBACK: usize = 349;
+pub(super) const PHASER_MIX: usize = 350;
+pub(super) const COMP_ON: usize = 351;
+pub(super) const COMP_THRESHOLD: usize = 352;
+pub(super) const COMP_RATIO: usize = 353;
+pub(super) const COMP_ATTACK: usize = 354;
+pub(super) const COMP_RELEASE: usize = 355;
+pub(super) const COMP_GAIN: usize = 356;
+pub(super) const EQ_ON: usize = 357;
+pub(super) const EQ_LOW_FREQ: usize = 358;
+pub(super) const EQ_LOW_GAIN: usize = 359;
+pub(super) const EQ_HIGH_FREQ: usize = 360;
+pub(super) const EQ_HIGH_GAIN: usize = 361;
+pub(super) const FX_FILTER_ON: usize = 362;
+pub(super) const FX_FILTER_TYPE: usize = 363;
+pub(super) const FX_FILTER_CUTOFF: usize = 364;
+pub(super) const FX_FILTER_RESONANCE: usize = 365;
+pub(super) const FX_FILTER_MIX: usize = 366;
+pub(super) const DIST_MODE: usize = 367;
+pub(super) const MOD_WHEEL: usize = 368;
+pub(super) const AFTERTOUCH: usize = 369;
+/// The parameter each effect destination moves, in `DEST_FX` order.
+pub(super) const FX_DEST_PARAMS: [usize; FX_DESTS] = [
+    DIST_DRIVE,
+    DIST_MIX,
+    CHORUS_MIX,
+    DELAY_MIX,
+    REVERB_MIX,
+    HYPER_MIX,
+    FLANGER_MIX,
+    PHASER_MIX,
+    FX_FILTER_CUTOFF,
+    FX_FILTER_MIX,
+];
 
-pub(super) const SPECS: [Param; PARAM_COUNT] = [
+pub(super) const PARAM_COUNT: usize = 370;
+
+/// `N` evenly spaced block starts.
+const fn const_blocks<const N: usize>(first: usize, stride: usize) -> [usize; N] {
+    let mut blocks = [0; N];
+    let mut index = 0;
+    while index < N {
+        blocks[index] = first + index * stride;
+        index += 1;
+    }
+    blocks
+}
+
+pub(super) static SPECS: [Param; PARAM_COUNT] = [
     // Oscillator A.
     Param("A On", 0.0, 1.0, 1.0, Toggle),
-    Param("A Table", 0.0, 10.0, 0.0, Choice(&TABLE_LABELS)),
+    Param(
+        "A Table",
+        0.0,
+        (TABLE_LABELS.len() - 1) as f64,
+        0.0,
+        Choice(&TABLE_LABELS),
+    ),
     Param("A Position", 0.0, 1.0, 0.66, Linear(Percent)),
-    Param("A Warp Mode", 0.0, 5.0, 0.0, Choice(&WARP_LABELS)),
+    Param(
+        "A Warp Mode",
+        0.0,
+        (WARP_LABELS.len() - 1) as f64,
+        0.0,
+        Choice(&WARP_LABELS),
+    ),
     Param("A Warp", 0.0, 1.0, 0.0, Linear(Percent)),
     Param("A Octave", -4.0, 4.0, 0.0, Steps(Unitless)),
     Param("A Semi", -12.0, 12.0, 0.0, Steps(Semitones)),
@@ -120,9 +241,21 @@ pub(super) const SPECS: [Param; PARAM_COUNT] = [
     Param("A Random Phase", 0.0, 1.0, 1.0, Linear(Percent)),
     // Oscillator B.
     Param("B On", 0.0, 1.0, 0.0, Toggle),
-    Param("B Table", 0.0, 10.0, 1.0, Choice(&TABLE_LABELS)),
+    Param(
+        "B Table",
+        0.0,
+        (TABLE_LABELS.len() - 1) as f64,
+        1.0,
+        Choice(&TABLE_LABELS),
+    ),
     Param("B Position", 0.0, 1.0, 0.3, Linear(Percent)),
-    Param("B Warp Mode", 0.0, 5.0, 0.0, Choice(&WARP_LABELS)),
+    Param(
+        "B Warp Mode",
+        0.0,
+        (WARP_LABELS.len() - 1) as f64,
+        0.0,
+        Choice(&WARP_LABELS),
+    ),
     Param("B Warp", 0.0, 1.0, 0.0, Linear(Percent)),
     Param("B Octave", -4.0, 4.0, 0.0, Steps(Unitless)),
     Param("B Semi", -12.0, 12.0, 0.0, Steps(Semitones)),
@@ -145,14 +278,26 @@ pub(super) const SPECS: [Param; PARAM_COUNT] = [
     Param("Noise Level", 0.0, 1.0, 0.2, Linear(Percent)),
     // Filter 1.
     Param("F1 On", 0.0, 1.0, 1.0, Toggle),
-    Param("F1 Type", 0.0, 4.0, 0.0, Choice(&FILTER_TYPE_LABELS)),
+    Param(
+        "F1 Type",
+        0.0,
+        (FILTER_TYPE_LABELS.len() - 1) as f64,
+        0.0,
+        Choice(&FILTER_TYPE_LABELS),
+    ),
     Param("F1 Cutoff", 20.0, 20_000.0, 6_000.0, Log(Hertz)),
     Param("F1 Resonance", 0.0, 1.0, 0.15, Linear(Percent)),
     Param("F1 Drive", 0.0, 1.0, 0.0, Linear(Percent)),
     Param("F1 Key Track", 0.0, 1.0, 0.4, Linear(Percent)),
     // Filter 2.
     Param("F2 On", 0.0, 1.0, 0.0, Toggle),
-    Param("F2 Type", 0.0, 4.0, 1.0, Choice(&FILTER_TYPE_LABELS)),
+    Param(
+        "F2 Type",
+        0.0,
+        (FILTER_TYPE_LABELS.len() - 1) as f64,
+        1.0,
+        Choice(&FILTER_TYPE_LABELS),
+    ),
     Param("F2 Cutoff", 20.0, 20_000.0, 80.0, Log(Hertz)),
     Param("F2 Resonance", 0.0, 1.0, 0.1, Linear(Percent)),
     Param("F2 Drive", 0.0, 1.0, 0.0, Linear(Percent)),
@@ -197,29 +342,125 @@ pub(super) const SPECS: [Param; PARAM_COUNT] = [
     Param("LFO 4 Division", 0.0, 20.0, 1.0, Choice(&DIVISION_LABELS)),
     Param("LFO 4 Retrigger", 0.0, 1.0, 1.0, Toggle),
     // Modulation matrix.
-    Param("Mod 1 Source", 0.0, 10.0, 1.0, Choice(&SOURCE_LABELS)),
-    Param("Mod 1 Destination", 0.0, 16.0, 11.0, Choice(&DEST_LABELS)),
+    Param(
+        "Mod 1 Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        1.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param(
+        "Mod 1 Destination",
+        0.0,
+        (DESTS - 1) as f64,
+        11.0,
+        Choice(&DEST_LABELS),
+    ),
     Param("Mod 1 Amount", -1.0, 1.0, 0.25, Linear(Percent)),
-    Param("Mod 2 Source", 0.0, 10.0, 0.0, Choice(&SOURCE_LABELS)),
-    Param("Mod 2 Destination", 0.0, 16.0, 0.0, Choice(&DEST_LABELS)),
+    Param(
+        "Mod 2 Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param(
+        "Mod 2 Destination",
+        0.0,
+        (DESTS - 1) as f64,
+        0.0,
+        Choice(&DEST_LABELS),
+    ),
     Param("Mod 2 Amount", -1.0, 1.0, 0.0, Linear(Percent)),
-    Param("Mod 3 Source", 0.0, 10.0, 0.0, Choice(&SOURCE_LABELS)),
-    Param("Mod 3 Destination", 0.0, 16.0, 0.0, Choice(&DEST_LABELS)),
+    Param(
+        "Mod 3 Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param(
+        "Mod 3 Destination",
+        0.0,
+        (DESTS - 1) as f64,
+        0.0,
+        Choice(&DEST_LABELS),
+    ),
     Param("Mod 3 Amount", -1.0, 1.0, 0.0, Linear(Percent)),
-    Param("Mod 4 Source", 0.0, 10.0, 0.0, Choice(&SOURCE_LABELS)),
-    Param("Mod 4 Destination", 0.0, 16.0, 0.0, Choice(&DEST_LABELS)),
+    Param(
+        "Mod 4 Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param(
+        "Mod 4 Destination",
+        0.0,
+        (DESTS - 1) as f64,
+        0.0,
+        Choice(&DEST_LABELS),
+    ),
     Param("Mod 4 Amount", -1.0, 1.0, 0.0, Linear(Percent)),
-    Param("Mod 5 Source", 0.0, 10.0, 0.0, Choice(&SOURCE_LABELS)),
-    Param("Mod 5 Destination", 0.0, 16.0, 0.0, Choice(&DEST_LABELS)),
+    Param(
+        "Mod 5 Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param(
+        "Mod 5 Destination",
+        0.0,
+        (DESTS - 1) as f64,
+        0.0,
+        Choice(&DEST_LABELS),
+    ),
     Param("Mod 5 Amount", -1.0, 1.0, 0.0, Linear(Percent)),
-    Param("Mod 6 Source", 0.0, 10.0, 0.0, Choice(&SOURCE_LABELS)),
-    Param("Mod 6 Destination", 0.0, 16.0, 0.0, Choice(&DEST_LABELS)),
+    Param(
+        "Mod 6 Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param(
+        "Mod 6 Destination",
+        0.0,
+        (DESTS - 1) as f64,
+        0.0,
+        Choice(&DEST_LABELS),
+    ),
     Param("Mod 6 Amount", -1.0, 1.0, 0.0, Linear(Percent)),
-    Param("Mod 7 Source", 0.0, 10.0, 0.0, Choice(&SOURCE_LABELS)),
-    Param("Mod 7 Destination", 0.0, 16.0, 0.0, Choice(&DEST_LABELS)),
+    Param(
+        "Mod 7 Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param(
+        "Mod 7 Destination",
+        0.0,
+        (DESTS - 1) as f64,
+        0.0,
+        Choice(&DEST_LABELS),
+    ),
     Param("Mod 7 Amount", -1.0, 1.0, 0.0, Linear(Percent)),
-    Param("Mod 8 Source", 0.0, 10.0, 0.0, Choice(&SOURCE_LABELS)),
-    Param("Mod 8 Destination", 0.0, 16.0, 0.0, Choice(&DEST_LABELS)),
+    Param(
+        "Mod 8 Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param(
+        "Mod 8 Destination",
+        0.0,
+        (DESTS - 1) as f64,
+        0.0,
+        Choice(&DEST_LABELS),
+    ),
     Param("Mod 8 Amount", -1.0, 1.0, 0.0, Linear(Percent)),
     // Voicing.
     Param("Voice Mode", 0.0, 2.0, 0.0, Choice(&VOICE_MODE_LABELS)),
@@ -286,4 +527,700 @@ pub(super) const SPECS: [Param; PARAM_COUNT] = [
         UNISON_MAX_CENTS,
         Linear(Unitless),
     ),
+    // Appended: oscillator C.
+    Param("C On", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "C Table",
+        0.0,
+        (TABLE_LABELS.len() - 1) as f64,
+        2.0,
+        Choice(&TABLE_LABELS),
+    ),
+    Param("C Position", 0.0, 1.0, 0.5, Linear(Percent)),
+    Param(
+        "C Warp Mode",
+        0.0,
+        (WARP_LABELS.len() - 1) as f64,
+        0.0,
+        Choice(&WARP_LABELS),
+    ),
+    Param("C Warp", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("C Octave", -4.0, 4.0, 0.0, Steps(Unitless)),
+    Param("C Semi", -12.0, 12.0, 0.0, Steps(Semitones)),
+    Param("C Fine (cents)", -100.0, 100.0, 0.0, Linear(Unitless)),
+    Param("C Level", 0.0, 1.0, 0.5, Linear(Percent)),
+    Param("C Pan", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("C Unison", 1.0, 16.0, 1.0, Steps(Unitless)),
+    Param("C Detune", 0.0, 1.0, 0.2, Linear(Percent)),
+    Param("C Blend", 0.0, 1.0, 0.6, Linear(Percent)),
+    Param("C Spread", 0.0, 1.0, 0.7, Linear(Percent)),
+    Param("C Phase", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("C Random Phase", 0.0, 1.0, 1.0, Linear(Percent)),
+    Param(
+        "C Detune Curve",
+        0.0,
+        (DETUNE_CURVE_LABELS.len() - 1) as f64,
+        0.0,
+        Choice(&DETUNE_CURVE_LABELS),
+    ),
+    Param(
+        "C Detune Range (cents)",
+        0.0,
+        MAX_DETUNE_RANGE,
+        UNISON_MAX_CENTS,
+        Linear(Unitless),
+    ),
+    // Appended: macros.
+    Param("Macro 1", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("Macro 2", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("Macro 3", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("Macro 4", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("Macro 5", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("Macro 6", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("Macro 7", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("Macro 8", 0.0, 1.0, 0.0, Linear(Percent)),
+    // Appended: LFOs 5 to 8.
+    Param(
+        "LFO 5 Shape",
+        0.0,
+        (LFO_SHAPE_LABELS.len() - 1) as f64,
+        0.0,
+        Choice(&LFO_SHAPE_LABELS),
+    ),
+    Param("LFO 5 Rate", 0.01, 40.0, 1.0, Log(Hertz)),
+    Param("LFO 5 Sync", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "LFO 5 Division",
+        0.0,
+        (DIVISION_LABELS.len() - 1) as f64,
+        6.0,
+        Choice(&DIVISION_LABELS),
+    ),
+    Param("LFO 5 Retrigger", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "LFO 6 Shape",
+        0.0,
+        (LFO_SHAPE_LABELS.len() - 1) as f64,
+        0.0,
+        Choice(&LFO_SHAPE_LABELS),
+    ),
+    Param("LFO 6 Rate", 0.01, 40.0, 1.0, Log(Hertz)),
+    Param("LFO 6 Sync", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "LFO 6 Division",
+        0.0,
+        (DIVISION_LABELS.len() - 1) as f64,
+        6.0,
+        Choice(&DIVISION_LABELS),
+    ),
+    Param("LFO 6 Retrigger", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "LFO 7 Shape",
+        0.0,
+        (LFO_SHAPE_LABELS.len() - 1) as f64,
+        0.0,
+        Choice(&LFO_SHAPE_LABELS),
+    ),
+    Param("LFO 7 Rate", 0.01, 40.0, 1.0, Log(Hertz)),
+    Param("LFO 7 Sync", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "LFO 7 Division",
+        0.0,
+        (DIVISION_LABELS.len() - 1) as f64,
+        6.0,
+        Choice(&DIVISION_LABELS),
+    ),
+    Param("LFO 7 Retrigger", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "LFO 8 Shape",
+        0.0,
+        (LFO_SHAPE_LABELS.len() - 1) as f64,
+        0.0,
+        Choice(&LFO_SHAPE_LABELS),
+    ),
+    Param("LFO 8 Rate", 0.01, 40.0, 1.0, Log(Hertz)),
+    Param("LFO 8 Sync", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "LFO 8 Division",
+        0.0,
+        (DIVISION_LABELS.len() - 1) as f64,
+        6.0,
+        Choice(&DIVISION_LABELS),
+    ),
+    Param("LFO 8 Retrigger", 0.0, 1.0, 0.0, Toggle),
+    // Appended: LFO mode, rise, delay, smoothing and start phase.
+    Param(
+        "LFO 1 Mode",
+        0.0,
+        (LFO_MODE_LABELS.len() - 1) as f64,
+        LFO_FREE as f64,
+        Choice(&LFO_MODE_LABELS),
+    ),
+    Param(
+        "LFO 1 Rise",
+        0.0,
+        LFO_MAX_TIME_MS,
+        0.0,
+        Linear(Milliseconds),
+    ),
+    Param(
+        "LFO 1 Delay",
+        0.0,
+        LFO_MAX_TIME_MS,
+        0.0,
+        Linear(Milliseconds),
+    ),
+    Param("LFO 1 Smooth", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("LFO 1 Phase", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param(
+        "LFO 2 Mode",
+        0.0,
+        (LFO_MODE_LABELS.len() - 1) as f64,
+        LFO_FREE as f64,
+        Choice(&LFO_MODE_LABELS),
+    ),
+    Param(
+        "LFO 2 Rise",
+        0.0,
+        LFO_MAX_TIME_MS,
+        0.0,
+        Linear(Milliseconds),
+    ),
+    Param(
+        "LFO 2 Delay",
+        0.0,
+        LFO_MAX_TIME_MS,
+        0.0,
+        Linear(Milliseconds),
+    ),
+    Param("LFO 2 Smooth", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("LFO 2 Phase", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param(
+        "LFO 3 Mode",
+        0.0,
+        (LFO_MODE_LABELS.len() - 1) as f64,
+        LFO_FREE as f64,
+        Choice(&LFO_MODE_LABELS),
+    ),
+    Param(
+        "LFO 3 Rise",
+        0.0,
+        LFO_MAX_TIME_MS,
+        0.0,
+        Linear(Milliseconds),
+    ),
+    Param(
+        "LFO 3 Delay",
+        0.0,
+        LFO_MAX_TIME_MS,
+        0.0,
+        Linear(Milliseconds),
+    ),
+    Param("LFO 3 Smooth", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("LFO 3 Phase", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param(
+        "LFO 4 Mode",
+        0.0,
+        (LFO_MODE_LABELS.len() - 1) as f64,
+        LFO_FREE as f64,
+        Choice(&LFO_MODE_LABELS),
+    ),
+    Param(
+        "LFO 4 Rise",
+        0.0,
+        LFO_MAX_TIME_MS,
+        0.0,
+        Linear(Milliseconds),
+    ),
+    Param(
+        "LFO 4 Delay",
+        0.0,
+        LFO_MAX_TIME_MS,
+        0.0,
+        Linear(Milliseconds),
+    ),
+    Param("LFO 4 Smooth", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("LFO 4 Phase", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param(
+        "LFO 5 Mode",
+        0.0,
+        (LFO_MODE_LABELS.len() - 1) as f64,
+        LFO_FREE as f64,
+        Choice(&LFO_MODE_LABELS),
+    ),
+    Param(
+        "LFO 5 Rise",
+        0.0,
+        LFO_MAX_TIME_MS,
+        0.0,
+        Linear(Milliseconds),
+    ),
+    Param(
+        "LFO 5 Delay",
+        0.0,
+        LFO_MAX_TIME_MS,
+        0.0,
+        Linear(Milliseconds),
+    ),
+    Param("LFO 5 Smooth", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("LFO 5 Phase", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param(
+        "LFO 6 Mode",
+        0.0,
+        (LFO_MODE_LABELS.len() - 1) as f64,
+        LFO_FREE as f64,
+        Choice(&LFO_MODE_LABELS),
+    ),
+    Param(
+        "LFO 6 Rise",
+        0.0,
+        LFO_MAX_TIME_MS,
+        0.0,
+        Linear(Milliseconds),
+    ),
+    Param(
+        "LFO 6 Delay",
+        0.0,
+        LFO_MAX_TIME_MS,
+        0.0,
+        Linear(Milliseconds),
+    ),
+    Param("LFO 6 Smooth", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("LFO 6 Phase", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param(
+        "LFO 7 Mode",
+        0.0,
+        (LFO_MODE_LABELS.len() - 1) as f64,
+        LFO_FREE as f64,
+        Choice(&LFO_MODE_LABELS),
+    ),
+    Param(
+        "LFO 7 Rise",
+        0.0,
+        LFO_MAX_TIME_MS,
+        0.0,
+        Linear(Milliseconds),
+    ),
+    Param(
+        "LFO 7 Delay",
+        0.0,
+        LFO_MAX_TIME_MS,
+        0.0,
+        Linear(Milliseconds),
+    ),
+    Param("LFO 7 Smooth", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("LFO 7 Phase", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param(
+        "LFO 8 Mode",
+        0.0,
+        (LFO_MODE_LABELS.len() - 1) as f64,
+        LFO_FREE as f64,
+        Choice(&LFO_MODE_LABELS),
+    ),
+    Param(
+        "LFO 8 Rise",
+        0.0,
+        LFO_MAX_TIME_MS,
+        0.0,
+        Linear(Milliseconds),
+    ),
+    Param(
+        "LFO 8 Delay",
+        0.0,
+        LFO_MAX_TIME_MS,
+        0.0,
+        Linear(Milliseconds),
+    ),
+    Param("LFO 8 Smooth", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("LFO 8 Phase", 0.0, 1.0, 0.0, Linear(Percent)),
+    // Appended: modulation rows 9 to 16.
+    Param(
+        "Mod 9 Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param(
+        "Mod 9 Destination",
+        0.0,
+        (DESTS - 1) as f64,
+        0.0,
+        Choice(&DEST_LABELS),
+    ),
+    Param("Mod 9 Amount", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param(
+        "Mod 10 Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param(
+        "Mod 10 Destination",
+        0.0,
+        (DESTS - 1) as f64,
+        0.0,
+        Choice(&DEST_LABELS),
+    ),
+    Param("Mod 10 Amount", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param(
+        "Mod 11 Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param(
+        "Mod 11 Destination",
+        0.0,
+        (DESTS - 1) as f64,
+        0.0,
+        Choice(&DEST_LABELS),
+    ),
+    Param("Mod 11 Amount", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param(
+        "Mod 12 Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param(
+        "Mod 12 Destination",
+        0.0,
+        (DESTS - 1) as f64,
+        0.0,
+        Choice(&DEST_LABELS),
+    ),
+    Param("Mod 12 Amount", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param(
+        "Mod 13 Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param(
+        "Mod 13 Destination",
+        0.0,
+        (DESTS - 1) as f64,
+        0.0,
+        Choice(&DEST_LABELS),
+    ),
+    Param("Mod 13 Amount", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param(
+        "Mod 14 Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param(
+        "Mod 14 Destination",
+        0.0,
+        (DESTS - 1) as f64,
+        0.0,
+        Choice(&DEST_LABELS),
+    ),
+    Param("Mod 14 Amount", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param(
+        "Mod 15 Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param(
+        "Mod 15 Destination",
+        0.0,
+        (DESTS - 1) as f64,
+        0.0,
+        Choice(&DEST_LABELS),
+    ),
+    Param("Mod 15 Amount", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param(
+        "Mod 16 Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param(
+        "Mod 16 Destination",
+        0.0,
+        (DESTS - 1) as f64,
+        0.0,
+        Choice(&DEST_LABELS),
+    ),
+    Param("Mod 16 Amount", -1.0, 1.0, 0.0, Linear(Percent)),
+    // Appended: aux source, curve and polarity of every modulation row.
+    Param(
+        "Mod 1 Aux Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param("Mod 1 Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Mod 1 Bipolar", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "Mod 2 Aux Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param("Mod 2 Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Mod 2 Bipolar", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "Mod 3 Aux Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param("Mod 3 Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Mod 3 Bipolar", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "Mod 4 Aux Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param("Mod 4 Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Mod 4 Bipolar", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "Mod 5 Aux Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param("Mod 5 Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Mod 5 Bipolar", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "Mod 6 Aux Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param("Mod 6 Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Mod 6 Bipolar", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "Mod 7 Aux Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param("Mod 7 Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Mod 7 Bipolar", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "Mod 8 Aux Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param("Mod 8 Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Mod 8 Bipolar", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "Mod 9 Aux Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param("Mod 9 Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Mod 9 Bipolar", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "Mod 10 Aux Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param("Mod 10 Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Mod 10 Bipolar", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "Mod 11 Aux Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param("Mod 11 Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Mod 11 Bipolar", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "Mod 12 Aux Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param("Mod 12 Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Mod 12 Bipolar", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "Mod 13 Aux Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param("Mod 13 Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Mod 13 Bipolar", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "Mod 14 Aux Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param("Mod 14 Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Mod 14 Bipolar", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "Mod 15 Aux Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param("Mod 15 Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Mod 15 Bipolar", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "Mod 16 Aux Source",
+        0.0,
+        (SOURCES - 1) as f64,
+        0.0,
+        Choice(&SOURCE_LABELS),
+    ),
+    Param("Mod 16 Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Mod 16 Bipolar", 0.0, 1.0, 0.0, Toggle),
+    // Appended: envelope holds and curves.
+    Param("Amp Hold", 0.0, MAX_HOLD_MS, 0.0, Linear(Milliseconds)),
+    Param("Env 2 Hold", 0.0, MAX_HOLD_MS, 0.0, Linear(Milliseconds)),
+    Param("Env 3 Hold", 0.0, MAX_HOLD_MS, 0.0, Linear(Milliseconds)),
+    Param("Env 4 Hold", 0.0, MAX_HOLD_MS, 0.0, Linear(Milliseconds)),
+    Param("Amp Attack Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Amp Decay Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Amp Release Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Env 2 Attack Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Env 2 Decay Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Env 2 Release Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Env 3 Attack Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Env 3 Decay Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Env 3 Release Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Env 4 Attack Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Env 4 Decay Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Env 4 Release Curve", -1.0, 1.0, 0.0, Linear(Percent)),
+    // Appended: where each source goes.
+    Param(
+        "A Route",
+        0.0,
+        (ROUTES - 1) as f64,
+        ROUTE_BOTH as f64,
+        Choice(&SOURCE_ROUTE_LABELS),
+    ),
+    Param(
+        "B Route",
+        0.0,
+        (ROUTES - 1) as f64,
+        ROUTE_BOTH as f64,
+        Choice(&SOURCE_ROUTE_LABELS),
+    ),
+    Param(
+        "C Route",
+        0.0,
+        (ROUTES - 1) as f64,
+        ROUTE_BOTH as f64,
+        Choice(&SOURCE_ROUTE_LABELS),
+    ),
+    Param(
+        "Sub Route",
+        0.0,
+        (ROUTES - 1) as f64,
+        ROUTE_BOTH as f64,
+        Choice(&SOURCE_ROUTE_LABELS),
+    ),
+    Param(
+        "Noise Route",
+        0.0,
+        (ROUTES - 1) as f64,
+        ROUTE_BOTH as f64,
+        Choice(&SOURCE_ROUTE_LABELS),
+    ),
+    // Appended: sub and noise placement.
+    Param("Sub Pan", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Noise Pitch", 0.0, 1.0, 1.0, Linear(Percent)),
+    Param("Noise Pan", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("Noise Key Track", 0.0, 1.0, 0.0, Linear(Percent)),
+    // Appended: filter mix, pan and fat.
+    Param("F1 Mix", 0.0, 1.0, 1.0, Linear(Percent)),
+    Param("F1 Pan", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("F1 Fat", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("F2 Mix", 0.0, 1.0, 1.0, Linear(Percent)),
+    Param("F2 Pan", -1.0, 1.0, 0.0, Linear(Percent)),
+    Param("F2 Fat", 0.0, 1.0, 0.0, Linear(Percent)),
+    // Appended: voicing.
+    Param("Legato", 0.0, 1.0, 0.0, Toggle),
+    Param("Always Glide", 0.0, 1.0, 0.0, Toggle),
+    Param("Glide Curve", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("Master Tune (cents)", -100.0, 100.0, 0.0, Linear(Unitless)),
+    // Appended: more effects.
+    Param("Hyper On", 0.0, 1.0, 0.0, Toggle),
+    Param("Hyper Rate", 0.05, 10.0, 0.6, Log(Hertz)),
+    Param("Hyper Detune", 0.0, 1.0, 0.4, Linear(Percent)),
+    Param(
+        "Hyper Unison",
+        1.0,
+        HYPER_VOICES as f64,
+        4.0,
+        Steps(Unitless),
+    ),
+    Param("Hyper Mix", 0.0, 1.0, 0.5, Linear(Percent)),
+    Param("Flanger On", 0.0, 1.0, 0.0, Toggle),
+    Param("Flanger Rate", 0.02, 5.0, 0.3, Log(Hertz)),
+    Param("Flanger Depth", 0.0, 1.0, 0.7, Linear(Percent)),
+    Param("Flanger Feedback", -0.95, 0.95, 0.5, Linear(Percent)),
+    Param("Flanger Mix", 0.0, 1.0, 0.5, Linear(Percent)),
+    Param("Phaser On", 0.0, 1.0, 0.0, Toggle),
+    Param("Phaser Rate", 0.02, 10.0, 0.4, Log(Hertz)),
+    Param("Phaser Depth", 0.0, 1.0, 0.6, Linear(Percent)),
+    Param("Phaser Feedback", -0.9, 0.9, 0.4, Linear(Percent)),
+    Param("Phaser Mix", 0.0, 1.0, 0.5, Linear(Percent)),
+    Param("Compressor On", 0.0, 1.0, 0.0, Toggle),
+    Param("Compressor Threshold", -60.0, 0.0, -18.0, Linear(Decibels)),
+    Param("Compressor Ratio", 1.0, 20.0, 4.0, Linear(Unitless)),
+    Param("Compressor Attack", 0.1, 200.0, 10.0, Log(Milliseconds)),
+    Param("Compressor Release", 5.0, 2_000.0, 120.0, Log(Milliseconds)),
+    Param("Compressor Gain", 0.0, 24.0, 0.0, Linear(Decibels)),
+    Param("EQ On", 0.0, 1.0, 0.0, Toggle),
+    Param("EQ Low Freq", 20.0, 2_000.0, 120.0, Log(Hertz)),
+    Param("EQ Low Gain", -18.0, 18.0, 0.0, Linear(Decibels)),
+    Param("EQ High Freq", 500.0, 20_000.0, 9_000.0, Log(Hertz)),
+    Param("EQ High Gain", -18.0, 18.0, 0.0, Linear(Decibels)),
+    Param("FX Filter On", 0.0, 1.0, 0.0, Toggle),
+    Param(
+        "FX Filter Type",
+        0.0,
+        (FX_FILTER_TYPE_LABELS.len() - 1) as f64,
+        0.0,
+        Choice(&FX_FILTER_TYPE_LABELS),
+    ),
+    Param("FX Filter Cutoff", 20.0, 20_000.0, 1_000.0, Log(Hertz)),
+    Param("FX Filter Resonance", 0.0, 1.0, 0.3, Linear(Percent)),
+    Param("FX Filter Mix", 0.0, 1.0, 1.0, Linear(Percent)),
+    Param(
+        "Distortion Mode",
+        0.0,
+        (DISTORTION_MODE_LABELS.len() - 1) as f64,
+        0.0,
+        Choice(&DISTORTION_MODE_LABELS),
+    ),
+    // Appended: performance controls, for MIDI controller links.
+    Param("Mod Wheel", 0.0, 1.0, 0.0, Linear(Percent)),
+    Param("Aftertouch", 0.0, 1.0, 0.0, Linear(Percent)),
 ];
