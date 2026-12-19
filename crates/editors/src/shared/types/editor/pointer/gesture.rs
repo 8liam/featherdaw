@@ -1,7 +1,7 @@
 //! Gesture previews and mouse-up edit batches.
 
 use gpui::{App, Context, Modifiers, MouseButton, MouseUpEvent, Pixels, Point, px};
-use studio_core::{SnapRound, Tick, time::frames_per_tick};
+use studio_core::{Snap, SnapRound, Tick, time::frames_per_tick};
 use studio_state::{AppState, EditTool};
 
 use crate::piano_roll::config::LANE_EDIT_LABEL;
@@ -9,8 +9,10 @@ use crate::piano_roll::velocity_lane;
 use crate::piano_roll::view::PianoView;
 use crate::shared::{
     config::*,
+    resize::{ContentScale, ResizeEdge, resized},
+    snap::{cell_size, snap_tick},
     tools::{rectangle, split},
-    types::{Change, Item, Kind, Mode, Preview},
+    types::{Change, Item, Kind, Mode, Preview, pattern_length},
 };
 
 use super::Editor;
@@ -79,31 +81,23 @@ impl Editor {
                     self.preview.hidden = originals.iter().map(|item| item.id()).collect();
                 }
             }
-            Mode::Resize(item) => {
-                let end = if position.x == origin.x {
-                    item.end()
+            Mode::Resize {
+                anchor,
+                originals,
+                edge,
+            } => {
+                let delta = if position.x == origin.x {
+                    0
                 } else {
                     let offset = i128::from(self.content_tick(position).0)
                         - i128::from(self.content_tick(origin).0);
-                    let end = Tick(
-                        (i128::from(item.end().0) + offset).clamp(0, i128::from(u64::MAX)) as u64,
-                    );
-                    let snap = if modifiers.alt {
-                        studio_core::Snap::None
-                    } else {
-                        self.snap()
-                    };
-                    crate::shared::snap::snap_tick(
-                        end,
-                        snap,
-                        self.model.signature,
-                        SnapRound::Nearest,
-                    )
+                    self.edge_delta(*anchor, *edge, offset, modifiers.alt)
                 };
-                self.preview.items = vec![
-                    item.with_time(item.start(), end.saturating_sub(item.start()).max(Tick(1))),
-                ];
-                self.preview.hidden.insert(item.id());
+                self.preview.items = self.resized(originals, *edge, delta, modifiers.alt, cx);
+                // The originals never change during a drag, so they are hidden once.
+                if self.preview.hidden.is_empty() {
+                    self.preview.hidden = originals.iter().map(|item| item.id()).collect();
+                }
             }
             Mode::Brush { tool, visited } => {
                 let distance = f32::from(delta.x.abs().max(delta.y.abs()));
@@ -112,7 +106,7 @@ impl Editor {
                         * crate::shared::snap::cell_size(self.snap(), self.model.signature).0
                             as f64)
                         .max(1.0) as f32,
-                    _ => RESIZE_HANDLE,
+                    _ => BRUSH_STEP,
                 };
                 let samples = ((distance / step).ceil() as usize).clamp(1, MAX_BRUSH_SAMPLES);
                 for i in 1..=samples {
@@ -175,6 +169,57 @@ impl Editor {
         gesture.last = position;
         self.gesture = Some(gesture);
         self.redraw(cx);
+    }
+
+    /// Ticks `anchor`'s edge moves for a pointer offset of `offset` ticks,
+    /// landing on the grid unless `bypass`.
+    fn edge_delta(&self, anchor: Item, edge: ResizeEdge, offset: i128, bypass: bool) -> i128 {
+        let from = match edge {
+            ResizeEdge::Start => anchor.start(),
+            ResizeEdge::End => anchor.end(),
+        };
+        let raw = Tick((i128::from(from.0) + offset).clamp(0, i128::from(u64::MAX)) as u64);
+        let to = snap_tick(
+            raw,
+            self.resize_snap(bypass),
+            self.model.signature,
+            SnapRound::Nearest,
+        );
+        i128::from(to.0) - i128::from(from.0)
+    }
+
+    fn resize_snap(&self, bypass: bool) -> Snap {
+        if bypass { Snap::None } else { self.snap() }
+    }
+
+    /// `items` with `edge` moved by `delta` ticks, at least one grid cell long.
+    fn resized(
+        &self,
+        items: &[Item],
+        edge: ResizeEdge,
+        delta: i128,
+        bypass: bool,
+        cx: &App,
+    ) -> Vec<Item> {
+        if delta == 0 {
+            return items.to_vec();
+        }
+        let state = AppState::global(cx);
+        let project = state.project.read(cx).project();
+        let scale = ContentScale {
+            frames_per_tick: frames_per_tick(state.engine.read(cx).sample_rate(), project.tempo),
+            tempo: project.tempo,
+            pattern_length: |id| {
+                project.pattern(id).map_or(Tick(1), |pattern| {
+                    pattern_length(pattern, project.time_signature)
+                })
+            },
+        };
+        let min = cell_size(self.resize_snap(bypass), self.model.signature);
+        items
+            .iter()
+            .map(|item| resized(*item, edge, delta, min, &scale))
+            .collect()
     }
 
     fn brush(
@@ -274,14 +319,18 @@ impl Editor {
                 };
                 self.apply_items(label, vec![(change, items)], cx);
             }
-            Mode::Resize(original) => {
-                let items: Vec<_> = items.into_iter().filter(|item| *item != original).collect();
-                if self.kind == Kind::PianoRoll
-                    && let Some(note) = items.first()
-                {
-                    self.last_length = note.length();
+            Mode::Resize {
+                anchor, originals, ..
+            } => {
+                if let Some(Item::Note(note)) = items.iter().find(|item| item.id() == anchor.id()) {
+                    self.last_length = note.length;
                 }
-                self.apply_items(RESIZE, vec![(Change::Replace, items)], cx);
+                let changed = items
+                    .into_iter()
+                    .zip(originals)
+                    .filter_map(|(item, old)| (item != old).then_some(item))
+                    .collect();
+                self.apply_items(RESIZE, vec![(Change::Replace, changed)], cx);
             }
             Mode::Brush { tool, .. } => {
                 let (label, change, items) = match tool {

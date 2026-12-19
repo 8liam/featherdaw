@@ -379,6 +379,16 @@ fn pattern_clips_default_to_pattern_length() {
     );
     let moved = project.clip(clips[0]).unwrap();
     assert_eq!((moved.start, moved.track), (Tick(384), second));
+    let resize = |length| Command::ResizeClips {
+        resizes: vec![ClipResize {
+            clip: clips[0],
+            length,
+        }],
+    };
+    run(&mut project, resize(Tick(1536)));
+    let resized = project.clip(clips[0]).unwrap();
+    assert_eq!((resized.start, resized.length), (Tick(384), Tick(1536)));
+    assert!(apply(&mut project, resize(Tick::ZERO)).is_err());
 }
 
 #[test]

@@ -5,9 +5,11 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{Hsla, SharedString};
-use studio_core::{Pattern, PatternId, Project, Tick};
+use studio_core::{Pattern, PatternId, Project, Tick, TimeSignature};
 use studio_state::{ChangeScope, ProjectEvent};
 use studio_ui::Theme;
+
+use crate::shared::types::pattern_length;
 
 /// One audible note, placed inside its lane's band.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,10 +34,12 @@ pub(crate) struct PatternPreview {
     pub(crate) title: SharedString,
     pub(crate) color: Hsla,
     pub(crate) lanes: Vec<MiniLane>,
+    /// Loop length: a longer clip repeats the pattern.
+    pub(crate) length: Tick,
 }
 
 impl PatternPreview {
-    pub(crate) fn new(pattern: &Pattern) -> Self {
+    pub(crate) fn new(pattern: &Pattern, signature: TimeSignature) -> Self {
         let lanes = pattern
             .lanes
             .iter()
@@ -66,7 +70,32 @@ impl PatternPreview {
             title: pattern.name.clone().into(),
             color: Theme::project_color(pattern.color),
             lanes,
+            length: pattern_length(pattern, signature).max(Tick(1)),
         }
+    }
+
+    /// `lane`'s notes between `left` and `right`, counted from the pattern
+    /// start, with the pattern repeated as playback repeats it.
+    pub(crate) fn looped<'a>(
+        &self,
+        lane: &'a MiniLane,
+        left: Tick,
+        right: Tick,
+    ) -> impl Iterator<Item = MiniNote> + 'a {
+        let length = self.length.0;
+        let notes = &lane.notes[..lane.notes.partition_point(|note| note.start.0 < length)];
+        // One pass early: a note can ring over the loop point.
+        let first = (left.0 / length).saturating_sub(1);
+        (first..right.0.div_ceil(length))
+            .flat_map(move |pass| {
+                let shift = Tick(pass * length);
+                notes.iter().map(move |note| MiniNote {
+                    start: note.start.saturating_add(shift),
+                    end: note.end.saturating_add(shift),
+                    level: note.level,
+                })
+            })
+            .filter(move |note| note.start < right && note.end > left)
     }
 }
 
@@ -81,7 +110,10 @@ impl PreviewCache {
         if let Some(preview) = self.patterns.borrow().get(&id) {
             return Some(preview.clone());
         }
-        let preview = Rc::new(PatternPreview::new(project.pattern(id)?));
+        let preview = Rc::new(PatternPreview::new(
+            project.pattern(id)?,
+            project.time_signature,
+        ));
         self.patterns.borrow_mut().insert(id, preview.clone());
         Some(preview)
     }
@@ -92,7 +124,10 @@ impl PreviewCache {
         match event {
             ProjectEvent::Loaded
             | ProjectEvent::Changed(
-                ChangeScope::All | ChangeScope::Patterns | ChangeScope::Channels,
+                ChangeScope::All
+                | ChangeScope::Patterns
+                | ChangeScope::Channels
+                | ChangeScope::Tempo,
             ) => patterns.clear(),
             ProjectEvent::Changed(ChangeScope::Pattern(id)) => {
                 patterns.remove(&id);
@@ -134,7 +169,7 @@ mod tests {
             channel,
             notes: vec![note(60, 0, false), note(72, 24, false), note(90, 48, true)],
         }];
-        let preview = PatternPreview::new(pattern);
+        let preview = PatternPreview::new(pattern, project.time_signature);
         assert_eq!(preview.lanes.len(), 1);
         let lane = &preview.lanes[0];
         assert_eq!(lane.span, 12.0);
@@ -142,6 +177,26 @@ mod tests {
             lane.notes.iter().map(|n| n.level).collect::<Vec<_>>(),
             [1.0, 0.0]
         );
+    }
+
+    #[test]
+    fn notes_repeat_past_the_pattern_length() {
+        let mut project = Project::new_default();
+        let pattern = &mut project.patterns[0];
+        pattern.length = studio_core::PatternLength::Steps(4);
+        pattern.lanes = vec![studio_core::PatternLane {
+            channel: project.channels[0].id,
+            notes: vec![note(60, 0, false), note(60, 48, false), note(60, 96, false)],
+        }];
+        let preview = PatternPreview::new(pattern, project.time_signature);
+        let starts = |left, right| -> Vec<u64> {
+            preview
+                .looped(&preview.lanes[0], Tick(left), Tick(right))
+                .map(|note| note.start.0)
+                .collect()
+        };
+        assert_eq!(starts(0, 96), [0, 48]);
+        assert_eq!(starts(40, 250), [48, 96, 144, 192, 240]);
     }
 
     #[test]

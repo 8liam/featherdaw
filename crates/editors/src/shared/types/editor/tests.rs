@@ -239,8 +239,8 @@ fn playlist_clip_tools_change_project_and_track_state(cx: &mut TestAppContext) {
     cx.simulate_click(place, plain);
     assert_eq!(count_items(&editor, cx), 1);
 
-    let down = position(&editor, 65, 0, cx);
-    let end = position(&editor, 113, 1, cx);
+    let down = position(&editor, 200, 0, cx);
+    let end = position(&editor, 248, 1, cx);
     cx.simulate_mouse_down(down, MouseButton::Left, plain);
     cx.simulate_mouse_move(end, MouseButton::Left, plain);
     cx.simulate_mouse_up(end, MouseButton::Left, plain);
@@ -297,6 +297,94 @@ fn playlist_clip_tools_change_project_and_track_state(cx: &mut TestAppContext) {
     });
     cx.simulate_click(mute, plain);
     cx.update(|_, cx| assert!(project.read(cx).project().playlist.tracks[1].muted));
+}
+
+/// Drags with the left button from one point to another.
+fn drag(from: Point<Pixels>, to: Point<Pixels>, modifiers: Modifiers, cx: &mut VisualTestContext) {
+    cx.simulate_mouse_down(from, MouseButton::Left, modifiers);
+    cx.simulate_mouse_move(to, MouseButton::Left, modifiers);
+    cx.simulate_mouse_up(to, MouseButton::Left, modifiers);
+}
+
+/// Start and length of every item, in model order.
+fn times(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> Vec<(u64, u64)> {
+    cx.update(|_, cx| {
+        let items = &editor.read(cx).model.items;
+        items
+            .iter()
+            .map(|item| (item.start().0, item.length().0))
+            .collect()
+    })
+}
+
+#[gpui::test]
+fn dragging_note_edges_resizes_the_whole_selection(cx: &mut TestAppContext) {
+    let project = init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    let plain = Modifiers::default();
+    for (tick, row) in [(2, 63), (98, 64)] {
+        let place = position(&editor, tick, row, cx);
+        cx.simulate_click(place, plain);
+    }
+    assert_eq!(times(&editor, cx), [(0, 24), (96, 24)]);
+
+    // The end of one note, alone.
+    let (from, to) = (position(&editor, 22, 63, cx), position(&editor, 94, 63, cx));
+    cx.simulate_mouse_move(from, None, plain);
+    cx.update(|_, cx| assert!(editor.read(cx).resize_hover));
+    drag(from, to, plain, cx);
+    assert_eq!(times(&editor, cx), [(0, 96), (96, 24)]);
+    let middle = position(&editor, 48, 63, cx);
+    cx.simulate_mouse_move(middle, None, plain);
+    cx.update(|_, cx| assert!(!editor.read(cx).resize_hover));
+
+    // Both notes, with the paint tool, as one undo step.
+    cx.simulate_keystrokes("secondary-a b");
+    let (from, to) = (
+        position(&editor, 94, 63, cx),
+        position(&editor, 142, 63, cx),
+    );
+    drag(from, to, plain, cx);
+    assert_eq!(times(&editor, cx), [(0, 144), (96, 72)]);
+    cx.update(|_, cx| project.update(cx, |store, cx| store.undo(cx)));
+    assert_eq!(times(&editor, cx), [(0, 96), (96, 24)]);
+
+    // The start of a note keeps its end.
+    cx.simulate_keystrokes("secondary-d");
+    let (from, to) = (position(&editor, 2, 63, cx), position(&editor, 50, 63, cx));
+    drag(from, to, plain, cx);
+    assert_eq!(times(&editor, cx), [(48, 48), (96, 24)]);
+}
+
+#[gpui::test]
+fn dragging_a_clip_start_keeps_the_pattern_in_place(cx: &mut TestAppContext) {
+    let project = init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::Playlist, window, cx));
+    let plain = Modifiers::default();
+    let place = position(&editor, 390, 0, cx);
+    cx.simulate_click(place, plain);
+    let placed = times(&editor, cx);
+    assert_eq!(placed, [(384, 384)]);
+    let clip = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let clip = project.read(cx).project().playlist.clips[0];
+            let studio_core::ClipSource::Pattern { offset, .. } = clip.source else {
+                panic!("a pattern clip");
+            };
+            (clip.start.0, clip.length.0, offset.0)
+        })
+    };
+    // Below the caption, clear of the clip menu glyph.
+    let low = |tick, cx: &mut VisualTestContext| {
+        let at = position(&editor, tick, 0, cx);
+        point(at.x, at.y + px(8.0))
+    };
+    let (from, to) = (low(390, cx), low(486, cx));
+    drag(from, to, plain, cx);
+    assert_eq!(clip(cx), (480, 288, 96));
+    let (from, to) = (low(486, cx), low(294, cx));
+    drag(from, to, plain, cx);
+    assert_eq!(clip(cx), (288, 480, 288));
 }
 
 #[gpui::test]

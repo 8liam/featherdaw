@@ -234,6 +234,12 @@ pub enum Command {
         /// One entry per clip.
         moves: Vec<ClipMove>,
     },
+    /// Set the length of clips, keeping their start. A pattern clip longer
+    /// than its pattern repeats it.
+    ResizeClips {
+        /// One entry per clip.
+        resizes: Vec<ClipResize>,
+    },
     /// Delete clips.
     DeleteClips {
         /// Clip ids, from project_snapshot or the placing tool's result.

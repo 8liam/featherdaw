@@ -10,6 +10,7 @@ use studio_core::{ChannelId, Clip, Note, PatternId, Snap, TempoMap, Tick, TimeSi
 use studio_state::EditTool;
 
 use super::config::*;
+use super::resize::ResizeEdge;
 use super::selection::{Selection, Spans};
 
 mod drawing;
@@ -174,7 +175,12 @@ pub(super) enum Mode {
         clone: bool,
         new: bool,
     },
-    Resize(Item),
+    /// Dragging an edge of `anchor`; every original's edge moves with it.
+    Resize {
+        anchor: Item,
+        originals: Vec<Item>,
+        edge: ResizeEdge,
+    },
     Brush {
         tool: EditTool,
         visited: Selection,

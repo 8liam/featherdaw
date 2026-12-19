@@ -22,6 +22,7 @@ pub(super) mod labels {
     pub const PLACE_CLIPS: &str = "Add clips";
     pub const PLACE_AUDIO_CLIP: &str = "Add audio clip";
     pub const MOVE_CLIPS: &str = "Move clips";
+    pub const RESIZE_CLIPS: &str = "Resize clips";
     pub const DELETE_CLIPS: &str = "Delete clips";
     pub const DELETE_TRACK: &str = "Delete track";
     pub const CLONE_TRACK: &str = "Clone track";

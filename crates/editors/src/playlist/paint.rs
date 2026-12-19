@@ -174,7 +174,8 @@ pub(crate) fn body(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
 
 /// Draws the pattern's notes with one band per channel lane. Inside a band,
 /// notes spread over the lane's own key range, so a drum lane on one key
-/// draws a centered line and a melody keeps its shape.
+/// draws a centered line and a melody keeps its shape. A clip longer than
+/// its pattern shows the pattern repeated.
 pub(crate) fn miniature(
     preview: &PatternPreview,
     offset: Tick,
@@ -210,10 +211,9 @@ pub(crate) fn miniature(
                 .clamp(px(MINI_NOTE_MIN_HEIGHT), px(MINI_NOTE_MAX_HEIGHT))
                 .min(band_height);
             let room = band_height - note_height;
-            let end = lane.notes.partition_point(|note| note.start < right);
             // Notes on one level that touch on screen merge into one quad.
             let mut run: Option<Bounds<Pixels>> = None;
-            for note in lane.notes[..end].iter().filter(|note| note.end > left) {
+            for note in preview.looped(lane, left, right) {
                 let start = note.start.max(left);
                 let end = note.end.min(right);
                 let x = body.left() + px(((start.0 - offset.0) as f64 * scale) as f32);

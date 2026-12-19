@@ -782,6 +782,12 @@ fn edits_read_back_the_state_they_left() {
         json!({"moves": [{"clip": clip, "start": 768}]}),
     );
     assert_eq!(moved["state"]["clips"][0]["start"], 768, "{moved}");
+    let resized = client.call(
+        "resize_clips",
+        json!({"resizes": [{"clip": clip, "length": 1536}]}),
+    );
+    assert_eq!(resized["state"]["clips"][0]["length"], 1536, "{resized}");
+    assert_eq!(resized["state"]["clips"][0]["start"], 768, "{resized}");
 
     let effect = client.call(
         "add_effect",

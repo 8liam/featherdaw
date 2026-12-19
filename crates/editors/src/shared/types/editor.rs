@@ -46,6 +46,8 @@ pub(crate) struct Editor {
     >,
     pub(in crate::shared) gesture: Option<Gesture>,
     pub(in crate::shared) preview: Preview,
+    /// Whether the pointer is over a resize handle, for the cursor.
+    pub(in crate::shared) resize_hover: bool,
     pub(super) properties: Option<Properties>,
     pub(in crate::shared) velocity: bool,
     pub(crate) piano: PianoView,
@@ -87,6 +89,7 @@ impl Editor {
             preview_peaks: Default::default(),
             gesture: None,
             preview: Preview::default(),
+            resize_hover: false,
             properties: None,
             velocity: kind == Kind::PianoRoll,
             piano: PianoView::default(),

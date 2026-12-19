@@ -164,6 +164,14 @@ const BUILD: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "resize_clips",
+        "resize_clips",
+        "Set the length of clips in ticks, keeping their start (the app: drag a clip's right edge). \
+         A pattern clip longer than its pattern repeats it. To trim a clip's start, move it with \
+         move_clips, shorten it here and raise its offset with set_clip_source.",
+        Effect::Edit,
+    ),
+    (
         "delete_clips",
         "delete_clips",
         "Delete playlist clips.",
