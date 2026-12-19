@@ -182,13 +182,13 @@ mod tests {
 
     #[test]
     fn table_cycles_stay_in_range_and_scan() {
-        for table in 0..TABLE_LABELS.len() {
+        for (table, label) in TABLE_LABELS.iter().enumerate() {
             let start = table_cycle(table, 0.0, POINTS);
             let end = table_cycle(table, 1.0, POINTS);
             assert_eq!(start.len(), POINTS);
             assert!(start.iter().chain(&end).all(|s| (-1.0..=1.0).contains(s)));
             if table < USER_TABLE {
-                assert_ne!(start, end, "{} does not scan", TABLE_LABELS[table]);
+                assert_ne!(start, end, "{label} does not scan");
             }
         }
     }
