@@ -52,7 +52,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let buffer = long_buffer();
     criterion.bench_function("peaks_5min_stereo", |b| b.iter(|| compute_peaks(&buffer)));
 
-    // Uses OPENSTUDIO_CACHE_DIR; the key is the temp file, so each run adds one entry.
+    // Uses FEATHERDAW_CACHE_DIR; the key is the temp file, so each run adds one entry.
     let cache = PeakCache::open()?;
     cache.get_or_compute(&wav, &buffer)?;
     criterion.bench_function("peaks_cached_load_5min", |b| {

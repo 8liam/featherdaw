@@ -53,7 +53,7 @@ jobs:
     name: Package ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
     env:
-      OPENSTUDIO_VERSION: ${{ needs.version.outputs.version }}
+      FEATHERDAW_VERSION: ${{ needs.version.outputs.version }}
     strategy:
       fail-fast: false
       matrix:
@@ -74,7 +74,7 @@ jobs:
       - name: Check packaging icons
         shell: bash
         run: |
-          for icon in openstudio.icns openstudio.ico openstudio-256.png openstudio-512.png; do
+          for icon in featherdaw.icns featherdaw.ico featherdaw-256.png featherdaw-512.png; do
             if [[ ! -s "assets/icons/$icon" ]]; then
               echo "Missing packaging icon assets/icons/$icon" >&2
               exit 1
@@ -89,7 +89,7 @@ jobs:
       - name: Build
         run: |
           rustup target add ${{ matrix.target }}
-          cargo build --locked --release -p openstudio --target ${{ matrix.target }}
+          cargo build --locked --release -p featherdaw --target ${{ matrix.target }}
       - name: Package macOS or Linux
         if: runner.os != 'Windows'
         shell: bash
@@ -97,8 +97,8 @@ jobs:
           PACKAGE_PLATFORM: ${{ matrix.platform }}
           RUST_TARGET: ${{ matrix.target }}
         run: |
-          bash scripts/package-unix.sh "$PACKAGE_PLATFORM" "$OPENSTUDIO_VERSION" \
-            "target/$RUST_TARGET/release/openstudio" dist
+          bash scripts/package-unix.sh "$PACKAGE_PLATFORM" "$FEATHERDAW_VERSION" \
+            "target/$RUST_TARGET/release/featherdaw" dist
       - name: Package Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -106,23 +106,23 @@ jobs:
           PACKAGE_PLATFORM: ${{ matrix.platform }}
           RUST_TARGET: ${{ matrix.target }}
         run: |
-          $archive = "openstudio-$env:OPENSTUDIO_VERSION-$env:PACKAGE_PLATFORM.zip"
-          $exe = "target/$env:RUST_TARGET/release/openstudio.exe"
+          $archive = "featherdaw-$env:FEATHERDAW_VERSION-$env:PACKAGE_PLATFORM.zip"
+          $exe = "target/$env:RUST_TARGET/release/featherdaw.exe"
           New-Item -ItemType Directory -Path dist
-          $stage = Join-Path $env:RUNNER_TEMP openstudio-package
+          $stage = Join-Path $env:RUNNER_TEMP featherdaw-package
           New-Item -ItemType Directory -Path $stage
           Copy-Item -LiteralPath $exe -Destination $stage
           Copy-Item -LiteralPath assets/packs -Destination $stage -Recurse
           Copy-Item -LiteralPath assets/presets -Destination $stage -Recurse
           Copy-Item -LiteralPath assets/demo -Destination $stage -Recurse
-          Compress-Archive -LiteralPath @("$stage/openstudio.exe", "$stage/packs", "$stage/presets", "$stage/demo") `
+          Compress-Archive -LiteralPath @("$stage/featherdaw.exe", "$stage/packs", "$stage/presets", "$stage/demo") `
             -DestinationPath "dist/$archive"
           $hash = (Get-FileHash -Algorithm SHA256 "dist/$archive").Hash.ToLowerInvariant()
           Set-Content -Encoding ascii -NoNewline "dist/$archive.sha256" `
             -Value ("$hash  $archive" + [char]10)
       - uses: actions/upload-artifact@v4
         with:
-          name: openstudio-${{ matrix.platform }}
+          name: featherdaw-${{ matrix.platform }}
           path: dist/*
           if-no-files-found: error
           compression-level: 0
@@ -136,7 +136,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v5
         with:
-          pattern: openstudio-*
+          pattern: featherdaw-*
           merge-multiple: true
           path: dist
       - name: Verify checksums and publish
@@ -150,5 +150,5 @@ jobs:
           flags=()
           if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease); fi
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "openstudio $VERSION" \
+            --target "$GITHUB_SHA" --title "FeatherDAW $VERSION" \
             --generate-notes "${flags[@]}" -- *.zip *.tar.gz *.sha256

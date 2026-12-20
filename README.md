@@ -1,60 +1,62 @@
 <div align="center">
   <img src="assets/icon.svg" width="80" height="80" alt="">
-  <h1>openstudio</h1>
+  <h1>FeatherDAW</h1>
   <p>A free, open-source music workstation for making beats and songs from patterns.</p>
   <p>
-    <a href="https://github.com/8liam/openstudio/actions/workflows/ci.yml"><img src="https://github.com/8liam/openstudio/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-    <a href="https://github.com/8liam/openstudio/releases"><img src="https://img.shields.io/github/v/release/8liam/openstudio?include_prereleases" alt="Latest release"></a>
+    <a href="https://github.com/8liam/featherdaw/actions/workflows/ci.yml"><img src="https://github.com/8liam/featherdaw/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <a href="https://github.com/8liam/featherdaw/releases"><img src="https://img.shields.io/github/v/release/8liam/featherdaw?include_prereleases" alt="Latest release"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
   </p>
   <p>
-    <a href="https://openstudio.unsurf.sh">Website</a> ·
+    <a href="https://featherdaw.unsurf.sh">Website</a> ·
     <a href="#install">Install</a> ·
     <a href="#features">Features</a> ·
     <a href="#control-it-from-an-ai-client-mcp">MCP</a> ·
     <a href="#keyboard-shortcuts">Shortcuts</a> ·
-    <a href="https://github.com/8liam/openstudio/releases">Releases</a>
+    <a href="https://github.com/8liam/featherdaw/releases">Releases</a>
   </p>
 </div>
 
 You program drums in a step-sequencer channel rack, write melodies in a piano roll, arrange patterns in a playlist and mix them on a 32-insert mixer. Sounds come from the included packs, the built-in synths, your own samples or your CLAP, VST3 and AU plugins, and the finished song exports to WAV. The workflow will feel familiar if you've used pattern-based DAWs.
 
 > [!WARNING]
-> openstudio is alpha software. Expect bugs, and keep copies of anything you care about. Read the [known limitations](#known-limitations) before you start.
+> FeatherDAW is alpha software. Expect bugs, and keep copies of anything you care about. Read the [known limitations](#known-limitations) before you start.
 
-![Playlist with the Night drive demo song: drums, 808, chords, pluck and lead patterns, the break filter and outro fade automation clips](assets/screenshots/playlist.png)
+![Playlist with the Black ice demo song: melody, chord, 808 and drum patterns arranged into an intro, verse and hook](site/src/assets/playlist.png)
 
 <table>
   <tr>
-    <td><img src="assets/screenshots/channel-rack.png" alt="Channel rack with sample channels, instrument channels and a step pattern"></td>
-    <td><img src="assets/screenshots/mixer.png" alt="Mixer with the Chords insert selected and its Filter, Chorus and Reverb effect slots"></td>
-    <td><img src="assets/screenshots/knob-editor.png" alt="The knob editor of a Tri Osc instrument channel"></td>
+    <td><img src="site/src/assets/rack.webp" alt="Channel rack with a step pattern"></td>
+    <td><img src="site/src/assets/mixer.webp" alt="Mixer with a master, inserts and the effect slots of the selected track"></td>
+    <td><img src="site/src/assets/piano.webp" alt="Piano roll with a chord progression and its velocity lane"></td>
   </tr>
 </table>
+
+> FeatherDAW was called openstudio up to 0.1.0-alpha.7. Your projects and presets open as before, and your settings are copied over on first launch. If you use the MCP server, build and register it again as `featherdaw-mcp`.
 
 ## Install
 
 macOS and Linux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/8liam/openstudio/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/8liam/featherdaw/main/install.sh | sh
 ```
 
 Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/8liam/openstudio/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/8liam/featherdaw/main/install.ps1 | iex
 ```
 
-Or download an archive from the [Releases page](https://github.com/8liam/openstudio/releases).
+Or download an archive from the [Releases page](https://github.com/8liam/featherdaw/releases).
 
 Builds are published for:
 
 | Platform | Installs to |
 | --- | --- |
-| macOS, Apple Silicon | `~/Applications/openstudio.app` |
-| Windows x64 | `%LOCALAPPDATA%\Programs\openstudio`, with a Start menu shortcut |
-| Linux x64 (Ubuntu 24.04 or compatible) | `~/.local`, with the binary at `~/.local/bin/openstudio` |
+| macOS, Apple Silicon | `~/Applications/FeatherDAW.app` |
+| Windows x64 | `%LOCALAPPDATA%\Programs\featherdaw`, with a Start menu shortcut |
+| Linux x64 (Ubuntu 24.04 or compatible) | `~/.local`, with the binary at `~/.local/bin/featherdaw` |
 
 First launch:
 
@@ -141,17 +143,17 @@ To try it out, choose Help > Open demo song. It loads Night drive, an 83 second 
 - Projects point to your samples instead of copying them. A moved sample is looked for next to the project and in your browser folders.
 - Undo and redo up to 500 steps.
 - Export to a 16-bit or 24-bit stereo WAV, in the background with a progress bar.
-- An edited project is backed up every 5 minutes to the `autosave` folder in the config directory, which keeps the last 10. Your own file is never touched. After a crash, openstudio offers to open the latest backup.
+- An edited project is backed up every 5 minutes to the `autosave` folder in the config directory, which keeps the last 10. Your own file is never touched. After a crash, FeatherDAW offers to open the latest backup.
 
 ## Control it from an AI client (MCP)
 
-The repository includes `openstudio-mcp`, an [MCP](https://modelcontextprotocol.io) server you build from source. It lets an AI client such as Claude Code or Claude Desktop edit projects. The client can create patterns, write notes, add channels with samples from your library, arrange clips, set mixer levels and effects, draw automation and render WAV files. It works with the app running or headless on project files.
+The repository includes `featherdaw-mcp`, an [MCP](https://modelcontextprotocol.io) server you build from source. It lets an AI client such as Claude Code or Claude Desktop edit projects. The client can create patterns, write notes, add channels with samples from your library, arrange clips, set mixer levels and effects, draw automation and render WAV files. It works with the app running or headless on project files.
 
 Sounds come only from your local library. Nothing is fetched from the network and no API keys are involved.
 
-See [docs/mcp.md](docs/mcp.md#10-using-openstudio-mcp) to build the server and register it with your client, and for the full tool list.
+See [docs/mcp.md](docs/mcp.md#10-using-featherdaw-mcp) to build the server and register it with your client, and for the full tool list.
 
-Agent skills for openstudio are in [openstudio-skills](https://github.com/8liam/openstudio-skills/).
+Agent skills for FeatherDAW are in [featherdaw-skills](https://github.com/8liam/featherdaw-skills/).
 
 ## Keyboard shortcuts
 
@@ -233,7 +235,7 @@ Keys are written for macOS. On Windows and Linux, use Ctrl for Cmd and Alt for O
 
 - Plugin hosting is new and only tested on macOS. Plugin windows open on macOS. On Windows and Linux only CLAP plugins with their own floating window open one, and other plugins get the knob editor.
 - Plugin latency compensation stops at about 340 ms (16,384 frames at 48 kHz). Longer latencies are only partly compensated. Plugins get stereo audio only, with no sidechain.
-- A plugin that crashes while playing takes openstudio down with it. Scanning runs in a separate process, so a crash there is safe.
+- A plugin that crashes while playing takes FeatherDAW down with it. Scanning runs in a separate process, so a crash there is safe.
 - Pitch bend from a MIDI keyboard plays live on the selected channel but is not recorded. A VST3 plugin bends only if it maps MIDI pitch bend to a parameter.
 - Automation plays in Song mode only. Pattern mode ignores it.
 - Automated plugin parameters and tempo update every 64 samples, not every sample. Mixer and channel volume and pan are smoothed between updates.
@@ -243,7 +245,7 @@ Keys are written for macOS. On Windows and Linux, use Ctrl for Cmd and Alt for O
 - No time stretching. There is no time signature control, and new projects are 4/4.
 - Moving or resizing a panel counts as an undo step, so Cmd+Z may move a window before it undoes your last note.
 - MP3 and Ogg loading has not been tested.
-- openstudio was built on macOS, and testing so far is mostly automated. Treat the Windows and Linux builds as the least proven.
+- FeatherDAW was built on macOS, and testing so far is mostly automated. Treat the Windows and Linux builds as the least proven.
 
 </details>
 
@@ -257,4 +259,4 @@ Bug reports and pull requests are welcome. For anything larger than a fix, open 
 
 ## License
 
-openstudio is released under the [MIT license](LICENSE). The included sample packs are released under [CC0 1.0](assets/packs/LICENSE.txt).
+FeatherDAW is released under the [MIT license](LICENSE). The included sample packs are released under [CC0 1.0](assets/packs/LICENSE.txt).

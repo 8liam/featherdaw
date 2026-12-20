@@ -5,7 +5,7 @@ use gpui::{Hsla, IntoElement, Pixels};
 /// A point on the glyph grid.
 pub(crate) type GridPoint = [f32; 2];
 
-/// One glyph of the openstudio icon set.
+/// One glyph of the FeatherDAW icon set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FlIcon {
     /// Small down triangle that opens a panel menu.

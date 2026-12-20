@@ -2,8 +2,8 @@
 //! events on the real window. Audio is checked afterwards from the exported
 //! files. Positions assume the default layout at 1440 by 900.
 //!
-//! Needs `OPENSTUDIO_SCENARIO_ASSETS` (a folder holding `kick.wav`,
-//! `loop_130bpm_2bar.wav` and `snare.wav`) and `OPENSTUDIO_SCENARIO_OUT`.
+//! Needs `FEATHERDAW_SCENARIO_ASSETS` (a folder holding `kick.wav`,
+//! `loop_130bpm_2bar.wav` and `snare.wav`) and `FEATHERDAW_SCENARIO_OUT`.
 //! Settings go to the per-process test config directory.
 
 use std::path::PathBuf;
@@ -115,8 +115,8 @@ fn env_path(name: &str) -> PathBuf {
 #[gpui::test]
 #[ignore = "needs sample files and an output directory"]
 fn end_to_end_scenario(cx: &mut TestAppContext) {
-    let assets = env_path("OPENSTUDIO_SCENARIO_ASSETS");
-    let out = env_path("OPENSTUDIO_SCENARIO_OUT");
+    let assets = env_path("FEATHERDAW_SCENARIO_ASSETS");
+    let out = env_path("FEATHERDAW_SCENARIO_OUT");
     let mut app = launch(cx);
     app.cx.executor().allow_parking();
 

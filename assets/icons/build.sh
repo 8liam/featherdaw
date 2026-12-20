@@ -8,7 +8,7 @@ readonly RESVG="${RESVG:-resvg}"
 icons_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly icons_dir
 readonly master="$icons_dir/../icon.svg"
-readonly small="$icons_dir/openstudio-small.svg"
+readonly small="$icons_dir/featherdaw-small.svg"
 # Pixel-aligned cuts for small sizes. The mac ones keep the icon grid padding;
 # the full-bleed one is for Windows and favicons.
 readonly ICO_SMALL_MAX=48
@@ -27,19 +27,19 @@ render() {
 # icns_source <pixels>
 icns_source() {
   case "$1" in
-    16 | 32) echo "$icons_dir/openstudio-mac-$1.svg" ;;
+    16 | 32) echo "$icons_dir/featherdaw-mac-$1.svg" ;;
     *) echo "$master" ;;
   esac
 }
 
-iconset="$work/openstudio.iconset"
+iconset="$work/featherdaw.iconset"
 mkdir "$iconset"
 for size in "${ICNS_POINT_SIZES[@]}"; do
   retina=$((size * 2))
   render "$(icns_source "$size")" "$size" "$iconset/icon_${size}x${size}.png"
   render "$(icns_source "$retina")" "$retina" "$iconset/icon_${size}x${size}@2x.png"
 done
-iconutil --convert icns --output "$icons_dir/openstudio.icns" "$iconset"
+iconutil --convert icns --output "$icons_dir/featherdaw.icns" "$iconset"
 
 ico_pngs=()
 for size in "${ICO_SIZES[@]}"; do
@@ -48,7 +48,7 @@ for size in "${ICO_SIZES[@]}"; do
   render "$source" "$size" "$work/ico-$size.png"
   ico_pngs+=("$work/ico-$size.png")
 done
-python3 - "$icons_dir/openstudio.ico" "${ico_pngs[@]}" <<'PY'
+python3 - "$icons_dir/featherdaw.ico" "${ico_pngs[@]}" <<'PY'
 """Pack PNG files into a Windows ICO container."""
 import struct
 import sys
@@ -67,5 +67,5 @@ with open(output, "wb") as ico:
 PY
 
 for size in "${PNG_SIZES[@]}"; do
-  render "$master" "$size" "$icons_dir/openstudio-$size.png"
+  render "$master" "$size" "$icons_dir/featherdaw-$size.png"
 done

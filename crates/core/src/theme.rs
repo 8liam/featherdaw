@@ -11,7 +11,7 @@ pub enum ThemeChoice {
     Dark,
     /// Light panels with dark text.
     Light,
-    /// Slate panels, the closest to the first openstudio look.
+    /// Slate panels, the closest to the first FeatherDAW look.
     Classic,
     /// Deep teal panels.
     Lagoon,

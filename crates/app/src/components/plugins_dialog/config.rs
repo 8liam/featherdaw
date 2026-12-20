@@ -15,4 +15,4 @@ pub(super) const FAILED: &str = "Could not load, skipped until the plugin change
 pub(super) const UNKNOWN_VENDOR: &str = "Unknown vendor";
 pub(super) const FOLDERS_NOTE: &str = "Standard plugin folders are scanned. Add folders with the \
     CLAP_PATH and VST3_PATH environment variables. Plugins load in a separate process while \
-    scanning, so a broken one cannot crash openstudio.";
+    scanning, so a broken one cannot crash FeatherDAW.";

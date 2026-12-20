@@ -5,7 +5,7 @@ import type { GuideStep, ToolGroup } from "./mcp-guide.types";
 
 export const page: PageSeo = {
   path: mcpGuide.href,
-  title: "DAW MCP server: make music with Claude in openstudio",
+  title: "DAW MCP server: make music with Claude in FeatherDAW",
   description:
     "Connect Claude Code, Claude Desktop or another MCP client to a free, open-source DAW. Setup steps, the tools it can call, and its limits.",
 };
@@ -13,7 +13,7 @@ export const page: PageSeo = {
 export const intro = {
   headline: "An MCP server for a whole DAW.",
   description:
-    "openstudio-mcp lets an AI client edit an openstudio project. Ask for a groove, and it can write the drums and bass, arrange the clips, mix them and render a WAV. You keep an ordinary project you can edit by hand.",
+    "featherdaw-mcp lets an AI client edit a FeatherDAW project. Ask for a groove, and it can write the drums and bass, arrange the clips, mix them and render a WAV. You keep an ordinary project you can edit by hand.",
   source: "Full MCP docs",
   sourceHref: repo + "/blob/main/docs/mcp.md",
 };
@@ -25,20 +25,20 @@ export const setup = {
   steps: [
     {
       title: "Get the code and build the server",
-      text: "The finished program is target/release/openstudio-mcp.",
+      text: "The finished program is target/release/featherdaw-mcp.",
       link: {
         label: "Build requirements",
         href: repo + "/blob/main/docs/development.md",
       },
       name: "build",
-      command: `git clone ${repo}.git\ncd openstudio\ncargo build --release -p studio-mcp`,
+      command: `git clone ${repo}.git\ncd featherdaw\ncargo build --release -p studio-mcp`,
     },
     {
       title: "Connect Claude Code",
       text: "Use the full path to your checkout.",
       name: "Claude Code",
       command:
-        "claude mcp add openstudio -- /path/to/openstudio/target/release/openstudio-mcp",
+        "claude mcp add featherdaw -- /path/to/featherdaw/target/release/featherdaw-mcp",
     },
     {
       title: "Or connect Claude Desktop",
@@ -46,8 +46,8 @@ export const setup = {
       name: "Claude Desktop",
       command: `{
   "mcpServers": {
-    "openstudio": {
-      "command": "/path/to/openstudio/target/release/openstudio-mcp"
+    "featherdaw": {
+      "command": "/path/to/featherdaw/target/release/featherdaw-mcp"
     }
   }
 }`,
@@ -55,7 +55,7 @@ export const setup = {
   ] satisfies GuideStep[],
   library: {
     title: "Add your sounds",
-    text: "Add a sample folder in the openstudio browser before the first session. The server refuses samples from outside your library folders.",
+    text: "Add a sample folder in the FeatherDAW browser before the first session. The server refuses samples from outside your library folders.",
   },
 };
 
@@ -106,7 +106,7 @@ export const modes = {
   items: [
     {
       title: "Live",
-      text: "With openstudio running on macOS or Linux, edits show up in the app at once. You can undo them there.",
+      text: "With FeatherDAW running on macOS or Linux, edits show up in the app at once. You can undo them there.",
     },
     {
       title: "Headless",
@@ -141,7 +141,7 @@ export const questions: FaqProps = {
     {
       question: "Can it use my plugins?",
       answer:
-        "Yes, once openstudio has scanned them. Plugin hosting is new and only tested on macOS, and a plugin that crashes can take the server or the app down with it.",
+        "Yes, once FeatherDAW has scanned them. Plugin hosting is new and only tested on macOS, and a plugin that crashes can take the server or the app down with it.",
     },
   ],
 };

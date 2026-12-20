@@ -6,7 +6,7 @@ pub(crate) const HEADER_ID: &[u8; 4] = b"MThd";
 pub(crate) const TRACK_ID: &[u8; 4] = b"MTrk";
 /// Byte length of the header chunk body.
 pub(crate) const HEADER_LENGTH: u32 = 6;
-/// Ticks per quarter note openstudio writes: the project's own PPQ, so
+/// Ticks per quarter note FeatherDAW writes: the project's own PPQ, so
 /// export never rounds.
 pub const EXPORT_PPQ: u16 = 96;
 /// Set in the division word when it holds SMPTE timing instead of PPQ.
@@ -66,7 +66,7 @@ pub(crate) const VLQ_MASK: u8 = 0x7f;
 pub(crate) const VLQ_MAX_BYTES: usize = 4;
 /// Largest value a variable-length quantity holds.
 pub(crate) const VLQ_MAX: u32 = 0x0fff_ffff;
-/// Name of the tempo track openstudio writes.
+/// Name of the tempo track FeatherDAW writes.
 pub(crate) const TEMPO_TRACK_NAME: &str = "Tempo";
 /// Extensions of Standard MIDI Files, lower case.
 pub const MIDI_FILE_EXTENSIONS: [&str; 2] = ["mid", "midi"];

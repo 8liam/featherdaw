@@ -65,7 +65,7 @@ pub(crate) struct ControlServer {
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum StartError {
     /// Another running instance answers on the socket.
-    #[error("another openstudio instance owns {0}")]
+    #[error("another FeatherDAW instance owns {0}")]
     InUse(PathBuf),
     /// The socket could not be created.
     #[error("{path}: {source}")]

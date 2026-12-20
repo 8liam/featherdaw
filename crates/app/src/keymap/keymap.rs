@@ -7,7 +7,7 @@ use studio_state::actions::*;
 use super::config::*;
 use crate::menus::OpenCommandPalette;
 
-gpui::actions!(openstudio, [Quit]);
+gpui::actions!(featherdaw, [Quit]);
 
 /// Bindings that carry the primary modifier.
 fn command_bindings() -> Vec<KeyBinding> {

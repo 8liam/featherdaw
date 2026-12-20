@@ -1,4 +1,4 @@
-//! Glyph geometry on a 16-unit grid, drawn by openstudio.
+//! Glyph geometry on a 16-unit grid, drawn by FeatherDAW.
 
 mod browser;
 mod chrome;

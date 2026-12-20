@@ -1,7 +1,7 @@
 //! Renders hosted CLAP, VST3 and Audio Unit plugins through the WAV export
 //! path, the way the app exports.
 //!
-//! Set `OPENSTUDIO_TEST_PLUGINS` to a folder with the clack examples
+//! Set `FEATHERDAW_TEST_PLUGINS` to a folder with the clack examples
 //! (`clack-plugin-polysynth.clap`, `clack-plugin-gain.clap`) and the VST3
 //! SDK examples (`note-expression-synth.vst3`, `adelay.vst3`,
 //! `again.vst3`). Skipped otherwise. The Audio Unit tests use Apple's
@@ -46,7 +46,7 @@ const MIN_DIFFERENCE: f32 = 0.005;
 const MIN_PEAK: f32 = 0.01;
 
 fn folder() -> Option<PathBuf> {
-    std::env::var_os("OPENSTUDIO_TEST_PLUGINS").map(PathBuf::from)
+    std::env::var_os("FEATHERDAW_TEST_PLUGINS").map(PathBuf::from)
 }
 
 /// Scans the test folder in this process, plus the system Audio Units.
@@ -223,7 +223,7 @@ fn effect_case(registry: &Arc<Registry>, plugin: &PluginDescriptor, dir: &Path) 
 
 fn setup() -> Option<(PluginCatalog, Arc<Registry>, tempfile::TempDir)> {
     let Some(dir) = folder() else {
-        eprintln!("OPENSTUDIO_TEST_PLUGINS not set, skipped");
+        eprintln!("FEATHERDAW_TEST_PLUGINS not set, skipped");
         return None;
     };
     let catalog = catalog(&dir);

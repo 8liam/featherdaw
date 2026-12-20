@@ -57,7 +57,7 @@ export const sounds = {
     title: "Plugin hosting is new",
     text: [
       "So far it is only tested on macOS, where plugin windows open. On Windows and Linux, only CLAP plugins with their own floating window open one. The rest get a generic knob editor.",
-      "Plugins get stereo audio with no sidechain, and one that crashes while playing takes openstudio down with it.",
+      "Plugins get stereo audio with no sidechain, and one that crashes while playing takes FeatherDAW down with it.",
     ],
   },
 };

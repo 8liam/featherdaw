@@ -1,7 +1,10 @@
 //! App window and logging constants.
 
 /// Window title.
-pub(crate) const APP_TITLE: &str = "openstudio";
+pub(crate) const APP_TITLE: &str = "FeatherDAW";
+/// Window id on Linux. Matches `packaging/linux/featherdaw.desktop`.
+#[cfg(target_os = "linux")]
+pub(crate) const APP_ID: &str = "featherdaw";
 /// Used when `RUST_LOG` is not set.
 pub(crate) const DEFAULT_LOG_FILTER: &str = "info";
 /// Initial window width in pixels.

@@ -64,8 +64,8 @@ jobs:
         # The skipped tests assert wall-clock CPU budgets, which shared runners
         # cannot promise. They still run locally with plain `cargo test`.
         run: |
-          export OPENSTUDIO_CONFIG_DIR="$RUNNER_TEMP/openstudio-config"
-          export OPENSTUDIO_CACHE_DIR="$RUNNER_TEMP/openstudio-cache"
+          export FEATHERDAW_CONFIG_DIR="$RUNNER_TEMP/featherdaw-config"
+          export FEATHERDAW_CACHE_DIR="$RUNNER_TEMP/featherdaw-cache"
           cargo test --locked --workspace --no-fail-fast -- \
             --skip search_100k_under_20_ms \
             --skip stays_within_cpu_budget \

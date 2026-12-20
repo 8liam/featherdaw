@@ -20,7 +20,7 @@ pub(crate) fn action_button(
         .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
 }
 
-/// A faded, inert button for a feature openstudio lacks.
+/// A faded, inert button for a feature FeatherDAW lacks.
 pub(crate) fn unavailable(spec: ButtonSpec) -> ToolButton {
     let (id, icon, label) = spec;
     ToolButton::new(id, icon, false)

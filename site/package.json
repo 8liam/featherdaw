@@ -1,5 +1,5 @@
 {
-  "name": "openstudio-site",
+  "name": "featherdaw-site",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.30.1",

@@ -547,7 +547,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     let lost = client.try_call("set_tempo", json!({"bpm": 100.0}));
     assert!(
         lost.unwrap_err()
-            .contains("connection to the openstudio app was lost")
+            .contains("connection to the FeatherDAW app was lost")
     );
     let status = client.call("connection_status", json!({}));
     assert_eq!(status["mode"], "headless");
@@ -583,7 +583,7 @@ fn version_mismatch_is_an_error_not_a_fallback() {
     });
     let mut client = Client::spawn(&sandbox);
     let error = client.try_call("connection_status", json!({})).unwrap_err();
-    assert!(error.contains("Update openstudio"), "{error}");
+    assert!(error.contains("Update FeatherDAW"), "{error}");
     app.join().unwrap();
 }
 

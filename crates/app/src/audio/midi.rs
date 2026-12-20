@@ -57,7 +57,7 @@ pub(crate) struct Event {
 }
 
 pub(crate) fn ports() -> Result<Vec<(String, String)>, midir::InitError> {
-    let input = MidiInput::new("openstudio discovery")?;
+    let input = MidiInput::new("FeatherDAW discovery")?;
     Ok(input
         .ports()
         .iter()
@@ -101,7 +101,7 @@ impl Inputs {
     }
 
     pub(crate) fn refresh(&mut self) -> HashSet<u64> {
-        let Ok(input) = MidiInput::new("openstudio discovery") else {
+        let Ok(input) = MidiInput::new("FeatherDAW discovery") else {
             return HashSet::new();
         };
         let available: HashMap<_, _> = input
@@ -126,7 +126,7 @@ impl Inputs {
             if self.connections.contains_key(&id) {
                 continue;
             }
-            let Ok(mut input) = MidiInput::new("openstudio") else {
+            let Ok(mut input) = MidiInput::new("FeatherDAW") else {
                 continue;
             };
             input.ignore(Ignore::All);
@@ -136,7 +136,7 @@ impl Inputs {
             self.next_token += 1;
             if let Ok(connection) = input.connect(
                 &port,
-                "openstudio",
+                "FeatherDAW",
                 move |_, data, _| {
                     if let Some((channel, message)) = parse(data)
                         && sender

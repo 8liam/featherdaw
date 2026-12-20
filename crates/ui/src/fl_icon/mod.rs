@@ -1,4 +1,4 @@
-//! openstudio's own glyph set for FL-style toolbars and panel chrome.
+//! FeatherDAW's own glyph set for FL-style toolbars and panel chrome.
 
 mod component;
 mod config;

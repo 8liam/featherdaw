@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://openstudio.unsurf.sh/sitemap.xml
+Sitemap: https://featherdaw.unsurf.sh/sitemap.xml

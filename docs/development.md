@@ -7,13 +7,13 @@ The Rust toolchain pinned in `rust-toolchain.toml` (1.100, with rustfmt and clip
 ## Build and run
 
 ```sh
-cargo run -p openstudio --release
+cargo run -p featherdaw --release
 ```
 
 The binary takes an optional project and flags:
 
 ```sh
-openstudio [project.osp] [--play] [--song] [--debug-overlay]
+featherdaw [project.osp] [--play] [--song] [--debug-overlay]
 ```
 
 | Flag | Effect |
@@ -25,15 +25,15 @@ openstudio [project.osp] [--play] [--song] [--debug-overlay]
 Through cargo, put them after `--`:
 
 ```sh
-cargo run -p openstudio --release -- song.osp --play --song
+cargo run -p featherdaw --release -- song.osp --play --song
 ```
 
 ## Environment variables
 
 | Variable | Effect |
 | --- | --- |
-| `OPENSTUDIO_CONFIG_DIR` | Replaces the platform config directory, which holds settings and the sample folder list |
-| `OPENSTUDIO_CACHE_DIR` | Replaces the platform cache directory, which holds waveform peaks |
+| `FEATHERDAW_CONFIG_DIR` | Replaces the platform config directory, which holds settings and the sample folder list |
+| `FEATHERDAW_CACHE_DIR` | Replaces the platform cache directory, which holds waveform peaks |
 | `RUST_LOG` | Log filter. Defaults to `info` |
 
 To change the audio device, sample rate or buffer size, edit `settings.json` in the config directory. The app has no device picker yet.
@@ -46,17 +46,17 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-Tests that save projects add temporary paths to the recent files of the active config directory. Point `OPENSTUDIO_CONFIG_DIR` at a scratch folder to keep your own list clean.
+Tests that save projects add temporary paths to the recent files of the active config directory. Point `FEATHERDAW_CONFIG_DIR` at a scratch folder to keep your own list clean.
 
 ### End to end test
 
 Ignored by default. It needs a folder with `kick.wav`, `snare.wav` and `loop_130bpm_2bar.wav` (two bars at 130 BPM), an output folder and a config directory it may write to:
 
 ```sh
-OPENSTUDIO_SCENARIO_ASSETS=/path/to/samples \
-OPENSTUDIO_SCENARIO_OUT=/path/to/output \
-OPENSTUDIO_CONFIG_DIR="$(mktemp -d)" \
-cargo test -p openstudio end_to_end -- --ignored --nocapture
+FEATHERDAW_SCENARIO_ASSETS=/path/to/samples \
+FEATHERDAW_SCENARIO_OUT=/path/to/output \
+FEATHERDAW_CONFIG_DIR="$(mktemp -d)" \
+cargo test -p featherdaw end_to_end -- --ignored --nocapture
 ```
 
 ## Audio thread checks
@@ -64,7 +64,7 @@ cargo test -p openstudio end_to_end -- --ignored --nocapture
 The `alloc-check` feature aborts the process if the audio callback allocates:
 
 ```sh
-cargo run -p openstudio --release --features alloc-check
+cargo run -p featherdaw --release --features alloc-check
 ```
 
 `play_test_song` plays a generated drum pattern on the default device. Its optional arguments are seconds to play, buffer frames and master gain:

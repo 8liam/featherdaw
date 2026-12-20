@@ -147,7 +147,7 @@ pub fn check_in_library(path: &Path, config: &LibraryConfig) -> Result<PathBuf, 
     if roots.is_empty() {
         return Err(path_error(
             path,
-            "no library folders are set up; add one in the openstudio browser first",
+            "no library folders are set up; add one in the FeatherDAW browser first",
         ));
     }
     let canonical = std::fs::canonicalize(path).map_err(|_| path_error(path, "does not exist"))?;
