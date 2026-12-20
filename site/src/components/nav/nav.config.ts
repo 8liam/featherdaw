@@ -4,7 +4,7 @@ export const repo = "https://github.com/8liam/openstudio";
 export const brand = "openstudio";
 export const icon = "/icon.svg";
 export const github = { label: "GitHub", href: repo };
-export const download = { label: "Download", href: repo + "/releases" };
+export const download = { label: "Download", href: "#download" };
 export const mcp = {
   label: "MCP",
   href: "#mcp",
