@@ -1,0 +1,103 @@
+---
+import rackShot from "../../assets/rack.webp";
+import pianoShot from "../../assets/piano.webp";
+import Shot from "../shot/shot.astro";
+import { features, pianoRoll, rack } from "./features.config";
+---
+
+<section id={features.id} class="features relative" aria-labelledby="features-title">
+  <header class="wrap">
+    <h2 id="features-title">{features.headline}</h2>
+    <p class="lede">{features.intro}</p>
+  </header>
+  <article class="rack">
+    <div class="text">
+      <h3>{rack.title} <kbd>{rack.shortcut}</kbd></h3>
+      <p>{rack.text}</p>
+    </div>
+    <Shot
+      class="rack-shot"
+      src={rackShot}
+      alt={rack.alt}
+      sizes="(max-width: 680px) 680px, (max-width: 900px) 92vw, 66vw"
+    />
+  </article>
+  <article class="piano wrap">
+    <Shot
+      class="piano-shot"
+      src={pianoShot}
+      alt={pianoRoll.alt}
+      sizes="(max-width: 680px) 640px, (max-width: 900px) 86vw, (min-width: 1700px) 1000px, 60vw"
+    />
+    <div class="text">
+      <h3>{pianoRoll.title} <kbd>{pianoRoll.shortcut}</kbd></h3>
+      <p>{pianoRoll.text}</p>
+    </div>
+  </article>
+</section>
+<style>
+  .features {
+    --cell: clamp(34px, 3.6vw, 64px);
+    padding: clamp(84px, 9vw, 170px) 0 clamp(60px, 7vw, 130px);
+    background: linear-gradient(#f2f6f9, #dce8f0);
+  }
+  /* The hero floor, now seen from above: a flat piano-roll grid. */
+  .features::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(#536c801f 1px, transparent 1px),
+      linear-gradient(90deg, #536c801f 1px, transparent 1px);
+    background-size: var(--cell) var(--cell);
+    background-position: 50% 0;
+    mask-image: linear-gradient(transparent, black 18% 70%, transparent);
+  }
+  header,
+  article {
+    position: relative;
+  }
+  article {
+    display: grid;
+    align-items: end;
+    gap: clamp(28px, 4vw, 72px);
+  }
+  .rack {
+    margin-top: clamp(48px, 5vw, 96px);
+    padding-left: var(--gutter);
+    grid-template-columns: minmax(250px, 3.4fr) 8.6fr;
+  }
+  /* Runs off the edge of the panel, the way a pattern runs past the view. */
+  .rack-shot {
+    border-right: 0;
+    border-radius: 17px 0 0 17px;
+    padding-right: 0;
+  }
+  .rack-shot > :global(.crop) {
+    border-radius: 10px 0 0 10px;
+  }
+  .piano {
+    margin-top: clamp(56px, 6.5vw, 120px);
+    grid-template-columns: 8fr minmax(250px, 3.6fr);
+  }
+  .text {
+    padding-bottom: clamp(0px, 2vw, 36px);
+  }
+  @media (max-width: 900px) {
+    .rack,
+    .piano {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .piano .text {
+      order: -1;
+    }
+    .text {
+      padding: 0 var(--gutter) 0 0;
+    }
+  }
+  @media (max-width: 680px) {
+    .rack-shot {
+      --phone-width: 680px;
+    }
+  }
+</style>

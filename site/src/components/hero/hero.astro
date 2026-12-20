@@ -1,0 +1,289 @@
+---
+import { Image } from "astro:assets";
+import { faGithub } from "@fortawesome/free-brands-svg-icons/faGithub";
+import playlist from "../../assets/playlist.png";
+import range from "../../assets/range.webp";
+import { hero } from "./hero.config";
+import { download, github, mcp } from "../nav/nav.config";
+import Floor from "../floor/floor.astro";
+import Notes from "../notes/notes.astro";
+---
+
+<section class="hero relative isolate overflow-hidden text-center">
+  <div class="scene absolute inset-x-0 top-0 -z-10" aria-hidden="true">
+    <Image
+      src={range}
+      alt=""
+      widths={[768, 1440, 2048, 3000]}
+      sizes="100vw"
+      loading="eager"
+      quality={90}
+    />
+    <Notes class="notes" />
+    <Notes class="notes right" />
+    <Floor class="floor" />
+  </div>
+  <div class="intro">
+    <h1>{hero.headline}</h1>
+    <p class="mx-auto">{hero.description}</p>
+    <div class="actions flex justify-center gap-3">
+      <a class="button" href={download.href}>
+        <svg
+          width="19"
+          height="19"
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4" />
+        </svg>
+        {download.label}
+      </a>
+      <a class="button secondary" href={github.href}>
+        <svg
+          width="19"
+          height="19"
+          viewBox="0 0 512 512"
+          fill="currentColor"
+          aria-hidden="true"
+        >
+          <path d={String(faGithub.icon[4])} />
+        </svg>
+        {github.label}
+      </a>
+    </div>
+    <div class="platforms flex justify-center items-center flex-wrap">
+      <strong>{hero.status}</strong>
+      {hero.platforms.map((platform) => (
+        <span>{platform}</span>
+      ))}
+    </div>
+  </div>
+  <figure class="mx-auto">
+    <div class="crop">
+      <Image
+        src={playlist}
+        widths={[800, 1120, 1440, 1920, 2400, 3200]}
+        sizes="(max-width: 680px) 780px, (max-width: 900px) 92vw, (min-width: 1800px) 1440px, 80vw"
+        quality={94}
+        loading="eager"
+        fetchpriority="high"
+        alt={hero.alt}
+      />
+    </div>
+  </figure>
+  <a class="hint inline-flex items-center gap-2" href={mcp.href}>
+    {hero.hint}
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 14 14"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.5"
+      aria-hidden="true"
+    >
+      <path d="M7 2v10M2.5 7.5 7 12l4.5-4.5" />
+    </svg>
+  </a>
+</section>
+<style>
+  .hero {
+    --horizon: clamp(410px, 34vw, 610px);
+    background: linear-gradient(
+      #bfd4e2 var(--horizon),
+      #f2f6f9 calc(var(--horizon) + 460px)
+    );
+    border-radius: clamp(18px, 2vw, 36px);
+    padding-top: clamp(60px, 5.8vw, 115px);
+    box-shadow: inset 0 0 0 1px #37445422;
+  }
+  .scene {
+    height: var(--horizon);
+  }
+  .scene img {
+    width: 100%;
+    height: 100%;
+    mask-image: linear-gradient(black 72%, transparent);
+  }
+  .scene .floor {
+    color: #536c80;
+    mask-image: linear-gradient(transparent, #000 13%, transparent);
+  }
+  .notes {
+    position: absolute;
+    top: 35%;
+    left: 4%;
+  }
+  .right {
+    left: auto;
+    right: 4%;
+    top: 12%;
+  }
+  h1 {
+    font-size: clamp(48px, 6.25vw, 116px);
+    font-weight: 590;
+    line-height: 1.04;
+    letter-spacing: -0.064em;
+  }
+  p {
+    font-size: clamp(18px, 1.45vw, 25px);
+    max-width: 50ch;
+    margin-top: 20px;
+    line-height: 1.4;
+    color: #333f4c;
+    text-wrap: balance;
+  }
+  .actions {
+    margin-top: 28px;
+  }
+  .secondary {
+    color: var(--ink);
+    background: #ffffffcf;
+    border-color: #ffffffc9;
+  }
+  .secondary:hover {
+    background: white;
+  }
+  .platforms {
+    margin-top: 17px;
+    font-size: 13px;
+    letter-spacing: -0.01em;
+    color: #394957;
+    gap: 10px;
+  }
+  strong {
+    font-weight: 600;
+  }
+  span::before {
+    content: "";
+    display: inline-block;
+    height: 3px;
+    width: 3px;
+    background: currentColor;
+    border-radius: 50%;
+    margin: 0 10px 3px 0;
+  }
+  figure {
+    width: min(80vw, 1440px);
+    margin-top: clamp(55px, 5vw, 97px);
+    border-radius: 17px;
+    padding: 7px;
+    background: #ffffff6b;
+    border: 1px solid #ffffffdb;
+    box-shadow:
+      0 20px 48px -16px #14243166,
+      0 2px 8px #14243130;
+  }
+  .crop {
+    overflow: hidden;
+    border-radius: 10px;
+  }
+  figure img {
+    width: 100%;
+  }
+  .hint {
+    margin: 32px auto;
+    font-size: 14px;
+  }
+  .hint:hover {
+    color: #15578b;
+  }
+  @media (max-width: 900px) {
+    .notes {
+      display: none;
+    }
+    figure {
+      width: 92%;
+    }
+  }
+  @media (max-width: 680px) {
+    .hero {
+      --horizon: 490px;
+      padding-top: 48px;
+    }
+
+    .scene {
+      background: linear-gradient(#a5c9e7, #bfd4e2);
+    }
+    .scene img {
+      height: 70%;
+      position: absolute;
+      bottom: 0;
+      mask-image: linear-gradient(
+        transparent,
+        black 36% 70%,
+        transparent
+      );
+    }
+    .scene .floor {
+      position: absolute;
+      top: 100%;
+    }
+    h1 {
+      font-size: clamp(42px, 13vw, 64px);
+      text-wrap: balance;
+      padding: 0 8px;
+    }
+    p {
+      font-size: 16px;
+      padding: 0 16px;
+      max-width: 39ch;
+    }
+    .actions {
+      margin-top: 23px;
+    }
+    .button {
+      padding: 0 15px;
+      font-size: 15px;
+      height: 46px;
+    }
+    .platforms {
+      font-size: clamp(10px, 3vw, 12px);
+      gap: 5px;
+    }
+    span::before {
+      margin: 0 5px 2px 0;
+    }
+    figure {
+      margin-top: 68px;
+      width: 92%;
+      padding: 4px;
+      border-radius: 13px;
+    }
+    figure img {
+      width: 780px;
+      max-width: none;
+      margin-left: -177px;
+    }
+    .hint {
+      font-size: 12px;
+    }
+  }
+  @media (max-width: 360px) {
+    .button {
+      padding: 0 10px;
+    }
+    .hint {
+      font-size: 11px;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .intro,
+    figure {
+      animation: rise 0.72s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+    }
+    figure {
+      animation-delay: 0.14s;
+    }
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+  }
+</style>

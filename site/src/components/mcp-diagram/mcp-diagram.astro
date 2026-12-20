@@ -1,0 +1,220 @@
+---
+import { icon } from "../nav/nav.config";
+import { destinations, diagram } from "./mcp-diagram.config";
+---
+
+<div class="diagram">
+  <svg
+    viewBox={`0 0 ${diagram.view.width} ${diagram.view.height}`}
+    preserveAspectRatio="none"
+    fill="none"
+    aria-hidden="true"
+  >
+    {[...diagram.tools.map((tool) => tool.wire), ...diagram.outputs].map(
+      (wire) => <path d={wire} vector-effect="non-scaling-stroke" />,
+    )}
+  </svg>
+  <div class="tools">
+    <h3>{diagram.client}</h3>
+    <ul>
+      {diagram.tools.map((tool) => (
+        <li style={`--x: ${tool.left}; --y: ${tool.top}`}>{tool.tool}</li>
+      ))}
+    </ul>
+  </div>
+  <p class="chip">
+    <img src={icon} width="132" height="132" alt="" loading="lazy" />
+    <span>{diagram.chip}</span>
+  </p>
+  <div class="outputs">
+    <h3>{diagram.project}</h3>
+    <ul>
+      {destinations.map((destination) => (
+        <li>
+          <h4>{destination.title}</h4>
+          <p>{destination.text}</p>
+          <small>{destination.platforms}</small>
+        </li>
+      ))}
+    </ul>
+  </div>
+</div>
+<style>
+  .diagram {
+    position: relative;
+    aspect-ratio: 1200 / 520;
+    border-radius: clamp(16px, 1.6vw, 26px);
+    border: 1px solid white;
+    background: linear-gradient(#f8fafb, #eef3f6);
+    box-shadow:
+      0 0 0 7px #ffffff5c,
+      0 30px 60px -28px #14243166;
+    overflow: clip;
+    overflow-clip-margin: 8px;
+  }
+  svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+  }
+  path {
+    stroke: #a9bac7;
+    stroke-width: 2px;
+    stroke-linejoin: round;
+  }
+  h3 {
+    position: absolute;
+    top: 5.5%;
+    left: 4%;
+    font-size: 15px;
+    font-weight: 550;
+    letter-spacing: -0.02em;
+    color: #3d4c5a;
+  }
+  .outputs h3 {
+    left: 69.5%;
+  }
+  .tools li {
+    position: absolute;
+    left: var(--x);
+    top: var(--y);
+    transform: translateY(-50%);
+    padding: 8px 14px;
+    border-radius: 8px;
+    font: 500 clamp(12px, 1vw, 15px) / 1.5 var(--mono);
+    letter-spacing: -0.02em;
+    background: white;
+    border: 1px solid #c8d4dd;
+    box-shadow: 0 2px 5px #1424311a;
+  }
+  .chip {
+    position: absolute;
+    left: 51.7%;
+    top: 51.92%;
+    width: 132px;
+    height: 132px;
+    margin: -66px;
+  }
+  .chip img {
+    width: 100%;
+    filter: drop-shadow(0 16px 18px #14243159);
+  }
+  .chip span {
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    margin-top: 4px;
+    font: 600 14px / 1.4 var(--mono);
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+  }
+  .outputs li {
+    position: absolute;
+    left: 69.5%;
+    right: 4%;
+    top: 28.85%;
+    transform: translateY(-50%);
+    padding: clamp(14px, 1.5vw, 24px);
+    border-radius: 12px;
+    background: white;
+    border: 1px solid #c8d4dd;
+    box-shadow: 0 2px 5px #1424311a;
+  }
+  .outputs li + li {
+    top: 75%;
+  }
+  h4 {
+    font-size: clamp(19px, 1.7vw, 26px);
+    font-weight: 600;
+    letter-spacing: -0.04em;
+  }
+  li p {
+    margin-top: 4px;
+    font-size: clamp(14px, 1.1vw, 17px);
+    line-height: 1.45;
+    color: #333f4c;
+  }
+  small {
+    display: block;
+    margin-top: 8px;
+    font-size: 13px;
+    color: #4a5967;
+  }
+  @media (max-width: 1100px) {
+    .diagram {
+      aspect-ratio: auto;
+      display: grid;
+      justify-items: center;
+      gap: 30px;
+      padding: 26px 18px 18px;
+    }
+    /* One vertical wire replaces the routed ones. */
+    .diagram::before {
+      content: "";
+      position: absolute;
+      top: 60px;
+      bottom: 60px;
+      left: 50%;
+      width: 2px;
+      background: #a9bac7;
+    }
+    svg {
+      display: none;
+    }
+    .tools,
+    .chip {
+      position: relative;
+    }
+    h3,
+    .tools li,
+    .outputs li,
+    .outputs li + li {
+      position: static;
+      transform: none;
+    }
+    h3 {
+      width: fit-content;
+      margin: 0 auto;
+      padding: 0 12px 14px;
+      background: #f3f7f9;
+    }
+    .tools ul {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+    .chip {
+      position: relative;
+      inset: auto;
+      display: grid;
+      justify-items: center;
+      width: auto;
+      height: auto;
+      margin: 0;
+    }
+    .chip img {
+      width: 104px;
+      height: 104px;
+    }
+    .chip span {
+      position: static;
+      transform: none;
+      padding: 0 8px;
+      background: #f1f5f8;
+    }
+    .outputs {
+      position: relative;
+      width: 100%;
+      background: #f0f4f7;
+    }
+    .outputs ul {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+      gap: 10px;
+    }
+  }
+</style>

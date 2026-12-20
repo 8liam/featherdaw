@@ -1,0 +1,50 @@
+---
+import type { NotesProps } from "./notes.types";
+
+type Props = NotesProps;
+const { class: className, ...rest } = Astro.props;
+---
+
+<div class:list={["staircase", className]} aria-hidden="true" {...rest}>
+  <i></i>
+  <i></i>
+  <i></i>
+</div>
+<style>
+  /* The app icon: three notes rising across a 7x7 piano-roll grid. */
+  .staircase {
+    --unit: clamp(15px, 1.43vw, 32px);
+    width: calc(7 * var(--unit));
+    aspect-ratio: 1;
+  }
+  .staircase::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(#fff5 1px, transparent 1px),
+      linear-gradient(90deg, #fff5 1px, transparent 1px);
+    background-size: var(--unit) var(--unit);
+    mask-image: radial-gradient(ellipse closest-side, black 64%, transparent);
+  }
+  i {
+    position: absolute;
+    background: #ffffffba;
+    border-radius: 4px;
+    height: var(--unit);
+    width: calc(2 * var(--unit));
+    top: 14.286%;
+    left: 57.143%;
+  }
+  i:nth-child(2) {
+    top: 42.857%;
+    left: 28.571%;
+    width: calc(3 * var(--unit));
+    opacity: 0.74;
+  }
+  i:nth-child(3) {
+    top: 71.429%;
+    left: 14.286%;
+    opacity: 0.46;
+  }
+</style>

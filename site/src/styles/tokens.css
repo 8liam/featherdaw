@@ -1,0 +1,8 @@
+:root {
+  --ink: #181c21;
+  --frame: clamp(10px, 1.4vw, 32px);
+  --paper: #fafbfc;
+  --radius: clamp(18px, 2vw, 36px);
+  --gutter: max(5.5vw, calc((100vw - 2 * var(--frame) - 1440px) / 2));
+  --mono: Menlo, "SF Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+}

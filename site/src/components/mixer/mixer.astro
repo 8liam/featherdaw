@@ -1,0 +1,41 @@
+---
+import mixerShot from "../../assets/mixer.webp";
+import Shot from "../shot/shot.astro";
+import { mixer } from "./mixer.config";
+---
+
+<section class="mixer" aria-labelledby="mixer-title">
+  <div class="wrap text">
+    <h3 id="mixer-title">{mixer.title} <kbd>{mixer.shortcut}</kbd></h3>
+    <p>{mixer.text}</p>
+  </div>
+  <div class="wrap">
+    <Shot
+      class="mixer-shot"
+      src={mixerShot}
+      alt={mixer.alt}
+      sizes="(max-width: 680px) 900px, (min-width: 1700px) 1440px, 88vw"
+    />
+  </div>
+</section>
+<style>
+  .mixer {
+    padding: clamp(20px, 3vw, 60px) 0 clamp(80px, 10vw, 190px);
+    background: linear-gradient(#bfd2de, #b2c8d6);
+  }
+  .text {
+    display: grid;
+    grid-template-columns: 1fr minmax(0, 46ch);
+    align-items: end;
+    gap: 16px clamp(28px, 4vw, 72px);
+    margin-bottom: clamp(28px, 3vw, 52px);
+  }
+  .mixer-shot {
+    --phone-width: 900px;
+  }
+  @media (max-width: 900px) {
+    .text {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

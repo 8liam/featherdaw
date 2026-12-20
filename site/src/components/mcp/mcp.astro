@@ -1,0 +1,226 @@
+---
+import { Image } from "astro:assets";
+import range from "../../assets/range.webp";
+import CopyCommand from "../copy-command/copy-command.astro";
+import McpDiagram from "../mcp-diagram/mcp-diagram.astro";
+import { mcpSection, security, session, setup } from "./mcp.config";
+---
+
+<section id={mcpSection.id} class="mcp relative isolate" aria-labelledby="mcp-title">
+  <div class="wrap">
+    <header>
+      <h2 id="mcp-title">{mcpSection.headline}</h2>
+      <p class="lede">{mcpSection.intro}</p>
+    </header>
+    <McpDiagram />
+    <div class="detail">
+      <div class="session">
+        <h3>{session.title}</h3>
+        <blockquote>{session.request}</blockquote>
+        <ol>
+          {session.calls.map((call) => (
+            <li><code><b>{call.tool}</b> {call.args}</code></li>
+          ))}
+        </ol>
+        <a href={session.link.href}>{session.link.label}</a>
+      </div>
+      <div class="side">
+        <h3>{setup.title}</h3>
+        <ol>
+          {setup.steps.map((step) => (
+            <li>
+              <p>{step.title}</p>
+              <CopyCommand command={step.command} name={step.name} />
+            </li>
+          ))}
+        </ol>
+        <p class="note">
+          {setup.note}{" "}<a href={setup.link.href}>{setup.link.label}</a>
+        </p>
+        <h3>{security.title}</h3>
+        <ul>
+          {security.facts.map((fact) => <li>{fact}</li>)}
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="dusk" aria-hidden="true">
+    <div class="evening">
+      <Image
+        src={range}
+        alt=""
+        widths={[768, 1440, 2048, 3000]}
+        sizes="100vw"
+      />
+    </div>
+  </div>
+</section>
+<style>
+  .mcp {
+    padding-top: clamp(50px, 5vw, 100px);
+    background: linear-gradient(#b2c8d6, #9fb9ca);
+  }
+  .mcp::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: repeating-linear-gradient(
+      -45deg,
+      #ffffff30 0 1px,
+      transparent 1px 7px
+    );
+    mask-image: linear-gradient(transparent, black 14% 60%, transparent 82%);
+  }
+  header {
+    max-width: 1000px;
+    margin: 0 auto clamp(44px, 4.5vw, 84px);
+    text-align: center;
+  }
+  header .lede {
+    margin-inline: auto;
+  }
+  .detail {
+    display: grid;
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    gap: clamp(32px, 4.5vw, 84px);
+    margin-top: clamp(48px, 5vw, 92px);
+    align-items: start;
+  }
+  h3 {
+    font-size: clamp(23px, 1.9vw, 32px);
+  }
+  .session {
+    padding: clamp(22px, 2.4vw, 42px);
+    border-radius: clamp(16px, 1.6vw, 26px);
+    background: linear-gradient(#262d35, #181c21);
+    box-shadow:
+      inset 0 0 0 1px #ffffff1f,
+      0 30px 60px -28px #142431a6;
+    color: #eef2f5;
+  }
+  blockquote {
+    width: fit-content;
+    margin: 20px 0 22px;
+    padding: 10px 16px;
+    border-radius: 10px;
+    background: #ffffff17;
+    font-size: clamp(16px, 1.2vw, 19px);
+  }
+  .session li {
+    padding: 9px 0;
+    border-top: 1px solid #ffffff17;
+    line-height: 1.55;
+  }
+  .session code {
+    display: block;
+    padding-left: 1.2em;
+    text-indent: -1.2em;
+    font-family: var(--mono);
+    font-size: 13px;
+    letter-spacing: -0.02em;
+    color: #a7b4bf;
+    overflow-wrap: anywhere;
+  }
+  b {
+    font-weight: 600;
+    color: #f1f4f7;
+  }
+  a {
+    font-weight: 550;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
+  }
+  a:hover {
+    text-decoration-thickness: 2px;
+  }
+  .session > a {
+    display: inline-block;
+    margin-top: 18px;
+    font-size: 15px;
+  }
+  .session :focus-visible {
+    outline-color: #a9d4f5;
+  }
+  .side {
+    font-size: clamp(15px, 1.1vw, 18px);
+    line-height: 1.5;
+    color: #202932;
+  }
+  .side ol {
+    margin-top: 18px;
+  }
+  .side ol li + li {
+    margin-top: 20px;
+  }
+  .side ol p {
+    margin-bottom: 9px;
+  }
+  .note {
+    margin-top: 18px;
+  }
+  .side h3:not(:first-child) {
+    margin-top: clamp(36px, 3.4vw, 60px);
+  }
+  .side ul {
+    margin-top: 8px;
+  }
+  .side ul li {
+    padding: 13px 0;
+    border-bottom: 1px solid #181c2129;
+  }
+  .side ul li:last-child {
+    border: 0;
+  }
+  /* Evening. The same range as the hero, with the light gone. */
+  .dusk {
+    position: relative;
+    height: clamp(280px, 36vw, 720px);
+    margin-top: clamp(10px, 2vw, 40px);
+    background: linear-gradient(#1b212800, #1b212826 20%, #1b2128 90%);
+  }
+  .evening {
+    position: relative;
+    isolation: isolate;
+    height: 100%;
+    mask-image: linear-gradient(
+      transparent,
+      #0001 10%,
+      #0004 24%,
+      #000a 40%,
+      black 58% 80%,
+      transparent
+    );
+  }
+  .evening::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(#86a8c4, #56728c);
+    mix-blend-mode: multiply;
+  }
+  .dusk :global(img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 100%;
+    transform: scaleX(-1);
+    filter: brightness(0.86);
+  }
+  @media (min-width: 1600px) {
+    .session code {
+      font-size: 15px;
+    }
+  }
+  @media (max-width: 680px) {
+    .dusk :global(img) {
+      object-position: 12% 100%;
+    }
+  }
+  @media (max-width: 1000px) {
+    .detail {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

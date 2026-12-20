@@ -1,0 +1,102 @@
+---
+import Flight from "../flight/flight.astro";
+import { brand } from "../nav/nav.config";
+import { footer } from "./footer.config";
+---
+
+<footer>
+  <div class="wrap">
+    <div class="mark">
+      <Flight />
+      <p>{brand}</p>
+    </div>
+    <nav aria-label="Footer">
+      {footer.links.map((link) => <a href={link.href}>{link.label}</a>)}
+    </nav>
+    <p class="legal">
+      {footer.legal}
+      {footer.licenses.map((link) => <a href={link.href}>{link.label}</a>)}
+    </p>
+  </div>
+</footer>
+<style>
+  footer {
+    /* First light: the night from the sections above starts to lift. */
+    background: linear-gradient(#14181d 12%, #1d2831 55%, #30465a);
+    color: #f1f4f7;
+    font-size: 15px;
+  }
+  .wrap {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 18px 32px;
+    padding-top: clamp(40px, 5vw, 90px);
+    padding-bottom: 36px;
+  }
+  .mark {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2.5%;
+    margin-bottom: clamp(40px, 6vw, 110px);
+  }
+  .mark > :global(.flight) {
+    flex: 0 0 34%;
+  }
+  .mark p {
+    font-size: clamp(52px, 11.6vw, 190px);
+    line-height: 1;
+    letter-spacing: -0.065em;
+    font-weight: 590;
+  }
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 0 -12px;
+    font-weight: 520;
+  }
+  nav a {
+    padding: 10px 12px;
+    border-radius: 7px;
+  }
+  nav a:hover {
+    background: #ffffff14;
+  }
+  nav,
+  .legal {
+    letter-spacing: -0.015em;
+  }
+  .legal {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    font-size: 13px;
+    color: #c6d1da;
+  }
+  .legal a:hover {
+    color: white;
+  }
+  footer :focus-visible {
+    outline-color: #a9d4f5;
+  }
+  @media (max-width: 780px) {
+    .wrap {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .mark {
+      flex-direction: column;
+      gap: 8px;
+    }
+    .mark > :global(.flight) {
+      flex: none;
+      width: min(78%, 320px);
+    }
+    .mark p {
+      font-size: 17vw;
+    }
+  }
+</style>
