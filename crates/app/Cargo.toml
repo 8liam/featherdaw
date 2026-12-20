@@ -47,6 +47,7 @@ embed-resource.workspace = true
 workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 studio-media.workspace = true
 studio-utils = { workspace = true, features = ["test-support"] }
