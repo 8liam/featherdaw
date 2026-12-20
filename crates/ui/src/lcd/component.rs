@@ -1,13 +1,12 @@
 //! LCD click and drag behavior.
 
+use crate::TooltipExt as _;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui::component::tooltip::Tooltip;
 use gpui::{
     App, DispatchPhase, InteractiveElement as _, IntoElement, MouseButton, MouseMoveEvent,
-    MouseUpEvent, ParentElement as _, Pixels, RenderOnce, StatefulInteractiveElement as _,
-    Styled as _, Window, canvas,
+    MouseUpEvent, ParentElement as _, Pixels, RenderOnce, Styled as _, Window, canvas,
 };
 
 use super::{config::*, paint::face, types::Lcd};
@@ -37,8 +36,7 @@ impl RenderOnce for Lcd {
         let mut element =
             face(self.min_chars, self.text, self.style, self.size, colors).id(self.id);
         if let Some(tooltip) = self.tooltip {
-            element =
-                element.tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx));
+            element = element.tip(tooltip.clone());
         }
         if self.on_drag.is_none() && self.on_step.is_none() {
             return element;

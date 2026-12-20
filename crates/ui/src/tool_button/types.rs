@@ -56,6 +56,9 @@ pub struct ToolButton {
     pub(crate) style: ToolStyle,
     pub(crate) disabled: bool,
     pub(crate) glyph_color: Option<Hsla>,
+    pub(crate) action: Option<Rc<dyn gpui::Action>>,
+    pub(crate) label: bool,
+    pub(crate) solid: bool,
     pub(crate) tooltip: Option<SharedString>,
     pub(crate) on_click: Option<ClickHandler>,
 }
@@ -71,6 +74,9 @@ impl ToolButton {
             disabled: false,
             glyph_color: None,
             tooltip: None,
+            action: None,
+            label: false,
+            solid: false,
             on_click: None,
         }
     }
@@ -94,11 +100,26 @@ impl ToolButton {
     }
 
     /// Text shown on hover.
-    pub fn tooltip(mut self, tooltip: SharedString) -> Self {
+    pub fn tip(mut self, tooltip: SharedString) -> Self {
         self.tooltip = Some(tooltip);
         self
     }
 
+    /// Display the tooltip name beside the icon.
+    pub fn labeled(mut self, show: bool) -> Self {
+        self.label = show;
+        self
+    }
+    /// Use a solid fill for the running transport.
+    pub fn solid(mut self) -> Self {
+        self.solid = true;
+        self
+    }
+    /// Resolve the shortcut when the tooltip opens.
+    pub fn shortcut(mut self, action: Rc<dyn gpui::Action>) -> Self {
+        self.action = Some(action);
+        self
+    }
     /// Called on click.
     pub fn on_click(
         mut self,

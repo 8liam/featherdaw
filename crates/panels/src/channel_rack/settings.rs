@@ -11,6 +11,7 @@ use gpui::{
 use studio_core::config::CHANNEL_VOLUME_MAX;
 use studio_core::{ChannelField, ChannelId, ChannelKind, ChannelParam, Edit, ProcessorKey};
 use studio_state::{AppState, ProjectEvent};
+
 use studio_ui::{Lcd, LcdSize, theme};
 
 use super::channel_row::{change_route, knob};
@@ -101,7 +102,7 @@ impl Render for ChannelSettings {
                 .into_any_element(),
         };
         let route = Lcd::new("settings-route", channel.mixer_track.0.to_string().into())
-            .tooltip(format!("{MIXER_TRACK}. {ROUTE_HINT}"))
+            .tip(MIXER_TRACK)
             .min_chars(2)
             .size(LcdSize::Compact)
             .on_drag(move |delta, _, cx| change_route(id, delta, cx))
@@ -135,7 +136,7 @@ impl Render for ChannelSettings {
         let controls = match channel.kind {
             ChannelKind::Sampler { root_key, .. } => controls.child(captioned(
                 Lcd::new("settings-root", root_key.to_string().into())
-                    .tooltip(format!("{SETTINGS_ROOT_KEY}. {SETTINGS_ROOT_HINT}"))
+                    .tip(SETTINGS_ROOT_KEY)
                     .min_chars(ROOT_KEY_CHARS)
                     .size(LcdSize::Compact)
                     .on_drag(move |delta, _, cx| change_root_key(id, delta, cx))

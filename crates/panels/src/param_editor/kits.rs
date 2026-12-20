@@ -2,6 +2,7 @@
 //! sample per pad from a file picker or a browser drop.
 
 use std::path::PathBuf;
+use studio_ui::TooltipExt as _;
 
 use gpui::component::Sizable as _;
 use gpui::component::button::Button;
@@ -56,7 +57,7 @@ impl ParamEditor {
                     Button::new("slicer-load")
                         .small()
                         .label(LOAD_LOOP)
-                        .tooltip(LOAD_LOOP_TOOLTIP)
+                        .tip(LOAD_LOOP_TOOLTIP)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.pick_file(LOAD_LOOP, window, cx, move |path, cx| {
                                 load_loop(key, path, cx);
@@ -67,7 +68,7 @@ impl ParamEditor {
                     Button::new("slicer-dump")
                         .small()
                         .label(DUMP_SLICES)
-                        .tooltip(DUMP_SLICES_TOOLTIP)
+                        .tip(DUMP_SLICES_TOOLTIP)
                         .on_click(move |_, _, cx| dump(key, cx)),
                 )
                 .child(
@@ -106,7 +107,7 @@ impl ParamEditor {
                     Button::new((PAD_BUTTON_ID, pad))
                         .small()
                         .label(SharedString::from(format!("{} {name}", pad + 1)))
-                        .tooltip(PAD_TOOLTIP)
+                        .tip(PAD_TOOLTIP)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.pick_file(LOAD_PAD, window, cx, move |path, cx| {
                                 load_pad(key, pad, path, cx);

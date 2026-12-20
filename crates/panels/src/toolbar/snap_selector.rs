@@ -5,31 +5,29 @@ use gpui::component::{
     button::{Button, ButtonVariants as _},
     menu::{DropdownMenu as _, PopupMenuItem},
 };
-use gpui::{IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui::{IntoElement, ParentElement as _, Styled as _, px};
 use studio_core::Snap;
 use studio_state::{AppState, actions::ToggleSnap};
+use studio_ui::TooltipExt as _;
 
 use super::buttons::action_button;
-use super::config::{BUTTON_GAP, MAGNET, SNAP_HINT, SNAP_OPTIONS, SNAP_WIDTH};
+use super::config::{MAGNET, SNAP_HINT, SNAP_OPTIONS, SNAP_WIDTH};
 
-pub(crate) fn snap_selector(current: Snap) -> impl IntoElement {
+pub(crate) fn snap_selector(current: Snap, cx: &gpui::App) -> impl IntoElement {
     let label = SNAP_OPTIONS
         .iter()
         .find(|(snap, _)| *snap == current)
         .map_or("", |(_, label)| *label);
-    div()
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .gap(px(BUTTON_GAP))
+    super::component::group(cx)
         .child(action_button(MAGNET, current != Snap::None, ToggleSnap))
         .child(
             Button::new("snap-selector")
                 .small()
+                .h(px(28.))
                 .ghost()
                 .w(px(SNAP_WIDTH))
                 .label(label)
-                .tooltip(SNAP_HINT)
+                .tip(SNAP_HINT)
                 .dropdown_caret(true)
                 .dropdown_menu(move |menu, _, _| {
                     SNAP_OPTIONS.into_iter().fold(menu, |menu, (snap, label)| {

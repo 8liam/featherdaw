@@ -108,7 +108,7 @@ pub(super) const TIME_STEPS: [TimeStep; 15] = [
 ];
 pub(crate) const RULER_BUTTON_ID: &str = "playlist-ruler-time";
 pub(crate) const RULER_TIME_LABEL: &str = "Time";
-pub(crate) const RULER_TOOLTIP: &str = "Show minutes and seconds in the ruler";
+pub(crate) const RULER_TOOLTIP: &str = "Ruler time format";
 /// Clips whose drawing data one editor keeps before starting over.
 pub(super) const MAX_CACHED_CLIPS: usize = 4096;
 /// Widest envelope, in samples, cached whole. Wider clips sample what is visible.

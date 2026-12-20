@@ -11,6 +11,7 @@ use studio_core::config::{
 };
 use studio_core::{ChannelField, ChannelId, ChannelKind, ChannelVoice, Edit, Project};
 use studio_state::AppState;
+use studio_ui::TooltipExt as _;
 use studio_ui::{Lcd, LcdSize};
 
 use super::config::*;
@@ -245,7 +246,7 @@ pub(super) fn children_section(
             Button::new("set-layer-children")
                 .xsmall()
                 .label(SETTINGS_SET_CHILDREN)
-                .tooltip(SETTINGS_SET_CHILDREN_HINT)
+                .tip(SETTINGS_SET_CHILDREN_HINT)
                 .on_click(move |_, _, cx| set_children_from_selection(id, cx)),
         )
 }
@@ -319,7 +320,7 @@ fn control(
     change: Change,
 ) -> gpui::AnyElement {
     let lcd = Lcd::new((key, id.0 as usize), text.into())
-        .tooltip(hint)
+        .tip(hint)
         .min_chars(VOICE_CHARS)
         .size(LcdSize::Compact)
         .on_drag(move |delta, _, cx| change_voice(id, delta, change, cx))
@@ -338,7 +339,7 @@ fn control(
 /// so it cannot be a plain `Change`.
 fn cut_itself_control(id: ChannelId, on: bool, muted: Hsla) -> gpui::AnyElement {
     let lcd = Lcd::new(("cut-itself", id.0 as usize), on_off(on).into())
-        .tooltip(SETTINGS_CUT_ITSELF_HINT)
+        .tip(SETTINGS_CUT_ITSELF_HINT)
         .min_chars(VOICE_CHARS)
         .size(LcdSize::Compact)
         .on_step(move |delta, _, cx| {

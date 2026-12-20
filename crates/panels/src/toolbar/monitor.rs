@@ -1,12 +1,12 @@
 //! Output monitor: horizontal stereo peak bars for the master track.
 
-use gpui::component::tooltip::Tooltip;
 use gpui::{
-    Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Window,
+    div, px,
 };
 use studio_core::MixerTrackIndex;
 use studio_state::{AppState, EngineEvent};
+use studio_ui::TooltipExt as _;
 use studio_ui::{Meter, Orientation, theme};
 
 use super::config::{MONITOR_BAR_LENGTH, MONITOR_HINT, MONITOR_WIDTH, RECESS_CORNER, ROW_HEIGHT};
@@ -43,6 +43,6 @@ impl Render for OutputMonitor {
                     .orientation(Orientation::Horizontal)
                     .length(px(MONITOR_BAR_LENGTH)),
             )
-            .tooltip(|window, cx| Tooltip::new(MONITOR_HINT).build(window, cx))
+            .tip(MONITOR_HINT)
     }
 }

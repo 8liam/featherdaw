@@ -2,7 +2,8 @@
 
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::component::menu::ContextMenuExt as _;
-use gpui::component::tooltip::Tooltip;
+use studio_ui::TooltipExt as _;
+
 use gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, div,
@@ -110,7 +111,7 @@ impl ChannelRack {
                 colors.led_on
             })
             .cursor_pointer()
-            .tooltip(move |window, cx| Tooltip::new(mute_hint).build(window, cx))
+            .tip(mute_hint)
             .on_click(
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                     window.focus(&this.focus_handle, cx);
@@ -139,8 +140,8 @@ impl ChannelRack {
             .map(|track| track.name.clone())
             .unwrap_or_default();
         let route = Lcd::new("mixer-track", channel.mixer_track.0.to_string().into())
-            .tooltip(format!(
-                "{} {}: {track_name}. {ROUTE_HINT}",
+            .tip(format!(
+                "{} {}: {track_name}",
                 MIXER_TRACK, channel.mixer_track.0
             ))
             .min_chars(2)
@@ -185,7 +186,7 @@ impl ChannelRack {
                             .text_center()
                             .child(channel.name),
                     )
-                    .tooltip(|window, cx| Tooltip::new(NAME_HINT).build(window, cx))
+                    .tip(NAME_HINT)
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
@@ -451,7 +452,7 @@ fn select_led(
             colors.border
         })
         .cursor_pointer()
-        .tooltip(|window, cx| Tooltip::new(SELECT_HINT).build(window, cx))
+        .tip(SELECT_HINT)
         .on_click(
             cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                 window.focus(&this.focus_handle, cx);

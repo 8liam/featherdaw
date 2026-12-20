@@ -4,15 +4,13 @@ use studio_core::config::DEFAULT_CHANNEL_COLOR;
 use studio_core::{ArpChord, ArpDirection, Rgb};
 
 pub(super) const KEY_CONTEXT: &str = "ChannelRack";
-pub(super) const PATTERN_LENGTH: &str = "Pattern length in steps. Drag to change.";
+pub(super) const PATTERN_LENGTH: &str = "Pattern length in steps";
 pub(super) const PAN: &str = "Pan";
 pub(super) const VOLUME: &str = "Volume";
-pub(super) const UNMUTED_HINT: &str = "On. Click to mute, Cmd/Ctrl+click or right-click to solo.";
-pub(super) const MUTED_HINT: &str =
-    "Muted. Click to unmute, Cmd/Ctrl+click or right-click to solo.";
-pub(super) const SOLOED_HINT: &str = "Solo. Right-click to restore the other channels.";
+pub(super) const UNMUTED_HINT: &str = "Mute channel";
+pub(super) const MUTED_HINT: &str = "Unmute channel";
+pub(super) const SOLOED_HINT: &str = "End solo";
 pub(super) const MIXER_TRACK: &str = "Mixer track";
-pub(super) const ROUTE_HINT: &str = "Drag to change.";
 pub(super) const CHANNEL_PREFIX: &str = "Sampler";
 pub(super) const ADD_CHANNEL: &str = "Add channel";
 pub(super) const ADD_MENU_SAMPLER: &str = "Sampler";
@@ -31,12 +29,10 @@ pub(super) const SOLO_CHANNEL: &str = "Solo channel";
 pub(super) const RESTORE_MUTES: &str = "Restore channel mutes";
 /// Channel button: click opens the channel settings or plugin, Ctrl+click
 /// previews the sound, right-click opens FL's channel operations menu.
-pub(super) const NAME_HINT: &str =
-    "Click for channel settings, Cmd/Ctrl+click to preview, right-click for the channel menu.";
+pub(super) const NAME_HINT: &str = "Channel settings";
 pub(super) const MENU_PIANO_ROLL: &str = "Piano roll";
 pub(super) const MENU_RENAME: &str = "Rename...";
-pub(super) const SELECT_HINT: &str =
-    "Click to select, right-click to toggle, double-click to select all.";
+pub(super) const SELECT_HINT: &str = "Select channel";
 pub(super) const MENU_GRAPH_EDITOR: &str = "Graph editor";
 pub(super) const MENU_COLOR: &str = "Color";
 pub(super) const MENU_FILL: &str = "Fill each";
@@ -63,20 +59,17 @@ pub(super) const SWING: &str = "Swing";
 pub(super) const SET_SWING: &str = "Change swing";
 /// Swing knob readout scale.
 pub(super) const PERCENT: f32 = 100.0;
-pub(super) const GRAPH_TOGGLE: &str = "Graph editor (Cmd/Ctrl+K)";
+pub(super) const GRAPH_TOGGLE: &str = "Graph editor";
 pub(super) const GRAPH_TARGET: &str = "Graph editor target";
 pub(super) const GRAPH_VELOCITY: &str = "Velocity";
 pub(super) const GRAPH_PAN: &str = "Pan";
 pub(super) const GRAPH_RELEASE: &str = "Release";
 pub(super) const GRAPH_MOD_X: &str = "Mod X";
 pub(super) const GRAPH_MOD_Y: &str = "Mod Y";
-pub(super) const GRAPH_HINT: &str =
-    "Drag to set step values, Alt+click to reset. Only plain steps have values here.";
+pub(super) const GRAPH_HINT: &str = "Step values";
 pub(super) const SETTINGS_SAMPLE: &str = "Sample";
 pub(super) const SETTINGS_NO_SAMPLE: &str = "No sample. Drop one on the channel.";
 pub(super) const SETTINGS_ROOT_KEY: &str = "Root key";
-pub(super) const SETTINGS_ROOT_HINT: &str =
-    "MIDI key that plays the sample unpitched. Drag to change.";
 pub(super) const SET_ROOT_KEY: &str = "Change root key";
 pub(super) const CHANNEL_OPTIONS: &str = "Channel options";
 pub(super) const DISPLAY_FILTER: &str = "Display filter";
@@ -141,43 +134,38 @@ pub(super) const SETTINGS_MISC: &str = "Misc";
 /// Channel settings Arp section.
 pub(super) const SETTINGS_ARP: &str = "Arpeggiator";
 pub(super) const SETTINGS_CUT: &str = "Cut";
-pub(super) const SETTINGS_CUT_HINT: &str =
-    "Cut group this channel silences: channels whose Cut by matches stop. Drag to change.";
+pub(super) const SETTINGS_CUT_HINT: &str = "Cut group";
 pub(super) const SETTINGS_CUT_BY: &str = "Cut by";
-pub(super) const SETTINGS_CUT_BY_HINT: &str =
-    "Cut group that silences this channel. Drag to change.";
+pub(super) const SETTINGS_CUT_BY_HINT: &str = "Cut by group";
 /// Shown for cut group 0.
 pub(super) const SETTINGS_NO_GROUP: &str = "-";
 pub(super) const SETTINGS_CUT_ITSELF: &str = "Self";
-pub(super) const SETTINGS_CUT_ITSELF_HINT: &str = "Cut itself: each note silences this channel's earlier notes (cut and cut by share a free group). Click to toggle.";
+pub(super) const SETTINGS_CUT_ITSELF_HINT: &str = "Cut itself";
 /// Channel menu toggle for FL's Cut itself.
 pub(super) const MENU_CUT_ITSELF: &str = "Cut itself";
 pub(super) const SET_CUT_ITSELF: &str = "Toggle cut itself";
 pub(super) const SETTINGS_MONO: &str = "Mono";
-pub(super) const SETTINGS_MONO_HINT: &str = "One note at a time. Click to toggle.";
+pub(super) const SETTINGS_MONO_HINT: &str = "Monophonic";
 pub(super) const SETTINGS_PORTA: &str = "Porta";
-pub(super) const SETTINGS_PORTA_HINT: &str =
-    "Notes glide from the previous key (sampler channels). Click to toggle.";
+pub(super) const SETTINGS_PORTA_HINT: &str = "Portamento";
 pub(super) const SETTINGS_SLIDE: &str = "Slide";
-pub(super) const SETTINGS_SLIDE_HINT: &str = "Glide time in milliseconds. Drag to change.";
+pub(super) const SETTINGS_SLIDE_HINT: &str = "Glide time (ms)";
 pub(super) const SETTINGS_SWING_MIX: &str = "Swing";
-pub(super) const SETTINGS_SWING_MIX_HINT: &str =
-    "Percent of the rack swing this channel follows. Drag to change.";
+pub(super) const SETTINGS_SWING_MIX_HINT: &str = "Swing mix";
 pub(super) const SETTINGS_ON: &str = "On";
 pub(super) const SETTINGS_OFF: &str = "Off";
 pub(super) const SETTINGS_ARP_DIRECTION: &str = "Dir";
-pub(super) const SETTINGS_ARP_DIRECTION_HINT: &str = "Arpeggio direction. Click to change.";
+pub(super) const SETTINGS_ARP_DIRECTION_HINT: &str = "Arpeggio direction";
 pub(super) const SETTINGS_ARP_RANGE: &str = "Range";
-pub(super) const SETTINGS_ARP_RANGE_HINT: &str = "Octaves the arpeggio spans. Drag to change.";
+pub(super) const SETTINGS_ARP_RANGE_HINT: &str = "Arpeggio range";
 pub(super) const SETTINGS_ARP_TIME: &str = "Time";
-pub(super) const SETTINGS_ARP_TIME_HINT: &str = "Arpeggio step length. Drag to change.";
+pub(super) const SETTINGS_ARP_TIME_HINT: &str = "Arpeggio step length";
 pub(super) const SETTINGS_ARP_GATE: &str = "Gate";
-pub(super) const SETTINGS_ARP_GATE_HINT: &str =
-    "Share of a step each note sounds, in percent. Drag to change.";
+pub(super) const SETTINGS_ARP_GATE_HINT: &str = "Arpeggio gate";
 pub(super) const SETTINGS_ARP_REPEAT: &str = "Repeat";
-pub(super) const SETTINGS_ARP_REPEAT_HINT: &str = "Times each key plays. Drag to change.";
+pub(super) const SETTINGS_ARP_REPEAT_HINT: &str = "Arpeggio repeats";
 pub(super) const SETTINGS_ARP_CHORD: &str = "Chord";
-pub(super) const SETTINGS_ARP_CHORD_HINT: &str = "Chord built on each held key. Click to change.";
+pub(super) const SETTINGS_ARP_CHORD_HINT: &str = "Arpeggio chord";
 pub(super) const SET_VOICE: &str = "Change channel voice";
 /// Milliseconds one drag step moves the slide time.
 pub(super) const SLIDE_STEP_MS: f32 = 10.0;
@@ -219,8 +207,7 @@ pub(super) const ARP_TIMES: [(u32, &str); 9] = [
 pub(super) const SETTINGS_CHILDREN: &str = "Children";
 pub(super) const SETTINGS_NO_CHILDREN: &str = "None. Select channels, then Set children.";
 pub(super) const SETTINGS_SET_CHILDREN: &str = "Set children";
-pub(super) const SETTINGS_SET_CHILDREN_HINT: &str =
-    "Make the selected channels this layer's children.";
+pub(super) const SETTINGS_SET_CHILDREN_HINT: &str = "Set layer children";
 pub(super) const SET_CHILDREN: &str = "Set layer children";
 pub(super) const ADD_MENU_LAYER: &str = "Layer";
 pub(super) const LAYER_PREFIX: &str = "Layer";

@@ -1,8 +1,8 @@
 //! Transport controls, the time panel and the CPU panel.
 
 use std::collections::VecDeque;
+use studio_ui::TooltipExt as _;
 
-use gpui::component::tooltip::Tooltip;
 use gpui::{
     App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
@@ -25,17 +25,9 @@ use super::types::{Cpu, Position, TimeMode};
 
 /// PAT / SONG switch, play, stop and record.
 pub(crate) fn transport(mode: PlayMode, playing: bool, armed: bool, cx: &App) -> impl IntoElement {
-    div()
-        .flex()
-        .items_center()
-        .flex_shrink_0()
-        .gap(px(BUTTON_GAP))
+    super::component::group(cx)
         .child(play_mode(mode, cx))
-        .child(action_button(
-            if playing { PAUSE } else { PLAY },
-            playing,
-            TogglePlay,
-        ))
+        .child(action_button(if playing { PAUSE } else { PLAY }, playing, TogglePlay).solid())
         .child(stop_button())
         .child(record_button(armed, cx))
 }
@@ -44,7 +36,8 @@ pub(crate) fn transport(mode: PlayMode, playing: bool, armed: bool, cx: &App) ->
 fn stop_button() -> ToolButton {
     let (id, icon, label) = STOP;
     ToolButton::new(id, icon, false)
-        .tooltip(label.into())
+        .tip(label.into())
+        .shortcut(std::rc::Rc::new(StopPlayback))
         .on_click(|event, window, cx| {
             window.dispatch_action(Box::new(StopPlayback), cx);
             if event.click_count() >= DOUBLE_CLICK {
@@ -78,11 +71,12 @@ fn play_mode(mode: PlayMode, cx: &App) -> impl IntoElement {
         .flex()
         .flex_col()
         .rounded(px(RECESS_CORNER))
-        .bg(colors.tool_face)
+        .hover(move |s| s.bg(colors.hover))
+        .active(move |s| s.bg(studio_ui::active_fill(colors)))
         .cursor_pointer()
         .child(half(FlIcon::PatternMode, mode == PlayMode::Pattern))
         .child(half(FlIcon::SongMode, mode == PlayMode::Song))
-        .tooltip(|window, cx| Tooltip::new(PLAY_MODE_HINT).build(window, cx))
+        .action_tip(PLAY_MODE_HINT, Some(std::rc::Rc::new(ToggleSongMode)))
         .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleSongMode), cx))
 }
 
@@ -127,6 +121,10 @@ impl Render for Position {
         div()
             .id("time-panel")
             .min_w(px(TIME_PANEL_WIDTH))
+            .h(px(ROW_HEIGHT))
+            .rounded(px(RECESS_CORNER))
+            .hover(move |s| s.bg(colors.hover))
+            .active(move |s| s.bg(studio_ui::active_fill(colors)))
             .flex()
             .items_start()
             .gap(px(BUTTON_GAP))
@@ -138,7 +136,7 @@ impl Render for Position {
                     .text_color(colors.text_muted)
                     .child(label),
             )
-            .tooltip(|window, cx| Tooltip::new(TIME_PANEL_HINT).build(window, cx))
+            .tip(TIME_PANEL_HINT)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.mode = this.mode.toggled();
                 cx.notify();
@@ -251,6 +249,7 @@ impl Render for Cpu {
             .rounded(px(RECESS_CORNER))
             .bg(colors.background)
             .text_xs()
+            .line_height(px(14.))
             .text_color(colors.text_muted)
             .child(
                 div()
@@ -279,7 +278,7 @@ impl Render for Cpu {
                         .bg(colors.text_muted)
                 }),
             ))
-            .tooltip(|window, cx| Tooltip::new(CPU_HINT).build(window, cx))
+            .tip(CPU_HINT)
     }
 }
 
