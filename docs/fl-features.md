@@ -1,8 +1,8 @@
 # FL Studio feature inventory
 
-FL Studio's stock instruments, stock effects and features outside the six main panels, compared with openstudio. [fl-parity.md](fl-parity.md) covers the Playlist, Channel rack, Piano roll, Mixer, Browser and Toolbar gestures. This file does not repeat them.
+FL Studio's stock instruments, stock effects and features outside the six main panels, compared with FeatherDAW. [fl-parity.md](fl-parity.md) covers the Playlist, Channel rack, Piano roll, Mixer, Browser and Toolbar gestures. This file does not repeat them.
 
-FL facts come from the Image-Line online manual, fetched 2026-12-12. Function text in sections 1 and 2 is the manual's own one-line description from its [instrument](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/generator_plugins.htm) and [effect](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/effects_plugins.htm) indexes. openstudio state comes from the source at commit `b8c48d8`. The openstudio columns of fl-parity.md may predate later merges.
+FL facts come from the Image-Line online manual, fetched 2026-12-12. Function text in sections 1 and 2 is the manual's own one-line description from its [instrument](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/generator_plugins.htm) and [effect](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/effects_plugins.htm) indexes. FeatherDAW state comes from the source at commit `b8c48d8`. The FeatherDAW columns of fl-parity.md may predate later merges.
 
 Priority is a judgment, since the manual does not rank features. P0: used in most modern productions. P1: frequent. P2: niche. The effect index names EQ, reverb and compression as the three most common effects.
 
@@ -12,7 +12,7 @@ Priority is a judgment, since the manual does not rank features. P0: used in mos
 
 59 entries.
 
-| # | Name | Function | Src | openstudio | Pri |
+| # | Name | Function | Src | FeatherDAW | Pri |
 |---|---|---|---|---|---|
 | G1 | 3x Osc | Subtractive 3 Osc synth | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/3x%20Osc.htm) | `openstudio.triosc` | P0 |
 | G2 | Audio Clip Generator | Holds recorded audio | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist_audioclip.htm) | audio clip channel (section 3) | P0 |
@@ -78,7 +78,7 @@ Priority is a judgment, since the manual does not rank features. P0: used in mos
 
 80 entries.
 
-| # | Name | Function | Src | openstudio | Pri |
+| # | Name | Function | Src | FeatherDAW | Pri |
 |---|---|---|---|---|---|
 | E1 | Fruity Compressor | Control volume peaks and fatten sounds | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Compressor.htm) | `openstudio.compressor` | P0 |
 | E2 | Fruity Delay 3 | Create tempo synced echoes as BPM changes, with filtering options | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Fruity%20Delay%203.htm) | `openstudio.delay`: sync, ping-pong, stereo offset, resonant feedback filters, modulation, diffusion, smear, drive, ducking; wet/dry is one Mix control | P0 |
@@ -165,7 +165,7 @@ Priority is a judgment, since the manual does not rank features. P0: used in mos
 
 45 entries. Line references are to this repository.
 
-| # | Feature | Function | Src | openstudio | Pri | Current state |
+| # | Feature | Function | Src | FeatherDAW | Pri | Current state |
 |---|---|---|---|---|---|---|
 | F1 | Edison audio editor | Record and edit audio inside a mixer effect slot | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Edison.htm) | missing | P1 | No audio editor. Clips only move, trim and slip |
 | F2 | Slicex / Fruity Slicer | Beat-detect a loop and play slices from notes | [manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/plugins/Slicex.htm) | present | P0 | `openstudio.slicer` (Loop Slicer): transient or grid slicing, per-slice pitch/gain/pan/reverse, dump slices to the piano roll. No time-stretch or per-slice envelopes |
@@ -282,5 +282,5 @@ Run order: F, G and J in parallel. Run the others (A, B, C, D, E, H, I) one at a
 ## Unverified
 
 - "Comping" as a named FL feature. The recording pages describe loop-record takes and compiling them.
-- openstudio gaps marked "missing" or "not found" rest on text search of `crates/`, not on running the app.
+- FeatherDAW gaps marked "missing" or "not found" rest on text search of `crates/`, not on running the app.
 - Edison's individual tools (denoise, equalize, convolve) were not read page by page. Its equalize and convolution reverb tools are not listed as stock effects.

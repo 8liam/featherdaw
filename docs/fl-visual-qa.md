@@ -2,7 +2,7 @@
 
 A visual pass over every panel after the FL parity PRs (#13 to #20). Each panel was captured from a debug build on macOS with the Night drive demo (`assets/demo/night-drive.osp`) loaded, in a 1440x932 window. Panels were opened over MCP live mode (`show_panel`, `open_piano_roll`) and by clicking. The layout notes compare each capture with the "visual" sections of `docs/fl-parity.md`.
 
-Screenshots in `assets/screenshots/` are refreshed from this pass. `assets/screenshots/qa/` keeps the captures that show a problem.
+`assets/screenshots/qa/` keeps the captures that show a problem. They show the app under its first name, openstudio.
 
 ## Fixed
 
@@ -44,4 +44,4 @@ These need changes outside the panel crates, or could not be checked on screen i
 
 GPUI stops drawing while the display sleeps, so a capture from a sleeping display shows the last frame drawn. Wake the display first (`caffeinate -u -t 1`), bring the app to the front, then capture the window with `screencapture -x -o -l <window id>`.
 
-On a locked session the window counts as occluded, so GPUI draws only its first frame and later changes (MCP `show_panel`, clicks) never reach the screen. The second pass worked around this locally, without committing it: a `[patch.crates-io]` copy of `gpui-fast-macos` that ignores the occlusion state, and one launch per layout with `openstudio <project.osp>`, where the project's saved `panels` set what is open and where.
+On a locked session the window counts as occluded, so GPUI draws only its first frame and later changes (MCP `show_panel`, clicks) never reach the screen. The second pass worked around this locally, without committing it: a `[patch.crates-io]` copy of `gpui-fast-macos` that ignores the occlusion state, and one launch per layout with `featherdaw <project.osp>`, where the project's saved `panels` set what is open and where.

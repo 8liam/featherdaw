@@ -7,7 +7,7 @@ use studio_core::PanelKind;
 
 /// Environment variable that turns the control socket off when set to
 /// `DISABLED_VALUE`.
-pub(crate) const ENV_VAR: &str = "OPENSTUDIO_CONTROL";
+pub(crate) const ENV_VAR: &str = "FEATHERDAW_CONTROL";
 /// Value of `ENV_VAR` that disables the socket.
 pub(crate) const DISABLED_VALUE: &str = "0";
 /// Longest request line accepted, in bytes, without the newline.

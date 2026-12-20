@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the original openstudio sample pack using Python's standard library."""
+"""Render the original FeatherDAW sample pack using Python's standard library."""
 
 import argparse
 import math

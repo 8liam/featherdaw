@@ -127,7 +127,7 @@ pub(super) const FIRST_HINT: &str =
 
 pub(super) const RECOVERY_TITLE: &str = "Recover an autosave?";
 pub(super) const RECOVERY_BODY: &str =
-    "openstudio did not close cleanly. Open the latest backup as an unsaved copy?";
+    "FeatherDAW did not close cleanly. Open the latest backup as an unsaved copy?";
 pub(super) const RECOVERY_OPEN: &str = "Open backup";
 pub(super) const RECOVERY_SKIP: &str = "Skip";
 
@@ -142,9 +142,9 @@ pub(super) const STAR_PROMPT_DELAY: Duration = Duration::from_secs(15 * 60);
 pub(super) const STAR_PROMPT_RETRY: Duration = Duration::from_secs(60);
 pub(super) const STAR_PROMPT_WIDTH: f32 = 340.0;
 pub(super) const STAR_PROMPT_LOGO: &[u8] =
-    include_bytes!("../../../../../assets/icons/openstudio-256.png");
+    include_bytes!("../../../../../assets/icons/featherdaw-256.png");
 pub(super) const STAR_PROMPT_LOGO_SIZE: f32 = 44.0;
-pub(super) const STAR_PROMPT_TITLE: &str = "Enjoying openstudio?";
+pub(super) const STAR_PROMPT_TITLE: &str = "Enjoying FeatherDAW?";
 pub(super) const STAR_PROMPT_BODY: &str =
     "It's free and open source. A star on GitHub helps other producers find it.";
 pub(super) const STAR_PROMPT_DISMISS: &str = "No thanks";

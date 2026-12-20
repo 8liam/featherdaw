@@ -1,6 +1,6 @@
-# openstudio architecture
+# FeatherDAW architecture
 
-openstudio is a pattern-based music workstation for macOS, written in Rust on GPUI. Its layout and keyboard shortcuts follow FL Studio closely, so FL users can work without relearning. This document was the single source of truth for v1.
+FeatherDAW is a pattern-based music workstation for macOS, written in Rust on GPUI. Its layout and keyboard shortcuts follow FL Studio closely, so FL users can work without relearning. This document was the single source of truth for v1.
 
 Status: design approved for v1 scaffold. Last verified against upstream sources on 2026-12-07.
 
@@ -25,8 +25,8 @@ Target: macOS on Apple Silicon with Xcode and Metal installed. Rust 1.100 stable
 The app reads these overrides for runtime data during development (see `crates/utils/src/paths.rs`):
 
 ```sh
-export OPENSTUDIO_CONFIG_DIR=/path/to/scratch/config
-export OPENSTUDIO_CACHE_DIR=/path/to/scratch/cache
+export FEATHERDAW_CONFIG_DIR=/path/to/scratch/config
+export FEATHERDAW_CACHE_DIR=/path/to/scratch/cache
 ```
 
 Agents working in parallel give each worktree its own `CARGO_TARGET_DIR` so they do not serialize on cargo's build-directory lock.
@@ -87,7 +87,7 @@ In rough priority order:
 
 FL Studio uses one main window. A toolbar runs across the top: the main menu and hint panel at the left, then the transport panel (PAT/SONG switch, play, stop, record), tempo, song position and time panel, pattern selector, the CPU/memory panel, the recording panel (metronome, count-in, blend, loop record), the snap selector, and shortcut buttons that open the Playlist, Piano roll, Channel rack, Mixer plus Browser. The Browser docks at the left edge with a draggable divider. The Playlist usually fills the workspace. The Channel rack, Piano roll and Mixer are child windows that float over the Playlist, snap to each other, and can be moved, resized, maximized or closed. F5, F6, F7, F9 and Alt+F8 toggle them.
 
-### openstudio v1 layout
+### FeatherDAW v1 layout
 
 ```
 +------------------------------------------------------------------------------------------+
@@ -118,7 +118,7 @@ Decisions:
 
 - The Browser docks left in a horizontal resizable split (`gpui::component::resizable::h_resizable`). Width persists in settings.
 - The Playlist fills the workspace and is always present behind floating panels, as in FL. Enter maximizes or restores it.
-- Channel rack, Piano roll and Mixer are floating panels inside the main window. openstudio implements them as a `floating_panel` component: title bar with drag to move, close button, resize from the bottom-right corner, click to raise. F6, F7 and F9 toggle visibility. Escape closes the focused panel. F12 closes all. Tab cycles focus between open panels. Panel geometry persists per project, like FL.
+- Channel rack, Piano roll and Mixer are floating panels inside the main window. FeatherDAW implements them as a `floating_panel` component: title bar with drag to move, close button, resize from the bottom-right corner, click to raise. F6, F7 and F9 toggle visibility. Escape closes the focused panel. F12 closes all. Tab cycles focus between open panels. Panel geometry persists per project, like FL.
 - A corner notice asks for a GitHub star once, 15 minutes into a session. It waits while a dialog or a recording is open. `star_prompt_shown` in settings is written before it appears, so it never comes back.
 - Panels do not snap to each other in v1. That is a deliberate deviation.
 - The macOS native menu bar carries File, Edit, Add, Patterns, View, Options, Tools and Help in FL's order, set with `cx.set_menus`. The toolbar also has a compact menu button at its left for FL muscle memory. Both build from one spec, `studio_state::menu::MAIN_MENU`, so items, labels and check marks match.
@@ -149,13 +149,13 @@ The last column is GPUI keystroke syntax (`KeyBinding::new("cmd-s", Save, Some("
 
 ### macOS conflict decisions
 
-FL Studio's own Mac build sets the precedent: the manual remaps quick quantize from Ctrl+Q to Cmd+Opt+Q so Cmd+Q still quits. openstudio follows the manual's Mac column everywhere, with these notes:
+FL Studio's own Mac build sets the precedent: the manual remaps quick quantize from Ctrl+Q to Cmd+Opt+Q so Cmd+Q still quits. FeatherDAW follows the manual's Mac column everywhere, with these notes:
 
 - Cmd+Q quits. FL's Mac column also avoids it.
-- Cmd+H is panic (stop all sound), as in FL. The app menu keeps "Hide openstudio" without a shortcut.
+- Cmd+H is panic (stop all sound), as in FL. The app menu keeps "Hide FeatherDAW" without a shortcut.
 - Cmd+M toggles the metronome, as in FL. View keeps "Minimize" without a shortcut.
 - Cmd+Space is play/pause, as in FL. macOS Spotlight takes it first unless the user changes the Spotlight shortcut. Documented in Help; no alternative binding.
-- Cmd+Z toggles undo and redo of the last edit (FL behavior). Cmd+Opt+Z steps back through history (FL). openstudio adds Cmd+Shift+Z as redo, which macOS users expect.
+- Cmd+Z toggles undo and redo of the last edit (FL behavior). Cmd+Opt+Z steps back through history (FL). FeatherDAW adds Cmd+Shift+Z as redo, which macOS users expect.
 - F-keys need fn on Mac laptops unless "Use F1, F2, etc. keys as standard function keys" is on in System Settings. Help says so.
 - GPUI does not report numpad keys separately from the main row (checked: gpui-pre-macos 0.3.16 only special-cases numpad Enter). FL's numpad bindings for pattern next and previous (`+`, `-`) are bound to main-row `=` and `-`. Numpad 0, `*` and `/` transport bindings are post-v1.
 - Bindings without Cmd (letters, digits, Space, `=`, `-`, Backspace, Enter, Tab, Delete, Home, F-keys) use a context predicate that excludes text inputs, for example `KeyBinding::new("l", ToggleSongMode, Some("Workspace && !Input"))`. Verified in the spike with gpui-kit 0.13.0 and `TestAppContext`: with plain `Workspace`, typing "a l b" into a gpui-component `Input` fired the `l` action and dropped the letter; with `Workspace && !Input` no action fired and the text arrived intact. `Input` is the key context set by gpui-base's input state (`gpui-base-0.13.0/src/input/base/state.rs`).
@@ -166,7 +166,7 @@ FL Studio's own Mac build sets the precedent: the manual remaps quick quantize f
 
 ### Global and transport (context `Workspace`)
 
-| Action | FL (Windows) | FL (macOS, manual) | openstudio binding |
+| Action | FL (Windows) | FL (macOS, manual) | FeatherDAW binding |
 | --- | --- | --- | --- |
 | Start/stop playback | Space | Space | `space` |
 | Start/pause playback | Ctrl+Space | Cmd+Space | `cmd-space` |
@@ -192,7 +192,7 @@ FL Studio's own Mac build sets the precedent: the manual remaps quick quantize f
 
 ### Window navigation (context `Workspace`)
 
-| Action | FL (Windows) | FL (macOS, manual) | openstudio binding |
+| Action | FL (Windows) | FL (macOS, manual) | FeatherDAW binding |
 | --- | --- | --- | --- |
 | Toggle playlist | F5 | F5 | `f5` |
 | Toggle channel rack | F6 | F6 | `f6` |
@@ -207,7 +207,7 @@ FL Studio's own Mac build sets the precedent: the manual remaps quick quantize f
 
 ### Channel rack (context `ChannelRack`)
 
-| Action | FL (Windows) | FL (macOS, manual) | openstudio binding |
+| Action | FL (Windows) | FL (macOS, manual) | FeatherDAW binding |
 | --- | --- | --- | --- |
 | Mute/unmute channel 1..10 | 1..9, 0 | 1..9, 0 | `1` .. `9`, `0` |
 | Solo channel 1..10 | Ctrl+1..9, 0 | Cmd+1..9, 0 | `cmd-1` .. `cmd-0` |
@@ -224,7 +224,7 @@ FL Studio's own Mac build sets the precedent: the manual remaps quick quantize f
 
 ### Playlist (context `Playlist`)
 
-| Action | FL (Windows) | FL (macOS, manual) | openstudio binding |
+| Action | FL (Windows) | FL (macOS, manual) | FeatherDAW binding |
 | --- | --- | --- | --- |
 | Draw tool | P | P | `p` |
 | Paint tool | B | B | `b` |
@@ -255,7 +255,7 @@ FL Studio's own Mac build sets the precedent: the manual remaps quick quantize f
 
 Tool keys P, B, D, E, C, T, Z, Delete, Cmd+A, Cmd+D, Cmd+B, Cmd+C/X/V, Shift+arrows, Home, PgUp/PgDown and Shift+0..5 behave as in the playlist table, bound in the `PianoRoll` context.
 
-| Action | FL (Windows) | FL (macOS, manual) | openstudio binding |
+| Action | FL (Windows) | FL (macOS, manual) | FeatherDAW binding |
 | --- | --- | --- | --- |
 | Transpose selection one octave | Ctrl+Up/Down | Cmd+Up/Down | `cmd-up`, `cmd-down` |
 | Nudge position | Alt+arrows | Opt+arrows | `alt-left`, `alt-right` |
@@ -275,7 +275,7 @@ Tool keys P, B, D, E, C, T, Z, Delete, Cmd+A, Cmd+D, Cmd+B, Cmd+C/X/V, Shift+arr
 
 ### Mixer (context `Mixer`)
 
-| Action | FL (Windows) | FL (macOS, manual) | openstudio binding |
+| Action | FL (Windows) | FL (macOS, manual) | FeatherDAW binding |
 | --- | --- | --- | --- |
 | Solo current track | S | S | `s` |
 | Rename selected track | F2 | F2 | `f2` |
@@ -285,7 +285,7 @@ Tool keys P, B, D, E, C, T, Z, Delete, Cmd+A, Cmd+D, Cmd+B, Cmd+C/X/V, Shift+arr
 
 ### Browser (context `Browser`)
 
-| Action | FL (Windows) | FL (macOS, manual) | openstudio binding |
+| Action | FL (Windows) | FL (macOS, manual) | FeatherDAW binding |
 | --- | --- | --- | --- |
 | Search | Ctrl+F | Cmd+F | `cmd-f` |
 | Step through items with preview | Shift+Up/Down | Shift+Up/Down | `shift-up`, `shift-down` |
@@ -379,7 +379,7 @@ GPUI APIs the design relies on, all present in gpui-pre 0.3.16:
 ### Cargo workspace
 
 ```
-openstudio/
+featherdaw/
   Cargo.toml                 workspace, all dependency versions, lints, profiles
   Cargo.lock                 committed
   rust-toolchain.toml        channel = "1.100"
@@ -396,7 +396,7 @@ openstudio/
     ui/        studio-ui       theme and custom-painted widgets, floating panel frame
     editors/   studio-editors  playlist and piano roll
     panels/    studio-panels   toolbar, hint bar, browser, channel rack, mixer, parameter editor
-    app/       openstudio      binary: workspace, layout, keymap, menus, wiring
+    app/       featherdaw      binary: workspace, layout, keymap, menus, wiring
 ```
 
 Dependency graph (arrows point at dependencies):
@@ -681,7 +681,7 @@ pub trait EngineControl {
 }
 ```
 
-Limits live in `crates/core/src/config.rs`: `PPQ = 96`, `STEPS_PER_BEAT = 4`, `DEFAULT_PATTERN_STEPS = 16`, `MAX_CHANNELS = 128`, `MAX_MIXER_TRACKS = 33`, `MAX_VOICES = 128`, `TEMPO_MIN = 10.0`, `TEMPO_MAX = 522.0`, `DEFAULT_TEMPO = 130.0` (an openstudio choice, not taken from the FL manual), `CHANNEL_VOLUME_MAX`, `MAX_EFFECT_SLOTS = 10`, `MAX_MIXER_SENDS = 32`, `PROJECT_FORMAT_VERSION = 4`. Older files load through `crates/project/src/io/migrate.rs`: the new fields (instrument channels and effect slots in v2, automation in v3, mixer sends in v4) take their serde defaults.
+Limits live in `crates/core/src/config.rs`: `PPQ = 96`, `STEPS_PER_BEAT = 4`, `DEFAULT_PATTERN_STEPS = 16`, `MAX_CHANNELS = 128`, `MAX_MIXER_TRACKS = 33`, `MAX_VOICES = 128`, `TEMPO_MIN = 10.0`, `TEMPO_MAX = 522.0`, `DEFAULT_TEMPO = 130.0` (a FeatherDAW choice, not taken from the FL manual), `CHANNEL_VOLUME_MAX`, `MAX_EFFECT_SLOTS = 10`, `MAX_MIXER_SENDS = 32`, `PROJECT_FORMAT_VERSION = 4`. Older files load through `crates/project/src/io/migrate.rs`: the new fields (instrument channels and effect slots in v2, automation in v3, mixer sends in v4) take their serde defaults.
 
 ### Crate interfaces
 
@@ -957,7 +957,7 @@ src/
     debug_overlay/
 ```
 
-Command line: `openstudio [project.osp] [--play] [--song] [--debug-overlay]`.
+Command line: `featherdaw [project.osp] [--play] [--song] [--debug-overlay]`.
 
 Workspace behaviour that no other section states:
 
@@ -1054,7 +1054,7 @@ The `components/`, `lib/` and `utils/` split maps to crates: `studio-ui`, `studi
 - Types live in `types.rs`. Logic files import them.
 - Enums over flag soup: use enums with data (`ChannelField::Volume(f32)`) rather than structs of `Option`s or `bool` pairs.
 - Newtypes for units: `Tick`, `Bpm`, ids. Do not pass raw `u64` ticks across crate boundaries.
-- Errors: each library crate has `error.rs` with a `thiserror` enum. Functions that can fail return `Result<T, CrateError>`. `anyhow` is allowed only in the `openstudio` binary. Errors shown to users go through gpui-component notifications with text from `config.rs`.
+- Errors: each library crate has `error.rs` with a `thiserror` enum. Functions that can fail return `Result<T, CrateError>`. `anyhow` is allowed only in the `featherdaw` binary. Errors shown to users go through gpui-component notifications with text from `config.rs`.
 - No `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, `dbg!` outside tests. Enforced by workspace clippy lints set to deny; `clippy.toml` allows unwrap and expect in tests.
 - `unsafe_code` is denied workspace-wide. Nothing in the design needs it.
 - Small units: functions under about 50 lines, files under about 400 lines. Split when larger.

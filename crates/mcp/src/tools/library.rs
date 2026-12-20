@@ -315,7 +315,7 @@ fn analyze(studio: &mut Studio, args: AnalyzeFolderArgs) -> ToolResult {
     };
     if roots.is_empty() {
         return Err(ToolError::Arguments(
-            "no library folders are set up; add one in the openstudio browser first".into(),
+            "no library folders are set up; add one in the FeatherDAW browser first".into(),
         ));
     }
     let cache = studio.analysis_cache()?.clone();
@@ -373,7 +373,7 @@ fn sample_analysis(studio: &mut Studio, args: PathArgs) -> ToolResult {
 pub fn register(registry: &mut ToolRegistry) {
     registry.add_plain(
         "library_folders",
-        "Folders the user added to the openstudio browser. All sounds come from these; nothing is downloaded.",
+        "Folders the user added to the FeatherDAW browser. All sounds come from these; nothing is downloaded.",
         Effect::Read,
         |studio| {
             let payload = RequestPayload::Library(LibraryQuery::Folders);

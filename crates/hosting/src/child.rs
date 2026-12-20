@@ -1,4 +1,4 @@
-//! The scan child: `openstudio --scan-plugin <format> <path> <out>`.
+//! The scan child: `featherdaw --scan-plugin <format> <path> <out>`.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

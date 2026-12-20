@@ -1,4 +1,4 @@
-//! Typed commands and queries that edit openstudio projects, shared by the
+//! Typed commands and queries that edit FeatherDAW projects, shared by the
 //! MCP server (headless) and the running app (live, over a local socket).
 
 mod apply;

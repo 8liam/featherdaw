@@ -3,15 +3,15 @@
 use std::time::Duration;
 
 /// Name the server reports in `initialize`.
-pub const SERVER_NAME: &str = "openstudio-mcp";
+pub const SERVER_NAME: &str = "featherdaw-mcp";
 /// Version the server reports in `initialize`.
 pub const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Environment variable holding the tracing filter, such as `debug`.
-pub const LOG_ENV: &str = "OPENSTUDIO_MCP_LOG";
+pub const LOG_ENV: &str = "FEATHERDAW_MCP_LOG";
 /// Subcommand that runs one tool and prints its JSON result.
 pub const CALL_SUBCOMMAND: &str = "call";
 /// Printed when `call` gets the wrong arguments.
-pub const CALL_USAGE: &str = "usage: openstudio-mcp call <tool> ['<json arguments>']";
+pub const CALL_USAGE: &str = "usage: featherdaw-mcp call <tool> ['<json arguments>']";
 /// Tracing filter when `LOG_ENV` is unset.
 pub const DEFAULT_LOG_FILTER: &str = "info";
 /// Tracing filter of the `call` subcommand when `LOG_ENV` is unset, so
@@ -86,7 +86,7 @@ pub const ARRANGE_UNDO_LABEL: &str = "Arrange sections";
 
 /// Sent to the client in `initialize`. Conventions every tool shares live
 /// here once instead of in each tool description.
-pub const INSTRUCTIONS: &str = "openstudio is a DAW in the style of FL Studio. \
+pub const INSTRUCTIONS: &str = "FeatherDAW is a DAW in the style of FL Studio. \
 These tools edit the open project: in the running app when it is up (live mode), \
 otherwise in a project held by this server (headless mode). Call connection_status first. \
 Sounds come only from the user's local sample library: find them with search_samples \
@@ -131,6 +131,6 @@ pub const MIXASSIST_LIVE_HINT: &str = " Live mode: call save_project first.";
 /// Log name of the mix assistant and set builder tools.
 pub const MIXASSIST_PROVIDER: &str = "mixassist";
 /// Start of the temp folder name `render_report` renders into.
-pub const RENDER_REPORT_DIR_PREFIX: &str = "openstudio-report";
+pub const RENDER_REPORT_DIR_PREFIX: &str = "featherdaw-report";
 /// Start of every file name `render_report` renders.
 pub const RENDER_REPORT_STEM_NAME: &str = "report";

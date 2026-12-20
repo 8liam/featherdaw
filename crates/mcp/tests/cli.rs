@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "test")]
 
-//! `openstudio-mcp call`: one tool per process, JSON on stdout.
+//! `featherdaw-mcp call`: one tool per process, JSON on stdout.
 
 mod common;
 
@@ -10,9 +10,9 @@ use common::Sandbox;
 use serde_json::Value;
 
 fn call(sandbox: &Sandbox, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_openstudio-mcp"))
-        .env("OPENSTUDIO_CONFIG_DIR", sandbox.config())
-        .env("OPENSTUDIO_CACHE_DIR", sandbox.path("cache"))
+    Command::new(env!("CARGO_BIN_EXE_featherdaw-mcp"))
+        .env("FEATHERDAW_CONFIG_DIR", sandbox.config())
+        .env("FEATHERDAW_CACHE_DIR", sandbox.path("cache"))
         .arg("call")
         .args(args)
         .output()

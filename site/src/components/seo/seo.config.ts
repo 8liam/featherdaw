@@ -13,7 +13,7 @@ export const seo: SeoContent = {
     path: "/og.png",
     width: 1200,
     height: 630,
-    alt: "openstudio. From patterns to songs. The free, open-source DAW for macOS, Windows and Linux. A song arranged in the playlist.",
+    alt: "FeatherDAW. From patterns to songs. The free, open-source DAW for macOS, Windows and Linux. A song arranged in the playlist.",
   },
   touchIcon: "/apple-touch-icon.png",
 };

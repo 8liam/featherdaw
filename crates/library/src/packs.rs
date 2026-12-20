@@ -18,7 +18,7 @@ pub(crate) fn bundled_root(name: &str) -> Option<PathBuf> {
         #[cfg(target_os = "windows")]
         let folder = bin.join(name);
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-        let folder = bin.join("../share/openstudio").join(name);
+        let folder = bin.join("../share/featherdaw").join(name);
         folder.canonicalize().ok().filter(|path| path.is_dir())
     });
     installed.or_else(|| {

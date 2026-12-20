@@ -145,7 +145,7 @@ impl InputCapture {
         let origin = Arc::new(OnceLock::new());
         let start = origin.clone();
         let writer = thread::Builder::new()
-            .name("openstudio WAV capture".into())
+            .name("FeatherDAW WAV capture".into())
             .spawn(move || write_take(path, spec, consumer, &start, &failed))?;
         Ok(Self {
             stream: Some(attempted),

@@ -10,7 +10,7 @@ use crate::registry::{ProcessorInfo, ProcessorKind};
 use crate::state::ProcessorId;
 
 /// Maker shown for built-ins.
-pub(super) const VENDOR: &str = "openstudio";
+pub(super) const VENDOR: &str = "FeatherDAW";
 /// Rate assumed until `prepare` is called.
 pub(super) const DEFAULT_SAMPLE_RATE: f64 = 48_000.0;
 

@@ -1,4 +1,4 @@
-//! Launch hook: `OPENSTUDIO_OPEN_PLUGIN=<processor id>` adds that plugin
+//! Launch hook: `FEATHERDAW_OPEN_PLUGIN=<processor id>` adds that plugin
 //! once it is registered and opens its editor. For demos and screenshots.
 
 use gpui::{App, Context};

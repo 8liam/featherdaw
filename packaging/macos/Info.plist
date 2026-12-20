@@ -3,15 +3,15 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key>
-    <string>openstudio</string>
+    <string>featherdaw</string>
     <key>CFBundleIdentifier</key>
-    <string>io.github.8liam.openstudio</string>
+    <string>io.github.8liam.featherdaw</string>
     <key>CFBundleName</key>
-    <string>openstudio</string>
+    <string>FeatherDAW</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>openstudio uses audio inputs to record playlist clips.</string>
+    <string>FeatherDAW uses audio inputs to record playlist clips.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>

@@ -28,17 +28,17 @@ pub enum ToolError {
         reason: &'static str,
     },
     /// The app speaks another protocol version.
-    #[error("{0}. Update openstudio or openstudio-mcp so both match.")]
+    #[error("{0}. Update FeatherDAW or featherdaw-mcp so both match.")]
     VersionMismatch(String),
     /// The app went away during a live session.
     #[error(
-        "the connection to the openstudio app was lost. The server is now headless; \
+        "the connection to the FeatherDAW app was lost. The server is now headless; \
          call open_project (or new_project) before editing again"
     )]
     Disconnected,
     /// The request reached the app but no reply came back.
     #[error(
-        "the openstudio app stopped answering after the request was sent ({0}); it may have \
+        "the FeatherDAW app stopped answering after the request was sent ({0}); it may have \
          been applied. Check project_snapshot or connection_status before retrying"
     )]
     Unanswered(std::io::Error),
@@ -48,12 +48,12 @@ pub enum ToolError {
     )]
     NeedsOpen,
     /// A headless write was refused because the app answers again.
-    #[error("the openstudio app is running again; retry the call and it will go to the app")]
+    #[error("the FeatherDAW app is running again; retry the call and it will go to the app")]
     AppRunning,
     /// A headless edit, save or render was refused because the app started
     /// meanwhile. The headless project stays in memory.
     #[error(
-        "the openstudio app is running; headless work kept, not saved. This server stays \
+        "the FeatherDAW app is running; headless work kept, not saved. This server stays \
          headless so a save never writes the app's project over your file. Quit the app and \
          retry to continue (save_project then saves the headless project)"
     )]

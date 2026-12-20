@@ -54,7 +54,7 @@ fn scan_child(
     path: &Path,
 ) -> Result<Vec<PluginDescriptor>, String> {
     let out = std::env::temp_dir().join(format!(
-        "openstudio-scan-{}-{}.json",
+        "featherdaw-scan-{}-{}.json",
         std::process::id(),
         modified_secs(path) ^ path.as_os_str().len() as u64
     ));

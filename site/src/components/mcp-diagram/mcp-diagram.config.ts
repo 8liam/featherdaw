@@ -13,7 +13,7 @@ const toolRows = [
 
 export const diagram = {
   view,
-  chip: "openstudio-mcp",
+  chip: "featherdaw-mcp",
   client: "Your AI client calls a tool",
   project: "The project changes",
   tools: toolRows.map(({ tool, y, left, join }) => {

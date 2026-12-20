@@ -24,7 +24,7 @@ fn window_options(cx: &App) -> WindowOptions {
             ..TitlebarOptions::default()
         }),
         #[cfg(target_os = "linux")]
-        app_id: Some(config::APP_TITLE.into()),
+        app_id: Some(config::APP_ID.into()),
         ..WindowOptions::default()
     }
 }

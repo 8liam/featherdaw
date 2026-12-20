@@ -20,7 +20,8 @@ pub const MIDI_PITCH_BEND_MAX: u16 = 16_383;
 pub const MIDI_DATA_BITS: u32 = 7;
 /// Mask of one 7-bit MIDI data byte.
 pub const MIDI_DATA_MASK: u16 = 0x7F;
-/// Prefix of the ids of built-in processors.
+/// Prefix of the ids of built-in processors. Saved in every project and preset,
+/// so it keeps the app's first name.
 pub const BUILTIN_PREFIX: &str = "openstudio.";
 /// Prefix reserved for CLAP plugins, followed by the CLAP plugin id.
 pub const CLAP_PREFIX: &str = "clap:";

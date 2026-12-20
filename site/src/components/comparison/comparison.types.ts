@@ -1,5 +1,5 @@
 export interface ComparisonRow {
   topic: string;
-  openstudio: string;
+  featherdaw: string;
   flStudio: string;
 }

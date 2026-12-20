@@ -7,7 +7,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "openstudio-mcp"
+name = "featherdaw-mcp"
 path = "src/main.rs"
 
 [dependencies]

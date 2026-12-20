@@ -3,7 +3,7 @@ import type { Installer, Platform } from "./download.types";
 
 export const downloadSection = {
   id: "download",
-  headline: "Get openstudio.",
+  headline: "Get FeatherDAW.",
   alpha:
     "This is alpha software. Expect bugs, and keep copies of anything you care about.",
   limits: {
@@ -23,13 +23,13 @@ export const installers: Installer[] = [
     title: "macOS and Linux",
     name: "macOS and Linux install",
     command:
-      "curl -fsSL https://raw.githubusercontent.com/8liam/openstudio/main/install.sh | sh",
+      "curl -fsSL https://raw.githubusercontent.com/8liam/featherdaw/main/install.sh | sh",
   },
   {
     title: "Windows, in PowerShell",
     name: "Windows install",
     command:
-      "irm https://raw.githubusercontent.com/8liam/openstudio/main/install.ps1 | iex",
+      "irm https://raw.githubusercontent.com/8liam/featherdaw/main/install.ps1 | iex",
   },
 ];
 

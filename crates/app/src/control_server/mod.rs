@@ -21,7 +21,7 @@ use config::{DISABLED_VALUE, ENV_VAR, JOB_QUEUE};
 use handler::handle;
 use types::{ControlServer, Handled, Job};
 
-/// Starts the socket unless `OPENSTUDIO_CONTROL=0`. Failures are logged and
+/// Starts the socket unless `FEATHERDAW_CONTROL=0`. Failures are logged and
 /// the app runs without it. The socket file is removed on quit.
 pub(crate) fn start(cx: &mut App) {
     if std::env::var(ENV_VAR).is_ok_and(|value| value == DISABLED_VALUE) {

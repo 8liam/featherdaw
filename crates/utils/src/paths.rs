@@ -1,10 +1,10 @@
 //! Config and cache directories, with environment overrides.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use crate::config::{APP_DIR_NAME, CACHE_DIR_ENV, CONFIG_DIR_ENV};
+use crate::config::{APP_DIR_NAME, CACHE_DIR_ENV, CONFIG_DIR_ENV, OLD_APP_DIR_NAME};
 
 // Set once per process by `isolate_config_dir`; wins over the environment.
 static CONFIG_DIR_OVERRIDE: OnceLock<PathBuf> = OnceLock::new();
@@ -30,11 +30,52 @@ pub fn config_dir() -> Result<PathBuf, PathsError> {
     let override_dir = CONFIG_DIR_OVERRIDE
         .get()
         .map(|path| path.clone().into_os_string());
-    prepare(
-        override_dir.or_else(|| std::env::var_os(CONFIG_DIR_ENV)),
-        dirs::config_dir(),
-        CONFIG_DIR_ENV,
-    )
+    let override_dir = override_dir
+        .or_else(|| std::env::var_os(CONFIG_DIR_ENV))
+        .filter(|value| !value.is_empty());
+    let base = dirs::config_dir();
+    if let (None, Some(base)) = (&override_dir, &base)
+        && let Err(error) = copy_old_config(base)
+    {
+        tracing::warn!(%error, "could not copy the openstudio settings");
+    }
+    prepare(override_dir, base, CONFIG_DIR_ENV)
+}
+
+/// Copies the settings saved under the app's old name, once. The old folder
+/// stays, since projects can hold absolute paths into it.
+fn copy_old_config(base: &Path) -> std::io::Result<()> {
+    let (old, new) = (base.join(OLD_APP_DIR_NAME), base.join(APP_DIR_NAME));
+    if new.exists() || !old.is_dir() {
+        return Ok(());
+    }
+    // Copy beside the target and rename, so a half-done copy is never used.
+    let partial = base.join(format!("{APP_DIR_NAME}.copy-{}", std::process::id()));
+    let copied = copy_dir(&old, &partial).and_then(|()| std::fs::rename(&partial, &new));
+    if copied.is_err() {
+        let _ = std::fs::remove_dir_all(&partial);
+        // The app and the MCP server can start together; the first copy wins.
+        if new.is_dir() {
+            return Ok(());
+        }
+    }
+    copied
+}
+
+/// Copies files and folders. Skips links and the control socket.
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let target = to.join(entry.file_name());
+        if kind.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
 }
 
 /// Points `config_dir` at a fresh directory for the rest of the process, so
@@ -104,6 +145,34 @@ mod tests {
         assert_eq!(path, wanted);
         assert!(path.is_dir());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn old_settings_are_copied_once_and_kept() {
+        let base = std::env::temp_dir().join(format!("studio-utils-old-{}", std::process::id()));
+        let (old, new) = (base.join(OLD_APP_DIR_NAME), base.join(APP_DIR_NAME));
+        std::fs::create_dir_all(old.join("presets")).unwrap();
+        std::fs::write(old.join("settings.json"), "old").unwrap();
+        std::fs::write(old.join("presets/Mine.ospreset"), "preset").unwrap();
+
+        copy_old_config(&base).unwrap();
+        let read = |path: PathBuf| std::fs::read_to_string(path).unwrap();
+        assert_eq!(read(new.join("settings.json")), "old");
+        assert_eq!(read(new.join("presets/Mine.ospreset")), "preset");
+        assert_eq!(read(old.join("settings.json")), "old");
+
+        std::fs::write(new.join("settings.json"), "new").unwrap();
+        copy_old_config(&base).unwrap();
+        assert_eq!(read(new.join("settings.json")), "new");
+        assert_eq!(std::fs::read_dir(&base).unwrap().count(), 2);
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn nothing_is_copied_without_old_settings() {
+        let base = std::env::temp_dir().join(format!("studio-utils-none-{}", std::process::id()));
+        copy_old_config(&base).unwrap();
+        assert!(!base.exists());
     }
 
     #[test]

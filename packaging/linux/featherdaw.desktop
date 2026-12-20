@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=openstudio
+Name=FeatherDAW
 Comment=Pattern-based music workstation
-Exec=openstudio
-Icon=openstudio
+Exec=featherdaw
+Icon=featherdaw
 Terminal=false
 Categories=AudioVideo;Audio;Sequencer;
-StartupWMClass=openstudio
+StartupWMClass=featherdaw

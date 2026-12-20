@@ -33,7 +33,7 @@ pub(super) const CANONICAL_JOIN: &str = "-";
 /// Area of a binding that no menu lists, by action namespace.
 pub(super) const AREAS: [(&str, &str); 7] = [
     ("studio", "General"),
-    ("openstudio", "General"),
+    ("featherdaw", "General"),
     ("Playlist", "Playlist"),
     ("PianoRoll", "Piano roll"),
     ("channel_rack", "Channel rack"),

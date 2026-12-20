@@ -59,7 +59,7 @@ fn main() {
             studio_state::AppState::init_demo(cx);
             cx.bind_keys(channel_rack::key_bindings());
             gpui::open_window(gpui::WindowOptions::default(), cx, |window, cx| {
-                window.set_window_title("openstudio Channel rack");
+                window.set_window_title("FeatherDAW Channel rack");
                 let demo = cx.new(|cx| Demo::new(window, cx));
                 let demo = studio_ui::TooltipHost::mount(demo, window, cx);
                 cx.new(|cx| gpui::component::Root::new(demo, window, cx))

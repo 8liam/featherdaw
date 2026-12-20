@@ -1,8 +1,8 @@
 use std::path::Path;
 
 const ICON_DIR: &str = "../../assets/icons";
-const ICON: &str = "openstudio.ico";
-const RESOURCE: &str = "windows/openstudio.rc";
+const ICON: &str = "featherdaw.ico";
+const RESOURCE: &str = "windows/featherdaw.rc";
 
 fn main() -> Result<(), embed_resource::CompilationResult> {
     println!("cargo:rerun-if-changed=build.rs");
@@ -22,7 +22,7 @@ fn main() -> Result<(), embed_resource::CompilationResult> {
     println!("cargo:rerun-if-changed={}", icon.display());
     embed_resource::compile_for(
         RESOURCE,
-        ["openstudio"],
+        ["featherdaw"],
         embed_resource::ParamsIncludeDirs([icon_dir]),
     )
     .manifest_required()

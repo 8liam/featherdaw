@@ -180,12 +180,12 @@ fn middle_click_sends_a_sample_to_the_selected_channel(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-#[ignore = "requires OPENSTUDIO_BROWSER_TEST_ROOT and its own config directory"]
+#[ignore = "requires FEATHERDAW_BROWSER_TEST_ROOT and its own config directory"]
 fn browser_folder_import_restarts(cx: &mut TestAppContext) {
-    let root = PathBuf::from(std::env::var_os("OPENSTUDIO_BROWSER_TEST_ROOT").unwrap());
+    let root = PathBuf::from(std::env::var_os("FEATHERDAW_BROWSER_TEST_ROOT").unwrap());
     assert!(root.is_absolute());
     assert_eq!(
-        std::env::var_os("OPENSTUDIO_CONFIG_DIR").map(PathBuf::from),
+        std::env::var_os("FEATHERDAW_CONFIG_DIR").map(PathBuf::from),
         Some(root.join("config"))
     );
     let picked = root.join("Picked");

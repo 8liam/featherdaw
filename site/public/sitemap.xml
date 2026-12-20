@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://openstudio.unsurf.sh/</loc>
+    <loc>https://featherdaw.unsurf.sh/</loc>
   </url>
   <url>
-    <loc>https://openstudio.unsurf.sh/mcp/</loc>
+    <loc>https://featherdaw.unsurf.sh/mcp/</loc>
   </url>
   <url>
-    <loc>https://openstudio.unsurf.sh/fl-studio-alternative/</loc>
+    <loc>https://featherdaw.unsurf.sh/fl-studio-alternative/</loc>
   </url>
 </urlset>

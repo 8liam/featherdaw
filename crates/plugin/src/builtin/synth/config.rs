@@ -5,7 +5,7 @@ pub const SYNTH_ID: &str = "openstudio.synth";
 /// Menu name.
 pub(super) const NAME: &str = "Synth";
 /// Maker shown for built-ins.
-pub(super) const VENDOR: &str = "openstudio";
+pub(super) const VENDOR: &str = "FeatherDAW";
 
 /// Voices sounding at once. A new note beyond this steals the oldest.
 pub(super) const VOICES: usize = 16;

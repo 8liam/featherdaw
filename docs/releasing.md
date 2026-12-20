@@ -1,4 +1,4 @@
-# Building and releasing openstudio
+# Building and releasing FeatherDAW
 
 CI runs on pushes to `main` and on pull requests. It checks formatting, then
 runs clippy with warnings denied and the whole test suite on Ubuntu 24.04,
@@ -22,8 +22,8 @@ a release. `install.sh` and `install.ps1` pick the newest release that has a
 build for the machine, prereleases included.
 
 All release builds require the icons in `assets/icons/`. The macOS bundle
-uses `openstudio.icns`, Windows embeds `openstudio.ico` in the executable,
-and the Linux archive installs `openstudio-256.png` and `openstudio-512.png`
+uses `featherdaw.icns`, Windows embeds `featherdaw.ico` in the executable,
+and the Linux archive installs `featherdaw-256.png` and `featherdaw-512.png`
 into the matching icon theme directories. Local Cargo builds and Unix
 packaging work with an incomplete icon checkout.
 
@@ -42,7 +42,7 @@ Rustup uses the version in `rust-toolchain.toml`.
 cargo fmt --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
-cargo build --locked --release -p openstudio
+cargo build --locked --release -p featherdaw
 ```
 
 Cmd on macOS maps to Ctrl on Windows and Linux. Stop All Sound uses Ctrl+Shift+H
@@ -51,22 +51,26 @@ Linux Browser shortcut uses F8 because desktop window managers can reserve
 Alt+F8. F1 shows the shortcuts for the running platform.
 
 Config and cache directories can be overridden with
-`OPENSTUDIO_CONFIG_DIR` and `OPENSTUDIO_CACHE_DIR`. Default locations follow
+`FEATHERDAW_CONFIG_DIR` and `FEATHERDAW_CACHE_DIR`. Default locations follow
 the host conventions.
 
 | Platform | Config | Cache |
 | --- | --- | --- |
-| macOS | `~/Library/Application Support/openstudio` | `~/Library/Caches/openstudio` |
-| Windows | `%APPDATA%\openstudio` | `%LOCALAPPDATA%\openstudio` |
-| Linux | `$XDG_CONFIG_HOME/openstudio` or `~/.config/openstudio` | `$XDG_CACHE_HOME/openstudio` or `~/.cache/openstudio` |
+| macOS | `~/Library/Application Support/featherdaw` | `~/Library/Caches/featherdaw` |
+| Windows | `%APPDATA%\featherdaw` | `%LOCALAPPDATA%\featherdaw` |
+| Linux | `$XDG_CONFIG_HOME/featherdaw` or `~/.config/featherdaw` | `$XDG_CACHE_HOME/featherdaw` or `~/.cache/featherdaw` |
+
+On first launch without a `featherdaw` settings folder, the app and the MCP
+server copy the one named `openstudio`, the name up to 0.1.0-alpha.7. The old
+folder stays, and the cache is rebuilt.
 
 ## Release archives
 
-- **macOS**. Extract the ZIP and move `openstudio.app` to Applications. The
+- **macOS**. Extract the ZIP and move `FeatherDAW.app` to Applications. The
   bundle is ad-hoc signed. Gatekeeper may require approval on first launch.
-- **Windows**. Extract the ZIP and start `openstudio.exe`.
+- **Windows**. Extract the ZIP and start `featherdaw.exe`.
 - **Linux**. Extract the tarball on Ubuntu 24.04 or a compatible distribution,
-  then run `bin/openstudio`. For a desktop launcher, copy the extracted
+  then run `bin/featherdaw`. For a desktop launcher, copy the extracted
   `bin` and `share` trees into `~/.local`. Run
   `mkdir -p ~/.local && cp -r bin share ~/.local/` from the archive's
   top-level directory. The session needs `~/.local/bin` on its PATH.

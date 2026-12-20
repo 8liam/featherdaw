@@ -1,8 +1,8 @@
-# Agent rules for openstudio
+# Agent rules for FeatherDAW
 
 ## Keep the MCP server in step with the app
 
-The MCP server (`crates/mcp`, binary `openstudio-mcp`) is a first-class way to use openstudio. Maintain it alongside every new feature.
+The MCP server (`crates/mcp`, binary `featherdaw-mcp`) is a first-class way to use FeatherDAW. Maintain it alongside every new feature.
 
 - A feature that adds or changes something a user can do in a project (channels, patterns, notes, playlist, mixer, effects, automation, plugins, settings, export) also gets matching MCP support in the same change: a `Command` in `crates/control`, live handling in `crates/app/src/control_server`, and a tool in `crates/mcp`.
 - A change to an existing behaviour updates the MCP tools that use it, so they never act on stale assumptions.

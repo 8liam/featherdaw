@@ -19,7 +19,7 @@ pub(super) struct PendingChange {
     pub(super) changed: Instant,
 }
 
-/// Progress of the `OPENSTUDIO_OPEN_PLUGIN` launch hook.
+/// Progress of the `FEATHERDAW_OPEN_PLUGIN` launch hook.
 #[derive(Debug, Clone)]
 pub(super) enum LaunchHook {
     /// Waiting for the plugin to be registered.

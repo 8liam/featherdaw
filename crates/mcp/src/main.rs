@@ -1,10 +1,10 @@
-//! `openstudio-mcp`: the openstudio MCP server over stdio, or
-//! `openstudio-mcp call <tool> '<json>'` to run one tool from a shell.
+//! `featherdaw-mcp`: the FeatherDAW MCP server over stdio, or
+//! `featherdaw-mcp call <tool> '<json>'` to run one tool from a shell.
 
 use std::process::ExitCode;
 
 use rmcp::ServiceExt;
-use studio_mcp::OpenStudioServer;
+use studio_mcp::FeatherDawServer;
 use studio_mcp::cli;
 use studio_mcp::config::{CALL_LOG_FILTER, DEFAULT_LOG_FILTER, LOG_ENV};
 use tracing_subscriber::EnvFilter;
@@ -31,7 +31,7 @@ fn main() -> ExitCode {
     match serve() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("openstudio-mcp: {error}");
+            eprintln!("featherdaw-mcp: {error}");
             ExitCode::FAILURE
         }
     }
@@ -39,10 +39,10 @@ fn main() -> ExitCode {
 
 #[tokio::main]
 async fn serve() -> Result<(), Box<dyn std::error::Error>> {
-    let server = OpenStudioServer::new()?;
+    let server = FeatherDawServer::new()?;
     tracing::info!(
         tools = server.tools().names().len(),
-        "openstudio-mcp ready on stdio"
+        "featherdaw-mcp ready on stdio"
     );
     let running = server.serve(rmcp::transport::stdio()).await?;
     running.waiting().await?;
