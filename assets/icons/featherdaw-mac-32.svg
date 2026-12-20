@@ -1,19 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
-  <!-- 32 px macOS cut of ../icon.svg: padded, 7x7 grid of 4 px cells. -->
+  <!-- 32 px macOS cut of ../icon.svg: padded, 2 px notes. -->
   <defs>
     <linearGradient id="tile-fill" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2a3139"/>
-      <stop offset="1" stop-color="#181c21"/>
+      <stop offset="0" stop-color="#232a32"/>
+      <stop offset="1" stop-color="#12161a"/>
     </linearGradient>
-    <clipPath id="tile">
-      <rect x="2" y="2" width="28" height="28" rx="6"/>
-    </clipPath>
   </defs>
-  <g clip-path="url(#tile)">
-    <rect width="32" height="32" fill="url(#tile-fill)"/>
-    <path d="M6 2h1v28H6zM10 2h1v28h-1zM14 2h1v28h-1zM18 2h1v28h-1zM22 2h1v28h-1zM26 2h1v28h-1zM2 6h28v1H2zM2 10h28v1H2zM2 14h28v1H2zM2 18h28v1H2zM2 22h28v1H2zM2 26h28v1H2z" fill="#323a43"/>
-    <rect x="6" y="22" width="8" height="4" rx="0.75" fill="#7f8c99"/>
-    <rect x="10" y="14" width="12" height="4" rx="0.75" fill="#b8c3cd"/>
-    <rect x="18" y="6" width="8" height="4" rx="0.75" fill="#f1f4f7"/>
+  <rect x="2" y="2" width="28" height="28" rx="6" fill="url(#tile-fill)"/>
+  <!-- Left vane and shaft. -->
+  <g fill="#aab6c1">
+    <rect x="13" y="7" width="5" height="2" rx="0.5"/>
+    <rect x="11" y="10" width="5" height="2" rx="0.5"/>
+    <rect x="10" y="13" width="4" height="2" rx="0.5"/>
+    <rect x="9" y="16" width="4" height="2" rx="0.5"/>
+    <rect x="9" y="19" width="3" height="2" rx="0.5"/>
+    <rect x="9" y="22" width="3" height="2" rx="0.5"/>
+  </g>
+  <!-- Right vane and tip. -->
+  <g fill="#f7f9fb">
+    <rect x="18" y="4" width="6" height="2" rx="0.5"/>
+    <rect x="19" y="7" width="6" height="2" rx="0.5"/>
+    <rect x="17" y="10" width="7" height="2" rx="0.5"/>
+    <rect x="15" y="13" width="7" height="2" rx="0.5"/>
+    <rect x="14" y="16" width="6" height="2" rx="0.5"/>
+    <rect x="13" y="19" width="4" height="2" rx="0.5"/>
+  </g>
+  <!-- Quill. -->
+  <g fill="#ffbb72">
+    <rect x="7" y="25" width="3" height="2" rx="0.5"/>
   </g>
 </svg>

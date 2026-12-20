@@ -18,7 +18,8 @@ const image = new URL(seo.image.path, root).href;
   content={page.hidden ? "noindex" : "max-image-preview:large"}
 />
 {!page.hidden && <link rel="canonical" href={url} />}
-<link rel="icon" href={icon} type="image/svg+xml" />
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32" />
+<link rel="icon" href={icon} sizes="any" type="image/svg+xml" />
 <link rel="apple-touch-icon" href={seo.touchIcon} />
 <meta name="theme-color" content="#fafbfc" />
 <meta property="og:type" content="website" />

@@ -2,6 +2,7 @@ import {
   bar,
   body,
   iconNotes,
+  iconRadius,
   stagger,
   timing,
   tones,
@@ -106,22 +107,22 @@ export function flap(index: number): Frame {
 }
 
 /**
- * Cuts a note of the icon into `count` tiles, in reading order. Tiles overlap
- * their neighbours by a corner, so together they still look like one note.
+ * Cuts notes into `count` tiles, widest note first. Tiles overlap their
+ * neighbours by a corner, so together they still look like one note.
  */
-function tiles(note: Bar, count: number): Bar[] {
-  const overlap = 2 * bar.radius;
-  const rows = Math.min(count, note.height * 2);
-  return Array.from({ length: rows }, (_, row) => {
-    const from = Math.floor((row * count) / rows);
-    const columns = Math.floor(((row + 1) * count) / rows) - from;
-    return Array.from({ length: columns }, (_, column) => ({
-      x: note.x + (column * note.width) / columns,
-      y: note.y + (row * note.height) / rows,
-      width: note.width / columns + (column < columns - 1 ? overlap : 0),
-      height: note.height / rows + (row < rows - 1 ? overlap : 0),
-    }));
-  }).flat();
+function tiles(notes: Bar[], count: number): Bar[] {
+  const overlap = 2 * iconRadius;
+  const cuts = notes.map((note) => ({ note, columns: 1 }));
+  const size = (cut: (typeof cuts)[number]) => cut.note.width / cut.columns;
+  for (let left = count - notes.length; left > 0; left--)
+    cuts.reduce((a, b) => (size(b) > size(a) ? b : a)).columns++;
+  return cuts.flatMap((cut) =>
+    Array.from({ length: cut.columns }, (_, column) => ({
+      ...cut.note,
+      x: cut.note.x + column * size(cut),
+      width: size(cut) + (column < cut.columns - 1 ? overlap : 0),
+    })),
+  );
 }
 
 const clamp = (t: number) => Math.min(1, Math.max(0, t));
@@ -131,12 +132,14 @@ const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 /** The shape between the icon's notes (0) and `bird` (1). */
 export function morph(progress: number, bird: Frame): Frame {
   const moved = (part: Part): Bar[] => {
-    const start = tiles(iconNotes[part], bird[part].length);
-    return bird[part].map((end, i, all) => {
-      const from = start[i] ?? end;
-      const late = all.length > 1 ? i / (all.length - 1) : 0;
-      const own = clamp(progress * (1 + stagger) - stagger * late);
-      const t = smooth(own);
+    const ends = bird[part];
+    const starts = tiles(iconNotes[part], ends.length);
+    return starts.flatMap((from, i) => {
+      // Where the icon has more notes than the bird has bars, some share one.
+      const end = ends[Math.floor((i * ends.length) / starts.length)];
+      if (!end) return [];
+      const late = starts.length > 1 ? i / (starts.length - 1) : 0;
+      const t = smooth(clamp(progress * (1 + stagger) - stagger * late));
       return {
         x: mix(from.x, end.x, t),
         y: mix(from.y, end.y, t),
@@ -148,6 +151,11 @@ export function morph(progress: number, bird: Frame): Frame {
   return { near: moved("near"), body: moved("body"), far: moved("far") };
 }
 
+/** Corner radius at the same point of the morph. */
+export function radius(progress: number): number {
+  return round(mix(iconRadius, bar.radius, smooth(progress)));
+}
+
 /** Colour of `part` at the same point of the morph. */
 export function tone(part: Part, progress: number): string {
   const { icon, bird } = tones[part];
@@ -156,13 +164,13 @@ export function tone(part: Part, progress: number): string {
 
 const round = (value: number) => Number(value.toFixed(2));
 
-/** Bars as path data. The stroke adds the rounded corners back. */
-export function path(bars: Bar[]): string {
+/** Bars as path data. A stroke of twice `corner` adds the round corners back. */
+export function path(bars: Bar[], corner: number = bar.radius): string {
   return bars
     .map(({ x, y, width, height }) => {
-      const w = round(Math.max(0, width - 2 * bar.radius));
-      const h = round(Math.max(0, height - 2 * bar.radius));
-      return `M${round(x + bar.radius)} ${round(y + bar.radius)}h${w}v${h}h${-w}z`;
+      const w = round(Math.max(0, width - 2 * corner));
+      const h = round(Math.max(0, height - 2 * corner));
+      return `M${round(x + corner)} ${round(y + corner)}h${w}v${h}h${-w}z`;
     })
     .join("");
 }
