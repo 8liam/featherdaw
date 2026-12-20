@@ -1,0 +1,74 @@
+---
+import { bar, labels, parts, view } from "./flight.config";
+import { flap, path } from "./flight.geometry";
+
+const bird = flap(0);
+---
+
+<div class="flight" data-flight data-flying="true">
+  <svg viewBox={`0 0 ${view.width} ${view.height}`} aria-hidden="true">
+    {parts.map((part) => (
+      <path
+        data-part={part}
+        d={path(bird[part])}
+        stroke-width={bar.radius * 2}
+        stroke-linejoin="round"
+      />
+    ))}
+  </svg>
+  <button type="button" aria-label={labels.land} hidden></button>
+</div>
+<script>
+  import { startFlight } from "./flight.client";
+
+  for (const root of document.querySelectorAll<HTMLElement>("[data-flight]"))
+    startFlight(root);
+</script>
+<style>
+  .flight {
+    position: relative;
+    aspect-ratio: 38 / 27;
+  }
+  /* The icon's 7x7 piano-roll grid, there while the notes are at rest. */
+  .flight::before {
+    content: "";
+    position: absolute;
+    left: calc(100% * 8.5 / 38);
+    top: calc(100% * 3 / 27);
+    width: calc(100% * 21 / 38);
+    aspect-ratio: 1;
+    background:
+      linear-gradient(#ffffff2b 1px, transparent 1px),
+      linear-gradient(90deg, #ffffff2b 1px, transparent 1px);
+    background-size: calc(100% / 7) calc(100% / 7);
+    mask-image: radial-gradient(ellipse closest-side, black 64%, transparent);
+    transition: opacity 0.6s;
+  }
+  .flight[data-flying="true"]::before {
+    opacity: 0;
+  }
+  svg {
+    position: relative;
+    width: 100%;
+    overflow: visible;
+  }
+  [data-part="far"] {
+    fill: #7f8c99;
+    stroke: #7f8c99;
+  }
+  [data-part="body"] {
+    fill: #b8c3cd;
+    stroke: #b8c3cd;
+  }
+  [data-part="near"] {
+    fill: #f1f4f7;
+    stroke: #f1f4f7;
+  }
+  button {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    border-radius: 14px;
+    cursor: pointer;
+  }
+</style>
