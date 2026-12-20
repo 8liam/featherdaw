@@ -1,0 +1,88 @@
+---
+import { brand, icon, links, download } from "./nav.config";
+---
+
+<header class="flex items-center justify-between mx-auto">
+  <div class="flex items-center gap-1">
+    <img src={icon} width="45" height="45" alt="" />
+    {brand}
+  </div>
+  <nav class="flex justify-center">
+    {links.map((link) => (
+      <a href={link.href}>{link.label}</a>
+    ))}
+  </nav>
+  <a class="button" href={download.href}>
+    {download.label}
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.5"
+      aria-hidden="true"
+    >
+      <path d="M8 2v11m-5-5 5 5 5-5" />
+    </svg>
+  </a>
+</header>
+<style>
+  header {
+    max-width: 1560px;
+    padding: 0 3vw;
+    height: 80px;
+    font-size: 14px;
+    font-weight: 520;
+  }
+  div {
+    font-size: 23px;
+    letter-spacing: -0.055em;
+    font-weight: 670;
+  }
+  nav {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    gap: 1vw;
+  }
+  nav a {
+    padding: 9px 14px;
+    border-radius: 7px;
+  }
+  nav a:hover {
+    background: #e8edf1;
+  }
+  .button {
+    height: 38px;
+    padding: 0 15px;
+    border-radius: 9px;
+  }
+  @media (max-width: 780px) {
+    header {
+      flex-wrap: wrap;
+      height: 103px;
+      padding: 6px 2px;
+    }
+    nav {
+      position: static;
+      transform: none;
+      width: 100%;
+      order: 1;
+      justify-content: space-around;
+    }
+    nav a {
+      padding: 8px;
+    }
+    div {
+      font-size: 20px;
+    }
+    img {
+      width: 39px;
+    }
+    .button {
+      padding: 0 10px;
+      height: 35px;
+    }
+  }
+</style>

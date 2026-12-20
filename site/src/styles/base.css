@@ -1,0 +1,36 @@
+body {
+  font-family: "Inter Variable", sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 0 var(--frame) var(--frame);
+  letter-spacing: -0.025em;
+}
+:focus-visible {
+  outline: 3px solid #0059aa;
+  outline-offset: 4px;
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 22px;
+  background: linear-gradient(#303841, var(--ink));
+  color: white;
+  border: 1px solid var(--ink);
+  border-radius: 11px;
+  box-shadow:
+    inset 0 1px #ffffff36,
+    0 2px 4px #181c211c;
+  font-weight: 550;
+  height: 50px;
+  transition: transform 0.18s;
+}
+.button:hover {
+  background: #313b47;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .button:hover {
+    transform: translateY(-2px);
+  }
+}

@@ -1,0 +1,23 @@
+---
+import "../styles/index.css";
+import Nav from "../components/nav/nav.astro";
+import Hero from "../components/hero/hero.astro";
+import { brand, icon } from "../components/nav/nav.config";
+import { hero } from "../components/hero/hero.config";
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{brand} | {hero.headline}</title>
+    <meta name="description" content={hero.description} />
+    <link rel="canonical" href={Astro.site} />
+    <link rel="icon" href={icon} />
+  </head>
+  <body>
+    <Nav />
+    <Hero />
+  </body>
+</html>

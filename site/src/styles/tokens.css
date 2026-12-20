@@ -1,0 +1,5 @@
+:root {
+  --ink: #181c21;
+  --frame: clamp(10px, 1.4vw, 32px);
+  --paper: #fafbfc;
+}
