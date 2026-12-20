@@ -132,6 +132,7 @@ import { download, github, mcp } from "../nav/nav.config";
   .scene img {
     width: 100%;
     height: 100%;
+    mask-image: linear-gradient(black 72%, transparent);
   }
   .scene svg {
     mask-image: linear-gradient(transparent, #000 13%, transparent);
@@ -264,13 +265,17 @@ import { download, github, mcp } from "../nav/nav.config";
     }
 
     .scene {
-      background: linear-gradient(#a5c9e7, #c6dce9);
+      background: linear-gradient(#a5c9e7, #bfd4e2);
     }
     .scene img {
       height: 70%;
       position: absolute;
       bottom: 0;
-      mask-image: linear-gradient(transparent, black 36%);
+      mask-image: linear-gradient(
+        transparent,
+        black 36% 70%,
+        transparent
+      );
     }
     .scene svg {
       position: absolute;
