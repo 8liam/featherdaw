@@ -1,6 +1,6 @@
 //! Rotary control arc and pointer.
 
-use gpui::{Bounds, Hsla, PathBuilder, Pixels, Point, Window, point, px};
+use gpui::{Bounds, Hsla, PathBuilder, Pixels, Window, fill, point, px, size};
 
 use super::config::*;
 use crate::ThemeColors;
@@ -13,7 +13,9 @@ pub(super) fn paint(
     window: &mut Window,
 ) {
     let center = bounds.center();
-    face(center, bounds.size.width * FACE_RADIUS, colors, window);
+    let face = bounds.size.width * FACE_RADIUS;
+    let disc = Bounds::new(center - point(face, face), size(face * 2.0, face * 2.0));
+    window.paint_quad(fill(disc, colors.tool_bevel).corner_radii(face));
     let radius = bounds.size.width * ARC_RADIUS;
     let at = |fraction: f32, scale: f32| {
         let angle = ARC_START + fraction * ARC_SWEEP;
@@ -36,32 +38,15 @@ pub(super) fn paint(
             window.paint_path(path, color);
         }
     };
-    arc(0.0, 1.0, colors.border);
-    arc(if bipolar { 0.5 } else { 0.0 }, value, colors.accent);
-    let mut pointer = PathBuilder::stroke(px(ARC_WIDTH));
+    arc(0.0, 1.0, colors.panel.blend(colors.text.opacity(0.25)));
+    let from = if bipolar { 0.5 } else { 0.0 };
+    if (value - from).abs() * ARC_SWEEP > 0.02 {
+        arc(from, value, colors.accent);
+    }
+    let mut pointer = PathBuilder::stroke(px(POINTER_WIDTH));
     pointer.move_to(at(value, POINTER_START));
     pointer.line_to(at(value, POINTER_END));
     if let Ok(pointer) = pointer.build() {
         window.paint_path(pointer, colors.text);
-    }
-}
-
-/// The knob body: a dark disc with a light rim.
-fn face(center: Point<Pixels>, radius: Pixels, colors: ThemeColors, window: &mut Window) {
-    let rim: Vec<_> = (0..ARC_SEGMENTS)
-        .map(|step| {
-            let angle = std::f32::consts::TAU * step as f32 / ARC_SEGMENTS as f32;
-            center + point(radius * angle.cos(), radius * angle.sin())
-        })
-        .collect();
-    let mut disc = PathBuilder::fill();
-    disc.add_polygon(&rim, true);
-    if let Ok(disc) = disc.build() {
-        window.paint_path(disc, colors.tool_face);
-    }
-    let mut bevel = PathBuilder::stroke(px(BEVEL_WIDTH));
-    bevel.add_polygon(&rim, true);
-    if let Ok(bevel) = bevel.build() {
-        window.paint_path(bevel, colors.tool_bevel);
     }
 }

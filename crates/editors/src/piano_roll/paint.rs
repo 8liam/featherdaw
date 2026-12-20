@@ -66,6 +66,14 @@ pub(crate) fn glide_mark(note: Note, bounds: Bounds<Pixels>, ink: Hsla, window: 
     }
 }
 
+/// Leave a seam between adjacent notes without changing their hit boxes.
+pub(crate) fn note_face(mut bounds: Bounds<Pixels>, color: Hsla, window: &mut Window) {
+    if bounds.size.width > px(0.0) && bounds.size.height > px(0.0) {
+        bounds.size.width = (bounds.size.width - px(1.0)).max(px(1.0));
+        window.paint_quad(fill(bounds, color));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

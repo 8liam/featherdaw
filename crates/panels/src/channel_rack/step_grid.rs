@@ -193,24 +193,20 @@ fn paint_steps(
             .as_ref()
             .filter(|(range, _)| range.contains(&step))
             .map_or_else(|| pads.binary_search(&step).is_ok(), |(_, paint)| *paint);
-        let alternate = !(step / STEP_GROUP).is_multiple_of(2);
-        let color = match (on, alternate) {
-            (true, false) => colors.step_on,
-            (true, true) => colors.step_on_alt,
-            (false, false) => colors.step_off,
-            (false, true) => colors.step_off_alt,
-        };
+        let color = studio_ui::step_color(colors, on, false, step);
         let origin = point(bounds.origin.x + width * step as f32, bounds.origin.y);
         let outer = size(width - px(STEP_GAP), bounds.size.height);
-        window.paint_quad(fill(Bounds::new(origin, outer), colors.border));
         let inset = px(STEP_BORDER);
-        window.paint_quad(fill(
-            Bounds::new(
-                origin + point(inset, inset),
-                size(outer.width - inset * 2.0, outer.height - inset * 2.0),
-            ),
-            color,
-        ));
+        window.paint_quad(
+            fill(
+                Bounds::new(
+                    origin + point(inset, inset),
+                    size(outer.width - inset * 2.0, outer.height - inset * 2.0),
+                ),
+                color,
+            )
+            .corner_radii(px(studio_ui::STEP_CORNER)),
+        );
     }
 }
 

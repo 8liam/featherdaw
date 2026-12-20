@@ -11,7 +11,7 @@ use crate::ThemeColors;
 /// Face, outline and text colors.
 fn look(style: LcdStyle, colors: ThemeColors) -> (Hsla, Hsla, Hsla) {
     match style {
-        LcdStyle::Slate => (colors.lcd_face, colors.border, colors.lcd_digit),
+        LcdStyle::Slate => (colors.lcd_face, colors.lcd_face, colors.lcd_digit),
         LcdStyle::Pale => (colors.pale_field, colors.border, colors.pale_field_ink),
     }
 }
@@ -44,7 +44,7 @@ pub(super) fn face(
     div()
         .h(px(height))
         .min_w(px(
-            cell * min_chars.max(text.chars().count()) as f32 + padding * 2.0
+            cell * min_chars.max(text.chars().count()) as f32 + (padding + BORDER) * 2.0
         ))
         .px(px(padding))
         .rounded(px(corner))
@@ -52,6 +52,7 @@ pub(super) fn face(
         .border_color(outline)
         .bg(background)
         .font_family(FONT)
+        .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_size(px(digit_size))
         .text_color(digits)
         .flex()

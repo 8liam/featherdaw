@@ -2,6 +2,8 @@
 
 pub(super) const CELL_WIDTH: f32 = 9.0;
 pub(super) const HEIGHT: f32 = 26.0;
+/// Outline width, counted in the minimum width so two digits never widen it.
+pub(super) const BORDER: f32 = 1.0;
 pub(super) const PADDING: f32 = 6.0;
 pub(super) const CORNER: f32 = 3.0;
 pub(super) const DIGIT_SIZE: f32 = 15.0;

@@ -16,8 +16,6 @@ impl RenderOnce for StepButton {
             .w(palette.sizes.step_width)
             .h(palette.sizes.step_height)
             .rounded(px(CORNER))
-            .border_1()
-            .border_color(palette.colors.border)
             .bg(pad(palette.colors, self.on, self.accent, self.index));
         if let Some(toggle) = self.on_toggle {
             element = element.cursor_pointer().on_click(move |_, window, cx| {

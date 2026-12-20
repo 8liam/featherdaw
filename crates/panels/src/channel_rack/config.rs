@@ -104,8 +104,9 @@ pub(super) const MUTED_OPACITY: f32 = 0.5;
 pub(super) const LED_THRESHOLD: f32 = 0.001;
 pub(super) const STEP_BORDER: f32 = 1.0;
 pub(super) const STEP_GAP: f32 = 2.0;
-/// Pads alternate grey-blue and red-brown in groups of this many, as in FL.
-pub(super) const STEP_GROUP: u32 = 4;
+pub(super) const NAME_TEXT: f32 = 13.0;
+/// Darkest name button, so every channel color reads as a tint.
+pub(super) const NAME_LIGHTNESS: f32 = 0.73;
 pub(super) const MINI_NOTE_HEIGHT: f32 = 4.0;
 pub(super) const MIDI_MAX: u8 = 127;
 pub(super) const STEP_VELOCITY: f32 = 1.0;

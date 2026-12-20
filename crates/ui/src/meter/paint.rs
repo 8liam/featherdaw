@@ -31,9 +31,30 @@ pub(super) fn paint(
             } else {
                 (point(start, across), size(end - start, lane))
             };
-            window.paint_quad(fill(Bounds::new(bounds.origin + origin, dimensions), color));
+            // Keep adjacent warning and clipping bands flush.
+            let radius = (lane / 2.0).min(px(2.0)).min((end - start) / 2.0);
+            let low = if start == px(0.0) { radius } else { px(0.0) };
+            let high = if end == length { radius } else { px(0.0) };
+            let corners = if vertical {
+                gpui::Corners {
+                    top_left: high,
+                    top_right: high,
+                    bottom_left: low,
+                    bottom_right: low,
+                }
+            } else {
+                gpui::Corners {
+                    top_left: low,
+                    top_right: high,
+                    bottom_left: low,
+                    bottom_right: high,
+                }
+            };
+            window.paint_quad(
+                fill(Bounds::new(bounds.origin + origin, dimensions), color).corner_radii(corners),
+            );
         };
-        segment(px(0.0), length, colors.border);
+        segment(px(0.0), length, colors.led_off);
         segment(px(0.0), length * level.min(WARNING_START), colors.meter_low);
         segment(
             length * WARNING_START,

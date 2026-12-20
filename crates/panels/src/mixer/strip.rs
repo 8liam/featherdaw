@@ -154,7 +154,7 @@ impl Render for TrackControls {
             .border_r_1()
             .border_color(colors.border)
             .bg(if chosen {
-                colors.selection
+                colors.selected
             } else {
                 colors.panel
             })
@@ -232,7 +232,7 @@ impl TrackControls {
             .justify_center()
             .text_xs()
             .bg(if chosen {
-                colors.fader_cap_selected
+                colors.accent
             } else {
                 colors.panel_header
             })

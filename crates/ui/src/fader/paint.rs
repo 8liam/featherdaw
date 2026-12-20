@@ -18,10 +18,16 @@ pub(super) fn paint(
     let travel = bounds.size.height - cap;
     let y = top + travel * (1.0 - value);
     let track = px(TRACK_WIDTH);
-    window.paint_quad(fill(
-        Bounds::new(point(x - track / 2.0, top), size(track, travel)),
-        colors.border,
-    ));
+    window.paint_quad(
+        fill(
+            Bounds::new(
+                point(x - track / 2.0, bounds.top()),
+                size(track, bounds.size.height),
+            ),
+            colors.led_off,
+        )
+        .corner_radii(px(1.0)),
+    );
     let width = (bounds.size.width - px(CAP_INSET * 2.0)).max(px(0.0));
     let left = x - width / 2.0;
     let face = if selected {
@@ -36,8 +42,18 @@ pub(super) fn paint(
         )
         .corner_radii(px(CAP_CORNER)),
     );
-    window.paint_quad(fill(
-        Bounds::new(point(left, y), size(width, px(CAP_LINE))),
-        colors.border,
-    ));
+    window.paint_quad(
+        fill(
+            Bounds::new(
+                point(left + px(CAP_INSET), y - px(CAP_LINE / 2.0)),
+                size((width - px(CAP_INSET * 2.0)).max(px(0.0)), px(CAP_LINE)),
+            ),
+            if selected {
+                colors.accent_ink
+            } else {
+                colors.panel
+            },
+        )
+        .corner_radii(px(CAP_LINE / 2.0)),
+    );
 }
