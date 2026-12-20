@@ -4,6 +4,11 @@ export const faq = {
   headline: "Before you install",
   questions: [
     {
+      question: "What is openstudio?",
+      answer:
+        "A digital audio workstation (DAW): a desktop app for making beats and songs from patterns. It runs on macOS, Windows and Linux. It is not related to the building energy software of the same name.",
+    },
+    {
       question: "Is it free?",
       answer:
         "Yes. openstudio is open source under the MIT license, and the included sample packs are CC0 1.0.",

@@ -1,18 +1,21 @@
 ---
 import { brand, icon } from "../nav/nav.config";
-import { seo } from "./seo.config";
+import { seo, structuredData } from "./seo.config";
 
-const image = new URL(seo.image.path, Astro.site).href;
+const url = new URL("/", Astro.site).href;
+const image = new URL(seo.image.path, url).href;
 ---
 
 <title>{seo.title}</title>
 <meta name="description" content={seo.description} />
-<link rel="canonical" href={Astro.site} />
-<link rel="icon" href={icon} />
+<meta name="robots" content="max-image-preview:large" />
+<link rel="canonical" href={url} />
+<link rel="icon" href={icon} type="image/svg+xml" />
+<link rel="apple-touch-icon" href={seo.touchIcon} />
 <meta name="theme-color" content="#fafbfc" />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content={brand} />
-<meta property="og:url" content={Astro.site} />
+<meta property="og:url" content={url} />
 <meta property="og:title" content={seo.title} />
 <meta property="og:description" content={seo.description} />
 <meta property="og:image" content={image} />
@@ -24,3 +27,8 @@ const image = new URL(seo.image.path, Astro.site).href;
 <meta name="twitter:description" content={seo.description} />
 <meta name="twitter:image" content={image} />
 <meta name="twitter:image:alt" content={seo.image.alt} />
+<script
+  is:inline
+  type="application/ld+json"
+  set:html={JSON.stringify(structuredData(url))}
+/>

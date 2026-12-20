@@ -5,6 +5,13 @@ body {
   padding: 0 var(--frame) var(--frame);
   letter-spacing: -0.025em;
 }
+/* Pictures are scenery: no drag ghost, no selection tint, in any browser. */
+img,
+svg {
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
 .skip {
   position: absolute;
   z-index: 10;
