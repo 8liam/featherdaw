@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use studio_ui::TooltipExt as _;
 
 use gpui::component::button::Button;
 use gpui::component::{Disableable as _, Sizable as _};
@@ -146,10 +147,20 @@ impl AudioEditor {
         cx: &mut Context<Self>,
     ) -> Button {
         let (id, label, tooltip) = spec;
+        use std::rc::Rc;
+        let action: Option<Rc<dyn gpui::Action>> = match spec {
+            UNDO => Some(Rc::new(Undo)),
+            REDO => Some(Rc::new(Redo)),
+            CUT => Some(Rc::new(Cut)),
+            COPY => Some(Rc::new(Copy)),
+            PASTE => Some(Rc::new(Paste)),
+            DELETE => Some(Rc::new(Delete)),
+            _ => None,
+        };
         Button::new(id)
             .xsmall()
             .label(label)
-            .tooltip(tooltip)
+            .action_tip(tooltip, action)
             .disabled(!enabled)
             .on_click(cx.listener(move |this, _, _, cx| run(this, cx)))
     }

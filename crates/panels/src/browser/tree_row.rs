@@ -1,7 +1,8 @@
 //! Browser tree rows and drag sources.
 
 use gpui::component::menu::{ContextMenuExt as _, PopupMenuItem};
-use gpui::component::tooltip::Tooltip;
+use studio_ui::TooltipExt as _;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, MouseButton,
@@ -178,13 +179,10 @@ impl Browser {
                                 colors.text_muted
                             }),
                     )
-                    .tooltip(move |window, cx| {
-                        let label = if favorite {
-                            REMOVE_FAVORITE
-                        } else {
-                            ADD_FAVORITE
-                        };
-                        Tooltip::new(label).build(window, cx)
+                    .tip(if favorite {
+                        REMOVE_FAVORITE
+                    } else {
+                        ADD_FAVORITE
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();

@@ -23,14 +23,16 @@ pub(crate) fn menu_bar(cx: &App) -> impl IntoElement {
         .flex_shrink_0()
         .flex()
         .items_center()
+        .gap(px(7.))
         .rounded(px(RECESS_CORNER))
         .bg(colors.panel)
         .children(MAIN_MENU.iter().map(|spec| {
             let entries = spec.entries;
             Button::new(spec.label)
                 .xsmall()
+                .h(px(ROW_HEIGHT))
                 .ghost()
-                .label(spec.label.to_uppercase())
+                .label(spec.label)
                 .dropdown_menu(move |menu, window, cx| {
                     let toggles = ToggleState::read(cx);
                     fill(menu, entries, toggles, window, cx)

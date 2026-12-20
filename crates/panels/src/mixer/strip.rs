@@ -5,7 +5,6 @@ use gpui::component::{
     button::Button,
     input::{Input, InputEvent, InputState},
     menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
-    tooltip::Tooltip,
 };
 use gpui::{
     AnyElement, App, AppContext as _, Context, FocusHandle, InteractiveElement as _, IntoElement,
@@ -17,6 +16,7 @@ use studio_core::{
     Project, Rgb,
 };
 use studio_state::{AppState, ChangeScope, ProjectEvent};
+use studio_ui::TooltipExt as _;
 use studio_ui::{FlGlyph, FlIcon, Theme, format_db, labeled, theme};
 
 use super::component::edits::{apply_field, rename, unmute_all};
@@ -270,7 +270,7 @@ impl TrackControls {
         let current = track.color;
         header
             .cursor_pointer()
-            .tooltip(|window, cx| Tooltip::new(NAME_HINT).build(window, cx))
+            .tip(NAME_HINT)
             .on_click(move |event, window, cx| {
                 let _ = mixer.update(cx, |mixer, cx| {
                     mixer.select(index, cx);
@@ -351,7 +351,7 @@ fn tool_toggle(
             colors.text_muted
         })
         .cursor_pointer()
-        .tooltip(move |window, cx| Tooltip::new(hint).build(window, cx))
+        .tip(hint)
         .on_click(move |_, _, cx| {
             apply_field(index, field.clone(), cx);
         })
@@ -503,7 +503,7 @@ fn mute_led(index: MixerTrackIndex, track: &MixerTrack, palette: &Theme) -> impl
         .border_color(if solo { colors.accent } else { colors.border })
         .bg(if muted { colors.led_off } else { colors.led_on })
         .cursor_pointer()
-        .tooltip(move |window, cx| Tooltip::new(hint).build(window, cx))
+        .tip(hint)
         .on_click(move |event, _, cx| {
             let modifiers = event.modifiers();
             if modifiers.secondary(cx) || modifiers.alt {
@@ -570,7 +570,7 @@ fn send_switch(
                 send.opacity(BLOCKED_OPACITY)
             })
             .when(state != SendTarget::Blocked, |send| send.cursor_pointer())
-            .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
+            .tip(hint.clone())
             .on_click(move |_, _, cx| match state {
                 SendTarget::Available => set_send(selected, index, DEFAULT_MIXER_SEND_LEVEL, cx),
                 SendTarget::Existing => remove_send(selected, index, cx),
@@ -633,7 +633,7 @@ pub(super) fn route_control(
         } else {
             route_label(target, target_name)
         })
-        .tooltip(if master { MASTER_OUTPUT } else { ROUTE_HINT })
+        .tip(if master { MASTER_OUTPUT } else { ROUTE_HINT })
         .dropdown_caret(!master)
         .disabled(master)
         .dropdown_menu(move |menu, _, cx| {

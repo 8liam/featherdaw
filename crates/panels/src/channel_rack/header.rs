@@ -2,14 +2,15 @@
 
 use gpui::component::button::{Button, ButtonVariants as _};
 use gpui::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui::component::{Selectable as _, Sizable as _, tooltip::Tooltip};
+use gpui::component::{Selectable as _, Sizable as _};
 use gpui::{
     AnyView, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription,
-    WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+    ParentElement as _, Render, Styled as _, Subscription, WeakEntity, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use studio_core::{Edit, SWING_MAX};
 use studio_state::{AppState, ChangeScope, ProjectEvent};
+use studio_ui::TooltipExt as _;
 use studio_ui::{FlGlyph, FlIcon, Knob, KnobSize, Lcd, LcdSize, theme};
 
 use super::actions::RackCommand;
@@ -103,7 +104,7 @@ impl Render for ChannelRackHeader {
                     .h(px(HEADER_BUTTON_SIZE))
                     .label(FILTER_ALL)
                     .dropdown_caret(true)
-                    .tooltip(DISPLAY_FILTER)
+                    .tip(DISPLAY_FILTER)
                     .dropdown_menu(|menu, _, _| {
                         menu.item(PopupMenuItem::new(FILTER_ALL).checked(true))
                     }),
@@ -113,7 +114,7 @@ impl Render for ChannelRackHeader {
                 Lcd::new("pattern-steps", steps.to_string().into())
                     .size(LcdSize::Compact)
                     .min_chars(LENGTH_CHARS)
-                    .tooltip(PATTERN_LENGTH)
+                    .tip(PATTERN_LENGTH)
                     .on_drag(move |delta, _, cx| {
                         let _ = drag.update(cx, |this, cx| this.change_length(delta, cx));
                     })
@@ -159,7 +160,10 @@ fn graph_toggle(
         .xsmall()
         .size(px(HEADER_BUTTON_SIZE))
         .selected(graph.visible)
-        .tooltip(GRAPH_TOGGLE)
+        .action_tip(
+            GRAPH_TOGGLE,
+            Some(std::rc::Rc::new(RackCommand::ToggleGraph)),
+        )
         .child(
             FlGlyph::new(FlIcon::GraphEditor)
                 .size(px(HEADER_GLYPH_SIZE))
@@ -178,7 +182,7 @@ fn graph_target(rack: WeakEntity<ChannelRack>, current: GraphTarget) -> impl Int
         .h(px(HEADER_BUTTON_SIZE))
         .label(current.label())
         .dropdown_caret(true)
-        .tooltip(GRAPH_TARGET)
+        .tip(GRAPH_TARGET)
         .dropdown_menu(move |menu, _, _| {
             GraphTarget::ALL.into_iter().fold(menu, |menu, target| {
                 let rack = rack.clone();
@@ -205,7 +209,7 @@ fn options_menu(rack: WeakEntity<ChannelRack>, color: gpui::Hsla) -> impl IntoEl
         .child(
             div()
                 .id("rack-options-glyph")
-                .tooltip(|window, cx| Tooltip::new(CHANNEL_OPTIONS).build(window, cx))
+                .tip(CHANNEL_OPTIONS)
                 .child(glyph),
         )
         .dropdown_menu(move |menu, _, _| {

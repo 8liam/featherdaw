@@ -4,7 +4,8 @@ use gpui::component::Sizable as _;
 use gpui::component::button::{Button, ButtonVariants as _};
 use gpui::component::input::{Input, InputEvent, InputState};
 use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui::component::tooltip::Tooltip;
+use studio_ui::TooltipExt as _;
+
 use gpui::{
     AnyElement, App, AppContext as _, Context, ExternalPaths, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
@@ -308,7 +309,7 @@ impl Browser {
                             .size(px(ROW_GLYPH))
                             .color(colors.text),
                     )
-                    .tooltip(MENU_HINT)
+                    .tip(MENU_HINT)
                     .dropdown_menu(move |menu, _, _| {
                         let add = browser.clone();
                         let collapse = browser.clone();
@@ -329,7 +330,8 @@ impl Browser {
             .child(
                 ToolButton::new("browser-collapse", FlIcon::Collapse, false)
                     .style(ToolStyle::Flat)
-                    .tooltip(COLLAPSE_HINT.into())
+                    .tip(COLLAPSE_HINT.into())
+                    .shortcut(std::rc::Rc::new(super::actions::CollapseAll))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.expanded.clear();
                         this.refresh_rows(cx);
@@ -338,7 +340,7 @@ impl Browser {
             .child(
                 ToolButton::new("browser-refresh", FlIcon::Refresh, false)
                     .style(ToolStyle::Flat)
-                    .tooltip(REFRESH_HINT.into())
+                    .tip(REFRESH_HINT.into())
                     .on_click(|_, _, cx| Self::rescan(cx)),
             )
             .child(div().flex_1().min_w_0().truncate().child(TITLE))
@@ -346,7 +348,7 @@ impl Browser {
                 div().debug_selector(|| "add-folder-button".into()).child(
                     ToolButton::new("add-folder", FOLDER_GLYPH, false)
                         .style(ToolStyle::Flat)
-                        .tooltip(ADD_FOLDER.into())
+                        .tip(ADD_FOLDER.into())
                         .on_click(cx.listener(|this, _, window, cx| this.pick_folders(window, cx))),
                 ),
             )
@@ -391,9 +393,7 @@ impl Browser {
                 if active {
                     element.child(label).into_any_element()
                 } else {
-                    element
-                        .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
-                        .into_any_element()
+                    element.tip(label).into_any_element()
                 }
             }))
     }

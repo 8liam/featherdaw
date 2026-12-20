@@ -13,6 +13,7 @@ use studio_state::actions::{
     ClonePattern, DeletePattern, FirstEmptyPattern, InsertPattern, MovePatternDown, MovePatternUp,
     NextEmptyPattern, NextPattern, PrevPattern, RenamePattern,
 };
+use studio_ui::TooltipExt as _;
 use studio_ui::{FlGlyph, FlIcon, theme};
 
 use super::config::{
@@ -34,8 +35,8 @@ pub(crate) fn pattern_selector(current: PatternId, cx: &App) -> impl IntoElement
     let pale = ButtonCustomVariant::new(cx)
         .color(colors.pale_field)
         .foreground(colors.pale_field_ink)
-        .hover(colors.pale_field)
-        .active(colors.pale_field);
+        .hover(colors.pale_field.blend(colors.pale_field_ink.opacity(0.08)))
+        .active(colors.pale_field.blend(colors.pale_field_ink.opacity(0.16)));
     div()
         .flex()
         .flex_shrink_0()
@@ -44,9 +45,12 @@ pub(crate) fn pattern_selector(current: PatternId, cx: &App) -> impl IntoElement
         .child(
             Button::new("pattern-options")
                 .small()
+                .compact()
+                .w(px(30.))
+                .h(px(28.))
                 .ghost()
                 .child(FlGlyph::new(FlIcon::MenuTriangle).color(colors.text))
-                .tooltip(PATTERN_MENU_HINT)
+                .tip(PATTERN_MENU_HINT)
                 .dropdown_menu(|menu, _, _| {
                     menu.menu(PATTERN_NEXT, Box::new(NextPattern))
                         .menu(PATTERN_PREVIOUS, Box::new(PrevPattern))
@@ -64,10 +68,13 @@ pub(crate) fn pattern_selector(current: PatternId, cx: &App) -> impl IntoElement
         .child(
             Button::new("pattern-selector")
                 .small()
+                .compact()
+                .w(px(30.))
+                .h(px(28.))
                 .custom(pale)
                 .w(px(PATTERN_WIDTH))
                 .label(name)
-                .tooltip(PATTERN_HINT)
+                .tip(PATTERN_HINT)
                 .dropdown_menu(move |menu, _, cx| {
                     let app = AppState::global(cx);
                     let project = app.project.read(cx).project();
@@ -96,9 +103,12 @@ pub(crate) fn pattern_selector(current: PatternId, cx: &App) -> impl IntoElement
         .child(
             Button::new("pattern-add")
                 .small()
+                .compact()
+                .w(px(30.))
+                .h(px(28.))
                 .ghost()
                 .child(FlGlyph::new(FlIcon::Add).color(colors.text))
-                .tooltip(PATTERN_ADD_HINT)
+                .action_tip(PATTERN_ADD_HINT, Some(std::rc::Rc::new(NextEmptyPattern)))
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(NextEmptyPattern), cx)),
         )
 }

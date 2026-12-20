@@ -3,9 +3,10 @@
 use gpui::{Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
 use studio_core::{MixerTrackIndex, StereoPeak};
 use studio_state::{AppState, EngineEvent};
+
 use studio_ui::{ClipIndicator, Meter, format_db, labeled};
 
-use crate::mixer::config::{CLIP_GAP, CLIP_LEVEL, CLIP_RESET_HINT, METER_LENGTH, PEAK_LABEL};
+use crate::mixer::config::{CLIP_GAP, CLIP_LEVEL, METER_LENGTH, PEAK_LABEL};
 use crate::mixer::types::TrackMeter;
 
 impl TrackMeter {
@@ -64,10 +65,7 @@ impl TrackMeter {
 impl Render for TrackMeter {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let length = px(METER_LENGTH);
-        let tooltip = format!(
-            "{} {CLIP_RESET_HINT}",
-            labeled(PEAK_LABEL, &format_db(self.max_peak))
-        );
+        let tooltip = labeled(PEAK_LABEL, &format_db(self.max_peak));
         let meter = cx.weak_entity();
         div()
             .flex()
@@ -75,7 +73,7 @@ impl Render for TrackMeter {
             .gap(px(CLIP_GAP))
             .child(
                 ClipIndicator::new("clip", self.clipped)
-                    .tooltip(tooltip)
+                    .tip(tooltip)
                     .on_reset(move |_, cx| {
                         let _ = meter.update(cx, |meter, cx| {
                             meter.reset();

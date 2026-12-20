@@ -115,7 +115,7 @@ impl TimeSignatureDisplay {
         let click = drag.clone();
         Lcd::new(id, text.into())
             .min_chars(2)
-            .tooltip(hint)
+            .tip(hint)
             .on_drag(move |delta, _, cx| {
                 let _ = drag.update(cx, |this, cx| this.adjust(step, delta, cx));
             })

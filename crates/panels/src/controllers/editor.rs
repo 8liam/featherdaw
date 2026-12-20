@@ -15,6 +15,7 @@ use studio_core::{
     ControllerKind, Lfo, MixerAutomation, MixerTrackIndex, Project, TargetLink, parse_formula,
 };
 use studio_state::{AppState, ProjectEvent};
+
 use studio_ui::{CurveView, Knob, KnobSize, Lcd, LcdSize, theme};
 
 use super::config::*;
@@ -164,7 +165,7 @@ fn speed_from_knob(value: f32) -> f32 {
 
 fn lcd(id: impl Into<gpui::ElementId>, text: String, hint: &'static str) -> Lcd {
     Lcd::new(id, text.into())
-        .tooltip(hint)
+        .tip(hint)
         .min_chars(LCD_CHARS)
         .size(LcdSize::Compact)
 }

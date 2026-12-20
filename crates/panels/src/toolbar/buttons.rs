@@ -2,6 +2,7 @@
 
 use gpui::{Action, App, SharedString};
 use studio_state::actions::ToggleRecord;
+
 use studio_ui::{FlIcon, ToolButton, theme};
 
 use super::config::{ButtonSpec, RECORD_HINT, RECORD_ID, UNAVAILABLE};
@@ -14,7 +15,8 @@ pub(crate) fn action_button(
 ) -> ToolButton {
     let (id, icon, label) = spec;
     ToolButton::new(id, icon, active)
-        .tooltip(label.into())
+        .tip(label.into())
+        .shortcut(std::rc::Rc::new(action.clone()))
         .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
 }
 
@@ -23,7 +25,7 @@ pub(crate) fn unavailable(spec: ButtonSpec) -> ToolButton {
     let (id, icon, label) = spec;
     ToolButton::new(id, icon, false)
         .disabled(true)
-        .tooltip(unavailable_hint(label))
+        .tip(unavailable_hint(label))
 }
 
 /// `label: Not available yet`.
@@ -35,6 +37,7 @@ fn unavailable_hint(label: &str) -> SharedString {
 pub(crate) fn record_button(armed: bool, cx: &App) -> ToolButton {
     ToolButton::new(RECORD_ID, FlIcon::Record, armed)
         .glyph_color(theme(cx).colors.record)
-        .tooltip(RECORD_HINT.into())
+        .tip(RECORD_HINT.into())
+        .shortcut(std::rc::Rc::new(ToggleRecord))
         .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleRecord), cx))
 }

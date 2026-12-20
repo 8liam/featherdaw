@@ -52,7 +52,7 @@ pub(crate) mod colors {
 
 pub(crate) mod sizes {
     /// Two 30 px rows, a 2 px gap and 2 px padding above and below.
-    pub(crate) const TOOLBAR_HEIGHT: f32 = 66.0;
+    pub(crate) const TOOLBAR_HEIGHT: f32 = 68.0;
     pub(crate) const HINT_BAR_HEIGHT: f32 = 24.0;
     pub(crate) const BROWSER_ROW_HEIGHT: f32 = 20.0;
     pub(crate) const CHANNEL_ROW_HEIGHT: f32 = 32.0;

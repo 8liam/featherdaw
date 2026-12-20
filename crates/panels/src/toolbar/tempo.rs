@@ -124,7 +124,7 @@ impl TempoDisplay {
         let (id, icon, label) = TAP;
         let view = cx.weak_entity();
         ToolButton::new(id, icon, false)
-            .tooltip(label.into())
+            .tip(label.into())
             .on_click(move |_, _, cx| {
                 let _ = view.update(cx, Self::tap);
             })

@@ -29,42 +29,27 @@ pub(super) const MAX_NAME_TRIES: usize = 999;
 
 /// Toolbar buttons: id, label, tooltip.
 pub(super) type ToolSpec = (&'static str, &'static str, &'static str);
-pub(super) const UNDO: ToolSpec = ("ae-undo", "Undo", "Undo the last edit (Cmd+Z)");
-pub(super) const REDO: ToolSpec = ("ae-redo", "Redo", "Redo (Cmd+Shift+Z)");
-pub(super) const CUT: ToolSpec = ("ae-cut", "Cut", "Cut the selection (Cmd+X)");
-pub(super) const COPY: ToolSpec = ("ae-copy", "Copy", "Copy the selection (Cmd+C)");
-pub(super) const PASTE: ToolSpec = ("ae-paste", "Paste", "Paste at the cursor (Cmd+V)");
-pub(super) const DELETE: ToolSpec = ("ae-delete", "Delete", "Delete the selection (Del)");
-pub(super) const TRIM: ToolSpec = ("ae-trim", "Trim", "Keep only the selection");
-pub(super) const SILENCE: ToolSpec = ("ae-silence", "Silence", "Silence the selection or all");
-pub(super) const NORMALIZE: ToolSpec = (
-    "ae-normalize",
-    "Normalize",
-    "Raise the selection or all to 0 dBFS peak",
-);
-pub(super) const REVERSE: ToolSpec = ("ae-reverse", "Reverse", "Reverse the selection or all");
-pub(super) const FADE_IN: ToolSpec = ("ae-fade-in", "Fade in", "Fade the selection in");
-pub(super) const FADE_OUT: ToolSpec = ("ae-fade-out", "Fade out", "Fade the selection out");
-pub(super) const GAIN_UP: ToolSpec = ("ae-gain-up", "+3 dB", "Raise the selection or all by 3 dB");
-pub(super) const GAIN_DOWN: ToolSpec = (
-    "ae-gain-down",
-    "-3 dB",
-    "Lower the selection or all by 3 dB",
-);
-pub(super) const INSERT_SILENCE: ToolSpec = (
-    "ae-insert-silence",
-    "Insert silence",
-    "Insert silence as long as the selection, or one second at the cursor",
-);
+pub(super) const UNDO: ToolSpec = ("ae-undo", "Undo", "Undo");
+pub(super) const REDO: ToolSpec = ("ae-redo", "Redo", "Redo");
+pub(super) const CUT: ToolSpec = ("ae-cut", "Cut", "Cut");
+pub(super) const COPY: ToolSpec = ("ae-copy", "Copy", "Copy");
+pub(super) const PASTE: ToolSpec = ("ae-paste", "Paste", "Paste");
+pub(super) const DELETE: ToolSpec = ("ae-delete", "Delete", "Delete");
+pub(super) const TRIM: ToolSpec = ("ae-trim", "Trim", "Trim");
+pub(super) const SILENCE: ToolSpec = ("ae-silence", "Silence", "Silence");
+pub(super) const NORMALIZE: ToolSpec = ("ae-normalize", "Normalize", "Normalize");
+pub(super) const REVERSE: ToolSpec = ("ae-reverse", "Reverse", "Reverse");
+pub(super) const FADE_IN: ToolSpec = ("ae-fade-in", "Fade in", "Fade in");
+pub(super) const FADE_OUT: ToolSpec = ("ae-fade-out", "Fade out", "Fade out");
+pub(super) const GAIN_UP: ToolSpec = ("ae-gain-up", "+3 dB", "+3 dB");
+pub(super) const GAIN_DOWN: ToolSpec = ("ae-gain-down", "-3 dB", "-3 dB");
+pub(super) const INSERT_SILENCE: ToolSpec =
+    ("ae-insert-silence", "Insert silence", "Insert silence");
 pub(super) const ZOOM_IN: ToolSpec = ("ae-zoom-in", "Zoom +", "Zoom in");
 pub(super) const ZOOM_OUT: ToolSpec = ("ae-zoom-out", "Zoom -", "Zoom out");
-pub(super) const ZOOM_FIT: ToolSpec = ("ae-zoom-fit", "Fit", "Show the whole file");
-pub(super) const SAVE_AS: ToolSpec = ("ae-save-as", "Save as", "Save as a new WAV file");
-pub(super) const SEND: ToolSpec = (
-    "ae-send",
-    "Send to playlist",
-    "Save as a new WAV and place it in the playlist at the playhead",
-);
+pub(super) const ZOOM_FIT: ToolSpec = ("ae-zoom-fit", "Fit", "Fit waveform");
+pub(super) const SAVE_AS: ToolSpec = ("ae-save-as", "Save as", "Save as WAV");
+pub(super) const SEND: ToolSpec = ("ae-send", "Send to playlist", "Send to playlist");
 
 /// Gain step of the +3 / -3 dB buttons.
 pub(super) const GAIN_STEP_DB: f32 = 3.0;

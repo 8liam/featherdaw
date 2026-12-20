@@ -2,12 +2,12 @@
 
 use gpui::component::button::{Button, ButtonVariants as _};
 use gpui::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui::component::{Selectable as _, Sizable as _, tooltip::Tooltip};
+use gpui::component::{Selectable as _, Sizable as _};
 use gpui::{
     AnyView, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Subscription,
-    WeakEntity, Window, div, px,
+    ParentElement as _, Render, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
+use studio_ui::TooltipExt as _;
 use studio_ui::{FlGlyph, FlIcon, theme};
 
 use super::component::edits::unmute_all;
@@ -53,7 +53,7 @@ impl Render for MixerHeader {
             .xsmall()
             .size(px(HEADER_BUTTON_SIZE))
             .selected(inspector)
-            .tooltip(INSPECTOR_HINT)
+            .tip(INSPECTOR_HINT)
             .child(
                 FlGlyph::new(FlIcon::FxSlot)
                     .size(px(HEADER_GLYPH_SIZE))
@@ -71,14 +71,11 @@ impl Render for MixerHeader {
             .xsmall()
             .size(px(HEADER_BUTTON_SIZE))
             .child(
-                div()
-                    .id("mixer-menu-glyph")
-                    .tooltip(|window, cx| Tooltip::new(MIXER_MENU).build(window, cx))
-                    .child(
-                        FlGlyph::new(FlIcon::MenuTriangle)
-                            .size(px(HEADER_GLYPH_SIZE))
-                            .color(colors.text),
-                    ),
+                div().id("mixer-menu-glyph").tip(MIXER_MENU).child(
+                    FlGlyph::new(FlIcon::MenuTriangle)
+                        .size(px(HEADER_GLYPH_SIZE))
+                        .color(colors.text),
+                ),
             )
             .dropdown_menu(move |menu, _, _| {
                 let commands: [(&'static str, MixerCommand); 7] = [

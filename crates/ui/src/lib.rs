@@ -14,6 +14,7 @@ pub mod meter;
 pub mod step_button;
 pub mod theme;
 pub mod tool_button;
+mod tooltip;
 pub mod waveform;
 
 pub use assets::Assets;
@@ -30,4 +31,5 @@ pub use meter::*;
 pub use step_button::*;
 pub use theme::{Theme, ThemeColors, ThemeSizes, init, theme};
 pub use tool_button::*;
+pub use tooltip::{TooltipExt, TooltipHost};
 pub use waveform::*;

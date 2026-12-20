@@ -13,6 +13,7 @@ use studio_core::{
     DEFAULT_MIXER_SEND_LEVEL, MIXER_SEND_LEVEL_MAX, MixerSend, MixerTrackIndex, Project,
 };
 use studio_state::AppState;
+use studio_ui::TooltipExt as _;
 use studio_ui::{FlGlyph, FlIcon, Knob, KnobSize, ThemeColors, format_db, labeled};
 
 use super::config::*;
@@ -175,7 +176,7 @@ fn send_row(
                         .size(px(SEND_GLYPH_SIZE))
                         .color(colors.text),
                 )
-                .tooltip(REMOVE_SEND_LABEL)
+                .tip(REMOVE_SEND_LABEL)
                 .on_click(move |_, _, cx| remove_send(from, to, cx)),
         )
         .into_any_element()
