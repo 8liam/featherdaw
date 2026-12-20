@@ -13,6 +13,7 @@ use gpui::{
 use smallvec::smallvec;
 use studio_core::Glide;
 use studio_state::{AppState, EditTool};
+use studio_ui::TooltipExt as _;
 use studio_ui::{FlGlyph, FlIcon, ToolButton, ToolStyle, theme};
 
 use super::actions::Command;
@@ -92,7 +93,12 @@ fn glyph_menu(
         .compact()
         .xsmall()
         .size(px(GLYPH_BUTTON_SIZE))
-        .tooltip(tooltip.into())
+        .bg(if active {
+            colors.active
+        } else {
+            colors.panel.opacity(0.)
+        })
+        .tip(tooltip.into())
         .child(FlGlyph::new(icon).size(px(GLYPH_SIZE)).color(color))
         .dropdown_menu(build)
         .into_any_element()
@@ -111,6 +117,28 @@ fn snap_items(menu: PopupMenu, settings: Settings) -> PopupMenu {
     })
 }
 
+fn tool_action(kind: Kind, tool: EditTool) -> std::rc::Rc<dyn gpui::Action> {
+    use crate::{piano_roll::actions as piano, playlist::actions as playlist};
+    use std::rc::Rc;
+    match (kind, tool) {
+        (Kind::Playlist, EditTool::Draw) => Rc::new(playlist::SelectDrawTool),
+        (Kind::Playlist, EditTool::Paint) => Rc::new(playlist::SelectPaintTool),
+        (Kind::Playlist, EditTool::Mute) => Rc::new(playlist::SelectMuteTool),
+        (Kind::Playlist, EditTool::Delete) => Rc::new(playlist::SelectDeleteTool),
+        (Kind::Playlist, EditTool::Select) => Rc::new(playlist::SelectSelectTool),
+        (Kind::Playlist, EditTool::Slice) => Rc::new(playlist::SelectSliceTool),
+        (Kind::Playlist, EditTool::Zoom) => Rc::new(playlist::SelectZoomTool),
+        (Kind::PianoRoll, EditTool::Draw) => Rc::new(piano::SelectDrawTool),
+        (Kind::PianoRoll, EditTool::Paint) => Rc::new(piano::SelectPaintTool),
+        (Kind::PianoRoll, EditTool::Mute) => Rc::new(piano::SelectMuteTool),
+        (Kind::PianoRoll, EditTool::Delete) => Rc::new(piano::SelectDeleteTool),
+        (Kind::PianoRoll, EditTool::Select) => Rc::new(piano::SelectSelectTool),
+        (Kind::PianoRoll, EditTool::Slice) => Rc::new(piano::SelectSliceTool),
+        (Kind::PianoRoll, EditTool::Zoom) => Rc::new(piano::SelectZoomTool),
+        (_, EditTool::Slip) => Rc::new(playlist::SelectSlipTool),
+    }
+}
+
 fn tool_buttons(state: &HeaderState) -> impl Iterator<Item = AnyElement> + '_ {
     TOOLS
         .into_iter()
@@ -119,7 +147,8 @@ fn tool_buttons(state: &HeaderState) -> impl Iterator<Item = AnyElement> + '_ {
             let focus = state.focus.clone();
             ToolButton::new(label, icon, state.settings.tool == tool)
                 .style(ToolStyle::Flat)
-                .tooltip(label.into())
+                .tip(label.into())
+                .shortcut(tool_action(state.kind, tool))
                 .on_click(move |_, window, cx| {
                     focus.focus(window, cx);
                     Editor::set_tool(tool, cx);
@@ -152,7 +181,7 @@ fn channel_menu(editor: WeakEntity<Editor>, settings: Settings, cx: &App) -> Any
         .xsmall()
         .h(px(GLYPH_BUTTON_SIZE))
         .label(piano_title(settings, cx))
-        .tooltip(CHANNEL_TIP)
+        .tip(CHANNEL_TIP)
         .dropdown_caret(true)
         .dropdown_menu(move |menu, _, cx| {
             let project = AppState::global(cx).project.read(cx).project();
@@ -199,7 +228,12 @@ fn lane_target_menu(view: PianoView, editor: WeakEntity<Editor>) -> AnyElement {
         .xsmall()
         .h(px(GLYPH_BUTTON_SIZE))
         .label(view.lane.label())
-        .tooltip(LANE_TARGET_TOOLTIP)
+        .action_tip(
+            LANE_TARGET_TOOLTIP,
+            Some(std::rc::Rc::new(
+                crate::piano_roll::actions::CycleEventTarget,
+            )),
+        )
         .dropdown_caret(true)
         .dropdown_menu(move |menu, _, _| lane_items(menu, view, &editor))
         .into_any_element()
@@ -223,7 +257,7 @@ fn color_menu(view: PianoView, editor: WeakEntity<Editor>, cx: &App) -> AnyEleme
         .compact()
         .xsmall()
         .size(px(GLYPH_BUTTON_SIZE))
-        .tooltip(COLOR_TOOLTIP)
+        .tip(COLOR_TOOLTIP)
         .child(
             div()
                 .size(px(COLOR_SWATCH_SIZE))
@@ -408,7 +442,7 @@ fn playlist_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
             .xsmall()
             .h(px(GLYPH_BUTTON_SIZE))
             .label(RULER_TIME_LABEL)
-            .tooltip(RULER_TOOLTIP)
+            .tip(RULER_TOOLTIP)
             .selected(time)
             .on_click(move |_, window, cx| {
                 let _ = editor.update(cx, |editor, cx| {

@@ -53,6 +53,7 @@ fn main() {
             gpui::open_window(gpui::WindowOptions::default(), cx, |window, cx| {
                 window.set_window_title("openstudio Browser");
                 let demo = cx.new(|cx| Demo::new(window, cx));
+                let demo = studio_ui::TooltipHost::mount(demo, window, cx);
                 cx.new(|cx| gpui::component::Root::new(demo, window, cx))
             })
             .detach_and_log_err(cx);

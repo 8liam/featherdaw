@@ -2,13 +2,13 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
+use studio_ui::TooltipExt as _;
 
 use gpui::component::{
     Sizable as _,
     button::{Button, ButtonVariants as _},
     input::{Input, InputState},
     menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
-    tooltip::Tooltip,
 };
 use gpui::{
     AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -140,7 +140,7 @@ fn slot_menu(
         .ghost()
         .xsmall()
         .size(px(SLOT_MENU_SIZE))
-        .tooltip(SLOT_MENU)
+        .tip(SLOT_MENU)
         .child(
             FlGlyph::new(FlIcon::MenuTriangle)
                 .size(px(SLOT_GLYPH_SIZE))
@@ -261,10 +261,7 @@ fn effect_row(
                     colors.led_off
                 })
                 .cursor_pointer()
-                .tooltip(move |window, cx| {
-                    Tooltip::new(if enabled { ENABLED_HINT } else { BYPASSED_HINT })
-                        .build(window, cx)
-                })
+                .tip(if enabled { ENABLED_HINT } else { BYPASSED_HINT })
                 .on_click(move |_, _, cx| {
                     apply_edit(bypass.clone(), cx);
                 }),
@@ -282,10 +279,7 @@ fn slot_name(id: EffectSlotId, name: String, title: String, enabled: bool) -> An
         .text_xs()
         .cursor_pointer()
         .when(!enabled, |name| name.opacity(BYPASSED_OPACITY))
-        .tooltip({
-            let title = title.clone();
-            move |window, cx| Tooltip::new(title.clone()).build(window, cx)
-        })
+        .tip(title.clone())
         .on_click(move |_, window, cx| {
             ParamEditor::open(ProcessorKey::Effect(id), title.clone(), window, cx);
         })

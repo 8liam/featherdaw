@@ -1,9 +1,9 @@
 //! Clip indicator rendering.
 
-use gpui::component::tooltip::Tooltip;
+use crate::TooltipExt as _;
 use gpui::{
-    App, InteractiveElement as _, IntoElement, MouseButton, RenderOnce,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    App, InteractiveElement as _, IntoElement, MouseButton, RenderOnce, Styled as _, Window, div,
+    px,
 };
 
 use super::config::{HEIGHT, RADIUS};
@@ -24,8 +24,7 @@ impl RenderOnce for ClipIndicator {
                 palette.colors.border
             });
         if let Some(tooltip) = self.tooltip {
-            element =
-                element.tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx));
+            element = element.tip(tooltip.clone());
         }
         if let Some(reset) = self.on_reset {
             element =

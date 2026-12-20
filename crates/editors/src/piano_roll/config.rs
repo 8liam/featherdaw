@@ -31,7 +31,7 @@ pub(crate) const SCALE_ROOT_ALPHA: f32 = 0.10;
 /// Opacity of other channels' notes.
 pub(crate) const GHOST_ALPHA: f32 = 0.30;
 pub(crate) const GHOST_BUTTON_ID: &str = "piano-ghosts";
-pub(crate) const GHOST_TOOLTIP: &str = "Show other channels' notes in this pattern";
+pub(crate) const GHOST_TOOLTIP: &str = "Ghost notes";
 
 pub(crate) const SCALE_SNAP: &str = "Snap notes to scale";
 pub(crate) const SCALE_PREFIX: &str = "Scale";
@@ -69,18 +69,18 @@ pub(crate) const LANE_MOD_X_LABEL: &str = "Mod X";
 pub(crate) const LANE_MOD_Y_LABEL: &str = "Mod Y";
 pub(crate) const LANE_TARGET_MENU: &str = "Event editor target";
 pub(crate) const LANE_TARGET_BUTTON_ID: &str = "piano-lane-target";
-pub(crate) const LANE_TARGET_TOOLTIP: &str = "Event editor target (Shift+F)";
+pub(crate) const LANE_TARGET_TOOLTIP: &str = "Event editor target";
 pub(crate) const LANE_EDIT_LABEL: &str = "Edit note events";
 
 pub(crate) const SLIDE_BUTTON_ID: &str = "piano-slide";
 pub(crate) const SLIDE_LABEL: &str = "Slide";
-pub(crate) const SLIDE_TOOLTIP: &str = "Draw slide notes (S)";
+pub(crate) const SLIDE_TOOLTIP: &str = "Draw slide notes";
 pub(crate) const PORTA_BUTTON_ID: &str = "piano-porta";
 pub(crate) const PORTA_LABEL: &str = "Porta";
-pub(crate) const PORTA_TOOLTIP: &str = "Draw portamento notes (O)";
+pub(crate) const PORTA_TOOLTIP: &str = "Draw portamento notes";
 
 pub(crate) const COLOR_BUTTON_ID: &str = "piano-color";
-pub(crate) const COLOR_TOOLTIP: &str = "Note color group for new notes";
+pub(crate) const COLOR_TOOLTIP: &str = "Note color group";
 pub(crate) const COLOR_ITEM_PREFIX: &str = "Color";
 /// Hue turn between neighbouring note color groups, as a share of the wheel.
 pub(crate) const COLOR_GROUP_HUE_STEP: f32 = 1.0 / 16.0;

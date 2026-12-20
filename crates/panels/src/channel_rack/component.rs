@@ -1,6 +1,7 @@
 //! Channel rack view.
 
 use std::rc::Rc;
+use studio_ui::TooltipExt as _;
 
 use gpui::component::button::Button;
 use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -222,7 +223,7 @@ impl Render for ChannelRack {
 fn add_menu(rack: WeakEntity<ChannelRack>) -> impl IntoElement {
     Button::new("add-channel")
         .child(FlGlyph::new(FlIcon::Add).size(px(HEADER_GLYPH_SIZE)))
-        .tooltip(ADD_CHANNEL)
+        .tip(ADD_CHANNEL)
         .dropdown_menu(move |menu, window, cx| {
             let sampler = rack.clone();
             let layer = rack.clone();

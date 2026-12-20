@@ -1,6 +1,7 @@
 //! Tool button rendering.
 
-use gpui::component::{Icon, tooltip::Tooltip};
+use crate::TooltipExt as _;
+use gpui::component::Icon;
 use gpui::{
     AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
     RenderOnce, StatefulInteractiveElement as _, Styled as _, Window, div, px,
@@ -8,7 +9,6 @@ use gpui::{
 
 use super::{
     config::*,
-    paint::look,
     types::{ToolButton, ToolGlyph, ToolStyle},
 };
 use crate::fl_icon::FlGlyph;
@@ -28,56 +28,60 @@ fn glyph(glyph: ToolGlyph, color: Hsla, size: Pixels) -> AnyElement {
 }
 
 impl RenderOnce for ToolButton {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let palette = *theme(cx);
-        let look = look(palette.colors, self.style, self.active);
-        let (side, icon_size) = match self.style {
-            ToolStyle::Face => (palette.sizes.step_height, px(ICON_SIZE)),
-            ToolStyle::Flat => (px(FLAT_SIZE), px(FLAT_ICON_SIZE)),
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let colors = theme(cx).colors;
+        let flat = self.style == ToolStyle::Flat;
+        let size = if flat { FLAT_SIZE } else { 28. };
+        let solid = self.active && self.solid;
+        let color = if solid {
+            colors.accent_ink
+        } else if self.active {
+            colors.tool_active_glyph
+        } else {
+            self.glyph_color
+                .unwrap_or(if flat { colors.text_muted } else { colors.text })
         };
         let mut element = div()
-            .id(self.id.clone())
+            .id(self.id)
             .flex_shrink_0()
-            .size(side)
+            .h(px(size))
             .rounded(px(CORNER))
             .flex()
             .items_center()
-            .justify_center();
-        if let Some(face) = look.face {
-            element = element.bg(face);
+            .justify_center()
+            .child(glyph(self.glyph, color, px(ICON_SIZE)));
+        if self.label
+            && let Some(label) = &self.tooltip
+        {
+            element = element
+                .px(px(7.))
+                .gap(px(5.))
+                .text_size(px(11.))
+                .whitespace_nowrap()
+                .text_color(color)
+                .child(label.clone());
+        } else {
+            element = element.w(px(if flat { size } else { 30. }));
         }
-        if let Some(bevel) = look.bevel {
-            element = element.border_t(px(BEVEL)).border_color(bevel);
+        let face = if solid { colors.accent } else { colors.active };
+        if self.active {
+            element = element.bg(face);
         }
         if self.disabled {
             element = element.opacity(DISABLED_OPACITY);
         } else {
-            element = element.cursor_pointer();
-            if let Some(hover) = look.hover {
-                element = element.hover(move |style| style.bg(hover));
-            }
+            let hover = if self.active {
+                face.blend(color.opacity(0.12))
+            } else {
+                colors.hover
+            };
+            element = element
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .active(move |s| s.bg(hover.blend(color.opacity(0.18))));
         }
-        let mut color = self.glyph_color.unwrap_or(look.glyph);
-        let hover_glyph = self.glyph_color.unwrap_or(look.hover_glyph);
-        // Glyphs paint with a fixed color, so a hover tint needs its own state.
-        if !self.disabled && hover_glyph != color {
-            let hovered = window.use_keyed_state(self.id, cx, |_, _| false);
-            if *hovered.read(cx) {
-                color = hover_glyph;
-            }
-            element = element.on_hover(move |over, _, cx| {
-                hovered.update(cx, |state, cx| {
-                    if *state != *over {
-                        *state = *over;
-                        cx.notify();
-                    }
-                });
-            });
-        }
-        element = element.child(glyph(self.glyph, color, icon_size));
         if let Some(text) = self.tooltip {
-            element =
-                element.tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx));
+            element = element.action_tip(text, self.action);
         }
         if let Some(click) = self.on_click.filter(|_| !self.disabled) {
             element = element.on_click(move |event, window, cx| click(event, window, cx));

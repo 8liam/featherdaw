@@ -1,9 +1,9 @@
 //! Knob rendering.
 
-use gpui::component::tooltip::Tooltip;
+use crate::TooltipExt as _;
 use gpui::{
-    App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
+    App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window,
+    canvas, div, px,
 };
 
 use super::config::COMPACT_DIAMETER;
@@ -54,7 +54,7 @@ impl RenderOnce for Knob {
             None => label,
         });
         let element = if let Some(label) = tooltip.filter(|_| !menu_open.get()) {
-            element.tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
+            element.tip(label.clone())
         } else {
             element
         };

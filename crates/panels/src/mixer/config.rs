@@ -45,49 +45,43 @@ pub(crate) const STRETCH_EPSILON: f32 = 0.5;
 
 pub(crate) const MASTER_CELL: &str = "M";
 pub(crate) const CURRENT_CELL: &str = "C";
-pub(crate) const UNMUTED_HINT: &str =
-    "On. Click to mute, right-click or Ctrl+click to solo, Ctrl+right-click to unmute all.";
-pub(crate) const MUTED_HINT: &str =
-    "Muted. Click to unmute, right-click or Ctrl+click to solo, Ctrl+right-click to unmute all.";
-pub(crate) const SOLOED_HINT: &str = "Solo. Right-click to end solo.";
+pub(crate) const UNMUTED_HINT: &str = "Mute track";
+pub(crate) const MUTED_HINT: &str = "Unmute track";
+pub(crate) const SOLOED_HINT: &str = "End solo";
 pub(crate) const PHASE_GLYPH: &str = "Ø";
 pub(crate) const SWAP_GLYPH: &str = "⇄";
 pub(crate) const PHASE_HINT: &str = "Invert phase";
-pub(crate) const PHASE_ON_HINT: &str = "Phase inverted. Click to restore.";
+pub(crate) const PHASE_ON_HINT: &str = "Restore phase";
 pub(crate) const SWAP_HINT: &str = "Swap left and right";
-pub(crate) const SWAP_ON_HINT: &str = "Left and right swapped. Click to restore.";
+pub(crate) const SWAP_ON_HINT: &str = "Restore left and right";
 pub(crate) const ARM_GLYPH: &str = "R";
 pub(crate) const ARM_HINT: &str = "Arm for recording";
-pub(crate) const ARM_ON_HINT: &str = "Armed. Click to disarm.";
+pub(crate) const ARM_ON_HINT: &str = "Disarm recording";
 /// Stereo input pairs the input switch steps through.
 pub(crate) const INPUT_PAIRS: u8 = 8;
 pub(crate) const INPUT_NONE_GLYPH: &str = "-";
-pub(crate) const INPUT_HINT: &str =
-    "Audio input this track records and monitors. Click for the next stereo pair.";
+pub(crate) const INPUT_HINT: &str = "Recording input";
 pub(crate) const MONITOR_GLYPH: &str = "M";
 pub(crate) const MONITOR_AUTO_GLYPH: &str = "A";
-pub(crate) const MONITOR_OFF_HINT: &str = "Monitoring off. Click to hear the input always.";
-pub(crate) const MONITOR_ON_HINT: &str =
-    "Monitoring on: the input plays through the effects. Click for automatic.";
-pub(crate) const MONITOR_AUTO_HINT: &str = "Monitoring while armed. Click to turn monitoring off.";
-pub(crate) const FX_ON_HINT: &str = "Effects on. Click to bypass the whole chain.";
-pub(crate) const FX_BYPASSED_HINT: &str = "Effects bypassed. Click to turn the chain on.";
+pub(crate) const MONITOR_OFF_HINT: &str = "Monitoring off";
+pub(crate) const MONITOR_ON_HINT: &str = "Monitoring on";
+pub(crate) const MONITOR_AUTO_HINT: &str = "Monitor while armed";
+pub(crate) const FX_ON_HINT: &str = "Bypass effects";
+pub(crate) const FX_BYPASSED_HINT: &str = "Enable effects";
 pub(crate) const SEPARATION_LABEL: &str = "Stereo separation";
 /// Scales a -1 to 1 value to a percentage readout.
 pub(crate) const PERCENT: f32 = 100.0;
 pub(crate) const UNMUTE_ALL_LABEL: &str = "Unmute all tracks";
-pub(crate) const SEND_HINT: &str = "Send the selected track here. Right-click to sidechain.";
-pub(crate) const SENDING_HINT: &str = "Sending from the selected track. Click to remove.";
+pub(crate) const SEND_HINT: &str = "Send selected track here";
+pub(crate) const SENDING_HINT: &str = "Remove send";
 pub(crate) const SEND_BLOCKED_HINT: &str = "A send here would make a loop.";
-pub(crate) const SIDECHAIN_HINT: &str =
-    "Sidechain from the selected track: keys this track's effects, adds no audio. Click to remove.";
+pub(crate) const SIDECHAIN_HINT: &str = "Remove sidechain";
 /// FL's send menu item that turns a send into a sidechain-only send.
 pub(crate) const SIDECHAIN_LABEL: &str = "Sidechain to this track";
 /// Marks a sidechain send in the send list.
 pub(crate) const SIDECHAIN_TAG: &str = "SC";
 pub(crate) const PAN_LABEL: &str = "Pan";
-pub(crate) const NAME_HINT: &str =
-    "Double-click or middle-click to rename. Right-click to rename or color.";
+pub(crate) const NAME_HINT: &str = "Track name";
 pub(crate) const RENAME_LABEL: &str = "Rename";
 pub(crate) const COLOR_LABEL: &str = "Color";
 /// Track color presets for the name menu: label and `0xRRGGBB` value.
@@ -133,15 +127,14 @@ pub(crate) const EFFECT_ROW_HEIGHT: f32 = 26.0;
 pub(crate) const SLOT_PREFIX: &str = "Slot";
 pub(crate) const SLOT_MENU: &str = "Slot menu";
 pub(crate) const OPEN_EDITOR_LABEL: &str = "Open editor";
-pub(crate) const BYPASSED_HINT: &str = "Bypassed. Click to turn on.";
-pub(crate) const ENABLED_HINT: &str = "On. Click to bypass.";
+pub(crate) const BYPASSED_HINT: &str = "Enable effect";
+pub(crate) const ENABLED_HINT: &str = "Bypass effect";
 pub(crate) const OUTPUT_LABEL: &str = "Output";
 pub(crate) const MASTER_OUTPUT: &str = "Master output";
 pub(crate) const ROUTE_HINT: &str = "Route track";
 pub(crate) const ROUTE_PREFIX: &str = "To";
 pub(crate) const VOLUME_LABEL: &str = "Volume";
 pub(crate) const PEAK_LABEL: &str = "Peak";
-pub(crate) const CLIP_RESET_HINT: &str = "Click to reset.";
 pub(crate) const MIX_LABEL: &str = "Mix";
 pub(crate) const MOVE_UP_LABEL: &str = "Move up";
 pub(crate) const MOVE_DOWN_LABEL: &str = "Move down";

@@ -2,13 +2,13 @@
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use studio_ui::TooltipExt as _;
 
-use gpui::component::tooltip::Tooltip;
 use gpui::{
     AnyElement, AppContext as _, Bounds, Context, DispatchPhase, HitboxBehavior,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ParentElement as _, Pixels, Point, Render, StatefulInteractiveElement as _,
-    Styled as _, Window, canvas, div, fill, point, px, size,
+    MouseUpEvent, ParentElement as _, Pixels, Point, Render, Styled as _, Window, canvas, div,
+    fill, point, px, size,
 };
 use studio_core::config::{DEFAULT_NOTE_MOD, DEFAULT_NOTE_RELEASE};
 use studio_core::{ChannelId, Edit, Note, PatternId};
@@ -307,7 +307,7 @@ impl ChannelRack {
             .w(StepGrid::width(steps, palette.sizes.step_width))
             .h(px(GRAPH_HEIGHT))
             .mt(px(GAP))
-            .tooltip(|window, cx| Tooltip::new(GRAPH_HINT).build(window, cx))
+            .tip(GRAPH_HINT)
             .child(lane)
             .into_any_element()
     }

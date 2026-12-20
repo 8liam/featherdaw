@@ -8,6 +8,7 @@ use gpui::{
 };
 use studio_core::ChannelKind;
 use studio_state::{AppState, types::DraggedPattern};
+
 use studio_ui::{FlIcon, Theme, ToolButton, ToolStyle, theme};
 
 use super::PlaceSource;
@@ -181,7 +182,7 @@ pub(crate) fn picker(
         let tab = tab.clone();
         ToolButton::new(choice.label(), choice.glyph(), current == choice)
             .style(ToolStyle::Flat)
-            .tooltip(choice.label().into())
+            .tip(choice.label().into())
             .on_click(move |_, _, cx| {
                 tab.update(cx, |tab, cx| {
                     *tab = choice;

@@ -7,6 +7,7 @@ use gpui::component::{
 };
 use gpui::{Context, ParentElement as _, SharedString, Styled as _, WeakEntity, Window, div};
 use studio_core::{Glide, NOTE_COLOR_GROUPS, NoteColor};
+use studio_ui::TooltipExt as _;
 use studio_ui::{FlGlyph, FlIcon, ToolButton, ToolStyle, theme};
 
 use super::chord::ChordKind;
@@ -164,7 +165,8 @@ pub(crate) fn scale_items(
 pub(crate) fn ghost_toggle(view: PianoView, editor: WeakEntity<Editor>) -> ToolButton {
     ToolButton::new(GHOST_BUTTON_ID, FlIcon::GhostNotes, view.ghosts)
         .style(ToolStyle::Flat)
-        .tooltip(GHOST_TOOLTIP.into())
+        .tip(GHOST_TOOLTIP.into())
+        .shortcut(std::rc::Rc::new(super::actions::ToggleGhostNotes))
         .on_click(move |_, window, cx| {
             let _ = editor.update(cx, |editor, cx| editor.command(Command::Ghosts, window, cx));
         })
@@ -185,7 +187,14 @@ pub(crate) fn glide_toggle(
         Button::new(id)
             .xsmall()
             .label(label)
-            .tooltip(tooltip)
+            .action_tip(
+                tooltip,
+                Some(if glide == Glide::Slide {
+                    std::rc::Rc::new(super::actions::ToggleSlide)
+                } else {
+                    std::rc::Rc::new(super::actions::TogglePortamento)
+                }),
+            )
             .selected(view.glide == glide)
             .on_click(move |_, window, cx| {
                 let _ = editor.update(cx, |editor, cx| {

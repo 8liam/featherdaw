@@ -74,7 +74,7 @@ impl Lcd {
     }
 
     /// Text shown on hover.
-    pub fn tooltip(mut self, tooltip: impl Into<SharedString>) -> Self {
+    pub fn tip(mut self, tooltip: impl Into<SharedString>) -> Self {
         self.tooltip = Some(tooltip.into());
         self
     }

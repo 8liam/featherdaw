@@ -46,7 +46,7 @@ pub const TOOLBAR_PLACEMENT: ToolbarPlacement = ToolbarPlacement::PanelHeader;
 /// Side of a glyph menu button, matching the 18 px flat tool buttons.
 pub(super) const GLYPH_BUTTON_SIZE: f32 = 18.0;
 /// Glyph inside a menu button, matching the flat tool button glyph.
-pub(super) const GLYPH_SIZE: f32 = 13.0;
+pub(super) const GLYPH_SIZE: f32 = 16.0;
 /// Space between tool groups in the header.
 pub(super) const GROUP_GAP: f32 = 6.0;
 pub(super) const HEADER_TEXT_SIZE: f32 = 12.0;
@@ -62,7 +62,7 @@ pub(super) const WRENCH_TIP: &str = "Note tools";
 pub(super) const SNAP_TIP: &str = "Snap to grid";
 pub(super) const SCALE_TIP: &str = "Snap to scale";
 pub(super) const CHORD_TIP: &str = "Chord stamp";
-pub(super) const CHANNEL_TIP: &str = "Target channel (wheel changes it)";
+pub(super) const CHANNEL_TIP: &str = "Target channel";
 pub(super) const CHANNEL_WHEEL_ID: &str = "editor-title-wheel";
 /// Pixels of wheel travel per line when stepping the target channel.
 pub(super) const CHANNEL_WHEEL_LINE: f32 = 24.0;

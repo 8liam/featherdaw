@@ -2,12 +2,13 @@
 //! and the file row of the Sampler and of Prism.
 
 use std::path::{Path, PathBuf};
+use studio_ui::TooltipExt as _;
 
 use gpui::component::Sizable as _;
 use gpui::component::WindowExt as _;
 use gpui::component::button::Button;
 use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui::component::tooltip::Tooltip;
+
 use gpui::{
     AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
     PathPromptOptions, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
@@ -46,7 +47,7 @@ impl ParamEditor {
             .xsmall()
             .w(px(PRESET_MENU_WIDTH))
             .label(label)
-            .tooltip(MENU_TOOLTIP)
+            .tip(MENU_TOOLTIP)
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
                 let (save, load) = (this.clone(), this.clone());
@@ -175,7 +176,7 @@ impl ParamEditor {
             Button::new(EDIT_SAMPLE_ID)
                 .small()
                 .label(EDIT_SAMPLE)
-                .tooltip(EDIT_SAMPLE_TOOLTIP)
+                .tip(EDIT_SAMPLE_TOOLTIP)
                 .on_click(move |_, window, cx| {
                     let workspace = AppState::global(cx).workspace.clone();
                     workspace.update(cx, |state, cx| state.open_audio_editor(path.clone(), cx));
@@ -196,7 +197,7 @@ impl ParamEditor {
                     Button::new("sampler-load")
                         .small()
                         .label(label)
-                        .tooltip(tooltip)
+                        .tip(tooltip)
                         .on_click(cx.listener(|this, _, window, cx| this.pick_sample(window, cx))),
                 )
                 .children(edit)
@@ -242,7 +243,7 @@ impl ParamEditor {
                         Button::new((WAVETABLE_LOAD_ID, index))
                             .small()
                             .label(format!("{LOAD_WAVETABLE} {name}"))
-                            .tooltip(LOAD_WAVETABLE_TOOLTIP)
+                            .tip(LOAD_WAVETABLE_TOOLTIP)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.pick_wavetable(index, window, cx);
                             })),
@@ -251,7 +252,7 @@ impl ParamEditor {
                         Button::new((WAVETABLE_CLEAR_ID, index))
                             .small()
                             .label(CLEAR_WAVETABLE)
-                            .tooltip(CLEAR_WAVETABLE_TOOLTIP)
+                            .tip(CLEAR_WAVETABLE_TOOLTIP)
                             .on_click(move |_, _, cx| load_wavetable(key, index, None, cx)),
                     )
                     .child(
@@ -301,7 +302,7 @@ impl ParamEditor {
                     .small()
                     .w(px(ATLAS_MENU_WIDTH))
                     .label(atlas_layer_label(index, &label))
-                    .tooltip(ATLAS_LAYER_TOOLTIP)
+                    .tip(ATLAS_LAYER_TOOLTIP)
                     .dropdown_caret(true)
                     .dropdown_menu(move |mut menu, _, _| {
                         for name in ATLAS_BUILTIN_PATCHES {
@@ -610,7 +611,7 @@ fn glyph_button(
         .cursor_pointer()
         .when(active, |button| button.bg(colors.hover))
         .hover(move |style| style.bg(colors.hover))
-        .tooltip(move |window, cx| Tooltip::new(tooltip).build(window, cx))
+        .tip(tooltip)
         .child(FlGlyph::new(icon).size(px(GLYPH_SIZE)).color(if active {
             colors.accent
         } else {

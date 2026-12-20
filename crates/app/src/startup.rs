@@ -62,7 +62,8 @@ pub(crate) fn run(options: LaunchOptions, started: Instant, cx: &mut App) {
         autosave,
     };
     gpui::open_window(window_options(cx), cx, |window, cx| {
-        cx.new(|cx| Workspace::new(launch, window, cx))
+        let workspace = cx.new(|cx| Workspace::new(launch, window, cx));
+        studio_ui::TooltipHost::mount(workspace, window, cx)
     })
     .detach_and_log_err(cx);
     cx.activate(true);
