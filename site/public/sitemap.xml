@@ -3,4 +3,10 @@
   <url>
     <loc>https://openstudio.unsurf.sh/</loc>
   </url>
+  <url>
+    <loc>https://openstudio.unsurf.sh/mcp/</loc>
+  </url>
+  <url>
+    <loc>https://openstudio.unsurf.sh/fl-studio-alternative/</loc>
+  </url>
 </urlset>

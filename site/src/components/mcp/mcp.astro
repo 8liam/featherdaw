@@ -3,7 +3,9 @@ import { Image } from "astro:assets";
 import range from "../../assets/range.webp";
 import CopyCommand from "../copy-command/copy-command.astro";
 import McpDiagram from "../mcp-diagram/mcp-diagram.astro";
-import { mcpSection, security, session, setup } from "./mcp.config";
+import { mcpGuide } from "../nav/nav.config";
+import ToolSession from "../tool-session/tool-session.astro";
+import { mcpSection, security, setup } from "./mcp.config";
 ---
 
 <section id={mcpSection.id} class="mcp relative isolate" aria-labelledby="mcp-title">
@@ -14,16 +16,7 @@ import { mcpSection, security, session, setup } from "./mcp.config";
     </header>
     <McpDiagram />
     <div class="detail">
-      <div class="session">
-        <h3>{session.title}</h3>
-        <blockquote>{session.request}</blockquote>
-        <ol>
-          {session.calls.map((call) => (
-            <li><code><b>{call.tool}</b> {call.args}</code></li>
-          ))}
-        </ol>
-        <a href={session.link.href}>{session.link.label}</a>
-      </div>
+      <ToolSession />
       <div class="side">
         <h3>{setup.title}</h3>
         <ol>
@@ -35,7 +28,7 @@ import { mcpSection, security, session, setup } from "./mcp.config";
           ))}
         </ol>
         <p class="note">
-          {setup.note}{" "}<a href={setup.link.href}>{setup.link.label}</a>
+          {setup.note}{" "}<a href={mcpGuide.href}>{setup.more}</a>
         </p>
         <h3>{security.title}</h3>
         <ul>
@@ -90,42 +83,6 @@ import { mcpSection, security, session, setup } from "./mcp.config";
   h3 {
     font-size: clamp(23px, 1.9vw, 32px);
   }
-  .session {
-    padding: clamp(22px, 2.4vw, 42px);
-    border-radius: clamp(16px, 1.6vw, 26px);
-    background: linear-gradient(#262d35, #181c21);
-    box-shadow:
-      inset 0 0 0 1px #ffffff1f,
-      0 30px 60px -28px #142431a6;
-    color: #eef2f5;
-  }
-  blockquote {
-    width: fit-content;
-    margin: 20px 0 22px;
-    padding: 10px 16px;
-    border-radius: 10px;
-    background: #ffffff17;
-    font-size: clamp(16px, 1.2vw, 19px);
-  }
-  .session li {
-    padding: 9px 0;
-    border-top: 1px solid #ffffff17;
-    line-height: 1.55;
-  }
-  .session code {
-    display: block;
-    padding-left: 1.2em;
-    text-indent: -1.2em;
-    font-family: var(--mono);
-    font-size: 13px;
-    letter-spacing: -0.02em;
-    color: #a7b4bf;
-    overflow-wrap: anywhere;
-  }
-  b {
-    font-weight: 600;
-    color: #f1f4f7;
-  }
   a {
     font-weight: 550;
     text-decoration: underline;
@@ -134,14 +91,6 @@ import { mcpSection, security, session, setup } from "./mcp.config";
   }
   a:hover {
     text-decoration-thickness: 2px;
-  }
-  .session > a {
-    display: inline-block;
-    margin-top: 18px;
-    font-size: 15px;
-  }
-  .session :focus-visible {
-    outline-color: #a9d4f5;
   }
   .side {
     font-size: clamp(15px, 1.1vw, 18px);
@@ -207,11 +156,6 @@ import { mcpSection, security, session, setup } from "./mcp.config";
     object-position: 50% 100%;
     transform: scaleX(-1);
     filter: brightness(0.86);
-  }
-  @media (min-width: 1600px) {
-    .session code {
-      font-size: 15px;
-    }
   }
   @media (max-width: 680px) {
     .dusk :global(img) {

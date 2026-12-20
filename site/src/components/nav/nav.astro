@@ -3,10 +3,10 @@ import { brand, icon, links, download } from "./nav.config";
 ---
 
 <header class="flex items-center justify-between mx-auto">
-  <div class="flex items-center gap-1">
+  <a class="brand flex items-center gap-1" href="/" draggable="false">
     <img src={icon} width="45" height="45" alt="" />
     {brand}
-  </div>
+  </a>
   <nav class="flex justify-center">
     {links.map((link) => (
       <a href={link.href}>{link.label}</a>
@@ -35,7 +35,7 @@ import { brand, icon, links, download } from "./nav.config";
     font-size: 14px;
     font-weight: 520;
   }
-  div {
+  .brand {
     font-size: 23px;
     letter-spacing: -0.055em;
     font-weight: 670;
@@ -74,7 +74,7 @@ import { brand, icon, links, download } from "./nav.config";
     nav a {
       padding: 8px;
     }
-    div {
+    .brand {
       font-size: 20px;
     }
     img {

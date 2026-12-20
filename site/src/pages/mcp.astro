@@ -1,0 +1,86 @@
+---
+import CopyCommand from "../components/copy-command/copy-command.astro";
+import Faq from "../components/faq/faq.astro";
+import {
+  example,
+  intro,
+  modes,
+  page,
+  questions,
+  setup,
+  tools,
+} from "../components/mcp-guide/mcp-guide.config";
+import { download } from "../components/nav/nav.config";
+import PageIntro from "../components/page-intro/page-intro.astro";
+import Page from "../components/page/page.astro";
+import Split from "../components/split/split.astro";
+import ToolSession from "../components/tool-session/tool-session.astro";
+---
+
+<Page {...page}>
+  <div class="world">
+    <PageIntro headline={intro.headline} description={intro.description}>
+      <a class="button" href={download.href}>{download.label}</a>
+      <a class="button secondary" href={intro.sourceHref}>{intro.source}</a>
+    </PageIntro>
+    <Split title={setup.title} intro={setup.intro}>
+      {setup.steps.map((step) => (
+        <>
+          <h3>{step.title}</h3>
+          <p>
+            {step.text}{" "}
+            {step.link && <a href={step.link.href}>{step.link.label}</a>}
+          </p>
+          <CopyCommand command={step.command} name={step.name} />
+        </>
+      ))}
+      <h3>{setup.library.title}</h3>
+      <p>{setup.library.text}</p>
+    </Split>
+    <Split title={tools.title} intro={tools.intro}>
+      <table>
+        <thead>
+          <tr>{tools.head.map((label) => <th scope="col">{label}</th>)}</tr>
+        </thead>
+        <tbody>
+          {tools.groups.map((group) => (
+            <tr>
+              <td>{group.job}</td>
+              <td>{group.names.map((name) => <code>{name}</code>)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Split>
+    <Split title={example.title} intro={example.intro}>
+      <ToolSession />
+    </Split>
+    <Split title={modes.title}>
+      {modes.items.map((mode) => (
+        <>
+          <h3>{mode.title}</h3>
+          <p>{mode.text}</p>
+        </>
+      ))}
+    </Split>
+    <Faq {...questions} />
+  </div>
+</Page>
+<style>
+  td code {
+    display: block;
+    font-family: var(--mono);
+    font-size: 14px;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+  }
+  td:first-child {
+    width: 50%;
+  }
+  @media (max-width: 680px) {
+    td code {
+      font-size: 12px;
+      line-height: 2;
+    }
+  }
+</style>

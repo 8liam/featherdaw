@@ -1,10 +1,14 @@
 import { brand, repo } from "../nav/nav.config";
-import type { SeoContent } from "./seo.types";
+import type { PageSeo, SeoContent } from "./seo.types";
 
-export const seo: SeoContent = {
+export const home: PageSeo = {
+  path: "/",
   title: `${brand}: free open-source DAW for Mac, Windows and Linux`,
   description:
     "Make beats and songs from patterns in a free, open-source DAW. Channel rack, piano roll, playlist and mixer, with CLAP, VST3 and AU plugins.",
+};
+
+export const seo: SeoContent = {
   image: {
     path: "/og.jpg",
     width: 1200,
@@ -15,7 +19,7 @@ export const seo: SeoContent = {
 };
 
 /** Structured data: tells search engines this is music software, and its name. */
-export const structuredData = (url: string) => ({
+const homeData = (url: string) => ({
   "@context": "https://schema.org",
   "@graph": [
     { "@type": "WebSite", "@id": `${url}#site`, name: brand, url },
@@ -24,7 +28,7 @@ export const structuredData = (url: string) => ({
       "@id": `${url}#app`,
       name: brand,
       url,
-      description: seo.description,
+      description: home.description,
       image: new URL(seo.image.path, url).href,
       applicationCategory: "MultimediaApplication",
       applicationSubCategory: "Digital audio workstation",
@@ -36,3 +40,16 @@ export const structuredData = (url: string) => ({
     },
   ],
 });
+
+/** Other pages: where they sit under the home page. */
+const pageData = (page: PageSeo, url: string, root: string) => ({
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  itemListElement: [
+    { "@type": "ListItem", position: 1, name: brand, item: root },
+    { "@type": "ListItem", position: 2, name: page.title, item: url },
+  ],
+});
+
+export const structuredData = (page: PageSeo, url: string, root: string) =>
+  page.path === home.path ? homeData(url) : pageData(page, url, root);
