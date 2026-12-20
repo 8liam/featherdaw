@@ -55,3 +55,19 @@ pub(super) const PROJECT_FILE: &[Shape] = &[
     Shape::Rect([5.5, 7.0], [9.0, 8.5], Ink::Fill),
     Shape::Rect([7.0, 10.5], [10.5, 12.0], Ink::Fill),
 ];
+
+pub(super) const FOLDER_PLUS: &[Shape] = &[
+    Shape::Polygon(
+        &[
+            [1., 13.],
+            [1., 3.],
+            [6., 3.],
+            [8., 5.],
+            [15., 5.],
+            [15., 13.],
+        ],
+        Ink::Stroke,
+    ),
+    Shape::Line(&[[8., 7.], [8., 11.]]),
+    Shape::Line(&[[6., 9.], [10., 9.]]),
+];
