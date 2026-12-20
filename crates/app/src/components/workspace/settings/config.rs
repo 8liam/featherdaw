@@ -1,5 +1,7 @@
 //! Settings window strings and sizes.
 
+use studio_core::ThemeChoice;
+
 pub(super) const TITLE: &str = "Settings";
 pub(super) const WIDTH: f32 = 620.0;
 /// Every tab gets the same body height, so the window does not jump.
@@ -67,10 +69,27 @@ pub(super) const INFO_TEXT: &str = "Info";
 pub(super) const VERSION_PREFIX: &str = "Version ";
 pub(super) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+// Appearance
+pub(super) const THEME: &str = "Theme";
+/// Finds the theme choice in tests.
+pub(super) const THEME_SELECTOR: &str = "settings-theme";
+
+/// The theme's name in the choice.
+pub(super) const fn theme_label(choice: ThemeChoice) -> &'static str {
+    match choice {
+        ThemeChoice::Dark => "Dark",
+        ThemeChoice::Light => "Light",
+        ThemeChoice::Classic => "Classic",
+        ThemeChoice::Lagoon => "Lagoon",
+        ThemeChoice::System => "System",
+    }
+}
+
 // Errors
 pub(super) const NO_RECORDING: &str = "Enable notes, audio or automation recording.";
 pub(super) const BAD_TEMPO: &str = "Enter a tempo in BPM from";
 pub(super) const BAD_TEMPO_TO: &str = "to";
 pub(super) const SAVE_FAILED: &str = "Could not save settings.";
 pub(super) const AUTOSAVE_FAILED: &str = "Could not save the autosave interval.";
+pub(super) const THEME_FAILED: &str = "Could not save the theme.";
 pub(super) const PROJECT_FAILED: &str = "Could not change the project.";

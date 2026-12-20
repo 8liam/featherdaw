@@ -55,6 +55,7 @@ pub fn shows_ui(command: &LiveCommand) -> bool {
             | LiveCommand::SelectChannel { .. }
             | LiveCommand::OpenPianoRoll { .. }
             | LiveCommand::EditPattern { .. }
+            | LiveCommand::SetTheme { .. }
     )
 }
 

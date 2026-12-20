@@ -1,6 +1,6 @@
 //! Piano keyboard labels and key colors.
 
-use super::config::{key_black, key_white};
+use studio_ui::ThemeColors;
 
 const KEYS_PER_OCTAVE: u8 = 12;
 const BLACK_KEYS: [u8; 5] = [1, 3, 6, 8, 10];
@@ -36,8 +36,12 @@ pub(crate) fn note_name(key: u8) -> String {
     format!("{name}{octave}")
 }
 
-pub(crate) fn key_color(key: u8) -> gpui::Hsla {
-    if black(key) { key_black() } else { key_white() }
+pub(crate) fn key_color(key: u8, colors: ThemeColors) -> gpui::Hsla {
+    if black(key) {
+        colors.black_key
+    } else {
+        colors.white_key
+    }
 }
 
 #[cfg(test)]

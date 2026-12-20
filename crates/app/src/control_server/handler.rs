@@ -9,12 +9,12 @@ use studio_control::{
     Applied, AudioEditSpec, AudioProbes, BouncePatternSpec, ConsolidateSpec, ControlError,
     EngineHealth, Library, LiveCommand, PanelSpec, PatternEditorSpec, PlayModeSpec,
     RecordFilterView, RenderSettings, RequestPayload, Response, SessionCommand, SessionStatus,
-    StemSettings, UiView, WireError, amplitude_db, apply_batch_probed, apply_probed,
-    check_processors, check_sample_path, edit_audio_file, explain, export_midi, export_package,
-    list_templates, new_project, query, query_catalog, query_library, render_wav, save_template,
-    template_project, unpack_package, visualizer_readout,
+    StemSettings, ThemeSpec, ThemeView, UiView, WireError, amplitude_db, apply_batch_probed,
+    apply_probed, check_processors, check_sample_path, edit_audio_file, explain, export_midi,
+    export_package, list_templates, new_project, query, query_catalog, query_library, render_wav,
+    save_template, template_project, unpack_package, visualizer_readout,
 };
-use studio_core::{EditError, EngineCommand, PanelKind, PlayMode, Project};
+use studio_core::{EditError, EngineCommand, PanelKind, PlayMode, Project, ThemeChoice};
 use studio_library::LibraryConfig;
 use studio_plugin::Registry;
 use studio_project::user_templates_dir;
@@ -28,6 +28,7 @@ use super::config::{
 use super::server::wire;
 use super::types::{Change, Handled, Reply};
 use crate::project_files::{open_untitled, synced_project};
+use crate::utils::save_theme;
 
 /// Handles one request. Hello is answered by the connection thread.
 /// `probes` holds the audio files the payload places, read ahead.
@@ -416,6 +417,7 @@ fn state_error(error: studio_state::StateError) -> WireError {
 /// What the app shows now: selection, panels, transport and engine health.
 fn describe_ui(cx: &mut App) -> Response {
     let health = engine_health(cx);
+    let theme = studio_ui::theme_status(cx);
     let app = AppState::global(cx);
     let workspace = app.workspace.read(cx);
     let project = app.project.read(cx).project();
@@ -447,6 +449,10 @@ fn describe_ui(cx: &mut App) -> Response {
         },
         audio_editor_file: workspace.audio_editor_file.clone(),
         engine: Some(health),
+        theme: ThemeView {
+            choice: ThemeSpec::from(theme.choice),
+            shown: ThemeSpec::from(theme.shown),
+        },
     })
 }
 
@@ -570,6 +576,12 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
                 state.record_filter = filter;
                 cx.notify();
             });
+        }
+        LiveCommand::SetTheme { theme } => {
+            let choice = ThemeChoice::from(theme);
+            // Saved first: a failed request must change nothing.
+            save_theme(choice).map_err(|error| wire(error.into()))?;
+            studio_ui::set_theme(choice, cx);
         }
     }
     Ok(Response::Done)

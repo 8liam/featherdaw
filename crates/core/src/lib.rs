@@ -12,6 +12,7 @@ pub mod ids;
 pub mod kits;
 pub mod project;
 pub mod rack;
+pub mod theme;
 pub mod time;
 
 pub use audio::*;
@@ -24,4 +25,5 @@ pub use edit::*;
 pub use error::*;
 pub use ids::*;
 pub use project::*;
+pub use theme::*;
 pub use time::*;

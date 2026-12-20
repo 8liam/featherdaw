@@ -3,7 +3,7 @@
 use studio_core::{
     AutomationTarget, ChannelAutomation, ClipStretch, CurveShape, FadeCurve, Glide,
     MixerAutomation, PanelKind, PlayMode, ProcessorKey, SOURCE_BPM_SCALE, STRETCH_UNITY_PPM,
-    TrackMode,
+    ThemeChoice, TrackMode,
 };
 use studio_engine::{BitDepth, TailMode};
 use studio_plugin::{ParamId, ProcessorKind};
@@ -155,6 +155,30 @@ impl From<PanelSpec> for PanelKind {
             PanelSpec::Mixer => Self::Mixer,
             PanelSpec::Browser => Self::Browser,
             PanelSpec::AudioEditor => Self::AudioEditor,
+        }
+    }
+}
+
+impl From<ThemeChoice> for ThemeSpec {
+    fn from(choice: ThemeChoice) -> Self {
+        match choice {
+            ThemeChoice::Dark => Self::Dark,
+            ThemeChoice::Light => Self::Light,
+            ThemeChoice::Classic => Self::Classic,
+            ThemeChoice::Lagoon => Self::Lagoon,
+            ThemeChoice::System => Self::System,
+        }
+    }
+}
+
+impl From<ThemeSpec> for ThemeChoice {
+    fn from(spec: ThemeSpec) -> Self {
+        match spec {
+            ThemeSpec::Dark => Self::Dark,
+            ThemeSpec::Light => Self::Light,
+            ThemeSpec::Classic => Self::Classic,
+            ThemeSpec::Lagoon => Self::Lagoon,
+            ThemeSpec::System => Self::System,
         }
     }
 }

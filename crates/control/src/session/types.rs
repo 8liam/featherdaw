@@ -14,7 +14,7 @@ use studio_project::History;
 use crate::library::Library;
 use crate::model::{
     AudioFormatSpec, BitDepthSpec, PanelSpec, PatternEditorSpec, PlayModeSpec, RangeSpec, TailSpec,
-    TemplateSpec,
+    TemplateSpec, ThemeSpec,
 };
 
 /// File, render and history requests. Handled by the headless session and
@@ -450,6 +450,12 @@ pub enum LiveCommand {
         /// Keep each pattern loop pass as a take.
         #[serde(default)]
         loop_takes: Option<bool>,
+    },
+    /// Switch the app's color theme, as Settings > Appearance does. Saved
+    /// for the next launch; not part of the project or its undo history.
+    SetTheme {
+        /// The theme to use.
+        theme: ThemeSpec,
     },
 }
 

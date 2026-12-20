@@ -185,11 +185,13 @@ pub enum SettingsTab {
     Info,
     /// Name and version.
     About,
+    /// Color theme.
+    Appearance,
 }
 
 impl SettingsTab {
     /// Every tab in strip order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Midi,
         Self::Audio,
         Self::General,
@@ -197,6 +199,7 @@ impl SettingsTab {
         Self::Project,
         Self::Info,
         Self::About,
+        Self::Appearance,
     ];
 
     /// The tab's name in the strip.
@@ -209,6 +212,7 @@ impl SettingsTab {
             Self::Project => menu::TAB_PROJECT,
             Self::Info => menu::TAB_INFO,
             Self::About => menu::TAB_ABOUT,
+            Self::Appearance => menu::TAB_APPEARANCE,
         }
     }
 

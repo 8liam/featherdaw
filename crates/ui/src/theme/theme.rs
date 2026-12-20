@@ -1,19 +1,19 @@
-//! Building and reading the theme global.
+//! Building, reading and switching the theme global.
 
 use gpui::component::theme::{Theme as ComponentTheme, ThemeMode};
-use gpui::{App, Hsla, px, rgb};
-use studio_core::Rgb;
+use gpui::{App, Hsla, WindowAppearance, px, rgb};
+use studio_core::{Rgb, ThemeChoice};
 
 use super::component::apply;
-use super::config::{SELECTION_ALPHA, TIMELINE_SELECTION_ALPHA, colors, sizes};
-use super::types::{Theme, ThemeColors, ThemeSizes};
+use super::config::{
+    CLASSIC, DARK, LAGOON, LIGHT, SELECTION_ALPHA, TIMELINE_SELECTION_ALPHA, sizes,
+};
+use super::types::{Palette, Theme, ThemeColors, ThemeSizes, ThemeStatus};
 
-/// Registers the theme global. Call after `gpui::init` and before `AppState::init`.
+/// Registers the theme global with the default theme. Call after `gpui::init`
+/// and before `AppState::init`.
 pub fn init(cx: &mut App) {
-    ComponentTheme::change(ThemeMode::Dark, None, cx);
-    // `change` reloads the registered colors, so the studio palette goes on in a second edit.
-    ComponentTheme::update(cx, apply);
-    cx.set_global(Theme::dark());
+    show(ThemeChoice::default(), ThemeChoice::default(), cx);
 }
 
 /// The registered theme. `init` must have run.
@@ -21,7 +21,75 @@ pub fn theme(cx: &App) -> &Theme {
     cx.global::<Theme>()
 }
 
-pub(super) fn hex(value: u32) -> Hsla {
+/// The user's pick and the theme on screen. `init` must have run.
+pub fn theme_status(cx: &App) -> ThemeStatus {
+    *cx.global::<ThemeStatus>()
+}
+
+/// Switches to `choice` and repaints every window. `System` takes the
+/// operating system's appearance now; pass later changes to
+/// `follow_appearance`.
+pub fn set_theme(choice: ThemeChoice, cx: &mut App) {
+    // Native title bars and file dialogs follow the theme. `None` goes back
+    // to the system, so it comes before the read below.
+    cx.set_window_appearance(match choice {
+        ThemeChoice::System => None,
+        fixed if palette(fixed).light => Some(WindowAppearance::Light),
+        _ => Some(WindowAppearance::Dark),
+    });
+    let shown = resolve(choice, cx.window_appearance());
+    show(choice, shown, cx);
+}
+
+/// Follows a change of the operating system's appearance. Does nothing
+/// unless the user picked `System`.
+pub fn follow_appearance(appearance: WindowAppearance, cx: &mut App) {
+    let status = theme_status(cx);
+    let shown = resolve(status.choice, appearance);
+    if shown != status.shown {
+        show(status.choice, shown, cx);
+    }
+}
+
+pub(super) fn resolve(choice: ThemeChoice, appearance: WindowAppearance) -> ThemeChoice {
+    match (choice, appearance) {
+        (ThemeChoice::System, WindowAppearance::Light | WindowAppearance::VibrantLight) => {
+            ThemeChoice::Light
+        }
+        (ThemeChoice::System, WindowAppearance::Dark | WindowAppearance::VibrantDark) => {
+            ThemeChoice::Dark
+        }
+        (fixed, _) => fixed,
+    }
+}
+
+fn show(choice: ThemeChoice, shown: ThemeChoice, cx: &mut App) {
+    let palette = palette(shown);
+    let theme = Theme::new(palette);
+    cx.set_global(theme);
+    cx.set_global(ThemeStatus { choice, shown });
+    let mode = if palette.light {
+        ThemeMode::Light
+    } else {
+        ThemeMode::Dark
+    };
+    // `change` reloads the registered colors, so the studio palette goes on
+    // in a second edit. Both refresh every window, past cached views too.
+    ComponentTheme::change(mode, None, cx);
+    ComponentTheme::update(cx, |component| apply(component, &theme.colors));
+}
+
+/// The colors of a shown theme. `System` is resolved before this.
+pub(super) fn palette(shown: ThemeChoice) -> &'static Palette {
+    match shown {
+        ThemeChoice::Dark | ThemeChoice::System => &DARK,
+        ThemeChoice::Light => &LIGHT,
+        ThemeChoice::Classic => &CLASSIC,
+        ThemeChoice::Lagoon => &LAGOON,
+    }
+}
+
+fn hex(value: u32) -> Hsla {
     rgb(value).into()
 }
 
@@ -31,54 +99,62 @@ impl Theme {
         hex(color.0)
     }
 
-    fn dark() -> Self {
+    pub(super) fn new(palette: &Palette) -> Self {
         Self {
             colors: ThemeColors {
-                background: hex(colors::BACKGROUND),
-                panel: hex(colors::PANEL),
-                panel_header: hex(colors::PANEL_HEADER),
-                title_bar: hex(colors::TITLE_BAR),
-                border: hex(colors::BORDER),
-                hover: hex(colors::HOVER),
-                text: hex(colors::TEXT),
-                text_muted: hex(colors::TEXT_MUTED),
-                accent: hex(colors::ACCENT),
-                accent_ink: hex(colors::ACCENT_INK),
-                tool_face: hex(colors::TOOL_FACE),
-                tool_bevel: hex(colors::TOOL_BEVEL),
-                tool_active_glyph: hex(colors::TOOL_ACTIVE_GLYPH),
-                step_on: hex(colors::STEP_ON),
-                step_on_alt: hex(colors::STEP_ON_ALT),
-                step_off: hex(colors::STEP_OFF),
-                step_off_alt: hex(colors::STEP_OFF_ALT),
-                grid_bar: hex(colors::GRID_BAR),
-                grid_beat: hex(colors::GRID_BEAT),
-                grid_step: hex(colors::GRID_STEP),
-                grid_row: hex(colors::GRID_ROW),
-                grid_row_alt: hex(colors::GRID_ROW_ALT),
-                ruler: hex(colors::RULER),
-                note: hex(colors::NOTE),
-                note_selected: hex(colors::NOTE_SELECTED),
-                clip_pattern: hex(colors::CLIP_PATTERN),
-                clip_audio: hex(colors::CLIP_AUDIO),
-                clip_ink: hex(colors::CLIP_INK),
-                selection: hex(colors::SELECTION).opacity(SELECTION_ALPHA),
-                timeline_selection: hex(colors::TIMELINE_SELECTION)
+                background: hex(palette.background),
+                panel: hex(palette.panel),
+                panel_header: hex(palette.panel_header),
+                title_bar: hex(palette.title_bar),
+                border: hex(palette.border),
+                hover: hex(palette.hover),
+                text: hex(palette.text),
+                text_muted: hex(palette.text_muted),
+                accent: hex(palette.accent),
+                accent_hover: hex(palette.accent_hover),
+                accent_active: hex(palette.accent_active),
+                accent_ink: hex(palette.accent_ink),
+                tool_face: hex(palette.tool_face),
+                tool_bevel: hex(palette.tool_bevel),
+                tool_active_glyph: hex(palette.tool_active_glyph),
+                active: hex(palette.active),
+                selected: hex(palette.selected),
+                step_on: hex(palette.step_on),
+                step_on_alt: hex(palette.step_on_alt),
+                step_off: hex(palette.step_off),
+                step_off_alt: hex(palette.step_off_alt),
+                grid_bar: hex(palette.grid_bar),
+                grid_beat: hex(palette.grid_beat),
+                grid_step: hex(palette.grid_step),
+                grid_row: hex(palette.grid_row),
+                grid_row_alt: hex(palette.grid_row_alt),
+                ruler: hex(palette.ruler),
+                note: hex(palette.note),
+                note_selected: hex(palette.note_selected),
+                clip_pattern: hex(palette.clip_pattern),
+                clip_audio: hex(palette.clip_audio),
+                clip_ink: hex(palette.clip_ink),
+                clip_ink_inverse: hex(palette.clip_ink_inverse),
+                selection: hex(palette.selection).opacity(SELECTION_ALPHA),
+                timeline_selection: hex(palette.timeline_selection)
                     .opacity(TIMELINE_SELECTION_ALPHA),
-                playhead: hex(colors::PLAYHEAD),
-                meter_low: hex(colors::METER_LOW),
-                meter_mid: hex(colors::METER_MID),
-                meter_high: hex(colors::METER_HIGH),
-                muted: hex(colors::MUTED),
-                led_on: hex(colors::LED_ON),
-                led_off: hex(colors::LED_OFF),
-                fader_cap: hex(colors::FADER_CAP),
-                fader_cap_selected: hex(colors::FADER_CAP_SELECTED),
-                record: hex(colors::RECORD),
-                lcd_face: hex(colors::LCD_FACE),
-                lcd_digit: hex(colors::LCD_DIGIT),
-                pale_field: hex(colors::PALE_FIELD),
-                pale_field_ink: hex(colors::PALE_FIELD_INK),
+                playhead: hex(palette.playhead),
+                meter_low: hex(palette.meter_low),
+                meter_mid: hex(palette.meter_mid),
+                meter_high: hex(palette.meter_high),
+                muted: hex(palette.muted),
+                led_on: hex(palette.led_on),
+                led_off: hex(palette.led_off),
+                fader_cap: hex(palette.fader_cap),
+                fader_cap_selected: hex(palette.fader_cap_selected),
+                record: hex(palette.record),
+                lcd_face: hex(palette.lcd_face),
+                lcd_digit: hex(palette.lcd_digit),
+                pale_field: hex(palette.pale_field),
+                pale_field_ink: hex(palette.pale_field_ink),
+                white_key: hex(palette.white_key),
+                black_key: hex(palette.black_key),
+                success: hex(palette.success),
             },
             sizes: ThemeSizes {
                 toolbar_height: px(sizes::TOOLBAR_HEIGHT),

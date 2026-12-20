@@ -2,39 +2,38 @@
 
 use gpui::component::theme::{Theme as ComponentTheme, ThemeColor};
 
-use super::config::{LIST_ACTIVE_ALPHA, SELECTION_ALPHA, colors};
-use super::theme::hex;
+use super::config::SELECTION_ALPHA;
+use super::types::ThemeColors;
 
 /// Overwrites the component colors with studio tokens.
-pub(super) fn apply(theme: &mut ComponentTheme) {
-    let colors = &mut theme.colors;
-    surfaces(colors);
-    buttons(colors);
-    lists(colors);
-    states(colors);
+pub(super) fn apply(theme: &mut ComponentTheme, colors: &ThemeColors) {
+    surfaces(&mut theme.colors, colors);
+    buttons(&mut theme.colors, colors);
+    lists(&mut theme.colors, colors);
+    states(&mut theme.colors, colors);
 }
 
-fn surfaces(theme: &mut ThemeColor) {
-    let panel = hex(colors::PANEL);
-    let header = hex(colors::PANEL_HEADER);
-    let border = hex(colors::BORDER);
-    let text = hex(colors::TEXT);
-    let muted = hex(colors::TEXT_MUTED);
-    theme.background = hex(colors::BACKGROUND);
+fn surfaces(theme: &mut ThemeColor, colors: &ThemeColors) {
+    let panel = colors.panel;
+    let header = colors.panel_header;
+    let border = colors.border;
+    let text = colors.text;
+    let muted = colors.text_muted;
+    theme.background = colors.background;
     theme.foreground = text;
     theme.border = border;
     theme.window_border = border;
-    theme.input = hex(colors::TOOL_BEVEL);
-    theme.ring = hex(colors::ACCENT);
+    theme.input = colors.tool_bevel;
+    theme.ring = colors.accent;
     theme.caret = text;
-    theme.selection = hex(colors::SELECTION).opacity(SELECTION_ALPHA);
+    theme.selection = colors.selection;
     theme.popover = panel;
     theme.popover_foreground = text;
     theme.muted = header;
     theme.muted_foreground = muted;
-    theme.accent = hex(colors::HOVER);
+    theme.accent = colors.hover;
     theme.accent_foreground = text;
-    theme.title_bar = hex(colors::TITLE_BAR);
+    theme.title_bar = colors.title_bar;
     theme.title_bar_border = border;
     theme.status_bar = header;
     theme.status_bar_border = border;
@@ -48,69 +47,69 @@ fn surfaces(theme: &mut ThemeColor) {
     theme.tab_active_foreground = text;
     theme.group_box = header;
     theme.group_box_foreground = text;
-    theme.scrollbar_thumb = hex(colors::TOOL_BEVEL);
-    theme.scrollbar_thumb_hover = hex(colors::TEXT_MUTED);
-    theme.link = hex(colors::ACCENT);
-    theme.link_hover = hex(colors::ACCENT_HOVER);
-    theme.link_active = hex(colors::ACCENT_ACTIVE);
+    theme.scrollbar_thumb = colors.tool_bevel;
+    theme.scrollbar_thumb_hover = colors.text_muted;
+    theme.link = colors.accent;
+    theme.link_hover = colors.accent_hover;
+    theme.link_active = colors.accent_active;
 }
 
-fn buttons(theme: &mut ThemeColor) {
-    let face = hex(colors::TOOL_FACE);
-    let hover = hex(colors::HOVER);
-    let text = hex(colors::TEXT);
+fn buttons(theme: &mut ThemeColor, colors: &ThemeColors) {
+    let face = colors.tool_face;
+    let hover = colors.hover;
+    let text = colors.text;
     theme.button = face;
     theme.button_hover = hover;
-    theme.button_active = hex(colors::PANEL_HEADER);
+    theme.button_active = colors.panel_header;
     theme.button_foreground = text;
     theme.secondary = face;
     theme.secondary_hover = hover;
-    theme.secondary_active = hex(colors::PANEL_HEADER);
+    theme.secondary_active = colors.panel_header;
     theme.secondary_foreground = text;
     theme.button_secondary = face;
     theme.button_secondary_hover = hover;
-    theme.button_secondary_active = hex(colors::PANEL_HEADER);
+    theme.button_secondary_active = colors.panel_header;
     theme.button_secondary_foreground = text;
-    theme.primary = hex(colors::ACCENT);
-    theme.primary_hover = hex(colors::ACCENT_HOVER);
-    theme.primary_active = hex(colors::ACCENT_ACTIVE);
-    theme.primary_foreground = hex(colors::ACCENT_INK);
+    theme.primary = colors.accent;
+    theme.primary_hover = colors.accent_hover;
+    theme.primary_active = colors.accent_active;
+    theme.primary_foreground = colors.accent_ink;
     theme.button_primary = theme.primary;
     theme.button_primary_hover = theme.primary_hover;
     theme.button_primary_active = theme.primary_active;
     theme.button_primary_foreground = theme.primary_foreground;
     theme.switch = face;
-    theme.switch_thumb = hex(colors::FADER_CAP);
-    theme.slider_bar = hex(colors::ACCENT);
-    theme.slider_thumb = hex(colors::FADER_CAP);
-    theme.progress_bar = hex(colors::ACCENT);
+    theme.switch_thumb = colors.fader_cap;
+    theme.slider_bar = colors.accent;
+    theme.slider_thumb = colors.fader_cap;
+    theme.progress_bar = colors.accent;
 }
 
-fn lists(theme: &mut ThemeColor) {
-    let panel = hex(colors::PANEL);
-    let header = hex(colors::PANEL_HEADER);
-    let hover = hex(colors::HOVER);
-    let active = hex(colors::ACCENT).opacity(LIST_ACTIVE_ALPHA);
+fn lists(theme: &mut ThemeColor, colors: &ThemeColors) {
+    let panel = colors.panel;
+    let header = colors.panel_header;
+    let hover = colors.hover;
+    let active = colors.selected;
     theme.list = panel;
     theme.list_even = panel;
     theme.list_head = header;
     theme.list_hover = hover;
     theme.list_active = active;
-    theme.list_active_border = hex(colors::ACCENT);
+    theme.list_active_border = colors.accent;
     theme.table = panel;
     theme.table_even = panel;
     theme.table_head = header;
-    theme.table_head_foreground = hex(colors::TEXT);
+    theme.table_head_foreground = colors.text;
     theme.table_hover = hover;
     theme.table_active = active;
-    theme.table_active_border = hex(colors::ACCENT);
-    theme.table_row_border = hex(colors::BORDER);
+    theme.table_active_border = colors.accent;
+    theme.table_row_border = colors.border;
 }
 
-fn states(theme: &mut ThemeColor) {
-    theme.danger = hex(colors::RECORD);
-    theme.success = hex(colors::SUCCESS);
-    theme.warning = hex(colors::METER_MID);
-    theme.drag_border = hex(colors::ACCENT);
-    theme.drop_target = hex(colors::ACCENT).opacity(SELECTION_ALPHA);
+fn states(theme: &mut ThemeColor, colors: &ThemeColors) {
+    theme.danger = colors.record;
+    theme.success = colors.success;
+    theme.warning = colors.meter_mid;
+    theme.drag_border = colors.accent;
+    theme.drop_target = colors.accent.opacity(SELECTION_ALPHA);
 }

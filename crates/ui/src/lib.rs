@@ -28,6 +28,9 @@ pub use knob::*;
 pub use lcd::*;
 pub use meter::*;
 pub use step_button::*;
-pub use theme::{Theme, ThemeColors, ThemeSizes, init, theme};
+pub use theme::{
+    Theme, ThemeColors, ThemeSizes, ThemeStatus, follow_appearance, init, set_theme, theme,
+    theme_status,
+};
 pub use tool_button::*;
 pub use waveform::*;

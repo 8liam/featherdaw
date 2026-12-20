@@ -14,7 +14,7 @@ use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_MODE};
 use studio_control::{
     AutomationTargetSpec, Command, ErrorCode, LiveCommand, MixerSetting, Outcome, PanelSpec,
     PatternEditorSpec, PeakControllerSetting, Query, Request, RequestId, RequestPayload, Response,
-    ResponseEnvelope, SessionCommand, SliceSpec, decode_response, encode_line,
+    ResponseEnvelope, SessionCommand, SliceSpec, ThemeSpec, decode_response, encode_line,
 };
 use studio_core::{ChannelId, PanelKind, PatternId};
 use studio_plugin::builtin::SYNTH_ID;
@@ -859,6 +859,43 @@ fn describe_ui_reports_selection_panels_and_transport(cx: &mut TestAppContext) {
     };
     assert_eq!(error.code, ErrorCode::NotFound);
     assert!(error.message.contains("valid channel ids"), "{error:?}");
+}
+
+#[gpui::test]
+fn set_theme_switches_and_describe_ui_reports_it(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let live = |id, command| request(id, RequestPayload::Live(command));
+    let set = |theme| LiveCommand::SetTheme { theme };
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            live(2, LiveCommand::DescribeUi),
+            live(3, set(ThemeSpec::Lagoon)),
+            live(4, LiveCommand::DescribeUi),
+            live(5, set(ThemeSpec::System)),
+            live(6, LiveCommand::DescribeUi),
+        ],
+        cx,
+    );
+    let theme = |index: usize| match ok(&replies[index]) {
+        Response::Ui(ui) => (ui.theme.choice, ui.theme.shown),
+        other => panic!("expected a ui view, got {other:?}"),
+    };
+    assert_eq!(theme(1), (ThemeSpec::Dark, ThemeSpec::Dark));
+    ok(&replies[2]);
+    assert_eq!(theme(3), (ThemeSpec::Lagoon, ThemeSpec::Lagoon));
+    ok(&replies[4]);
+    // The test platform reports a light system.
+    assert_eq!(theme(5), (ThemeSpec::System, ThemeSpec::Light));
+    cx.update(|cx| assert!(!AppState::global(cx).project.read(cx).is_dirty()));
 }
 
 #[gpui::test]

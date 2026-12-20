@@ -65,7 +65,7 @@ fn save_to(path: &Path, settings: &AppSettings) -> Result<(), ProjectError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use studio_core::PanelKind;
+    use studio_core::{PanelKind, ThemeChoice};
 
     #[test]
     fn defaults_and_settings_round_trip() {
@@ -102,6 +102,38 @@ mod tests {
         assert_eq!(settings.audio.input_device_name, None);
         assert_eq!(settings.audio.midi_inputs, None);
         assert!(!settings.star_prompt_shown);
+        assert_eq!(settings.theme, ThemeChoice::Dark);
+    }
+
+    #[test]
+    fn every_theme_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        for theme in ThemeChoice::ALL {
+            let settings = AppSettings {
+                theme,
+                ..AppSettings::default()
+            };
+            save_to(&path, &settings).unwrap();
+            assert_eq!(read_from(&path).unwrap().theme, theme);
+        }
+    }
+
+    #[test]
+    fn an_unknown_theme_reads_as_dark_and_keeps_the_other_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        for theme in [r#""sepia""#, "7", "null", r#"{"a":1}"#] {
+            fs::write(
+                &path,
+                format!(r#"{{"browser_width":310,"star_prompt_shown":true,"theme":{theme}}}"#),
+            )
+            .unwrap();
+            let settings = read_from(&path).unwrap();
+            assert_eq!(settings.theme, ThemeChoice::Dark, "{theme}");
+            assert_eq!(settings.browser_width, 310.0);
+            assert!(settings.star_prompt_shown);
+        }
     }
 
     #[test]

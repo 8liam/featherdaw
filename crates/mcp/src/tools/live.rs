@@ -65,7 +65,7 @@ const LIVE: &[VariantSpec] = &[
          (the piano roll edits the first), open panels, play mode, whether it is playing, the \
          playhead in ticks, the tempo playing now, the record arm, the record filter and engine health (device, running, sample_rate, \
          last_callback_ms, master_peak_db; running false or master_peak_db -160 while playing \
-         means nothing is heard). Read this before acting on \"this pattern\" \
+         means nothing is heard) and the color theme. Read this before acting on \"this pattern\" \
          or \"the selected channel\". Keyboard focus is not reported.",
         Effect::Read,
     ),
@@ -109,6 +109,14 @@ const LIVE: &[VariantSpec] = &[
          and quantize; loop_takes keeps each pattern loop pass as a take (see select_take). Omitted \
          fields keep their value; at least one of notes, audio or automation stays on. describe_ui \
          reports the filter and the record arm. Lasts until the app quits.",
+        Effect::Edit,
+    ),
+    (
+        "set_theme",
+        "set_theme",
+        "Switch the app's color theme at once, like Settings > Appearance: dark, light, classic, \
+         lagoon, or system (dark or light, following the operating system). Kept for the next \
+         launch. describe_ui reports it as theme: choice, and the theme shown now.",
         Effect::Edit,
     ),
 ];

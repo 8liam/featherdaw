@@ -37,6 +37,7 @@ pub(crate) fn run(options: LaunchOptions, started: Instant, cx: &mut App) {
         tracing::warn!(%error, "using default settings");
         AppSettings::default()
     });
+    studio_ui::set_theme(settings.theme, cx);
     let autosave = studio_utils::paths::config_dir()
         .map_err(anyhow::Error::from)
         .and_then(|config| Autosave::start(&config, cx))
