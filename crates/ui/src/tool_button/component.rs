@@ -9,7 +9,6 @@ use gpui::{
 
 use super::{
     config::*,
-    paint::active_fill,
     types::{ToolButton, ToolGlyph, ToolStyle},
 };
 use crate::fl_icon::FlGlyph;
@@ -64,11 +63,7 @@ impl RenderOnce for ToolButton {
         } else {
             element = element.w(px(if flat { size } else { 30. }));
         }
-        let face = if solid {
-            colors.accent
-        } else {
-            active_fill(colors)
-        };
+        let face = if solid { colors.accent } else { colors.active };
         if self.active {
             element = element.bg(face);
         }

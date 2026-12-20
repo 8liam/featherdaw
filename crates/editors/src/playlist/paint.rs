@@ -155,10 +155,11 @@ pub(crate) fn surface(
     quad(window, caption, colors.border.opacity(CAPTION_SHADE_ALPHA));
 }
 
-/// Color for the notes and waveform drawn inside a clip.
-pub(crate) fn ink(muted: bool, colors: ThemeColors) -> Hsla {
+/// Color for the name, notes and waveform drawn on a clip with this `face`,
+/// readable whatever the project color under it.
+pub(crate) fn ink(face: Hsla, muted: bool, colors: ThemeColors) -> Hsla {
     let opacity = if muted { MUTED_INK_ALPHA } else { INK_ALPHA };
-    colors.clip_ink.opacity(opacity)
+    colors.ink_on(colors.grid_row.blend(face)).opacity(opacity)
 }
 
 pub(crate) fn body(bounds: Bounds<Pixels>) -> Bounds<Pixels> {

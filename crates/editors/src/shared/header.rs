@@ -94,7 +94,7 @@ fn glyph_menu(
         .xsmall()
         .size(px(GLYPH_BUTTON_SIZE))
         .bg(if active {
-            studio_ui::active_fill(colors)
+            colors.active
         } else {
             colors.panel.opacity(0.)
         })

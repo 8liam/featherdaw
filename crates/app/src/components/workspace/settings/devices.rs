@@ -141,7 +141,7 @@ pub(super) fn selected_number(choice: &Choice, cx: &App) -> Option<u32> {
         .and_then(|value| value.parse().ok())
 }
 
-fn make_choice(
+pub(super) fn make_choice(
     values: Vec<SharedString>,
     selected: usize,
     window: &mut Window,

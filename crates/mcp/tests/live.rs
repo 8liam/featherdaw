@@ -22,8 +22,8 @@ use serde_json::json;
 use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_FILE_NAME};
 use studio_control::{
     EngineHealth, Library, LiveCommand, PanelSpec, PlayModeSpec, RecordFilterView, RequestPayload,
-    Response, ResponseEnvelope, Session, SessionStatus, SpectrumBandView, UiView, decode_request,
-    encode_line,
+    Response, ResponseEnvelope, Session, SessionStatus, SpectrumBandView, ThemeSpec, ThemeView,
+    UiView, decode_request, encode_line,
 };
 use studio_core::{ChannelId, PatternId, Tick};
 use studio_plugin::Registry;
@@ -60,6 +60,7 @@ struct FakeUi {
     panels: Vec<PanelSpec>,
     record_filter: RecordFilterView,
     audio_file: Option<std::path::PathBuf>,
+    theme: Option<ThemeSpec>,
 }
 
 impl FakeUi {
@@ -115,7 +116,9 @@ impl FakeUi {
                     notes: 3,
                 };
             }
+            LiveCommand::SetTheme { theme } => self.theme = Some(theme),
             LiveCommand::DescribeUi => {
+                let theme = self.theme.unwrap_or(ThemeSpec::Dark);
                 return Response::Ui(UiView {
                     current_pattern: PatternId(self.pattern),
                     current_pattern_name: None,
@@ -129,6 +132,13 @@ impl FakeUi {
                     record_filter: self.record_filter,
                     audio_editor_file: self.audio_file.clone(),
                     engine: Some(fake_health()),
+                    theme: ThemeView {
+                        choice: theme,
+                        shown: match theme {
+                            ThemeSpec::System => ThemeSpec::Light,
+                            fixed => fixed,
+                        },
+                    },
                 });
             }
             _ => {}
@@ -1454,6 +1464,38 @@ fn recording_tools_reach_the_app() {
             "{expected} not in {log:?}"
         );
     }
+}
+
+#[test]
+fn the_theme_is_read_and_set_in_the_app() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    let ui = client.call("describe_ui", json!({}));
+    assert_eq!(ui["theme"], json!({"choice": "dark", "shown": "dark"}));
+    let set = client.call("set_theme", json!({"theme": "lagoon"}));
+    assert_eq!(set["state"]["theme"]["choice"], "lagoon", "{set}");
+    let set = client.call("set_theme", json!({"theme": "system"}));
+    assert_eq!(
+        set["state"]["theme"],
+        json!({"choice": "system", "shown": "light"}),
+        "{set}"
+    );
+    assert!(
+        client
+            .try_call("set_theme", json!({"theme": "sepia"}))
+            .is_err()
+    );
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    let sets = log.iter().filter(|seen| *seen == "live:set_theme").count();
+    assert_eq!(sets, 2, "{log:?}");
 }
 
 #[test]

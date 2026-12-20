@@ -119,6 +119,9 @@ impl Workspace {
                     this.release_notes(cx);
                 }
             }),
+            cx.observe_window_appearance(window, |_, window, cx| {
+                studio_ui::follow_appearance(window.appearance(), cx);
+            }),
             // A closed or removed view must not leave the keymap without a target.
             cx.on_focus_lost(window, |this, window, cx| {
                 window.focus(&this.focus_handle, cx);

@@ -32,6 +32,7 @@ pub(super) fn body(
         SettingsTab::Project => project(fields).into_any_element(),
         SettingsTab::Info => info(fields).into_any_element(),
         SettingsTab::About => about().into_any_element(),
+        SettingsTab::Appearance => appearance(fields).into_any_element(),
     }
 }
 
@@ -276,4 +277,13 @@ fn about() -> impl IntoElement {
     column()
         .child(div().text_lg().child(crate::config::APP_TITLE))
         .child(format!("{VERSION_PREFIX}{VERSION}"))
+}
+
+fn appearance(fields: &Fields) -> impl IntoElement {
+    column().child(row(
+        THEME,
+        div()
+            .debug_selector(|| THEME_SELECTOR.into())
+            .child(Select::new(&fields.theme.choice).w_full()),
+    ))
 }

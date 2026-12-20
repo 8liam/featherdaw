@@ -89,6 +89,9 @@ fn every_payload_kind_round_trips() {
         RequestPayload::Session(crate::session::SessionCommand::Undo),
         RequestPayload::Live(LiveCommand::Play),
         RequestPayload::Live(LiveCommand::DescribeUi),
+        RequestPayload::Live(LiveCommand::SetTheme {
+            theme: crate::model::ThemeSpec::Lagoon,
+        }),
     ];
     for (id, payload) in payloads.into_iter().enumerate() {
         let request = Request {
@@ -190,6 +193,10 @@ fn ui_view_round_trips() {
             last_callback_ms: Some(4),
             master_peak_db: -6.0,
         }),
+        theme: crate::view::ThemeView {
+            choice: crate::model::ThemeSpec::System,
+            shown: crate::model::ThemeSpec::Light,
+        },
     };
     let envelope = ResponseEnvelope::new(RequestId(4), Ok(Response::Ui(view)));
     let line = encode_line(&envelope).unwrap();

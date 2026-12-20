@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use studio_core::{ChannelId, PatternId, Tick};
 
-use crate::model::{PanelSpec, PlayModeSpec};
+use crate::model::{PanelSpec, PlayModeSpec, ThemeSpec};
 
 /// The app's selection, panels and transport, so a client can act on what
 /// the user sees. Only the running app answers it.
@@ -43,6 +43,17 @@ pub struct UiView {
     /// Whether the audio engine is running and what the master plays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<EngineHealth>,
+    /// The color theme.
+    pub theme: ThemeView,
+}
+
+/// The app's color theme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ThemeView {
+    /// What the user picked.
+    pub choice: ThemeSpec,
+    /// The theme on screen; differs from the choice only for `system`.
+    pub shown: ThemeSpec,
 }
 
 /// The running app's audio engine, so silent playback can be told apart

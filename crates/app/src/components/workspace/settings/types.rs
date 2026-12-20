@@ -2,7 +2,7 @@
 
 use gpui::component::input::{InputState, TextareaState};
 use gpui::component::select::SelectState;
-use gpui::{Entity, SharedString};
+use gpui::{Entity, SharedString, Subscription};
 use studio_state::SettingsTab;
 
 use studio_state::RecordFilter;
@@ -43,6 +43,12 @@ pub(super) struct InfoFields {
     pub(super) text: Entity<TextareaState>,
 }
 
+/// Appearance tab field, with what keeps it and the shown theme in step.
+pub(super) struct ThemeField {
+    pub(super) choice: Choice,
+    pub(super) _subscriptions: [Subscription; 2],
+}
+
 /// Every input of the window. Entities are cheap handles, so it clones.
 #[derive(Clone)]
 pub(super) struct Fields {
@@ -50,6 +56,7 @@ pub(super) struct Fields {
     pub(super) project: std::rc::Rc<ProjectFields>,
     pub(super) info: std::rc::Rc<InfoFields>,
     pub(super) autosave: Choice,
+    pub(super) theme: std::rc::Rc<ThemeField>,
     /// MIDI port ids and names, with gone ports kept.
     pub(super) ports: std::rc::Rc<Vec<(String, String)>>,
 }

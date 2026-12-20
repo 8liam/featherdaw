@@ -1,5 +1,6 @@
 //! The settings window: one dialog with FL's tab strip.
 
+mod appearance;
 mod apply;
 mod config;
 mod devices;
@@ -118,6 +119,7 @@ fn fields(window: &mut Window, cx: &mut Context<Workspace>) -> Fields {
         devices: Rc::new(devices::devices(&current, window, cx)),
         ports: Rc::new(devices::midi_ports(&current)),
         autosave: devices::numeric_choice(&AUTOSAVE_MINUTES, autosave_minutes, window, cx),
+        theme: Rc::new(appearance::theme_field(window, cx)),
         project: Rc::new(ProjectFields {
             tempo: text(tempo, window, cx),
             numerator: devices::numeric_choice(

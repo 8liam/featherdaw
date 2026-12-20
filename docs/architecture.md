@@ -122,7 +122,7 @@ Decisions:
 - A corner notice asks for a GitHub star once, 15 minutes into a session. It waits while a dialog or a recording is open. `star_prompt_shown` in settings is written before it appears, so it never comes back.
 - Panels do not snap to each other in v1. That is a deliberate deviation.
 - The macOS native menu bar carries File, Edit, Add, Patterns, View, Options, Tools and Help in FL's order, set with `cx.set_menus`. The toolbar also has a compact menu button at its left for FL muscle memory. Both build from one spec, `studio_state::menu::MAIN_MENU`, so items, labels and check marks match.
-- Dark theme only in v1, with FL-like colors: dark slate background, orange accent, green step buttons. All colors live in `crates/ui/src/theme/config.rs`.
+- Themes: Dark (default), Light, Classic, Lagoon, and System, which follows the operating system between Dark and Light while the app runs. Each is one `Palette` in `crates/ui/src/theme/config.rs`, the only place with hex colors. `set_theme` switches live and repaints every window; the choice is `theme` in settings. Project colors are user data and stay as stored: text and notes on them take `ThemeColors::ink_on`.
 
 ### Mapping to GPUI views
 
@@ -753,7 +753,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool) -> RenderSong;
 pub fn save_project(project: &Project, path: &Path) -> Result<(), ProjectError>;     // atomic write: temp file then rename
 pub fn load_project(path: &Path) -> Result<LoadedProject, ProjectError>;            // migrates older format_version
 pub fn resolve_missing_samples(project: &mut Project, search_roots: &[PathBuf]) -> Vec<SampleId>;
-pub struct AppSettings { pub audio: AudioSettings, pub recent_files: Vec<PathBuf>, pub browser_width: f32, pub panels: Vec<PanelKind>, pub star_prompt_shown: bool }
+pub struct AppSettings { pub audio: AudioSettings, pub recent_files: Vec<PathBuf>, pub browser_width: f32, pub panels: Vec<PanelKind>, pub star_prompt_shown: bool, pub theme: ThemeChoice }
 pub fn load_settings() -> Result<AppSettings, ProjectError>;
 pub fn save_settings(settings: &AppSettings) -> Result<(), ProjectError>;
 ```
@@ -843,6 +843,9 @@ UI widget API (`studio-ui`), frozen as signatures so slices C and D can use the 
 ```rust
 pub fn init(cx: &mut App);                         // registers the Theme global; call before AppState::init
 pub fn theme(cx: &App) -> &Theme;
+pub fn set_theme(choice: ThemeChoice, cx: &mut App);  // applies and repaints; the app saves it
+pub fn follow_appearance(appearance: WindowAppearance, cx: &mut App);  // only for System
+pub fn theme_status(cx: &App) -> ThemeStatus;       // the choice and the theme on screen
 pub struct Theme { pub colors: ThemeColors, pub sizes: ThemeSizes }
 pub struct ThemeColors {                           // gpui::Hsla each
     pub background, panel, panel_header, border, text, text_muted, accent,
@@ -961,7 +964,7 @@ Workspace behaviour that no other section states:
 - Menu items whose key has no Cmd dispatch a wrapper action (`menus::FromMenu`). macOS would otherwise bind the key as a menu shortcut and take it from a text input.
 - F5 focuses the playlist before it hides it. F6, F7, F9 and Opt+F8 show or hide. Return maximizes the playlist and restores.
 - A panel drag or resize records `Edit::SetPanelLayout` once, on release, so it is one undo step. Panel visibility is copied into the project just before a save without an undo step.
-- One settings window has FL's tab strip: MIDI, Audio, General, File, Project, Info, About. F10 opens it on MIDI and F11 on Info; each Options settings item opens its tab. Project and Info changes are undoable project edits.
+- One settings window has FL's tab strip: MIDI, Audio, General, File, Project, Info, About, Appearance. F10 opens it on MIDI and F11 on Info; each Options settings item opens its tab. The theme in Appearance applies and saves at once; Cancel keeps it. Project and Info changes are undoable project edits.
 - The native menu bar is a snapshot, so the workspace rebuilds it when metronome, typing keyboard, precount, song mode or snap change, to keep the check marks right.
 - Settings keep the open panels and browser width for the next new session. An opened project brings its own panel layout.
 

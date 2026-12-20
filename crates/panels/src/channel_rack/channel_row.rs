@@ -89,6 +89,7 @@ impl ChannelRack {
             .clone();
         let selected = self.selection.1.contains(&id);
         let name_color = studio_ui::Theme::project_color(channel.color);
+        let name_ink = colors.ink_on(name_color);
         let soloed = !channel.muted && self.solo.as_ref().is_some_and(|solo| solo.channel == id);
         let mute_hint = if soloed {
             SOLOED_HINT
@@ -148,7 +149,7 @@ impl ChannelRack {
             .size(LcdSize::Compact)
             .on_drag(move |delta, _, cx| change_route(id, delta, cx))
             .on_step(move |delta, _, cx| change_route(id, delta, cx));
-        let glyph = type_glyph(&channel, colors.text);
+        let glyph = type_glyph(&channel, name_ink);
         let name = div().w(px(NAME_WIDTH)).flex_none();
         let name = if let Some((_, input, _)) = self
             .rename
@@ -175,6 +176,7 @@ impl ChannelRack {
                     .border_1()
                     .border_color(colors.border)
                     .bg(name_color)
+                    .text_color(name_ink)
                     .when(channel.muted, |name| name.opacity(MUTED_OPACITY))
                     .cursor_pointer()
                     .child(glyph)

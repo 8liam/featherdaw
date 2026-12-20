@@ -3,9 +3,9 @@ use gpui::base::{ElementExt as _, TooltipOverlay, TooltipRequest};
 use gpui::component::{button::Button, kbd::Kbd};
 use gpui::{
     Action, AnyView, App, AppContext as _, Bounds, Context, Div, Entity, FontWeight, Global,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, ScrollEvent,
-    SharedString, Stateful, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
-    WeakEntity, Window, WindowId, canvas, div, px,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Pixels, Render,
+    ScrollEvent, SharedString, Stateful, StatefulInteractiveElement as _, StyleRefinement,
+    Styled as _, WeakEntity, Window, WindowId, canvas, div, px,
 };
 use std::{
     cell::Cell,
@@ -17,6 +17,8 @@ use std::{
 const WAIT: Duration = Duration::from_millis(400);
 const GRACE: Duration = Duration::from_millis(300);
 const ENTER: Duration = Duration::from_millis(120);
+/// Key caps are a faint wash of the text color.
+const KEY_CAP_ALPHA: f32 = 0.14;
 
 #[derive(Default)]
 struct Hosts(HashMap<WindowId, WeakEntity<TooltipHost>>);
@@ -194,6 +196,13 @@ impl TooltipExt for Button {
     }
 }
 
+/// The key for `action` where the focus is. Shortcuts are bound to key
+/// contexts, so a lookup without the focused element finds none.
+fn shortcut(action: &dyn Action, window: &Window, cx: &App) -> Option<KeyBinding> {
+    let focus = window.focused(cx)?;
+    window.highest_precedence_binding_for_action_in(action, &focus)
+}
+
 struct Popup {
     tip: Tip,
     start: Option<Instant>,
@@ -201,6 +210,12 @@ struct Popup {
 impl Render for Popup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = crate::theme(cx).colors;
+        // Light surfaces would lose a light tooltip, so it inverts there.
+        let (face, ink, border) = if colors.background.l > colors.text.l {
+            (colors.text, colors.background, colors.text)
+        } else {
+            (colors.tool_face, colors.text, colors.border)
+        };
         let mut progress = 1.;
         if let Some(start) = self.start {
             let elapsed = cx.background_executor().now().duration_since(start);
@@ -218,10 +233,10 @@ impl Render for Popup {
             .text_size(px(12.))
             .font_weight(FontWeight::SEMIBOLD)
             .whitespace_nowrap()
-            .text_color(colors.text)
-            .bg(colors.tool_face)
+            .text_color(ink)
+            .bg(face)
             .border_1()
-            .border_color(colors.border)
+            .border_color(border)
             .rounded(px(6.))
             .px(px(8.))
             .py(px(6.))
@@ -231,7 +246,7 @@ impl Render for Popup {
             .tip
             .action
             .as_deref()
-            .and_then(|a| window.highest_precedence_binding_for_action(a))
+            .and_then(|a| shortcut(a, window, cx))
         {
             let mut keys = div().flex().gap(px(3.)).text_size(px(11.));
             for stroke in binding.keystrokes() {
@@ -248,7 +263,7 @@ impl Render for Popup {
                     keys = keys.child(
                         div()
                             .rounded(px(3.))
-                            .bg(colors.background)
+                            .bg(ink.opacity(KEY_CAP_ALPHA))
                             .px(px(5.))
                             .py(px(2.))
                             .child(key.to_owned()),
@@ -280,6 +295,29 @@ mod tests {
                 .child(Button::new("second").size(px(30.)).tip("Second"))
         }
     }
+    gpui::actions!(tooltip_test, [Demo]);
+    struct Focused(gpui::FocusHandle);
+    impl Render for Focused {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().key_context("Demo").track_focus(&self.0)
+        }
+    }
+
+    #[gpui::test]
+    fn finds_a_shortcut_bound_to_the_focused_context(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.bind_keys([KeyBinding::new("f5", Demo, Some("Demo"))]));
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let focus = cx.focus_handle();
+            window.focus(&focus, cx);
+            Focused(focus)
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let found = shortcut(&Demo, window, cx).expect("a binding");
+            assert_eq!(found.keystrokes()[0].key(), "f5");
+        });
+    }
+
     fn shown(cx: &mut VisualTestContext) -> bool {
         cx.update(|window, cx| {
             let host = cx.global::<Hosts>().0[&window.window_handle().window_id()]

@@ -11,7 +11,7 @@ use studio_ui::{Theme, theme};
 
 use super::{Editor, Item, Kind, Layout};
 use crate::piano_roll::config::{
-    GHOST_ALPHA, NOTE_LABEL_MIN_WIDTH, SCALE_OUT_ALPHA, SCALE_ROOT_ALPHA, key_black, key_white,
+    GHOST_ALPHA, NOTE_LABEL_MIN_WIDTH, SCALE_OUT_ALPHA, SCALE_ROOT_ALPHA,
 };
 use crate::playlist::ruler::{RulerMode, format_time, time_marks, time_step};
 use crate::shared::{
@@ -245,7 +245,7 @@ impl Editor {
                     Kind::PianoRoll => {
                         let key = MAX_KEY - row as u8;
                         let black = keyboard::black(key);
-                        let key_color = keyboard::key_color(key);
+                        let key_color = keyboard::key_color(key, palette.colors);
                         let background = if black {
                             palette.colors.grid_row_alt
                         } else {
@@ -269,7 +269,7 @@ impl Editor {
                         } else {
                             layout.header
                         };
-                        quad(window, header, key_white());
+                        quad(window, header, palette.colors.white_key);
                         quad(
                             window,
                             Bounds::new(header.origin, size(keyboard_width, height)),
@@ -279,7 +279,7 @@ impl Editor {
                             labels.push(Label::new(
                                 label,
                                 header.intersect(&all_rows),
-                                key_black(),
+                                palette.colors.black_key,
                             ));
                         }
                     }
@@ -462,14 +462,11 @@ impl Editor {
                     Item::Note(note) => {
                         let color = piano::note_color(note, selected, palette.colors);
                         quad(window, bounds, color);
-                        piano::glide_mark(note, bounds, palette.colors.border, window);
+                        let ink = palette.colors.ink_on(color);
+                        piano::glide_mark(note, bounds, ink, window);
                         let visible = bounds.intersect(&grid);
                         if visible.size.width >= px(NOTE_LABEL_MIN_WIDTH) {
-                            labels.push(Label::new(
-                                keyboard::note_name(note.key),
-                                visible,
-                                palette.colors.border,
-                            ));
+                            labels.push(Label::new(keyboard::note_name(note.key), visible, ink));
                         }
                     }
                     Item::Clip { clip, row } => {
@@ -487,13 +484,9 @@ impl Editor {
                             &self.clips,
                             palette.colors,
                         );
-                        playlist::surface(
-                            bounds,
-                            playlist::face(base, muted, selected, palette.colors),
-                            palette.colors,
-                            window,
-                        );
-                        let ink = playlist::ink(muted, palette.colors);
+                        let face = playlist::face(base, muted, selected, palette.colors);
+                        playlist::surface(bounds, face, palette.colors, window);
+                        let ink = playlist::ink(face, muted, palette.colors);
                         let visible = bounds.intersect(&grid);
                         // Drawn whenever `clip_menu_hit` answers, title or not.
                         let glyph = (bounds.left() + self.clip_menu_glyph(bounds, ink, window)

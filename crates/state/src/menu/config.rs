@@ -13,6 +13,7 @@ pub(crate) const TAB_FILE: &str = "File";
 pub(crate) const TAB_PROJECT: &str = "Project";
 pub(crate) const TAB_INFO: &str = "Info";
 pub(crate) const TAB_ABOUT: &str = "About";
+pub(crate) const TAB_APPEARANCE: &str = "Appearance";
 
 #[cfg(target_os = "macos")]
 const SNAP_KEY: &str = "Delete";

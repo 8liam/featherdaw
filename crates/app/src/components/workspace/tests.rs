@@ -12,10 +12,10 @@ use gpui::{
 };
 use studio_core::{
     DEFAULT_PANELS, EngineCommand, EngineControl, EngineSendError, EngineState, PanelGeometry,
-    PanelKind, PlayMode, Snap,
+    PanelKind, PlayMode, Snap, ThemeChoice,
 };
 use studio_project::AppSettings;
-use studio_state::{AppState, EditTool};
+use studio_state::{AppState, EditTool, SettingsTab};
 
 use super::config::{STAR_PROMPT_DELAY, STAR_PROMPT_RETRY};
 use super::types::{Launch, Workspace};
@@ -262,6 +262,31 @@ fn the_star_prompt_waits_for_dialogs_then_opens_the_repository(cx: &mut TestAppC
     assert_eq!(notices(&mut app), 0);
     wait(&mut app, STAR_PROMPT_DELAY);
     assert_eq!(notices(&mut app), 0);
+}
+
+#[gpui::test]
+fn the_appearance_tab_switches_the_theme_at_once(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    let choice = |app: &mut Harness| app.cx.update(|_, cx| studio_ui::theme_status(cx).choice);
+    app.cx.dispatch_action(studio_state::actions::OpenSettings {
+        tab: SettingsTab::Appearance,
+    });
+    app.settle();
+    // Let the dialog slide in, then open the list.
+    app.cx.executor().advance_clock(Duration::from_secs(1));
+    app.settle();
+    let field = app.cx.debug_bounds("settings-theme").unwrap();
+    app.cx.simulate_click(field.center(), Modifiers::default());
+    app.settle();
+    // The first key opens the list, the second moves to Light.
+    app.keys("down");
+    app.keys("down");
+    app.keys("enter");
+    assert_eq!(choice(&mut app), ThemeChoice::Light);
+    // Cancel keeps it.
+    app.keys("escape");
+    assert!(!app.cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(choice(&mut app), ThemeChoice::Light);
 }
 
 #[gpui::test]

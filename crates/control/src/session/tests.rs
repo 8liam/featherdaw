@@ -43,6 +43,9 @@ fn live_requests_need_the_app() {
             editor: crate::PatternEditorSpec::ChannelRack,
         },
         LiveCommand::DumpScoreLog { minutes: Some(5) },
+        LiveCommand::SetTheme {
+            theme: crate::model::ThemeSpec::Light,
+        },
     ] {
         let result = session.handle(RequestPayload::Live(live));
         assert!(matches!(result, Err(ControlError::LiveOnly)));

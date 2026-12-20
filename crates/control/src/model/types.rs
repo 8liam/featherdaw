@@ -126,6 +126,22 @@ pub enum PanelSpec {
     AudioEditor,
 }
 
+/// The app's color theme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeSpec {
+    /// Neutral dark panels, the default.
+    Dark,
+    /// Light panels with dark text.
+    Light,
+    /// Slate panels.
+    Classic,
+    /// Deep teal panels.
+    Lagoon,
+    /// Dark or Light, following the operating system while the app runs.
+    System,
+}
+
 /// Where the playlist opens patterns, as FL Studio's "Edit patterns in".
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

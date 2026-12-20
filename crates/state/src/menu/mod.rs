@@ -8,6 +8,6 @@ mod types;
 
 pub use config::{CLEAR_RECENT, MAIN_MENU};
 pub(crate) use config::{
-    TAB_ABOUT, TAB_AUDIO, TAB_FILE, TAB_GENERAL, TAB_INFO, TAB_MIDI, TAB_PROJECT,
+    TAB_ABOUT, TAB_APPEARANCE, TAB_AUDIO, TAB_FILE, TAB_GENERAL, TAB_INFO, TAB_MIDI, TAB_PROJECT,
 };
 pub use types::*;

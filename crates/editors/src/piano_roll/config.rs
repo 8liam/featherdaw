@@ -1,7 +1,5 @@
 //! Piano roll view identities, scale metrics and menu labels.
 
-use gpui::{Hsla, rgb};
-
 pub(crate) const KEY_CONTEXT: &str = "PianoRoll";
 pub(crate) const TYPING_CONTEXT: &str = "PianoRoll TypingPiano";
 
@@ -100,13 +98,3 @@ pub(crate) const NOTE_LABEL_MIN_WIDTH: f32 = 26.0;
 
 /// Upper bound on pieces from one chopped note.
 pub(crate) const MAX_CHOP_PIECES: u64 = 256;
-
-/// Preview keyboard white key, FL reference section 6.
-pub(crate) fn key_white() -> Hsla {
-    rgb(0xe6edf4).into()
-}
-
-/// Preview keyboard black key and C label ink, FL reference section 6.
-pub(crate) fn key_black() -> Hsla {
-    rgb(0x47484b).into()
-}

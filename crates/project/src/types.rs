@@ -3,8 +3,8 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
-use studio_core::{DEFAULT_PANELS, Edit, EditLabel, PanelKind, Project, SampleId};
+use serde::{Deserialize, Deserializer, Serialize};
+use studio_core::{DEFAULT_PANELS, Edit, EditLabel, PanelKind, Project, SampleId, ThemeChoice};
 
 use crate::config::{DEFAULT_BROWSER_WIDTH, DEFAULT_BUFFER_FRAMES, DEFAULT_SAMPLE_RATE};
 
@@ -82,6 +82,17 @@ pub struct AppSettings {
     pub panels: Vec<PanelKind>,
     /// Whether the one-time request for a GitHub star was shown.
     pub star_prompt_shown: bool,
+    /// Color theme. A value this version does not know reads as the default.
+    #[serde(deserialize_with = "theme_or_default")]
+    pub theme: ThemeChoice,
+}
+
+fn theme_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ThemeChoice, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(ThemeChoice::deserialize(&value).unwrap_or_else(|error| {
+        tracing::warn!(%error, "unknown theme in settings, using the default");
+        ThemeChoice::default()
+    }))
 }
 
 impl Default for AppSettings {
@@ -96,6 +107,7 @@ impl Default for AppSettings {
                 .map(|panel| panel.kind)
                 .collect(),
             star_prompt_shown: false,
+            theme: ThemeChoice::default(),
         }
     }
 }
