@@ -17,8 +17,8 @@ export const timing = {
 } as const;
 
 /**
- * Drawings with the far wing above the body and the near wing below it. The
- * icon's notes are stacked the same way, so none of them cross on the way.
+ * Drawings with the far wing above the body and the near wing below it, like
+ * the icon's vanes and quill. The parts cross least on the way to these.
  * The bird takes off into the first one and lands from either.
  */
 export const openPoses: readonly number[] = [6, 13];
@@ -28,26 +28,53 @@ export const stagger = 0.3;
 
 export const bar = { height: 0.66, gap: 0.5, min: 1.2, radius: 0.16 } as const;
 
-/** The icon's three notes, on the same 7x7 grid, in rows of this drawing. */
-const cell = 3;
-const iconOrigin = { x: 8.5, y: 3 };
-const note = (column: number, row: number, cells: number): Bar => ({
-  x: iconOrigin.x + column * cell,
-  y: iconOrigin.y + row * cell,
-  width: cells * cell,
-  height: cell,
+/** Corners of the icon's notes. They sharpen into `bar.radius` on the way. */
+export const iconRadius = 0.33;
+
+/** The feather of public/icon.svg, scaled from its pixels to this drawing. */
+const scale = 3 / 56;
+const iconOrigin = { x: 60, y: 60, left: 8.5, top: 3 };
+const note = (row: number, start: number, end: number): Bar => ({
+  x: iconOrigin.left + (start - iconOrigin.x) * scale,
+  y: iconOrigin.top + (82 + row * 27 - iconOrigin.y) * scale,
+  width: (end - start) * scale,
+  height: 22 * scale,
 });
-export const iconNotes: Record<Part, Bar> = {
-  far: note(4, 1, 2),
-  body: note(2, 3, 3),
-  near: note(1, 5, 2),
+/** The right vane opens the far wing, the left one the body, the quill the near wing. */
+export const iconNotes: Record<Part, Bar[]> = {
+  far: [
+    note(0, 330, 374),
+    note(1, 296, 384),
+    note(2, 342, 386),
+    note(3, 320, 384),
+    note(4, 300, 378),
+    note(5, 282, 368),
+    note(6, 266, 356),
+    note(7, 252, 340),
+    note(8, 238, 320),
+    note(9, 224, 298),
+    note(10, 210, 264),
+  ],
+  body: [
+    note(2, 258, 326),
+    note(3, 228, 304),
+    note(4, 206, 284),
+    note(5, 188, 266),
+    note(6, 200, 250),
+    note(7, 160, 236),
+    note(8, 150, 222),
+    note(9, 146, 208),
+    note(10, 152, 194),
+    note(11, 164, 206),
+  ],
+  near: [note(12, 136, 178)],
 };
 
-/** Colour of each part as a note of the icon, and as part of the bird. */
+/** Colour of each part in the icon, and as part of the bird. */
 export const tones: Record<Part, { icon: string; bird: string }> = {
-  far: { icon: "#f1f4f7", bird: "#7f8c99" },
-  body: { icon: "#b8c3cd", bird: "#b8c3cd" },
-  near: { icon: "#7f8c99", bird: "#f1f4f7" },
+  far: { icon: "#f7f9fb", bird: "#7f8c99" },
+  body: { icon: "#aab6c1", bird: "#b8c3cd" },
+  near: { icon: "#ffbb72", bird: "#f1f4f7" },
 };
 
 /** Side view of a crane flying right: beak, back, trailing legs, belly. */

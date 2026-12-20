@@ -8,10 +8,8 @@ readonly RESVG="${RESVG:-resvg}"
 icons_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly icons_dir
 readonly master="$icons_dir/../icon.svg"
-readonly small="$icons_dir/featherdaw-small.svg"
 # Pixel-aligned cuts for small sizes. The mac ones keep the icon grid padding;
-# the full-bleed one is for Windows and favicons.
-readonly ICO_SMALL_MAX=48
+# the full-bleed ones are for Windows and favicons.
 readonly ICNS_POINT_SIZES=(16 32 128 256 512)
 readonly ICO_SIZES=(16 32 48 64 128 256)
 readonly PNG_SIZES=(256 512)
@@ -32,6 +30,15 @@ icns_source() {
   esac
 }
 
+# ico_source <pixels>
+ico_source() {
+  case "$1" in
+    16) echo "$icons_dir/featherdaw-small.svg" ;;
+    32) echo "$icons_dir/featherdaw-small-32.svg" ;;
+    *) echo "$master" ;;
+  esac
+}
+
 iconset="$work/featherdaw.iconset"
 mkdir "$iconset"
 for size in "${ICNS_POINT_SIZES[@]}"; do
@@ -43,9 +50,7 @@ iconutil --convert icns --output "$icons_dir/featherdaw.icns" "$iconset"
 
 ico_pngs=()
 for size in "${ICO_SIZES[@]}"; do
-  source="$master"
-  if ((size <= ICO_SMALL_MAX)); then source="$small"; fi
-  render "$source" "$size" "$work/ico-$size.png"
+  render "$(ico_source "$size")" "$size" "$work/ico-$size.png"
   ico_pngs+=("$work/ico-$size.png")
 done
 python3 - "$icons_dir/featherdaw.ico" "${ico_pngs[@]}" <<'PY'

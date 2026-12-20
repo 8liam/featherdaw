@@ -1,5 +1,5 @@
 import { labels, openPoses, parts, timing } from "./flight.config";
-import { flap, morph, path, tone } from "./flight.geometry";
+import { flap, morph, path, radius, tone } from "./flight.geometry";
 
 /** Draws the icon, then flies the bird while `root` is on screen. */
 export function startFlight(root: HTMLElement): void {
@@ -27,8 +27,10 @@ export function startFlight(root: HTMLElement): void {
   const draw = () => {
     const bird = flap(pose);
     const frame = progress < 1 ? morph(progress, bird) : bird;
+    const corner = radius(progress);
     for (const { part, element } of paths) {
-      element.setAttribute("d", path(frame[part]));
+      element.setAttribute("d", path(frame[part], corner));
+      element.setAttribute("stroke-width", String(corner * 2));
       element.style.color = tone(part, progress);
     }
   };
