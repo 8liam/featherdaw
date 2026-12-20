@@ -13,12 +13,10 @@ pub(crate) const CLIP_PROPERTIES_KEY: &str = "f2";
 pub(super) const CLIP_INSET: f32 = 4.0;
 /// Height of the clip caption strip that holds the name.
 pub(super) const CAPTION_HEIGHT: f32 = 15.0;
-/// Width of the clip outline.
-pub(super) const CLIP_EDGE: f32 = 1.0;
-/// Opacity of the clip outline.
-pub(super) const CLIP_EDGE_ALPHA: f32 = 0.7;
-/// Opacity of the dark strip behind the caption.
-pub(super) const CAPTION_SHADE_ALPHA: f32 = 0.22;
+/// Gap that separates a clip from the next one.
+pub(super) const CLIP_SEAM: f32 = 1.0;
+/// Darkest caption strip, so every project color reads as a tint.
+pub(super) const CAPTION_LIGHTNESS: f32 = 0.71;
 /// Thinnest miniature note.
 pub(super) const MINI_NOTE_MIN_HEIGHT: f32 = 2.0;
 /// Thickest miniature note.
@@ -33,8 +31,8 @@ pub(super) const INK_ALPHA: f32 = 0.92;
 pub(super) const MUTED_INK_ALPHA: f32 = 0.45;
 /// Opacity of a muted clip face.
 pub(super) const MUTED_ALPHA: f32 = 0.52;
-/// Opacity of a clip face.
-pub(super) const OVERVIEW_ALPHA: f32 = 0.86;
+/// Opacity of a clip body under its caption.
+pub(super) const OVERVIEW_ALPHA: f32 = 0.55;
 /// Width of the envelope line in an automation clip.
 pub(super) const ENVELOPE_WIDTH: f32 = 1.5;
 /// Horizontal distance between envelope samples, in pixels.

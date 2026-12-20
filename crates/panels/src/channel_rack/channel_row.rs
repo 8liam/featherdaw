@@ -88,7 +88,8 @@ impl ChannelRack {
             .style()
             .clone();
         let selected = self.selection.1.contains(&id);
-        let name_color = studio_ui::Theme::project_color(channel.color);
+        let mut name_color = studio_ui::Theme::project_color(channel.color);
+        name_color.l = name_color.l.max(NAME_LIGHTNESS);
         let name_ink = colors.ink_on(name_color);
         let soloed = !channel.muted && self.solo.as_ref().is_some_and(|solo| solo.channel == id);
         let mute_hint = if soloed {
@@ -171,10 +172,9 @@ impl ChannelRack {
                     .flex()
                     .items_center()
                     .gap(px(GAP))
-                    .text_sm()
+                    .text_size(px(NAME_TEXT))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
                     .rounded(px(NAME_CORNER))
-                    .border_1()
-                    .border_color(colors.border)
                     .bg(name_color)
                     .text_color(name_ink)
                     .when(channel.muted, |name| name.opacity(MUTED_OPACITY))
@@ -258,7 +258,7 @@ impl ChannelRack {
             .gap(px(GAP))
             .px(px(PADDING))
             .bg(if selected {
-                colors.selection
+                colors.selected
             } else {
                 colors.panel
             })

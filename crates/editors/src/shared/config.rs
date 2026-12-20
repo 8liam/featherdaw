@@ -101,7 +101,7 @@ pub(super) const TRACK_LED_SIZE: f32 = 6.0;
 /// Inset of the mute LED from the header's bottom right corner.
 pub(super) const TRACK_LED_INSET: f32 = 4.0;
 /// Opacity of the track color over the header.
-pub(super) const TRACK_TINT_ALPHA: f32 = 0.22;
+pub(super) const TRACK_TINT_ALPHA: f32 = 0.12;
 /// Width of the black keys as a share of the keyboard.
 pub(super) const BLACK_KEY_SHARE: f32 = 0.68;
 /// Opacity of the shade after the pattern end.

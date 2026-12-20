@@ -46,7 +46,7 @@ impl Label {
         }
     }
 
-    fn paint(self, window: &mut Window, cx: &mut App) {
+    fn paint(&mut self, window: &mut Window, cx: &mut App, markers: &[Label]) {
         if self.bounds.size.width <= px(LABEL_INSET) || self.bounds.size.height <= px(0.0) {
             return;
         }
@@ -58,26 +58,37 @@ impl Label {
             underline: None,
             strikethrough: None,
         };
-        let line = window
-            .text_system()
-            .shape_line(self.text, px(LABEL_SIZE), &[run], None);
-        let origin = self.bounds.origin + point(px(LABEL_INSET), px(0.0));
-        window.with_content_mask(
-            Some(ContentMask {
-                bounds: self.bounds,
-            }),
-            |window| {
-                let _ = line.paint(
-                    origin,
-                    self.bounds.size.height,
-                    TextAlign::Left,
-                    None,
-                    window,
-                    cx,
-                );
-            },
+        let line = window.text_system().shape_line(
+            std::mem::take(&mut self.text),
+            px(LABEL_SIZE),
+            &[run],
+            None,
         );
+        let mask = self.bounds;
+        self.bounds.size.width = self.bounds.size.width.min(line.width + px(LABEL_INSET));
+        if markers
+            .iter()
+            .any(|marker| ruler_overlap(self.bounds, marker.bounds))
+        {
+            return;
+        }
+        let origin = self.bounds.origin + point(px(LABEL_INSET), px(0.0));
+        window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
+            let _ = line.paint(
+                origin,
+                self.bounds.size.height,
+                TextAlign::Left,
+                None,
+                window,
+                cx,
+            );
+        });
     }
+}
+
+// Compare the visible ink, not the full ruler cells reserved for each label.
+fn ruler_overlap(label: Bounds<Pixels>, marker: Bounds<Pixels>) -> bool {
+    label.left() + px(LABEL_INSET) < marker.right() && marker.left() < label.right()
 }
 
 pub(crate) fn quad(window: &mut Window, bounds: Bounds<Pixels>, color: Hsla) {
@@ -139,9 +150,22 @@ impl Editor {
             }),
             |window| {
                 self.paint_rows(layout, palette, window, cx, &mut labels);
+                let ruler_start = labels.len();
                 self.paint_grid(layout, palette, window, &mut labels);
                 if self.kind == Kind::Playlist {
+                    let marker_start = labels.len();
                     self.paint_arrangement(layout, palette, window, cx, &mut labels);
+                    if labels.len() > marker_start {
+                        // Shape each marker once. Both ruler modes use the same label pass.
+                        let (ticks, markers) = labels.split_at_mut(marker_start);
+                        for marker in &mut *markers {
+                            marker.paint(window, cx, &[]);
+                        }
+                        for tick in &mut ticks[ruler_start..] {
+                            tick.paint(window, cx, markers);
+                        }
+                        labels.truncate(ruler_start);
+                    }
                 }
                 self.paint_items(layout, palette, window, cx, &mut labels);
                 self.paint_velocity(layout, palette, window, &mut labels);
@@ -160,8 +184,8 @@ impl Editor {
                         window,
                     );
                 }
-                for label in labels {
-                    label.paint(window, cx);
+                for mut label in labels {
+                    label.paint(window, cx, &[]);
                 }
             },
         );
@@ -198,13 +222,16 @@ impl Editor {
                     Kind::Playlist => {
                         let track = &project.playlist.tracks[row];
                         let color = if row == self.selected_row {
-                            palette.colors.panel_header
+                            palette.colors.selected
                         } else {
                             palette.colors.panel
                         };
                         let track_color = Theme::project_color(track.color);
-                        quad(window, header, color);
-                        quad(window, header, track_color.opacity(TRACK_TINT_ALPHA));
+                        quad(
+                            window,
+                            header,
+                            color.blend(track_color.opacity(TRACK_TINT_ALPHA)),
+                        );
                         quad(
                             window,
                             Bounds::new(header.origin, size(px(ITEM_PADDING), height)),
@@ -216,16 +243,18 @@ impl Editor {
                             palette.colors.led_on
                         };
                         let led_size = px(TRACK_LED_SIZE);
-                        quad(
-                            window,
-                            Bounds::new(
-                                point(
-                                    header.right() - px(TRACK_LED_INSET) - led_size,
-                                    header.bottom() - px(TRACK_LED_INSET) - px(LINE) - led_size,
+                        window.paint_quad(
+                            fill(
+                                Bounds::new(
+                                    point(
+                                        header.right() - px(TRACK_LED_INSET) - led_size,
+                                        header.bottom() - px(TRACK_LED_INSET) - px(LINE) - led_size,
+                                    ),
+                                    size(led_size, led_size),
                                 ),
-                                size(led_size, led_size),
-                            ),
-                            led,
+                                led,
+                            )
+                            .corner_radii(led_size / 2.0),
                         );
                         if let Some(name) = self.model.track_names.get(row) {
                             let name_bounds = Bounds::new(
@@ -441,10 +470,10 @@ impl Editor {
                     .candidates(&self.model.ghosts, ticks.clone());
                 for item in &self.model.ghosts[candidates] {
                     if item.end() > ticks.start && rows.contains(&item.row()) {
-                        quad(
-                            window,
+                        piano::note_face(
                             self.model.item_bounds(*item, layout, self.viewport),
                             ghost,
+                            window,
                         );
                     }
                 }
@@ -461,11 +490,15 @@ impl Editor {
                 match item {
                     Item::Note(note) => {
                         let color = piano::note_color(note, selected, palette.colors);
-                        quad(window, bounds, color);
+                        piano::note_face(bounds, color, window);
+                        let visible = bounds.intersect(&grid);
+                        let show_name = visible.size.width >= px(NOTE_LABEL_MIN_WIDTH);
+                        if !show_name && note.expr.glide == studio_core::Glide::Off {
+                            continue;
+                        }
                         let ink = palette.colors.ink_on(color);
                         piano::glide_mark(note, bounds, ink, window);
-                        let visible = bounds.intersect(&grid);
-                        if visible.size.width >= px(NOTE_LABEL_MIN_WIDTH) {
+                        if show_name {
                             labels.push(Label::new(keyboard::note_name(note.key), visible, ink));
                         }
                     }
@@ -504,6 +537,7 @@ impl Editor {
                             );
                             labels.push(Label::new(title, label_bounds, ink));
                         }
+                        let ink = playlist::overview_ink(muted, palette.colors);
                         let body = playlist::body(bounds);
                         let visible = body.intersect(&grid);
                         if let studio_core::ClipSource::Pattern { offset, .. } = clip.source
@@ -638,5 +672,21 @@ impl Editor {
             }
             flush(column, window);
         });
+    }
+}
+
+#[cfg(test)]
+mod ruler_tests {
+    use super::*;
+
+    #[test]
+    fn marker_hides_only_overlapping_bar_or_time_labels() {
+        let span = |x, width| Bounds::new(point(px(x), px(0.0)), size(px(width), px(20.0)));
+        let marker = span(60.0, 35.0);
+        assert!(ruler_overlap(span(60.0, 12.0), marker));
+        assert!(ruler_overlap(span(40.0, 32.0), marker));
+        assert!(ruler_overlap(span(80.0, 15.0), marker));
+        assert!(!ruler_overlap(span(40.0, 20.0), marker));
+        assert!(!ruler_overlap(span(95.0, 12.0), marker));
     }
 }

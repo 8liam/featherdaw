@@ -33,21 +33,16 @@ impl RenderOnce for Knob {
         };
         let drag = control.clone();
         let element = control.bind(
-            div()
-                .id(self.id)
-                .size(diameter)
-                .rounded_full()
-                .bg(palette.colors.panel_header)
-                .child(
-                    canvas(
-                        |_, _, _| (),
-                        move |bounds, (), window, _| {
-                            paint(bounds, shown, self.bipolar, palette.colors, window);
-                            drag.watch_drag(window);
-                        },
-                    )
-                    .size_full(),
-                ),
+            div().id(self.id).size(diameter).rounded_full().child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, (), window, _| {
+                        paint(bounds, shown, self.bipolar, palette.colors, window);
+                        drag.watch_drag(window);
+                    },
+                )
+                .size_full(),
+            ),
         );
         let tooltip = self.label.map(|label| match &self.value_text {
             Some(text) => crate::format::labeled(&label, &text(value)),

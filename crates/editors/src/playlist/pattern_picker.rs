@@ -63,15 +63,18 @@ impl ClipTab {
 /// A picker row: color bar and name.
 fn row(name: SharedString, color: gpui::Hsla, cx: &App) -> gpui::Div {
     div()
+        .w_full()
+        .min_w_0()
         .h(theme(cx).sizes.browser_row_height)
         .flex_shrink_0()
         .flex()
         .items_center()
-        .px_2()
-        .truncate()
+        .px(px(5.0))
+        .text_size(px(12.0))
+        .text_color(theme(cx).colors.text)
         .border_l(px(PICKER_BAR_WIDTH))
         .border_color(color)
-        .child(name)
+        .child(div().flex_1().min_w_0().truncate().child(name))
 }
 
 /// Audio clip channels or automation envelopes of the project, with what a
@@ -140,9 +143,9 @@ fn patterns(
                         .id(("pattern", id.0 as usize))
                         .cursor_pointer()
                         .when(place == PlaceSource::Pattern && id == current, |this| {
-                            this.bg(colors.panel_header)
+                            this.bg(colors.selected)
                         })
-                        .hover(|style| style.bg(colors.step_off))
+                        .hover(|style| style.bg(colors.hover))
                         .on_click(move |_, _, cx| {
                             workspace
                                 .update(cx, |workspace, cx| workspace.set_current_pattern(id, cx));
@@ -161,6 +164,7 @@ fn patterns(
     })
     .flex_1()
     .min_h_0()
+    .w_full()
     .track_scroll(&scroll)
     .into_any_element()
 }
@@ -205,8 +209,8 @@ pub(crate) fn picker(
                     row(name, color, cx)
                         .id((PICKER_ROW_ID, index))
                         .cursor_pointer()
-                        .when(place == source, |this| this.bg(colors.panel_header))
-                        .hover(|style| style.bg(colors.step_off))
+                        .when(place == source, |this| this.bg(colors.selected))
+                        .hover(|style| style.bg(colors.hover))
                         .on_click(move |_, _, cx| {
                             let _ = editor.update(cx, |editor, cx| editor.set_place(source, cx));
                         })

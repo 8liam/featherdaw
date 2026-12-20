@@ -121,18 +121,24 @@ pub(crate) fn envelope(
 }
 
 pub(crate) fn face(color: Hsla, muted: bool, selected: bool, colors: ThemeColors) -> Hsla {
-    let color = if selected {
+    let caption = if selected {
         colors.note_selected
     } else {
-        color
+        Hsla {
+            l: color.l.max(CAPTION_LIGHTNESS),
+            ..color
+        }
     };
-    let opacity = if muted { MUTED_ALPHA } else { OVERVIEW_ALPHA };
-    color.opacity(opacity)
+    if muted {
+        caption.opacity(MUTED_ALPHA)
+    } else {
+        caption
+    }
 }
 
-/// Paints the clip face with an outline and a darker caption strip.
+/// Paints the clip face with a tinted body and a solid caption strip.
 pub(crate) fn surface(
-    bounds: Bounds<Pixels>,
+    mut bounds: Bounds<Pixels>,
     face: Hsla,
     colors: ThemeColors,
     window: &mut Window,
@@ -140,11 +146,10 @@ pub(crate) fn surface(
     if bounds.size.width <= px(0.0) || bounds.size.height <= px(0.0) {
         return;
     }
-    window.paint_quad(
-        fill(bounds, face)
-            .border_widths(px(CLIP_EDGE))
-            .border_color(colors.border.opacity(CLIP_EDGE_ALPHA)),
-    );
+    bounds.size.width = (bounds.size.width - px(CLIP_SEAM)).max(px(CLIP_SEAM));
+    // Rectangles stay on GPUI's single-quad path during playback.
+    let body = colors.background.blend(face.opacity(OVERVIEW_ALPHA));
+    quad(window, bounds, body);
     let caption = Bounds::new(
         bounds.origin,
         size(
@@ -152,14 +157,22 @@ pub(crate) fn surface(
             bounds.size.height.min(px(CAPTION_HEIGHT)),
         ),
     );
-    quad(window, caption, colors.border.opacity(CAPTION_SHADE_ALPHA));
+    quad(window, caption, face);
 }
 
-/// Color for the name, notes and waveform drawn on a clip with this `face`,
+/// Color for the name drawn on a clip with this `face`,
 /// readable whatever the project color under it.
 pub(crate) fn ink(face: Hsla, muted: bool, colors: ThemeColors) -> Hsla {
     let opacity = if muted { MUTED_INK_ALPHA } else { INK_ALPHA };
-    colors.ink_on(colors.grid_row.blend(face)).opacity(opacity)
+    colors
+        .ink_on(colors.background.blend(face))
+        .opacity(opacity)
+}
+
+pub(crate) fn overview_ink(muted: bool, colors: ThemeColors) -> Hsla {
+    colors
+        .text
+        .opacity(if muted { MUTED_INK_ALPHA } else { INK_ALPHA })
 }
 
 pub(crate) fn body(bounds: Bounds<Pixels>) -> Bounds<Pixels> {

@@ -8,10 +8,10 @@ pub(super) const ARC_START: f32 = 2.3561945;
 pub(super) const ARC_SWEEP: f32 = 4.712389;
 pub(super) const ARC_SEGMENTS: u32 = 32;
 pub(super) const ARC_WIDTH: f32 = 2.0;
-pub(super) const ARC_RADIUS: f32 = 0.42;
-pub(super) const POINTER_START: f32 = 0.38;
-pub(super) const POINTER_END: f32 = 0.78;
-pub(super) const FACE_RADIUS: f32 = 0.3;
-pub(super) const BEVEL_WIDTH: f32 = 1.0;
+pub(super) const ARC_RADIUS: f32 = 9.0 / 22.0;
+pub(super) const POINTER_START: f32 = 2.0 / 9.0;
+pub(super) const POINTER_END: f32 = 6.6 / 9.0;
+pub(super) const FACE_RADIUS: f32 = 6.8 / 22.0;
+pub(super) const POINTER_WIDTH: f32 = 1.8;
 /// Diameter of a compact knob, small enough for a 20 px panel title bar.
 pub(super) const COMPACT_DIAMETER: f32 = 16.0;
