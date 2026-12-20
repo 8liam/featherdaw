@@ -1,0 +1,50 @@
+---
+import type { PageIntroProps } from "./page-intro.types";
+
+type Props = PageIntroProps;
+const { headline, description } = Astro.props;
+---
+
+<section class="intro wrap">
+  <h1>{headline}</h1>
+  <p class="lede">{description}</p>
+  <div class="actions"><slot /></div>
+</section>
+<style>
+  .intro {
+    --cell: clamp(34px, 3.6vw, 64px);
+    position: relative;
+    isolation: isolate;
+    padding-block: clamp(72px, 8vw, 150px) clamp(56px, 6vw, 110px);
+    background: linear-gradient(#dce8f0, #f2f6f9);
+  }
+  .intro::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background:
+      linear-gradient(#536c801f 1px, transparent 1px),
+      linear-gradient(90deg, #536c801f 1px, transparent 1px);
+    background-size: var(--cell) var(--cell);
+    background-position: 50% 0;
+    mask-image: linear-gradient(black 40%, transparent);
+  }
+  h1 {
+    max-width: 15ch;
+    font-size: clamp(42px, 6.2vw, 112px);
+    font-weight: 590;
+    line-height: 1.02;
+    letter-spacing: -0.06em;
+    text-wrap: balance;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 32px;
+  }
+  .actions:empty {
+    display: none;
+  }
+</style>

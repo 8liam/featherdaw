@@ -1,0 +1,26 @@
+---
+import "../../styles/index.css";
+import Footer from "../footer/footer.astro";
+import Nav from "../nav/nav.astro";
+import Seo from "../seo/seo.astro";
+import type { PageSeo } from "../seo/seo.types";
+
+type Props = PageSeo;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <Seo {...Astro.props} />
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <Nav />
+    <main id="content" tabindex="-1">
+      <slot />
+    </main>
+    <Footer />
+  </body>
+</html>

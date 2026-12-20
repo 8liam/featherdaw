@@ -1,6 +1,6 @@
-import type { Question } from "./faq.types";
+import type { FaqProps } from "./faq.types";
 
-export const faq = {
+export const faq: FaqProps = {
   headline: "Before you install",
   questions: [
     {
@@ -38,5 +38,5 @@ export const faq = {
       answer:
         "Yes. Record notes from a MIDI controller or your computer keyboard into a pattern, or record audio input as a WAV take on the playlist. Pitch bend plays live but is not recorded.",
     },
-  ] satisfies Question[],
+  ],
 };

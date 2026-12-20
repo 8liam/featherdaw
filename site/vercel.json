@@ -3,6 +3,7 @@
   "framework": "astro",
   "installCommand": "pnpm install --frozen-lockfile",
   "buildCommand": "pnpm build",
+  "trailingSlash": true,
   "headers": [
     {
       "source": "/_astro/:path*",

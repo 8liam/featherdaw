@@ -110,6 +110,14 @@ kbd {
 .button:hover {
   background: #313b47;
 }
+.button.secondary {
+  color: var(--ink);
+  background: #ffffffcf;
+  border-color: #ffffffc9;
+}
+.button.secondary:hover {
+  background: white;
+}
 @media (prefers-reduced-motion: no-preference) {
   .button:hover {
     transform: translateY(-2px);

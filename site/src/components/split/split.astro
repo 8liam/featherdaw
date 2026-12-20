@@ -1,0 +1,88 @@
+---
+import type { SplitProps } from "./split.types";
+
+type Props = SplitProps;
+const { title, intro } = Astro.props;
+---
+
+<section class="split wrap">
+  <header>
+    <h2>{title}</h2>
+    {intro && <p>{intro}</p>}
+  </header>
+  <div class="body"><slot /></div>
+</section>
+<style>
+  .split {
+    display: grid;
+    grid-template-columns: 5fr 7fr;
+    gap: 28px clamp(32px, 5vw, 90px);
+    padding-block: clamp(44px, 5vw, 92px);
+    background: #f2f6f9;
+    font-size: clamp(16px, 1.2vw, 19px);
+    line-height: 1.5;
+    color: #333f4c;
+  }
+  h2 {
+    font-size: clamp(34px, 3.4vw, 60px);
+    color: var(--ink);
+  }
+  header p {
+    max-width: 40ch;
+    margin-top: 16px;
+  }
+  .body {
+    min-width: 0;
+  }
+  .body :global(h3) {
+    font-size: clamp(20px, 1.5vw, 25px);
+    letter-spacing: -0.04em;
+    color: var(--ink);
+  }
+  .body > :global(h3:not(:first-child)) {
+    margin-top: 30px;
+  }
+  .body :global(h3 + p) {
+    max-width: 62ch;
+    margin-top: 6px;
+    font-size: inherit;
+    line-height: inherit;
+  }
+  .body :global(.command) {
+    margin-top: 12px;
+  }
+  .body :global(a:not(.button)) {
+    font-weight: 550;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
+  }
+  .body :global(a:not(.button):hover) {
+    text-decoration-thickness: 2px;
+  }
+  .body :global(table) {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+  }
+  .body :global(:is(th, td)) {
+    padding: 14px 18px 14px 0;
+    border-bottom: 1px solid #181c2129;
+    vertical-align: top;
+  }
+  .body :global(th) {
+    font-weight: 560;
+    color: var(--ink);
+  }
+  @media (max-width: 900px) {
+    .split {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 680px) {
+    .body :global(:is(th, td)) {
+      padding-right: 10px;
+      font-size: 15px;
+    }
+  }
+</style>

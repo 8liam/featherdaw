@@ -1,0 +1,99 @@
+---
+import rack from "../assets/rack.webp";
+import {
+  choose,
+  intro,
+  page,
+  questions,
+  same,
+  table,
+} from "../components/comparison/comparison.config";
+import Faq from "../components/faq/faq.astro";
+import { download, github } from "../components/nav/nav.config";
+import PageIntro from "../components/page-intro/page-intro.astro";
+import Page from "../components/page/page.astro";
+import Shot from "../components/shot/shot.astro";
+import Split from "../components/split/split.astro";
+---
+
+<Page {...page}>
+  <div class="world">
+    <PageIntro headline={intro.headline} description={intro.description}>
+      <a class="button" href={download.href}>{download.label}</a>
+      <a class="button secondary" href={github.href}>{github.label}</a>
+    </PageIntro>
+    <Split title={same.title} intro={same.intro}>
+      <Shot
+        src={rack}
+        alt={same.alt}
+        sizes="(max-width: 680px) 640px, (max-width: 900px) 88vw, 52vw"
+      />
+      <div class="windows">
+        {same.windows.map((item) => (
+          <div>
+            <h3>{item.title} <kbd>{item.key}</kbd></h3>
+            <p>{item.text}</p>
+          </div>
+        ))}
+      </div>
+    </Split>
+    <Split title={table.title}>
+      <table>
+        <thead>
+          <tr>
+            {table.head.map((label) =>
+              label ? <th scope="col">{label}</th> : <td />,
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {table.rows.map((row) => (
+            <tr>
+              <th scope="row">{row.topic}</th>
+              <td>{row.openstudio}</td>
+              <td>{row.flStudio}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p class="sources">
+        {table.checked}
+        {table.sources.map((source) => (
+          <a href={source.href}>{source.label}</a>
+        ))}
+      </p>
+    </Split>
+    <Split title={choose.title}>
+      {choose.items.map((item) => (
+        <>
+          <h3>{item.title}</h3>
+          <p>
+            {item.text}{" "}
+            <a href={item.link.href}>{item.link.label}</a>
+          </p>
+        </>
+      ))}
+    </Split>
+    <Faq {...questions} />
+  </div>
+</Page>
+<style>
+  .windows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 28px clamp(24px, 3vw, 52px);
+    margin-top: 34px;
+  }
+  .sources {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin-top: 18px;
+    font-size: 15px;
+  }
+  @media (max-width: 680px) {
+    .windows {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

@@ -1,0 +1,13 @@
+---
+import { notFound, page } from "../components/not-found/not-found.config";
+import PageIntro from "../components/page-intro/page-intro.astro";
+import Page from "../components/page/page.astro";
+---
+
+<Page {...page}>
+  <div class="world">
+    <PageIntro headline={notFound.headline} description={notFound.description}>
+      <a class="button" href={notFound.home.href}>{notFound.home.label}</a>
+    </PageIntro>
+  </div>
+</Page>

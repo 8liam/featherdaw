@@ -8,6 +8,7 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
   </p>
   <p>
+    <a href="https://openstudio.unsurf.sh">Website</a> ·
     <a href="#install">Install</a> ·
     <a href="#features">Features</a> ·
     <a href="#control-it-from-an-ai-client-mcp">MCP</a> ·
