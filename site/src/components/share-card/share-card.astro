@@ -1,0 +1,115 @@
+---
+import { Image } from "astro:assets";
+import playlist from "../../assets/playlist.png";
+import range from "../../assets/range.webp";
+import Floor from "../floor/floor.astro";
+import { brand, icon } from "../nav/nav.config";
+import { shareCard } from "./share-card.config";
+---
+
+<main>
+  <div class="scene">
+    <Image src={range} alt="" loading="eager" quality={95} />
+    <Floor class="floor" />
+  </div>
+  <div class="text">
+    <p class="brand" data-safe="brand">
+      <img src={icon} width="60" height="60" alt="" />
+      {brand}
+    </p>
+    <h1 data-safe="title">{shareCard.title}</h1>
+    <p class="subtitle" data-safe="subtitle">{shareCard.subtitle}</p>
+  </div>
+  <div class="window">
+    <div class="crop">
+      <Image src={playlist} alt="" loading="eager" quality={100} />
+    </div>
+  </div>
+</main>
+<style>
+  main {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    background: linear-gradient(#8fbde2, #bfd4e2);
+  }
+  .scene {
+    position: absolute;
+    inset: 0;
+  }
+  .scene :global(img) {
+    position: absolute;
+    top: 96px;
+    left: 0;
+    width: 1560px;
+    max-width: none;
+    height: auto;
+    mask-image: linear-gradient(transparent, black 30% 76%, transparent);
+  }
+  .scene :global(.floor) {
+    position: absolute;
+    top: 560px;
+    color: #536c80;
+    mask-image: linear-gradient(transparent, black 30%);
+  }
+  .text {
+    position: absolute;
+    top: 52px;
+    left: 60px;
+    width: 520px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: -8px;
+    font-size: 34px;
+    font-weight: 670;
+    letter-spacing: -0.055em;
+  }
+  h1 {
+    margin-top: 62px;
+    font-size: 80px;
+    text-wrap: balance;
+    font-weight: 590;
+    line-height: 1.02;
+    letter-spacing: -0.062em;
+  }
+  .subtitle {
+    max-width: 15.5em;
+    margin-top: 26px;
+    font-size: 29px;
+    font-weight: 500;
+    line-height: 1.28;
+    letter-spacing: -0.035em;
+  }
+  .window {
+    position: absolute;
+    top: 64px;
+    right: -20px;
+    bottom: -20px;
+    left: 590px;
+    padding: 8px;
+    border: 1px solid #ffffffdb;
+    border-radius: 20px;
+    background: #ffffff8c;
+    box-shadow:
+      0 24px 60px -16px #14243180,
+      0 2px 10px #14243133;
+  }
+  .crop {
+    position: relative;
+    height: 100%;
+    overflow: hidden;
+    border-radius: 12px;
+  }
+  /* Starts at the verse, where every track is playing. */
+  .crop :global(img) {
+    position: absolute;
+    top: -118px;
+    left: -991px;
+    width: 2160px;
+    max-width: none;
+    height: auto;
+  }
+</style>
