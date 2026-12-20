@@ -10,6 +10,9 @@ import Page from "../components/page/page.astro";
 import Playlist from "../components/playlist/playlist.astro";
 import { home } from "../components/seo/seo.config";
 import Sounds from "../components/sounds/sounds.astro";
+import { inject } from "@vercel/analytics";
+
+inject();
 ---
 
 <Page {...home}>
