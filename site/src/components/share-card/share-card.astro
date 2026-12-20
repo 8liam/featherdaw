@@ -112,4 +112,14 @@ import { shareCard } from "./share-card.config";
     max-width: none;
     height: auto;
   }
+  /* GitHub repo cards trim the top and bottom 78px of this one. */
+  :global([data-social="github-social-preview"]) .text {
+    top: 106px;
+  }
+  :global([data-social="github-social-preview"]) .window {
+    top: 102px;
+  }
+  :global([data-social="github-social-preview"]) .scene :global(img) {
+    top: 150px;
+  }
 </style>
