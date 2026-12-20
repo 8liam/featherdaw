@@ -1,4 +1,13 @@
-import { bar, body, iconNotes, timing, view, wing } from "./flight.config";
+import {
+  bar,
+  body,
+  iconNotes,
+  stagger,
+  timing,
+  tones,
+  view,
+  wing,
+} from "./flight.config";
 import type { Bar, Frame, Part, Point } from "./flight.types";
 
 type Span = [start: number, end: number];
@@ -96,8 +105,12 @@ export function flap(index: number): Frame {
   return frame;
 }
 
-/** Cuts a note of the icon into `count` tiles, in reading order. */
+/**
+ * Cuts a note of the icon into `count` tiles, in reading order. Tiles overlap
+ * their neighbours by a corner, so together they still look like one note.
+ */
 function tiles(note: Bar, count: number): Bar[] {
+  const overlap = 2 * bar.radius;
   const rows = Math.min(count, note.height * 2);
   return Array.from({ length: rows }, (_, row) => {
     const from = Math.floor((row * count) / rows);
@@ -105,23 +118,25 @@ function tiles(note: Bar, count: number): Bar[] {
     return Array.from({ length: columns }, (_, column) => ({
       x: note.x + (column * note.width) / columns,
       y: note.y + (row * note.height) / rows,
-      width: note.width / columns,
-      height: note.height / rows,
+      width: note.width / columns + (column < columns - 1 ? overlap : 0),
+      height: note.height / rows + (row < rows - 1 ? overlap : 0),
     }));
   }).flat();
 }
 
-const ease = (t: number) => t * t * (3 - 2 * t);
+const clamp = (t: number) => Math.min(1, Math.max(0, t));
+const smooth = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
-/** A drawing between the icon's notes (0) and `bird` (`timing.morphFrames`). */
-export function morph(index: number, bird: Frame): Frame {
-  const t = ease(index / timing.morphFrames);
+/** The shape between the icon's notes (0) and `bird` (1). */
+export function morph(progress: number, bird: Frame): Frame {
   const moved = (part: Part): Bar[] => {
-    if (index === 0) return [iconNotes[part]];
     const start = tiles(iconNotes[part], bird[part].length);
-    return bird[part].map((end, i) => {
+    return bird[part].map((end, i, all) => {
       const from = start[i] ?? end;
+      const late = all.length > 1 ? i / (all.length - 1) : 0;
+      const own = clamp(progress * (1 + stagger) - stagger * late);
+      const t = smooth(own);
       return {
         x: mix(from.x, end.x, t),
         y: mix(from.y, end.y, t),
@@ -131,6 +146,12 @@ export function morph(index: number, bird: Frame): Frame {
     });
   };
   return { near: moved("near"), body: moved("body"), far: moved("far") };
+}
+
+/** Colour of `part` at the same point of the morph. */
+export function tone(part: Part, progress: number): string {
+  const { icon, bird } = tones[part];
+  return `color-mix(in srgb, ${bird} ${round(smooth(progress) * 100)}%, ${icon})`;
 }
 
 const round = (value: number) => Number(value.toFixed(2));

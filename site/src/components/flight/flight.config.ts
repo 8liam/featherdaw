@@ -5,13 +5,26 @@ export const view = { width: 38, height: 27 } as const;
 export const parts = ["far", "body", "near"] as const satisfies Part[];
 
 export const timing = {
-  /** Drawings per flap, and per change between icon and bird. */
+  /** The flap is a 16-drawing loop, held like old film. */
   flapFrames: 16,
-  morphFrames: 12,
   frameMs: 80,
+  /** Faster beats while the bird gets ready to land. */
+  settleMs: 40,
+  /** The change between icon and bird runs at the screen's frame rate. */
+  morphMs: 1150,
   /** Share of the bird that must be on screen before it takes off. */
   visible: 0.6,
 } as const;
+
+/**
+ * Drawings with the far wing above the body and the near wing below it. The
+ * icon's notes are stacked the same way, so none of them cross on the way.
+ * The bird takes off into the first one and lands from either.
+ */
+export const openPoses: readonly number[] = [6, 13];
+
+/** How far the last bar of a note trails the first, as a share of the morph. */
+export const stagger = 0.3;
 
 export const bar = { height: 0.66, gap: 0.5, min: 1.2, radius: 0.16 } as const;
 
@@ -25,9 +38,16 @@ const note = (column: number, row: number, cells: number): Bar => ({
   height: cell,
 });
 export const iconNotes: Record<Part, Bar> = {
-  near: note(4, 1, 2),
+  far: note(4, 1, 2),
   body: note(2, 3, 3),
-  far: note(1, 5, 2),
+  near: note(1, 5, 2),
+};
+
+/** Colour of each part as a note of the icon, and as part of the bird. */
+export const tones: Record<Part, { icon: string; bird: string }> = {
+  far: { icon: "#f1f4f7", bird: "#7f8c99" },
+  body: { icon: "#b8c3cd", bird: "#b8c3cd" },
+  near: { icon: "#7f8c99", bird: "#f1f4f7" },
 };
 
 /** Side view of a crane flying right: beak, back, trailing legs, belly. */
@@ -62,7 +82,7 @@ export const wing = {
   inner: 6,
   outer: 8,
   rest: 0.22,
-  /** Wings start raised, so the icon's notes rise into them. */
+  /** Phase of the first drawing: wings raised. */
   start: 1.5,
   innerSwing: 0.62,
   outerSwing: 0.6,

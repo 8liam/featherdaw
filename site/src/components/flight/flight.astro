@@ -1,5 +1,5 @@
 ---
-import { bar, labels, parts, view } from "./flight.config";
+import { bar, labels, parts, tones, view } from "./flight.config";
 import { flap, path } from "./flight.geometry";
 
 const bird = flap(0);
@@ -10,6 +10,7 @@ const bird = flap(0);
     {parts.map((part) => (
       <path
         data-part={part}
+        style={`color: ${tones[part].bird}`}
         d={path(bird[part])}
         stroke-width={bar.radius * 2}
         stroke-linejoin="round"
@@ -52,17 +53,9 @@ const bird = flap(0);
     width: 100%;
     overflow: visible;
   }
-  [data-part="far"] {
-    fill: #7f8c99;
-    stroke: #7f8c99;
-  }
-  [data-part="body"] {
-    fill: #b8c3cd;
-    stroke: #b8c3cd;
-  }
-  [data-part="near"] {
-    fill: #f1f4f7;
-    stroke: #f1f4f7;
+  path {
+    fill: currentColor;
+    stroke: currentColor;
   }
   button {
     position: absolute;
