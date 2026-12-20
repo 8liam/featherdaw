@@ -1,0 +1,100 @@
+---
+import { copyCommand } from "./copy-command.config";
+import type { CopyCommandProps } from "./copy-command.types";
+
+type Props = CopyCommandProps;
+const { command, name } = Astro.props;
+---
+
+<div class="command" data-command>
+  <pre><code>{command}</code></pre>
+  <button type="button" aria-label={`Copy the ${name} command`} hidden>
+    {copyCommand.label}
+  </button>
+  <span class="sr-only" role="status"></span>
+</div>
+<style>
+  .command {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 8px 8px 18px;
+    min-height: 58px;
+    border-radius: 12px;
+    background: #0d1014;
+    color: #e6ecf1;
+    border: 1px solid #ffffff24;
+  }
+  pre {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--mono);
+    font-size: 14px;
+    line-height: 1.55;
+    letter-spacing: -0.01em;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  button {
+    flex: none;
+    min-width: 82px;
+    height: 42px;
+    padding: 0 16px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 550;
+    color: #181c21;
+    background: #e6ecf1;
+    cursor: pointer;
+  }
+  button:hover {
+    background: white;
+  }
+  .command :focus-visible {
+    outline-color: #a9d4f5;
+  }
+  @media (max-width: 680px) {
+    .command {
+      flex-direction: column;
+      align-items: stretch;
+      padding: 12px;
+    }
+    pre {
+      font-size: 12.5px;
+    }
+    button {
+      height: 44px;
+    }
+  }
+</style>
+<script>
+  import { copyCommand } from "./copy-command.config";
+
+  for (const root of document.querySelectorAll("[data-command]")) {
+    const button = root.querySelector("button");
+    const code = root.querySelector("code");
+    const status = root.querySelector("[role=status]");
+    if (!button || !code || !status) continue;
+    let timer = 0;
+    const report = (text: string) => {
+      button.textContent = text;
+      status.textContent = text;
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        button.textContent = copyCommand.label;
+        status.textContent = "";
+      }, copyCommand.resetMs);
+    };
+    button.hidden = false;
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(code.textContent ?? "");
+        report(copyCommand.done);
+      } catch {
+        getSelection()?.selectAllChildren(code);
+        report(copyCommand.failed);
+      }
+    });
+  }
+</script>

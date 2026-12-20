@@ -1,9 +1,16 @@
 ---
 import "../styles/index.css";
-import Nav from "../components/nav/nav.astro";
+import Download from "../components/download/download.astro";
+import Faq from "../components/faq/faq.astro";
+import Features from "../components/features/features.astro";
+import Footer from "../components/footer/footer.astro";
 import Hero from "../components/hero/hero.astro";
-import { brand, icon } from "../components/nav/nav.config";
-import { hero } from "../components/hero/hero.config";
+import Mcp from "../components/mcp/mcp.astro";
+import Mixer from "../components/mixer/mixer.astro";
+import Nav from "../components/nav/nav.astro";
+import Playlist from "../components/playlist/playlist.astro";
+import Seo from "../components/seo/seo.astro";
+import Sounds from "../components/sounds/sounds.astro";
 ---
 
 <!doctype html>
@@ -11,13 +18,23 @@ import { hero } from "../components/hero/hero.config";
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{brand} | {hero.headline}</title>
-    <meta name="description" content={hero.description} />
-    <link rel="canonical" href={Astro.site} />
-    <link rel="icon" href={icon} />
+    <Seo />
   </head>
   <body>
+    <a class="skip" href="#content">Skip to content</a>
     <Nav />
-    <Hero />
+    <main id="content" tabindex="-1">
+      <Hero />
+      <div class="world">
+        <Features />
+        <Playlist />
+        <Mixer />
+        <Mcp />
+        <Sounds />
+        <Download />
+        <Faq />
+      </div>
+    </main>
+    <Footer />
   </body>
 </html>

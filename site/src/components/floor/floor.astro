@@ -1,0 +1,22 @@
+---
+import { floor } from "./floor.config";
+import type { FloorProps } from "./floor.types";
+
+type Props = FloorProps;
+---
+
+<svg
+  viewBox={`0 0 ${floor.width} ${floor.height}`}
+  preserveAspectRatio="none"
+  width="100%"
+  height={floor.height}
+  stroke="currentColor"
+  stroke-opacity=".28"
+  aria-hidden="true"
+  {...Astro.props}
+>
+  {floor.rays.map((ray) => (
+    <line x1={ray.top} y1="0" x2={ray.bottom} y2={floor.height} />
+  ))}
+  {floor.rows.map((y) => <line x1="0" x2={floor.width} y1={y} y2={y} />)}
+</svg>

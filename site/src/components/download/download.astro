@@ -1,0 +1,152 @@
+---
+import CopyCommand from "../copy-command/copy-command.astro";
+import Floor from "../floor/floor.astro";
+import Notes from "../notes/notes.astro";
+import { downloadSection, installers, platforms } from "./download.config";
+---
+
+<section id={downloadSection.id} class="download relative isolate" aria-labelledby="download-title">
+  <div class="scene" aria-hidden="true">
+    <Notes class="notes" />
+    <Notes class="notes right" />
+    <Floor class="floor" />
+  </div>
+  <div class="wrap">
+    <h2 id="download-title">{downloadSection.headline}</h2>
+    <p class="lede">
+      {downloadSection.alpha}{" "}
+      <a href={downloadSection.limits.href}>{downloadSection.limits.label}</a>
+    </p>
+    <div class="panel">
+      {installers.map((installer) => (
+        <div class="installer">
+          <h3>{installer.title}</h3>
+          <CopyCommand command={installer.command} name={installer.name} />
+        </div>
+      ))}
+      <p class="archives">
+        {downloadSection.archives.text}{" "}
+        <a href={downloadSection.archives.href}>{downloadSection.archives.label}</a>
+      </p>
+    </div>
+    <h3 class="sr-only">{downloadSection.firstLaunch}</h3>
+    <dl>
+      {platforms.map((platform) => (
+        <div>
+          <dt>{platform.name} <span>{platform.target}</span></dt>
+          <dd>{platform.firstLaunch}</dd>
+        </div>
+      ))}
+    </dl>
+  </div>
+</section>
+<style>
+  .download {
+    padding: clamp(70px, 8vw, 150px) 0 clamp(60px, 7vw, 130px);
+    background: linear-gradient(#181c21, #0f1216 46%, #14181d);
+    color: #f1f4f7;
+    text-align: center;
+  }
+  .scene {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+  }
+  .notes {
+    position: absolute;
+    top: clamp(90px, 13vw, 250px);
+    left: 4%;
+    opacity: 0.5;
+  }
+  .right {
+    left: auto;
+    right: 4%;
+    top: clamp(30px, 5vw, 100px);
+  }
+  .floor {
+    position: absolute;
+    top: clamp(330px, 31vw, 600px);
+    height: calc(100% - clamp(330px, 31vw, 600px));
+    color: #8fb0c8;
+    mask-image: linear-gradient(transparent, black 12%, transparent 88%);
+  }
+  .lede {
+    margin-inline: auto;
+    color: #c5cfd8;
+  }
+  a {
+    font-weight: 550;
+    color: white;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
+  }
+  a:hover {
+    text-decoration-thickness: 2px;
+  }
+  .download :focus-visible {
+    outline-color: #a9d4f5;
+  }
+  .panel {
+    max-width: 940px;
+    margin: clamp(40px, 4vw, 76px) auto 0;
+    padding: clamp(20px, 2.4vw, 40px);
+    border-radius: clamp(16px, 1.6vw, 26px);
+    background: #2a3139e6;
+    border: 1px solid #ffffff3d;
+    box-shadow:
+      0 0 0 7px #ffffff14,
+      0 30px 70px -20px #000c;
+    text-align: left;
+  }
+  h3 {
+    margin-bottom: 11px;
+    font-size: clamp(17px, 1.3vw, 21px);
+    letter-spacing: -0.035em;
+  }
+  .installer + .installer {
+    margin-top: 24px;
+  }
+  .archives {
+    margin-top: 22px;
+    font-size: 15px;
+    color: #c5cfd8;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 32px clamp(28px, 4vw, 72px);
+    margin-top: clamp(56px, 6vw, 110px);
+    text-align: left;
+  }
+  dt {
+    font-size: clamp(19px, 1.6vw, 25px);
+    font-weight: 600;
+    letter-spacing: -0.04em;
+  }
+  dt span {
+    display: block;
+    margin-top: 2px;
+    font-size: 15px;
+    font-weight: 450;
+    letter-spacing: -0.02em;
+    color: #b8c3cd;
+  }
+  dd {
+    margin-top: 12px;
+    font-size: clamp(15px, 1.1vw, 18px);
+    line-height: 1.5;
+    color: #c5cfd8;
+  }
+  @media (max-width: 900px) {
+    .notes {
+      display: none;
+    }
+  }
+  @media (max-width: 780px) {
+    dl {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

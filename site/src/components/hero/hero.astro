@@ -5,9 +5,11 @@ import playlist from "../../assets/playlist.png";
 import range from "../../assets/range.webp";
 import { hero } from "./hero.config";
 import { download, github, mcp } from "../nav/nav.config";
+import Floor from "../floor/floor.astro";
+import Notes from "../notes/notes.astro";
 ---
 
-<main class="relative isolate overflow-hidden text-center">
+<section class="hero relative isolate overflow-hidden text-center">
   <div class="scene absolute inset-x-0 top-0 -z-10" aria-hidden="true">
     <Image
       src={range}
@@ -17,36 +19,9 @@ import { download, github, mcp } from "../nav/nav.config";
       loading="eager"
       quality={90}
     />
-    <div class="notes">
-      <i></i>
-      <i></i>
-      <i></i>
-    </div>
-    <div class="notes right">
-      <i></i>
-      <i></i>
-      <i></i>
-    </div>
-    <svg
-      viewBox="0 0 1400 460"
-      preserveAspectRatio="none"
-      width="100%"
-      height="460"
-      stroke="#536c80"
-      stroke-opacity=".28"
-    >
-      {Array.from({ length: 81 }, (_, i) => (
-        <line
-          x1={700 + (i - 40) * 20}
-          y1="0"
-          x2={700 + (i - 40) * 175}
-          y2="460"
-        />
-      ))}
-      {[0, 6, 14, 25, 40, 61, 90, 130, 186, 264, 373].map((y) => (
-        <line x1="0" x2="1400" y1={y} y2={y} />
-      ))}
-    </svg>
+    <Notes class="notes" />
+    <Notes class="notes right" />
+    <Floor class="floor" />
   </div>
   <div class="intro">
     <h1>{hero.headline}</h1>
@@ -111,12 +86,12 @@ import { download, github, mcp } from "../nav/nav.config";
       stroke-width="1.5"
       aria-hidden="true"
     >
-      <path d="M2 12 12 2M3 2h9v9" />
+      <path d="M7 2v10M2.5 7.5 7 12l4.5-4.5" />
     </svg>
   </a>
-</main>
+</section>
 <style>
-  main {
+  .hero {
     --horizon: clamp(410px, 34vw, 610px);
     background: linear-gradient(
       #bfd4e2 var(--horizon),
@@ -134,52 +109,19 @@ import { download, github, mcp } from "../nav/nav.config";
     height: 100%;
     mask-image: linear-gradient(black 72%, transparent);
   }
-  .scene svg {
+  .scene .floor {
+    color: #536c80;
     mask-image: linear-gradient(transparent, #000 13%, transparent);
   }
   .notes {
-    --unit: clamp(15px, 1.43vw, 32px);
     position: absolute;
     top: 35%;
     left: 4%;
-    width: calc(7 * var(--unit));
-    aspect-ratio: 1;
-  }
-  .notes::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background:
-      linear-gradient(#fff5 1px, transparent 1px),
-      linear-gradient(90deg, #fff5 1px, transparent 1px);
-    background-size: var(--unit) var(--unit);
-
-    mask-image: radial-gradient(ellipse closest-side, black 64%, transparent);
   }
   .right {
     left: auto;
     right: 4%;
     top: 12%;
-  }
-  i {
-    position: absolute;
-    background: #ffffffba;
-    border-radius: 4px;
-    height: var(--unit);
-    width: calc(2 * var(--unit));
-    top: 14.286%;
-    left: 57.143%;
-  }
-  i:nth-child(2) {
-    top: 42.857%;
-    left: 28.571%;
-    width: calc(3 * var(--unit));
-    opacity: 0.74;
-  }
-  i:nth-child(3) {
-    top: 71.429%;
-    left: 14.286%;
-    opacity: 0.46;
   }
   h1 {
     font-size: clamp(48px, 6.25vw, 116px);
@@ -259,7 +201,7 @@ import { download, github, mcp } from "../nav/nav.config";
     }
   }
   @media (max-width: 680px) {
-    main {
+    .hero {
       --horizon: 490px;
       padding-top: 48px;
     }
@@ -277,7 +219,7 @@ import { download, github, mcp } from "../nav/nav.config";
         transparent
       );
     }
-    .scene svg {
+    .scene .floor {
       position: absolute;
       top: 100%;
     }

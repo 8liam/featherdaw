@@ -1,0 +1,52 @@
+---
+import { Picture } from "astro:assets";
+import { shot } from "./shot.config";
+import type { ShotProps } from "./shot.types";
+
+type Props = ShotProps;
+const { src, alt, sizes, class: className, ...rest } = Astro.props;
+---
+
+<div class:list={["shot", className]} {...rest}>
+  <div class="crop">
+    <Picture
+      {src}
+      {alt}
+      {sizes}
+      formats={shot.formats}
+      fallbackFormat={shot.fallbackFormat}
+      widths={shot.widths.filter((width) => width <= src.width)}
+      quality={shot.quality}
+    />
+  </div>
+</div>
+<style>
+  .shot {
+    border-radius: 17px;
+    padding: 7px;
+    background: #ffffff6b;
+    border: 1px solid #ffffffdb;
+    box-shadow:
+      0 20px 48px -16px #14243166,
+      0 2px 8px #14243130;
+  }
+  .crop {
+    overflow: hidden;
+    border-radius: 10px;
+  }
+  .crop :global(img) {
+    width: 100%;
+    height: auto;
+  }
+  @media (max-width: 680px) {
+    .shot {
+      padding: 4px;
+      border-radius: 13px;
+    }
+    /* Keep the app readable on phones: show the left part at a useful size. */
+    .crop :global(img) {
+      width: var(--phone-width, 640px);
+      max-width: none;
+    }
+  }
+</style>
