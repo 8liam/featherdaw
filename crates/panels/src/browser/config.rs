@@ -37,11 +37,11 @@ pub(super) const PROJECT_HINT: &str = "Double-click a project or press Enter to 
 
 /// Tabs in FL order: tab, glyph and label.
 pub(super) const TABS: [(BrowserTab, FlIcon, &str); 5] = [
-    (BrowserTab::All, FlIcon::Browser, "ALL"),
-    (BrowserTab::Project, FlIcon::ProjectFile, "PROJECT"),
-    (BrowserTab::Plugins, FlIcon::Plug, "PLUGINS"),
-    (BrowserTab::Presets, FlIcon::Preset, "PRESETS"),
-    (BrowserTab::Starred, FlIcon::Star, "STARRED"),
+    (BrowserTab::All, FlIcon::Browser, "All"),
+    (BrowserTab::Project, FlIcon::ProjectFile, "Project"),
+    (BrowserTab::Plugins, FlIcon::Plug, "Plugins"),
+    (BrowserTab::Presets, FlIcon::Preset, "Presets"),
+    (BrowserTab::Starred, FlIcon::Star, "Starred"),
 ];
 /// Carets before folder glyphs.
 pub(super) const OPEN: FlIcon = FlIcon::TreeExpanded;
@@ -54,20 +54,20 @@ pub(super) const PROJECT_GLYPH: FlIcon = FlIcon::ProjectFile;
 pub(super) const PLUGIN_GLYPH: FlIcon = FlIcon::Plug;
 pub(super) const STAR_GLYPH: FlIcon = FlIcon::Star;
 
-/// Panel title bar, as tall as the floating panel title bars.
-pub(super) const TITLE_HEIGHT: f32 = 20.0;
+/// Browser caption and library controls.
+pub(super) const TITLE_HEIGHT: f32 = 34.0;
 pub(super) const TITLE_GAP: f32 = 2.0;
-pub(super) const TAB_HEIGHT: f32 = 24.0;
-pub(super) const TAB_GLYPH: f32 = 13.0;
-pub(super) const TAB_CORNER: f32 = 2.0;
-pub(super) const TAB_BORDER: f32 = 1.0;
-pub(super) const ROW_GLYPH: f32 = 12.0;
+pub(super) const TAB_HEIGHT: f32 = 30.0;
+pub(super) const TAB_GLYPH: f32 = 16.0;
+pub(super) const ROW_HEIGHT: f32 = 28.0;
+pub(super) const ROW_GAP: f32 = 7.0;
+pub(super) const ROW_GLYPH: f32 = 15.0;
 /// Unstarred files show a faint star.
-pub(super) const STAR_OFF_OPACITY: f32 = 0.3;
+pub(super) const STAR_OFF_OPACITY: f32 = 0.6;
 pub(super) const PADDING: f32 = 8.0;
-pub(super) const INDENT: f32 = 12.0;
-pub(super) const PREVIEW_HEIGHT: f32 = 42.0;
-pub(super) const STAR_WIDTH: f32 = 16.0;
+pub(super) const INDENT: f32 = 14.0;
+pub(super) const PREVIEW_HEIGHT: f32 = 54.0;
+pub(super) const STAR_WIDTH: f32 = 22.0;
 
 /// Waveforms of hovered files kept in memory.
 pub(super) const HOVER_PEAKS_CACHED: usize = 32;

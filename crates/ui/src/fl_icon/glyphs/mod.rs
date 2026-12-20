@@ -83,6 +83,7 @@ impl FlIcon {
             FlIcon::TreeCollapsed => browser::TREE_COLLAPSED,
             FlIcon::TreeExpanded => browser::TREE_EXPANDED,
             FlIcon::FolderOpen => browser::FOLDER_OPEN,
+            FlIcon::FolderPlus => browser::FOLDER_PLUS,
             FlIcon::File => browser::FILE,
             FlIcon::Preset => browser::PRESET,
             FlIcon::ProjectFile => browser::PROJECT_FILE,

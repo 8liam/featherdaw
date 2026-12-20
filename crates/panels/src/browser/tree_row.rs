@@ -5,9 +5,9 @@ use studio_ui::TooltipExt as _;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, MouseButton,
-    MouseDownEvent, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px,
+    AnyElement, AppContext as _, Context, FontWeight, InteractiveElement as _, IntoElement,
+    MouseButton, MouseDownEvent, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use studio_library::EntryKind;
 use studio_state::{AppState, DraggedSample};
@@ -59,7 +59,6 @@ impl Browser {
         let file = entry.kind.is_file();
         let path = entry.path.clone();
         let favorite = file && self.is_favorite(&path);
-        let star_path = path.clone();
         let menu_path = path.clone();
         let root = library.index().root_folder(id);
         let name = SharedString::from(if preset {
@@ -74,14 +73,13 @@ impl Browser {
             path: entry.path.clone(),
             name: name.clone(),
         });
-        let palette = *theme(cx);
-        let colors = palette.colors;
+        let colors = theme(cx).colors;
         let icon = entry_glyph(entry.kind, row.expanded);
-        // Folders the user added show in green, as in FL.
-        let ink = if root.is_some() {
-            colors.led_on
+        let selected = self.selected == Some(id);
+        let ink = if selected || row.expanded {
+            colors.tool_active_glyph
         } else {
-            colors.text
+            colors.text_muted
         };
         let mut element = div()
             .id(("browser-row", ix))
@@ -91,16 +89,25 @@ impl Browser {
             })
             .flex()
             .items_center()
-            .h(palette.sizes.browser_row_height)
+            .h(px(ROW_HEIGHT))
             .w_full()
             .min_w_0()
-            .pl(px(PADDING + INDENT * f32::from(row.depth)))
-            .pr(px(PADDING))
-            .gap(px(PADDING))
-            .text_sm()
+            .pl(px(ROW_GAP + INDENT * f32::from(row.depth)))
+            .pr(px(3.))
+            .gap(px(ROW_GAP))
+            .text_size(px(12.))
             .cursor_pointer()
-            .text_color(ink)
-            .hover(|style| style.bg(colors.panel_header))
+            .text_color(colors.text)
+            .when(folder || selected, |row| {
+                row.font_weight(FontWeight::SEMIBOLD)
+            })
+            .hover(move |style| {
+                style.bg(if selected {
+                    colors.active
+                } else {
+                    colors.hover
+                })
+            })
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 this.hover(id, *hovered, cx);
             }))
@@ -108,7 +115,7 @@ impl Browser {
                 element.child(
                     div().flex_none().child(
                         FlGlyph::new(if row.expanded { OPEN } else { CLOSED })
-                            .size(px(ROW_GLYPH))
+                            .size(px(11.))
                             .color(ink),
                     ),
                 )
@@ -164,34 +171,10 @@ impl Browser {
             );
         }
         if file {
-            element = element.child(
-                div()
-                    .id("favorite")
-                    .flex_none()
-                    .w(px(STAR_WIDTH))
-                    .when(!favorite, |star| star.opacity(STAR_OFF_OPACITY))
-                    .child(
-                        FlGlyph::new(STAR_GLYPH)
-                            .size(px(ROW_GLYPH))
-                            .color(if favorite {
-                                colors.accent
-                            } else {
-                                colors.text_muted
-                            }),
-                    )
-                    .tip(if favorite {
-                        REMOVE_FAVORITE
-                    } else {
-                        ADD_FAVORITE
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.toggle_favorite(&star_path, cx);
-                    })),
-            );
+            element = element.child(Self::favorite_button(menu_path.clone(), favorite, cx));
         }
-        if self.selected == Some(id) {
-            element = element.bg(colors.selection);
+        if selected {
+            element = element.bg(colors.selected);
         }
         if let Some(sample) = sample {
             let browser = cx.weak_entity();
@@ -242,8 +225,43 @@ impl Browser {
 }
 
 impl Browser {
+    pub(super) fn favorite_button(
+        star_path: std::path::PathBuf,
+        favorite: bool,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        let colors = theme(cx).colors;
+        div()
+            .id("favorite")
+            .flex_none()
+            .w(px(STAR_WIDTH))
+            .flex()
+            .items_center()
+            .justify_center()
+            .h_full()
+            .when(!favorite, |star| star.opacity(STAR_OFF_OPACITY))
+            .child(
+                FlGlyph::new(STAR_GLYPH)
+                    .size(px(ROW_GLYPH))
+                    .color(if favorite {
+                        colors.tool_active_glyph
+                    } else {
+                        colors.text_muted
+                    }),
+            )
+            .tip(if favorite {
+                REMOVE_FAVORITE
+            } else {
+                ADD_FAVORITE
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_favorite(&star_path, cx);
+            }))
+    }
+
     fn render_header(&self, section: Section, cx: &mut Context<Self>) -> AnyElement {
-        let palette = *theme(cx);
+        let colors = theme(cx).colors;
         let label = match section {
             Section::Favorites => FAVORITES,
             Section::Recent => RECENT,
@@ -252,11 +270,11 @@ impl Browser {
         };
         div()
             .flex()
-            .items_end()
-            .h(palette.sizes.browser_row_height)
+            .items_center()
+            .h(px(ROW_HEIGHT))
             .px(px(PADDING))
             .text_xs()
-            .text_color(palette.colors.text_muted)
+            .text_color(colors.text_muted)
             .child(label)
             .into_any_element()
     }
@@ -271,26 +289,25 @@ impl Browser {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (name, _) = self.plugins.get(plugin)?;
-        let palette = *theme(cx);
-        let colors = palette.colors;
+        let colors = theme(cx).colors;
         Some(
             div()
                 .id(("browser-plugin", ix))
                 .flex()
                 .items_center()
-                .h(palette.sizes.browser_row_height)
+                .h(px(ROW_HEIGHT))
                 .w_full()
                 .min_w_0()
                 .pl(px(PADDING + INDENT))
-                .pr(px(PADDING))
-                .gap(px(PADDING))
-                .text_sm()
-                .hover(|style| style.bg(colors.panel_header))
+                .pr(px(3.))
+                .gap(px(ROW_GAP))
+                .text_size(px(12.))
+                .hover(|style| style.bg(colors.hover))
                 .child(
                     div().flex_none().child(
                         FlGlyph::new(PLUGIN_GLYPH)
                             .size(px(ROW_GLYPH))
-                            .color(colors.text),
+                            .color(colors.text_muted),
                     ),
                 )
                 .child(div().flex_1().min_w_0().truncate().child(name.clone()))
@@ -306,7 +323,7 @@ impl Render for DragPreview {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme(cx).colors;
         div()
-            .text_sm()
+            .text_size(px(12.))
             .px(px(PADDING))
             .bg(colors.panel_header)
             .text_color(colors.text)

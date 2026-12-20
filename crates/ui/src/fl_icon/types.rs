@@ -146,6 +146,8 @@ pub enum FlIcon {
     TreeExpanded,
     /// Open folder in the browser tree.
     FolderOpen,
+    /// Add a library folder.
+    FolderPlus,
     /// Generic file, a page with a folded corner.
     File,
     /// Preset file, a page with a knob.
@@ -170,7 +172,7 @@ pub enum FlIcon {
 
 impl FlIcon {
     /// Every glyph: the W1-A list, then the W2 additions.
-    pub const ALL: [FlIcon; 79] = [
+    pub const ALL: [FlIcon; 80] = [
         FlIcon::MenuTriangle,
         FlIcon::Metronome,
         FlIcon::WaitForInput,
@@ -240,6 +242,7 @@ impl FlIcon {
         FlIcon::TreeCollapsed,
         FlIcon::TreeExpanded,
         FlIcon::FolderOpen,
+        FlIcon::FolderPlus,
         FlIcon::File,
         FlIcon::Preset,
         FlIcon::ProjectFile,

@@ -7,7 +7,7 @@ use gpui::component::menu::{DropdownMenu as _, PopupMenuItem};
 use studio_ui::TooltipExt as _;
 
 use gpui::{
-    AnyElement, App, AppContext as _, Context, ExternalPaths, FocusHandle, Focusable,
+    AnyElement, App, AppContext as _, Context, ExternalPaths, FocusHandle, Focusable, FontWeight,
     InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
     ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _,
     UniformListScrollHandle, Window, div, px, uniform_list,
@@ -287,7 +287,7 @@ impl Browser {
 }
 
 impl Browser {
-    /// Menu arrow, collapse, refresh and the title, like FL's browser caption.
+    /// Menu arrow, title, collapse and refresh, like FL's browser caption.
     fn title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme(cx).colors;
         let browser = cx.entity();
@@ -297,8 +297,8 @@ impl Browser {
             .flex()
             .items_center()
             .gap(px(TITLE_GAP))
-            .px(px(TITLE_GAP))
-            .bg(colors.title_bar)
+            .px(px(6.))
+            .bg(colors.panel_header)
             .text_xs()
             .child(
                 Button::new("browser-menu")
@@ -306,8 +306,8 @@ impl Browser {
                     .ghost()
                     .child(
                         FlGlyph::new(FlIcon::MenuTriangle)
-                            .size(px(ROW_GLYPH))
-                            .color(colors.text),
+                            .size(px(12.))
+                            .color(colors.text_muted),
                     )
                     .tip(MENU_HINT)
                     .dropdown_menu(move |menu, _, _| {
@@ -328,10 +328,18 @@ impl Browser {
                     }),
             )
             .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(TITLE),
+            )
+            .child(
                 ToolButton::new("browser-collapse", FlIcon::Collapse, false)
                     .style(ToolStyle::Flat)
                     .tip(COLLAPSE_HINT.into())
-                    .shortcut(std::rc::Rc::new(super::actions::CollapseAll))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.expanded.clear();
                         this.refresh_rows(cx);
@@ -343,10 +351,9 @@ impl Browser {
                     .tip(REFRESH_HINT.into())
                     .on_click(|_, _, cx| Self::rescan(cx)),
             )
-            .child(div().flex_1().min_w_0().truncate().child(TITLE))
             .child(
                 div().debug_selector(|| "add-folder-button".into()).child(
-                    ToolButton::new("add-folder", FOLDER_GLYPH, false)
+                    ToolButton::new("add-folder", FlIcon::FolderPlus, false)
                         .style(ToolStyle::Flat)
                         .tip(ADD_FOLDER.into())
                         .on_click(cx.listener(|this, _, window, cx| this.pick_folders(window, cx))),
@@ -354,46 +361,45 @@ impl Browser {
             )
     }
 
-    /// Tab glyphs. The active tab is outlined orange and shows its label.
+    /// Tab glyphs. Only the active tab shows its label.
     fn tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme(cx).colors;
         div()
-            .h(px(TAB_HEIGHT))
-            .flex_shrink_0()
+            .flex_none()
             .flex()
-            .items_center()
             .gap(px(TITLE_GAP))
-            .px(px(TITLE_GAP))
-            .bg(colors.panel_header)
-            .text_xs()
+            .px(px(PADDING))
+            .pb(px(6.))
+            .border_b_1()
+            .border_color(colors.border)
+            .text_size(px(12.))
             .children(TABS.into_iter().map(|(tab, icon, label)| {
                 let active = self.tab == tab;
                 let ink = if active {
-                    colors.accent
+                    colors.tool_active_glyph
                 } else {
                     colors.text_muted
                 };
                 let element = div()
                     .id(label)
+                    .h(px(TAB_HEIGHT))
+                    .min_w_0()
                     .flex()
                     .items_center()
-                    .gap(px(TITLE_GAP))
-                    .px(px(TITLE_GAP))
-                    .rounded(px(TAB_CORNER))
-                    .border(px(TAB_BORDER))
-                    .border_color(if active {
-                        colors.accent
-                    } else {
-                        colors.panel_header
-                    })
+                    .justify_center()
                     .text_color(ink)
                     .cursor_pointer()
                     .child(FlGlyph::new(icon).size(px(TAB_GLYPH)).color(ink))
                     .on_click(cx.listener(move |this, _, _, cx| this.select_tab(tab, cx)));
                 if active {
-                    element.child(label).into_any_element()
+                    element
+                        .bg(colors.active)
+                        .px(px(PADDING))
+                        .gap(px(ROW_GAP))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(div().min_w_0().truncate().child(label))
                 } else {
-                    element.tip(label).into_any_element()
+                    element.flex_1().hover(|s| s.bg(colors.hover)).tip(label)
                 }
             }))
     }
@@ -408,22 +414,24 @@ impl Focusable for Browser {
 impl Render for Browser {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme(cx).colors;
-        let footer = div()
-            .flex()
-            .flex_col()
-            .gap(px(TITLE_GAP))
-            .p(px(TITLE_GAP))
-            .bg(colors.panel_header)
-            .children(
-                self.status(cx)
-                    .map(|status| div().text_xs().text_color(colors.text_muted).child(status)),
-            )
+        let search = div()
+            .flex_none()
+            .mx(px(9.))
+            .py(px(3.5))
+            .mt(px(PADDING))
+            .mb(px(5.))
+            .rounded(px(5.))
+            .bg(colors.background)
             .child(
-                Input::new(&self.search).small().suffix(
-                    FlGlyph::new(FlIcon::Zoom)
-                        .size(px(ROW_GLYPH))
-                        .color(colors.text_muted),
-                ),
+                Input::new(&self.search)
+                    .small()
+                    .appearance(false)
+                    .text_size(px(12.))
+                    .prefix(
+                        FlGlyph::new(FlIcon::Zoom)
+                            .size(px(ROW_GLYPH))
+                            .color(colors.text_muted),
+                    ),
             );
 
         div()
@@ -495,10 +503,26 @@ impl Render for Browser {
             .bg(colors.panel)
             .text_color(colors.text)
             .child(self.title_bar(cx))
+            .child(search)
             .child(self.tabs(cx))
-            .child(self.tree(cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .p(px(5.))
+                    .child(self.tree(cx)),
+            )
             .children(self.preview_strip(cx))
-            .child(footer)
+            .children(self.status(cx).map(|status| {
+                div()
+                    .p(px(PADDING))
+                    .bg(colors.panel_header)
+                    .text_xs()
+                    .text_color(colors.text_muted)
+                    .child(status)
+            }))
     }
 }
 
