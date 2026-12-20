@@ -11,6 +11,9 @@ import Nav from "../components/nav/nav.astro";
 import Playlist from "../components/playlist/playlist.astro";
 import Seo from "../components/seo/seo.astro";
 import Sounds from "../components/sounds/sounds.astro";
+import { inject } from "@vercel/analytics";
+
+inject();
 ---
 
 <!doctype html>
