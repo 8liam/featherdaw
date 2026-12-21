@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test")]
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use gpui::TestAppContext;
@@ -19,9 +20,16 @@ fn cc(number: u8, value: u16) -> ControlInput {
     }
 }
 
-fn setup(cx: &mut TestAppContext) {
+/// Global links live in `settings.json`, which every test in this process
+/// shares. Tests here set and clear them, so they take turns.
+static GLOBAL_LINKS: Mutex<()> = Mutex::new(());
+
+#[must_use = "the lock must be held for the whole test"]
+fn setup(cx: &mut TestAppContext) -> MutexGuard<'static, ()> {
+    let guard = GLOBAL_LINKS.lock().unwrap_or_else(PoisonError::into_inner);
     studio_utils::paths::isolate_config_dir();
     cx.update(AppState::init_demo);
+    guard
 }
 
 fn master_volume(cx: &mut TestAppContext) -> f32 {
@@ -30,7 +38,7 @@ fn master_volume(cx: &mut TestAppContext) -> f32 {
 
 #[gpui::test]
 fn learning_links_the_moved_control_and_later_moves_drive_it(cx: &mut TestAppContext) {
-    setup(cx);
+    let _links = setup(cx);
     let volume = AutomationTarget::MixerTrack {
         track: MixerTrackIndex(0),
         param: MixerAutomation::Volume,
@@ -65,7 +73,7 @@ fn learning_links_the_moved_control_and_later_moves_drive_it(cx: &mut TestAppCon
 
 #[gpui::test]
 fn pickup_waits_and_transport_links_press_buttons(cx: &mut TestAppContext) {
-    setup(cx);
+    let _links = setup(cx);
     let pan = AutomationTarget::MixerTrack {
         track: MixerTrackIndex(1),
         param: MixerAutomation::Pan,
@@ -110,7 +118,7 @@ fn pickup_waits_and_transport_links_press_buttons(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn project_links_override_global_links_and_removal_works(cx: &mut TestAppContext) {
-    setup(cx);
+    let _links = setup(cx);
     let tempo = ControllerLink::cc(7, AutomationTarget::Tempo);
     let pan = ControllerLink::cc(
         7,
@@ -159,7 +167,7 @@ fn project_links_override_global_links_and_removal_works(cx: &mut TestAppContext
 
 #[gpui::test]
 fn last_tweaked_needs_a_tweak(cx: &mut TestAppContext) {
-    setup(cx);
+    let _links = setup(cx);
     cx.update(|cx| {
         assert!(!start_last_tweaked_learn(cx));
         let engine = AppState::global(cx).engine.clone();
@@ -177,7 +185,7 @@ fn last_tweaked_needs_a_tweak(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn editing_a_link_replaces_it_and_undo_brings_it_back(cx: &mut TestAppContext) {
-    setup(cx);
+    let _links = setup(cx);
     let volume = AutomationTarget::MixerTrack {
         track: MixerTrackIndex(0),
         param: MixerAutomation::Volume,
@@ -257,7 +265,7 @@ fn editing_a_link_replaces_it_and_undo_brings_it_back(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn feedback_sends_moved_values_once_and_not_back_to_the_moving_hand(cx: &mut TestAppContext) {
-    setup(cx);
+    let _links = setup(cx);
     let pan = AutomationTarget::MixerTrack {
         track: MixerTrackIndex(1),
         param: MixerAutomation::Pan,
