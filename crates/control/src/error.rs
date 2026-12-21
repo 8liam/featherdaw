@@ -161,6 +161,14 @@ pub enum Invalid {
     /// MIDI key above 127.
     #[error("key {0} is above {max}", max = crate::config::MIDI_KEY_MAX)]
     Key(u8),
+    /// A note, clip, envelope, pattern or range that ends past the longest
+    /// song.
+    #[error(
+        "ends at tick {0}, past the song limit of tick {max} ({bars} bars of 4/4)",
+        max = crate::config::MAX_SONG_TICKS,
+        bars = crate::config::MAX_SONG_BARS
+    )]
+    PastSongEnd(u64),
     /// A note or clip with zero length.
     #[error("length must be at least one tick")]
     ZeroLength,
@@ -208,9 +216,18 @@ pub enum Invalid {
     /// A list longer than one command may carry.
     #[error("{0} items is over the limit of {1}")]
     TooMany(usize, usize),
+    /// A batch with more commands than one request may carry.
+    #[error("a batch of {0} commands is over the limit of {1}; split it into several batches")]
+    BatchTooLong(usize, usize),
     /// Input pair past the last one a device may have.
     #[error("input pair {0} is not below {max}", max = studio_core::MAX_MONITOR_CHANNELS / 2)]
     InputPair(u8),
+    /// A route or send from master, which feeds the output and nothing else.
+    #[error("master (track 0) has no route or sends; route or send from an insert (1 to 32)")]
+    MasterOutput,
+    /// A send from a track to itself.
+    #[error("mixer track {0} cannot send to itself")]
+    SendToSelf(u16),
     /// Recording settings on master, which records and monitors nothing.
     #[error("master cannot be armed, monitor or print an input; use an insert (1 to 32)")]
     MasterRecording,
@@ -273,6 +290,23 @@ pub enum Invalid {
     /// Impulse stretch outside its range or not finite.
     #[error("stretch {0} is outside {min}..={max}", min = studio_plugin::builtin::STRETCH_RANGE.0, max = studio_plugin::builtin::STRETCH_RANGE.1)]
     Stretch(f64),
+    /// The effect slot does not hold Reelcut.
+    #[error("effect slot holds {0}, not {STUTTER_ID}", STUTTER_ID = studio_plugin::builtin::STUTTER_ID)]
+    NotAStutter(String),
+    /// A Reelcut pattern number outside 1 to 16.
+    #[error("pattern {0} is outside 1..={max}", max = studio_plugin::builtin::STUTTER_PATTERNS)]
+    StutterPattern(u8),
+    /// A pattern change with no curve.
+    #[error("give volume, time or both")]
+    NoStutterChange,
+    /// A Reelcut curve that cannot be drawn.
+    #[error("{lane} curve: {problem}")]
+    StutterCurve {
+        /// Which curve.
+        lane: &'static str,
+        /// What is wrong with it.
+        problem: String,
+    },
     /// Sample path that is not an absolute path to an audio file.
     #[error("{0} is not an absolute path to an existing audio file")]
     SamplePath(std::path::PathBuf),
@@ -424,12 +458,13 @@ pub enum Invalid {
     /// A pattern envelope plays with its pattern and takes no clip.
     #[error("give pattern or place, not both: a pattern envelope plays wherever its pattern plays")]
     PatternEnvelopeClip,
-    /// Render sample rate below `studio_plugin::config::MIN_SAMPLE_RATE`.
+    /// Render sample rate outside the supported range.
     #[error(
-        "sample rate must be at least {} Hz",
-        studio_plugin::config::MIN_SAMPLE_RATE
+        "sample rate {0} is outside {min}..={max}",
+        min = studio_plugin::config::MIN_SAMPLE_RATE,
+        max = crate::config::RENDER_SAMPLE_RATE_MAX
     )]
-    SampleRate,
+    SampleRate(u32),
     /// Render path whose extension does not match the format.
     #[error(
         "{path} does not end in .{extension}, the extension of the {format:?} format; change the path or the format"

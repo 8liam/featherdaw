@@ -19,6 +19,7 @@ use std::thread::JoinHandle;
 
 use common::{Client, Sandbox};
 use serde_json::json;
+use studio_control::config::MAX_BATCH_COMMANDS;
 use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_FILE_NAME};
 use studio_control::{
     EngineHealth, GhostNotesView, Library, LiveCommand, PanelSpec, PlayModeSpec, RecordFilterView,
@@ -1154,6 +1155,117 @@ fn convolver_impulse_reaches_the_app_as_a_command() {
 }
 
 #[test]
+fn stutter_pattern_reaches_the_app_as_a_command() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.stutter"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let drawn = client.call(
+        "set_stutter_pattern",
+        json!({"slot": slot, "pattern": 3, "volume": [[0, 1], [1, 0]], "time": [[0, 0], [1, 0.5]]}),
+    );
+    assert!(drawn["state"]["params"].is_array(), "{drawn}");
+    let error = client
+        .try_call("set_stutter_pattern", json!({"slot": slot, "pattern": 3}))
+        .unwrap_err();
+    assert!(error.contains("give volume, time or both"), "{error}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    assert!(
+        log.iter().any(|seen| seen == "command:set_stutter_pattern"),
+        "{log:?}"
+    );
+}
+
+#[test]
+fn reelcut_note_switching_reaches_the_app() {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 4, "processor": "openstudio.stutter"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    for (param, value) in [(5, 36.0), (6, 1.0), (7, 1.0), (8, 1.0)] {
+        let set = client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": param, "value": value}),
+        );
+        assert_eq!(set["state"]["param"]["value"], value, "{set}");
+    }
+    let trigger = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.synth"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let routed = client.call(
+        "set_channel",
+        json!({"channel": trigger, "setting": {"setting": "note_target", "value": 4}}),
+    );
+    assert_eq!(routed["state"]["voice"]["note_target"], 4, "{routed}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for expected in [
+        "command:add_effect",
+        "command:set_processor_param",
+        "command:set_channel",
+    ] {
+        assert!(
+            log.iter().any(|seen| seen == expected),
+            "{expected} not in {log:?}"
+        );
+    }
+}
+
+#[test]
+fn oversized_batches_are_refused_through_the_app() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let tempo = json!({"op": "set_tempo", "bpm": 128});
+    let error = client
+        .try_call(
+            "apply_batch",
+            json!({"commands": vec![tempo; MAX_BATCH_COMMANDS + 1]}),
+        )
+        .unwrap_err();
+    assert!(error.contains("over the limit of 10000"), "{error}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+    let log = seen.lock().unwrap().clone();
+    assert!(log.iter().any(|seen| seen == "batch"), "{log:?}");
+}
+
+#[test]
 fn floorline_is_added_and_set_through_the_app() {
     let sandbox = Sandbox::new();
     let socket = sandbox.config().join(SOCKET_FILE_NAME);
@@ -1363,6 +1475,17 @@ fn the_formant_shifter_is_added_and_set_through_the_app() {
 
 #[test]
 fn reverb_pack_effects_are_added_and_set_through_the_app() {
+    add_and_set_through_the_app(&REVERB_PACK);
+}
+
+#[test]
+fn rotary_and_tremolo_are_added_and_set_through_the_app() {
+    add_and_set_through_the_app(&MOTION_PACK);
+}
+
+/// Adds each effect through the fake app, sets the named parameter and
+/// reads it back.
+fn add_and_set_through_the_app(effects: &[(&str, &str, f64)]) {
     let sandbox = Sandbox::new();
     let socket = sandbox.config().join(SOCKET_FILE_NAME);
     let listener = UnixListener::bind(&socket).unwrap();
@@ -1371,7 +1494,7 @@ fn reverb_pack_effects_are_added_and_set_through_the_app() {
 
     let mut client = Client::spawn(&sandbox);
     assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
-    for (processor, name, value) in REVERB_PACK {
+    for &(processor, name, value) in effects {
         let slot = client.call("add_effect", json!({"track": 1, "processor": processor}))["slot"]
             .as_u64()
             .unwrap();
@@ -1414,6 +1537,13 @@ const REVERB_PACK: [(&str, &str, f64); 3] = [
     ("openstudio.plate", "Decay", 4_000.0),
     ("openstudio.spring", "Drip", 0.8),
     ("openstudio.shimmer", "Pitch", 1.0),
+];
+
+/// Motion effects and a parameter of each to set by name.
+const MOTION_PACK: [(&str, &str, f64); 3] = [
+    ("openstudio.rotary", "Fast", 1.0),
+    ("openstudio.rotary", "Horn ramp", 1_500.0),
+    ("openstudio.tremolo", "Sync", 4.0),
 ];
 
 #[test]
@@ -2358,6 +2488,11 @@ fn flp_import_opens_untitled_live() {
 }
 
 #[test]
+fn flp_import_stands_in_for_factory_samples_live() {
+    with_fake_app(common::checks::flp_import_stands_in_for_factory_samples);
+}
+
+#[test]
 fn edits_land_in_renders_live() {
     with_fake_app(common::checks::edits_land_in_renders);
 }
@@ -2380,6 +2515,11 @@ fn style_effect_presets_load_live() {
 #[test]
 fn prism_rage_presets_list_and_load_live() {
     with_fake_app(|client, _| common::checks::prism_rage_presets_list_and_load(client));
+}
+
+#[test]
+fn genre_pack_presets_list_and_load_live() {
+    with_fake_app(|client, _| common::checks::genre_pack_presets_list_and_load(client));
 }
 
 #[test]
@@ -2716,4 +2856,83 @@ fn a_note_target_reaches_the_app_and_reads_back() {
         log.iter().any(|seen| seen == "command:set_channel"),
         "{log:?}"
     );
+}
+
+#[test]
+fn a_vocoder_in_midi_mode_takes_a_note_target_live() {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let melody = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.synth"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 4, "processor": "openstudio.vocoder"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let id_of = |name: &str| {
+        params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {params}"))["id"]
+            .clone()
+    };
+    let wanted = [("Carrier source", 2.0), ("Glide", 80.0), ("Carrier", 4.0)];
+    for (name, value) in wanted {
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": id_of(name), "value": value}),
+        );
+    }
+    let read = client.call("get_processor_params", json!({"owner": owner}));
+    let source = read["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["name"] == "Carrier source")
+        .unwrap()
+        .clone();
+    assert_eq!(source["display"], "MIDI", "{source}");
+    client.call(
+        "set_channel",
+        json!({"channel": melody, "setting": {"setting": "note_target", "value": 4}}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let shown = snapshot["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == melody)
+        .unwrap()
+        .clone();
+    assert_eq!(shown["voice"]["note_target"], 4, "{shown}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for expected in [
+        "command:add_effect",
+        "command:set_processor_param",
+        "command:set_channel",
+    ] {
+        assert!(
+            log.iter().any(|seen| seen == expected),
+            "{expected} not in {log:?}"
+        );
+    }
 }

@@ -807,3 +807,21 @@ fn transposing_a_pattern_moves_every_note_inside_the_key_range() {
     assert_eq!(transpose_pattern(&project, pattern, 0), Ok(Vec::new()));
     assert!(transpose_pattern(&project, PatternId(u32::MAX), 1).is_err());
 }
+
+#[test]
+fn a_new_pattern_needs_the_channels_of_its_lanes() {
+    let f = fixture();
+    let mut project = f.project.clone();
+    let mut pattern = project.pattern(f.pattern).unwrap().clone();
+    pattern.id = PatternId(9001);
+    pattern.lanes.push(PatternLane {
+        channel: ChannelId(9002),
+        notes: vec![note(9003, 0)],
+    });
+    let before = project.clone();
+    assert_eq!(
+        apply(&mut project, Edit::AddPattern { pattern, index: 0 }),
+        Err(EditError::ChannelNotFound(ChannelId(9002)))
+    );
+    assert_eq!(project, before);
+}

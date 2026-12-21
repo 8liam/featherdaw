@@ -177,3 +177,27 @@ fn an_unprepared_effect_passes_audio_through() {
         assert_eq!(left, input, "{}", factory.info().name);
     }
 }
+
+/// A burst then silence: every tail must reach exact zero or stay normal,
+/// never denormal, so the mix stays fast and renders hold no subnormals.
+#[test]
+fn tails_after_a_burst_never_go_denormal() {
+    const BURST: usize = SAMPLE_RATE as usize / 4;
+    const SILENCE: usize = SAMPLE_RATE as usize * 4;
+    let mut signal = sine(220.0, 0.4, BURST);
+    signal.resize(BURST + SILENCE, 0.0);
+    let mut failed = Vec::new();
+    for factory in effects() {
+        let mut rig = Rig::new(factory.as_ref());
+        let [left, right] = rig.run(&signal, &signal);
+        let denormal = left
+            .iter()
+            .chain(&right)
+            .filter(|sample| **sample != 0.0 && sample.abs() < f32::MIN_POSITIVE)
+            .count();
+        if denormal > 0 {
+            failed.push(format!("{} ({denormal})", factory.info().id));
+        }
+    }
+    assert!(failed.is_empty(), "denormal samples from {failed:?}");
+}

@@ -412,12 +412,15 @@ fn arp_audio_follows_the_song_tempo() {
         }
         let chord = [on(60, 0), on(64, 0), on(67, 0)];
         let audio = render(&mut synth, step * 8 + 100, &chord, Some(tempo));
-        let mut starts = vec![0];
-        starts.extend(onsets(&audio[0]));
-        assert!(starts.len() >= 8, "{tempo} BPM: onsets {starts:?}");
+        // The first step starts at frame 0 with no silence before it, so
+        // only the steps after it are timed, onset to onset. The DC
+        // blocker's fading tail from the step before moves each threshold
+        // crossing by up to 3 frames (0.06 ms), hence 4 frames of slack.
+        let starts = onsets(&audio[0]);
+        assert!(starts.len() >= 7, "{tempo} BPM: onsets {starts:?}");
         for pair in starts.windows(2) {
             let gap = pair[1] - pair[0];
-            assert!(gap.abs_diff(step) <= 2, "{tempo} BPM: onsets {starts:?}");
+            assert!(gap.abs_diff(step) <= 4, "{tempo} BPM: onsets {starts:?}");
         }
     }
 }

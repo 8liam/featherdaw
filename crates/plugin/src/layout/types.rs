@@ -42,6 +42,24 @@ pub type ValueOf<'a> = &'a dyn Fn(ParamId) -> f64;
 /// Draws a curve from the current parameter values.
 pub type CurveFn = fn(ValueOf<'_>) -> CurvePoints;
 
+/// Reads the breakpoints of a curve kept in the processor's saved state
+/// (its blob), given the blob bytes and the current parameter values.
+pub type BlobCurveFn = fn(&[u8], ValueOf<'_>) -> CurvePoints;
+
+/// Writes edited breakpoints back into the blob: the new blob bytes, or
+/// `None` when the points do not fit.
+pub type BlobWriteFn = fn(&[u8], ValueOf<'_>, &[[f32; 2]]) -> Option<Vec<u8>>;
+
+/// A breakpoint curve the user draws on: clicks add or move points and
+/// alt-clicks remove them, and the result is saved in the blob.
+#[derive(Debug, Clone, Copy)]
+pub struct EditableCurve {
+    /// The breakpoints now.
+    pub read: BlobCurveFn,
+    /// Saves new breakpoints.
+    pub write: BlobWriteFn,
+}
+
 /// One step of a step-sequencer picture.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct StepCell {
@@ -236,6 +254,8 @@ pub enum Display {
     },
     /// Live meters the controller reports (`Controller::meters`).
     Meters(MeterSet),
+    /// A breakpoint curve kept in the blob that the user edits by clicking.
+    Editable(EditableCurve),
 }
 
 impl Display {

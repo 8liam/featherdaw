@@ -84,7 +84,7 @@ pub enum AutomationTargetSpec {
         /// Parameter id from get_processor_params.
         param: u32,
     },
-    /// Song tempo.
+    /// Song tempo: knob 0 is 60 bpm, 1 is 180 bpm.
     Tempo,
 }
 

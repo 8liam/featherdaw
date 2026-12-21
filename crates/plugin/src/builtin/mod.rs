@@ -33,6 +33,8 @@ mod grain;
 mod grainhaze;
 mod grit;
 mod hexfm;
+#[cfg(test)]
+mod hot_loop_tests;
 mod instrument;
 #[cfg(test)]
 mod instrument_tests;
@@ -57,6 +59,7 @@ mod prism;
 mod probe;
 mod reverb;
 mod rider;
+mod rotary;
 mod sample_kit;
 mod sampler;
 mod segments;
@@ -69,6 +72,7 @@ mod stack;
 mod stepbass;
 mod stereo;
 mod strand;
+mod stutter;
 mod synth;
 mod tape;
 #[cfg(test)]
@@ -78,6 +82,7 @@ mod tests;
 mod thump;
 mod tines;
 mod transient;
+mod tremolo;
 mod triosc;
 mod trisquash;
 mod tuner;
@@ -141,6 +146,7 @@ pub use prism::{
 };
 pub use reverb::REVERB_ID;
 pub use rider::RIDER_ID;
+pub use rotary::ROTARY_ID;
 pub use sampler::{SAMPLER_ID, sample_blob, sample_file, sample_name};
 pub use shift::SHIFT_ID;
 pub use shimmer::SHIMMER_ID;
@@ -151,11 +157,17 @@ pub use stack::STACK_ID;
 pub use stepbass::STEPBASS_ID;
 pub use stereo::STEREO_ID;
 pub use strand::STRAND_ID;
+pub use stutter::{
+    CurvePoint as StutterPoint, MAX_POINTS as STUTTER_MAX_POINTS, MIN_POINTS as STUTTER_MIN_POINTS,
+    PATTERN_COUNT as STUTTER_PATTERNS, STUTTER_ID, StutterPattern, StutterPatterns,
+    curve_problem as stutter_curve_problem,
+};
 pub use synth::SYNTH_ID;
 pub use tape::TAPE_ID;
 pub use thump::THUMP_ID;
 pub use tines::TINES_ID;
 pub use transient::TRANSIENT_ID;
+pub use tremolo::TREMOLO_ID;
 pub use triosc::TRIOSC_ID;
 pub use trisquash::TRISQUASH_ID;
 pub use tuner::{TUNER_ID, note_name};
@@ -210,6 +222,8 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(grainhaze::factory()),
         Arc::new(dustdeck::metered_factory()),
         Arc::new(tape::factory()),
+        Arc::new(rotary::factory()),
+        Arc::new(tremolo::factory()),
         Arc::new(ducker::factory()),
         Arc::new(vocoder::factory()),
         Arc::new(pitch_shifter::factory()),
@@ -221,6 +235,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(tuner::factory()),
         Arc::new(stereo::factory()),
         Arc::new(shift::factory()),
+        Arc::new(stutter::factory()),
         Arc::new(multiband::factory()),
         Arc::new(trisquash::factory()),
         Arc::new(maximizer::factory()),
@@ -258,6 +273,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         COMPRESSOR_ID => compressor::layout(),
         REVERB_ID => reverb::layout(),
         SHIFT_ID => shift::layout(),
+        STUTTER_ID => stutter::layout(),
         STACK_ID => stack::layout(),
         MULTIBAND_ID => multiband::layout(),
         MAXIMIZER_ID => maximizer::layout(),
@@ -299,6 +315,8 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         VISUALIZER_ID => visualizer::visualizer_layout(),
         SPECTRUM_ID => visualizer::spectrum_layout(),
         TAPE_ID => tape::layout(),
+        ROTARY_ID => rotary::layout(),
+        TREMOLO_ID => tremolo::layout(),
         DUCKER_ID => ducker::layout(),
         GRIT_ID => grit::layout(),
         DEESSER_ID => deesser::layout(),

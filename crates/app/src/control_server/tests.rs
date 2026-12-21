@@ -708,6 +708,55 @@ fn placing_never_replaces_a_live_socket() {
 }
 
 #[test]
+fn the_socket_is_bound_where_only_the_user_can_connect() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("control.sock");
+    // A folder a crash left behind is replaced.
+    let stale = dir.path().join(format!(".{}", std::process::id()));
+    std::fs::create_dir(&stale).unwrap();
+    std::fs::write(stale.join("s"), b"").unwrap();
+    let (hidden, _listener) = super::server::Hidden::bind(&path).unwrap();
+    assert_eq!(hidden.socket.parent(), Some(stale.as_path()));
+    let mode = std::fs::metadata(&hidden.folder)
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, super::config::PRIVATE_DIR_MODE);
+    assert!(hidden.socket.as_os_str().len() <= path.as_os_str().len());
+    drop(hidden);
+    assert!(!stale.exists());
+
+    let (jobs, _queue) = async_channel::bounded(1);
+    let server = ControlServer::start(path.clone(), jobs).unwrap();
+    let names: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(names, vec![std::ffi::OsString::from("control.sock")]);
+    let mode = std::fs::metadata(&server.path)
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, SOCKET_MODE);
+}
+
+#[test]
+fn connections_time_out_on_clients_that_stop_reading() {
+    let (ours, _theirs) = UnixStream::pair().unwrap();
+    super::server::set_timeouts(&ours).unwrap();
+    assert_eq!(
+        ours.write_timeout().unwrap(),
+        Some(super::config::WRITE_TIMEOUT)
+    );
+    assert_eq!(
+        ours.read_timeout().unwrap(),
+        Some(super::config::IDLE_TIMEOUT)
+    );
+}
+
+#[test]
 fn second_server_does_not_take_over() {
     let (dir, _server, _queue) = start();
     let (jobs, _queue) = async_channel::bounded(1);
@@ -1347,6 +1396,49 @@ fn live_edit_patterns_in_sets_where_patterns_open(cx: &mut TestAppContext) {
         // The default pattern has no piano roll notes, so only the setting
         // opens the piano roll.
         assert!(workspace.panels.is_visible(PanelKind::PianoRoll));
+    });
+}
+
+#[gpui::test]
+fn stutter_pattern_reaches_the_store(cx: &mut TestAppContext) {
+    use studio_core::ProcessorKey;
+    use studio_plugin::builtin::{STUTTER_ID, StutterPatterns};
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let hello = || {
+        request(
+            1,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let add = RequestPayload::Command(Command::AddEffect {
+        track: studio_core::MixerTrackIndex(1),
+        processor: STUTTER_ID.into(),
+        index: None,
+    });
+    let replies = exchange(&server, &queue, vec![hello(), request(2, add)], cx);
+    let Response::EffectAdded { slot } = ok(&replies[1]) else {
+        panic!("expected a slot, got {:?}", replies[1]);
+    };
+    let slot = *slot;
+    let time = vec![[0.0, 0.0], [1.0, 0.5]];
+    let draw = RequestPayload::Command(Command::SetStutterPattern {
+        slot,
+        pattern: 2,
+        volume: None,
+        time: Some(time.clone()),
+    });
+    let replies = exchange(&server, &queue, vec![hello(), request(3, draw)], cx);
+    ok(&replies[1]);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let config = project.processor(ProcessorKey::Effect(slot)).unwrap();
+        let bank = StutterPatterns::from_blob(&config.state.blob).unwrap();
+        assert_eq!(bank.get(1).unwrap().time, time);
+        assert_eq!(bank.get(0), StutterPatterns::factory().get(0));
     });
 }
 

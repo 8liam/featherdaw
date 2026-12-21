@@ -8,6 +8,7 @@ use studio_project::History;
 
 use super::*;
 use crate::command::*;
+use crate::config::MAX_BATCH_COMMANDS;
 use crate::error::{ControlError, Invalid};
 use crate::model::{
     AutomationTargetSpec, EncoderModeSpec, GlideSpec, LinkActionSpec, LinkCurveSpec,
@@ -338,6 +339,23 @@ fn batch_undoes_as_one_step() {
     history.record(undo.label, undo.inverse);
     history.undo(&mut project).unwrap();
     assert_eq!(snapshot(&project), before);
+}
+
+#[test]
+fn batches_past_the_command_limit_are_refused_unchanged() {
+    let mut project = Project::new_default();
+    let before = project.clone();
+    let tempo = || Command::SetTempo { bpm: 128.0 };
+    let error = apply_batch(&mut project, None, vec![tempo(); MAX_BATCH_COMMANDS + 1])
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert_eq!(
+        error,
+        "a batch of 10001 commands is over the limit of 10000; split it into several batches"
+    );
+    assert_eq!(project, before);
+    assert!(apply_batch(&mut project, None, vec![tempo(); MAX_BATCH_COMMANDS]).is_ok());
 }
 
 #[test]
@@ -1831,6 +1849,78 @@ fn set_impulse_loads_a_file_and_keeps_the_other_params() {
     }
     assert_eq!(project, with_reverb);
     assert_ne!(project, before);
+}
+
+#[test]
+fn set_stutter_pattern_edits_one_pattern_and_keeps_the_rest() {
+    use studio_core::ProcessorKey;
+    use studio_plugin::ParamId;
+    use studio_plugin::builtin::{REVERB_ID, STUTTER_ID, StutterPatterns};
+    let mut project = Project::new_default();
+    let added = |project: &mut Project, processor: &str| {
+        let command = Command::AddEffect {
+            track: MixerTrackIndex(1),
+            processor: processor.into(),
+            index: None,
+        };
+        match apply(project, command).unwrap().response {
+            Response::EffectAdded { slot } => slot,
+            other => panic!("{other:?}"),
+        }
+    };
+    let slot = added(&mut project, STUTTER_ID);
+    let mix = Command::SetProcessorParam {
+        owner: ProcessorOwner::Effect { slot },
+        param: 0,
+        value: Some(0.5),
+    };
+    apply(&mut project, mix).unwrap();
+    let volume = vec![[0.0, 1.0], [0.5, 0.0], [1.0, 1.0]];
+    let draw = Command::SetStutterPattern {
+        slot,
+        pattern: 4,
+        volume: Some(volume.clone()),
+        time: None,
+    };
+    apply(&mut project, draw).unwrap();
+    let config = project.processor(ProcessorKey::Effect(slot)).unwrap();
+    let bank = StutterPatterns::from_blob(&config.state.blob).unwrap();
+    let factory = StutterPatterns::factory();
+    assert_eq!(bank.get(3).unwrap().volume, volume);
+    assert_eq!(bank.get(3).unwrap().time, factory.get(3).unwrap().time);
+    assert_eq!(bank.get(0), factory.get(0));
+    assert_eq!(config.state.param(ParamId(0)), Some(0.5));
+
+    let reverb = added(&mut project, REVERB_ID);
+    let line = Some(vec![[0.0, 0.0], [1.0, 1.0]]);
+    let wrong = [
+        (slot, 0, line.clone(), None),
+        (slot, 17, line.clone(), None),
+        (slot, 1, None, None),
+        (slot, 1, None, Some(vec![[0.0, 0.0]])),
+        (slot, 1, Some(vec![[0.0, f32::NAN], [1.0, 1.0]]), None),
+        (slot, 1, None, Some(vec![[0.6, 0.0], [0.4, 1.0]])),
+        (reverb, 1, line, None),
+    ];
+    let before = project.clone();
+    for (slot, pattern, volume, time) in wrong {
+        let command = Command::SetStutterPattern {
+            slot,
+            pattern,
+            volume,
+            time,
+        };
+        assert!(matches!(
+            apply(&mut project, command),
+            Err(ControlError::Invalid(
+                Invalid::StutterPattern(_)
+                    | Invalid::NoStutterChange
+                    | Invalid::StutterCurve { .. }
+                    | Invalid::NotAStutter(_)
+            ))
+        ));
+    }
+    assert_eq!(project, before);
 }
 
 fn midi_file(dir: &std::path::Path) -> std::path::PathBuf {
