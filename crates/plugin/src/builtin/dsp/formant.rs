@@ -12,6 +12,11 @@
 //! envelope at its own, which moves the envelope down by `warp` (up by
 //! `1 / warp`). A warp of one passes the signal unchanged after the latency.
 //!
+//! A tilt bends the warp below `FORMANT_TILT_PIVOT_HZ`: there the source
+//! frequency is also scaled by `(f / pivot) ^ tilt`, so a negative tilt
+//! pulls the low formants down further while the ones above the pivot move
+//! by `warp` alone.
+//!
 //! Everything is allocated in `allocate`; `tick` only reads and writes
 //! buffers.
 
@@ -21,8 +26,10 @@ use realfft::num_complex::Complex;
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
 
 use super::config::{
-    FORMANT_ENVELOPE_PASSES, FORMANT_FRAME_SECONDS, FORMANT_LIFTER_SECONDS, FORMANT_LOG_FLOOR,
-    FORMANT_MAX_LOG_GAIN, FORMANT_OVERLAP, FORMANT_UNITY, PI,
+    FORMANT_ADAPTIVE_FRACTION, FORMANT_ADAPTIVE_MAX_SECONDS, FORMANT_ENVELOPE_PASSES,
+    FORMANT_FRAME_SECONDS, FORMANT_LIFTER_SECONDS, FORMANT_LOG_FLOOR, FORMANT_MAX_LOG_GAIN,
+    FORMANT_MAX_PITCH_HZ, FORMANT_MIN_PITCH_HZ, FORMANT_OVERLAP, FORMANT_TILT_PIVOT_HZ,
+    FORMANT_UNITY, FORMANT_VOICED_CEPSTRUM, PI,
 };
 use crate::config::CHANNELS;
 
@@ -39,7 +46,18 @@ struct Queues {
 pub(in crate::builtin) struct FormantWarp {
     size: usize,
     hop: usize,
+    /// Highest quefrency kept as envelope, in frames.
     lifter: usize,
+    /// Whether each frame's lifter follows its detected pitch period.
+    adaptive: bool,
+    /// Shortest and longest pitch period looked for, in frames.
+    periods: (usize, usize),
+    /// Longest lifter an adaptive frame may use, in frames.
+    max_lifter: usize,
+    /// The lifter of the frame being estimated.
+    frame_lifter: usize,
+    /// Bin of `FORMANT_TILT_PIVOT_HZ`, at least one.
+    pivot: f32,
     /// Next queue position; frames run when it reaches `size`.
     rover: usize,
     forward: Option<Arc<dyn RealToComplex<f32>>>,
@@ -66,12 +84,38 @@ impl FormantWarp {
     /// power of two. Shorter frames cut the latency and blur the envelope.
     /// Allocates.
     pub(in crate::builtin) fn allocate_frame(&mut self, sample_rate: f64, frame_seconds: f64) {
+        self.allocate_with(sample_rate, frame_seconds, false);
+    }
+
+    /// `allocate_frame` with a lifter that follows the pitch. Each frame
+    /// looks for its pitch period as the highest cepstral peak between
+    /// `FORMANT_MAX_PITCH_HZ` and `FORMANT_MIN_PITCH_HZ` (and below half the
+    /// frame). A clear peak sets the lifter to `FORMANT_ADAPTIVE_FRACTION`
+    /// of the period, between the fixed lifter and
+    /// `FORMANT_ADAPTIVE_MAX_SECONDS`, so the envelope resolves the narrow
+    /// first formant of a low voice without letting a high voice's
+    /// harmonics leak in. Frames with no clear pitch keep the fixed lifter.
+    /// Allocates.
+    pub(in crate::builtin) fn allocate_adaptive(&mut self, sample_rate: f64, frame_seconds: f64) {
+        self.allocate_with(sample_rate, frame_seconds, true);
+    }
+
+    fn allocate_with(&mut self, sample_rate: f64, frame_seconds: f64, adaptive: bool) {
         let size = ((sample_rate * frame_seconds).round() as usize)
             .next_power_of_two()
             .max(FORMANT_OVERLAP * 2);
         self.size = size;
         self.hop = size / FORMANT_OVERLAP;
-        self.lifter = ((sample_rate * FORMANT_LIFTER_SECONDS).round() as usize).clamp(1, size / 4);
+        let frames = |seconds: f64| (sample_rate * seconds).round() as usize;
+        self.lifter = frames(FORMANT_LIFTER_SECONDS).clamp(1, size / 4);
+        self.adaptive = adaptive;
+        self.periods = (
+            frames(1.0 / FORMANT_MAX_PITCH_HZ).max(1),
+            frames(1.0 / FORMANT_MIN_PITCH_HZ).min(size / 2 - 1),
+        );
+        self.max_lifter = frames(FORMANT_ADAPTIVE_MAX_SECONDS).clamp(self.lifter, size / 4);
+        self.frame_lifter = self.lifter;
+        self.pivot = ((FORMANT_TILT_PIVOT_HZ * size as f64 / sample_rate) as f32).max(1.0);
         let mut planner = RealFftPlanner::<f32>::new();
         let forward = planner.plan_fft_forward(size);
         let inverse = planner.plan_fft_inverse(size);
@@ -122,6 +166,17 @@ impl FormantWarp {
         input: [f32; CHANNELS],
         warp: f64,
     ) -> [f32; CHANNELS] {
+        self.tick_tilted(input, warp, 0.0)
+    }
+
+    /// `tick` with the warp bent below the pivot by `tilt` (see the module
+    /// notes). A tilt of zero is a plain `tick`.
+    pub(in crate::builtin) fn tick_tilted(
+        &mut self,
+        input: [f32; CHANNELS],
+        warp: f64,
+        tilt: f32,
+    ) -> [f32; CHANNELS] {
         if self.size == 0 {
             return input;
         }
@@ -135,7 +190,7 @@ impl FormantWarp {
         if self.rover >= self.size {
             self.rover = start;
             for index in 0..CHANNELS {
-                self.frame(index, warp);
+                self.frame(index, warp, tilt);
             }
         }
         out
@@ -143,7 +198,7 @@ impl FormantWarp {
 
     /// Transforms the queued input of one channel, warps it and adds it to
     /// the output.
-    fn frame(&mut self, index: usize, warp: f64) {
+    fn frame(&mut self, index: usize, warp: f64, tilt: f32) {
         let (Some(forward), Some(inverse)) = (self.forward.clone(), self.inverse.clone()) else {
             return;
         };
@@ -159,9 +214,9 @@ impl FormantWarp {
         // The lengths come from the same plan, so the transforms cannot fail.
         let _ =
             forward.process_with_scratch(&mut self.time, &mut self.bins, &mut self.forward_scratch);
-        if (warp - 1.0).abs() > FORMANT_UNITY {
+        if (warp - 1.0).abs() > FORMANT_UNITY || f64::from(tilt.abs()) > FORMANT_UNITY {
             self.estimate_envelope(forward.as_ref(), inverse.as_ref());
-            self.apply_warp(warp as f32);
+            self.apply_warp(warp as f32, tilt);
         }
         let last = self.bins.len() - 1;
         self.bins[0].im = 0.0;
@@ -189,16 +244,23 @@ impl FormantWarp {
         for (log, bin) in self.log.iter_mut().zip(&self.bins) {
             *log = (bin.norm() + FORMANT_LOG_FLOOR).ln();
         }
-        for _ in 0..FORMANT_ENVELOPE_PASSES {
-            self.smooth(forward, inverse);
+        self.frame_lifter = self.lifter;
+        for pass in 0..FORMANT_ENVELOPE_PASSES {
+            self.smooth(forward, inverse, pass == 0 && self.adaptive);
             for (log, envelope) in self.log.iter_mut().zip(&self.envelope) {
                 *log = log.max(*envelope);
             }
         }
     }
 
-    /// Fills `envelope` with `log` cepstrally smoothed.
-    fn smooth(&mut self, forward: &dyn RealToComplex<f32>, inverse: &dyn ComplexToReal<f32>) {
+    /// Fills `envelope` with `log` cepstrally smoothed. With `detect`, first
+    /// sets the frame's lifter from its cepstral pitch peak.
+    fn smooth(
+        &mut self,
+        forward: &dyn RealToComplex<f32>,
+        inverse: &dyn ComplexToReal<f32>,
+        detect: bool,
+    ) {
         let size = self.size;
         for (spare, log) in self.spare.iter_mut().zip(&self.log) {
             *spare = Complex::new(*log, 0.0);
@@ -210,8 +272,12 @@ impl FormantWarp {
         );
         // Keep the low quefrencies (and their mirror), scaled back by 1/N.
         let scale = 1.0 / size as f32;
+        if detect {
+            self.frame_lifter = self.pitch_lifter(scale);
+        }
+        let lifter = self.frame_lifter;
         for (index, value) in self.time.iter_mut().enumerate() {
-            let keep = index < self.lifter || index > size - self.lifter;
+            let keep = index < lifter || index > size - lifter;
             *value = if keep { *value * scale } else { 0.0 };
         }
         let _ = forward.process_with_scratch(
@@ -224,12 +290,39 @@ impl FormantWarp {
         }
     }
 
-    /// Scales each bin by the envelope at `warp` times its frequency over
-    /// the envelope at its own.
-    fn apply_warp(&mut self, warp: f32) {
+    /// The lifter for the cepstrum in `time` (unscaled by `scale`): a share
+    /// of its pitch period if it has a clear one, else the fixed lifter.
+    fn pitch_lifter(&self, scale: f32) -> usize {
+        let (shortest, longest) = self.periods;
+        let Some((period, peak)) = self
+            .time
+            .get(shortest..=longest)
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .map(|(offset, value)| (shortest + offset, value * scale))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+        else {
+            return self.lifter;
+        };
+        if peak < FORMANT_VOICED_CEPSTRUM {
+            return self.lifter;
+        }
+        ((period as f32 * FORMANT_ADAPTIVE_FRACTION) as usize).clamp(self.lifter, self.max_lifter)
+    }
+
+    /// Scales each bin by the envelope at `warp` times its frequency (bent
+    /// by `tilt` below the pivot) over the envelope at its own.
+    fn apply_warp(&mut self, warp: f32, tilt: f32) {
         let last = self.envelope.len() - 1;
+        let pivot = self.pivot;
         for (index, bin) in self.bins.iter_mut().enumerate() {
-            let source = (index as f32 * warp).min(last as f32);
+            let bend = if tilt == 0.0 {
+                1.0
+            } else {
+                (index.max(1) as f32 / pivot).min(1.0).powf(tilt)
+            };
+            let source = (index as f32 * warp * bend).min(last as f32);
             let whole = source as usize;
             let frac = source - whole as f32;
             let near = self.envelope[whole];
