@@ -1,11 +1,11 @@
-//! The vocoder's editor: the carrier's filter bank across the spectrum,
-//! the meters, then the carrier, the bands, the envelope and the output.
+//! The vocoder's editor: the carrier's filter bank across the spectrum over
+//! live bars of the input's band levels, the meters, then the carrier, the
+//! bands, the envelope and the output.
 
 use super::config::{BAND_COUNTS, BANDS, HIGH, LOW, SEMITONES_PER_OCTAVE, SHIFT, WIDTH};
 use crate::builtin::display::{SvfKind, read, response, svf_db};
 use crate::layout::{
-    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, meters,
-    response as response_graph,
+    CurvePoints, LayoutSpec, LayoutWidth, MeterSet, SectionSpec, ValueOf, analyzer, meters,
 };
 
 /// Every carrier band, log-spaced from Low to High and moved by the
@@ -33,9 +33,13 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
     LayoutSpec::new(LayoutWidth::Medium).tab(
         "Main",
         vec![
-            SectionSpec::new("Bands")
-                .row([response_graph(bands_picture), meters(MeterSet::LEVELS)]),
-            SectionSpec::new("Carrier").params(["Carrier", "Pitch (MIDI)", "Chord"]),
+            SectionSpec::new("Bands").row([analyzer(bands_picture), meters(MeterSet::LEVELS)]),
+            SectionSpec::new("Carrier").params([
+                "Carrier source",
+                "Carrier",
+                "Pitch (MIDI)",
+                "Chord",
+            ]),
             SectionSpec::new("Filter bank").params([
                 "Bands",
                 "Low band",
@@ -44,7 +48,7 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
                 "Band width",
             ]),
             SectionSpec::new("Envelope").params(["Attack", "Release"]),
-            SectionSpec::new("Output").params(["Output", "Mix"]),
+            SectionSpec::new("Output").params(["Sibilance", "Output", "Mix"]),
         ],
     )
 }
