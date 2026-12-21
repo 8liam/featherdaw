@@ -8,6 +8,7 @@ use studio_plugin::{EventKind, ProcessBlock};
 
 use super::rack::{Installed, ProcessorRack};
 use crate::config::OUTPUT_CHANNELS;
+use crate::mixer::smoothing::Smoothed;
 use crate::voice::sampler::voice_gains;
 
 /// Calls into a processor. One that is not realtime safe runs inside an
@@ -136,15 +137,15 @@ impl ProcessorRack {
         peak
     }
 
-    /// Runs an effect in place on an interleaved bus, blending `mix` of the
-    /// result with the dry signal: `dry` when given, which lines the dry
-    /// signal up with a latent effect, or else the bus as it came in. `key`
-    /// is the track's interleaved sidechain input, if it receives any. An
-    /// empty slot passes audio unchanged.
+    /// Runs an effect in place on an interleaved bus, blending `wet` of the
+    /// result with the dry signal, frame by frame: `dry` when given, which
+    /// lines the dry signal up with a latent effect, or else the bus as it
+    /// came in. `key` is the track's interleaved sidechain input, if it
+    /// receives any. An empty slot passes audio unchanged.
     pub(crate) fn run_effect(
         &mut self,
         slot: u32,
-        mix: f32,
+        wet: &mut Smoothed,
         bus: &mut [f32],
         dry: Option<&[f32]>,
         key: Option<&[f32]>,
@@ -154,16 +155,17 @@ impl ProcessorRack {
         if let Some(key) = key {
             deinterleave(key, &mut self.sidechain);
         }
-        if !self.run(slot, frames, true, key.is_some()) || mix == 0.0 {
+        if !self.run(slot, frames, true, key.is_some()) || wet.is_silent() {
             return;
         }
         if let Some(dry) = dry {
             bus.copy_from_slice(dry);
         }
-        let dry = 1.0 - mix;
         let [left, right] = &self.outputs;
         let frames_out = bus.as_chunks_mut::<OUTPUT_CHANNELS>().0;
         for ((frame, left), right) in frames_out.iter_mut().zip(left).zip(right) {
+            let mix = wet.tick();
+            let dry = 1.0 - mix;
             frame[0] = frame[0] * dry + left * mix;
             frame[1] = frame[1] * dry + right * mix;
         }

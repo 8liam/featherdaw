@@ -108,6 +108,10 @@ impl Renderer {
                 });
             }
             EngineCommand::SetMixerSendLevel { track, to, level } => {
+                let target = RenderAutomationTarget::MixerSend { track, to };
+                if self.edit_automated(target, f64::from(level)) {
+                    return;
+                }
                 self.mixer.edit(usize::from(track), |strip| {
                     let send = strip.sends.iter_mut().flatten().find(|send| send.to == to);
                     if let Some(send) = send {

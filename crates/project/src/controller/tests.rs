@@ -191,3 +191,51 @@ fn sends_and_values_read_back_their_knob_position() {
     assert!(link_edit(&project, play, 1.0, None).is_none());
     assert!(link_current(&project, play, None).is_none());
 }
+
+#[test]
+fn links_set_send_levels_and_effect_slots_and_survive_save_and_load() {
+    use studio_core::{EffectSlot, SlotAutomation};
+    use studio_plugin::{ProcessorConfig, ProcessorId, builtin};
+
+    let mut project = Project::new_default();
+    let slot = project.allocate_effect_slot_id();
+    let delay = ProcessorConfig::new(ProcessorId::new(builtin::DELAY_ID));
+    project.mixer.tracks[1].effects = vec![EffectSlot::new(slot, delay)];
+    project.mixer.tracks[1].sends = vec![MixerSend::audio(MixerTrackIndex(2), 1.0)];
+    let send = AutomationTarget::SendLevel {
+        track: MixerTrackIndex(1),
+        to: MixerTrackIndex(2),
+    };
+    let mix = AutomationTarget::EffectSlot {
+        slot,
+        param: SlotAutomation::Mix,
+    };
+    let enabled = AutomationTarget::EffectSlot {
+        slot,
+        param: SlotAutomation::Enabled,
+    };
+    assert_eq!(
+        link_current(&project, LinkTarget::Value(send), None),
+        Some(0.5)
+    );
+    assert_eq!(
+        link_current(&project, LinkTarget::Value(enabled), None),
+        Some(1.0)
+    );
+
+    for (target, value) in [(send, 127), (mix, 0), (enabled, 0)] {
+        let edit = controller_edit(&project, target, value, None).unwrap();
+        studio_core::apply(&mut project, edit).unwrap();
+    }
+    let track = &project.mixer.tracks[1];
+    assert_eq!(track.sends[0].level, MIXER_SEND_LEVEL_MAX);
+    assert_eq!(track.effects[0].mix, 0.0);
+    assert!(!track.effects[0].enabled);
+
+    let links = vec![link(1, send), link(2, mix), link(3, enabled)];
+    studio_core::apply(&mut project, Edit::SetControllerLinks { links }).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("slots.osp");
+    save_project(&project, &path).unwrap();
+    assert_eq!(load_project(&path).unwrap().project, project);
+}

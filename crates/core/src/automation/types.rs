@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use studio_plugin::ParamId;
 
 use crate::color::Rgb;
-use crate::ids::{AutomationId, ChannelId, MixerTrackIndex};
+use crate::ids::{AutomationId, ChannelId, EffectSlotId, MixerTrackIndex};
 use crate::project::ProcessorKey;
 use crate::time::Tick;
 
@@ -67,6 +67,22 @@ pub enum AutomationTarget {
         /// Which setting.
         param: MixerAutomation,
     },
+    /// The level of a post-fader send from one mixer track to another. Named
+    /// apart from `LinkAction::MixerSend`, which saves in the same untagged
+    /// `LinkTarget`, so old send links still load as actions.
+    SendLevel {
+        /// The sending track.
+        track: MixerTrackIndex,
+        /// The receiving track.
+        to: MixerTrackIndex,
+    },
+    /// A setting of a mixer effect slot.
+    EffectSlot {
+        /// The slot.
+        slot: EffectSlotId,
+        /// Which setting.
+        param: SlotAutomation,
+    },
     /// A parameter of an instrument or effect.
     Processor {
         /// Instrument channel or effect slot.
@@ -96,4 +112,13 @@ pub enum MixerAutomation {
     Volume,
     /// Stereo position.
     Pan,
+}
+
+/// An automatable effect slot setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SlotAutomation {
+    /// Wet share, 0.0 (dry) to 1.0 (wet).
+    Mix,
+    /// Whether the effect runs: on from half way up.
+    Enabled,
 }
