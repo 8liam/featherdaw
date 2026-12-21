@@ -3,6 +3,7 @@
 
 mod atlas;
 mod bank;
+mod bellwood;
 mod character;
 mod config;
 mod drawbar;
