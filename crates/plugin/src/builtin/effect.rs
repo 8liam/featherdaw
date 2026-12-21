@@ -20,7 +20,8 @@ pub(super) trait Effect: Send {
     fn prepare(&mut self, sample_rate: f64, max_block_frames: usize);
     /// Clears memory, keeps parameters.
     fn reset(&mut self);
-    /// Sets one parameter by its id. Unknown ids are ignored.
+    /// Sets one parameter by its id. Unknown ids are ignored. NaN never
+    /// arrives: the wrapper drops it.
     fn set_param(&mut self, id: u32, value: f64);
     /// Renders equally long slices.
     fn render(
@@ -70,7 +71,7 @@ impl<E: Effect> EffectProcessor<E> {
 impl<E: Effect> Segmented for EffectProcessor<E> {
     fn event(&mut self, kind: &EventKind) {
         if let EventKind::Param { id, value } = *kind {
-            self.effect.set_param(id.0, value);
+            Processor::set_param(self, id, value);
         }
     }
 
@@ -112,7 +113,11 @@ impl<E: Effect> Processor for EffectProcessor<E> {
     }
 
     fn set_param(&mut self, id: ParamId, value: f64) {
-        self.effect.set_param(id.0, value);
+        // A NaN would survive every `clamp` and poison the signal, or panic
+        // where it becomes a clamp bound, so the last good value stays.
+        if !value.is_nan() {
+            self.effect.set_param(id.0, value);
+        }
     }
 
     fn latency(&self) -> u32 {
