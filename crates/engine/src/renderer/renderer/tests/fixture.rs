@@ -52,6 +52,7 @@ pub(super) fn note(start: u64, length: u64, channel: u32) -> RenderNote {
         release: studio_core::DEFAULT_NOTE_RELEASE,
         pan: 0.0,
         glide: Default::default(),
+        fine_pitch: 0.0,
     }
 }
 

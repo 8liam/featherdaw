@@ -6,8 +6,9 @@ use std::hash::Hash;
 use studio_core::{
     CHANNEL_VOLUME_MAX, ChannelKind, ClipSource, Controller, ControllerKind, MAX_CHANNELS,
     MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MAX_MIXER_TRACKS, MAX_PEAK_CONTROLLERS,
-    MIXER_SEND_LEVEL_MAX, Mixer, MixerTrack, MixerTrackIndex, NOTE_COLOR_GROUPS, Project,
-    STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, TEMPO_MAX, TEMPO_MIN,
+    MIXER_SEND_LEVEL_MAX, Mixer, MixerTrack, MixerTrackIndex, NOTE_COLOR_GROUPS,
+    NOTE_FINE_PITCH_MAX, Project, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, TEMPO_MAX,
+    TEMPO_MIN,
 };
 
 use crate::config::{MIDI_KEY_MAX, MIXER_VOLUME_MAX};
@@ -174,9 +175,10 @@ pub(crate) fn validate(project: &mut Project) -> Result<(), ProjectError> {
                     .iter()
                     .any(|value| !(0.0..=1.0).contains(value))
                     || expr.color.0 >= NOTE_COLOR_GROUPS
+                    || !(-NOTE_FINE_PITCH_MAX..=NOTE_FINE_PITCH_MAX).contains(&expr.fine_pitch)
                 {
                     return Err(InvalidProject(
-                        "note release, modulation, or color is out of range",
+                        "note release, modulation, color, or fine pitch is out of range",
                     ));
                 }
                 max_id = max_id.max(note.id.0);

@@ -111,6 +111,10 @@ pub const MAX_LAYER_CHILDREN: usize = 32;
 pub const DEFAULT_NOTE_RELEASE: f32 = 0.5;
 /// Mod X and Mod Y of a new note (centered).
 pub const DEFAULT_NOTE_MOD: f32 = 0.5;
+/// Furthest a note's fine pitch goes either way, in cents (FL's range).
+pub const NOTE_FINE_PITCH_MAX: f32 = 120.0;
+/// Fine pitch of a note that plays in tune.
+pub const DEFAULT_NOTE_FINE_PITCH: f32 = 0.0;
 /// Note color groups (FL has 16, one per MIDI channel).
 pub const NOTE_COLOR_GROUPS: u8 = 16;
 /// Version written into project files.

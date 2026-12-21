@@ -149,6 +149,9 @@ pub enum Invalid {
     /// Mod X or Mod Y outside 0..=1 or not finite.
     #[error("modulation {0} is outside 0..=1")]
     Modulation(f32),
+    /// Note fine pitch outside the cents range or not finite.
+    #[error("fine pitch {0} is outside -{max}..={max} cents", max = studio_core::NOTE_FINE_PITCH_MAX)]
+    FinePitch(f32),
     /// Note color group past the last one.
     #[error("note color {0} is not below {groups}", groups = studio_core::NOTE_COLOR_GROUPS)]
     NoteColor(u8),
