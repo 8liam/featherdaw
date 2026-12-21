@@ -6,8 +6,8 @@
 
 use super::config::*;
 use super::types::{
-    Event, FlChannel, FlInsert, FlItem, FlNote, FlParam, FlPattern, FlProject, FlSlot, FlVersion,
-    RawFile,
+    Event, FlAutoPoint, FlChannel, FlControl, FlInsert, FlItem, FlLink, FlNote, FlParam, FlPattern,
+    FlProject, FlSlot, FlVersion, RawFile,
 };
 
 /// What plugin events belong to.
@@ -187,6 +187,11 @@ impl Parser {
         }
     }
 
+    /// Whether events now belong to an arrangement after the first.
+    fn later_arrangement(&self) -> bool {
+        self.project.arrangements > 1
+    }
+
     fn value(&mut self, id: u8, value: u32) {
         match id {
             CHANNEL_NEW => {
@@ -202,7 +207,14 @@ impl Parser {
             TEMPO_FINE => self.project.tempo_fine = Some(value),
             TIME_SIGNATURE_NUMERATOR => self.project.numerator = Some(low_byte(value)),
             TIME_SIGNATURE_BEAT => self.project.beat = Some(low_byte(value)),
-            ARRANGEMENT_NEW => self.project.arrangements += 1,
+            ARRANGEMENT_NEW => {
+                self.project.arrangements += 1;
+                self.project.arrangement_names.push(None);
+                // Tracks of later arrangements are not imported.
+                if self.later_arrangement() {
+                    self.track = None;
+                }
+            }
             CHANNEL_TYPE => {
                 if let Some(channel) = self.channel() {
                     channel.kind = low_byte(value);
@@ -297,6 +309,38 @@ impl Parser {
                     pattern.notes.extend(notes);
                 }
             }
+            PATTERN_CONTROLS => {
+                let controls = parse_controls(bytes);
+                if let Some(pattern) = self.pattern() {
+                    pattern.controls.extend(controls);
+                }
+            }
+            AUTOMATION_DATA => {
+                let points = parse_automation(bytes);
+                if let Some(channel) = self.channel() {
+                    channel.automation = points;
+                }
+            }
+            AUTOMATION_LINK => {
+                if let Some(link) = parse_link(bytes) {
+                    self.project.links.push(link);
+                }
+            }
+            ARRANGEMENT_NAME => {
+                let name = self.text(bytes);
+                if let Some(last) = self.project.arrangement_names.last_mut() {
+                    *last = name;
+                }
+            }
+            PLUGIN_DATA => match self.owner {
+                Owner::Insert => self.slot().data = Some(bytes.to_vec()),
+                Owner::Channel => {
+                    if let Some(channel) = self.channel() {
+                        channel.data = Some(bytes.to_vec());
+                    }
+                }
+                Owner::Nothing => {}
+            },
             CHANNEL_NAME_OLD => {
                 let name = self.text(bytes);
                 if let Some(channel) = self.channel() {
@@ -363,12 +407,14 @@ impl Parser {
             }
             PLAYLIST_ITEMS => {
                 // Later arrangements are not imported; the first is the song.
-                if self.project.items.is_empty() {
+                if !self.later_arrangement() && self.project.items.is_empty() {
                     self.project.items = parse_items(bytes);
                 }
             }
             TRACK_DATA => {
-                self.track = Some(self.track.map_or(0, |track| track.saturating_add(1)));
+                if !self.later_arrangement() {
+                    self.track = Some(self.track.map_or(0, |track| track.saturating_add(1)));
+                }
             }
             TRACK_NAME => {
                 if let (Some(track), Some(name)) = (self.track, self.text(bytes)) {
@@ -429,9 +475,78 @@ fn parse_items(bytes: &[u8]) -> Vec<FlItem> {
             length: u32_at(item, 8).unwrap_or(0),
             track_rvidx: u16_at(item, 12).unwrap_or(0),
             flags: u16_at(item, 18).unwrap_or(0),
-            start_offset: f32_at(item, 24).unwrap_or(-1.0),
+            start_offset: u32_at(item, 24).unwrap_or(u32::MAX),
         })
         .collect()
+}
+
+fn parse_controls(bytes: &[u8]) -> Vec<FlControl> {
+    bytes
+        .as_chunks::<CONTROL_SIZE>()
+        .0
+        .iter()
+        .map(|record| FlControl {
+            position: u32_at(record, 0).unwrap_or(0),
+            param: u16_at(record, 4).unwrap_or(0),
+            channel: u16_at(record, 6).unwrap_or(0),
+            value: i32_at(record, 8).unwrap_or(0),
+        })
+        .collect()
+}
+
+/// An automation clip's points, with positions made absolute. `None` when
+/// the data is shorter than its header says.
+fn parse_automation(bytes: &[u8]) -> Option<Vec<FlAutoPoint>> {
+    let count = usize::try_from(u32_at(bytes, AUTOMATION_COUNT_OFFSET)?).ok()?;
+    let end = AUTOMATION_HEADER_SIZE.checked_add(count.checked_mul(AUTOMATION_POINT_SIZE)?)?;
+    let body = bytes.get(AUTOMATION_HEADER_SIZE..end)?;
+    let mut beats = 0.0;
+    let points = body
+        .as_chunks::<AUTOMATION_POINT_SIZE>()
+        .0
+        .iter()
+        .map(|point| {
+            beats += f64_at(point, 0)
+                .filter(|delta| delta.is_finite())
+                .unwrap_or(0.0);
+            FlAutoPoint {
+                beats,
+                value: f64_at(point, AUTOMATION_POINT_VALUE_OFFSET)
+                    .filter(|value| value.is_finite())
+                    .unwrap_or(0.0),
+                tension: f32_at(point, AUTOMATION_POINT_TENSION_OFFSET)
+                    .filter(|tension| tension.is_finite())
+                    .unwrap_or(0.0),
+                mode: byte_at(point, AUTOMATION_POINT_MODE_OFFSET),
+            }
+        })
+        .collect();
+    Some(points)
+}
+
+/// An automation link. Controller links, which start with a nonzero word,
+/// are not automation clips.
+fn parse_link(bytes: &[u8]) -> Option<FlLink> {
+    if bytes.len() < LINK_MIN_SIZE || u16_at(bytes, 0)? != 0 {
+        return None;
+    }
+    Some(FlLink {
+        clip: u16_at(bytes, LINK_CLIP_OFFSET)?,
+        target: u32_at(bytes, LINK_TARGET_OFFSET)?,
+    })
+}
+
+/// The insert and slot of a mixer place word.
+pub(crate) fn mixer_place(place: u16) -> (u16, u16) {
+    let base = if place >= MIXER_PLACE_BASE {
+        MIXER_PLACE_BASE
+    } else if place >= MIXER_PLACE_BASE_OLD {
+        MIXER_PLACE_BASE_OLD
+    } else {
+        0
+    };
+    let offset = place - base;
+    (offset / MIXER_PLACE_STRIDE, offset % MIXER_PLACE_STRIDE)
 }
 
 fn parse_params(bytes: &[u8]) -> Vec<FlParam> {
@@ -440,11 +555,11 @@ fn parse_params(bytes: &[u8]) -> Vec<FlParam> {
         .0
         .iter()
         .map(|param| {
-            let target = u16_at(param, 6).unwrap_or(0);
+            let (insert, slot) = mixer_place(u16_at(param, 6).unwrap_or(0));
             FlParam {
                 id: byte_at(param, 4),
-                insert: (target >> PARAM_INSERT_SHIFT) & PARAM_INSERT_MASK,
-                slot: target & PARAM_SLOT_MASK,
+                insert,
+                slot,
                 value: i32_at(param, 8).unwrap_or(0),
             }
         })

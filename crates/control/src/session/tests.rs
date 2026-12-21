@@ -328,6 +328,7 @@ fn midi_export_then_import_round_trips_through_the_session() {
             mod_y: None,
             glide: None,
             color: None,
+            fine_pitch: None,
         },
         crate::NoteSpec {
             start: studio_core::Tick(192),
@@ -340,6 +341,7 @@ fn midi_export_then_import_round_trips_through_the_session() {
             mod_y: None,
             glide: None,
             color: None,
+            fine_pitch: None,
         },
     ];
     session

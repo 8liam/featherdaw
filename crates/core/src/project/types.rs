@@ -316,6 +316,9 @@ pub struct NoteExpression {
     pub glide: Glide,
     /// Color group.
     pub color: NoteColor,
+    /// Detune in cents, -`NOTE_FINE_PITCH_MAX` to `NOTE_FINE_PITCH_MAX`
+    /// (FL's note fine pitch). Older files have none.
+    pub fine_pitch: f32,
 }
 
 impl Default for NoteExpression {
@@ -326,6 +329,7 @@ impl Default for NoteExpression {
             mod_y: crate::config::DEFAULT_NOTE_MOD,
             glide: Glide::Off,
             color: NoteColor::default(),
+            fine_pitch: crate::config::DEFAULT_NOTE_FINE_PITCH,
         }
     }
 }

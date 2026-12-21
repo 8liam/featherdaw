@@ -64,6 +64,9 @@ pub struct NoteView {
     pub glide: GlideSpec,
     /// Color group, 0 to 15.
     pub color: u8,
+    /// Detune in cents, -120 to 120.
+    #[serde(default)]
+    pub fine_pitch: f32,
 }
 
 /// One mixer track with effect parameter values.
