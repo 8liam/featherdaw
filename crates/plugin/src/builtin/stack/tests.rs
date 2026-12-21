@@ -474,6 +474,7 @@ fn effects_reach_their_units_and_the_reverb_rings_on() {
 
 /// Heaviest patch: four hyper saws of nine voices, sixteen voices sounding.
 #[test]
+#[ignore = "wall-clock CPU budget, unreliable on a loaded machine: run with `cargo test -p studio-plugin --release -- --ignored`"]
 fn a_full_patch_renders_inside_the_cpu_budget() {
     let mut synth = stack();
     for osc in 1..=4 {

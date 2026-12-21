@@ -61,16 +61,14 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test
         shell: bash
-        # The skipped tests assert wall-clock CPU budgets, which shared runners
-        # cannot promise. They still run locally with plain `cargo test`.
+        # The skipped test asserts a wall-clock search budget, which shared
+        # runners cannot promise. Audio CPU-budget tests are #[ignore]d and run
+        # with `cargo test --release -- --ignored`.
         run: |
           export FEATHERDAW_CONFIG_DIR="$RUNNER_TEMP/featherdaw-config"
           export FEATHERDAW_CACHE_DIR="$RUNNER_TEMP/featherdaw-cache"
           cargo test --locked --workspace --no-fail-fast -- \
-            --skip search_100k_under_20_ms \
-            --skip stays_within_cpu_budget \
-            --skip a_full_patch_renders_inside_the_cpu_budget \
-            --skip a_long_impulse_runs_well_inside_real_time
+            --skip search_100k_under_20_ms
 
   installers:
     name: Lint installers
