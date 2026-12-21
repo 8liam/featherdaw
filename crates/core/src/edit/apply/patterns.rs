@@ -25,6 +25,13 @@ pub(super) fn add(
     if project.pattern(id).is_some() {
         return Err(EditError::DuplicateId(u64::from(id.0)));
     }
+    if let Some(lane) = pattern
+        .lanes
+        .iter()
+        .find(|lane| project.channel(lane.channel).is_none())
+    {
+        return Err(EditError::ChannelNotFound(lane.channel));
+    }
     normalize_lanes(&mut pattern);
     project.patterns.insert(index, pattern);
     Ok(Edit::RemovePattern { id })
