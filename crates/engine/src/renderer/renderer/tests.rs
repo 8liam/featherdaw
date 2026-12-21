@@ -4,6 +4,7 @@ mod fixture;
 mod latency;
 mod memory;
 mod mixing;
+mod note_forwarding;
 mod print;
 mod processors;
 mod sidechain;
