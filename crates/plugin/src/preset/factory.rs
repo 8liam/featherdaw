@@ -137,6 +137,7 @@ pub fn factory_entries() -> impl Iterator<Item = &'static FactoryPreset> {
         .chain(super::fx_pack::FX_PACK)
         .chain(super::vocal_pack::VOCAL_PACK)
         .chain(super::reverb_pack::REVERB_PACK)
+        .chain(super::motion_pack::MOTION_PACK)
         .chain(
             super::atlas::ATLAS_PRESETS
                 .iter()
