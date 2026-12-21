@@ -4160,3 +4160,70 @@ fn send_and_effect_slot_automation_drive_a_render() {
     assert!(gone.is_err());
     render_left(&sandbox, &mut client, "slots.wav");
 }
+
+#[test]
+fn bellwood_starts_from_a_preset_takes_params_and_renders_a_line() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+
+    let listed = client.call(
+        "list_presets",
+        json!({"role": "bell", "processor": "openstudio.bellwood"}),
+    );
+    assert_eq!(
+        listed["presets"][0]["processor"], "openstudio.bellwood",
+        "{listed}"
+    );
+    let added = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.bellwood", "preset": "Instruments/Bellwood/Motor Vibes"}),
+    );
+    let channel = added["channel"].as_u64().unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let by_name = |name: &str| {
+        params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("{name} in {params}"))
+            .clone()
+    };
+    assert_eq!(by_name("Model")["value"], 1.0, "{params}");
+    assert_eq!(by_name("Sustain")["value"], 1.0, "{params}");
+    assert_eq!(by_name("Motor Rate")["unit"], "hz", "{params}");
+    for (name, value) in [("Hardness", 0.8), ("Sustain", 0.0)] {
+        let set = client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": by_name(name)["id"], "value": value}),
+        );
+        assert_eq!(set["state"]["param"]["value"], value, "{set}");
+    }
+
+    let pattern = client.call(
+        "create_pattern",
+        json!({"name": "Mallets", "length_steps": 16}),
+    )["pattern"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 96, "key": 69, "velocity": 0.9},
+            {"start": 96, "length": 96, "key": 72, "velocity": 0.6},
+            {"start": 192, "length": 96, "key": 76, "velocity": 0.8},
+            {"start": 288, "length": 96, "key": 81, "velocity": 0.5}
+        ]}),
+    );
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let left = render_left(&sandbox, &mut client, "bellwood.wav");
+    assert!(left.iter().all(|sample| sample.is_finite()));
+    assert!(left.iter().any(|sample| sample.abs() > 0.05));
+}
