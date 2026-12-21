@@ -167,6 +167,120 @@ fn stop_and_panic_end_instrument_notes() {
 }
 
 #[test]
+fn stop_and_pause_end_live_notes() {
+    for halt in [EngineCommand::Stop, EngineCommand::Pause] {
+        let log = Log::default();
+        let mut rig = Rig::new(instrument_song(Vec::new()));
+        install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+        rig.send(EngineCommand::Play);
+        rig.send(EngineCommand::NoteOn {
+            channel: 0,
+            key: 60,
+            velocity: 1.0,
+        });
+        rig.left(512);
+        rig.send(halt);
+        assert_eq!(rig.left(512)[511], 0.0);
+        // The key's own note off, arriving late, sends nothing more.
+        rig.send(EngineCommand::NoteOff {
+            channel: 0,
+            key: 60,
+        });
+        rig.left(512);
+        assert_eq!(kinds(&log), [(0, "on"), (512, "off")]);
+    }
+}
+
+#[test]
+fn stop_ends_live_sampler_notes() {
+    let mut rig = Rig::new(song(Vec::new()));
+    rig.send(EngineCommand::NoteOn {
+        channel: 0,
+        key: 60,
+        velocity: 1.0,
+    });
+    assert!(rig.left(512)[511] > 0.0);
+    rig.send(EngineCommand::Stop);
+    let out = rig.left(RATE as usize / 2);
+    assert_eq!(out[out.len() - 1], 0.0);
+}
+
+#[test]
+fn a_swap_that_reroutes_a_live_note_ends_it() {
+    let log = Log::default();
+    let other = Log::default();
+    let mut rig = Rig::new(instrument_song(Vec::new()));
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    install(&mut rig, 1, Probe::boxed(&other, false, 1.0, 0.0));
+    rig.send(EngineCommand::NoteOn {
+        channel: 0,
+        key: 60,
+        velocity: 1.0,
+    });
+    rig.left(512);
+    // An edit that keeps channel 0 on slot 0 leaves the note alone.
+    rig.send(EngineCommand::SwapSong(Box::new(instrument_song(
+        Vec::new(),
+    ))));
+    rig.left(512);
+    assert_eq!(kinds(&log), [(0, "on")]);
+    // The channels swap places: a note off for channel 0 now reaches slot 1,
+    // and slot 0 plays on as channel 1.
+    let mut moved = instrument_song(Vec::new());
+    let mut second = moved.channels[0].clone();
+    moved.channels[0].instrument = Some(1);
+    second.instrument = Some(0);
+    moved.channels.push(second);
+    rig.send(EngineCommand::SwapSong(Box::new(moved)));
+    rig.left(512);
+    assert_eq!(kinds(&log), [(0, "on"), (1024, "off")]);
+    assert!(kinds(&other).is_empty());
+}
+
+/// A Step Bass with its sequencer on, built the way the app builds it.
+fn step_bass() -> ProcessorBox {
+    let factory = studio_plugin::builtin::factories()
+        .into_iter()
+        .find(|factory| factory.info().id.0 == studio_plugin::builtin::STEPBASS_ID)
+        .unwrap();
+    let setup = ProcessSetup {
+        sample_rate: RATE,
+        max_block_frames: crate::config::MAX_BLOCK_FRAMES,
+    };
+    let mut instance = factory
+        .create_prepared(&Default::default(), &setup)
+        .unwrap();
+    let sequencer = instance
+        .controller
+        .params()
+        .iter()
+        .find(|param| param.name == "Sequencer")
+        .unwrap()
+        .id;
+    instance.processor.set_param(sequencer, 1.0);
+    ProcessorBox(instance.processor)
+}
+
+#[test]
+fn a_held_step_bass_key_falls_silent_after_stop() {
+    let mut rig = Rig::new(instrument_song(Vec::new()));
+    install(&mut rig, 0, step_bass());
+    rig.send(EngineCommand::Play);
+    rig.send(EngineCommand::NoteOn {
+        channel: 0,
+        key: 36,
+        velocity: 1.0,
+    });
+    let playing = rig.left(RATE as usize);
+    assert!(playing.iter().any(|sample| sample.abs() > 0.01));
+    // The key's note off never arrives.
+    rig.send(EngineCommand::Stop);
+    let stopped = rig.left(RATE as usize * 10);
+    let tail = RATE as usize / 5;
+    assert!(stopped[tail..].iter().all(|sample| *sample == 0.0));
+}
+
+#[test]
 fn effects_run_in_chain_order_before_the_fader() {
     let log = Log::default();
     let mut plain = song(vec![note(0, 300, 0)]);
