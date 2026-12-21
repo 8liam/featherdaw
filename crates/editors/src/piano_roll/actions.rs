@@ -55,4 +55,6 @@ define_actions!(PianoRoll;
     HumanizeNotes => "alt-r" => Command::Humanize,
     ToggleGhostNotes => "alt-v" => Command::Ghosts,
     StrumNotes => "alt-s" => Command::Strum,
+    GroupNotes => "shift-g" + "alt-shift-g" => Command::Group,
+    UngroupNotes => "alt-g" => Command::Ungroup,
 );

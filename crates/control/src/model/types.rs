@@ -22,8 +22,7 @@ pub enum ProcessorOwner {
     },
 }
 
-/// What an automation envelope drives. Envelope values are knob positions
-/// from 0 to 1, mapped onto the target's range.
+/// What an envelope drives; values are knob positions 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "target", rename_all = "snake_case")]
 pub enum AutomationTargetSpec {
@@ -117,6 +116,20 @@ pub enum GlideSpec {
     /// Glides from the channel's previous key over its slide_ms (samplers,
     /// Thump and Synth).
     Portamento,
+}
+
+/// What a time marker does when song playback reaches it (FL's marker
+/// menu).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkerActionSpec {
+    /// Only names a point.
+    #[default]
+    None,
+    /// Song playback jumps to the next marker.
+    Skip,
+    /// Song playback stops on the marker.
+    Pause,
 }
 
 /// Transport play mode.

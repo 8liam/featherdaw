@@ -466,6 +466,55 @@ fn piano_roll_paint_selection_and_velocity_are_editable(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+fn the_event_lane_draws_and_erases_pattern_automation(cx: &mut TestAppContext) {
+    use crate::piano_roll::lane_target::LaneTarget;
+    use studio_core::{AutomationTarget, ChannelAutomation};
+    let project = init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    let plain = Modifiers::default();
+    cx.update(|_, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.piano.lane = LaneTarget::ChannelVolume;
+            cx.notify();
+        })
+    });
+    let (from, to) = cx.update(|_, cx| {
+        let view = editor.read(cx);
+        let lane = crate::piano_roll::velocity_lane::bounds(view.layout.get());
+        let at = |tick| lane.left() + px(view.viewport.x(Tick(tick))) + px(1.0);
+        (
+            point(at(0), lane.top() + lane.size.height * 0.75),
+            point(at(48), lane.top() + lane.size.height * 0.25),
+        )
+    });
+    cx.simulate_mouse_down(from, MouseButton::Left, plain);
+    cx.simulate_mouse_move(to, MouseButton::Left, plain);
+    cx.simulate_mouse_up(to, MouseButton::Left, plain);
+    cx.update(|_, cx| {
+        let project = project.read(cx).project();
+        assert_eq!(project.automation.len(), 1);
+        let envelope = &project.automation[0];
+        assert_eq!(envelope.pattern, Some(project.patterns[0].id));
+        assert!(matches!(
+            envelope.target,
+            AutomationTarget::Channel {
+                param: ChannelAutomation::Volume,
+                ..
+            }
+        ));
+        assert_eq!(envelope.points.len(), 2, "{:?}", envelope.points);
+        assert!((envelope.points[0].value - 0.25).abs() < 0.01);
+        assert!((envelope.points[1].value - 0.75).abs() < 0.01);
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| assert_eq!(editor.read(cx).model.envelopes.len(), 1));
+    cx.simulate_mouse_down(from, MouseButton::Right, plain);
+    cx.simulate_mouse_move(to, MouseButton::Right, plain);
+    cx.simulate_mouse_up(to, MouseButton::Right, plain);
+    cx.update(|_, cx| assert!(project.read(cx).project().automation.is_empty()));
+}
+
+#[gpui::test]
 fn dragging_pattern_picker_places_clip_on_target_track(cx: &mut TestAppContext) {
     let project = init(cx);
     let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::Playlist, window, cx));
@@ -561,8 +610,31 @@ fn ghost_notes_come_from_other_channels_only(cx: &mut TestAppContext) {
         assert_eq!(editor.model.ghosts.len(), 1);
         assert!(editor.model.items.is_empty());
         assert!(editor.selection.is_empty());
-        assert!(editor.piano.ghosts);
+        assert!(editor.settings.ghosts);
     });
+    // The ghost channel menu hides one channel's ghosts and shows them again.
+    let other = cx.update(|_, cx| {
+        *editor
+            .read(cx)
+            .model
+            .ghost_channels
+            .values()
+            .next()
+            .unwrap()
+    });
+    for shown in [false, true] {
+        cx.update(|window, cx| {
+            editor.update(cx, |editor, cx| {
+                editor.command(
+                    crate::shared::actions::Command::GhostChannel(other),
+                    window,
+                    cx,
+                )
+            })
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| assert_eq!(editor.read(cx).model.ghosts.len(), usize::from(shown)));
+    }
     let ghost = position(&editor, 6, usize::from(127_u8 - 60), cx);
     cx.simulate_event(MouseDownEvent {
         button: MouseButton::Right,
@@ -581,7 +653,7 @@ fn ghost_notes_come_from_other_channels_only(cx: &mut TestAppContext) {
         assert_eq!(editor.model.items.len(), 1);
     });
     cx.simulate_keystrokes("alt-v");
-    cx.update(|_, cx| assert!(!editor.read(cx).piano.ghosts));
+    cx.update(|_, cx| assert!(!editor.read(cx).settings.ghosts));
 }
 
 #[gpui::test]
@@ -808,4 +880,29 @@ fn a_piano_key_audition_ends_on_any_mouse_up_and_in_the_background(cx: &mut Test
     assert!(auditioning(cx).is_some());
     cx.deactivate_window();
     assert!(auditioning(cx).is_none());
+}
+
+#[gpui::test]
+fn grouped_notes_select_together_until_ungrouped(cx: &mut TestAppContext) {
+    init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    cx.update(|window, cx| {
+        let focus = editor.read(cx).focus.clone();
+        focus.focus(window, cx);
+    });
+    let plain = Modifiers::default();
+    let alt = Modifiers { alt: true, ..plain };
+    for tick in [0, 192] {
+        let place = position(&editor, tick, 63, cx);
+        cx.simulate_click(place, alt);
+    }
+    cx.simulate_keystrokes("secondary-a shift-g");
+    let first = position(&editor, 10, 63, cx);
+    cx.update(|_, cx| editor.update(cx, |editor, _| editor.selection.clear()));
+    cx.simulate_click(first, plain);
+    cx.update(|_, cx| assert_eq!(editor.read(cx).selection.len(), 2));
+    cx.simulate_keystrokes("alt-g");
+    cx.update(|_, cx| editor.update(cx, |editor, _| editor.selection.clear()));
+    cx.simulate_click(first, plain);
+    cx.update(|_, cx| assert_eq!(editor.read(cx).selection.len(), 1));
 }

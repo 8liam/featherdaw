@@ -294,6 +294,10 @@ pub struct NoteExpression {
     /// Detune in cents, -`NOTE_FINE_PITCH_MAX` to `NOTE_FINE_PITCH_MAX`
     /// (FL's note fine pitch). Older files have none.
     pub fine_pitch: f32,
+    /// Note group (FL's Shift+G): clicking one note of a group selects
+    /// them all. `None` for an ungrouped note. Older files have none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<u32>,
 }
 
 impl Default for NoteExpression {
@@ -305,6 +309,7 @@ impl Default for NoteExpression {
             glide: Glide::Off,
             color: NoteColor::default(),
             fine_pitch: crate::config::DEFAULT_NOTE_FINE_PITCH,
+            group: None,
         }
     }
 }
@@ -341,6 +346,34 @@ pub struct TimeMarker {
     pub at: Tick,
     /// Display name.
     pub name: String,
+    /// What song playback does on reaching it. Older files have none.
+    #[serde(default, skip_serializing_if = "MarkerAction::is_none")]
+    pub action: MarkerAction,
+    /// The time signature the playlist grid and bar numbers follow from
+    /// here, FL's time signature marker; none keeps the one before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<TimeSignature>,
+}
+
+/// What a time marker does when song playback reaches it, as FL's marker
+/// menu.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkerAction {
+    /// Nothing; the marker only names a point.
+    #[default]
+    None,
+    /// Jump to the next marker.
+    Skip,
+    /// Stop playback at the marker, keeping the playhead there.
+    Pause,
+}
+
+impl MarkerAction {
+    /// Whether the marker does nothing, so files can leave it out.
+    pub fn is_none(&self) -> bool {
+        *self == Self::None
+    }
 }
 
 /// A stretch of song time selected on the playlist ruler. `end` is after

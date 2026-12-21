@@ -37,6 +37,7 @@ impl MenuCommand {
             Self::AddChannel => Box::new(actions::AddChannel),
             Self::AddPlaylistTrack => Box::new(actions::AddPlaylistTrack),
             Self::ManagePlugins => Box::new(actions::ShowPlugins),
+            Self::PluginPicker => Box::new(actions::ShowPluginPicker),
             Self::NextEmptyPattern => Box::new(actions::NextEmptyPattern),
             Self::NextEmptyPatternNamed => Box::new(actions::NextEmptyPatternNamed),
             Self::FirstEmptyPattern => Box::new(actions::FirstEmptyPattern),

@@ -272,6 +272,7 @@ fn render_frames(
     let mut song = song.clone();
     // A render plays its range once; the time selection only loops playback.
     song.loop_region = None;
+    song.markers.clear();
     let start_tick = match options.range {
         Some(range) => {
             song.song_length = range.end.max(range.start);

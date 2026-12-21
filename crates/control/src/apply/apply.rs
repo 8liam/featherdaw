@@ -268,9 +268,13 @@ fn build(
         Command::SetAudioClipGain { clip, gain_db } => playlist::set_gain(project, clip, gain_db),
         Command::SetClipsMuted { clips, muted } => playlist::set_muted(project, &clips, muted),
         Command::AddTimeMarker { at, name } => Ok(playlist::add_marker(project, at, name)),
-        Command::SetTimeMarker { marker, name, at } => {
-            playlist::set_marker(project, marker, name, at)
-        }
+        Command::SetTimeMarker {
+            marker,
+            name,
+            at,
+            action,
+            signature,
+        } => playlist::set_marker(project, marker, name, at, action, signature.as_deref()),
         Command::DeleteTimeMarker { marker } => playlist::delete_marker(project, marker),
         Command::SetLoopRegion { start, end } => playlist::set_loop_region(start, end),
         Command::ClearLoopRegion => Ok(playlist::clear_loop_region()),
@@ -308,7 +312,8 @@ fn build(
             target,
             points,
             place,
-        } => automation::create(project, name, target, &points, place),
+            pattern,
+        } => automation::create(project, name, target, &points, place, pattern),
         Command::SetAutomationPoints { automation, points } => {
             automation::set_points(project, automation, &points)
         }

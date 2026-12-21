@@ -424,6 +424,7 @@ fn builds_and_renders_a_drum_and_bass_song() {
         ("edit_pattern", json!({"pattern": 1, "alternate": true})),
         ("describe_ui", json!({})),
         ("set_edit_patterns_in", json!({"editor": "piano_roll"})),
+        ("set_ghost_notes", json!({"show": false})),
         ("set_theme", json!({"theme": "light"})),
     ] {
         let live = client.try_call(tool, args);
@@ -513,7 +514,7 @@ fn playlist_tools_edit_tracks_markers_selection_and_clip_sources() {
         .unwrap();
     client.call(
         "set_time_marker",
-        json!({"marker": marker, "name": "Break"}),
+        json!({"marker": marker, "name": "Break", "action": "pause", "signature": "3/4"}),
     );
     client.call("set_loop_region", json!({"start": 384, "end": 1536}));
     let empty = client.try_call("set_loop_region", json!({"start": 96, "end": 96}));
@@ -524,6 +525,13 @@ fn playlist_tools_edit_tracks_markers_selection_and_clip_sources() {
     assert_eq!(snapshot["tracks"][0]["id"], track);
     assert_eq!(snapshot["tracks"][0]["mode"], "instrument");
     assert_eq!(snapshot["markers"][0]["name"], "Break");
+    assert_eq!(snapshot["markers"][0]["action"], "pause");
+    assert_eq!(snapshot["markers"][0]["signature"], "3/4");
+    let odd = client.try_call(
+        "set_time_marker",
+        json!({"marker": marker, "signature": "3/5"}),
+    );
+    assert!(odd.unwrap_err().contains("3/5"));
     assert_eq!(snapshot["loop_region"]["end"], 1536);
     let slipped = snapshot["clips"]
         .as_array()
@@ -623,7 +631,7 @@ fn note_expression_round_trips_through_write_notes_and_get_pattern() {
         "write_notes",
         json!({"pattern": pattern, "channel": channel, "notes": [
             {"start": 0, "length": 96, "key": 60, "release": 0.25, "mod_x": 0.1,
-             "mod_y": 0.9, "glide": "slide", "color": 3, "fine_pitch": -35.0},
+             "mod_y": 0.9, "glide": "slide", "color": 3, "fine_pitch": -35.0, "group": 4},
             {"start": 96, "length": 96, "key": 62, "glide": "portamento"}
         ]}),
     );
@@ -634,6 +642,11 @@ fn note_expression_round_trips_through_write_notes_and_get_pattern() {
     assert_eq!(notes[0]["color"], 3);
     assert_eq!(notes[0]["fine_pitch"], -35.0);
     assert_eq!(notes[1]["fine_pitch"], 0.0);
+    assert_eq!(notes[0]["group"], 4);
+    assert!(
+        notes[1].get("group").is_none(),
+        "ungrouped notes leave it out"
+    );
     assert_eq!(notes[1]["glide"], "portamento");
     assert_eq!(notes[1]["release"], 0.5);
     let bad = client.try_call(
@@ -648,6 +661,45 @@ fn note_expression_round_trips_through_write_notes_and_get_pattern() {
                "notes": [{"start": 0, "length": 24, "key": 60, "fine_pitch": 121.0}]}),
     );
     assert!(detuned.unwrap_err().contains("fine pitch"));
+}
+
+#[test]
+fn pitched_and_shifted_steps_stay_steps_in_the_snapshot() {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    let snapshot = client.call("project_snapshot", json!({}));
+    let channel = snapshot["channels"][0]["id"].as_u64().unwrap();
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    // The graph editor's note and shift lanes: one step pitched up a fifth,
+    // one started a quarter of a step late.
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 24, "key": 60},
+            {"start": 24, "length": 24, "key": 67},
+            {"start": 102, "length": 24, "key": 60}
+        ]}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let lane = &snapshot["patterns"][0]["lanes"][0];
+    let steps = lane["steps"].as_str().unwrap_or_default();
+    assert!(steps.starts_with("xx..x."), "{lane}");
+    // set_steps turns the pitched step off and the shifted one stays put.
+    client.call(
+        "set_steps",
+        json!({"pattern": pattern, "channel": channel,
+               "steps": [true, false, false, false, true]}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let lane = &snapshot["patterns"][0]["lanes"][0];
+    assert_eq!(lane["notes"], 2, "{lane}");
+    assert!(
+        lane["steps"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("x...x.")
+    );
 }
 
 #[test]
@@ -983,6 +1035,28 @@ fn edits_read_back_the_state_they_left() {
         "{automation}"
     );
     assert_eq!(automation["state"]["clip"]["start"], 0, "{automation}");
+
+    // A pattern envelope, FL's event editor data: no clip, plays with the
+    // pattern.
+    let channel = client.call("project_snapshot", json!({}))["channels"][0]["id"].clone();
+    let events = client.call(
+        "create_automation",
+        json!({"target": {"target": "channel_pan", "channel": channel},
+               "points": [{"time": 0, "value": 0.0}, {"time": 96, "value": 1.0}],
+               "pattern": pattern}),
+    );
+    assert_eq!(
+        events["state"]["automation"]["pattern"], pattern,
+        "{events}"
+    );
+    assert!(events["state"]["clip"].is_null(), "{events}");
+    let both = client.try_call(
+        "create_automation",
+        json!({"target": {"target": "channel_pan", "channel": channel},
+               "points": [{"time": 0, "value": 0.0}, {"time": 96, "value": 1.0}],
+               "pattern": pattern, "place": {"track": track_id, "start": 0}}),
+    );
+    assert!(both.unwrap_err().contains("not both"));
 
     let deleted = client.call("delete_pattern", json!({"pattern": pattern}));
     assert!(deleted.get("state").is_none(), "{deleted}");

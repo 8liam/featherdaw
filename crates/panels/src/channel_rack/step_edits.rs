@@ -3,9 +3,9 @@
 use gpui::{Context, DispatchPhase, MouseButton, MouseUpEvent, WeakEntity, Window};
 use studio_core::rack::{FillEvery, fill_steps};
 use studio_core::time::{step_to_tick, ticks_per_step};
-use studio_core::{ChannelId, Edit, Note, Pattern, Project};
+use studio_core::{ChannelId, Edit, Note, Pattern, Project, Tick};
 use studio_state::AppState;
-use studio_state::steps::{lane_key, plain_lane, step_index};
+use studio_state::steps::{lane_key, plain_lane, step_cell, step_shift};
 
 use super::super::config::*;
 use super::super::step_grid::pattern_steps;
@@ -88,17 +88,14 @@ impl ChannelRack {
             };
             let notes = lane_notes(pattern, channel.id);
             let root = lane_key(notes, root_key(&channel.kind));
-            if !plain_lane(notes, root) {
+            if !plain_lane(notes) {
                 return Ok(());
             }
             let max = pattern_steps(pattern, song.time_signature).saturating_sub(1);
             let end = (*gesture.steps.end()).min(max);
             let steps = *gesture.steps.start()..=end;
             if gesture.paint {
-                let enabled = notes
-                    .iter()
-                    .filter_map(|note| step_index(note, root))
-                    .collect::<Vec<_>>();
+                let enabled = notes.iter().filter_map(step_cell).collect::<Vec<_>>();
                 let notes = steps
                     .filter(|step| enabled.binary_search(step).is_err())
                     .map(|step| Note {
@@ -128,7 +125,7 @@ impl ChannelRack {
             } else {
                 let ids = notes
                     .iter()
-                    .filter(|note| step_index(note, root).is_some_and(|step| steps.contains(&step)))
+                    .filter(|note| step_cell(note).is_some_and(|step| steps.contains(&step)))
                     .map(|note| note.id)
                     .collect::<Vec<_>>();
                 if !ids.is_empty() {
@@ -248,13 +245,14 @@ impl ChannelRack {
             .step_lanes(song, pattern)
             .into_iter()
             .filter(|(_, _, notes)| !notes.is_empty())
-            .map(|(channel, root, notes)| {
+            .map(|(channel, _, notes)| {
                 let notes = notes
                     .iter()
                     .filter_map(|note| {
-                        let step = i64::from(step_index(note, root)?);
+                        let step = i64::from(step_cell(note)?);
                         let mut note = *note;
-                        note.start = step_to_tick((step + delta).rem_euclid(length) as u64);
+                        note.start = step_to_tick((step + delta).rem_euclid(length) as u64)
+                            .saturating_add(Tick(step_shift(&note)));
                         clamp_note(&mut note);
                         Some(note)
                     })
@@ -317,7 +315,7 @@ impl ChannelRack {
                 let root = root_key(&channel.kind);
                 let notes = lane_notes(pattern, channel.id);
                 let visible = &notes[..notes.partition_point(|note| note.start.0 < length)];
-                plain_lane(notes, root).then_some((channel.id, lane_key(notes, root), visible))
+                plain_lane(notes).then_some((channel.id, lane_key(notes, root), visible))
             })
             .collect()
     }

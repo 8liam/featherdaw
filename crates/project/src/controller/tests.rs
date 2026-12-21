@@ -219,6 +219,7 @@ fn automation_position_reads_the_latest_clip_and_holds_its_last_value() {
             color: DEFAULT_CHANNEL_COLOR,
             target: tempo,
             points,
+            pattern: None,
         });
     }
     let track = project.playlist.tracks[0].id;

@@ -15,7 +15,6 @@ use crate::piano_roll::chord::stamp;
 use crate::piano_roll::config::LANE_EDIT_LABEL;
 use crate::piano_roll::velocity_lane;
 use crate::shared::resize::{ResizeEdge, edge_at};
-use crate::shared::snap::snap_tick;
 use crate::shared::{
     config::*,
     types::{Change, Gesture, Item, Kind, Mode, Preview},
@@ -64,12 +63,9 @@ impl Editor {
         rounding: SnapRound,
     ) -> Tick {
         let snap = if bypass { Snap::None } else { self.snap() };
-        snap_tick(
-            self.content_tick(position),
-            snap,
-            self.model.signature,
-            rounding,
-        )
+        self.model
+            .meter
+            .snap(self.content_tick(position), snap, rounding)
     }
 
     pub(super) fn row_at(&self, position: Point<Pixels>) -> Option<usize> {
@@ -196,6 +192,27 @@ impl Editor {
             return;
         }
         if self.velocity
+            && matches!(event.button, MouseButton::Left | MouseButton::Right)
+            && velocity_lane::bounds(layout).contains(&position)
+            && let Some(param) = self.piano.lane.automation()
+        {
+            if self.settings.channel.is_some() {
+                self.preview.envelope = Some(self.lane_events(param).to_vec());
+                self.gesture = Some(Gesture {
+                    button: event.button,
+                    origin: position,
+                    last: position,
+                    mode: Mode::Envelope {
+                        param,
+                        erase: event.button == MouseButton::Right,
+                    },
+                });
+                self.update_gesture(position, event.modifiers, cx);
+            }
+            self.redraw(cx);
+            return;
+        }
+        if self.velocity
             && event.button == MouseButton::Left
             && velocity_lane::bounds(layout).contains(&position)
         {
@@ -220,7 +237,7 @@ impl Editor {
             && event.button == MouseButton::Right
             && event.click_count >= 2
             && hit.is_none()
-            && self.piano.ghosts
+            && self.settings.ghosts
             && let Some(channel) = self.model.ghost_hit(position, layout, self.viewport)
         {
             let workspace = AppState::global(cx).workspace.clone();
@@ -384,6 +401,7 @@ impl Editor {
             self.selection.clear();
             self.selection.insert(item.id());
         }
+        self.extend_groups();
     }
 
     /// The item edge a left drag from `position` would resize. The clip menu
