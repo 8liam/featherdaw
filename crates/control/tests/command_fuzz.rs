@@ -27,14 +27,14 @@ const CASES: usize = 3_000;
 const RUN_LENGTH: usize = 40;
 /// Deepest nesting the generator follows.
 const MAX_DEPTH: usize = 8;
-/// Song position fields. PR #150 limits them to 9,999 bars and has its own
-/// tests, so the generator stays inside that limit and spends its cases on
+/// Song position fields. `MAX_SONG_TICKS` limits them to 9,999 bars, with
+/// its own tests, so the generator stays inside it and spends its cases on
 /// other inputs.
 const SONG_FIELDS: [&str; 7] = [
     "at", "end", "fade_in", "fade_out", "length", "start", "time",
 ];
-/// Last song position the generator writes: 9,999 bars of 4/4.
-const SONG_TICKS_MAX: i128 = 9_999 * 4 * studio_core::PPQ as i128;
+/// Last song position the generator writes.
+const SONG_TICKS_MAX: i128 = studio_control::config::MAX_SONG_TICKS as i128;
 /// Longest pattern the generator asks for, in steps. Shorter than the
 /// 9,999-bar limit so `fill_steps` stays fast in a debug build.
 const SONG_STEPS_MAX: i128 = 4_096;
