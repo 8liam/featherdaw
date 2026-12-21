@@ -6,6 +6,8 @@ use studio_core::{Channel, Edit, EngineCommand, PanelKind, PlayMode, PlaylistTra
 
 use studio_state::actions::*;
 use studio_state::{AppState, WorkspaceState};
+use studio_ui::TabStep;
+use studio_ui::control::{FocusNextControl, FocusPreviousControl, LeaveControl};
 
 use super::config::{ADDED_CHANNEL_PREFIX, TYPING_OFF, TYPING_ON};
 use super::patterns::{EmptySearch, PatternStep};
@@ -226,6 +228,10 @@ impl Workspace {
             MaximizePlaylist => |this, window, cx| this.maximize_playlist(window, cx),
             CloseFocusedPanel => |this, window, cx| this.close_focused(window, cx),
             CloseAllPanels => |this, window, cx| this.close_all(window, cx),
+            FocusNextControl => |this, window, cx| this.step_control(TabStep::Next, window, cx),
+            FocusPreviousControl =>
+                |this, window, cx| this.step_control(TabStep::Previous, window, cx),
+            LeaveControl => |this, window, cx| this.leave_control(window, cx),
             CyclePanels => |this, window, cx| this.cycle_panels(window, cx),
             studio_panels::channel_rack::actions::FocusPlaylist =>
                 |this, window, cx| this.set_panel(PanelKind::Playlist, true, window, cx),

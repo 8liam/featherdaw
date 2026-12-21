@@ -11,6 +11,7 @@ use gpui::{
     Styled as _, Window, div, px,
 };
 use studio_project::load_settings;
+use studio_ui::control::{AdjustValue, LeaveControl};
 use studio_ui::theme;
 
 use super::config::*;
@@ -59,7 +60,12 @@ pub(crate) fn open(target: FocusHandle, window: &mut Window, cx: &mut App) -> Di
     let recent = load_settings()
         .map(|settings| settings.recent_files)
         .unwrap_or_default();
-    let skip = [menus::OpenCommandPalette.name()];
+    // The last two only make sense on a focused control.
+    let skip = [
+        menus::OpenCommandPalette.name(),
+        LeaveControl.name(),
+        AdjustValue::name_for_type(),
+    ];
     let list = Rc::new(commands::commands(
         &menus::bar(&recent),
         keymap::key_bindings(),
