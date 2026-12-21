@@ -1043,6 +1043,7 @@ impl Gen<'_> {
                 curve: Default::default(),
                 pickup: self.rng.flip(),
                 encoder: Default::default(),
+                feedback: self.rng.flip(),
             };
             if links.iter().any(|other| other.same_control(&link)) {
                 continue;
