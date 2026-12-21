@@ -92,11 +92,13 @@ fn transfer_marker(points: &[[f32; 2]], meters: Option<MeterReading>) -> Option<
     })
 }
 
-/// A graph of `points` drawn as `style`.
+/// A graph of `points` drawn as `style`, grown to its cell's height when it
+/// may `fill`.
 pub(super) fn graph(
     points: CurvePoints,
     style: GraphStyle,
     meters: Option<MeterReading>,
+    fill: bool,
 ) -> AnyElement {
     let marker = match style {
         GraphStyle::Transfer => transfer_marker(&points, meters),
@@ -113,6 +115,7 @@ pub(super) fn graph(
         .stroke(stroke)
         .marker(marker)
         .height(px(height));
+    let view = if fill { view.fill_height() } else { view };
     match width {
         Some(width) => view.width(px(width)).into_any_element(),
         None => view.into_any_element(),

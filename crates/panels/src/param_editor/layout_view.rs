@@ -28,7 +28,7 @@ use studio_ui::{
 use super::config::*;
 use super::graph_view::{graph, meter_strip};
 use super::live::LiveParams;
-use super::measure::{columns, display_size, is_control_row, section_size, span};
+use super::measure::{columns, display_size, fills_height, is_control_row, section_size, span};
 use super::types::ParamEditor;
 use crate::automation_menu::{CREATE_AUTOMATION, automation_action, link_action};
 
@@ -310,7 +310,6 @@ fn section_box(index: usize, section: &Section, values: &Values<'_>) -> AnyEleme
                 .flex()
                 .flex_col()
                 .flex_1()
-                .justify_center()
                 .gap(px(CONTROL_GAP))
                 .children(rows),
         )
@@ -327,9 +326,16 @@ fn row_element(row: &[Item], grid: u16, values: &Values<'_>) -> AnyElement {
                     span(control.widget, &control.label),
                     control_element(control, values),
                 ),
-                Item::Display(_) => (1, item_element(item, values)),
+                Item::Display(_) => (1, item_element(item, false, values)),
             };
-            div().col_span(span).flex().flex_col().child(element)
+            // Switches have no name under them, so they centre on the row.
+            let switch = matches!(item, Item::Control(control) if control.widget == Widget::Toggle);
+            div()
+                .col_span(span)
+                .flex()
+                .flex_col()
+                .when(switch, |cell| cell.justify_center())
+                .child(element)
         });
         return div()
             .grid()
@@ -338,8 +344,25 @@ fn row_element(row: &[Item], grid: u16, values: &Values<'_>) -> AnyElement {
             .children(cells)
             .into_any_element();
     }
+    // A row with a picture that fills grows taller with its section, up to
+    // `PICTURE_STRETCH` times its own height.
+    let fills = row
+        .iter()
+        .any(|item| matches!(item, Item::Display(display) if fills_height(display)));
+    let height = row
+        .iter()
+        .filter_map(|item| match item {
+            Item::Display(display) => Some(display_size(display).height),
+            Item::Control(_) => None,
+        })
+        .fold(0.0, f32::max);
     let entries = row.iter().map(|item| {
-        let cell = div().flex().flex_col().child(item_element(item, values));
+        let fill = matches!(item, Item::Display(display) if fills && fills_height(display));
+        let cell = div()
+            .flex()
+            .flex_col()
+            .when(!fill, |cell| cell.justify_center())
+            .child(item_element(item, fill, values));
         match item {
             Item::Display(display) if display_size(display).grows => cell
                 .flex_1()
@@ -356,24 +379,40 @@ fn row_element(row: &[Item], grid: u16, values: &Values<'_>) -> AnyElement {
     });
     div()
         .flex()
-        .items_center()
         .justify_center()
         .gap(px(CONTROL_GAP))
+        .map(|row| {
+            if fills {
+                row.flex_1()
+                    .items_stretch()
+                    .min_h(px(height))
+                    .max_h(px(height * PICTURE_STRETCH))
+            } else {
+                row.items_center()
+            }
+        })
         .children(entries)
         .into_any_element()
 }
 
-fn item_element(item: &Item, values: &Values<'_>) -> AnyElement {
+/// The element of `item`. A picture that can `fill` grows to its cell's
+/// height.
+fn item_element(item: &Item, fill: bool, values: &Values<'_>) -> AnyElement {
+    let curve = |view: CurveView| if fill { view.fill_height() } else { view };
     match item {
         Item::Control(control) => control_element(control, values),
-        Item::Display(Display::Analyzer(draw)) => CurveView::new(draw(&|id| values.value(id)))
-            .backdrop(values.spectrum.clone())
-            .height(px(ANALYZER_HEIGHT))
-            .into_any_element(),
-        Item::Display(Display::Wave(draw)) => CurveView::new(draw(&|id| values.value(id)))
-            .bipolar()
-            .height(px(DISPLAY_HEIGHT))
-            .into_any_element(),
+        Item::Display(Display::Analyzer(draw)) => curve(
+            CurveView::new(draw(&|id| values.value(id)))
+                .backdrop(values.spectrum.clone())
+                .height(px(ANALYZER_HEIGHT)),
+        )
+        .into_any_element(),
+        Item::Display(Display::Wave(draw)) => curve(
+            CurveView::new(draw(&|id| values.value(id)))
+                .bipolar()
+                .height(px(DISPLAY_HEIGHT)),
+        )
+        .into_any_element(),
         Item::Display(Display::Steps(draw)) => {
             let steps = draw(&|id| values.value(id))
                 .into_iter()
@@ -400,16 +439,16 @@ fn item_element(item: &Item, values: &Values<'_>) -> AnyElement {
         Item::Display(Display::Sample(draw)) => {
             let marks = draw(&|id| values.value(id));
             let peaks = values.overview.clone().unwrap_or_else(|| Vec::new().into());
-            SampleView::new(peaks)
+            let view = SampleView::new(peaks)
                 .span(marks.start, marks.end)
                 .looped(marks.looped)
                 .reversed(marks.reversed)
                 .region(marks.region)
-                .height(px(SAMPLE_HEIGHT))
-                .into_any_element()
+                .height(px(SAMPLE_HEIGHT));
+            if fill { view.fill_height() } else { view }.into_any_element()
         }
         Item::Display(Display::Graph { draw, style }) => {
-            graph(draw(&|id| values.value(id)), *style, values.meters)
+            graph(draw(&|id| values.value(id)), *style, values.meters, fill)
         }
         Item::Display(Display::Meters(set)) => {
             meter_strip(*set, values.meters.unwrap_or_default(), values.colors)
@@ -434,10 +473,12 @@ fn item_element(item: &Item, values: &Values<'_>) -> AnyElement {
                 Display::Steps(_) | Display::Keys(_) | Display::Sample(_) => Vec::new(),
                 Display::Meters(_) => return div().into_any_element(),
             };
-            CurveView::new(points)
-                .playhead(values.playhead)
-                .height(px(DISPLAY_HEIGHT))
-                .into_any_element()
+            curve(
+                CurveView::new(points)
+                    .playhead(values.playhead)
+                    .height(px(DISPLAY_HEIGHT)),
+            )
+            .into_any_element()
         }
     }
 }

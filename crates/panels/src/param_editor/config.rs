@@ -60,6 +60,9 @@ pub(super) const DISPLAY_WIDTH: f32 = 272.0;
 pub(super) const DISPLAY_HEIGHT: f32 = 64.0;
 /// Narrowest a stretching picture is drawn.
 pub(super) const DISPLAY_MIN_WIDTH: f32 = 150.0;
+/// Most a picture grows taller to fill its section, as a multiple of its
+/// own height.
+pub(super) const PICTURE_STRETCH: f32 = 2.0;
 /// Width of a waveform cycle display, and its narrowest.
 pub(super) const WAVE_WIDTH: f32 = 136.0;
 pub(super) const WAVE_MIN_WIDTH: f32 = 96.0;

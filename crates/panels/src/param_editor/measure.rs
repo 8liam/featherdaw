@@ -102,6 +102,20 @@ pub(super) fn display_size(display: &Display) -> ItemSize {
     }
 }
 
+/// Whether `display` grows taller to fill its section. Keyboards, step
+/// rows, square graphs and meters keep their height.
+pub(super) fn fills_height(display: &Display) -> bool {
+    match display {
+        Display::Envelope { .. }
+        | Display::Curve(_)
+        | Display::Analyzer(_)
+        | Display::Wave(_)
+        | Display::Sample(_) => true,
+        Display::Graph { style, .. } => !matches!(style, GraphStyle::Transfer | GraphStyle::Shape),
+        Display::Steps(_) | Display::Keys(_) | Display::Meters(_) => false,
+    }
+}
+
 /// Whether every entry of `row` is a control, so the row sits on the
 /// section's grid.
 pub(super) fn is_control_row(row: &[Item]) -> bool {
