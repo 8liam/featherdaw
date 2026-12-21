@@ -192,7 +192,11 @@ fn verse_notes(key: u8, pitched: bool) -> Value {
     let glides = ["off", "off", "portamento", "slide"];
     let notes: Vec<Value> = (0..8u64)
         .map(|beat| {
-            let lift = if pitched { [0, 3, 7][beat as usize % 3] } else { 0 };
+            let lift = if pitched {
+                [0, 3, 7][beat as usize % 3]
+            } else {
+                0
+            };
             json!({
                 "start": beat * BEAT,
                 "length": BEAT * 3 / 4,
@@ -256,17 +260,26 @@ fn a_full_song_renders_clean_audio() {
         json!({"channel": channel_of("openstudio.grain"), "sample": pad}),
     );
     let steps = id(
-        &client.call("add_sampler_channel", json!({"sample": kick, "name": "Steps"})),
+        &client.call(
+            "add_sampler_channel",
+            json!({"sample": kick, "name": "Steps"}),
+        ),
         "channel",
     );
 
     // Two patterns: a two-bar verse and a one-bar drop of held notes.
     let verse = id(
-        &client.call("create_pattern", json!({"name": "Verse", "length_steps": 32})),
+        &client.call(
+            "create_pattern",
+            json!({"name": "Verse", "length_steps": 32}),
+        ),
         "pattern",
     );
     let drop = id(
-        &client.call("create_pattern", json!({"name": "Drop", "length_steps": 16})),
+        &client.call(
+            "create_pattern",
+            json!({"name": "Drop", "length_steps": 16}),
+        ),
         "pattern",
     );
     for ((processor, key), channel) in INSTRUMENTS.iter().zip(&channels) {
@@ -563,7 +576,11 @@ fn bad_song_input_gets_clear_errors() {
         json!({"pattern": pattern, "channel": channel, "notes": [note]})
     };
     let cases = [
-        ("set_tempo", json!({"bpm": 0.0}), "tempo 0 is outside 10..=522 bpm"),
+        (
+            "set_tempo",
+            json!({"bpm": 0.0}),
+            "tempo 0 is outside 10..=522 bpm",
+        ),
         (
             "add_instrument_channel",
             json!({"processor": "openstudio.nope"}),
@@ -579,12 +596,36 @@ fn bad_song_input_gets_clear_errors() {
             json!({"track": 1, "processor": "openstudio.synth"}),
             "is not an effect",
         ),
-        ("write_notes", note(json!({"length": 0})), "notes[0]: length must be at least one tick"),
-        ("write_notes", note(json!({"key": 200})), "notes[0]: key 200 is above 127"),
-        ("write_notes", note(json!({"velocity": 5.0})), "velocity 5 is outside 0..=1"),
-        ("write_notes", note(json!({"pan": 3.0})), "pan 3 is outside -1..=1"),
-        ("write_notes", note(json!({"color": 99})), "note color 99 is not below 16"),
-        ("write_notes", note(json!({"glide": "wobble"})), "unknown variant `wobble`"),
+        (
+            "write_notes",
+            note(json!({"length": 0})),
+            "notes[0]: length must be at least one tick",
+        ),
+        (
+            "write_notes",
+            note(json!({"key": 200})),
+            "notes[0]: key 200 is above 127",
+        ),
+        (
+            "write_notes",
+            note(json!({"velocity": 5.0})),
+            "velocity 5 is outside 0..=1",
+        ),
+        (
+            "write_notes",
+            note(json!({"pan": 3.0})),
+            "pan 3 is outside -1..=1",
+        ),
+        (
+            "write_notes",
+            note(json!({"color": 99})),
+            "note color 99 is not below 16",
+        ),
+        (
+            "write_notes",
+            note(json!({"glide": "wobble"})),
+            "unknown variant `wobble`",
+        ),
         (
             "write_notes",
             json!({"pattern": 999, "channel": channel, "notes": []}),

@@ -36,7 +36,8 @@ fn points_from(specs: &[PointSpec]) -> Result<Vec<AutomationPoint>, Invalid> {
     if points.len() < MIN_AUTOMATION_POINTS || last == Tick::ZERO {
         return Err(Invalid::TooFewPoints(points.len()));
     }
-    validate::song_end(last, Tick::ZERO).map_err(|error| error.at(POINTS_FIELD, specs.len() - 1))?;
+    validate::song_end(last, Tick::ZERO)
+        .map_err(|error| error.at(POINTS_FIELD, specs.len() - 1))?;
     Ok(points)
 }
 

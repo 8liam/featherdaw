@@ -3337,7 +3337,10 @@ fn mixer_routing_errors_are_plain_and_master_has_no_route() {
     let send = client
         .try_call("set_mixer_send", json!({"track": 0, "to": 1, "level": 1.0}))
         .unwrap_err();
-    assert!(send.contains("master (track 0) has no route or sends"), "{send}");
+    assert!(
+        send.contains("master (track 0) has no route or sends"),
+        "{send}"
+    );
     let own = client
         .try_call("set_mixer_send", json!({"track": 1, "to": 1, "level": 1.0}))
         .unwrap_err();
