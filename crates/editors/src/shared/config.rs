@@ -94,6 +94,11 @@ pub(super) const PATTERN_PICKER_WIDTH: f32 = 104.0;
 pub(super) const PIANO_ROW_HEIGHT: f32 = 14.0;
 pub(super) const VELOCITY_LANE_HEIGHT: f32 = 76.0;
 pub(super) const TRACK_MUTE_WIDTH: f32 = 24.0;
+/// Name indent of a track grouped with the one above.
+pub(super) const TRACK_GROUP_INDENT: f32 = 10.0;
+/// Side of a track header icon, and its gap from the top and the name.
+pub(super) const TRACK_ICON_SIZE: f32 = 12.0;
+pub(super) const TRACK_ICON_INSET: f32 = 3.0;
 /// Height of the name strip at the top of a track header.
 pub(super) const TRACK_NAME_HEIGHT: f32 = 16.0;
 /// Side of the mute LED at the bottom right of a track header.
@@ -112,6 +117,8 @@ pub(super) const PLAY_MARKER_WIDTH: f32 = 9.0;
 pub(super) const PLAY_MARKER_HEIGHT: f32 = 7.0;
 
 pub(super) const PLAYHEAD_FOLLOW_INSET: f64 = 0.2;
+/// Piano roll rows assumed visible when revealing a key before the first layout.
+pub(super) const REVEAL_FALLBACK_ROWS: f32 = 18.0;
 pub(super) const PLAYHEAD_FOLLOW_EDGE: f64 = 0.9;
 pub(super) const DRAW: &str = "Draw";
 pub(super) const PAINT: &str = "Paint";
@@ -119,6 +126,8 @@ pub(super) const DELETE: &str = "Delete";
 pub(super) const SELECT: &str = "Select";
 pub(super) const SLICE: &str = "Slice";
 pub(super) const MUTE: &str = "Mute";
+pub(super) const SOLO: &str = "Solo track";
+pub(super) const LOCK_MUTE: &str = "Lock mute";
 pub(super) const ZOOM: &str = "Zoom";
 pub(super) const ADD_NOTES: &str = "Draw notes";
 pub(super) const ADD_CLIPS: &str = "Draw clips";

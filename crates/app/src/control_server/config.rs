@@ -82,6 +82,13 @@ pub(crate) const NO_EDITOR: Refusal = Refusal {
     code: ErrorCode::NotFound,
     message: "no channel can show this pattern in the piano roll",
 };
+/// Highest MIDI key `open_piano_roll` can center.
+pub(crate) const MAX_MIDI_KEY: u8 = 127;
+/// A key above the MIDI range.
+pub(crate) const KEY_OUT_OF_RANGE: Refusal = Refusal {
+    code: ErrorCode::InvalidArgument,
+    message: "key must be 0 to 127",
+};
 /// A record filter with nothing to record.
 pub(crate) const NOTHING_RECORDED: Refusal = Refusal {
     code: ErrorCode::InvalidArgument,

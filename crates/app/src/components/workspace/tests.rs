@@ -596,8 +596,31 @@ fn pattern_keys_move_between_patterns_and_find_empty_ones(cx: &mut TestAppContex
     assert_eq!(current(&mut app), Some(0));
     app.keys("=");
     assert_eq!(current(&mut app), Some(1));
-    // Rename through the dialog.
+    // Numpad minus and plus step too.
+    app.keys("-");
+    app.keys("+");
+    assert_eq!(current(&mut app), Some(1));
+    let color = |app: &mut Harness<'_>| {
+        app.cx.update(|_, cx| {
+            let state = AppState::global(cx);
+            let id = state.workspace.read(cx).current_pattern;
+            state
+                .project
+                .read(cx)
+                .project()
+                .pattern(id)
+                .map(|p| p.color)
+        })
+    };
+    let before = color(&mut app);
+    // Rename through the dialog; F2 again cycles the color.
     app.keys("f2");
+    assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
+    app.keys("f2");
+    let first = color(&mut app);
+    assert_ne!(first, before);
+    app.keys("f2");
+    assert_ne!(color(&mut app), first);
     assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
     app.keys("secondary-a b e a t enter");
     let name = app.cx.update(|_, cx| {

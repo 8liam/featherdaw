@@ -10,13 +10,13 @@ use studio_core::{ChannelId, EffectSlotId, MixerTrackIndex};
 pub enum ProcessorOwner {
     /// An instrument channel.
     Channel {
-        /// Channel id, from project_snapshot or the add_*_channel result.
+        /// Channel id.
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
     /// An effect slot on a mixer track.
     Effect {
-        /// Effect slot id, from add_effect, get_mixer_track or project_snapshot.
+        /// Effect slot id.
         #[schemars(with = "u64")]
         slot: EffectSlotId,
     },
@@ -29,31 +29,31 @@ pub enum ProcessorOwner {
 pub enum AutomationTargetSpec {
     /// Channel volume.
     ChannelVolume {
-        /// Channel id, from project_snapshot or the add_*_channel result.
+        /// Channel id.
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
     /// Channel pan.
     ChannelPan {
-        /// Channel id, from project_snapshot or the add_*_channel result.
+        /// Channel id.
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
     /// Channel pitch.
     ChannelPitch {
-        /// Channel id, from project_snapshot or the add_*_channel result.
+        /// Channel id.
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
     /// Mixer track volume.
     MixerVolume {
-        /// Mixer track index: 0 is master, inserts are 1 to 32.
+        /// Mixer track; 0 is master.
         #[schemars(with = "u16")]
         track: MixerTrackIndex,
     },
     /// Mixer track pan.
     MixerPan {
-        /// Mixer track index: 0 is master, inserts are 1 to 32.
+        /// Mixer track; 0 is master.
         #[schemars(with = "u16")]
         track: MixerTrackIndex,
     },
@@ -167,6 +167,32 @@ pub enum TrackModeSpec {
     Audio,
     /// An instrument played from the track.
     Instrument,
+}
+
+/// Chop grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[allow(missing_docs, reason = "the names are the documentation")]
+pub enum ChopGridSpec {
+    Bar,
+    Beat,
+    Step,
+}
+
+/// Channel button icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[allow(missing_docs, reason = "the names are the documentation")]
+pub enum ChannelIconSpec {
+    Keys,
+    Sample,
+    Drums,
+    Synth,
+    Voice,
+    Fx,
+    Steps,
+    Star,
+    None,
 }
 
 /// Shape of an audio clip fade, as FL Studio's fade curve options.

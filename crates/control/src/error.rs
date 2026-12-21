@@ -220,6 +220,9 @@ pub enum Invalid {
     /// The channel is not a sampler.
     #[error("channel is not a sampler")]
     NotASampler,
+    /// No clip crosses a grid line, so chop has nothing to cut.
+    #[error("no clip crosses a line of that grid; pick a finer grid or longer clips")]
+    NothingToChop,
     /// A root key set on a channel that has none.
     #[error(
         "root_key applies to sampler channels only; an instrument plays each note's own key, so \

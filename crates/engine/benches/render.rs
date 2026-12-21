@@ -81,6 +81,7 @@ fn song() -> RenderSong {
             })
             .collect(),
         song_length: Tick::ZERO,
+        loop_region: None,
         automation: Vec::new(),
         tempo_map: Default::default(),
         clip_buffers: Vec::new(),
