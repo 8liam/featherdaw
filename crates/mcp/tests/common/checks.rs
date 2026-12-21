@@ -435,3 +435,58 @@ pub fn prism_rage_presets_list_and_load(client: &mut Client) {
     assert_eq!(param(&params, "Glide")["value"], 140.0, "{params}");
     assert_eq!(param(&params, "Voice Mode")["value"], 2.0, "{params}");
 }
+
+/// `import_flp` reads an FL Studio project into an untitled project that
+/// saves as .osp, and refuses bad paths and unsaved changes.
+pub fn flp_import_opens_untitled(client: &mut Client, sandbox: &Sandbox) {
+    // The sample sits beside the .flp, where the import looks for it.
+    sandbox.write_tone("Kick.wav", 60.0, 0.3, 8.0);
+    let flp = sandbox.lib().join("Old song.flp");
+    super::write_flp(&flp, "C:\\Program Files\\Samples\\Kick.wav");
+    client.call("new_project", json!({"discard_unsaved": true}));
+    let imported = client.call("import_flp", json!({"path": flp}));
+    assert_eq!(imported["channels"], 2, "{imported}");
+    assert_eq!(imported["patterns"], 1, "{imported}");
+    assert_eq!(imported["clips"], 1, "{imported}");
+    assert_eq!(imported["missing_samples"], json!([]), "{imported}");
+    let warnings = imported["warnings"].as_array().unwrap();
+    assert!(
+        warnings
+            .iter()
+            .any(|line| line.as_str().unwrap().contains("3x Osc")),
+        "{imported}"
+    );
+    let info = client.call("project_info", json!({}));
+    assert_eq!(info["tempo_bpm"], 120.0, "{info}");
+    let status = client.call("connection_status", json!({}));
+    assert_eq!(status["path"], json!(null), "{status}");
+    assert_eq!(status["dirty"], false, "{status}");
+    let snapshot = client.call("project_snapshot", json!({}));
+    let names: Vec<_> = snapshot["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|channel| channel["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(names, ["Kick", "Lead"], "{snapshot}");
+
+    for (path, expected) in [
+        (json!("Old song.flp"), "absolute"),
+        (json!(sandbox.path("song.osp")), "must end in .flp"),
+        (json!(sandbox.path("gone.flp")), "does not exist"),
+    ] {
+        let error = client
+            .try_call("import_flp", json!({"path": path}))
+            .unwrap_err();
+        assert!(error.contains(expected), "{error}");
+    }
+    client.call("set_tempo", json!({"bpm": 90.0}));
+    let unsaved = client
+        .try_call("import_flp", json!({"path": flp}))
+        .unwrap_err();
+    assert!(unsaved.contains("discard_unsaved"), "{unsaved}");
+    client.call("import_flp", json!({"path": flp, "discard_unsaved": true}));
+    let saved = sandbox.path("Old song.osp");
+    client.call("save_project", json!({"path": saved}));
+    assert!(saved.is_file());
+}

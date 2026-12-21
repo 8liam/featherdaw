@@ -12,7 +12,7 @@ use studio_project::{History, ProjectError, load_project, save_project, user_tem
 use super::audio_edit::edit_audio_file;
 use super::config::DEFAULT_RENDER_SAMPLE_RATE;
 use super::files::{
-    export_package, list_templates, save_template, template_project, unpack_package,
+    export_package, import_flp, list_templates, save_template, template_project, unpack_package,
 };
 use super::types::{AudioEditSpec, BouncePatternSpec, ConsolidateSpec, Session, SessionCommand};
 use crate::apply::{Applied, apply, apply_batch};
@@ -151,6 +151,10 @@ impl Session {
             | SessionCommand::NewFromTemplate {
                 discard_unsaved: false,
                 ..
+            }
+            | SessionCommand::ImportFlp {
+                discard_unsaved: false,
+                ..
             } if self.dirty => Err(ControlError::UnsavedNew),
             SessionCommand::New { name, .. } => {
                 self.replace(new_project(name), None);
@@ -161,6 +165,11 @@ impl Session {
             SessionCommand::OpenPackage { path, dir } => {
                 let project = unpack_package(&path, dir.as_deref())?;
                 self.open(project)
+            }
+            SessionCommand::ImportFlp { path, .. } => {
+                let (project, response) = import_flp(&path)?;
+                self.replace(project, None);
+                Ok(response)
             }
             SessionCommand::NewFromTemplate { template, .. } => {
                 let project = template_project(&template, &self.templates_dir()?)?;
