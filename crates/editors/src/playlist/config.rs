@@ -157,6 +157,8 @@ pub(crate) const LOOP_GRID_ALPHA: f32 = 0.08;
 
 /// The playlist menu's "Edit patterns in" submenu.
 pub(crate) const EDIT_PATTERNS_IN: &str = "Edit patterns in";
+/// "Edit patterns in" toggle: open the piano roll at the clicked time.
+pub(crate) const SCROLL_TO_POSITION_ITEM: &str = "Scroll to position";
 /// Its choices, in FL order.
 pub(crate) const PATTERN_EDIT_TARGETS: [(PatternEditTarget, &str); 3] = [
     (PatternEditTarget::Automatic, "Automatic"),

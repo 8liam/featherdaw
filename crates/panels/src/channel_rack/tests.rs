@@ -255,6 +255,28 @@ fn mini_piano_roll_clicks_show_hide_and_open_the_piano_roll(cx: &mut TestAppCont
     cx.simulate_mouse_down(preview, MouseButton::Right, modifiers);
     cx.simulate_mouse_up(preview, MouseButton::Right, modifiers);
     assert_eq!(state(cx), (true, true), "right-click never hides");
+
+    // Right-click asks the piano roll to center on the clicked notes.
+    let reveals = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = reveals.clone();
+    let _watch = cx.update(|_, cx| {
+        let workspace = AppState::global(cx).workspace.clone();
+        cx.subscribe(
+            &workspace,
+            move |_, event: &studio_state::WorkspaceEvent, _| {
+                if let studio_state::WorkspaceEvent::RevealPianoRoll { at, key } = *event {
+                    seen.borrow_mut().push((at, key));
+                }
+            },
+        )
+    });
+    let start = cx.debug_bounds("rack-grid-1").unwrap().origin;
+    let first_note = point(start.x + px(2.0), preview.y);
+    cx.simulate_mouse_down(first_note, MouseButton::Right, modifiers);
+    cx.simulate_mouse_up(first_note, MouseButton::Right, modifiers);
+    let reveals = reveals.borrow();
+    assert_eq!(reveals.len(), 1);
+    assert_eq!(reveals[0].1, Some(60), "centers on the clicked note's key");
 }
 
 #[gpui::test]

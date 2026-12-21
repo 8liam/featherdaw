@@ -172,24 +172,17 @@ pub enum TrackModeSpec {
 /// A channel button icon, as FL Studio's channel menu "Change icon".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[allow(missing_docs, reason = "the names are the documentation")]
 pub enum ChannelIconSpec {
-    /// Keyboard instrument.
     Keys,
-    /// Sample or loop.
     Sample,
-    /// Drums and percussion.
     Drums,
-    /// Synthesizer or plugin.
     Synth,
-    /// Vocal or recorded audio.
     Voice,
-    /// Effect or sound design.
     Fx,
-    /// Pattern or step part.
     Steps,
-    /// A favourite.
     Star,
-    /// No icon: the button shows its kind glyph.
+    /// The kind glyph.
     None,
 }
 

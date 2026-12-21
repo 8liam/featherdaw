@@ -104,6 +104,8 @@ impl Workspace {
                 |this, _, event, window, cx| match event {
                     WorkspaceEvent::PanelShown(kind) => this.set_panel(*kind, true, window, cx),
                     WorkspaceEvent::PanelHidden(kind) => this.set_panel(*kind, false, window, cx),
+                    // The piano roll scrolls itself.
+                    WorkspaceEvent::RevealPianoRoll { .. } => {}
                 },
             ),
             cx.subscribe_in(&engine, window, |this, _, event, window, cx| match event {

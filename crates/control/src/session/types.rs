@@ -387,6 +387,13 @@ pub enum LiveCommand {
         #[serde(default)]
         #[schemars(with = "Option<u32>")]
         pattern: Option<PatternId>,
+        /// Pattern tick to scroll to.
+        #[serde(default)]
+        #[schemars(with = "Option<u64>")]
+        at: Option<Tick>,
+        /// Key to center with `at`.
+        #[serde(default)]
+        key: Option<u8>,
     },
     /// Open a pattern the way double-clicking its playlist clip does: the
     /// piano roll when it holds piano roll notes, else the channel rack.
@@ -397,6 +404,10 @@ pub enum LiveCommand {
         /// Open the other editor, like Alt+double-click.
         #[serde(default)]
         alternate: bool,
+        /// Double-clicked pattern tick.
+        #[serde(default)]
+        #[schemars(with = "Option<u64>")]
+        at: Option<Tick>,
     },
     /// Report the current pattern, selected channels, open panels and
     /// transport. Changes nothing.
@@ -430,6 +441,9 @@ pub enum LiveCommand {
     SetEditPatternsIn {
         /// Where patterns open.
         editor: PatternEditorSpec,
+        /// Open at the double-clicked time.
+        #[serde(default)]
+        scroll_to_position: Option<bool>,
     },
     /// Change what a recording captures, as FL's record filter. Omitted
     /// fields keep their value. Lasts for the session. Applies to the next

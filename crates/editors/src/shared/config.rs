@@ -112,6 +112,8 @@ pub(super) const PLAY_MARKER_WIDTH: f32 = 9.0;
 pub(super) const PLAY_MARKER_HEIGHT: f32 = 7.0;
 
 pub(super) const PLAYHEAD_FOLLOW_INSET: f64 = 0.2;
+/// Piano roll rows assumed visible when revealing a key before the first layout.
+pub(super) const REVEAL_FALLBACK_ROWS: f32 = 18.0;
 pub(super) const PLAYHEAD_FOLLOW_EDGE: f64 = 0.9;
 pub(super) const DRAW: &str = "Draw";
 pub(super) const PAINT: &str = "Paint";

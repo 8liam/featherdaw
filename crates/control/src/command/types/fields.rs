@@ -64,8 +64,7 @@ pub enum ChannelSetting {
     /// Children of a layer channel, in order; each must be an existing
     /// channel that is not a layer.
     LayerChildren(#[schemars(with = "Vec<u32>")] Vec<ChannelId>),
-    /// Icon on the channel button: keys, sample, drums, synth, voice, fx,
-    /// steps, star, or none for the kind glyph.
+    /// Channel button icon.
     Icon(ChannelIconSpec),
 }
 

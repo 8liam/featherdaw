@@ -70,7 +70,9 @@ impl FakeUi {
                 self.pattern = pattern.0;
             }
             LiveCommand::SelectChannel { channel } => self.channels = vec![channel.0],
-            LiveCommand::OpenPianoRoll { channel, pattern } => {
+            LiveCommand::OpenPianoRoll {
+                channel, pattern, ..
+            } => {
                 self.pattern = pattern.map_or(self.pattern, |pattern| pattern.0);
                 self.channels = vec![channel.0];
                 self.show(PanelSpec::PianoRoll);
@@ -264,8 +266,11 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     assert_eq!(ui["open_panels"], json!(["piano_roll"]), "{ui}");
     assert_eq!(ui["engine"]["sample_rate"], 48_000, "{ui}");
     assert_eq!(ui["engine"]["last_callback_ms"], 3, "{ui}");
-    client.call("open_piano_roll", json!({"channel": 1, "pattern": pattern}));
-    client.call("edit_pattern", json!({"pattern": pattern}));
+    client.call(
+        "open_piano_roll",
+        json!({"channel": 1, "pattern": pattern, "at": 96, "key": 60}),
+    );
+    client.call("edit_pattern", json!({"pattern": pattern, "at": 48}));
     let channel = client.call("project_snapshot", json!({}))["channels"][0]["id"]
         .as_u64()
         .unwrap();
@@ -277,7 +282,10 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     let detail = client.call("get_pattern", json!({"pattern": pattern}));
     assert_eq!(detail["lanes"][0]["notes"][0]["glide"], "slide", "{detail}");
     assert_eq!(detail["lanes"][0]["notes"][0]["release"], 0.25);
-    client.call("set_edit_patterns_in", json!({"editor": "channel_rack"}));
+    client.call(
+        "set_edit_patterns_in",
+        json!({"editor": "channel_rack", "scroll_to_position": false}),
+    );
     let marker = client.call("add_time_marker", json!({"at": 384, "name": "Drop"}))["marker"]
         .as_u64()
         .unwrap();

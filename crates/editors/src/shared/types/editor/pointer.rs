@@ -25,12 +25,31 @@ mod gesture;
 
 impl Editor {
     /// Makes `pattern` current and opens it in the piano roll or channel
-    /// rack, as FL Studio's "Edit patterns in > Automatic" does.
-    pub(super) fn edit_pattern(pattern: PatternId, alternate: bool, cx: &mut Context<Self>) {
+    /// rack, as FL Studio's "Edit patterns in > Automatic" does. `at` is the
+    /// pattern tick "Scroll to position" brings into view.
+    pub(super) fn edit_pattern(
+        pattern: PatternId,
+        alternate: bool,
+        at: Option<Tick>,
+        cx: &mut Context<Self>,
+    ) {
         let workspace = AppState::global(cx).workspace.clone();
         workspace.update(cx, |workspace, cx| {
-            workspace.edit_pattern(pattern, alternate, cx);
+            workspace.edit_pattern_at(pattern, alternate, at, cx);
         });
+    }
+
+    /// The pattern tick under `position` inside pattern clip `clip`, wrapped
+    /// into the pattern's loop.
+    fn pattern_tick(&self, clip: &Clip, position: Point<Pixels>, cx: &App) -> Option<Tick> {
+        let ClipSource::Pattern { pattern, offset } = clip.source else {
+            return None;
+        };
+        let project = AppState::global(cx).project.read(cx).project();
+        let length =
+            crate::shared::types::pattern_length(project.pattern(pattern)?, project.time_signature);
+        let inside = self.content_tick(position).0.saturating_sub(clip.start.0);
+        Some(Tick((inside + offset.0) % length.0.max(1)))
     }
 
     fn content_tick(&self, position: Point<Pixels>) -> Tick {
@@ -236,12 +255,15 @@ impl Editor {
             match item {
                 Item::Clip {
                     clip:
-                        Clip {
+                        clip @ Clip {
                             source: ClipSource::Pattern { pattern, .. },
                             ..
                         },
                     ..
-                } => Self::edit_pattern(pattern, event.modifiers.alt, cx),
+                } => {
+                    let at = self.pattern_tick(&clip, position, cx);
+                    Self::edit_pattern(pattern, event.modifiers.alt, at, cx)
+                }
                 _ => self.open_properties(item, position, window, cx),
             }
             return;

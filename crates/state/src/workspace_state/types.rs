@@ -39,6 +39,9 @@ pub struct WorkspaceState {
     pub panels: PanelVisibility,
     /// Where double-clicked pattern clips open, for this session.
     pub edit_patterns_in: crate::steps::PatternEditTarget,
+    /// FL's "Edit patterns in > Scroll to position": a double-clicked clip
+    /// opens the piano roll at the clicked time.
+    pub scroll_to_position: bool,
     /// The value the next moved MIDI controller links to, after "Link to
     /// controller".
     pub controller_learn: Option<studio_core::AutomationTarget>,
@@ -94,4 +97,12 @@ pub enum WorkspaceEvent {
     PanelShown(PanelKind),
     /// Close this panel and move the focus on. It is already marked hidden.
     PanelHidden(PanelKind),
+    /// Scroll the piano roll to pattern tick `at`, centering `key` when
+    /// given, as FL's "Scroll to position" and the mini preview right-click.
+    RevealPianoRoll {
+        /// Pattern-local tick to bring to the left edge.
+        at: studio_core::Tick,
+        /// Key to center vertically.
+        key: Option<u8>,
+    },
 }

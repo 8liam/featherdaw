@@ -599,7 +599,7 @@ impl Editor {
                         ..
                     },
                 ..
-            } => Self::edit_pattern(pattern, false, cx),
+            } => Self::edit_pattern(pattern, false, None, cx),
             _ => self.open_properties(item, at, window, cx),
         }
     }

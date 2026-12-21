@@ -342,7 +342,10 @@ fn builds_and_renders_a_drum_and_bass_song() {
         ("play", json!({})),
         ("show_panel", json!({"panel": "piano_roll"})),
         ("select_channel", json!({"channel": 1})),
-        ("open_piano_roll", json!({"channel": 1, "pattern": 1})),
+        (
+            "open_piano_roll",
+            json!({"channel": 1, "pattern": 1, "at": 96}),
+        ),
         ("edit_pattern", json!({"pattern": 1, "alternate": true})),
         ("describe_ui", json!({})),
         ("set_edit_patterns_in", json!({"editor": "piano_roll"})),
