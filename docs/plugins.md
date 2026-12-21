@@ -153,6 +153,10 @@ The controller reports a `Readout::Gain` with the volume reached in each block a
 
 The driven signal is clipped at Ceiling (-18 to 0 dB) by Shape: Soft (tanh), Hard (a clamp) or Warm (tanh with the negative half clipping at 70% of the ceiling, then a DC blocker). Tone is a low-pass from 1 to 20 kHz that is bypassed fully open; there, Soft and Hard never pass the ceiling. The controller reports a `Readout::Gain` with two meters: Clip (the most the clipper took off in the last block) and Punch (the most drive transients got). The editor draws the clip curve at the body drive. Three presets live under `Effects/Grit/`: Drum Bus Grit, 808 Crunch and Slam Hits.
 
+## Plate
+
+`openstudio.plate` is a dense, bright plate. The input is summed to mono, held back by Predelay (0 to 250 ms), band limited and smeared by four all-passes, then fed into a tank of two halves that cross-feed in a figure-8 (the topology Jon Dattorro published in 1997). Each half runs a swung all-pass, a delay, a one-pole Damping low-pass, a second all-pass and a second delay. The decay gain of each stretch follows from its length, so the impulse response falls 60 dB over Decay (0.2 to 20 s) at any sample rate; with Damping at 0 the measured fall is within 25% of the setting. Modulation swings each half's first all-pass by up to 24 frames at the 29.8 kHz tuning rate, 0.9 Hz, the two halves a quarter cycle apart. Seven taps per side spread over both halves set the stereo image, and Width blends it back to mono. Every feedback path flushes denormals, so a finished tail costs no more CPU than audio. The editor draws the decay over time and the tail's tone beside the level meters. Three presets live under `Effects/Plate/`: Vocal Plate, Snare Plate and Long Bright Plate.
+
 ## Prism
 
 `openstudio.prism` is the flagship wavetable synth: 370 parameters. Ids 0 to 142 are the original two-oscillator engine; everything after was appended, and with the new parameters at their defaults a patch renders bit for bit as before (`legacy_tests.rs` checks it).

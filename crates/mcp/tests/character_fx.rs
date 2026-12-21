@@ -501,3 +501,11 @@ fn reverb_shimmer_settings_read_back_by_label() {
 fn delay_smear_processes_the_render() {
     assert_new_params_process("openstudio.delay", &[("Smear", 1.0), ("Feedback", 0.8)]);
 }
+
+#[test]
+fn plate_processes_the_render() {
+    assert_new_params_process(
+        "openstudio.plate",
+        &[("Decay", 4_000.0), ("Modulation", 0.8), ("Mix", 0.6)],
+    );
+}
