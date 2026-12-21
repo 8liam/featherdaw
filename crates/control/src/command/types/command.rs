@@ -11,7 +11,8 @@ use studio_core::{
 
 use super::fields::*;
 use crate::model::{
-    AutomationTargetSpec, ChopGridSpec, ClipStretchSpec, FadeCurveSpec, ProcessorOwner,
+    AutomationTargetSpec, ChopGridSpec, ClipStretchSpec, EncoderModeSpec, FadeCurveSpec,
+    LinkCurveSpec, LinkSourceSpec, LinkTargetSpec, ProcessorOwner,
 };
 use crate::view::ClipSourceView;
 
@@ -639,25 +640,46 @@ pub enum Command {
         #[serde(default)]
         set_tempo: Option<bool>,
     },
-    /// Link a MIDI controller to a value, as FL's "Link to controller". A
-    /// link on the same controller and channel is replaced.
+    /// Link a MIDI controller to a value, as FL's "Link to controller" and
+    /// its Remote control settings. A link on the same control (source,
+    /// number and channel) is replaced.
     LinkController {
-        /// Controller number, 0 to 127.
+        /// Controller number or note key, 0 to 127; 0 for pitch_bend.
         cc: u8,
         /// MIDI channel, 0 to 15; omitted listens on every channel.
         #[serde(default)]
         midi_channel: Option<u8>,
-        /// The value the controller moves.
-        target: AutomationTargetSpec,
+        /// What the control moves.
+        target: LinkTargetSpec,
+        /// Note: cc is the key, velocity while held. pitch_bend: cc 0.
+        #[serde(default)]
+        source: LinkSourceSpec,
+        /// Knob position 0 to 1 at the lowest value; default 0.
+        #[serde(default)]
+        min: Option<f32>,
+        /// Knob position at the highest value; default 1. Below min inverts.
+        #[serde(default)]
+        max: Option<f32>,
+        #[serde(default)]
+        curve: LinkCurveSpec,
+        /// Soft takeover: move the value only once the control reaches it.
+        #[serde(default)]
+        pickup: bool,
+        /// Relative codes are for endless encoders, source cc only.
+        #[serde(default)]
+        encoder: EncoderModeSpec,
     },
-    /// Remove the link of one controller.
+    /// Remove the link of one control.
     UnlinkController {
-        /// Controller number, 0 to 127.
+        /// Controller number or note key, 0 to 127; 0 for pitch_bend.
         cc: u8,
         /// MIDI channel as given to link_controller; omitted means the link
         /// that listens on every channel.
         #[serde(default)]
         midi_channel: Option<u8>,
+        /// Note: cc is the key, velocity while held. pitch_bend: cc 0.
+        #[serde(default)]
+        source: LinkSourceSpec,
     },
     /// Load a loop into a Loop Slicer channel (processor openstudio.slicer)
     /// and cut it into slices. Slice n plays on the slicer's base key + n.

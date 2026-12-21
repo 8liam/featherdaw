@@ -254,6 +254,8 @@ impl Workspace {
             ImportMidi => |this, window, cx| this.import_midi(false, window, cx),
             ImportMidiPianoRoll => |this, window, cx| this.import_midi(true, window, cx),
             DumpScoreLog => |this, window, cx| this.dump_score_log(window, cx),
+            LinkLastTweaked => |_this, window, cx| studio_panels::link_dialog::open_last_tweaked(window, cx),
+            ControllerLinks => |_this, window, cx| studio_panels::link_dialog::open_links(window, cx),
             menus::ClearRecent => |this, window, cx| this.clear_recent(window, cx),
         )
     }

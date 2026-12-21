@@ -23,6 +23,8 @@ pub enum MenuCommand {
     ImportMidi,
     ImportMidiPianoRoll,
     DumpScoreLog,
+    LinkLastTweaked,
+    ControllerLinks,
     OpenRecent(usize),
     ClearRecent,
     Undo,

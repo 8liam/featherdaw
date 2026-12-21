@@ -42,9 +42,14 @@ pub struct WorkspaceState {
     /// FL's "Edit patterns in > Scroll to position": a double-clicked clip
     /// opens the piano roll at the clicked time.
     pub scroll_to_position: bool,
-    /// The value the next moved MIDI controller links to, after "Link to
-    /// controller".
-    pub controller_learn: Option<studio_core::AutomationTarget>,
+    /// The "Link to controller" dialog: the link being made and whether
+    /// the next moved MIDI control fills it.
+    pub controller_learn: studio_core::LearnState,
+    /// Soft takeover and button state of each active controller link.
+    pub link_motions: Vec<(studio_core::ControllerLink, studio_core::LinkMotion)>,
+    /// Global controller links from the settings; project links on the
+    /// same control override them.
+    pub global_links: Vec<studio_core::ControllerLink>,
     /// Notes played on MIDI inputs, for "Dump score log to selected pattern".
     pub score_log: studio_project::midi::ScoreLog,
     /// The file the audio editor was last asked to open.

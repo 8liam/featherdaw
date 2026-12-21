@@ -382,6 +382,12 @@ pub enum Invalid {
     /// MIDI channel above 15.
     #[error("MIDI channel {0} is above 15; channels are 0 to 15")]
     MidiChannel(u8),
+    /// Link settings out of range.
+    #[error(
+        "link settings out of range: min and max are 0 to 1, pitch_bend links use cc 0, and \
+         relative encoder modes need source cc"
+    )]
+    ControllerLinkSettings,
     /// No link listens to this controller.
     #[error("no controller link on cc {cc} {channel}; list_controller_links shows the links")]
     NoControllerLink {

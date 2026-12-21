@@ -243,6 +243,12 @@ FL top bar: Browser menu, collapse structure, refresh, search field; user-editab
 | TB23 | Ctrl+F11 hide toolbar; right-click toolbar -> edit / presets | [tb](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/toolbar_panels.htm) | missing | missing | P2 |
 | TB24 | CPU panel double-click -> Plugin Performance Monitor | [tb](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/toolbar_panels.htm) (CPU panel) | CPU graph display only: `transport.rs:219` | partial | P2 |
 | TB25 | Multilink to controllers (Ctrl+J) | [tb-multilink](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/toolbar_panels.htm#multi-links) | missing | missing | P2 |
+| TB26 | Right-click any control > Link to controller: Remote control settings with Auto detect, Chan, Ctrl, mapping formula (Linear, Inverted, Log, Inverted log), Accept | [link-rc](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/automation_linking.htm#Remote_Control) | Dialog `crates/panels/src/link_dialog/mod.rs`, menu entry `crates/panels/src/automation_menu/mod.rs`; channel and mixer volume/pan, sends, plugin params, tempo and transport buttons. CC, note (Hold mode) and pitch bend sources, min/max range, pickup | partial: no port, Omni-follows-selection, note Latch/Inc/Stay, user formulas or smoothing | P1 |
+| TB27 | Tools > Last tweaked > Link to controller | [link](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/automation_linking.htm) [menu-tools](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/menu_tools.htm#link) | Tools menu `crates/state/src/menu/config.rs`, `crates/panels/src/link_dialog/mod.rs` `open_last_tweaked` | none | P1 |
+| TB28 | Global links kept between projects; project links on the same control override them | [link-global](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/automation_linking.htm#genericlink) | `AppSettings.controller_links`, `studio_core::active_links`; "Accept as global" in the dialog; Tools > Controller links lists, edits and removes both | partial: no focus-roving or volatile links | P2 |
+| TB29 | Incremental (relative) mapping for endless encoders | [link-rc](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/automation_linking.htm#Remote_Control) | Two's complement, sign-magnitude and offset-64 codes: `crates/core/src/project/link.rs` `relative_ticks` | partial: fixed 1/128 step, no 2x/4x or 1/10 step variants | P2 |
+| TB30 | Controller moves record as automation when the record filter takes automation | [link](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/automation_linking.htm) | `crates/state/src/project_store/store/controllers.rs` `move_link` feeds `capture_automation` | none | P1 |
+| TB31 | MIDI settings > Pickup (takeover mode) | [midi-settings](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/envsettings_midi.htm) | Per link, `LinkMotion::next_position` | partial: per link, not one global switch | P2 |
 
 ### Toolbar visual
 
@@ -265,6 +271,11 @@ Every P0 row is closed. These P1 rows are still open or partial:
 
 ## Sources
 
+- link: https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/automation_linking.htm
+- link-rc: https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/automation_linking.htm#Remote_Control
+- link-global: https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/automation_linking.htm#genericlink
+- menu-tools: https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/menu_tools.htm#link
+- midi-settings: https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/envsettings_midi.htm
 - pl-tracks: https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm
 - pl-toolbar: https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm#Playlist_ToolbarIcons
 - pl-arrangements: https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm#arrangements

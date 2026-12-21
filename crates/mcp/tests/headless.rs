@@ -1741,12 +1741,59 @@ fn midi_files_and_controller_links_work_headless() {
         .unwrap_err();
     assert!(none.contains("no controller link"), "{none}");
 
-    // Links survive save and open.
+    // Remote control settings, note and pitch bend sources, sends and
+    // transport buttons.
+    client.call(
+        "link_controller",
+        json!({"cc": 36, "source": "note", "midi_channel": 9,
+               "target": {"target": "mixer_send", "track": 1, "to": 2},
+               "min": 0.25, "max": 0.75, "curve": "log", "pickup": true}),
+    );
+    client.call(
+        "link_controller",
+        json!({"cc": 20, "target": {"target": "transport_play"},
+               "encoder": "twos_complement"}),
+    );
+    client.call(
+        "link_controller",
+        json!({"cc": 0, "source": "pitch_bend", "target": {"target": "mixer_pan", "track": 0},
+               "curve": "inverted"}),
+    );
+    let links = client.call("list_controller_links", json!({}));
+    let links = links["links"].as_array().unwrap();
+    assert_eq!(links.len(), 4);
+    let note = &links[1];
+    assert_eq!(note["source"], "note");
+    assert_eq!(
+        note["target"],
+        json!({"target": "mixer_send", "track": 1, "to": 2})
+    );
+    assert_eq!(note["min"], 0.25);
+    assert_eq!(note["curve"], "log");
+    assert_eq!(note["pickup"], true);
+    assert_eq!(links[2]["encoder"], "twos_complement");
+    assert_eq!(links[3]["source"], "pitch_bend");
+    let bad = client
+        .try_call(
+            "link_controller",
+            json!({"cc": 1, "source": "note", "encoder": "binary_offset",
+                   "target": {"target": "tempo"}}),
+        )
+        .unwrap_err();
+    assert!(bad.contains("link settings out of range"), "{bad}");
+    client.call(
+        "unlink_controller",
+        json!({"cc": 0, "source": "pitch_bend"}),
+    );
+
+    // Links and their settings survive save and open.
     let project = sandbox.path("links.osp");
     client.call("save_project", json!({"path": project}));
     client.call("open_project", json!({"path": project}));
     let links = client.call("list_controller_links", json!({}));
-    assert_eq!(links["links"].as_array().unwrap().len(), 1);
+    let links = links["links"].as_array().unwrap();
+    assert_eq!(links.len(), 3);
+    assert_eq!(links[1]["max"], 0.75);
 
     let live = client
         .try_call("dump_score_log", json!({"minutes": 5}))
