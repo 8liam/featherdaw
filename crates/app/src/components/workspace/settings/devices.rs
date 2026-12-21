@@ -4,7 +4,7 @@ use cpal::traits::{DeviceTrait, HostTrait};
 use gpui::component::IndexPath;
 use gpui::component::select::SelectState;
 use gpui::{App, AppContext as _, SharedString, Window};
-use studio_project::{AudioSettings, load_settings, save_settings};
+use studio_project::{AudioSettings, update_settings};
 
 use super::config::*;
 use super::types::{Choice, Devices};
@@ -69,9 +69,7 @@ pub(super) fn read_devices(devices: &Devices, cx: &App) -> AudioSettings {
 }
 
 pub(super) fn persist(audio: &AudioSettings) -> Result<(), studio_project::ProjectError> {
-    let mut settings = load_settings()?;
-    settings.audio = audio.clone();
-    save_settings(&settings)
+    update_settings(|settings| settings.audio = audio.clone())
 }
 
 fn default_label(device: Option<cpal::Device>) -> SharedString {

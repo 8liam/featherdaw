@@ -666,11 +666,12 @@ fn connections_over_the_cap_are_closed() {
                 protocol_version: PROTOCOL_VERSION,
             },
         );
-        writer
-            .write_all(encode_line(&hello).unwrap().as_bytes())
-            .unwrap();
+        // Until a slot frees, the server closes each new connection at once.
+        // Linux then fails the write with a broken pipe, macOS the read with
+        // end of file: both mean "rejected, try again".
+        let sent = writer.write_all(encode_line(&hello).unwrap().as_bytes());
         let mut line = String::new();
-        if BufReader::new(stream).read_line(&mut line).unwrap_or(0) > 0 {
+        if sent.is_ok() && BufReader::new(stream).read_line(&mut line).unwrap_or(0) > 0 {
             break;
         }
         assert!(started.elapsed() < DEADLINE, "no slot came free");
