@@ -7696,6 +7696,7 @@ version = "0.1.0-alpha.9"
 dependencies = [
  "gpui-kit",
  "smallvec",
+ "studio-analysis",
  "studio-core",
  "studio-media",
  "studio-state",
