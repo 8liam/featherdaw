@@ -1,13 +1,16 @@
 //! Shared plumbing for stereo effects: a small trait, the `Processor` wrapper
 //! that handles events and unprepared state, and parameter shorthands.
 
-use super::factory::BuiltinFactory;
+use std::sync::Arc;
+
+use super::factory::{BuiltinFactory, MeteredFactory};
 use super::segments::{self, Segmented};
 use crate::config::CHANNELS;
 use crate::param::{ParamCurve, ParamDescriptor, ParamId, ParamKind, ParamUnit};
 use crate::processor::{EventKind, ProcessBlock, ProcessSetup, Processor, TransportInfo};
 use crate::registry::{ProcessorInfo, ProcessorKind};
 use crate::state::ProcessorId;
+use crate::visual::{MeterBlock, MeterTap};
 
 /// Maker shown for built-ins.
 pub(super) const VENDOR: &str = "FeatherDAW";
@@ -49,6 +52,12 @@ pub(super) trait Effect: Send {
     fn latency(&self) -> u32 {
         0
     }
+    /// The most gain reduction since the last call, in decibels, for the
+    /// editor's meter. Dynamics effects track it while they render; others
+    /// report 0.
+    fn take_reduction_db(&mut self) -> f32 {
+        0.0
+    }
 }
 
 /// Wraps an `Effect` as a `Processor`.
@@ -56,6 +65,8 @@ pub(super) struct EffectProcessor<E: Effect> {
     effect: E,
     prepared: bool,
     transport: TransportInfo,
+    /// Where the editor's meters read the levels, for metered effects.
+    meter: Option<Arc<MeterTap>>,
 }
 
 impl<E: Effect> EffectProcessor<E> {
@@ -64,6 +75,15 @@ impl<E: Effect> EffectProcessor<E> {
             effect,
             prepared: false,
             transport: TransportInfo::default(),
+            meter: None,
+        }
+    }
+
+    /// Wraps `effect` and publishes its levels to `meter` after each slice.
+    pub(super) fn metered(effect: E, meter: Arc<MeterTap>) -> Self {
+        Self {
+            meter: Some(meter),
+            ..Self::new(effect)
         }
     }
 }
@@ -91,8 +111,20 @@ impl<E: Effect> Segmented for EffectProcessor<E> {
             }
             return;
         }
-        self.effect
-            .render_keyed(inputs, outputs, sidechain, &self.transport);
+        let [left, right] = outputs;
+        self.effect.render_keyed(
+            inputs,
+            [&mut *left, &mut *right],
+            sidechain,
+            &self.transport,
+        );
+        if let Some(meter) = &self.meter {
+            meter.record(MeterBlock {
+                input: inputs,
+                output: [&*left, &*right],
+                reduction_db: self.effect.take_reduction_db(),
+            });
+        }
     }
 }
 
@@ -100,6 +132,9 @@ impl<E: Effect> Processor for EffectProcessor<E> {
     fn prepare(&mut self, setup: &ProcessSetup) {
         self.effect
             .prepare(f64::from(setup.sample_rate.max(1)), setup.max_block_frames);
+        if let Some(meter) = &self.meter {
+            meter.set_sample_rate(f64::from(setup.sample_rate.max(1)));
+        }
         self.prepared = true;
     }
 
@@ -137,6 +172,27 @@ pub(super) fn effect_factory(
     build: fn() -> Box<dyn Processor>,
 ) -> BuiltinFactory {
     BuiltinFactory {
+        info: ProcessorInfo {
+            id: ProcessorId::new(id),
+            name: name.to_string(),
+            vendor: VENDOR.to_string(),
+            kind: ProcessorKind::Effect,
+        },
+        params,
+        build,
+    }
+}
+
+/// A factory entry for an effect whose editor shows live meters. `build`
+/// gets the tap the controller reads; wrap the effect with
+/// [`EffectProcessor::metered`].
+pub(super) fn metered_effect_factory(
+    id: &'static str,
+    name: &'static str,
+    params: fn() -> Vec<ParamDescriptor>,
+    build: fn(Arc<MeterTap>) -> Box<dyn Processor>,
+) -> MeteredFactory {
+    MeteredFactory {
         info: ProcessorInfo {
             id: ProcessorId::new(id),
             name: name.to_string(),

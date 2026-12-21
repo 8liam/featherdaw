@@ -651,3 +651,15 @@ fn the_wide_hyper_curve_spreads_the_saws_further() {
     let wide = width(1.0);
     assert!(wide > classic * 10.0, "{wide} against {classic}");
 }
+
+#[test]
+fn stopping_the_transport_ends_an_arp_whose_note_off_was_lost() {
+    let mut arp = stack();
+    set(&mut arp, "Arp On", 1.0);
+    let chord = [on(60, 0), on(64, 0), on(67, 0)];
+    let playing = render(&mut arp, frames(0.5), &chord, Some(120.0));
+    assert!(level(&playing).0 > 0.02);
+    // Stopped, and the chord's note offs never arrive.
+    let stopped = render(&mut arp, frames(10.0), &[], None);
+    assert!(stopped[0][frames(1.0)..].iter().all(|&s| s == 0.0));
+}

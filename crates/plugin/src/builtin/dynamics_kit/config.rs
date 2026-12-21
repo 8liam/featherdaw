@@ -21,4 +21,4 @@ pub(super) const BLACKMAN_A1: f64 = 0.5;
 pub(super) const BLACKMAN_A2: f64 = 0.08;
 
 /// Width of the soft knee of every band compressor, in dB.
-pub(super) const BAND_KNEE_DB: f32 = 6.0;
+pub(in crate::builtin) const BAND_KNEE_DB: f32 = 6.0;

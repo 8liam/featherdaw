@@ -8,14 +8,14 @@ use gpui::{Context, Window};
 use studio_core::{
     AutomationTarget, Bpm, ChannelId, Clip, ClipSource, Edit, EditLabel, EngineCommand,
     MixerTrackIndex, Note, NoteId, NoteTake, PatternField, PatternId, PatternLane, PatternLength,
-    PlayMode, PlaylistTrack, PlaylistTrackId, Project, RecordingPosition, RenderAutomation,
-    RenderAutomationTarget, SampleId, SamplePool, Snap, SnapRound, TakeGroup, TakeSource, Tick,
-    TimeSignature, frames_per_tick, snap_tick, ticks_per_bar,
+    PlayMode, PlaylistTrack, PlaylistTrackId, PrintCapture, Project, RecordingPosition,
+    RenderAutomation, RenderAutomationTarget, SampleId, SamplePool, Snap, SnapRound, TakeGroup,
+    TakeSource, Tick, TimeSignature, frames_per_tick, snap_tick, ticks_per_bar,
 };
 use studio_project::ProcessorSlots;
 use studio_state::{AppState, ProjectStore};
 
-use super::config::{AUTOMATION_SONG_ONLY, NOTHING_CAPTURED};
+use super::config::{AUTOMATION_SONG_ONLY, NOTHING_CAPTURED, PRINT_NEEDS_MONITOR};
 use super::live_input::Source;
 use super::types::Workspace;
 use crate::audio::{
@@ -42,6 +42,9 @@ pub(super) struct Take {
     input: Option<InputCapture>,
     /// The armed mixer track whose input is recorded; its channel feeds it.
     input_track: Option<MixerTrackIndex>,
+    /// Where a printed take plays back: past the track whose effects it
+    /// already holds, to that track's destination. `None` for a dry take.
+    printed_to: Option<MixerTrackIndex>,
     /// Control moves are captured into automation.
     automation: bool,
 }
@@ -412,6 +415,17 @@ fn route_new_channels(edits: &mut [Edit], track: MixerTrackIndex) {
     }
 }
 
+/// What a take needs to know about printing the armed track.
+#[derive(Clone, Copy)]
+struct Print {
+    /// The track records wet.
+    wet: bool,
+    /// Its input plays through its effects now, which printing needs.
+    monitoring: bool,
+    /// Where its output goes.
+    route_to: MixerTrackIndex,
+}
+
 /// One loop pass of a take: where it lands, how far into the recording
 /// it starts, and how long it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -613,6 +627,7 @@ impl Workspace {
             loop_takes: options.loop_takes && workspace.play_mode == PlayMode::Pattern,
             input: None,
             input_track: None,
+            printed_to: None,
             automation: options.automation && workspace.play_mode == PlayMode::Song,
         };
         let song_only = options.automation && workspace.play_mode != PlayMode::Song;
@@ -625,11 +640,41 @@ impl Workspace {
             .skip(1)
             .find_map(|(index, track)| {
                 let input = track.input.filter(|_| track.armed)?;
-                Some((MixerTrackIndex(u16::try_from(index).ok()?), input))
+                let print = Print {
+                    wet: track.record_wet,
+                    monitoring: track.monitoring(),
+                    route_to: track.route_to,
+                };
+                Some((MixerTrackIndex(u16::try_from(index).ok()?), input, print))
             });
-        let input_pair = armed.map_or(0, |(_, pair)| pair);
-        take.input_track = armed.map(|(track, _)| track);
-        take.input = if options.audio {
+        let input_pair = armed.map_or(0, |(_, pair, _)| pair);
+        take.input_track = armed.map(|(track, _, _)| track);
+        let print = armed.filter(|(_, _, print)| print.wet);
+        let unmonitored = print.is_some_and(|(_, _, print)| !print.monitoring);
+        let print = print.filter(|(_, _, print)| print.monitoring);
+        let mut sink = None;
+        take.input = if !options.audio {
+            None
+        } else if let Some((index, _, print)) = print {
+            take.printed_to = Some(print.route_to);
+            let rate = app.engine.read(cx).sample_rate();
+            match InputCapture::print(rate, store.path()) {
+                Ok((input, feeder)) => {
+                    sink = Some(PrintCapture {
+                        track: index.0,
+                        sink: Box::new(feeder),
+                    });
+                    Some(input)
+                }
+                Err(error) => {
+                    window.push_notification(
+                        Notification::error(format!("Could not record audio. {error}")),
+                        cx,
+                    );
+                    None
+                }
+            }
+        } else {
             match InputCapture::start(&audio::settings(cx), store.path(), input_pair) {
                 Ok(input) => Some(input),
                 Err(error) => {
@@ -640,8 +685,6 @@ impl Workspace {
                     None
                 }
             }
-        } else {
-            None
         };
         if !options.notes && take.input.is_none() && !take.automation {
             return;
@@ -649,6 +692,13 @@ impl Workspace {
 
         if song_only {
             hint(AUTOMATION_SONG_ONLY, cx);
+        }
+        if unmonitored && options.audio {
+            hint(PRINT_NEEDS_MONITOR, cx);
+        }
+        let printing = sink.is_some();
+        if let Some(sink) = sink {
+            self.send(EngineCommand::SetPrintCapture(Some(sink)), cx);
         }
         let bridge = AppState::global(cx).engine.clone();
         let automation = take.automation;
@@ -670,6 +720,9 @@ impl Workspace {
                 cx,
             );
         } else {
+            if printing {
+                self.send(EngineCommand::SetPrintCapture(None), cx);
+            }
             if let Some(input) = take.input.take() {
                 let _ = input.finish();
             }
@@ -721,6 +774,9 @@ impl Workspace {
             return;
         };
         self.send(EngineCommand::EndRecording, cx);
+        if take.printed_to.is_some() {
+            self.send(EngineCommand::SetPrintCapture(None), cx);
+        }
         let captures = AppState::global(cx)
             .engine
             .clone()
@@ -741,7 +797,9 @@ impl Workspace {
         });
         let start = take.position.map_or(Tick::ZERO, |position| position.origin);
         let loop_length = take.loop_takes.then_some(take.pattern_length);
-        let input_track = take.input_track;
+        // A printed take already holds the track's effects, so it plays
+        // past them.
+        let input_track = take.printed_to.or(take.input_track);
         let app = AppState::global(cx);
         let project = app.project.clone();
         let engine = app.engine.clone();

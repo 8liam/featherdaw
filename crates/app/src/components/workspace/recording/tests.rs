@@ -22,6 +22,7 @@ fn take(store: &ProjectStore, snap: Snap, mode: PlayMode) -> Take {
         notes: BTreeMap::new(),
         loop_takes: false,
         input: None,
+        printed_to: None,
         input_track: None,
         automation: false,
     }
@@ -504,5 +505,38 @@ fn looped_audio_stacks_one_clip_per_pass(cx: &mut TestAppContext) {
             .map(|id| project.clip(*id).unwrap().muted)
             .collect();
         assert_eq!(muted, vec![true, false, true]);
+    });
+}
+
+#[gpui::test]
+fn a_printed_take_plays_past_the_track_it_was_printed_from(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let take = crate::audio::input::test_print(dir.path());
+    let project = cx.new(ProjectStore::new);
+    project.update(cx, |store, cx| {
+        let mut edits = Vec::new();
+        let tempo = TempoMap::from_project(store.project(), &ProcessorSlots::default());
+        audio_edits(store, &take, Tick::ZERO, &tempo, None, &mut edits);
+        // The armed insert routes to bus 3, so the printed clip goes there.
+        route_new_channels(&mut edits, MixerTrackIndex(3));
+        store
+            .apply(
+                Edit::Batch {
+                    label: EditLabel("Record take".into()),
+                    edits,
+                },
+                cx,
+            )
+            .unwrap();
+        let clip = store.project().playlist.clips[0];
+        let ClipSource::Audio { channel, .. } = clip.source else {
+            unreachable!();
+        };
+        let channel = &store.project().channels[store.project().channel_index(channel).unwrap()];
+        assert_eq!(channel.mixer_track, MixerTrackIndex(3));
+        assert_eq!(
+            hound::WavReader::open(&take.path).unwrap().spec().channels,
+            2
+        );
     });
 }

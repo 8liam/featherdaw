@@ -12,10 +12,10 @@ use studio_core::{
     RenderAutomation, RenderAutomationSpan, RenderAutomationTarget, RenderController,
     RenderControllerKind, RenderControllerTarget, RenderEffect, RenderSend, RenderSong, Tick,
 };
-use studio_core::{MAX_MONITOR_ROUTES, MonitorInput, MonitorRoute};
+use studio_core::{MAX_MONITOR_ROUTES, MonitorInput, MonitorRoute, PrintCapture};
 use studio_engine::Renderer;
 use studio_engine::config::{DEFAULT_BUFFER_FRAMES, DEFAULT_SAMPLE_RATE, MAX_BLOCK_FRAMES};
-use studio_engine::monitor::monitor_ring;
+use studio_engine::monitor::{monitor_ring, print_ring};
 use studio_plugin::{ParamId, ProcessSetup, ProcessorConfig, ProcessorId, Registry, builtin};
 use support::{sample, song};
 
@@ -36,6 +36,12 @@ const LIMITER_SLOT: u32 = EFFECT_SLOT + DELAYS as u32 + 1;
 const COMPRESSOR_SLOT: u32 = LIMITER_SLOT + 1;
 /// Insert that holds the keyed compressor.
 const KEYED_TRACK: usize = 7;
+/// A pitch corrector on the first monitored insert, which is printed.
+const CORRECTOR_SLOT: u32 = COMPRESSOR_SLOT + 1;
+/// The monitored insert the corrector sits on.
+const VOCAL_TRACK: u16 = 1;
+/// The corrector's low latency switch.
+const LOW_LATENCY_PARAM: ParamId = ParamId(7);
 
 /// A built-in processor, created and prepared outside the no-allocation scope.
 #[allow(clippy::expect_used, reason = "test setup")]
@@ -153,6 +159,10 @@ fn hosted(seed: u64) -> RenderSong {
             mix: 0.5,
         });
     }
+    song.mixer[usize::from(VOCAL_TRACK)].effects[1] = Some(RenderEffect {
+        slot: CORRECTOR_SLOT,
+        mix: 1.0,
+    });
     // Sends, including a send into a track that routes elsewhere.
     song.mixer[1].sends[0] = Some(RenderSend {
         to: 5,
@@ -315,7 +325,14 @@ fn installs() -> Vec<EngineCommand> {
         slot: COMPRESSOR_SLOT,
         processor: builtin(builtin::COMPRESSOR_ID),
     };
-    synths.chain(delays).chain([limiter, compressor]).collect()
+    let corrector = EngineCommand::InstallProcessor {
+        slot: CORRECTOR_SLOT,
+        processor: builtin(builtin::PITCH_CORRECTOR_ID),
+    };
+    synths
+        .chain(delays)
+        .chain([limiter, compressor, corrector])
+        .collect()
 }
 
 /// A command of every kind, chosen by callback number.
@@ -428,7 +445,22 @@ fn render_does_not_allocate() {
     handle
         .send(EngineCommand::SetMonitorRoutes(routes))
         .expect("queue");
-    let input = vec![0.01_f32; frames * 2];
+    // The corrected vocal is printed while recording, read off the thread.
+    let (sink, mut printed) = print_ring(frames * 64);
+    handle
+        .send(EngineCommand::SetPrintCapture(Some(PrintCapture {
+            track: VOCAL_TRACK,
+            sink: Box::new(sink),
+        })))
+        .expect("queue");
+    handle
+        .send(EngineCommand::StartRecording { count_in: false })
+        .expect("queue");
+    let mut drained = Vec::with_capacity(frames * 64);
+    let mut total_printed = 0_usize;
+    let input: Vec<f32> = (0..frames * 2)
+        .map(|index| 0.2 * (index as f32 * 0.03).sin())
+        .collect();
 
     let mut heard = 0_usize;
     for step in 0..SECONDS * DEFAULT_SAMPLE_RATE as usize / frames {
@@ -436,7 +468,18 @@ fn render_does_not_allocate() {
             handle.send(next).expect("queue");
         }
         feeder.push(&input);
+        if step % 50 == 25 {
+            handle
+                .send(EngineCommand::SetProcessorParam {
+                    slot: CORRECTOR_SLOT,
+                    param: LOW_LATENCY_PARAM,
+                    value: f64::from(u8::from(step % 100 == 25)),
+                })
+                .expect("queue");
+        }
         assert_no_alloc(|| renderer.render(&mut block));
+        drained.clear();
+        total_printed += printed.drain_into(&mut drained);
         heard += usize::from(block.iter().any(|sample| *sample != 0.0));
         // Drain rarely, so the ring fills up and the holding slots are used.
         if step.is_multiple_of(64) {
@@ -444,6 +487,7 @@ fn render_does_not_allocate() {
         }
     }
     assert!(heard > 1_000, "the song was mostly silent: {heard}");
+    assert!(total_printed > 0, "nothing was printed");
 }
 
 /// An effect that allocates in `process` and says so.

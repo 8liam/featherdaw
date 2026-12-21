@@ -251,6 +251,7 @@ impl MixerTrack {
             armed: false,
             input: None,
             monitor: MonitorMode::Off,
+            record_wet: false,
         }
     }
 }

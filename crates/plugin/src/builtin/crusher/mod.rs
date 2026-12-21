@@ -2,6 +2,8 @@
 //! and clock jitter.
 
 mod config;
+mod layout;
+pub(super) use layout::layout;
 #[allow(clippy::module_inception)]
 mod crusher;
 
@@ -9,4 +11,4 @@ mod crusher;
 mod tests;
 
 pub use config::CRUSHER_ID;
-pub(super) use crusher::factory;
+pub(super) use crusher::{factory, metered_factory};

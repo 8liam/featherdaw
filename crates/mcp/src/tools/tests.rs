@@ -137,13 +137,16 @@ fn tool_names_are_unique_and_cover_the_design() {
         "edit_audio_file",
         "open_audio_editor",
         "read_visualizer",
+        "read_effect_meters",
         "open_package",
+        "import_flp",
         "new_from_template",
         "save_template",
         "list_templates",
         "select_take",
         "set_record_filter",
         "set_theme",
+        "set_pitch_correction",
     ] {
         assert!(names.contains(&expected), "missing {expected}");
     }

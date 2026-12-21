@@ -8,18 +8,18 @@ use crate::builtin::dynamics_kit::{
     BandEngine, BandSettings, MAX_BANDS, MAX_CROSSOVERS, PeakLimiter,
 };
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param, is_on,
-    ms_linear_param, ms_param, number_param, stepped_param, toggle_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, hz_param, is_on,
+    metered_effect_factory, ms_linear_param, ms_param, number_param, stepped_param, toggle_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::MeteredFactory;
 use crate::config::CHANNELS;
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
 
-/// Registry entry of the multiband dynamics.
-pub(in crate::builtin) fn factory() -> BuiltinFactory {
-    effect_factory(MULTIBAND_ID, NAME, params, || {
-        Box::new(EffectProcessor::new(Multiband::new()))
+/// Registry entry, with live meters for the editor.
+pub(in crate::builtin) fn factory() -> MeteredFactory {
+    metered_effect_factory(MULTIBAND_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(Multiband::new(), meter))
     })
 }
 
@@ -256,5 +256,9 @@ impl Effect for Multiband {
 
     fn latency(&self) -> u32 {
         (self.engine.latency() + self.limiter.latency()) as u32
+    }
+
+    fn take_reduction_db(&mut self) -> f32 {
+        self.engine.take_reduction_db() + self.limiter.take_reduction_db()
     }
 }

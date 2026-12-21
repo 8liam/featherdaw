@@ -182,6 +182,24 @@ pub enum Response {
         /// Spectrum of the mono mix of the last frames, low to high.
         bands: Vec<SpectrumBandView>,
     },
+    /// What a built-in effect's meters show now.
+    EffectMeters {
+        /// Effect slot read.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+        /// Decaying input peak in dBFS, left then right.
+        input_db: [f32; 2],
+        /// Decaying output peak in dBFS, left then right.
+        output_db: [f32; 2],
+        /// Gain the effect takes away now, in dB, 0 or more. 0 for effects
+        /// that do not reduce gain.
+        reduction_db: f32,
+        /// Output correlation of left and right: 1 mono, 0 unrelated, -1
+        /// out of phase.
+        correlation: f32,
+        /// Share of the output that is side rather than mid, 0 to 1.
+        width: f32,
+    },
     /// An audio file was edited and written, and placed when asked.
     AudioFileEdited {
         /// File written.
@@ -294,6 +312,22 @@ pub enum Response {
         /// Samples whose files were not found.
         #[schemars(with = "Vec<u64>")]
         missing_samples: Vec<SampleId>,
+    },
+    /// An FL Studio project was read into a new, untitled project.
+    FlpImported {
+        /// File read.
+        path: PathBuf,
+        /// Channels imported.
+        channels: usize,
+        /// Patterns imported.
+        patterns: usize,
+        /// Playlist clips imported.
+        clips: usize,
+        /// Samples whose files were not found.
+        #[schemars(with = "Vec<u64>")]
+        missing_samples: Vec<SampleId>,
+        /// What did not carry over, one line each.
+        warnings: Vec<String>,
     },
     /// The project was saved.
     Saved {

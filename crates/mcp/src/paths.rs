@@ -86,6 +86,21 @@ pub fn check_project_file(path: &Path) -> Result<(), ToolError> {
     Ok(())
 }
 
+/// An FL Studio project to import: absolute, `.flp`, existing. It may be
+/// outside the library folders.
+pub fn check_flp_file(path: &Path) -> Result<(), ToolError> {
+    if !path.is_absolute() {
+        return Err(path_error(path, "must be an absolute path"));
+    }
+    if !studio_project::is_flp_file(path) {
+        return Err(path_error(path, "must end in .flp"));
+    }
+    if !path.is_file() {
+        return Err(path_error(path, "file does not exist"));
+    }
+    Ok(())
+}
+
 /// A package to open: absolute, `.zip`, existing. It may be outside the
 /// library folders; the folder to unpack into must be absolute and, if it
 /// exists, a folder.
@@ -244,6 +259,9 @@ pub fn check_request(
         }
         RequestPayload::Session(SessionCommand::OpenPackage { path, dir }) => {
             return check_package(path, dir.as_deref());
+        }
+        RequestPayload::Session(SessionCommand::ImportFlp { path, .. }) => {
+            return check_flp_file(path);
         }
         RequestPayload::Live(LiveCommand::OpenAudioEditor { path }) => vec![path.as_path()],
         RequestPayload::Session(SessionCommand::EditAudioFile(spec)) => {

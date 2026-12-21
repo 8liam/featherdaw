@@ -7,9 +7,11 @@ mod compressor;
 mod convolver;
 mod crusher;
 mod delay;
+mod display;
 mod distortion;
 mod drums;
 mod dsp;
+mod ducker;
 mod dustdeck;
 mod dynamics_kit;
 mod effect;
@@ -22,6 +24,7 @@ mod fm;
 mod gate;
 mod grain;
 mod grainhaze;
+mod grit;
 mod hexfm;
 mod instrument;
 #[cfg(test)]
@@ -33,6 +36,7 @@ mod layout_tests;
 mod legacy_tests;
 mod limiter;
 mod maximizer;
+mod metered;
 mod multiband;
 mod pads;
 #[cfg(test)]
@@ -55,11 +59,13 @@ mod stepbass;
 mod stereo;
 mod strand;
 mod synth;
+mod tape;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
 mod tests;
 mod thump;
+mod tines;
 mod transient;
 mod triosc;
 mod trisquash;
@@ -68,6 +74,7 @@ mod undertow;
 mod visualizer;
 mod vocoder;
 mod waveshaper;
+mod wavetable;
 mod xenology;
 
 use std::sync::Arc;
@@ -89,6 +96,7 @@ pub use crusher::CRUSHER_ID;
 pub use delay::DELAY_ID;
 pub use distortion::DISTORTION_ID;
 pub use drums::{DRUMS_ID, GM_CLAP, GM_CLOSED_HAT, GM_KICK, GM_OPEN_HAT, GM_RIM, GM_SNARE};
+pub use ducker::DUCKER_ID;
 pub use dustdeck::DUSTDECK_ID;
 pub use eq::EQ_ID;
 pub use filter::FILTER_ID;
@@ -98,6 +106,7 @@ pub use fm::FM_ID;
 pub use gate::GATE_ID;
 pub use grain::GRAIN_ID;
 pub use grainhaze::GRAINHAZE_ID;
+pub use grit::GRIT_ID;
 pub use hexfm::HEXFM_ID;
 pub use kick::KICK_ID;
 pub use limiter::LIMITER_ID;
@@ -106,6 +115,7 @@ pub use multiband::MULTIBAND_ID;
 pub use pads::{MAX_PAD_LAYERS, PAD_COUNT, PADS_ID, PadError, PadKit, PadSamples, pad_param};
 pub use phaser::PHASER_ID;
 pub use pitch_corrector::PITCH_CORRECTOR_ID;
+pub use pitch_corrector::params as pitch_corrector_params;
 pub use pitch_shifter::PITCH_SHIFTER_ID;
 pub use prism::preview as prism_preview;
 pub use prism::{
@@ -122,7 +132,9 @@ pub use stepbass::STEPBASS_ID;
 pub use stereo::STEREO_ID;
 pub use strand::STRAND_ID;
 pub use synth::SYNTH_ID;
+pub use tape::TAPE_ID;
 pub use thump::THUMP_ID;
+pub use tines::TINES_ID;
 pub use transient::TRANSIENT_ID;
 pub use triosc::TRIOSC_ID;
 pub use trisquash::TRISQUASH_ID;
@@ -139,6 +151,7 @@ pub mod visual_params {
 pub use visualizer::{SPECTRUM_ID, VISUALIZER_ID};
 pub use vocoder::VOCODER_ID;
 pub use waveshaper::WAVESHAPER_ID;
+pub use wavetable::WAVETABLE_ID;
 pub use xenology::XENOLOGY_ID;
 
 /// One factory per built-in processor, in menu order.
@@ -157,22 +170,24 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(prism::factory()),
         Arc::new(delay::factory()),
         Arc::new(eq::factory()),
-        Arc::new(compressor::factory()),
+        Arc::new(compressor::metered_factory()),
         Arc::new(limiter::factory()),
         Arc::new(gate::factory()),
-        Arc::new(filter::factory()),
-        Arc::new(distortion::factory()),
+        Arc::new(filter::analyzed_factory()),
+        Arc::new(distortion::metered_factory()),
         Arc::new(floorline::factory()),
-        Arc::new(chorus::factory()),
-        Arc::new(flanger::factory()),
-        Arc::new(phaser::factory()),
-        Arc::new(reverb::factory()),
+        Arc::new(chorus::metered_factory()),
+        Arc::new(flanger::metered_factory()),
+        Arc::new(phaser::metered_factory()),
+        Arc::new(reverb::metered_factory()),
         Arc::new(convolver::factory()),
         Arc::new(waveshaper::factory()),
-        Arc::new(crusher::factory()),
+        Arc::new(crusher::metered_factory()),
         Arc::new(undertow::factory()),
         Arc::new(grainhaze::factory()),
-        Arc::new(dustdeck::factory()),
+        Arc::new(dustdeck::metered_factory()),
+        Arc::new(tape::factory()),
+        Arc::new(ducker::factory()),
         Arc::new(vocoder::factory()),
         Arc::new(pitch_shifter::factory()),
         Arc::new(pitch_corrector::factory()),
@@ -183,6 +198,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(trisquash::factory()),
         Arc::new(maximizer::factory()),
         Arc::new(soft_clipper::factory()),
+        Arc::new(grit::factory()),
         Arc::new(transient::factory()),
         Arc::new(visualizer::visualizer_factory()),
         Arc::new(visualizer::spectrum_factory()),
@@ -192,6 +208,8 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(stepbass::factory()),
         Arc::new(thump::factory()),
         Arc::new(xenology::factory()),
+        Arc::new(tines::factory()),
+        Arc::new(wavetable::factory()),
     ]
 }
 
@@ -199,6 +217,9 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
 pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
     let spec = match processor {
         SYNTH_ID => synth::layout(),
+        KICK_ID => kick::layout(),
+        DRUMS_ID => drums::layout(),
+        SAMPLER_ID => sampler::layout(),
         TRIOSC_ID => triosc::layout(),
         FM_ID => fm::layout(),
         ATLAS_ID => atlas::layout(),
@@ -222,13 +243,32 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         STRAND_ID => strand::layout(),
         GRAIN_ID => grain::layout(),
         GRAINHAZE_ID => grainhaze::layout(),
+        UNDERTOW_ID => undertow::layout(),
         DUSTDECK_ID => dustdeck::layout(),
         STEPBASS_ID => stepbass::layout(),
         THUMP_ID => thump::layout(),
+        TINES_ID => tines::layout(),
         XENOLOGY_ID => xenology::layout(),
+        WAVETABLE_ID => wavetable::layout(),
         PITCH_SHIFTER_ID => pitch_shifter::layout(),
         PITCH_CORRECTOR_ID => pitch_corrector::layout(),
         TUNER_ID => tuner::layout(),
+        CHORUS_ID => chorus::layout(),
+        CONVOLVER_ID => convolver::layout(),
+        CRUSHER_ID => crusher::layout(),
+        DISTORTION_ID => distortion::layout(),
+        FLANGER_ID => flanger::layout(),
+        GATE_ID => gate::layout(),
+        LIMITER_ID => limiter::layout(),
+        PHASER_ID => phaser::layout(),
+        TRISQUASH_ID => trisquash::layout(),
+        VOCODER_ID => vocoder::layout(),
+        WAVESHAPER_ID => waveshaper::layout(),
+        VISUALIZER_ID => visualizer::visualizer_layout(),
+        SPECTRUM_ID => visualizer::spectrum_layout(),
+        TAPE_ID => tape::layout(),
+        DUCKER_ID => ducker::layout(),
+        GRIT_ID => grit::layout(),
         _ => return None,
     };
     Some(spec)

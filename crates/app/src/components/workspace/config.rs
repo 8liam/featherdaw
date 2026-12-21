@@ -49,6 +49,11 @@ pub(super) const TEMPLATE_FAILED: &str = "Could not open the template";
 pub(super) const TEMPLATE_SAVED: &str = "Saved template";
 pub(super) const TEMPLATE_SAVE_FAILED: &str = "Could not save the template";
 /// MIDI file extension.
+pub(super) const FLP_IMPORTED: &str = "Imported from FL Studio. Save it as .osp to keep it";
+pub(super) const FLP_IMPORT_FAILED: &str = "Could not import the FL Studio project";
+/// Warnings listed after an FL Studio import; the rest are counted.
+pub(super) const FLP_WARNINGS_SHOWN: usize = 8;
+pub(super) const FLP_WARNINGS_MORE: &str = "more did not carry over";
 pub(super) const MIDI_EXTENSION: &str = "mid";
 pub(super) const MIDI_IMPORT_PROMPT: &str = "Import";
 pub(super) const MIDI_EXPORTED: &str = "Exported";
@@ -135,6 +140,9 @@ pub(super) const AUTOMATION_SONG_ONLY: &str =
     "Automation records in song mode only. Notes and audio still record.";
 pub(super) const MONITOR_FAILED: &str = "Could not open the audio input for monitoring.";
 pub(super) const NOTHING_CAPTURED: &str = "No notes, audio or automation captured";
+/// Shown when a track set to record wet is not monitoring its input.
+pub(super) const PRINT_NEEDS_MONITOR: &str =
+    "Record wet needs the input monitored; recording the dry input";
 
 /// How long the app runs before it asks for a GitHub star.
 pub(super) const STAR_PROMPT_DELAY: Duration = Duration::from_secs(15 * 60);

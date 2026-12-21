@@ -3,6 +3,8 @@
 //! (spectrum curve and scrolling spectrogram).
 
 mod config;
+mod layout;
+pub(super) use layout::{spectrum_layout, visualizer_layout};
 #[allow(clippy::module_inception)]
 mod visualizer;
 

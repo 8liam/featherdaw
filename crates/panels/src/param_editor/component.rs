@@ -13,7 +13,7 @@ use studio_state::{AppState, ProjectEvent};
 use studio_ui::ThemeColors;
 
 use super::config::*;
-use super::layout_view::has_analyzer;
+use super::layout_view::is_live;
 use super::prism::{self, PrismState};
 use super::types::ParamEditor;
 
@@ -88,7 +88,7 @@ impl ParamEditor {
 }
 
 impl ParamEditor {
-    /// Starts or stops the repaint timer a live analyzer needs.
+    /// Starts or stops the repaint timer a live display needs.
     fn keep_refreshing(&mut self, analyzer: bool, cx: &mut Context<Self>) {
         if !analyzer {
             self.analyzer_refresh = None;
@@ -143,7 +143,7 @@ impl Render for ParamEditor {
         let pads = self.pads_row(&config, cx);
         let atlas = self.atlas_rows(&config, cx);
         let visual = self.visual_row(&config, colors, window, cx);
-        let readout = readout.map(|readout| self.readout_row(readout, colors, cx));
+        let readout = readout.map(|readout| self.readout_row(&config, readout, colors, cx));
         let column = div()
             .flex()
             .flex_col()
@@ -180,7 +180,7 @@ impl Render for ParamEditor {
         let Some(page) = layout.tabs.get(tab).cloned() else {
             return column.into_any_element();
         };
-        self.keep_refreshing(has_analyzer(&page), cx);
+        self.keep_refreshing(is_live(&page), cx);
         let body = self.layout_body(&config, &params, titles, tab, &page, colors, cx);
         column.child(body).into_any_element()
     }
