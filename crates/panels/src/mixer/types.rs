@@ -25,6 +25,10 @@ pub struct Mixer {
     pub(crate) fader_stretch: Pixels,
     /// Scroll position of the insert strips.
     pub(crate) scroll: gpui::ScrollHandle,
+    /// Master loudness, shown above the inspector.
+    pub(crate) loudness: Entity<LoudnessReadout>,
+    /// Width of every strip, from `STRIP_WIDTHS`.
+    pub(crate) strip_width: Pixels,
 }
 
 /// The track inspector as a view of its own, so the frames drawn for meters
@@ -45,11 +49,28 @@ pub(crate) struct SlotRename {
 
 pub(crate) struct TrackMeter {
     pub index: MixerTrackIndex,
-    pub peak: StereoPeak,
+    pub reading: MeterReading,
     /// Highest level since the last reset, linear.
     pub max_peak: f32,
     /// Latched once a peak reaches full scale.
     pub clipped: bool,
+    /// Counts resets; the meter's peak hold is keyed by it, so a reset
+    /// drops the hold too.
+    pub resets: usize,
+}
+
+/// The master's momentary loudness, above the inspector.
+pub(crate) struct LoudnessReadout {
+    pub text: String,
+}
+
+/// One engine reading of a mixer track.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct MeterReading {
+    pub peak: StereoPeak,
+    pub rms: StereoPeak,
+    /// Momentary loudness in LUFS, master only.
+    pub loudness: Option<f32>,
 }
 
 pub(crate) struct TrackControls {

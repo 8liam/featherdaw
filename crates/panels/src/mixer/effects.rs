@@ -11,9 +11,9 @@ use gpui::component::{
     menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
 };
 use gpui::{
-    AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, Role, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 use studio_core::{
     AutomationTarget, Edit, EffectField, EffectSlot, EffectSlotId, MAX_EFFECT_SLOTS,
@@ -118,7 +118,7 @@ pub(super) fn effect_column(
         .gap_1()
         .p_1()
         .overflow_y_scroll()
-        .border_l_1()
+        .border_t_1()
         .border_color(colors.border)
         .bg(colors.panel)
         .children(rows.into_iter().map(|row| div().flex_shrink_0().child(row)))
@@ -143,6 +143,7 @@ pub(super) fn effect_column(
                 ),
         )
         .child(super::sends::send_section(index, cx))
+        .child(super::inputs::input_section(index, mixer, cx))
         .into_any_element()
 }
 
@@ -273,17 +274,49 @@ fn effect_row(
             .min_w_0()
             .child(Input::new(&input).xsmall())
             .into_any_element(),
-        None => slot_name(id, name, title, enabled, cx),
+        None => slot_name(id, name.clone(), title, enabled, cx),
     };
+    let dragged = DraggedSlot {
+        id,
+        name: name.into(),
+    };
+    let mix_text = (slot.mix < 1.0).then(|| format!("{:.0}%", slot.mix * PERCENT));
     slot_frame(colors)
         .id(("effect", id.0 as usize))
+        .drag_over::<DraggedSlot>(move |style, _, _, _| style.bg(colors.selected))
+        .on_drop(move |dragged: &DraggedSlot, _, cx| {
+            if dragged.id != id {
+                apply_edit(
+                    Edit::MoveEffect {
+                        id: dragged.id,
+                        to: position,
+                    },
+                    cx,
+                );
+            }
+        })
         .child(slot_menu("menu", colors, menu))
         .child(
-            FlGlyph::new(FlIcon::FxSlot)
-                .size(px(SLOT_GLYPH_SIZE))
-                .color(colors.text_muted),
+            div()
+                .id("grip")
+                .flex_none()
+                .cursor_grab()
+                .tip(DRAG_SLOT_HINT)
+                .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+                .child(
+                    FlGlyph::new(FlIcon::FxSlot)
+                        .size(px(SLOT_GLYPH_SIZE))
+                        .color(colors.text_muted),
+                ),
         )
         .child(label)
+        .children(mix_text.map(|text| {
+            div()
+                .flex_none()
+                .text_xs()
+                .text_color(colors.text_muted)
+                .child(text)
+        }))
         .child(
             Knob::new("mix", slot.mix)
                 .default_value(1.0)
@@ -360,6 +393,29 @@ fn slot_name(id: EffectSlotId, name: String, title: String, enabled: bool, cx: &
         .into_any_element()
 }
 
+/// An effect slot being dragged to another place in the chain.
+#[derive(Clone)]
+pub(crate) struct DraggedSlot {
+    id: EffectSlotId,
+    name: SharedString,
+}
+
+impl Render for DraggedSlot {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = theme(cx).colors;
+        div()
+            .px_2()
+            .py_1()
+            .rounded_sm()
+            .text_xs()
+            .bg(colors.panel_header)
+            .border_1()
+            .border_color(colors.accent)
+            .text_color(colors.text)
+            .child(self.name.clone())
+    }
+}
+
 /// Swaps the slot's processor for `processor`, starting from its defaults.
 fn replace(id: EffectSlotId, processor: ProcessorId, cx: &mut App) {
     apply_edit(
@@ -422,6 +478,13 @@ fn empty_row(
     };
     slot_frame(colors)
         .id(("empty-slot", position))
+        .drag_over::<DraggedSlot>(move |style, _, _, _| style.bg(colors.selected))
+        .on_drop(move |dragged: &DraggedSlot, _, cx| {
+            // The chain has no gaps: a drop past the end moves to the end.
+            if let Some(to) = count.checked_sub(1) {
+                apply_edit(Edit::MoveEffect { id: dragged.id, to }, cx);
+            }
+        })
         .child(slot_menu("menu", colors, menu))
         .child(
             div()

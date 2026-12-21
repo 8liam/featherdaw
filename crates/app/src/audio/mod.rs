@@ -2,9 +2,11 @@
 
 #[allow(clippy::module_inception)]
 mod audio;
+mod config;
 pub(crate) mod input;
 pub(crate) mod midi;
 pub(crate) mod monitor;
 mod types;
 
-pub(crate) use audio::{init, initialized, restart, set_settings, settings};
+pub(crate) use audio::{init, initialized, open, restart, set_settings, settings};
+pub(crate) use types::PendingAudio;

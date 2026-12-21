@@ -20,6 +20,8 @@ pub struct Meter {
     pub(crate) peak: StereoPeak,
     pub(crate) orientation: Orientation,
     pub(crate) length: Option<Pixels>,
+    /// RMS level, drawn solid over a dimmed peak bar.
+    pub(crate) rms: Option<StereoPeak>,
 }
 
 impl Meter {
@@ -30,7 +32,14 @@ impl Meter {
             peak,
             orientation: Orientation::default(),
             length: None,
+            rms: None,
         }
+    }
+
+    /// Also shows the RMS level: solid up to it, dimmed from it to the peak.
+    pub fn rms(mut self, rms: StereoPeak) -> Self {
+        self.rms = Some(rms);
+        self
     }
 
     /// Direction the bars grow.

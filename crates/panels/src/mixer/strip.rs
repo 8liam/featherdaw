@@ -12,8 +12,8 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use studio_core::{
-    DEFAULT_MIXER_SEND_LEVEL, MixerTrack, MixerTrackField as Field, MixerTrackIndex, MonitorMode,
-    Project, Rgb,
+    ChannelIcon, DEFAULT_MIXER_SEND_LEVEL, MixerTrack, MixerTrackField as Field, MixerTrackIndex,
+    MonitorMode, Project, Rgb,
 };
 use studio_state::{AppState, ChangeScope, ProjectEvent};
 use studio_ui::{ControlExt as _, TooltipExt as _};
@@ -274,7 +274,9 @@ impl TrackControls {
         }
         let middle = mixer.clone();
         let menu = mixer.clone();
-        let current = track.color;
+        let current = (track.color, track.icon);
+        // The icon takes the track color, so it reads as the track's.
+        let icon_color = Theme::project_color(track.color);
         header
             .cursor_pointer()
             .tip(NAME_HINT)
@@ -297,20 +299,28 @@ impl TrackControls {
                 cx.stop_propagation();
             })
             .context_menu(move |popup, window, cx| {
-                let popup = name_menu(popup, &menu, index, current);
+                let popup = name_menu(popup, &menu, index, current, window, cx);
                 crate::controllers::mixer_items(popup, index, window, cx)
             })
+            .gap(px(TOOL_GAP))
+            .children(track.icon.map(|icon| {
+                FlGlyph::new(FlIcon::for_channel_icon(icon))
+                    .size(px(NAME_ICON_SIZE))
+                    .color(icon_color)
+            }))
             .child(div().truncate().text_xs().child(track.name.clone()))
             .into_any_element()
     }
 }
 
-/// The name's right-click menu: rename, then the color presets.
+/// The name's right-click menu: rename, the icon, then the color presets.
 fn name_menu(
     menu: PopupMenu,
     mixer: &WeakEntity<Mixer>,
     index: MixerTrackIndex,
-    current: Rgb,
+    (current, current_icon): (Rgb, Option<ChannelIcon>),
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
     let rename = mixer.clone();
     let menu = menu
@@ -322,6 +332,19 @@ fn name_menu(
                 });
             }),
         )
+        .submenu(ICON_LABEL, window, cx, move |menu, _, _| {
+            studio_ui::CHANNEL_ICON_CHOICES
+                .into_iter()
+                .fold(menu, |menu, (label, icon)| {
+                    menu.item(
+                        PopupMenuItem::new(label)
+                            .checked(icon == current_icon)
+                            .on_click(move |_, _, cx| {
+                                apply_field(index, Field::Icon(icon), cx);
+                            }),
+                    )
+                })
+        })
         .separator()
         .label(COLOR_LABEL);
     TRACK_COLORS.iter().fold(menu, |menu, &(label, value)| {
@@ -693,14 +716,18 @@ fn route_label(target: MixerTrackIndex, name: &str) -> String {
     }
 }
 
-fn route(index: MixerTrackIndex, destination: MixerTrackIndex, cx: &mut App) {
+pub(super) fn route(index: MixerTrackIndex, destination: MixerTrackIndex, cx: &mut App) {
     let project = AppState::global(cx).project.read(cx).project();
     if can_route(project, index, destination) {
         apply_field(index, Field::RouteTo(destination), cx);
     }
 }
 
-fn can_route(project: &Project, source: MixerTrackIndex, destination: MixerTrackIndex) -> bool {
+pub(super) fn can_route(
+    project: &Project,
+    source: MixerTrackIndex,
+    destination: MixerTrackIndex,
+) -> bool {
     source != MixerTrackIndex::MASTER
         && source != destination
         && project.can_route(source, destination)
