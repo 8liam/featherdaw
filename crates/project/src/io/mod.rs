@@ -1,5 +1,6 @@
 //! Project files.
 
+pub mod flp;
 pub(crate) mod load;
 pub(crate) mod migrate;
 pub(crate) mod refs;

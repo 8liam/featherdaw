@@ -295,6 +295,22 @@ pub enum Response {
         #[schemars(with = "Vec<u64>")]
         missing_samples: Vec<SampleId>,
     },
+    /// An FL Studio project was read into a new, untitled project.
+    FlpImported {
+        /// File read.
+        path: PathBuf,
+        /// Channels imported.
+        channels: usize,
+        /// Patterns imported.
+        patterns: usize,
+        /// Playlist clips imported.
+        clips: usize,
+        /// Samples whose files were not found.
+        #[schemars(with = "Vec<u64>")]
+        missing_samples: Vec<SampleId>,
+        /// What did not carry over, one line each.
+        warnings: Vec<String>,
+    },
     /// The project was saved.
     Saved {
         /// File written.
