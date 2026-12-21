@@ -143,6 +143,33 @@ pub(super) struct Shimmer {
     high_coef: f32,
 }
 
+#[cfg(test)]
+impl Shimmer {
+    /// Whether every value the diffusers, tank lines and returns hold is
+    /// exactly zero: what silence after a tail must leave, so it costs no
+    /// denormal math.
+    pub(super) fn is_settled(&self) -> bool {
+        let zero = |samples: &[f32]| samples.iter().all(|sample| *sample == 0.0);
+        let diffusers = self
+            .diffusers
+            .iter()
+            .flatten()
+            .all(|(stage, _)| zero(stage.samples()));
+        let lines = self
+            .lines
+            .iter()
+            .all(|line| zero(line.delay.samples()) && line.damped == 0.0);
+        let returns = self.returns.iter().all(|back| {
+            zero(back.line.samples())
+                && back.guard.state().iter().all(|value| *value == 0.0)
+                && back.tone.state().iter().all(|value| *value == 0.0)
+                && back.high == 0.0
+                && back.back == 0.0
+        });
+        diffusers && lines && returns
+    }
+}
+
 impl Shimmer {
     pub(super) fn new() -> Self {
         Self {

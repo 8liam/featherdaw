@@ -22,6 +22,12 @@ impl Allpass {
         self.line.clear();
     }
 
+    /// Every sample held, for tests that check the state settles.
+    #[cfg(test)]
+    pub(in crate::builtin) fn samples(&self) -> &[f32] {
+        self.line.samples()
+    }
+
     /// One frame through `(-gain + z^-delay) / (1 - gain z^-delay)`: flat
     /// in magnitude for any gain below one.
     #[inline]
