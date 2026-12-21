@@ -2942,6 +2942,21 @@ fn recording_settings_and_takes_work_headless() {
     client.call("undo", json!({}));
     let snapshot = client.call("project_snapshot", json!({}));
     assert_eq!(snapshot["takes"][0]["active"], 1);
+
+    // Punch, count-in and the latency offset belong to the running app.
+    let live = client
+        .try_call(
+            "set_record_filter",
+            json!({
+                "punch": "range",
+                "punch_start": 384,
+                "punch_end": 768,
+                "count_in_bars": 2,
+                "latency_offset_us": 1250
+            }),
+        )
+        .unwrap_err();
+    assert!(live.starts_with("live_only"), "{live}");
 }
 
 #[test]

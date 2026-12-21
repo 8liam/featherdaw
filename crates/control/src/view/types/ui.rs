@@ -75,7 +75,7 @@ pub struct EngineHealth {
     pub master_peak_db: f32,
 }
 
-/// What a recording captures, as FL's record filter.
+/// What a recording captures, as FL's record filter, and how it starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RecordFilterView {
     /// Notes from MIDI inputs and the typing keyboard.
@@ -87,8 +87,21 @@ pub struct RecordFilterView {
     pub automation: bool,
     /// Snap recorded note starts to the grid.
     pub quantize: bool,
-    /// Keep each pattern loop pass as its own take.
+    /// Keep each loop pass as its own take.
     pub loop_takes: bool,
+    #[serde(default)]
+    pub punch: PunchSpec,
+    #[serde(default)]
+    pub count_in: bool,
+    #[serde(default = "one_bar")]
+    pub count_in_bars: u8,
+    /// Round-trip correction past the device latency.
+    #[serde(default)]
+    pub latency_offset_us: i32,
+}
+
+fn one_bar() -> u8 {
+    1
 }
 
 impl Default for RecordFilterView {
@@ -99,6 +112,40 @@ impl Default for RecordFilterView {
             automation: false,
             quantize: false,
             loop_takes: false,
+            punch: PunchSpec::Off,
+            count_in: false,
+            count_in_bars: one_bar(),
+            latency_offset_us: 0,
         }
     }
+}
+
+/// Song time a recording keeps.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PunchSpec {
+    /// Keep all.
+    #[default]
+    Off,
+    /// Loop region.
+    Selection,
+    /// Ticks.
+    Range {
+        #[schemars(with = "u64")]
+        start: Tick,
+        #[schemars(with = "u64")]
+        end: Tick,
+    },
+}
+
+/// Which punch `set_record_filter` sets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PunchModeSpec {
+    /// Keep all.
+    Off,
+    /// The loop region.
+    Selection,
+    /// A tick range.
+    Range,
 }

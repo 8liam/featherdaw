@@ -115,11 +115,10 @@ const LIVE: &[VariantSpec] = &[
     (
         "set_record_filter",
         "set_record_filter",
-        "Choose what the next recording captures, like FL's record filter: notes, audio, automation \
-         (control moves during song playback write automation clips, replacing the recorded range) \
-         and quantize; loop_takes keeps each pattern loop pass as a take (see select_take). Omitted \
-         fields keep their value; at least one of notes, audio or automation stays on. describe_ui \
-         reports the filter and the record arm. Lasts until the app quits.",
+        "Set the next recording: notes, audio, automation (song mode), quantize, loop_takes (a \
+         take per loop pass, see select_take; song mode loops the loop region), punch, count_in, \
+         count_in_bars (1-4), latency_offset_us (saved). Omitted fields keep; notes, audio or \
+         automation stays on.",
         Effect::Edit,
     ),
     (
