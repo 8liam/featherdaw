@@ -4,6 +4,7 @@ use std::time::Instant;
 use super::config::*;
 use super::vocoder::factory;
 use crate::builtin::test_support::*;
+use crate::processor::{EventKind, NoteEvent, NoteGlide};
 use crate::registry::ProcessorFactory;
 use crate::state::ProcessorState;
 
@@ -312,4 +313,183 @@ fn vocoder_cpu_benchmark() {
             seconds as f64 / elapsed
         );
     }
+}
+
+/// A note on or off for `key`, detuned by `fine_pitch` cents.
+fn note(key: u8, fine_pitch: f32) -> NoteEvent {
+    NoteEvent {
+        key,
+        velocity: 0.8,
+        channel: 0,
+        note_id: None,
+        glide: NoteGlide::Off,
+        fine_pitch,
+    }
+}
+
+/// A rig whose carrier plays the notes routed to it.
+fn midi() -> Rig {
+    let mut rig = Rig::new(&factory());
+    rig.set(SOURCE, SOURCE_MIDI as f64);
+    rig
+}
+
+/// Cents from `expected` to `found`.
+fn cents(found: f64, expected: f64) -> f64 {
+    1_200.0 * (found / expected).log2()
+}
+
+/// Hertz of `pitch` in fractional MIDI keys.
+fn hertz(pitch: f64) -> f64 {
+    A4_HZ * ((pitch - A4_NOTE) / 12.0).exp2()
+}
+
+/// A steady modulator between carrier harmonics, so only the carrier's
+/// harmonics near it come out.
+fn talk(frames: usize) -> Vec<f32> {
+    sine(1_000.0, 0.5, frames)
+}
+
+#[test]
+fn the_vocoder_accepts_notes() {
+    assert!(midi().processor.accepts_notes());
+}
+
+#[test]
+fn a_note_on_plays_the_carrier_at_its_pitch_within_two_cents() {
+    for (key, fine) in [(57, 0.0), (52, 30.0), (60, -25.0)] {
+        let mut rig = midi();
+        let output = rig.mono_events(&talk(SECOND), &[(0, EventKind::NoteOn(note(key, fine)))]);
+        let tail = &output[SECOND / 2..];
+        assert!(rms(tail) > 0.01, "{key}: {}", rms(tail));
+        let fundamental = hertz(f64::from(key) + f64::from(fine) / 100.0);
+        // The harmonic nearest the modulator carries the pitch most clearly.
+        let harmonic = (1_000.0 / fundamental).round();
+        let expected = fundamental * harmonic;
+        let found = peak_frequency(tail, expected, 50);
+        let off = cents(found, expected);
+        assert!(off.abs() < 2.0, "key {key} fine {fine}: {off} cents");
+    }
+}
+
+#[test]
+fn a_chord_of_notes_plays_every_note() {
+    let mut rig = midi();
+    let events = [57, 61, 64].map(|key| (0, EventKind::NoteOn(note(key, 0.0))));
+    let output = rig.mono_events(&noise(0.5, SECOND, 21), &events);
+    let tail = &output[SECOND / 2..];
+    // A major triad on A3: each note's third harmonic, then a gap.
+    let heard = |key: u8| power_at(tail, (hertz(f64::from(key)) * 3.0) as f32);
+    let gap = power_at(tail, (hertz(57.5) * 3.0) as f32);
+    for key in [57, 61, 64] {
+        assert!(heard(key) > gap * 10.0, "{key}: {} vs {gap}", heard(key));
+    }
+}
+
+#[test]
+fn a_note_off_releases_cleanly_to_silence() {
+    let mut rig = midi();
+    let off = SECOND / 2;
+    let output = rig.mono_events(
+        &talk(SECOND * 3),
+        &[
+            (0, EventKind::NoteOn(note(57, 0.0))),
+            (off, EventKind::NoteOff(note(57, 0.0))),
+        ],
+    );
+    assert_finite(&output);
+    let jump = |samples: &[f32]| {
+        samples
+            .windows(2)
+            .fold(0.0_f32, |most, pair| most.max((pair[1] - pair[0]).abs()))
+    };
+    let steady = jump(&output[off / 2..off]);
+    assert!(
+        jump(&output[off..off + SECOND / 4]) <= steady * 1.05,
+        "click on release"
+    );
+    // Release 120 ms: half a second later it is down 34 dB, two seconds
+    // later silent.
+    let held = rms(&output[off / 2..off]);
+    let falling = rms(&output[off + SECOND / 2..off + SECOND * 3 / 4]);
+    assert!(falling < held * 0.02, "{falling} vs {held}");
+    assert!(peak(&output[off + SECOND * 2..]) < 1.0e-6);
+}
+
+#[test]
+fn midi_mode_with_no_notes_is_silent() {
+    for carrier in 0..CARRIER_LABELS.len() {
+        let mut rig = midi();
+        rig.set(CARRIER, carrier as f64);
+        let output = rig.mono(&noise(0.5, SECOND / 2, 22));
+        assert!(peak(&output) < 1.0e-6, "{carrier}: {}", peak(&output));
+    }
+}
+
+#[test]
+fn internal_mode_ignores_notes() {
+    let plain = Rig::new(&factory()).mono(&talk(SECOND / 2));
+    let with_notes = Rig::new(&factory())
+        .mono_events(&talk(SECOND / 2), &[(0, EventKind::NoteOn(note(72, 0.0)))]);
+    assert_eq!(plain, with_notes);
+}
+
+#[test]
+fn glide_moves_the_pitch_to_the_new_note() {
+    let mut rig = midi();
+    rig.set(GLIDE, 200.0);
+    let output = rig.mono_events(
+        &talk(SECOND * 2),
+        &[
+            (0, EventKind::NoteOn(note(57, 0.0))),
+            (SECOND / 2, EventKind::NoteOff(note(57, 0.0))),
+            (SECOND / 2, EventKind::NoteOn(note(59, 0.0))),
+        ],
+    );
+    let expected = hertz(59.0) * 4.0;
+    let found = peak_frequency(&output[SECOND..], expected, 50);
+    assert!(cents(found, expected).abs() < 2.0, "{found}");
+    // Halfway through the glide the pitch is between the notes.
+    let start = SECOND / 2 + SECOND / 20;
+    let middle = &output[start..start + SECOND / 10];
+    let between = power_at(middle, (hertz(58.0) * 4.0) as f32);
+    let target = power_at(middle, expected as f32);
+    assert!(between > target, "{between} vs {target}");
+}
+
+#[test]
+fn many_notes_steal_voices_and_stay_bounded() {
+    for carrier in 0..CARRIER_LABELS.len() {
+        let mut rig = midi();
+        rig.set(CARRIER, carrier as f64);
+        rig.set(CHORD, 4.0);
+        let events: Vec<_> = (0..20)
+            .map(|n| (n * 500, EventKind::NoteOn(note(40 + n as u8, 0.0))))
+            .collect();
+        let output = rig.mono_events(&noise(0.8, SECOND / 2, 23), &events);
+        assert_finite(&output);
+        assert!(peak(&output) < 4.0, "{carrier}: {}", peak(&output));
+        assert!(rms(&output) > 1.0e-3);
+    }
+}
+
+#[test]
+fn pitch_bend_moves_the_carrier() {
+    let mut rig = midi();
+    let output = rig.mono_events(
+        &talk(SECOND),
+        &[
+            (0, EventKind::NoteOn(note(57, 0.0))),
+            (
+                0,
+                EventKind::PitchBend {
+                    channel: 0,
+                    value: 1.0,
+                },
+            ),
+        ],
+    );
+    let expected = hertz(59.0) * 4.0;
+    let found = peak_frequency(&output[SECOND / 2..], expected, 50);
+    assert!(cents(found, expected).abs() < 2.0, "{found}");
 }

@@ -2,28 +2,30 @@
 //!
 //! The input (the modulator, usually a voice), summed to mono, is split
 //! into log-spaced bands and each band's level is followed. The carrier, an
-//! internal oscillator chord or noise, or the sidechain key (a synth sent to
-//! this track's sidechain), goes through matching bands, optionally shifted,
-//! and each band is scaled by the level the input has there. A high band of
-//! the input can be mixed back in so consonants stay clear. The result is
-//! the same on both channels.
+//! internal oscillator chord or noise, the sidechain key (a synth sent to
+//! this track's sidechain), or up to eight internal voices playing the notes
+//! routed to this track (MIDI mode), goes through matching bands,
+//! optionally shifted, and each band is scaled by the level the input has
+//! there. A high band of the input can be mixed back in so consonants
+//! stay clear. The result is the same on both channels.
 
 use std::sync::Arc;
 
 use super::band_tap::BandTap;
+use super::carrier::{NotePool, Osc, PoolTiming, Wave, spread};
 use super::config::*;
 use super::filter::BandPass;
 use crate::PluginError;
 use crate::builtin::dsp::{SmoothedParam, db_to_lin, flush_denormal, time_coef};
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, VENDOR, db_param, hz_param, ms_param,
-    number_param, percent_param, stepped_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, VENDOR, db_param, hz_param, ms_linear_param,
+    ms_param, number_param, percent_param, stepped_param,
 };
 use crate::builtin::factory::apply_params;
 use crate::config::CHANNELS;
 use crate::layout::CurvePoints;
 use crate::param::ParamDescriptor;
-use crate::processor::TransportInfo;
+use crate::processor::{EventKind, TransportInfo};
 use crate::registry::{
     Controller, ProcessorFactory, ProcessorInfo, ProcessorInstance, ProcessorKind,
 };
@@ -109,42 +111,15 @@ fn params() -> Vec<ParamDescriptor> {
             SIBILANCE_RANGE,
             SIBILANCE_DEFAULT,
         ),
+        ms_linear_param(GLIDE, GLIDE_NAME, GLIDE_RANGE, GLIDE_DEFAULT),
+        ms_param(
+            NOTE_RELEASE,
+            NOTE_RELEASE_NAME,
+            NOTE_RELEASE_RANGE,
+            NOTE_RELEASE_DEFAULT,
+        ),
+        percent_param(DETUNE, DETUNE_NAME, DETUNE_RANGE, DETUNE_DEFAULT),
     ]
-}
-
-/// The polyBLEP correction for a step at phase 0, `dt` per frame.
-#[inline]
-fn blep(phase: f64, dt: f64) -> f64 {
-    if phase < dt {
-        let t = phase / dt;
-        2.0 * t - t * t - 1.0
-    } else if phase > 1.0 - dt {
-        let t = (phase - 1.0) / dt;
-        t * t + 2.0 * t + 1.0
-    } else {
-        0.0
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-struct Voice {
-    phase: f64,
-    step: f64,
-}
-
-impl Voice {
-    #[inline]
-    fn next(&mut self, pulse: bool) -> f64 {
-        let (phase, dt) = (self.phase, self.step);
-        let value = if pulse {
-            let square = if phase < 0.5 { 1.0 } else { -1.0 };
-            square + blep(phase, dt) - blep((phase + 0.5).fract(), dt)
-        } else {
-            2.0 * phase - 1.0 - blep(phase, dt)
-        };
-        self.phase = (phase + dt).fract();
-        value
-    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -181,7 +156,7 @@ pub(super) struct Vocoder {
     rate: f64,
     bands: usize,
     carrier: u32,
-    sidechain: bool,
+    source: usize,
     pitch: f64,
     chord: usize,
     low: f64,
@@ -194,7 +169,13 @@ pub(super) struct Vocoder {
     release_coef: f32,
     makeup: f32,
     filters: [Band; MAX_BANDS],
-    voices: [Voice; MAX_VOICES],
+    voices: [Osc; MAX_VOICES],
+    /// The MIDI mode voices, their timing and the supersaw detune.
+    notes: NotePool,
+    timing: PoolTiming,
+    glide: f64,
+    note_release: f64,
+    ratios: [f64; SUPERSAW_SAWS],
     noise: Noise,
     sibilance_filters: [BandPass; 2],
     sibilance: SmoothedParam,
@@ -209,7 +190,7 @@ impl Vocoder {
             rate: DEFAULT_SAMPLE_RATE,
             bands: BAND_COUNTS[BANDS_DEFAULT],
             carrier: CARRIER_DEFAULT as u32,
-            sidechain: SOURCE_DEFAULT == SOURCE_SIDECHAIN,
+            source: SOURCE_DEFAULT,
             pitch: PITCH_DEFAULT,
             chord: CHORD_DEFAULT,
             low: LOW_DEFAULT,
@@ -222,7 +203,17 @@ impl Vocoder {
             release_coef: 0.0,
             makeup: 1.0,
             filters: [Band::default(); MAX_BANDS],
-            voices: [Voice::default(); MAX_VOICES],
+            voices: [Osc::default(); MAX_VOICES],
+            notes: NotePool::new(),
+            timing: PoolTiming {
+                rate: DEFAULT_SAMPLE_RATE,
+                attack_coef: 0.0,
+                release_coef: 0.0,
+                glide_frames: 0,
+            },
+            glide: GLIDE_DEFAULT,
+            note_release: NOTE_RELEASE_DEFAULT,
+            ratios: spread(DETUNE_DEFAULT),
             noise: Noise(NOISE_SEED),
             sibilance_filters: [BandPass::default(); 2],
             sibilance: SmoothedParam::new(SIBILANCE_DEFAULT as f32),
@@ -281,30 +272,49 @@ impl Vocoder {
         for (index, voice) in self.voices.iter_mut().enumerate() {
             let offset = chord.get(index).copied().unwrap_or(0.0);
             let freq = A4_HZ * 2.0_f64.powf((self.pitch + offset - A4_NOTE) / 12.0);
-            voice.step = (freq / self.rate).min(0.5);
+            voice.tune(freq, self.rate);
         }
     }
 
     fn tune_envelopes(&mut self) {
         self.attack_coef = time_coef(self.attack, self.rate);
         self.release_coef = time_coef(self.release, self.rate);
+        self.timing = PoolTiming {
+            rate: self.rate,
+            attack_coef: time_coef(NOTE_ATTACK_MS, self.rate),
+            release_coef: time_coef(self.note_release, self.rate),
+            glide_frames: (self.glide * self.rate / 1_000.0).round() as u32,
+        };
+    }
+
+    /// The chord's semitone offsets.
+    fn chord(&self) -> &'static [f64] {
+        CHORDS[self.chord.min(CHORDS.len() - 1)]
     }
 
     #[inline]
     fn carrier(&mut self) -> f32 {
-        let voices = CHORDS[self.chord.min(CHORDS.len() - 1)].len();
-        let pulse = self.carrier == PULSE;
-        let mut tone = 0.0;
-        if self.carrier != NOISE {
+        let wave = match self.carrier {
+            PULSE => Wave::Pulse,
+            SUPERSAW => Wave::Supersaw,
+            _ => Wave::Saw,
+        };
+        let (tone, gate) = if self.source == SOURCE_MIDI {
+            self.notes.next(wave, &self.ratios, &self.timing)
+        } else if self.carrier == NOISE {
+            (0.0, 1.0)
+        } else {
+            let voices = self.chord().len();
+            let mut tone = 0.0;
             for voice in self.voices.iter_mut().take(voices) {
-                tone += voice.next(pulse);
+                tone += voice.next(wave, &self.ratios);
             }
-            tone /= voices as f64;
-        }
+            (tone / voices as f64, 1.0)
+        };
         let tone = tone as f32;
         match self.carrier {
-            NOISE => self.noise.next(),
-            SAW_NOISE => tone * (1.0 - NOISE_BLEND) + self.noise.next() * NOISE_BLEND,
+            NOISE => self.noise.next() * gate,
+            SAW_NOISE => tone * (1.0 - NOISE_BLEND) + self.noise.next() * NOISE_BLEND * gate,
             _ => tone,
         }
     }
@@ -334,15 +344,15 @@ impl Effect for Vocoder {
         self.tune_bands();
         self.tune_voices();
         self.tune_envelopes();
+        self.notes.retune(sample_rate);
         self.reset();
     }
 
     fn reset(&mut self) {
         self.filters.iter_mut().for_each(Band::reset);
         self.sibilance_filters.iter_mut().for_each(BandPass::reset);
-        for voice in &mut self.voices {
-            voice.phase = 0.0;
-        }
+        self.voices.iter_mut().for_each(Osc::restart);
+        self.notes.clear();
         self.noise = Noise(NOISE_SEED);
     }
 
@@ -353,13 +363,28 @@ impl Effect for Vocoder {
                 self.set_band_count(BAND_COUNTS[index]);
             }
             SOURCE => {
-                let last = SOURCE_LABELS.len() - 1;
-                self.sidechain = choice(value, last, SOURCE_DEFAULT) == SOURCE_SIDECHAIN;
+                let source = choice(value, SOURCE_LABELS.len() - 1, SOURCE_DEFAULT);
+                if source != self.source && self.source == SOURCE_MIDI {
+                    self.notes.release_all();
+                }
+                self.source = source;
             }
+            GLIDE => {
+                self.glide = limit(value, GLIDE_RANGE, GLIDE_DEFAULT);
+                self.tune_envelopes();
+            }
+            NOTE_RELEASE => {
+                self.note_release = limit(value, NOTE_RELEASE_RANGE, NOTE_RELEASE_DEFAULT);
+                self.tune_envelopes();
+            }
+            DETUNE => self.ratios = spread(limit(value, DETUNE_RANGE, DETUNE_DEFAULT)),
             SIBILANCE => self
                 .sibilance
                 .set(limit(value, SIBILANCE_RANGE, SIBILANCE_DEFAULT) as f32),
-            CARRIER => self.carrier = choice(value, SAW_NOISE as usize, CARRIER_DEFAULT) as u32,
+            CARRIER => {
+                let last = CARRIER_LABELS.len() - 1;
+                self.carrier = choice(value, last, CARRIER_DEFAULT) as u32;
+            }
             PITCH => {
                 self.pitch = limit(value, PITCH_RANGE, PITCH_DEFAULT).round();
                 self.tune_voices();
@@ -422,7 +447,7 @@ impl Effect for Vocoder {
         let (attack, release) = (self.attack_coef, self.release_coef);
         for frame in 0..left_in.len() {
             let modulator = (left_in[frame] + right_in[frame]) * 0.5;
-            let carrier = match (self.sidechain, sidechain) {
+            let carrier = match (self.source == SOURCE_SIDECHAIN, sidechain) {
                 (false, _) => self.carrier(),
                 (true, Some([key_left, key_right])) => {
                     let at = |key: &[f32]| key.get(frame).copied().unwrap_or(0.0);
@@ -474,5 +499,28 @@ impl Effect for Vocoder {
 
     fn sidechain_input(&self) -> bool {
         true
+    }
+
+    /// Always true, so notes routed to the track reach the vocoder; only
+    /// MIDI mode plays them.
+    fn accepts_notes(&self) -> bool {
+        true
+    }
+
+    fn note(&mut self, kind: &EventKind) {
+        match kind {
+            EventKind::NoteOn(note) if self.source == SOURCE_MIDI => {
+                let offsets = self.chord();
+                self.notes.press(note, offsets, &self.timing);
+            }
+            EventKind::NoteOn(_) => {}
+            EventKind::NoteOff(note) => self.notes.release(note.key),
+            EventKind::AllNotesOff => self.notes.release_all(),
+            EventKind::PitchBend { value, .. } => {
+                self.notes.bend(*value);
+                self.notes.retune(self.rate);
+            }
+            EventKind::Param { .. } => {}
+        }
     }
 }

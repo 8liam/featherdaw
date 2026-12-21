@@ -4438,3 +4438,98 @@ fn bellwood_starts_from_a_preset_takes_params_and_renders_a_line() {
     assert!(left.iter().all(|sample| sample.is_finite()));
     assert!(left.iter().any(|sample| sample.abs() > 0.05));
 }
+
+/// Power of `hz` in `samples` at 48 kHz (Goertzel).
+fn power_at(samples: &[f32], hz: f64) -> f64 {
+    let coeff = 2.0 * (std::f64::consts::TAU * hz / 48_000.0).cos();
+    let (mut s1, mut s2) = (0.0_f64, 0.0_f64);
+    for sample in samples {
+        let s0 = f64::from(*sample) + coeff * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+    }
+    (s1 * s1 + s2 * s2 - coeff * s1 * s2) / samples.len() as f64
+}
+
+#[test]
+fn a_note_target_plays_a_vocoder_in_midi_mode() {
+    const VOCODER: &str = "openstudio.vocoder";
+    const SYNTH: &str = "openstudio.synth";
+    /// The vocoder's `Carrier source` parameter and its MIDI choice.
+    const SOURCE: u64 = 12;
+    const MIDI: f64 = 2.0;
+    /// A3, 220 Hz: its second harmonic sits beside the 450 Hz voice.
+    const A3: u64 = 57;
+
+    let sandbox = Sandbox::new();
+    let voice_tone = sandbox.write_tone("Voice.wav", 450.0, 2.0, 0.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let voice = client.call("add_sampler_channel", json!({"sample": voice_tone}))["channel"]
+        .as_u64()
+        .unwrap();
+    let melody = client.call(
+        "add_instrument_channel",
+        json!({"name": "Melody", "processor": SYNTH}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    for (channel, key) in [(voice, 60), (melody, A3)] {
+        client.call(
+            "write_notes",
+            json!({"pattern": pattern, "channel": channel,
+                   "notes": [{"start": 0, "length": BAR_TICKS, "key": key}]}),
+        );
+    }
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let mixer = client.call("assign_free_mixer_track", json!({"channel": voice}))["track"]
+        .as_u64()
+        .unwrap();
+    let slot = client.call("add_effect", json!({"track": mixer, "processor": VOCODER}))["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": SOURCE, "value": MIDI}),
+    );
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let source = params["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["id"] == SOURCE)
+        .unwrap();
+    assert_eq!(source["display"], "MIDI", "{source}");
+    client.call(
+        "set_channel",
+        json!({"channel": melody, "setting": {"setting": "note_target", "value": mixer}}),
+    );
+    client.call(
+        "set_channel",
+        json!({"channel": melody, "setting": {"setting": "muted", "value": true}}),
+    );
+
+    // The voice speaks through the carrier playing A3: its harmonic at
+    // 440 Hz, not the voice's own 450 Hz.
+    let left = render_left(&sandbox, &mut client, "vocoder midi.wav");
+    let window = &left[24_000..72_000];
+    let (carrier, voice_pitch) = (power_at(window, 440.0), power_at(window, 450.0));
+    assert!(carrier > voice_pitch * 10.0, "{carrier} vs {voice_pitch}");
+
+    // With no notes routed, a MIDI mode vocoder plays nothing.
+    client.call(
+        "set_channel",
+        json!({"channel": melody, "setting": {"setting": "note_target", "value": null}}),
+    );
+    let wav = sandbox.path("vocoder no notes.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], true, "{rendered}");
+}
