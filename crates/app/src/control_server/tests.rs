@@ -1032,6 +1032,10 @@ fn mixer_stereo_tools_and_unmute_all_reach_the_store(cx: &mut TestAppContext) {
             request(4, set(MixerSetting::EffectsBypassed(true))),
             request(5, set(MixerSetting::Solo(true))),
             request(6, RequestPayload::Command(Command::UnmuteAllMixerTracks)),
+            request(
+                7,
+                set(MixerSetting::Icon(studio_control::ChannelIconSpec::Voice)),
+            ),
         ],
         cx,
     );
@@ -1044,6 +1048,7 @@ fn mixer_stereo_tools_and_unmute_all_reach_the_store(cx: &mut TestAppContext) {
         assert!(strip.phase_inverted && strip.effects_bypassed);
         assert_eq!(strip.stereo_separation, -0.25);
         assert!(!strip.solo);
+        assert_eq!(strip.icon, Some(studio_core::ChannelIcon::Voice));
     });
 }
 

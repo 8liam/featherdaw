@@ -5,6 +5,7 @@ mod component;
 mod config;
 mod effects;
 mod header;
+mod inputs;
 mod sends;
 pub(crate) mod strip;
 mod types;

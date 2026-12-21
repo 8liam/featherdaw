@@ -77,7 +77,7 @@ impl Render for MixerHeader {
                         .color(colors.text),
                 ),
             )
-            .dropdown_menu(move |menu, _, _| {
+            .dropdown_menu(move |menu, _, cx| {
                 let commands: [(&'static str, MixerCommand); 7] = [
                     (MENU_RENAME, |mixer, window, cx| mixer.rename(window, cx)),
                     (MENU_SOLO, |mixer, _, cx| mixer.toggle_solo(cx)),
@@ -94,6 +94,21 @@ impl Render for MixerHeader {
                 let menu = commands
                     .into_iter()
                     .fold(menu, |menu, item| command_item(menu, &mixer, item));
+                let widths = mixer.upgrade().map(|mixer| mixer.read(cx).strip_width);
+                let menu = STRIP_WIDTHS
+                    .iter()
+                    .fold(menu.separator(), |menu, &(label, width)| {
+                        let mixer = mixer.clone();
+                        menu.item(
+                            PopupMenuItem::new(label)
+                                .checked(widths == Some(px(width)))
+                                .on_click(move |_, _, cx| {
+                                    let _ = mixer.update(cx, |mixer, cx| {
+                                        mixer.set_strip_width(px(width), cx)
+                                    });
+                                }),
+                        )
+                    });
                 let toggle = mixer.clone();
                 menu.separator().item(
                     PopupMenuItem::new(MENU_INSPECTOR)
