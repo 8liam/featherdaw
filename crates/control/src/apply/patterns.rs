@@ -1,6 +1,6 @@
 //! Pattern commands.
 
-use studio_core::{Edit, Pattern, PatternField, PatternId, PatternLength, Project, Rgb};
+use studio_core::{Edit, Pattern, PatternField, PatternId, PatternLength, Project, Rgb, Tick};
 
 use super::types::Built;
 use super::validate;
@@ -12,7 +12,10 @@ fn length_of(steps: Option<u32>) -> Result<PatternLength, Invalid> {
     match steps {
         None => Ok(PatternLength::Auto),
         Some(0) => Err(Invalid::ZeroSteps),
-        Some(steps) => Ok(PatternLength::Steps(steps)),
+        Some(steps) => {
+            validate::song_end(studio_core::step_to_tick(u64::from(steps)), Tick::ZERO)?;
+            Ok(PatternLength::Steps(steps))
+        }
     }
 }
 

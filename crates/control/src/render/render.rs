@@ -22,6 +22,7 @@ use super::types::{Consolidation, RenderOptions, RenderSettings, StemJob, StemSe
 use crate::command::{Command, PatternClipSpec};
 use crate::config::{
     CONSOLIDATE_FILE_STEM, CONSOLIDATE_MASTER_GAIN, CONSOLIDATE_MAX_FILES, FLAC_EXTENSION,
+    MAX_SONG_TICKS,
     MASTER_STEM_NAME, MP3_EXTENSION, OGG_EXTENSION, OGG_QUALITY_MAX, OGG_QUALITY_MIN,
     STEM_SEPARATOR, WAV_EXTENSION,
 };
@@ -92,6 +93,9 @@ pub fn resolve_range(project: &Project, range: RangeSpec) -> Result<Option<Rende
             start: start.0,
             end: end.0,
         });
+    }
+    if end.0 > MAX_SONG_TICKS {
+        return Err(Invalid::PastSongEnd(end.0));
     }
     Ok(Some(RenderRange { start, end }))
 }

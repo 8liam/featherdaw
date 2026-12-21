@@ -36,6 +36,7 @@ fn points_from(specs: &[PointSpec]) -> Result<Vec<AutomationPoint>, Invalid> {
     if points.len() < MIN_AUTOMATION_POINTS || last == Tick::ZERO {
         return Err(Invalid::TooFewPoints(points.len()));
     }
+    validate::song_end(last, Tick::ZERO).map_err(|error| error.at(POINTS_FIELD, specs.len() - 1))?;
     Ok(points)
 }
 
@@ -66,11 +67,12 @@ pub(super) fn create(
     let target = AutomationTarget::from(target);
     check_target(project, target)?;
     let points = points_from(specs)?;
+    let length = points.last().map_or(Tick::ZERO, |point| point.time);
     if let Some(place) = place {
         validate::track(project, place.track)?;
+        validate::song_end(place.start, length)?;
     }
     let id = project.allocate_automation_id();
-    let length = points.last().map_or(Tick::ZERO, |point| point.time);
     let automation = Automation {
         id,
         name: name.unwrap_or_else(|| DEFAULT_AUTOMATION_NAME.to_owned()),

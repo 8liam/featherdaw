@@ -13,7 +13,7 @@ use super::samples::{audio_length, sample_for};
 use super::types::{AudioProbes, Built};
 use super::validate;
 use crate::command::{ClipMove, ClipResize, PatternClipSpec, PlaylistTrackSetting};
-use crate::config::{CLIPS_FIELD, RESIZES_FIELD};
+use crate::config::{CLIPS_FIELD, MOVES_FIELD, RESIZES_FIELD};
 use crate::error::{ControlError, Invalid};
 use crate::model::{ClipStretchSpec, FadeCurveSpec};
 use crate::query::clip_summary;
@@ -72,6 +72,7 @@ pub(super) fn place_patterns(
             }
             None => pattern.length_ticks(project.time_signature),
         };
+        validate::song_end(spec.start, length).map_err(|error| error.at(CLIPS_FIELD, index))?;
         clips.push(Clip {
             id: project.allocate_clip_id(),
             track: spec.track,
@@ -147,6 +148,7 @@ pub(super) fn place_audio(
             audio_length(project, path, probes)?
         }
     };
+    validate::song_end(start, length)?;
     let mut edits = Vec::new();
     let (channel, sample) = audio_channel(project, path, route, &mut edits)?;
     let clip = Clip {
@@ -173,10 +175,12 @@ pub(super) fn place_audio(
 
 pub(super) fn move_clips(project: &Project, moves: &[ClipMove]) -> Result<Built, ControlError> {
     let mut clips = Vec::with_capacity(moves.len());
-    for movement in moves {
+    for (index, movement) in moves.iter().enumerate() {
         let mut clip = *project
             .clip(movement.clip)
             .ok_or(studio_core::EditError::ClipNotFound(movement.clip))?;
+        validate::song_end(movement.start, clip.length)
+            .map_err(|error| error.at(MOVES_FIELD, index))?;
         clip.start = movement.start;
         if let Some(track) = movement.track {
             validate::track(project, track)?;
@@ -198,6 +202,8 @@ pub(super) fn resize_clips(
             .ok_or(studio_core::EditError::ClipNotFound(resize.clip))?;
         clip.length =
             validate::length(resize.length).map_err(|error| error.at(RESIZES_FIELD, index))?;
+        validate::song_end(clip.start, clip.length)
+            .map_err(|error| error.at(RESIZES_FIELD, index))?;
         clips.push(clip);
     }
     Ok(Built::done(vec![Edit::ReplaceClips { clips }]))
@@ -439,6 +445,7 @@ pub(super) fn set_loop_region(start: Tick, end: Tick) -> Result<Built, ControlEr
         }
         .into());
     }
+    validate::song_end(end, Tick::ZERO)?;
     let region = LoopRegion::between(start, end);
     Ok(Built::done(vec![Edit::SetLoopRegion { region }]))
 }

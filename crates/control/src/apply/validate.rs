@@ -13,7 +13,7 @@ use studio_core::{
 use studio_core::{TEMPO_MAX, TEMPO_MIN};
 use studio_project::config::MIXER_VOLUME_MAX;
 
-use crate::config::MIDI_KEY_MAX;
+use crate::config::{MAX_SONG_TICKS, MIDI_KEY_MAX};
 use crate::error::{ControlError, Invalid};
 use crate::model::ArpSpec;
 
@@ -117,6 +117,17 @@ pub(super) fn length(value: Tick) -> Result<Tick, Invalid> {
         Err(Invalid::ZeroLength)
     } else {
         Ok(value)
+    }
+}
+
+/// Checks that something starting at `start` and lasting `length` ends
+/// inside the longest song.
+pub(super) fn song_end(start: Tick, length: Tick) -> Result<(), Invalid> {
+    let end = start.0.saturating_add(length.0);
+    if end <= MAX_SONG_TICKS {
+        Ok(())
+    } else {
+        Err(Invalid::PastSongEnd(end))
     }
 }
 

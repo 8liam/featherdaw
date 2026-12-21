@@ -88,6 +88,7 @@ The server sends the shared conventions once, in the `instructions` of its `init
 
 - Time is in ticks: 96 per quarter note, 24 per step (a sixteenth), 384 per bar in 4/4. `project_info` returns `ppq`, `ticks_per_step` and `ticks_per_bar` for the current time signature.
 - Where a time counts from: note starts and `clear_notes` ranges from the pattern start, clip starts from the song start, automation point times from the envelope's clip start.
+- Every song position ends by tick 3 839 616, 9 999 bars of 4/4 (`MAX_SONG_TICKS` in `crates/control`): note and clip ends, automation points and clip placements, fixed pattern lengths, the loop region and render ranges. Past it a command fails with `invalid_argument` and the tick it would reach, so a mistyped tick never starts a render that runs for years.
 - Ids of built-in processors start with `openstudio.`, the app's first name. Every saved project and preset holds them, so they did not change with the rename to FeatherDAW.
 - Ids are never guessed. Every id field says where its value comes from: `project_snapshot` or the result of the tool that created the item. An unknown id fails with `not_found` and lists valid ids.
 - Volumes are linear gain. Channels go from 0 to 1.25, mixer tracks from 0 to 2 (about +6 dB). Pan goes from -1 (left) to 1 (right).

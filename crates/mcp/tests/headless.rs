@@ -3249,3 +3249,74 @@ fn prism_bass_bank_lists_by_role_loads_and_renders() {
         .clone();
     assert_eq!(attack["value"], 3_000.0, "{loaded}");
 }
+
+/// A tick far past any song used to be accepted, then a render ran for
+/// ever or a tempo map tried to allocate petabytes and killed the server.
+#[test]
+fn song_positions_past_the_limit_are_refused() {
+    const FAR: u64 = 1_000_000_000_000_000;
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let snapshot = client.call("project_snapshot", json!({}));
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    let channel = snapshot["channels"][0]["id"].as_u64().unwrap();
+    let pattern = client.call("create_pattern", json!({"length_steps": 16}))["pattern"]
+        .as_u64()
+        .unwrap();
+    let clip = client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    )["clips"][0]
+        .as_u64()
+        .unwrap();
+    let far_points = json!([{"time": 0, "value": 0.5}, {"time": FAR, "value": 0.6}]);
+    let refused = [
+        (
+            "write_notes",
+            json!({"pattern": pattern, "channel": channel,
+                   "notes": [{"start": FAR, "length": 24, "key": 60}]}),
+        ),
+        (
+            "write_notes",
+            json!({"pattern": pattern, "channel": channel,
+                   "notes": [{"start": u64::MAX, "length": u64::MAX, "key": 60}]}),
+        ),
+        ("create_pattern", json!({"length_steps": u32::MAX})),
+        (
+            "place_pattern_clips",
+            json!({"clips": [{"track": track, "pattern": pattern, "start": FAR}]}),
+        ),
+        (
+            "move_clips",
+            json!({"moves": [{"clip": clip, "start": FAR}]}),
+        ),
+        (
+            "resize_clips",
+            json!({"resizes": [{"clip": clip, "length": FAR}]}),
+        ),
+        (
+            "create_automation",
+            json!({"target": {"target": "tempo"}, "points": far_points,
+                   "place": {"track": track, "start": 0}}),
+        ),
+        (
+            "create_automation",
+            json!({"target": {"target": "tempo"},
+                   "points": [{"time": 0, "value": 0.5}, {"time": 384, "value": 0.6}],
+                   "place": {"track": track, "start": FAR}}),
+        ),
+        ("set_loop_region", json!({"start": 0, "end": FAR})),
+        (
+            "render_wav",
+            json!({"path": sandbox.path("far.wav"), "range": {"ticks": {"start": 0, "end": FAR}}}),
+        ),
+    ];
+    for (tool, args) in refused {
+        let error = client.try_call(tool, args).unwrap_err();
+        assert!(error.contains("past the song limit"), "{tool}: {error}");
+    }
+    // Nothing was added, so the server still renders the one-bar song.
+    let info = client.call("project_info", json!({}));
+    assert_eq!(info["song_length"], 384, "{info}");
+    client.call("pattern_stats", json!({}));
+}

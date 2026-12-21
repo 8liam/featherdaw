@@ -155,6 +155,14 @@ pub enum Invalid {
     /// MIDI key above 127.
     #[error("key {0} is above {max}", max = crate::config::MIDI_KEY_MAX)]
     Key(u8),
+    /// A note, clip, envelope, pattern or range that ends past the longest
+    /// song.
+    #[error(
+        "ends at tick {0}, past the song limit of tick {max} ({bars} bars of 4/4)",
+        max = crate::config::MAX_SONG_TICKS,
+        bars = crate::config::MAX_SONG_BARS
+    )]
+    PastSongEnd(u64),
     /// A note or clip with zero length.
     #[error("length must be at least one tick")]
     ZeroLength,
