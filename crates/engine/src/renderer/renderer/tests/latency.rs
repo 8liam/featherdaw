@@ -11,14 +11,14 @@ const LATENT_MAX: usize = 256;
 
 /// An effect that plays its input `delay` frames late and reports it.
 /// Parameter 0 sets the delay.
-struct Latent {
+pub(super) struct Latent {
     history: Vec<[f32; 2]>,
     delay: usize,
     at: usize,
 }
 
 impl Latent {
-    fn boxed(delay: usize) -> ProcessorBox {
+    pub(super) fn boxed(delay: usize) -> ProcessorBox {
         Self::with_room(delay, LATENT_MAX)
     }
 
@@ -66,7 +66,7 @@ impl Processor for Latent {
     }
 }
 
-fn effect(slot: u32) -> Option<RenderEffect> {
+pub(super) fn effect(slot: u32) -> Option<RenderEffect> {
     Some(RenderEffect { slot, mix: 1.0 })
 }
 

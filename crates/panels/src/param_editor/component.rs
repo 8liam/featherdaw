@@ -143,7 +143,7 @@ impl Render for ParamEditor {
         let pads = self.pads_row(&config, cx);
         let atlas = self.atlas_rows(&config, cx);
         let visual = self.visual_row(&config, colors, window, cx);
-        let readout = readout.map(|readout| self.readout_row(readout, colors, cx));
+        let readout = readout.map(|readout| self.readout_row(&config, readout, colors, cx));
         let column = div()
             .flex()
             .flex_col()
