@@ -90,6 +90,14 @@ impl Harness<'_> {
             .update(|window, cx| workspace.update(cx, |this, cx| this.focused_panel(window, cx)))
     }
 
+    fn sent_note_ons(&self) -> usize {
+        self.commands
+            .borrow()
+            .iter()
+            .filter(|command| matches!(command, EngineCommand::NoteOn { .. }))
+            .count()
+    }
+
     fn sent(&self, wanted: &EngineCommand) -> usize {
         self.commands
             .borrow()
@@ -486,6 +494,57 @@ fn typing_keyboard_plays_the_selected_channel_instead_of_shortcuts(cx: &mut Test
         }),
         1
     );
+}
+
+/// Activates the window, which focus events need, turns the typing
+/// keyboard on and holds Z, which plays key 60.
+fn hold_typed_note(app: &mut Harness<'_>) {
+    app.cx.update(|window, _| window.activate_window());
+    app.settle();
+    assert!(app.cx.update(|window, _| window.is_window_active()));
+    app.keys("secondary-t");
+    app.cx.simulate_keystrokes("z");
+    app.settle();
+    assert_eq!(app.sent_note_ons(), 1);
+}
+
+const TYPED_OFF: EngineCommand = EngineCommand::NoteOff {
+    channel: 0,
+    key: 60,
+};
+
+#[gpui::test]
+fn a_typed_note_ends_when_the_window_loses_focus(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    hold_typed_note(&mut app);
+    app.cx.deactivate_window();
+    app.settle();
+    assert_eq!(app.sent(&TYPED_OFF), 1);
+}
+
+#[gpui::test]
+fn a_typed_note_ends_when_command_goes_down(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    hold_typed_note(&mut app);
+    app.cx.simulate_modifiers_change(gpui::Modifiers::command());
+    app.settle();
+    assert_eq!(app.sent(&TYPED_OFF), 1);
+    // macOS then sends no key up for Z; a late one must not send a second off.
+    app.cx.simulate_modifiers_change(gpui::Modifiers::none());
+    app.cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("z").unwrap(),
+    });
+    app.settle();
+    assert_eq!(app.sent(&TYPED_OFF), 1);
+}
+
+#[gpui::test]
+fn a_typed_note_ends_when_a_dialog_takes_focus(cx: &mut TestAppContext) {
+    let mut app = launch(cx);
+    hold_typed_note(&mut app);
+    app.keys("f10");
+    assert!(app.cx.update(|window, cx| window.has_active_dialog(cx)));
+    assert_eq!(app.sent(&TYPED_OFF), 1);
 }
 
 #[gpui::test]
