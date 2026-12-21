@@ -2061,6 +2061,7 @@ fn send_and_effect_slot_automation_reaches_the_store(cx: &mut TestAppContext) {
                 target,
                 points: points(),
                 place: None,
+                pattern: None,
             }),
         )
     };
