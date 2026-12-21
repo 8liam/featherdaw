@@ -477,6 +477,9 @@ pub struct MixerTrackTools {
     /// Whether audio takes keep the track's effects (print wet).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub record_wet: bool,
+    /// Icon by the name, if set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<crate::model::ChannelIconSpec>,
 }
 
 fn is_monitor_off(mode: &MonitorModeSpec) -> bool {
@@ -494,6 +497,7 @@ impl From<&studio_core::MixerTrack> for MixerTrackTools {
             input: track.input,
             monitor: track.monitor.into(),
             record_wet: track.record_wet,
+            icon: track.icon.map(|icon| Some(icon).into()),
         }
     }
 }

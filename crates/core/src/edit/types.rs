@@ -430,6 +430,8 @@ pub enum MixerTrackField {
     Monitor(MonitorMode),
     /// Takes keep the effects.
     RecordWet(bool),
+    /// Icon by the name.
+    Icon(Option<ChannelIcon>),
 }
 
 /// A single automation setting and its value.

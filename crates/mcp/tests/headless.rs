@@ -3753,6 +3753,19 @@ fn pitch_correction_and_wet_recording_set_headless() {
         json!({"track": 0, "setting": {"setting": "record_wet", "value": true}}),
     );
     assert!(master.unwrap_err().contains("master"));
+
+    client.call(
+        "set_mixer_track",
+        json!({"track": 0, "setting": {"setting": "icon", "value": "star"}}),
+    );
+    let track = client.call("get_mixer_track", json!({"track": 0}));
+    assert_eq!(track["icon"], "star", "{track}");
+    client.call(
+        "set_mixer_track",
+        json!({"track": 0, "setting": {"setting": "icon", "value": "none"}}),
+    );
+    let track = client.call("get_mixer_track", json!({"track": 0}));
+    assert!(track.get("icon").is_none(), "none clears it: {track}");
 }
 
 #[test]

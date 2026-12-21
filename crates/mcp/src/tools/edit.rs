@@ -304,8 +304,8 @@ const MIX: &[VariantSpec] = &[
          route_to (another mixer track index; routing must not loop), phase_inverted, swap_stereo, \
          stereo_separation (-1 mono to 1 wide), effects_bypassed (FX master switch), armed (record \
          arm), input (stereo input pair 0 to 15, 0 is inputs 1 and 2, or null), monitor (off, on, \
-         auto: hear the input through the track's effects, auto only while armed) or record_wet \
-         (true prints the effects into audio takes; needs monitoring). Track 0 is master, \
+         auto: only while armed), record_wet (true prints effects into takes; needs monitoring) \
+         or icon. Track 0 is master, \
          inserts are 1 to 32; armed, input, monitor and record_wet are inserts only.",
         Effect::Edit,
     ),

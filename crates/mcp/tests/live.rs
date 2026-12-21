@@ -2517,6 +2517,12 @@ fn pitch_correction_and_wet_recording_reach_the_app() {
     );
     let track = client.call("get_mixer_track", json!({"track": 1}));
     assert_eq!(track["record_wet"], true, "{track}");
+    client.call(
+        "set_mixer_track",
+        json!({"track": 1, "setting": {"setting": "icon", "value": "drums"}}),
+    );
+    let track = client.call("get_mixer_track", json!({"track": 1}));
+    assert_eq!(track["icon"], "drums", "{track}");
     client.call("stop", json!({}));
     app.join().unwrap();
 
