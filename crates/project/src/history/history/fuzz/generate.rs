@@ -5,7 +5,6 @@
 //! counter, as the editor's own edits get them.
 
 use std::borrow::Cow;
-use std::path::PathBuf;
 
 use studio_core::{
     Automation, AutomationField, AutomationPoint, AutomationTarget, ChannelAutomation,
@@ -32,6 +31,8 @@ const BATCH_MAX: u64 = 4;
 const MISSING_ID_BASE: u64 = 1 << 30;
 /// Song positions stay below this many ticks.
 const TICK_SPAN: u64 = 7_680;
+/// Folder under the temp dir for sample paths that never exist.
+const MISSING_SAMPLE_DIR: &str = "featherdaw-fuzz-missing";
 /// Processor kinds the generator uses. None needs a plugin to compile.
 const PROCESSORS: [&str; 3] = ["studio.synth", "studio.eq", "studio.delay"];
 
@@ -1056,7 +1057,11 @@ impl Gen<'_> {
         Edit::AddSample {
             sample: SampleRef {
                 id,
-                path: PathBuf::from(format!("/featherdaw-fuzz/missing/s{}.wav", id.0)),
+                // Absolute on every platform: on Windows a path without a
+                // drive is not, and saving gives it the current one.
+                path: std::env::temp_dir()
+                    .join(MISSING_SAMPLE_DIR)
+                    .join(format!("s{}.wav", id.0)),
                 relative_path: None,
             },
         }
