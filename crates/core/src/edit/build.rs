@@ -3,10 +3,10 @@
 
 use std::collections::HashMap;
 
-use crate::config::{FIRST_UNIQUE_NUMBER, MARKER_NAME_PREFIX, UNIQUE_NAME_SEPARATOR};
+use crate::config::{FIRST_UNIQUE_NUMBER, MARKER_NAME_PREFIX, MIDI_KEY_MAX, UNIQUE_NAME_SEPARATOR};
 use crate::error::EditError;
-use crate::ids::{ClipId, MarkerId, PlaylistTrackId};
-use crate::project::{ClipSource, PlaylistTrack, Project, TimeMarker};
+use crate::ids::{ClipId, MarkerId, PatternId, PlaylistTrackId};
+use crate::project::{ClipSource, Note, PlaylistTrack, Project, TimeMarker};
 use crate::time::Tick;
 
 use super::types::{Edit, PlaylistTrackField};
@@ -209,6 +209,37 @@ pub fn playlist_track_group(project: &Project, row: usize) -> std::ops::Range<us
         .find(|index| !tracks[*index].grouped)
         .unwrap_or(tracks.len());
     start..end
+}
+
+/// FL Studio's picker "Transpose": every note of `pattern` moved by
+/// `semitones`, held inside the MIDI key range. No edits when nothing moves.
+pub fn transpose_pattern(
+    project: &Project,
+    pattern: PatternId,
+    semitones: i8,
+) -> Result<Vec<Edit>, EditError> {
+    let found = project
+        .pattern(pattern)
+        .ok_or(EditError::PatternNotFound(pattern))?;
+    Ok(found
+        .lanes
+        .iter()
+        .filter_map(|lane| {
+            let notes: Vec<_> = lane
+                .notes
+                .iter()
+                .map(|note| Note {
+                    key: note.key.saturating_add_signed(semitones).min(MIDI_KEY_MAX),
+                    ..*note
+                })
+                .collect();
+            (notes != lane.notes).then_some(Edit::ReplaceNotes {
+                pattern,
+                channel: lane.channel,
+                notes,
+            })
+        })
+        .collect())
 }
 
 /// FL Studio's "Auto name": names and colors track `id` after the first

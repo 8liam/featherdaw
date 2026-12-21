@@ -127,6 +127,14 @@ pub enum Command {
         /// Setting and value.
         setting: PatternSetting,
     },
+    /// Move every note of a pattern (FL's picker Transpose).
+    TransposePattern {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Semitones, negative for down.
+        semitones: i8,
+    },
     /// Delete a pattern with its playlist clips.
     DeletePattern {
         /// Pattern id, from project_snapshot or the create_pattern result.

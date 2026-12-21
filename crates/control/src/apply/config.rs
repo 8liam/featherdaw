@@ -29,6 +29,7 @@ pub(super) mod labels {
     pub const MAKE_UNIQUE: &str = "Make unique";
     pub const CHOP_CLIPS: &str = "Chop clips";
     pub const SOLO_TRACK: &str = "Solo track";
+    pub const TRANSPOSE_PATTERN: &str = "Transpose pattern";
     pub const AUTO_NAME_TRACK: &str = "Auto name track";
     pub const SET_CLIP_SOURCE: &str = "Change clip source";
     pub const SET_CLIP_FADES: &str = "Change clip fades";

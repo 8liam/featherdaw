@@ -182,6 +182,9 @@ fn build(
         } => patterns::create(project, name, color, length_steps, index),
         Command::MovePattern { pattern, to } => patterns::reorder(project, pattern, to),
         Command::SetPattern { pattern, setting } => patterns::set(project, pattern, setting),
+        Command::TransposePattern { pattern, semitones } => {
+            patterns::transpose(project, pattern, semitones)
+        }
         Command::DeletePattern { pattern } => patterns::delete(project, pattern),
         Command::SetSteps {
             pattern,
@@ -424,6 +427,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::CreatePattern { .. } => labels::CREATE_PATTERN,
         Command::MovePattern { .. } => labels::MOVE_PATTERN,
         Command::SetPattern { .. } => labels::SET_PATTERN,
+        Command::TransposePattern { .. } => labels::TRANSPOSE_PATTERN,
         Command::DeletePattern { .. } => labels::DELETE_PATTERN,
         Command::SetSteps { .. } => labels::SET_STEPS,
         Command::WriteNotes { .. } => labels::WRITE_NOTES,

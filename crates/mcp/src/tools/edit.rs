@@ -99,6 +99,12 @@ const BUILD: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "transpose_pattern",
+        "transpose_pattern",
+        "Move every note of a pattern by semitones, clamped to 0-127.",
+        Effect::Edit,
+    ),
+    (
         "delete_pattern",
         "delete_pattern",
         "Delete a pattern with its playlist clips.",

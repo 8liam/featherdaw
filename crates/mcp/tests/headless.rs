@@ -104,6 +104,32 @@ fn builds_and_renders_a_drum_and_bass_song() {
         "write_notes",
         json!({"pattern": pattern, "channel": bass_channel, "notes": bassline["notes"]}),
     );
+    let keys = |client: &mut Client| -> Vec<u64> {
+        let detail = client.call("get_pattern", json!({"pattern": pattern}));
+        let lanes = detail["lanes"].as_array().unwrap().clone();
+        let bass = lanes
+            .iter()
+            .find(|lane| lane["channel"] == bass_channel)
+            .unwrap()
+            .clone();
+        bass["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n["key"].as_u64().unwrap())
+            .collect()
+    };
+    let before = keys(&mut client);
+    client.call(
+        "transpose_pattern",
+        json!({"pattern": pattern, "semitones": -12}),
+    );
+    let after = keys(&mut client);
+    assert_eq!(after, before.iter().map(|k| k - 12).collect::<Vec<_>>());
+    client.call(
+        "transpose_pattern",
+        json!({"pattern": pattern, "semitones": 12}),
+    );
 
     // Insert a pattern first, then move it back to the end.
     let intro = client.call("create_pattern", json!({"name": "Intro", "index": 0}))["pattern"]

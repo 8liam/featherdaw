@@ -257,3 +257,17 @@ pub(crate) const RESET_STRETCH_ITEM: &str = "Reset stretch and pitch";
 pub(crate) const REVERSE_ITEM: &str = "Reverse";
 /// Ties the clip's speed to its pitch, like a tape machine.
 pub(crate) const VARISPEED_ITEM: &str = "Varispeed (pitch changes speed)";
+
+/// Picker pattern menu entries.
+pub(crate) const PICKER_RENAME_ITEM: &str = "Rename...";
+pub(crate) const PICKER_TRANSPOSE_SUBMENU: &str = "Transpose";
+pub(crate) const PICKER_DELETE_ITEM: &str = "Delete";
+/// Undo label of a picker transpose.
+pub(crate) const PICKER_TRANSPOSE_LABEL: &str = "Transpose pattern";
+/// Transpose choices: an octave or a semitone either way.
+pub(crate) const PICKER_TRANSPOSE_STEPS: [(&str, i8); 4] = [
+    ("Up an octave", 12),
+    ("Up a semitone", 1),
+    ("Down a semitone", -1),
+    ("Down an octave", -12),
+];

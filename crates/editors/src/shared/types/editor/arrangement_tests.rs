@@ -553,3 +553,49 @@ fn track_menu_groups_auto_names_and_alt_mutes_the_group(cx: &mut TestAppContext)
         assert_eq!(mutes, vec![true, true, false], "Alt+click mutes the group");
     });
 }
+
+#[gpui::test]
+fn picker_transpose_moves_a_patterns_notes_as_one_step(cx: &mut TestAppContext) {
+    let (project, _editor, cx) = playlist(cx);
+    let (pattern, channel) = cx.update(|_, cx| {
+        let project = project.read(cx).project();
+        (project.patterns[0].id, project.channels[0].id)
+    });
+    let note = studio_core::Note {
+        id: studio_core::NoteId(1),
+        start: Tick::ZERO,
+        length: Tick(24),
+        key: 60,
+        velocity: 0.8,
+        pan: 0.0,
+        muted: false,
+        expr: Default::default(),
+    };
+    cx.update(|_, cx| {
+        project.update(cx, |store, cx| {
+            store
+                .apply(
+                    Edit::AddNotes {
+                        pattern,
+                        channel,
+                        notes: vec![note],
+                    },
+                    cx,
+                )
+                .expect("note added");
+        });
+        crate::playlist::pattern_picker::transpose(pattern, 12, cx);
+    });
+    let key = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let project = project.read(cx).project();
+            project
+                .pattern(pattern)
+                .and_then(|p| p.lane(channel))
+                .map(|l| l.notes[0].key)
+        })
+    };
+    assert_eq!(key(cx), Some(72));
+    cx.update(|_, cx| project.update(cx, |store, cx| store.undo(cx)));
+    assert_eq!(key(cx), Some(60));
+}

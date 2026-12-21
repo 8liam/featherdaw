@@ -737,3 +737,36 @@ fn auto_name_takes_the_first_clips_name_and_color() {
     assert_eq!((&named.name, named.color), (&pattern.name, pattern.color));
     assert_eq!(auto_name_playlist_track(&project, track), Ok(Vec::new()));
 }
+
+#[test]
+fn transposing_a_pattern_moves_every_note_inside_the_key_range() {
+    let mut project = Project::new_default();
+    let pattern = project.patterns[0].id;
+    let channel = project.channels[0].id;
+    let notes = vec![
+        note(1, 0),
+        Note {
+            key: 125,
+            ..note(2, 96)
+        },
+    ];
+    apply(
+        &mut project,
+        Edit::AddNotes {
+            pattern,
+            channel,
+            notes,
+        },
+    )
+    .unwrap();
+    for edit in transpose_pattern(&project, pattern, 5).unwrap() {
+        apply(&mut project, edit).unwrap();
+    }
+    let keys: Vec<u8> = project.patterns[0]
+        .lane(channel)
+        .map(|lane| lane.notes.iter().map(|n| n.key).collect())
+        .unwrap_or_default();
+    assert_eq!(keys, vec![65, 127]);
+    assert_eq!(transpose_pattern(&project, pattern, 0), Ok(Vec::new()));
+    assert!(transpose_pattern(&project, PatternId(u32::MAX), 1).is_err());
+}
