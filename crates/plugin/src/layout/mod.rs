@@ -14,7 +14,10 @@ mod types;
 mod tests;
 
 pub use auto::auto_layout;
-pub use curve::envelope_curve;
+pub use curve::{
+    envelope_curve, response_curve, response_hz, response_x, shape_curve, tap_points,
+    transfer_curve,
+};
 pub use resolve::{LayoutIssue, default_widget, resolve};
 pub use shapes::{
     BASIC_FILTERS, FilterShape, WaveShape, choice_of, cycle, fall_curve, filter_curve, wave_curve,

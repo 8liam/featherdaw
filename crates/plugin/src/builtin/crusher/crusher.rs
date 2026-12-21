@@ -8,10 +8,10 @@
 use super::config::*;
 use crate::builtin::dsp::{Biquad, Coeffs, SmoothedParam, db_to_lin};
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param, number_param,
-    percent_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param,
+    metered_effect_factory, number_param, percent_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::{BuiltinFactory, MeteredFactory};
 use crate::config::CHANNELS;
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
@@ -20,6 +20,13 @@ use crate::processor::TransportInfo;
 pub(in crate::builtin) fn factory() -> BuiltinFactory {
     effect_factory(CRUSHER_ID, NAME, params, || {
         Box::new(EffectProcessor::new(Crusher::new()))
+    })
+}
+
+/// Registry entry of the editor's instance, with live meters.
+pub(in crate::builtin) fn metered_factory() -> MeteredFactory {
+    metered_effect_factory(CRUSHER_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(Crusher::new(), meter))
     })
 }
 

@@ -49,3 +49,11 @@ pub(super) const TOP_KEY: u8 = 127;
 /// Falls drawn by `fall_curve` reach e^-this, about 5 %, at their time, so
 /// the tail stays visible on a linear axis.
 pub(super) const FALL_RATE: f64 = 3.0;
+
+/// Bottom of a transfer graph's level axes, in dBFS; the top is 0.
+pub const TRANSFER_FLOOR_DB: f64 = -60.0;
+/// Frequency span of a response graph, in hertz.
+pub const RESPONSE_MIN_HZ: f64 = 20.0;
+pub const RESPONSE_MAX_HZ: f64 = 20_000.0;
+/// Points a graph helper samples across its width.
+pub const GRAPH_POINTS: usize = 96;

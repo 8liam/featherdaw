@@ -102,6 +102,11 @@ impl<'a> Resolver<'a> {
             ItemSpec::Steps(draw) => Some(Item::Display(Display::Steps(*draw))),
             ItemSpec::Keys(draw) => Some(Item::Display(Display::Keys(*draw))),
             ItemSpec::Sample(draw) => Some(Item::Display(Display::Sample(*draw))),
+            ItemSpec::Graph(draw, style) => Some(Item::Display(Display::Graph {
+                draw: *draw,
+                style: *style,
+            })),
+            ItemSpec::Meters(set) => Some(Item::Display(Display::Meters(*set))),
         }
     }
 

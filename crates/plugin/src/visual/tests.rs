@@ -59,3 +59,48 @@ fn a_sine_peaks_in_its_band_near_zero_db() {
     analyzer.analyze(&[0.0; 16], rate, 8, &mut bands);
     assert!(bands.iter().all(|band| *band == SILENCE_DB));
 }
+
+#[test]
+fn meters_hold_peaks_and_read_the_stereo_picture() {
+    let tap = MeterTap::default();
+    tap.set_sample_rate(48_000.0);
+    let loud = vec![0.5_f32; 480];
+    let quiet = vec![0.25_f32; 480];
+    let inverted: Vec<f32> = quiet.iter().map(|v| -v).collect();
+    tap.record(MeterBlock {
+        input: [&loud, &loud],
+        output: [&quiet, &quiet],
+        reduction_db: 6.0,
+    });
+    let first = tap.reading();
+    assert_eq!(first.input, [0.5, 0.5]);
+    assert_eq!(first.output, [0.25, 0.25]);
+    assert_eq!(first.reduction_db, 6.0);
+    assert!((first.correlation - 1.0).abs() < 1e-6);
+    assert!(first.width < 1e-3);
+    let silent = vec![0.0_f32; 480];
+    for _ in 0..200 {
+        tap.record(MeterBlock {
+            input: [&silent, &silent],
+            output: [&quiet, &inverted],
+            reduction_db: 0.0,
+        });
+    }
+    let later = tap.reading();
+    assert!(later.input[0] < 0.01, "{later:?}");
+    assert_eq!(later.reduction_db, 0.0);
+    assert!(later.correlation < -0.99, "{later:?}");
+    assert!(later.width > 0.99, "{later:?}");
+}
+
+#[test]
+fn an_unprepared_meter_stays_at_rest() {
+    let tap = MeterTap::default();
+    let loud = vec![1.0_f32; 64];
+    tap.record(MeterBlock {
+        input: [&loud, &loud],
+        output: [&loud, &loud],
+        reduction_db: 3.0,
+    });
+    assert_eq!(tap.reading(), MeterReading::default());
+}

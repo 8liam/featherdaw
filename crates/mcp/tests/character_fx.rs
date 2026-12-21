@@ -136,6 +136,24 @@ fn floorline_processes_the_render() {
 }
 
 #[test]
+fn tape_processes_the_render() {
+    // 15 dB of drive, full wow, roll-off at 4 kHz.
+    assert_processes("openstudio.tape", &[(0, 15.0), (2, 1.0), (7, 4_000.0)]);
+}
+
+#[test]
+fn ducker_processes_the_render() {
+    // A 1/8 pump at full depth.
+    assert_processes("openstudio.ducker", &[(1, 4.0), (3, 1.0)]);
+}
+
+#[test]
+fn grit_processes_the_render() {
+    // 18 dB of drive into a hard clip at -12 dB.
+    assert_processes("openstudio.grit", &[(0, 18.0), (3, 1.0), (4, -12.0)]);
+}
+
+#[test]
 fn distortion_thicken_processes_the_render() {
     // Thicken shape, 18 dB of drive.
     assert_processes("openstudio.distortion", &[(0, 4.0), (1, 18.0)]);

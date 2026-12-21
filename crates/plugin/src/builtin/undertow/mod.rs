@@ -3,10 +3,12 @@
 //! macros drive it: Age wears the tape, Submerge pulls the sound under water.
 
 mod config;
+mod layout;
 #[cfg(test)]
 mod tests;
 #[allow(clippy::module_inception)]
 mod undertow;
 
 pub use config::UNDERTOW_ID;
+pub(super) use layout::layout;
 pub(super) use undertow::factory;

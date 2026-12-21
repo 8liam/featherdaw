@@ -16,19 +16,19 @@ use crate::builtin::dsp::{
     db_to_lin, ms_to_frames, one_pole_coef,
 };
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param, number_param,
-    percent_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, hz_param, metered_effect_factory,
+    number_param, percent_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::MeteredFactory;
 use crate::builtin::instrument::{Filter, FilterState};
 use crate::config::CHANNELS;
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
 
-/// Registry entry of Undertow.
-pub(in crate::builtin) fn factory() -> BuiltinFactory {
-    effect_factory(UNDERTOW_ID, NAME, params, || {
-        Box::new(EffectProcessor::new(Undertow::new()))
+/// Registry entry, with live meters.
+pub(in crate::builtin) fn factory() -> MeteredFactory {
+    metered_effect_factory(UNDERTOW_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(Undertow::new(), meter))
     })
 }
 
@@ -85,7 +85,7 @@ fn limit(value: f64, range: (f64, f64), fallback: f64) -> f64 {
 }
 
 /// A frequency `share` of the way from open down to `end`, on a log scale.
-fn sweep_down(end: f64, share: f64) -> f64 {
+pub(super) fn sweep_down(end: f64, share: f64) -> f64 {
     OPEN_HZ * (end / OPEN_HZ).powf(share)
 }
 

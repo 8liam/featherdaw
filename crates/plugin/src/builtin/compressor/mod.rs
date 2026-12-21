@@ -9,5 +9,5 @@ mod config;
 #[cfg(test)]
 mod tests;
 
-pub(super) use compressor::factory;
+pub(super) use compressor::{factory, metered_factory};
 pub use config::COMPRESSOR_ID;

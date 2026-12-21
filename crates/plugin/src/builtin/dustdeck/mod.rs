@@ -12,4 +12,4 @@ pub(super) use layout::layout;
 mod tests;
 
 pub use config::DUSTDECK_ID;
-pub(super) use dustdeck::factory;
+pub(super) use dustdeck::{factory, metered_factory};

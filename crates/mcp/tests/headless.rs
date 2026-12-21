@@ -1975,6 +1975,65 @@ fn a_sidechain_send_lets_the_kick_duck_the_pad_through_a_compressor() {
     assert_eq!(releveled["state"]["sidechain_sends"], json!([pad_track]));
 }
 
+/// Id of the parameter called `name` on the effect in `slot`.
+fn param_named(client: &mut Client, slot: u64, name: &str) -> u64 {
+    let params = client.call(
+        "get_processor_params",
+        json!({"owner": {"owner": "effect", "slot": slot}}),
+    );
+    params["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["name"] == name)
+        .unwrap_or_else(|| panic!("no {name}: {params}"))["id"]
+        .as_u64()
+        .unwrap()
+}
+
+#[test]
+fn the_ducker_pumps_on_the_song_beat_and_on_sidechain_hits() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let (pad_track, kick_track) = pad_and_kick(&sandbox, &mut client);
+    let slot = client.call(
+        "add_effect",
+        json!({"track": pad_track, "processor": "openstudio.ducker"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    // The Gate shape holds the first 40% of each 1/4 cycle down.
+    let shape = param_named(&mut client, slot, "Shape");
+    let gated = client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": shape, "value": 2.0}),
+    );
+    assert_eq!(gated["state"]["param"]["display"], "Gate", "{gated}");
+
+    // Tempo trigger: the cycle follows the 120 BPM grid.
+    let tempo = duck_ratio(&render_left(&sandbox, &mut client, "tempo.wav"));
+    assert!(tempo < 0.3, "tempo ratio {tempo}");
+
+    // Sidechain trigger with no key: nothing starts a cycle.
+    let trigger = param_named(&mut client, slot, "Trigger");
+    let picked = client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": trigger, "value": 1.0}),
+    );
+    assert_eq!(picked["state"]["param"]["display"], "Sidechain", "{picked}");
+    let idle = duck_ratio(&render_left(&sandbox, &mut client, "idle.wav"));
+    assert!(idle > 0.9, "unkeyed ratio {idle}");
+
+    // A sidechain send from the kick starts a cycle on every hit.
+    client.call(
+        "set_mixer_send",
+        json!({"track": kick_track, "to": pad_track, "level": 1.0, "sidechain": true}),
+    );
+    let keyed = duck_ratio(&render_left(&sandbox, &mut client, "keyed.wav"));
+    assert!(keyed < 0.3, "keyed ratio {keyed}");
+}
+
 #[test]
 fn a_peak_controller_ducks_the_pad_volume_with_the_kick() {
     let sandbox = Sandbox::new();
@@ -2690,6 +2749,7 @@ fn visualizer_effects_are_added_tuned_and_pass_audio_through() {
 
     for (tool, args) in [
         ("read_visualizer", json!({"slot": slots[0]})),
+        ("read_effect_meters", json!({"slot": slots[0]})),
         ("open_audio_editor", json!({"path": tone})),
         ("show_panel", json!({"panel": "audio_editor"})),
     ] {

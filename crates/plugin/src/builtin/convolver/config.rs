@@ -120,3 +120,7 @@ pub(super) const SPACES: [Space; IMPULSE_FILE] = [
         seed: 0x00c1_57e1,
     },
 ];
+
+/// Decibels the loaded-file picture falls across its width: the file's
+/// own shape is not known to the editor.
+pub(super) const FILE_PICTURE_FALL_DB: f64 = 30.0;
