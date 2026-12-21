@@ -10,6 +10,7 @@ mod deesser;
 mod delay;
 mod display;
 mod distortion;
+mod doubler;
 mod drums;
 mod dsp;
 mod ducker;
@@ -95,6 +96,7 @@ pub use crusher::CRUSHER_ID;
 pub use deesser::DEESSER_ID;
 pub use delay::DELAY_ID;
 pub use distortion::DISTORTION_ID;
+pub use doubler::DOUBLER_ID;
 pub use drums::{DRUMS_ID, GM_CLAP, GM_CLOSED_HAT, GM_KICK, GM_OPEN_HAT, GM_RIM, GM_SNARE};
 pub use ducker::DUCKER_ID;
 pub use dustdeck::DUSTDECK_ID;
@@ -191,6 +193,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(pitch_shifter::factory()),
         Arc::new(pitch_corrector::factory()),
         Arc::new(deesser::factory()),
+        Arc::new(doubler::factory()),
         Arc::new(tuner::factory()),
         Arc::new(stereo::factory()),
         Arc::new(shift::factory()),
@@ -270,6 +273,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         DUCKER_ID => ducker::layout(),
         GRIT_ID => grit::layout(),
         DEESSER_ID => deesser::layout(),
+        DOUBLER_ID => doubler::layout(),
         _ => return None,
     };
     Some(spec)
