@@ -160,9 +160,9 @@ pub fn resolve_range(project: &Project, range: RangeSpec) -> Result<Option<Rende
     Ok(Some(RenderRange { start, end }))
 }
 
-/// Decodes every sample of `project`. Samples that cannot be decoded play
-/// silent and are returned by path.
-fn decode_samples(project: &Project, sample_rate: u32) -> (SamplePool, Vec<PathBuf>) {
+/// Decodes every sample of `project` at `sample_rate`. Samples that cannot
+/// be decoded play silent and are returned by path.
+pub fn decode_samples(project: &Project, sample_rate: u32) -> (SamplePool, Vec<PathBuf>) {
     let mut pool = SamplePool::new();
     let mut skipped = Vec::new();
     for sample in &project.samples {
