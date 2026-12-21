@@ -6,7 +6,7 @@ use std::f64::consts::TAU;
 
 use super::config::*;
 use super::params::*;
-use crate::builtin::instrument::{Noise, decay, hz, ratio, sine};
+use crate::builtin::instrument::{Libm, Maths, Noise, decay, hz, ratio};
 
 /// Settings every voice reads, worked out once per segment.
 #[derive(Clone, Copy)]
@@ -81,8 +81,8 @@ impl Pickup {
         }
     }
 
-    pub(super) fn read(&self, x: f64) -> f64 {
-        ((self.drive * x + self.bias).tanh() - self.rest) * self.norm
+    pub(super) fn read<M: Maths>(&self, x: f64) -> f64 {
+        (M::tanh(self.drive * x + self.bias) - self.rest) * self.norm
     }
 }
 
@@ -90,8 +90,8 @@ impl Pickup {
 /// pickup over the tine and bell, mixed with the tonebar. The editor draws
 /// one cycle of it.
 pub(super) fn strike(pickup: &Pickup, tine: f64, bell: f64, phase: f64, bell_phase: f64) -> f64 {
-    let picked = pickup.read(sine(phase) + bell * sine(bell_phase));
-    tine * picked + (1.0 - tine) * sine(phase)
+    let picked = pickup.read::<Libm>(Libm::sine(phase) + bell * Libm::sine(bell_phase));
+    tine * picked + (1.0 - tine) * Libm::sine(phase)
 }
 
 /// One-pole low-pass coefficient for `cutoff`.
@@ -110,9 +110,58 @@ fn tracked(ms: f64, key: f64) -> f64 {
     ms * (-(key - MIDDLE_C) / DECAY_HALVING_KEYS).exp2()
 }
 
+/// The steps and decays of one voice, which cost several `exp2` and `pow`
+/// calls, so they are kept until a setting they follow changes.
+#[derive(Clone, Copy)]
+struct Rates {
+    /// `[rate, tune + bend, decay, bell decay, bell]` they were worked out for.
+    from: [f64; 5],
+    step: f64,
+    bar_step: f64,
+    bell_step: f64,
+    tine_keep: f64,
+    bell_level: f64,
+    tine_decay: f64,
+    bar_decay: f64,
+    bell_decay: f64,
+    bar_rise: f64,
+}
+
+impl Rates {
+    fn inputs(shared: &Shared) -> [f64; 5] {
+        [
+            shared.rate,
+            shared.tune + shared.bend,
+            shared.decay_ms,
+            shared.bell_decay_ms,
+            shared.bell,
+        ]
+    }
+
+    fn new(key: f64, shared: &Shared) -> Self {
+        let rate = shared.rate;
+        let step = hz(key + shared.tune + shared.bend) / rate;
+        let bell_step = step * BELL_RATIO;
+        let decay_ms = tracked(shared.decay_ms, key);
+        Self {
+            from: Self::inputs(shared),
+            step,
+            bar_step: step * ratio(BAR_DETUNE_CENTS / 100.0),
+            bell_step,
+            tine_keep: below_limit(step),
+            bell_level: shared.bell * below_limit(bell_step),
+            tine_decay: decay(decay_ms, rate),
+            bar_decay: decay(decay_ms * BAR_DECAY_RATIO, rate),
+            bell_decay: decay(tracked(shared.bell_decay_ms, key), rate),
+            bar_rise: 1.0 - decay(BAR_RISE_MS, rate),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Voice {
     key: f64,
+    rates: Option<Rates>,
     gain: f64,
     pickup: Pickup,
     phase: f64,
@@ -173,30 +222,37 @@ impl Voice {
         ringing || self.damper_env > SILENT || self.hammer_env > SILENT
     }
 
-    /// Adds `out.len()` frames of this voice to `out`.
-    pub(super) fn render(&mut self, shared: &Shared, out: &mut [f64]) {
-        let rate = shared.rate;
-        let step = hz(self.key + shared.tune + shared.bend) / rate;
-        let bar_step = step * ratio(BAR_DETUNE_CENTS / 100.0);
-        let bell_step = step * BELL_RATIO;
-        let tine_keep = below_limit(step);
-        let bell_level = shared.bell * below_limit(bell_step);
-        let decay_ms = tracked(shared.decay_ms, self.key);
-        let tine_decay = decay(decay_ms, rate);
-        let bar_decay = decay(decay_ms * BAR_DECAY_RATIO, rate);
-        let bell_decay = decay(tracked(shared.bell_decay_ms, self.key), rate);
-        let bar_rise = 1.0 - decay(BAR_RISE_MS, rate);
+    /// Adds `out.len()` frames of this voice to `out`, with sines and
+    /// the pickup curve from `M`.
+    pub(super) fn render<M: Maths>(&mut self, shared: &Shared, out: &mut [f64]) {
+        let rates = match self.rates {
+            Some(rates) if rates.from == Rates::inputs(shared) => rates,
+            _ => Rates::new(self.key, shared),
+        };
+        self.rates = Some(rates);
+        let Rates {
+            step,
+            bar_step,
+            bell_step,
+            tine_keep,
+            bell_level,
+            tine_decay,
+            bar_decay,
+            bell_decay,
+            bar_rise,
+            ..
+        } = rates;
         let tine = shared.tine;
         for out in out.iter_mut() {
-            let picked = self.pickup.read(
-                sine(self.phase) * self.tine_env
-                    + bell_level * self.bell_env * sine(self.bell_phase),
+            let picked = self.pickup.read::<M>(
+                M::sine(self.phase) * self.tine_env
+                    + bell_level * self.bell_env * M::sine(self.bell_phase),
             );
             let blocked = picked - self.dc_in + shared.dc_coef * self.dc_out;
             self.dc_in = picked;
             self.dc_out = blocked;
             let picked = blocked;
-            let bar = sine(self.bar_phase) * self.bar_env * self.bar_rise;
+            let bar = M::sine(self.bar_phase) * self.bar_env * self.bar_rise;
             let body = (tine * picked + (1.0 - tine) * bar) * tine_keep;
             let noise = self.noise.next();
             self.hammer_state += (noise - self.hammer_state) * self.hammer_lowpass;

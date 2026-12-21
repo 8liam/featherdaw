@@ -15,6 +15,8 @@ mod voice;
 pub use config::TINES_ID;
 pub(super) use layout::layout;
 
+use std::marker::PhantomData;
+
 use super::factory::BuiltinFactory;
 use super::instrument::*;
 use super::segments::{self, Segmented};
@@ -29,7 +31,7 @@ pub(super) fn factory() -> BuiltinFactory {
     BuiltinFactory {
         info: info(TINES_ID, NAME),
         params: || descriptors(&SPECS),
-        build: || Box::new(Tines::new()),
+        build: || Box::new(Tines::<Fast>::new()),
     }
 }
 
@@ -40,7 +42,8 @@ struct Slot {
     age: u64,
 }
 
-struct Tines {
+/// The piano, with its sines and curves from `M`.
+struct Tines<M> {
     rate: f64,
     params: [f64; PARAM_COUNT],
     slots: [Slot; POLYPHONY],
@@ -50,9 +53,10 @@ struct Tines {
     amp: AmpState,
     /// Mono voice sum of the current segment.
     mix: [f64; MIX_FRAMES],
+    maths: PhantomData<M>,
 }
 
-impl Tines {
+impl<M: Maths> Tines<M> {
     fn new() -> Self {
         Self {
             rate: DEFAULT_RATE,
@@ -62,6 +66,7 @@ impl Tines {
             bend: 0.0,
             amp: AmpState::default(),
             mix: [0.0; MIX_FRAMES],
+            maths: PhantomData,
         }
     }
 
@@ -107,7 +112,7 @@ impl Tines {
     }
 }
 
-impl Segmented for Tines {
+impl<M: Maths> Segmented for Tines<M> {
     fn event(&mut self, event: &EventKind) {
         match *event {
             EventKind::NoteOn(note) => self.note_on(note),
@@ -130,11 +135,11 @@ impl Segmented for Tines {
             mix.fill(0.0);
             for slot in &mut self.slots {
                 if slot.voice.sounding() {
-                    slot.voice.render(&shared, mix);
+                    slot.voice.render::<M>(&shared, mix);
                 }
             }
             for ((left, right), &sample) in left.iter_mut().zip(right.iter_mut()).zip(mix.iter()) {
-                let [l, r] = self.amp.next(&amp, sample);
+                let [l, r] = self.amp.next::<M>(&amp, sample);
                 *left = output(l * level);
                 *right = output(r * level);
             }
@@ -142,7 +147,7 @@ impl Segmented for Tines {
     }
 }
 
-impl Processor for Tines {
+impl<M: Maths> Processor for Tines<M> {
     fn prepare(&mut self, setup: &ProcessSetup) {
         self.rate = f64::from(setup.sample_rate.max(1));
         self.amp.prepare(self.rate);
