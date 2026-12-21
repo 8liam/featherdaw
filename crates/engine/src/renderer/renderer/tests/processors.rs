@@ -17,6 +17,8 @@ pub(super) struct Probe {
     add: f32,
     held: u32,
     frame: u64,
+    /// Reported by `accepts_notes`.
+    notes: bool,
 }
 
 impl Probe {
@@ -28,6 +30,20 @@ impl Probe {
             add,
             held: 0,
             frame: 0,
+            notes: false,
+        }))
+    }
+
+    /// A pass-through effect that reads forwarded notes.
+    pub(super) fn listener(log: &Log) -> ProcessorBox {
+        ProcessorBox(Box::new(Probe {
+            log: Arc::clone(log),
+            effect: true,
+            gain: 1.0,
+            add: 0.0,
+            held: 0,
+            frame: 0,
+            notes: true,
         }))
     }
 }
@@ -71,6 +87,10 @@ impl Processor for Probe {
             self.gain = value as f32;
         }
     }
+
+    fn accepts_notes(&self) -> bool {
+        self.notes
+    }
 }
 
 pub(super) fn install(rig: &mut Rig, slot: u32, processor: ProcessorBox) {
@@ -85,7 +105,7 @@ pub(super) fn instrument_song(notes: Vec<studio_core::RenderNote>) -> RenderSong
     song
 }
 
-fn kinds(log: &Log) -> Vec<(u64, &'static str)> {
+pub(super) fn kinds(log: &Log) -> Vec<(u64, &'static str)> {
     log.lock()
         .unwrap()
         .iter()

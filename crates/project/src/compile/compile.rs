@@ -133,7 +133,8 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                         buffer: buffers.prepare(project, pool, channel, audio),
                         fades: neighbors.fades(clip).unwrap_or_default(),
                         buffer_ppm: buffer_ppm(audio, project.tempo),
-                        pitch_cents: audio.pitch_cents,
+                        speed_ppm: speed_ppm(audio, project.tempo),
+                        gain_millibels: audio.gain_millibels,
                         reverse: audio.reverse,
                     },
                 },
@@ -184,6 +185,11 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
 /// Prepared audio frames per sample frame, in parts per million.
 fn buffer_ppm(audio: AudioClipParams, tempo: Bpm) -> u32 {
     (audio.buffer_ratio(tempo) * f64::from(STRETCH_UNITY_PPM)).round() as u32
+}
+
+/// Playback speed of the prepared audio, in parts per million.
+fn speed_ppm(audio: AudioClipParams, tempo: Bpm) -> u32 {
+    (audio.speed(tempo) * f64::from(STRETCH_UNITY_PPM)).round() as u32
 }
 
 /// The stretched or reversed clip buffers `compile_song` would have to make

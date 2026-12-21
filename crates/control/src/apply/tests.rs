@@ -2425,3 +2425,65 @@ fn an_instrument_channel_can_start_from_a_factory_preset() {
     );
     assert_eq!(project.channels, before);
 }
+
+#[test]
+fn an_instrument_channel_forwards_its_notes_to_a_mixer_track() {
+    let mut project = Project::new_default();
+    let added = run(
+        &mut project,
+        Command::AddInstrumentChannel {
+            name: Some("Melody".into()),
+            processor: studio_plugin::builtin::SYNTH_ID.into(),
+            mixer_track: None,
+            preset: None,
+        },
+    );
+    let Response::ChannelAdded { channel, .. } = added else {
+        panic!("unexpected {added:?}");
+    };
+    let track = MixerTrackIndex(3);
+    set(
+        &mut project,
+        channel,
+        ChannelSetting::NoteTarget(Some(track)),
+    )
+    .unwrap();
+    assert_eq!(
+        project.channel(channel).unwrap().voice.note_target,
+        Some(track)
+    );
+    let Response::Snapshot(view) = snapshot(&project) else {
+        panic!("not a snapshot");
+    };
+    let shown = view
+        .channels
+        .iter()
+        .find(|item| item.id == channel)
+        .unwrap();
+    assert_eq!(shown.voice.unwrap().note_target, Some(3));
+    set(&mut project, channel, ChannelSetting::NoteTarget(None)).unwrap();
+    assert_eq!(project.channel(channel).unwrap().voice.note_target, None);
+
+    let missing = set(
+        &mut project,
+        channel,
+        ChannelSetting::NoteTarget(Some(MixerTrackIndex(99))),
+    );
+    assert!(
+        matches!(missing, Err(ControlError::NotFound { .. })),
+        "{missing:?}"
+    );
+    let sampler = project.channels[0].id;
+    let wrong = set(
+        &mut project,
+        sampler,
+        ChannelSetting::NoteTarget(Some(track)),
+    );
+    assert!(
+        matches!(
+            wrong,
+            Err(ControlError::Invalid(Invalid::NoteTargetNeedsInstrument))
+        ),
+        "{wrong:?}"
+    );
+}

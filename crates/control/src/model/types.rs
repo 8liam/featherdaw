@@ -231,6 +231,17 @@ pub enum ClipStretchSpec {
     },
 }
 
+/// How an audio clip's stretch changes its sound.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StretchModeSpec {
+    /// Time stretch that keeps the pitch.
+    #[default]
+    KeepPitch,
+    /// Resampling: a longer clip plays slower and lower, like tape.
+    Resample,
+}
+
 /// WAV sample format.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
