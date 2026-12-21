@@ -1054,6 +1054,58 @@ fn floorline_is_added_and_set_through_the_app() {
 }
 
 #[test]
+fn tape_ducker_and_grit_are_added_and_set_through_the_app() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    for (processor, name, value) in [
+        ("openstudio.tape", "Wow", 0.4),
+        ("openstudio.ducker", "Depth", 0.6),
+        ("openstudio.grit", "Punch", 4.0),
+    ] {
+        let slot = client.call("add_effect", json!({"track": 1, "processor": processor}))["slot"]
+            .as_u64()
+            .unwrap();
+        let owner = json!({"owner": "effect", "slot": slot});
+        let params = client.call("get_processor_params", json!({"owner": owner}));
+        let id = params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("{processor} has no {name}: {params}"))["id"]
+            .as_u64()
+            .unwrap();
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": id, "value": value}),
+        );
+        let after = client.call("get_processor_params", json!({"owner": owner}));
+        let read = after["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["id"] == id)
+            .unwrap()["value"]
+            .as_f64()
+            .unwrap();
+        assert!((read - value).abs() < 1.0e-9, "{processor}: {after}");
+    }
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for op in ["command:add_effect", "command:set_processor_param"] {
+        assert!(log.iter().any(|seen| seen == op), "{op} missing: {log:?}");
+    }
+}
+
+#[test]
 fn load_preset_reaches_the_app_as_a_command() {
     let sandbox = Sandbox::new();
     let socket = sandbox.config().join(SOCKET_FILE_NAME);

@@ -10,6 +10,7 @@ mod delay;
 mod distortion;
 mod drums;
 mod dsp;
+mod ducker;
 mod dustdeck;
 mod dynamics_kit;
 mod effect;
@@ -22,6 +23,7 @@ mod fm;
 mod gate;
 mod grain;
 mod grainhaze;
+mod grit;
 mod hexfm;
 mod instrument;
 #[cfg(test)]
@@ -33,6 +35,7 @@ mod layout_tests;
 mod legacy_tests;
 mod limiter;
 mod maximizer;
+mod metered;
 mod multiband;
 mod pads;
 mod phaser;
@@ -53,6 +56,7 @@ mod stepbass;
 mod stereo;
 mod strand;
 mod synth;
+mod tape;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -88,6 +92,7 @@ pub use crusher::CRUSHER_ID;
 pub use delay::DELAY_ID;
 pub use distortion::DISTORTION_ID;
 pub use drums::{DRUMS_ID, GM_CLAP, GM_CLOSED_HAT, GM_KICK, GM_OPEN_HAT, GM_RIM, GM_SNARE};
+pub use ducker::DUCKER_ID;
 pub use dustdeck::DUSTDECK_ID;
 pub use eq::EQ_ID;
 pub use filter::FILTER_ID;
@@ -97,6 +102,7 @@ pub use fm::FM_ID;
 pub use gate::GATE_ID;
 pub use grain::GRAIN_ID;
 pub use grainhaze::GRAINHAZE_ID;
+pub use grit::GRIT_ID;
 pub use hexfm::HEXFM_ID;
 pub use kick::KICK_ID;
 pub use limiter::LIMITER_ID;
@@ -121,6 +127,7 @@ pub use stepbass::STEPBASS_ID;
 pub use stereo::STEREO_ID;
 pub use strand::STRAND_ID;
 pub use synth::SYNTH_ID;
+pub use tape::TAPE_ID;
 pub use thump::THUMP_ID;
 pub use transient::TRANSIENT_ID;
 pub use triosc::TRIOSC_ID;
@@ -173,6 +180,8 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(undertow::factory()),
         Arc::new(grainhaze::factory()),
         Arc::new(dustdeck::factory()),
+        Arc::new(tape::factory()),
+        Arc::new(ducker::factory()),
         Arc::new(vocoder::factory()),
         Arc::new(pitch_shifter::factory()),
         Arc::new(pitch_corrector::factory()),
@@ -183,6 +192,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(trisquash::factory()),
         Arc::new(maximizer::factory()),
         Arc::new(soft_clipper::factory()),
+        Arc::new(grit::factory()),
         Arc::new(transient::factory()),
         Arc::new(visualizer::visualizer_factory()),
         Arc::new(visualizer::spectrum_factory()),
@@ -231,6 +241,9 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         PITCH_SHIFTER_ID => pitch_shifter::layout(),
         PITCH_CORRECTOR_ID => pitch_corrector::layout(),
         TUNER_ID => tuner::layout(),
+        TAPE_ID => tape::layout(),
+        DUCKER_ID => ducker::layout(),
+        GRIT_ID => grit::layout(),
         _ => return None,
     };
     Some(spec)

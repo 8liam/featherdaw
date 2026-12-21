@@ -10,6 +10,8 @@ pub struct CurveView {
     pub(crate) backdrop: Vec<[f32; 2]>,
     pub(crate) width: Option<Pixels>,
     pub(crate) height: Option<Pixels>,
+    /// A playhead line at this `x`, 0 to 1.
+    pub(crate) marker: Option<f32>,
 }
 
 impl CurveView {
@@ -20,7 +22,14 @@ impl CurveView {
             backdrop: Vec::new(),
             width: None,
             height: None,
+            marker: None,
         }
+    }
+
+    /// A playhead line at `x` 0 to 1, or none.
+    pub fn marker(mut self, x: Option<f32>) -> Self {
+        self.marker = x;
+        self
     }
 
     /// Width; the default fills the parent.

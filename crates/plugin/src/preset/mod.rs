@@ -7,6 +7,7 @@ mod character;
 mod config;
 mod factory;
 mod format;
+mod fx_pack;
 mod grain;
 mod hexfm;
 mod palette;
