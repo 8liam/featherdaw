@@ -11,7 +11,7 @@ use gpui::{
 };
 use studio_core::time::ticks_per_step;
 use studio_core::{EngineCommand, PlayMode, Tick};
-use studio_state::{AppState, ChangeScope, EngineEvent, ProjectEvent};
+use studio_state::{AppState, ChangeScope, EngineEvent, ProjectEvent, WorkspaceEvent};
 use studio_ui::theme;
 
 use super::{
@@ -150,6 +150,13 @@ impl Editor {
                     cx.notify();
                 }
             }),
+            cx.subscribe(&workspace, |this, _, event, cx| {
+                if let WorkspaceEvent::RevealPianoRoll { at, key } = *event
+                    && this.kind == Kind::PianoRoll
+                {
+                    this.reveal(at, key, cx);
+                }
+            }),
             cx.subscribe(&engine, |this, _, event, cx| {
                 if matches!(
                     event,
@@ -236,6 +243,25 @@ impl Editor {
         if let Some((channel, key)) = self.audition.take() {
             Self::send(EngineCommand::NoteOff { channel, key }, cx);
         }
+    }
+
+    /// Scrolls so `at` sits near the left edge and `key`'s row is centered.
+    pub(in crate::shared) fn reveal(&mut self, at: Tick, key: Option<u8>, cx: &mut Context<Self>) {
+        let layout = self.layout.get();
+        let width = f64::from(layout.width());
+        self.viewport.left =
+            (at.0 as f64 - width * PLAYHEAD_FOLLOW_INSET / self.viewport.scale).max(0.0);
+        if let Some(key) = key {
+            let height = match f32::from(layout.grid().size.height) {
+                height if height > 0.0 => height,
+                _ => REVEAL_FALLBACK_ROWS * PIANO_ROW_HEIGHT,
+            };
+            let row = f32::from(MAX_KEY.saturating_sub(key)) * PIANO_ROW_HEIGHT;
+            let centered = row + PIANO_ROW_HEIGHT / 2.0 - height / 2.0;
+            let max = (f32::from(MAX_KEY) + 1.0) * PIANO_ROW_HEIGHT - height;
+            self.viewport.scroll_y = centered.clamp(0.0, max.max(0.0));
+        }
+        self.redraw(cx);
     }
 
     fn follow_playhead(&mut self, cx: &mut Context<Self>) {

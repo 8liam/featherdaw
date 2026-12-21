@@ -139,6 +139,17 @@ fn maps_sample_channel_and_pattern_ids_and_filters_muted_events() {
 }
 
 #[test]
+fn the_time_selection_reaches_the_song() {
+    let mut project = Project::new_default();
+    let compile = |project: &Project| {
+        compile_song(project, &SamplePool::default(), &ProcessorSlots::default())
+    };
+    assert_eq!(compile(&project).loop_region, None);
+    project.playlist.loop_region = studio_core::LoopRegion::between(Tick(96), Tick(384));
+    assert_eq!(compile(&project).loop_region, project.playlist.loop_region);
+}
+
+#[test]
 fn stretched_clips_share_prepared_audio_and_overlaps_crossfade() {
     use studio_core::{AudioClipParams, ClipStretch, FadeCurve, RenderClipAudio};
 

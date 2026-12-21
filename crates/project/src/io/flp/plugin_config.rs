@@ -245,3 +245,82 @@ pub(crate) const DIST_OUTPUT_PARAM: &str = "Output";
 pub(crate) const DIST_MIX_PARAM: &str = "Mix";
 pub(crate) const TOGGLE_ON: f64 = 1.0;
 pub(crate) const TOGGLE_OFF: f64 = 0.0;
+
+/// How an automated FL plugin parameter's raw value becomes the stand-in's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum RawUnit {
+    /// `raw / full`.
+    Fraction { full: f64 },
+    /// Decibels of `raw / unity`, or `floor` when that has none (at zero).
+    Decibels { unity: f64, floor: f64 },
+    /// The choice at index `raw`.
+    Choice(&'static [f64]),
+}
+
+/// An FL plugin parameter that automation can drive, with the stand-in's
+/// parameter it lands on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct AutomatedParam {
+    /// FL plugin name, compared without case.
+    pub plugin: &'static str,
+    /// FL's parameter number, its place in the saved state.
+    pub index: u16,
+    /// The stand-in's parameter name.
+    pub param: &'static str,
+    /// FL's raw range, at automation levels 0 and 1.
+    pub raw: (f64, f64),
+    pub unit: RawUnit,
+}
+
+/// Plugin parameters whose automation carries over. Only plugins whose
+/// saved state is their parameter list in order, with no version field,
+/// are here, so the state's field number is the automation's parameter
+/// number. Ranges follow PyFLP.
+pub(crate) const AUTOMATED_PARAMS: [AutomatedParam; 5] = [
+    AutomatedParam {
+        plugin: SOFT_CLIPPER,
+        index: 0,
+        param: CLIPPER_THRESHOLD_PARAM,
+        raw: (1.0, 127.0),
+        unit: RawUnit::Decibels {
+            unity: CLIPPER_UNITY,
+            floor: CLIPPER_OUTPUT_FLOOR_DB,
+        },
+    },
+    AutomatedParam {
+        plugin: SOFT_CLIPPER,
+        index: 1,
+        param: CLIPPER_OUTPUT_PARAM,
+        raw: (0.0, 160.0),
+        unit: RawUnit::Decibels {
+            unity: CLIPPER_UNITY,
+            floor: CLIPPER_OUTPUT_FLOOR_DB,
+        },
+    },
+    AutomatedParam {
+        plugin: FAST_DIST,
+        index: 2,
+        param: DIST_SHAPE_PARAM,
+        raw: (0.0, 1.0),
+        unit: RawUnit::Choice(&FAST_DIST_SHAPES),
+    },
+    AutomatedParam {
+        plugin: FAST_DIST,
+        index: 3,
+        param: DIST_MIX_PARAM,
+        raw: (0.0, FAST_DIST_LEVEL_FULL),
+        unit: RawUnit::Fraction {
+            full: FAST_DIST_LEVEL_FULL,
+        },
+    },
+    AutomatedParam {
+        plugin: FAST_DIST,
+        index: 4,
+        param: DIST_OUTPUT_PARAM,
+        raw: (0.0, FAST_DIST_LEVEL_FULL),
+        unit: RawUnit::Decibels {
+            unity: FAST_DIST_LEVEL_FULL,
+            floor: FAST_DIST_OUTPUT_FLOOR_DB,
+        },
+    },
+];

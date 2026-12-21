@@ -58,6 +58,32 @@ fn fields(data: &[u8], count: usize) -> Option<Vec<i32>> {
     )
 }
 
+/// The automatable parameter `index` of FL plugin `plugin`, if its
+/// automation carries over.
+pub(crate) fn automated(plugin: &str, index: u16) -> Option<&'static AutomatedParam> {
+    AUTOMATED_PARAMS
+        .iter()
+        .find(|param| param.index == index && param.plugin.eq_ignore_ascii_case(plugin))
+}
+
+impl AutomatedParam {
+    /// The stand-in's value at automation level `level`, 0 to 1 over FL's
+    /// range.
+    pub(crate) fn plain(&self, level: f64) -> Option<f64> {
+        let (low, high) = self.raw;
+        let raw = low + level.clamp(0.0, 1.0) * (high - low);
+        let value = match self.unit {
+            RawUnit::Fraction { full } => raw / full,
+            RawUnit::Decibels { unity, floor } => {
+                let value = db(raw / unity);
+                if value.is_finite() { value } else { floor }
+            }
+            RawUnit::Choice(choices) => *choices.get(raw.round() as usize)?,
+        };
+        value.is_finite().then_some(value)
+    }
+}
+
 fn db(ratio: f64) -> f64 {
     DB_PER_DECADE * ratio.log10()
 }

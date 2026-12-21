@@ -293,7 +293,7 @@ impl Browser {
                 };
                 self.remember(&path, cx);
                 crate::channel_rack::channel_row::assign_sample(
-                    Some(channel),
+                    crate::channel_rack::channel_row::SampleTarget::Channel(channel),
                     path,
                     name.into(),
                     cx,
