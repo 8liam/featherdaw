@@ -138,6 +138,7 @@ impl Editor {
                     self.selection.extend(*hit);
                     self.preview.rectangle = None;
                 }
+                self.extend_groups();
             }
             Mode::Slice => {
                 let at = self.snapped(position, modifiers.alt, SnapRound::Nearest);

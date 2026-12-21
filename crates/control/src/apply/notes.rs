@@ -124,6 +124,7 @@ fn expression(spec: &NoteSpec) -> Result<NoteExpression, Invalid> {
         glide: spec.glide.map_or(base.glide, Into::into),
         color: spec.color.map_or(Ok(base.color), validate::note_color)?,
         fine_pitch: validate::fine_pitch(spec.fine_pitch.unwrap_or(base.fine_pitch))?,
+        group: spec.group,
     })
 }
 

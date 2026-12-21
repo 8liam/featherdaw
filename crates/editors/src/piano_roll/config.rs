@@ -59,6 +59,10 @@ pub(crate) const CHOP_LABEL: &str = "Chop notes";
 pub(crate) const GLUE_LABEL: &str = "Glue notes";
 pub(crate) const STRUM_ITEM: &str = "Strum";
 pub(crate) const STRUM_LABEL: &str = "Strum notes";
+pub(crate) const GROUP_ITEM: &str = "Group";
+pub(crate) const UNGROUP_ITEM: &str = "Ungroup";
+pub(crate) const GROUP_LABEL: &str = "Group notes";
+pub(crate) const UNGROUP_LABEL: &str = "Ungroup notes";
 /// Delay between neighbouring chord notes of a strum, in ticks (a quarter step).
 pub(crate) const STRUM_STEP_TICKS: u64 = 6;
 

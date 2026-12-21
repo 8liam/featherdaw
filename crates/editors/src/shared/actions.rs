@@ -55,6 +55,10 @@ pub(crate) enum Command {
     CycleLane,
     /// Strum the selected chords.
     Strum,
+    /// Group the selected notes (FL: Shift+G).
+    Group,
+    /// Ungroup the selected notes (FL: Alt+G).
+    Ungroup,
     /// Select the nearest channel above (negative) or below that has notes in the pattern.
     RowWithNotes(i64),
     /// A playlist-only command.

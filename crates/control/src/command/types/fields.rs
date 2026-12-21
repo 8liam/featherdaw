@@ -387,6 +387,9 @@ pub struct NoteSpec {
     /// it; instrument plugins play the key.
     #[serde(default)]
     pub fine_pitch: Option<f32>,
+    /// Note group: notes sharing it select together.
+    #[serde(default)]
+    pub group: Option<u32>,
 }
 
 /// How written notes combine with a lane's existing notes.

@@ -294,6 +294,10 @@ pub struct NoteExpression {
     /// Detune in cents, -`NOTE_FINE_PITCH_MAX` to `NOTE_FINE_PITCH_MAX`
     /// (FL's note fine pitch). Older files have none.
     pub fine_pitch: f32,
+    /// Note group (FL's Shift+G): clicking one note of a group selects
+    /// them all. `None` for an ungrouped note. Older files have none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<u32>,
 }
 
 impl Default for NoteExpression {
@@ -305,6 +309,7 @@ impl Default for NoteExpression {
             glide: Glide::Off,
             color: NoteColor::default(),
             fine_pitch: crate::config::DEFAULT_NOTE_FINE_PITCH,
+            group: None,
         }
     }
 }

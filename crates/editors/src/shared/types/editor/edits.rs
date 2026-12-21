@@ -7,9 +7,10 @@ use studio_core::{ClipId, Edit, EditLabel, EngineCommand, Note, NoteId, Snap, Sn
 use studio_state::{AppState, ProjectStore, types::EditTool};
 
 use crate::piano_roll::config::{
-    CHOP_LABEL, GLUE_LABEL, HUMANIZE_LABEL, KEYS_PER_OCTAVE, PERCENT, QUANTIZE_LABEL, STRUM_LABEL,
-    STRUM_STEP_TICKS,
+    CHOP_LABEL, GLUE_LABEL, GROUP_LABEL, HUMANIZE_LABEL, KEYS_PER_OCTAVE, PERCENT, QUANTIZE_LABEL,
+    STRUM_LABEL, STRUM_STEP_TICKS, UNGROUP_LABEL,
 };
+use crate::piano_roll::group::{group, ungroup};
 use crate::piano_roll::interaction::{legato, quantize};
 use crate::piano_roll::strum::strum;
 use crate::piano_roll::transform::{Humanize, chop, glue, humanize, quantize_strength};
@@ -179,6 +180,14 @@ impl Editor {
                 let notes = strum(&self.note_targets(), Tick(STRUM_STEP_TICKS));
                 self.replace_notes(STRUM_LABEL, notes, cx);
             }
+            Command::Group => {
+                let notes = group(&self.model.items, &self.note_targets_selected());
+                self.replace_notes(GROUP_LABEL, notes, cx);
+            }
+            Command::Ungroup => {
+                let notes = ungroup(&self.note_targets_selected());
+                self.replace_notes(UNGROUP_LABEL, notes, cx);
+            }
             Command::RowWithNotes(delta) => self.select_row_with_notes(delta, cx),
             Command::QuantizeStrength(strength) => self.piano.quantize_strength = strength,
             Command::HumanizeTiming(amount) => self.piano.humanize_timing = amount,
@@ -252,6 +261,38 @@ impl Editor {
                 Item::Clip { .. } => None,
             })
             .collect()
+    }
+
+    /// Selected notes only. Empty outside the piano roll.
+    fn note_targets_selected(&self) -> Vec<Note> {
+        if self.selection.is_empty() {
+            return Vec::new();
+        }
+        self.note_targets()
+    }
+
+    /// Adds every note that shares a group with a selected note.
+    pub(in crate::shared) fn extend_groups(&mut self) {
+        let groups: std::collections::BTreeSet<u32> = self
+            .model
+            .items
+            .iter()
+            .filter(|item| self.selection.contains(&item.id()))
+            .filter_map(|item| match item {
+                Item::Note(note) => note.expr.group,
+                Item::Clip { .. } => None,
+            })
+            .collect();
+        if groups.is_empty() {
+            return;
+        }
+        self.selection
+            .extend(self.model.items.iter().filter_map(|item| match item {
+                Item::Note(note) if note.expr.group.is_some_and(|g| groups.contains(&g)) => {
+                    Some(note.id.0)
+                }
+                _ => None,
+            }));
     }
 
     /// Grid cell for note transforms. With snap off it follows the visible grid.

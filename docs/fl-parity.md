@@ -145,7 +145,7 @@ FeatherDAW title bar: options menu arrow, "All" filter dropdown, pattern length 
 | PR24 | Chord stamp tool | [pr](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll.htm) | `header.rs:233` | none | P2 |
 | PR25 | Ctrl+G glue, Ctrl+U quick chop, Ctrl+L quick legato, Shift+Q quantize starts | [sc-pianoroll](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/basics_shortcuts.htm#shortcuts_pianoroll) | `actions.rs:49`, `:48`, `:42`, `:41` | none | P2 |
 | PR25b | Quick quantize: Ctrl+Q on Windows, Cmd+Opt+Q on Mac | [sc-pianoroll](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/basics_shortcuts.htm#shortcuts_pianoroll) | Bound as primary+Alt+Q (`actions.rs:40`): matches on macOS, is Ctrl+Alt+Q on Windows/Linux | partial | P2 |
-| PR26 | Alt+S Strum tool; Alt+G ungroup | [sc-pianoroll](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/basics_shortcuts.htm#shortcuts_pianoroll) | Key conflict: Alt+S toggles scale snap (`actions.rs:52`), Alt+G toggles ghosts (`actions.rs:51`) | partial | P1 |
+| PR26 | Alt+S Strum tool; Alt+G ungroup | [sc-pianoroll](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/basics_shortcuts.htm#shortcuts_pianoroll) | Alt+S strums (`crates/editors/src/piano_roll/actions.rs:57`), Shift+G groups and Alt+G ungroups (`:58`, `:59`; Alt+Shift+G groups while the typing keyboard is on, where Shift+G selects the channel above); clicking a grouped note selects the group `crates/editors/src/shared/types/editor/edits.rs`; FLP import keeps groups; MCP `group` on `write_notes` and `get_pattern` | none | P1 |
 | PR27 | Alt+R Randomize tool | [sc-pianoroll](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/basics_shortcuts.htm#shortcuts_pianoroll) | Alt+R humanize: `actions.rs:50` | partial | P2 |
 | PR28 | Shift+6 fit notes horizontally | [sc-pianoroll](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/basics_shortcuts.htm#shortcuts_pianoroll) | `actions.rs:45` | none | P2 |
 | PR29 | Ctrl+drag ruler / double-click ruler -> select time range | [pr-using](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll.htm#pianoroll_using) | missing (ruler click sets position, `pointer.rs:118`) | missing | P2 |
@@ -264,10 +264,9 @@ Every P0 row is closed. These P1 rows are still open or partial:
 2. PR15: event editor target selector beyond velocity.
 3. CR9: Graph editor (Ctrl+K).
 4. PL22: time markers (Alt+T) for skip, pause and time signature.
-5. PR26: Alt+S / Alt+G key conflicts with FL Strum / Ungroup.
-6. TB2: F8 plugin picker.
-7. PL3: "Edit patterns in" has no event editor target yet.
-8. PL41: picker menu has no Render item.
+5. TB2: F8 plugin picker.
+6. PL3: "Edit patterns in" has no event editor target yet.
+7. PL41: picker menu has no Render item.
 
 ## Sources
 

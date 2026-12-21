@@ -99,6 +99,9 @@ pub(crate) fn notes_items(
     .item(item(CHOP_ITEM, false, editor, Command::Chop))
     .item(glyph_item(FlIcon::Glue, GLUE_ITEM, editor, Command::Glue))
     .item(item(STRUM_ITEM, false, editor, Command::Strum))
+    .separator()
+    .item(item(GROUP_ITEM, false, editor, Command::Group))
+    .item(item(UNGROUP_ITEM, false, editor, Command::Ungroup))
 }
 
 /// Chord stamp shape for the Draw tool.

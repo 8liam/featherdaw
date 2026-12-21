@@ -384,6 +384,7 @@ impl Editor {
             self.selection.clear();
             self.selection.insert(item.id());
         }
+        self.extend_groups();
     }
 
     /// The item edge a left drag from `position` would resize. The clip menu

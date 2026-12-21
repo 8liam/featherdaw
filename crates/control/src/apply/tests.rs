@@ -1767,6 +1767,7 @@ fn midi_file(dir: &std::path::Path) -> std::path::PathBuf {
                     glide: None,
                     color: None,
                     fine_pitch: None,
+                    group: None,
                 }],
                 mode: WriteMode::Add,
             },

@@ -809,3 +809,28 @@ fn a_piano_key_audition_ends_on_any_mouse_up_and_in_the_background(cx: &mut Test
     cx.deactivate_window();
     assert!(auditioning(cx).is_none());
 }
+
+#[gpui::test]
+fn grouped_notes_select_together_until_ungrouped(cx: &mut TestAppContext) {
+    init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    cx.update(|window, cx| {
+        let focus = editor.read(cx).focus.clone();
+        focus.focus(window, cx);
+    });
+    let plain = Modifiers::default();
+    let alt = Modifiers { alt: true, ..plain };
+    for tick in [0, 192] {
+        let place = position(&editor, tick, 63, cx);
+        cx.simulate_click(place, alt);
+    }
+    cx.simulate_keystrokes("secondary-a shift-g");
+    let first = position(&editor, 10, 63, cx);
+    cx.update(|_, cx| editor.update(cx, |editor, _| editor.selection.clear()));
+    cx.simulate_click(first, plain);
+    cx.update(|_, cx| assert_eq!(editor.read(cx).selection.len(), 2));
+    cx.simulate_keystrokes("alt-g");
+    cx.update(|_, cx| editor.update(cx, |editor, _| editor.selection.clear()));
+    cx.simulate_click(first, plain);
+    cx.update(|_, cx| assert_eq!(editor.read(cx).selection.len(), 1));
+}
