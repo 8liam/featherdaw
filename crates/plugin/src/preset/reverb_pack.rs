@@ -1,7 +1,7 @@
 //! Presets of the reverb pack: Plate, Spring and Shimmer.
 
 use super::factory::FactoryPreset;
-use crate::builtin::{PLATE_ID, SPRING_ID};
+use crate::builtin::{PLATE_ID, SHIMMER_ID, SPRING_ID};
 
 const fn preset(
     processor: &'static str,
@@ -20,7 +20,9 @@ const fn preset(
 
 const PLATE: &str = "Effects/Plate";
 const SPRING: &str = "Effects/Spring";
+const SHIMMER: &str = "Effects/Shimmer";
 
+/// Shimmer pitch choices: 0 is +12, 1 +7, 2 +5, 3 -12.
 pub(super) const REVERB_PACK: &[FactoryPreset] = &[
     preset(
         PLATE_ID,
@@ -96,6 +98,48 @@ pub(super) const REVERB_PACK: &[FactoryPreset] = &[
             ("Drip", 0.4),
             ("Tone", 0.7),
             ("Mix", 0.25),
+        ],
+    ),
+    preset(
+        SHIMMER_ID,
+        SHIMMER,
+        "Octave Bloom",
+        &[
+            ("Size", 0.8),
+            ("Decay", 8_000.0),
+            ("Pitch", 0.0),
+            ("Amount", 0.6),
+            ("Modulation", 0.5),
+            ("Damping", 0.25),
+            ("Mix", 0.4),
+        ],
+    ),
+    preset(
+        SHIMMER_ID,
+        SHIMMER,
+        "Fifth Halo",
+        &[
+            ("Size", 0.7),
+            ("Decay", 6_000.0),
+            ("Pitch", 1.0),
+            ("Amount", 0.45),
+            ("Modulation", 0.4),
+            ("Damping", 0.35),
+            ("Mix", 0.35),
+        ],
+    ),
+    preset(
+        SHIMMER_ID,
+        SHIMMER,
+        "Sub Drift",
+        &[
+            ("Size", 1.0),
+            ("Decay", 12_000.0),
+            ("Pitch", 3.0),
+            ("Amount", 0.5),
+            ("Modulation", 0.7),
+            ("Damping", 0.5),
+            ("Mix", 0.45),
         ],
     ),
 ];

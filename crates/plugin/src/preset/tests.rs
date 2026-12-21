@@ -17,7 +17,7 @@ const SETUP: ProcessSetup = ProcessSetup {
 const SECONDS: usize = 1;
 const AUDIBLE: f32 = 0.01;
 const INSTRUMENT_IDS: [&str; 6] = [SYNTH_ID, TRIOSC_ID, KICK_ID, DRUMS_ID, SAMPLER_ID, FM_ID];
-const EFFECT_IDS: [&str; 15] = [
+const EFFECT_IDS: [&str; 16] = [
     REVERB_ID,
     DELAY_ID,
     COMPRESSOR_ID,
@@ -33,6 +33,7 @@ const EFFECT_IDS: [&str; 15] = [
     GRIT_ID,
     PLATE_ID,
     SPRING_ID,
+    SHIMMER_ID,
 ];
 
 fn all() -> Vec<(FactoryPreset, Preset)> {
