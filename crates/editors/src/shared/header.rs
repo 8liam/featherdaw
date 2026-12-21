@@ -269,6 +269,36 @@ fn color_menu(view: PianoView, editor: WeakEntity<Editor>, cx: &App) -> AnyEleme
         .into_any_element()
 }
 
+/// FL's ghost channel panel: every other channel, checked while its notes
+/// show as ghosts.
+fn ghost_channel_items(
+    menu: PopupMenu,
+    settings: Settings,
+    editor: &WeakEntity<Editor>,
+    cx: &App,
+) -> PopupMenu {
+    let state = AppState::global(cx);
+    let hidden = &state.workspace.read(cx).ghost_notes.hidden;
+    let channels: Vec<_> = state
+        .project
+        .read(cx)
+        .project()
+        .channels
+        .iter()
+        .filter(|channel| settings.channel != Some(channel.id))
+        .map(|channel| {
+            (
+                channel.id,
+                channel.name.clone(),
+                !hidden.contains(&channel.id),
+            )
+        })
+        .collect();
+    channels.into_iter().fold(menu, |menu, (id, name, shown)| {
+        menu.item(item(name, shown, editor, Command::GhostChannel(id)))
+    })
+}
+
 fn piano_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
     let view = state.piano;
     let settings = state.settings;
@@ -289,6 +319,7 @@ fn piano_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
                 let scale = menu_editor.clone();
                 let chord = menu_editor.clone();
                 let lane = menu_editor.clone();
+                let ghost_editor = menu_editor.clone();
                 menu.submenu(NOTES_SUBMENU, window, cx, move |menu, window, cx| {
                     notes_items(menu, view, &notes, window, cx)
                 })
@@ -304,10 +335,13 @@ fn piano_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
                 .separator()
                 .item(item(
                     GHOSTS_ITEM,
-                    view.ghosts,
+                    settings.ghosts,
                     &menu_editor,
                     Command::Ghosts,
                 ))
+                .submenu(GHOST_CHANNELS_SUBMENU, window, cx, move |menu, _, cx| {
+                    ghost_channel_items(menu, settings, &ghost_editor, cx)
+                })
                 .item(item(
                     VELOCITY_ITEM,
                     velocity,
@@ -366,7 +400,7 @@ fn piano_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
     items.push(color_menu(view, state.editor.clone(), cx));
     // Pushes ghost to the right in the full-width editor row; collapses in the panel header.
     items.push(div().flex_1().into_any_element());
-    items.push(ghost_toggle(view, state.editor.clone()).into_any_element());
+    items.push(ghost_toggle(settings.ghosts, state.editor.clone()).into_any_element());
     items
 }
 

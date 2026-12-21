@@ -3,7 +3,7 @@
 use studio_core::{
     AutomationTarget, ChannelAutomation, ChannelIcon, ChopGrid, ClipStretch, CurveShape, FadeCurve,
     Glide, MixerAutomation, PanelKind, PlayMode, ProcessorKey, SOURCE_BPM_SCALE, STRETCH_UNITY_PPM,
-    StretchMode, ThemeChoice, TrackMode,
+    SlotAutomation, StretchMode, ThemeChoice, TrackMode,
 };
 use studio_engine::{BitDepth, LevelMode, TailMode};
 use studio_plugin::{ParamId, ProcessorKind};
@@ -43,6 +43,15 @@ impl From<AutomationTargetSpec> for AutomationTarget {
             }
             AutomationTargetSpec::MixerVolume { track } => mixer(track, MixerAutomation::Volume),
             AutomationTargetSpec::MixerPan { track } => mixer(track, MixerAutomation::Pan),
+            AutomationTargetSpec::SendLevel { track, to } => Self::SendLevel { track, to },
+            AutomationTargetSpec::EffectMix { slot } => Self::EffectSlot {
+                slot,
+                param: SlotAutomation::Mix,
+            },
+            AutomationTargetSpec::EffectEnabled { slot } => Self::EffectSlot {
+                slot,
+                param: SlotAutomation::Enabled,
+            },
             AutomationTargetSpec::ProcessorParam { owner, param } => Self::Processor {
                 owner: owner.into(),
                 param: ParamId(param),
@@ -63,6 +72,11 @@ impl From<AutomationTarget> for AutomationTargetSpec {
             AutomationTarget::MixerTrack { track, param } => match param {
                 MixerAutomation::Volume => Self::MixerVolume { track },
                 MixerAutomation::Pan => Self::MixerPan { track },
+            },
+            AutomationTarget::SendLevel { track, to } => Self::SendLevel { track, to },
+            AutomationTarget::EffectSlot { slot, param } => match param {
+                SlotAutomation::Mix => Self::EffectMix { slot },
+                SlotAutomation::Enabled => Self::EffectEnabled { slot },
             },
             AutomationTarget::Processor { owner, param } => Self::ProcessorParam {
                 owner: owner.into(),
@@ -111,6 +125,26 @@ impl From<Glide> for GlideSpec {
             Glide::Off => Self::Off,
             Glide::Slide => Self::Slide,
             Glide::Portamento => Self::Portamento,
+        }
+    }
+}
+
+impl From<MarkerActionSpec> for studio_core::MarkerAction {
+    fn from(spec: MarkerActionSpec) -> Self {
+        match spec {
+            MarkerActionSpec::None => Self::None,
+            MarkerActionSpec::Skip => Self::Skip,
+            MarkerActionSpec::Pause => Self::Pause,
+        }
+    }
+}
+
+impl From<studio_core::MarkerAction> for MarkerActionSpec {
+    fn from(action: studio_core::MarkerAction) -> Self {
+        match action {
+            studio_core::MarkerAction::None => Self::None,
+            studio_core::MarkerAction::Skip => Self::Skip,
+            studio_core::MarkerAction::Pause => Self::Pause,
         }
     }
 }

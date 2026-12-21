@@ -208,6 +208,27 @@ pub(crate) const CLONE_TRACK_ITEM: &str = "Clone";
 pub(crate) const DELETE_TRACK_ITEM: &str = "Delete track";
 pub(crate) const RENAME_MARKER_ITEM: &str = "Rename...";
 pub(crate) const LOOP_MARKER_ITEM: &str = "Loop to next marker";
+/// Marker actions in the marker menu, FL's Skip and Pause.
+pub(crate) const MARKER_ACTION_ITEMS: [(&str, studio_core::MarkerAction); 2] = [
+    ("Skip to next marker", studio_core::MarkerAction::Skip),
+    ("Pause", studio_core::MarkerAction::Pause),
+];
+pub(crate) const MARKER_ACTION: &str = "Change marker action";
+/// The marker menu's time signature submenu, its "no change" entry and the
+/// signatures it offers, as `(numerator, denominator)`.
+pub(crate) const MARKER_SIGNATURE_SUBMENU: &str = "Time signature";
+pub(crate) const MARKER_NO_SIGNATURE_ITEM: &str = "None";
+pub(crate) const MARKER_SIGNATURES: [(u8, u8); 8] = [
+    (2, 4),
+    (3, 4),
+    (4, 4),
+    (5, 4),
+    (6, 8),
+    (7, 8),
+    (9, 8),
+    (12, 8),
+];
+pub(crate) const MARKER_SIGNATURE: &str = "Change marker time signature";
 pub(crate) const INSERT_TRACK: &str = "Insert track";
 pub(crate) const CLONE_TRACK: &str = "Clone track";
 pub(crate) const DELETE_TRACK: &str = "Delete track";

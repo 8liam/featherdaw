@@ -124,7 +124,7 @@ impl ChannelRack {
                     .pattern(pattern)
                     .and_then(|pattern| pattern.lane(id))
                     .map_or(&[][..], |lane| lane.notes.as_slice());
-                grid.sync(revision, steps, root_key(&channel.kind), notes, preview);
+                grid.sync(revision, steps, notes, preview);
                 cx.notify();
             });
         }

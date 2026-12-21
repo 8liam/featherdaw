@@ -71,8 +71,15 @@ impl Editor {
                 window.paint_path(path, color);
             }
             let width = px(MARKER_LABEL_WIDTH).min(grid.right() - left);
+            let text = match marker.signature {
+                Some(signature) => format!(
+                    "{} {}/{}",
+                    marker.name, signature.numerator, signature.denominator
+                ),
+                None => marker.name.clone(),
+            };
             labels.push(Label::new(
-                marker.name.clone(),
+                text,
                 Bounds::new(point(left, ruler.top()), size(width, ruler.size.height)),
                 color,
             ));

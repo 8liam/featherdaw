@@ -52,28 +52,25 @@ fn step_preview_accepts_mixed_velocities_and_overlapping_step_hits() {
         velocity: 0.6,
         ..soft
     };
-    assert!(plain_lane(&[hit, soft, double], 60));
-    assert!(!plain_lane(&[hit, Note { key: 65, ..soft }], 60));
-    assert!(!plain_lane(
-        &[
-            hit,
-            Note {
-                start: Tick(1),
-                ..soft
-            }
-        ],
-        60
-    ));
-    assert!(!plain_lane(
-        &[
-            hit,
-            Note {
-                length: Tick(1),
-                ..soft
-            }
-        ],
-        60
-    ));
+    assert!(plain_lane(&[hit, soft, double]));
+    // The graph editor's note and shift lanes pitch and delay steps.
+    assert!(plain_lane(&[hit, Note { key: 65, ..soft }]));
+    assert!(plain_lane(&[
+        hit,
+        Note {
+            start: Tick(step.0 + 1),
+            ..soft
+        }
+    ]));
+    // Two keys on one step are a chord, not a step.
+    assert!(!plain_lane(&[hit, Note { key: 65, ..hit }]));
+    assert!(!plain_lane(&[
+        hit,
+        Note {
+            length: Tick(1),
+            ..soft
+        }
+    ]));
 }
 
 #[test]

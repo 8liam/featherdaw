@@ -114,6 +114,8 @@ pub(crate) struct FlNote {
     pub channel: u16,
     pub length: u32,
     pub key: u16,
+    /// Shared by the notes of one group; 0 when ungrouped.
+    pub group: u16,
     pub fine_pitch: u8,
     pub release: u8,
     pub color: u8,

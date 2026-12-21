@@ -16,16 +16,20 @@ use gpui::{
     WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 use studio_core::{
-    Edit, EffectField, EffectSlot, EffectSlotId, MAX_EFFECT_SLOTS, MixerTrackIndex, ProcessorKey,
+    AutomationTarget, Edit, EffectField, EffectSlot, EffectSlotId, MAX_EFFECT_SLOTS,
+    MixerTrackIndex, ProcessorKey, SlotAutomation,
 };
 use studio_plugin::{ProcessorConfig, ProcessorId, ProcessorKind, Registry};
-use studio_state::{AppState, ProjectEvent};
+use studio_state::{AppState, ProjectEvent, create_automation_clip};
 use studio_ui::{FlGlyph, FlIcon, Knob, KnobSize, ThemeColors, theme};
 
 use super::component::edits::apply_edit;
 use super::config::*;
 use super::strip::route_control;
 use super::types::{Inspector, Mixer, SlotRename};
+use crate::automation_menu::{
+    CREATE_AUTOMATION, CREATE_ENABLED_AUTOMATION, automation_action, link_action,
+};
 use crate::param_editor::ParamEditor;
 use crate::plugin_menu::{OnPick, add_processors, missing_name};
 
@@ -239,6 +243,17 @@ fn effect_row(
         } else {
             menu
         };
+        let menu = menu.item(PopupMenuItem::new(CREATE_ENABLED_AUTOMATION).on_click(
+            move |_, _, cx| {
+                create_automation_clip(
+                    AutomationTarget::EffectSlot {
+                        slot: id,
+                        param: SlotAutomation::Enabled,
+                    },
+                    cx,
+                );
+            },
+        ));
         let menu = move_item(menu, MOVE_UP_LABEL, position.checked_sub(1), id);
         let menu = move_item(
             menu,
@@ -307,8 +322,21 @@ fn effect_row(
                 .size(KnobSize::Compact)
                 .label(MIX_LABEL.into())
                 .on_commit(move |value, _, cx| {
-                    apply_edit(edit(EffectField::Mix(value.clamp(0.0, 1.0))), cx);
-                }),
+                    let mix = value.clamp(0.0, 1.0);
+                    capture(id, SlotAutomation::Mix, f64::from(mix), cx);
+                    apply_edit(edit(EffectField::Mix(mix)), cx);
+                })
+                .context_action(automation_action(
+                    CREATE_AUTOMATION,
+                    AutomationTarget::EffectSlot {
+                        slot: id,
+                        param: SlotAutomation::Mix,
+                    },
+                ))
+                .context_action(link_action(AutomationTarget::EffectSlot {
+                    slot: id,
+                    param: SlotAutomation::Mix,
+                })),
         )
         .child(
             div()
@@ -326,10 +354,21 @@ fn effect_row(
                 .cursor_pointer()
                 .tip(if enabled { ENABLED_HINT } else { BYPASSED_HINT })
                 .on_click(move |_, _, cx| {
+                    let on = f64::from(u8::from(!enabled));
+                    capture(id, SlotAutomation::Enabled, on, cx);
                     apply_edit(bypass.clone(), cx);
                 }),
         )
         .into_any_element()
+}
+
+/// Keeps a slot change for automation recording and as the last tweaked
+/// control.
+fn capture(slot: EffectSlotId, param: SlotAutomation, plain: f64, cx: &mut App) {
+    let engine = AppState::global(cx).engine.clone();
+    engine.update(cx, |engine, _| {
+        engine.touch_automation(AutomationTarget::EffectSlot { slot, param }, plain);
+    });
 }
 
 /// The slot name: a click opens the effect's editor.

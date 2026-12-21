@@ -14,7 +14,7 @@ pub enum Query {
     Snapshot,
     /// Every note of one pattern.
     Pattern {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
     },

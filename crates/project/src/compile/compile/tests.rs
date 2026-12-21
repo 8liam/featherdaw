@@ -151,6 +151,40 @@ fn the_time_selection_reaches_the_song() {
 }
 
 #[test]
+fn skip_markers_jump_to_the_next_marker_and_pause_markers_stop() {
+    use studio_core::{MarkerAction, MarkerId, RenderMarker, RenderMarkerAction, TimeMarker};
+    let mut project = Project::new_default();
+    let marker = |id, at, action| TimeMarker {
+        id: MarkerId(id),
+        at: Tick(at),
+        name: String::new(),
+        action,
+        signature: None,
+    };
+    project.playlist.markers = vec![
+        marker(1, 96, MarkerAction::Skip),
+        marker(2, 192, MarkerAction::None),
+        marker(3, 384, MarkerAction::Pause),
+        marker(4, 768, MarkerAction::Skip),
+    ];
+    let song = compile_song(&project, &SamplePool::default(), &ProcessorSlots::default());
+    assert_eq!(
+        song.markers,
+        vec![
+            RenderMarker {
+                at: Tick(96),
+                action: RenderMarkerAction::Skip { to: Tick(192) },
+            },
+            RenderMarker {
+                at: Tick(384),
+                action: RenderMarkerAction::Pause,
+            },
+        ],
+        "a skip with no marker after it does nothing"
+    );
+}
+
+#[test]
 fn stretched_clips_share_prepared_audio_and_overlaps_crossfade() {
     use studio_core::{AudioClipParams, ClipStretch, FadeCurve, RenderClipAudio};
 
@@ -278,7 +312,7 @@ fn sends_are_compiled_and_dropped_when_the_routing_is_invalid() {
 }
 
 #[test]
-fn instruments_and_enabled_effects_get_their_slots() {
+fn instruments_and_effects_get_their_slots() {
     use studio_core::{Channel, EffectSlot, ProcessorKey};
     use studio_plugin::{ProcessSetup, ProcessorConfig, ProcessorId, Registry, builtin};
 
@@ -313,17 +347,21 @@ fn instruments_and_enabled_effects_get_their_slots() {
     assert!(channel.instrument.is_some() && channel.sample.is_none());
     assert!(song.channels[0].instrument.is_none());
     let chain = song.mixer[2].effects;
+    let slot = |index: usize| host.slots().get(ProcessorKey::Effect(effects[index].id));
     assert_eq!(
-        chain[0].map(|effect| effect.slot),
-        host.slots().get(ProcessorKey::Effect(effects[0].id))
+        chain[0].map(|effect| (effect.slot, effect.enabled)),
+        slot(0).map(|slot| (slot, true))
+    );
+    // A disabled slot keeps its place, so switching it fades.
+    assert_eq!(
+        chain[1].map(|effect| (effect.slot, effect.enabled)),
+        slot(1).map(|slot| (slot, false))
     );
     assert_eq!(
-        chain[1].map(|effect| (effect.slot, effect.mix)),
-        host.slots()
-            .get(ProcessorKey::Effect(effects[2].id))
-            .map(|slot| (slot, 0.25))
+        chain[2].map(|effect| (effect.slot, effect.mix)),
+        slot(2).map(|slot| (slot, 0.25))
     );
-    assert!(chain[2..].iter().all(Option::is_none));
+    assert!(chain[3..].iter().all(Option::is_none));
 
     // The FX master switch empties the chain but leaves each slot enabled.
     project.mixer.tracks[2].effects_bypassed = true;
@@ -493,6 +531,7 @@ fn the_tempo_map_follows_audible_tempo_clips() {
             shape: CurveShape::Hold,
             tension: 0.0,
         }],
+        pattern: None,
     });
     let track = project.playlist.tracks[0].id;
     let clip = ClipId(project.allocate_id());
@@ -517,6 +556,73 @@ fn the_tempo_map_follows_audible_tempo_clips() {
 
     project.playlist.tracks[0].muted = true;
     assert!(!tempo_map(&project).is_automated());
+}
+
+#[test]
+fn pattern_envelopes_play_under_every_loop_of_their_pattern() {
+    use studio_core::{
+        Automation, AutomationPoint, AutomationTarget, ChannelAutomation, CurveShape,
+        RenderAutomationTarget,
+    };
+
+    let mut project = Project::new_default();
+    project.playlist.clips.clear();
+    let channel = project.channels[0].id;
+    let pattern = project.patterns[0].id;
+    // One bar of 4/4 is 384 ticks.
+    project.patterns[0].length = PatternLength::Steps(16);
+    let id = project.allocate_automation_id();
+    let point = |time, value| AutomationPoint {
+        time: Tick(time),
+        value,
+        shape: CurveShape::Hold,
+        tension: 0.0,
+    };
+    project.automation.push(Automation {
+        id,
+        name: "Pan".into(),
+        color: studio_core::DEFAULT_AUTOMATION_COLOR,
+        target: AutomationTarget::Channel {
+            channel,
+            param: ChannelAutomation::Pan,
+        },
+        points: vec![point(0, 0.0), point(192, 1.0)],
+        pattern: Some(pattern),
+    });
+    let track = project.playlist.tracks[0].id;
+    let clip = ClipId(project.allocate_id());
+    project.playlist.clips.push(Clip {
+        id: clip,
+        track,
+        start: Tick(768),
+        length: Tick(768 + 96),
+        source: ClipSource::Pattern {
+            pattern,
+            offset: Tick(96),
+        },
+        muted: false,
+    });
+    let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
+    assert_eq!(song.automation.len(), 1, "one lane expected");
+    let lane = &song.automation[0];
+    assert_eq!(lane.target, RenderAutomationTarget::ChannelPan(0));
+    let spans: Vec<_> = lane
+        .spans
+        .iter()
+        .map(|span| (span.start.0, span.end.0, span.offset.0))
+        .collect();
+    // The clip starts a beat into the pattern and loops it twice more.
+    assert_eq!(
+        spans,
+        vec![(768, 1056, 96), (1056, 1440, 0), (1440, 1632, 0)]
+    );
+    // Hard left on the first beat of each loop, hard right from beat three.
+    assert_eq!(lane.value_at(1060.0), Some(-1.0));
+    assert_eq!(lane.value_at(1250.0), Some(1.0));
+
+    project.patterns.clear();
+    let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
+    assert!(song.automation.is_empty());
 }
 
 #[test]
@@ -828,5 +934,88 @@ fn fit_tempo_ui_timing() {
     let compile = ms(started);
     println!(
         "before: compile {before:.2} ms on UI | after: list {list:.3} ms + compile {compile:.3} ms on UI, stretch {background:.2} ms in background"
+    );
+}
+
+#[test]
+fn send_and_slot_targets_resolve_to_engine_positions() {
+    use studio_core::{
+        Automation, AutomationTarget, EffectSlot, MixerSend, ProcessorKey, RenderAutomationTarget,
+        SlotAutomation,
+    };
+    use studio_plugin::{ProcessSetup, ProcessorConfig, ProcessorId, Registry, builtin};
+
+    let mut project = Project::new_default();
+    let delay = ProcessorConfig::new(ProcessorId::new(builtin::DELAY_ID));
+    let effects: Vec<_> = (0..2)
+        .map(|_| EffectSlot::new(project.allocate_effect_slot_id(), delay.clone()))
+        .collect();
+    project.mixer.tracks[3].effects = effects.clone();
+    project.mixer.tracks[3].effects[0].enabled = false;
+    project.mixer.tracks[1].sends = vec![MixerSend::audio(MixerTrackIndex(2), 1.0)];
+    let mut host = crate::ProcessorHost::new(
+        std::sync::Arc::new(Registry::with_builtins()),
+        ProcessSetup {
+            sample_rate: 48_000,
+            max_block_frames: 512,
+        },
+    );
+    host.sync(&project);
+    assert!(
+        host.slots()
+            .get(ProcessorKey::Effect(effects[1].id))
+            .is_some()
+    );
+
+    let targets = [
+        AutomationTarget::SendLevel {
+            track: MixerTrackIndex(1),
+            to: MixerTrackIndex(2),
+        },
+        AutomationTarget::EffectSlot {
+            slot: effects[1].id,
+            param: SlotAutomation::Mix,
+        },
+        AutomationTarget::EffectSlot {
+            slot: effects[0].id,
+            param: SlotAutomation::Enabled,
+        },
+        // No such send: skipped.
+        AutomationTarget::SendLevel {
+            track: MixerTrackIndex(1),
+            to: MixerTrackIndex(4),
+        },
+    ];
+    for (index, target) in targets.into_iter().enumerate() {
+        let id = project.allocate_automation_id();
+        let name = format!("Lane {index}");
+        project
+            .automation
+            .push(Automation::flat(id, name, target, 0.5, Tick(96)));
+        let clip = automation_clip(&mut project, id, 0, 96);
+        project.playlist.clips.push(clip);
+    }
+    let song = compile_song(&project, &SamplePool::new(), host.slots());
+    let lanes: Vec<_> = song
+        .automation
+        .iter()
+        .map(|lane| (lane.target, lane.value_at(10.0)))
+        .collect();
+    assert_eq!(
+        lanes,
+        [
+            (
+                RenderAutomationTarget::MixerSend { track: 1, to: 2 },
+                Some(f64::from(studio_core::MIXER_SEND_LEVEL_MAX) / 2.0)
+            ),
+            (
+                RenderAutomationTarget::EffectMix { track: 3, index: 1 },
+                Some(0.5)
+            ),
+            (
+                RenderAutomationTarget::EffectEnabled { track: 3, index: 0 },
+                Some(0.5)
+            ),
+        ]
     );
 }

@@ -4,6 +4,7 @@ pub mod actions;
 pub(crate) mod chord;
 mod component;
 pub(crate) mod config;
+pub(crate) mod group;
 pub(crate) mod interaction;
 pub(crate) mod keyboard;
 pub(crate) mod lane_target;

@@ -6,6 +6,7 @@ use crate::error::EditError;
 use crate::ids::PatternId;
 use crate::project::{ClipSource, Pattern, Project};
 
+use super::automation;
 use super::notes::normalize_lanes;
 use super::util::{check_insert_index, compound};
 
@@ -44,6 +45,21 @@ pub(super) fn remove(project: &mut Project, id: PatternId) -> Result<Edit, EditE
     if !removed.is_empty() {
         restore.push(Edit::AddClips { clips: removed });
     }
+
+    // Its envelopes go with it, last first, so undo puts each back in place.
+    let owned: Vec<_> = project
+        .automation
+        .iter()
+        .filter(|envelope| envelope.pattern == Some(id))
+        .map(|envelope| envelope.id)
+        .collect();
+    let mut envelopes = owned
+        .into_iter()
+        .rev()
+        .map(|envelope| automation::remove(project, envelope))
+        .collect::<Result<Vec<_>, _>>()?;
+    envelopes.reverse();
+    restore.extend(envelopes);
 
     Ok(compound(labels::REMOVE_PATTERN, restore))
 }

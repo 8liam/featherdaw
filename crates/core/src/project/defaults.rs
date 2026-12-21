@@ -299,6 +299,7 @@ impl Automation {
             color: DEFAULT_AUTOMATION_COLOR,
             target,
             points: vec![point(Tick::ZERO), point(length)],
+            pattern: None,
         }
     }
 }
