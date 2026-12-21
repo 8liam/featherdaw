@@ -11,11 +11,17 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use studio_engine::monitor::{PrintFeeder, PrintReader, print_ring};
 use studio_project::AudioSettings;
 
 const PACKET_FRAMES: usize = 256;
 const QUEUE_PACKETS: usize = 512;
 const PREROLL: Duration = Duration::from_secs(1);
+/// Seconds of printed audio the ring between the engine and the writer
+/// holds.
+const PRINT_RING_SECONDS: usize = 4;
+/// How long the writer sleeps when the ring is empty.
+const WRITER_IDLE: Duration = Duration::from_millis(3);
 
 pub(crate) struct AudioTake {
     pub(crate) path: PathBuf,
@@ -27,6 +33,8 @@ pub(crate) struct InputCapture {
     stream: Option<cpal::Stream>,
     origin: Arc<OnceLock<Instant>>,
     writer: Option<JoinHandle<Result<Option<AudioTake>>>>,
+    /// Tells a print writer the engine has stopped feeding it.
+    stop: Option<Arc<AtomicBool>>,
 }
 
 struct Packet {
@@ -124,17 +132,7 @@ impl InputCapture {
             }
             format => bail!("Unsupported audio input format {format:?}"),
         }?;
-        let dir = match project
-            .and_then(Path::parent)
-            .filter(|path| !path.as_os_str().is_empty())
-        {
-            Some(path) => path.to_path_buf(),
-            None => studio_utils::paths::config_dir()?,
-        }
-        .join("recordings");
-        fs::create_dir_all(&dir)?;
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let path = dir.join(format!("Take {stamp}.wav"));
+        let path = take_path(project)?;
         let spec = hound::WavSpec {
             channels: (config.channels - pair_start).min(2),
             sample_rate: config.sample_rate,
@@ -151,7 +149,37 @@ impl InputCapture {
             stream: Some(attempted),
             origin,
             writer: Some(writer),
+            stop: None,
         })
+    }
+
+    /// Starts writing a printed take: a track after its effects, at
+    /// `sample_rate`, as the engine feeds it through the returned sink.
+    /// The engine aligns the first frame with the take's start.
+    pub(crate) fn print(sample_rate: u32, project: Option<&Path>) -> Result<(Self, PrintFeeder)> {
+        let path = take_path(project)?;
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let capacity = sample_rate as usize * 2 * PRINT_RING_SECONDS;
+        let (feeder, reader) = print_ring(capacity);
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let writer = thread::Builder::new()
+            .name("FeatherDAW print capture".into())
+            .spawn(move || write_print(path, spec, reader, &stopped))?;
+        Ok((
+            Self {
+                stream: None,
+                origin: Arc::new(OnceLock::new()),
+                writer: Some(writer),
+                stop: Some(stop),
+            },
+            feeder,
+        ))
     }
 
     pub(crate) fn mark_start(&self, time: Instant) {
@@ -160,6 +188,9 @@ impl InputCapture {
 
     pub(crate) fn finish(mut self) -> Result<Option<AudioTake>> {
         self.stream.take();
+        if let Some(stop) = &self.stop {
+            stop.store(true, Ordering::Release);
+        }
         self.writer.take().map_or(Ok(None), |writer| {
             writer
                 .join()
@@ -171,7 +202,76 @@ impl InputCapture {
 impl Drop for InputCapture {
     fn drop(&mut self) {
         self.stream.take();
+        if let Some(stop) = &self.stop {
+            stop.store(true, Ordering::Release);
+        }
     }
+}
+
+/// A new take file in a recordings folder beside the project, or in the
+/// config folder for an unsaved project.
+fn take_path(project: Option<&Path>) -> Result<PathBuf> {
+    let dir = match project
+        .and_then(Path::parent)
+        .filter(|path| !path.as_os_str().is_empty())
+    {
+        Some(path) => path.to_path_buf(),
+        None => studio_utils::paths::config_dir()?,
+    }
+    .join("recordings");
+    fs::create_dir_all(&dir)?;
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    Ok(dir.join(format!("Take {stamp}.wav")))
+}
+
+/// Writes what the engine prints until `stop` is set and the ring is
+/// empty. A take with no samples leaves no file.
+fn write_print(
+    path: PathBuf,
+    spec: hound::WavSpec,
+    mut reader: PrintReader,
+    stop: &AtomicBool,
+) -> Result<Option<AudioTake>> {
+    let mut writer: Option<hound::WavWriter<BufWriter<File>>> = None;
+    let mut samples = Vec::new();
+    let mut written = 0_usize;
+    let result = (|| {
+        loop {
+            let stopping = stop.load(Ordering::Acquire);
+            samples.clear();
+            if reader.drain_into(&mut samples) == 0 {
+                if stopping {
+                    break;
+                }
+                thread::park_timeout(WRITER_IDLE);
+                continue;
+            }
+            if writer.is_none() {
+                let file = File::options().write(true).create_new(true).open(&path)?;
+                writer = Some(hound::WavWriter::new(BufWriter::new(file), spec)?);
+            }
+            if let Some(wav) = writer.as_mut() {
+                for &sample in &samples {
+                    wav.write_sample(sample)?;
+                }
+            }
+            written += samples.len();
+        }
+        let Some(wav) = writer.take() else {
+            return Ok(None);
+        };
+        wav.finalize()?;
+        Ok(Some(AudioTake {
+            path: path.clone(),
+            sample_rate: spec.sample_rate,
+            frames: written / usize::from(spec.channels),
+        }))
+    })();
+    if result.is_err() {
+        drop(writer);
+        let _ = fs::remove_file(&path);
+    }
+    result
 }
 
 fn stream<T>(
@@ -357,6 +457,24 @@ pub(crate) fn test_take(dir: &Path) -> AudioTake {
     assert_eq!(
         wav.samples::<f32>().collect::<Result<Vec<_>, _>>().unwrap(),
         [0.3, 0.4]
+    );
+    take
+}
+
+#[cfg(test)]
+pub(crate) fn test_print(dir: &Path) -> AudioTake {
+    use studio_core::PrintSink as _;
+    let project = dir.join("song.osp");
+    let (capture, mut feeder) = InputCapture::print(1_000, Some(&project)).unwrap();
+    assert_eq!(feeder.push(&[0.1, 0.2, 0.3, 0.4]), 4);
+    let take = capture.finish().unwrap().unwrap();
+    assert_eq!(take.frames, 2);
+    assert!(take.path.starts_with(dir.join("recordings")));
+    let mut wav = hound::WavReader::open(&take.path).unwrap();
+    assert_eq!(wav.spec().channels, 2);
+    assert_eq!(
+        wav.samples::<f32>().collect::<Result<Vec<_>, _>>().unwrap(),
+        [0.1, 0.2, 0.3, 0.4]
     );
     take
 }

@@ -63,6 +63,7 @@ mod test_support;
 #[cfg(test)]
 mod tests;
 mod thump;
+mod tines;
 mod transient;
 mod triosc;
 mod trisquash;
@@ -112,6 +113,7 @@ pub use multiband::MULTIBAND_ID;
 pub use pads::{MAX_PAD_LAYERS, PAD_COUNT, PADS_ID, PadError, PadKit, PadSamples, pad_param};
 pub use phaser::PHASER_ID;
 pub use pitch_corrector::PITCH_CORRECTOR_ID;
+pub use pitch_corrector::params as pitch_corrector_params;
 pub use pitch_shifter::PITCH_SHIFTER_ID;
 pub use prism::preview as prism_preview;
 pub use prism::{
@@ -130,6 +132,7 @@ pub use strand::STRAND_ID;
 pub use synth::SYNTH_ID;
 pub use tape::TAPE_ID;
 pub use thump::THUMP_ID;
+pub use tines::TINES_ID;
 pub use transient::TRANSIENT_ID;
 pub use triosc::TRIOSC_ID;
 pub use trisquash::TRISQUASH_ID;
@@ -203,6 +206,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(stepbass::factory()),
         Arc::new(thump::factory()),
         Arc::new(xenology::factory()),
+        Arc::new(tines::factory()),
         Arc::new(wavetable::factory()),
     ]
 }
@@ -211,6 +215,9 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
 pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
     let spec = match processor {
         SYNTH_ID => synth::layout(),
+        KICK_ID => kick::layout(),
+        DRUMS_ID => drums::layout(),
+        SAMPLER_ID => sampler::layout(),
         TRIOSC_ID => triosc::layout(),
         FM_ID => fm::layout(),
         ATLAS_ID => atlas::layout(),
@@ -238,6 +245,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         DUSTDECK_ID => dustdeck::layout(),
         STEPBASS_ID => stepbass::layout(),
         THUMP_ID => thump::layout(),
+        TINES_ID => tines::layout(),
         XENOLOGY_ID => xenology::layout(),
         WAVETABLE_ID => wavetable::layout(),
         PITCH_SHIFTER_ID => pitch_shifter::layout(),

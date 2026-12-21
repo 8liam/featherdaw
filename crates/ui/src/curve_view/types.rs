@@ -48,6 +48,8 @@ pub struct CurveView {
     pub(crate) backdrop: Vec<[f32; 2]>,
     pub(crate) width: Option<Pixels>,
     pub(crate) height: Option<Pixels>,
+    /// Fill toward a centre line at `y` 0.5 instead of the bottom.
+    pub(crate) bipolar: bool,
     pub(crate) grid: CurveGrid,
     pub(crate) stroke: CurveStroke,
     pub(crate) marker: Option<[f32; 2]>,
@@ -63,6 +65,7 @@ impl CurveView {
             backdrop: Vec::new(),
             width: None,
             height: None,
+            bipolar: false,
             grid: CurveGrid::default(),
             stroke: CurveStroke::default(),
             playhead: None,
@@ -85,6 +88,12 @@ impl CurveView {
     /// A muted area behind the curve, with the same axes.
     pub fn backdrop(mut self, points: Vec<[f32; 2]>) -> Self {
         self.backdrop = points;
+        self
+    }
+
+    /// Draws around a centre line at `y` 0.5, for a waveform.
+    pub fn bipolar(mut self) -> Self {
+        self.bipolar = true;
         self
     }
 

@@ -117,6 +117,54 @@ fn envelope_curve_rises_holds_and_falls() {
 }
 
 #[test]
+fn wave_curves_span_one_cycle_around_the_centre() {
+    for shape in [
+        WaveShape::Sine,
+        WaveShape::Triangle,
+        WaveShape::Saw,
+        WaveShape::Square,
+        WaveShape::Pulse(0.25),
+        WaveShape::Noise,
+    ] {
+        let points = wave_curve(shape);
+        assert!(points.len() > 2, "{shape:?}");
+        assert_eq!(points[0][0], 0.0);
+        assert_eq!(points[points.len() - 1][0], 1.0);
+        assert!(points.iter().all(|[_, y]| (0.0..=1.0).contains(y)));
+    }
+    // A sine starts at zero and peaks at a quarter cycle.
+    assert!((WaveShape::Sine.at(0.0)).abs() < 1e-9);
+    assert!((WaveShape::Triangle.at(0.25) - 1.0).abs() < 1e-9);
+    assert!((WaveShape::Triangle.at(0.75) + 1.0).abs() < 1e-9);
+}
+
+#[test]
+fn filter_curves_pass_and_cut_where_their_type_says() {
+    let low = filter_curve(FilterShape::LowPass, 1_000.0, 0.0);
+    let high = filter_curve(FilterShape::HighPass, 1_000.0, 0.0);
+    let (first, last) = (0, low.len() - 1);
+    assert!(low[first][1] > low[last][1]);
+    assert!(high[first][1] < high[last][1]);
+    let flat = filter_curve(FilterShape::Off, 1_000.0, 1.0);
+    assert!(flat.windows(2).all(|pair| pair[0][1] == pair[1][1]));
+    // Resonance lifts the peak near the cutoff.
+    let peak = |points: &[[f32; 2]]| points.iter().map(|[_, y]| *y).fold(0.0, f32::max);
+    assert!(peak(&filter_curve(FilterShape::LowPass, 1_000.0, 1.0)) > peak(&low));
+}
+
+#[test]
+fn fall_curves_hold_then_fall() {
+    let points = fall_curve(1.0, 0.25, 0.5, 1.0);
+    assert!((points[0][1] - 1.0).abs() < 1e-6);
+    let held = points
+        .iter()
+        .filter(|[x, _]| *x <= 0.25)
+        .all(|[_, y]| (*y - 1.0).abs() < 1e-6);
+    assert!(held);
+    assert!(points[points.len() - 1][1] < 0.1);
+}
+
+#[test]
 fn graphs_and_meters_resolve_as_displays() {
     fn line(_: ValueOf<'_>) -> CurvePoints {
         transfer_curve(|level| level)

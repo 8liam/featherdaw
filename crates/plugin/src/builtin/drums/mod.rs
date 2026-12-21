@@ -1,11 +1,14 @@
 //! One-shot synth kit. GM drum keys work alongside a compact C4–B4 keyboard layout.
 
+mod layout;
+
 use super::factory::BuiltinFactory;
 use super::instrument::*;
 use super::kick::{KickTone, KickVoice};
 use super::segments::{self, Segmented};
 use crate::config::CHANNELS;
 use crate::{EventKind, ParamId, ProcessBlock, ProcessSetup, Processor};
+pub(super) use layout::layout;
 
 use crate::ParamUnit::Percent;
 use Scale::Linear;

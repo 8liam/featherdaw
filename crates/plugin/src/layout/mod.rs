@@ -6,6 +6,7 @@ mod auto;
 mod config;
 mod curve;
 mod resolve;
+mod shapes;
 mod spec;
 mod types;
 
@@ -18,5 +19,8 @@ pub use curve::{
     transfer_curve,
 };
 pub use resolve::{LayoutIssue, default_widget, resolve};
+pub use shapes::{
+    BASIC_FILTERS, FilterShape, WaveShape, choice_of, cycle, fall_curve, filter_curve, wave_curve,
+};
 pub use spec::*;
 pub use types::*;

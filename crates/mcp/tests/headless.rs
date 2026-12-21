@@ -3356,3 +3356,160 @@ fn prism_bass_bank_lists_by_role_loads_and_renders() {
         .clone();
     assert_eq!(attack["value"], 3_000.0, "{loaded}");
 }
+
+/// The value of the parameter called `name` in a parameter list.
+fn param_value(params: &serde_json::Value, name: &str) -> f64 {
+    params["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["name"] == name)
+        .unwrap_or_else(|| panic!("no {name} in {params}"))["value"]
+        .as_f64()
+        .unwrap()
+}
+
+#[test]
+fn pitch_correction_and_wet_recording_set_headless() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.pitch_corrector"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let params = client.call(
+        "set_pitch_correction",
+        json!({"slot": slot, "key": "Bb", "scale": "dorian", "retune_ms": 0.0,
+               "humanize": 0.25, "low_latency": true, "range": "soprano"}),
+    );
+    assert_eq!(param_value(&params, "Key"), 10.0, "{params}");
+    assert_eq!(param_value(&params, "Scale"), 7.0);
+    assert_eq!(param_value(&params, "Speed"), 0.0);
+    assert_eq!(param_value(&params, "Humanize"), 0.25);
+    assert_eq!(param_value(&params, "Low latency"), 1.0);
+    assert_eq!(param_value(&params, "Range"), 4.0);
+
+    let custom = client.call(
+        "set_pitch_correction",
+        json!({"slot": slot, "notes": ["C", "Eb", "G"]}),
+    );
+    assert_eq!(param_value(&custom, "Scale"), 12.0);
+    assert_eq!(param_value(&custom, "Note C"), 1.0);
+    assert_eq!(param_value(&custom, "Note D#"), 1.0);
+    assert_eq!(param_value(&custom, "Note D"), 0.0);
+    assert_eq!(param_value(&custom, "Speed"), 0.0, "other settings stay");
+
+    let bad = client.try_call(
+        "set_pitch_correction",
+        json!({"slot": slot, "scale": "bebop"}),
+    );
+    assert!(bad.unwrap_err().contains("Dorian"));
+    let bad = client.try_call("set_pitch_correction", json!({"slot": slot, "key": "H"}));
+    assert!(bad.unwrap_err().contains("not a note"));
+    let reverb = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.reverb"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let wrong = client.try_call("set_pitch_correction", json!({"slot": reverb, "key": "C"}));
+    assert!(
+        wrong
+            .unwrap_err()
+            .contains("not an openstudio.pitch_corrector")
+    );
+
+    for (setting, value) in [
+        ("armed", json!(true)),
+        ("input", json!(0)),
+        ("monitor", json!("auto")),
+        ("record_wet", json!(true)),
+    ] {
+        client.call(
+            "set_mixer_track",
+            json!({"track": 1, "setting": {"setting": setting, "value": value}}),
+        );
+    }
+    let track = client.call("get_mixer_track", json!({"track": 1}));
+    assert_eq!(track["record_wet"], true, "{track}");
+    client.call(
+        "set_mixer_track",
+        json!({"track": 1, "setting": {"setting": "record_wet", "value": false}}),
+    );
+    let track = client.call("get_mixer_track", json!({"track": 1}));
+    assert!(
+        track.get("record_wet").is_none(),
+        "dry is the default: {track}"
+    );
+    let master = client.try_call(
+        "set_mixer_track",
+        json!({"track": 0, "setting": {"setting": "record_wet", "value": true}}),
+    );
+    assert!(master.unwrap_err().contains("master"));
+}
+
+#[test]
+fn tines_starts_from_a_preset_takes_params_and_renders_chords() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+
+    let listed = client.call(
+        "list_presets",
+        json!({"role": "keys", "processor": "openstudio.tines"}),
+    );
+    assert_eq!(
+        listed["presets"][0]["processor"], "openstudio.tines",
+        "{listed}"
+    );
+    let added = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.tines", "preset": "Instruments/Tines/Stage Bark"}),
+    );
+    let channel = added["channel"].as_u64().unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let by_name = |name: &str| {
+        params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("{name} in {params}"))
+            .clone()
+    };
+    assert_eq!(by_name("Bark")["value"], 0.85, "{params}");
+    assert_eq!(by_name("Tremolo Rate")["unit"], "hz", "{params}");
+    let set = client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": by_name("Chorus")["id"], "value": 0.6}),
+    );
+    assert_eq!(set["state"]["param"]["value"], 0.6, "{set}");
+
+    let pattern = client.call(
+        "create_pattern",
+        json!({"name": "Keys", "length_steps": 16}),
+    )["pattern"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 384, "key": 60, "velocity": 0.9},
+            {"start": 0, "length": 384, "key": 64, "velocity": 0.7},
+            {"start": 0, "length": 384, "key": 67, "velocity": 0.7},
+            {"start": 0, "length": 384, "key": 71, "velocity": 0.6}
+        ]}),
+    );
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let left = render_left(&sandbox, &mut client, "tines.wav");
+    assert!(left.iter().all(|sample| sample.is_finite()));
+    assert!(left.iter().any(|sample| sample.abs() > 0.05));
+}
