@@ -54,6 +54,10 @@ pub struct AudioSettings {
     pub buffer_frames: u32,
     /// Sample rate.
     pub sample_rate: u32,
+    /// Round-trip correction for recorded input, in microseconds, on top of
+    /// the latency the devices report. Positive when takes land late; within
+    /// `RECORD_OFFSET_US_RANGE`.
+    pub record_offset_us: i32,
 }
 
 impl Default for AudioSettings {
@@ -64,6 +68,7 @@ impl Default for AudioSettings {
             midi_inputs: None,
             buffer_frames: DEFAULT_BUFFER_FRAMES,
             sample_rate: DEFAULT_SAMPLE_RATE,
+            record_offset_us: 0,
         }
     }
 }

@@ -455,7 +455,10 @@ fn render_does_not_allocate() {
         })))
         .expect("queue");
     handle
-        .send(EngineCommand::StartRecording { count_in: false })
+        .send(EngineCommand::StartRecording {
+            count_in_bars: 0,
+            loop_song: false,
+        })
         .expect("queue");
     let mut drained = Vec::with_capacity(frames * 64);
     let mut total_printed = 0_usize;

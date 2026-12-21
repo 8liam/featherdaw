@@ -22,6 +22,23 @@ fn parse_tempo(fields: &Fields, cx: &App) -> Option<Bpm> {
         .then_some(Bpm(tempo))
 }
 
+/// The recording offset field in microseconds, when it holds a number of
+/// milliseconds in range.
+fn parse_offset(fields: &Fields, cx: &App) -> Option<i32> {
+    let ms: f64 = fields
+        .devices
+        .latency
+        .read(cx)
+        .value()
+        .trim()
+        .parse()
+        .ok()?;
+    let us = (ms * MICROS_PER_MS).round();
+    let range = studio_project::config::RECORD_OFFSET_US_RANGE;
+    (us.is_finite() && us >= f64::from(*range.start()) && us <= f64::from(*range.end()))
+        .then_some(us as i32)
+}
+
 fn read_info(fields: &Fields, cx: &App) -> (String, ProjectInfo) {
     let text = |input: &Entity<gpui::component::input::InputState>| {
         input.read(cx).value().trim().to_owned()
@@ -116,8 +133,16 @@ pub(super) fn apply(
         );
         return;
     };
+    let Some(record_offset_us) = parse_offset(fields, cx) else {
+        error(window, BAD_OFFSET, cx);
+        return;
+    };
+    let count_in_bars = selected_number(&fields.count_in_bars, cx)
+        .and_then(|bars| u8::try_from(bars).ok())
+        .filter(|bars| studio_state::COUNT_IN_BARS_RANGE.contains(bars));
     let mut audio = read_devices(&fields.devices, cx);
     audio.midi_inputs = midi_inputs;
+    audio.record_offset_us = record_offset_us;
     if let Err(failure) = persist(&audio) {
         error(window, format!("{SAVE_FAILED} {failure}"), cx);
         return;
@@ -141,6 +166,9 @@ pub(super) fn apply(
             .clone()
             .update(cx, |state, cx| {
                 state.record_filter = recording;
+                if let Some(bars) = count_in_bars {
+                    state.count_in_bars = bars;
+                }
                 cx.notify();
             });
         this.select_midi(selected, cx);

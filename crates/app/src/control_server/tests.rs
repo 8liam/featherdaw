@@ -1079,6 +1079,12 @@ fn recording_settings_reach_the_store_and_workspace(cx: &mut TestAppContext) {
                     automation: Some(true),
                     quantize: None,
                     loop_takes: Some(true),
+                    punch: None,
+                    punch_start: None,
+                    punch_end: None,
+                    count_in: None,
+                    count_in_bars: None,
+                    latency_offset_us: None,
                 },
             ),
             live(6, LiveCommand::DescribeUi),
@@ -1090,6 +1096,12 @@ fn recording_settings_reach_the_store_and_workspace(cx: &mut TestAppContext) {
                     automation: Some(false),
                     quantize: None,
                     loop_takes: None,
+                    punch: None,
+                    punch_start: None,
+                    punch_end: None,
+                    count_in: None,
+                    count_in_bars: None,
+                    latency_offset_us: None,
                 },
             ),
         ],
@@ -1117,6 +1129,82 @@ fn recording_settings_reach_the_store_and_workspace(cx: &mut TestAppContext) {
         // The refused change left the filter as it was.
         let filter = app.workspace.read(cx).record_filter;
         assert!(filter.notes && filter.automation && filter.loop_takes);
+    });
+}
+
+#[gpui::test]
+fn record_options_set_punch_count_in_and_the_saved_latency_offset(cx: &mut TestAppContext) {
+    use studio_control::{PunchModeSpec, PunchSpec};
+    use studio_core::Tick;
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let live = |id, command| request(id, RequestPayload::Live(command));
+    let options = |punch: Option<(PunchModeSpec, u64, u64)>, count_in_bars, latency_offset_us| {
+        LiveCommand::SetRecordFilter {
+            notes: None,
+            audio: Some(true),
+            automation: None,
+            quantize: None,
+            loop_takes: Some(true),
+            punch: punch.map(|(mode, _, _)| mode),
+            punch_start: punch.map(|(_, start, _)| Tick(start)),
+            punch_end: punch.map(|(_, _, end)| Tick(end)),
+            count_in: Some(true),
+            count_in_bars,
+            latency_offset_us,
+        }
+    };
+    let range = PunchSpec::Range {
+        start: Tick(384),
+        end: Tick(768),
+    };
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            live(
+                2,
+                options(Some((PunchModeSpec::Range, 384, 768)), Some(2), Some(1_250)),
+            ),
+            live(3, LiveCommand::DescribeUi),
+            live(4, options(None, Some(5), None)),
+            live(5, options(None, None, Some(600_000))),
+            live(6, options(Some((PunchModeSpec::Range, 10, 10)), None, None)),
+            live(
+                7,
+                options(Some((PunchModeSpec::Selection, 0, 0)), None, None),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    let Response::Ui(ui) = ok(&replies[2]) else {
+        panic!("expected a ui view, got {:?}", replies[2]);
+    };
+    assert_eq!(ui.record_filter.punch, range);
+    assert!(ui.record_filter.count_in && ui.record_filter.audio);
+    assert_eq!(ui.record_filter.count_in_bars, 2);
+    for reply in &replies[3..6] {
+        let Outcome::Error(error) = &reply.result else {
+            panic!("expected a refusal, got {reply:?}");
+        };
+        assert_eq!(error.code, ErrorCode::InvalidArgument, "{error:?}");
+    }
+    ok(&replies[6]);
+    let saved = studio_project::load_settings().unwrap();
+    assert_eq!(saved.audio.record_offset_us, 1_250);
+    cx.update(|cx| {
+        let state = AppState::global(cx).workspace.read(cx);
+        assert_eq!(state.record_filter.punch, studio_state::Punch::Selection);
+        assert_eq!(state.count_in_bars, 2, "the refused length changed nothing");
+        assert!(state.count_in);
     });
 }
 

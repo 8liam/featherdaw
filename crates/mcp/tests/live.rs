@@ -22,9 +22,9 @@ use serde_json::json;
 use studio_control::config::MAX_BATCH_COMMANDS;
 use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_FILE_NAME};
 use studio_control::{
-    EngineHealth, GhostNotesView, Library, LiveCommand, PanelSpec, PlayModeSpec, RecordFilterView,
-    RequestPayload, Response, ResponseEnvelope, Session, SessionStatus, SpectrumBandView,
-    ThemeSpec, ThemeView, UiView, decode_request, encode_line,
+    EngineHealth, GhostNotesView, Library, LiveCommand, PanelSpec, PlayModeSpec, PunchModeSpec,
+    PunchSpec, RecordFilterView, RequestPayload, Response, ResponseEnvelope, Session,
+    SessionStatus, SpectrumBandView, ThemeSpec, ThemeView, UiView, decode_request, encode_line,
 };
 use studio_core::{ChannelId, PatternId, Tick};
 use studio_plugin::Registry;
@@ -115,8 +115,25 @@ impl FakeUi {
                 automation,
                 quantize,
                 loop_takes,
+                punch,
+                punch_start,
+                punch_end,
+                count_in,
+                count_in_bars,
+                latency_offset_us,
             } => {
                 let filter = &mut self.record_filter;
+                filter.punch = match (punch, punch_start, punch_end) {
+                    (Some(PunchModeSpec::Off), ..) => PunchSpec::Off,
+                    (Some(PunchModeSpec::Selection), ..) => PunchSpec::Selection,
+                    (Some(PunchModeSpec::Range), Some(start), Some(end)) => {
+                        PunchSpec::Range { start, end }
+                    }
+                    _ => filter.punch,
+                };
+                filter.count_in = count_in.unwrap_or(filter.count_in);
+                filter.count_in_bars = count_in_bars.unwrap_or(filter.count_in_bars);
+                filter.latency_offset_us = latency_offset_us.unwrap_or(filter.latency_offset_us);
                 filter.notes = notes.unwrap_or(filter.notes);
                 filter.audio = audio.unwrap_or(filter.audio);
                 filter.automation = automation.unwrap_or(filter.automation);
@@ -2064,9 +2081,22 @@ fn recording_tools_reach_the_app() {
     assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
     client.call(
         "set_record_filter",
-        json!({"automation": true, "loop_takes": true}),
+        json!({
+            "automation": true,
+            "loop_takes": true,
+            "punch": "range",
+            "punch_start": 384,
+            "punch_end": 768,
+            "count_in": true,
+            "count_in_bars": 2,
+            "latency_offset_us": 1250
+        }),
     );
     let ui = client.call("describe_ui", json!({}));
+    assert_eq!(ui["record_filter"]["punch"]["mode"], "range", "{ui}");
+    assert_eq!(ui["record_filter"]["punch"]["end"], 768, "{ui}");
+    assert_eq!(ui["record_filter"]["count_in_bars"], 2, "{ui}");
+    assert_eq!(ui["record_filter"]["latency_offset_us"], 1250, "{ui}");
     assert_eq!(ui["record_filter"]["automation"], true, "{ui}");
     assert_eq!(ui["record_filter"]["loop_takes"], true, "{ui}");
     assert_eq!(ui["record_filter"]["notes"], true, "{ui}");
