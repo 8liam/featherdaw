@@ -45,6 +45,7 @@ pub(crate) fn run(options: LaunchOptions, started: Instant, cx: &mut App) {
         .ok();
     let audio_error = audio::init(&settings.audio, cx);
     PluginLibrary::init(cx);
+    studio_state::set_link_dialog(studio_panels::link_dialog::open_link, cx);
     AppState::global(cx)
         .project
         .clone()

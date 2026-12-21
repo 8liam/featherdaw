@@ -1,20 +1,33 @@
 //! Envelope canvas painting.
 
+use std::collections::BTreeSet;
+
 use gpui::{Bounds, PathBuilder, Pixels, Window, fill, point, px, size};
-use studio_core::{AutomationPoint, TimeSignature, value_at};
+use studio_core::{AutomationPoint, Tick, TimeSignature, value_at};
 use studio_ui::ThemeColors;
 
 use super::config::*;
 use super::model::{Frame, grid_lines, handle};
 use crate::shared::snap::LineKind;
 
-/// Paints the bar and beat grid, the envelope line, the points and their handles.
+/// What the canvas draws over the envelope.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Overlay {
+    pub(super) selected: BTreeSet<usize>,
+    /// Corners of the box a Shift-drag is selecting with.
+    pub(super) select_box: Option<((f32, f32), (f32, f32))>,
+    /// Where Paste puts points.
+    pub(super) cursor: Tick,
+}
+
+/// Paints the bar and beat grid, the paste cursor, the envelope line, the
+/// points and their handles, and the selection box.
 pub(super) fn paint(
     bounds: Bounds<Pixels>,
     points: &[AutomationPoint],
     frame: Frame,
     signature: TimeSignature,
-    selected: Option<usize>,
+    overlay: &Overlay,
     colors: ThemeColors,
     window: &mut Window,
 ) {
@@ -32,6 +45,11 @@ pub(super) fn paint(
         };
         window.paint_quad(fill(line, color.opacity(GRID_ALPHA)));
     }
+    let cursor = Bounds::new(
+        origin + point(px(frame.x(overlay.cursor.0 as f64)), px(0.0)),
+        size(px(CURSOR_WIDTH), bounds.size.height),
+    );
+    window.paint_quad(fill(cursor, colors.text_muted));
     if points.is_empty() {
         return;
     }
@@ -73,11 +91,22 @@ pub(super) fn paint(
             origin + point(px(x - POINT_SIZE * 0.5), px(y - POINT_SIZE * 0.5)),
             size(px(POINT_SIZE), px(POINT_SIZE)),
         );
-        let color = if selected == Some(index) {
+        let color = if overlay.selected.contains(&index) {
             colors.note_selected
         } else {
             colors.text
         };
         window.paint_quad(fill(box_, color));
+    }
+    if let Some(((ax, ay), (bx, by))) = overlay.select_box {
+        let area = Bounds::new(
+            origin + point(px(ax.min(bx)), px(ay.min(by))),
+            size(px((ax - bx).abs()), px((ay - by).abs())),
+        );
+        window.paint_quad(
+            fill(area, colors.accent.opacity(SELECT_ALPHA))
+                .border_widths(px(1.0))
+                .border_color(colors.accent),
+        );
     }
 }
