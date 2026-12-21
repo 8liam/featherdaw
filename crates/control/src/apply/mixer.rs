@@ -66,6 +66,7 @@ pub(super) fn set_track(
         }
         MixerSetting::Monitor(mode) => MixerTrackField::Monitor(mode.into()),
         MixerSetting::RecordWet(on) => MixerTrackField::RecordWet(on),
+        MixerSetting::Icon(icon) => MixerTrackField::Icon(icon.into()),
     };
     Ok(Built::done(vec![Edit::SetMixerTrack { index, field }]))
 }

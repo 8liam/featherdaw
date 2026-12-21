@@ -127,6 +127,24 @@ fn meters_and_activity_rise_and_fall() {
 }
 
 #[test]
+fn rms_follows_the_output_and_loudness_ignores_dc() {
+    let mut rig = Rig::playing(song(vec![note(0, 96, 0)]));
+    rig.left(RATE as usize / 2);
+    let state = rig.state();
+    // The DC test signal: RMS climbs towards its level under the peak,
+    // while K-weighting's high pass leaves no loudness.
+    assert!(state.rms[1].left > 0.3 && state.rms[1].left <= state.meters[1].left);
+    assert_eq!(state.rms[2].left, 0.0);
+    assert_eq!(state.loudness, None);
+    rig.send(EngineCommand::Stop);
+    rig.left(RATE as usize * 3);
+    let state = rig.state();
+    // About 43 dB down after 3 s with the 300 ms time constant.
+    assert!(state.rms[0].left < 0.01, "{}", state.rms[0].left);
+    assert_eq!(state.loudness, None);
+}
+
+#[test]
 fn note_on_and_off_audition_while_stopped() {
     let mut rig = Rig::new(song(Vec::new()));
     rig.send(EngineCommand::NoteOn {

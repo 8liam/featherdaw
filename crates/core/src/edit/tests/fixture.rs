@@ -377,6 +377,7 @@ fn field_edits(f: &Fixture) -> Vec<Edit> {
         MixerTrackField::Input(Some(1)),
         MixerTrackField::Monitor(MonitorMode::Auto),
         MixerTrackField::RecordWet(true),
+        MixerTrackField::Icon(Some(ChannelIcon::Voice)),
     ];
     let controller_fields = [
         ControllerField::Name(name()),
