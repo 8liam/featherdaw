@@ -16,6 +16,8 @@ pub struct SampleView {
     pub(crate) region: Option<[f32; 2]>,
     pub(crate) width: Option<Pixels>,
     pub(crate) height: Option<Pixels>,
+    /// Grow to the parent's height.
+    pub(crate) fill: bool,
 }
 
 impl SampleView {
@@ -30,6 +32,7 @@ impl SampleView {
             region: None,
             width: None,
             height: None,
+            fill: false,
         }
     }
 
@@ -67,6 +70,12 @@ impl SampleView {
     /// Height; the default is the view's own.
     pub fn height(mut self, height: Pixels) -> Self {
         self.height = Some(height);
+        self
+    }
+
+    /// Grows to its parent's height, never below its own.
+    pub fn fill_height(mut self) -> Self {
+        self.fill = true;
         self
     }
 }

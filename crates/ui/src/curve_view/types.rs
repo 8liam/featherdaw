@@ -48,6 +48,8 @@ pub struct CurveView {
     pub(crate) backdrop: Vec<[f32; 2]>,
     pub(crate) width: Option<Pixels>,
     pub(crate) height: Option<Pixels>,
+    /// Grow to the parent's height.
+    pub(crate) fill: bool,
     /// Fill toward a centre line at `y` 0.5 instead of the bottom.
     pub(crate) bipolar: bool,
     pub(crate) grid: CurveGrid,
@@ -65,6 +67,7 @@ impl CurveView {
             backdrop: Vec::new(),
             width: None,
             height: None,
+            fill: false,
             bipolar: false,
             grid: CurveGrid::default(),
             stroke: CurveStroke::default(),
@@ -100,6 +103,12 @@ impl CurveView {
     /// Height; the default is the theme's.
     pub fn height(mut self, height: Pixels) -> Self {
         self.height = Some(height);
+        self
+    }
+
+    /// Grows to its parent's height, never below its own.
+    pub fn fill_height(mut self) -> Self {
+        self.fill = true;
         self
     }
 

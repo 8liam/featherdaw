@@ -6,6 +6,8 @@ mod config;
 mod graph_view;
 mod kits;
 mod layout_view;
+mod live;
+mod measure;
 mod presets;
 mod prism;
 mod readout;
