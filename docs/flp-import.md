@@ -21,7 +21,7 @@ The reader lives in `crates/project/src/io/flp`. Event ids follow [PyFLP](https:
 | Playlist pattern clips and audio clips | Clips on the same track rows, with their start offsets. FL 9 pattern blocks become one track per pattern, named after it |
 | Automation clips linked to channel volume, pan or pitch, mixer volume or pan, or tempo | Automation envelopes and clips. Points keep their position, value and tension; FL's hold and stairs curves become Hold and Stairs, other curves Single (Smooth for FL's smooth) |
 | Automation clips linked to a parameter of an effect that has a stand-in, where the parameter is known (below) | Envelopes on the stand-in's parameter |
-| Pattern control points (FL 9 "event" data for channel volume, pan and pitch) | One Hold envelope per pattern, channel and setting, on an "Automation" track beside each clip of the pattern |
+| Pattern control points (FL 9 "event" data for channel volume, pan and pitch) | One Hold pattern envelope per pattern, channel and setting, owned by the pattern so it plays under each of its clips with no automation clip |
 | Playlist track names | Track names |
 | Mixer inserts with name, color, volume, pan, routing | Mixer tracks 1 to 32. The first route is the output, other routes become sends with their level. Inserts above 32 that are used move to unused tracks, and the warnings say where |
 | Effect slots with their enabled state and mix | The nearest built-in effect, with its settings where the layout is known (below) |
