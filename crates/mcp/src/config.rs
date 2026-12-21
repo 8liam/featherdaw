@@ -128,8 +128,9 @@ pub const SHARED_CONVENTION_PHRASES: [&str; 4] = [
 /// for the note target channel setting, then from 416_000 for controller
 /// link feedback, then from 417_000 for the send level and effect slot
 /// automation targets, which every tool that takes an automation target
-/// repeats.
-pub const TOOL_LIST_BUDGET_BYTES: usize = 426_000;
+/// repeats, then from 426_000 for note groups, ghost notes and marker
+/// actions.
+pub const TOOL_LIST_BUDGET_BYTES: usize = 428_000;
 
 /// Appended to every mix assistant and set builder tool description; the
 /// full mode rules are in `INSTRUCTIONS`.
