@@ -4,7 +4,7 @@
 
 use std::borrow::Cow;
 
-use super::types::{CurveFn, GraphStyle, KeysFn, LayoutWidth, MeterSet, SampleFn, StepsFn, Widget};
+use super::types::{BlobCurveFn, BlobWriteFn, CurveFn, EditableCurve, GraphStyle, KeysFn, LayoutWidth, MeterSet, SampleFn, StepsFn, Widget};
 
 /// A name used in a layout.
 pub type Name = Cow<'static, str>;
@@ -37,6 +37,8 @@ pub enum ItemSpec {
     Graph(CurveFn, GraphStyle),
     /// A strip of live meters.
     Meters(MeterSet),
+    /// A breakpoint curve kept in the blob, edited by clicking.
+    Editable(EditableCurve),
 }
 
 /// A titled box of rows, by name.
@@ -232,4 +234,10 @@ pub fn shape(draw: CurveFn) -> ItemSpec {
 /// A strip of live meters.
 pub fn meters(set: MeterSet) -> ItemSpec {
     ItemSpec::Meters(set)
+}
+
+/// A breakpoint curve kept in the blob, read with `read` and saved with
+/// `write`, that the user edits by clicking.
+pub fn editable(read: BlobCurveFn, write: BlobWriteFn) -> ItemSpec {
+    ItemSpec::Editable(EditableCurve { read, write })
 }

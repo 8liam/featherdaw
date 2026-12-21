@@ -5,6 +5,7 @@
 mod auto;
 mod config;
 mod curve;
+mod editable;
 mod resolve;
 mod shapes;
 mod spec;
@@ -18,6 +19,7 @@ pub use curve::{
     envelope_curve, response_curve, response_hz, response_x, shape_curve, tap_points,
     transfer_curve,
 };
+pub use editable::{CurveClick, edit_points};
 pub use resolve::{LayoutIssue, default_widget, resolve};
 pub use shapes::{
     BASIC_FILTERS, FilterShape, WaveShape, choice_of, cycle, fall_curve, filter_curve, wave_curve,

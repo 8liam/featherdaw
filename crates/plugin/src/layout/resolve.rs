@@ -107,6 +107,7 @@ impl<'a> Resolver<'a> {
                 style: *style,
             })),
             ItemSpec::Meters(set) => Some(Item::Display(Display::Meters(*set))),
+            ItemSpec::Editable(curve) => Some(Item::Display(Display::Editable(*curve))),
         }
     }
 
