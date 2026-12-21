@@ -5,11 +5,17 @@ use gpui::{Bounds, Hsla, Pixels, Window, fill, point, px, size};
 use super::{config::*, types::Orientation};
 use crate::ThemeColors;
 
+/// What one frame of a meter shows, each a share of its length per side.
+pub(super) struct Levels {
+    pub peak: [f32; 2],
+    pub rms: Option<[f32; 2]>,
+    pub hold: [f32; 2],
+}
+
 pub(super) fn paint(
     bounds: Bounds<Pixels>,
     orientation: Orientation,
-    levels: [f32; 2],
-    holds: [f32; 2],
+    levels: Levels,
     colors: ThemeColors,
     window: &mut Window,
 ) {
@@ -20,7 +26,9 @@ pub(super) fn paint(
         (bounds.size.height, bounds.size.width)
     };
     let lane = ((thickness - px(GAP)) / 2.0).max(px(0.0));
-    for (index, (level, hold)) in levels.into_iter().zip(holds).enumerate() {
+    let Levels { peak, rms, hold } = levels;
+    for (index, (level, hold)) in peak.into_iter().zip(hold).enumerate() {
+        let rms = rms.map(|rms| rms[index]);
         let across = (lane + px(GAP)) * index as f32;
         let mut segment = |start: Pixels, end: Pixels, color: Hsla| {
             if end <= start {
@@ -55,13 +63,32 @@ pub(super) fn paint(
             );
         };
         segment(px(0.0), length, colors.led_off);
-        segment(px(0.0), length * level.min(WARNING_START), colors.meter_low);
-        segment(
-            length * WARNING_START,
-            length * level.min(CLIP_START),
-            colors.meter_mid,
-        );
-        segment(length * CLIP_START, length * level, colors.meter_high);
+        // With an RMS level the peak bar is dimmed and RMS drawn solid on it.
+        let dim = if rms.is_some() {
+            PEAK_OVER_RMS_OPACITY
+        } else {
+            1.0
+        };
+        for (level, opacity) in [Some((level, dim)), rms.map(|rms| (rms, 1.0))]
+            .into_iter()
+            .flatten()
+        {
+            segment(
+                px(0.0),
+                length * level.min(WARNING_START),
+                colors.meter_low.opacity(opacity),
+            );
+            segment(
+                length * WARNING_START,
+                length * level.min(CLIP_START),
+                colors.meter_mid.opacity(opacity),
+            );
+            segment(
+                length * CLIP_START,
+                length * level,
+                colors.meter_high.opacity(opacity),
+            );
+        }
         if hold > 0.0 {
             let end = length * hold;
             let color = if hold >= CLIP_START {

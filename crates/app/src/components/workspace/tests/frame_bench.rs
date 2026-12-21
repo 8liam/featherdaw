@@ -177,6 +177,14 @@ impl Bench<'_> {
                 right: level * 0.9,
             };
         }
+        for (index, rms) in state.rms.iter_mut().enumerate().take(MAX_MIXER_TRACKS) {
+            let level = ((phase + index as f32) * 0.37).sin().abs() * 0.5;
+            *rms = StereoPeak {
+                left: level,
+                right: level * 0.9,
+            };
+        }
+        state.loudness = Some(-10.0 + (phase * 0.1).sin());
         for (index, activity) in state
             .channel_activity
             .iter_mut()
