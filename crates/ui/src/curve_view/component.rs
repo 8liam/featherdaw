@@ -16,6 +16,7 @@ impl RenderOnce for CurveView {
         let colors = theme(cx).colors;
         let (points, backdrop, grid) = (self.points, self.backdrop, self.grid);
         let (stroke, marker) = (self.stroke, self.marker);
+        let playhead = self.playhead;
         let frame = div()
             .h(self.height.unwrap_or(px(DEFAULT_HEIGHT)))
             .rounded(px(CORNER))
@@ -32,6 +33,7 @@ impl RenderOnce for CurveView {
                             grid: &grid,
                             stroke,
                             marker,
+                            playhead,
                         };
                         paint(bounds, picture, colors, window);
                     },

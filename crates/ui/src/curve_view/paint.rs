@@ -15,6 +15,7 @@ pub(super) struct Picture<'a> {
     pub(super) grid: &'a CurveGrid,
     pub(super) stroke: CurveStroke,
     pub(super) marker: Option<[f32; 2]>,
+    pub(super) playhead: Option<f32>,
 }
 
 fn segment(from: Point<Pixels>, to: Point<Pixels>, width: f32, color: Hsla, window: &mut Window) {
@@ -55,6 +56,7 @@ pub(super) fn paint(
         grid,
         stroke,
         marker,
+        playhead,
     } = picture;
     let inner = Bounds {
         origin: bounds.origin + point(px(INSET), px(INSET)),
@@ -128,6 +130,9 @@ pub(super) fn paint(
             }
         }
     }
+    if let Some(x) = playhead {
+        paint_playhead(bounds, x, colors, window);
+    }
     if let Some(marker) = marker {
         let centre = at(marker);
         dot(
@@ -137,5 +142,18 @@ pub(super) fn paint(
             window,
         );
         dot(centre, MARKER_RADIUS, colors.text, window);
+    }
+}
+
+/// A vertical playhead line at `x` 0 to 1 across the plot.
+fn paint_playhead(bounds: Bounds<Pixels>, x: f32, colors: ThemeColors, window: &mut Window) {
+    let left = bounds.origin.x + px(INSET);
+    let width = bounds.size.width - px(INSET * 2.0);
+    let at = left + width * x.clamp(0.0, 1.0);
+    let mut line = PathBuilder::stroke(px(PLAYHEAD_WIDTH));
+    line.move_to(point(at, bounds.origin.y + px(INSET)));
+    line.line_to(point(at, bounds.origin.y + bounds.size.height - px(INSET)));
+    if let Ok(line) = line.build() {
+        window.paint_path(line, colors.playhead);
     }
 }

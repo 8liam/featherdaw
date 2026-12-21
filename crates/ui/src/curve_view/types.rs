@@ -51,6 +51,8 @@ pub struct CurveView {
     pub(crate) grid: CurveGrid,
     pub(crate) stroke: CurveStroke,
     pub(crate) marker: Option<[f32; 2]>,
+    /// A playhead line at this `x`, 0 to 1.
+    pub(crate) playhead: Option<f32>,
 }
 
 impl CurveView {
@@ -63,8 +65,15 @@ impl CurveView {
             height: None,
             grid: CurveGrid::default(),
             stroke: CurveStroke::default(),
+            playhead: None,
             marker: None,
         }
+    }
+
+    /// A playhead line at `x` 0 to 1, or none.
+    pub fn playhead(mut self, x: Option<f32>) -> Self {
+        self.playhead = x;
+        self
     }
 
     /// Width; the default fills the parent.

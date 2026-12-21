@@ -14,7 +14,7 @@ use gpui::{
 use studio_core::{AutomationTarget, Edit, ProcessorKey};
 use studio_plugin::layout::{Control, Display, Item, Section, Tab, Widget, envelope_curve};
 use studio_plugin::visual::MeterReading;
-use studio_plugin::{ParamDescriptor, ParamId, ParamKind, ProcessorConfig};
+use studio_plugin::{ParamDescriptor, ParamId, ParamKind, ProcessorConfig, Readout};
 use studio_state::{AppState, create_automation_clip};
 use studio_ui::{ContextAction, CurveView, Fader, Knob, KnobSize, Lcd, LcdSize, ThemeColors};
 
@@ -34,6 +34,8 @@ struct Values<'a> {
     spectrum: Vec<[f32; 2]>,
     /// The live meters, read only when the page shows a live display.
     meters: Option<MeterReading>,
+    /// Playhead on the page's curves, from a gain readout's cycle.
+    playhead: Option<f32>,
 }
 
 impl Values<'_> {
@@ -71,6 +73,12 @@ impl ParamEditor {
         } else {
             Vec::new()
         };
+        let playhead = controller
+            .as_ref()
+            .and_then(|controller| match controller.readout() {
+                Some(Readout::Gain(gain)) => gain.cycle,
+                _ => None,
+            });
         let meters = if is_live(page) {
             controller.and_then(|controller| controller.meters())
         } else {
@@ -84,6 +92,7 @@ impl ParamEditor {
             colors,
             spectrum,
             meters,
+            playhead,
         };
         let strip = (titles.len() > 1).then(|| {
             TabBar::new(TABS_ID)
@@ -254,6 +263,7 @@ fn item_element(item: &Item, values: &Values<'_>) -> AnyElement {
                 Display::Meters(_) => return div().into_any_element(),
             };
             CurveView::new(points)
+                .playhead(values.playhead)
                 .width(px(DISPLAY_WIDTH))
                 .height(px(DISPLAY_HEIGHT))
                 .into_any_element()

@@ -123,6 +123,28 @@ pub trait Controller {
 pub enum Readout {
     /// The pitch a tuner hears, or `None` while the input has no clear pitch.
     Pitch(Option<PitchReading>),
+    /// Gain meters of a dynamics or volume-shaping effect, and where its
+    /// drawn cycle is playing.
+    Gain(GainReadout),
+}
+
+/// Live gain meters, left to right, and an optional playhead.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GainReadout {
+    /// Where the playhead sits in the cycle the editor curve draws, 0 to 1,
+    /// or `None` while nothing plays (or the effect draws no cycle).
+    pub cycle: Option<f32>,
+    /// Meters; unused places are `None`.
+    pub meters: [Option<GainMeter>; crate::config::MAX_GAIN_METERS],
+}
+
+/// One gain meter.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GainMeter {
+    /// Short name under the meter.
+    pub label: &'static str,
+    /// Gain in dB: below zero is reduction, above zero is boost.
+    pub db: f32,
 }
 
 /// A detected pitch, against the nearest equal-tempered note.

@@ -20,3 +20,5 @@ pub(super) const MARKER_HALO: f32 = 5.5;
 pub(super) const MARKER_HALO_ALPHA: f32 = 0.3;
 /// Sides of the polygon a marker dot is drawn as.
 pub(super) const MARKER_SIDES: usize = 16;
+/// Width of the playhead line.
+pub(super) const PLAYHEAD_WIDTH: f32 = 1.5;
