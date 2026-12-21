@@ -10,7 +10,7 @@ use crate::piano_roll::view::PianoView;
 use crate::shared::{
     config::*,
     resize::{ContentScale, ResizeEdge, resized},
-    snap::{cell_size, snap_tick},
+    snap::cell_size,
     tools::{rectangle, split},
     types::{Change, Item, Kind, Mode, Preview, pattern_length},
 };
@@ -53,12 +53,7 @@ impl Editor {
                 let target = if modifiers.alt || position.x == origin.x {
                     raw
                 } else {
-                    crate::shared::snap::snap_tick(
-                        raw,
-                        self.snap(),
-                        self.model.signature,
-                        SnapRound::Nearest,
-                    )
+                    self.model.meter.snap(raw, self.snap(), SnapRound::Nearest)
                 };
                 let rows = self.clamped_row(position) as i64 - self.clamped_row(origin) as i64;
                 self.preview.items = self.translated(
@@ -181,12 +176,10 @@ impl Editor {
             ResizeEdge::End => anchor.end(),
         };
         let raw = Tick((i128::from(from.0) + offset).clamp(0, i128::from(u64::MAX)) as u64);
-        let to = snap_tick(
-            raw,
-            self.resize_snap(bypass),
-            self.model.signature,
-            SnapRound::Nearest,
-        );
+        let to = self
+            .model
+            .meter
+            .snap(raw, self.resize_snap(bypass), SnapRound::Nearest);
         i128::from(to.0) - i128::from(from.0)
     }
 

@@ -625,3 +625,50 @@ fn shift_q_snaps_selected_clip_starts_to_the_grid(cx: &mut TestAppContext) {
         assert_eq!(start, clip.start, "the start snaps back to the grid");
     });
 }
+
+#[gpui::test]
+fn time_signature_markers_change_the_playlist_bars(cx: &mut TestAppContext) {
+    use studio_core::{MarkerField, Snap, SnapRound, TimeSignature};
+    let (project, editor, cx) = playlist(cx);
+    let _ = position(&editor, 0, 0, cx);
+    cx.update(|_, cx| editor.update(cx, |editor, cx| editor.add_marker(Tick(384), cx)));
+    let marker = cx.update(|_, cx| project.read(cx).project().playlist.markers[0].id);
+    let three_four = TimeSignature {
+        numerator: 3,
+        denominator: 4,
+    };
+    cx.update(|_, cx| {
+        project.update(cx, |store, cx| {
+            let edit = Edit::SetMarker {
+                id: marker,
+                field: MarkerField::Signature(Some(three_four)),
+            };
+            store.apply(edit, cx).unwrap();
+        });
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let meter = &editor.read(cx).model.meter;
+        let segments: Vec<_> = meter
+            .segments()
+            .iter()
+            .map(|segment| (segment.start, segment.signature, segment.first_bar))
+            .collect();
+        assert_eq!(
+            segments,
+            vec![
+                (Tick(0), TimeSignature::default(), 0),
+                (Tick(384), three_four, 1)
+            ]
+        );
+        // Bars of 288 ticks from the marker.
+        assert_eq!(
+            meter.snap(Tick(384 + 300), Snap::Bar, SnapRound::Floor),
+            Tick(384 + 288)
+        );
+    });
+    let on_marker = ruler(&editor, 384, cx);
+    cx.simulate_mouse_down(on_marker, MouseButton::Right, Modifiers::default());
+    cx.simulate_mouse_up(on_marker, MouseButton::Right, Modifiers::default());
+    assert!(has_menu(&editor, cx));
+}

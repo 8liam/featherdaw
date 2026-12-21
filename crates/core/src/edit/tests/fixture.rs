@@ -114,6 +114,7 @@ pub(super) fn fixture() -> Fixture {
                 at: Tick(384),
                 name: "Verse".to_owned(),
                 action: crate::MarkerAction::Skip,
+                signature: None,
             },
         },
         Edit::AddController {
@@ -222,6 +223,10 @@ pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
                 at: Tick(96),
                 name: "Intro".to_owned(),
                 action: crate::MarkerAction::None,
+                signature: Some(crate::TimeSignature {
+                    numerator: 3,
+                    denominator: 4,
+                }),
             },
         },
         Edit::RemoveMarker { id: MarkerId(5001) },
@@ -236,6 +241,13 @@ pub(super) fn every_edit(f: &Fixture) -> Vec<Edit> {
         Edit::SetMarker {
             id: MarkerId(5001),
             field: MarkerField::Action(crate::MarkerAction::Pause),
+        },
+        Edit::SetMarker {
+            id: MarkerId(5001),
+            field: MarkerField::Signature(Some(crate::TimeSignature {
+                numerator: 7,
+                denominator: 8,
+            })),
         },
         Edit::SetLoopRegion {
             region: LoopRegion::between(Tick(384), Tick(0)),

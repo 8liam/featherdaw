@@ -7,14 +7,14 @@ use studio_core::{
     AudioClipParams, Bpm, CENTS_PER_SEMITONE, CLIP_PITCH_CENTS_MAX, CLIP_PITCH_CENTS_MIN, Channel,
     ChannelField, ChannelId, ChannelKind, ChopGrid, Clip, ClipId, ClipSource, ClipStretch, Edit,
     EditError, LoopRegion, MarkerField, MarkerId, MixerTrackIndex, PlaylistTrackField,
-    PlaylistTrackId, Project, STRETCH_RATIO_MAX, STRETCH_RATIO_MIN, Tick, chop_clip,
+    PlaylistTrackId, Project, STRETCH_RATIO_MAX, STRETCH_RATIO_MIN, Tick, TimeSignature, chop_clip,
 };
 
 use super::samples::{audio_length, sample_for};
 use super::types::{AudioProbes, Built};
 use super::validate;
 use crate::command::{ClipMove, ClipResize, PatternClipSpec, PlaylistTrackSetting};
-use crate::config::{CLIPS_FIELD, RESIZES_FIELD};
+use crate::config::{CLIPS_FIELD, NO_MARKER_SIGNATURE, RESIZES_FIELD, SIGNATURE_SEPARATOR};
 use crate::error::{ControlError, Invalid};
 use crate::model::{ClipStretchSpec, FadeCurveSpec};
 use crate::query::clip_summary;
@@ -497,16 +497,40 @@ pub(super) fn set_marker(
     name: Option<String>,
     at: Option<Tick>,
     action: Option<crate::model::MarkerActionSpec>,
+    signature: Option<&str>,
 ) -> Result<Built, ControlError> {
     check_marker(project, id)?;
+    let signature = signature.map(marker_signature).transpose()?;
     let edits = name
         .map(MarkerField::Name)
         .into_iter()
         .chain(at.map(MarkerField::At))
         .chain(action.map(|action| MarkerField::Action(action.into())))
+        .chain(signature.map(MarkerField::Signature))
         .map(|field| Edit::SetMarker { id, field })
         .collect();
     Ok(Built::done(edits))
+}
+
+/// A marker time signature written as "3/4", or none for "none".
+fn marker_signature(text: &str) -> Result<Option<TimeSignature>, ControlError> {
+    let text = text.trim();
+    if text.eq_ignore_ascii_case(NO_MARKER_SIGNATURE) {
+        return Ok(None);
+    }
+    let parse = |part: &str| part.trim().parse::<u8>().unwrap_or(0);
+    let (numerator, denominator) = text
+        .split_once(SIGNATURE_SEPARATOR)
+        .map_or((0, 0), |(n, d)| (parse(n), parse(d)));
+    let signature = TimeSignature {
+        numerator,
+        denominator,
+    };
+    if signature.is_valid() {
+        Ok(Some(signature))
+    } else {
+        Err(Invalid::TimeSignature(numerator, denominator).into())
+    }
 }
 
 pub(super) fn delete_marker(project: &Project, id: MarkerId) -> Result<Built, ControlError> {

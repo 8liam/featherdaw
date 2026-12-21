@@ -190,12 +190,20 @@ pub(super) fn set_marker(
     field: MarkerField,
 ) -> Result<Edit, EditError> {
     let index = marker_position(project, id)?;
+    if let MarkerField::Signature(Some(signature)) = field
+        && !signature.is_valid()
+    {
+        return Err(EditError::InvalidTimeSignature);
+    }
     let marker = &mut project.playlist.markers[index];
     let previous = match field {
         MarkerField::Name(value) => MarkerField::Name(std::mem::replace(&mut marker.name, value)),
         MarkerField::At(value) => MarkerField::At(std::mem::replace(&mut marker.at, value)),
         MarkerField::Action(value) => {
             MarkerField::Action(std::mem::replace(&mut marker.action, value))
+        }
+        MarkerField::Signature(value) => {
+            MarkerField::Signature(std::mem::replace(&mut marker.signature, value))
         }
     };
     sort_markers(&mut project.playlist.markers);

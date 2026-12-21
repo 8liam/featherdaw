@@ -12,7 +12,7 @@ use studio_state::AppState;
 use studio_ui::theme;
 
 use super::{Item, Kind, LaneEnvelope, Layout, Model, Settings};
-use crate::shared::{config::*, selection::Spans, viewport::Viewport};
+use crate::shared::{config::*, meter::Meter, selection::Spans, viewport::Viewport};
 
 impl Settings {
     pub(super) fn read(cx: &App) -> Self {
@@ -150,6 +150,10 @@ impl Model {
             tracks,
             track_names,
             signature: project.time_signature,
+            meter: match kind {
+                Kind::Playlist => Meter::new(project.time_signature, &project.playlist.markers),
+                Kind::PianoRoll => Meter::constant(project.time_signature),
+            },
             tempo,
             pattern_end,
             envelopes,

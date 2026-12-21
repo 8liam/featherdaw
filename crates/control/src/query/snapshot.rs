@@ -13,6 +13,7 @@ use studio_plugin::builtin::{ATLAS_ID, AtlasPatch, AtlasState, PRISM_ID, PrismWa
 
 use super::config::{STEP_OFF, STEP_ON};
 use crate::command::{ControllerLinkSpec, LfoShapeSpec, LfoSpec, PointSpec};
+use crate::config::SIGNATURE_SEPARATOR;
 use crate::view::*;
 
 /// End of the last clip.
@@ -95,6 +96,12 @@ pub(super) fn snapshot(project: &Project) -> Snapshot {
                 at: marker.at,
                 name: marker.name.clone(),
                 action: marker.action.into(),
+                signature: marker.signature.map(|signature| {
+                    format!(
+                        "{}{SIGNATURE_SEPARATOR}{}",
+                        signature.numerator, signature.denominator
+                    )
+                }),
             })
             .collect(),
         loop_region: project.playlist.loop_region.map(|region| LoopRegionView {

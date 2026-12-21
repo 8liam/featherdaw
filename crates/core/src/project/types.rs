@@ -349,6 +349,10 @@ pub struct TimeMarker {
     /// What song playback does on reaching it. Older files have none.
     #[serde(default, skip_serializing_if = "MarkerAction::is_none")]
     pub action: MarkerAction,
+    /// The time signature the playlist grid and bar numbers follow from
+    /// here, FL's time signature marker; none keeps the one before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<TimeSignature>,
 }
 
 /// What a time marker does when song playback reaches it, as FL's marker

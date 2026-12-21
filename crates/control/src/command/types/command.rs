@@ -369,6 +369,9 @@ pub enum Command {
         /// What song playback does on reaching it; omitted keeps it.
         #[serde(default)]
         action: Option<MarkerActionSpec>,
+        /// Time signature from here, as "3/4"; "none" clears.
+        #[serde(default)]
+        signature: Option<String>,
     },
     /// Delete a time marker.
     DeleteTimeMarker {

@@ -1049,6 +1049,7 @@ fn playlist_arrangement_commands_round_trip_through_undo() {
             name: Some("Drop".into()),
             at: Some(Tick(768)),
             action: Some(crate::model::MarkerActionSpec::Pause),
+            signature: Some("7/8".into()),
         },
     )
     .unwrap();
@@ -1056,6 +1057,44 @@ fn playlist_arrangement_commands_round_trip_through_undo() {
         project.playlist.markers[0].action,
         studio_core::MarkerAction::Pause
     );
+    assert_eq!(
+        project.playlist.markers[0].signature,
+        Some(studio_core::TimeSignature {
+            numerator: 7,
+            denominator: 8
+        })
+    );
+    for bad in ["7/9", "seven", "0/4"] {
+        let refused = apply(
+            &mut project,
+            Command::SetTimeMarker {
+                marker,
+                name: None,
+                at: None,
+                action: None,
+                signature: Some(bad.into()),
+            },
+        );
+        assert!(
+            matches!(
+                refused,
+                Err(ControlError::Invalid(Invalid::TimeSignature(..)))
+            ),
+            "{bad}"
+        );
+    }
+    apply(
+        &mut project,
+        Command::SetTimeMarker {
+            marker,
+            name: None,
+            at: None,
+            action: None,
+            signature: Some("none".into()),
+        },
+    )
+    .unwrap();
+    assert_eq!(project.playlist.markers[0].signature, None);
     assert_eq!(project.playlist.markers[0].name, "Drop");
     assert_eq!(project.playlist.markers[0].at, Tick(768));
     assert!(matches!(

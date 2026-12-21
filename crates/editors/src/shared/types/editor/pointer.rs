@@ -15,7 +15,6 @@ use crate::piano_roll::chord::stamp;
 use crate::piano_roll::config::LANE_EDIT_LABEL;
 use crate::piano_roll::velocity_lane;
 use crate::shared::resize::{ResizeEdge, edge_at};
-use crate::shared::snap::snap_tick;
 use crate::shared::{
     config::*,
     types::{Change, Gesture, Item, Kind, Mode, Preview},
@@ -64,12 +63,9 @@ impl Editor {
         rounding: SnapRound,
     ) -> Tick {
         let snap = if bypass { Snap::None } else { self.snap() };
-        snap_tick(
-            self.content_tick(position),
-            snap,
-            self.model.signature,
-            rounding,
-        )
+        self.model
+            .meter
+            .snap(self.content_tick(position), snap, rounding)
     }
 
     pub(super) fn row_at(&self, position: Point<Pixels>) -> Option<usize> {

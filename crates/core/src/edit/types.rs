@@ -397,6 +397,8 @@ pub enum MarkerField {
     At(Tick),
     /// What playback does on reaching it.
     Action(crate::MarkerAction),
+    /// The time signature from here on, if any.
+    Signature(Option<crate::TimeSignature>),
 }
 
 /// A single mixer setting and its value.

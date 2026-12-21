@@ -12,7 +12,7 @@ use studio_core::time::{frames_per_tick, ticks_per_bar};
 use studio_core::{
     ChannelKind, ChopGrid, ClipId, ClipSource, Edit, EditLabel, LoopRegion, MarkerAction,
     MarkerField, MarkerId, PlaylistTrackField, PlaylistTrackId, SnapRound, Tick, TimeMarker,
-    TrackMode, labels,
+    TimeSignature, TrackMode, labels,
 };
 use studio_state::{AppState, audio_length};
 
@@ -935,7 +935,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         let editor = cx.entity().downgrade();
-        let current = AppState::global(cx)
+        let found = AppState::global(cx)
             .project
             .read(cx)
             .project()
@@ -943,9 +943,11 @@ impl Editor {
             .markers
             .iter()
             .find(|m| m.id == marker)
-            .map_or(MarkerAction::None, |m| m.action);
-        self.open_menu(at, window, cx, move |menu, _, _| {
+            .map(|m| (m.action, m.signature));
+        let (current, signature) = found.unwrap_or((MarkerAction::None, None));
+        self.open_menu(at, window, cx, move |menu, window, cx| {
             let (rename, looped, delete) = (editor.clone(), editor.clone(), editor.clone());
+            let signatures = editor.clone();
             let menu = menu
                 .item(
                     PopupMenuItem::new(RENAME_MARKER_ITEM).on_click(move |_, window, cx| {
@@ -984,6 +986,32 @@ impl Editor {
                                 });
                             }),
                     )
+                })
+                .submenu(MARKER_SIGNATURE_SUBMENU, window, cx, move |menu, _, _| {
+                    let entry = |label: String, value: Option<TimeSignature>| {
+                        let editor = signatures.clone();
+                        PopupMenuItem::new(label)
+                            .checked(signature == value)
+                            .on_click(move |_, _, cx| {
+                                let _ = editor.update(cx, |editor, cx| {
+                                    let edit = Edit::SetMarker {
+                                        id: marker,
+                                        field: MarkerField::Signature(value),
+                                    };
+                                    editor.apply_project(MARKER_SIGNATURE, vec![edit], cx)
+                                });
+                            })
+                    };
+                    let menu = menu.item(entry(MARKER_NO_SIGNATURE_ITEM.to_owned(), None));
+                    MARKER_SIGNATURES
+                        .into_iter()
+                        .fold(menu, |menu, (numerator, denominator)| {
+                            let value = TimeSignature {
+                                numerator,
+                                denominator,
+                            };
+                            menu.item(entry(format!("{numerator}/{denominator}"), Some(value)))
+                        })
                 })
                 .separator()
                 .item(PopupMenuItem::new(DELETE_ITEM).on_click(move |_, _, cx| {

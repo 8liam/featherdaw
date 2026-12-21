@@ -465,7 +465,7 @@ fn playlist_tools_edit_tracks_markers_selection_and_clip_sources() {
         .unwrap();
     client.call(
         "set_time_marker",
-        json!({"marker": marker, "name": "Break", "action": "pause"}),
+        json!({"marker": marker, "name": "Break", "action": "pause", "signature": "3/4"}),
     );
     client.call("set_loop_region", json!({"start": 384, "end": 1536}));
     let empty = client.try_call("set_loop_region", json!({"start": 96, "end": 96}));
@@ -477,6 +477,12 @@ fn playlist_tools_edit_tracks_markers_selection_and_clip_sources() {
     assert_eq!(snapshot["tracks"][0]["mode"], "instrument");
     assert_eq!(snapshot["markers"][0]["name"], "Break");
     assert_eq!(snapshot["markers"][0]["action"], "pause");
+    assert_eq!(snapshot["markers"][0]["signature"], "3/4");
+    let odd = client.try_call(
+        "set_time_marker",
+        json!({"marker": marker, "signature": "3/5"}),
+    );
+    assert!(odd.unwrap_err().contains("3/5"));
     assert_eq!(snapshot["loop_region"]["end"], 1536);
     let slipped = snapshot["clips"]
         .as_array()

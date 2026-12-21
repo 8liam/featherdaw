@@ -158,6 +158,7 @@ fn skip_markers_jump_to_the_next_marker_and_pause_markers_stop() {
         at: Tick(at),
         name: String::new(),
         action,
+        signature: None,
     };
     project.playlist.markers = vec![
         marker(1, 96, MarkerAction::Skip),

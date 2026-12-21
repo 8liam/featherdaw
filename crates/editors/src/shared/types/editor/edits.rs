@@ -18,7 +18,7 @@ use crate::piano_roll::transform::{Humanize, chop, glue, humanize, quantize_stre
 use crate::shared::{
     actions::Command,
     config::*,
-    snap::{cell_size, line_snap, resolved, snap_tick},
+    snap::{cell_size, line_snap, resolved},
     types::{Change, Item, Kind},
 };
 
@@ -99,12 +99,12 @@ impl Editor {
                     .map(|item| item.end())
                     .max()
                     .unwrap_or(Tick::ZERO);
-                let at = snap_tick(end, self.snap(), self.model.signature, SnapRound::Ceil);
+                let at = self.model.meter.snap(end, self.snap(), SnapRound::Ceil);
                 self.paste_items(items, at, DUPLICATE, cx);
             }
             Command::Paste => {
                 let at = self.current_playhead(cx).max(self.viewport.at_x(0.0));
-                let at = snap_tick(at, self.snap(), self.model.signature, SnapRound::Floor);
+                let at = self.model.meter.snap(at, self.snap(), SnapRound::Floor);
                 self.paste_items(self.clipboard.clone(), at, PASTE, cx);
             }
             Command::Nudge(ticks, rows) => {

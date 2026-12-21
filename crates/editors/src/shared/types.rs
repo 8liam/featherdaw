@@ -146,6 +146,9 @@ pub(super) struct Model {
     pub(super) tracks: Vec<studio_core::PlaylistTrackId>,
     pub(super) track_names: Vec<gpui::SharedString>,
     pub(super) signature: TimeSignature,
+    /// Bars of the timeline: time signature markers change them in the
+    /// playlist.
+    pub(super) meter: crate::shared::meter::Meter,
     /// Song ticks to seconds. Read for the playlist only.
     pub(super) tempo: TempoMap,
     pub(super) pattern_end: Tick,
