@@ -70,6 +70,7 @@ mod undertow;
 mod visualizer;
 mod vocoder;
 mod waveshaper;
+mod wavetable;
 mod xenology;
 
 use std::sync::Arc;
@@ -144,6 +145,7 @@ pub mod visual_params {
 pub use visualizer::{SPECTRUM_ID, VISUALIZER_ID};
 pub use vocoder::VOCODER_ID;
 pub use waveshaper::WAVESHAPER_ID;
+pub use wavetable::WAVETABLE_ID;
 pub use xenology::XENOLOGY_ID;
 
 /// One factory per built-in processor, in menu order.
@@ -200,6 +202,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(stepbass::factory()),
         Arc::new(thump::factory()),
         Arc::new(xenology::factory()),
+        Arc::new(wavetable::factory()),
     ]
 }
 
@@ -234,6 +237,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         STEPBASS_ID => stepbass::layout(),
         THUMP_ID => thump::layout(),
         XENOLOGY_ID => xenology::layout(),
+        WAVETABLE_ID => wavetable::layout(),
         PITCH_SHIFTER_ID => pitch_shifter::layout(),
         PITCH_CORRECTOR_ID => pitch_corrector::layout(),
         TUNER_ID => tuner::layout(),

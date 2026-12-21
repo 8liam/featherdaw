@@ -25,6 +25,7 @@ mod tests;
 mod thump;
 mod types;
 mod underground;
+mod wavetable;
 mod xenology;
 
 pub use config::PRESET_VERSION;
