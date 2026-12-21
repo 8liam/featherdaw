@@ -48,6 +48,7 @@ mod prism;
 #[cfg(test)]
 mod probe;
 mod reverb;
+mod rider;
 mod sample_kit;
 mod sampler;
 mod segments;
@@ -124,6 +125,7 @@ pub use prism::{
     wavetable_name,
 };
 pub use reverb::REVERB_ID;
+pub use rider::RIDER_ID;
 pub use sampler::{SAMPLER_ID, sample_blob, sample_file, sample_name};
 pub use shift::SHIFT_ID;
 pub use slicer::{MAX_SLICES, SLICER_BASE_KEY, SLICER_ID, SlicerLoop, slicer_base_key};
@@ -194,6 +196,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(pitch_corrector::factory()),
         Arc::new(deesser::factory()),
         Arc::new(doubler::factory()),
+        Arc::new(rider::factory()),
         Arc::new(tuner::factory()),
         Arc::new(stereo::factory()),
         Arc::new(shift::factory()),
@@ -274,6 +277,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         GRIT_ID => grit::layout(),
         DEESSER_ID => deesser::layout(),
         DOUBLER_ID => doubler::layout(),
+        RIDER_ID => rider::layout(),
         _ => return None,
     };
     Some(spec)

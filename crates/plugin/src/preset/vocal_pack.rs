@@ -1,7 +1,7 @@
 //! Presets of the vocal pack: De-esser, Doubler and Vocal Rider.
 
 use super::factory::FactoryPreset;
-use crate::builtin::{DEESSER_ID, DOUBLER_ID};
+use crate::builtin::{DEESSER_ID, DOUBLER_ID, RIDER_ID};
 
 const fn preset(
     processor: &'static str,
@@ -20,6 +20,7 @@ const fn preset(
 
 const DEESSER: &str = "Effects/De-esser";
 const DOUBLER: &str = "Effects/Doubler";
+const RIDER: &str = "Effects/Vocal Rider";
 
 /// De-esser modes: 0 Split, 1 Wide. Doubler Mix 1 is the doubles only,
 /// for a send.
@@ -88,6 +89,34 @@ pub(super) const VOCAL_PACK: &[FactoryPreset] = &[
             ("Width", 0.9),
             ("Mix", 1.0),
             ("Low cut", 200.0),
+        ],
+    ),
+    preset(
+        RIDER_ID,
+        RIDER,
+        "Steady Lead",
+        &[("Target", -18.0), ("Range", 9.0), ("Speed", 0.45)],
+    ),
+    preset(
+        RIDER_ID,
+        RIDER,
+        "Quick Rap Ride",
+        &[
+            ("Target", -16.0),
+            ("Range", 12.0),
+            ("Speed", 0.8),
+            ("Gate", -45.0),
+        ],
+    ),
+    preset(
+        RIDER_ID,
+        RIDER,
+        "Gentle Ballad",
+        &[
+            ("Target", -20.0),
+            ("Range", 6.0),
+            ("Speed", 0.2),
+            ("Gate", -55.0),
         ],
     ),
 ];
