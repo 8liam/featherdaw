@@ -103,6 +103,7 @@ fn tool_names_are_unique_and_cover_the_design() {
         "make_clips_unique",
         "chop_clips",
         "solo_playlist_track",
+        "auto_name_playlist_track",
         "set_clip_source",
         "set_audio_clip_fades",
         "set_audio_clip_stretch",

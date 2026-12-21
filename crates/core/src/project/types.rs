@@ -426,6 +426,13 @@ pub struct PlaylistTrack {
     /// the mute state alone.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mute_locked: bool,
+    /// Header icon, from the channel icon set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<ChannelIcon>,
+    /// FL's "Group with above track": a sub-track of the nearest track
+    /// above that is not grouped. Alt+click mutes and solos the group.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grouped: bool,
 }
 
 /// Playlist row height. Pixel values live in the UI theme.

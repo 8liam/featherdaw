@@ -693,3 +693,47 @@ fn soloing_a_playlist_track_mutes_the_unlocked_others_and_toggles_back() {
         Err(EditError::TrackNotFound(PlaylistTrackId(u32::MAX)))
     );
 }
+
+#[test]
+fn track_groups_span_the_grouped_rows_below_their_parent() {
+    let mut project = Project::new_default();
+    project.playlist.tracks.truncate(5);
+    project.playlist.tracks[2].grouped = true;
+    project.playlist.tracks[3].grouped = true;
+    assert_eq!(playlist_track_group(&project, 0), 0..1);
+    assert_eq!(playlist_track_group(&project, 1), 1..4);
+    assert_eq!(playlist_track_group(&project, 3), 1..4);
+    assert_eq!(playlist_track_group(&project, 4), 4..5);
+    let group: Vec<_> = project.playlist.tracks[1..4].iter().map(|t| t.id).collect();
+    for edit in solo_playlist_tracks(&project, &group).unwrap() {
+        apply(&mut project, edit).unwrap();
+    }
+    let mutes: Vec<bool> = project.playlist.tracks.iter().map(|t| t.muted).collect();
+    assert_eq!(mutes, vec![true, false, false, false, true]);
+}
+
+#[test]
+fn auto_name_takes_the_first_clips_name_and_color() {
+    let mut project = Project::new_default();
+    let track = project.playlist.tracks[0].id;
+    assert_eq!(auto_name_playlist_track(&project, track), Ok(Vec::new()));
+    let pattern = project.patterns[0].clone();
+    let clip = |id: u64, start: u64| Clip {
+        id: ClipId(id),
+        track,
+        start: Tick(start),
+        length: Tick(96),
+        source: ClipSource::Pattern {
+            pattern: pattern.id,
+            offset: Tick::ZERO,
+        },
+        muted: false,
+    };
+    project.playlist.clips = vec![clip(9, 384), clip(8, 0)];
+    for edit in auto_name_playlist_track(&project, track).unwrap() {
+        apply(&mut project, edit).unwrap();
+    }
+    let named = &project.playlist.tracks[0];
+    assert_eq!((&named.name, named.color), (&pattern.name, pattern.color));
+    assert_eq!(auto_name_playlist_track(&project, track), Ok(Vec::new()));
+}

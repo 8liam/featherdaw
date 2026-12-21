@@ -447,7 +447,7 @@ pub(super) fn row_channel(channel: &Channel) -> Channel {
 /// an instrument, waveform for a sampler or audio channel.
 fn type_glyph(channel: &Channel, color: gpui::Hsla) -> FlGlyph {
     let icon = match (channel.icon, &channel.kind) {
-        (Some(icon), _) => icon_glyph(icon),
+        (Some(icon), _) => FlIcon::for_channel_icon(icon),
         (None, ChannelKind::Instrument { .. } | ChannelKind::Layer { .. }) => FlIcon::PianoRoll,
         (None, ChannelKind::Sampler { .. } | ChannelKind::AudioClip { .. }) => FlIcon::Sample,
     };

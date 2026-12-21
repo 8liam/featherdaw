@@ -339,6 +339,8 @@ fn field_edits(f: &Fixture) -> Vec<Edit> {
         PlaylistTrackField::Height(TrackHeight::Large),
         PlaylistTrackField::Mode(TrackMode::Audio),
         PlaylistTrackField::MuteLocked(true),
+        PlaylistTrackField::Icon(Some(ChannelIcon::Drums)),
+        PlaylistTrackField::Grouped(true),
     ];
     let mixer_fields = [
         MixerTrackField::Name(name()),

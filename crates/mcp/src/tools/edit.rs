@@ -196,6 +196,12 @@ const BUILD: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "auto_name_playlist_track",
+        "auto_name_playlist_track",
+        "Name and color a track after its first clip.",
+        Effect::Edit,
+    ),
+    (
         "chop_clips",
         "chop_clips",
         "Chop clips on each bar, beat or step line; returns the pieces.",

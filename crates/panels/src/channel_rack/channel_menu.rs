@@ -175,16 +175,18 @@ pub(super) fn channel_menu(
         .and_then(|channel| channel.icon);
     let icons = rack.clone();
     let menu = menu.submenu(MENU_ICON, window, cx, move |menu, _, _| {
-        CHANNEL_ICONS.into_iter().fold(menu, |menu, (label, icon)| {
-            let rack = icons.clone();
-            menu.item(
-                PopupMenuItem::new(label)
-                    .checked(icon == current_icon)
-                    .on_click(move |_, _, cx| {
-                        let _ = rack.update(cx, |rack, cx| rack.icon_on(id, icon, cx));
-                    }),
-            )
-        })
+        studio_ui::CHANNEL_ICON_CHOICES
+            .into_iter()
+            .fold(menu, |menu, (label, icon)| {
+                let rack = icons.clone();
+                menu.item(
+                    PopupMenuItem::new(label)
+                        .checked(icon == current_icon)
+                        .on_click(move |_, _, cx| {
+                            let _ = rack.update(cx, |rack, cx| rack.icon_on(id, icon, cx));
+                        }),
+                )
+            })
     });
     let menu = [
         (MENU_CLONE, RackCommand::Clone),

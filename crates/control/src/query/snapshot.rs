@@ -238,6 +238,8 @@ fn tracks(project: &Project) -> Vec<TrackSummary> {
             muted: track.muted,
             mode: track.mode.into(),
             mute_locked: track.mute_locked,
+            icon: track.icon.map(|icon| Some(icon).into()),
+            grouped: track.grouped,
             clips: project
                 .playlist
                 .clips

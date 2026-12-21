@@ -229,6 +229,8 @@ impl PlaylistTrack {
             height: TrackHeight::Normal,
             mode: TrackMode::Normal,
             mute_locked: false,
+            icon: None,
+            grouped: false,
         }
     }
 }

@@ -10,13 +10,13 @@ use studio_core::{ChannelId, EffectSlotId, MixerTrackIndex};
 pub enum ProcessorOwner {
     /// An instrument channel.
     Channel {
-        /// Channel id, from project_snapshot or the add_*_channel result.
+        /// Channel id.
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
     /// An effect slot on a mixer track.
     Effect {
-        /// Effect slot id, from add_effect, get_mixer_track or project_snapshot.
+        /// Effect slot id.
         #[schemars(with = "u64")]
         slot: EffectSlotId,
     },

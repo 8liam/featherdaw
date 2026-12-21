@@ -509,3 +509,47 @@ fn mute_switch_solos_and_locks_like_fl(cx: &mut TestAppContext) {
         "right-click on the switch solos, no menu"
     );
 }
+
+#[gpui::test]
+fn track_menu_groups_auto_names_and_alt_mutes_the_group(cx: &mut TestAppContext) {
+    let (project, editor, cx) = playlist(cx);
+    let clip = place_clip(&editor, 0, cx).expect("clip placed");
+    let ids: Vec<_> = cx.update(|_, cx| {
+        let tracks = &project.read(cx).project().playlist.tracks;
+        tracks.iter().take(3).map(|track| track.id).collect()
+    });
+    cx.update(|_, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.toggle_track_group(ids[1], cx);
+            editor.auto_name_track(ids[0], cx);
+            let field =
+                studio_core::PlaylistTrackField::Icon(Some(studio_core::ChannelIcon::Drums));
+            editor.set_track_field("Icon", ids[0], field, cx);
+        })
+    });
+    cx.update(|_, cx| {
+        let project = project.read(cx).project();
+        let ClipSource::Pattern { pattern, .. } = clip.source else {
+            return;
+        };
+        let name = project.pattern(pattern).map(|p| p.name.clone());
+        let track = &project.playlist.tracks[0];
+        assert_eq!(Some(track.name.clone()), name);
+        assert_eq!(track.icon, Some(studio_core::ChannelIcon::Drums));
+        assert!(project.playlist.tracks[1].grouped);
+    });
+
+    let cell = position(&editor, 0, 0, cx);
+    let switch = cx.update(|_, cx| {
+        point(
+            editor.read(cx).layout.get().grid().left() - px(10.0),
+            cell.y,
+        )
+    });
+    cx.simulate_click(switch, Modifiers::alt());
+    cx.update(|_, cx| {
+        let tracks = &project.read(cx).project().playlist.tracks;
+        let mutes: Vec<bool> = tracks.iter().take(3).map(|track| track.muted).collect();
+        assert_eq!(mutes, vec![true, true, false], "Alt+click mutes the group");
+    });
+}

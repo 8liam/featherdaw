@@ -212,6 +212,12 @@ pub enum Command {
         #[schemars(with = "u32")]
         track: PlaylistTrackId,
     },
+    /// Name and color a track after its first clip (FL's Auto name).
+    AutoNamePlaylistTrack {
+        /// Playlist track id.
+        #[schemars(with = "u32")]
+        track: PlaylistTrackId,
+    },
     /// Place pattern clips in the playlist.
     PlacePatternClips {
         /// Clips to place.

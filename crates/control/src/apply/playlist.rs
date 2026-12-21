@@ -56,8 +56,19 @@ pub(super) fn set_track(
         PlaylistTrackSetting::Muted(muted) => PlaylistTrackField::Muted(muted),
         PlaylistTrackSetting::Mode(mode) => PlaylistTrackField::Mode(mode.into()),
         PlaylistTrackSetting::MuteLocked(locked) => PlaylistTrackField::MuteLocked(locked),
+        PlaylistTrackSetting::Icon(icon) => PlaylistTrackField::Icon(icon.into()),
+        PlaylistTrackSetting::Grouped(grouped) => PlaylistTrackField::Grouped(grouped),
     };
     Ok(Built::done(vec![Edit::SetPlaylistTrack { id, field }]))
+}
+
+pub(super) fn auto_name_track(
+    project: &Project,
+    id: PlaylistTrackId,
+) -> Result<Built, ControlError> {
+    Ok(Built::done(studio_core::auto_name_playlist_track(
+        project, id,
+    )?))
 }
 
 pub(super) fn solo_track(project: &Project, id: PlaylistTrackId) -> Result<Built, ControlError> {

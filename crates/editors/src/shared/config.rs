@@ -94,6 +94,11 @@ pub(super) const PATTERN_PICKER_WIDTH: f32 = 104.0;
 pub(super) const PIANO_ROW_HEIGHT: f32 = 14.0;
 pub(super) const VELOCITY_LANE_HEIGHT: f32 = 76.0;
 pub(super) const TRACK_MUTE_WIDTH: f32 = 24.0;
+/// Name indent of a track grouped with the one above.
+pub(super) const TRACK_GROUP_INDENT: f32 = 10.0;
+/// Side of a track header icon, and its gap from the top and the name.
+pub(super) const TRACK_ICON_SIZE: f32 = 12.0;
+pub(super) const TRACK_ICON_INSET: f32 = 3.0;
 /// Height of the name strip at the top of a track header.
 pub(super) const TRACK_NAME_HEIGHT: f32 = 16.0;
 /// Side of the mute LED at the bottom right of a track header.

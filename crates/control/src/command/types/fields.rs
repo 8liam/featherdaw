@@ -233,6 +233,10 @@ pub enum PlaylistTrackSetting {
     Mode(TrackModeSpec),
     /// Mute lock: solos skip it.
     MuteLocked(bool),
+    /// Header icon.
+    Icon(ChannelIconSpec),
+    /// Sub-track of the track above.
+    Grouped(bool),
 }
 
 /// One peak controller setting and its value.

@@ -407,6 +407,17 @@ fn playlist_tools_edit_tracks_markers_selection_and_clip_sources() {
         .iter()
         .map(|id| id.as_u64().unwrap())
         .collect();
+    client.call("auto_name_playlist_track", json!({"track": track}));
+    for (setting, value) in [("icon", json!("drums")), ("grouped", json!(true))] {
+        client.call(
+            "set_playlist_track",
+            json!({"track": second, "setting": {"setting": setting, "value": value}}),
+        );
+    }
+    let named = client.call("project_snapshot", json!({}));
+    assert_eq!(named["tracks"][0]["name"], "Hook", "{named}");
+    assert_eq!(named["tracks"][1]["icon"], "drums");
+    assert_eq!(named["tracks"][1]["grouped"], true);
     let chopped = client.call("chop_clips", json!({"clips": [clips[0]], "grid": "beat"}));
     let pieces = chopped["clips"].as_array().unwrap();
     assert!(pieces.len() >= 2, "{chopped}");

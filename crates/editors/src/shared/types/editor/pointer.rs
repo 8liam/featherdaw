@@ -6,7 +6,7 @@ use gpui::{
 };
 use studio_core::{
     Clip, ClipId, ClipSource, Edit, EngineCommand, Note, NoteId, PatternId, PlaylistTrackField,
-    Snap, SnapRound, Tick,
+    PlaylistTrackId, Snap, SnapRound, Tick,
 };
 use studio_state::{AppState, EditTool};
 
@@ -170,9 +170,10 @@ impl Editor {
         {
             if let Some(row) = self.row_at(position) {
                 if self.on_mute_switch(position) {
-                    // FL: right-click on the mute switch solos.
+                    // FL: right-click on the mute switch solos; Alt solos
+                    // the track's group.
                     self.selected_row = row;
-                    self.solo_track(row, cx);
+                    self.solo_track(row, event.modifiers.alt, cx);
                 } else {
                     self.open_track_menu(row, position, window, cx);
                 }
@@ -416,15 +417,36 @@ impl Editor {
             && position.x >= self.layout.get().grid().left() - px(TRACK_MUTE_WIDTH)
     }
 
-    /// FL's solo on track `row`: the other unlocked tracks mute, or all
-    /// unmute when it is already soloed.
-    fn solo_track(&mut self, row: usize, cx: &mut Context<Self>) {
+    /// Ids of track `row`, or of every track in its group with `group`.
+    fn header_tracks(
+        project: &studio_core::Project,
+        row: usize,
+        group: bool,
+    ) -> Vec<PlaylistTrackId> {
+        let rows = if group {
+            studio_core::playlist_track_group(project, row)
+        } else {
+            row..row + 1
+        };
+        project
+            .playlist
+            .tracks
+            .get(rows)
+            .map_or_else(Vec::new, |tracks| {
+                tracks.iter().map(|track| track.id).collect()
+            })
+    }
+
+    /// FL's solo on track `row`, or its whole group: the other unlocked
+    /// tracks mute, or all unmute when it is already soloed.
+    fn solo_track(&mut self, row: usize, group: bool, cx: &mut Context<Self>) {
         let project = AppState::global(cx).project.clone();
         project.update(cx, |store, cx| {
-            let Some(track) = store.project().playlist.tracks.get(row) else {
+            let ids = Self::header_tracks(store.project(), row, group);
+            if ids.is_empty() {
                 return;
-            };
-            match studio_core::solo_playlist_track(store.project(), track.id) {
+            }
+            match studio_core::solo_playlist_tracks(store.project(), &ids) {
                 Ok(edits) => {
                     apply_batch(store, SOLO, edits, cx);
                 }
@@ -447,29 +469,39 @@ impl Editor {
                 if !self.on_mute_switch(position) {
                     return;
                 }
-                // FL: Ctrl+click solos, Shift+click locks the switch.
+                // FL: Ctrl+click solos, Shift+click locks the switch and
+                // Alt+click mutes the whole group.
                 if modifiers.secondary(cx) {
-                    self.solo_track(row, cx);
+                    self.solo_track(row, false, cx);
                     return;
                 }
-                let Some(track) = state.project.read(cx).project().playlist.tracks.get(row) else {
+                let project = state.project.read(cx).project();
+                let Some(track) = project.playlist.tracks.get(row) else {
                     return;
                 };
-                let (label, field) = if modifiers.shift {
+                let (label, edits) = if modifiers.shift {
+                    let field = PlaylistTrackField::MuteLocked(!track.mute_locked);
                     (
                         LOCK_MUTE,
-                        PlaylistTrackField::MuteLocked(!track.mute_locked),
+                        vec![Edit::SetPlaylistTrack {
+                            id: track.id,
+                            field,
+                        }],
                     )
                 } else {
-                    (MUTE, PlaylistTrackField::Muted(!track.muted))
-                };
-                let edit = Edit::SetPlaylistTrack {
-                    id: track.id,
-                    field,
+                    let muted = !track.muted;
+                    let edits = Self::header_tracks(project, row, modifiers.alt)
+                        .into_iter()
+                        .map(|id| Edit::SetPlaylistTrack {
+                            id,
+                            field: PlaylistTrackField::Muted(muted),
+                        })
+                        .collect();
+                    (MUTE, edits)
                 };
                 let project = state.project.clone();
                 project.update(cx, |store, cx| {
-                    apply_batch(store, label, vec![edit], cx);
+                    apply_batch(store, label, edits, cx);
                 });
             }
             Kind::PianoRoll => {

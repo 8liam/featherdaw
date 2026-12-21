@@ -360,6 +360,44 @@ impl Editor {
         self.apply_project(TRACK_MODE, vec![Edit::SetPlaylistTrack { id, field }], cx);
     }
 
+    /// Sets one setting of track `id` as its own undo step.
+    pub(in crate::shared) fn set_track_field(
+        &mut self,
+        label: &'static str,
+        id: PlaylistTrackId,
+        field: PlaylistTrackField,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_project(label, vec![Edit::SetPlaylistTrack { id, field }], cx);
+    }
+
+    /// FL Studio's "Group with above track", toggled.
+    pub(in crate::shared) fn toggle_track_group(
+        &mut self,
+        id: PlaylistTrackId,
+        cx: &mut Context<Self>,
+    ) {
+        let project = AppState::global(cx).project.read(cx).project();
+        if let Some(track) = project.track(id) {
+            let field = PlaylistTrackField::Grouped(!track.grouped);
+            self.set_track_field(GROUP_TRACK, id, field, cx);
+        }
+    }
+
+    /// FL Studio's "Auto name": names and colors track `id` after its first
+    /// clip.
+    pub(in crate::shared) fn auto_name_track(
+        &mut self,
+        id: PlaylistTrackId,
+        cx: &mut Context<Self>,
+    ) {
+        let project = AppState::global(cx).project.read(cx).project();
+        match studio_core::auto_name_playlist_track(project, id) {
+            Ok(edits) => self.apply_project(AUTO_NAME_TRACK, edits, cx),
+            Err(error) => tracing::warn!(%error, "auto name failed"),
+        }
+    }
+
     /// Selects every clip that plays the same source as `item`.
     pub(in crate::shared) fn select_similar(&mut self, item: Item) {
         let Item::Clip { clip, .. } = item else {
@@ -791,7 +829,7 @@ impl Editor {
         let Some(track) = project.playlist.tracks.get(row) else {
             return;
         };
-        let (id, mode) = (track.id, track.mode);
+        let (id, mode, grouped, current_icon) = (track.id, track.mode, track.grouped, track.icon);
         let editor = cx.entity().downgrade();
         self.selected_row = row;
         self.open_menu(at, window, cx, move |menu, window, cx| {
@@ -830,6 +868,40 @@ impl Editor {
                     })
                 }
             })
+            .submenu(TRACK_ICON_SUBMENU, window, cx, {
+                let icon_editor = mode_editor.clone();
+                move |menu, _, _| {
+                    studio_ui::CHANNEL_ICON_CHOICES
+                        .into_iter()
+                        .fold(menu, |menu, (label, icon)| {
+                            let editor = icon_editor.clone();
+                            menu.item(
+                                PopupMenuItem::new(label)
+                                    .checked(icon == current_icon)
+                                    .on_click(move |_, _, cx| {
+                                        let _ = editor.update(cx, |editor, cx| {
+                                            let field = PlaylistTrackField::Icon(icon);
+                                            editor.set_track_field(TRACK_ICON, id, field, cx)
+                                        });
+                                    }),
+                            )
+                        })
+                }
+            })
+            .item(
+                PopupMenuItem::new(AUTO_NAME_TRACK_ITEM)
+                    .on_click(run(&mode_editor, |editor, id, _, _, cx| {
+                        editor.auto_name_track(id, cx)
+                    })),
+            )
+            .item(
+                PopupMenuItem::new(GROUP_TRACK_ITEM)
+                    .checked(grouped)
+                    .disabled(row == 0)
+                    .on_click(run(&mode_editor, |editor, id, _, _, cx| {
+                        editor.toggle_track_group(id, cx)
+                    })),
+            )
             .separator()
             .item(
                 PopupMenuItem::new(INSERT_TRACK_ITEM)

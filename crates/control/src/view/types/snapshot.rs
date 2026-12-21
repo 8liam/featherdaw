@@ -317,6 +317,12 @@ pub struct TrackSummary {
     /// Mute lock.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mute_locked: bool,
+    /// Header icon, if set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<crate::model::ChannelIconSpec>,
+    /// Grouped with the track above.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grouped: bool,
     /// Number of clips on it.
     pub clips: usize,
 }

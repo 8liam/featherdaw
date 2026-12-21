@@ -380,6 +380,10 @@ pub enum PlaylistTrackField {
     Mode(TrackMode),
     /// Mute lock.
     MuteLocked(bool),
+    /// Header icon.
+    Icon(Option<ChannelIcon>),
+    /// Grouped with the track above.
+    Grouped(bool),
 }
 
 /// A single time marker setting and its value.

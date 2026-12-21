@@ -314,6 +314,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     let chopped = client.call("chop_clips", json!({"clips": [clip], "grid": "bar"}));
     assert_eq!(chopped["clips"].as_array().unwrap().len(), 2, "{chopped}");
     client.call("solo_playlist_track", json!({"track": track}));
+    client.call("auto_name_playlist_track", json!({"track": track}));
     client.call(
         "set_clip_source",
         json!({"clip": clip, "source": {"type": "pattern", "pattern": pattern, "offset": 24}}),
@@ -524,6 +525,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "command:make_clips_unique",
         "command:chop_clips",
         "command:solo_playlist_track",
+        "command:auto_name_playlist_track",
         "command:set_clip_source",
         "command:place_audio_clip",
         "command:set_audio_clip_fades",

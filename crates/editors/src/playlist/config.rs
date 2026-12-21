@@ -192,6 +192,12 @@ pub(crate) const SELECT_SIMILAR_ITEM: &str = "Select all similar";
 pub(crate) const DELETE_ITEM: &str = "Delete";
 pub(crate) const RENAME_TRACK_ITEM: &str = "Rename and color...";
 pub(crate) const TRACK_MODE_SUBMENU: &str = "Track mode";
+pub(crate) const TRACK_ICON_SUBMENU: &str = "Change icon";
+pub(crate) const TRACK_ICON: &str = "Track icon";
+pub(crate) const AUTO_NAME_TRACK_ITEM: &str = "Auto name";
+pub(crate) const AUTO_NAME_TRACK: &str = "Auto name track";
+pub(crate) const GROUP_TRACK_ITEM: &str = "Group with above track";
+pub(crate) const GROUP_TRACK: &str = "Group track";
 pub(crate) const TRACK_MODES: [(studio_core::TrackMode, &str); 3] = [
     (studio_core::TrackMode::Normal, "Normal"),
     (studio_core::TrackMode::Audio, "Audio track"),
