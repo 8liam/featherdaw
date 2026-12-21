@@ -6,8 +6,8 @@ use studio_ui::TooltipExt as _;
 
 use gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    ParentElement as _, Render, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
+    Window, div, prelude::FluentBuilder as _, px,
 };
 use studio_core::config::{CHANNEL_VOLUME_MAX, DEFAULT_CHANNEL_VOLUME, MAX_MIXER_TRACKS};
 use studio_core::{
@@ -35,9 +35,50 @@ use sample_drop::{load_into_kit, load_into_sampler};
 pub(super) struct RowViews {
     led: Entity<ActivityLed>,
     grid: Entity<StepGrid>,
+    knobs: Entity<RowKnobs>,
+}
+
+/// The pan and volume knobs of a row. A view of its own so that frames drawn
+/// for the playhead and meters reuse the knob paths instead of painting them
+/// again; it re-renders only when the values it shows change.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct RowKnobs {
+    id: ChannelId,
+    kind: ChannelKind,
+    pan: f32,
+    volume: f32,
+}
+
+impl RowKnobs {
+    pub(super) fn of(channel: &Channel) -> Self {
+        Self {
+            id: channel.id,
+            kind: channel.kind.clone(),
+            pan: (pan(channel.pan) + 1.0) / 2.0,
+            volume: volume(channel.volume) / CHANNEL_VOLUME_MAX,
+        }
+    }
+}
+
+impl Render for RowKnobs {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .gap(px(GAP))
+            .child(knob(self.id, &self.kind, ChannelParam::Pan, self.pan))
+            .child(knob(self.id, &self.kind, ChannelParam::Volume, self.volume))
+    }
 }
 
 impl ChannelRack {
+    /// What the cached knob view of `id` shows.
+    #[cfg(test)]
+    pub(super) fn shown_knobs(&self, id: ChannelId, cx: &App) -> Option<RowKnobs> {
+        Some(self.views.get(&id)?.knobs.read(cx).clone())
+    }
+
     pub(super) fn render_channel(
         &mut self,
         channel: Channel,
@@ -51,6 +92,7 @@ impl ChannelRack {
         let views = self.views.entry(id).or_insert_with(|| RowViews {
             led: cx.new(|cx| ActivityLed::new(index, engine, cx)),
             grid: cx.new(|_| StepGrid::new(rack, id)),
+            knobs: cx.new(|_| RowKnobs::of(&channel)),
         });
         if views.led.read(cx).index != index {
             views.led.update(cx, |led, cx| {
@@ -67,6 +109,14 @@ impl ChannelRack {
             .map(|gesture| (gesture.steps.clone(), gesture.paint));
         let led = views.led.clone();
         let grid = views.grid.clone();
+        let knobs = views.knobs.clone();
+        let shown = RowKnobs::of(&channel);
+        if *knobs.read(cx) != shown {
+            knobs.update(cx, |knobs, cx| {
+                *knobs = shown;
+                cx.notify();
+            });
+        }
         if grid.read(cx).needs_update(revision, steps, &preview) {
             grid.update(cx, |grid, cx| {
                 let project = AppState::global(cx).project.read(cx).project();
@@ -231,18 +281,14 @@ impl ChannelRack {
             .gap(px(GAP))
             .h(height)
             .child(mute)
-            .child(knob(
-                id,
-                &channel.kind,
-                ChannelParam::Pan,
-                (pan(channel.pan) + 1.0) / 2.0,
-            ))
-            .child(knob(
-                id,
-                &channel.kind,
-                ChannelParam::Volume,
-                volume(channel.volume) / CHANNEL_VOLUME_MAX,
-            ))
+            .child(
+                knobs.cached(
+                    StyleRefinement::default()
+                        .flex_none()
+                        .w(palette.sizes.knob_small * 2.0 + px(GAP))
+                        .h(height),
+                ),
+            )
             .child(route)
             .child(name)
             .child(
