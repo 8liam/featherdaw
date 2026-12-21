@@ -35,6 +35,8 @@ gpui::actions!(
         ImportMidi,
         ImportMidiPianoRoll,
         DumpScoreLog,
+        LinkLastTweaked,
+        ControllerLinks,
         AddChannel,
         AddPlaylistTrack,
         RestartAudio,

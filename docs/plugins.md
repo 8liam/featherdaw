@@ -28,6 +28,7 @@ pub trait Controller {
     fn format_value(&self, id: ParamId, value: f64) -> String { /* from the descriptor */ }
     fn save_blob(&mut self) -> Option<StateBlob> { Some(StateBlob::default()) }
     fn spectrum(&self) -> Option<CurvePoints> { None }    // the EQ's analyzer
+    fn sample_overview(&self) -> Option<Arc<[f32]>> { None } // peaks for a sample picture
     // Hosted plugins override these; built-ins keep the defaults.
     fn idle(&mut self) {}                                  // main-thread work, timers, editor resizes
     fn drain_param_changes(&mut self, out: &mut Vec<ParamChange>) {}
@@ -48,7 +49,7 @@ pub trait ProcessorFactory: Send + Sync {
 
 `ProcessBlock` carries `frames`, planar stereo `inputs` and `outputs` (separate buffers, `CHANNELS = 2`), the block's `events` sorted by `offset`, and `TransportInfo` (playing, tempo, position in beats, beats per bar). Instruments overwrite the outputs and get silent inputs. Effects read the inputs and write the outputs.
 
-An effect whose `sidechain_input()` returns true gets `block.sidechain`: planar stereo key audio, `Some` while it sits on a mixer track. Every sidechain send into that track sums into one key, silent when none play. Other processors always see `None`. The compressor and gate use it through their `Sidechain` choice parameter (id 7): Internal detects on their own input, External on the key. External with no key detects silence, so the gain stays at rest (open on the compressor, closed on the gate).
+An effect whose `sidechain_input()` returns true gets `block.sidechain`: planar stereo key audio, `Some` while it sits on a mixer track. Every sidechain send into that track sums into one key, silent when none play. Other processors always see `None`. The compressor and gate use it through their `Sidechain` choice parameter (id 7): Internal detects on their own input, External on the key. External with no key detects silence, so the gain stays at rest (open on the compressor, closed on the gate). The ducker reads it when its `Trigger` choice (id 0) is Sidechain: each hit on the key starts one duck cycle.
 
 Events are `NoteOn` and `NoteOff` (key, velocity, MIDI channel, optional note id), `AllNotesOff`, `PitchBend { channel, value }` (value from -1 to 1, centre 0) and `Param { id, value }`, each at a frame offset inside the block. Inside the crate, `builtin/segments.rs` splits a block at event offsets so the built-ins get sample-accurate changes without writing that loop each time.
 
@@ -57,6 +58,20 @@ Events are `NoteOn` and `NoteOff` (key, velocity, MIDI channel, optional note id
 A `ParamDescriptor` has a numeric `ParamId`, a name, `min`, `max`, `default` and a kind: `Continuous { unit, curve }`, `Stepped`, `Choice { labels }` or `Toggle`. Values are plain `f64` in the parameter's own units, as in CLAP. `to_normalized` and `from_normalized` map to a 0 to 1 knob position (logarithmic curves included), `clamp` rounds discrete kinds and `format` writes the display text.
 
 The EQ's controller returns `Some` from `spectrum`. Its processor writes each output block, summed to mono, into a ring of atomics shared with the controller (`SpectrumTap`); the editor reads the newest 2048 samples about 30 times a second while an analyzer is on screen and runs the FFT on the UI thread. The audio thread never locks or allocates for it. A layout shows it with `analyzer(curve)`, which draws the response curve over the spectrum.
+
+Built-in effects also return `Some` from `meters`. `EffectProcessor::metered` wraps the effect and, after each block, writes the input and output peaks, the gain reduction the effect reports from `Effect::take_reduction_db`, and the output's correlation and width into a `MeterTap`: plain atomics, `Relaxed`, no locks or allocation. `metered_effect_factory` builds the `MeteredFactory` whose controller reads them. The editor repaints about 30 times a second while a live display is on screen.
+
+Effect layouts draw pictures with `graph(curve, style)` or its shorthands, and the meters with `meters(MeterSet)`:
+
+| Helper | Style | Axes |
+| --- | --- | --- |
+| `transfer` | `GraphStyle::Transfer` | Level in against level out, -60 to 0 dB, with the unity line and a dot at the live input level |
+| `response` | `GraphStyle::Response` | Log frequency 20 Hz to 20 kHz, with decade guides |
+| `timeline` | `GraphStyle::Time` | A shape over time, with quarter guides |
+| `taps` | `GraphStyle::Taps` | Separate stems, one per pair of points |
+| `shape` | `GraphStyle::Shape` | Sample in against sample out, -1 to 1, with centre lines |
+
+`MeterSet::LEVELS` shows input and output, `DYNAMICS` adds gain reduction and `STEREO` adds correlation and width. `layout::curve` has `transfer_curve`, `response_curve`, `shape_curve` and `tap_points` to sample a picture into the unit square, and `builtin::display` holds the shared picture maths (soft knee, filter responses, band splits, decays). Curves are plain `fn` pointers of the parameter values, so they stay cheap to redraw on every change.
 
 A project stores each processor as a `ProcessorConfig`: the processor id plus `ProcessorState`, which holds the parameter values that were set (sorted by id; unset ones use the default) and an opaque `StateBlob` (base64 in JSON). On load the factory restores the blob first, then applies the saved values with `set_param`. Before a save, `ProcessorHost::capture_blobs` asks each controller for `save_blob`.
 
@@ -118,6 +133,49 @@ The vinyl half adds Crackle (clicks at Crackle density per second, panned at ran
 
 Every noise layer comes from one seeded generator that draws the same values every frame, so renders repeat sample for sample. The dry signal is read from the same line at the base delay and the effect reports 12 ms of latency. With every amount at zero and the tape at 15 ips it gives back the input unchanged, and Mix at 0 is the dry signal exactly. Six presets live under `Effects/Dust Deck/`: Light Tape, Worn Cassette, Dusty Vinyl, Broken VHS, Lofi Melody and Plugg Dust.
 
+## Tape
+
+`openstudio.tape` is a saturator first. Dust Deck ages the playback medium; Tape is for driving a bus or melody into warm compression. Drive (0 to 24 dB) pushes the signal into a tanh that Bias (-1 to 1) offsets, so one half of the wave saturates sooner and the curve adds even harmonics. The offset is taken back out and the result divided by the curve's slope at rest, so silence stays silent and quiet input gains exactly the Drive. Loud input flattens towards full scale. A DC blocker follows.
+
+Wow (up to 2.5 ms at 0.55 Hz) and Flutter (up to 0.25 ms at 6.5 Hz, with a quieter 2.7 Hz component) swing the read point of a delay line around a fixed 4 ms. The dry path reads the same line at 4 ms, so Mix stays phase-aligned, and the effect reports those 4 ms (192 frames at 48 kHz) as latency. Hiss (up to -42 dBFS, tilted up, different per channel) is added after the saturation and before Head bump (a 0 to 9 dB low shelf at Bump freq, 40 to 160 Hz, with a Q of 1.1 so it humps before it shelves) and Roll-off (a 2 to 20 kHz Butterworth low-pass). The editor draws the transfer curve at the current Drive and Bias. Three presets live under `Effects/Tape/`: Warm Bus, Cassette Wobble and Hot Reel.
+
+## Ducker
+
+`openstudio.ducker` shapes volume in time with the song, the classic sidechain pump without a kick. Shape picks the curve drawn over one cycle: Pump (drops at once and recovers by 80% of the cycle), Smooth (a cosine), Gate (down for the first 40%), Ramp (a straight rise) or Custom (straight lines through four time and level points that wrap from the last back to the first). Tension bends Pump, Smooth and Ramp and lengthens or shortens Gate. Rate sets the cycle from 2/1 to 1/16, with triplet and dotted lengths; Depth scales the drop; Offset moves the cycle against the beat.
+
+With Trigger on Tempo, the cycle is locked to `TransportInfo`: at each block start where the song position moved (or playback started) the beat counter jumps to `position_beats`, and it runs on at the tempo between blocks and while stopped (120 BPM when the host gives none). A seek or loop wrap lands on the right phase straight away. With Trigger on Sidechain, the key from the track's sidechain sends is followed with an instant attack and a 20 ms release. Crossing Threshold starts one cycle; when it ends the volume holds at full until the next hit, and the key must fall 6 dB under Threshold before it can trigger again. No key, no ducking. Attack and Release (0 ms is instant) smooth the volume as it falls and rises, so Gate does not click.
+
+The controller reports a `Readout::Gain` with the volume reached in each block and the cycle position. The editor draws the duck curve with a playhead at that position. Four presets live under `Effects/Ducker/`: Pump 1-4, Pump 1-8, Swell 1-2 and Kick Sidechain.
+
+## Grit
+
+`openstudio.grit` is a clipper that hears transients. Tri-Squash already covers 3-band upward and downward compression, so this pack adds Grit instead. A stereo-linked fast follower (0.3 ms attack, 15 ms release) and slow follower (15 ms, 150 ms) track the input level. Their gap in dB, less 2 dB so a steady tone's ripple does not count, times Sensitivity, over 6 dB, is how much of a transient the current frame is (0 to 1). Punch (-12 to 12 dB) times that share is added to Drive: below zero hits pass through cleaner and keep their snap, above zero they are slammed harder than the body.
+
+The driven signal is clipped at Ceiling (-18 to 0 dB) by Shape: Soft (tanh), Hard (a clamp) or Warm (tanh with the negative half clipping at 70% of the ceiling, then a DC blocker). Tone is a low-pass from 1 to 20 kHz that is bypassed fully open; there, Soft and Hard never pass the ceiling. The controller reports a `Readout::Gain` with two meters: Clip (the most the clipper took off in the last block) and Punch (the most drive transients got). The editor draws the clip curve at the body drive. Three presets live under `Effects/Grit/`: Drum Bus Grit, 808 Crunch and Slam Hits.
+
+## Vocal pack
+
+Three effects sit next to the pitch corrector for recorded vocals. None adds latency, and all three report live meters.
+
+`openstudio.deesser` (De-esser) listens through a 4th-order Butterworth high-pass at Frequency (3 to 12 kHz). A stereo-linked peak follower (0.5 ms attack, Release 10 to 250 ms) tracks that band, and every decibel it sits over Threshold comes off, up to Range (0 to 24 dB). Mode picks where the cut lands. Split takes it off the band above a Linkwitz-Riley low-pass at Frequency (the input less that low band), so the two parts add back to the input untouched when nothing is cut and the body of the voice stays put; just above the split the low band's phase can add a few dB to the cut. Wide turns the whole signal down. Listen plays the detector band, to find the "s". The meters show input, gain reduction and output, and the editor draws the gain across frequency at full Range.
+
+`openstudio.doubler` (Doubler) sums the input to mono into one delay line. Each of 2 to 4 Voices reads it at its own multiple of Delay (5 to 40 ms; the multiples are 1, 1.45, 0.72 and 1.9), swung by a slow drift (up to 1.5 ms at 0.29 to 0.53 Hz) and a faster wobble (up to 0.25 ms at 1.3 to 2.9 Hz) whose depth Variation sets. The moving read bends each voice's pitch a few cents and loosens its timing. Voices are panned hard left, hard right, then halfway, scaled by Width with a constant-power law, summed, high-passed by Low cut (20 to 1000 Hz) and crossfaded with the dry signal by Mix. Mix 1 is the doubles only, for a send. A changed Delay glides over 60 ms. The meters show the output's correlation and width.
+
+`openstudio.rider` (Vocal Rider) reads the stereo level with a 40 ms mean-square detector. While it sits over Gate (-80 to -30 dB), the gain heads for the move that puts the level on Target (-40 to -6 dB), limited to Range (0 to 24 dB) either way. Under Gate, breaths and gaps, the gain holds. The gain glides in decibels over 3 s at Speed 0 down to 80 ms at Speed 1, so it rides phrases instead of pumping on syllables. Output trims after. The editor draws the settled gain curve (level out against level in) with the live input level, and the reduction meter shows any cut.
+
+Each ships three presets under `Effects/De-esser/`, `Effects/Doubler/` and `Effects/Vocal Rider/`. The Vocal Chain group under `Effects/Vocal Chain/` is one preset per insert of a lead vocal, numbered in chain order: `1 Tune` (pitch corrector), `2 De-ess`, `3 Compress`, `4 Tone` (EQ) and `5 Double Send` (doubler at Mix 1, for a send track). These do not count towards each effect's own preset number.
+## Plate
+
+`openstudio.plate` is a dense, bright plate. The input is summed to mono, held back by Predelay (0 to 250 ms), band limited and smeared by four all-passes, then fed into a tank of two halves that cross-feed in a figure-8 (the topology Jon Dattorro published in 1997). Each half runs a swung all-pass, a delay, a one-pole Damping low-pass, a second all-pass and a second delay. The decay gain of each stretch follows from its length, so the impulse response falls 60 dB over Decay (0.2 to 20 s) at any sample rate; with Damping at 0 the measured fall is within 25% of the setting. Modulation swings each half's first all-pass by up to 24 frames at the 29.8 kHz tuning rate, 0.9 Hz, the two halves a quarter cycle apart. Seven taps per side spread over both halves set the stereo image, and Width blends it back to mono. Every feedback path flushes denormals, so a finished tail costs no more CPU than audio. The editor draws the decay over time and the tail's tone beside the level meters. Three presets live under `Effects/Plate/`: Vocal Plate, Snare Plate and Long Bright Plate.
+
+## Spring
+
+`openstudio.spring` models a spring tank of one to three springs (Springs). Each spring is a delay loop: the wave travels the spring and back (22 to 55 ms for the first spring, shorter as Tension rises), spreads out on the way through a cascade of 120 first-order all-passes at 48 kHz (the count scales with the rate) and loses a little at each end. The other springs, and the right side's springs, are 6% to 35% longer, so their echoes never line up. The all-passes have negative coefficients, which delay low frequencies more than high ones: every echo is a falling chirp, highs first, and each round trip smears it further. At full Drip (coefficient -0.75) a 6 kHz band arrives about 15 ms before a 300 Hz band on the first echo; at zero Drip the cascade is a plain delay and the spring a flat echo. The loop gain follows from the loop's mean length (the delay plus one frame per stage, the mean group delay of a first-order all-pass), so the tail falls 60 dB over Decay (0.3 to 8 s). Tone is a low-pass on the wet signal from 1.2 to 12 kHz. All six coils run in lockstep through each all-pass stage, so the stage loop vectorises. The editor draws the decay with a stem at each round trip, and the tone curve, beside the level meters. Three presets live under `Effects/Spring/`: Surf Drip, Dub Tank and Tight Box.
+
+## Shimmer
+
+`openstudio.shimmer` is a large hall with pitch-shifted feedback. Each side runs through four all-pass diffusers into an eight-line feedback delay network mixed by a Hadamard matrix (left feeds the even lines, right the odd ones). Size scales the lines (53 to 118 ms at 0.5) from 0.5 to 1.5 times, Modulation swings each line by up to 1.6 ms at 0.5 Hz on its own phase, and Damping is a one-pole low-pass in each line. Line gains follow from their lengths, so with Amount at zero the tail falls 60 dB over Decay (0.5 to 30 s). The wet signal of each side goes through the same two-tap delay-line shifter as the pitch shifter (an 80 ms window), by Pitch (+12, +7, +5 or -12 semitones), is band limited to 150 Hz to 7 kHz, soft clipped and fed back into the hall's input at up to 0.7 times Amount. Each trip through the hall shifts it again, so the tail climbs or falls in steps, and the band limit lets the shifted energy leave the loop. Freeze makes the lines lossless, shuts the input and the return, turns damping off and stops the swing on whole frames, so the hall holds its level. The editor draws the decay with a stem for each shifted step beside the level meters. Three presets live under `Effects/Shimmer/`: Octave Bloom, Fifth Halo and Sub Drift.
+
 ## Prism
 
 `openstudio.prism` is the flagship wavetable synth: 370 parameters. Ids 0 to 142 are the original two-oscillator engine; everything after was appended, and with the new parameters at their defaults a patch renders bit for bit as before (`legacy_tests.rs` checks it).
@@ -140,6 +198,34 @@ Every control looks its parameter up by name in the running instance's parameter
 
 The displays draw from `studio_plugin::builtin::prism_preview`: one cycle of the table at the current position with the next frames stacked faintly behind it, the filter's analytic response at a 48 kHz preview rate, the LFO shape and the envelope. They read the committed project state, so the picture moves when a knob drag is released, not during it. The wavetable display shows the unwarped frame, and the Imported table shows the first built-in table, as it plays while no file is loaded. A filter's route buttons expect each source's Route choices to be labelled "Filter 1", "Filter 2", "Both" and anything else for neither (such as "Direct"); the MIX page shows every route as a plain dropdown either way.
 
+## Editor layouts
+
+A built-in's editor is a `LayoutSpec` from its `layout.rs` (`crates/plugin/src/layout`): tabs of titled sections, each a list of rows. A row holds parameter controls by name and pictures that redraw from the current values. `builtin::layout_spec` lists the hand-written layouts; any other processor gets `auto_layout`, which groups parameters by the first word of their names. The tests in `builtin/layout_tests.rs` check that every layout places each parameter once and that every instrument has a layout of its own with at least one picture.
+
+The pictures are:
+
+| Item | Draws | Used by |
+| --- | --- | --- |
+| `envelope(prefix)` | the ADSR shape of `{prefix}Attack` to `{prefix}Release` | most synths, Sampler, Drum Pads |
+| `curve(fn)` | a filled curve the processor computes, such as `filter_curve` or `fall_curve` | filter responses, pitch drops, decays, grain windows |
+| `analyzer(fn)` | a curve over the live spectrum from `Controller::spectrum` | EQ |
+| `wave(fn)` | one cycle around a centre line, from `wave_curve` or `cycle` | oscillator shapes, the TriOsc mix, the FM operator pair, LFOs, pitch envelopes |
+| `steps(fn)` | a step strip: a bar per step at its note, lit when on, with accent dots and slide ties; steps past the length are dimmed | Step Bass |
+| `keys(fn)` | a keyboard strip with shaded zones and marked keys (`KeyMap`, `KeyMap::around` for a root key) | Drum Synth, Drum Pads, Sampler, Grain Cloud, Loop Slicer, Atlas layers |
+| `sample(fn)` | the loaded sample's peaks (`Controller::sample_overview`) with start and end markers, a loop bar, a direction flag and a highlighted region (`SampleMarks`) | Sampler, Grain Cloud |
+
+Picture functions are plain `fn` pointers that read values by `ParamId`. Instruments built from a `Param` list find ids by name with `instrument::param_id`, a `const fn`, so a misspelt name fails the build. `choice_of` maps a choice parameter's value to a shape, and `BASIC_FILTERS` covers the common Off, Low Pass, High Pass and Band Pass list. A picture that needs one function per oscillator or layer uses a const-generic function, as TriOsc, Stack and Atlas do. The widgets behind them (`CurveView` with `bipolar`, `StepStrip`, `KeyStrip`, `SampleView`) live in `studio-ui` and take their colours from the active theme. The accent and playhead are darkened or lightened where needed (`ThemeColors::for_pictures`) so lines keep a 3:1 contrast on the picture background in every theme. Pictures follow a knob or fader while it is dragged: the editor reads the dragged value from `LiveParams` before the project's, and the project takes the value on release.
+
+The editor packs a page's sections into rows (`layout::pack`, measured by `param_editor/measure.rs`):
+
+- Sections go left to right at their natural width. A row may run up to 12 % past the page if its sections squeeze toward their narrowest to fit.
+- Every row fills the page width. The spare width goes to sections with pictures, or to all of them when none has one.
+- Sections in a row share its height. Pictures span their section's width and grow up to twice their height to fill it.
+- A small section without a picture, such as an output fader, stacks into a side column of the row above instead of starting a row of its own.
+- Controls in a section sit on one grid, so knobs line up from row to row. A dropdown or a long switch takes two columns.
+
+`cargo test -p studio-panels measure` checks that every built-in page fills its rows and leaves no small section on its own. `FEATHERDAW_PRINT_PLANS=1` with `-- --nocapture` prints each packed page.
+
 ## Wavetable
 
 `openstudio.wavetable` is a lighter wavetable synth than Prism: 81 parameters, two oscillators. Each scans one of ten built-in tables of 16 frames, crossfading between neighbouring frames. Every frame is generated from a formula (harmonic amplitudes, or a shape sampled at eight times the frame size and analysed with a real FFT) and stored as eleven band-limited copies, one per octave. A voice reads the copy whose top harmonic stays below Nyquist for its fastest unison copy, so a saw at C8 keeps its off-harmonic energy near -50 dB (`tests.rs` checks below -30 dB). The tables are built once in a `OnceLock` on the first factory or editor call; the audio thread only reads them.
@@ -150,7 +236,7 @@ The editor (`layout.rs`) draws each oscillator's current frame with a `CurveFn` 
 
 ## Adding a processor
 
-Built-ins: add a folder under `crates/plugin/src/builtin/`, implement `Processor` and a parameter list, wrap them in the crate's `BuiltinFactory` and list it in `builtin::factories()`, with an id under `openstudio.`. The synth (`openstudio.synth`) and delay (`openstudio.delay`) are small examples. Thump (`openstudio.thump`) shows a mono voice with legato glide and a second, delayed voice (its kick layer) reused from another built-in. Xenology (`openstudio.xenology`) shows a large instrument: a parameter list built by macros from per-partial blocks, procedurally generated wave tables shared through a `OnceLock`, other built-in effects driven as its multi-effect and sends, and per-partial editor curves drawn by const-generic `CurveFn`s.
+Built-ins: add a folder under `crates/plugin/src/builtin/`, implement `Processor` and a parameter list, wrap them in the crate's `BuiltinFactory` and list it in `builtin::factories()`, with an id under `openstudio.`. The synth (`openstudio.synth`) and delay (`openstudio.delay`) are small examples. Thump (`openstudio.thump`) shows a mono voice with legato glide and a second, delayed voice (its kick layer) reused from another built-in. Tines (`openstudio.tines`) shows a polyphonic modal voice with its own voice stealing, a per-voice nonlinearity (the pickup) and a stereo effect chain after the mono voice sum; its editor draws curves from the same functions the voice uses. Drawbar (`openstudio.drawbar`) shows an instrument with no voices at all: one bank of phase accumulators shared by every key, which add their levels to the wheels they tap, so its cost depends on the wheels sounding rather than the notes held. Xenology (`openstudio.xenology`) shows a large instrument: a parameter list built by macros from per-partial blocks, procedurally generated wave tables shared through a `OnceLock`, other built-in effects driven as its multi-effect and sends, and per-partial editor curves drawn by const-generic `CurveFn`s.
 
 Shared DSP lives in `builtin/dsp` (filters, smoothing, followers) and `builtin/dynamics_kit` (Linkwitz-Riley band splitter, halfband oversampler, band compressor, limiter). Floorline (`openstudio.floorline`) shows a split-band effect built from both: it splits at `Split`, keeps the sub clean and mono, drives the upper band at 2x or 4x the rate, delays the sub to match and reports that delay through `latency()`.
 
@@ -228,7 +314,7 @@ While an editor is open, an idle timer runs every 16 ms (every 250 ms otherwise)
 
 `cargo test -p studio-host-au` runs Apple's AUDelay and DLSMusicDevice with no setup, on any Mac: rendering, notes to the instrument, state save and restore, and the host callbacks read back from a real unit. `cargo test -p studio-mcp --test hosted` drives the `featherdaw-mcp` binary in headless mode: it lists the Apple units, adds DLSMusicDevice as an instrument channel and AUDelay on the master, sets and reads back AUDelay's wet/dry mix, renders, saves, reopens and renders again.
 
-`FEATHERDAW_OPEN_PLUGIN=<processor id>` makes the app add that plugin on start, as an instrument channel or as the first effect on insert 1, and open its editor. It is for demos and screenshots.
+`FEATHERDAW_OPEN_PLUGIN=<processor id>` makes the app add that plugin on start, as an instrument channel or as the first effect on insert 1, and open its editor: the plugin's own window, or the parameter editor dialog for a built-in. It is for demos and screenshots.
 
 ### Support matrix (macOS)
 

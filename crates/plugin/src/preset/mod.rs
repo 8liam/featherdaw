@@ -5,8 +5,10 @@ mod atlas;
 mod bank;
 mod character;
 mod config;
+mod drawbar;
 mod factory;
 mod format;
+mod fx_pack;
 mod grain;
 mod hexfm;
 mod palette;
@@ -16,14 +18,17 @@ mod prism_jerk;
 #[cfg(test)]
 mod prism_jerk_tests;
 mod prism_rage;
+mod reverb_pack;
 mod stack;
 mod stepbass;
 mod strand;
 #[cfg(test)]
 mod tests;
 mod thump;
+mod tines;
 mod types;
 mod underground;
+mod vocal_pack;
 mod wavetable;
 mod xenology;
 

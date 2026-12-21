@@ -51,3 +51,7 @@ serde_json.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 studio-media.workspace = true
 studio-utils = { workspace = true, features = ["test-support"] }
+
+[[bench]]
+name = "dense_demo"
+harness = false

@@ -12,7 +12,7 @@ mod reverb;
 mod tests;
 
 pub use config::REVERB_ID;
-pub(super) use reverb::factory;
+pub(super) use reverb::{factory, metered_factory};
 
 /// Parameter ids other built-ins drive.
 pub(super) mod ids {

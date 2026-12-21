@@ -98,6 +98,27 @@ fn song_mode_stops_at_the_end() {
 }
 
 #[test]
+fn song_mode_loops_over_the_time_selection() {
+    // Notes at 24 and 120; the selection 96..192 holds only the second.
+    let mut looped = song(vec![note(24, 24, 0), note(120, 24, 0)]);
+    looped.loop_region = studio_core::LoopRegion::between(Tick(96), Tick(192));
+    let mut rig = Rig::new(looped);
+    rig.send(EngineCommand::SetPlayMode(PlayMode::Song));
+    rig.send(EngineCommand::Play);
+    let pass = 96 * TICK;
+    let out = rig.left(192 * TICK + pass * 2 + pass / 2);
+    assert!(out[24 * TICK] > 0.1, "plays up to the selection first");
+    // Each pass after the first lap starts at 96 and sounds the note at 120.
+    for lap in 0..2 {
+        let note = 192 * TICK + lap * pass + 24 * TICK;
+        assert!(out[note] > 0.1, "lap {lap}");
+    }
+    let state = rig.state();
+    assert!(state.playing, "a selection never ends the song");
+    assert!(state.playhead >= Tick(96) && state.playhead < Tick(192));
+}
+
+#[test]
 fn a_pattern_repeats_inside_a_longer_clip() {
     let mut long = song(vec![note(24, 24, 0)]);
     long.clips[0].end = Tick(BAR * 2 + 48);

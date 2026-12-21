@@ -49,13 +49,13 @@ const LIVE: &[VariantSpec] = &[
     (
         "open_piano_roll",
         "open_piano_roll",
-        "Show a channel's notes in the piano roll, optionally in another pattern first.",
+        "Show a channel's notes in the piano roll, optionally in another pattern. at scrolls to a pattern tick, centering key (default: the note there).",
         Effect::Edit,
     ),
     (
         "edit_pattern",
         "edit_pattern",
-        "Open a pattern like double-clicking its playlist clip: the piano roll when it has piano roll notes (on the selected channel if it has some, else the first channel that does), else the channel rack. alternate opens the other one.",
+        "Open a pattern like double-clicking its playlist clip: the piano roll if it has notes (selected channel first, else the first with notes), else the channel rack. alternate opens the other. at: clicked pattern tick.",
         Effect::Edit,
     ),
     (
@@ -80,6 +80,17 @@ const LIVE: &[VariantSpec] = &[
         Effect::Read,
     ),
     (
+        "read_effect_meters",
+        "read_effect_meters",
+        "What a built-in effect's meters in the running app show now, while audio plays through \
+         it: decaying input and output peaks per channel in dBFS, the gain reduction in dB (0 or \
+         more; compressor, limiter, gate, maximizer, multiband and other dynamics), the output \
+         correlation (1 mono, -1 out of phase) and width (side share, 0 to 1). Every built-in \
+         effect has meters except the Visualizer, Spectrum Analyzer, Tuner and Pitch Corrector \
+         (use read_visualizer for the first two). Play first; silence reads -160.",
+        Effect::Read,
+    ),
+    (
         "open_audio_editor",
         "open_audio_editor",
         "Open an audio file from a library folder in the app's audio editor panel and show it: \
@@ -98,7 +109,7 @@ const LIVE: &[VariantSpec] = &[
     (
         "set_edit_patterns_in",
         "set_edit_patterns_in",
-        "Choose where double-clicked pattern clips and edit_pattern open, like the playlist's Edit patterns in menu: automatic, channel_rack or piano_roll. Lasts until the app quits.",
+        "Choose where double-clicked pattern clips and edit_pattern open, like the playlist's Edit patterns in menu: automatic, channel_rack or piano_roll. scroll_to_position (default on) honors edit_pattern's at. Session only.",
         Effect::Edit,
     ),
     (

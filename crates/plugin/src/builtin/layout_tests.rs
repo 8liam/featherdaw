@@ -2,7 +2,8 @@
 
 use std::collections::HashSet;
 
-use crate::layout::{Display, Item, LayoutIssue, resolve};
+use crate::ProcessorKind;
+use crate::layout::{Display, Item, LayoutIssue, envelope_curve, resolve};
 use crate::param::ParamId;
 use crate::state::ProcessorState;
 
@@ -28,7 +29,7 @@ fn hand_written_layouts_resolve_without_issues() {
         let again: Vec<ParamId> = resolve(&spec, params).0.params().collect();
         assert_eq!(placed, again, "{id}");
     }
-    assert_eq!(written, 32);
+    assert_eq!(written, 60);
 }
 
 #[test]
@@ -84,4 +85,306 @@ fn shift_curves_follow_the_default_shapes() {
     }
     // The neutral volume shape is full volume all the way.
     assert!(curves[1].iter().all(|[_, y]| (*y - 1.0).abs() < 1e-3));
+}
+
+#[test]
+fn every_instrument_has_a_hand_written_layout_with_a_picture() {
+    for factory in super::factories() {
+        let info = factory.info();
+        if info.kind != ProcessorKind::Instrument {
+            continue;
+        }
+        let id = info.id.as_str();
+        let spec = super::layout_spec(id);
+        assert!(spec.is_some(), "{id} has no layout");
+        let Some(spec) = spec else {
+            continue;
+        };
+        let instance = factory
+            .create(&ProcessorState::default())
+            .expect("built-ins build");
+        let layout = resolve(&spec, instance.controller.params()).0;
+        let pictures = layout
+            .tabs
+            .iter()
+            .flat_map(|tab| &tab.sections)
+            .flat_map(|section| section.rows.iter().flatten())
+            .filter(|item| matches!(item, Item::Display(_)))
+            .count();
+        assert!(pictures > 0, "{id} draws nothing");
+        for tab in &layout.tabs {
+            for section in &tab.sections {
+                assert!(!section.title.is_empty(), "{id}");
+            }
+        }
+    }
+}
+
+#[test]
+fn instrument_pictures_stay_in_range_at_defaults_and_extremes() {
+    for factory in super::factories() {
+        let info = factory.info();
+        if info.kind != ProcessorKind::Instrument {
+            continue;
+        }
+        let id = info.id.as_str();
+        let instance = factory
+            .create(&ProcessorState::default())
+            .expect("built-ins build");
+        let params = instance.controller.params().to_vec();
+        let layout = super::editor_layout(id, &params);
+        let pick = |id: ParamId, at: fn(&crate::ParamDescriptor) -> f64| {
+            params.iter().find(|param| param.id == id).map_or(0.0, at)
+        };
+        let settings: [fn(&crate::ParamDescriptor) -> f64; 3] =
+            [|param| param.default, |param| param.min, |param| param.max];
+        for at in settings {
+            let value = |id: ParamId| pick(id, at);
+            for item in layout
+                .tabs
+                .iter()
+                .flat_map(|tab| &tab.sections)
+                .flat_map(|section| section.rows.iter().flatten())
+            {
+                let Item::Display(display) = item else {
+                    continue;
+                };
+                let in_unit = |points: &[[f32; 2]]| {
+                    points.len() >= 2
+                        && points
+                            .iter()
+                            .all(|[x, y]| (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y))
+                };
+                match *display {
+                    Display::Envelope {
+                        attack,
+                        decay,
+                        sustain,
+                        release,
+                    } => {
+                        let points = envelope_curve(
+                            value(attack),
+                            value(decay),
+                            value(sustain),
+                            value(release),
+                        );
+                        assert!(in_unit(&points), "{id} envelope");
+                    }
+                    Display::Curve(draw)
+                    | Display::Analyzer(draw)
+                    | Display::Wave(draw)
+                    | Display::Graph { draw, .. } => {
+                        assert!(in_unit(&draw(&value)), "{id} curve");
+                    }
+                    Display::Meters(_) => {}
+                    Display::Steps(draw) => {
+                        let steps = draw(&value);
+                        assert!(!steps.is_empty(), "{id} steps");
+                        assert!(
+                            steps.iter().all(|step| (0.0..=1.0).contains(&step.level)),
+                            "{id} steps"
+                        );
+                    }
+                    Display::Keys(draw) => {
+                        let map = draw(&value);
+                        assert!(map.low <= map.high, "{id} keys");
+                        assert!(
+                            map.marks
+                                .iter()
+                                .all(|key| (map.low..=map.high).contains(key)),
+                            "{id} key marks"
+                        );
+                    }
+                    Display::Sample(draw) => {
+                        let marks = draw(&value);
+                        assert!(
+                            0.0 <= marks.start && marks.start <= marks.end && marks.end <= 1.0,
+                            "{id} sample"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn step_bass_strip_follows_the_pattern_length() {
+    let factory = super::factories()
+        .into_iter()
+        .find(|factory| factory.info().id.as_str() == super::STEPBASS_ID)
+        .expect("step bass is registered");
+    let instance = factory
+        .create(&ProcessorState::default())
+        .expect("step bass builds");
+    let params = instance.controller.params().to_vec();
+    let length = params
+        .iter()
+        .find(|param| param.name == "Length")
+        .expect("length")
+        .id;
+    let value = |id: ParamId| {
+        if id == length {
+            return 8.0;
+        }
+        params
+            .iter()
+            .find(|param| param.id == id)
+            .map_or(0.0, |param| param.default)
+    };
+    let layout = super::editor_layout(super::STEPBASS_ID, &params);
+    let steps = layout
+        .tabs
+        .iter()
+        .flat_map(|tab| &tab.sections)
+        .flat_map(|section| section.rows.iter().flatten())
+        .find_map(|item| match item {
+            Item::Display(Display::Steps(draw)) => Some(draw(&value)),
+            _ => None,
+        })
+        .expect("a step strip");
+    assert_eq!(steps.len(), 16);
+    assert_eq!(steps.iter().filter(|step| step.active).count(), 8);
+}
+
+#[test]
+fn sample_players_report_an_overview_for_their_editor() {
+    for id in [super::SAMPLER_ID, super::GRAIN_ID] {
+        let factory = super::factories()
+            .into_iter()
+            .find(|factory| factory.info().id.as_str() == id)
+            .expect("registered");
+        let instance = factory
+            .create(&ProcessorState::default())
+            .expect("builds with the bundled sample");
+        let overview = instance.controller.sample_overview().expect(id);
+        assert!(!overview.is_empty(), "{id}");
+        assert!(
+            overview.iter().all(|peak| (0.0..=1.0).contains(peak)),
+            "{id}"
+        );
+        assert!(overview.iter().any(|peak| *peak > 0.0), "{id} is silent");
+    }
+}
+
+/// Effects whose editors another change owns.
+const OTHER_EDITORS: [&str; 2] = [super::PITCH_CORRECTOR_ID, super::TUNER_ID];
+
+fn displays(layout: &crate::layout::ParamLayout) -> Vec<Display> {
+    layout
+        .tabs
+        .iter()
+        .flat_map(|tab| &tab.sections)
+        .flat_map(|section| section.rows.iter().flatten())
+        .filter_map(|item| match item {
+            Item::Display(display) => Some(*display),
+            Item::Control(_) => None,
+        })
+        .collect()
+}
+
+#[test]
+fn every_effect_has_a_picture_or_live_display() {
+    use crate::registry::ProcessorKind;
+    for factory in super::factories() {
+        let info = factory.info();
+        let id = info.id.as_str();
+        if info.kind != ProcessorKind::Effect || OTHER_EDITORS.contains(&id) {
+            continue;
+        }
+        let spec = super::layout_spec(id);
+        assert!(spec.is_some(), "{id} has no layout");
+        let Some(spec) = spec else { continue };
+        let instance = factory
+            .create(&ProcessorState::default())
+            .expect("built-ins build");
+        let (layout, _) = resolve(&spec, instance.controller.params());
+        let shown = displays(&layout);
+        // The visualizers draw their own live display above the layout.
+        let visual = instance.controller.visual_tap().is_some();
+        assert!(visual || !shown.is_empty(), "{id} shows no picture");
+        let wants_meters = shown.iter().any(|d| matches!(d, Display::Meters(_)));
+        assert_eq!(
+            wants_meters,
+            instance.controller.meters().is_some(),
+            "{id}: meters on screen and in the controller disagree"
+        );
+    }
+}
+
+#[test]
+fn effect_pictures_stay_in_the_unit_square_at_the_extremes() {
+    use crate::param::ParamDescriptor;
+    for factory in super::factories() {
+        let id = factory.info().id.clone();
+        let Some(spec) = super::layout_spec(id.as_str()) else {
+            continue;
+        };
+        let instance = factory
+            .create(&ProcessorState::default())
+            .expect("built-ins build");
+        let params: Vec<ParamDescriptor> = instance.controller.params().to_vec();
+        let (layout, _) = resolve(&spec, &params);
+        let pick: [fn(&ParamDescriptor) -> f64; 3] = [|p| p.default, |p| p.min, |p| p.max];
+        for choose in pick {
+            let value = |param: ParamId| params.iter().find(|p| p.id == param).map_or(0.0, choose);
+            for display in displays(&layout) {
+                let draw = match display {
+                    Display::Curve(draw) | Display::Analyzer(draw) | Display::Wave(draw) => draw,
+                    Display::Graph { draw, .. } => draw,
+                    Display::Envelope { .. }
+                    | Display::Meters(_)
+                    | Display::Steps(_)
+                    | Display::Keys(_)
+                    | Display::Sample(_) => continue,
+                };
+                let points = draw(&value);
+                assert!(points.len() >= 2, "{id}");
+                assert!(
+                    points
+                        .iter()
+                        .all(|[x, y]| (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y)),
+                    "{id}: {points:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_compressor_meters_report_gain_reduction() {
+    use crate::processor::{ProcessBlock, ProcessSetup, TransportInfo};
+    let factory = super::factories()
+        .into_iter()
+        .find(|factory| factory.info().id.as_str() == super::COMPRESSOR_ID)
+        .expect("compressor is registered");
+    let mut instance = factory
+        .create(&ProcessorState::default())
+        .expect("compressor builds");
+    let frames = 512;
+    instance.processor.prepare(&ProcessSetup {
+        sample_rate: 48_000,
+        max_block_frames: frames,
+    });
+    let loud = vec![0.9_f32; frames];
+    let (mut left, mut right) = (vec![0.0_f32; frames], vec![0.0_f32; frames]);
+    for _ in 0..20 {
+        let mut block = ProcessBlock {
+            frames,
+            inputs: [&loud, &loud],
+            outputs: [&mut left, &mut right],
+            events: &[],
+            transport: TransportInfo::default(),
+            sidechain: None,
+        };
+        instance.processor.process(&mut block);
+    }
+    let reading = instance
+        .controller
+        .meters()
+        .expect("the compressor has meters");
+    assert!(reading.reduction_db > 6.0, "{reading:?}");
+    assert!(reading.input[0] > 0.89, "{reading:?}");
+    assert!(reading.output[0] < reading.input[0], "{reading:?}");
+    assert!((reading.correlation - 1.0).abs() < 1e-3, "{reading:?}");
 }

@@ -78,6 +78,9 @@ pub struct RenderSong {
     pub mixer: Vec<RenderMixerTrack>,
     /// End of the last clip.
     pub song_length: Tick,
+    /// The playlist time selection. Song playback loops over it, as FL's
+    /// does; offline renders ignore it.
+    pub loop_region: Option<crate::LoopRegion>,
     /// One lane per automated target. Plays in song mode only.
     pub automation: Vec<RenderAutomation>,
     /// Song seconds for each tick, following the tempo lane in `automation`.
@@ -225,6 +228,8 @@ pub struct RenderNote {
     pub pan: f32,
     /// Porta or Slide flag of the note.
     pub glide: crate::project::Glide,
+    /// Detune in cents.
+    pub fine_pitch: f32,
 }
 
 /// What a scheduled clip plays.
@@ -546,6 +551,9 @@ pub enum EngineCommand {
     SetMonitorInput(Option<super::monitor::MonitorInput>),
     /// Which mixer tracks hear which live input pairs.
     SetMonitorRoutes(super::monitor::MonitorRoutes),
+    /// Start or stop printing a track while recording. The old capture is
+    /// handed back as garbage.
+    SetPrintCapture(Option<super::monitor::PrintCapture>),
 }
 
 /// A live channel value.
@@ -583,6 +591,8 @@ pub enum Garbage {
     Processor(ProcessorBox),
     /// A replaced live input source.
     Monitor(super::monitor::MonitorInput),
+    /// A finished or replaced print capture.
+    Print(super::monitor::PrintCapture),
 }
 
 /// Positions from the audio callback while recording.

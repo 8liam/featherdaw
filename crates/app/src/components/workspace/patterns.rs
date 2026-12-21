@@ -6,7 +6,9 @@ use gpui::{Context, Window};
 use studio_core::{Edit, EditLabel, Pattern, PatternField, PatternId};
 use studio_state::AppState;
 
-use super::config::{CLONE_PATTERN_LABEL, CLONE_SUFFIX, LAST_PATTERN_KEPT, RENAME_PATTERN_TITLE};
+use super::config::{
+    CLONE_PATTERN_LABEL, CLONE_SUFFIX, LAST_PATTERN_KEPT, PATTERN_COLOR_CYCLE, RENAME_PATTERN_TITLE,
+};
 use super::types::Workspace;
 use crate::components::dialogs;
 
@@ -179,6 +181,7 @@ impl Workspace {
         };
         let name = pattern.name.clone();
         let project = app.project.clone();
+        let recolor_project = project.clone();
         dialogs::rename(
             RENAME_PATTERN_TITLE.into(),
             name.into(),
@@ -193,8 +196,32 @@ impl Workspace {
                     }
                 });
             },
+            move |cx| {
+                recolor_project.update(cx, |store, cx| {
+                    let Some(color) = store.project().pattern(current).map(|p| p.color) else {
+                        return;
+                    };
+                    let edit = Edit::SetPattern {
+                        id: current,
+                        field: PatternField::Color(next_pattern_color(color)),
+                    };
+                    if let Err(error) = store.apply(edit, cx) {
+                        tracing::warn!(%error, "could not recolor the pattern");
+                    }
+                });
+            },
             window,
             cx,
         );
     }
+}
+
+/// The color after `color` in the F2 cycle; a color outside it starts the
+/// cycle over.
+fn next_pattern_color(color: studio_core::Rgb) -> studio_core::Rgb {
+    let next = PATTERN_COLOR_CYCLE
+        .iter()
+        .position(|candidate| *candidate == color)
+        .map_or(0, |index| (index + 1) % PATTERN_COLOR_CYCLE.len());
+    PATTERN_COLOR_CYCLE[next]
 }

@@ -30,6 +30,7 @@ impl Renderer {
                     | EngineCommand::InstallProcessor { .. }
                     | EngineCommand::RemoveProcessor { .. }
                     | EngineCommand::SetMonitorInput(_)
+                    | EngineCommand::SetPrintCapture(_)
             );
             if creates_garbage && !self.trash.has_room() {
                 return;
@@ -149,6 +150,7 @@ impl Renderer {
             }
             EngineCommand::SetMonitorInput(input) => self.set_monitor_input(input),
             EngineCommand::SetMonitorRoutes(routes) => self.set_monitor_routes(routes),
+            EngineCommand::SetPrintCapture(capture) => self.set_print_capture(capture),
         }
     }
 
@@ -201,6 +203,25 @@ impl Renderer {
             .release_where(|voice| voice.origin != VoiceOrigin::Live);
         self.processors.release_held();
         self.rules.reset();
+    }
+
+    /// Whether song playback has reached the end of the time selection.
+    pub(super) fn loop_due(&self) -> bool {
+        let transport = &self.transport;
+        transport.playing
+            && transport.mode == PlayMode::Song
+            && !transport.recording
+            && self
+                .song
+                .loop_region
+                .is_some_and(|region| transport.due(region.end.0))
+    }
+
+    /// Jumps back to the start of the time selection.
+    pub(super) fn loop_back(&mut self) {
+        if let Some(region) = self.song.loop_region {
+            self.jump(region.start);
+        }
     }
 
     fn jump(&mut self, tick: Tick) {
@@ -363,6 +384,7 @@ impl Renderer {
             length: None,
             offset: 0,
             glide: Glide::Off,
+            fine_pitch: 0.0,
         };
         if channel.children.is_empty() {
             players.play(note(index));

@@ -64,15 +64,24 @@ pub(crate) const INSERT_NAME: u8 = TEXT + 12;
 pub(crate) const PROJECT_GENRE: u8 = TEXT + 14;
 pub(crate) const PROJECT_ARTISTS: u8 = TEXT + 15;
 pub(crate) const PLUGIN_WRAPPER: u8 = TEXT + 20;
+/// A plugin's saved state, for the channel or effect slot before it.
+pub(crate) const PLUGIN_DATA: u8 = TEXT + 21;
 pub(crate) const CHANNEL_LEVELS: u8 = TEXT + 27;
+/// Pattern control points ("channel automation"): 12-byte records.
+pub(crate) const PATTERN_CONTROLS: u8 = TEXT + 31;
 pub(crate) const PATTERN_NOTES: u8 = TEXT + 32;
 pub(crate) const MIXER_PARAMS: u8 = TEXT + 33;
+/// A link from an automation clip to what it drives.
+pub(crate) const AUTOMATION_LINK: u8 = TEXT + 35;
 pub(crate) const PLAYLIST_ITEMS: u8 = TEXT + 41;
 pub(crate) const INSERT_ROUTING: u8 = TEXT + 43;
 pub(crate) const INSERT_FLAGS: u8 = TEXT + 44;
 pub(crate) const PROJECT_TIMESTAMP: u8 = TEXT + 45;
 pub(crate) const TRACK_DATA: u8 = TEXT + 46;
 pub(crate) const TRACK_NAME: u8 = TEXT + 47;
+pub(crate) const ARRANGEMENT_NAME: u8 = TEXT + 49;
+/// An automation clip's points, in the automation channel's block.
+pub(crate) const AUTOMATION_DATA: u8 = TEXT + 42;
 
 /// FL versions from this one store text as UTF-16LE.
 pub(crate) const UNICODE_VERSION: (u32, u32) = (11, 5);
@@ -103,6 +112,67 @@ pub(crate) const MIXER_PARAM_SIZE: usize = 12;
 /// Byte offset of the FL 9 slot index inside a plugin wrapper event.
 pub(crate) const WRAPPER_SLOT_OFFSET: usize = 4;
 
+/// Bytes of an automation clip's header; the point count sits at its end.
+pub(crate) const AUTOMATION_HEADER_SIZE: usize = 21;
+/// Byte offset of the point count inside the automation header.
+pub(crate) const AUTOMATION_COUNT_OFFSET: usize = 17;
+/// Bytes of one automation point: beats since the last point (f64), value
+/// (f64), tension (f32), then the curve mode byte.
+pub(crate) const AUTOMATION_POINT_SIZE: usize = 24;
+pub(crate) const AUTOMATION_POINT_VALUE_OFFSET: usize = 8;
+pub(crate) const AUTOMATION_POINT_TENSION_OFFSET: usize = 16;
+pub(crate) const AUTOMATION_POINT_MODE_OFFSET: usize = 20;
+/// Automation curve modes FeatherDAW has a shape for. Others play as a
+/// single curve.
+pub(crate) const CURVE_HOLD: u8 = 2;
+pub(crate) const CURVE_STAIRS: u8 = 3;
+pub(crate) const CURVE_SMOOTH: u8 = 10;
+/// Bytes of one pattern control point: position, the target's setting and
+/// channel words, then the value.
+pub(crate) const CONTROL_SIZE: usize = 12;
+/// Shortest automation link that names its clip and target.
+pub(crate) const LINK_MIN_SIZE: usize = 12;
+/// A link's clip channel and target word.
+pub(crate) const LINK_CLIP_OFFSET: usize = 2;
+pub(crate) const LINK_TARGET_OFFSET: usize = 8;
+
+/// A target word is `place << TARGET_PLACE_SHIFT | setting`.
+pub(crate) const TARGET_PLACE_SHIFT: u32 = 16;
+pub(crate) const TARGET_SETTING_BITS: u32 = 0xffff;
+/// Settings of a channel target: the place is the channel.
+pub(crate) const TARGET_CHANNEL_VOLUME: u16 = 0;
+pub(crate) const TARGET_CHANNEL_PAN: u16 = 1;
+pub(crate) const TARGET_CHANNEL_PITCH: u16 = 4;
+/// Target words from here up are not channel settings.
+pub(crate) const TARGET_CHANNEL_LIMIT: u32 = 0x4000_0000;
+/// The song tempo.
+pub(crate) const TARGET_TEMPO: u32 = 0x4000_0005;
+/// Low-word bits that mark a mixer setting, and the mask that finds them.
+pub(crate) const TARGET_MIXER_MARK: u16 = 0x1f00;
+pub(crate) const TARGET_MIXER_MARK_MASK: u16 = 0xff00;
+/// Low-word bit of a plugin parameter.
+pub(crate) const TARGET_PLUGIN_PARAM: u16 = 0x8000;
+/// Low-word bits of a plugin parameter's number.
+pub(crate) const TARGET_PLUGIN_INDEX_BITS: u16 = 0x7fff;
+/// Bits of a target's low byte that hold a mixer setting id.
+pub(crate) const TARGET_SETTING_MASK: u16 = 0xff;
+/// Mixer places are `base + insert * stride + slot`. FL 12 and newer use
+/// the first base, older versions the second.
+pub(crate) const MIXER_PLACE_BASE: u16 = 0x7000;
+pub(crate) const MIXER_PLACE_BASE_OLD: u16 = 0x2000;
+pub(crate) const MIXER_PLACE_STRIDE: u16 = 64;
+
+/// What a target spans at automation value 1.0, in FL's own units.
+pub(crate) const CHANNEL_LEVEL_FULL: f64 = 12_800.0;
+pub(crate) const CHANNEL_PITCH_CENTS: f64 = 4_800.0;
+pub(crate) const MIXER_VOLUME_FULL: f64 = 16_000.0;
+pub(crate) const TEMPO_MILLI_MIN: f64 = 10_000.0;
+pub(crate) const TEMPO_MILLI_MAX: f64 = 522_000.0;
+pub(crate) const MILLI_PER_UNIT: f64 = 1_000.0;
+pub(crate) const CENTS_PER_SEMITONE: f64 = 100.0;
+/// Name of the playlist track that holds imported pattern automation.
+pub(crate) const AUTOMATION_TRACK_NAME: &str = "Automation";
+
 /// Note flag of a slide note.
 pub(crate) const NOTE_FLAG_SLIDE: u16 = 0x0008;
 /// Playlist item flag of a muted clip.
@@ -115,12 +185,6 @@ pub(crate) const PARAM_ROUTE_FIRST: u8 = 64;
 pub(crate) const PARAM_ROUTE_LAST: u8 = 191;
 pub(crate) const PARAM_VOLUME: u8 = 192;
 pub(crate) const PARAM_PAN: u8 = 193;
-/// Bits of a mixer parameter's target word that hold the slot.
-pub(crate) const PARAM_SLOT_MASK: u16 = 0x3f;
-/// Shift of the insert inside a mixer parameter's target word.
-pub(crate) const PARAM_INSERT_SHIFT: u16 = 6;
-/// Bits of the shifted target word that hold the insert.
-pub(crate) const PARAM_INSERT_MASK: u16 = 0x7f;
 
 /// Channel volume FL saves for FeatherDAW's unity channel gain.
 pub(crate) const CHANNEL_VOLUME_UNITY: f32 = 10_000.0;
@@ -143,12 +207,17 @@ pub(crate) const NOTE_PAN_CENTRE: f32 = 64.0;
 pub(crate) const NOTE_MOD_CENTRE: u8 = 128;
 /// Top of note modulation X and Y.
 pub(crate) const NOTE_MOD_MAX: u8 = 255;
-/// Fine pitch of a note that is not detuned.
+/// Fine pitch of a note that is not detuned. Each step is one cent.
 pub(crate) const NOTE_FINE_PITCH_CENTRE: u8 = 120;
 /// Velocity of a step-sequencer step, of `NOTE_LEVEL_FULL`.
 pub(crate) const STEP_VELOCITY: f32 = 100.0;
 /// Bits of a step event that hold the step number.
 pub(crate) const STEP_MASK: u16 = 0xff;
+
+/// Sample rate assumed for an audio clip offset when the sample cannot be
+/// read.
+pub(crate) const FALLBACK_SAMPLE_RATE: u32 = 44_100;
+pub(crate) const MS_PER_SECOND: f64 = 1_000.0;
 
 /// Days from the Delphi date epoch (1899-12-30) to the Unix epoch.
 pub(crate) const DELPHI_UNIX_EPOCH_DAYS: f64 = 25_569.0;

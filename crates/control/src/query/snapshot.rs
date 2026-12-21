@@ -59,6 +59,8 @@ pub(super) fn snapshot(project: &Project) -> Snapshot {
                 muted: channel.muted,
                 mixer_track: channel.mixer_track,
                 voice: (!channel.voice.is_default()).then(|| channel.voice.into()),
+                icon: channel.icon.map(|icon| Some(icon).into()),
+                mute_locked: channel.mute_locked,
             })
             .collect(),
         patterns: project
@@ -236,6 +238,9 @@ fn tracks(project: &Project) -> Vec<TrackSummary> {
             name: track.name.clone(),
             muted: track.muted,
             mode: track.mode.into(),
+            mute_locked: track.mute_locked,
+            icon: track.icon.map(|icon| Some(icon).into()),
+            grouped: track.grouped,
             clips: project
                 .playlist
                 .clips
@@ -320,6 +325,7 @@ fn is_unused(project: &Project, index: usize, track: &MixerTrack) -> bool {
         && !track.armed
         && track.input.is_none()
         && track.monitor.is_off()
+        && !track.record_wet
 }
 
 pub(super) fn effect_summary(slot: &studio_core::EffectSlot) -> EffectSummary {

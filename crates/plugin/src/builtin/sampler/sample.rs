@@ -81,6 +81,24 @@ pub(in crate::builtin) struct Sample {
 }
 
 impl Sample {
+    /// Peak levels 0 to 1 in `columns` equal stretches, louder channel
+    /// first, for an editor's sample display.
+    pub(in crate::builtin) fn overview(&self, columns: usize) -> std::sync::Arc<[f32]> {
+        let columns = columns.max(1);
+        let length = self.frames.len();
+        (0..columns)
+            .map(|column| {
+                let first = column * length / columns;
+                let last = ((column + 1) * length / columns).max(first + 1).min(length);
+                self.frames[first.min(length)..last]
+                    .iter()
+                    .flat_map(|frame| frame.iter())
+                    .fold(0.0_f32, |peak, sample| peak.max(sample.abs()))
+                    .min(1.0)
+            })
+            .collect()
+    }
+
     pub(in crate::builtin) fn load(blob: &StateBlob) -> Result<Self, PluginError> {
         if blob.0.is_empty() {
             return Self::decode(Box::new(Cursor::new(DEFAULT_SAMPLE)), Some("wav"));

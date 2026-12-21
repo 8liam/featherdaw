@@ -61,3 +61,14 @@ pub(super) const RANGE_AT_LOW_SENSITIVITY_DB: f32 = 24.0;
 pub(super) const RANGE_AT_HIGH_SENSITIVITY_DB: f32 = 3.0;
 /// Levels under this, in dBFS, are left alone so noise is not pumped.
 pub(super) const GATE_DB: f32 = -60.0;
+
+/// Editor picture: a drum-like hit, its onset and decay in milliseconds,
+/// the time shown, and the gain at the top edge.
+pub(super) const HIT_ONSET_MS: f64 = 1.5;
+pub(super) const HIT_DECAY_MS: f64 = 90.0;
+pub(super) const HIT_SPAN_MS: f64 = 300.0;
+/// How long the attack gain lasts after the onset, in milliseconds.
+pub(super) const HIT_ATTACK_MS: f64 = 12.0;
+pub(super) const HIT_TOP_GAIN: f64 = 4.0;
+/// Where the hit starts, as a share of the width.
+pub(super) const HIT_START: f64 = 0.05;

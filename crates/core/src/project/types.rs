@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use studio_plugin::ProcessorConfig;
 
 use crate::audio_clip::AudioClipParams;
-use crate::automation::{Automation, AutomationTarget};
+use crate::automation::Automation;
 use crate::color::Rgb;
 use crate::ids::{
     AutomationId, ChannelId, ClipId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId, PatternId,
@@ -51,36 +51,11 @@ pub struct Project {
     /// Hardware controls linked to project values, FL's per-project links.
     /// Older files have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub controller_links: Vec<ControllerLink>,
+    pub controller_links: Vec<super::link::ControllerLink>,
     /// Loop recording takes. Older files have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub takes: Vec<super::takes::TakeGroup>,
     pub(super) next_id: u64,
-}
-
-/// A MIDI control change linked to a project value, as FL Studio's "Link to
-/// controller". Links whose target is gone stay saved and do nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ControllerLink {
-    /// MIDI channel, 0 to 15, or `None` for any channel.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub midi_channel: Option<u8>,
-    /// Controller number, 0 to 127.
-    pub cc: u8,
-    /// The value the controller moves.
-    pub target: AutomationTarget,
-}
-
-impl ControllerLink {
-    /// Whether a control change on `channel` with number `cc` drives this link.
-    pub fn matches(&self, channel: u8, cc: u8) -> bool {
-        self.cc == cc && self.midi_channel.is_none_or(|own| own == channel)
-    }
-
-    /// Whether both links listen to the same control.
-    pub fn same_control(&self, other: &Self) -> bool {
-        self.cc == other.cc && self.midi_channel == other.midi_channel
-    }
 }
 
 /// Descriptive data about a project.
@@ -147,6 +122,48 @@ pub struct Channel {
     /// Cut groups, mono, portamento and arpeggiator. Older files have none.
     #[serde(default, skip_serializing_if = "super::ChannelVoice::is_default")]
     pub voice: super::ChannelVoice,
+    /// Icon drawn on the channel button, FL's "Change icon". Older files have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<ChannelIcon>,
+    /// FL's mute lock (Shift+click the mute LED): solos leave it alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mute_locked: bool,
+}
+
+/// A channel button icon, picked from the channel menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChannelIcon {
+    /// Keyboard instrument.
+    Keys,
+    /// Sample or loop.
+    Sample,
+    /// Drums and percussion.
+    Drums,
+    /// Synthesizer or plugin.
+    Synth,
+    /// Vocal or recorded audio.
+    Voice,
+    /// Effect or sound design.
+    Fx,
+    /// Pattern or step part.
+    Steps,
+    /// A favourite.
+    Star,
+}
+
+impl ChannelIcon {
+    /// Every icon, in menu order.
+    pub const ALL: [Self; 8] = [
+        Self::Keys,
+        Self::Sample,
+        Self::Drums,
+        Self::Synth,
+        Self::Voice,
+        Self::Fx,
+        Self::Steps,
+        Self::Star,
+    ];
 }
 
 /// What a channel plays.
@@ -274,6 +291,9 @@ pub struct NoteExpression {
     pub glide: Glide,
     /// Color group.
     pub color: NoteColor,
+    /// Detune in cents, -`NOTE_FINE_PITCH_MAX` to `NOTE_FINE_PITCH_MAX`
+    /// (FL's note fine pitch). Older files have none.
+    pub fine_pitch: f32,
 }
 
 impl Default for NoteExpression {
@@ -284,6 +304,7 @@ impl Default for NoteExpression {
             mod_y: crate::config::DEFAULT_NOTE_MOD,
             glide: Glide::Off,
             color: NoteColor::default(),
+            fine_pitch: crate::config::DEFAULT_NOTE_FINE_PITCH,
         }
     }
 }
@@ -383,6 +404,17 @@ pub struct PlaylistTrack {
     /// Track mode. Older files have none.
     #[serde(default, skip_serializing_if = "TrackMode::is_normal")]
     pub mode: TrackMode,
+    /// FL's mute lock (Shift+click the mute switch): clicks and solos leave
+    /// the mute state alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mute_locked: bool,
+    /// Header icon, from the channel icon set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<ChannelIcon>,
+    /// FL's "Group with above track": a sub-track of the nearest track
+    /// above that is not grouped. Alt+click mutes and solos the group.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grouped: bool,
 }
 
 /// Playlist row height. Pixel values live in the UI theme.
@@ -497,6 +529,10 @@ pub struct MixerTrack {
     /// When the track's input is heard through its effects.
     #[serde(default, skip_serializing_if = "MonitorMode::is_off")]
     pub monitor: MonitorMode,
+    /// Whether an audio take keeps the track's effects ("print wet"),
+    /// instead of the dry input. Needs the input monitored.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub record_wet: bool,
 }
 
 /// When a mixer track plays its live input through its effects.

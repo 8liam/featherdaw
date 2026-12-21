@@ -1,9 +1,9 @@
-//! The EQ's editor: the response curve over the live spectrum, then one
-//! section per band, with its on switch in the heading.
+//! The EQ's editor: the response curve over the live spectrum with the
+//! meters, then one section per band, with its on switch in the heading.
 
 use super::config::BAND_NAMES;
 use super::response::response_curve;
-use crate::layout::{LayoutSpec, LayoutWidth, SectionSpec, analyzer, slider};
+use crate::layout::{LayoutSpec, LayoutWidth, MeterSet, SectionSpec, analyzer, meters, slider};
 
 /// Name prefix of each band's parameters: the band name and a space.
 fn band(names: &[&'static str; 6]) -> SectionSpec {
@@ -16,7 +16,9 @@ fn band(names: &[&'static str; 6]) -> SectionSpec {
 }
 
 pub(in crate::builtin) fn layout() -> LayoutSpec {
-    let mut sections = vec![SectionSpec::new("Response").row([analyzer(response_curve)])];
+    let mut sections = vec![
+        SectionSpec::new("Response").row([analyzer(response_curve), meters(MeterSet::LEVELS)]),
+    ];
     sections.extend(BAND_NAMES.iter().map(band));
     sections.push(SectionSpec::new("Output").row([slider("Output")]));
     LayoutSpec::new(LayoutWidth::Medium).tab("Main", sections)

@@ -258,6 +258,28 @@ fn mini_piano_roll_clicks_show_hide_and_open_the_piano_roll(cx: &mut TestAppCont
     cx.simulate_mouse_down(preview, MouseButton::Right, modifiers);
     cx.simulate_mouse_up(preview, MouseButton::Right, modifiers);
     assert_eq!(state(cx), (true, true), "right-click never hides");
+
+    // Right-click asks the piano roll to center on the clicked notes.
+    let reveals = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = reveals.clone();
+    let _watch = cx.update(|_, cx| {
+        let workspace = AppState::global(cx).workspace.clone();
+        cx.subscribe(
+            &workspace,
+            move |_, event: &studio_state::WorkspaceEvent, _| {
+                if let studio_state::WorkspaceEvent::RevealPianoRoll { at, key } = *event {
+                    seen.borrow_mut().push((at, key));
+                }
+            },
+        )
+    });
+    let start = cx.debug_bounds("rack-grid-1").unwrap().origin;
+    let first_note = point(start.x + px(2.0), preview.y);
+    cx.simulate_mouse_down(first_note, MouseButton::Right, modifiers);
+    cx.simulate_mouse_up(first_note, MouseButton::Right, modifiers);
+    let reveals = reveals.borrow();
+    assert_eq!(reveals.len(), 1);
+    assert_eq!(reveals[0].1, Some(60), "centers on the clicked note's key");
 }
 
 #[gpui::test]
@@ -483,6 +505,132 @@ fn channel_button_previews_and_leds_solo_and_select_all(cx: &mut TestAppContext)
         let app = AppState::global(cx);
         let count = app.project.read(cx).project().channels.len();
         assert_eq!(app.workspace.read(cx).selected_channels.len(), count);
+    });
+}
+
+#[gpui::test]
+fn a_sample_dropped_on_a_mixer_track_routes_a_new_channel(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
+        AppState::init_demo(cx);
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("snare.wav");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+    for frame in 0..1_000_i16 {
+        writer.write_sample(frame % 100 * 100).unwrap();
+    }
+    writer.finalize().unwrap();
+    let before = cx.update(|cx| {
+        AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .channels
+            .len()
+    });
+    cx.update(|cx| {
+        assign_sample(
+            SampleTarget::NewChannel {
+                mixer_track: Some(MixerTrackIndex(7)),
+            },
+            path.clone(),
+            "snare".into(),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let app = AppState::global(cx);
+        let project = app.project.read(cx).project();
+        assert_eq!(project.channels.len(), before + 1);
+        let channel = project.channels.last().unwrap();
+        assert_eq!(channel.name, "snare");
+        assert_eq!(channel.mixer_track, MixerTrackIndex(7));
+        assert!(matches!(
+            channel.kind,
+            studio_core::ChannelKind::Sampler {
+                sample: Some(_),
+                ..
+            }
+        ));
+        assert_eq!(
+            app.workspace.read(cx).selected_channels.as_slice(),
+            &[channel.id]
+        );
+    });
+}
+
+#[gpui::test]
+fn channel_icon_random_color_and_rename_color_keys(cx: &mut TestAppContext) {
+    let (rack, cx) = rack_window(cx);
+    let channel = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| {
+            let project = AppState::global(cx).project.read(cx).project();
+            project.channels[1].clone()
+        })
+    };
+    let id = channel(cx).id;
+    rack.update(cx, |rack, cx| {
+        rack.icon_on(id, Some(studio_core::ChannelIcon::Drums), cx)
+    });
+    assert_eq!(channel(cx).icon, Some(studio_core::ChannelIcon::Drums));
+    rack.update(cx, |rack, cx| rack.icon_on(id, None, cx));
+    assert_eq!(channel(cx).icon, None);
+
+    let before = channel(cx).color;
+    rack.update(cx, |rack, cx| rack.random_color_on(id, cx));
+    let random = channel(cx).color;
+    assert_ne!(
+        random, before,
+        "a random color differs from the current one"
+    );
+
+    let blue = studio_core::Rgb(0x4a_6e_b0);
+    let other = cx.update(|_, cx| AppState::global(cx).project.read(cx).project().channels[0].id);
+    rack.update(cx, |rack, cx| rack.color_on(other, blue, cx));
+    let name = channel(cx).name;
+    rack.update_in(cx, |rack, window, cx| {
+        rack.start_rename(id, &name, window, cx)
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("f3");
+    assert_eq!(
+        channel(cx).color,
+        blue,
+        "F3 in the name field reuses the last color"
+    );
+    cx.simulate_keystrokes("f2");
+    assert_ne!(channel(cx).color, blue, "F2 picks another color");
+}
+
+#[gpui::test]
+fn a_locked_mute_led_keeps_its_state_through_solos(cx: &mut TestAppContext) {
+    let (_rack, cx) = rack_window(cx);
+    let lock = cx.debug_bounds("rack-mute-1").unwrap().center();
+    cx.simulate_mouse_move(lock, None, Modifiers::shift());
+    cx.simulate_click(lock, Modifiers::shift());
+    let mute = cx.debug_bounds("rack-mute-2").unwrap().center();
+    let secondary = cx.update(|_, cx| Modifiers::secondary_key(cx));
+    cx.simulate_mouse_move(mute, None, secondary);
+    cx.simulate_click(mute, secondary);
+    cx.update(|_, cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        assert!(project.channels[1].mute_locked);
+        assert!(
+            !project.channels[1].muted,
+            "the locked channel keeps playing"
+        );
+        assert!(!project.channels[2].muted);
+        assert!(project.channels[0].muted);
     });
 }
 

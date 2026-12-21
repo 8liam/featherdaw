@@ -7,18 +7,20 @@ use gpui::{
     StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, canvas, div, px,
 };
 use studio_core::{EffectSlotId, MAX_MIXER_TRACKS, MixerTrackIndex};
-use studio_state::{AppState, ChangeScope, ProjectEvent};
+use studio_state::{AppState, ChangeScope, DraggedSample, ProjectEvent};
 use studio_ui::{Theme, theme};
 
 use super::actions::{
     LinkChannels, MoveTrackLeft, MoveTrackRight, RenameTrack, SelectAllTracks, SoloTrack,
 };
 use super::config::{
-    CLIP_GAP, CLIP_HEIGHT, DOCK_GAP, EFFECTS_WIDTH, KEY_CONTEXT, METER_LENGTH, METER_PAD,
-    MIXER_TITLE, NAME_HEIGHT, NUMBER_HEIGHT, STRETCH_EPSILON, STRIP_WIDTH, TITLE_SEPARATOR,
+    CLIP_GAP, CLIP_HEIGHT, DOCK_GAP, DROP_OPACITY, EFFECTS_WIDTH, KEY_CONTEXT, METER_LENGTH,
+    METER_PAD, MIXER_TITLE, NAME_HEIGHT, NUMBER_HEIGHT, STRETCH_EPSILON, STRIP_WIDTH,
+    TITLE_SEPARATOR,
 };
 use super::effects::{effect_column, effect_name, rename_slot};
 use super::types::{Inspector, Mixer, SlotRename, TrackControls, TrackMeter};
+use crate::channel_rack::channel_row::{SampleTarget, assign_sample};
 
 pub(in crate::mixer) mod edits;
 mod meter;
@@ -193,7 +195,11 @@ impl Mixer {
 
     /// One strip with its meter laid over it. The meter and the controls are
     /// siblings so meter events cannot invalidate the cached controls.
+    ///
+    /// A browser sample dropped on the strip becomes a new sampler channel
+    /// routed to `index`, as FL routes content dropped on a mixer track.
     fn strip(
+        index: MixerTrackIndex,
         strip: &Entity<TrackControls>,
         meter: &Entity<TrackMeter>,
         palette: &Theme,
@@ -204,10 +210,23 @@ impl Mixer {
         let meter_width = palette.sizes.meter_width;
         let light = px(CLIP_HEIGHT + CLIP_GAP);
         div()
+            .id(("mixer-strip-drop", usize::from(index.0)))
             .relative()
             .w(px(STRIP_WIDTH))
             .h(height)
             .flex_shrink_0()
+            .drag_over::<DraggedSample>(|style, _, _, _| style.opacity(DROP_OPACITY))
+            .on_drop(move |sample: &DraggedSample, _, cx| {
+                assign_sample(
+                    SampleTarget::NewChannel {
+                        mixer_track: Some(index),
+                    },
+                    sample.path.clone(),
+                    sample.name.clone(),
+                    cx,
+                );
+                cx.stop_propagation();
+            })
             .child(strip.clone().cached(frame))
             .child(
                 div()
@@ -283,7 +302,9 @@ impl Render for Mixer {
             .strips
             .first()
             .zip(self.meters.first())
-            .map(|(strip, meter)| Self::strip(strip, meter, &palette, stretch));
+            .map(|(strip, meter)| {
+                Self::strip(MixerTrackIndex::MASTER, strip, meter, &palette, stretch)
+            });
         let dock = div()
             .id("mixer-dock")
             .flex_none()
@@ -292,6 +313,7 @@ impl Render for Mixer {
             .overflow_y_scroll()
             .children(master)
             .child(Self::strip(
+                self.selected,
                 &self.current_strip,
                 &self.current_meter,
                 &palette,
@@ -311,8 +333,12 @@ impl Render for Mixer {
                     .iter()
                     .zip(&self.meters)
                     .take(count)
+                    .enumerate()
                     .skip(1)
-                    .map(|(strip, meter)| Self::strip(strip, meter, &palette, stretch)),
+                    .map(|(index, (strip, meter))| {
+                        let index = MixerTrackIndex(index as u16);
+                        Self::strip(index, strip, meter, &palette, stretch)
+                    }),
             )
             .child(measure);
         div()

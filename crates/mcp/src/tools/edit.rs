@@ -99,6 +99,12 @@ const BUILD: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "transpose_pattern",
+        "transpose_pattern",
+        "Move every note of a pattern by semitones, clamped to 0-127.",
+        Effect::Edit,
+    ),
+    (
         "delete_pattern",
         "delete_pattern",
         "Delete a pattern with its playlist clips.",
@@ -190,6 +196,24 @@ const BUILD: &[VariantSpec] = &[
         Effect::Destructive,
     ),
     (
+        "solo_playlist_track",
+        "solo_playlist_track",
+        "Mute every other unlocked track; again unmutes them all.",
+        Effect::Edit,
+    ),
+    (
+        "auto_name_playlist_track",
+        "auto_name_playlist_track",
+        "Name and color a track after its first clip.",
+        Effect::Edit,
+    ),
+    (
+        "chop_clips",
+        "chop_clips",
+        "Chop clips on each bar, beat or step line; returns the pieces.",
+        Effect::Edit,
+    ),
+    (
         "make_clips_unique",
         "make_clips_unique",
         "Give clips their own copy of the pattern, audio channel or automation envelope they play \
@@ -245,7 +269,7 @@ const BUILD: &[VariantSpec] = &[
     (
         "set_loop_region",
         "set_loop_region",
-        "Set the playlist timeline selection (Ctrl+drag on the ruler) from start to end ticks.",
+        "Set the playlist time selection (ruler Ctrl+drag) in ticks; song play loops it.",
         Effect::Edit,
     ),
     (
@@ -263,9 +287,10 @@ const MIX: &[VariantSpec] = &[
         "Change one mixer track setting: name, color, volume (0 to 2), pan (-1 to 1), muted, solo, \
          route_to (another mixer track index; routing must not loop), phase_inverted, swap_stereo, \
          stereo_separation (-1 mono to 1 wide), effects_bypassed (FX master switch), armed (record \
-         arm), input (stereo input pair 0 to 15, 0 is inputs 1 and 2, or null) or monitor (off, on, \
-         auto: hear the input through the track's effects, auto only while armed). Track 0 is \
-         master, inserts are 1 to 32; armed, input and monitor are inserts only.",
+         arm), input (stereo input pair 0 to 15, 0 is inputs 1 and 2, or null), monitor (off, on, \
+         auto: hear the input through the track's effects, auto only while armed) or record_wet \
+         (true prints the effects into audio takes; needs monitoring). Track 0 is master, \
+         inserts are 1 to 32; armed, input, monitor and record_wet are inserts only.",
         Effect::Edit,
     ),
     (
@@ -274,7 +299,8 @@ const MIX: &[VariantSpec] = &[
         "Set a post-fader send from an insert (not master) to another mixer track; level is linear \
          gain 0 to 2, and 0 removes the send. sidechain true makes it FL's \"Sidechain to this \
          track\": it feeds the destination's sidechain input (compressor or gate with Sidechain set \
-         to External) and carries no audio there; omit it to keep the send's current kind.",
+         to External, ducker with Trigger set to Sidechain) and carries no audio there; omit it \
+         to keep the send's current kind.",
         Effect::Edit,
     ),
     (
