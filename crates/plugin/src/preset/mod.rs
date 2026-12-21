@@ -3,6 +3,7 @@
 
 mod atlas;
 mod bank;
+mod bellwood;
 mod character;
 mod config;
 mod drawbar;
@@ -11,6 +12,7 @@ mod format;
 mod fx_pack;
 mod grain;
 mod hexfm;
+mod motion_pack;
 mod palette;
 mod prism;
 mod prism_bass;
@@ -22,6 +24,7 @@ mod reverb_pack;
 mod stack;
 mod stepbass;
 mod strand;
+mod stutter;
 #[cfg(test)]
 mod tests;
 mod thump;

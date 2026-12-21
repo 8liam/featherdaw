@@ -22,8 +22,7 @@ pub enum ProcessorOwner {
     },
 }
 
-/// What an automation envelope drives. Envelope values are knob positions
-/// from 0 to 1, mapped onto the target's range.
+/// What an envelope drives; values are knob positions 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "target", rename_all = "snake_case")]
 pub enum AutomationTargetSpec {
@@ -57,6 +56,27 @@ pub enum AutomationTargetSpec {
         #[schemars(with = "u16")]
         track: MixerTrackIndex,
     },
+    /// Level of an existing send, 0 to 2 gain.
+    SendLevel {
+        /// Sending track.
+        #[schemars(with = "u16")]
+        track: MixerTrackIndex,
+        /// Receiving track.
+        #[schemars(with = "u16")]
+        to: MixerTrackIndex,
+    },
+    /// Effect slot wet mix.
+    EffectMix {
+        /// Slot id.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+    },
+    /// Effect slot on (from 0.5) or off; fades.
+    EffectEnabled {
+        /// Slot id.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+    },
     /// A parameter of an instrument or effect.
     ProcessorParam {
         /// Instrument channel or effect slot.
@@ -64,7 +84,7 @@ pub enum AutomationTargetSpec {
         /// Parameter id from get_processor_params.
         param: u32,
     },
-    /// Song tempo.
+    /// Song tempo: knob 0 is 60 bpm, 1 is 180 bpm.
     Tempo,
 }
 
@@ -96,6 +116,20 @@ pub enum GlideSpec {
     /// Glides from the channel's previous key over its slide_ms (samplers,
     /// Thump and Synth).
     Portamento,
+}
+
+/// What a time marker does when song playback reaches it (FL's marker
+/// menu).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkerActionSpec {
+    /// Only names a point.
+    #[default]
+    None,
+    /// Song playback jumps to the next marker.
+    Skip,
+    /// Song playback stops on the marker.
+    Pause,
 }
 
 /// Transport play mode.

@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "name": "Reverse tail",
+  "config": {
+    "processor": "openstudio.stutter",
+    "state": {
+      "params": [
+        {
+          "id": 0,
+          "value": 1.0
+        },
+        {
+          "id": 1,
+          "value": 3.0
+        },
+        {
+          "id": 2,
+          "value": 1.0
+        },
+        {
+          "id": 3,
+          "value": 0.0
+        },
+        {
+          "id": 4,
+          "value": 3.0
+        }
+      ]
+    }
+  }
+}

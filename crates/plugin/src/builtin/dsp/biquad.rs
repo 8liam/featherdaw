@@ -1,6 +1,7 @@
 //! RBJ cookbook biquads.
 
 use super::config::{BUTTERWORTH_Q, MAX_FREQ_RATIO, MIN_FREQ, PI};
+use super::util::flush_denormal;
 
 /// Normalised biquad coefficients (`a0` is 1).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -186,6 +187,8 @@ impl Biquad {
         let y = c.b0 * x + self.z1;
         self.z1 = c.b1 * x - c.a1 * y + self.z2;
         self.z2 = c.b2 * x - c.a2 * y;
-        y as f32
+        // A decaying state is still normal as f64 long after its f32 value
+        // turns subnormal, so the output is flushed here.
+        flush_denormal(y as f32)
     }
 }

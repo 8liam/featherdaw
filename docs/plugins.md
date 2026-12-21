@@ -111,7 +111,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 
 ## Built-ins
 
-`builtin::factories()` registers 60 processors: 20 instruments and 40 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
+`builtin::factories()` registers 64 processors: 21 instruments and 43 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
 
 | Id | Name | Kind | Parameters |
 | --- | --- | --- | --- |
@@ -135,6 +135,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.tines` | Tines | instrument | 19 |
 | `openstudio.wavetable` | Wavetable | instrument | 81 |
 | `openstudio.drawbar` | Drawbar | instrument | 31 |
+| `openstudio.bellwood` | Bellwood | instrument | 19 |
 | `openstudio.delay` | Delay | effect | 15 |
 | `openstudio.eq` | Equalizer | effect | 43 |
 | `openstudio.compressor` | Compressor | effect | 8 |
@@ -157,6 +158,8 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.grainhaze` | Grain Haze | effect | 13 |
 | `openstudio.dustdeck` | Dust Deck | effect | 17 |
 | `openstudio.tape` | Tape | effect | 10 |
+| `openstudio.rotary` | Rotary | effect | 16 |
+| `openstudio.tremolo` | Tremolo | effect | 8 |
 | `openstudio.ducker` | Ducker | effect | 17 |
 | `openstudio.vocoder` | Vocoder | effect | 17 |
 | `openstudio.pitch_shifter` | Pitch Shifter | effect | 6 |
@@ -167,6 +170,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.tuner` | Tuner | effect | 1 |
 | `openstudio.stereo` | Stereo | effect | 15 |
 | `openstudio.shift` | Shift | effect | 129 |
+| `openstudio.stutter` | Reelcut | effect | 5 |
 | `openstudio.multiband` | Multiband Dynamics | effect | 39 |
 | `openstudio.trisquash` | Tri-Squash | effect | 22 |
 | `openstudio.maximizer` | Loudness Maximizer | effect | 3 |
@@ -175,6 +179,14 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.transient` | Transient Shaper | effect | 7 |
 | `openstudio.visualizer` | Visualizer | effect | 3 |
 | `openstudio.spectrum` | Spectrum Analyzer | effect | 4 |
+
+## Bellwood
+
+`openstudio.bellwood` is modal mallet percussion with 24 voices. Each key strikes a body that rings as eight modes, each a decaying phasor: a complex state rotated and shrunk every frame, so a pitch bend moves the ring without changing its level. Model picks the body. Wood Bar and Metal Bar are tuned bars with their second and third modes near the fourth and tenth harmonics; Wood Bar damps its upper modes fast and Metal Bar rings four times as long. Free Bar is an untuned free-free beam (1, 2.76, 5.40, 8.93 and up), Bell is pitched at its nominal with the prime an octave and the hum two octaves down, Tine is a clamped-free beam (1, 6.27, 17.55) with a little second and third harmonic, and Glass is a thin bowl.
+
+The mallet is a half-sine contact pulse with an area of 1. Hardness sets the contact time from 6 ms (yarn) to 0.25 ms (plastic), and a shorter pulse reaches higher modes, so the brightness comes from the strike itself rather than a filter. Velocity Hardness lets a harder strike harden the mallet; Velocity sets how much velocity changes the level. Position moves the strike from the centre, which leaves out modes with a node there, towards the end. Mallet Noise adds a contact burst. Decay is the fundamental's ring time at middle C, halving every 24 keys up; Damping shortens the upper modes in proportion to their ratio, and Stretch spreads them out or squeezes them in.
+
+Resonator adds a tube under the bar: a second phasor 1.5 cents sharp of the fundamental that fills over 25 ms and rings 1.5 times as long, so it swells and beats slowly against the bar. Striking a key that still rings adds to the ring instead of restarting it, as a real bar does. Release damps a body after its note off. Sustain is a toggle that holds every body past its note off until it is turned off, at which point those whose keys are up are damped; link it to CC 64 with `link_controller` for a sustain pedal, since the engine sends no pedal events. Motor is a vibraphone-style amplitude wobble at Motor Rate, and Spread pans keys across the field (and offsets the motor between the sides). Tone is a low-pass after the voice sum, then Tune, Fine and Level. Fine pitch on notes is not played: `NoteEvent` does not carry it. The editor shows the struck modes as stems on an octave axis and the summed ring over 8 seconds, both from the functions the voice uses. A 24-voice chord at full Resonator renders 10 s in about 0.1 s in a release build. Its factory presets are under `Instruments/Bellwood/`.
 
 ## Tri-Squash
 
@@ -224,6 +236,14 @@ Bands (8, 16, 24 or 32) splits both signals with log-spaced pairs of state-varia
 
 The controller reports each modulator band's level through `Controller::spectrum` as bars, and the input and output peaks through `Controller::meters`. The editor draws the carrier's filter bank over those bars, next to the level meters. Nine presets live under `Effects/Vocoder/`: Classic Robot, Glass Stack, Low Formant Fifths, Pocket Radio and Whisper Bank use the internal carrier; Talking Synth and Sidechain Choir read the sidechain; MIDI Choir (supersaw, long note release) and MIDI Glide Lead play routed notes. 32 bands with a sidechain key and sibilance render about 108 times faster than real time on one core (Apple silicon, release build, `vocoder_cpu_benchmark`).
 
+## Reelcut
+
+`openstudio.stutter` (Reelcut) is a tempo-synced time and volume sequencer for stutters, tape stops, half-time and gates. It overlaps Shift, so it reuses Shift's breakpoint `Shape`, and differs in three ways: the curves live in the blob rather than in parameters, there are sixteen switchable patterns, and the editor curves are drawn on. Each pattern holds two curves of 2 to 64 `[x, y]` points over one cycle, with `x` never falling (equal `x` makes a vertical step). The volume curve is the gain. The time curve is where in the cycle playback reads: the rising diagonal plays straight through, a flatter line slows down, a falling line plays backwards and a step down repeats. A point ahead of the input plays live.
+
+Length sets the cycle (1/2, 1, 2 or 4 bars). The read delay is `(x - y)` times the cycle, capped at one bar, and the history buffer holds 8 seconds (one 4/4 bar at 30 BPM). It is allocated in `prepare` at the session rate, so tempo changes never allocate; slower bars read at most 8 seconds back. Trigger on Bar follows `position_beats` at each block where the song moved, so cycles start on bars; Free restarts the cycle when playback starts and then runs on its own. Pattern is a choice parameter, so automation switches patterns. Built-ins cannot take notes on effect slots yet, so MIDI note switching is not available. Smooth (0 to 20 ms) sets both the crossfade when the read position jumps more than 8 frames and a linear volume slew, so a full-range gate step takes that long. Non-finite input samples are written as zero, and bad tempo, meter and position values fall back to 120 BPM in 4/4.
+
+An empty blob loads the factory bank, so a project saved before an edit, or a new instance, sounds the same. The bank saves as JSON with a version field. Missing patterns come from the factory bank, and points are clamped, sorted and capped on load. Slots 1 to 8 are Half-time, Triplet stutter, Tape stop, Reverse tail, Gate 1-16, Quarter repeat, Build roll and Beat pump; slots 9 to 16 play straight, and new instances start on slot 9. Eight presets under `Effects/Reelcut/` pick those slots. The editor shows the selected pattern's two curves with a playhead from the controller's `Readout::Gain`. A click adds or moves a point and an Alt-click removes one; each click is one undoable `Edit::SetProcessor`. `set_stutter_pattern` draws a pattern over MCP. In a release build on an Apple Silicon Mac, Reelcut renders a minute of stereo audio in 0.054 s, about 1,100 times real time or 19 ns a frame (`stutter_cpu_benchmark`, ignored by default).
+
 ## Grit
 
 `openstudio.grit` is a clipper that hears transients. Tri-Squash already covers 3-band upward and downward compression, so this pack adds Grit instead. A stereo-linked fast follower (0.3 ms attack, 15 ms release) and slow follower (15 ms, 150 ms) track the input level. Their gap in dB, less 2 dB so a steady tone's ripple does not count, times Sensitivity, over 6 dB, is how much of a transient the current frame is (0 to 1). Punch (-12 to 12 dB) times that share is added to Drive: below zero hits pass through cleaner and keep their snap, above zero they are slammed harder than the body.
@@ -252,6 +272,18 @@ Each ships three presets under `Effects/De-esser/`, `Effects/Doubler/` and `Effe
 ## Shimmer
 
 `openstudio.shimmer` is a large hall with pitch-shifted feedback. Each side runs through four all-pass diffusers into an eight-line feedback delay network mixed by a Hadamard matrix (left feeds the even lines, right the odd ones). Size scales the lines (53 to 118 ms at 0.5) from 0.5 to 1.5 times, Modulation swings each line by up to 1.6 ms at 0.5 Hz on its own phase, and Damping is a one-pole low-pass in each line. Line gains follow from their lengths, so with Amount at zero the tail falls 60 dB over Decay (0.5 to 30 s). The wet signal of each side goes through the same two-tap delay-line shifter as the pitch shifter (an 80 ms window), by Pitch (+12, +7, +5 or -12 semitones), is band limited to 150 Hz to 7 kHz, soft clipped and fed back into the hall's input at up to 0.7 times Amount. Each trip through the hall shifts it again, so the tail climbs or falls in steps, and the band limit lets the shifted energy leave the loop. Freeze makes the lines lossless, shuts the input and the return, turns damping off and stops the swing on whole frames, so the hall holds its level. The editor draws the decay with a stem for each shifted step beside the level meters. Three presets live under `Effects/Shimmer/`: Octave Bloom, Fifth Halo and Sub Drift.
+
+## Rotary
+
+`openstudio.rotary` is a rotating speaker cabinet, made for the drawbar organ (whose own rotary stays built in) but usable on any source. The input is summed to mono, driven into a tanh by Drive (0 to 24 dB; 0 is a clean pass) and split at Crossover (200 Hz to 3 kHz) by a 4th-order Linkwitz-Riley pair: the highs feed the horn, the lows the drum. Each rotor is a delay line two mics read around a fixed 1.5 ms: Doppler swings the read point by up to 0.5 ms on the horn and 0.25 ms on the drum, and Amplitude dips the gain by up to 75% (horn) and 40% (drum) as the rotor turns away. The right mic sits Spread of half a turn behind the left, so Spread 0 is mono. Distance takes up to 60% of the amplitude swing away and lowers a high-cut on the horn from 14 kHz to 4.5 kHz. Balance fades the drum out above the middle and the horn out below it.
+
+`Fast` is a plain switch, so it can be automated or MIDI-learned like a sustain pedal. Each rotor glides to its slow or fast speed (rotations per second) with its own ramp time constant (Horn ramp, default 0.7 s, and the heavier Drum ramp, 3 s), and brakes 1.4 times more slowly than it spins up. A saved or loaded Fast starts at full speed. The dry path reads a stereo line at the 1.5 ms centre, so Mix stays phase-aligned, and those 72 frames at 48 kHz are reported as latency. The editor draws both rotors' speed over 12 s (switched to fast at the start, back to slow halfway) and the crossover split at the current balance. Four presets live under `Effects/Rotary/`: Chorale, Full Spin, Growl Cabinet and Back Of The Room.
+
+## Tremolo
+
+`openstudio.tremolo` moves volume or pan with an LFO. Shape is Sine, Triangle, Square or S&H (a random value held for each cycle). Smooth turns the square's edges into ramps up to a quarter cycle long, and lets the held value glide for up to half a cycle; every shape also gets a 1 ms gain glide so hard edges never click. Depth sets how far the gain drops at the bottom of the cycle. In Tremolo mode the right channel's LFO runs Stereo phase of a cycle ahead (0.5 is opposite); Auto-pan mode pans by Depth times the LFO with a constant-power law (unity at the centre, +3 dB at the edges) and ignores Stereo phase.
+
+Sync picks a note length from 1/64 to 2/1, with triplet and dotted values, or Off to run free at Rate (0.05 to 20 Hz). Synced, the cycle follows `TransportInfo`: at each block start where the song position moved (or playback started) the beat counter jumps to `position_beats`, so a seek or loop wrap lands on the right phase at once, and it runs on at the tempo between blocks and while stopped (120 BPM when the host gives none). Cycle 0 starts on beat 0, so a 1/4 sine peaks a quarter beat in. The editor draws the left and right gains over two cycles. Four presets live under `Effects/Tremolo/`: Amp Tremolo, Chop 1-16, Wide Pan 1-4 and Random Steps.
 
 ## Prism
 
@@ -289,6 +321,7 @@ The pictures are:
 | `wave(fn)` | one cycle around a centre line, from `wave_curve` or `cycle` | oscillator shapes, the TriOsc mix, the FM operator pair, LFOs, pitch envelopes |
 | `steps(fn)` | a step strip: a bar per step at its note, lit when on, with accent dots and slide ties; steps past the length are dimmed | Step Bass |
 | `keys(fn)` | a keyboard strip with shaded zones and marked keys (`KeyMap`, `KeyMap::around` for a root key) | Drum Synth, Drum Pads, Sampler, Grain Cloud, Loop Slicer, Atlas layers |
+| `editable(read, write)` | a breakpoint curve kept in the blob, drawn on by clicking (`edit_points`: a click moves the nearest point within 4% or adds one, an Alt-click removes one, and the end points keep their `x`), with the playhead of a `Readout::Gain` | Reelcut |
 | `sample(fn)` | the loaded sample's peaks (`Controller::sample_overview`) with start and end markers, a loop bar, a direction flag and a highlighted region (`SampleMarks`) | Sampler, Grain Cloud |
 
 Picture functions are plain `fn` pointers that read values by `ParamId`. Instruments built from a `Param` list find ids by name with `instrument::param_id`, a `const fn`, so a misspelt name fails the build. `choice_of` maps a choice parameter's value to a shape, and `BASIC_FILTERS` covers the common Off, Low Pass, High Pass and Band Pass list. A picture that needs one function per oscillator or layer uses a const-generic function, as TriOsc, Stack and Atlas do. The widgets behind them (`CurveView` with `bipolar`, `StepStrip`, `KeyStrip`, `SampleView`) live in `studio-ui` and take their colours from the active theme. The accent and playhead are darkened or lightened where needed (`ThemeColors::for_pictures`) so lines keep a 3:1 contrast on the picture background in every theme. Pictures follow a knob or fader while it is dragged: the editor reads the dragged value from `LiveParams` before the project's, and the project takes the value on release.

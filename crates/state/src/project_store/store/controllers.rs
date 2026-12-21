@@ -132,9 +132,7 @@ pub fn set_global_links(links: Vec<ControllerLink>, cx: &mut App) -> Result<(), 
         state.global_links.clone_from(&links);
         cx.notify();
     });
-    let mut settings = studio_project::load_settings()?;
-    settings.controller_links = links;
-    studio_project::save_settings(&settings)?;
+    studio_project::update_settings(|settings| settings.controller_links = links)?;
     Ok(())
 }
 

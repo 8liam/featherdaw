@@ -8,6 +8,9 @@ pub const HISTORY_LIMIT: usize = 500;
 pub const RECENT_FILES_LIMIT: usize = 10;
 /// Loudest linear gain of a mixer strip, about +6 dB.
 pub const MIXER_VOLUME_MAX: f32 = 2.0;
+/// Most loops of a pattern inside one clip that its pattern envelopes
+/// follow, so a tiny pattern under a huge clip stays cheap to compile.
+pub(crate) const MAX_PATTERN_ENVELOPE_LOOPS: usize = 4096;
 pub(crate) const SETTINGS_FILE: &str = "settings.json";
 pub(crate) const TEMP_SUFFIX: &str = ".tmp";
 /// Fresh temporary names tried before a save gives up.

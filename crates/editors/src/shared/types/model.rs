@@ -5,13 +5,14 @@ use std::ops::Range;
 
 use gpui::{App, Bounds, Pixels, Point, point, px, size};
 use studio_core::{
-    ChannelId, Pattern, PlaylistTrackId, TempoMap, Tick, TimeSignature, TrackHeight,
+    AutomationTarget, ChannelId, Pattern, PatternId, PlaylistTrackId, Project, TempoMap, Tick,
+    TimeSignature, TrackHeight,
 };
 use studio_state::AppState;
 use studio_ui::theme;
 
-use super::{Item, Kind, Layout, Model, Settings};
-use crate::shared::{config::*, selection::Spans, viewport::Viewport};
+use super::{Item, Kind, LaneEnvelope, Layout, Model, Settings};
+use crate::shared::{config::*, meter::Meter, selection::Spans, viewport::Viewport};
 
 impl Settings {
     pub(super) fn read(cx: &App) -> Self {
@@ -22,6 +23,8 @@ impl Settings {
             snap: workspace.snap,
             tool: workspace.tool,
             typing_piano: workspace.typing_piano,
+            ghosts: workspace.ghost_notes.show,
+            ghost_revision: workspace.ghost_notes.revision,
         }
     }
 }
@@ -30,9 +33,36 @@ pub(crate) fn pattern_length(pattern: &Pattern, signature: TimeSignature) -> Tic
     pattern.length_ticks(signature)
 }
 
+/// The first envelope of `pattern` for each setting of `channel`.
+fn lane_envelopes(project: &Project, pattern: PatternId, channel: ChannelId) -> Vec<LaneEnvelope> {
+    let mut envelopes: Vec<LaneEnvelope> = Vec::new();
+    for automation in &project.automation {
+        let AutomationTarget::Channel {
+            channel: owner,
+            param,
+        } = automation.target
+        else {
+            continue;
+        };
+        if automation.pattern == Some(pattern)
+            && owner == channel
+            && envelopes.iter().all(|envelope| envelope.param != param)
+        {
+            envelopes.push(LaneEnvelope {
+                id: automation.id,
+                param,
+                points: automation.points.clone(),
+            });
+        }
+    }
+    envelopes
+}
+
 impl Model {
     pub(super) fn read(kind: Kind, settings: Settings, cx: &App) -> Self {
-        let store = AppState::global(cx).project.read(cx);
+        let state = AppState::global(cx);
+        let ghost_notes = &state.workspace.read(cx).ghost_notes;
+        let store = state.project.read(cx);
         let project = store.project();
         let tempo = match kind {
             Kind::Playlist => store.tempo_map(),
@@ -87,6 +117,7 @@ impl Model {
                             .lanes
                             .iter()
                             .filter(|lane| Some(lane.channel) != settings.channel)
+                            .filter(|lane| !ghost_notes.hidden.contains(&lane.channel))
                         {
                             for note in &lane.notes {
                                 ghost_channels.insert(note.id.0, lane.channel);
@@ -103,6 +134,10 @@ impl Model {
                     })
             }
         };
+        let envelopes = match (kind, settings.channel) {
+            (Kind::PianoRoll, Some(channel)) => lane_envelopes(project, settings.pattern, channel),
+            _ => Vec::new(),
+        };
         let spans = Spans::new(&items);
         let ghost_spans = Spans::new(&ghosts);
         Self {
@@ -115,8 +150,13 @@ impl Model {
             tracks,
             track_names,
             signature: project.time_signature,
+            meter: match kind {
+                Kind::Playlist => Meter::new(project.time_signature, &project.playlist.markers),
+                Kind::PianoRoll => Meter::constant(project.time_signature),
+            },
             tempo,
             pattern_end,
+            envelopes,
         }
     }
 

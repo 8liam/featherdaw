@@ -120,6 +120,7 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
         .collect(),
         song_length: Tick::ZERO,
         loop_region: None,
+        markers: Vec::new(),
         automation: Vec::new(),
         tempo_map: Default::default(),
         clip_buffers: Vec::new(),

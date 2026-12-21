@@ -17,7 +17,7 @@ const SETUP: ProcessSetup = ProcessSetup {
 const SECONDS: usize = 1;
 const AUDIBLE: f32 = 0.01;
 const INSTRUMENT_IDS: [&str; 6] = [SYNTH_ID, TRIOSC_ID, KICK_ID, DRUMS_ID, SAMPLER_ID, FM_ID];
-const EFFECT_IDS: [&str; 19] = [
+const EFFECT_IDS: [&str; 21] = [
     REVERB_ID,
     DELAY_ID,
     COMPRESSOR_ID,
@@ -37,6 +37,8 @@ const EFFECT_IDS: [&str; 19] = [
     PLATE_ID,
     SPRING_ID,
     SHIMMER_ID,
+    ROTARY_ID,
+    TREMOLO_ID,
 ];
 
 fn all() -> Vec<(FactoryPreset, Preset)> {
@@ -181,9 +183,11 @@ fn every_built_in_has_the_promised_number_of_presets() {
         (THUMP_ID, 4),
         (TINES_ID, 8),
         (DRAWBAR_ID, 10),
+        (BELLWOOD_ID, 10),
         (XENOLOGY_ID, 24),
         (WAVETABLE_ID, 12),
         (ATLAS_ID, 16),
+        (STUTTER_ID, 8),
     ] {
         let count = presets
             .iter()

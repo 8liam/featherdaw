@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "name": "Beat pump",
+  "config": {
+    "processor": "openstudio.stutter",
+    "state": {
+      "params": [
+        {
+          "id": 0,
+          "value": 0.8
+        },
+        {
+          "id": 1,
+          "value": 7.0
+        },
+        {
+          "id": 2,
+          "value": 1.0
+        },
+        {
+          "id": 3,
+          "value": 0.0
+        },
+        {
+          "id": 4,
+          "value": 3.0
+        }
+      ]
+    }
+  }
+}

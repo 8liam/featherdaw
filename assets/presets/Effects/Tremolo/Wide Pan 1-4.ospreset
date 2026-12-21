@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "name": "Wide Pan 1-4",
+  "config": {
+    "processor": "openstudio.tremolo",
+    "state": {
+      "params": [
+        {
+          "id": 0,
+          "value": 1.0
+        },
+        {
+          "id": 1,
+          "value": 8.0
+        },
+        {
+          "id": 2,
+          "value": 5.0
+        },
+        {
+          "id": 3,
+          "value": 0.0
+        },
+        {
+          "id": 4,
+          "value": 0.2
+        },
+        {
+          "id": 5,
+          "value": 0.8
+        },
+        {
+          "id": 6,
+          "value": 0.0
+        },
+        {
+          "id": 7,
+          "value": 0.0
+        }
+      ]
+    }
+  }
+}

@@ -2,7 +2,7 @@
 
 use studio_core::{
     Automation, AutomationField, AutomationId, AutomationPoint, AutomationTarget, Clip, ClipSource,
-    DEFAULT_AUTOMATION_COLOR, Edit, EditError, Project, Tick,
+    DEFAULT_AUTOMATION_COLOR, Edit, EditError, PatternId, Project, Tick,
 };
 
 use super::types::Built;
@@ -36,6 +36,8 @@ fn points_from(specs: &[PointSpec]) -> Result<Vec<AutomationPoint>, Invalid> {
     if points.len() < MIN_AUTOMATION_POINTS || last == Tick::ZERO {
         return Err(Invalid::TooFewPoints(points.len()));
     }
+    validate::song_end(last, Tick::ZERO)
+        .map_err(|error| error.at(POINTS_FIELD, specs.len() - 1))?;
     Ok(points)
 }
 
@@ -48,6 +50,19 @@ pub(super) fn check_target(
             validate::channel(project, channel).map(|_| ())
         }
         AutomationTarget::MixerTrack { track, .. } => validate::mixer_track(project, track),
+        AutomationTarget::SendLevel { track, to } => {
+            validate::mixer_track(project, track)?;
+            validate::mixer_track(project, to)?;
+            project
+                .mixer_track(track)
+                .is_some_and(|strip| strip.sends.iter().any(|send| send.to == to))
+                .then_some(())
+                .ok_or(EditError::InvalidSend(track).into())
+        }
+        AutomationTarget::EffectSlot { slot, .. } => project
+            .effect(slot)
+            .map(|_| ())
+            .ok_or(EditError::EffectNotFound(slot).into()),
         AutomationTarget::Processor { owner, .. } => project
             .processor(owner)
             .map(|_| ())
@@ -62,21 +77,30 @@ pub(super) fn create(
     target: AutomationTargetSpec,
     specs: &[PointSpec],
     place: Option<ClipPlacement>,
+    pattern: Option<PatternId>,
 ) -> Result<Built, ControlError> {
     let target = AutomationTarget::from(target);
     check_target(project, target)?;
     let points = points_from(specs)?;
+    let length = points.last().map_or(Tick::ZERO, |point| point.time);
     if let Some(place) = place {
         validate::track(project, place.track)?;
+        validate::song_end(place.start, length)?;
+    }
+    if let Some(pattern) = pattern {
+        if place.is_some() {
+            return Err(Invalid::PatternEnvelopeClip.into());
+        }
+        validate::pattern(project, pattern)?;
     }
     let id = project.allocate_automation_id();
-    let length = points.last().map_or(Tick::ZERO, |point| point.time);
     let automation = Automation {
         id,
         name: name.unwrap_or_else(|| DEFAULT_AUTOMATION_NAME.to_owned()),
         color: DEFAULT_AUTOMATION_COLOR,
         target,
         points,
+        pattern,
     };
     let mut edits = vec![Edit::AddAutomation {
         automation,

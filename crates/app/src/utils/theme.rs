@@ -2,14 +2,9 @@
 //! can run it in its own process.
 
 use studio_core::ThemeChoice;
-use studio_project::{ProjectError, load_settings, save_settings};
+use studio_project::{ProjectError, update_settings};
 
 /// Keeps `theme` for the next launch.
 pub(crate) fn save_theme(theme: ThemeChoice) -> Result<(), ProjectError> {
-    let mut settings = load_settings()?;
-    if settings.theme == theme {
-        return Ok(());
-    }
-    settings.theme = theme;
-    save_settings(&settings)
+    update_settings(|settings| settings.theme = theme)
 }

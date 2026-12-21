@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use studio_utils::paths::config_dir;
 
@@ -34,6 +35,25 @@ pub fn load_settings() -> Result<AppSettings, ProjectError> {
 /// Writes settings.
 pub fn save_settings(settings: &AppSettings) -> Result<(), ProjectError> {
     save_to(&config_dir()?.join(SETTINGS_FILE), settings)
+}
+
+/// Held across every read, change and write of the settings file, so two
+/// changes made at once never drop each other.
+static SETTINGS_FILE_LOCK: Mutex<()> = Mutex::new(());
+
+/// Reads the settings, applies `change` and writes them back when it changed
+/// something. Use this instead of `load_settings` then `save_settings`.
+pub fn update_settings<T>(change: impl FnOnce(&mut AppSettings) -> T) -> Result<T, ProjectError> {
+    let _guard = SETTINGS_FILE_LOCK
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let mut settings = load_settings()?;
+    let before = settings.clone();
+    let result = change(&mut settings);
+    if settings != before {
+        save_settings(&settings)?;
+    }
+    Ok(result)
 }
 
 fn read_from(path: &Path) -> Result<AppSettings, ProjectError> {
