@@ -1,8 +1,8 @@
 //! The `Processor` trait and its block, event and setup types.
 
 use crate::config::{
-    CHANNELS, MIDI_DATA_BITS, MIDI_DATA_MASK, MIDI_PITCH_BEND_CENTER, MIDI_PITCH_BEND_MAX,
-    SECONDS_PER_MINUTE,
+    CENTS_PER_SEMITONE, CHANNELS, MIDI_DATA_BITS, MIDI_DATA_MASK, MIDI_PITCH_BEND_CENTER,
+    MIDI_PITCH_BEND_MAX, SECONDS_PER_MINUTE,
 };
 use crate::param::ParamId;
 
@@ -89,6 +89,17 @@ pub struct NoteEvent {
     /// How a note on moves in pitch: FL's Porta and Slide note flags. Plain
     /// for note offs and for hosted plugins, which ignore it.
     pub glide: NoteGlide,
+    /// Detune of this note alone in cents, FL's note fine pitch. 0.0 for
+    /// note offs and live notes; hosted plugins ignore it.
+    pub fine_pitch: f32,
+}
+
+impl NoteEvent {
+    /// The pitch the note sounds at, in fractional MIDI keys: its key plus
+    /// its fine pitch.
+    pub fn pitch(&self) -> f64 {
+        f64::from(self.key) + f64::from(self.fine_pitch) / CENTS_PER_SEMITONE
+    }
 }
 
 /// The pitch move of a note on, from the note's Porta or Slide flag. The

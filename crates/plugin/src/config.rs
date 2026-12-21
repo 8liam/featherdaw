@@ -11,6 +11,8 @@ pub const MAX_GAIN_METERS: usize = 4;
 pub const MAX_EVENTS_PER_BLOCK: usize = 512;
 /// Seconds in a minute, for converting beats at a tempo to time.
 pub const SECONDS_PER_MINUTE: f64 = 60.0;
+/// Cents in a semitone, for a note's fine pitch.
+pub const CENTS_PER_SEMITONE: f64 = 100.0;
 /// Largest MIDI key.
 pub const MIDI_KEY_MAX: u8 = 127;
 /// Semitones a full pitch bend moves built-in instruments, each way.

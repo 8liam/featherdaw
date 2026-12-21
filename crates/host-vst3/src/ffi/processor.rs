@@ -227,6 +227,7 @@ impl Vst3Processor {
                             channel: channel as u8,
                             note_id: None,
                             glide: Default::default(),
+                            fine_pitch: 0.0,
                         },
                         false,
                         offset,

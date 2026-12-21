@@ -326,6 +326,7 @@ fn note_event(key: u8) -> NoteEvent {
         channel: 0,
         note_id: None,
         glide: Default::default(),
+        fine_pitch: 0.0,
     }
 }
 

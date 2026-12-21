@@ -362,7 +362,7 @@ impl Voice {
             random: noise.next(),
             noise,
             key: from,
-            target: f64::from(note.key),
+            target: note.pitch(),
             velocity: f64::from(note.velocity.clamp(0.0, 1.0)),
             detune: unison.detune,
             pan: unison.pan,
@@ -380,7 +380,7 @@ impl Voice {
 
     /// Moves a sounding mono voice to a new key, gliding if asked.
     pub(super) fn retarget(&mut self, note: NoteEvent, glide: bool, retrigger: bool) {
-        self.target = f64::from(note.key);
+        self.target = note.pitch();
         if !glide {
             self.key = self.target;
         }

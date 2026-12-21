@@ -92,6 +92,7 @@ fn note(key: u8, velocity: f32) -> NoteEvent {
         channel: 0,
         note_id: None,
         glide: Default::default(),
+        fine_pitch: 0.0,
     }
 }
 
@@ -698,4 +699,21 @@ fn state_round_trips_and_bad_patches_fail_with_a_reason() {
     std::fs::write(&sfz, "<region> sample=gone.wav").expect("write");
     let error = check_atlas_patch(&file(&sfz)).expect_err("missing sample");
     assert!(error.to_string().contains("gone.wav"), "{error}");
+}
+
+#[test]
+fn fine_pitch_plays_a_builtin_patch_half_a_semitone_up() {
+    use crate::builtin::probe::{assert_half_semitone_up, detuned};
+    let play = |cents: f32| {
+        let mut instance = atlas(AtlasPatch::Builtin {
+            name: "Round Bass".to_owned(),
+        });
+        let event = Event {
+            offset: 0,
+            kind: EventKind::NoteOn(detuned(57, cents)),
+        };
+        let out = render(&mut instance, RATE as usize / 2, &[event]);
+        out[RATE as usize / 8..].to_vec()
+    };
+    assert_half_semitone_up(&play(0.0), &play(50.0), 165.0);
 }
