@@ -15,7 +15,7 @@ mod settings;
 mod templates;
 mod types;
 
-pub use compile::{automation_scale, compile_song, tempo_map};
+pub use compile::{PendingStretch, automation_scale, compile_song, pending_stretches, tempo_map};
 pub use controller::{controller_edit, controller_plain, controller_position, links_for};
 pub use error::ProjectError;
 pub use io::flp;
