@@ -22,8 +22,13 @@ zip.workspace = true
 dunce.workspace = true
 
 [dev-dependencies]
+studio-engine.workspace = true
 studio-utils = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
+
+[[bench]]
+name = "dense_engine"
+harness = false
 
 [lints]
 workspace = true
