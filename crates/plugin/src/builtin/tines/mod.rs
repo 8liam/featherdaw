@@ -90,7 +90,7 @@ impl<M: Maths> Tines<M> {
         slot.age = self.age;
         let seed = (self.age as u32).wrapping_mul(0x9e37_79b9) ^ u32::from(note.key);
         slot.voice
-            .strike(note.key, f64::from(note.velocity), seed, &shared);
+            .strike(note.pitch(), f64::from(note.velocity), seed, &shared);
     }
 
     fn note_off(&mut self, note: NoteEvent) {

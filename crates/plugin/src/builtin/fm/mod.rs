@@ -104,7 +104,7 @@ impl<M: Maths> Segmented for Fm<M> {
         for slot in &mut self.voices.slots {
             let Some(note) = slot.note else { continue };
             let velocity = f64::from(note.velocity.clamp(0.0, 1.0));
-            let base = hz(f64::from(note.key) + self.bend) / self.rate;
+            let base = hz(note.pitch() + self.bend) / self.rate;
             let carrier_step = (base * carrier_ratio).min(0.45);
             let mod_step = (base * mod_ratio).min(0.45);
             // Fade the modulation at high pitches as its sidebands approach Nyquist.

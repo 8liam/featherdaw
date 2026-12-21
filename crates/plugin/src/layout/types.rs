@@ -42,6 +42,24 @@ pub type ValueOf<'a> = &'a dyn Fn(ParamId) -> f64;
 /// Draws a curve from the current parameter values.
 pub type CurveFn = fn(ValueOf<'_>) -> CurvePoints;
 
+/// Reads the breakpoints of a curve kept in the processor's saved state
+/// (its blob), given the blob bytes and the current parameter values.
+pub type BlobCurveFn = fn(&[u8], ValueOf<'_>) -> CurvePoints;
+
+/// Writes edited breakpoints back into the blob: the new blob bytes, or
+/// `None` when the points do not fit.
+pub type BlobWriteFn = fn(&[u8], ValueOf<'_>, &[[f32; 2]]) -> Option<Vec<u8>>;
+
+/// A breakpoint curve the user draws on: clicks add or move points and
+/// alt-clicks remove them, and the result is saved in the blob.
+#[derive(Debug, Clone, Copy)]
+pub struct EditableCurve {
+    /// The breakpoints now.
+    pub read: BlobCurveFn,
+    /// Saves new breakpoints.
+    pub write: BlobWriteFn,
+}
+
 /// One step of a step-sequencer picture.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct StepCell {
@@ -180,8 +198,18 @@ impl MeterSet {
     };
 }
 
+/// A point on a curve the editor lets you drag: one parameter moves it
+/// across, another up and down, each across its whole range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CurveHandle {
+    /// Moves the point across: its normalised value is `x`.
+    pub x: ParamId,
+    /// Moves the point up and down: its normalised value is `y`.
+    pub y: ParamId,
+}
+
 /// A small picture of what some parameters do.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum Display {
     /// An ADSR envelope from four parameters.
     Envelope {
@@ -196,6 +224,14 @@ pub enum Display {
     },
     /// A curve the processor computes itself.
     Curve(CurveFn),
+    /// A curve with points dragged to edit it. The curve must pass through
+    /// the handles at their parameters' normalised values.
+    Points {
+        /// The curve.
+        draw: CurveFn,
+        /// The draggable points.
+        handles: Vec<CurveHandle>,
+    },
     /// A response curve drawn over the live spectrum the processor's
     /// controller reports (`Controller::spectrum`).
     Analyzer(CurveFn),
@@ -218,6 +254,8 @@ pub enum Display {
     },
     /// Live meters the controller reports (`Controller::meters`).
     Meters(MeterSet),
+    /// A breakpoint curve kept in the blob that the user edits by clicking.
+    Editable(EditableCurve),
 }
 
 impl Display {

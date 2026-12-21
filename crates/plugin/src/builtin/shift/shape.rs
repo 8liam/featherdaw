@@ -5,18 +5,18 @@ use super::config::{SHAPE_CAPACITY, TENSION_EPSILON, TENSION_OCTAVES};
 /// One breakpoint. `x` is the cycle phase 0 to 1, `y` the value 0 to 1, and
 /// `tension` bends the segment that ends at this point, -1 to 1.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub(super) struct Point {
-    pub(super) x: f32,
-    pub(super) y: f32,
-    pub(super) tension: f32,
+pub(in crate::builtin) struct Point {
+    pub(in crate::builtin) x: f32,
+    pub(in crate::builtin) y: f32,
+    pub(in crate::builtin) tension: f32,
 }
 
 impl Point {
-    pub(super) const fn new(x: f32, y: f32) -> Self {
+    pub(in crate::builtin) const fn new(x: f32, y: f32) -> Self {
         Self { x, y, tension: 0.0 }
     }
 
-    pub(super) const fn bent(x: f32, y: f32, tension: f32) -> Self {
+    pub(in crate::builtin) const fn bent(x: f32, y: f32, tension: f32) -> Self {
         Self { x, y, tension }
     }
 }
@@ -25,7 +25,7 @@ impl Point {
 /// a vertical step. Before the first point the curve holds its `y`, and after
 /// the last point too.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Shape {
+pub(in crate::builtin) struct Shape {
     points: [Point; SHAPE_CAPACITY],
     len: usize,
 }
@@ -42,7 +42,7 @@ impl Default for Shape {
 impl Shape {
     /// Appends a point. Points past the capacity are dropped, and `x` never
     /// goes below the previous point's.
-    pub(super) fn push(&mut self, point: Point) {
+    pub(in crate::builtin) fn push(&mut self, point: Point) {
         if self.len == SHAPE_CAPACITY {
             return;
         }
@@ -55,11 +55,11 @@ impl Shape {
         self.len += 1;
     }
 
-    pub(super) fn clear(&mut self) {
+    pub(in crate::builtin) fn clear(&mut self) {
         self.len = 0;
     }
 
-    pub(super) fn points(&self) -> &[Point] {
+    pub(in crate::builtin) fn points(&self) -> &[Point] {
         &self.points[..self.len]
     }
 
@@ -68,7 +68,7 @@ impl Shape {
     }
 
     /// The curve at `phase`, with `extra` tension added to every segment.
-    pub(super) fn value(&self, phase: f32, extra: f32) -> f32 {
+    pub(in crate::builtin) fn value(&self, phase: f32, extra: f32) -> f32 {
         let points = self.points();
         let next = points.partition_point(|point| point.x <= phase);
         match (next.checked_sub(1).map(|at| points[at]), points.get(next)) {

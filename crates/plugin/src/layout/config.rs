@@ -3,6 +3,10 @@
 /// Suffixes of the four ADSR parameter names, in order.
 pub(super) const ADSR_SUFFIXES: [&str; 4] = ["Attack", "Decay", "Sustain", "Release"];
 
+/// Unit suffixes of parameter names and the short marks their labels show,
+/// so a name such as "Unison Detune (cents)" fits two lines under a knob.
+pub(super) const LABEL_UNITS: [(&str, &str); 1] = [(" (cents)", " ¢")];
+
 /// Section of the parameters a layout leaves out, and of an automatic
 /// layout's single parameters.
 pub(super) const GENERAL_TITLE: &str = "General";
@@ -57,3 +61,7 @@ pub const RESPONSE_MIN_HZ: f64 = 20.0;
 pub const RESPONSE_MAX_HZ: f64 = 20_000.0;
 /// Points a graph helper samples across its width.
 pub const GRAPH_POINTS: usize = 96;
+
+/// An editable curve picks the point nearest a click when it lies within
+/// this distance, in shares of the curve's width and height.
+pub(super) const PICK_RADIUS: f32 = 0.04;

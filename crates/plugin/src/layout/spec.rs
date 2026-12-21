@@ -4,7 +4,10 @@
 
 use std::borrow::Cow;
 
-use super::types::{CurveFn, GraphStyle, KeysFn, LayoutWidth, MeterSet, SampleFn, StepsFn, Widget};
+use super::types::{
+    BlobCurveFn, BlobWriteFn, CurveFn, EditableCurve, GraphStyle, KeysFn, LayoutWidth, MeterSet,
+    SampleFn, StepsFn, Widget,
+};
 
 /// A name used in a layout.
 pub type Name = Cow<'static, str>;
@@ -23,6 +26,9 @@ pub enum ItemSpec {
     Envelope([Name; 4]),
     /// A curve the processor computes.
     Curve(CurveFn),
+    /// A curve with draggable points, each named by its across and up
+    /// parameters.
+    Points(CurveFn, Vec<[Name; 2]>),
     /// A curve the processor computes, over its live spectrum.
     Analyzer(CurveFn),
     /// One cycle of a waveform the processor computes.
@@ -37,6 +43,8 @@ pub enum ItemSpec {
     Graph(CurveFn, GraphStyle),
     /// A strip of live meters.
     Meters(MeterSet),
+    /// A breakpoint curve kept in the blob, edited by clicking.
+    Editable(EditableCurve),
 }
 
 /// A titled box of rows, by name.
@@ -173,6 +181,19 @@ pub fn curve(draw: CurveFn) -> ItemSpec {
     ItemSpec::Curve(draw)
 }
 
+/// A curve with a draggable point for each `[across, up]` pair of
+/// parameter names. The curve must pass through the points at the
+/// parameters' normalised values.
+pub fn point_curve<const N: usize>(draw: CurveFn, handles: [[&'static str; 2]; N]) -> ItemSpec {
+    ItemSpec::Points(
+        draw,
+        handles
+            .into_iter()
+            .map(|pair| pair.map(Cow::Borrowed))
+            .collect(),
+    )
+}
+
 /// A curve the processor computes, drawn over its live spectrum.
 pub fn analyzer(draw: CurveFn) -> ItemSpec {
     ItemSpec::Analyzer(draw)
@@ -232,4 +253,10 @@ pub fn shape(draw: CurveFn) -> ItemSpec {
 /// A strip of live meters.
 pub fn meters(set: MeterSet) -> ItemSpec {
     ItemSpec::Meters(set)
+}
+
+/// A breakpoint curve kept in the blob, read with `read` and saved with
+/// `write`, that the user edits by clicking.
+pub fn editable(read: BlobCurveFn, write: BlobWriteFn) -> ItemSpec {
+    ItemSpec::Editable(EditableCurve { read, write })
 }

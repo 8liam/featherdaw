@@ -146,3 +146,28 @@ fn tempo_folds_toward_a_known_tempo() {
     assert_eq!(half.folded_toward(110.0).bpm, 95.0);
     assert_eq!(half.folded_toward(0.0).bpm, 95.0);
 }
+
+fn mono_buffer(samples: Vec<f32>) -> studio_core::SampleBuffer {
+    studio_core::SampleBuffer {
+        sample_rate: RATE,
+        channels: 1,
+        frames: samples.len(),
+        data: samples.into(),
+    }
+}
+
+#[test]
+fn a_loop_reads_the_tempo_it_was_recorded_at_in_whole_bars() {
+    // Four bars of 4/4 at 100 BPM.
+    let four_bars = mono_buffer(click_track(100.0, 9.6));
+    let bpm = studio_analysis::loop_tempo(&four_bars, 4.0, 120.0).unwrap();
+    println!("loop 100: {bpm:.3}");
+    assert!((bpm - 100.0).abs() < 1e-6, "{bpm}");
+    // Two bars at 87 BPM, fitted to a 170 BPM song: folded up to 174.
+    let two_bars = mono_buffer(click_track(87.0, 2.0 * 4.0 * 60.0 / 87.0));
+    let bpm = studio_analysis::loop_tempo(&two_bars, 4.0, 170.0).unwrap();
+    println!("loop 87 at 170: {bpm:.3}");
+    assert!((bpm - 174.0).abs() < 1e-3, "{bpm}");
+    let silence = mono_buffer(vec![0.0; RATE as usize * 4]);
+    assert!(studio_analysis::loop_tempo(&silence, 4.0, 120.0).is_none());
+}

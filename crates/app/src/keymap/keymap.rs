@@ -30,6 +30,7 @@ fn command_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(SAVE_AS, SaveAs, context),
         KeyBinding::new(SAVE_NEW_VERSION, SaveNewVersion, context),
         KeyBinding::new(EXPORT, ExportWav, context),
+        KeyBinding::new(EXPORT_MIDI, ExportMidi, context),
         KeyBinding::new(NEXT_EMPTY_PATTERN, NextEmptyPattern, context),
         KeyBinding::new(CLONE_PATTERN, ClonePattern, context),
         KeyBinding::new(COMMAND_PALETTE, OpenCommandPalette, context),
@@ -99,7 +100,7 @@ fn pattern_bindings(context: Option<&str>) -> Vec<KeyBinding> {
         KeyBinding::new(MOVE_PATTERN_UP, MovePatternUp, context),
         KeyBinding::new(MOVE_PATTERN_DOWN, MovePatternDown, context),
         #[cfg(not(target_os = "linux"))]
-        KeyBinding::new(PLUGIN_PICKER, ShowPlugins, context),
+        KeyBinding::new(PLUGIN_PICKER, ShowPluginPicker, context),
     ];
     bindings.extend(
         DELETE_PATTERN

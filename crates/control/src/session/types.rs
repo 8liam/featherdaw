@@ -13,8 +13,8 @@ use studio_project::History;
 
 use crate::library::Library;
 use crate::model::{
-    AudioFormatSpec, BitDepthSpec, PanelSpec, PatternEditorSpec, PlayModeSpec, RangeSpec, TailSpec,
-    TemplateSpec, ThemeSpec,
+    AudioFormatSpec, BitDepthSpec, LevelSpec, PanelSpec, PatternEditorSpec, PlayModeSpec,
+    RangeSpec, TailSpec, TemplateSpec, ThemeSpec,
 };
 
 /// File, render and history requests. Handled by the headless session and
@@ -115,65 +115,84 @@ pub enum SessionCommand {
 }
 
 /// A render request.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RenderSpec {
-    /// Absolute path of the file to write. The extension picks the format
-    /// when `format` is omitted.
+    /// Absolute file path; its extension picks the format.
     pub path: PathBuf,
-    /// Frames per second, at least 8000; defaults to 48000.
+    /// At least 8000; default 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
-    /// File format; defaults to the path's extension.
+    /// Default: from the extension.
     #[serde(default)]
     pub format: Option<AudioFormatSpec>,
-    /// Sample format of WAV and FLAC; defaults to 16-bit. float32 is WAV only.
+    /// WAV and FLAC sample format; default pcm16.
     #[serde(default)]
     pub bit_depth: Option<BitDepthSpec>,
-    /// Sound past the end: leave (default, one second), cut or wrap.
+    /// Default leave.
     #[serde(default)]
     pub tail: Option<TailSpec>,
-    /// Stretch to render; defaults to the whole song.
+    /// Default song.
     #[serde(default)]
     pub range: Option<RangeSpec>,
-    /// MP3 bitrate in kbps; defaults to 320.
+    /// Default 320.
     #[serde(default)]
     pub mp3_kbps: Option<u32>,
-    /// Ogg Vorbis quality, -1 to 10; defaults to 6.
+    /// -1 to 10; default 6.
     #[serde(default)]
     pub ogg_quality: Option<i8>,
+    /// TPDF dither to pcm16/24; default true.
+    #[serde(default)]
+    pub dither: Option<bool>,
+    /// Level after rendering; default off.
+    #[serde(default)]
+    pub level: Option<LevelSpec>,
+    /// Render only this pattern (FL pattern mode).
+    #[serde(default)]
+    #[schemars(with = "Option<u32>")]
+    pub pattern: Option<PatternId>,
 }
 
 /// A stem render request.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StemSpec {
-    /// Absolute path of an existing folder for the files.
+    /// Absolute path of an existing folder.
     pub dir: PathBuf,
-    /// Start of every file name; defaults to the project name.
+    /// File name start; default the project name.
     #[serde(default)]
     pub name: Option<String>,
-    /// Frames per second, at least 8000; defaults to 48000.
+    /// At least 8000; default 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
-    /// File format; defaults to wav.
+    /// Default wav.
     #[serde(default)]
     pub format: Option<AudioFormatSpec>,
-    /// Sample format of WAV and FLAC; defaults to 16-bit. float32 is WAV only.
+    /// WAV and FLAC sample format; default pcm16.
     #[serde(default)]
     pub bit_depth: Option<BitDepthSpec>,
-    /// Sound past the end: leave (default, one second), cut or wrap.
+    /// Default leave.
     #[serde(default)]
     pub tail: Option<TailSpec>,
-    /// Stretch to render; defaults to the whole song.
+    /// Default song.
     #[serde(default)]
     pub range: Option<RangeSpec>,
-    /// MP3 bitrate in kbps; defaults to 320.
+    /// Default 320.
     #[serde(default)]
     pub mp3_kbps: Option<u32>,
-    /// Ogg Vorbis quality, -1 to 10; defaults to 6.
+    /// -1 to 10; default 6.
     #[serde(default)]
     pub ogg_quality: Option<i8>,
+    /// TPDF dither to pcm16/24; default true.
+    #[serde(default)]
+    pub dither: Option<bool>,
+    /// Level after rendering; default off.
+    #[serde(default)]
+    pub level: Option<LevelSpec>,
+    /// Render only this pattern (FL pattern mode).
+    #[serde(default)]
+    #[schemars(with = "Option<u32>")]
+    pub pattern: Option<PatternId>,
 }
 
 /// A consolidate request.
@@ -370,7 +389,7 @@ pub enum LiveCommand {
     },
     /// Make a pattern the selected one in the channel rack and piano roll.
     SelectPattern {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
     },
@@ -407,7 +426,7 @@ pub enum LiveCommand {
     /// Open a pattern the way double-clicking its playlist clip does: the
     /// piano roll when it holds piano roll notes, else the channel rack.
     EditPattern {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
         /// Open the other editor, like Alt+double-click.
@@ -480,6 +499,18 @@ pub enum LiveCommand {
         /// Keep each pattern loop pass as a take.
         #[serde(default)]
         loop_takes: Option<bool>,
+    },
+    /// Show or hide the piano roll's ghost notes, and choose which channels
+    /// they leave out, as FL's ghost channels. Omitted fields keep their
+    /// value. Lasts for the session.
+    SetGhostNotes {
+        /// Show ghost notes at all (FL: Alt+V).
+        #[serde(default)]
+        show: Option<bool>,
+        /// Channels hidden from the ghosts; replaces the list.
+        #[serde(default)]
+        #[schemars(with = "Option<Vec<u32>>")]
+        hidden_channels: Option<Vec<ChannelId>>,
     },
     /// Switch the app's color theme, as Settings > Appearance does. Saved
     /// for the next launch; not part of the project or its undo history.

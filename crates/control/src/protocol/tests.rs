@@ -197,6 +197,10 @@ fn ui_view_round_trips() {
             choice: crate::model::ThemeSpec::System,
             shown: crate::model::ThemeSpec::Light,
         },
+        ghost_notes: crate::view::GhostNotesView {
+            show: false,
+            hidden_channels: vec![ChannelId(3)],
+        },
     };
     let envelope = ResponseEnvelope::new(RequestId(4), Ok(Response::Ui(view)));
     let line = encode_line(&envelope).unwrap();

@@ -29,3 +29,10 @@ pub(crate) const VOLUME_NAME: &str = "volume";
 pub(crate) const PAN_NAME: &str = "pan";
 pub(crate) const PITCH_NAME: &str = "pitch";
 pub(crate) const TEMPO_NAME: &str = "Tempo";
+/// Joins a sending track's name to its destination's in a send source name.
+pub(crate) const SEND_NAME: &str = "send to";
+pub(crate) const MIX_NAME: &str = "mix";
+pub(crate) const ENABLED_NAME: &str = "on/off";
+/// How long after a control moves a link its feedback stays quiet, so a
+/// motorised fader does not fight the hand.
+pub(crate) const LINK_FEEDBACK_HOLD: std::time::Duration = std::time::Duration::from_millis(300);

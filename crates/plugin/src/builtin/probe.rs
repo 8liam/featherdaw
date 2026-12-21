@@ -54,6 +54,7 @@ pub(super) fn note(key: u8) -> NoteEvent {
         channel: 0,
         note_id: None,
         glide: Default::default(),
+        fine_pitch: 0.0,
     }
 }
 
@@ -169,6 +170,32 @@ pub(super) fn pitch(samples: &[f32], expected: f64) -> f64 {
     let (left, middle, right) = (scores[best - 1], scores[best], scores[best + 1]);
     let shift = 0.5 * (left - right) / (left - 2.0 * middle + right);
     rate / ((low + best) as f64 + shift)
+}
+
+/// `note(key)` detuned by `cents` of fine pitch.
+pub(super) fn detuned(key: u8, cents: f32) -> NoteEvent {
+    NoteEvent {
+        fine_pitch: cents,
+        ..note(key)
+    }
+}
+
+/// Cents from the pitch of `plain` to the pitch of `up`, both found near
+/// `expected` hertz.
+pub(super) fn cents_between(plain: &[f32], up: &[f32], expected: f64) -> f64 {
+    let low = pitch(plain, expected);
+    let high = pitch(up, low * 2.0_f64.powf(1.0 / 24.0));
+    1200.0 * (high / low).log2()
+}
+
+/// Asserts `up` sounds half a semitone (50 cents) above `plain`, to within
+/// two cents.
+pub(super) fn assert_half_semitone_up(plain: &[f32], up: &[f32], expected: f64) {
+    let cents = cents_between(plain, up, expected);
+    assert!(
+        (cents - 50.0).abs() < 2.0,
+        "{cents:.2} cents up, expected 50"
+    );
 }
 
 /// Asserts `observed` is within `cents` of `expected`.

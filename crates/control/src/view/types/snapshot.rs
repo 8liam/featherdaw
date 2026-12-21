@@ -8,7 +8,9 @@ use studio_core::{
 };
 
 use crate::command::{ControllerLinkSpec, LfoSpec, MonitorModeSpec, PointSpec};
-use crate::model::{AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, TrackModeSpec};
+use crate::model::{
+    AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, StretchModeSpec, TrackModeSpec,
+};
 
 /// Song settings and item counts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -198,6 +200,12 @@ pub struct MarkerSummary {
     pub at: Tick,
     /// Display name.
     pub name: String,
+    /// What song playback does on reaching it.
+    #[serde(default)]
+    pub action: crate::model::MarkerActionSpec,
+    /// Time signature from here, as "3/4"; none keeps the one before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<String>,
 }
 
 /// A stretch of song time selected on the playlist ruler.
@@ -378,6 +386,12 @@ pub struct AudioClipView {
     /// The pitch shift also changes the speed.
     #[serde(default)]
     pub varispeed: bool,
+    /// Clip gain in dB.
+    #[serde(default)]
+    pub gain_db: f32,
+    /// How the stretch is made.
+    #[serde(default)]
+    pub stretch_mode: StretchModeSpec,
 }
 
 /// What a clip plays.
@@ -522,4 +536,8 @@ pub struct AutomationSummary {
     /// Time of the last point in ticks.
     #[schemars(with = "u64")]
     pub length: Tick,
+    /// Owning pattern; none for clip envelopes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<u32>")]
+    pub pattern: Option<PatternId>,
 }

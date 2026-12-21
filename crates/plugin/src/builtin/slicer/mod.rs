@@ -244,7 +244,9 @@ impl Slicer {
         } else {
             1.0
         };
-        let fine = self.params[chop_id(slice, FINE)] / CENTS_PER_SEMITONE;
+        // The slice's fine tune plus the note's own fine pitch.
+        let cents = self.params[chop_id(slice, FINE)] + f64::from(note.fine_pitch);
+        let fine = cents / CENTS_PER_SEMITONE;
         let pitch = ratio(self.field(slice, PITCH) + fine);
         let step = direction * audio.rate / self.rate * pitch;
         let gain = self.field(slice, GAIN) * f64::from(note.velocity.clamp(0.0, 1.0));

@@ -123,13 +123,13 @@ impl Voice {
             frequency: hz(from),
             ..Self::default()
         };
-        self.target = f64::from(note.key);
+        self.target = note.pitch();
         self.glide_distance = (self.target - self.key).abs();
         self.filter_env.trigger();
     }
 
-    fn retarget(&mut self, key: u8, glide: bool) {
-        self.target = f64::from(key);
+    fn retarget(&mut self, pitch: f64, glide: bool) {
+        self.target = pitch;
         if !glide {
             self.key = self.target;
             self.frequency = hz(self.target);
@@ -245,7 +245,7 @@ impl TriOsc {
     }
 
     fn start(&mut self, note: NoteEvent) {
-        let key = f64::from(note.key);
+        let key = note.pitch();
         let glides = self.glide();
         let mode = self.params[MODE] as usize;
         if mode == 0 {
@@ -261,7 +261,7 @@ impl TriOsc {
             if !connected {
                 slot.data.start(note, key);
             } else {
-                slot.data.retarget(note.key, glides);
+                slot.data.retarget(key, glides);
             }
             if mode == 1 || !connected {
                 slot.amp.trigger();

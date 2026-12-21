@@ -232,6 +232,12 @@ pub enum Invalid {
     /// Voice rules set on a layer channel, which plays no notes itself.
     #[error("a layer channel plays no notes itself; set cut, mono, porta and arp on its children")]
     LayerVoice,
+    /// A note target set on a channel that is not an instrument.
+    #[error(
+        "note_target applies to instrument channels only; add one with add_instrument_channel \
+         (any synth) and write the target notes on it"
+    )]
+    NoteTargetNeedsInstrument,
     /// Cut itself asked for while every cut group is in use.
     #[error("every cut group 1 to 99 is in use; clear one before turning on cut_itself")]
     NoFreeCutGroup,
@@ -267,6 +273,23 @@ pub enum Invalid {
     /// Impulse stretch outside its range or not finite.
     #[error("stretch {0} is outside {min}..={max}", min = studio_plugin::builtin::STRETCH_RANGE.0, max = studio_plugin::builtin::STRETCH_RANGE.1)]
     Stretch(f64),
+    /// The effect slot does not hold Reelcut.
+    #[error("effect slot holds {0}, not {STUTTER_ID}", STUTTER_ID = studio_plugin::builtin::STUTTER_ID)]
+    NotAStutter(String),
+    /// A Reelcut pattern number outside 1 to 16.
+    #[error("pattern {0} is outside 1..={max}", max = studio_plugin::builtin::STUTTER_PATTERNS)]
+    StutterPattern(u8),
+    /// A pattern change with no curve.
+    #[error("give volume, time or both")]
+    NoStutterChange,
+    /// A Reelcut curve that cannot be drawn.
+    #[error("{lane} curve: {problem}")]
+    StutterCurve {
+        /// Which curve.
+        lane: &'static str,
+        /// What is wrong with it.
+        problem: String,
+    },
     /// Sample path that is not an absolute path to an audio file.
     #[error("{0} is not an absolute path to an existing audio file")]
     SamplePath(std::path::PathBuf),
@@ -341,6 +364,9 @@ pub enum Invalid {
     /// Clip stretch ratio outside its range or not finite.
     #[error("stretch ratio {0} is outside {min}..={max}", min = studio_core::STRETCH_RATIO_MIN, max = studio_core::STRETCH_RATIO_MAX)]
     ClipStretch(f64),
+    /// Clip gain outside its range or not finite.
+    #[error("clip gain {0} dB is outside {min}..={max} dB", min = studio_core::CLIP_GAIN_MILLIBELS_MIN / 100, max = studio_core::CLIP_GAIN_MILLIBELS_MAX / 100)]
+    ClipGain(f32),
     /// A number that is NaN or infinite.
     #[error("value must be a finite number")]
     NonFinite,
@@ -385,7 +411,8 @@ pub enum Invalid {
     /// Link settings out of range.
     #[error(
         "link settings out of range: min and max are 0 to 1, pitch_bend links use cc 0, and \
-         relative encoder modes need source cc"
+         relative encoder modes need source cc, and \
+         transport targets take no feedback"
     )]
     ControllerLinkSettings,
     /// No link listens to this controller.
@@ -411,6 +438,9 @@ pub enum Invalid {
     /// Notes cannot go into an audio clip channel.
     #[error("channel plays audio clips and has no piano roll")]
     NoPianoRoll,
+    /// A pattern envelope plays with its pattern and takes no clip.
+    #[error("give pattern or place, not both: a pattern envelope plays wherever its pattern plays")]
+    PatternEnvelopeClip,
     /// Render sample rate below `studio_plugin::config::MIN_SAMPLE_RATE`.
     #[error(
         "sample rate must be at least {} Hz",
@@ -438,6 +468,18 @@ pub enum Invalid {
     /// Ogg quality outside oggenc's range.
     #[error("ogg quality {0} is outside {min}..={max}", min = crate::config::OGG_QUALITY_MIN, max = crate::config::OGG_QUALITY_MAX)]
     OggQuality(i8),
+    /// A level setting outside its range.
+    #[error("{name} {value} is outside {min}..={max}")]
+    Level {
+        /// Setting name, as the request spells it.
+        name: &'static str,
+        /// Value given.
+        value: f32,
+        /// Lowest value accepted.
+        min: f32,
+        /// Highest value accepted.
+        max: f32,
+    },
     /// A loop region render with no loop region set.
     #[error("the playlist has no loop region; set one with set_loop_region or pass a ticks range")]
     NoLoopRegion,

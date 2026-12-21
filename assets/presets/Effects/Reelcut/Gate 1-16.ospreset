@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "name": "Gate 1-16",
+  "config": {
+    "processor": "openstudio.stutter",
+    "state": {
+      "params": [
+        {
+          "id": 0,
+          "value": 1.0
+        },
+        {
+          "id": 1,
+          "value": 4.0
+        },
+        {
+          "id": 2,
+          "value": 1.0
+        },
+        {
+          "id": 3,
+          "value": 0.0
+        },
+        {
+          "id": 4,
+          "value": 1.5
+        }
+      ]
+    }
+  }
+}

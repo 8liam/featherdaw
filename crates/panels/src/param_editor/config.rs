@@ -106,6 +106,12 @@ pub(super) const NAME_LINE: f32 = 16.0;
 /// Most lines a parameter name may wrap to.
 pub(super) const NAME_LINES: usize = 2;
 pub(super) const PARAM_ID: &str = "param";
+/// Element id of a curve's draggable points.
+pub(super) const POINT_HANDLES_ID: &str = "param-points";
+/// Undo label of a dragged curve point.
+pub(super) const POINT_MOVE_LABEL: &str = "Move curve point";
+/// Between the two values a dragged point's hint names.
+pub(super) const POINT_TEXT_SEPARATOR: &str = ", ";
 pub(super) const REMOVED: &str = "This instrument or effect was removed.";
 pub(super) const LOADING: &str = "Loading parameters...";
 pub(super) const NO_PARAMS: &str = "This plugin has no parameters.";
@@ -250,3 +256,9 @@ pub(super) const METER_CORRELATION: &str = "Correlation";
 pub(super) const METER_STEREO_WIDTH: &str = "Width";
 pub(super) const METER_IN_ID: &str = "effect-meter-in";
 pub(super) const METER_OUT_ID: &str = "effect-meter-out";
+/// Height of a curve the user draws on, taller than a picture.
+pub(super) const EDITABLE_HEIGHT: f32 = 96.0;
+/// How to draw on an editable curve.
+pub(super) const EDITABLE_HINT: &str = "Click to add or move a point, Alt-click to remove one";
+/// Shown when a drawn curve would not fit.
+pub(super) const EDITABLE_FULL: &str = "This curve holds no more points";
