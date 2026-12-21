@@ -16,8 +16,8 @@ mod templates;
 mod types;
 
 pub use compile::{
-    PendingStretch, automation_position, automation_scale, compile_song, pending_stretches,
-    tempo_map,
+    PendingStretch, automation_current, automation_position, automation_scale, compile_song,
+    pending_stretches, tempo_map,
 };
 pub use controller::{
     controller_edit, controller_plain, controller_position, link_current, link_edit, link_plain,

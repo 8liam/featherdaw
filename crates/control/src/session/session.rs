@@ -17,7 +17,7 @@ use super::files::{
 };
 use super::types::{AudioEditSpec, BouncePatternSpec, ConsolidateSpec, Session, SessionCommand};
 use crate::apply::{Applied, apply, apply_batch};
-use crate::catalog::{check_processors, query_catalog};
+use crate::catalog::{check_processors, fill_current_points, query_catalog};
 use crate::command::Command;
 use crate::config::{BOUNCE_PATTERN_LABEL, CONSOLIDATE_LABEL};
 use crate::error::{ControlError, Invalid};
@@ -86,7 +86,8 @@ impl Session {
         match payload {
             RequestPayload::Hello { protocol_version } => hello(protocol_version),
             RequestPayload::Status => Ok(Response::Status(self.status())),
-            RequestPayload::Command(command) => {
+            RequestPayload::Command(mut command) => {
+                fill_current_points(&self.registry, &self.project, &mut command);
                 check_processors(&self.registry, &self.project, &command)?;
                 let applied = apply(&mut self.project, command)?;
                 Ok(self.record(applied))
@@ -123,9 +124,10 @@ impl Session {
     fn batch(
         &mut self,
         label: Option<String>,
-        commands: Vec<Command>,
+        mut commands: Vec<Command>,
     ) -> Result<Response, ControlError> {
-        for command in &commands {
+        for command in &mut commands {
+            fill_current_points(&self.registry, &self.project, command);
             check_processors(&self.registry, &self.project, command)?;
         }
         let applied = apply_batch(&mut self.project, label, commands)?;

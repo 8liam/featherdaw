@@ -1,4 +1,5 @@
 use super::*;
+use crate::controller::LfoShape;
 use crate::time::Tick;
 use crate::{
     AutomationField, Clip, ClipSource, Edit, MixerTrackIndex, Project, apply,
@@ -169,4 +170,116 @@ fn clips_need_their_envelope() {
         apply(&mut project, Edit::AddClips { clips: vec![clip] }),
         Err(crate::EditError::AutomationNotFound(missing))
     );
+}
+
+#[test]
+fn double_curve_is_an_s_through_the_middle() {
+    let straight = two(CurveShape::DoubleCurve, 0.0);
+    assert!(close(value_at(&straight, 25.0).unwrap(), 0.25));
+    let s = two(CurveShape::DoubleCurve, 0.5);
+    let bent = 0.5 * 0.5f64.powf(AUTOMATION_TENSION_EXPONENT.powf(0.5));
+    assert!(close(value_at(&s, 25.0).unwrap(), bent));
+    assert!(close(value_at(&s, 75.0).unwrap(), 1.0 - bent));
+    assert!(close(value_at(&s, 50.0).unwrap(), 0.5));
+}
+
+#[test]
+fn pulse_alternates_and_ends_on_the_end_value() {
+    // Tension -1 gives two pulses: low, high, low, high.
+    let points = two(CurveShape::Pulse, -1.0);
+    let at = |time| value_at(&points, time).unwrap();
+    assert_eq!(
+        [at(10.0), at(30.0), at(60.0), at(80.0)],
+        [0.0, 1.0, 0.0, 1.0]
+    );
+    assert_eq!(at(25.0), 1.0, "an edge reads the new half");
+}
+
+#[test]
+fn next_change_finds_step_edges_then_points() {
+    let points = two(CurveShape::Stairs, -1.0);
+    assert_eq!(next_change(&points, 0.0), Some(50.0));
+    assert_eq!(next_change(&points, 50.0), Some(100.0));
+    assert_eq!(next_change(&points, 100.0), None);
+    let pulse = two(CurveShape::Pulse, -1.0);
+    assert_eq!(next_change(&pulse, 25.0), Some(50.0));
+    assert_eq!(
+        next_change(&two(CurveShape::Smooth, 0.0), 10.0),
+        Some(100.0)
+    );
+    assert_eq!(next_change(&pulse[1..], -5.0), Some(100.0));
+}
+
+fn lfo(shape: LfoShape) -> LfoFill {
+    LfoFill {
+        shape,
+        rate: 1.0,
+        amplitude: 0.8,
+        center: 0.5,
+        phase: 0.0,
+        tension: 0.0,
+    }
+}
+
+#[test]
+fn lfo_fills_draw_the_analytic_wave() {
+    let period = f64::from(crate::config::PPQ);
+    for shape in [
+        LfoShape::Sine,
+        LfoShape::Triangle,
+        LfoShape::Square,
+        LfoShape::Saw,
+    ] {
+        let wave = lfo(shape);
+        let points = wave.points(Tick(0), Tick(4 * 96));
+        // Whole half cycles of a sine, and every tick of the others, match.
+        for tick in (0..4 * 96).map(f64::from) {
+            let drawn = value_at(&points, tick).unwrap();
+            let exact = wave.value(tick);
+            let inside = tick >= period * 0.25 && tick <= period * 3.75;
+            if shape != LfoShape::Sine || inside {
+                assert!(
+                    (drawn - exact).abs() < 1e-5,
+                    "{shape:?} {tick}: {drawn} {exact}"
+                );
+            }
+        }
+    }
+    let sine = lfo(LfoShape::Sine).points(Tick(0), Tick(96));
+    let values: Vec<f32> = sine.iter().map(|point| point.value).collect();
+    assert_eq!(values.len(), 4);
+    assert!(close(values[1], 0.9) && close(values[2], 0.1));
+}
+
+#[test]
+fn lfo_phase_and_tension_shift_and_bend() {
+    let shifted = LfoFill {
+        phase: 0.25,
+        ..lfo(LfoShape::Sine)
+    };
+    assert!(close(shifted.value(0.0), 0.9));
+    let bent = LfoFill {
+        tension: 0.5,
+        ..lfo(LfoShape::Sine)
+    };
+    let points = bent.points(Tick(0), Tick(96));
+    assert!(
+        points
+            .iter()
+            .all(|point| point.shape == CurveShape::DoubleCurve)
+    );
+}
+
+#[test]
+fn lfo_fill_replaces_only_its_stretch() {
+    let points = [
+        point(0, 0.2, CurveShape::Single, 0.0),
+        point(100, 0.4, CurveShape::Single, 0.0),
+        point(500, 0.6, CurveShape::Single, 0.0),
+    ];
+    let filled = fill_lfo(&points, Tick(96), Tick(192), &lfo(LfoShape::Square));
+    assert_eq!(filled.first().unwrap().time, Tick(0));
+    assert_eq!(filled.last().unwrap().time, Tick(500));
+    assert!(filled.iter().all(|point| point.time != Tick(100)));
+    assert!(filled.windows(2).all(|pair| pair[0].time <= pair[1].time));
 }

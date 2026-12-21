@@ -1,13 +1,13 @@
 //! Processor catalog reads and command checks against the registry.
 
-use studio_core::{EditError, ProcessorKey, Project};
+use studio_core::{AutomationTarget, EditError, ProcessorKey, Project};
 use studio_plugin::{
     ParamId, ParamKind, ParamUnit, ProcessSetup, ProcessorConfig, ProcessorId, ProcessorInstance,
     Registry,
 };
 
 use super::types::CatalogQuery;
-use crate::apply::{impulse_config, owner_config};
+use crate::apply::{current_points, impulse_config, owner_config};
 use crate::command::Command;
 use crate::config::{
     CATALOG_BLOCK_FRAMES, CATALOG_SAMPLE_RATE, KIND_EFFECT, KIND_INSTRUMENT, TOGGLE_CHOICES,
@@ -123,6 +123,38 @@ fn choices(kind: &ParamKind) -> Vec<String> {
         ParamKind::Choice { labels } => labels.iter().map(|label| label.to_string()).collect(),
         ParamKind::Toggle => TOGGLE_CHOICES.map(str::to_owned).to_vec(),
         ParamKind::Continuous { .. } | ParamKind::Stepped { .. } => Vec::new(),
+    }
+}
+
+/// Starts a create_automation without points on a processor parameter at
+/// that parameter's value, which needs the registry to read. Other targets
+/// need nothing; a parameter the registry cannot find is left for `apply`
+/// to refuse.
+pub fn fill_current_points(registry: &Registry, project: &Project, command: &mut Command) {
+    let Command::CreateAutomation { target, points, .. } = command else {
+        return;
+    };
+    let target = AutomationTarget::from(*target);
+    let AutomationTarget::Processor { owner, param } = target else {
+        return;
+    };
+    if !points.is_empty() {
+        return;
+    }
+    let Some(config) = owner_config(project, owner) else {
+        return;
+    };
+    let Ok(instance) = instantiate(registry, &config) else {
+        return;
+    };
+    let descriptor = instance
+        .controller
+        .params()
+        .iter()
+        .find(|descriptor| descriptor.id == param)
+        .cloned();
+    if let Some(current) = current_points(project, target, descriptor.as_ref()) {
+        *points = current;
     }
 }
 

@@ -605,6 +605,35 @@ pub enum LfoShapeSpec {
     Square,
 }
 
+/// An LFO fill.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LfoFillSpec {
+    /// From the envelope start.
+    #[schemars(with = "u64")]
+    pub start: Tick,
+    /// After start.
+    #[schemars(with = "u64")]
+    pub end: Tick,
+    /// Wave.
+    #[serde(default)]
+    pub shape: LfoShapeSpec,
+    /// Beats per cycle.
+    pub rate: f64,
+    /// 0 to 1, default 1.
+    #[serde(default)]
+    pub amplitude: Option<f32>,
+    /// Default 0.5.
+    #[serde(default)]
+    pub center: Option<f32>,
+    /// Cycles, 0 to 1.
+    #[serde(default)]
+    pub phase: Option<f64>,
+    /// -1 to 1.
+    #[serde(default)]
+    pub tension: Option<f32>,
+}
+
 /// A controller LFO, replaced as a whole.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct LfoSpec {

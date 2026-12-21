@@ -487,8 +487,8 @@ const MIX: &[VariantSpec] = &[
     (
         "set_automation_points",
         "set_automation_points",
-        "Replace all points of an automation envelope: times in ticks from the envelope start, values \
-         0 to 1, at least two points with the last after tick 0.",
+        "Replace the points of an automation envelope (ticks from its start, values 0 to 1, at least \
+         two, the last after tick 0) and/or draw an LFO over a stretch of it.",
         Effect::Edit,
     ),
     (
