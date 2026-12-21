@@ -10,6 +10,7 @@ pub mod floating_panel;
 pub mod format;
 pub mod knob;
 pub mod lcd;
+pub mod level_bar;
 pub mod meter;
 pub mod step_button;
 pub mod theme;
@@ -27,6 +28,7 @@ pub use floating_panel::*;
 pub use format::{format_db, format_pan, labeled};
 pub use knob::*;
 pub use lcd::*;
+pub use level_bar::*;
 pub use meter::*;
 pub use step_button::*;
 pub use theme::{
