@@ -13,20 +13,20 @@ use std::f64::consts::{FRAC_PI_4, SQRT_2};
 use super::config::*;
 use crate::builtin::dsp::{SmoothedParam, flush_denormal, one_pole_coef};
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, effect_factory, is_on, ms_linear_param, ms_param,
-    percent_param, toggle_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, is_on, metered_effect_factory, ms_linear_param,
+    ms_param, percent_param, toggle_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::MeteredFactory;
 use crate::builtin::grain::{WINDOW_LABELS, window};
 use crate::builtin::instrument::{Noise, ratio};
 use crate::config::CHANNELS;
 use crate::param::{ParamCurve, ParamDescriptor, ParamUnit};
 use crate::processor::TransportInfo;
 
-/// Registry entry of Grain Haze.
-pub(in crate::builtin) fn factory() -> BuiltinFactory {
-    effect_factory(GRAINHAZE_ID, NAME, params, || {
-        Box::new(EffectProcessor::new(GrainHaze::new()))
+/// Registry entry, with live meters.
+pub(in crate::builtin) fn factory() -> MeteredFactory {
+    metered_effect_factory(GRAINHAZE_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(GrainHaze::new(), meter))
     })
 }
 

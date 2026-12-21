@@ -58,6 +58,20 @@ A `ParamDescriptor` has a numeric `ParamId`, a name, `min`, `max`, `default` and
 
 The EQ's controller returns `Some` from `spectrum`. Its processor writes each output block, summed to mono, into a ring of atomics shared with the controller (`SpectrumTap`); the editor reads the newest 2048 samples about 30 times a second while an analyzer is on screen and runs the FFT on the UI thread. The audio thread never locks or allocates for it. A layout shows it with `analyzer(curve)`, which draws the response curve over the spectrum.
 
+Built-in effects also return `Some` from `meters`. `EffectProcessor::metered` wraps the effect and, after each block, writes the input and output peaks, the gain reduction the effect reports from `Effect::take_reduction_db`, and the output's correlation and width into a `MeterTap`: plain atomics, `Relaxed`, no locks or allocation. `metered_effect_factory` builds the `MeteredFactory` whose controller reads them. The editor repaints about 30 times a second while a live display is on screen.
+
+Effect layouts draw pictures with `graph(curve, style)` or its shorthands, and the meters with `meters(MeterSet)`:
+
+| Helper | Style | Axes |
+| --- | --- | --- |
+| `transfer` | `GraphStyle::Transfer` | Level in against level out, -60 to 0 dB, with the unity line and a dot at the live input level |
+| `response` | `GraphStyle::Response` | Log frequency 20 Hz to 20 kHz, with decade guides |
+| `timeline` | `GraphStyle::Time` | A shape over time, with quarter guides |
+| `taps` | `GraphStyle::Taps` | Separate stems, one per pair of points |
+| `shape` | `GraphStyle::Shape` | Sample in against sample out, -1 to 1, with centre lines |
+
+`MeterSet::LEVELS` shows input and output, `DYNAMICS` adds gain reduction and `STEREO` adds correlation and width. `layout::curve` has `transfer_curve`, `response_curve`, `shape_curve` and `tap_points` to sample a picture into the unit square, and `builtin::display` holds the shared picture maths (soft knee, filter responses, band splits, decays). Curves are plain `fn` pointers of the parameter values, so they stay cheap to redraw on every change.
+
 A project stores each processor as a `ProcessorConfig`: the processor id plus `ProcessorState`, which holds the parameter values that were set (sorted by id; unset ones use the default) and an opaque `StateBlob` (base64 in JSON). On load the factory restores the blob first, then applies the saved values with `set_param`. Before a save, `ProcessorHost::capture_blobs` asks each controller for `save_blob`.
 
 A parameter's id is its position in the processor's list, so new parameters are only ever appended, and their defaults keep the old sound. `builtin/legacy_tests.rs` renders effects and the Stack, Prism and Tri Osc synths from old saved values and compares bit-exact hashes recorded before each upgrade. Widening an existing range (Stack's Unison Voices went from 1-4 to 1-8) keeps saved plain values but moves what a normalized automation value maps to.
