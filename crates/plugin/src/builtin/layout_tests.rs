@@ -155,7 +155,7 @@ fn instrument_pictures_stay_in_range_at_defaults_and_extremes() {
                             .iter()
                             .all(|[x, y]| (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y))
                 };
-                match *display {
+                match display.clone() {
                     Display::Envelope {
                         attack,
                         decay,
@@ -171,6 +171,7 @@ fn instrument_pictures_stay_in_range_at_defaults_and_extremes() {
                         assert!(in_unit(&points), "{id} envelope");
                     }
                     Display::Curve(draw)
+                    | Display::Points { draw, .. }
                     | Display::Analyzer(draw)
                     | Display::Wave(draw)
                     | Display::Graph { draw, .. } => {
@@ -277,7 +278,7 @@ fn displays(layout: &crate::layout::ParamLayout) -> Vec<Display> {
         .flat_map(|tab| &tab.sections)
         .flat_map(|section| section.rows.iter().flatten())
         .filter_map(|item| match item {
-            Item::Display(display) => Some(*display),
+            Item::Display(display) => Some(display.clone()),
             Item::Control(_) => None,
         })
         .collect()
@@ -331,7 +332,7 @@ fn effect_pictures_stay_in_the_unit_square_at_the_extremes() {
             for display in displays(&layout) {
                 let draw = match display {
                     Display::Curve(draw) | Display::Analyzer(draw) | Display::Wave(draw) => draw,
-                    Display::Graph { draw, .. } => draw,
+                    Display::Graph { draw, .. } | Display::Points { draw, .. } => draw,
                     Display::Envelope { .. }
                     | Display::Meters(_)
                     | Display::Steps(_)

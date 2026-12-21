@@ -8,6 +8,7 @@ mod kits;
 mod layout_view;
 mod live;
 mod measure;
+mod point_view;
 mod presets;
 mod prism;
 mod readout;

@@ -169,3 +169,67 @@ mod builtins {
         }
     }
 }
+
+/// `label` broken at spaces into lines of at most `chars`, as the editor
+/// wraps a name, or `None` if a word alone is too long and would break.
+fn wrap(label: &str, chars: usize) -> Option<Vec<String>> {
+    let mut lines: Vec<String> = Vec::new();
+    for word in label.split_whitespace() {
+        if word.chars().count() > chars {
+            return None;
+        }
+        match lines.last_mut() {
+            Some(line) if line.chars().count() + 1 + word.chars().count() <= chars => {
+                line.push(' ');
+                line.push_str(word);
+            }
+            _ => lines.push(word.to_owned()),
+        }
+    }
+    Some(lines)
+}
+
+#[test]
+fn wrapping_breaks_only_between_words() {
+    assert_eq!(
+        wrap("Unison Detune ¢", 11),
+        Some(vec!["Unison".into(), "Detune ¢".into()])
+    );
+    assert_eq!(wrap("Downsample", 9), None);
+}
+
+#[test]
+fn every_built_in_name_fits_its_cell_without_breaking_a_word() {
+    use studio_plugin::ProcessorState;
+    let chars = (CELL_WIDTH / CHAR_WIDTH) as usize;
+    let mut bad = Vec::new();
+    for factory in studio_plugin::builtin::factories() {
+        let id = factory.info().id.clone();
+        let instance = factory
+            .create(&ProcessorState::default())
+            .expect("built-ins build");
+        let layout =
+            studio_plugin::builtin::editor_layout(id.as_str(), instance.controller.params());
+        let controls = layout
+            .tabs
+            .iter()
+            .flat_map(|tab| &tab.sections)
+            .flat_map(|section| section.rows.iter().flatten())
+            .filter_map(|item| match item {
+                Item::Control(control) => Some(control),
+                Item::Display(_) => None,
+            });
+        for control in controls {
+            let fits = match control.widget {
+                Widget::Knob | Widget::Slider | Widget::Lcd => {
+                    wrap(&control.label, chars).is_some_and(|lines| lines.len() <= NAME_LINES)
+                }
+                Widget::Choice | Widget::Toggle => true,
+            };
+            if !fits {
+                bad.push(format!("{id}: {}", control.label));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "names that break or clip: {bad:#?}");
+}
