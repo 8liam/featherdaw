@@ -160,3 +160,17 @@ fn a_sample_added_by_an_edit_is_loaded(cx: &mut TestAppContext) {
         assert_eq!(store.buffer(id).unwrap().frames, 400);
     });
 }
+
+#[test]
+fn slices_keep_each_channel_and_stop_at_the_end() {
+    let buffer = studio_core::SampleBuffer {
+        sample_rate: 48_000,
+        channels: 2,
+        frames: 4,
+        data: vec![0.0, 1.0, 2.0, 3.0, 10.0, 11.0, 12.0, 13.0].into(),
+    };
+    let cut = super::slice(&buffer, 1, 10).expect("in range");
+    assert_eq!(cut.frames, 3);
+    assert_eq!(&*cut.data, &[1.0, 2.0, 3.0, 11.0, 12.0, 13.0]);
+    assert!(super::slice(&buffer, 4, 2).is_none());
+}

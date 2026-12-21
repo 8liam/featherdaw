@@ -27,9 +27,16 @@ pub(super) mod labels {
     pub const DELETE_TRACK: &str = "Delete track";
     pub const CLONE_TRACK: &str = "Clone track";
     pub const MAKE_UNIQUE: &str = "Make unique";
+    pub const CHOP_CLIPS: &str = "Chop clips";
+    pub const SOLO_TRACK: &str = "Solo track";
+    pub const TRANSPOSE_PATTERN: &str = "Transpose pattern";
+    pub const AUTO_NAME_TRACK: &str = "Auto name track";
     pub const SET_CLIP_SOURCE: &str = "Change clip source";
     pub const SET_CLIP_FADES: &str = "Change clip fades";
     pub const SET_CLIP_STRETCH: &str = "Stretch clip";
+    pub const SET_CLIP_GAIN: &str = "Change clip gain";
+    pub const MUTE_CLIPS: &str = "Mute clips";
+    pub const UNMUTE_CLIPS: &str = "Unmute clips";
     pub const ADD_MARKER: &str = "Add marker";
     pub const SET_MARKER: &str = "Change marker";
     pub const DELETE_MARKER: &str = "Delete marker";

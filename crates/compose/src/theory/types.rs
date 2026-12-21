@@ -12,30 +12,33 @@ pub struct PitchClass(pub(super) u8);
 /// A scale or mode. JSON uses `snake_case`, such as `harmonic_minor`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+// Plain comments keep the names alone in the MCP schemas, which embed this
+// enum many times.
+#[allow(missing_docs)]
 pub enum ScaleKind {
-    /// Ionian.
+    // Ionian.
     Major,
-    /// Natural minor, Aeolian.
+    // Natural minor, Aeolian.
     Minor,
-    /// Minor with a raised sixth.
+    // Minor with a raised sixth.
     Dorian,
-    /// Minor with a lowered second.
+    // Minor with a lowered second.
     Phrygian,
-    /// Major with a raised fourth.
+    // Major with a raised fourth.
     Lydian,
-    /// Major with a lowered seventh.
+    // Major with a lowered seventh.
     Mixolydian,
-    /// Minor with a lowered second and fifth.
+    // Minor with a lowered second and fifth.
     Locrian,
-    /// Minor with a raised seventh.
+    // Minor with a raised seventh.
     HarmonicMinor,
-    /// Minor with a raised sixth and seventh.
+    // Minor with a raised sixth and seventh.
     MelodicMinor,
-    /// Five-note major.
+    // Five-note major.
     MajorPentatonic,
-    /// Five-note minor.
+    // Five-note minor.
     MinorPentatonic,
-    /// Minor pentatonic plus the flat fifth.
+    // Minor pentatonic plus the flat fifth.
     Blues,
 }
 

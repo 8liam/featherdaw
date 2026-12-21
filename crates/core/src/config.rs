@@ -70,6 +70,15 @@ pub const MIDI_KEY_MAX: u8 = 127;
 pub const MIDI_DATA_MAX: u8 = 127;
 /// Number of MIDI channels.
 pub const MIDI_CHANNELS: u8 = 16;
+/// Highest 14-bit pitch bend value.
+pub const PITCH_BEND_MAX: u16 = 16_383;
+/// Share of a link's range one relative encoder tick moves.
+pub const LINK_RELATIVE_STEP: f64 = 1.0 / 128.0;
+/// How near, as a share of the range, a soft takeover control must come to
+/// the value before it moves it.
+pub const LINK_PICKUP_TOLERANCE: f64 = 0.02;
+/// Base of the log mapping formula: higher bends harder.
+pub const LINK_LOG_BASE: f64 = 10.0;
 /// Appended to the name of a cloned channel.
 pub const CLONED_CHANNEL_SUFFIX: &str = " copy";
 /// MIDI key at which a sample plays at its own pitch.
@@ -98,10 +107,16 @@ pub const ARP_GATE_MAX: f32 = 1.0;
 pub const ARP_REPEAT_MAX: u8 = 16;
 /// Most child channels a layer channel plays.
 pub const MAX_LAYER_CHILDREN: usize = 32;
+/// Most pieces the clip menu's "Chop" makes of one clip.
+pub const MAX_CHOP_PIECES: u64 = 512;
 /// Note-off velocity of a new note (FL's default release).
 pub const DEFAULT_NOTE_RELEASE: f32 = 0.5;
 /// Mod X and Mod Y of a new note (centered).
 pub const DEFAULT_NOTE_MOD: f32 = 0.5;
+/// Furthest a note's fine pitch goes either way, in cents (FL's range).
+pub const NOTE_FINE_PITCH_MAX: f32 = 120.0;
+/// Fine pitch of a note that plays in tune.
+pub const DEFAULT_NOTE_FINE_PITCH: f32 = 0.0;
 /// Note color groups (FL has 16, one per MIDI channel).
 pub const NOTE_COLOR_GROUPS: u8 = 16;
 /// Version written into project files.

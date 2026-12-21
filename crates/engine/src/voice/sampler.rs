@@ -5,7 +5,7 @@ use std::sync::Arc;
 use studio_core::{FadeCurve, RenderClipAudio, SampleBuffer, StereoPeak, fade_gain};
 use studio_utils::gain::pan_law;
 
-use crate::config::{OUTPUT_CHANNELS, SEMITONES_PER_OCTAVE};
+use crate::config::{CENTS_PER_SEMITONE, OUTPUT_CHANNELS, SEMITONES_PER_OCTAVE};
 use crate::mixer::smoothing::Smoothed;
 
 /// Why a voice was started.
@@ -66,12 +66,14 @@ pub(crate) struct ClipEnvelope {
     pub(crate) fade_out: f64,
     pub(crate) fade_in_curve: FadeCurve,
     pub(crate) fade_out_curve: FadeCurve,
+    /// Linear clip gain.
+    pub(crate) gain: f32,
 }
 
 impl ClipEnvelope {
     /// Gain of the current frame, then steps one frame on.
     fn next_gain(&mut self) -> f32 {
-        let mut gain = 1.0;
+        let mut gain = self.gain;
         if self.fade_in > 0.0 && self.played < self.fade_in {
             gain *= fade_gain(self.fade_in_curve, (self.played / self.fade_in) as f32);
         }
@@ -123,6 +125,11 @@ pub(crate) struct Voice {
 /// Playback speed of `key` for a sample recorded at `root_key`.
 pub(crate) fn pitch_ratio(key: u8, root_key: u8) -> f64 {
     2.0_f64.powf((f64::from(key) - f64::from(root_key)) / SEMITONES_PER_OCTAVE)
+}
+
+/// The playback-rate ratio of a detune in cents.
+pub(crate) fn cents_ratio(cents: f32) -> f64 {
+    2.0_f64.powf(f64::from(cents) / (SEMITONES_PER_OCTAVE * CENTS_PER_SEMITONE))
 }
 
 /// Left and right gain of a voice: channel volume, then one constant-power pan

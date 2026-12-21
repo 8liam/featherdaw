@@ -17,7 +17,7 @@ pub struct ProjectStore {
     /// The controller target moving now, when its last change was, and the
     /// undo depth right after its first change, so one controller movement
     /// is one undo step.
-    pub(crate) controller_burst: Option<(studio_core::AutomationTarget, std::time::Instant, usize)>,
+    pub(crate) controller_burst: Option<(studio_core::LinkTarget, std::time::Instant, usize)>,
 }
 
 #[derive(Default)]

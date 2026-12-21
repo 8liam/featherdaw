@@ -35,6 +35,12 @@ pub(super) const MENU_RENAME: &str = "Rename...";
 pub(super) const SELECT_HINT: &str = "Select channel";
 pub(super) const MENU_GRAPH_EDITOR: &str = "Graph editor";
 pub(super) const MENU_COLOR: &str = "Color";
+pub(super) const MENU_RANDOM_COLOR: &str = "Random color";
+pub(super) const MENU_ICON: &str = "Change icon";
+pub(super) const SET_ICON: &str = "Change channel icon";
+/// Rename field keys, as FL's name dialog: a random color, or the last one used.
+pub(super) const RENAME_RANDOM_COLOR_KEY: &str = "f2";
+pub(super) const RENAME_LAST_COLOR_KEY: &str = "f3";
 pub(super) const MENU_FILL: &str = "Fill each";
 pub(super) const MENU_FILL_ITEM: &str = "steps";
 pub(super) const MENU_FILL_FROM: &str = "from step";
@@ -218,3 +224,7 @@ pub(super) const SET_CHILDREN: &str = "Set layer children";
 pub(super) const ADD_MENU_LAYER: &str = "Layer";
 pub(super) const LAYER_PREFIX: &str = "Layer";
 pub(super) const MENU_CHANNEL_SETTINGS: &str = "Channel settings...";
+
+/// Mute LED right-click menu entries.
+pub(super) const MUTE_MENU_SOLO: &str = "Solo";
+pub(super) const MUTE_MENU_LOCK: &str = "Lock state";

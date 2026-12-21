@@ -5,6 +5,7 @@ use std::f32::consts::TAU;
 use gpui::{Bounds, Hsla, PathBuilder, Pixels, Point, Window, point, px};
 
 use super::config::*;
+use super::handles::{plot_area, to_screen};
 use super::types::{CurveGrid, CurveStroke};
 use crate::ThemeColors;
 
@@ -18,6 +19,9 @@ pub(super) struct Picture<'a> {
     pub(super) playhead: Option<f32>,
     /// Fill toward a centre line at `y` 0.5 instead of the bottom.
     pub(super) bipolar: bool,
+    /// Draggable points, and which one is under drag.
+    pub(super) handles: &'a [[f32; 2]],
+    pub(super) active: Option<usize>,
 }
 
 fn segment(from: Point<Pixels>, to: Point<Pixels>, width: f32, color: Hsla, window: &mut Window) {
@@ -60,20 +64,11 @@ pub(super) fn paint(
         marker,
         playhead,
         bipolar,
+        handles,
+        active,
     } = picture;
-    let inner = Bounds {
-        origin: bounds.origin + point(px(INSET), px(INSET)),
-        size: gpui::size(
-            bounds.size.width - px(INSET * 2.0),
-            bounds.size.height - px(INSET * 2.0),
-        ),
-    };
-    let at = |[x, y]: [f32; 2]| -> Point<Pixels> {
-        point(
-            inner.origin.x + inner.size.width * x.clamp(0.0, 1.0),
-            inner.origin.y + inner.size.height * (1.0 - y.clamp(0.0, 1.0)),
-        )
-    };
+    let inner = plot_area(bounds);
+    let at = |point: [f32; 2]| -> Point<Pixels> { to_screen(bounds, point) };
     for y in &grid.horizontal {
         segment(
             at([0.0, *y]),
@@ -157,6 +152,21 @@ pub(super) fn paint(
             window,
         );
         dot(centre, MARKER_RADIUS, colors.text, window);
+    }
+    for (index, handle) in handles.iter().enumerate() {
+        let centre = at(*handle);
+        if active == Some(index) {
+            dot(
+                centre,
+                HANDLE_ACTIVE_RADIUS + 1.0,
+                colors.accent.opacity(MARKER_HALO_ALPHA),
+                window,
+            );
+            dot(centre, HANDLE_ACTIVE_RADIUS, colors.text, window);
+        } else {
+            dot(centre, HANDLE_RADIUS + 1.0, colors.background, window);
+            dot(centre, HANDLE_RADIUS, colors.accent, window);
+        }
     }
 }
 

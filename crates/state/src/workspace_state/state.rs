@@ -2,7 +2,7 @@
 
 use gpui::{Context, Entity, EventEmitter, SharedString};
 use smallvec::smallvec;
-use studio_core::{ChannelId, PanelKind, PatternId, PlayMode, Project, Snap};
+use studio_core::{ChannelId, PanelKind, PatternId, PlayMode, Project, Snap, Tick};
 
 use super::config::INITIAL_METRONOME;
 use super::types::{ChannelSelection, WorkspaceEvent, WorkspaceState};
@@ -64,9 +64,12 @@ impl WorkspaceState {
             tool: EditTool::default(),
             typing_piano: false,
             edit_patterns_in: PatternEditTarget::default(),
+            scroll_to_position: true,
             hint: SharedString::default(),
             panels: panel_visibility(model),
-            controller_learn: None,
+            controller_learn: studio_core::LearnState::Idle,
+            link_motions: Vec::new(),
+            global_links: Vec::new(),
             score_log: Default::default(),
             audio_editor_file: None,
             audio_editor_request: 0,
@@ -135,6 +138,12 @@ impl WorkspaceState {
         cx.notify();
     }
 
+    /// Turns "Scroll to position" on or off.
+    pub fn set_scroll_to_position(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.scroll_to_position = on;
+        cx.notify();
+    }
+
     /// Turns the typing keyboard piano on or off.
     pub fn set_typing_piano(&mut self, on: bool, cx: &mut Context<Self>) {
         self.typing_piano = on;
@@ -193,6 +202,33 @@ impl WorkspaceState {
         self.show_panel(PanelKind::PianoRoll, cx);
     }
 
+    /// Opens the piano roll on `channel` scrolled to pattern tick `at`,
+    /// centering `key`, or the channel's note nearest `at` when `key` is
+    /// `None`.
+    pub fn open_piano_roll_at(
+        &mut self,
+        pattern: Option<PatternId>,
+        channel: ChannelId,
+        at: Tick,
+        key: Option<u8>,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_piano_roll(pattern, channel, cx);
+        let key = key.or_else(|| {
+            let project = self.project.read(cx).project();
+            let notes = &project.pattern(self.current_pattern)?.lane(channel)?.notes;
+            nearest_key(notes, at)
+        });
+        cx.emit(WorkspaceEvent::RevealPianoRoll { at, key });
+    }
+
+    /// Asks the workspace view to open `channel`'s settings, or its plugin
+    /// editor for an instrument.
+    pub fn open_channel_settings(&mut self, channel: ChannelId, cx: &mut Context<Self>) {
+        self.select_channel(channel, cx);
+        cx.emit(WorkspaceEvent::OpenChannelSettings(channel));
+    }
+
     /// FL's mini piano roll click: hides the piano roll when it already
     /// shows `channel`, else opens it there.
     pub fn toggle_piano_roll(&mut self, channel: ChannelId, cx: &mut Context<Self>) {
@@ -215,6 +251,18 @@ impl WorkspaceState {
         alternate: bool,
         cx: &mut Context<Self>,
     ) -> Option<PatternEditor> {
+        self.edit_pattern_at(pattern, alternate, None, cx)
+    }
+
+    /// [`Self::edit_pattern`], scrolling the piano roll to pattern tick `at`
+    /// when "Scroll to position" is on.
+    pub fn edit_pattern_at(
+        &mut self,
+        pattern: PatternId,
+        alternate: bool,
+        at: Option<Tick>,
+        cx: &mut Context<Self>,
+    ) -> Option<PatternEditor> {
         let project = self.project.read(cx).project();
         let selected = self
             .selected_channels
@@ -228,15 +276,28 @@ impl WorkspaceState {
             self.edit_patterns_in,
         )?;
         self.set_current_pattern(pattern, cx);
-        match editor {
-            PatternEditor::PianoRoll(channel) => self.open_piano_roll(None, channel, cx),
-            PatternEditor::ChannelRack => self.show_panel(PanelKind::ChannelRack, cx),
+        match (editor, at.filter(|_| self.scroll_to_position)) {
+            (PatternEditor::PianoRoll(channel), Some(at)) => {
+                self.open_piano_roll_at(None, channel, at, None, cx)
+            }
+            (PatternEditor::PianoRoll(channel), None) => self.open_piano_roll(None, channel, cx),
+            (PatternEditor::ChannelRack, _) => self.show_panel(PanelKind::ChannelRack, cx),
         }
         Some(editor)
     }
 }
 
 impl EventEmitter<WorkspaceEvent> for WorkspaceState {}
+
+/// The key of the note sounding at `at`, else of the note starting closest to it.
+pub(crate) fn nearest_key(notes: &[studio_core::Note], at: Tick) -> Option<u8> {
+    let sounding = notes
+        .iter()
+        .find(|note| note.start <= at && at.0 < note.start.0.saturating_add(note.length.0));
+    sounding
+        .or_else(|| notes.iter().min_by_key(|note| note.start.0.abs_diff(at.0)))
+        .map(|note| note.key)
+}
 
 fn pattern_or_first(project: &Project, requested: PatternId) -> PatternId {
     if project.pattern(requested).is_some() {
@@ -361,5 +422,46 @@ mod tests {
                 WorkspaceEvent::PanelShown(PanelKind::ChannelRack),
             ]
         );
+
+        // "Scroll to position" reveals the clicked time and the note there.
+        shown.borrow_mut().clear();
+        let at = Tick(studio_core::time::ticks_per_step().0);
+        workspace.update(cx, |workspace, cx| {
+            workspace.edit_pattern_at(pattern, false, Some(at), cx);
+            workspace.set_scroll_to_position(false, cx);
+            workspace.edit_pattern_at(pattern, false, Some(at), cx);
+            workspace.open_piano_roll_at(None, second, Tick(500), Some(72), cx);
+        });
+        assert_eq!(
+            shown.borrow().as_slice(),
+            &[
+                WorkspaceEvent::PanelShown(PanelKind::PianoRoll),
+                WorkspaceEvent::RevealPianoRoll { at, key: Some(60) },
+                WorkspaceEvent::PanelShown(PanelKind::PianoRoll),
+                WorkspaceEvent::PanelShown(PanelKind::PianoRoll),
+                WorkspaceEvent::RevealPianoRoll {
+                    at: Tick(500),
+                    key: Some(72)
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn nearest_key_prefers_the_sounding_note() {
+        let note = |start: u64, length: u64, key: u8| Note {
+            id: studio_core::NoteId(u64::from(key)),
+            start: Tick(start),
+            length: Tick(length),
+            key,
+            velocity: 1.0,
+            pan: 0.0,
+            muted: false,
+            expr: Default::default(),
+        };
+        let notes = [note(0, 96, 60), note(48, 10, 64), note(400, 24, 67)];
+        assert_eq!(super::nearest_key(&notes, Tick(50)), Some(60));
+        assert_eq!(super::nearest_key(&notes, Tick(300)), Some(67));
+        assert_eq!(super::nearest_key(&[], Tick(0)), None);
     }
 }

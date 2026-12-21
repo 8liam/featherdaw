@@ -209,6 +209,9 @@ impl Renderer {
             if split_gains {
                 self.processors.transport = self.transport_info();
             }
+            if self.loop_due() {
+                self.loop_back();
+            }
             if self.transport.playing {
                 self.processors.release_due(event_offset);
                 let (scheduler, transport, mut stage) = self.stage(event_offset);

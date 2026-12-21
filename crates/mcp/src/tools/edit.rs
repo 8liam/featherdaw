@@ -102,6 +102,12 @@ const BUILD: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "transpose_pattern",
+        "transpose_pattern",
+        "Move every note of a pattern by semitones, clamped to 0-127.",
+        Effect::Edit,
+    ),
+    (
         "delete_pattern",
         "delete_pattern",
         "Delete a pattern with its playlist clips.",
@@ -193,6 +199,24 @@ const BUILD: &[VariantSpec] = &[
         Effect::Destructive,
     ),
     (
+        "solo_playlist_track",
+        "solo_playlist_track",
+        "Mute every other unlocked track; again unmutes them all.",
+        Effect::Edit,
+    ),
+    (
+        "auto_name_playlist_track",
+        "auto_name_playlist_track",
+        "Name and color a track after its first clip.",
+        Effect::Edit,
+    ),
+    (
+        "chop_clips",
+        "chop_clips",
+        "Chop clips on each bar, beat or step line; returns the pieces.",
+        Effect::Edit,
+    ),
+    (
         "make_clips_unique",
         "make_clips_unique",
         "Give clips their own copy of the pattern, audio channel or automation envelope they play \
@@ -223,8 +247,21 @@ const BUILD: &[VariantSpec] = &[
          {mode: ratio, ratio: 0.25-4} (2 doubles the length) or {mode: tempo, source_bpm} to fit \
          a loop recorded at source_bpm to the song tempo. semitones (-12 to 12) and cents (-100 \
          to 100) shift the pitch without changing the length, unless varispeed is true (tape \
-         style: +12 plays twice as fast). reverse plays the sample backwards. The clip length \
-         follows the stretch unless resize is false. Omitted fields keep their value.",
+         style: +12 plays twice as fast). stretch_mode resample makes a longer clip also lower. \
+         reverse plays the sample backwards. The clip length follows the stretch unless resize \
+         is false. Omitted fields keep their value.",
+        Effect::Edit,
+    ),
+    (
+        "set_audio_clip_gain",
+        "set_audio_clip_gain",
+        "Set an audio clip's own gain in dB, -60 to 24. Returns the clip.",
+        Effect::Edit,
+    ),
+    (
+        "set_clips_muted",
+        "set_clips_muted",
+        "Mute or unmute playlist clips of any kind.",
         Effect::Edit,
     ),
     (
@@ -248,7 +285,7 @@ const BUILD: &[VariantSpec] = &[
     (
         "set_loop_region",
         "set_loop_region",
-        "Set the playlist timeline selection (Ctrl+drag on the ruler) from start to end ticks.",
+        "Set the playlist time selection (ruler Ctrl+drag) in ticks; song play loops it.",
         Effect::Edit,
     ),
     (

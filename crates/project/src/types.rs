@@ -85,6 +85,10 @@ pub struct AppSettings {
     /// Color theme. A value this version does not know reads as the default.
     #[serde(deserialize_with = "theme_or_default")]
     pub theme: ThemeChoice,
+    /// Global controller links, FL's links kept between projects. A project
+    /// link on the same control overrides one. Older settings have none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub controller_links: Vec<studio_core::ControllerLink>,
 }
 
 fn theme_or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<ThemeChoice, D::Error> {
@@ -108,6 +112,7 @@ impl Default for AppSettings {
                 .collect(),
             star_prompt_shown: false,
             theme: ThemeChoice::default(),
+            controller_links: Vec::new(),
         }
     }
 }

@@ -1,7 +1,8 @@
 //! Sample view rendering.
 
 use gpui::{
-    App, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window, canvas, div, px,
+    App, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window, canvas, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use super::{config::*, paint::paint, types::SampleView};
@@ -9,10 +10,17 @@ use crate::theme::theme;
 
 impl RenderOnce for SampleView {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = theme(cx).colors;
-        let (width, height) = (self.width, self.height);
+        let colors = theme(cx).colors.for_pictures();
+        let (width, fill) = (self.width, self.fill);
+        let height = self.height.unwrap_or(px(DEFAULT_HEIGHT));
         let frame = div()
-            .h(height.unwrap_or(px(DEFAULT_HEIGHT)))
+            .map(|frame| {
+                if fill {
+                    frame.h_full().min_h(height)
+                } else {
+                    frame.h(height)
+                }
+            })
             .rounded(px(CORNER))
             .bg(colors.background)
             .border_1()

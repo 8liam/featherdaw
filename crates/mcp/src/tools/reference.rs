@@ -188,6 +188,9 @@ fn compare(studio: &mut Studio, processors: &Arc<Registry>, request: CompareRequ
                 range: None,
                 mp3_kbps: None,
                 ogg_quality: None,
+                dither: None,
+                level: None,
+                pattern: None,
             };
             match studio.request(RequestPayload::Session(SessionCommand::Render(spec)))? {
                 Response::Rendered(_) => path,

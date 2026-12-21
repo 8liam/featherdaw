@@ -6,6 +6,8 @@ pub(super) const SAVE: &str = "Save";
 pub(super) const DISCARD: &str = "Discard";
 pub(super) const CANCEL: &str = "Cancel";
 pub(super) const RENAME: &str = "Rename";
+/// Key that cycles the color while the rename dialog is open, as in FL.
+pub(super) const RECOLOR_KEY: &str = "f2";
 
 pub(super) const HELP_TITLE: &str = "Keyboard shortcuts";
 pub(super) const HELP_WIDTH: f32 = 720.0;
