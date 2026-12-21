@@ -1,12 +1,11 @@
 //! The amp after the voices: preamp drive, tone, tremolo or
 //! autopan, and an optional chorus.
 
-use std::f64::consts::TAU;
-
 use super::config::*;
 use super::params::*;
 use super::voice::lowpass;
 use crate::builtin::dsp::{DelayLine, ms_to_frames};
+use crate::builtin::instrument::{Libm, Maths};
 
 /// Settings read once per segment.
 #[derive(Clone, Copy)]
@@ -46,7 +45,12 @@ impl Amp {
 
 /// Left and right gain of the tremolo at `phase` cycles.
 pub(super) fn tremolo_gains(depth: f64, autopan: bool, phase: f64) -> [f64; 2] {
-    let swing = (phase * TAU).sin();
+    tremolo_gains_with::<Libm>(depth, autopan, phase)
+}
+
+/// [`tremolo_gains`] with the sine from `M`.
+fn tremolo_gains_with<M: Maths>(depth: f64, autopan: bool, phase: f64) -> [f64; 2] {
+    let swing = M::sine(phase);
     if autopan {
         [
             1.0 - depth * 0.5 * (1.0 + swing),
@@ -83,9 +87,10 @@ impl AmpState {
         self.lines.iter_mut().for_each(DelayLine::clear);
     }
 
-    /// One mono voice sum in, one stereo frame out.
-    pub(super) fn next(&mut self, amp: &Amp, input: f64) -> [f64; 2] {
-        let driven = (input * amp.drive).tanh() * amp.drive_norm;
+    /// One mono voice sum in, one stereo frame out, with sines and the
+    /// drive curve from `M`.
+    pub(super) fn next<M: Maths>(&mut self, amp: &Amp, input: f64) -> [f64; 2] {
+        let driven = M::tanh(input * amp.drive) * amp.drive_norm;
         let mut signal = input + (driven - input) * amp.drive_mix;
         for state in &mut self.tone {
             *state += (signal - *state) * amp.tone;
@@ -95,12 +100,12 @@ impl AmpState {
             signal = *state;
         }
         let dry = signal;
-        let gains = tremolo_gains(amp.tremolo, amp.autopan, self.tremolo_phase);
+        let gains = tremolo_gains_with::<M>(amp.tremolo, amp.autopan, self.tremolo_phase);
         self.tremolo_phase = (self.tremolo_phase + amp.tremolo_step).fract();
         let mut frame = [0.0; 2];
         for (channel, (line, out)) in self.lines.iter_mut().zip(&mut frame).enumerate() {
             let sweep = self.chorus_phase + CHORUS_SPREAD * channel as f64;
-            let delay = amp.chorus_centre + amp.chorus_swing * (sweep * TAU).sin();
+            let delay = amp.chorus_centre + amp.chorus_swing * M::sine(sweep);
             let wet = f64::from(line.read_frac(delay as f32));
             line.push(dry as f32);
             *out = (dry + amp.chorus * (wet - dry) * 0.5) * gains[channel];

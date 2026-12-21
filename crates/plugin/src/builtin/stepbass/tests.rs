@@ -140,6 +140,31 @@ fn extreme_settings_stay_finite() {
     }
 }
 
+/// The ladder saturates a saw with resonance fed back, which is not
+/// symmetric, so the raw voice drifts off zero. The output must not.
+#[test]
+fn a_held_note_has_no_dc_offset() {
+    for wave in [0.0, 1.0] {
+        let mut bass = instance(STEPBASS_ID);
+        set(&mut bass, "Wave", wave);
+        let audio = render(
+            &mut bass,
+            frames(2.0),
+            &[on(36, 0)],
+            TransportInfo::default(),
+        );
+        assert_clean(&audio);
+        let held = &audio[0][frames(0.5)..];
+        let mean = held.iter().map(|&s| f64::from(s)).sum::<f64>() / held.len() as f64;
+        let level = f64::from(peak(held));
+        assert!(level > 0.05, "wave {wave}: peak {level}");
+        assert!(
+            mean.abs() < level * 1.0e-3,
+            "wave {wave}: mean {mean} against peak {level}"
+        );
+    }
+}
+
 #[test]
 fn stopping_the_transport_ends_a_key_whose_note_off_was_lost() {
     let mut bass = sequenced(&[]);

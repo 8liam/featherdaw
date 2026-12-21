@@ -110,6 +110,7 @@ pub(super) fn set_steps(
 }
 
 fn note_from(project: &mut Project, spec: &NoteSpec) -> Result<Note, Invalid> {
+    validate::song_end(spec.start, spec.length)?;
     Ok(Note {
         id: project.allocate_note_id(),
         start: spec.start,

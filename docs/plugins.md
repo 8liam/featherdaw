@@ -111,7 +111,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 
 ## Built-ins
 
-`builtin::factories()` registers 62 processors: 21 instruments and 41 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
+`builtin::factories()` registers 64 processors: 21 instruments and 43 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
 
 | Id | Name | Kind | Parameters |
 | --- | --- | --- | --- |
@@ -158,8 +158,10 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.grainhaze` | Grain Haze | effect | 13 |
 | `openstudio.dustdeck` | Dust Deck | effect | 17 |
 | `openstudio.tape` | Tape | effect | 10 |
+| `openstudio.rotary` | Rotary | effect | 16 |
+| `openstudio.tremolo` | Tremolo | effect | 8 |
 | `openstudio.ducker` | Ducker | effect | 17 |
-| `openstudio.vocoder` | Vocoder | effect | 12 |
+| `openstudio.vocoder` | Vocoder | effect | 17 |
 | `openstudio.pitch_shifter` | Pitch Shifter | effect | 6 |
 | `openstudio.pitch_corrector` | Pitch Corrector | effect | 21 |
 | `openstudio.deesser` | De-esser | effect | 6 |
@@ -226,11 +228,13 @@ The controller reports a `Readout::Gain` with the volume reached in each block a
 
 ## Vocoder
 
-`openstudio.vocoder` is a channel vocoder. The track's input is the modulator, usually a voice. Carrier source picks what it shapes: Internal plays the built-in carrier, so it talks with no routing; Sidechain plays the key from the track's sidechain sends, so a synth sent with "Sidechain to this track" spells out the words. Sidechain with no send is silence. The internal carrier is a polyBLEP saw, a pulse, noise or saw with 30% noise, at Pitch (MIDI 24 to 84) as a Unison, Fifth, Minor, Major or Stack chord. Effects get no MIDI notes yet, so Pitch sets a fixed carrier pitch.
+`openstudio.vocoder` is a channel vocoder. The track's input is the modulator, usually a voice. Carrier source picks what it shapes: Internal plays the built-in carrier, so it talks with no routing; Sidechain plays the key from the track's sidechain sends, so a synth sent with "Sidechain to this track" spells out the words. Sidechain with no send is silence; MIDI plays the internal carrier at the notes routed to the track. The internal carrier is a polyBLEP saw, a pulse, noise, saw with 30% noise or a supersaw (five saws spread by Detune, up to 40 cents each way), at Pitch (MIDI 24 to 84) as a Unison, Fifth, Minor, Major or Stack chord.
+
+In MIDI mode (Carrier source id 12, value 2) the vocoder accepts notes: give an instrument channel a note target of the vocoder's mixer track and its notes, from patterns or a live keyboard, play up to eight carrier voices. Each held key plays the Chord on top of its own pitch, so Unison is one voice per key and Stack four. Pitch is ignored. Voices start in 3 ms and fade over Note release (id 15, 5 to 2000 ms) after the note off. Glide (id 14, 0 to 1000 ms) slides each new note from the last one; a note's own Porta or Slide flag wins. Pitch bend moves every voice up to 2 semitones, and a note's fine pitch detunes its voices. Velocity is ignored, so a chord's level does not depend on how hard it was played; held voices add by power. A new note takes the voice already holding that key, a free one, the quietest released one, or else the oldest. Noise and the noise share of Saw and noise open only while a voice sounds, so MIDI mode with no notes is silence. Detune is id 16. Glide, Note release and Detune were appended, so older projects load unchanged.
 
 Bands (8, 16, 24 or 32) splits both signals with log-spaced pairs of state-variable band-passes from Low band to High band (capped at 45% of the sample rate). Band width scales every Q. Each modulator band has a peak follower with Attack and Release, and its level scales the matching carrier band. Formant shift (-12 to 12 semitones) moves the carrier bands against the modulator ones, so the voice sounds smaller or larger. Changing the band count while playing retunes in place; bands that start playing again begin from silence. Sibilance mixes a 24 dB per octave high-pass of the input at 5 kHz back in, so "s" and "t" stay clear over a pitched carrier. Output and Mix finish it. The result is the same on both channels. Nothing allocates on the audio thread, and a NaN or infinite key or input frame is treated as silence before it reaches the filters.
 
-The controller reports each modulator band's level through `Controller::spectrum` as bars, and the input and output peaks through `Controller::meters`. The editor draws the carrier's filter bank over those bars, next to the level meters. Seven presets live under `Effects/Vocoder/`: Classic Robot, Glass Stack, Low Formant Fifths, Pocket Radio and Whisper Bank use the internal carrier; Talking Synth and Sidechain Choir read the sidechain. 32 bands with a sidechain key and sibilance render about 108 times faster than real time on one core (Apple silicon, release build, `vocoder_cpu_benchmark`).
+The controller reports each modulator band's level through `Controller::spectrum` as bars, and the input and output peaks through `Controller::meters`. The editor draws the carrier's filter bank over those bars, next to the level meters. Nine presets live under `Effects/Vocoder/`: Classic Robot, Glass Stack, Low Formant Fifths, Pocket Radio and Whisper Bank use the internal carrier; Talking Synth and Sidechain Choir read the sidechain; MIDI Choir (supersaw, long note release) and MIDI Glide Lead play routed notes. 32 bands with a sidechain key and sibilance render about 108 times faster than real time on one core (Apple silicon, release build, `vocoder_cpu_benchmark`).
 
 ## Reelcut
 
@@ -268,6 +272,18 @@ Each ships three presets under `Effects/De-esser/`, `Effects/Doubler/` and `Effe
 ## Shimmer
 
 `openstudio.shimmer` is a large hall with pitch-shifted feedback. Each side runs through four all-pass diffusers into an eight-line feedback delay network mixed by a Hadamard matrix (left feeds the even lines, right the odd ones). Size scales the lines (53 to 118 ms at 0.5) from 0.5 to 1.5 times, Modulation swings each line by up to 1.6 ms at 0.5 Hz on its own phase, and Damping is a one-pole low-pass in each line. Line gains follow from their lengths, so with Amount at zero the tail falls 60 dB over Decay (0.5 to 30 s). The wet signal of each side goes through the same two-tap delay-line shifter as the pitch shifter (an 80 ms window), by Pitch (+12, +7, +5 or -12 semitones), is band limited to 150 Hz to 7 kHz, soft clipped and fed back into the hall's input at up to 0.7 times Amount. Each trip through the hall shifts it again, so the tail climbs or falls in steps, and the band limit lets the shifted energy leave the loop. Freeze makes the lines lossless, shuts the input and the return, turns damping off and stops the swing on whole frames, so the hall holds its level. The editor draws the decay with a stem for each shifted step beside the level meters. Three presets live under `Effects/Shimmer/`: Octave Bloom, Fifth Halo and Sub Drift.
+
+## Rotary
+
+`openstudio.rotary` is a rotating speaker cabinet, made for the drawbar organ (whose own rotary stays built in) but usable on any source. The input is summed to mono, driven into a tanh by Drive (0 to 24 dB; 0 is a clean pass) and split at Crossover (200 Hz to 3 kHz) by a 4th-order Linkwitz-Riley pair: the highs feed the horn, the lows the drum. Each rotor is a delay line two mics read around a fixed 1.5 ms: Doppler swings the read point by up to 0.5 ms on the horn and 0.25 ms on the drum, and Amplitude dips the gain by up to 75% (horn) and 40% (drum) as the rotor turns away. The right mic sits Spread of half a turn behind the left, so Spread 0 is mono. Distance takes up to 60% of the amplitude swing away and lowers a high-cut on the horn from 14 kHz to 4.5 kHz. Balance fades the drum out above the middle and the horn out below it.
+
+`Fast` is a plain switch, so it can be automated or MIDI-learned like a sustain pedal. Each rotor glides to its slow or fast speed (rotations per second) with its own ramp time constant (Horn ramp, default 0.7 s, and the heavier Drum ramp, 3 s), and brakes 1.4 times more slowly than it spins up. A saved or loaded Fast starts at full speed. The dry path reads a stereo line at the 1.5 ms centre, so Mix stays phase-aligned, and those 72 frames at 48 kHz are reported as latency. The editor draws both rotors' speed over 12 s (switched to fast at the start, back to slow halfway) and the crossover split at the current balance. Four presets live under `Effects/Rotary/`: Chorale, Full Spin, Growl Cabinet and Back Of The Room.
+
+## Tremolo
+
+`openstudio.tremolo` moves volume or pan with an LFO. Shape is Sine, Triangle, Square or S&H (a random value held for each cycle). Smooth turns the square's edges into ramps up to a quarter cycle long, and lets the held value glide for up to half a cycle; every shape also gets a 1 ms gain glide so hard edges never click. Depth sets how far the gain drops at the bottom of the cycle. In Tremolo mode the right channel's LFO runs Stereo phase of a cycle ahead (0.5 is opposite); Auto-pan mode pans by Depth times the LFO with a constant-power law (unity at the centre, +3 dB at the edges) and ignores Stereo phase.
+
+Sync picks a note length from 1/64 to 2/1, with triplet and dotted values, or Off to run free at Rate (0.05 to 20 Hz). Synced, the cycle follows `TransportInfo`: at each block start where the song position moved (or playback started) the beat counter jumps to `position_beats`, so a seek or loop wrap lands on the right phase at once, and it runs on at the tempo between blocks and while stopped (120 BPM when the host gives none). Cycle 0 starts on beat 0, so a 1/4 sine peaks a quarter beat in. The editor draws the left and right gains over two cycles. Four presets live under `Effects/Tremolo/`: Amp Tremolo, Chop 1-16, Wide Pan 1-4 and Random Steps.
 
 ## Prism
 

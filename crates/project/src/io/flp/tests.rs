@@ -3,7 +3,10 @@ use std::path::Path;
 use studio_core::{ChannelKind, ClipSource, Glide, MixerTrackIndex, PPQ, Tick};
 
 use super::config::*;
-use super::{FlpError, FlpImport, import_flp, import_flp_bytes, is_flp_file};
+use super::{
+    FlpError, FlpImport, import_flp, import_flp_bytes, import_flp_bytes_in,
+    import_flp_with_library, is_flp_file,
+};
 
 /// Builds FL Studio project bytes event by event.
 #[derive(Default)]
@@ -135,8 +138,9 @@ fn param(id: u8, insert: u16, slot: u16, value: i32) -> Vec<u8> {
     bytes
 }
 
+/// Imports as if no FL install were on this computer.
 fn import(bytes: &[u8], folder: &Path) -> FlpImport {
-    import_flp_bytes(bytes, folder, "song").expect("import")
+    import_flp_bytes_in(bytes, folder, "song", &[]).expect("import")
 }
 
 /// An FL 9 song: two channels, a note pattern, a step pattern, pattern
@@ -475,16 +479,238 @@ fn reads_the_mixer() {
     assert_eq!(tracks[3].name, "Insert 3");
 }
 
+/// One sampler channel playing the sample at `path`.
+fn sampler_song(path: &str) -> Vec<u8> {
+    let mut w = Writer::fl9();
+    w.word(CHANNEL_NEW, 0)
+        .byte(CHANNEL_TYPE, TYPE_SAMPLER)
+        .text(SAMPLE_PATH, path)
+        .text(CHANNEL_NAME_OLD, "Drum");
+    w.finish(96)
+}
+
+fn sample_path(imported: &FlpImport) -> &Path {
+    let sample = match imported.project.channels[0].kind {
+        ChannelKind::Sampler { sample, .. } => sample,
+        _ => None,
+    }
+    .expect("a sampler with a sample");
+    &imported
+        .project
+        .samples
+        .iter()
+        .find(|candidate| candidate.id == sample)
+        .unwrap()
+        .path
+}
+
 #[test]
 fn reports_missing_samples() {
     let dir = tempfile::tempdir().unwrap();
-    let imported = import(&fl9_song().finish(96), dir.path());
+    let imported = import(&sampler_song("C:\\Samples\\Mine\\Thing.wav"), dir.path());
     assert_eq!(imported.missing_samples.len(), 1);
     assert!(
         imported
             .warnings
             .iter()
-            .any(|line| line.contains("Sample for \"Kick\" not found")),
+            .any(|line| line.contains("Sample for \"Drum\" not found")),
+        "{:?}",
+        imported.warnings
+    );
+}
+
+#[test]
+fn missing_factory_drums_play_bundled_stand_ins() {
+    let dir = tempfile::tempdir().unwrap();
+    let packs = studio_library::packs::root().expect("bundled packs");
+    for (path, expected) in [
+        (
+            "\\Patches\\Packs\\Drums\\Kicks\\Big_Kick_2.wav",
+            "Drums/Kicks/Kick - Deep.wav",
+        ),
+        (
+            "%FLStudioFactoryData%\\Data\\Patches\\Packs\\Hats\\Open_Hat.wav",
+            "Drums/Hats/Hat - Open.wav",
+        ),
+        (
+            "\\Patches\\Packs\\Legacy\\Clap_1.wav",
+            "Drums/Claps/Clap - Tight.wav",
+        ),
+    ] {
+        let imported = import(&sampler_song(path), dir.path());
+        assert!(imported.missing_samples.is_empty(), "{path}");
+        assert_eq!(sample_path(&imported), packs.join(expected));
+        assert!(
+            imported
+                .warnings
+                .iter()
+                .any(|line| line.contains("comes with FL Studio")),
+            "{:?}",
+            imported.warnings
+        );
+    }
+    // A factory sample with no stand-in stays missing.
+    let imported = import(
+        &sampler_song("\\Patches\\Packs\\Vocals\\Shout.wav"),
+        dir.path(),
+    );
+    assert_eq!(imported.missing_samples.len(), 1);
+    assert!(
+        imported
+            .warnings
+            .iter()
+            .any(|line| line.contains("not found") && line.contains("comes with FL Studio")),
+        "{:?}",
+        imported.warnings
+    );
+}
+
+#[test]
+fn finds_factory_samples_in_an_fl_install() {
+    let dir = tempfile::tempdir().unwrap();
+    let install = tempfile::tempdir().unwrap();
+    let kick = install.path().join("Data/Patches/Packs/Kick_1.wav");
+    std::fs::create_dir_all(kick.parent().unwrap()).unwrap();
+    std::fs::write(&kick, b"RIFF").unwrap();
+    for path in [
+        "\\Patches\\Packs\\Kick_1.wav",
+        "%FLStudioFactoryData%\\Data\\Patches\\Packs\\Kick_1.wav",
+    ] {
+        let imported = import_flp_bytes_in(
+            &sampler_song(path),
+            dir.path(),
+            "song",
+            &[install.path().to_path_buf()],
+        )
+        .unwrap();
+        assert!(imported.missing_samples.is_empty(), "{path}");
+        assert_eq!(sample_path(&imported), kick);
+    }
+}
+
+#[test]
+fn library_folders_are_searched_before_a_stand_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = tempfile::tempdir().unwrap();
+    let kick = library.path().join("drums/Big_Kick_2.wav");
+    std::fs::create_dir_all(kick.parent().unwrap()).unwrap();
+    std::fs::write(&kick, b"RIFF").unwrap();
+    let path = dir.path().join("song.flp");
+    std::fs::write(
+        &path,
+        sampler_song("\\Patches\\Packs\\Drums\\Big_Kick_2.wav"),
+    )
+    .unwrap();
+    let imported = import_flp_with_library(&path, &[library.path().to_path_buf()]).unwrap();
+    assert!(imported.missing_samples.is_empty());
+    assert_eq!(
+        sample_path(&imported).canonicalize().unwrap(),
+        kick.canonicalize().unwrap()
+    );
+    assert!(
+        !imported
+            .warnings
+            .iter()
+            .any(|line| line.contains("comes with FL Studio")),
+        "{:?}",
+        imported.warnings
+    );
+}
+
+/// FL SoundFont player state: a header, then the `.sf2` path as a length
+/// byte and its text, then more settings.
+fn soundfont_state(path: &str) -> Vec<u8> {
+    let mut state = fields(&[2, 1, 0, 128, 128, 0]);
+    state.extend([0xff; 32]);
+    state.push(u8::try_from(path.len()).unwrap());
+    state.extend(path.as_bytes());
+    state.extend([0xff; 8]);
+    state
+}
+
+fn soundfont_song(path: &str) -> Vec<u8> {
+    let mut w = Writer::fl9();
+    w.word(CHANNEL_NEW, 0)
+        .byte(CHANNEL_TYPE, 2)
+        .text(PLUGIN_INTERNAL_NAME, "Fruity soundfont player")
+        .data(PLUGIN_DATA, &soundfont_state(path))
+        .text(CHANNEL_NAME_OLD, "Strings");
+    w.finish(96)
+}
+
+fn atlas_patch(imported: &FlpImport) -> studio_plugin::builtin::AtlasPatch {
+    let config = imported.project.channels[0]
+        .processor()
+        .expect("an instrument");
+    assert_eq!(config.processor.as_str(), studio_plugin::builtin::ATLAS_ID);
+    let state = studio_plugin::builtin::AtlasState::from_blob(&config.state.blob).unwrap();
+    state.layers[0].clone().expect("a patch on layer 1")
+}
+
+#[test]
+fn soundfont_player_becomes_atlas_with_its_soundfont() {
+    use studio_plugin::builtin::AtlasPatch;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("Warm Strings.sf2"), b"RIFF").unwrap();
+    let imported = import(&soundfont_song("C:\\Fonts\\Warm Strings.sf2"), dir.path());
+    assert_eq!(
+        atlas_patch(&imported),
+        AtlasPatch::File {
+            path: dir.path().join("Warm Strings.sf2"),
+            preset: 0,
+        }
+    );
+    // Not on this computer: the built-in patch closest to its name.
+    let imported = import(
+        &soundfont_song("\\Patches\\Soundfonts\\STR_Ensemble.sf2"),
+        dir.path(),
+    );
+    assert_eq!(
+        atlas_patch(&imported),
+        AtlasPatch::Builtin {
+            name: "Soft Pad".to_owned(),
+        }
+    );
+    assert!(
+        imported
+            .warnings
+            .iter()
+            .any(|line| line.contains("SoundFont was not found")),
+        "{:?}",
+        imported.warnings
+    );
+    assert!(
+        !imported
+            .warnings
+            .iter()
+            .any(|line| line.contains("no FeatherDAW match")),
+        "{:?}",
+        imported.warnings
+    );
+}
+
+#[test]
+fn carries_soundgoodizer_settings_over() {
+    let mut w = Writer::fl9();
+    w.dword(INSERT_COLOR, 0)
+        .text(PLUGIN_INTERNAL_NAME, "Soundgoodizer")
+        .data(PLUGIN_DATA, &fields(&[3, 2, 750]))
+        .dword(INSERT_OUTPUT, 0);
+    let dir = tempfile::tempdir().unwrap();
+    let imported = import(&w.finish(96), dir.path());
+    let effect = &imported.project.mixer.tracks[0].effects[0].processor;
+    assert_eq!(
+        effect.processor.as_str(),
+        studio_plugin::builtin::MAXIMIZER_ID
+    );
+    close(setting(effect, "Style"), 2.0, 1e-9);
+    close(setting(effect, "Amount"), 0.75, 1e-9);
+    assert!(
+        imported
+            .warnings
+            .iter()
+            .any(|line| line.contains("Soundgoodizer was replaced")
+                && line.contains("with its settings")),
         "{:?}",
         imported.warnings
     );

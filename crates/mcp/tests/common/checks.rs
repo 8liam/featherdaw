@@ -491,6 +491,24 @@ pub fn flp_import_opens_untitled(client: &mut Client, sandbox: &Sandbox) {
     assert!(saved.is_file());
 }
 
+/// `import_flp` gives a missing FL factory drum sample a bundled stand-in:
+/// it is not listed as missing, and a warning names the stand-in.
+pub fn flp_import_stands_in_for_factory_samples(client: &mut Client, sandbox: &Sandbox) {
+    let flp = sandbox.lib().join("Factory song.flp");
+    super::write_flp(&flp, "\\Patches\\Packs\\Drums\\Kick_9.wav");
+    client.call("new_project", json!({"discard_unsaved": true}));
+    let imported = client.call("import_flp", json!({"path": flp}));
+    assert_eq!(imported["missing_samples"], json!([]), "{imported}");
+    let warnings = imported["warnings"].as_array().unwrap();
+    assert!(
+        warnings.iter().any(|line| {
+            let line = line.as_str().unwrap();
+            line.contains("comes with FL Studio") && line.contains("Kick - Deep")
+        }),
+        "{imported}"
+    );
+}
+
 /// The vocoder on a voice insert plays a synth sent to its sidechain: with
 /// the sidechain carrier and no send it is silent, a sidechain send makes it
 /// talk, and the internal carrier talks with no routing at all. The synth's

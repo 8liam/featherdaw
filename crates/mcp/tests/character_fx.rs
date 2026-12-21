@@ -537,6 +537,22 @@ fn spring_processes_the_render() {
 }
 
 #[test]
+fn rotary_processes_the_render() {
+    assert_new_params_process(
+        "openstudio.rotary",
+        &[("Fast", 1.0), ("Drive", 12.0), ("Spread", 1.0)],
+    );
+}
+
+#[test]
+fn tremolo_processes_the_render() {
+    assert_new_params_process(
+        "openstudio.tremolo",
+        &[("Shape", 2.0), ("Depth", 1.0), ("Stereo phase", 0.5)],
+    );
+}
+
+#[test]
 fn shimmer_processes_the_render_and_reads_its_pitch_by_label() {
     assert_new_params_process(
         "openstudio.shimmer",

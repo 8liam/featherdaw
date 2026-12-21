@@ -106,7 +106,7 @@ impl Half {
         self.damped = flush_denormal(delayed * (1.0 - damping) + self.damped * damping);
         let settled_out =
             self.settled
-                .process(self.damped * self.gains[0], SETTLED_GAIN, settled as f32);
+                .process_at(self.damped * self.gains[0], SETTLED_GAIN, settled);
         let out = self.second.read(second);
         self.second.push(settled_out);
         out * self.gains[1]
@@ -251,39 +251,58 @@ impl Effect for Plate {
         let [out_left, out_right] = outputs;
         let swing = self.swing * self.modulation;
         let step = (SWING_HZ / self.rate) as f32;
-        for (frame, (left, right)) in in_left.iter().zip(in_right).enumerate() {
-            self.pre.push((left + right) * 0.5);
-            let held = self.pre.read(self.predelay + 1);
-            self.band = flush_denormal(self.band + BANDWIDTH * (held - self.band));
-            let mut smeared = self.band;
-            for ((diffuser, length), (_, gain)) in self
+        let mut smeared = [0.0_f32; CHUNK];
+        for start in (0..in_left.len()).step_by(CHUNK) {
+            let end = (start + CHUNK).min(in_left.len());
+            let smeared = &mut smeared[..end - start];
+            // The input side never hears the tank, so a chunk of it is
+            // smeared first, one diffuser at a time.
+            for ((smeared, left), right) in smeared
+                .iter_mut()
+                .zip(&in_left[start..end])
+                .zip(&in_right[start..end])
+            {
+                self.pre.push((left + right) * 0.5);
+                let held = self.pre.read(self.predelay + 1);
+                self.band = flush_denormal(self.band + BANDWIDTH * (held - self.band));
+                *smeared = self.band;
+            }
+            for ((diffuser, &length), (_, gain)) in self
                 .diffusers
                 .iter_mut()
-                .zip(self.diffuser_lengths)
+                .zip(&self.diffuser_lengths)
                 .zip(INPUT_DIFFUSERS)
             {
-                smeared = diffuser.process(smeared, gain, length as f32);
+                for sample in smeared.iter_mut() {
+                    *sample = diffuser.process_at(*sample, gain, length);
+                }
             }
-            let (sin, cos) = self.lfo.sin_cos();
-            let swings = [swing * sin, swing * cos];
-            let [back_left, back_right] = self.returns;
-            let [left_half, right_half] = &mut self.halves;
-            self.returns = [
-                left_half.process(smeared + back_right, swings[0], self.damping),
-                right_half.process(smeared + back_left, swings[1], self.damping),
-            ];
-            self.lfo.advance(step);
-            let wet = self.taps.map(|side| {
-                side.iter()
-                    .map(|(half, line, frames, sign)| self.halves[*half].tap(*line, *frames) * sign)
-                    .sum::<f32>()
-                    * OUTPUT_GAIN
-            });
-            let mid = (wet[0] + wet[1]) * 0.5;
-            let side = (wet[0] - wet[1]) * 0.5 * self.width;
-            let mix = self.mix.peek(frame);
-            out_left[frame] = left * (1.0 - mix) + (mid + side) * mix;
-            out_right[frame] = right * (1.0 - mix) + (mid - side) * mix;
+            for (offset, &smeared) in smeared.iter().enumerate() {
+                let frame = start + offset;
+                let (left, right) = (in_left[frame], in_right[frame]);
+                let (sin, cos) = self.lfo.sin_cos();
+                let swings = [swing * sin, swing * cos];
+                let [back_left, back_right] = self.returns;
+                let [left_half, right_half] = &mut self.halves;
+                self.returns = [
+                    left_half.process(smeared + back_right, swings[0], self.damping),
+                    right_half.process(smeared + back_left, swings[1], self.damping),
+                ];
+                self.lfo.advance(step);
+                let wet = self.taps.map(|side| {
+                    side.iter()
+                        .map(|(half, line, frames, sign)| {
+                            self.halves[*half].tap(*line, *frames) * sign
+                        })
+                        .sum::<f32>()
+                        * OUTPUT_GAIN
+                });
+                let mid = (wet[0] + wet[1]) * 0.5;
+                let side = (wet[0] - wet[1]) * 0.5 * self.width;
+                let mix = self.mix.peek(frame);
+                out_left[frame] = left * (1.0 - mix) + (mid + side) * mix;
+                out_right[frame] = right * (1.0 - mix) + (mid - side) * mix;
+            }
         }
         self.mix.advance(in_left.len());
     }
