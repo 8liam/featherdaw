@@ -220,6 +220,13 @@ impl WorkspaceState {
         cx.emit(WorkspaceEvent::RevealPianoRoll { at, key });
     }
 
+    /// Asks the workspace view to open `channel`'s settings, or its plugin
+    /// editor for an instrument.
+    pub fn open_channel_settings(&mut self, channel: ChannelId, cx: &mut Context<Self>) {
+        self.select_channel(channel, cx);
+        cx.emit(WorkspaceEvent::OpenChannelSettings(channel));
+    }
+
     /// FL's mini piano roll click: hides the piano roll when it already
     /// shows `channel`, else opens it there.
     pub fn toggle_piano_roll(&mut self, channel: ChannelId, cx: &mut Context<Self>) {

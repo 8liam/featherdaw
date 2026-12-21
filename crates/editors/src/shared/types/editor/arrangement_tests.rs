@@ -412,3 +412,54 @@ fn previewing_a_pattern_clip_loops_its_pattern(cx: &mut TestAppContext) {
         assert_eq!(Some(workspace.current_pattern), pattern);
     });
 }
+
+#[gpui::test]
+fn double_clicking_an_audio_clip_title_opens_its_channel_settings(cx: &mut TestAppContext) {
+    let (project, editor, cx) = playlist(cx);
+    let _ = position(&editor, 0, 0, cx);
+    let clip = cx.update(|_, cx| {
+        project.update(cx, |store, cx| {
+            store.place_audio_file(
+                std::path::Path::new("/tmp/loop.wav"),
+                // Ten seconds: wide enough that the title's middle is clear
+                // of the clip menu and fade handles.
+                480_000,
+                48_000,
+                Tick::ZERO,
+                "Place",
+                cx,
+            )
+        })
+    });
+    let clip = clip.expect("audio clip placed");
+    let (channel, title) = cx.update(|_, cx| {
+        let this = editor.read(cx);
+        let item = this
+            .model
+            .items
+            .iter()
+            .copied()
+            .find(|item| item.id() == clip.0)
+            .expect("the clip is drawn");
+        let bounds = this
+            .model
+            .item_bounds(item, this.layout.get(), this.viewport);
+        let channel = match project.read(cx).project().clip(clip).map(|c| c.source) {
+            Some(ClipSource::Audio { channel, .. }) => Some(channel),
+            _ => None,
+        };
+        (channel, point(bounds.center().x, bounds.top() + px(4.0)))
+    });
+    let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let _subscription = cx.update(|_, cx| {
+        let opened = opened.clone();
+        let workspace = AppState::global(cx).workspace.clone();
+        cx.subscribe(&workspace, move |_, event, _| {
+            if let studio_state::WorkspaceEvent::OpenChannelSettings(channel) = event {
+                opened.borrow_mut().push(*channel);
+            }
+        })
+    });
+    double_click(title, Modifiers::default(), cx);
+    assert_eq!(opened.borrow().first().copied(), channel);
+}

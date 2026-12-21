@@ -106,6 +106,9 @@ impl Workspace {
                     WorkspaceEvent::PanelHidden(kind) => this.set_panel(*kind, false, window, cx),
                     // The piano roll scrolls itself.
                     WorkspaceEvent::RevealPianoRoll { .. } => {}
+                    WorkspaceEvent::OpenChannelSettings(channel) => {
+                        studio_panels::channel_rack::open_channel_settings(*channel, window, cx)
+                    }
                 },
             ),
             cx.subscribe_in(&engine, window, |this, _, event, window, cx| match event {

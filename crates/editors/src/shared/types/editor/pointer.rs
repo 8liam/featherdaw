@@ -251,7 +251,15 @@ impl Editor {
             && let Some(item) = hit
         {
             // FL: a pattern clip opens its pattern for editing; Alt picks
-            // the other editor. Other items open their properties.
+            // the other editor. An audio clip's title bar opens its
+            // channel's settings. Other items open their properties.
+            if let Some(channel) = self.title_bar_channel(item, position) {
+                let workspace = AppState::global(cx).workspace.clone();
+                workspace.update(cx, |workspace, cx| {
+                    workspace.open_channel_settings(channel, cx)
+                });
+                return;
+            }
             match item {
                 Item::Clip {
                     clip:

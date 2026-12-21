@@ -105,4 +105,7 @@ pub enum WorkspaceEvent {
         /// Key to center vertically.
         key: Option<u8>,
     },
+    /// Open the settings of this channel, as a double-click on an audio
+    /// clip's title bar does in FL.
+    OpenChannelSettings(studio_core::ChannelId),
 }

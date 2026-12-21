@@ -433,6 +433,30 @@ impl Editor {
     }
 
     /// Whether `position` lands on the menu glyph in `item`'s top-left corner.
+    /// The channel of the audio clip whose title bar is under `position`.
+    pub(in crate::shared) fn title_bar_channel(
+        &self,
+        item: Item,
+        position: Point<Pixels>,
+    ) -> Option<studio_core::ChannelId> {
+        let Item::Clip {
+            clip:
+                studio_core::Clip {
+                    source: ClipSource::Audio { channel, .. },
+                    ..
+                },
+            ..
+        } = item
+        else {
+            return None;
+        };
+        let bounds = self
+            .model
+            .item_bounds(item, self.layout.get(), self.viewport);
+        (self.kind == Kind::Playlist && position.y < bounds.top() + px(CAPTION_HEIGHT))
+            .then_some(channel)
+    }
+
     pub(in crate::shared) fn clip_menu_hit(&self, item: Item, position: Point<Pixels>) -> bool {
         if self.kind != Kind::Playlist {
             return false;
@@ -672,7 +696,17 @@ impl Editor {
                     })
                 });
             let menu = match clip.source {
-                ClipSource::Audio { .. } => audio_menu::submenus(menu, &editor, item, window, cx),
+                ClipSource::Audio { channel, .. } => {
+                    let menu = menu.item(PopupMenuItem::new(CHANNEL_SETTINGS_ITEM).on_click(
+                        move |_, _, cx| {
+                            let workspace = AppState::global(cx).workspace.clone();
+                            workspace.update(cx, |workspace, cx| {
+                                workspace.open_channel_settings(channel, cx)
+                            });
+                        },
+                    ));
+                    audio_menu::submenus(menu, &editor, item, window, cx)
+                }
                 _ => menu,
             };
             menu.item(

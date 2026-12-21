@@ -12,7 +12,7 @@ pub(crate) const CLIP_PROPERTIES_KEY: &str = "f2";
 /// Inset of the clip body from the clip edges.
 pub(super) const CLIP_INSET: f32 = 4.0;
 /// Height of the clip caption strip that holds the name.
-pub(super) const CAPTION_HEIGHT: f32 = 15.0;
+pub(crate) const CAPTION_HEIGHT: f32 = 15.0;
 /// Gap that separates a clip from the next one.
 pub(super) const CLIP_SEAM: f32 = 1.0;
 /// Darkest caption strip, so every project color reads as a tint.
@@ -168,6 +168,8 @@ pub(crate) const PATTERN_EDIT_TARGETS: [(PatternEditTarget, &str); 3] = [
 
 /// Undo labels and menu entries of the arrangement tools.
 pub(crate) const MAKE_UNIQUE: &str = "Make unique";
+/// Audio clip menu entry that opens the clip channel's settings.
+pub(crate) const CHANNEL_SETTINGS_ITEM: &str = "Channel settings";
 /// Clip menu entry that auditions the clip.
 pub(crate) const PREVIEW_ITEM: &str = "Preview";
 /// Clip menu submenu and undo label that cut clips on a grid.
