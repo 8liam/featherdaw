@@ -4,7 +4,7 @@ use serde_json::Value;
 use studio_control::{Command, NoteSpec};
 
 use super::all_tools;
-use super::registry::prune_defs;
+use super::registry::{prune_defs, strip_def_descriptions};
 use super::variant::tagged;
 use crate::config::{SHARED_CONVENTION_PHRASES, TOOL_LIST_BUDGET_BYTES};
 
@@ -543,4 +543,69 @@ fn documented_formula_examples_parse_and_evaluate() {
     for (text, _) in FORMULA_EXAMPLES {
         assert!(docs.contains(text), "docs/mcp.md lacks {text}");
     }
+}
+
+/// Every string `description` under `value`, outside data keywords.
+fn descriptions(value: &Value) -> usize {
+    match value {
+        Value::Object(object) => {
+            usize::from(object.get("description").is_some_and(Value::is_string))
+                + object
+                    .iter()
+                    .filter(|(key, _)| key.as_str() != "default")
+                    .map(|(_, child)| descriptions(child))
+                    .sum::<usize>()
+        }
+        Value::Array(items) => items.iter().map(descriptions).sum(),
+        _ => 0,
+    }
+}
+
+#[test]
+fn batch_tools_keep_their_own_descriptions_and_drop_the_commands() {
+    let tools = all_tools().tools();
+    for name in ["apply_batch", "mix_apply_suggestions"] {
+        let tool = tools.iter().find(|tool| tool.name == name).unwrap();
+        let schema = tool.input_schema.as_ref();
+        let defs = schema.get("$defs").expect("command definitions");
+        assert!(
+            defs.as_object().is_some_and(|defs| !defs.is_empty()),
+            "{name}"
+        );
+        assert_eq!(descriptions(defs), 0, "{name}");
+        let properties = schema.get("properties").expect("properties");
+        assert!(descriptions(properties) > 0, "{name}");
+    }
+}
+
+#[test]
+fn stripping_descriptions_keeps_fields_named_description_and_data() {
+    let mut schema = serde_json::json!({
+        "$defs": {
+            "Clip": {
+                "description": "A clip.",
+                "properties": {
+                    "description": {"type": "string", "description": "Its text."},
+                    "mode": {"default": {"description": "kept"}, "type": "object"}
+                }
+            }
+        }
+    })
+    .as_object()
+    .unwrap()
+    .clone();
+    strip_def_descriptions(&mut schema);
+    assert_eq!(
+        Value::Object(schema),
+        serde_json::json!({
+            "$defs": {
+                "Clip": {
+                    "properties": {
+                        "description": {"type": "string"},
+                        "mode": {"default": {"description": "kept"}, "type": "object"}
+                    }
+                }
+            }
+        })
+    );
 }
