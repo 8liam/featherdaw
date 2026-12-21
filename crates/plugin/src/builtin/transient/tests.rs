@@ -69,6 +69,7 @@ fn silence_stays_silent() {
 }
 
 #[test]
+#[ignore = "wall-clock CPU budget, unreliable on a loaded machine: run with `cargo test -p studio-plugin --release -- --ignored`"]
 fn fits_the_cpu_budget() {
     let mut rig = Rig::new(&factory());
     rig.set(ATTACK, 12.0);

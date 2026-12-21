@@ -405,8 +405,11 @@ pub enum Invalid {
     /// Notes cannot go into an audio clip channel.
     #[error("channel plays audio clips and has no piano roll")]
     NoPianoRoll,
-    /// Render sample rate of zero.
-    #[error("sample rate must be above zero")]
+    /// Render sample rate below `studio_plugin::config::MIN_SAMPLE_RATE`.
+    #[error(
+        "sample rate must be at least {} Hz",
+        studio_plugin::config::MIN_SAMPLE_RATE
+    )]
     SampleRate,
     /// Render path whose extension does not match the format.
     #[error(

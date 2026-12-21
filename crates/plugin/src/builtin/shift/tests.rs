@@ -293,6 +293,7 @@ fn every_preset_switched_live_stays_finite() {
 }
 
 #[test]
+#[ignore = "wall-clock CPU budget, unreliable on a loaded machine: run with `cargo test -p studio-plugin --release -- --ignored`"]
 fn renders_ten_seconds_well_inside_real_time() {
     let mut rig = Rig::new(&factory());
     rig.set(TIME_PRESET, slot(Envelope::Time, "Wobble Fast"));
