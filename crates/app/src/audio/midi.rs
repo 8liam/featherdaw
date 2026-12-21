@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use midir::{Ignore, MidiInput, MidiInputConnection};
+use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use studio_plugin::pitch_bend_from_midi;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,7 +76,8 @@ pub(crate) fn ports() -> Result<Vec<(String, String)>, midir::InitError> {
 pub(crate) struct Inputs {
     sender: async_channel::Sender<Event>,
     selected: Option<Vec<String>>,
-    connections: HashMap<String, (u64, MidiInputConnection<()>)>,
+    /// Port id to token, port name and connection.
+    connections: HashMap<String, (u64, String, MidiInputConnection<()>)>,
     next_token: u64,
     overflow: Arc<AtomicBool>,
 }
@@ -105,7 +106,23 @@ impl Inputs {
     }
 
     pub(crate) fn connected(&self, token: u64) -> bool {
-        self.connections.values().any(|(id, _)| *id == token)
+        self.connections.values().any(|(id, _, _)| *id == token)
+    }
+
+    /// The name of the connected port with `token`.
+    pub(crate) fn name(&self, token: u64) -> Option<&str> {
+        self.connections
+            .values()
+            .find(|(id, _, _)| *id == token)
+            .map(|(_, name, _)| name.as_str())
+    }
+
+    /// The names of every connected port.
+    pub(crate) fn names(&self) -> HashSet<String> {
+        self.connections
+            .values()
+            .map(|(_, name, _)| name.clone())
+            .collect()
     }
 
     pub(crate) fn refresh(&mut self) -> HashSet<u64> {
@@ -123,7 +140,7 @@ impl Inputs {
             })
             .collect();
         let mut removed = HashSet::new();
-        self.connections.retain(|id, (token, _)| {
+        self.connections.retain(|id, (token, _, _)| {
             if available.contains_key(id) {
                 return true;
             }
@@ -137,6 +154,7 @@ impl Inputs {
             let Ok(mut input) = MidiInput::new("FeatherDAW") else {
                 continue;
             };
+            let name = input.port_name(&port).unwrap_or_default();
             input.ignore(Ignore::All);
             let sender = self.sender.clone();
             let overflow = self.overflow.clone();
@@ -161,10 +179,62 @@ impl Inputs {
                 },
                 (),
             ) {
-                self.connections.insert(id, (token, connection));
+                self.connections.insert(id, (token, name, connection));
             }
         }
         removed
+    }
+}
+
+/// MIDI outputs of the connected input devices, for controller feedback.
+/// A device's output is the output port named as its input port.
+#[derive(Default)]
+pub(crate) struct Outputs {
+    /// Port name to connection.
+    connections: HashMap<String, MidiOutputConnection>,
+}
+
+impl Outputs {
+    /// Connects the output of every device in `names` that has one, and
+    /// drops the outputs of devices that went away.
+    pub(crate) fn refresh(&mut self, names: &HashSet<String>) {
+        self.connections.retain(|name, _| names.contains(name));
+        if names.iter().all(|name| self.connections.contains_key(name)) {
+            return;
+        }
+        let Ok(discovery) = MidiOutput::new("FeatherDAW discovery") else {
+            return;
+        };
+        for port in discovery.ports() {
+            let Ok(name) = discovery.port_name(&port) else {
+                continue;
+            };
+            if !names.contains(&name) || self.connections.contains_key(&name) {
+                continue;
+            }
+            let Ok(output) = MidiOutput::new("FeatherDAW") else {
+                continue;
+            };
+            match output.connect(&port, "FeatherDAW feedback") {
+                Ok(connection) => {
+                    self.connections.insert(name, connection);
+                }
+                Err(error) => tracing::debug!(%error, "MIDI output not opened"),
+            }
+        }
+    }
+
+    /// Sends `message` to the output of device `name`, or with `None` to
+    /// every connected output.
+    pub(crate) fn send(&mut self, name: Option<&str>, message: &[u8]) {
+        for (port, connection) in &mut self.connections {
+            if name.is_some_and(|name| name != port) {
+                continue;
+            }
+            if let Err(error) = connection.send(message) {
+                tracing::debug!(%error, "MIDI feedback not sent");
+            }
+        }
     }
 }
 

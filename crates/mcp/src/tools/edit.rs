@@ -68,7 +68,10 @@ const BUILD: &[VariantSpec] = &[
          global swing), arp ({direction: \
          off|up|down|up_down|sticky|random, range: 1-4 octaves, time_ticks: 3-384 (24 is a \
          sixteenth), gate: 0.05-1, repeat: 1-16, chord: off|major|minor|major7|minor7|power}; \
-         fields left out keep their value) or layer_children (layer channels only). \
+         fields left out keep their value), note_target (instrument channels only: a mixer track \
+         whose note-reading effects, such as a pitch corrector with target midi, also get the \
+         channel's notes; null stops; mute the channel to hear only the corrected voice) or \
+         layer_children (layer channels only). \
          project_snapshot lists each Atlas layer's patch, each Prism oscillator's wavetable and each channel's voice rules.",
         Effect::Edit,
     ),
@@ -244,8 +247,21 @@ const BUILD: &[VariantSpec] = &[
          {mode: ratio, ratio: 0.25-4} (2 doubles the length) or {mode: tempo, source_bpm} to fit \
          a loop recorded at source_bpm to the song tempo. semitones (-12 to 12) and cents (-100 \
          to 100) shift the pitch without changing the length, unless varispeed is true (tape \
-         style: +12 plays twice as fast). reverse plays the sample backwards. The clip length \
-         follows the stretch unless resize is false. Omitted fields keep their value.",
+         style: +12 plays twice as fast). stretch_mode resample makes a longer clip also lower. \
+         reverse plays the sample backwards. The clip length follows the stretch unless resize \
+         is false. Omitted fields keep their value.",
+        Effect::Edit,
+    ),
+    (
+        "set_audio_clip_gain",
+        "set_audio_clip_gain",
+        "Set an audio clip's own gain in dB, -60 to 24. Returns the clip.",
+        Effect::Edit,
+    ),
+    (
+        "set_clips_muted",
+        "set_clips_muted",
+        "Mute or unmute playlist clips of any kind.",
         Effect::Edit,
     ),
     (
@@ -440,7 +456,9 @@ const MIX: &[VariantSpec] = &[
         "create_automation",
         "create_automation",
         "Create an automation envelope (values are knob positions 0 to 1) for a channel, mixer \
-         track, processor parameter or the tempo, and optionally place its clip.",
+         track, mixer send level (send_level, the send must exist; 0 to 2 gain), effect slot mix \
+         (effect_mix) or on/off (effect_enabled, on from 0.5), processor parameter or the tempo, \
+         and optionally place its clip.",
         Effect::Edit,
     ),
     (

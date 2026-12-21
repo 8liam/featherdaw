@@ -88,6 +88,9 @@ pub struct VoiceView {
     pub swing_mix: f32,
     /// Arpeggiator.
     pub arp: ArpView,
+    /// Mixer track whose note-reading effects also get this channel's
+    /// notes, or null.
+    pub note_target: Option<u16>,
 }
 
 /// Arpeggiator settings as project_snapshot reports them.
@@ -183,6 +186,7 @@ impl From<ChannelVoice> for VoiceView {
             slide_ms: voice.slide_ms,
             swing_mix: voice.swing_mix,
             arp: voice.arp.into(),
+            note_target: voice.note_target.map(|track| track.0),
         }
     }
 }

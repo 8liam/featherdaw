@@ -1965,6 +1965,7 @@ fn link_command(cc: u8, midi_channel: Option<u8>, target: LinkTargetSpec) -> Com
         curve: LinkCurveSpec::Linear,
         pickup: false,
         encoder: EncoderModeSpec::Absolute,
+        feedback: false,
     }
 }
 
@@ -1985,6 +1986,7 @@ fn controller_links_keep_their_settings_and_reach_sends_and_transport() {
         curve: LinkCurveSpec::Log,
         pickup: true,
         encoder: EncoderModeSpec::Absolute,
+        feedback: true,
     };
     apply(&mut project, full).unwrap();
     apply(
@@ -2006,6 +2008,7 @@ fn controller_links_keep_their_settings_and_reach_sends_and_transport() {
         curve: LinkCurveSpec::Inverted,
         pickup: false,
         encoder: EncoderModeSpec::Absolute,
+        feedback: false,
     };
     apply(&mut project, bend).unwrap();
     let Response::ControllerLinks { links } = query(&project, Query::ControllerLinks).unwrap()
@@ -2021,6 +2024,8 @@ fn controller_links_keep_their_settings_and_reach_sends_and_transport() {
     assert_eq!((links[0].min, links[0].max), (0.25, 0.75));
     assert_eq!(links[0].curve, LinkCurveSpec::Log);
     assert!(links[0].pickup);
+    assert!(links[0].feedback);
+    assert!(!links[2].feedback);
     assert_eq!(links[0].target, send);
     assert!(links.iter().all(|link| link.target_exists));
 
@@ -2035,6 +2040,7 @@ fn controller_links_keep_their_settings_and_reach_sends_and_transport() {
             curve: LinkCurveSpec::Linear,
             pickup: false,
             encoder: EncoderModeSpec::TwosComplement,
+            feedback: false,
         },
         Command::LinkController {
             cc: 1,
@@ -2046,6 +2052,7 @@ fn controller_links_keep_their_settings_and_reach_sends_and_transport() {
             curve: LinkCurveSpec::Linear,
             pickup: false,
             encoder: EncoderModeSpec::Absolute,
+            feedback: false,
         },
         link_command(
             1,
@@ -2055,6 +2062,18 @@ fn controller_links_keep_their_settings_and_reach_sends_and_transport() {
                 to: MixerTrackIndex(99),
             }),
         ),
+        Command::LinkController {
+            cc: 1,
+            midi_channel: None,
+            target: LinkTargetSpec::Action(LinkActionSpec::TransportStop),
+            source: LinkSourceSpec::Cc,
+            min: None,
+            max: None,
+            curve: LinkCurveSpec::Linear,
+            pickup: false,
+            encoder: EncoderModeSpec::Absolute,
+            feedback: true,
+        },
     ];
     for bad in bad_settings {
         assert!(apply(&mut project, bad).is_err());
@@ -2434,4 +2453,66 @@ fn an_instrument_channel_can_start_from_a_factory_preset() {
         "{result:?}"
     );
     assert_eq!(project.channels, before);
+}
+
+#[test]
+fn an_instrument_channel_forwards_its_notes_to_a_mixer_track() {
+    let mut project = Project::new_default();
+    let added = run(
+        &mut project,
+        Command::AddInstrumentChannel {
+            name: Some("Melody".into()),
+            processor: studio_plugin::builtin::SYNTH_ID.into(),
+            mixer_track: None,
+            preset: None,
+        },
+    );
+    let Response::ChannelAdded { channel, .. } = added else {
+        panic!("unexpected {added:?}");
+    };
+    let track = MixerTrackIndex(3);
+    set(
+        &mut project,
+        channel,
+        ChannelSetting::NoteTarget(Some(track)),
+    )
+    .unwrap();
+    assert_eq!(
+        project.channel(channel).unwrap().voice.note_target,
+        Some(track)
+    );
+    let Response::Snapshot(view) = snapshot(&project) else {
+        panic!("not a snapshot");
+    };
+    let shown = view
+        .channels
+        .iter()
+        .find(|item| item.id == channel)
+        .unwrap();
+    assert_eq!(shown.voice.unwrap().note_target, Some(3));
+    set(&mut project, channel, ChannelSetting::NoteTarget(None)).unwrap();
+    assert_eq!(project.channel(channel).unwrap().voice.note_target, None);
+
+    let missing = set(
+        &mut project,
+        channel,
+        ChannelSetting::NoteTarget(Some(MixerTrackIndex(99))),
+    );
+    assert!(
+        matches!(missing, Err(ControlError::NotFound { .. })),
+        "{missing:?}"
+    );
+    let sampler = project.channels[0].id;
+    let wrong = set(
+        &mut project,
+        sampler,
+        ChannelSetting::NoteTarget(Some(track)),
+    );
+    assert!(
+        matches!(
+            wrong,
+            Err(ControlError::Invalid(Invalid::NoteTargetNeedsInstrument))
+        ),
+        "{wrong:?}"
+    );
 }

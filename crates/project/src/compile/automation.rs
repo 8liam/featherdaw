@@ -6,12 +6,14 @@ use std::sync::Arc;
 use studio_core::{
     AutomationId, AutomationScale, AutomationTarget, CHANNEL_PITCH_RANGE, CHANNEL_VOLUME_MAX,
     ChannelAutomation, ChannelId, ClipSource, ControllerKind, Lfo, MAX_AUTOMATION_LANES,
-    MAX_PEAK_CONTROLLER_TARGETS, MAX_PEAK_CONTROLLERS, MixerAutomation, Project, RenderAutomation,
-    RenderAutomationSpan, RenderAutomationTarget, RenderController, RenderControllerKind,
-    RenderControllerTarget, TEMPO_AUTOMATION_MAX, TEMPO_AUTOMATION_MIN, parse_formula,
+    MAX_PEAK_CONTROLLER_TARGETS, MAX_PEAK_CONTROLLERS, MIXER_SEND_LEVEL_MAX, MixerAutomation,
+    Project, RenderAutomation, RenderAutomationSpan, RenderAutomationTarget, RenderController,
+    RenderControllerKind, RenderControllerTarget, SlotAutomation, TEMPO_AUTOMATION_MAX,
+    TEMPO_AUTOMATION_MIN, parse_formula,
 };
 use studio_plugin::ParamDescriptor;
 
+use super::compile::effect_position;
 use crate::config::MIXER_VOLUME_MAX;
 use crate::processors::ProcessorSlots;
 
@@ -32,9 +34,39 @@ pub fn automation_scale(
             MixerAutomation::Volume => linear(0.0, f64::from(MIXER_VOLUME_MAX)),
             MixerAutomation::Pan => linear(-1.0, 1.0),
         },
+        AutomationTarget::SendLevel { .. } => linear(0.0, f64::from(MIXER_SEND_LEVEL_MAX)),
+        AutomationTarget::EffectSlot { .. } => linear(0.0, 1.0),
         AutomationTarget::Processor { .. } => param.cloned().map(AutomationScale::Param),
         AutomationTarget::Tempo => linear(TEMPO_AUTOMATION_MIN, TEMPO_AUTOMATION_MAX),
     }
+}
+
+/// The knob position, 0 to 1, the song's automation gives `target` at
+/// song position `tick`, as the engine plays it: the latest audible clip
+/// that starts at or before `tick` wins, and holds its last value after it
+/// ends. `None` before the first clip, or when no clip automates `target`.
+pub fn automation_position(project: &Project, target: AutomationTarget, tick: f64) -> Option<f64> {
+    let tracks = super::compile::audible_tracks(project);
+    let (clip, automation, offset) = project
+        .playlist
+        .clips
+        .iter()
+        .filter(|clip| !clip.muted && clip.length.0 > 0 && tracks.contains(&clip.track))
+        .filter(|clip| clip.start.0 as f64 <= tick)
+        .filter_map(|clip| {
+            let ClipSource::Automation { automation, offset } = clip.source else {
+                return None;
+            };
+            let automation = project
+                .automation
+                .iter()
+                .find(|lane| lane.id == automation && lane.target == target)?;
+            Some((clip, automation, offset))
+        })
+        .max_by_key(|(clip, _, _)| (clip.start, clip.id))?;
+    let end = clip.start.saturating_add(clip.length).0 as f64;
+    let inner = tick.min(end) - clip.start.0 as f64 + offset.0 as f64;
+    studio_core::value_at(&automation.points, inner).map(f64::from)
 }
 
 /// The engine target of an automation target, if it still exists.
@@ -58,6 +90,24 @@ fn resolve(
             match param {
                 MixerAutomation::Volume => RenderAutomationTarget::MixerVolume(track.0),
                 MixerAutomation::Pan => RenderAutomationTarget::MixerPan(track.0),
+            }
+        }
+        AutomationTarget::SendLevel { track, to } => {
+            project
+                .mixer_track(track)?
+                .sends
+                .iter()
+                .find(|send| send.to == to)?;
+            RenderAutomationTarget::MixerSend {
+                track: track.0,
+                to: to.0,
+            }
+        }
+        AutomationTarget::EffectSlot { slot, param } => {
+            let (track, index) = effect_position(project, slot, slots)?;
+            match param {
+                SlotAutomation::Mix => RenderAutomationTarget::EffectMix { track, index },
+                SlotAutomation::Enabled => RenderAutomationTarget::EffectEnabled { track, index },
             }
         }
         AutomationTarget::Processor { owner, param } => RenderAutomationTarget::Processor {

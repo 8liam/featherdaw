@@ -48,6 +48,19 @@ pub(super) fn check_target(
             validate::channel(project, channel).map(|_| ())
         }
         AutomationTarget::MixerTrack { track, .. } => validate::mixer_track(project, track),
+        AutomationTarget::SendLevel { track, to } => {
+            validate::mixer_track(project, track)?;
+            validate::mixer_track(project, to)?;
+            project
+                .mixer_track(track)
+                .is_some_and(|strip| strip.sends.iter().any(|send| send.to == to))
+                .then_some(())
+                .ok_or(EditError::InvalidSend(track).into())
+        }
+        AutomationTarget::EffectSlot { slot, .. } => project
+            .effect(slot)
+            .map(|_| ())
+            .ok_or(EditError::EffectNotFound(slot).into()),
         AutomationTarget::Processor { owner, .. } => project
             .processor(owner)
             .map(|_| ())

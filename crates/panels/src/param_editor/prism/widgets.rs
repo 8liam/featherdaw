@@ -24,6 +24,8 @@ pub(super) struct View<'a> {
     pub index: ParamIndex<'a>,
     pub text: HashMap<ParamId, String>,
     pub theme: ThemeColors,
+    /// Values of controls under drag.
+    pub live: Vec<(ParamId, f64)>,
 }
 
 impl<'a> View<'a> {
@@ -31,8 +33,12 @@ impl<'a> View<'a> {
         self.index.get(name)
     }
 
-    /// The value of `param` in the project, or its default.
+    /// The value of `param` under drag, else in the project, else its
+    /// default.
     pub(super) fn value_of(&self, param: &ParamDescriptor) -> f64 {
+        if let Some((_, value)) = self.live.iter().find(|(id, _)| *id == param.id) {
+            return *value;
+        }
         self.config.state.param(param.id).unwrap_or(param.default)
     }
 

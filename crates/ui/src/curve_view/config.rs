@@ -22,3 +22,8 @@ pub(super) const MARKER_HALO_ALPHA: f32 = 0.3;
 pub(super) const MARKER_SIDES: usize = 16;
 /// Width of the playhead line.
 pub(super) const PLAYHEAD_WIDTH: f32 = 1.5;
+/// How far from a draggable point, in pixels, a press still grabs it.
+pub(super) const HANDLE_HIT: f32 = 8.0;
+/// Radius of a draggable point, and of the one under drag.
+pub(super) const HANDLE_RADIUS: f32 = 3.5;
+pub(super) const HANDLE_ACTIVE_RADIUS: f32 = 5.0;

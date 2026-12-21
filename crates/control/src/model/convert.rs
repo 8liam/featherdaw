@@ -3,9 +3,9 @@
 use studio_core::{
     AutomationTarget, ChannelAutomation, ChannelIcon, ChopGrid, ClipStretch, CurveShape, FadeCurve,
     Glide, MixerAutomation, PanelKind, PlayMode, ProcessorKey, SOURCE_BPM_SCALE, STRETCH_UNITY_PPM,
-    ThemeChoice, TrackMode,
+    SlotAutomation, StretchMode, ThemeChoice, TrackMode,
 };
-use studio_engine::{BitDepth, TailMode};
+use studio_engine::{BitDepth, LevelMode, TailMode};
 use studio_plugin::{ParamId, ProcessorKind};
 use studio_project::BuiltinTemplate;
 
@@ -43,6 +43,15 @@ impl From<AutomationTargetSpec> for AutomationTarget {
             }
             AutomationTargetSpec::MixerVolume { track } => mixer(track, MixerAutomation::Volume),
             AutomationTargetSpec::MixerPan { track } => mixer(track, MixerAutomation::Pan),
+            AutomationTargetSpec::SendLevel { track, to } => Self::SendLevel { track, to },
+            AutomationTargetSpec::EffectMix { slot } => Self::EffectSlot {
+                slot,
+                param: SlotAutomation::Mix,
+            },
+            AutomationTargetSpec::EffectEnabled { slot } => Self::EffectSlot {
+                slot,
+                param: SlotAutomation::Enabled,
+            },
             AutomationTargetSpec::ProcessorParam { owner, param } => Self::Processor {
                 owner: owner.into(),
                 param: ParamId(param),
@@ -63,6 +72,11 @@ impl From<AutomationTarget> for AutomationTargetSpec {
             AutomationTarget::MixerTrack { track, param } => match param {
                 MixerAutomation::Volume => Self::MixerVolume { track },
                 MixerAutomation::Pan => Self::MixerPan { track },
+            },
+            AutomationTarget::SendLevel { track, to } => Self::SendLevel { track, to },
+            AutomationTarget::EffectSlot { slot, param } => match param {
+                SlotAutomation::Mix => Self::EffectMix { slot },
+                SlotAutomation::Enabled => Self::EffectEnabled { slot },
             },
             AutomationTarget::Processor { owner, param } => Self::ProcessorParam {
                 owner: owner.into(),
@@ -213,6 +227,24 @@ impl From<BitDepthSpec> for BitDepth {
     }
 }
 
+impl From<LevelSpec> for LevelMode {
+    fn from(spec: LevelSpec) -> Self {
+        match spec {
+            LevelSpec::Off => Self::Off,
+            LevelSpec::Normalize { ceiling_dbfs } => Self::Normalize {
+                ceiling_db: ceiling_dbfs,
+            },
+            LevelSpec::Loudness {
+                lufs,
+                true_peak_dbtp,
+            } => Self::Loudness {
+                lufs,
+                true_peak_db: true_peak_dbtp,
+            },
+        }
+    }
+}
+
 impl From<TailSpec> for TailMode {
     fn from(spec: TailSpec) -> Self {
         match spec {
@@ -347,6 +379,24 @@ impl From<FadeCurveSpec> for FadeCurve {
             FadeCurveSpec::Exponential => Self::Exponential,
             FadeCurveSpec::Logarithmic => Self::Logarithmic,
             FadeCurveSpec::SCurve => Self::SCurve,
+        }
+    }
+}
+
+impl From<StretchMode> for StretchModeSpec {
+    fn from(mode: StretchMode) -> Self {
+        match mode {
+            StretchMode::KeepPitch => Self::KeepPitch,
+            StretchMode::Resample => Self::Resample,
+        }
+    }
+}
+
+impl From<StretchModeSpec> for StretchMode {
+    fn from(spec: StretchModeSpec) -> Self {
+        match spec {
+            StretchModeSpec::KeepPitch => Self::KeepPitch,
+            StretchModeSpec::Resample => Self::Resample,
         }
     }
 }

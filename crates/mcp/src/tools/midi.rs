@@ -25,8 +25,10 @@ const COMMANDS: &[VariantSpec] = &[
          its Remote control settings. Targets: the automation targets, mixer_send {track, to}, \
          transport_play, transport_stop, transport_record. Saved with the project; a link on \
          the same source, number and channel is replaced. In the running app moves are recorded \
-         as automation while automation recording runs. Auto detect and global links need the \
-         app.",
+         as automation while automation recording runs. feedback: true makes the running app \
+         send the value back to the controller's MIDI output when it moves (automation, mouse, \
+         these tools), so motorised faders and LED rings follow; off by default, not for \
+         transport targets. Auto detect and global links need the app.",
         Effect::Edit,
     ),
     (
@@ -42,7 +44,8 @@ const QUERIES: &[VariantSpec] = &[(
     "list_controller_links",
     "controller_links",
     "Every MIDI controller link of the project: source, CC or key, MIDI channel (null for any), \
-     target, min, max, curve, pickup, encoder mode, and whether the target still exists. \
+     target, min, max, curve, pickup, encoder mode, feedback, and whether the target still \
+     exists. \
      Global links kept in the app's settings are not listed.",
     Effect::Read,
 )];

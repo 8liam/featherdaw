@@ -4,7 +4,7 @@ use studio_core::{CHANNEL_VOLUME_MAX, MixerTrackIndex, ProcessorKey};
 use studio_plugin::ParamId;
 
 use super::*;
-use crate::{load_project, save_project};
+use crate::{automation_position, load_project, save_project};
 
 fn link(cc: u8, target: AutomationTarget) -> ControllerLink {
     ControllerLink::cc(cc, target)
@@ -190,4 +190,107 @@ fn sends_and_values_read_back_their_knob_position() {
     let play = LinkTarget::Action(LinkAction::Transport(studio_core::TransportControl::Play));
     assert!(link_edit(&project, play, 1.0, None).is_none());
     assert!(link_current(&project, play, None).is_none());
+}
+
+#[test]
+fn automation_position_reads_the_latest_clip_and_holds_its_last_value() {
+    use studio_core::{
+        Automation, AutomationPoint, Clip, ClipSource, CurveShape, DEFAULT_CHANNEL_COLOR, Tick,
+    };
+    let mut project = Project::new_default();
+    let tempo = AutomationTarget::Tempo;
+    let point = |time: u64, value: f32| AutomationPoint {
+        time: Tick(time),
+        value,
+        shape: CurveShape::Single,
+        tension: 0.0,
+    };
+    let (rise, flat) = (
+        project.allocate_automation_id(),
+        project.allocate_automation_id(),
+    );
+    for (id, points) in [
+        (rise, vec![point(0, 0.0), point(100, 1.0)]),
+        (flat, vec![point(0, 0.25)]),
+    ] {
+        project.automation.push(Automation {
+            id,
+            name: String::new(),
+            color: DEFAULT_CHANNEL_COLOR,
+            target: tempo,
+            points,
+        });
+    }
+    let track = project.playlist.tracks[0].id;
+    for (start, automation) in [(100, rise), (400, flat)] {
+        let id = project.allocate_clip_id();
+        project.playlist.clips.push(Clip {
+            id,
+            track,
+            start: Tick(start),
+            length: Tick(100),
+            source: ClipSource::Automation {
+                automation,
+                offset: Tick(0),
+            },
+            muted: false,
+        });
+    }
+    assert_eq!(automation_position(&project, tempo, 50.0), None);
+    assert!((automation_position(&project, tempo, 150.0).unwrap() - 0.5).abs() < 1e-6);
+    assert_eq!(automation_position(&project, tempo, 300.0), Some(1.0));
+    assert_eq!(automation_position(&project, tempo, 450.0), Some(0.25));
+    let volume = AutomationTarget::MixerTrack {
+        track: MixerTrackIndex(0),
+        param: MixerAutomation::Volume,
+    };
+    assert_eq!(automation_position(&project, volume, 150.0), None);
+}
+
+#[test]
+fn links_set_send_levels_and_effect_slots_and_survive_save_and_load() {
+    use studio_core::{EffectSlot, SlotAutomation};
+    use studio_plugin::{ProcessorConfig, ProcessorId, builtin};
+
+    let mut project = Project::new_default();
+    let slot = project.allocate_effect_slot_id();
+    let delay = ProcessorConfig::new(ProcessorId::new(builtin::DELAY_ID));
+    project.mixer.tracks[1].effects = vec![EffectSlot::new(slot, delay)];
+    project.mixer.tracks[1].sends = vec![MixerSend::audio(MixerTrackIndex(2), 1.0)];
+    let send = AutomationTarget::SendLevel {
+        track: MixerTrackIndex(1),
+        to: MixerTrackIndex(2),
+    };
+    let mix = AutomationTarget::EffectSlot {
+        slot,
+        param: SlotAutomation::Mix,
+    };
+    let enabled = AutomationTarget::EffectSlot {
+        slot,
+        param: SlotAutomation::Enabled,
+    };
+    assert_eq!(
+        link_current(&project, LinkTarget::Value(send), None),
+        Some(0.5)
+    );
+    assert_eq!(
+        link_current(&project, LinkTarget::Value(enabled), None),
+        Some(1.0)
+    );
+
+    for (target, value) in [(send, 127), (mix, 0), (enabled, 0)] {
+        let edit = controller_edit(&project, target, value, None).unwrap();
+        studio_core::apply(&mut project, edit).unwrap();
+    }
+    let track = &project.mixer.tracks[1];
+    assert_eq!(track.sends[0].level, MIXER_SEND_LEVEL_MAX);
+    assert_eq!(track.effects[0].mix, 0.0);
+    assert!(!track.effects[0].enabled);
+
+    let links = vec![link(1, send), link(2, mix), link(3, enabled)];
+    studio_core::apply(&mut project, Edit::SetControllerLinks { links }).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("slots.osp");
+    save_project(&project, &path).unwrap();
+    assert_eq!(load_project(&path).unwrap().project, project);
 }

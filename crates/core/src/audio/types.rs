@@ -287,8 +287,10 @@ pub struct RenderClipAudio {
     pub fades: ClipFades,
     /// Prepared audio frames per sample frame, in parts per million.
     pub buffer_ppm: u32,
-    /// Pitch shift in cents, applied as playback speed.
-    pub pitch_cents: i16,
+    /// Playback speed of the prepared audio, in parts per million.
+    pub speed_ppm: u32,
+    /// Clip gain in millibels.
+    pub gain_millibels: i16,
     /// Whether the prepared audio is the sample backwards.
     pub reverse: bool,
 }
@@ -299,7 +301,8 @@ impl Default for RenderClipAudio {
             buffer: None,
             fades: ClipFades::default(),
             buffer_ppm: STRETCH_UNITY_PPM,
-            pitch_cents: 0,
+            speed_ppm: STRETCH_UNITY_PPM,
+            gain_millibels: 0,
             reverse: false,
         }
     }
@@ -340,6 +343,27 @@ pub enum RenderAutomationTarget {
     MixerVolume(u16),
     /// Mixer strip pan by track number.
     MixerPan(u16),
+    /// Level of the send from `track` to `to`, by track numbers.
+    MixerSend {
+        /// Sending track number.
+        track: u16,
+        /// Receiving track number.
+        to: u16,
+    },
+    /// Wet share of an effect, by track number and chain position.
+    EffectMix {
+        /// Mixer track number.
+        track: u16,
+        /// Position in that strip's `effects`.
+        index: u8,
+    },
+    /// Whether an effect runs, by track number and chain position.
+    EffectEnabled {
+        /// Mixer track number.
+        track: u16,
+        /// Position in that strip's `effects`.
+        index: u8,
+    },
     /// A processor parameter.
     Processor {
         /// Engine processor slot.
@@ -391,13 +415,32 @@ impl RenderAutomation {
     }
 }
 
-/// An enabled effect in a mixer strip's chain.
+/// An effect in a mixer strip's chain.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RenderEffect {
     /// Engine processor slot.
     pub slot: u32,
     /// Wet share, 0.0 to 1.0.
     pub mix: f32,
+    /// Whether the effect runs. A disabled effect passes audio unchanged;
+    /// switching fades between the wet and dry signal.
+    pub enabled: bool,
+}
+
+impl RenderEffect {
+    /// An enabled effect.
+    pub fn on(slot: u32, mix: f32) -> Self {
+        Self {
+            slot,
+            mix,
+            enabled: true,
+        }
+    }
+
+    /// The wet share it plays at now: its mix, or 0.0 when disabled.
+    pub fn wet(self) -> f32 {
+        if self.enabled { self.mix } else { 0.0 }
+    }
 }
 
 /// A mixer strip as the audio thread sees it.
@@ -413,7 +456,7 @@ pub struct RenderMixerTrack {
     pub solo: bool,
     /// Destination mixer track index.
     pub route_to: u16,
-    /// Enabled effects in chain order, packed at the front.
+    /// Effects in chain order, packed at the front.
     pub effects: [Option<RenderEffect>; MAX_EFFECT_SLOTS],
     /// Post-fader sends, packed at the front.
     pub sends: [Option<RenderSend>; MAX_MIXER_SENDS],

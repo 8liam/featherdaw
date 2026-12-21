@@ -5,7 +5,8 @@ use std::path::Path;
 use studio_core::time::{ticks_per_bar, ticks_per_step};
 use studio_core::{
     ChannelKind, ClipSource, DEFAULT_MIXER_VOLUME, DEFAULT_STEREO_SEPARATION, INSERT_NAME_PREFIX,
-    MixerTrack, MixerTrackIndex, PPQ, Pattern, PatternLane, Project, SampleId, Tick,
+    MILLIBELS_PER_DB, MixerTrack, MixerTrackIndex, PPQ, Pattern, PatternLane, Project, SampleId,
+    Tick,
 };
 
 use studio_plugin::ProcessorConfig;
@@ -294,6 +295,8 @@ fn audio_view(source: ClipSource) -> Option<crate::view::AudioClipView> {
         stretch: audio.stretch.into(),
         reverse: audio.reverse,
         varispeed: audio.varispeed,
+        gain_db: f32::from(audio.gain_millibels) / MILLIBELS_PER_DB,
+        stretch_mode: audio.stretch_mode.into(),
     })
 }
 

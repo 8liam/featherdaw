@@ -6,6 +6,7 @@ use studio_core::{
 };
 
 use super::*;
+use crate::PendingStretch;
 
 fn note(id: u64, tick: u64, muted: bool) -> Note {
     Note {
@@ -243,7 +244,7 @@ fn stretched_clips_share_prepared_audio_and_overlaps_crossfade() {
     assert_eq!(audio.len(), 3);
     assert_eq!(audio[0].buffer, Some(0));
     assert_eq!(audio[0].buffer_ppm, 3_000_000);
-    assert_eq!(audio[0].pitch_cents, 1200);
+    assert_eq!(audio[0].speed_ppm, 2_000_000);
     assert_eq!(audio[0].fades.fade_out, Tick(40));
     assert_eq!(audio[0].fades.fade_out_curve, FadeCurve::EqualPower);
     assert_eq!(audio[1].fades.fade_in, Tick(40));
@@ -310,7 +311,7 @@ fn sends_are_compiled_and_dropped_when_the_routing_is_invalid() {
 }
 
 #[test]
-fn instruments_and_enabled_effects_get_their_slots() {
+fn instruments_and_effects_get_their_slots() {
     use studio_core::{Channel, EffectSlot, ProcessorKey};
     use studio_plugin::{ProcessSetup, ProcessorConfig, ProcessorId, Registry, builtin};
 
@@ -345,17 +346,21 @@ fn instruments_and_enabled_effects_get_their_slots() {
     assert!(channel.instrument.is_some() && channel.sample.is_none());
     assert!(song.channels[0].instrument.is_none());
     let chain = song.mixer[2].effects;
+    let slot = |index: usize| host.slots().get(ProcessorKey::Effect(effects[index].id));
     assert_eq!(
-        chain[0].map(|effect| effect.slot),
-        host.slots().get(ProcessorKey::Effect(effects[0].id))
+        chain[0].map(|effect| (effect.slot, effect.enabled)),
+        slot(0).map(|slot| (slot, true))
+    );
+    // A disabled slot keeps its place, so switching it fades.
+    assert_eq!(
+        chain[1].map(|effect| (effect.slot, effect.enabled)),
+        slot(1).map(|slot| (slot, false))
     );
     assert_eq!(
-        chain[1].map(|effect| (effect.slot, effect.mix)),
-        host.slots()
-            .get(ProcessorKey::Effect(effects[2].id))
-            .map(|slot| (slot, 0.25))
+        chain[2].map(|effect| (effect.slot, effect.mix)),
+        slot(2).map(|slot| (slot, 0.25))
     );
-    assert!(chain[2..].iter().all(Option::is_none));
+    assert!(chain[3..].iter().all(Option::is_none));
 
     // The FX master switch empties the chain but leaves each slot enabled.
     project.mixer.tracks[2].effects_bypassed = true;
@@ -778,4 +783,170 @@ fn compile_timing() {
             started.elapsed().as_secs_f64() * 1000.0 / f64::from(RUNS)
         );
     }
+}
+
+/// A project with one clip of `sample`, `seconds` of stereo audio at 48 kHz,
+/// fitted to a source tempo of 100 BPM at the project's 120.
+fn fitted_clip(sample: SampleId, seconds: usize) -> (Project, SamplePool) {
+    use studio_core::{AudioClipParams, ClipStretch};
+
+    let mut project = Project::new_default();
+    let channel = project.channels[1].id;
+    project.channels[1].kind = ChannelKind::AudioClip { sample };
+    project.playlist.clips = vec![Clip {
+        id: ClipId(1),
+        track: project.playlist.tracks[0].id,
+        start: Tick(0),
+        length: Tick(100),
+        source: ClipSource::Audio {
+            channel,
+            offset_frames: 0,
+            audio: AudioClipParams {
+                stretch: ClipStretch::from_source_tempo(studio_core::Bpm(100.0)),
+                ..AudioClipParams::default()
+            },
+        },
+        muted: false,
+    }];
+    let frames = 48_000 * seconds;
+    let data: Vec<f32> = (0..frames * 2)
+        .map(|index| ((index % 480) as f32 / 240.0 - 1.0) * 0.5)
+        .collect();
+    let mut pool = SamplePool::new();
+    pool.insert(
+        sample,
+        Arc::new(SampleBuffer {
+            sample_rate: 48_000,
+            channels: 2,
+            frames,
+            data: data.into_boxed_slice(),
+        }),
+    );
+    (project, pool)
+}
+
+#[test]
+fn pending_stretches_warm_the_cache_for_the_next_compile() {
+    let (project, pool) = fitted_clip(SampleId(9_001), 1);
+    let pending = pending_stretches(&project, &pool);
+    assert_eq!(pending.len(), 1, "the fitted clip needs one buffer");
+    pending.into_iter().for_each(PendingStretch::run);
+    assert!(pending_stretches(&project, &pool).is_empty());
+    let first = compile_song(&project, &pool, &ProcessorSlots::default());
+    let again = compile_song(&project, &pool, &ProcessorSlots::default());
+    assert_eq!(first.clip_buffers.len(), 1);
+    assert!(Arc::ptr_eq(&first.clip_buffers[0], &again.clip_buffers[0]));
+}
+
+/// UI-thread time after Fit to tempo on a 3-minute stereo clip: before,
+/// the poll's compile stretched inline; now it lists the pending stretch,
+/// runs it in the background, then compiles from the cache.
+/// `cargo test -p studio-project --release fit_tempo_ui_timing -- --ignored --nocapture`.
+#[test]
+#[ignore = "timing harness"]
+fn fit_tempo_ui_timing() {
+    const SECONDS: usize = 180;
+    let ms = |started: std::time::Instant| started.elapsed().as_secs_f64() * 1000.0;
+
+    let (project, pool) = fitted_clip(SampleId(9_101), SECONDS);
+    let started = std::time::Instant::now();
+    std::hint::black_box(compile_song(&project, &pool, &ProcessorSlots::default()));
+    let before = ms(started);
+
+    let (project, pool) = fitted_clip(SampleId(9_102), SECONDS);
+    let started = std::time::Instant::now();
+    let pending = pending_stretches(&project, &pool);
+    let list = ms(started);
+    let started = std::time::Instant::now();
+    pending.into_iter().for_each(PendingStretch::run);
+    let background = ms(started);
+    let started = std::time::Instant::now();
+    std::hint::black_box(compile_song(&project, &pool, &ProcessorSlots::default()));
+    let compile = ms(started);
+    println!(
+        "before: compile {before:.2} ms on UI | after: list {list:.3} ms + compile {compile:.3} ms on UI, stretch {background:.2} ms in background"
+    );
+}
+
+#[test]
+fn send_and_slot_targets_resolve_to_engine_positions() {
+    use studio_core::{
+        Automation, AutomationTarget, EffectSlot, MixerSend, ProcessorKey, RenderAutomationTarget,
+        SlotAutomation,
+    };
+    use studio_plugin::{ProcessSetup, ProcessorConfig, ProcessorId, Registry, builtin};
+
+    let mut project = Project::new_default();
+    let delay = ProcessorConfig::new(ProcessorId::new(builtin::DELAY_ID));
+    let effects: Vec<_> = (0..2)
+        .map(|_| EffectSlot::new(project.allocate_effect_slot_id(), delay.clone()))
+        .collect();
+    project.mixer.tracks[3].effects = effects.clone();
+    project.mixer.tracks[3].effects[0].enabled = false;
+    project.mixer.tracks[1].sends = vec![MixerSend::audio(MixerTrackIndex(2), 1.0)];
+    let mut host = crate::ProcessorHost::new(
+        std::sync::Arc::new(Registry::with_builtins()),
+        ProcessSetup {
+            sample_rate: 48_000,
+            max_block_frames: 512,
+        },
+    );
+    host.sync(&project);
+    assert!(
+        host.slots()
+            .get(ProcessorKey::Effect(effects[1].id))
+            .is_some()
+    );
+
+    let targets = [
+        AutomationTarget::SendLevel {
+            track: MixerTrackIndex(1),
+            to: MixerTrackIndex(2),
+        },
+        AutomationTarget::EffectSlot {
+            slot: effects[1].id,
+            param: SlotAutomation::Mix,
+        },
+        AutomationTarget::EffectSlot {
+            slot: effects[0].id,
+            param: SlotAutomation::Enabled,
+        },
+        // No such send: skipped.
+        AutomationTarget::SendLevel {
+            track: MixerTrackIndex(1),
+            to: MixerTrackIndex(4),
+        },
+    ];
+    for (index, target) in targets.into_iter().enumerate() {
+        let id = project.allocate_automation_id();
+        let name = format!("Lane {index}");
+        project
+            .automation
+            .push(Automation::flat(id, name, target, 0.5, Tick(96)));
+        let clip = automation_clip(&mut project, id, 0, 96);
+        project.playlist.clips.push(clip);
+    }
+    let song = compile_song(&project, &SamplePool::new(), host.slots());
+    let lanes: Vec<_> = song
+        .automation
+        .iter()
+        .map(|lane| (lane.target, lane.value_at(10.0)))
+        .collect();
+    assert_eq!(
+        lanes,
+        [
+            (
+                RenderAutomationTarget::MixerSend { track: 1, to: 2 },
+                Some(f64::from(studio_core::MIXER_SEND_LEVEL_MAX) / 2.0)
+            ),
+            (
+                RenderAutomationTarget::EffectMix { track: 3, index: 1 },
+                Some(0.5)
+            ),
+            (
+                RenderAutomationTarget::EffectEnabled { track: 3, index: 0 },
+                Some(0.5)
+            ),
+        ]
+    );
 }

@@ -7,7 +7,7 @@ use super::instrument::*;
 use super::kick::{KickTone, KickVoice};
 use super::segments::{self, Segmented};
 use crate::config::CHANNELS;
-use crate::{EventKind, ParamId, ProcessBlock, ProcessSetup, Processor};
+use crate::{EventKind, NoteEvent, ParamId, ProcessBlock, ProcessSetup, Processor};
 pub(super) use layout::layout;
 
 use crate::ParamUnit::Percent;
@@ -117,6 +117,8 @@ struct Hit {
     body: f64,
     velocity: f64,
     pitch_env: f64,
+    /// The hit's fine pitch as a frequency ratio.
+    detune: f64,
     noise: Noise,
     filter: FilterState,
 }
@@ -130,11 +132,12 @@ struct Tone {
 }
 
 impl Hit {
-    fn start(&mut self, key: u8, velocity: f32) {
+    fn start(&mut self, key: u8, velocity: f32, fine_pitch: f32) {
         *self = Self {
             body: 1.0,
             velocity: f64::from(velocity.clamp(0.0, 1.0)),
             pitch_env: 1.0,
+            detune: cents_ratio(fine_pitch),
             noise: Noise::seeded(u32::from(key)),
             ..Self::default()
         };
@@ -146,7 +149,8 @@ impl Hit {
         let band = self.filter.next(self.noise.next(), tone.noise_filter, 2);
         let body = sine(self.phase);
         let overtone = sine(self.phase2);
-        let step = (drum.frequency() * (1.0 + 0.6 * self.pitch_env) / tone.rate).min(0.45);
+        let frequency = drum.frequency() * self.detune;
+        let step = (frequency * (1.0 + 0.6 * self.pitch_env) / tone.rate).min(0.45);
         self.phase = (self.phase + step).fract();
         self.phase2 = (self.phase2 + (step * 1.63).min(0.45)).fract();
         self.pitch_env *= tone.sweep;
@@ -181,10 +185,18 @@ struct Drums {
 }
 
 impl Drums {
-    fn hit(&mut self, key: u8, velocity: f32) {
+    /// Plays the drum mapped to the note's key. Fine pitch detunes the
+    /// tonal drums; the hats are noise and stay put.
+    fn hit(&mut self, note: NoteEvent) {
+        let NoteEvent {
+            key,
+            velocity,
+            fine_pitch,
+            ..
+        } = note;
         let drum = match key {
             35 | GM_KICK | 60 => {
-                self.kick.start(GM_KICK, velocity, self.rate);
+                self.kick.start(GM_KICK, velocity, fine_pitch, self.rate);
                 return;
             }
             GM_SNARE | 40 | 62 | 69 => Drum::Snare,
@@ -201,14 +213,14 @@ impl Drums {
         if matches!(drum, Drum::ClosedHat | Drum::PedalHat) {
             self.hits[Drum::OpenHat as usize].body *= 0.05;
         }
-        self.hits[drum as usize].start(key, velocity);
+        self.hits[drum as usize].start(key, velocity, fine_pitch);
     }
 }
 
 impl Segmented for Drums {
     fn event(&mut self, event: &EventKind) {
         match *event {
-            EventKind::NoteOn(note) => self.hit(note.key, note.velocity),
+            EventKind::NoteOn(note) => self.hit(note),
             // Pitch is set per hit, so a bend does not change a sounding drum.
             EventKind::NoteOff(_) | EventKind::PitchBend { .. } => {}
             EventKind::AllNotesOff => self.reset(),
