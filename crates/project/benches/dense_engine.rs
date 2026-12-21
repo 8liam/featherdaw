@@ -5,7 +5,8 @@
 //! tracks with three or four builtin effects each, two send returns and
 //! automation on every strip. Renders 60 s at 48 kHz in 256-frame callbacks,
 //! five times, and prints the best run as ns per frame and real-time factor,
-//! plus a hash of the output so a change that alters the audio shows up.
+//! the same for the sum of each callback's fastest time across runs, which
+//! holds steady on a busy machine, plus a hash of the output so a change that alters the audio shows up.
 
 #![allow(clippy::expect_used, clippy::panic, reason = "bench")]
 
@@ -295,6 +296,9 @@ fn main() {
     let callbacks = RATE as usize * SECONDS / BLOCK_FRAMES;
     let mut block = vec![0.0_f32; BLOCK_FRAMES * OUTPUT_CHANNELS];
     let mut best = Duration::MAX;
+    // Every run does the same work per callback, so the fastest time of
+    // each callback across runs filters out preemption on a busy machine.
+    let mut fastest = vec![Duration::MAX; callbacks];
     let mut hash = None;
     for _ in 0..RUNS {
         let (song, commands) = compile_offline(&project, &pool, Arc::clone(&registry), setup);
@@ -309,10 +313,12 @@ fn main() {
         }
         let mut spent = Duration::ZERO;
         let mut run_hash = FNV_OFFSET;
-        for _ in 0..callbacks {
+        for fastest in &mut fastest {
             let begin = Instant::now();
             renderer.render(&mut block);
-            spent += begin.elapsed();
+            let elapsed = begin.elapsed();
+            spent += elapsed;
+            *fastest = (*fastest).min(elapsed);
             handle.collect_garbage();
             for sample in &block {
                 for byte in sample.to_bits().to_le_bytes() {
@@ -327,12 +333,16 @@ fn main() {
         best = best.min(spent);
     }
     let frames = (callbacks * BLOCK_FRAMES) as f64;
-    let ns_per_frame = best.as_secs_f64() * NANOS_PER_SECOND / frames;
-    let realtime = SECONDS as f64 / best.as_secs_f64();
-    println!(
-        "dense_engine best of {RUNS}: {best:?} for {SECONDS} s, {ns_per_frame:.1} ns/frame, \
-         {realtime:.1}x real time"
-    );
+    let report = |label: &str, spent: Duration| {
+        let ns_per_frame = spent.as_secs_f64() * NANOS_PER_SECOND / frames;
+        let realtime = SECONDS as f64 / spent.as_secs_f64();
+        println!(
+            "dense_engine {label}: {spent:?} for {SECONDS} s, {ns_per_frame:.1} ns/frame, \
+             {realtime:.1}x real time"
+        );
+    };
+    report(&format!("best of {RUNS}"), best);
+    report("fastest callbacks", fastest.iter().sum());
     println!(
         "dense_engine output hash {:016x}",
         hash.unwrap_or(FNV_OFFSET)
