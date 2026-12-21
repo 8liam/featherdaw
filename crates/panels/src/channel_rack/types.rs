@@ -11,7 +11,9 @@ use studio_core::{ChannelId, ChannelKind, Edit, EditLabel, Note, PatternId};
 use studio_state::{AppState, ChannelSelection, ProjectStore, StateError};
 
 use super::channel_row::RowViews;
-use super::config::{GRAPH_MOD_X, GRAPH_MOD_Y, GRAPH_PAN, GRAPH_RELEASE, GRAPH_VELOCITY, MIDI_MAX};
+use super::config::{
+    GRAPH_FINE_PITCH, GRAPH_MOD_X, GRAPH_MOD_Y, GRAPH_PAN, GRAPH_RELEASE, GRAPH_VELOCITY, MIDI_MAX,
+};
 use super::graph::GraphLane;
 
 pub(super) type WorkspaceSelection = (PatternId, ChannelSelection);
@@ -51,16 +53,19 @@ pub enum GraphTarget {
     ModX,
     /// Modulation Y (FL: filter resonance), 0 to 1.
     ModY,
+    /// Fine pitch as a share of the largest detune, -1 to 1.
+    FinePitch,
 }
 
 impl GraphTarget {
     /// Every target, in menu order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Velocity,
         Self::Pan,
         Self::Release,
         Self::ModX,
         Self::ModY,
+        Self::FinePitch,
     ];
 
     /// Menu label.
@@ -71,12 +76,13 @@ impl GraphTarget {
             Self::Release => GRAPH_RELEASE,
             Self::ModX => GRAPH_MOD_X,
             Self::ModY => GRAPH_MOD_Y,
+            Self::FinePitch => GRAPH_FINE_PITCH,
         }
     }
 
     /// Whether values run from -1 to 1 around a center line.
     pub fn bipolar(self) -> bool {
-        self == Self::Pan
+        matches!(self, Self::Pan | Self::FinePitch)
     }
 }
 
