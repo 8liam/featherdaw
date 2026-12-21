@@ -187,7 +187,8 @@ fn write_wav(path: &Path, secs: f32, sample: impl Fn(f32) -> f32) {
 }
 
 /// The notes one channel plays in the verse: eight beats with rising
-/// velocity, a pan sweep, note expression and every glide kind.
+/// velocity, a pan sweep, note expression with fine pitch and every glide
+/// kind.
 fn verse_notes(key: u8, pitched: bool) -> Value {
     let glides = ["off", "off", "portamento", "slide"];
     let notes: Vec<Value> = (0..8u64)
@@ -207,6 +208,8 @@ fn verse_notes(key: u8, pitched: bool) -> Value {
                 "mod_x": 0.3,
                 "mod_y": 0.7,
                 "color": beat % 16,
+                // Cents: a sweep from -50 to +50 across the bar.
+                "fine_pitch": -50.0 + 100.0 / 7.0 * beat as f64,
                 "glide": glides[beat as usize % glides.len()],
             })
         })
@@ -297,6 +300,17 @@ fn a_full_song_renders_clean_audio() {
                    "notes": [{"start": 0, "length": BAR - STEP, "key": key, "velocity": 1.0}]}),
         );
     }
+    let written = client.call("get_pattern", json!({"pattern": verse}));
+    let cents: Vec<f64> = written["lanes"][0]["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["fine_pitch"].as_f64().unwrap())
+        .collect();
+    assert!(
+        (cents[0] + 50.0).abs() < 0.01 && (cents[7] - 50.0).abs() < 0.01,
+        "fine pitch did not round-trip: {cents:?}"
+    );
     let on_beats: Vec<bool> = (0..32).map(|step| step % 4 == 0).collect();
     client.call(
         "set_steps",
