@@ -1,9 +1,12 @@
 //! FL Studio project files (`.flp`): reading one into a new, untitled
 //! FeatherDAW project.
 
+mod automation;
 pub mod config;
 mod convert;
 mod parse;
+mod plugin_config;
+mod plugins;
 mod read;
 mod types;
 

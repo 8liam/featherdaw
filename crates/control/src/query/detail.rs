@@ -33,6 +33,7 @@ pub(super) fn pattern(project: &Project, id: PatternId) -> Result<PatternDetail,
                         mod_y: note.expr.mod_y,
                         glide: note.expr.glide.into(),
                         color: note.expr.color.0,
+                        fine_pitch: note.expr.fine_pitch,
                     })
                     .collect(),
             })
