@@ -186,6 +186,7 @@ Keys are written for macOS. On Windows and Linux, use Ctrl for Cmd and Alt for O
 | Backspace (Delete on a Mac) | Snap on or off |
 | F5, F6, F7, F9 | Playlist, channel rack, piano roll, mixer |
 | Opt+F8 (F8 on Linux) | Browser |
+| F8 (not on Linux) | Plugin picker: click an instrument to add a channel, or an effect to add it to the selected channel's mixer track |
 | Enter | Maximize or restore the playlist |
 | Esc, F12 | Close the focused panel, close all |
 | Tab | Next panel |

@@ -99,7 +99,7 @@ fn pattern_bindings(context: Option<&str>) -> Vec<KeyBinding> {
         KeyBinding::new(MOVE_PATTERN_UP, MovePatternUp, context),
         KeyBinding::new(MOVE_PATTERN_DOWN, MovePatternDown, context),
         #[cfg(not(target_os = "linux"))]
-        KeyBinding::new(PLUGIN_PICKER, ShowPlugins, context),
+        KeyBinding::new(PLUGIN_PICKER, ShowPluginPicker, context),
     ];
     bindings.extend(
         DELETE_PATTERN

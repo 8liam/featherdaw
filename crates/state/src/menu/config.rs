@@ -124,6 +124,7 @@ const ADD: MenuSpec = MenuSpec {
         item("Channel", C::AddChannel),
         item("Playlist track", C::AddPlaylistTrack),
         SEP,
+        item("Plugin picker", C::PluginPicker),
         item("Manage plugins...", C::ManagePlugins),
     ],
 };

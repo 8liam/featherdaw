@@ -219,7 +219,7 @@ FL top bar: Browser menu, collapse structure, refresh, search field; user-editab
 | # | FL | Src | FeatherDAW | Gap | Pri |
 |---|---|---|---|---|---|
 | TB1 | F5 Playlist, F6 Channel rack, F7 Piano roll, F9 Mixer, Alt+F8 Browser | [sc-windows](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/basics_shortcuts.htm#shortcuts_windows) [menu-view](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/menu_view.htm) | `crates/app/src/keymap/config.rs:64`-`:70`, browser key `keymap.rs:69` | none | P0 |
-| TB2 | F8 Plugin picker | [sc-windows](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/basics_shortcuts.htm#shortcuts_windows) | Toolbar button disabled: `crates/panels/src/toolbar/component.rs:152` | missing | P1 |
+| TB2 | F8 Plugin picker | [sc-windows](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/basics_shortcuts.htm#shortcuts_windows) | F8, the toolbar button and Add > Plugin picker open `crates/panels/src/plugin_picker/component.rs`: every instrument and effect, built-ins first; a click adds an instrument as a new selected channel or an effect to the selected channel's mixer track. Add > Manage plugins keeps the scan list. F8 stays the browser on Linux. MCP: `list_processors`, `add_instrument_channel` and `add_effect` do the same; the dialog itself has no MCP tool | none | P1 |
 | TB3 | F10 MIDI settings, F11 song info, F12 close all, Esc close, Tab cycle, Enter max/min Playlist, F1 help | [sc-windows](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/basics_shortcuts.htm#shortcuts_windows) | `config.rs:15`, `:17`, `:78`, `:76`, `:80`, `:74`, `:84` | none | P1 |
 | TB4 | Space play/stop; Ctrl+Space pause; L Pat/Song; R record | [sc-transport](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/basics_shortcuts.htm#shortcuts_transport) [tb-transport](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/toolbar_panels.htm#transport) | `config.rs:11`, `:13`, `:19`, `keymap.rs:45` | none | P0 |
 | TB5 | Right-click Stop -> "Remember seek time"; double-click Stop -> panic | [tb-transport](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/toolbar_panels.htm#transport) | missing | missing | P2 |
@@ -254,7 +254,7 @@ FL top bar: Browser menu, collapse structure, refresh, search field; user-editab
 
 FL toolbar panels: menu bar (File, Edit, Add, Patterns, View, Options, Tools, Help), title and hint bar with sync indicator, transport (Pat/Song, Play, Stop, Record), tempo with fine digits and tap, song position, monitor volume and master pitch, global snap, multilink, time panel, pattern panel, output oscilloscope with peak meter, CPU/memory panel, chord panel, shortcut icons (Arrange, Auto scroll, Grouping, Quick tweak, Edison, Plugin and Project picker, Metronome, Blend, Count-in, Loop record, One-click record, Render, Save as, Step edit, Typing keyboard) [tb](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/toolbar_panels.htm) [tb-transport](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/toolbar_panels.htm#transport) [tb-pattern](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/toolbar_panels.htm).
 
-FeatherDAW toolbar (`crates/panels/src/toolbar/component.rs:91`-`:152`): menu bar, metronome, wait-for-input (disabled), count-in, step edit (disabled), blend (disabled), typing keyboard, time panel, monitor, CPU, undo, save, render, hint, transport, tempo, time signature, snap selector, pattern selector, window buttons (Playlist, Channel rack, Piano roll, Browser, Mixer), plugin picker (disabled). Missing against FL: tap tempo, master pitch, multilink, output scope, chord panel, auto scroll, grouping, Edison, project picker, loop record icon, one-click record icon, toolbar edit mode.
+FeatherDAW toolbar (`crates/panels/src/toolbar/component.rs:91`-`:152`): menu bar, metronome, wait-for-input (disabled), count-in, step edit (disabled), blend (disabled), typing keyboard, time panel, monitor, CPU, undo, save, render, hint, transport, tempo, time signature, snap selector, pattern selector, window buttons (Playlist, Channel rack, Piano roll, Browser, Mixer), plugin picker. Missing against FL: tap tempo, master pitch, multilink, output scope, chord panel, auto scroll, grouping, Edison, project picker, loop record icon, one-click record icon, toolbar edit mode.
 
 ## Open P0/P1 gaps, ranked
 
@@ -263,9 +263,8 @@ Every P0 row is closed. These P1 rows are still open or partial:
 1. PR15: event lane has no automation target.
 2. CR9: graph editor has no note or shift lanes.
 3. PL22: no time signature markers.
-4. TB2: F8 plugin picker.
-5. PL3: "Edit patterns in" has no event editor target yet.
-6. PL41: picker menu has no Render item.
+4. PL3: "Edit patterns in" has no event editor target yet.
+5. PL41: picker menu has no Render item.
 
 ## Sources
 

@@ -199,6 +199,7 @@ FL Studio's own Mac build sets the precedent: the manual remaps quick quantize f
 | Toggle piano roll | F7 | F7 | `f7` |
 | Toggle mixer | F9 | F9 | `f9` |
 | Toggle browser | Alt+F8 | Opt+F8 | `alt-f8` |
+| Plugin picker | F8 | F8 | `f8` |
 | Maximize/restore playlist | Enter | return | `enter` |
 | Close focused window | Esc | Esc | `escape` |
 | Close all windows | F12 | F12 | `f12` |
