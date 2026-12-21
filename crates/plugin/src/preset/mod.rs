@@ -5,6 +5,7 @@ mod atlas;
 mod bank;
 mod character;
 mod config;
+mod drawbar;
 mod factory;
 mod format;
 mod fx_pack;
@@ -26,6 +27,7 @@ mod thump;
 mod tines;
 mod types;
 mod underground;
+mod vocal_pack;
 mod wavetable;
 mod xenology;
 

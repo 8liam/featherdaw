@@ -6,9 +6,12 @@ mod chorus;
 mod compressor;
 mod convolver;
 mod crusher;
+mod deesser;
 mod delay;
 mod display;
 mod distortion;
+mod doubler;
+mod drawbar;
 mod drums;
 mod dsp;
 mod ducker;
@@ -48,6 +51,7 @@ mod prism;
 #[cfg(test)]
 mod probe;
 mod reverb;
+mod rider;
 mod sample_kit;
 mod sampler;
 mod segments;
@@ -93,8 +97,11 @@ pub use convolver::{
     CONVOLVER_ID, CONVOLVER_IMPULSE_PARAM, IMPULSE_FILE, ImpulseSettings, STRETCH_RANGE,
 };
 pub use crusher::CRUSHER_ID;
+pub use deesser::DEESSER_ID;
 pub use delay::DELAY_ID;
 pub use distortion::DISTORTION_ID;
+pub use doubler::DOUBLER_ID;
+pub use drawbar::DRAWBAR_ID;
 pub use drums::{DRUMS_ID, GM_CLAP, GM_CLOSED_HAT, GM_KICK, GM_OPEN_HAT, GM_RIM, GM_SNARE};
 pub use ducker::DUCKER_ID;
 pub use dustdeck::DUSTDECK_ID;
@@ -123,6 +130,7 @@ pub use prism::{
     wavetable_name,
 };
 pub use reverb::REVERB_ID;
+pub use rider::RIDER_ID;
 pub use sampler::{SAMPLER_ID, sample_blob, sample_file, sample_name};
 pub use shift::SHIFT_ID;
 pub use slicer::{MAX_SLICES, SLICER_BASE_KEY, SLICER_ID, SlicerLoop, slicer_base_key};
@@ -191,6 +199,9 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(vocoder::factory()),
         Arc::new(pitch_shifter::factory()),
         Arc::new(pitch_corrector::factory()),
+        Arc::new(deesser::factory()),
+        Arc::new(doubler::factory()),
+        Arc::new(rider::factory()),
         Arc::new(tuner::factory()),
         Arc::new(stereo::factory()),
         Arc::new(shift::factory()),
@@ -210,6 +221,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(xenology::factory()),
         Arc::new(tines::factory()),
         Arc::new(wavetable::factory()),
+        Arc::new(drawbar::factory()),
     ]
 }
 
@@ -248,6 +260,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         STEPBASS_ID => stepbass::layout(),
         THUMP_ID => thump::layout(),
         TINES_ID => tines::layout(),
+        DRAWBAR_ID => drawbar::layout(),
         XENOLOGY_ID => xenology::layout(),
         WAVETABLE_ID => wavetable::layout(),
         PITCH_SHIFTER_ID => pitch_shifter::layout(),
@@ -269,6 +282,9 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         TAPE_ID => tape::layout(),
         DUCKER_ID => ducker::layout(),
         GRIT_ID => grit::layout(),
+        DEESSER_ID => deesser::layout(),
+        DOUBLER_ID => doubler::layout(),
+        RIDER_ID => rider::layout(),
         _ => return None,
     };
     Some(spec)

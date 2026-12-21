@@ -154,6 +154,24 @@ fn grit_processes_the_render() {
 }
 
 #[test]
+fn deesser_processes_the_render() {
+    // Listen plays only the band over 3 kHz.
+    assert_processes("openstudio.deesser", &[(0, 3_000.0), (4, 1.0)]);
+}
+
+#[test]
+fn doubler_processes_the_render() {
+    // Four voices, doubles only.
+    assert_processes("openstudio.doubler", &[(0, 4.0), (4, 1.0)]);
+}
+
+#[test]
+fn rider_processes_the_render() {
+    // Ride everything down towards -40 dB.
+    assert_processes("openstudio.rider", &[(0, -40.0), (1, 24.0), (2, 1.0)]);
+}
+
+#[test]
 fn distortion_thicken_processes_the_render() {
     // Thicken shape, 18 dB of drive.
     assert_processes("openstudio.distortion", &[(0, 4.0), (1, 18.0)]);
