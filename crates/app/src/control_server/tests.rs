@@ -1350,6 +1350,49 @@ fn live_edit_patterns_in_sets_where_patterns_open(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn stutter_pattern_reaches_the_store(cx: &mut TestAppContext) {
+    use studio_core::ProcessorKey;
+    use studio_plugin::builtin::{STUTTER_ID, StutterPatterns};
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let hello = || {
+        request(
+            1,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let add = RequestPayload::Command(Command::AddEffect {
+        track: studio_core::MixerTrackIndex(1),
+        processor: STUTTER_ID.into(),
+        index: None,
+    });
+    let replies = exchange(&server, &queue, vec![hello(), request(2, add)], cx);
+    let Response::EffectAdded { slot } = ok(&replies[1]) else {
+        panic!("expected a slot, got {:?}", replies[1]);
+    };
+    let slot = *slot;
+    let time = vec![[0.0, 0.0], [1.0, 0.5]];
+    let draw = RequestPayload::Command(Command::SetStutterPattern {
+        slot,
+        pattern: 2,
+        volume: None,
+        time: Some(time.clone()),
+    });
+    let replies = exchange(&server, &queue, vec![hello(), request(3, draw)], cx);
+    ok(&replies[1]);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let config = project.processor(ProcessorKey::Effect(slot)).unwrap();
+        let bank = StutterPatterns::from_blob(&config.state.blob).unwrap();
+        assert_eq!(bank.get(1).unwrap().time, time);
+        assert_eq!(bank.get(0), StutterPatterns::factory().get(0));
+    });
+}
+
+#[gpui::test]
 fn convolver_impulse_reaches_the_store(cx: &mut TestAppContext) {
     use studio_core::ProcessorKey;
     use studio_plugin::ParamId;

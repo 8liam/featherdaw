@@ -437,6 +437,14 @@ const MIX: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "set_stutter_pattern",
+        "set_stutter_pattern",
+        "Draw pattern 1-16 of an openstudio.stutter (Reelcut) slot: volume (gain) and/or time \
+         (read position: diagonal plays straight, flatter slows, falling reverses, a step down \
+         repeats), each 2-64 [x, y] points 0 to 1, x never falling. Pattern param picks it.",
+        Effect::Edit,
+    ),
+    (
         "create_automation",
         "create_automation",
         "Create an automation envelope (values are knob positions 0 to 1) for a channel, mixer \

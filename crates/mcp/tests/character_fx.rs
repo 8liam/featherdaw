@@ -501,3 +501,72 @@ fn reverb_shimmer_settings_read_back_by_label() {
 fn delay_smear_processes_the_render() {
     assert_new_params_process("openstudio.delay", &[("Smear", 1.0), ("Feedback", 0.8)]);
 }
+
+#[test]
+fn set_stutter_pattern_draws_curves_and_checks_them() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    song(&mut client);
+    let dry = render(&mut client, &sandbox, "dry.wav");
+    let slot = add_effect(&mut client, "openstudio.stutter");
+    let unity = render(&mut client, &sandbox, "unity.wav");
+    assert!(
+        difference(&dry, &unity) < 1.0,
+        "the default pattern changes nothing"
+    );
+
+    // Pattern 9 is the default; cut its second half.
+    let drawn = client.call(
+        "set_stutter_pattern",
+        json!({"slot": slot, "pattern": 9, "volume": [[0, 1], [0.5, 1], [0.5, 0], [1, 0]]}),
+    );
+    assert!(drawn["state"]["params"].is_array(), "{drawn}");
+    let gated = render(&mut client, &sandbox, "gated.wav");
+    assert!(difference(&dry, &gated) > 20.0);
+    let slowed = client.call(
+        "set_stutter_pattern",
+        json!({"slot": slot, "pattern": 9, "time": [[0, 0], [1, 0.5]]}),
+    );
+    assert!(slowed["state"]["params"].is_array(), "{slowed}");
+    let half = render(&mut client, &sandbox, "half.wav");
+    assert!(difference(&gated, &half) > 20.0, "the volume curve stays");
+
+    let errors = [
+        (
+            json!({"slot": slot, "pattern": 0, "volume": [[0, 1], [1, 1]]}),
+            "pattern 0",
+        ),
+        (
+            json!({"slot": slot, "pattern": 17, "time": [[0, 0], [1, 1]]}),
+            "pattern 17",
+        ),
+        (
+            json!({"slot": slot, "pattern": 1}),
+            "give volume, time or both",
+        ),
+        (
+            json!({"slot": slot, "pattern": 1, "time": [[0, 0]]}),
+            "2 to 64 points",
+        ),
+        (
+            json!({"slot": slot, "pattern": 1, "volume": [[0, 0], [1, 2]]}),
+            "outside 0 to 1",
+        ),
+        (
+            json!({"slot": slot, "pattern": 1, "time": [[0.5, 0], [0.2, 1]]}),
+            "x falls",
+        ),
+    ];
+    for (args, expected) in errors {
+        let error = client.try_call("set_stutter_pattern", args).unwrap_err();
+        assert!(error.contains(expected), "{error}");
+    }
+    let reverb = add_effect(&mut client, "openstudio.reverb");
+    let error = client
+        .try_call(
+            "set_stutter_pattern",
+            json!({"slot": reverb, "pattern": 1, "time": [[0, 0], [1, 1]]}),
+        )
+        .unwrap_err();
+    assert!(error.contains("not openstudio.stutter"), "{error}");
+}

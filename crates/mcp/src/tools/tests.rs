@@ -131,6 +131,7 @@ fn tool_names_are_unique_and_cover_the_design() {
         "list_controller_links",
         "dump_score_log",
         "set_effect_impulse",
+        "set_stutter_pattern",
         "load_slicer_loop",
         "load_drum_pad",
         "load_grain_sample",
