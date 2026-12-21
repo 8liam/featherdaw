@@ -101,6 +101,10 @@ pub enum CurveSpec {
     Smooth,
     /// Equal steps; tension sets how many.
     Stairs,
+    /// Two mirrored curves, an S.
+    Double,
+    /// Square wave; tension sets how many pulses.
+    Pulse,
 }
 
 /// How a note glides in pitch (FL's Slide and Porta flags).
