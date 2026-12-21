@@ -154,11 +154,19 @@ impl Band {
         }
     }
 
+    /// One frame of both channels. They are independent, so running them
+    /// side by side lets the two filter chains overlap.
     #[inline]
-    fn process(&mut self, channel: usize, input: f32) -> f32 {
-        self.filters[channel][..self.stages]
+    fn process(&mut self, [mut left, mut right]: [f32; CHANNELS]) -> [f32; CHANNELS] {
+        let [left_filters, right_filters] = &mut self.filters;
+        for (left_filter, right_filter) in left_filters[..self.stages]
             .iter_mut()
-            .fold(input, |sample, filter| filter.process(sample))
+            .zip(&mut right_filters[..self.stages])
+        {
+            left = left_filter.process(left);
+            right = right_filter.process(right);
+        }
+        [left, right]
     }
 }
 
@@ -233,14 +241,27 @@ impl Effect for Eq {
         mut outputs: [&mut [f32]; CHANNELS],
         _transport: &TransportInfo,
     ) {
-        for (channel, (input, output)) in inputs.into_iter().zip(outputs.iter_mut()).enumerate() {
-            for (frame, (dry, out)) in input.iter().zip(output.iter_mut()).enumerate() {
-                let mut sample = *dry;
-                for band in self.bands.iter_mut().filter(|band| band.on) {
-                    sample = band.process(channel, sample);
-                }
-                *out = sample * self.output.peek(frame);
+        // Band by band over the whole stretch, both channels at once: each
+        // filter sees the same samples in the same order as frame by frame.
+        let [in_left, in_right] = inputs;
+        let [out_left, out_right] = &mut outputs;
+        let frames = in_left
+            .len()
+            .min(in_right.len())
+            .min(out_left.len())
+            .min(out_right.len());
+        let (out_left, out_right) = (&mut out_left[..frames], &mut out_right[..frames]);
+        out_left.copy_from_slice(&in_left[..frames]);
+        out_right.copy_from_slice(&in_right[..frames]);
+        for band in self.bands.iter_mut().filter(|band| band.on) {
+            for (left, right) in out_left.iter_mut().zip(out_right.iter_mut()) {
+                [*left, *right] = band.process([*left, *right]);
             }
+        }
+        for (frame, (left, right)) in out_left.iter_mut().zip(out_right.iter_mut()).enumerate() {
+            let gain = self.output.peek(frame);
+            *left *= gain;
+            *right *= gain;
         }
         self.output.advance(inputs[0].len());
         let [left, right] = &outputs;
