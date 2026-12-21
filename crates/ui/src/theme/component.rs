@@ -24,7 +24,7 @@ fn surfaces(theme: &mut ThemeColor, colors: &ThemeColors) {
     theme.border = border;
     theme.window_border = border;
     theme.input = colors.tool_bevel;
-    theme.ring = colors.accent;
+    theme.ring = colors.focus;
     theme.caret = text;
     theme.selection = colors.selection;
     theme.popover = panel;
