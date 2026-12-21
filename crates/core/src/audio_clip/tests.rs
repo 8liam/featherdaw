@@ -263,3 +263,109 @@ fn neighbor_index_matches_comparing_every_pair() {
     }
     assert!(crossfaded > 100, "only {crossfaded} clips crossfade");
 }
+
+#[test]
+fn clip_gain_follows_decibels_and_stays_in_range() {
+    let unity = AudioClipParams::default();
+    assert_eq!(unity.gain(), 1.0);
+    let half = AudioClipParams {
+        gain_millibels: -602,
+        ..unity
+    };
+    assert!((half.gain() - 0.5).abs() < 1e-3, "{}", half.gain());
+    let loud = AudioClipParams {
+        gain_millibels: 600,
+        ..unity
+    };
+    assert!((loud.gain() - 1.995).abs() < 1e-3, "{}", loud.gain());
+    assert_eq!(clip_gain(i16::MAX), clip_gain(CLIP_GAIN_MILLIBELS_MAX));
+    assert_eq!(clip_gain(i16::MIN), clip_gain(CLIP_GAIN_MILLIBELS_MIN));
+    assert!(
+        half.is_unprocessed(Bpm(120.0)),
+        "gain needs no prepared audio"
+    );
+}
+
+#[test]
+fn a_resampled_stretch_changes_the_speed_instead_of_the_buffer() {
+    let tempo = Bpm(120.0);
+    let tape = AudioClipParams {
+        stretch: ClipStretch::from_ratio(2.0),
+        stretch_mode: StretchMode::Resample,
+        ..AudioClipParams::default()
+    };
+    // Twice as long by playing at half speed: an octave down, nothing to
+    // stretch.
+    assert!((tape.time_ratio(tempo) - 2.0).abs() < 1e-12);
+    assert!((tape.speed(tempo) - 0.5).abs() < 1e-12);
+    assert!((tape.buffer_ratio(tempo) - 1.0).abs() < 1e-12);
+    assert!(tape.is_unprocessed(tempo));
+    // A pitch shift on top still keeps the length.
+    let shifted = AudioClipParams {
+        pitch_cents: 1200,
+        ..tape
+    };
+    assert!((shifted.time_ratio(tempo) - 2.0).abs() < 1e-12);
+    assert!((shifted.speed(tempo) - 1.0).abs() < 1e-12);
+    assert!((shifted.buffer_ratio(tempo) - 2.0).abs() < 1e-12);
+    // Keeping the pitch plays the stretched buffer at the pitch speed.
+    let kept = AudioClipParams {
+        stretch_mode: StretchMode::KeepPitch,
+        ..shifted
+    };
+    assert!((kept.speed(tempo) - 2.0).abs() < 1e-12);
+    assert!((kept.buffer_ratio(tempo) - 4.0).abs() < 1e-12);
+}
+
+#[test]
+fn clip_settings_saved_before_gain_and_stretch_mode_load_with_defaults() {
+    let json = r#"{"fade_in":96,"fade_in_curve":"s_curve","pitch_cents":300,"reverse":true}"#;
+    let audio: AudioClipParams = serde_json::from_str(json).unwrap();
+    assert_eq!(audio.gain_millibels, 0);
+    assert_eq!(audio.stretch_mode, StretchMode::KeepPitch);
+    assert_eq!(audio.pitch_cents, 300);
+    assert!(audio.reverse);
+    // Defaults stay out of the file, so older builds read new files.
+    assert_eq!(serde_json::to_string(&audio).unwrap(), json);
+    let new = AudioClipParams {
+        gain_millibels: -350,
+        stretch_mode: StretchMode::Resample,
+        ..audio
+    };
+    let saved = serde_json::to_string(&new).unwrap();
+    assert!(saved.contains(r#""gain_millibels":-350"#), "{saved}");
+    assert!(saved.contains(r#""stretch_mode":"resample""#), "{saved}");
+    assert_eq!(
+        serde_json::from_str::<AudioClipParams>(&saved).unwrap(),
+        new
+    );
+}
+
+#[test]
+fn every_curve_has_its_gain_at_known_fade_positions() {
+    let fades = |curve| ClipFades {
+        fade_in: Tick(100),
+        fade_out: Tick(100),
+        fade_in_curve: curve,
+        fade_out_curve: curve,
+    };
+    // Quarter of the way into a fade in, and the same distance before the
+    // end of a 400 tick clip.
+    let expected = [
+        (FadeCurve::Linear, 0.25),
+        (
+            FadeCurve::EqualPower,
+            (0.25 * std::f32::consts::FRAC_PI_2).sin(),
+        ),
+        (FadeCurve::Exponential, 0.0625),
+        (FadeCurve::Logarithmic, 0.4375),
+        (FadeCurve::SCurve, 0.15625),
+    ];
+    for (curve, gain) in expected {
+        let at_in = fades_gain(fades(curve), 25.0, 400.0);
+        let at_out = fades_gain(fades(curve), 375.0, 400.0);
+        assert!((at_in - gain).abs() < 1e-6, "{curve:?} in: {at_in}");
+        assert!((at_out - gain).abs() < 1e-6, "{curve:?} out: {at_out}");
+        assert_eq!(fades_gain(fades(curve), 200.0, 400.0), 1.0);
+    }
+}

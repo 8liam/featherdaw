@@ -140,7 +140,7 @@ impl Voice {
         self.velocity = f64::from(note.velocity.clamp(0.0, 1.0));
         self.random = hash(seed);
         self.key = from;
-        self.target = f64::from(note.key);
+        self.target = note.pitch();
         self.glide_distance = (self.target - self.key).abs();
         self.pitch_clock = 0.0;
         self.clock = 0.0;
@@ -184,7 +184,7 @@ impl Voice {
     /// Moves a sounding mono voice to `key`, sliding when `glide`.
     pub(super) fn retarget(&mut self, note: NoteEvent, glide: bool, retrigger: bool) {
         self.note = Some(note);
-        self.target = f64::from(note.key);
+        self.target = note.pitch();
         if !glide {
             self.key = self.target;
         }

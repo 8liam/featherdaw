@@ -3,6 +3,10 @@
 //! from old parameter values only, and compares a hash of the output bits with
 //! the one the effect produced before its new parameters existed. The hashes
 //! are bit-exact, so they hold only on the platform that recorded them.
+//!
+//! Optimised builds also fuse a sine and a cosine of one angle into a single
+//! `__sincosf_stret` call, which rounds differently from separate `sinf` and
+//! `cosf` calls. Cases whose effect runs an LFO record that hash as well.
 
 use super::dynamics_kit::test_signals::hits;
 use super::test_support::*;
@@ -50,6 +54,20 @@ struct Case {
     factory: fn() -> Box<dyn ProcessorFactory>,
     params: &'static [(u32, f64)],
     expected: u64,
+}
+
+/// Hashes of optimised builds, where they differ from [`Case::expected`].
+const OPTIMISED: &[(&str, u64)] = &[("reverb every param", 0xcf0e_3878_c602_4551)];
+
+/// The hash `case` should render in this build.
+fn expected(case: &Case) -> u64 {
+    if cfg!(debug_assertions) {
+        return case.expected;
+    }
+    OPTIMISED
+        .iter()
+        .find(|(name, _)| *name == case.name)
+        .map_or(case.expected, |(_, hash)| *hash)
 }
 
 const CASES: &[Case] = &[
@@ -218,7 +236,7 @@ fn old_projects_render_as_before() {
     let mut failures = Vec::new();
     for case in CASES {
         let got = render((case.factory)().as_ref(), case.params);
-        if got != case.expected {
+        if got != expected(case) {
             failures.push(format!("{}: {got:#018x}", case.name));
         }
     }
@@ -236,6 +254,7 @@ fn note(key: u8) -> NoteEvent {
         channel: 0,
         note_id: None,
         glide: Default::default(),
+        fine_pitch: 0.0,
     }
 }
 

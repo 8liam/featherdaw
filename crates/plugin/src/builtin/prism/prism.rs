@@ -146,7 +146,7 @@ impl Prism {
     }
 
     fn start(&mut self, note: NoteEvent) {
-        let key = f64::from(note.key);
+        let key = note.pitch();
         let glides = self.params[GLIDE] > 0.0;
         self.age = self.age.wrapping_add(1);
         if self.mode() == VOICE_POLY {

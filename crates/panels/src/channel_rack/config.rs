@@ -159,6 +159,11 @@ pub(super) const SETTINGS_SLIDE: &str = "Slide";
 pub(super) const SETTINGS_SLIDE_HINT: &str = "Glide time (ms)";
 pub(super) const SETTINGS_SWING_MIX: &str = "Swing";
 pub(super) const SETTINGS_SWING_MIX_HINT: &str = "Swing mix";
+/// Channel settings MIDI out section: where the notes also go.
+pub(super) const SETTINGS_MIDI_OUT: &str = "MIDI out";
+pub(super) const SETTINGS_NOTE_TARGET: &str = "FX";
+pub(super) const SETTINGS_NOTE_TARGET_HINT: &str =
+    "Mixer track whose effects also get these notes (pitch corrector in MIDI mode)";
 pub(super) const SETTINGS_ON: &str = "On";
 pub(super) const SETTINGS_OFF: &str = "Off";
 pub(super) const SETTINGS_ARP_DIRECTION: &str = "Dir";

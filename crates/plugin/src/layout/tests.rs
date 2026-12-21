@@ -213,3 +213,24 @@ fn graph_helpers_stay_in_the_unit_square() {
         vec![[0.25, 0.0], [0.25, 0.5], [1.0, 0.0], [1.0, 1.0]]
     );
 }
+
+#[test]
+fn a_unit_in_a_name_is_shortened_in_its_label() {
+    let params = [
+        knob_param(0, "Unison Detune (cents)"),
+        knob_param(1, "Cutoff"),
+    ];
+    let spec = LayoutSpec::new(LayoutWidth::Narrow).tab(
+        "Main",
+        vec![SectionSpec::new("Voice").params(["Unison Detune (cents)", "Cutoff"])],
+    );
+    let (layout, issues) = resolve(&spec, &params);
+    assert!(issues.is_empty());
+    assert_eq!(
+        controls(&layout),
+        [
+            ("Voice".into(), "Unison Detune ¢".into()),
+            ("Voice".into(), "Cutoff".into())
+        ]
+    );
+}

@@ -123,8 +123,11 @@ pub const SHARED_CONVENTION_PHRASES: [&str; 4] = [
 /// Budget for the serialized `tools/list` result, in bytes. The size test
 /// fails past it; raise it on purpose when tools are added.
 /// Raised from 400_000 for the controller link settings (source, range,
-/// curve, pickup, encoder, send and transport targets).
-pub const TOOL_LIST_BUDGET_BYTES: usize = 410_000;
+/// curve, pickup, encoder, send and transport targets), then from 410_000
+/// for clip gain, clip mute and the resample stretch mode, then from 415_000
+/// for the note target channel setting, then from 416_000 for controller
+/// link feedback.
+pub const TOOL_LIST_BUDGET_BYTES: usize = 417_000;
 
 /// Appended to every mix assistant and set builder tool description; the
 /// full mode rules are in `INSTRUCTIONS`.
@@ -148,6 +151,8 @@ pub const PITCH_FORMANTS_PARAM: &str = "Keep formants";
 pub const PITCH_LOW_LATENCY_PARAM: &str = "Low latency";
 pub const PITCH_RANGE_PARAM: &str = "Range";
 pub const PITCH_MIX_PARAM: &str = "Mix";
+pub const PITCH_TARGET_PARAM: &str = "Target";
+pub const PITCH_NO_NOTE_PARAM: &str = "No note";
 /// The scale choice that takes its notes from the note switches.
 pub const PITCH_CUSTOM_SCALE: &str = "Custom";
 /// Prefix of the twelve note switch names, "Note C" to "Note B".
