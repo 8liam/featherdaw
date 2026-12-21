@@ -21,9 +21,9 @@ use common::{Client, Sandbox};
 use serde_json::json;
 use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_FILE_NAME};
 use studio_control::{
-    EngineHealth, Library, LiveCommand, PanelSpec, PlayModeSpec, RecordFilterView, RequestPayload,
-    Response, ResponseEnvelope, Session, SessionStatus, SpectrumBandView, ThemeSpec, ThemeView,
-    UiView, decode_request, encode_line,
+    EngineHealth, GhostNotesView, Library, LiveCommand, PanelSpec, PlayModeSpec, RecordFilterView,
+    RequestPayload, Response, ResponseEnvelope, Session, SessionStatus, SpectrumBandView,
+    ThemeSpec, ThemeView, UiView, decode_request, encode_line,
 };
 use studio_core::{ChannelId, PatternId, Tick};
 use studio_plugin::Registry;
@@ -61,6 +61,7 @@ struct FakeUi {
     record_filter: RecordFilterView,
     audio_file: Option<std::path::PathBuf>,
     theme: Option<ThemeSpec>,
+    ghosts: GhostNotesView,
 }
 
 impl FakeUi {
@@ -129,6 +130,17 @@ impl FakeUi {
                 };
             }
             LiveCommand::SetTheme { theme } => self.theme = Some(theme),
+            LiveCommand::SetGhostNotes {
+                show,
+                hidden_channels,
+            } => {
+                if let Some(show) = show {
+                    self.ghosts.show = show;
+                }
+                if let Some(hidden) = hidden_channels {
+                    self.ghosts.hidden_channels = hidden;
+                }
+            }
             LiveCommand::DescribeUi => {
                 let theme = self.theme.unwrap_or(ThemeSpec::Dark);
                 return Response::Ui(UiView {
@@ -151,6 +163,7 @@ impl FakeUi {
                             fixed => fixed,
                         },
                     },
+                    ghost_notes: self.ghosts.clone(),
                 });
             }
             _ => {}
@@ -288,7 +301,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "write_notes",
         json!({"pattern": pattern, "channel": channel,
                "notes": [{"start": 0, "length": 96, "key": 60, "glide": "slide", "release": 0.25,
-                          "fine_pitch": 20.0}]}),
+                          "fine_pitch": 20.0, "group": 1}]}),
     );
     client.call(
         "transpose_pattern",
@@ -298,14 +311,27 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     assert_eq!(detail["lanes"][0]["notes"][0]["glide"], "slide", "{detail}");
     assert_eq!(detail["lanes"][0]["notes"][0]["release"], 0.25);
     assert_eq!(detail["lanes"][0]["notes"][0]["fine_pitch"], 20.0);
+    assert_eq!(detail["lanes"][0]["notes"][0]["group"], 1);
     client.call(
         "set_edit_patterns_in",
         json!({"editor": "channel_rack", "scroll_to_position": false}),
     );
+    client.call(
+        "set_ghost_notes",
+        json!({"show": false, "hidden_channels": [channel]}),
+    );
+    let ui = client.call("describe_ui", json!({}));
+    assert_eq!(ui["ghost_notes"]["show"], false, "{ui}");
+    assert_eq!(ui["ghost_notes"]["hidden_channels"][0], channel);
     let marker = client.call("add_time_marker", json!({"at": 384, "name": "Drop"}))["marker"]
         .as_u64()
         .unwrap();
-    client.call("set_time_marker", json!({"marker": marker, "at": 768}));
+    client.call(
+        "set_time_marker",
+        json!({"marker": marker, "at": 768, "action": "skip", "signature": "6/8"}),
+    );
+    let markers = client.call("project_snapshot", json!({}))["markers"].clone();
+    assert_eq!(markers[0]["signature"], "6/8", "{markers}");
     client.call("set_loop_region", json!({"start": 0, "end": 384}));
     client.call("clear_loop_region", json!({}));
     let track = client.call("add_playlist_track", json!({"index": 0}))["track"]
@@ -391,6 +417,25 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         json!({"track": 1, "to": 2, "level": 1.0, "sidechain": true}),
     );
     assert_eq!(keyed["state"]["sidechain_sends"], json!([2]), "{keyed}");
+    let effect = client.call(
+        "add_effect",
+        json!({"track": 2, "processor": "openstudio.delay"}),
+    );
+    let slot = effect["slot"].as_u64().unwrap();
+    for target in [
+        json!({"target": "send_level", "track": 1, "to": 2}),
+        json!({"target": "effect_mix", "slot": slot}),
+        json!({"target": "effect_enabled", "slot": slot}),
+    ] {
+        let created = client.call(
+            "create_automation",
+            json!({"target": target,
+                   "points": [{"time": 0, "value": 0.0}, {"time": 96, "value": 1.0}]}),
+        );
+        let automation = created["automation"].as_u64().unwrap();
+        let detail = client.call("get_automation", json!({"automation": automation}));
+        assert_eq!(detail["target"], target, "{detail}");
+    }
     let controller = client.call("create_peak_controller", json!({"source": 1}))["controller"]
         .as_u64()
         .unwrap();
@@ -567,6 +612,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "live:open_piano_roll",
         "live:edit_pattern",
         "live:set_edit_patterns_in",
+        "live:set_ghost_notes",
         "command:add_time_marker",
         "command:set_time_marker",
         "command:set_loop_region",
@@ -2151,6 +2197,18 @@ fn dust_deck_wear_reaches_the_app_as_commands() {
     assert_eq!(
         automation["state"]["automation"]["points"], 2,
         "{automation}"
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].clone();
+    let events = client.call(
+        "create_automation",
+        json!({"target": {"target": "channel_volume", "channel": snapshot["channels"][0]["id"]},
+               "points": [{"time": 0, "value": 0.2}, {"time": 96, "value": 0.9}],
+               "pattern": pattern}),
+    );
+    assert_eq!(
+        events["state"]["automation"]["pattern"], pattern,
+        "{events}"
     );
     client.call("stop", json!({}));
     app.join().unwrap();

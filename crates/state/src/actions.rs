@@ -64,6 +64,7 @@ gpui::actions!(
         OpenHelp,
         OpenDemo,
         ShowPlugins,
+        ShowPluginPicker,
         OpenCommandPalette,
         ToggleDebugOverlay,
         ClearRecent,

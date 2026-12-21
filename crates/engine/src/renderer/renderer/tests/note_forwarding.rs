@@ -23,14 +23,17 @@ fn routed_song(notes: Vec<studio_core::RenderNote>) -> RenderSong {
     song.mixer[target].effects[0] = Some(RenderEffect {
         slot: LISTENER,
         mix: 1.0,
+        enabled: true,
     });
     song.mixer[target].effects[1] = Some(RenderEffect {
         slot: DEAF,
         mix: 1.0,
+        enabled: true,
     });
     song.mixer[1].effects[0] = Some(RenderEffect {
         slot: ELSEWHERE,
         mix: 1.0,
+        enabled: true,
     });
     song
 }

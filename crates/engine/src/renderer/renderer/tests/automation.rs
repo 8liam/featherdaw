@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use studio_core::{
     AutomationPoint, AutomationScale, CurveShape, EngineCommand, PlayMode, RenderAutomation,
-    RenderAutomationSpan, RenderAutomationTarget, Tick,
+    RenderAutomationSpan, RenderAutomationTarget, RenderEffect, RenderSend, Tick,
 };
 use studio_plugin::{EventKind, ParamId};
 
-use super::fixture::{BAR, RATE, Rig, TICK, first_sound, note, song};
+use super::fixture::{BAR, LEVEL, RATE, Rig, TICK, first_sound, note, song, track};
 use super::processors::{Log, Probe, install, instrument_song};
 use crate::config::AUTOMATION_INTERVAL_FRAMES;
 
@@ -249,4 +249,161 @@ fn song_position_seconds_follow_tempo_automation() {
         assert!((tick - state.playhead.0 as f64).abs() < 1.5, "{tick}");
     }
     assert_eq!(rig.state().tempo, studio_core::Bpm(180.0));
+}
+
+/// The fixture's dry level at master: the sample after the voice's centre pan.
+const DRY: f32 = LEVEL * std::f32::consts::FRAC_1_SQRT_2;
+/// Frames after the note starts, past the voice's attack.
+const SETTLED: usize = 200;
+
+/// The largest change between neighbouring samples from `from` on.
+fn largest_step(samples: &[f32], from: usize) -> f32 {
+    samples[from..]
+        .windows(2)
+        .map(|pair| (pair[1] - pair[0]).abs())
+        .fold(0.0, f32::max)
+}
+
+/// A hold at `before` then, from `at`, a hold at `after`.
+fn switch(before: f32, at: u64, after: f32) -> Vec<AutomationPoint> {
+    vec![
+        point(0, before, CurveShape::Hold),
+        point(at, after, CurveShape::Hold),
+    ]
+}
+
+#[test]
+fn send_automation_ramps_the_send_level() {
+    // Track 1 sends to track 2, which plays; its own route goes to a muted track,
+    // so master hears only the send.
+    let mut sent = song(vec![note(0, BAR, 0)]);
+    sent.mixer = vec![track(0), track(3), track(0), track(0)];
+    sent.mixer[3].muted = true;
+    // The static level matches where the lane starts, so nothing ramps down first.
+    sent.mixer[1].sends[0] = Some(RenderSend {
+        to: 2,
+        level: 0.0,
+        sidechain: false,
+    });
+    let ramp = vec![
+        point(0, 0.0, CurveShape::Single),
+        point(BAR, 1.0, CurveShape::Single),
+    ];
+    sent.automation = vec![lane(
+        RenderAutomationTarget::MixerSend { track: 1, to: 2 },
+        AutomationScale::Linear { min: 0.0, max: 1.0 },
+        0,
+        BAR,
+        ramp,
+    )];
+    let mut rig = Rig::new(sent);
+    play_song(&mut rig);
+    let out = rig.left(BAR as usize * TICK / 2);
+    let length = (BAR as usize * TICK) as f32;
+    for frame in [12_000, 24_000, 36_000, 47_000] {
+        let expected = DRY * frame as f32 / length;
+        assert!(
+            (out[frame] - expected).abs() < 0.005,
+            "{frame}: {} vs {expected}",
+            out[frame]
+        );
+    }
+    assert!(
+        out[SETTLED..]
+            .windows(2)
+            .all(|pair| pair[1] >= pair[0] - 1e-6)
+    );
+    assert!(largest_step(&out, SETTLED) < DRY / 1_000.0);
+}
+
+#[test]
+fn slot_mix_automation_crossfades_to_the_wet_signal() {
+    let log = Log::default();
+    let mut mixed = song(vec![note(0, BAR, 0)]);
+    mixed.mixer[1].effects[0] = Some(RenderEffect::on(0, 0.0));
+    mixed.automation = vec![lane(
+        RenderAutomationTarget::EffectMix { track: 1, index: 0 },
+        AutomationScale::Linear { min: 0.0, max: 1.0 },
+        0,
+        BAR,
+        switch(0.0, 8, 1.0),
+    )];
+    let mut rig = Rig::new(mixed);
+    // A silent effect, so the wet share takes the level down.
+    install(&mut rig, 0, Probe::boxed(&log, true, 0.0, 0.0));
+    play_song(&mut rig);
+    let out = rig.left(4_000);
+    let at = 8 * TICK;
+    assert!((out[at - 1] - DRY).abs() < 1e-4, "{}", out[at - 1]);
+    assert!(out[at + 1_000].abs() < 1e-6, "{}", out[at + 1_000]);
+    // The step is spread over the 10 ms ramp, not taken in one sample.
+    let fade = &out[at..at + 480];
+    assert!(
+        fade.iter()
+            .any(|sample| *sample > DRY * 0.4 && *sample < DRY * 0.6)
+    );
+    assert!(largest_step(&out, SETTLED) < DRY / 100.0);
+}
+
+#[test]
+fn switching_a_slot_off_and_on_does_not_click() {
+    let log = Log::default();
+    let mut switched = song(vec![note(0, BAR, 0)]);
+    switched.mixer[1].effects[0] = Some(RenderEffect::on(0, 1.0));
+    // On, off at tick 4, back on at tick 12.
+    let points = vec![
+        point(0, 1.0, CurveShape::Hold),
+        point(4, 0.0, CurveShape::Hold),
+        point(12, 1.0, CurveShape::Hold),
+    ];
+    switched.automation = vec![lane(
+        RenderAutomationTarget::EffectEnabled { track: 1, index: 0 },
+        AutomationScale::Linear { min: 0.0, max: 1.0 },
+        0,
+        BAR,
+        points,
+    )];
+    let mut rig = Rig::new(switched);
+    install(&mut rig, 0, Probe::boxed(&log, true, 0.0, 0.0));
+    play_song(&mut rig);
+    let out = rig.left(5_000);
+    // The silent effect runs, then is bypassed, then runs again.
+    assert!(out[4 * TICK - 1].abs() < 1e-6, "{}", out[4 * TICK - 1]);
+    assert!(
+        (out[12 * TICK - 1] - DRY).abs() < 1e-4,
+        "{}",
+        out[12 * TICK - 1]
+    );
+    assert!(out[4_900].abs() < 1e-6, "{}", out[4_900]);
+    // A hard switch would step by the whole dry level.
+    assert!(largest_step(&out, SETTLED) < DRY / 100.0);
+}
+
+#[test]
+fn a_disabled_slot_fades_in_when_it_is_switched_on() {
+    let log = Log::default();
+    let mut switched = song(vec![note(0, BAR, 0)]);
+    switched.mixer[1].effects[0] = Some(RenderEffect {
+        slot: 0,
+        mix: 1.0,
+        enabled: false,
+    });
+    switched.automation = vec![lane(
+        RenderAutomationTarget::EffectEnabled { track: 1, index: 0 },
+        AutomationScale::Linear { min: 0.0, max: 1.0 },
+        4,
+        BAR,
+        vec![point(0, 1.0, CurveShape::Hold)],
+    )];
+    let mut rig = Rig::new(switched);
+    install(&mut rig, 0, Probe::boxed(&log, true, 0.0, 0.0));
+    play_song(&mut rig);
+    let out = rig.left(3_000);
+    assert!(
+        (out[4 * TICK - 1] - DRY).abs() < 1e-4,
+        "{}",
+        out[4 * TICK - 1]
+    );
+    assert!(out[2_900].abs() < 1e-6, "{}", out[2_900]);
+    assert!(largest_step(&out, SETTLED) < DRY / 100.0);
 }

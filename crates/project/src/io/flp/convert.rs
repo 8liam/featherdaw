@@ -439,8 +439,14 @@ impl Converter<'_> {
             }
         }
         for link in &fl.links {
-            if let FlTarget::Mixer { insert, .. } = fl_automation::target(link.target) {
-                used.insert(usize::from(insert));
+            match fl_automation::target(link.target) {
+                FlTarget::Mixer { insert, .. } | FlTarget::Slot { insert, .. } => {
+                    used.insert(usize::from(insert));
+                }
+                FlTarget::Send { insert, to } => {
+                    used.extend([usize::from(insert), usize::from(to)]);
+                }
+                _ => {}
             }
         }
         // Routes alone do not count: FL 9 routes every insert to its four
@@ -597,6 +603,7 @@ impl Converter<'_> {
                 color: channel.color.map_or(DEFAULT_AUTOMATION_COLOR, color),
                 target: resolved,
                 points,
+                pattern: None,
             });
             self.automation_clips.insert(channel.iid, id);
         }
@@ -616,6 +623,29 @@ impl Converter<'_> {
             },
             FlTarget::Mixer { insert, param } => AutomationTarget::MixerTrack {
                 track: self.track(insert).ok_or_else(not_imported)?,
+                param,
+            },
+            FlTarget::Send { insert, to } => {
+                let track = self.track(insert).ok_or_else(not_imported)?;
+                let to = self.track(to).ok_or_else(not_imported)?;
+                // The main route became the output, not a send.
+                self.project
+                    .mixer_track(track)
+                    .filter(|strip| strip.sends.iter().any(|send| send.to == to))
+                    .ok_or_else(|| "the level of an insert's main output route".to_owned())?;
+                AutomationTarget::SendLevel { track, to }
+            }
+            FlTarget::Slot {
+                insert,
+                slot,
+                param,
+            } => AutomationTarget::EffectSlot {
+                slot: self
+                    .slot_map
+                    .get(&usize::from(insert))
+                    .and_then(|slots| slots.iter().find(|(at, _)| *at == usize::from(slot)))
+                    .map(|(_, id)| *id)
+                    .ok_or_else(not_imported)?,
                 param,
             },
             FlTarget::Tempo => AutomationTarget::Tempo,
@@ -759,6 +789,7 @@ impl Converter<'_> {
                 color: DEFAULT_AUTOMATION_COLOR,
                 target,
                 points: built,
+                pattern: None,
             });
             self.pattern_automation.entry(number).or_default().push(id);
         }
@@ -863,6 +894,7 @@ impl Converter<'_> {
                 color: NoteColor::new(note.color),
                 fine_pitch: (f32::from(note.fine_pitch) - f32::from(NOTE_FINE_PITCH_CENTRE))
                     .clamp(-NOTE_FINE_PITCH_MAX, NOTE_FINE_PITCH_MAX),
+                group: (note.group != 0).then_some(u32::from(note.group)),
             },
         }
     }

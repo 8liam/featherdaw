@@ -431,6 +431,9 @@ pub struct NoteSpec {
     /// instruments play it; hosted plugins play the key.
     #[serde(default)]
     pub fine_pitch: Option<f32>,
+    /// Note group: notes sharing it select together.
+    #[serde(default)]
+    pub group: Option<u32>,
 }
 
 /// How written notes combine with a lane's existing notes.
@@ -475,7 +478,7 @@ pub struct PatternClipSpec {
     /// Playlist track id from project_snapshot.
     #[schemars(with = "u32")]
     pub track: PlaylistTrackId,
-    /// Pattern id, from project_snapshot or the create_pattern result.
+    /// Pattern id, from project_snapshot or create_pattern.
     #[schemars(with = "u32")]
     pub pattern: PatternId,
     /// Start in ticks from the song start.

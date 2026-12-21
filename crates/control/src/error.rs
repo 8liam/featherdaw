@@ -426,6 +426,9 @@ pub enum Invalid {
     /// Notes cannot go into an audio clip channel.
     #[error("channel plays audio clips and has no piano roll")]
     NoPianoRoll,
+    /// A pattern envelope plays with its pattern and takes no clip.
+    #[error("give pattern or place, not both: a pattern envelope plays wherever its pattern plays")]
+    PatternEnvelopeClip,
     /// Render sample rate below `studio_plugin::config::MIN_SAMPLE_RATE`.
     #[error(
         "sample rate must be at least {} Hz",
