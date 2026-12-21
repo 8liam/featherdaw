@@ -272,11 +272,13 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     client.call(
         "write_notes",
         json!({"pattern": pattern, "channel": channel,
-               "notes": [{"start": 0, "length": 96, "key": 60, "glide": "slide", "release": 0.25}]}),
+               "notes": [{"start": 0, "length": 96, "key": 60, "glide": "slide", "release": 0.25,
+                          "fine_pitch": 20.0}]}),
     );
     let detail = client.call("get_pattern", json!({"pattern": pattern}));
     assert_eq!(detail["lanes"][0]["notes"][0]["glide"], "slide", "{detail}");
     assert_eq!(detail["lanes"][0]["notes"][0]["release"], 0.25);
+    assert_eq!(detail["lanes"][0]["notes"][0]["fine_pitch"], 20.0);
     client.call("set_edit_patterns_in", json!({"editor": "channel_rack"}));
     let marker = client.call("add_time_marker", json!({"at": 384, "name": "Drop"}))["marker"]
         .as_u64()

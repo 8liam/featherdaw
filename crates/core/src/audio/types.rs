@@ -225,6 +225,8 @@ pub struct RenderNote {
     pub pan: f32,
     /// Porta or Slide flag of the note.
     pub glide: crate::project::Glide,
+    /// Detune in cents.
+    pub fine_pitch: f32,
 }
 
 /// What a scheduled clip plays.

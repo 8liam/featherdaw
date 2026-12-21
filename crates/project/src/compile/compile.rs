@@ -100,6 +100,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                             release: note.expr.release,
                             pan: note.pan,
                             glide: note.expr.glide,
+                            fine_pitch: note.expr.fine_pitch,
                         });
                     }
                 }

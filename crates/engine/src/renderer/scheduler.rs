@@ -351,6 +351,7 @@ fn start_note(note: &RenderNote, frames: u64, stage: &mut Stage<'_>) {
         length: Some(frames),
         offset,
         glide: note.glide,
+        fine_pitch: note.fine_pitch,
     });
 }
 

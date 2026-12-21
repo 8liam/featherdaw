@@ -363,6 +363,7 @@ impl Renderer {
             length: None,
             offset: 0,
             glide: Glide::Off,
+            fine_pitch: 0.0,
         };
         if channel.children.is_empty() {
             players.play(note(index));

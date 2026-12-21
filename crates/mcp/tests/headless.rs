@@ -471,7 +471,7 @@ fn note_expression_round_trips_through_write_notes_and_get_pattern() {
         "write_notes",
         json!({"pattern": pattern, "channel": channel, "notes": [
             {"start": 0, "length": 96, "key": 60, "release": 0.25, "mod_x": 0.1,
-             "mod_y": 0.9, "glide": "slide", "color": 3},
+             "mod_y": 0.9, "glide": "slide", "color": 3, "fine_pitch": -35.0},
             {"start": 96, "length": 96, "key": 62, "glide": "portamento"}
         ]}),
     );
@@ -480,6 +480,8 @@ fn note_expression_round_trips_through_write_notes_and_get_pattern() {
     assert_eq!(notes[0]["glide"], "slide", "{detail}");
     assert_eq!(notes[0]["release"], 0.25);
     assert_eq!(notes[0]["color"], 3);
+    assert_eq!(notes[0]["fine_pitch"], -35.0);
+    assert_eq!(notes[1]["fine_pitch"], 0.0);
     assert_eq!(notes[1]["glide"], "portamento");
     assert_eq!(notes[1]["release"], 0.5);
     let bad = client.try_call(
@@ -488,6 +490,12 @@ fn note_expression_round_trips_through_write_notes_and_get_pattern() {
                "notes": [{"start": 0, "length": 24, "key": 60, "color": 16}]}),
     );
     assert!(bad.unwrap_err().contains("note color"));
+    let detuned = client.try_call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel,
+               "notes": [{"start": 0, "length": 24, "key": 60, "fine_pitch": 121.0}]}),
+    );
+    assert!(detuned.unwrap_err().contains("fine pitch"));
 }
 
 #[test]

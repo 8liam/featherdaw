@@ -41,6 +41,7 @@ pub fn song(channels: u32, seed: u64) -> RenderSong {
                         release: studio_core::DEFAULT_NOTE_RELEASE,
                         pan: 0.0,
                         glide: Default::default(),
+                        fine_pitch: 0.0,
                     })
                 })
                 .collect();
