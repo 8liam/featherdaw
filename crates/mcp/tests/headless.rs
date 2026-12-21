@@ -2051,6 +2051,33 @@ fn slicer_and_drum_pads_load_samples_and_dump_slices() {
         assert_eq!(note["start"], index as u64 * 48, "{note}");
         assert_eq!(note["key"], 60 + index as u64);
     }
+    // Half beats at 120 BPM: a quarter second each.
+    let beats = client.call(
+        "load_slicer_loop",
+        json!({"channel": slicer, "slicing": {"mode": "beats", "beats": 0.5, "bpm": 120}}),
+    );
+    assert_eq!(beats["starts_secs"][1], 0.25, "{beats}");
+    assert_eq!(beats["bpm"], 120.0, "{beats}");
+    let markers = client.call(
+        "load_slicer_loop",
+        json!({"channel": slicer,
+               "slicing": {"mode": "markers", "starts_secs": [0.0, 0.3, 0.5, 1.0, 1.5]}}),
+    );
+    assert_eq!(
+        markers["state"]["slices_secs"],
+        json!([0.0, 0.3, 0.5, 1.0, 1.5]),
+        "{markers}"
+    );
+    let shuffled = client.call(
+        "dump_slices",
+        json!({"pattern": pattern, "channel": slicer, "shuffle": 5}),
+    );
+    assert_eq!(shuffled["notes"].as_array().unwrap().len(), 5, "{shuffled}");
+    let outside_loop = client.try_call(
+        "load_slicer_loop",
+        json!({"channel": slicer, "slicing": {"mode": "markers", "starts_secs": [5.0]}}),
+    );
+    assert!(outside_loop.unwrap_err().contains("outside the loop"));
 
     let pads = client.call(
         "add_instrument_channel",

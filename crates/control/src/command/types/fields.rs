@@ -548,17 +548,45 @@ pub struct ClipPlacement {
 }
 
 /// How load_slicer_loop cuts a loop.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SliceSpec {
     /// One slice per detected transient (default).
-    #[default]
-    Onsets,
+    Onsets {
+        /// 0 (strongest hits only) to 1; defaults to 0.5.
+        #[serde(default)]
+        sensitivity: Option<f32>,
+        /// Shortest slice, 20 (default) to 5000 ms.
+        #[serde(default)]
+        min_length_ms: Option<f64>,
+    },
     /// Equal parts.
     Grid {
         /// Number of parts, 1 to 64.
         slices: u32,
     },
+    /// One slice every so many beats.
+    Beats {
+        /// Beats per slice, 0.0625 to 64.
+        beats: f64,
+        /// Loop tempo; defaults to the detected one, else the project's.
+        #[serde(default)]
+        bpm: Option<f64>,
+    },
+    /// Exactly these slices: add, move or delete markers.
+    Markers {
+        /// 1 to 64 slice starts in seconds.
+        starts_secs: Vec<f64>,
+    },
+}
+
+impl Default for SliceSpec {
+    fn default() -> Self {
+        Self::Onsets {
+            sensitivity: None,
+            min_length_ms: None,
+        }
+    }
 }
 
 /// Kind of internal controller to create, with what it reads.

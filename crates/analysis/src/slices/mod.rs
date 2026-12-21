@@ -1,5 +1,5 @@
 //! Loop slicing for the beat slicer: sample-accurate transient positions and
-//! equal grid divisions of a decoded loop.
+//! equal or beat-long divisions of a decoded loop.
 
 pub mod config;
 mod detect;
@@ -8,4 +8,4 @@ mod tests;
 mod types;
 
 pub use detect::{slice_buffer, slice_file, slice_points, transient_frames};
-pub use types::{SliceMode, SlicePoints};
+pub use types::{BeatTempo, OnsetSlicing, SliceMode, SlicePoints};

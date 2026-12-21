@@ -214,7 +214,10 @@ fn command_samples(command: &Command) -> Option<&Path> {
     match command {
         Command::AddSamplerChannel { sample, .. }
         | Command::PlaceAudioClip { sample, .. }
-        | Command::LoadSlicerLoop { sample, .. }
+        | Command::LoadSlicerLoop {
+            sample: Some(sample),
+            ..
+        }
         | Command::LoadDrumPad { sample, .. }
         | Command::LoadGrainSample { sample, .. } => Some(sample),
         Command::SetChannel {

@@ -1,5 +1,6 @@
 //! Audio clips from imported files and recorded takes.
 
+use std::ops::Range;
 use std::path::Path;
 
 use studio_core::time::frames_per_tick;
@@ -77,6 +78,20 @@ impl ProjectStore {
         label: &'static str,
         cx: &mut gpui::Context<Self>,
     ) -> Option<ClipId> {
+        self.place_audio_part(path, 0..frames, sample_rate, start, label, cx)
+    }
+
+    /// Places only the frames `part` of a file, as `place_audio_file` does.
+    pub fn place_audio_part(
+        &mut self,
+        path: &Path,
+        part: Range<usize>,
+        sample_rate: u32,
+        start: Tick,
+        label: &'static str,
+        cx: &mut gpui::Context<Self>,
+    ) -> Option<ClipId> {
+        let frames = part.len();
         let length = audio_length(frames, frames_per_tick(sample_rate, self.project.tempo));
         let end = Tick(start.0 + length.0);
         let playlist = &self.project.playlist;
@@ -93,11 +108,15 @@ impl ProjectStore {
             .find(|sample| sample.path == path)
             .map(|sample| sample.id);
         let sample = sample.unwrap_or_else(|| self.allocate_sample_id());
-        let edits = self.audio_clip_edits(sample, path, track, start, frames, sample_rate);
-        let clip = edits.iter().find_map(|edit| match edit {
-            Edit::AddClips { clips } => clips.first().map(|clip| clip.id),
+        let mut edits = self.audio_clip_edits(sample, path, track, start, frames, sample_rate);
+        let clip = edits.iter_mut().find_map(|edit| match edit {
+            Edit::AddClips { clips } => clips.first_mut(),
             _ => None,
         })?;
+        if let ClipSource::Audio { offset_frames, .. } = &mut clip.source {
+            *offset_frames = part.start as u64;
+        }
+        let clip = clip.id;
         let batch = Edit::Batch {
             label: EditLabel(std::borrow::Cow::Borrowed(label)),
             edits,
