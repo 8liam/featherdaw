@@ -6,7 +6,7 @@ use gpui::component::WindowExt as _;
 use gpui::component::notification::Notification;
 use gpui::{App, Context, PathPromptOptions, Window};
 use studio_core::PlayMode;
-use studio_project::{load_settings, save_settings};
+use studio_project::{load_settings, update_settings};
 use studio_state::AppState;
 
 use super::config::*;
@@ -108,14 +108,13 @@ impl Workspace {
     fn persist_settings(&self, cx: &App) {
         let panels = AppState::global(cx).workspace.read(cx).panels;
         let panels = self.restore.unwrap_or(panels);
-        let result = load_settings().and_then(|mut settings| {
+        let result = update_settings(|settings| {
             settings.browser_width = self.browser_width;
             settings.panels = studio_core::DEFAULT_PANELS
                 .iter()
                 .map(|panel| panel.kind)
                 .filter(|kind| panels.is_visible(*kind))
                 .collect();
-            save_settings(&settings)
         });
         if let Err(error) = result {
             tracing::warn!(%error, "could not save settings");
