@@ -13,7 +13,7 @@ use crate::theme::theme;
 
 impl RenderOnce for CurveView {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = theme(cx).colors;
+        let colors = theme(cx).colors.for_pictures();
         let (points, backdrop, grid) = (self.points, self.backdrop, self.grid);
         let (stroke, marker) = (self.stroke, self.marker);
         let playhead = self.playhead;
