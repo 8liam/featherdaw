@@ -750,6 +750,8 @@ fn live_navigation_selects_channels_and_opens_editors(cx: &mut TestAppContext) {
                 LiveCommand::OpenPianoRoll {
                     channel,
                     pattern: Some(pattern),
+                    at: None,
+                    key: None,
                 },
             ),
             live(
@@ -763,6 +765,8 @@ fn live_navigation_selects_channels_and_opens_editors(cx: &mut TestAppContext) {
                 LiveCommand::OpenPianoRoll {
                     channel,
                     pattern: Some(PatternId(u32::MAX)),
+                    at: None,
+                    key: None,
                 },
             ),
             live(
@@ -770,6 +774,7 @@ fn live_navigation_selects_channels_and_opens_editors(cx: &mut TestAppContext) {
                 LiveCommand::EditPattern {
                     pattern,
                     alternate: true,
+                    at: None,
                 },
             ),
             live(
@@ -777,6 +782,25 @@ fn live_navigation_selects_channels_and_opens_editors(cx: &mut TestAppContext) {
                 LiveCommand::EditPattern {
                     pattern: PatternId(u32::MAX),
                     alternate: false,
+                    at: None,
+                },
+            ),
+            live(
+                9,
+                LiveCommand::OpenPianoRoll {
+                    channel,
+                    pattern: None,
+                    at: Some(studio_core::Tick(96)),
+                    key: Some(200),
+                },
+            ),
+            live(
+                10,
+                LiveCommand::OpenPianoRoll {
+                    channel,
+                    pattern: None,
+                    at: Some(studio_core::Tick(96)),
+                    key: Some(64),
                 },
             ),
         ],
@@ -789,6 +813,8 @@ fn live_navigation_selects_channels_and_opens_editors(cx: &mut TestAppContext) {
     assert_eq!(error_code(&replies[5]), ErrorCode::NotFound);
     assert_eq!(ok(&replies[6]), &Response::Done);
     assert_eq!(error_code(&replies[7]), ErrorCode::NotFound);
+    assert_eq!(error_code(&replies[8]), ErrorCode::InvalidArgument);
+    assert_eq!(ok(&replies[9]), &Response::Done);
     cx.update(|cx| {
         let workspace = AppState::global(cx).workspace.read(cx);
         assert!(workspace.panels.is_visible(PanelKind::Mixer));
@@ -1297,6 +1323,7 @@ fn live_edit_patterns_in_sets_where_patterns_open(cx: &mut TestAppContext) {
                 2,
                 LiveCommand::SetEditPatternsIn {
                     editor: PatternEditorSpec::PianoRoll,
+                    scroll_to_position: Some(false),
                 },
             ),
             live(
@@ -1304,6 +1331,7 @@ fn live_edit_patterns_in_sets_where_patterns_open(cx: &mut TestAppContext) {
                 LiveCommand::EditPattern {
                     pattern,
                     alternate: false,
+                    at: Some(studio_core::Tick(48)),
                 },
             ),
         ],
@@ -1314,6 +1342,7 @@ fn live_edit_patterns_in_sets_where_patterns_open(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let workspace = AppState::global(cx).workspace.read(cx);
         assert_eq!(workspace.edit_patterns_in, PatternEditTarget::PianoRoll);
+        assert!(!workspace.scroll_to_position);
         // The default pattern has no piano roll notes, so only the setting
         // opens the piano roll.
         assert!(workspace.panels.is_visible(PanelKind::PianoRoll));

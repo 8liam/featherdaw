@@ -22,7 +22,7 @@ use crate::param_editor::ParamEditor;
 
 /// Opens the settings of `id`: the plugin editor of an instrument channel,
 /// otherwise the channel settings dialog.
-pub(super) fn open_channel_settings(id: ChannelId, window: &mut Window, cx: &mut App) {
+pub fn open_channel_settings(id: ChannelId, window: &mut Window, cx: &mut App) {
     let Some(channel) = AppState::global(cx).project.read(cx).project().channel(id) else {
         return;
     };

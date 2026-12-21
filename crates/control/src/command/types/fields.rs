@@ -8,7 +8,9 @@ use studio_core::{
     ChannelId, ClipId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, Rgb, Tick,
 };
 
-use crate::model::{ArpSpec, AutomationTargetSpec, CurveSpec, GlideSpec, TrackModeSpec};
+use crate::model::{
+    ArpSpec, AutomationTargetSpec, ChannelIconSpec, CurveSpec, GlideSpec, TrackModeSpec,
+};
 
 /// One channel setting and its value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -62,6 +64,10 @@ pub enum ChannelSetting {
     /// Children of a layer channel, in order; each must be an existing
     /// channel that is not a layer.
     LayerChildren(#[schemars(with = "Vec<u32>")] Vec<ChannelId>),
+    /// Button icon.
+    Icon(ChannelIconSpec),
+    /// Mute lock: solos skip it.
+    MuteLocked(bool),
 }
 
 /// The patch one Atlas layer plays.
@@ -227,6 +233,12 @@ pub enum PlaylistTrackSetting {
     Muted(bool),
     /// Track mode: normal, audio or instrument.
     Mode(TrackModeSpec),
+    /// Mute lock: solos skip it.
+    MuteLocked(bool),
+    /// Header icon.
+    Icon(ChannelIconSpec),
+    /// Sub-track of the track above.
+    Grouped(bool),
 }
 
 /// One peak controller setting and its value.

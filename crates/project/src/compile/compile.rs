@@ -173,6 +173,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         clips,
         mixer: compile_mixer(project, slots),
         song_length,
+        loop_region: project.playlist.loop_region,
         automation,
         tempo_map,
         clip_buffers: buffers.buffers,

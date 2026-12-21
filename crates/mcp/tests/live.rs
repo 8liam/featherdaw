@@ -70,7 +70,9 @@ impl FakeUi {
                 self.pattern = pattern.0;
             }
             LiveCommand::SelectChannel { channel } => self.channels = vec![channel.0],
-            LiveCommand::OpenPianoRoll { channel, pattern } => {
+            LiveCommand::OpenPianoRoll {
+                channel, pattern, ..
+            } => {
                 self.pattern = pattern.map_or(self.pattern, |pattern| pattern.0);
                 self.channels = vec![channel.0];
                 self.show(PanelSpec::PianoRoll);
@@ -274,8 +276,11 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     assert_eq!(ui["open_panels"], json!(["piano_roll"]), "{ui}");
     assert_eq!(ui["engine"]["sample_rate"], 48_000, "{ui}");
     assert_eq!(ui["engine"]["last_callback_ms"], 3, "{ui}");
-    client.call("open_piano_roll", json!({"channel": 1, "pattern": pattern}));
-    client.call("edit_pattern", json!({"pattern": pattern}));
+    client.call(
+        "open_piano_roll",
+        json!({"channel": 1, "pattern": pattern, "at": 96, "key": 60}),
+    );
+    client.call("edit_pattern", json!({"pattern": pattern, "at": 48}));
     let channel = client.call("project_snapshot", json!({}))["channels"][0]["id"]
         .as_u64()
         .unwrap();
@@ -285,11 +290,18 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
                "notes": [{"start": 0, "length": 96, "key": 60, "glide": "slide", "release": 0.25,
                           "fine_pitch": 20.0}]}),
     );
+    client.call(
+        "transpose_pattern",
+        json!({"pattern": pattern, "semitones": 2}),
+    );
     let detail = client.call("get_pattern", json!({"pattern": pattern}));
     assert_eq!(detail["lanes"][0]["notes"][0]["glide"], "slide", "{detail}");
     assert_eq!(detail["lanes"][0]["notes"][0]["release"], 0.25);
     assert_eq!(detail["lanes"][0]["notes"][0]["fine_pitch"], 20.0);
-    client.call("set_edit_patterns_in", json!({"editor": "channel_rack"}));
+    client.call(
+        "set_edit_patterns_in",
+        json!({"editor": "channel_rack", "scroll_to_position": false}),
+    );
     let marker = client.call("add_time_marker", json!({"at": 384, "name": "Drop"}))["marker"]
         .as_u64()
         .unwrap();
@@ -315,6 +327,10 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     );
     assert_eq!(resized["state"]["clips"][0]["length"], 768, "{resized}");
     client.call("make_clips_unique", json!({"clips": [clip]}));
+    let chopped = client.call("chop_clips", json!({"clips": [clip], "grid": "bar"}));
+    assert_eq!(chopped["clips"].as_array().unwrap().len(), 2, "{chopped}");
+    client.call("solo_playlist_track", json!({"track": track}));
+    client.call("auto_name_playlist_track", json!({"track": track}));
     client.call(
         "set_clip_source",
         json!({"clip": clip, "source": {"type": "pattern", "pattern": pattern, "offset": 24}}),
@@ -535,6 +551,10 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "command:add_playlist_track",
         "command:resize_clips",
         "command:make_clips_unique",
+        "command:chop_clips",
+        "command:solo_playlist_track",
+        "command:transpose_pattern",
+        "command:auto_name_playlist_track",
         "command:set_clip_source",
         "command:place_audio_clip",
         "command:set_audio_clip_fades",
@@ -979,6 +999,40 @@ fn prism_wavetable_reaches_the_app_and_reads_back() {
         .unwrap()["source"]
         .clone();
     assert_eq!(source["layers"], json!(["Table.wav", null]), "{source}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+    let log = seen.lock().unwrap().clone();
+    assert!(
+        log.iter().any(|seen| seen == "command:set_channel"),
+        "set_channel not in {log:?}"
+    );
+}
+
+#[test]
+fn channel_icon_reaches_the_app_as_a_command() {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let snapshot = client.call("project_snapshot", json!({}));
+    let channel = snapshot["channels"][0]["id"].as_u64().unwrap();
+    client.call(
+        "set_channel",
+        json!({"channel": channel, "setting": {"setting": "icon", "value": "synth"}}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["channels"][0]["icon"], "synth", "{snapshot}");
+    client.call(
+        "set_channel",
+        json!({"channel": channel, "setting": {"setting": "mute_locked", "value": true}}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["channels"][0]["mute_locked"], true, "{snapshot}");
     client.call("stop", json!({}));
     app.join().unwrap();
     let log = seen.lock().unwrap().clone();

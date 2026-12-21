@@ -11,8 +11,8 @@ use studio_core::{
 
 use super::fields::*;
 use crate::model::{
-    AutomationTargetSpec, ClipStretchSpec, EncoderModeSpec, FadeCurveSpec, LinkCurveSpec,
-    LinkSourceSpec, LinkTargetSpec, ProcessorOwner,
+    AutomationTargetSpec, ChopGridSpec, ClipStretchSpec, EncoderModeSpec, FadeCurveSpec,
+    LinkCurveSpec, LinkSourceSpec, LinkTargetSpec, ProcessorOwner,
 };
 use crate::view::ClipSourceView;
 
@@ -128,6 +128,14 @@ pub enum Command {
         /// Setting and value.
         setting: PatternSetting,
     },
+    /// Move every note of a pattern (FL's picker Transpose).
+    TransposePattern {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Semitones, negative for down.
+        semitones: i8,
+    },
     /// Delete a pattern with its playlist clips.
     DeletePattern {
         /// Pattern id, from project_snapshot or the create_pattern result.
@@ -207,6 +215,18 @@ pub enum Command {
         /// Setting and value.
         setting: PlaylistTrackSetting,
     },
+    /// Solo a playlist track like Ctrl+clicking its mute switch; again unsolos.
+    SoloPlaylistTrack {
+        /// Playlist track id.
+        #[schemars(with = "u32")]
+        track: PlaylistTrackId,
+    },
+    /// Name and color a track after its first clip (FL's Auto name).
+    AutoNamePlaylistTrack {
+        /// Playlist track id.
+        #[schemars(with = "u32")]
+        track: PlaylistTrackId,
+    },
     /// Place pattern clips in the playlist.
     PlacePatternClips {
         /// Clips to place.
@@ -256,6 +276,14 @@ pub enum Command {
         /// Clip ids.
         #[schemars(with = "Vec<u64>")]
         clips: Vec<ClipId>,
+    },
+    /// FL's clip menu Chop.
+    ChopClips {
+        /// Clip ids.
+        #[schemars(with = "Vec<u64>")]
+        clips: Vec<ClipId>,
+        /// Grid.
+        grid: ChopGridSpec,
     },
     /// Change what a clip plays, or slide its content with the offset while
     /// it keeps its start and length (slip editing).

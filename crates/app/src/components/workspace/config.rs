@@ -160,3 +160,16 @@ pub(super) const STAR_PROMPT_OPEN: &str = "Star on GitHub";
 /// How often controller feedback checks linked values and sends the ones
 /// that moved: about 30 messages a second per link at most.
 pub(super) const LINK_FEEDBACK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(33);
+
+/// Colors F2 steps through while the pattern rename dialog is open, after
+/// the default pattern green.
+pub(super) const PATTERN_COLOR_CYCLE: [studio_core::Rgb; 8] = [
+    studio_core::DEFAULT_PATTERN_COLOR,
+    studio_core::Rgb(0xb5_4a_4a),
+    studio_core::Rgb(0xc0_7a_3a),
+    studio_core::Rgb(0xb8_a4_3c),
+    studio_core::Rgb(0x3e_94_8e),
+    studio_core::Rgb(0x4a_6e_b0),
+    studio_core::Rgb(0x8a_5a_b0),
+    studio_core::Rgb(0x9a_9a_9a),
+];

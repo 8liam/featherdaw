@@ -2,11 +2,12 @@
 
 use std::path::Path;
 
+use studio_core::time::frames_per_tick;
 use studio_core::{
     AudioClipParams, Bpm, CENTS_PER_SEMITONE, CLIP_PITCH_CENTS_MAX, CLIP_PITCH_CENTS_MIN, Channel,
-    ChannelField, ChannelKind, Clip, ClipId, ClipSource, ClipStretch, Edit, EditError, LoopRegion,
-    MarkerField, MarkerId, MixerTrackIndex, PlaylistTrackField, PlaylistTrackId, Project,
-    STRETCH_RATIO_MAX, STRETCH_RATIO_MIN, Tick,
+    ChannelField, ChannelId, ChannelKind, ChopGrid, Clip, ClipId, ClipSource, ClipStretch, Edit,
+    EditError, LoopRegion, MarkerField, MarkerId, MixerTrackIndex, PlaylistTrackField,
+    PlaylistTrackId, Project, STRETCH_RATIO_MAX, STRETCH_RATIO_MIN, Tick, chop_clip,
 };
 
 use super::samples::{audio_length, sample_for};
@@ -54,8 +55,24 @@ pub(super) fn set_track(
         PlaylistTrackSetting::Color(color) => PlaylistTrackField::Color(color),
         PlaylistTrackSetting::Muted(muted) => PlaylistTrackField::Muted(muted),
         PlaylistTrackSetting::Mode(mode) => PlaylistTrackField::Mode(mode.into()),
+        PlaylistTrackSetting::MuteLocked(locked) => PlaylistTrackField::MuteLocked(locked),
+        PlaylistTrackSetting::Icon(icon) => PlaylistTrackField::Icon(icon.into()),
+        PlaylistTrackSetting::Grouped(grouped) => PlaylistTrackField::Grouped(grouped),
     };
     Ok(Built::done(vec![Edit::SetPlaylistTrack { id, field }]))
+}
+
+pub(super) fn auto_name_track(
+    project: &Project,
+    id: PlaylistTrackId,
+) -> Result<Built, ControlError> {
+    Ok(Built::done(studio_core::auto_name_playlist_track(
+        project, id,
+    )?))
+}
+
+pub(super) fn solo_track(project: &Project, id: PlaylistTrackId) -> Result<Built, ControlError> {
+    Ok(Built::done(studio_core::solo_playlist_track(project, id)?))
 }
 
 pub(super) fn place_patterns(
@@ -227,6 +244,70 @@ pub(super) fn make_unique(project: &mut Project, ids: &[ClipId]) -> Result<Built
         .map(clip_summary)
         .collect();
     Ok(Built::new(edits, Response::ClipsMadeUnique { clips }))
+}
+
+/// FL's clip menu Chop. An audio clip's pieces advance through the sample
+/// at the file's own sample rate, since `offset_frames` counts sample frames.
+pub(super) fn chop_clips(
+    project: &mut Project,
+    ids: &[ClipId],
+    grid: ChopGrid,
+    probes: &AudioProbes,
+) -> Result<Built, ControlError> {
+    let every = grid.ticks(project.time_signature);
+    let tempo = project.tempo;
+    let mut replaced = Vec::new();
+    let mut added = Vec::new();
+    let mut summaries = Vec::new();
+    for id in ids {
+        let clip = *project.clip(*id).ok_or(EditError::ClipNotFound(*id))?;
+        let frames_per_tick = match clip.source {
+            ClipSource::Audio { channel, .. } => sample_rate_of(project, channel, probes)?
+                .map_or(1.0, |rate| frames_per_tick(rate, tempo)),
+            _ => 1.0,
+        };
+        let mut pieces = chop_clip(clip, every, frames_per_tick, tempo).into_iter();
+        let Some(first) = pieces.next() else {
+            continue;
+        };
+        replaced.push(first);
+        summaries.push(clip_summary(&first));
+        for mut piece in pieces {
+            piece.id = project.allocate_clip_id();
+            added.push(piece);
+            summaries.push(clip_summary(&piece));
+        }
+    }
+    if added.is_empty() {
+        return Err(Invalid::NothingToChop.into());
+    }
+    let edits = vec![
+        Edit::ReplaceClips { clips: replaced },
+        Edit::AddClips { clips: added },
+    ];
+    Ok(Built::new(
+        edits,
+        Response::ClipsChopped { clips: summaries },
+    ))
+}
+
+/// The sample rate of the file an audio clip channel plays, if it has one.
+fn sample_rate_of(
+    project: &Project,
+    channel: ChannelId,
+    probes: &AudioProbes,
+) -> Result<Option<u32>, ControlError> {
+    let Some(ChannelKind::AudioClip { sample }) = project.channel(channel).map(|c| &c.kind) else {
+        return Ok(None);
+    };
+    let Some(path) = project.sample(*sample).map(|sample| sample.path.clone()) else {
+        return Ok(None);
+    };
+    let info = match probes.get(&path) {
+        Some(info) => info.clone(),
+        None => studio_media::probe_info(&path)?,
+    };
+    Ok(Some(info.sample_rate))
 }
 
 pub(super) fn set_source(

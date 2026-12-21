@@ -750,6 +750,38 @@ fn chord_stamp_draws_whole_chord_and_snaps_its_root(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn piano_roll_reveals_the_requested_time_and_key(cx: &mut TestAppContext) {
+    let _project = init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    cx.run_until_parked();
+    let channel = cx.update(|_, cx| AppState::global(cx).project.read(cx).project().channels[1].id);
+    let at = Tick(studio_core::time::ticks_per_step().0 * 40);
+    cx.update(|_, cx| {
+        AppState::global(cx)
+            .workspace
+            .clone()
+            .update(cx, |state, cx| {
+                state.open_piano_roll_at(None, channel, at, Some(96), cx)
+            })
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let editor = editor.read(cx);
+        let width = editor.layout.get().width();
+        let x = editor.viewport.x(at);
+        assert!(editor.viewport.left > 0.0, "scrolled right");
+        assert!(x >= 0.0 && x < width, "revealed tick at x {x} of {width}");
+        let grid = editor.layout.get().grid();
+        let row = usize::from(127_u8 - 96);
+        let top = editor.model.row_top(row, editor.viewport, grid);
+        assert!(
+            top >= grid.top() && top < grid.bottom(),
+            "key 96 row at {top:?} outside {grid:?}"
+        );
+    });
+}
+
+#[gpui::test]
 fn a_piano_key_audition_ends_on_any_mouse_up_and_in_the_background(cx: &mut TestAppContext) {
     init(cx);
     let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
