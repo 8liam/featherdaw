@@ -3,7 +3,8 @@
 //! curve and a time curve over one cycle; the time curve reads a history
 //! buffer of up to one bar, so a pattern can repeat, slow, stop or reverse
 //! what came in. The patterns live in the blob; the Pattern parameter
-//! switches between them, so automation can change patterns.
+//! switches between them, so automation can change patterns, and MIDI notes
+//! routed to the slot switch them on their exact frame, like FL's Gross Beat.
 
 mod layout;
 pub(super) use layout::layout;
