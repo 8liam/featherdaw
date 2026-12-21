@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use studio_core::{EngineCommand, EngineControl, EngineSendError, EngineState, Garbage};
 
+use crate::driver::StreamSignals;
 use crate::mixer::delay::DelayFeeder;
 
 /// Sends commands to a `Renderer` and reads back its state.
@@ -13,7 +14,7 @@ pub struct EngineHandle {
     state: triple_buffer::Output<EngineState>,
     garbage: rtrb::Consumer<Garbage>,
     delays: DelayFeeder,
-    device_error: Arc<AtomicBool>,
+    signals: Arc<StreamSignals>,
     non_finite_output: Arc<AtomicBool>,
     non_finite_reported: bool,
 }
@@ -25,21 +26,22 @@ impl EngineHandle {
         garbage: rtrb::Consumer<Garbage>,
         delays: DelayFeeder,
         non_finite_output: Arc<AtomicBool>,
+        signals: Arc<StreamSignals>,
     ) -> Self {
         Self {
             commands,
             state,
             garbage,
             delays,
-            device_error: Arc::new(AtomicBool::new(false)),
+            signals,
             non_finite_output,
             non_finite_reported: false,
         }
     }
 
-    /// Set by the audio driver when the output device fails. The reader clears it.
-    pub fn device_error_flag(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.device_error)
+    /// Raised by the audio driver when something happens to the stream.
+    pub fn signals(&self) -> Arc<StreamSignals> {
+        Arc::clone(&self.signals)
     }
 }
 

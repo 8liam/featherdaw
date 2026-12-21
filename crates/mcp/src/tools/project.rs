@@ -90,8 +90,9 @@ fn session(registry: &mut ToolRegistry) {
         "connection_status",
         "Whether edits go to the running FeatherDAW app (live) or to a project held by this \
          server (headless), plus the project file, unsaved changes and undo depth. Live mode \
-         adds engine health: device, running, sample_rate, last_callback_ms and \
-         master_peak_db. Call first.",
+         adds engine health: device, running, sample_rate, last_callback_ms, \
+         master_peak_db, xruns (dropouts) and missing_device (chosen output, unplugged). Call \
+         first.",
         Effect::Read,
         |studio| Ok(serde_json::to_value(studio.status()?)?),
     );

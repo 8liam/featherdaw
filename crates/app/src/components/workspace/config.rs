@@ -83,6 +83,25 @@ pub(super) const CLEAR_RECENT_FAILED: &str = "Could not clear the recent project
 pub(super) const NO_AUDIO: &str = "Running without audio";
 pub(super) const AUDIO_FAILED: &str = "Could not restart audio";
 pub(super) const RESTART_AUDIO: &str = "Restart audio";
+/// After the name of a device that went away, before the one that plays now.
+pub(super) const AUDIO_FELL_BACK: &str = "is not connected. Playing on";
+pub(super) const AUDIO_UNTIL_BACK: &str = "until it is back.";
+pub(super) const AUDIO_BACK: &str = "Audio is back on";
+pub(super) const AUDIO_RESTARTED: &str = "Audio was restarted on";
+pub(super) const AUDIO_PANICKED: &str = "The audio engine crashed:";
+/// After the panic message.
+pub(super) const AUDIO_PANIC_RESTARTED: &str = "It was restarted, with playback paused.";
+pub(super) const AUDIO_GAVE_UP: &str = "Audio keeps failing, so it was not restarted.";
+/// Time between looks for a missing output or input device.
+pub(super) const DEVICE_POLL_INTERVAL: Duration = Duration::from_secs(2);
+/// Times a failing stream is restarted within `RESTART_WINDOW` before the
+/// user has to do it.
+pub(super) const MAX_AUTO_RESTARTS: usize = 3;
+pub(super) const RESTART_WINDOW: Duration = Duration::from_secs(30);
+pub(super) const INPUT_LOST: &str =
+    "The audio input was disconnected. The take is kept up to that point.";
+pub(super) const INPUT_LOST_MONITORING: &str =
+    "The audio input was disconnected. Monitoring resumes when it is back.";
 pub(super) const EXPORTING: &str = "Exporting...";
 pub(super) const EXPORT_TITLE: &str = "Export";
 pub(super) const CONSOLIDATE_UNSAVED: &str =

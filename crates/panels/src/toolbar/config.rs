@@ -78,6 +78,13 @@ pub(crate) const MONITOR_BAR_LENGTH: f32 = 108.0;
 pub(crate) const CPU_REFRESH: Duration = Duration::from_millis(250);
 pub(crate) const CPU_WIDTH: f32 = 96.0;
 pub(crate) const CPU_HINT: &str = "Audio CPU load";
+/// Follows the underrun count in the CPU panel.
+pub(crate) const XRUN_LABEL: &str = "xr";
+/// Follows the underrun count in the CPU panel's tooltip.
+pub(crate) const XRUN_HINT: &str =
+    "underruns since start. A larger audio buffer in the settings helps.";
+/// Highest underrun count the CPU panel has room for.
+pub(crate) const XRUN_SHOWN_MAX: u32 = 99;
 pub(crate) const CPU_BAR_HEIGHT: f32 = 3.0;
 /// Samples kept for the scrolling CPU graph.
 pub(crate) const CPU_HISTORY: usize = 24;

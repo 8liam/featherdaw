@@ -1,5 +1,6 @@
 //! Brings up the stores, the audio engine, the keymap and the main window.
 
+use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::{
@@ -79,6 +80,7 @@ pub(crate) fn run(options: LaunchOptions, preload: Preload, started: Instant, cx
         started,
         settings,
         audio_error,
+        midi: Rc::new(audio::midi::Midir),
         autosave,
     };
     gpui::open_window(window_options(cx), cx, |window, cx| {
