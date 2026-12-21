@@ -332,15 +332,6 @@ pub(super) fn assert_no_subnormals(samples: &[f32]) {
     );
 }
 
-impl Rig {
-    /// `mono`, timed.
-    pub(super) fn timed(&mut self, input: &[f32]) -> (Vec<f32>, std::time::Duration) {
-        let start = std::time::Instant::now();
-        let output = self.mono(input);
-        (output, start.elapsed())
-    }
-}
-
 /// Runs `input` through `effect` as both channels, block by block, and
 /// returns the left output. Skips the processor wrapper, so a test can read
 /// the effect's state afterwards.
