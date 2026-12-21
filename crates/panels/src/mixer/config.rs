@@ -152,3 +152,6 @@ pub(crate) const ADD_SEND_LABEL: &str = "Add send";
 pub(crate) const REMOVE_SEND_LABEL: &str = "Remove send";
 pub(crate) const SEND_LEVEL_LABEL: &str = "Send level";
 pub(crate) const SEND_GLYPH_SIZE: f32 = 10.0;
+
+/// Strip opacity while a browser sample is dragged over it.
+pub(crate) const DROP_OPACITY: f32 = 0.6;

@@ -107,6 +107,8 @@ pub const ARP_GATE_MAX: f32 = 1.0;
 pub const ARP_REPEAT_MAX: u8 = 16;
 /// Most child channels a layer channel plays.
 pub const MAX_LAYER_CHILDREN: usize = 32;
+/// Most pieces the clip menu's "Chop" makes of one clip.
+pub const MAX_CHOP_PIECES: u64 = 512;
 /// Note-off velocity of a new note (FL's default release).
 pub const DEFAULT_NOTE_RELEASE: f32 = 0.5;
 /// Mod X and Mod Y of a new note (centered).

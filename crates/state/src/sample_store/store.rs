@@ -83,6 +83,26 @@ impl SampleStore {
         self.pool.get(id).cloned()
     }
 
+    /// Auditions `frames` of a loaded sample from frame `start`, as a
+    /// playlist clip plays it before stretching. False when the sample is
+    /// not loaded or the range is empty.
+    pub fn preview_range(&self, id: SampleId, start: usize, frames: usize, cx: &mut App) -> bool {
+        let Some(slice) = self
+            .pool
+            .get(id)
+            .and_then(|buffer| slice(buffer, start, frames))
+        else {
+            return false;
+        };
+        self.engine.update(cx, |engine, _| {
+            engine.send(EngineCommand::Preview(PreviewRequest {
+                buffer: Arc::new(slice),
+                max_frames: None,
+            }));
+        });
+        true
+    }
+
     /// Waveform peaks of a loaded sample.
     pub fn peaks(&self, id: SampleId) -> Option<Arc<WaveformPeaks>> {
         self.peaks.get(&id).cloned()
@@ -266,6 +286,26 @@ impl SampleStore {
             }));
         });
     }
+}
+
+/// Frames `start..start + frames` of `buffer`, cut short at its end.
+fn slice(buffer: &SampleBuffer, start: usize, frames: usize) -> Option<SampleBuffer> {
+    let end = start.saturating_add(frames).min(buffer.frames);
+    if start >= end {
+        return None;
+    }
+    let data = (0..usize::from(buffer.channels))
+        .flat_map(|channel| {
+            let base = channel * buffer.frames;
+            buffer.data[base + start..base + end].iter().copied()
+        })
+        .collect();
+    Some(SampleBuffer {
+        sample_rate: buffer.sample_rate,
+        channels: buffer.channels,
+        frames: end - start,
+        data,
+    })
 }
 
 async fn canonicalize(path: PathBuf, cx: &mut AsyncApp) -> Result<PathBuf, StateError> {
