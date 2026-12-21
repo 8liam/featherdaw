@@ -91,6 +91,16 @@ impl FakeUi {
                     bands,
                 };
             }
+            LiveCommand::ReadEffectMeters { slot } => {
+                return Response::EffectMeters {
+                    slot,
+                    input_db: [-6.0, -6.5],
+                    output_db: [-3.0, -3.5],
+                    reduction_db: 4.0,
+                    correlation: 0.9,
+                    width: 0.1,
+                };
+            }
             LiveCommand::OpenAudioEditor { path } => {
                 self.audio_file = Some(path);
                 self.show(PanelSpec::AudioEditor);
@@ -1546,6 +1556,14 @@ fn audio_editor_and_visualizer_tools_reach_the_app() {
     let readout = client.call("read_visualizer", json!({"slot": slot, "bands": 8}));
     assert_eq!(readout["bands"].as_array().unwrap().len(), 8, "{readout}");
     assert_eq!(readout["peak_db"][0], -6.0, "{readout}");
+    let compressor = client.call(
+        "add_effect",
+        json!({"track": mixer, "processor": "openstudio.compressor"}),
+    )["slot"]
+        .clone();
+    let meters = client.call("read_effect_meters", json!({"slot": compressor}));
+    assert_eq!(meters["reduction_db"], 4.0, "{meters}");
+    assert_eq!(meters["output_db"][0], -3.0, "{meters}");
     client.call("stop", json!({}));
     app.join().unwrap();
 
@@ -1553,6 +1571,7 @@ fn audio_editor_and_visualizer_tools_reach_the_app() {
     for kind in [
         "live:open_audio_editor",
         "live:read_visualizer",
+        "live:read_effect_meters",
         "session",
         "live:describe_ui",
     ] {

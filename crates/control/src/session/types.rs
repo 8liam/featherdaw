@@ -412,6 +412,13 @@ pub enum LiveCommand {
         #[serde(default)]
         bands: Option<usize>,
     },
+    /// Read the live meters of a built-in effect: input and output peaks,
+    /// gain reduction and the output's stereo picture.
+    ReadEffectMeters {
+        /// Effect slot id of a built-in effect.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+    },
     /// Open an audio file in the audio editor panel and show the panel.
     OpenAudioEditor {
         /// Absolute path to an audio file inside a library folder.

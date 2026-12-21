@@ -137,6 +137,7 @@ fn tool_names_are_unique_and_cover_the_design() {
         "edit_audio_file",
         "open_audio_editor",
         "read_visualizer",
+        "read_effect_meters",
         "open_package",
         "new_from_template",
         "save_template",
