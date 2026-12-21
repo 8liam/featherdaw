@@ -254,7 +254,10 @@ impl Editor {
                                 ),
                                 led,
                             )
-                            .corner_radii(led_size / 2.0),
+                            .corner_radii(led_size / 2.0)
+                            // A locked switch gets a ring, so solos visibly skip it.
+                            .border_widths(if track.mute_locked { px(LINE) } else { px(0.0) })
+                            .border_color(palette.colors.text),
                         );
                         if let Some(name) = self.model.track_names.get(row) {
                             let name_bounds = Bounds::new(

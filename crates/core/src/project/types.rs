@@ -422,6 +422,10 @@ pub struct PlaylistTrack {
     /// Track mode. Older files have none.
     #[serde(default, skip_serializing_if = "TrackMode::is_normal")]
     pub mode: TrackMode,
+    /// FL's mute lock (Shift+click the mute switch): clicks and solos leave
+    /// the mute state alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mute_locked: bool,
 }
 
 /// Playlist row height. Pixel values live in the UI theme.

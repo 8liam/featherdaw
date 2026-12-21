@@ -206,6 +206,12 @@ pub enum Command {
         /// Setting and value.
         setting: PlaylistTrackSetting,
     },
+    /// Solo a playlist track like Ctrl+clicking its mute switch; again unsolos.
+    SoloPlaylistTrack {
+        /// Playlist track id.
+        #[schemars(with = "u32")]
+        track: PlaylistTrackId,
+    },
     /// Place pattern clips in the playlist.
     PlacePatternClips {
         /// Clips to place.

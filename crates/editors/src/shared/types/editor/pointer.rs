@@ -169,7 +169,13 @@ impl Editor {
             && position.y < grid.bottom()
         {
             if let Some(row) = self.row_at(position) {
-                self.open_track_menu(row, position, window, cx);
+                if self.on_mute_switch(position) {
+                    // FL: right-click on the mute switch solos.
+                    self.selected_row = row;
+                    self.solo_track(row, cx);
+                } else {
+                    self.open_track_menu(row, position, window, cx);
+                }
             }
             return;
         }
@@ -182,7 +188,7 @@ impl Editor {
                 if self.kind == Kind::PianoRoll && event.modifiers.secondary(cx) {
                     self.select_key(MAX_KEY - row as u8, event.modifiers.shift);
                 } else {
-                    self.press_header(row, position, cx);
+                    self.press_header(row, position, event.modifiers, cx);
                 }
             }
             self.redraw(cx);
@@ -404,24 +410,67 @@ impl Editor {
         Some((item, edge_at(bounds, position.x)?))
     }
 
-    fn press_header(&mut self, row: usize, position: Point<Pixels>, cx: &mut Context<Self>) {
-        let layout = self.layout.get();
+    /// Whether `position` is on a playlist track header's mute switch.
+    fn on_mute_switch(&self, position: Point<Pixels>) -> bool {
+        self.kind == Kind::Playlist
+            && position.x >= self.layout.get().grid().left() - px(TRACK_MUTE_WIDTH)
+    }
+
+    /// FL's solo on track `row`: the other unlocked tracks mute, or all
+    /// unmute when it is already soloed.
+    fn solo_track(&mut self, row: usize, cx: &mut Context<Self>) {
+        let project = AppState::global(cx).project.clone();
+        project.update(cx, |store, cx| {
+            let Some(track) = store.project().playlist.tracks.get(row) else {
+                return;
+            };
+            match studio_core::solo_playlist_track(store.project(), track.id) {
+                Ok(edits) => {
+                    apply_batch(store, SOLO, edits, cx);
+                }
+                Err(error) => tracing::warn!(%error, "solo failed"),
+            }
+        });
+    }
+
+    fn press_header(
+        &mut self,
+        row: usize,
+        position: Point<Pixels>,
+        modifiers: Modifiers,
+        cx: &mut Context<Self>,
+    ) {
         let state = AppState::global(cx);
         match self.kind {
             Kind::Playlist => {
                 self.selected_row = row;
-                if position.x >= layout.grid().left() - px(TRACK_MUTE_WIDTH)
-                    && let Some(track) = state.project.read(cx).project().playlist.tracks.get(row)
-                {
-                    let edit = Edit::SetPlaylistTrack {
-                        id: track.id,
-                        field: PlaylistTrackField::Muted(!track.muted),
-                    };
-                    let project = state.project.clone();
-                    project.update(cx, |store, cx| {
-                        apply_batch(store, MUTE, vec![edit], cx);
-                    });
+                if !self.on_mute_switch(position) {
+                    return;
                 }
+                // FL: Ctrl+click solos, Shift+click locks the switch.
+                if modifiers.secondary(cx) {
+                    self.solo_track(row, cx);
+                    return;
+                }
+                let Some(track) = state.project.read(cx).project().playlist.tracks.get(row) else {
+                    return;
+                };
+                let (label, field) = if modifiers.shift {
+                    (
+                        LOCK_MUTE,
+                        PlaylistTrackField::MuteLocked(!track.mute_locked),
+                    )
+                } else {
+                    (MUTE, PlaylistTrackField::Muted(!track.muted))
+                };
+                let edit = Edit::SetPlaylistTrack {
+                    id: track.id,
+                    field,
+                };
+                let project = state.project.clone();
+                project.update(cx, |store, cx| {
+                    apply_batch(store, label, vec![edit], cx);
+                });
             }
             Kind::PianoRoll => {
                 let project = state.project.read(cx).project();

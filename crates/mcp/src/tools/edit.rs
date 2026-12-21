@@ -190,6 +190,12 @@ const BUILD: &[VariantSpec] = &[
         Effect::Destructive,
     ),
     (
+        "solo_playlist_track",
+        "solo_playlist_track",
+        "Mute every other unlocked track; again unmutes them all.",
+        Effect::Edit,
+    ),
+    (
         "chop_clips",
         "chop_clips",
         "Chop clips on each bar, beat or step line; returns the pieces.",

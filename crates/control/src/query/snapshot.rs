@@ -237,6 +237,7 @@ fn tracks(project: &Project) -> Vec<TrackSummary> {
             name: track.name.clone(),
             muted: track.muted,
             mode: track.mode.into(),
+            mute_locked: track.mute_locked,
             clips: project
                 .playlist
                 .clips

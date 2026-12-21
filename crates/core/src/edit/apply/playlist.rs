@@ -92,6 +92,9 @@ pub(super) fn set_track(
         PlaylistTrackField::Mode(value) => {
             PlaylistTrackField::Mode(std::mem::replace(&mut track.mode, value))
         }
+        PlaylistTrackField::MuteLocked(value) => {
+            PlaylistTrackField::MuteLocked(std::mem::replace(&mut track.mute_locked, value))
+        }
     };
     Ok(Edit::SetPlaylistTrack {
         id,

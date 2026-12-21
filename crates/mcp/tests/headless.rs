@@ -371,6 +371,29 @@ fn playlist_tools_edit_tracks_markers_selection_and_clip_sources() {
         "set_playlist_track",
         json!({"track": track, "setting": {"setting": "mode", "value": "instrument"}}),
     );
+    let second = client.call("project_snapshot", json!({}))["tracks"][1]["id"].clone();
+    client.call(
+        "set_playlist_track",
+        json!({"track": second, "setting": {"setting": "mute_locked", "value": true}}),
+    );
+    client.call("solo_playlist_track", json!({"track": track}));
+    let soloed = client.call("project_snapshot", json!({}));
+    let tracks = soloed["tracks"].as_array().unwrap();
+    assert_eq!(tracks[0]["muted"], false);
+    assert_eq!(
+        (&tracks[1]["muted"], &tracks[1]["mute_locked"]),
+        (&json!(false), &json!(true))
+    );
+    assert!(tracks[2..].iter().all(|t| t["muted"] == true), "{soloed}");
+    client.call("solo_playlist_track", json!({"track": track}));
+    let unsoloed = client.call("project_snapshot", json!({}));
+    assert!(
+        unsoloed["tracks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["muted"] == false)
+    );
     let placed = client.call(
         "place_pattern_clips",
         json!({"clips": [

@@ -463,3 +463,49 @@ fn double_clicking_an_audio_clip_title_opens_its_channel_settings(cx: &mut TestA
     double_click(title, Modifiers::default(), cx);
     assert_eq!(opened.borrow().first().copied(), channel);
 }
+
+#[gpui::test]
+fn mute_switch_solos_and_locks_like_fl(cx: &mut TestAppContext) {
+    let (project, editor, cx) = playlist(cx);
+    let _ = position(&editor, 0, 0, cx);
+    let switch = |row: usize, cx: &mut VisualTestContext| {
+        let cell = position(&editor, 0, row, cx);
+        cx.update(|_, cx| {
+            point(
+                editor.read(cx).layout.get().grid().left() - px(10.0),
+                cell.y,
+            )
+        })
+    };
+    let mutes = |cx: &mut VisualTestContext| -> Vec<bool> {
+        cx.update(|_, cx| {
+            let tracks = &project.read(cx).project().playlist.tracks;
+            tracks.iter().take(3).map(|track| track.muted).collect()
+        })
+    };
+
+    let lock = switch(2, cx);
+    cx.simulate_click(lock, Modifiers::shift());
+    cx.update(|_, cx| assert!(project.read(cx).project().playlist.tracks[2].mute_locked));
+
+    let solo = switch(0, cx);
+    let control = secondary(cx);
+    cx.simulate_click(solo, control);
+    assert_eq!(
+        mutes(cx),
+        vec![false, true, false],
+        "locked track 3 keeps playing"
+    );
+
+    cx.simulate_mouse_down(solo, MouseButton::Right, Modifiers::default());
+    cx.simulate_mouse_up(solo, MouseButton::Right, Modifiers::default());
+    assert_eq!(
+        mutes(cx),
+        vec![false, false, false],
+        "a second solo unsolos"
+    );
+    assert!(
+        !has_menu(&editor, cx),
+        "right-click on the switch solos, no menu"
+    );
+}

@@ -29,31 +29,31 @@ pub enum ProcessorOwner {
 pub enum AutomationTargetSpec {
     /// Channel volume.
     ChannelVolume {
-        /// Channel id, from project_snapshot or the add_*_channel result.
+        /// Channel id.
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
     /// Channel pan.
     ChannelPan {
-        /// Channel id, from project_snapshot or the add_*_channel result.
+        /// Channel id.
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
     /// Channel pitch.
     ChannelPitch {
-        /// Channel id, from project_snapshot or the add_*_channel result.
+        /// Channel id.
         #[schemars(with = "u32")]
         channel: ChannelId,
     },
     /// Mixer track volume.
     MixerVolume {
-        /// Mixer track index: 0 is master, inserts are 1 to 32.
+        /// Mixer track; 0 is master.
         #[schemars(with = "u16")]
         track: MixerTrackIndex,
     },
     /// Mixer track pan.
     MixerPan {
-        /// Mixer track index: 0 is master, inserts are 1 to 32.
+        /// Mixer track; 0 is master.
         #[schemars(with = "u16")]
         track: MixerTrackIndex,
     },

@@ -378,6 +378,8 @@ pub enum PlaylistTrackField {
     Height(TrackHeight),
     /// Track mode.
     Mode(TrackMode),
+    /// Mute lock.
+    MuteLocked(bool),
 }
 
 /// A single time marker setting and its value.

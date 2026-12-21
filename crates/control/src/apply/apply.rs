@@ -206,6 +206,7 @@ fn build(
         Command::SetPlaylistTrack { track, setting } => {
             playlist::set_track(project, track, setting)
         }
+        Command::SoloPlaylistTrack { track } => playlist::solo_track(project, track),
         Command::PlacePatternClips { clips } => playlist::place_patterns(project, &clips),
         Command::PlaceAudioClip {
             track,
@@ -428,6 +429,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::ClearNotes { .. } => labels::CLEAR_NOTES,
         Command::AddPlaylistTrack { .. } => labels::ADD_TRACK,
         Command::SetPlaylistTrack { .. } => labels::SET_TRACK,
+        Command::SoloPlaylistTrack { .. } => labels::SOLO_TRACK,
         Command::PlacePatternClips { .. } => labels::PLACE_CLIPS,
         Command::PlaceAudioClip { .. } => labels::PLACE_AUDIO_CLIP,
         Command::MoveClips { .. } => labels::MOVE_CLIPS,

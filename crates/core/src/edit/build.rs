@@ -9,7 +9,7 @@ use crate::ids::{ClipId, MarkerId, PlaylistTrackId};
 use crate::project::{ClipSource, PlaylistTrack, Project, TimeMarker};
 use crate::time::Tick;
 
-use super::types::Edit;
+use super::types::{Edit, PlaylistTrackField};
 
 /// `base` followed by the first copy number no name in `taken` uses, as in
 /// "Pattern 1 #2".
@@ -158,6 +158,32 @@ pub fn make_unique(project: &mut Project, clips: &[ClipId]) -> Result<Vec<Edit>,
         edits.push(Edit::ReplaceClips { clips: replaced });
     }
     Ok(edits)
+}
+
+/// FL Studio's solo on the playlist track `id`: every other track without
+/// a mute lock is muted and `id` is unmuted. When that is already the case
+/// the solo is undone and every unlocked track is unmuted. A locked `id`
+/// solos too, but only the others change.
+pub fn solo_playlist_track(project: &Project, id: PlaylistTrackId) -> Result<Vec<Edit>, EditError> {
+    let tracks = &project.playlist.tracks;
+    if !tracks.iter().any(|track| track.id == id) {
+        return Err(EditError::TrackNotFound(id));
+    }
+    let soloed = tracks
+        .iter()
+        .filter(|track| !track.mute_locked)
+        .all(|track| track.muted == (track.id != id));
+    Ok(tracks
+        .iter()
+        .filter(|track| !track.mute_locked)
+        .filter_map(|track| {
+            let muted = !soloed && track.id != id;
+            (track.muted != muted).then_some(Edit::SetPlaylistTrack {
+                id: track.id,
+                field: PlaylistTrackField::Muted(muted),
+            })
+        })
+        .collect())
 }
 
 /// A new playlist track inserted at row `index`, named `name` or numbered

@@ -55,8 +55,13 @@ pub(super) fn set_track(
         PlaylistTrackSetting::Color(color) => PlaylistTrackField::Color(color),
         PlaylistTrackSetting::Muted(muted) => PlaylistTrackField::Muted(muted),
         PlaylistTrackSetting::Mode(mode) => PlaylistTrackField::Mode(mode.into()),
+        PlaylistTrackSetting::MuteLocked(locked) => PlaylistTrackField::MuteLocked(locked),
     };
     Ok(Built::done(vec![Edit::SetPlaylistTrack { id, field }]))
+}
+
+pub(super) fn solo_track(project: &Project, id: PlaylistTrackId) -> Result<Built, ControlError> {
+    Ok(Built::done(studio_core::solo_playlist_track(project, id)?))
 }
 
 pub(super) fn place_patterns(

@@ -314,6 +314,9 @@ pub struct TrackSummary {
     /// Track mode.
     #[serde(default)]
     pub mode: TrackModeSpec,
+    /// Mute lock.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mute_locked: bool,
     /// Number of clips on it.
     pub clips: usize,
 }

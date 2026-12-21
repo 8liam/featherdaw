@@ -231,6 +231,8 @@ pub enum PlaylistTrackSetting {
     Muted(bool),
     /// Track mode: normal, audio or instrument.
     Mode(TrackModeSpec),
+    /// Mute lock: solos skip it.
+    MuteLocked(bool),
 }
 
 /// One peak controller setting and its value.

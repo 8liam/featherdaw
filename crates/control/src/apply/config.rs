@@ -28,6 +28,7 @@ pub(super) mod labels {
     pub const CLONE_TRACK: &str = "Clone track";
     pub const MAKE_UNIQUE: &str = "Make unique";
     pub const CHOP_CLIPS: &str = "Chop clips";
+    pub const SOLO_TRACK: &str = "Solo track";
     pub const SET_CLIP_SOURCE: &str = "Change clip source";
     pub const SET_CLIP_FADES: &str = "Change clip fades";
     pub const SET_CLIP_STRETCH: &str = "Stretch clip";

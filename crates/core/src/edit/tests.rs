@@ -658,3 +658,38 @@ fn cloned_tracks_copy_settings_and_clips_below_the_source() {
         Err(EditError::TrackNotFound(PlaylistTrackId(u32::MAX)))
     );
 }
+
+#[test]
+fn soloing_a_playlist_track_mutes_the_unlocked_others_and_toggles_back() {
+    let mut project = Project::new_default();
+    let ids: Vec<_> = project
+        .playlist
+        .tracks
+        .iter()
+        .take(3)
+        .map(|t| t.id)
+        .collect();
+    project.playlist.tracks.truncate(3);
+    project.playlist.tracks[2].mute_locked = true;
+    let mutes = |project: &Project| -> Vec<bool> {
+        project.playlist.tracks.iter().map(|t| t.muted).collect()
+    };
+    let run = |project: &mut Project| {
+        let edits = solo_playlist_track(project, ids[0]).unwrap();
+        for edit in edits {
+            apply(project, edit).unwrap();
+        }
+    };
+    run(&mut project);
+    assert_eq!(
+        mutes(&project),
+        vec![false, true, false],
+        "the locked track is left alone"
+    );
+    run(&mut project);
+    assert_eq!(mutes(&project), vec![false, false, false]);
+    assert_eq!(
+        solo_playlist_track(&project, PlaylistTrackId(u32::MAX)),
+        Err(EditError::TrackNotFound(PlaylistTrackId(u32::MAX)))
+    );
+}
