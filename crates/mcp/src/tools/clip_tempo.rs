@@ -17,7 +17,7 @@ use crate::error::ToolError;
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FitArgs {
-    /// Audio clip id, from project_snapshot or place_audio_clip.
+    /// Audio clip id.
     pub clip: u64,
     /// Tempo the loop was recorded at. Omitted, it is detected from the
     /// audio and rounded so the loop lasts whole bars.
@@ -95,13 +95,9 @@ fn fit(studio: &mut Studio, args: FitArgs) -> ToolResult {
 pub fn register(registry: &mut ToolRegistry) {
     registry.add::<FitArgs, _>(
         "fit_audio_clip_to_tempo",
-        "Stretch an audio clip so a loop recorded at source_bpm follows the song tempo (FL: \
-         the audio clip's Stretch to tempo). Without source_bpm the server detects the loop's \
-         tempo from its file, folded toward the song tempo so it is not fitted at half or \
-         double speed, and rounded so the loop lasts whole bars; a file without a steady beat \
-         is an error that asks for source_bpm. The clip then follows later tempo changes. \
-         stretch_mode on set_audio_clip_stretch picks keep_pitch or resample. Returns \
-         source_bpm, whether it was detected, and the clip.",
+        "Stretch an audio clip so a loop recorded at source_bpm follows the song tempo. \
+         Without source_bpm its tempo is detected from the file, in whole bars. Returns \
+         source_bpm, detected and the clip.",
         Effect::Edit,
         fit,
     );
