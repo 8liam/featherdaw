@@ -250,33 +250,18 @@ FL toolbar panels: menu bar (File, Edit, Add, Patterns, View, Options, Tools, He
 
 FeatherDAW toolbar (`crates/panels/src/toolbar/component.rs:91`-`:152`): menu bar, metronome, wait-for-input (disabled), count-in, step edit (disabled), blend (disabled), typing keyboard, time panel, monitor, CPU, undo, save, render, hint, transport, tempo, time signature, snap selector, pattern selector, window buttons (Playlist, Channel rack, Piano roll, Browser, Mixer), plugin picker (disabled). Missing against FL: tap tempo, master pitch, multilink, output scope, chord panel, auto scroll, grouping, Edison, project picker, loop record icon, one-click record icon, toolbar edit mode.
 
-## Top 25 P0/P1 gaps, ranked
+## Open P0/P1 gaps, ranked
 
-1. PL1: double-click Pattern Clip opens pattern in Piano roll (now a properties popover). P0.
-2. CR2: right-click channel button Channel Operations menu. P0.
-3. CR3: open a channel's Piano roll from the rack. P0.
-4. CR1: left-click channel button opens Channel Settings / plugin. P0.
-5. CR7: mini piano-roll preview click opens Piano roll. P0.
-6. PL2: Alt+double-click clip opens Channel Rack. P0.
-7. PL5: per-clip menu (Edit pattern, Make unique, Rename, Select source, Delete). P0.
-8. PL40: picker panel click-to-place for all clip types, Alt+P. P0.
-9. TB9: F4 next empty pattern with naming dialog. P0.
-10. PR21: slide and portamento notes. P1.
-11. PR17: ghost notes on Alt+V with channel panel and out-of-pattern ghosts. P1.
-12. PR18: double right-click ghost note switches channel. P1.
-13. PR15: event editor target selector beyond velocity. P1.
-14. PR6: full Note Properties dialog fields. P1.
-15. CR9: Graph editor (Ctrl+K). P1.
-16. PL21: Ctrl+drag ruler timeline selection and loop. P1.
-17. PL22: time markers (Alt+T). P1.
-18. PL36: track header right-click menu (rename, color, track mode, insert/delete). P1.
-19. PL9: Slip edit tool (S). P1.
-20. PL30: make clip unique (Shift+Ctrl+V). P1.
-21. PR26: Alt+S / Alt+G key conflicts with FL Strum / Ungroup. P1.
-22. CR15: global swing knob. P1.
-23. TB2: F8 plugin picker. P1.
-24. TB11: pattern delete / insert / move shortcuts. P1.
-25. PL3: "Edit patterns in" setting. P1.
+Every P0 row is closed. These P1 rows are still open or partial:
+
+1. PR17: ghost notes on Alt+V with channel panel and out-of-pattern ghosts.
+2. PR15: event editor target selector beyond velocity.
+3. CR9: Graph editor (Ctrl+K).
+4. PL22: time markers (Alt+T) for skip, pause and time signature.
+5. PR26: Alt+S / Alt+G key conflicts with FL Strum / Ungroup.
+6. TB2: F8 plugin picker.
+7. PL3: "Edit patterns in" has no event editor target yet.
+8. PL41: picker menu has no Render item.
 
 ## Sources
 
