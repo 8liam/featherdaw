@@ -39,6 +39,9 @@ impl Workspace {
                 state.set_panel_visible(kind, visible.contains(&kind), cx);
             }
             state.set_hint(FIRST_HINT, cx);
+            state
+                .global_links
+                .clone_from(&launch.settings.controller_links);
         });
         let mut this = Self {
             focus_handle: cx.focus_handle(),

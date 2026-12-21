@@ -115,6 +115,18 @@ pub(super) fn automation(
 }
 
 /// Whether the item an automation or controller target names still exists.
+/// Whether a controller link's target is still in the project.
+pub(super) fn link_target_exists(project: &Project, target: studio_core::LinkTarget) -> bool {
+    use studio_core::{LinkAction, LinkTarget};
+    match target {
+        LinkTarget::Value(target) => target_exists(project, target),
+        LinkTarget::Action(LinkAction::MixerSend { track, to }) => {
+            project.mixer_track(track).is_some() && project.mixer_track(to).is_some()
+        }
+        LinkTarget::Action(LinkAction::Transport(_)) => true,
+    }
+}
+
 pub(super) fn target_exists(project: &Project, target: studio_core::AutomationTarget) -> bool {
     use studio_core::AutomationTarget;
     match target {

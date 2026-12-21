@@ -407,8 +407,17 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "link_controller",
         json!({"cc": 74, "target": {"target": "channel_pan", "channel": channel}}),
     );
+    client.call(
+        "link_controller",
+        json!({"cc": 75, "target": {"target": "transport_record"}, "pickup": true}),
+    );
     let links = client.call("list_controller_links", json!({}));
     assert_eq!(links["links"][0]["cc"], 74, "{links}");
+    assert_eq!(
+        links["links"][1]["target"]["target"], "transport_record",
+        "{links}"
+    );
+    assert_eq!(links["links"][1]["pickup"], true, "{links}");
     let dumped = client.call("dump_score_log", json!({"minutes": 2}));
     assert_eq!(dumped["notes"], 3, "{dumped}");
     assert_eq!(dumped["channel"], 1, "{dumped}");

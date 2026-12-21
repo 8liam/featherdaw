@@ -70,6 +70,15 @@ pub const MIDI_KEY_MAX: u8 = 127;
 pub const MIDI_DATA_MAX: u8 = 127;
 /// Number of MIDI channels.
 pub const MIDI_CHANNELS: u8 = 16;
+/// Highest 14-bit pitch bend value.
+pub const PITCH_BEND_MAX: u16 = 16_383;
+/// Share of a link's range one relative encoder tick moves.
+pub const LINK_RELATIVE_STEP: f64 = 1.0 / 128.0;
+/// How near, as a share of the range, a soft takeover control must come to
+/// the value before it moves it.
+pub const LINK_PICKUP_TOLERANCE: f64 = 0.02;
+/// Base of the log mapping formula: higher bends harder.
+pub const LINK_LOG_BASE: f64 = 10.0;
 /// Appended to the name of a cloned channel.
 pub const CLONED_CHANNEL_SUFFIX: &str = " copy";
 /// MIDI key at which a sample plays at its own pitch.
