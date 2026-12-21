@@ -117,6 +117,20 @@ pub trait Controller {
 pub enum Readout {
     /// The pitch a tuner hears, or `None` while the input has no clear pitch.
     Pitch(Option<PitchReading>),
+    /// What a pitch corrector hears and the note it pulls it to, or `None`
+    /// while the input has no clear pitch.
+    Correction(Option<CorrectionReading>),
+}
+
+/// A pitch corrector's view of its input.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CorrectionReading {
+    /// The pitch heard.
+    pub input: PitchReading,
+    /// MIDI key the input is pulled to.
+    pub target: u8,
+    /// Shift applied right now, in cents.
+    pub shift_cents: f32,
 }
 
 /// A detected pitch, against the nearest equal-tempered note.

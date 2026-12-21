@@ -1,37 +1,63 @@
-//! The pitch corrector processor.
+//! The pitch corrector processor and its controller.
 //!
-//! A YIN detector follows the pitch of the mono sum. Each analysis picks the
-//! nearest note the key and scale allow (with a little hysteresis) and sets
-//! the shift that lands on it. Humanize keeps part of the input's own
-//! movement around a slow average, so vibrato survives. The shift glides to
-//! its target over the speed time and drives a delay-line shifter. With
-//! formants kept, a formant warp undoes the envelope move the shift causes.
+//! A YIN detector follows the pitch of the mono sum, inside the chosen
+//! voice range. Each analysis picks the nearest note the key and scale (or
+//! the custom note switches) allow, with a little hysteresis, and sets the
+//! shift that lands on it. Humanize keeps part of the input's own movement
+//! around a slow average, so vibrato survives. The shift glides to its
+//! target over the speed time and drives a delay-line shifter. With formants
+//! kept, a formant warp undoes the envelope move the shift causes.
 //! Unpitched input relaxes the shift back to zero.
+//!
+//! Low latency mode swaps in a short shifter window, a short formant frame
+//! and a faster analysis hop, for monitoring a live voice. Both sets are
+//! allocated in `prepare`, so the switch never allocates.
+//!
+//! Each analysis stores what it heard and where it pulls it in two atomics
+//! the controller shares, so the editor reads them without locks.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::config::*;
 use crate::builtin::dsp::{
-    DelayLine, FormantWarp, MS_PER_SECOND, NOTE_NAMES, PitchDetector, REFERENCE_KEY,
-    SEMITONES_PER_OCTAVE, SmoothedParam, TapShifter, ms_to_frames,
+    CENTS_PER_SEMITONE, DelayLine, FormantWarp, MS_PER_SECOND, NOTE_NAMES, PitchDetector,
+    REFERENCE_KEY, SEMITONES_PER_OCTAVE, SmoothedParam, TapShifter, ms_to_frames,
 };
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, effect_factory, is_on, ms_linear_param,
-    percent_param, toggle_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, VENDOR, is_on, ms_linear_param, percent_param,
+    toggle_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::apply_params;
 use crate::config::CHANNELS;
+use crate::error::PluginError;
 use crate::param::{ParamCurve, ParamDescriptor, ParamUnit};
-use crate::processor::TransportInfo;
+use crate::processor::{Processor, TransportInfo};
+use crate::registry::{
+    Controller, CorrectionReading, PitchReading, ProcessorFactory, ProcessorInfo,
+    ProcessorInstance, ProcessorKind, Readout,
+};
+use crate::state::{ProcessorId, ProcessorState};
+
+/// Pitch classes in an octave.
+const PITCH_CLASSES: usize = 12;
 
 /// Registry entry of the pitch corrector.
-pub(in crate::builtin) fn factory() -> BuiltinFactory {
-    effect_factory(PITCH_CORRECTOR_ID, NAME, params, || {
-        Box::new(EffectProcessor::new(PitchCorrector::new()))
-    })
+pub(in crate::builtin) fn factory() -> CorrectorFactory {
+    CorrectorFactory {
+        info: ProcessorInfo {
+            id: ProcessorId::new(PITCH_CORRECTOR_ID),
+            name: NAME.to_string(),
+            vendor: VENDOR.to_string(),
+            kind: ProcessorKind::Effect,
+        },
+    }
 }
 
 fn params() -> Vec<ParamDescriptor> {
     let scales: Vec<&'static str> = SCALES.iter().map(|scale| scale.label).collect();
-    vec![
+    let ranges: Vec<&'static str> = RANGES.iter().map(|range| range.label).collect();
+    let mut params = vec![
         ParamDescriptor::choice(KEY, KEY_NAME, &NOTE_NAMES, KEY_DEFAULT),
         ParamDescriptor::choice(SCALE, SCALE_NAME, &scales, SCALE_DEFAULT),
         ms_linear_param(SPEED, SPEED_NAME, SPEED_RANGE, SPEED_DEFAULT),
@@ -46,7 +72,106 @@ fn params() -> Vec<ParamDescriptor> {
             ParamUnit::Hertz,
             ParamCurve::Linear,
         ),
-    ]
+        toggle_param(LOW_LATENCY, LOW_LATENCY_NAME, LOW_LATENCY_DEFAULT),
+        ParamDescriptor::choice(RANGE, RANGE_NAME, &ranges, RANGE_DEFAULT),
+    ];
+    for (offset, name) in (0..).zip(NOTE_PARAM_NAMES) {
+        params.push(toggle_param(NOTE_FIRST + offset, name, NOTE_DEFAULT));
+    }
+    params
+}
+
+/// Creates correctors whose processor and controller share one readout.
+pub(in crate::builtin) struct CorrectorFactory {
+    info: ProcessorInfo,
+}
+
+impl ProcessorFactory for CorrectorFactory {
+    fn info(&self) -> &ProcessorInfo {
+        &self.info
+    }
+
+    fn create(&self, state: &ProcessorState) -> Result<ProcessorInstance, PluginError> {
+        let params = params();
+        let shared = Arc::new(Shared::default());
+        let mut processor: Box<dyn Processor> =
+            Box::new(EffectProcessor::new(PitchCorrector::new(shared.clone())));
+        apply_params(processor.as_mut(), &params, state);
+        Ok(ProcessorInstance {
+            processor,
+            controller: Box::new(CorrectorController { params, shared }),
+        })
+    }
+}
+
+/// The latest analysis, packed two values to a word. Zero is no reading.
+#[derive(Default)]
+struct Shared {
+    /// Frequency heard in Hz (high half) and its pitch in MIDI keys.
+    heard: AtomicU64,
+    /// Target MIDI key (high half) and the shift in semitones.
+    target: AtomicU64,
+}
+
+/// Packs two floats into one word.
+fn pack(high: f32, low: f32) -> u64 {
+    u64::from(high.to_bits()) << HIGH_SHIFT | u64::from(low.to_bits())
+}
+
+/// The two floats a word holds.
+fn unpack(word: u64) -> (f32, f32) {
+    (
+        f32::from_bits((word >> HIGH_SHIFT) as u32),
+        f32::from_bits(word as u32),
+    )
+}
+
+/// A MIDI key as a byte.
+fn key_byte(key: f32) -> u8 {
+    key.round().clamp(0.0, f32::from(u8::MAX)) as u8
+}
+
+impl Shared {
+    fn clear(&self) {
+        self.heard.store(NO_READING, Ordering::Relaxed);
+        self.target.store(NO_READING, Ordering::Relaxed);
+    }
+
+    fn reading(&self) -> Option<CorrectionReading> {
+        let heard = self.heard.load(Ordering::Relaxed);
+        let target = self.target.load(Ordering::Relaxed);
+        if heard == NO_READING || target == NO_READING {
+            return None;
+        }
+        let (frequency, pitch) = unpack(heard);
+        let (target, shift) = unpack(target);
+        let key = pitch.round();
+        Some(CorrectionReading {
+            input: PitchReading {
+                frequency,
+                key: key_byte(key),
+                cents: (pitch - key) * CENTS_PER_SEMITONE as f32,
+            },
+            target: key_byte(target),
+            shift_cents: shift * CENTS_PER_SEMITONE as f32,
+        })
+    }
+}
+
+/// Serves the corrector's parameters and its latest reading.
+struct CorrectorController {
+    params: Vec<ParamDescriptor>,
+    shared: Arc<Shared>,
+}
+
+impl Controller for CorrectorController {
+    fn params(&self) -> &[ParamDescriptor] {
+        &self.params
+    }
+
+    fn readout(&self) -> Option<Readout> {
+        Some(Readout::Correction(self.shared.reading()))
+    }
 }
 
 /// `value` inside `range`, or `fallback` for NaN.
@@ -77,6 +202,22 @@ fn glide_coef(ms: f64, frames_per_second: f64) -> f64 {
     }
 }
 
+/// The pitch classes, C first, that `key` and `scale` allow.
+pub(super) fn scale_mask(
+    key: usize,
+    scale: usize,
+    notes: [bool; PITCH_CLASSES],
+) -> [bool; PITCH_CLASSES] {
+    if scale == CUSTOM_SCALE {
+        return notes;
+    }
+    let mut mask = [false; PITCH_CLASSES];
+    for step in SCALES[scale.min(SCALES.len() - 1)].steps {
+        mask[(key + usize::from(*step)) % PITCH_CLASSES] = true;
+    }
+    mask
+}
+
 pub(super) struct PitchCorrector {
     rate: f64,
     key: usize,
@@ -85,9 +226,18 @@ pub(super) struct PitchCorrector {
     humanize: f64,
     keep_formants: bool,
     reference: f64,
+    low_latency: bool,
+    range: usize,
+    /// The note switches, C first.
+    notes: [bool; PITCH_CLASSES],
+    /// Pitch classes the input may land on, C first.
+    mask: [bool; PITCH_CLASSES],
     detector: PitchDetector,
     taps: TapShifter,
+    /// Half shifter windows of the normal and low latency modes, in frames.
+    halves: [usize; 2],
     formants: FormantWarp,
+    formants_low: FormantWarp,
     lines: [DelayLine; CHANNELS],
     mix: SmoothedParam,
     /// Note the input is pulled to, as a MIDI key.
@@ -102,10 +252,11 @@ pub(super) struct PitchCorrector {
     glide: f64,
     /// Per-analysis coefficient of the slow pitch.
     settle: f64,
+    shared: Arc<Shared>,
 }
 
 impl PitchCorrector {
-    pub(super) fn new() -> Self {
+    fn new(shared: Arc<Shared>) -> Self {
         let mut corrector = Self {
             rate: DEFAULT_SAMPLE_RATE,
             key: KEY_DEFAULT,
@@ -114,9 +265,15 @@ impl PitchCorrector {
             humanize: HUMANIZE_DEFAULT,
             keep_formants: KEEP_FORMANTS_DEFAULT,
             reference: REFERENCE_DEFAULT,
+            low_latency: LOW_LATENCY_DEFAULT,
+            range: RANGE_DEFAULT,
+            notes: [NOTE_DEFAULT; PITCH_CLASSES],
+            mask: [true; PITCH_CLASSES],
             detector: PitchDetector::default(),
             taps: TapShifter::default(),
+            halves: [1, 1],
             formants: FormantWarp::default(),
+            formants_low: FormantWarp::default(),
             lines: [(); CHANNELS].map(|()| DelayLine::default()),
             mix: SmoothedParam::new(MIX_DEFAULT as f32),
             note: None,
@@ -125,36 +282,56 @@ impl PitchCorrector {
             shift: 0.0,
             glide: 0.0,
             settle: 0.0,
+            shared,
         };
         corrector.update();
         corrector
     }
 
+    fn hop(&self) -> usize {
+        if self.low_latency {
+            LOW_LATENCY_HOP
+        } else {
+            DETECT_HOP
+        }
+    }
+
     fn update(&mut self) {
         self.glide = glide_coef(self.speed_ms, self.rate);
-        self.settle = glide_coef(HUMANIZE_SMOOTHING_MS, self.rate / DETECT_HOP as f64);
+        self.settle = glide_coef(HUMANIZE_SMOOTHING_MS, self.rate / self.hop() as f64);
+        self.mask = scale_mask(self.key, self.scale, self.notes);
+        let range = &RANGES[self.range];
+        self.detector.set_range(range.low, range.high);
+        self.detector.set_hop(self.hop());
+        self.taps
+            .set_half(self.halves[usize::from(self.low_latency)]);
+    }
+
+    /// The formant warp of the current mode.
+    fn warp(&mut self) -> &mut FormantWarp {
+        if self.low_latency {
+            &mut self.formants_low
+        } else {
+            &mut self.formants
+        }
     }
 
     fn formant_latency(&self) -> usize {
-        if self.keep_formants {
-            self.formants.latency()
-        } else {
-            0
+        match (self.keep_formants, self.low_latency) {
+            (false, _) => 0,
+            (true, false) => self.formants.latency(),
+            (true, true) => self.formants_low.latency(),
         }
     }
 
     /// Whether the scale allows `note`.
     fn allowed(&self, note: i32) -> bool {
-        let step = (note - self.key as i32).rem_euclid(SEMITONES_PER_OCTAVE as i32);
-        SCALES[self.scale]
-            .steps
-            .iter()
-            .any(|allowed| i32::from(*allowed) == step)
+        self.mask[note.rem_euclid(PITCH_CLASSES as i32) as usize]
     }
 
     /// The allowed note nearest `pitch` (in MIDI keys), keeping the current
-    /// one unless another is clearly nearer.
-    fn nearest(&self, pitch: f64) -> i32 {
+    /// one unless another is clearly nearer. `None` when no note is allowed.
+    fn nearest(&self, pitch: f64) -> Option<i32> {
         let center = pitch.round() as i32;
         let best = (center - NOTE_SEARCH..=center + NOTE_SEARCH)
             .filter(|note| self.allowed(*note))
@@ -162,9 +339,8 @@ impl PitchCorrector {
                 (f64::from(*a) - pitch)
                     .abs()
                     .total_cmp(&(f64::from(*b) - pitch).abs())
-            })
-            .unwrap_or(center);
-        match self.note {
+            })?;
+        Some(match self.note {
             Some(current)
                 if self.allowed(current)
                     && (f64::from(current) - pitch).abs()
@@ -173,7 +349,7 @@ impl PitchCorrector {
                 current
             }
             _ => best,
-        }
+        })
     }
 
     /// Picks a new target shift from the latest analysis.
@@ -181,11 +357,19 @@ impl PitchCorrector {
         let Some(found) = self.detector.latest() else {
             self.note = None;
             self.target = 0.0;
+            self.taps.set_period(None);
+            self.shared.clear();
             return;
         };
+        self.taps.set_period(Some(self.rate / found.frequency));
         let pitch =
             REFERENCE_KEY + SEMITONES_PER_OCTAVE * (found.frequency / self.reference).log2();
-        let note = self.nearest(pitch);
+        let Some(note) = self.nearest(pitch) else {
+            self.note = None;
+            self.target = 0.0;
+            self.shared.clear();
+            return;
+        };
         if self.note == Some(note) {
             self.slow = pitch + (self.slow - pitch) * self.settle;
         } else {
@@ -193,6 +377,13 @@ impl PitchCorrector {
         }
         self.note = Some(note);
         self.target = f64::from(note) + self.humanize * (pitch - self.slow) - pitch;
+        self.shared.heard.store(
+            pack(found.frequency as f32, pitch as f32),
+            Ordering::Relaxed,
+        );
+        self.shared
+            .target
+            .store(pack(note as f32, self.target as f32), Ordering::Relaxed);
     }
 }
 
@@ -201,10 +392,14 @@ impl Effect for PitchCorrector {
         self.rate = sample_rate;
         self.mix.set_rate(sample_rate);
         self.mix.snap();
-        self.detector.allocate(sample_rate, DETECT_HOP);
+        self.detector.allocate(sample_rate, self.hop());
         self.formants.allocate(sample_rate);
-        self.taps
-            .set_half(ms_to_frames(SHIFT_WINDOW_MS, sample_rate) / 2);
+        self.formants_low
+            .allocate_frame(sample_rate, LOW_LATENCY_FORMANT_SECONDS);
+        self.halves = [
+            ms_to_frames(SHIFT_WINDOW_MS, sample_rate) / 2,
+            ms_to_frames(LOW_LATENCY_WINDOW_MS, sample_rate) / 2,
+        ];
         let capacity = ms_to_frames(SHIFT_WINDOW_MS, sample_rate) + self.formants.latency() + 4;
         for line in &mut self.lines {
             line.allocate(capacity);
@@ -219,10 +414,12 @@ impl Effect for PitchCorrector {
         }
         self.detector.clear();
         self.formants.reset();
+        self.formants_low.reset();
         self.taps.reset();
         self.note = None;
         self.target = 0.0;
         self.shift = 0.0;
+        self.shared.clear();
     }
 
     fn set_param(&mut self, id: u32, value: f64) {
@@ -232,16 +429,28 @@ impl Effect for PitchCorrector {
             SPEED => self.speed_ms = limit(value, SPEED_RANGE, SPEED_DEFAULT),
             HUMANIZE => self.humanize = limit(value, HUMANIZE_RANGE, HUMANIZE_DEFAULT),
             REFERENCE => self.reference = limit(value, REFERENCE_RANGE, REFERENCE_DEFAULT),
+            RANGE => self.range = index(value, RANGES.len(), RANGE_DEFAULT),
             KEEP_FORMANTS => {
                 let keep = is_on(value);
                 if keep != self.keep_formants {
                     self.keep_formants = keep;
-                    self.formants.reset();
+                    self.warp().reset();
+                }
+            }
+            LOW_LATENCY => {
+                let low = is_on(value);
+                if low != self.low_latency {
+                    self.low_latency = low;
+                    self.warp().reset();
+                    self.taps.reset();
                 }
             }
             MIX => {
                 self.mix.set(limit(value, MIX_RANGE, MIX_DEFAULT) as f32);
                 return;
+            }
+            id if (NOTE_FIRST..NOTE_FIRST + PITCH_CLASSES as u32).contains(&id) => {
+                self.notes[(id - NOTE_FIRST) as usize] = is_on(value);
             }
             _ => return,
         }
@@ -257,6 +466,7 @@ impl Effect for PitchCorrector {
         let [left_in, right_in] = inputs;
         let [left_out, right_out] = outputs;
         let aligned_delay = self.taps.half() + 1 + self.formant_latency();
+        let keep_formants = self.keep_formants;
         for frame in 0..left_in.len() {
             let dry = [left_in[frame], right_in[frame]];
             if self.detector.push(0.5 * (dry[0] + dry[1])) {
@@ -278,8 +488,8 @@ impl Effect for PitchCorrector {
                 *wet = taps.read(line);
                 *aligned = line.read(aligned_delay);
             }
-            if self.keep_formants {
-                wet = self.formants.tick(wet, ratio);
+            if keep_formants {
+                wet = self.warp().tick(wet, ratio);
             }
             let mix = self.mix.peek(frame);
             left_out[frame] = aligned[0] * (1.0 - mix) + wet[0] * mix;
