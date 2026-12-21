@@ -610,6 +610,33 @@ fn apply_batch_refuses_more_commands_than_the_limit() {
 }
 
 #[test]
+fn network_paths_are_refused() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let share = r"\\192.0.2.1\share\song.osp";
+    for (tool, args) in [
+        ("open_project", json!({"path": share})),
+        ("save_project", json!({"path": share})),
+        (
+            "import_midi",
+            json!({"path": r"\\192.0.2.1\share\song.mid"}),
+        ),
+        (
+            "load_preset",
+            json!({"owner": {"owner": "channel", "channel": 1}, "preset": {"kind": "file", "path": r"\\192.0.2.1\s\a.ospreset"}}),
+        ),
+    ] {
+        let error = client.try_call(tool, args).unwrap_err();
+        let reason = if cfg!(windows) {
+            "not a network share"
+        } else {
+            "must be an absolute path"
+        };
+        assert!(error.contains(reason), "{tool}: {error}");
+    }
+}
+
+#[test]
 fn set_channel_icon_round_trips_through_the_snapshot() {
     let sandbox = Sandbox::new();
     sandbox.write_library_config();
