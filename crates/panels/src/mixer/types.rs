@@ -18,9 +18,20 @@ pub struct Mixer {
     pub(crate) inspector_visible: bool,
     /// The effect slot whose name is being edited.
     pub(crate) slot_rename: Option<SlotRename>,
+    /// The inspector, drawn from its cache while no slot is being renamed.
+    pub(crate) inspector: Entity<Inspector>,
     /// Height added to every fader so the strips fill a tall panel, as FL
     /// stretches its faders when the mixer is maximized.
     pub(crate) fader_stretch: Pixels,
+}
+
+/// The track inspector as a view of its own, so the frames drawn for meters
+/// reuse it. It re-renders on project and registry changes and when the
+/// mixer selects another track.
+pub(crate) struct Inspector {
+    pub index: MixerTrackIndex,
+    pub mixer: WeakEntity<Mixer>,
+    pub _subscriptions: [Subscription; 2],
 }
 
 /// An effect slot's inline name field.

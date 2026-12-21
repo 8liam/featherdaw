@@ -5,6 +5,9 @@ use gpui::{Modifiers, MouseButton, TestAppContext, point, px};
 use studio_core::{MixerTrackIndex, Tick};
 
 use super::*;
+use crate::channel_rack::channel_row::RowKnobs;
+use crate::channel_rack::types::apply;
+use studio_core::{ChannelField, Edit};
 
 #[gpui::test]
 fn drag_paints_and_erases_in_one_project_edit(cx: &mut TestAppContext) {
@@ -644,4 +647,26 @@ fn a_channel_preview_ends_when_the_window_goes_to_the_background(cx: &mut TestAp
     // The mouse up lands in another app.
     cx.deactivate_window();
     assert!(rack.read_with(cx, |rack, _| rack.preview.is_none()));
+}
+
+#[gpui::test]
+fn cached_row_knobs_follow_volume_and_pan_edits(cx: &mut TestAppContext) {
+    let (rack, cx) = rack_window(cx);
+    let (id, before) = cx.update(|_, cx| {
+        let channel = &AppState::global(cx).project.read(cx).project().channels[0];
+        (channel.id, RowKnobs::of(channel))
+    });
+    let shown =
+        |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| rack.read(cx).shown_knobs(id, cx));
+    assert_eq!(shown(cx), Some(before.clone()));
+    cx.update(|_, cx| {
+        for field in [ChannelField::Volume(0.25), ChannelField::Pan(-0.5)] {
+            apply(Edit::SetChannel { id, field }, cx);
+        }
+    });
+    cx.run_until_parked();
+    let after = cx
+        .update(|_, cx| RowKnobs::of(&AppState::global(cx).project.read(cx).project().channels[0]));
+    assert_ne!(after, before);
+    assert_eq!(shown(cx), Some(after));
 }
