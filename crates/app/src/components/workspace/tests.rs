@@ -22,6 +22,7 @@ use super::types::{Launch, Workspace};
 use crate::keymap;
 use crate::utils::LaunchOptions;
 
+mod frame_bench;
 mod samples;
 mod scenario;
 
