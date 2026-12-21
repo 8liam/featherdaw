@@ -138,6 +138,21 @@ const BUILD: &[VariantSpec] = &[
         Effect::Destructive,
     ),
     (
+        "transform_notes",
+        "transform_notes",
+        "Run a piano roll tool on a lane's notes as one undo step. Times in ticks (24 per step). \
+         selection picks notes; where narrows them: keys and velocity as [low, high], parity odd \
+         or even starts. tool.kind: quantize (grid, parts start|end|length|start_end, strength \
+         and swing percent); humanize (largest random timing, velocity 0-1, pan 0-1, fine_pitch \
+         cents, seed); chop (lengths cycled: [24] chops to steps, [72,72,48] is 3-3-2); glue \
+         (merge touching notes per key); strum (each chord's last note starts time later; \
+         tension -1 to 1 curves it, velocity -1 to 1 scales the last note); arpeggiate (chord \
+         keys in turn every step until the chord ends; gate percent, octaves 1-4); legato; flip \
+         (axis time or pitch); snap_to_scale (root 0-11, scale); limit (fold keys into keys by \
+         octaves, clamp velocity). Direction: up, down, up_down, down_up.",
+        Effect::Edit,
+    ),
+    (
         "add_playlist_track",
         "add_playlist_track",
         "Add a playlist track at the bottom, or at row index (0 is the top).",

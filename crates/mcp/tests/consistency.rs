@@ -102,3 +102,9 @@ fn vocoder_talks_through_a_sidechain_synth_headless() {
     let (sandbox, mut client) = headless();
     checks::vocoder_talks_through_a_sidechain_synth(&mut client, &sandbox);
 }
+
+#[test]
+fn note_tools_edit_a_lane_headless() {
+    let (_sandbox, mut client) = headless();
+    common::checks::note_tools_edit_a_lane(&mut client);
+}

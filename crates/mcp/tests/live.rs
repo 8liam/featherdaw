@@ -2936,3 +2936,8 @@ fn a_vocoder_in_midi_mode_takes_a_note_target_live() {
         );
     }
 }
+
+#[test]
+fn note_tools_edit_a_lane_live() {
+    with_fake_app(|client, _| common::checks::note_tools_edit_a_lane(client));
+}

@@ -2241,3 +2241,93 @@ fn live_ghost_notes_hide_and_show_channels(cx: &mut TestAppContext) {
     assert!(!ui.ghost_notes.show);
     assert_eq!(ui.ghost_notes.hidden_channels, vec![channel]);
 }
+
+#[gpui::test]
+fn transform_notes_edits_the_live_lane_in_one_undo_step(cx: &mut TestAppContext) {
+    use studio_control::{NoteSelection, NoteSpec, NoteTool, WriteMode};
+    use studio_core::Tick;
+    init(cx);
+    let (_dir, server, queue) = start();
+    let (channel, pattern) = cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        (project.channels[0].id, project.patterns[0].id)
+    });
+    let hello = || {
+        request(
+            1,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let notes = [60, 64, 67]
+        .map(|key| NoteSpec {
+            start: Tick(0),
+            length: Tick(96),
+            key,
+            ..Default::default()
+        })
+        .to_vec();
+    exchange(
+        &server,
+        &queue,
+        vec![
+            hello(),
+            request(
+                2,
+                RequestPayload::Command(Command::WriteNotes {
+                    pattern,
+                    channel,
+                    notes,
+                    mode: WriteMode::ReplaceLane,
+                }),
+            ),
+        ],
+        cx,
+    );
+    let before = undo_steps(cx);
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(),
+            request(
+                3,
+                RequestPayload::Command(Command::TransformNotes {
+                    pattern,
+                    channel,
+                    selection: NoteSelection::All,
+                    filter: Default::default(),
+                    tool: NoteTool::Strum {
+                        time: Tick(24),
+                        tension: 0.0,
+                        velocity: 0.0,
+                        direction: Default::default(),
+                    },
+                }),
+            ),
+        ],
+        cx,
+    );
+    assert!(
+        matches!(
+            ok(&replies[1]),
+            Response::NotesTransformed { changed: 2, .. }
+        ),
+        "{:?}",
+        replies[1]
+    );
+    assert_eq!(undo_steps(cx), before + 1);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let mut starts: Vec<(u8, u64)> = project.patterns[0]
+            .lane(channel)
+            .unwrap()
+            .notes
+            .iter()
+            .map(|note| (note.key, note.start.0))
+            .collect();
+        starts.sort_unstable();
+        assert_eq!(starts, [(60, 0), (64, 12), (67, 24)]);
+    });
+}

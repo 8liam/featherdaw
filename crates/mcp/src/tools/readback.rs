@@ -160,6 +160,9 @@ fn state(
             | Command::ClearNotes {
                 pattern, channel, ..
             }
+            | Command::TransformNotes {
+                pattern, channel, ..
+            }
             | Command::FillSteps {
                 pattern, channel, ..
             }

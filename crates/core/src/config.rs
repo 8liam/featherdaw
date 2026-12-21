@@ -403,3 +403,11 @@ pub mod labels {
     /// Move or resize a panel.
     pub const SET_PANEL_LAYOUT: &str = "Change panel layout";
 }
+/// Keys in an octave.
+pub const KEYS_PER_OCTAVE: u8 = 12;
+/// Most pieces a note transform makes of one note (chop) or one chord (arpeggiate).
+pub const MAX_NOTE_PIECES: u64 = 256;
+/// Most octaves a note arpeggio spans.
+pub const NOTE_ARP_OCTAVES_MAX: u8 = 4;
+/// Upper bound of a percent setting (strength, swing, gate).
+pub const PERCENT_MAX: u8 = 100;

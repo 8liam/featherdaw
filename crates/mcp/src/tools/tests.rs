@@ -105,6 +105,7 @@ fn tool_names_are_unique_and_cover_the_design() {
         "chop_clips",
         "solo_playlist_track",
         "transpose_pattern",
+        "transform_notes",
         "auto_name_playlist_track",
         "set_clip_source",
         "set_audio_clip_fades",

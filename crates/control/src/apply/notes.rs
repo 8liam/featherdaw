@@ -3,7 +3,7 @@
 use studio_core::time::{step_to_tick, ticks_per_step};
 use studio_core::{
     ChannelId, ChannelKind, DEFAULT_ROOT_KEY, Edit, Note, NoteExpression, NoteId, PatternId,
-    Project,
+    Project, Tick,
 };
 
 use super::types::Built;
@@ -14,7 +14,7 @@ use crate::error::{ControlError, Invalid};
 use crate::view::Response;
 
 /// The lane's notes, after checking that the pattern and channel exist.
-fn lane_notes(
+pub(super) fn lane_notes(
     project: &Project,
     pattern: PatternId,
     channel: ChannelId,
@@ -163,6 +163,18 @@ pub(super) fn write(
     Ok(Built::new(edits, response))
 }
 
+/// `start..end`, or an error when it holds no tick.
+pub(super) fn tick_range(start: Tick, end: Tick) -> Result<std::ops::Range<Tick>, Invalid> {
+    if end <= start {
+        Err(Invalid::EmptyRange {
+            start: start.0,
+            end: end.0,
+        })
+    } else {
+        Ok(start..end)
+    }
+}
+
 pub(super) fn clear(
     project: &Project,
     pattern: PatternId,
@@ -173,16 +185,10 @@ pub(super) fn clear(
     let removed: Vec<NoteId> = match selection {
         NoteSelection::All => existing.iter().map(|note| note.id).collect(),
         NoteSelection::Range { start, end } => {
-            if end <= start {
-                return Err(Invalid::EmptyRange {
-                    start: start.0,
-                    end: end.0,
-                }
-                .into());
-            }
+            let range = tick_range(start, end)?;
             existing
                 .iter()
-                .filter(|note| (start..end).contains(&note.start))
+                .filter(|note| range.contains(&note.start))
                 .map(|note| note.id)
                 .collect()
         }
