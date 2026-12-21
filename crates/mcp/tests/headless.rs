@@ -3750,6 +3750,136 @@ fn prism_bass_bank_lists_by_role_loads_and_renders() {
     assert_eq!(attack["value"], 3_000.0, "{loaded}");
 }
 
+/// A tick far past any song used to be accepted, then a render ran for
+/// ever or a tempo map tried to allocate petabytes and killed the server.
+#[test]
+fn song_positions_past_the_limit_are_refused() {
+    const FAR: u64 = 1_000_000_000_000_000;
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let snapshot = client.call("project_snapshot", json!({}));
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    let channel = snapshot["channels"][0]["id"].as_u64().unwrap();
+    let pattern = client.call("create_pattern", json!({"length_steps": 16}))["pattern"]
+        .as_u64()
+        .unwrap();
+    let clip = client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    )["clips"][0]
+        .as_u64()
+        .unwrap();
+    let far_points = json!([{"time": 0, "value": 0.5}, {"time": FAR, "value": 0.6}]);
+    let refused = [
+        (
+            "write_notes",
+            json!({"pattern": pattern, "channel": channel,
+                   "notes": [{"start": FAR, "length": 24, "key": 60}]}),
+        ),
+        (
+            "write_notes",
+            json!({"pattern": pattern, "channel": channel,
+                   "notes": [{"start": u64::MAX, "length": u64::MAX, "key": 60}]}),
+        ),
+        ("create_pattern", json!({"length_steps": u32::MAX})),
+        (
+            "place_pattern_clips",
+            json!({"clips": [{"track": track, "pattern": pattern, "start": FAR}]}),
+        ),
+        (
+            "move_clips",
+            json!({"moves": [{"clip": clip, "start": FAR}]}),
+        ),
+        (
+            "resize_clips",
+            json!({"resizes": [{"clip": clip, "length": FAR}]}),
+        ),
+        (
+            "create_automation",
+            json!({"target": {"target": "tempo"}, "points": far_points,
+                   "place": {"track": track, "start": 0}}),
+        ),
+        (
+            "create_automation",
+            json!({"target": {"target": "tempo"},
+                   "points": [{"time": 0, "value": 0.5}, {"time": 384, "value": 0.6}],
+                   "place": {"track": track, "start": FAR}}),
+        ),
+        ("set_loop_region", json!({"start": 0, "end": FAR})),
+        (
+            "render_wav",
+            json!({"path": sandbox.path("far.wav"), "range": {"ticks": {"start": 0, "end": FAR}}}),
+        ),
+    ];
+    for (tool, args) in refused {
+        let error = client.try_call(tool, args).unwrap_err();
+        assert!(error.contains("past the song limit"), "{tool}: {error}");
+    }
+    // Nothing was added, so the server still renders the one-bar song.
+    let info = client.call("project_info", json!({}));
+    assert_eq!(info["song_length"], 384, "{info}");
+    client.call("pattern_stats", json!({}));
+}
+
+/// Routing errors name tracks by number, and master, which only feeds the
+/// output, takes no route or send instead of storing one it ignores.
+#[test]
+fn mixer_routing_errors_are_plain_and_master_has_no_route() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let route = |to: u64| json!({"setting": "route_to", "value": to});
+    let master = client
+        .try_call("set_mixer_track", json!({"track": 0, "setting": route(1)}))
+        .unwrap_err();
+    assert!(master.contains("master (track 0) has no route"), "{master}");
+    let state = client.call("get_mixer_track", json!({"track": 0}));
+    assert_eq!(state["route_to"], 0, "{state}");
+    let send = client
+        .try_call("set_mixer_send", json!({"track": 0, "to": 1, "level": 1.0}))
+        .unwrap_err();
+    assert!(
+        send.contains("master (track 0) has no route or sends"),
+        "{send}"
+    );
+    let own = client
+        .try_call("set_mixer_send", json!({"track": 1, "to": 1, "level": 1.0}))
+        .unwrap_err();
+    assert!(own.contains("mixer track 1 cannot send to itself"), "{own}");
+    client.call("set_mixer_send", json!({"track": 1, "to": 2, "level": 1.0}));
+    let looped = client
+        .try_call("set_mixer_send", json!({"track": 2, "to": 1, "level": 1.0}))
+        .unwrap_err();
+    assert!(looped.contains("would loop through track 1"), "{looped}");
+    for error in [master, send, own, looped] {
+        assert!(!error.contains("MixerTrackIndex"), "{error}");
+    }
+}
+
+/// A huge sample rate used to render, and at u32::MAX a long song would
+/// need tens of gigabytes of buffer.
+#[test]
+fn render_sample_rates_stay_in_range() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    for rate in [0, 7_999, 384_001, u64::from(u32::MAX)] {
+        let error = client
+            .try_call(
+                "render_wav",
+                json!({"path": sandbox.path("rate.wav"), "sample_rate": rate}),
+            )
+            .unwrap_err();
+        assert!(
+            error.contains(&format!("sample rate {rate} is outside 8000..=384000")),
+            "{error}"
+        );
+    }
+    let rendered = client.call(
+        "render_wav",
+        json!({"path": sandbox.path("rate.wav"), "sample_rate": 96_000}),
+    );
+    assert_eq!(rendered["sample_rate"], 96_000, "{rendered}");
+}
+
 /// The value of the parameter called `name` in a parameter list.
 fn param_value(params: &serde_json::Value, name: &str) -> f64 {
     params["params"]

@@ -34,6 +34,9 @@ pub(super) fn set_track(
         MixerSetting::Pan(pan) => MixerTrackField::Pan(validate::pan(pan)?),
         MixerSetting::Muted(muted) => MixerTrackField::Muted(muted),
         MixerSetting::Solo(solo) => MixerTrackField::Solo(solo),
+        MixerSetting::RouteTo(_) if index == MixerTrackIndex::MASTER => {
+            return Err(Invalid::MasterOutput.into());
+        }
         MixerSetting::RouteTo(to) => {
             validate::mixer_track(project, to)?;
             MixerTrackField::RouteTo(to)
@@ -76,6 +79,12 @@ pub(super) fn set_send(
 ) -> Result<Built, ControlError> {
     let level = validate::send_level(level)?;
     validate::mixer_track(project, to)?;
+    if index == MixerTrackIndex::MASTER {
+        return Err(Invalid::MasterOutput.into());
+    }
+    if index == to {
+        return Err(Invalid::SendToSelf(to.0).into());
+    }
     let strip = project
         .mixer_track(index)
         .ok_or(EditError::MixerTrackOutOfRange(index))?;
