@@ -184,6 +184,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if studio_project::is_flp_file(&path) {
+            self.import_flp(path, window, cx);
+            return;
+        }
         let project = AppState::global(cx).project.clone();
         let task = project.update(cx, |store, cx| store.open(path, cx));
         cx.spawn_in(window, async move |this, cx| {
