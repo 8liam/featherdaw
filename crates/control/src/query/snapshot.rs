@@ -63,6 +63,8 @@ pub(super) fn snapshot(project: &Project) -> Snapshot {
                 voice: (!channel.voice.is_default()).then(|| channel.voice.into()),
                 icon: channel.icon.map(|icon| Some(icon).into()),
                 mute_locked: channel.mute_locked,
+                loop_steps: channel.loop_steps,
+                group: channel.group.clone(),
             })
             .collect(),
         patterns: project

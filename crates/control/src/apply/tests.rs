@@ -1947,6 +1947,7 @@ fn midi_file(dir: &std::path::Path) -> std::path::PathBuf {
                     color: None,
                     fine_pitch: None,
                     group: None,
+                    accent: false,
                 }],
                 mode: WriteMode::Add,
             },

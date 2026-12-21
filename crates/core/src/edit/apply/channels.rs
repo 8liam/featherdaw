@@ -117,6 +117,12 @@ pub(super) fn set(
         ChannelField::Icon(value) => {
             ChannelField::Icon(std::mem::replace(&mut channel.icon, value))
         }
+        ChannelField::LoopSteps(value) => {
+            ChannelField::LoopSteps(std::mem::replace(&mut channel.loop_steps, value))
+        }
+        ChannelField::Group(value) => {
+            ChannelField::Group(std::mem::replace(&mut channel.group, value))
+        }
     };
     Ok(Edit::SetChannel {
         id,

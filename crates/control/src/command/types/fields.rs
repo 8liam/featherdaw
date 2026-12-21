@@ -75,6 +75,11 @@ pub enum ChannelSetting {
     Icon(ChannelIconSpec),
     /// Mute lock: solos skip it.
     MuteLocked(bool),
+    /// Steps the channel loops over in every pattern, 1 to 512, so lanes of
+    /// different lengths play against each other; null follows the pattern.
+    LoopSteps(Option<u32>),
+    /// Rack filter group name, up to 32 characters; null is unsorted.
+    Group(Option<String>),
 }
 
 /// The patch one Atlas layer plays.
@@ -434,6 +439,33 @@ pub struct NoteSpec {
     /// Note group: notes sharing it select together.
     #[serde(default)]
     pub group: Option<u32>,
+    /// Accent: plays 0.25 louder.
+    #[serde(default)]
+    pub accent: bool,
+}
+
+/// What transform_steps does.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum StepOpSpec {
+    /// Move every step by `by` steps (negative is left), wrapping.
+    Shift {
+        /// Steps to move.
+        by: i64,
+    },
+    /// Play the steps back to front.
+    Reverse,
+    /// Replace the steps with random ones; the same seed gives the same steps.
+    Randomize {
+        /// Random seed.
+        seed: u64,
+        /// Share of steps on, 0 to 1; default 0.5.
+        #[serde(default)]
+        density: Option<f32>,
+        /// Velocity, 0 to 1; default 0.8.
+        #[serde(default)]
+        velocity: Option<f32>,
+    },
 }
 
 /// How written notes combine with a lane's existing notes.

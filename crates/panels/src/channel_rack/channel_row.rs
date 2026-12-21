@@ -494,6 +494,8 @@ pub(super) fn row_channel(channel: &Channel) -> Channel {
         voice: channel.voice,
         icon: channel.icon,
         mute_locked: channel.mute_locked,
+        loop_steps: channel.loop_steps,
+        group: channel.group.clone(),
     }
 }
 

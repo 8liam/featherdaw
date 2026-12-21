@@ -128,6 +128,15 @@ pub struct Channel {
     /// FL's mute lock (Shift+click the mute LED): solos leave it alone.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mute_locked: bool,
+    /// Steps the channel loops over in every pattern, so lanes of different
+    /// lengths play against each other (polyrhythm). `None` follows the
+    /// pattern length. Older files have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_steps: Option<u32>,
+    /// Display filter group (FL's channel rack filter groups). `None` is
+    /// unsorted. Older files have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 /// A channel button icon, picked from the channel menu.
@@ -298,6 +307,10 @@ pub struct NoteExpression {
     /// them all. `None` for an ungrouped note. Older files have none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<u32>,
+    /// Accent (a 303-style step accent): the note plays
+    /// `ACCENT_VELOCITY_BOOST` louder. Older files have none.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub accent: bool,
 }
 
 impl Default for NoteExpression {
@@ -310,6 +323,7 @@ impl Default for NoteExpression {
             color: NoteColor::default(),
             fine_pitch: crate::config::DEFAULT_NOTE_FINE_PITCH,
             group: None,
+            accent: false,
         }
     }
 }
