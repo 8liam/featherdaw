@@ -123,6 +123,27 @@ pub(super) struct Spring {
     filters: [Biquad; CHANNELS],
 }
 
+#[cfg(test)]
+impl Spring {
+    /// Whether every value the tank and tone filters hold is exactly zero:
+    /// what silence after a tail must leave, so it costs no denormal math.
+    pub(super) fn is_settled(&self) -> bool {
+        let delays = self
+            .tank
+            .delays
+            .iter()
+            .flat_map(|delay| delay.samples())
+            .all(|sample| *sample == 0.0);
+        let stages = self.tank.stages.iter().flatten().all(|held| *held == 0.0);
+        let filters = self
+            .filters
+            .iter()
+            .flat_map(Biquad::state)
+            .all(|value| value == 0.0);
+        delays && stages && filters
+    }
+}
+
 /// The coil of spring `spring` on side `side`.
 fn coil(side: usize, spring: usize) -> usize {
     side * MAX_SPRINGS + spring
