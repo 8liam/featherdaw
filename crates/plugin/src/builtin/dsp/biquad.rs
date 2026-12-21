@@ -168,6 +168,12 @@ impl Biquad {
         self.z2 = 0.0;
     }
 
+    /// Both state values, for tests that check the state settles.
+    #[cfg(test)]
+    pub(in crate::builtin) fn state(&self) -> [f64; 2] {
+        [self.z1, self.z2]
+    }
+
     /// Zeroes state that has decayed below `floor`, so it never goes
     /// denormal while the input is silent.
     pub(in crate::builtin) fn flush(&mut self, floor: f64) {
