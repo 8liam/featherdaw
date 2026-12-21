@@ -1,5 +1,5 @@
-//! Graph editor: per-step velocity, pan, release, modulation or fine pitch
-//! bars under the selected channel. Drag draws, Ctrl+drag scales every bar,
+//! Graph editor: per-step note, velocity, pan, release, modulation, fine
+//! pitch or shift bars under the selected channel. Drag draws, Ctrl+drag scales every bar,
 //! right-drag draws a straight ramp and Alt+click resets a bar.
 
 use std::collections::BTreeMap;
@@ -13,9 +13,10 @@ use gpui::{
     fill, point, px, size,
 };
 use studio_core::config::{DEFAULT_NOTE_FINE_PITCH, DEFAULT_NOTE_MOD, DEFAULT_NOTE_RELEASE};
-use studio_core::{ChannelId, Edit, NOTE_FINE_PITCH_MAX, Note, PatternId};
+use studio_core::time::ticks_per_step;
+use studio_core::{ChannelId, Edit, MIDI_KEY_MAX, NOTE_FINE_PITCH_MAX, Note, PatternId, Tick};
 use studio_state::AppState;
-use studio_state::steps::{lane_key, plain_lane, step_index};
+use studio_state::steps::{plain_lane, step_cell, step_shift};
 use studio_ui::{ThemeColors, theme};
 
 use super::config::*;
@@ -49,6 +50,8 @@ pub(super) struct GraphLane {
     pattern: Option<PatternId>,
     target: GraphTarget,
     steps: u32,
+    /// The channel's root key, the middle of the note lane.
+    root: u8,
     lane: Rc<[GraphStep]>,
     /// Values set by the current drag, by step.
     pending: BTreeMap<u32, f32>,
@@ -68,6 +71,7 @@ impl GraphLane {
             pattern: None,
             target: GraphTarget::default(),
             steps: 0,
+            root: studio_core::DEFAULT_ROOT_KEY,
             lane: Rc::from([]),
             pending: BTreeMap::new(),
             drag: None,
@@ -95,13 +99,10 @@ impl GraphLane {
             .pattern(pattern)
             .and_then(|pattern| pattern.lane(channel))
             .map_or(&[][..], |lane| lane.notes.as_slice());
-        let key = lane_key(notes, root);
-        let lane = if plain_lane(notes, root) {
+        let lane = if plain_lane(notes) {
             notes
                 .iter()
-                .filter_map(|note| {
-                    step_index(note, key).map(|step| GraphStep { step, note: *note })
-                })
+                .filter_map(|note| step_cell(note).map(|step| GraphStep { step, note: *note }))
                 .collect()
         } else {
             Rc::from([])
@@ -114,11 +115,18 @@ impl GraphLane {
         self.pattern = Some(pattern);
         self.target = target;
         self.steps = steps;
+        self.root = root;
         self.lane = lane;
     }
 
-    fn value(target: GraphTarget, note: &Note) -> f32 {
+    /// The bar height of `note` for `target`; the note lane is centred on
+    /// `root`.
+    fn value(target: GraphTarget, note: &Note, root: u8) -> f32 {
         match target {
+            GraphTarget::Note => {
+                ((f32::from(note.key) - f32::from(root)) / GRAPH_NOTE_RANGE).clamp(-1.0, 1.0)
+            }
+            GraphTarget::Shift => step_shift(note) as f32 / ticks_per_step().0.max(1) as f32,
             GraphTarget::Velocity => note.velocity,
             GraphTarget::Pan => note.pan,
             GraphTarget::Release => note.expr.release,
@@ -130,6 +138,7 @@ impl GraphLane {
 
     fn reset_value(target: GraphTarget) -> f32 {
         match target {
+            GraphTarget::Note | GraphTarget::Shift => 0.0,
             GraphTarget::Velocity => STEP_VELOCITY,
             GraphTarget::Pan => GRAPH_DEFAULT_PAN,
             GraphTarget::Release => DEFAULT_NOTE_RELEASE,
@@ -138,10 +147,20 @@ impl GraphLane {
         }
     }
 
-    /// Writes `value`, clamped to the target's range, into `note`.
-    fn write(target: GraphTarget, note: &mut Note, value: f32) {
+    /// Writes `value`, clamped to the target's range, into `note`. A shift
+    /// keeps the note inside its step.
+    fn write(target: GraphTarget, note: &mut Note, value: f32, root: u8) {
         let unit = value.clamp(0.0, 1.0);
         match target {
+            GraphTarget::Note => {
+                let offset = (value.clamp(-1.0, 1.0) * GRAPH_NOTE_RANGE).round();
+                note.key = (f32::from(root) + offset).clamp(0.0, f32::from(MIDI_KEY_MAX)) as u8;
+            }
+            GraphTarget::Shift => {
+                let step = ticks_per_step().0.max(1);
+                let shift = (unit * (step - 1) as f32).round() as u64;
+                note.start = Tick(note.start.0 - step_shift(note) + shift);
+            }
             GraphTarget::Velocity => note.velocity = unit,
             GraphTarget::Pan => note.pan = value.clamp(-1.0, 1.0),
             GraphTarget::Release => note.expr.release = unit,
@@ -182,7 +201,7 @@ impl GraphLane {
                     .pending
                     .get(&graph.step)
                     .copied()
-                    .unwrap_or_else(|| Self::value(self.target, &graph.note));
+                    .unwrap_or_else(|| Self::value(self.target, &graph.note, self.root));
                 (graph.step, value)
             })
             .collect()
@@ -236,7 +255,7 @@ impl GraphLane {
             .filter_map(|graph| {
                 let value = *pending.get(&graph.step)?;
                 let mut note = graph.note;
-                Self::write(self.target, &mut note, value);
+                Self::write(self.target, &mut note, value, self.root);
                 (note != graph.note).then_some(note)
             })
             .collect::<Vec<_>>();
@@ -503,8 +522,45 @@ mod tests {
             muted: false,
             expr: studio_core::NoteExpression::default(),
         };
-        GraphLane::write(GraphTarget::FinePitch, &mut note, -0.5);
+        GraphLane::write(GraphTarget::FinePitch, &mut note, -0.5, 60);
         assert_eq!(note.expr.fine_pitch, -NOTE_FINE_PITCH_MAX / 2.0);
-        assert_eq!(GraphLane::value(GraphTarget::FinePitch, &note), -0.5);
+        assert_eq!(GraphLane::value(GraphTarget::FinePitch, &note, 60), -0.5);
+    }
+
+    fn step(at: u32) -> Note {
+        Note {
+            id: studio_core::NoteId(1),
+            start: Tick(u64::from(at) * ticks_per_step().0),
+            length: ticks_per_step(),
+            key: 60,
+            velocity: 0.8,
+            pan: 0.0,
+            muted: false,
+            expr: studio_core::NoteExpression::default(),
+        }
+    }
+
+    #[test]
+    fn note_bars_pitch_a_step_around_the_root_and_keep_it_a_step() {
+        let mut note = step(3);
+        GraphLane::write(GraphTarget::Note, &mut note, 0.5, 60);
+        assert_eq!(f32::from(note.key), 60.0 + GRAPH_NOTE_RANGE / 2.0);
+        assert_eq!(GraphLane::value(GraphTarget::Note, &note, 60), 0.5);
+        GraphLane::write(GraphTarget::Note, &mut note, -1.0, 10);
+        assert_eq!(note.key, 0);
+        assert_eq!(step_cell(&note), Some(3));
+        assert!(plain_lane(&[step(1), note]));
+    }
+
+    #[test]
+    fn shift_bars_move_a_step_inside_its_step_only() {
+        let mut note = step(2);
+        let step_ticks = ticks_per_step().0;
+        GraphLane::write(GraphTarget::Shift, &mut note, 1.0, 60);
+        assert_eq!(note.start.0, 3 * step_ticks - 1);
+        assert_eq!(step_cell(&note), Some(2));
+        GraphLane::write(GraphTarget::Shift, &mut note, 0.0, 60);
+        assert_eq!(note.start.0, 2 * step_ticks);
+        assert_eq!(GraphLane::value(GraphTarget::Shift, &note, 60), 0.0);
     }
 }

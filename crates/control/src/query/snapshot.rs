@@ -208,20 +208,18 @@ fn pattern_summary(project: &Project, pattern: &Pattern) -> PatternSummary {
 /// The lane as a step grid, when every note is one step long at the
 /// channel's root key and starts on a step.
 fn steps_of(project: &Project, lane: &PatternLane, length: Tick) -> Option<String> {
-    let ChannelKind::Sampler { root_key, .. } = project.channel(lane.channel)?.kind else {
+    let ChannelKind::Sampler { .. } = project.channel(lane.channel)?.kind else {
         return None;
     };
-    let step = ticks_per_step().0.max(1);
-    let plain = lane.notes.iter().all(|note| {
-        note.key == root_key && note.length.0 == step && note.start.0 % step == 0 && !note.muted
-    });
-    if !plain {
+    // Pitched or shifted steps, as the graph editor makes, are still steps.
+    if !studio_core::rack::plain_lane(&lane.notes) {
         return None;
     }
+    let step = ticks_per_step().0.max(1);
     let count = usize::try_from(length.0.div_ceil(step)).ok()?;
     let mut grid = vec![STEP_OFF; count];
     for note in &lane.notes {
-        let index = usize::try_from(note.start.0 / step).ok()?;
+        let index = usize::try_from(studio_core::rack::step_cell(note)?).ok()?;
         if let Some(cell) = grid.get_mut(index) {
             *cell = STEP_ON;
         }

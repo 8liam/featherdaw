@@ -90,7 +90,7 @@ FeatherDAW title bar: menu triangle (snap submenu, time ruler toggle, show all),
 | CR6 | Alt+click channel button -> open plugin without closing others | [cr](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/channelrack.htm) (section 9) | missing | missing | P2 |
 | CR7 | Mini piano-roll preview: left-click shows/hides Piano roll; right-click opens it centered on clicked notes | [cr-prpreview](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/channelrack.htm#channelrack_pianorollpreview) | Left-click toggles the piano roll; right-click opens it at the clicked time: `crates/panels/src/channel_rack/step_grid.rs:117`, `crates/editors/src/shared/types/editor.rs:249` | none | P0 |
 | CR8 | Step left-click on, right-click off, drag paints | [cr](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/channelrack.htm) (section 13) | `step_grid.rs:118`-`:135` | none | P0 |
-| CR9 | Graph editor (Ctrl+K): per-step Note, Velocity, Release, Fine pitch, Pan, Mod X/Y, Shift; Ctrl scales all, right-drag ramps, Alt+click resets | [cr-graph](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/channelrack.htm#channelrack_grapheditor) | Cmd/Ctrl+K graph lane for velocity, pan, release, Mod X, Mod Y and fine pitch; drag sets, Ctrl+drag scales every bar, right-drag draws a ramp, Alt+click resets: `crates/panels/src/channel_rack/graph.rs`. MCP sets the same note fields with `write_notes`. No note or shift lanes: a step is a note on the lane key and the step grid, so a per-step key or offset would turn the lane into piano roll notes | partial | P1 |
+| CR9 | Graph editor (Ctrl+K): per-step Note, Velocity, Release, Fine pitch, Pan, Mod X/Y, Shift; Ctrl scales all, right-drag ramps, Alt+click resets | [cr-graph](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/channelrack.htm#channelrack_grapheditor) | Cmd/Ctrl+K graph lane for note, velocity, pan, release, Mod X, Mod Y, fine pitch and shift; drag sets, Ctrl+drag scales every bar, right-drag draws a ramp, Alt+click resets: `crates/panels/src/channel_rack/graph.rs`. A step is any unmuted note one step long, so a pitched or shifted step stays a step (`crates/core/src/rack/steps.rs`, `step_cell`); two keys on one step still make a piano roll lane. MCP sets the same note fields with `write_notes`, and `set_steps` and the snapshot's `steps` treat pitched and shifted steps as steps | done | P1 |
 | CR10 | Mute LED: click mute; Ctrl+click or Alt+click solo; right-click menu "Solo"; Shift+click lock | [cr](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/channelrack.htm) (section 12) | Click mutes, Ctrl/Alt+click solos, Shift+click locks (solos skip it; ring on the LED): `crates/panels/src/channel_rack/channel_row.rs:129`; right-click menu with Solo and Lock state `channel_row.rs:674`; MCP `mute_locked` channel setting. Alt+click solos rather than muting a filter group: FeatherDAW has no channel filter groups | none | P1 |
 | CR11 | Channel selector: left-click select/focus; right-click toggle; right-drag multi-select; double-click select all | [cr](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/channelrack.htm) (section 10) | Left `channel_row.rs:344`, right toggle `channel_row.rs:351`; no right-drag, no double-click select all | partial | P2 |
 | CR12 | Pan and volume knobs per channel | [cr](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/channelrack.htm) (sections 7, 8) | `channel_row.rs:375` knobs with automation context actions | none | P1 |
@@ -261,10 +261,9 @@ FeatherDAW toolbar (`crates/panels/src/toolbar/component.rs:91`-`:152`): menu ba
 Every P0 row is closed. These P1 rows are still open or partial:
 
 1. PR15: event lane has no automation target.
-2. CR9: graph editor has no note or shift lanes.
-3. PL22: no time signature markers.
-4. PL3: "Edit patterns in" has no event editor target yet.
-5. PL41: picker menu has no Render item.
+2. PL22: no time signature markers.
+3. PL3: "Edit patterns in" has no event editor target yet.
+4. PL41: picker menu has no Render item.
 
 ## Sources
 

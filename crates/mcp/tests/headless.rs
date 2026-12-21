@@ -609,6 +609,45 @@ fn note_expression_round_trips_through_write_notes_and_get_pattern() {
 }
 
 #[test]
+fn pitched_and_shifted_steps_stay_steps_in_the_snapshot() {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    let snapshot = client.call("project_snapshot", json!({}));
+    let channel = snapshot["channels"][0]["id"].as_u64().unwrap();
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    // The graph editor's note and shift lanes: one step pitched up a fifth,
+    // one started a quarter of a step late.
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 24, "key": 60},
+            {"start": 24, "length": 24, "key": 67},
+            {"start": 102, "length": 24, "key": 60}
+        ]}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let lane = &snapshot["patterns"][0]["lanes"][0];
+    let steps = lane["steps"].as_str().unwrap_or_default();
+    assert!(steps.starts_with("xx..x."), "{lane}");
+    // set_steps turns the pitched step off and the shifted one stays put.
+    client.call(
+        "set_steps",
+        json!({"pattern": pattern, "channel": channel,
+               "steps": [true, false, false, false, true]}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let lane = &snapshot["patterns"][0]["lanes"][0];
+    assert_eq!(lane["notes"], 2, "{lane}");
+    assert!(
+        lane["steps"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("x...x.")
+    );
+}
+
+#[test]
 fn reference_grooves_and_808_glides_reach_the_pattern() {
     let sandbox = Sandbox::new();
     let kick = sandbox.write_tone("Kick 01.wav", 55.0, 0.4, 12.0);
