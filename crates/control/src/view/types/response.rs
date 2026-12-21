@@ -87,6 +87,11 @@ pub enum Response {
         /// The clips in the order given, with their new sources.
         clips: Vec<ClipSummary>,
     },
+    /// Clips were chopped.
+    ClipsChopped {
+        /// Every piece, left to right; the first piece of each clip keeps its id.
+        clips: Vec<ClipSummary>,
+    },
     /// A time marker was added.
     MarkerAdded {
         /// New marker id.

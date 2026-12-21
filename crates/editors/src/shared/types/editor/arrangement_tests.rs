@@ -341,3 +341,74 @@ fn edit_patterns_in_overrides_the_automatic_rule(cx: &mut TestAppContext) {
         assert!(!panels.is_visible(PanelKind::ChannelRack));
     });
 }
+
+#[gpui::test]
+fn chop_cuts_a_clip_on_each_beat_as_one_undo_step(cx: &mut TestAppContext) {
+    let (project, editor, cx) = playlist(cx);
+    let clip = place_clip(&editor, 0, cx).expect("clip placed");
+    let (clips, beats) = cx.update(|_, cx| {
+        let project = project.read(cx).project();
+        let beat = studio_core::ChopGrid::Beat.ticks(project.time_signature);
+        (
+            project.playlist.clips.len(),
+            clip.length.0.div_ceil(beat.0) as usize,
+        )
+    });
+    assert!(beats > 1, "the placed clip spans several beats");
+
+    cx.update(|_, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.chop(clip.id, studio_core::ChopGrid::Beat, cx)
+        })
+    });
+    cx.update(|_, cx| {
+        let project = project.read(cx).project();
+        assert_eq!(project.playlist.clips.len(), clips + beats - 1);
+        let total: u64 = project.playlist.clips.iter().map(|c| c.length.0).sum();
+        assert_eq!(total, clip.length.0);
+        let mut offsets: Vec<u64> = project
+            .playlist
+            .clips
+            .iter()
+            .filter_map(|c| match c.source {
+                ClipSource::Pattern { offset, .. } => Some(offset.0 + clip.start.0),
+                _ => None,
+            })
+            .collect();
+        offsets.sort_unstable();
+        let starts: Vec<u64> = {
+            let mut starts: Vec<u64> = project.playlist.clips.iter().map(|c| c.start.0).collect();
+            starts.sort_unstable();
+            starts
+        };
+        assert_eq!(offsets, starts, "each piece plays on from where it starts");
+    });
+
+    cx.update(|_, cx| {
+        project.update(cx, |store, cx| {
+            assert_eq!(store.undo_labelled(cx).as_deref(), Some("Chop"));
+        })
+    });
+    cx.update(|_, cx| assert_eq!(project.read(cx).project().playlist.clips.len(), clips));
+}
+
+#[gpui::test]
+fn previewing_a_pattern_clip_loops_its_pattern(cx: &mut TestAppContext) {
+    let (_project, editor, cx) = playlist(cx);
+    let clip = place_clip(&editor, 0, cx).expect("clip placed");
+    let pattern = match clip.source {
+        ClipSource::Pattern { pattern, .. } => Some(pattern),
+        _ => None,
+    };
+    assert!(pattern.is_some(), "Draw places the current pattern");
+    cx.update(|_, cx| {
+        let workspace = AppState::global(cx).workspace.clone();
+        workspace.update(cx, |workspace, cx| {
+            workspace.set_play_mode(studio_core::PlayMode::Song, cx)
+        });
+        Editor::preview_clip(clip, cx);
+        let workspace = workspace.read(cx);
+        assert_eq!(workspace.play_mode, studio_core::PlayMode::Pattern);
+        assert_eq!(Some(workspace.current_pattern), pattern);
+    });
+}

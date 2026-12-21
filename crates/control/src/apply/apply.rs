@@ -218,6 +218,9 @@ fn build(
         Command::ResizeClips { resizes } => playlist::resize_clips(project, &resizes),
         Command::DeleteClips { clips } => playlist::delete_clips(project, clips),
         Command::MakeClipsUnique { clips } => playlist::make_unique(project, &clips),
+        Command::ChopClips { clips, grid } => {
+            playlist::chop_clips(project, &clips, grid.into(), probes)
+        }
         Command::SetClipSource { clip, source } => playlist::set_source(project, clip, source),
         Command::SetAudioClipFades {
             clip,
@@ -433,6 +436,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::DeletePlaylistTrack { .. } => labels::DELETE_TRACK,
         Command::ClonePlaylistTrack { .. } => labels::CLONE_TRACK,
         Command::MakeClipsUnique { .. } => labels::MAKE_UNIQUE,
+        Command::ChopClips { .. } => labels::CHOP_CLIPS,
         Command::SetClipSource { .. } => labels::SET_CLIP_SOURCE,
         Command::SetAudioClipFades { .. } => labels::SET_CLIP_FADES,
         Command::SetAudioClipStretch { .. } => labels::SET_CLIP_STRETCH,

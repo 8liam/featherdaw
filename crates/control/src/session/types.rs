@@ -387,11 +387,11 @@ pub enum LiveCommand {
         #[serde(default)]
         #[schemars(with = "Option<u32>")]
         pattern: Option<PatternId>,
-        /// Pattern tick to scroll to.
+        /// Pattern tick.
         #[serde(default)]
         #[schemars(with = "Option<u64>")]
         at: Option<Tick>,
-        /// Key to center with `at`.
+        /// Key.
         #[serde(default)]
         key: Option<u8>,
     },
@@ -404,7 +404,7 @@ pub enum LiveCommand {
         /// Open the other editor, like Alt+double-click.
         #[serde(default)]
         alternate: bool,
-        /// Double-clicked pattern tick.
+        /// Pattern tick.
         #[serde(default)]
         #[schemars(with = "Option<u64>")]
         at: Option<Tick>,
@@ -441,7 +441,7 @@ pub enum LiveCommand {
     SetEditPatternsIn {
         /// Where patterns open.
         editor: PatternEditorSpec,
-        /// Open at the double-clicked time.
+        /// Honor `at`.
         #[serde(default)]
         scroll_to_position: Option<bool>,
     },

@@ -1,8 +1,8 @@
 //! Conversions between wire forms and model types.
 
 use studio_core::{
-    AutomationTarget, ChannelAutomation, ChannelIcon, ClipStretch, CurveShape, FadeCurve, Glide,
-    MixerAutomation, PanelKind, PlayMode, ProcessorKey, SOURCE_BPM_SCALE, STRETCH_UNITY_PPM,
+    AutomationTarget, ChannelAutomation, ChannelIcon, ChopGrid, ClipStretch, CurveShape, FadeCurve,
+    Glide, MixerAutomation, PanelKind, PlayMode, ProcessorKey, SOURCE_BPM_SCALE, STRETCH_UNITY_PPM,
     ThemeChoice, TrackMode,
 };
 use studio_engine::{BitDepth, TailMode};
@@ -217,6 +217,16 @@ impl From<ProcessorKindSpec> for ProcessorKind {
         match spec {
             ProcessorKindSpec::Instrument => Self::Instrument,
             ProcessorKindSpec::Effect => Self::Effect,
+        }
+    }
+}
+
+impl From<ChopGridSpec> for ChopGrid {
+    fn from(spec: ChopGridSpec) -> Self {
+        match spec {
+            ChopGridSpec::Bar => Self::Bar,
+            ChopGridSpec::Beat => Self::Beat,
+            ChopGridSpec::Step => Self::Step,
         }
     }
 }

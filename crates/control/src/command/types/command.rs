@@ -10,7 +10,9 @@ use studio_core::{
 };
 
 use super::fields::*;
-use crate::model::{AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, ProcessorOwner};
+use crate::model::{
+    AutomationTargetSpec, ChopGridSpec, ClipStretchSpec, FadeCurveSpec, ProcessorOwner,
+};
 use crate::view::ClipSourceView;
 
 /// One project mutation. Each command is one undo step in the app.
@@ -253,6 +255,14 @@ pub enum Command {
         /// Clip ids.
         #[schemars(with = "Vec<u64>")]
         clips: Vec<ClipId>,
+    },
+    /// FL's clip menu Chop.
+    ChopClips {
+        /// Clip ids.
+        #[schemars(with = "Vec<u64>")]
+        clips: Vec<ClipId>,
+        /// Grid.
+        grid: ChopGridSpec,
     },
     /// Change what a clip plays, or slide its content with the offset while
     /// it keeps its start and length (slip editing).

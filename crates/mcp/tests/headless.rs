@@ -384,6 +384,13 @@ fn playlist_tools_edit_tracks_markers_selection_and_clip_sources() {
         .iter()
         .map(|id| id.as_u64().unwrap())
         .collect();
+    let chopped = client.call("chop_clips", json!({"clips": [clips[0]], "grid": "beat"}));
+    let pieces = chopped["clips"].as_array().unwrap();
+    assert!(pieces.len() >= 2, "{chopped}");
+    assert_eq!(pieces[0]["id"], clips[0]);
+    assert_eq!(pieces[1]["start"], 96);
+    let coarse = client.try_call("chop_clips", json!({"clips": [clips[0]], "grid": "bar"}));
+    assert!(coarse.unwrap_err().contains("no clip crosses"));
     let unique = client.call("make_clips_unique", json!({"clips": clips}));
     let copy = unique["clips"][0]["source"]["pattern"].as_u64().unwrap();
     assert_ne!(copy, pattern);

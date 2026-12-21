@@ -168,6 +168,16 @@ pub(crate) const PATTERN_EDIT_TARGETS: [(PatternEditTarget, &str); 3] = [
 
 /// Undo labels and menu entries of the arrangement tools.
 pub(crate) const MAKE_UNIQUE: &str = "Make unique";
+/// Clip menu entry that auditions the clip.
+pub(crate) const PREVIEW_ITEM: &str = "Preview";
+/// Clip menu submenu and undo label that cut clips on a grid.
+pub(crate) const CHOP_ITEM: &str = "Chop";
+/// Its grids, in FL order.
+pub(crate) const CHOP_GRIDS: [(studio_core::ChopGrid, &str); 3] = [
+    (studio_core::ChopGrid::Bar, "Bar"),
+    (studio_core::ChopGrid::Beat, "Beat"),
+    (studio_core::ChopGrid::Step, "Step"),
+];
 /// Clip menu entry that renders the clip, or the selection, to audio.
 pub(crate) const CONSOLIDATE_ITEM: &str = "Consolidate";
 pub(crate) const SLIP: &str = "Slip";

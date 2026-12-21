@@ -190,6 +190,12 @@ const BUILD: &[VariantSpec] = &[
         Effect::Destructive,
     ),
     (
+        "chop_clips",
+        "chop_clips",
+        "Chop clips on each bar, beat or step line; returns the pieces.",
+        Effect::Edit,
+    ),
+    (
         "make_clips_unique",
         "make_clips_unique",
         "Give clips their own copy of the pattern, audio channel or automation envelope they play \

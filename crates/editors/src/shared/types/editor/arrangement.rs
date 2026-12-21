@@ -10,8 +10,8 @@ use gpui::{
 };
 use studio_core::time::{frames_per_tick, ticks_per_bar};
 use studio_core::{
-    ChannelKind, ClipId, ClipSource, Edit, EditLabel, LoopRegion, MarkerId, PlaylistTrackField,
-    PlaylistTrackId, SnapRound, Tick, TimeMarker, TrackMode, labels,
+    ChannelKind, ChopGrid, ClipId, ClipSource, Edit, EditLabel, LoopRegion, MarkerId,
+    PlaylistTrackField, PlaylistTrackId, SnapRound, Tick, TimeMarker, TrackMode, labels,
 };
 use studio_state::{AppState, audio_length};
 
@@ -94,6 +94,128 @@ impl Editor {
         });
         if let Err(error) = result {
             tracing::warn!(%error, "make unique failed");
+        }
+    }
+
+    /// FL Studio's clip menu "Chop": the clip, or the selection when it
+    /// holds the clip, cut on every `grid` line, as one undo step. Audio
+    /// offsets count frames of the loaded sample.
+    pub(in crate::shared) fn chop(&mut self, clip: ClipId, grid: ChopGrid, cx: &mut Context<Self>) {
+        let mut clips = self.selected_clip_ids();
+        if !clips.contains(&clip) {
+            clips = vec![clip];
+        }
+        let state = AppState::global(cx);
+        let project = state.project.read(cx).project();
+        let tempo = project.tempo;
+        let rates: Vec<(ClipId, f64)> = clips
+            .iter()
+            .filter_map(|id| {
+                let clip = project.clip(*id)?;
+                let ClipSource::Audio { channel, .. } = clip.source else {
+                    return Some((*id, 1.0));
+                };
+                let ChannelKind::AudioClip { sample } = project.channel(channel)?.kind else {
+                    return None;
+                };
+                let buffer = state.samples.read(cx).buffer(sample)?;
+                (buffer.sample_rate > 0).then(|| (*id, frames_per_tick(buffer.sample_rate, tempo)))
+            })
+            .collect();
+        let store = state.project.clone();
+        let result = store.update(cx, |store, cx| {
+            store.apply_with(
+                |project| {
+                    let every = grid.ticks(project.time_signature);
+                    let (mut replaced, mut added) = (Vec::new(), Vec::new());
+                    for (id, rate) in &rates {
+                        let clip = *project
+                            .clip(*id)
+                            .ok_or(studio_core::EditError::ClipNotFound(*id))?;
+                        let mut pieces =
+                            studio_core::chop_clip(clip, every, *rate, tempo).into_iter();
+                        replaced.extend(pieces.next());
+                        for mut piece in pieces {
+                            piece.id = project.allocate_clip_id();
+                            added.push(piece);
+                        }
+                    }
+                    if added.is_empty() {
+                        return Ok(((), None));
+                    }
+                    let label = EditLabel(Cow::Borrowed(CHOP_ITEM));
+                    let edits = vec![
+                        Edit::ReplaceClips { clips: replaced },
+                        Edit::AddClips { clips: added },
+                    ];
+                    let inverse = studio_core::apply(
+                        project,
+                        Edit::Batch {
+                            label: label.clone(),
+                            edits,
+                        },
+                    )?;
+                    Ok::<_, studio_core::EditError>(((), Some((label, inverse))))
+                },
+                cx,
+            )
+        });
+        if let Err(error) = result {
+            tracing::warn!(%error, "chop failed");
+        }
+    }
+
+    /// FL Studio's clip menu "Preview": an audio clip auditions the part of
+    /// its sample it plays, a pattern clip loops its pattern from the
+    /// clip's offset in pattern mode. Stop ends either.
+    pub(in crate::shared) fn preview_clip(clip: studio_core::Clip, cx: &mut gpui::App) {
+        let state = AppState::global(cx);
+        let (samples, workspace, engine) = (
+            state.samples.clone(),
+            state.workspace.clone(),
+            state.engine.clone(),
+        );
+        let project = state.project.read(cx).project();
+        let (tempo, signature) = (project.tempo, project.time_signature);
+        match clip.source {
+            ClipSource::Audio {
+                channel,
+                offset_frames,
+                audio,
+            } => {
+                let Some(&ChannelKind::AudioClip { sample }) =
+                    project.channel(channel).map(|channel| &channel.kind)
+                else {
+                    return;
+                };
+                let Some(buffer) = samples.read(cx).buffer(sample) else {
+                    return;
+                };
+                let scale = frames_per_tick(buffer.sample_rate, tempo);
+                let frames =
+                    studio_core::stretched_frames(clip.length, scale, audio.time_ratio(tempo));
+                let start = usize::try_from(offset_frames).unwrap_or(usize::MAX);
+                samples.update(cx, |samples, cx| {
+                    samples.preview_range(sample, start, frames.round() as usize, cx)
+                });
+            }
+            ClipSource::Pattern { pattern, offset } => {
+                let Some(found) = project.pattern(pattern) else {
+                    return;
+                };
+                let length = pattern_length(found, signature).0.max(1);
+                let at = Tick(offset.0 % length);
+                workspace.update(cx, |workspace, cx| {
+                    workspace.set_current_pattern(pattern, cx);
+                    workspace.set_play_mode(studio_core::PlayMode::Pattern, cx);
+                });
+                engine.update(cx, |engine, cx| {
+                    engine.send(studio_core::EngineCommand::Stop);
+                    engine.send(studio_core::EngineCommand::SetPosition(at));
+                    engine.play(cx);
+                });
+            }
+            ClipSource::Automation { .. } => {}
         }
     }
 
@@ -519,6 +641,15 @@ impl Editor {
                 }
             };
             let source_editor = editor.clone();
+            let chop_editor = editor.clone();
+            let menu = if matches!(clip.source, ClipSource::Automation { .. }) {
+                menu
+            } else {
+                menu.item(
+                    PopupMenuItem::new(PREVIEW_ITEM)
+                        .on_click(move |_, _, cx| Editor::preview_clip(clip, cx)),
+                )
+            };
             let menu = menu
                 .item(
                     PopupMenuItem::new(edit_label)
@@ -555,6 +686,15 @@ impl Editor {
                     editor.make_unique(vec![ClipId(item.id())], cx)
                 })),
             )
+            .submenu(CHOP_ITEM, window, cx, move |menu, _, _| {
+                CHOP_GRIDS.iter().fold(menu, |menu, (grid, name)| {
+                    let (editor, grid) = (chop_editor.clone(), *grid);
+                    menu.item(PopupMenuItem::new(*name).on_click(move |_, _, cx| {
+                        let _ = editor
+                            .update(cx, |editor, cx| editor.chop(ClipId(item.id()), grid, cx));
+                    }))
+                })
+            })
             .item(
                 PopupMenuItem::new(CONSOLIDATE_ITEM)
                     .on_click(on(&editor, |editor, item, _, _, cx| {

@@ -60,6 +60,8 @@ impl Workspace {
             },
             cx,
         );
+        // Also ends a clip or browser preview, as FL's Stop does.
+        self.send(EngineCommand::StopPreview, cx);
     }
 
     fn toggle_play(&mut self, pause: bool, window: &mut Window, cx: &mut Context<Self>) {

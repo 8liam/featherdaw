@@ -169,7 +169,17 @@ pub enum TrackModeSpec {
     Instrument,
 }
 
-/// A channel button icon, as FL Studio's channel menu "Change icon".
+/// Chop grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[allow(missing_docs, reason = "the names are the documentation")]
+pub enum ChopGridSpec {
+    Bar,
+    Beat,
+    Step,
+}
+
+/// Channel button icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[allow(missing_docs, reason = "the names are the documentation")]
@@ -182,7 +192,6 @@ pub enum ChannelIconSpec {
     Fx,
     Steps,
     Star,
-    /// The kind glyph.
     None,
 }
 

@@ -64,7 +64,7 @@ pub enum ChannelSetting {
     /// Children of a layer channel, in order; each must be an existing
     /// channel that is not a layer.
     LayerChildren(#[schemars(with = "Vec<u32>")] Vec<ChannelId>),
-    /// Channel button icon.
+    /// Button icon.
     Icon(ChannelIconSpec),
 }
 

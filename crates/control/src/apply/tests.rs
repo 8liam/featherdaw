@@ -959,6 +959,33 @@ fn playlist_arrangement_commands_round_trip_through_undo() {
             offset: Tick(48),
         }
     );
+    let length = project.clip(clips[0]).unwrap().length;
+    let Response::ClipsChopped { clips: pieces } = apply(
+        &mut project,
+        Command::ChopClips {
+            clips: vec![clips[0]],
+            grid: crate::model::ChopGridSpec::Beat,
+        },
+    )
+    .unwrap()
+    .response
+    else {
+        panic!("clips not chopped");
+    };
+    let beat = studio_core::time::ticks_per_signature_beat(project.time_signature);
+    assert_eq!(pieces.len() as u64, length.0 / beat.0);
+    assert_eq!(pieces[0].id, clips[0]);
+    assert_eq!(pieces[1].start, beat);
+    assert!(matches!(
+        apply(
+            &mut project,
+            Command::ChopClips {
+                clips: vec![clips[0]],
+                grid: crate::model::ChopGridSpec::Bar,
+            },
+        ),
+        Err(ControlError::Invalid(Invalid::NothingToChop))
+    ));
     let Response::MarkerAdded { marker } = apply(
         &mut project,
         Command::AddTimeMarker {
