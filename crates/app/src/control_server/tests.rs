@@ -407,6 +407,29 @@ fn rack_commands_change_the_live_project(cx: &mut TestAppContext) {
                     index: 1,
                 }),
             ),
+            request(
+                7,
+                RequestPayload::Command(Command::TransformSteps {
+                    pattern,
+                    channel: source,
+                    transform: studio_control::StepOpSpec::Shift { by: 1 },
+                    key: None,
+                }),
+            ),
+            request(
+                8,
+                RequestPayload::Command(Command::SetChannel {
+                    channel: source,
+                    setting: studio_control::ChannelSetting::LoopSteps(Some(6)),
+                }),
+            ),
+            request(
+                9,
+                RequestPayload::Command(Command::SetChannel {
+                    channel: source,
+                    setting: studio_control::ChannelSetting::Group(Some("Drums".into())),
+                }),
+            ),
         ],
         cx,
     );
@@ -425,7 +448,14 @@ fn rack_commands_change_the_live_project(cx: &mut TestAppContext) {
         assert_eq!(project.swing, 0.5);
         let step = studio_core::time::ticks_per_step().0;
         let lane = project.patterns[0].lane(source).unwrap();
-        assert_eq!(lane.notes[0].start.0, step, "fill starts at the offset");
+        assert_eq!(
+            lane.notes[0].start.0,
+            2 * step,
+            "fill starts at the offset and the shift moves it one step"
+        );
+        let channel = project.channel(source).unwrap();
+        assert_eq!(channel.loop_steps, Some(6));
+        assert_eq!(channel.group.as_deref(), Some("Drums"));
         assert_eq!(project.channels[0].id, copy);
         assert_eq!(project.channels[1].id, source);
         assert_ne!(project.channels[1].mixer_track.0, 0);
