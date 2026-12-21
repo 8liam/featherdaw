@@ -1,20 +1,16 @@
 //! Background project file operations.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 use gpui::{App, Context, Task};
 use studio_core::Project;
-use studio_project::{ProjectError, load_project, load_settings, save_project, save_settings};
+use studio_project::{ProjectError, load_project, save_project, update_settings};
 
 use crate::app_state::AppState;
 use crate::error::StateError;
 use crate::project_store::ProjectStore;
 use crate::project_store::config::MISSING_SAMPLES_HINT;
 use crate::types::ProjectEvent;
-
-// Recent files use a read-modify-write cycle on the background executor.
-static RECENT_FILES: Mutex<()> = Mutex::new(());
 
 impl ProjectStore {
     /// Saves to `path`, or to the current file when `None`.
@@ -158,13 +154,7 @@ pub(super) fn set_hint(text: String, cx: &mut App) {
 }
 
 fn remember_project(path: &Path) {
-    let _guard = RECENT_FILES
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let result = load_settings().and_then(|mut settings| {
-        settings.remember_project(path.to_path_buf());
-        save_settings(&settings)
-    });
+    let result = update_settings(|settings| settings.remember_project(path.to_path_buf()));
     if let Err(error) = result {
         tracing::warn!(%error, path = %path.display(), "unable to update recent project files");
     }
