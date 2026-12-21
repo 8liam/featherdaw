@@ -2328,6 +2328,11 @@ fn prism_rage_presets_list_and_load_live() {
 }
 
 #[test]
+fn genre_pack_presets_list_and_load_live() {
+    with_fake_app(|client, _| common::checks::genre_pack_presets_list_and_load(client));
+}
+
+#[test]
 fn genre_chains_place_new_effects_live() {
     with_fake_app(|client, _| common::checks::genre_chains_place_new_effects(client));
 }

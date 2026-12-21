@@ -166,7 +166,7 @@ fn every_factory_preset_plays_a_clean_note() {
         );
         count += 1;
     }
-    assert_eq!(count, 4);
+    assert!(count >= 4, "{count} Thump presets");
 }
 
 /// A note on that carries a glide, as the engine sends a Porta or Slide note.

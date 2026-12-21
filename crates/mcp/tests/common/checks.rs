@@ -436,6 +436,80 @@ pub fn prism_rage_presets_list_and_load(client: &mut Client) {
     assert_eq!(param(&params, "Voice Mode")["value"], 2.0, "{params}");
 }
 
+/// Genre pack presets a song planner picks, by role and genre: each is
+/// listed under its genre and loads onto a channel of its processor.
+const GENRE_PACK: [(&str, &str, &str, &str); 4] = [
+    (
+        "sub_bass",
+        "drill",
+        "openstudio.thump",
+        "Instruments/Thump/Drill Slide 808",
+    ),
+    (
+        "bass",
+        "dnb",
+        "openstudio.stack",
+        "Instruments/Stack/DnB Reese Bass",
+    ),
+    (
+        "kick",
+        "jersey_club",
+        "openstudio.kick",
+        "Instruments/Bass Drum/Jersey Club Kick",
+    ),
+    (
+        "sub_bass",
+        "uk_jerk",
+        "openstudio.thump",
+        "Instruments/Thump/UK Jerk Held 808",
+    ),
+];
+
+/// The genre pack lists under its genres and loads with `load_preset`, and
+/// drill gets its own 808 chain.
+pub fn genre_pack_presets_list_and_load(client: &mut Client) {
+    for (role, genre, processor, id) in GENRE_PACK {
+        let listed = client.call("list_presets", json!({"role": role, "genre": genre}));
+        let ids: Vec<&str> = listed["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|preset| preset["id"].as_str().unwrap())
+            .collect();
+        assert!(ids.contains(&id), "{id} not in {role} {genre}: {ids:?}");
+        let channel =
+            client.call("add_instrument_channel", json!({"processor": processor}))["channel"]
+                .as_u64()
+                .unwrap();
+        let owner = json!({"owner": "channel", "channel": channel});
+        let defaults = client.call("get_processor_params", json!({"owner": owner}));
+        client.call("load_preset", json!({"owner": owner, "preset": id}));
+        let loaded = client.call("get_processor_params", json!({"owner": owner}));
+        assert_ne!(loaded["params"], defaults["params"], "{id}");
+    }
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.thump", "preset": "Instruments/Thump/Drill Slide 808"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let params = client.call(
+        "get_processor_params",
+        json!({"owner": {"owner": "channel", "channel": channel}}),
+    );
+    assert_eq!(param(&params, "Glide")["value"], 140.0, "{params}");
+    assert_eq!(param(&params, "Glide Mode")["value"], 1.0, "{params}");
+    let chain = |client: &mut Client, genre: Option<&str>| {
+        let mut args = json!({"role": "sub_bass", "limit": 1});
+        if let Some(genre) = genre {
+            args["genre"] = json!(genre);
+        }
+        client.call("list_presets", args)["fx_chain"].clone()
+    };
+    let drill = chain(client, Some("drill"));
+    assert_ne!(drill, chain(client, None), "{drill}");
+}
+
 /// `import_flp` reads an FL Studio project into an untitled project that
 /// saves as .osp, and refuses bad paths and unsaved changes.
 pub fn flp_import_opens_untitled(client: &mut Client, sandbox: &Sandbox) {
