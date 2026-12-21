@@ -75,6 +75,7 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
                     release: studio_core::DEFAULT_NOTE_RELEASE,
                     pan: 0.0,
                     glide: Default::default(),
+                    fine_pitch: 0.0,
                 })
         })
         .collect();
@@ -118,6 +119,7 @@ fn drums(rate: u32, gain: f32) -> RenderSong {
         .chain(std::iter::repeat_n(strip, 3))
         .collect(),
         song_length: Tick::ZERO,
+        loop_region: None,
         automation: Vec::new(),
         tempo_map: Default::default(),
         clip_buffers: Vec::new(),

@@ -14,14 +14,17 @@ The reader lives in `crates/project/src/io/flp`. Event ids follow [PyFLP](https:
 | Title, genre, artists, comments, creation date | Project name and info; artists become the author |
 | Channel name, color, volume, pan, enabled, mixer insert | Channel settings. Volume 10000 (FL's 78%) is unity gain |
 | Sampler channel and its sample | Sampler channel. The sample is looked for beside the `.flp` (FL's folder structure first, then the file name), then, in the app, in the library folders |
-| Generator channels | The nearest built-in instrument, with default settings (table below) |
+| Generator channels | The nearest built-in instrument. 3x Osc keeps its settings (below); others start at defaults |
 | Layer channels and their children | Layer channels |
-| Patterns with their names and colors | Patterns. Notes keep position, length, key, velocity, pan, release, mod X/Y, color group and slide |
+| Patterns with their names and colors | Patterns. Notes keep position, length, key, velocity, pan, release, mod X/Y, color group, slide and fine pitch |
 | Step-sequencer steps (FL 9 and older) | One-step notes at the channel's root key |
-| Playlist pattern clips and audio clips | Clips on the same track rows. FL 9 pattern blocks become one track per pattern, named after it |
+| Playlist pattern clips and audio clips | Clips on the same track rows, with their start offsets. FL 9 pattern blocks become one track per pattern, named after it |
+| Automation clips linked to channel volume, pan or pitch, mixer volume or pan, or tempo | Automation envelopes and clips. Points keep their position, value and tension; FL's hold and stairs curves become Hold and Stairs, other curves Single (Smooth for FL's smooth) |
+| Pattern control points (FL 9 "event" data for channel volume, pan and pitch) | One Hold envelope per pattern, channel and setting, on an "Automation" track beside each clip of the pattern |
 | Playlist track names | Track names |
-| Mixer inserts with name, color, volume, pan, routing | Mixer tracks 1 to 32. The first route is the output, other routes become sends with their level |
-| Effect slots with their enabled state and mix | The nearest built-in effect, with default settings (table below) |
+| Mixer inserts with name, color, volume, pan, routing | Mixer tracks 1 to 32. The first route is the output, other routes become sends with their level. Inserts above 32 that are used move to unused tracks, and the warnings say where |
+| Effect slots with their enabled state and mix | The nearest built-in effect, with its settings where the layout is known (below) |
+| Arrangements (FL 20+) | The first becomes the song; the warnings name the others |
 
 ## Plugin stand-ins
 
@@ -60,15 +63,32 @@ The reader lives in `crates/project/src/io/flp`. Event ids follow [PyFLP](https:
 
 Ids are shown without the `openstudio.` prefix. Any other plugin, VSTs included, stays as a silent placeholder with the id `flp:<name>`. The channel or slot keeps its name and shows as not installed, so it is easy to swap for something else.
 
+## Plugin settings
+
+The reader decodes a plugin's saved state where its layout is documented, and sets the stand-in's parameters by name. Each warning names the fields it could not map. A state in an unknown version keeps the defaults and says so.
+
+| FL plugin | What carries over | What does not |
+|---|---|---|
+| 3x Osc | Shapes, coarse and fine tune, oscillator 2 and 3 mix, pans | Phase, detune, envelopes, filter |
+| Fruity Parametric EQ 2, Fruity Parametric EQ | Each band's type, frequency, gain, width (as Q) and on state, main level (EQ 2) | Slope order, the EQ 1 main level |
+| Fruity Reeverb 2 | Room size, decay, predelay (unless tempo-synced), diffusion, damping, stereo separation (as width), wet and dry (as mix), early reflections, mod depth | Low and high cut, bass multiplier, mod speed |
+| Fruity Delay 3 | Time (synced or free, read at the song tempo), feedback, ping-pong, wet and dry (as mix) | Filter, modulation, diffusion, distortion |
+| Fruity Limiter | Gain, ceiling, attack (as lookahead), release | Compressor, gate and saturation sections |
+| Fruity Soft Clipper | Threshold, post gain | |
+| Fruity Fast Dist | Type, pre gain (as drive), mix, post gain | Threshold |
+
+Layouts come from PyFLP (Fast Dist, Soft Clipper), from notes in the GPL Lemon Studio project (3x Osc, Reeverb 2, Delay 3, Limiter; facts only, no code) and from a project saved by FL 9 (Parametric EQ 1). No public source documents Fruity Compressor, Delay Bank, Reeverb 1, Sytrus or the other plugins, so their settings stay at the defaults.
+
 ## What does not carry over
 
-- Plugin settings and presets: every stand-in starts at its defaults.
-- Automation clips and automation data.
-- Note fine pitch: FeatherDAW notes have no per-note detune, so these notes play in tune.
+- Settings of plugins not in the table above, and of every VST.
+- Automation of plugin parameters, mixer effect slots and sends. An automation clip linked to more than one target follows the first one FeatherDAW can automate.
+- Tempo automation outside 60 to 180 BPM, the range of FeatherDAW tempo envelopes: it is held at the nearest end.
+- Fine pitch on instrument channels: samplers play it, built-in instruments and hosted plugins ignore it for now. The warnings count these notes.
 - Sampler settings beyond the sample and root key: envelopes, filters, time stretch, loop points.
-- Audio clip start offsets: those clips start at the beginning of their sample.
-- FL inserts above 32 and more than 10 effects per insert.
+- FL inserts above 32 when all 32 FeatherDAW tracks are taken, and more than 10 effects per insert.
 - Arrangements after the first (FL 20+).
+- Audio clip offsets use the sample's own rate; a missing sample is assumed to be 44.1 kHz.
 - Insert mute and solo, channel swing, channel groups, display filters and window layout.
 - Mixer fader values use an approximate curve: FL's 12800 is unity, and the top (16000) lands near +5.8 dB where FL shows +5.6 dB.
 

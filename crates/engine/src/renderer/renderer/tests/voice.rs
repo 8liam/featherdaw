@@ -163,6 +163,23 @@ fn without_portamento_a_note_starts_on_pitch() {
     assert!(((out[at + 1] - out[at]) / 1e-5 / gain - 2.0).abs() < 1e-2);
 }
 
+#[test]
+fn fine_pitch_detunes_a_sampler_note() {
+    // 120 cents up reads the sample 2^(120 / 1200) times as fast.
+    let detuned = RenderNote {
+        fine_pitch: 120.0,
+        ..note(0, 300, 0)
+    };
+    let mut song = song(vec![detuned]);
+    song.channels[0].sample = Some(ramp(RATE as usize * 4));
+    let mut rig = Rig::playing(song);
+    let out = rig.left(4 * AFTER_FADE);
+    let gain = studio_utils::gain::pan_law(0.0).0;
+    let at = 2 * AFTER_FADE;
+    let speed = (out[at + 1] - out[at]) / 1e-5 / gain;
+    assert!((speed - 2f32.powf(0.1)).abs() < 1e-3, "{speed}");
+}
+
 fn note_events(log: &Log) -> Vec<(u64, &'static str, u8)> {
     log.lock()
         .unwrap()
