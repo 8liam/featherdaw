@@ -151,8 +151,17 @@ impl Comb {
         let length = self.length;
         let whole = (delay as usize).clamp(1, length);
         let frac = delay - whole as f32;
-        let near = self.buffer[(self.position + length - whole) % length];
-        let far = self.buffer[(self.position + length - (whole + 1).min(length)) % length];
+        // `position < length` and both offsets are at least 1, so one
+        // subtraction wraps them: cheaper than `%` per sample.
+        let wrap = |index: usize| {
+            if index >= length {
+                index - length
+            } else {
+                index
+            }
+        };
+        let near = self.buffer[wrap(self.position + length - whole)];
+        let far = self.buffer[wrap(self.position + length - (whole + 1).min(length))];
         near + (far - near) * frac
     }
 
