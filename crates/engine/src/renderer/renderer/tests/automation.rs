@@ -8,7 +8,7 @@ use studio_plugin::{EventKind, ParamId};
 
 use super::fixture::{BAR, LEVEL, RATE, Rig, TICK, first_sound, note, song, track};
 use super::processors::{Log, Probe, install, instrument_song};
-use crate::config::AUTOMATION_INTERVAL_FRAMES;
+use crate::config::{AUTOMATION_INTERVAL_FRAMES, FRAME_EPSILON};
 
 fn point(time: u64, value: f32, shape: CurveShape) -> AutomationPoint {
     AutomationPoint {
@@ -108,9 +108,70 @@ fn values_hold_after_a_clip_and_unchanged_values_are_not_resent() {
     let sent = params(&log);
     assert_eq!(sent.len(), 2, "{sent:?}");
     assert_eq!(sent[0], (0, 0.25));
-    // Tick 2 is frame 500, applied at the next control step.
-    let step = AUTOMATION_INTERVAL_FRAMES as u64;
-    assert_eq!(sent[1], (500_u64.div_ceil(step) * step, 0.75));
+    // Tick 2 is frame 500: the jump lands on its own sample.
+    assert_eq!(sent[1], (500, 0.75));
+}
+
+/// Every value a lane sends matches the analytic curve at its frame, and
+/// every jump of a stepped shape arrives on the first frame at or after it.
+fn assert_sample_accurate(shape: CurveShape, tension: f32) {
+    let log = Log::default();
+    let mut song = instrument_song(Vec::new());
+    let mut start = point(0, 0.1, shape);
+    start.tension = tension;
+    let points = vec![start, point(BAR, 0.9, CurveShape::Single)];
+    let scale = AutomationScale::Linear { min: 0.0, max: 1.0 };
+    let target = RenderAutomationTarget::Processor {
+        slot: 0,
+        param: ParamId(0),
+    };
+    song.automation = vec![lane(target, scale, 0, 2 * BAR, points.clone())];
+    let mut rig = Rig::new(song);
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    play_song(&mut rig);
+    rig.left(BAR as usize * TICK + 256);
+    let sent = params(&log);
+    assert!(sent.len() >= 2, "{shape:?}: {sent:?}");
+    for (frame, value) in &sent {
+        let tick = *frame as f64 / TICK as f64;
+        // The engine reads a hair past the frame so jumps land on it.
+        let exact = studio_core::value_at(&points, tick + FRAME_EPSILON / TICK as f64).unwrap();
+        assert!(
+            (value - f64::from(exact)).abs() < 1e-6,
+            "{shape:?} frame {frame}: {value} vs {exact}"
+        );
+    }
+    let mut edge = 0.0;
+    while let Some(next) = studio_core::next_change(&points, edge) {
+        let frame = (next * TICK as f64).ceil() as u64;
+        let exact = f64::from(studio_core::value_at(&points, next).unwrap());
+        let before = f64::from(studio_core::value_at(&points, next - 1e-3).unwrap());
+        edge = next;
+        if (exact - before).abs() < 1e-3 {
+            // Not a jump: the curve was already there.
+            continue;
+        }
+        assert!(
+            sent.iter()
+                .any(|(at, value)| *at == frame && (value - exact).abs() < 1e-6),
+            "{shape:?}: no {exact} at frame {frame}: {sent:?}"
+        );
+    }
+}
+
+#[test]
+fn every_curve_shape_plays_its_analytic_value_and_jumps_on_time() {
+    for (shape, tension) in [
+        (CurveShape::Single, 0.6),
+        (CurveShape::Single, -0.4),
+        (CurveShape::DoubleCurve, 0.5),
+        (CurveShape::Smooth, 0.0),
+        (CurveShape::Hold, 0.0),
+        (CurveShape::Stairs, 0.3),
+        (CurveShape::Pulse, -0.2),
+    ] {
+        assert_sample_accurate(shape, tension);
+    }
 }
 
 #[test]

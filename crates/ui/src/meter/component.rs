@@ -9,7 +9,7 @@ use gpui::{
 
 use super::{
     config::*,
-    paint::paint,
+    paint::{Levels, paint},
     types::{Meter, Orientation},
 };
 use crate::theme::theme;
@@ -29,6 +29,11 @@ impl Hold {
             self.value = (self.value - elapsed * FALL_PER_SECOND).max(level);
         }
     }
+}
+
+/// A linear level as a share of the meter length.
+fn scale(level: f32) -> f32 {
+    (1.0 - level.max(f32::MIN_POSITIVE).log10() * 20.0 / FLOOR_DB).clamp(0.0, 1.0)
 }
 
 impl RenderOnce for Meter {
@@ -55,9 +60,8 @@ impl RenderOnce for Meter {
                 now,
             )
         });
-        let levels = [self.peak.left, self.peak.right].map(|level| {
-            (1.0 - level.max(f32::MIN_POSITIVE).log10() * 20.0 / FLOOR_DB).clamp(0.0, 1.0)
-        });
+        let levels = [self.peak.left, self.peak.right].map(scale);
+        let rms = self.rms.map(|rms| [rms.left, rms.right].map(scale));
         let holds = state.update(cx, |(holds, last), _| {
             for (hold, level) in holds.iter_mut().zip(levels) {
                 hold.update(level, now, *last);
@@ -72,8 +76,11 @@ impl RenderOnce for Meter {
                     paint(
                         bounds,
                         self.orientation,
-                        levels,
-                        holds,
+                        Levels {
+                            peak: levels,
+                            rms,
+                            hold: holds,
+                        },
                         palette.colors,
                         window,
                     );

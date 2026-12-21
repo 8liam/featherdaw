@@ -11,7 +11,7 @@ use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 
-use crate::config::{DOWNMIX_EXTRA_GAIN, MAX_OUTPUT_CHANNELS};
+use crate::config::{DOWNMIX_EXTRA_GAIN, MAX_OUTPUT_CHANNELS, MAX_RESERVED_FRAMES_PER_BYTE};
 use crate::error::MediaError;
 use crate::resample::resampler::resample;
 
@@ -19,6 +19,7 @@ use crate::resample::resampler::resample;
 pub fn decode_file(path: &Path, target_sample_rate: u32) -> Result<SampleBuffer, MediaError> {
     let mut format = open_format(path)?;
     let (track_id, params) = audio_track(format.as_ref())?;
+    let expected = expected_frames(format.as_ref(), path);
     let mut decoder = symphonia::default::get_codecs()
         .make_audio_decoder(&params, &AudioDecoderOptions::default())?;
 
@@ -44,7 +45,7 @@ pub fn decode_file(path: &Path, target_sample_rate: u32) -> Result<SampleBuffer,
         }
         source_rate = decoded.spec().rate();
         decoded.copy_to_vec_interleaved(&mut scratch);
-        append_downmixed(&mut planes, &scratch, channels);
+        append_downmixed(&mut planes, &scratch, channels, expected);
     }
 
     if source_rate == 0 || planes.first().is_none_or(Vec::is_empty) {
@@ -86,11 +87,32 @@ pub(crate) fn audio_track(
     }
 }
 
+/// Frames the header says the default audio track holds, capped by the
+/// file's size. Zero when unknown.
+fn expected_frames(format: &dyn FormatReader, path: &Path) -> usize {
+    let declared = format
+        .default_track(TrackType::Audio)
+        .and_then(|track| track.num_frames)
+        .unwrap_or(0);
+    let limit = std::fs::metadata(path)
+        .map_or(0, |metadata| metadata.len())
+        .saturating_mul(MAX_RESERVED_FRAMES_PER_BYTE);
+    usize::try_from(declared.min(limit)).unwrap_or(0)
+}
+
 /// Appends interleaved audio to one or two planes. Extra channels are folded
-/// equally into both sides.
-fn append_downmixed(planes: &mut Vec<Vec<f32>>, interleaved: &[f32], channels: usize) {
+/// equally into both sides. The first plane is given room for every plane
+/// of `expected` frames, so `into_buffer` can join them without copying it.
+fn append_downmixed(
+    planes: &mut Vec<Vec<f32>>,
+    interleaved: &[f32],
+    channels: usize,
+    expected: usize,
+) {
     if planes.is_empty() {
-        planes.resize_with(channels.min(MAX_OUTPUT_CHANNELS), Vec::new);
+        let count = channels.min(MAX_OUTPUT_CHANNELS);
+        planes.push(Vec::with_capacity(expected.saturating_mul(count)));
+        planes.resize_with(count, || Vec::with_capacity(expected));
     }
     let extra = channels.saturating_sub(MAX_OUTPUT_CHANNELS);
     let scale = 1.0 / (1.0 + DOWNMIX_EXTRA_GAIN * extra as f32);
@@ -108,14 +130,21 @@ fn append_downmixed(planes: &mut Vec<Vec<f32>>, interleaved: &[f32], channels: u
     }
 }
 
+/// Joins the planes one after another. The rest are appended to the
+/// first, which has room for them when the header's frame count held.
 fn into_buffer(planes: Vec<Vec<f32>>, sample_rate: u32) -> SampleBuffer {
     let channels = planes.len() as u16;
     let frames = planes.first().map_or(0, Vec::len);
+    let mut planes = planes.into_iter();
+    let mut data = planes.next().unwrap_or_default();
+    for plane in planes {
+        data.extend_from_slice(&plane);
+    }
     SampleBuffer {
         sample_rate,
         channels,
         frames,
-        data: planes.concat().into_boxed_slice(),
+        data: data.into_boxed_slice(),
     }
 }
 

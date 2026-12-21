@@ -1,7 +1,7 @@
 //! Offline rendering to a file, its loudness, level and dither.
 
 mod finish;
-mod loudness;
+pub(crate) mod loudness;
 pub(crate) mod wav;
 
 pub use finish::{Dither, apply_dither, apply_level, level_gain_db};

@@ -421,6 +421,18 @@ pub enum Invalid {
     /// Rack position past the last channel.
     #[error("rack position {0} is past the last channel")]
     RackPosition(usize),
+    /// An LFO fill setting outside its range or not finite.
+    #[error("lfo {name} {value} is outside {min}..={max}")]
+    LfoSetting {
+        /// Setting name.
+        name: &'static str,
+        /// Value sent.
+        value: f64,
+        /// Lowest allowed.
+        min: f64,
+        /// Highest allowed.
+        max: f64,
+    },
     /// A controller setting outside its range or not finite.
     #[error("controller {name} {value} is outside {min}..={max}")]
     PeakSetting {

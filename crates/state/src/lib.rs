@@ -2,6 +2,7 @@
 
 pub mod actions;
 mod app_state;
+mod dialogs;
 mod engine_bridge;
 mod error;
 mod library_store;
@@ -13,6 +14,7 @@ pub mod types;
 mod workspace_state;
 
 pub use app_state::AppState;
+pub use dialogs::{LinkDialog, open_link_dialog, set_link_dialog};
 pub use engine_bridge::*;
 pub use error::StateError;
 pub use library_store::*;

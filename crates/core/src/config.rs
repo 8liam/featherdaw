@@ -231,6 +231,14 @@ pub const AUTOMATION_TENSION_EXPONENT: f64 = 8.0;
 pub const AUTOMATION_STAIRS_MIN: u32 = 2;
 /// Steps of a stairs segment at tension 1.0.
 pub const AUTOMATION_STAIRS_MAX: u32 = 16;
+/// Shortest LFO fill cycle, in ticks, so every half cycle spans a tick.
+pub const AUTOMATION_LFO_MIN_PERIOD: f64 = 2.0;
+/// Most cycles one LFO fill draws.
+pub const AUTOMATION_LFO_MAX_CYCLES: f64 = 1024.0;
+/// Slack, as a share of a segment, when finding which stairs or pulse step
+/// a position falls in, so a position read exactly at a step edge lands on
+/// the new step despite rounding.
+pub const AUTOMATION_EDGE_EPSILON: f64 = 1e-9;
 /// Channel pitch automation spans this many semitones each way.
 pub const CHANNEL_PITCH_RANGE: f64 = 12.0;
 /// Tempo at envelope value 0.0. FL uses the same range by default.

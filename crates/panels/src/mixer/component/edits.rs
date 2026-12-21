@@ -133,6 +133,7 @@ pub(in crate::mixer) fn apply_field(index: MixerTrackIndex, field: Field, cx: &m
         Field::Input(value) => *value != track.input,
         Field::Monitor(value) => *value != track.monitor,
         Field::RecordWet(value) => *value != track.record_wet,
+        Field::Icon(value) => *value != track.icon,
     };
     !changed || apply_edit(Edit::SetMixerTrack { index, field }, cx)
 }

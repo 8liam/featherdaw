@@ -740,12 +740,14 @@ impl Gen<'_> {
             CurveShape::Hold,
             CurveShape::Smooth,
             CurveShape::Stairs,
+            CurveShape::DoubleCurve,
+            CurveShape::Pulse,
         ];
         (0..1 + self.rng.below(5))
             .map(|_| AutomationPoint {
                 time: self.rng.tick(),
                 value: self.rng.unit(0.0, 1.0),
-                shape: shapes[self.rng.index(4)],
+                shape: shapes[self.rng.index(shapes.len())],
                 tension: self.rng.unit(-1.0, 1.0),
             })
             .collect()

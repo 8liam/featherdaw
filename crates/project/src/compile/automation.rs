@@ -41,6 +41,52 @@ pub fn automation_scale(
     }
 }
 
+/// A target's own setting as a knob position, 0 to 1, as "init from
+/// current value" starts an envelope. A processor target needs its
+/// parameter's descriptor. `None` when the target is gone.
+pub fn automation_current(
+    project: &Project,
+    target: AutomationTarget,
+    param: Option<&ParamDescriptor>,
+) -> Option<f32> {
+    let plain = match target {
+        AutomationTarget::Channel { channel, param } => {
+            let channel = project.channel(channel)?;
+            match param {
+                ChannelAutomation::Volume => f64::from(channel.volume),
+                ChannelAutomation::Pan => f64::from(channel.pan),
+                ChannelAutomation::Pitch => 0.0,
+            }
+        }
+        AutomationTarget::MixerTrack { track, param } => {
+            let strip = project.mixer_track(track)?;
+            match param {
+                MixerAutomation::Volume => f64::from(strip.volume),
+                MixerAutomation::Pan => f64::from(strip.pan),
+            }
+        }
+        AutomationTarget::SendLevel { track, to } => {
+            let strip = project.mixer_track(track)?;
+            f64::from(strip.sends.iter().find(|send| send.to == to)?.level)
+        }
+        AutomationTarget::EffectSlot { slot, param } => {
+            let effect = project.effect(slot)?;
+            match param {
+                SlotAutomation::Mix => f64::from(effect.mix),
+                SlotAutomation::Enabled => f64::from(u8::from(effect.enabled)),
+            }
+        }
+        AutomationTarget::Processor { owner, param: id } => {
+            let descriptor = param?;
+            let config = project.processor(owner)?;
+            config.state.param(id).unwrap_or(descriptor.default)
+        }
+        AutomationTarget::Tempo => project.tempo.0,
+    };
+    let scale = automation_scale(target, param)?;
+    Some(scale.to_normalized(plain) as f32)
+}
+
 /// The knob position, 0 to 1, the song's automation gives `target` at
 /// song position `tick`, as the engine plays it: the latest audible clip
 /// that starts at or before `tick` wins, and holds its last value after it
