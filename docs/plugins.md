@@ -157,6 +157,8 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.grainhaze` | Grain Haze | effect | 13 |
 | `openstudio.dustdeck` | Dust Deck | effect | 17 |
 | `openstudio.tape` | Tape | effect | 10 |
+| `openstudio.rotary` | Rotary | effect | 16 |
+| `openstudio.tremolo` | Tremolo | effect | 8 |
 | `openstudio.ducker` | Ducker | effect | 17 |
 | `openstudio.vocoder` | Vocoder | effect | 12 |
 | `openstudio.pitch_shifter` | Pitch Shifter | effect | 6 |
@@ -242,6 +244,18 @@ Each ships three presets under `Effects/De-esser/`, `Effects/Doubler/` and `Effe
 ## Shimmer
 
 `openstudio.shimmer` is a large hall with pitch-shifted feedback. Each side runs through four all-pass diffusers into an eight-line feedback delay network mixed by a Hadamard matrix (left feeds the even lines, right the odd ones). Size scales the lines (53 to 118 ms at 0.5) from 0.5 to 1.5 times, Modulation swings each line by up to 1.6 ms at 0.5 Hz on its own phase, and Damping is a one-pole low-pass in each line. Line gains follow from their lengths, so with Amount at zero the tail falls 60 dB over Decay (0.5 to 30 s). The wet signal of each side goes through the same two-tap delay-line shifter as the pitch shifter (an 80 ms window), by Pitch (+12, +7, +5 or -12 semitones), is band limited to 150 Hz to 7 kHz, soft clipped and fed back into the hall's input at up to 0.7 times Amount. Each trip through the hall shifts it again, so the tail climbs or falls in steps, and the band limit lets the shifted energy leave the loop. Freeze makes the lines lossless, shuts the input and the return, turns damping off and stops the swing on whole frames, so the hall holds its level. The editor draws the decay with a stem for each shifted step beside the level meters. Three presets live under `Effects/Shimmer/`: Octave Bloom, Fifth Halo and Sub Drift.
+
+## Rotary
+
+`openstudio.rotary` is a rotating speaker cabinet, made for the drawbar organ (whose own rotary stays built in) but usable on any source. The input is summed to mono, driven into a tanh by Drive (0 to 24 dB; 0 is a clean pass) and split at Crossover (200 Hz to 3 kHz) by a 4th-order Linkwitz-Riley pair: the highs feed the horn, the lows the drum. Each rotor is a delay line two mics read around a fixed 1.5 ms: Doppler swings the read point by up to 0.5 ms on the horn and 0.25 ms on the drum, and Amplitude dips the gain by up to 75% (horn) and 40% (drum) as the rotor turns away. The right mic sits Spread of half a turn behind the left, so Spread 0 is mono. Distance takes up to 60% of the amplitude swing away and lowers a high-cut on the horn from 14 kHz to 4.5 kHz. Balance fades the drum out above the middle and the horn out below it.
+
+`Fast` is a plain switch, so it can be automated or MIDI-learned like a sustain pedal. Each rotor glides to its slow or fast speed (rotations per second) with its own ramp time constant (Horn ramp, default 0.7 s, and the heavier Drum ramp, 3 s), and brakes 1.4 times more slowly than it spins up. A saved or loaded Fast starts at full speed. The dry path reads a stereo line at the 1.5 ms centre, so Mix stays phase-aligned, and those 72 frames at 48 kHz are reported as latency. The editor draws both rotors' speed over 12 s (switched to fast at the start, back to slow halfway) and the crossover split at the current balance. Four presets live under `Effects/Rotary/`: Chorale, Full Spin, Growl Cabinet and Back Of The Room.
+
+## Tremolo
+
+`openstudio.tremolo` moves volume or pan with an LFO. Shape is Sine, Triangle, Square or S&H (a random value held for each cycle). Smooth turns the square's edges into ramps up to a quarter cycle long, and lets the held value glide for up to half a cycle; every shape also gets a 1 ms gain glide so hard edges never click. Depth sets how far the gain drops at the bottom of the cycle. In Tremolo mode the right channel's LFO runs Stereo phase of a cycle ahead (0.5 is opposite); Auto-pan mode pans by Depth times the LFO with a constant-power law (unity at the centre, +3 dB at the edges) and ignores Stereo phase.
+
+Sync picks a note length from 1/64 to 2/1, with triplet and dotted values, or Off to run free at Rate (0.05 to 20 Hz). Synced, the cycle follows `TransportInfo`: at each block start where the song position moved (or playback started) the beat counter jumps to `position_beats`, so a seek or loop wrap lands on the right phase at once, and it runs on at the tempo between blocks and while stopped (120 BPM when the host gives none). Cycle 0 starts on beat 0, so a 1/4 sine peaks a quarter beat in. The editor draws the left and right gains over two cycles. Four presets live under `Effects/Tremolo/`: Amp Tremolo, Chop 1-16, Wide Pan 1-4 and Random Steps.
 
 ## Prism
 

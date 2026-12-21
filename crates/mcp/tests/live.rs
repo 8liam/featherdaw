@@ -1259,6 +1259,17 @@ fn deesser_doubler_and_rider_are_added_and_set_through_the_app() {
 
 #[test]
 fn reverb_pack_effects_are_added_and_set_through_the_app() {
+    add_and_set_through_the_app(&REVERB_PACK);
+}
+
+#[test]
+fn rotary_and_tremolo_are_added_and_set_through_the_app() {
+    add_and_set_through_the_app(&MOTION_PACK);
+}
+
+/// Adds each effect through the fake app, sets the named parameter and
+/// reads it back.
+fn add_and_set_through_the_app(effects: &[(&str, &str, f64)]) {
     let sandbox = Sandbox::new();
     let socket = sandbox.config().join(SOCKET_FILE_NAME);
     let listener = UnixListener::bind(&socket).unwrap();
@@ -1267,7 +1278,7 @@ fn reverb_pack_effects_are_added_and_set_through_the_app() {
 
     let mut client = Client::spawn(&sandbox);
     assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
-    for (processor, name, value) in REVERB_PACK {
+    for &(processor, name, value) in effects {
         let slot = client.call("add_effect", json!({"track": 1, "processor": processor}))["slot"]
             .as_u64()
             .unwrap();
@@ -1310,6 +1321,13 @@ const REVERB_PACK: [(&str, &str, f64); 3] = [
     ("openstudio.plate", "Decay", 4_000.0),
     ("openstudio.spring", "Drip", 0.8),
     ("openstudio.shimmer", "Pitch", 1.0),
+];
+
+/// Motion effects and a parameter of each to set by name.
+const MOTION_PACK: [(&str, &str, f64); 3] = [
+    ("openstudio.rotary", "Fast", 1.0),
+    ("openstudio.rotary", "Horn ramp", 1_500.0),
+    ("openstudio.tremolo", "Sync", 4.0),
 ];
 
 #[test]
