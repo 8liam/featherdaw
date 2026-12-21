@@ -26,6 +26,18 @@ pub const CATALOG_SAMPLE_RATE: u32 = studio_core::DEFAULT_SAMPLE_RATE;
 pub const CATALOG_BLOCK_FRAMES: usize = studio_engine::config::MAX_BLOCK_FRAMES;
 /// Choice labels of an on/off parameter, for values 0 and 1.
 pub const TOGGLE_CHOICES: [&str; 2] = ["Off", "On"];
+/// Grid of `transform_notes` quantize when the command gives none (a step).
+pub const DEFAULT_NOTE_TOOL_GRID: u64 = 24;
+/// Quantize strength when the command gives none, in percent.
+pub const DEFAULT_QUANTIZE_STRENGTH: u8 = 100;
+/// Arpeggio note length when the command gives none, in percent of the step.
+pub const DEFAULT_ARP_GATE_PERCENT: u8 = 80;
+/// Arpeggio octaves when the command gives none.
+pub const DEFAULT_TOOL_OCTAVES: u8 = 1;
+/// Most piece lengths one chop may cycle through.
+pub const MAX_CHOP_LENGTHS: usize = 64;
+/// Shortest chop piece, in ticks.
+pub const MIN_CHOP_PIECE: u64 = 2;
 /// List argument names used in per-entry errors.
 pub const NOTES_FIELD: &str = "notes";
 /// See `NOTES_FIELD`.

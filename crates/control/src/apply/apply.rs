@@ -8,8 +8,8 @@ use studio_project::History;
 use super::config::labels;
 use super::types::{Applied, AudioProbes, Built, Planned, UndoStep};
 use super::{
-    automation, channels, controllers, kits, midi, mixer, notes, patterns, playlist, presets, rack,
-    song,
+    automation, channels, controllers, kits, midi, mixer, note_tools, notes, patterns, playlist,
+    presets, rack, song,
 };
 use crate::command::{Command, ControllerLinkSpec};
 use crate::config::BATCH_LABEL;
@@ -203,6 +203,13 @@ fn build(
             channel,
             selection,
         } => notes::clear(project, pattern, channel, selection),
+        Command::TransformNotes {
+            pattern,
+            channel,
+            selection,
+            filter,
+            tool,
+        } => note_tools::transform(project, pattern, channel, selection, filter, &tool),
         Command::AddPlaylistTrack { name, index } => playlist::add_track(project, name, index),
         Command::DeletePlaylistTrack { track } => playlist::delete_track(project, track),
         Command::ClonePlaylistTrack { track } => playlist::clone_track(project, track),
@@ -461,6 +468,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::SetSteps { .. } => labels::SET_STEPS,
         Command::WriteNotes { .. } => labels::WRITE_NOTES,
         Command::ClearNotes { .. } => labels::CLEAR_NOTES,
+        Command::TransformNotes { .. } => labels::TRANSFORM_NOTES,
         Command::AddPlaylistTrack { .. } => labels::ADD_TRACK,
         Command::SetPlaylistTrack { .. } => labels::SET_TRACK,
         Command::SoloPlaylistTrack { .. } => labels::SOLO_TRACK,

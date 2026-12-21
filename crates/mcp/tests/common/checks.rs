@@ -580,3 +580,71 @@ pub fn vocoder_talks_through_a_sidechain_synth(client: &mut Client, sandbox: &Sa
     let internal = render(client, "vocoder internal.wav");
     assert_eq!(internal["silent"], false, "{internal}");
 }
+
+/// `transform_notes` runs piano roll tools on a filtered lane, each as one
+/// undo step, and reads the lane back.
+pub fn note_tools_edit_a_lane(client: &mut Client) {
+    let pattern = client.call("create_pattern", json!({"name": "Tools"}))["pattern"]
+        .as_u64()
+        .unwrap();
+    let channel = client.call("project_snapshot", json!({}))["channels"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 96, "key": 60},
+            {"start": 0, "length": 96, "key": 64},
+            {"start": 0, "length": 96, "key": 67},
+            {"start": 100, "length": 20, "key": 61}
+        ]}),
+    );
+    let lane = |client: &mut Client| -> Vec<(u64, u64)> {
+        let detail = client.call("get_pattern", json!({"pattern": pattern}));
+        let mut notes: Vec<(u64, u64)> = detail["lanes"][0]["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| (n["start"].as_u64().unwrap(), n["key"].as_u64().unwrap()))
+            .collect();
+        notes.sort_unstable();
+        notes
+    };
+    let before = lane(client);
+
+    // Quantize only the off-grid note: keys 61 to 61.
+    let quantized = client.call(
+        "transform_notes",
+        json!({"pattern": pattern, "channel": channel, "where": {"keys": [61, 61]},
+               "tool": {"kind": "quantize", "grid": 96}}),
+    );
+    assert_eq!(quantized["changed"], 1, "{quantized}");
+    assert_eq!(quantized["state"]["lane"]["notes"], 4, "{quantized}");
+    assert!(lane(client).contains(&(96, 61)));
+
+    let arpeggio = client.call(
+        "transform_notes",
+        json!({"pattern": pattern, "channel": channel,
+               "selection": {"select": "range", "start": 0, "end": 1},
+               "tool": {"kind": "arpeggiate", "step": 24, "direction": "down"}}),
+    );
+    assert_eq!(arpeggio["removed"], 3, "{arpeggio}");
+    assert_eq!(arpeggio["added"].as_array().unwrap().len(), 4, "{arpeggio}");
+    let keys: Vec<u64> = lane(client)
+        .into_iter()
+        .filter(|(start, _)| *start < 96)
+        .map(|(_, key)| key)
+        .collect();
+    assert_eq!(keys, [67, 64, 60, 67]);
+
+    client.call("undo", json!({}));
+    client.call("undo", json!({}));
+    assert_eq!(lane(client), before);
+
+    let refused = client.try_call(
+        "transform_notes",
+        json!({"pattern": pattern, "channel": channel,
+               "tool": {"kind": "quantize", "strength": 150}}),
+    );
+    assert!(refused.unwrap_err().contains("strength 150"));
+}

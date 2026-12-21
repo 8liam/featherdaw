@@ -499,6 +499,18 @@ pub enum Invalid {
         /// Highest key.
         high: u8,
     },
+    /// A piano roll tool setting outside its range or not finite.
+    #[error("{name} {value} is outside {min}..={max}")]
+    NoteTool {
+        /// Setting name.
+        name: &'static str,
+        /// Value sent.
+        value: f64,
+        /// Lowest allowed.
+        min: f64,
+        /// Highest allowed.
+        max: f64,
+    },
     /// An envelope controller point later than the longest envelope.
     #[error("envelope point at tick {0} is past the {max}-tick limit", max = studio_core::MAX_ENVELOPE_CONTROLLER_TICKS)]
     EnvelopeTime(u64),

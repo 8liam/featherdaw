@@ -17,6 +17,7 @@ pub(super) mod labels {
     pub const SET_STEPS: &str = "Edit steps";
     pub const WRITE_NOTES: &str = "Add notes";
     pub const CLEAR_NOTES: &str = "Delete notes";
+    pub const TRANSFORM_NOTES: &str = "Note tool";
     pub const ADD_TRACK: &str = "Add track";
     pub const SET_TRACK: &str = "Change track";
     pub const PLACE_CLIPS: &str = "Add clips";

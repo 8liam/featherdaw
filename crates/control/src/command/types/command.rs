@@ -10,6 +10,7 @@ use studio_core::{
 };
 
 use super::fields::*;
+use super::note_tools::{NoteFilterSpec, NoteTool};
 use crate::model::{
     AutomationTargetSpec, ChopGridSpec, ClipStretchSpec, EncoderModeSpec, FadeCurveSpec,
     LinkCurveSpec, LinkSourceSpec, LinkTargetSpec, ProcessorOwner, StretchModeSpec,
@@ -184,6 +185,23 @@ pub enum Command {
         /// note ids from get_pattern.
         #[serde(default)]
         selection: NoteSelection,
+    },
+    /// Run a piano roll tool on one lane's notes, as one undo step.
+    TransformNotes {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Notes; defaults to all.
+        #[serde(default)]
+        selection: NoteSelection,
+        /// Narrows the selection.
+        #[serde(default, rename = "where")]
+        filter: NoteFilterSpec,
+        /// Tool and settings.
+        tool: NoteTool,
     },
     /// Add a playlist track, at the bottom unless `index` says where.
     AddPlaylistTrack {

@@ -2589,3 +2589,8 @@ fn a_note_target_reaches_the_app_and_reads_back() {
         "{log:?}"
     );
 }
+
+#[test]
+fn note_tools_edit_a_lane_live() {
+    with_fake_app(|client, _| common::checks::note_tools_edit_a_lane(client));
+}
