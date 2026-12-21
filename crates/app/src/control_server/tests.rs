@@ -708,6 +708,41 @@ fn placing_never_replaces_a_live_socket() {
 }
 
 #[test]
+fn the_socket_is_bound_where_only_the_user_can_connect() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("control.sock");
+    // A folder a crash left behind is replaced.
+    let stale = dir.path().join(format!(".{}", std::process::id()));
+    std::fs::create_dir(&stale).unwrap();
+    std::fs::write(stale.join("s"), b"").unwrap();
+    let (hidden, _listener) = super::server::Hidden::bind(&path).unwrap();
+    assert_eq!(hidden.socket.parent(), Some(stale.as_path()));
+    let mode = std::fs::metadata(&hidden.folder)
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, super::config::PRIVATE_DIR_MODE);
+    assert!(hidden.socket.as_os_str().len() <= path.as_os_str().len());
+    drop(hidden);
+    assert!(!stale.exists());
+
+    let (jobs, _queue) = async_channel::bounded(1);
+    let server = ControlServer::start(path.clone(), jobs).unwrap();
+    let names: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(names, vec![std::ffi::OsString::from("control.sock")]);
+    let mode = std::fs::metadata(&server.path)
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, SOCKET_MODE);
+}
+
+#[test]
 fn second_server_does_not_take_over() {
     let (dir, _server, _queue) = start();
     let (jobs, _queue) = async_channel::bounded(1);

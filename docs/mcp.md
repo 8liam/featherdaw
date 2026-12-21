@@ -530,7 +530,7 @@ In the app, one command becomes one undo step, labelled like "Undo: Add channel"
 ## 7. Security
 
 - The socket is local only. There is no TCP listener and no network access anywhere in the control path.
-- The app creates the socket with mode `SOCKET_MODE` (0600), so only the user can connect. It sets the mode before it accepts connections: bind with a restrictive umask, then `chmod` as a second check. The config dir itself stays user-owned.
+- The app creates the socket with mode `SOCKET_MODE` (0600), so only the user can connect. A new socket takes its mode from the umask, so the app binds it as `.<pid>/s` inside a new folder of mode 0700, sets 0600, and only then hard-links it to `control.sock` and removes the folder. No other user can connect at any point. The config dir itself stays user-owned.
 - On startup the app removes a stale socket file only after a connection attempt to it fails. If another instance answers, the new app does not take over the socket.
 - `socket_path()` rejects paths of 104 bytes or more, the macOS limit for Unix socket addresses.
 - The MCP server talks to its client over stdio only.
