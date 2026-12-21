@@ -9,6 +9,7 @@ pub(super) fn paint(
     bounds: Bounds<Pixels>,
     points: &[[f32; 2]],
     backdrop: &[[f32; 2]],
+    bipolar: bool,
     colors: ThemeColors,
     window: &mut Window,
 ) {
@@ -34,7 +35,19 @@ pub(super) fn paint(
             inner.origin.y + inner.size.height * (1.0 - y.clamp(0.0, 1.0)),
         )
     };
-    let bottom = inner.origin.y + inner.size.height;
+    let bottom = if bipolar {
+        inner.origin.y + inner.size.height / 2.0
+    } else {
+        inner.origin.y + inner.size.height
+    };
+    if bipolar {
+        let mut centre = PathBuilder::stroke(px(GUIDE_WIDTH));
+        centre.move_to(point(inner.origin.x, bottom));
+        centre.line_to(point(inner.origin.x + inner.size.width, bottom));
+        if let Ok(centre) = centre.build() {
+            window.paint_path(centre, colors.grid_bar);
+        }
+    }
     let fill_under = |line: &[[f32; 2]], color, window: &mut Window| {
         let mut area: Vec<Point<Pixels>> = line.iter().copied().map(at).collect();
         let (first, last) = (area[0].x, area[area.len() - 1].x);
