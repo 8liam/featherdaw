@@ -21,7 +21,11 @@ pub(super) fn devices(current: &AudioSettings, window: &mut Window, cx: &mut App
     let input = input::input_devices().unwrap_or_default();
     let output_default = default_label(host.default_output_device());
     let input_default = default_label(host.default_input_device());
+    let latency = f64::from(current.record_offset_us) / MICROS_PER_MS;
     Devices {
+        latency: cx.new(|cx| {
+            gpui::component::input::InputState::new(window, cx).default_value(latency.to_string())
+        }),
         output: device_choice(
             output,
             current.device_name.clone(),

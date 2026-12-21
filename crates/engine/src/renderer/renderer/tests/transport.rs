@@ -267,7 +267,10 @@ fn an_empty_song_does_not_hang() {
 #[test]
 fn count_in_plays_clicks_before_notes_or_the_recording_clock() {
     let mut rig = Rig::new(song(vec![note(0, 24, 0)]));
-    rig.send(EngineCommand::StartRecording { count_in: true });
+    rig.send(EngineCommand::StartRecording {
+        count_in_bars: 1,
+        loop_song: false,
+    });
     assert_eq!(first_sound(&rig.left(1)), Some(0));
     let state = rig.state();
     assert_eq!(state.playhead, Tick::ZERO);
@@ -285,7 +288,10 @@ fn count_in_plays_clicks_before_notes_or_the_recording_clock() {
 #[test]
 fn recording_clock_counts_loop_wraps_and_song_recording_keeps_running() {
     let mut rig = Rig::new(song(vec![]));
-    rig.send(EngineCommand::StartRecording { count_in: false });
+    rig.send(EngineCommand::StartRecording {
+        count_in_bars: 0,
+        loop_song: false,
+    });
     rig.left((BAR as usize + 6) * TICK);
     let state = rig.state();
     assert_eq!(state.playhead, Tick(6));
@@ -293,7 +299,10 @@ fn recording_clock_counts_loop_wraps_and_song_recording_keeps_running() {
     rig.send(EngineCommand::Stop);
     rig.send(EngineCommand::SetPlayMode(PlayMode::Song));
     rig.send(EngineCommand::SetPosition(Tick(BAR)));
-    rig.send(EngineCommand::StartRecording { count_in: false });
+    rig.send(EngineCommand::StartRecording {
+        count_in_bars: 0,
+        loop_song: false,
+    });
     rig.left(5 * TICK);
     let state = rig.state();
     assert!(state.playing);
@@ -334,12 +343,82 @@ fn count_in_lasts_one_bar_of_the_signature() {
         denominator: 4,
     };
     let mut rig = Rig::new(three_four);
-    rig.send(EngineCommand::StartRecording { count_in: true });
+    rig.send(EngineCommand::StartRecording {
+        count_in_bars: 1,
+        loop_song: false,
+    });
     // Three quarter-note clicks, then the transport starts on the next frame.
     rig.left(3 * 96 * TICK);
     assert!(!rig.state().playing);
     rig.left(1);
     assert!(rig.state().playing);
+}
+
+#[test]
+fn count_in_can_last_several_bars_with_an_accent_on_each() {
+    let mut rig = Rig::new(song(vec![note(0, 24, 0)]));
+    rig.send(EngineCommand::StartRecording {
+        count_in_bars: 2,
+        loop_song: false,
+    });
+    let beat = 96 * TICK;
+    let out = rig.left(BAR as usize * 2 * TICK);
+    assert!(!rig.state().playing, "two bars of clicks come first");
+    let accent = &out[..64];
+    assert_eq!(accent, &out[BAR as usize * TICK..BAR as usize * TICK + 64]);
+    assert_ne!(accent, &out[beat..beat + 64]);
+    rig.left(1);
+    assert!(rig.state().playing);
+}
+
+#[test]
+fn song_recording_loops_over_the_selection_only_when_asked() {
+    for loop_song in [false, true] {
+        let mut looped = song(vec![]);
+        looped.loop_region = studio_core::LoopRegion::between(Tick(96), Tick(192));
+        looped.song_length = Tick(BAR * 4);
+        let mut rig = Rig::new(looped);
+        rig.send(EngineCommand::SetPlayMode(PlayMode::Song));
+        rig.send(EngineCommand::SetPosition(Tick(96)));
+        rig.send(EngineCommand::StartRecording {
+            count_in_bars: 0,
+            loop_song,
+        });
+        rig.left(96 * 2 * TICK + 10 * TICK);
+        let state = rig.state();
+        let recording = state.recording.unwrap();
+        // The clock counts every pass, looped or not.
+        assert_eq!(
+            recording.elapsed,
+            Tick(96 * 2 + 10),
+            "loop_song {loop_song}"
+        );
+        let playhead = if loop_song { 106 } else { 96 * 3 + 10 };
+        assert_eq!(state.playhead, Tick(playhead), "loop_song {loop_song}");
+    }
+}
+
+#[test]
+fn pausing_a_looping_recording_is_silent_and_stays_paused() {
+    // Notes fill the loop, so any sound after the pause is a bug.
+    let mut looped = song((0..8).map(|step| note(96 + step * 12, 12, 0)).collect());
+    looped.loop_region = studio_core::LoopRegion::between(Tick(96), Tick(192));
+    let mut rig = Rig::new(looped);
+    rig.send(EngineCommand::SetPlayMode(PlayMode::Song));
+    rig.send(EngineCommand::SetPosition(Tick(96)));
+    rig.send(EngineCommand::StartRecording {
+        count_in_bars: 0,
+        loop_song: true,
+    });
+    rig.left(150 * TICK);
+    rig.send(EngineCommand::EndRecording);
+    rig.send(EngineCommand::Pause);
+    // Let the declick of the cut notes finish first.
+    rig.left(declick_frames(RATE) as usize + 1);
+    assert_eq!(first_sound(&rig.left(RATE as usize)), None);
+    let state = rig.state();
+    assert!(!state.playing);
+    assert!(state.recording.is_none());
 }
 
 fn faded_song(audio: studio_core::RenderClipAudio) -> studio_core::RenderSong {

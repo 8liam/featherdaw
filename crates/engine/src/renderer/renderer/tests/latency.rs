@@ -259,7 +259,10 @@ fn recording_starts_when_the_first_frame_is_heard() {
     const DELAY: usize = 120;
     let mut rig = Rig::new(latent_master());
     install(&mut rig, 10, Latent::boxed(DELAY));
-    rig.send(EngineCommand::StartRecording { count_in: false });
+    rig.send(EngineCommand::StartRecording {
+        count_in_bars: 0,
+        loop_song: false,
+    });
     let start = std::time::Instant::now();
     let mut block = [0.0; 256];
     rig.renderer.render_at(&mut block, start);

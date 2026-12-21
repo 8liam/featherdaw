@@ -52,6 +52,7 @@ impl WorkspaceState {
             record_armed: false,
             record_filter: Default::default(),
             count_in: false,
+            count_in_bars: super::config::DEFAULT_COUNT_IN_BARS,
             current_pattern: pattern_or_first(model, PatternId::default()),
             selected_channels: model
                 .channels

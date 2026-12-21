@@ -53,7 +53,10 @@ impl Renderer {
                     self.reschedule();
                 }
             }
-            EngineCommand::StartRecording { count_in } => self.start_recording(count_in),
+            EngineCommand::StartRecording {
+                count_in_bars,
+                loop_song,
+            } => self.start_recording(count_in_bars, loop_song),
             EngineCommand::EndRecording => self.end_recording(),
             EngineCommand::Pause => self.halt(),
             EngineCommand::Stop => {
@@ -210,7 +213,7 @@ impl Renderer {
         let transport = &self.transport;
         transport.playing
             && transport.mode == PlayMode::Song
-            && !transport.recording
+            && self.recording.as_ref().is_none_or(|take| take.loops)
             && self
                 .song
                 .loop_region
@@ -220,7 +223,16 @@ impl Renderer {
     /// Jumps back to the start of the time selection.
     pub(super) fn loop_back(&mut self) {
         if let Some(region) = self.song.loop_region {
+            // A looping recording counts the passes, so its elapsed time
+            // keeps growing across the jump.
+            let wrapped = self
+                .transport
+                .wrapped_ticks
+                .saturating_add(self.transport.tick().0.saturating_sub(region.start.0));
             self.jump(region.start);
+            if self.recording.is_some() {
+                self.transport.wrapped_ticks = wrapped;
+            }
         }
     }
 

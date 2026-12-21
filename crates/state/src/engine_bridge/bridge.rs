@@ -120,10 +120,20 @@ impl EngineBridge {
     }
 
     /// Enters recording after the current song and transport settings are queued.
-    pub fn start_recording(&mut self, count_in: bool, cx: &mut Context<Self>) -> bool {
+    /// `count_in_bars` of 0 starts at once; `loop_song` keeps song
+    /// playback looping over the time selection while it records.
+    pub fn start_recording(
+        &mut self,
+        count_in_bars: u8,
+        loop_song: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
         self.engine.is_some()
             && self.sync_song_and_transport(Stretch::Inline, cx)
-            && self.try_send(EngineCommand::StartRecording { count_in })
+            && self.try_send(EngineCommand::StartRecording {
+                count_in_bars,
+                loop_song,
+            })
     }
 
     /// The most recent callback state, without emitting UI events.

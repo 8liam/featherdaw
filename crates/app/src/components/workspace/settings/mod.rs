@@ -119,6 +119,12 @@ fn fields(window: &mut Window, cx: &mut Context<Workspace>) -> Fields {
         devices: Rc::new(devices::devices(&current, window, cx)),
         ports: Rc::new(devices::midi_ports(&current)),
         autosave: devices::numeric_choice(&AUTOSAVE_MINUTES, autosave_minutes, window, cx),
+        count_in_bars: devices::numeric_choice(
+            &COUNT_IN_BAR_CHOICES,
+            u32::from(AppState::global(cx).workspace.read(cx).count_in_bars),
+            window,
+            cx,
+        ),
         theme: Rc::new(appearance::theme_field(window, cx)),
         project: Rc::new(ProjectFields {
             tempo: text(tempo, window, cx),

@@ -21,6 +21,8 @@ pub struct WorkspaceState {
     pub record_filter: RecordFilter,
     /// Whether recording from a stop starts with a count-in.
     pub count_in: bool,
+    /// How many bars the count-in lasts, within `COUNT_IN_BARS_RANGE`.
+    pub count_in_bars: u8,
     /// Pattern shown by the rack and piano roll.
     pub current_pattern: PatternId,
     /// Selected channels.
@@ -73,7 +75,36 @@ pub struct RecordFilter {
     /// Snap recorded note starts to the toolbar grid.
     pub quantize: bool,
     /// Keep each loop pass as its own take instead of merging the passes.
+    /// In song mode the playlist time selection is the loop.
     pub loop_takes: bool,
+    /// Song time outside which nothing recorded is kept.
+    pub punch: Punch,
+}
+
+/// Where a song recording punches in and out. Only song mode punches.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Punch {
+    /// Keep everything recorded.
+    #[default]
+    Off,
+    /// Keep what falls inside the playlist time selection.
+    Selection,
+    /// Keep what falls inside this range.
+    Range(studio_core::LoopRegion),
+}
+
+impl Punch {
+    /// The range to keep, given the time selection; `None` keeps all.
+    pub fn range(
+        &self,
+        selection: Option<studio_core::LoopRegion>,
+    ) -> Option<studio_core::LoopRegion> {
+        match self {
+            Self::Off => None,
+            Self::Selection => selection,
+            Self::Range(range) => Some(*range),
+        }
+    }
 }
 
 impl Default for RecordFilter {
@@ -84,6 +115,7 @@ impl Default for RecordFilter {
             automation: false,
             quantize: false,
             loop_takes: false,
+            punch: Punch::Off,
         }
     }
 }

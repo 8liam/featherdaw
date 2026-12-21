@@ -448,10 +448,15 @@ pub struct PreviewRequest {
 pub enum EngineCommand {
     /// Start the transport.
     Play,
-    /// Start recording, optionally counting in for one bar before playback.
+    /// Start recording, optionally counting in before playback.
     StartRecording {
-        /// Whether to count in when starting from a stopped transport.
-        count_in: bool,
+        /// Bars to count in when starting from a stopped transport; 0 for
+        /// none.
+        count_in_bars: u8,
+        /// Keep looping over the song's time selection while recording,
+        /// so each pass can become a take. Song playback otherwise plays
+        /// straight through while it records.
+        loop_song: bool,
     },
     /// Disarm while continuing to play.
     EndRecording,
