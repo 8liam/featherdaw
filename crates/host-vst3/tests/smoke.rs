@@ -51,6 +51,7 @@ fn scans_and_renders() {
                 channel: 0,
                 note_id: None,
                 glide: Default::default(),
+                fine_pitch: 0.0,
             };
             let events = [Event {
                 offset: 10,
@@ -120,6 +121,7 @@ fn render_bent(factory: &dyn ProcessorFactory, bend: f32) -> Vec<f32> {
                 channel: 0,
                 note_id: None,
                 glide: Default::default(),
+                fine_pitch: 0.0,
             }),
         },
     ];

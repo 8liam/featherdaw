@@ -12,7 +12,7 @@ use studio_core::{
 use super::fields::*;
 use crate::model::{
     AutomationTargetSpec, ChopGridSpec, ClipStretchSpec, EncoderModeSpec, FadeCurveSpec,
-    LinkCurveSpec, LinkSourceSpec, LinkTargetSpec, ProcessorOwner,
+    LinkCurveSpec, LinkSourceSpec, LinkTargetSpec, ProcessorOwner, StretchModeSpec,
 };
 use crate::view::ClipSourceView;
 
@@ -344,6 +344,26 @@ pub enum Command {
         /// semitones plays twice as fast.
         #[serde(default)]
         varispeed: Option<bool>,
+        /// How the stretch is made: keep_pitch (time stretch) or resample
+        /// (tape style: a longer clip also plays lower).
+        #[serde(default)]
+        stretch_mode: Option<StretchModeSpec>,
+    },
+    /// Set an audio clip's gain, as FL's clip channel volume.
+    SetAudioClipGain {
+        /// Audio clip id.
+        #[schemars(with = "u64")]
+        clip: ClipId,
+        /// Gain in dB, -60 to 24; 0 leaves the level unchanged.
+        gain_db: f32,
+    },
+    /// Mute or unmute playlist clips of any kind.
+    SetClipsMuted {
+        /// Clip ids.
+        #[schemars(with = "Vec<u64>")]
+        clips: Vec<ClipId>,
+        /// True silences the clips.
+        muted: bool,
     },
     /// Add a named time marker to the playlist.
     AddTimeMarker {

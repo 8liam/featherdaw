@@ -22,6 +22,8 @@ mod effect;
 mod eq;
 mod factory;
 mod filter;
+#[cfg(test)]
+mod fine_pitch_tests;
 mod flanger;
 mod floorline;
 mod fm;

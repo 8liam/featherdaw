@@ -1172,6 +1172,12 @@ const TABLE: &[FactoryPreset] = &[
         ],
     ),
     effect(
+        PITCH_CORRECTOR_ID,
+        "Effects/Pitch Corrector",
+        "MIDI Melody",
+        &[("Target", 1.0), ("Speed", 10.0), ("Humanize", 0.2)],
+    ),
+    effect(
         PITCH_SHIFTER_ID,
         "Effects/Pitch Shifter",
         "Octave Up Natural",

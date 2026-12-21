@@ -359,6 +359,29 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     );
     assert_eq!(tape["clip"]["audio"]["varispeed"], true, "{tape}");
     assert_eq!(tape["clip"]["audio"]["reverse"], true);
+    let resampled = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": audio, "stretch_mode": "resample"}),
+    );
+    assert_eq!(
+        resampled["clip"]["audio"]["stretch_mode"], "resample",
+        "{resampled}"
+    );
+    let gained = client.call(
+        "set_audio_clip_gain",
+        json!({"clip": audio, "gain_db": -3.0}),
+    );
+    assert_eq!(gained["clip"]["audio"]["gain_db"], -3.0, "{gained}");
+    let fitted = client.call(
+        "fit_audio_clip_to_tempo",
+        json!({"clip": audio, "source_bpm": 90.0}),
+    );
+    assert_eq!(
+        fitted["clip"]["audio"]["stretch"]["source_bpm"], 90.0,
+        "{fitted}"
+    );
+    let muted = client.call("set_clips_muted", json!({"clips": [audio], "muted": true}));
+    assert_eq!(muted["state"]["clips"][0]["muted"], true, "{muted}");
     client.call("delete_time_marker", json!({"marker": marker}));
     client.call("clone_playlist_track", json!({"track": track}));
     client.call("delete_playlist_track", json!({"track": track}));
@@ -556,6 +579,8 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "command:place_audio_clip",
         "command:set_audio_clip_fades",
         "command:set_audio_clip_stretch",
+        "command:set_audio_clip_gain",
+        "command:set_clips_muted",
         "command:delete_time_marker",
         "command:clone_playlist_track",
         "command:delete_playlist_track",
@@ -2494,4 +2519,65 @@ fn pitch_correction_and_wet_recording_reach_the_app() {
             "{expected} not in {log:?}"
         );
     }
+}
+
+#[test]
+fn a_note_target_reaches_the_app_and_reads_back() {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let melody = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.synth"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "set_channel",
+        json!({"channel": melody, "setting": {"setting": "note_target", "value": 4}}),
+    );
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 4, "processor": "openstudio.pitch_corrector"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let params = client.call(
+        "set_pitch_correction",
+        json!({"slot": slot, "target": "midi", "no_note": "pass_through"}),
+    );
+    let value = |name: &str| {
+        params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {params}"))["value"]
+            .as_f64()
+            .unwrap()
+    };
+    assert_eq!(value("Target"), 1.0);
+    assert_eq!(value("No note"), 1.0);
+    let snapshot = client.call("project_snapshot", json!({}));
+    let shown = snapshot["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == melody)
+        .unwrap()
+        .clone();
+    assert_eq!(shown["voice"]["note_target"], 4, "{shown}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+    let log = seen.lock().unwrap().clone();
+    assert!(
+        log.iter().any(|seen| seen == "command:set_channel"),
+        "{log:?}"
+    );
 }

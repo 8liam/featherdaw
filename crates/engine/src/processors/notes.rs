@@ -26,14 +26,15 @@ fn note(key: u8, velocity: f32, id: u32) -> NoteEvent {
         channel: 0,
         note_id: Some(id),
         glide: Default::default(),
+        fine_pitch: 0.0,
     }
 }
 
 impl ProcessorRack {
     /// Starts a note at `offset`. With `length`, a note off with `release`
     /// velocity follows that many frames later; without, it waits for
-    /// `note_off` (live notes) and `release` is unused. `glide` rides on the
-    /// note on.
+    /// `note_off` (live notes) and `release` is unused. `glide` and
+    /// `fine_pitch` (cents) ride on the note on.
     #[allow(clippy::too_many_arguments, reason = "one note's fields")]
     pub(crate) fn note_on(
         &mut self,
@@ -44,6 +45,7 @@ impl ProcessorRack {
         release: f32,
         length: Option<u64>,
         glide: NoteGlide,
+        fine_pitch: f32,
     ) {
         let Some(events) = self.slot_events.get(slot as usize) else {
             return;
@@ -56,7 +58,11 @@ impl ProcessorRack {
             }
             let id = self.next_scheduled_id;
             let note = note(key, velocity, id);
-            let start = NoteEvent { glide, ..note };
+            let start = NoteEvent {
+                glide,
+                fine_pitch,
+                ..note
+            };
             if self.try_queue(slot, offset, EventKind::NoteOn(start), true) {
                 self.held.push(HeldNote {
                     slot,
@@ -74,6 +80,7 @@ impl ProcessorRack {
             let reserve = !events.live[live];
             let note = NoteEvent {
                 glide,
+                fine_pitch,
                 ..note(key, velocity, u32::from(key))
             };
             if self.try_queue(slot, offset, EventKind::NoteOn(note), reserve) {

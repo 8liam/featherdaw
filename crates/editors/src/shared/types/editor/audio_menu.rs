@@ -1,12 +1,13 @@
 //! The audio clip entries of the clip menu: fade curves, time stretch,
-//! pitch shift, varispeed and reverse.
+//! pitch shift, varispeed, resampling, reverse and gain.
 
 use gpui::component::menu::{PopupMenu, PopupMenuItem};
 use gpui::{Context, WeakEntity, Window};
 use studio_core::time::ticks_per_bar;
 use studio_core::{
-    AudioClipParams, Bpm, CLIP_PITCH_CENTS_MAX, CLIP_PITCH_CENTS_MIN, ChannelKind, Clip,
-    ClipSource, ClipStretch, FadeCurve, SECONDS_PER_MINUTE, Tick, TimeSignature,
+    AudioClipParams, Bpm, CLIP_GAIN_MILLIBELS_MAX, CLIP_GAIN_MILLIBELS_MIN, CLIP_PITCH_CENTS_MAX,
+    CLIP_PITCH_CENTS_MIN, ChannelKind, Clip, ClipSource, ClipStretch, FadeCurve,
+    SECONDS_PER_MINUTE, SampleBuffer, StretchMode, Tick, TimeSignature,
 };
 use studio_state::AppState;
 
@@ -24,6 +25,7 @@ pub(super) fn submenus(
 ) -> PopupMenu {
     let curves = editor.clone();
     let stretches = editor.clone();
+    let gains = editor.clone();
     let audio = match item {
         Item::Clip {
             clip:
@@ -69,7 +71,29 @@ pub(super) fn submenus(
             .item(entry(RESET_STRETCH_ITEM, AudioChange::Reset))
             .separator()
             .item(entry(VARISPEED_ITEM, AudioChange::Varispeed).checked(audio.varispeed))
+            .item(
+                entry(RESAMPLE_ITEM, AudioChange::Resample)
+                    .checked(audio.stretch_mode == StretchMode::Resample),
+            )
             .item(entry(REVERSE_ITEM, AudioChange::Reverse).checked(audio.reverse))
+    })
+    .submenu(GAIN_SUBMENU, window, cx, move |menu, _, _| {
+        let entry = |label: &'static str, millibels: Option<i16>| {
+            let editor = gains.clone();
+            PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                let _ = editor.update(cx, |editor, cx| {
+                    editor.edit_audio(item, GAIN, cx, |_, audio, _| {
+                        set_gain(audio, millibels);
+                    });
+                });
+            })
+        };
+        GAIN_STEPS
+            .into_iter()
+            .fold(menu, |menu, (label, step)| {
+                menu.item(entry(label, Some(step)))
+            })
+            .item(entry(RESET_GAIN_ITEM, None))
     })
 }
 
@@ -109,8 +133,35 @@ enum AudioChange {
     Reset,
     /// Toggles tape-style pitch that also changes the speed.
     Varispeed,
+    /// Toggles stretching by resampling.
+    Resample,
     /// Toggles playing backwards.
     Reverse,
+}
+
+/// Adds `step` millibels to the clip gain, or resets it on `None`.
+fn set_gain(audio: &mut AudioClipParams, step: Option<i16>) {
+    audio.gain_millibels = step.map_or(0, |step| {
+        audio
+            .gain_millibels
+            .saturating_add(step)
+            .clamp(CLIP_GAIN_MILLIBELS_MIN, CLIP_GAIN_MILLIBELS_MAX)
+    });
+}
+
+/// The tempo `buffer` was recorded at: detected from its beat when it has
+/// one, else the tempo at which it spans a whole number of bars.
+fn source_tempo(buffer: &SampleBuffer, tempo: Bpm, signature: TimeSignature) -> Option<Bpm> {
+    if buffer.sample_rate == 0 {
+        return None;
+    }
+    let beats_per_bar = ticks_per_bar(signature).0 as f64 / f64::from(studio_core::PPQ);
+    studio_analysis::loop_tempo(buffer, beats_per_bar, tempo.0 as f32)
+        .map(Bpm)
+        .or_else(|| {
+            let seconds = buffer.frames as f64 / f64::from(buffer.sample_rate);
+            whole_bar_tempo(seconds, tempo, signature)
+        })
 }
 
 fn set_curve(audio: &mut AudioClipParams, curve: FadeCurve) {
@@ -180,7 +231,7 @@ impl Editor {
     }
 
     fn change_audio(&mut self, item: Item, change: AudioChange, cx: &mut Context<Self>) {
-        let source_seconds = match item {
+        let source = match item {
             Item::Clip {
                 clip:
                     Clip {
@@ -192,22 +243,17 @@ impl Editor {
                 let state = AppState::global(cx);
                 let project = state.project.read(cx).project();
                 match project.channel(channel).map(|channel| &channel.kind) {
-                    Some(&ChannelKind::AudioClip { sample }) => state
-                        .samples
-                        .read(cx)
-                        .buffer(sample)
-                        .filter(|buffer| buffer.sample_rate > 0)
-                        .map(|buffer| buffer.frames as f64 / f64::from(buffer.sample_rate)),
+                    Some(&ChannelKind::AudioClip { sample }) if change == AudioChange::FitTempo => {
+                        state.samples.read(cx).buffer(sample)
+                    }
                     _ => None,
                 }
             }
             _ => None,
         };
-        let signature = AppState::global(cx)
-            .project
-            .read(cx)
-            .project()
-            .time_signature;
+        let project = AppState::global(cx).project.read(cx).project();
+        let source_bpm =
+            source.and_then(|buffer| source_tempo(&buffer, project.tempo, project.time_signature));
         self.edit_audio(item, STRETCH, cx, |clip, audio, tempo| match change {
             AudioChange::Stretch(factor) => {
                 let stretch = ClipStretch::from_ratio(audio.stretch_ratio(tempo) * factor);
@@ -220,9 +266,7 @@ impl Editor {
                     .clamp(CLIP_PITCH_CENTS_MIN, CLIP_PITCH_CENTS_MAX);
             }),
             AudioChange::FitTempo => {
-                if let Some(source) =
-                    source_seconds.and_then(|seconds| whole_bar_tempo(seconds, tempo, signature))
-                {
+                if let Some(source) = source_bpm {
                     restretch(clip, audio, ClipStretch::from_source_tempo(source), tempo);
                 }
             }
@@ -233,6 +277,12 @@ impl Editor {
             AudioChange::Varispeed => rescaled(clip, audio, tempo, |audio| {
                 audio.varispeed = !audio.varispeed;
             }),
+            AudioChange::Resample => {
+                audio.stretch_mode = match audio.stretch_mode {
+                    StretchMode::KeepPitch => StretchMode::Resample,
+                    StretchMode::Resample => StretchMode::KeepPitch,
+                };
+            }
             AudioChange::Reverse => audio.reverse = !audio.reverse,
         });
     }
@@ -252,5 +302,30 @@ mod tests {
         let short = whole_bar_tempo(0.5, Bpm(120.0), signature).unwrap();
         assert!((short.0 - 480.0).abs() < 1e-9, "{short:?}");
         assert!(whole_bar_tempo(0.0, Bpm(120.0), signature).is_none());
+    }
+
+    #[test]
+    fn a_beatless_loop_falls_back_to_whole_bars() {
+        let buffer = SampleBuffer {
+            sample_rate: 48_000,
+            channels: 1,
+            frames: 48_000 * 24 / 5,
+            data: vec![0.0; 48_000 * 24 / 5].into(),
+        };
+        let source = source_tempo(&buffer, Bpm(120.0), TimeSignature::default()).unwrap();
+        assert!((source.0 - 100.0).abs() < 1e-9, "{source:?}");
+    }
+
+    #[test]
+    fn gain_steps_add_up_and_reset() {
+        let mut audio = AudioClipParams::default();
+        set_gain(&mut audio, Some(300));
+        set_gain(&mut audio, Some(300));
+        assert_eq!(audio.gain_millibels, 600);
+        audio.gain_millibels = CLIP_GAIN_MILLIBELS_MAX;
+        set_gain(&mut audio, Some(300));
+        assert_eq!(audio.gain_millibels, CLIP_GAIN_MILLIBELS_MAX);
+        set_gain(&mut audio, None);
+        assert_eq!(audio.gain_millibels, 0);
     }
 }

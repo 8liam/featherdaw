@@ -219,7 +219,7 @@ impl Segmented for Sampler {
         right.fill(0.0);
         for slot in &mut self.voices.slots {
             let Some(note) = slot.note else { continue };
-            let step = source_step * ratio(f64::from(note.key) - root + range * bend);
+            let step = source_step * ratio(note.pitch() - root + range * bend);
             let gain = gain * f64::from(note.velocity.clamp(0.0, 1.0));
             for (left, right) in left.iter_mut().zip(right.iter_mut()) {
                 if !slot.amp.active() {
