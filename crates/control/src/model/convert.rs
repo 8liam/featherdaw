@@ -5,7 +5,7 @@ use studio_core::{
     Glide, MixerAutomation, PanelKind, PlayMode, ProcessorKey, SOURCE_BPM_SCALE, STRETCH_UNITY_PPM,
     ThemeChoice, TrackMode,
 };
-use studio_engine::{BitDepth, TailMode};
+use studio_engine::{BitDepth, LevelMode, TailMode};
 use studio_plugin::{ParamId, ProcessorKind};
 use studio_project::BuiltinTemplate;
 
@@ -189,6 +189,24 @@ impl From<BitDepthSpec> for BitDepth {
             BitDepthSpec::Pcm16 => Self::Sixteen,
             BitDepthSpec::Pcm24 => Self::TwentyFour,
             BitDepthSpec::Float32 => Self::Float32,
+        }
+    }
+}
+
+impl From<LevelSpec> for LevelMode {
+    fn from(spec: LevelSpec) -> Self {
+        match spec {
+            LevelSpec::Off => Self::Off,
+            LevelSpec::Normalize { ceiling_dbfs } => Self::Normalize {
+                ceiling_db: ceiling_dbfs,
+            },
+            LevelSpec::Loudness {
+                lufs,
+                true_peak_dbtp,
+            } => Self::Loudness {
+                lufs,
+                true_peak_db: true_peak_dbtp,
+            },
         }
     }
 }

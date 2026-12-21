@@ -11,7 +11,7 @@
 mod common;
 
 use common::{Client, Sandbox};
-use serde_json::json;
+use serde_json::{Value, json};
 
 const BAR_TICKS: u64 = 384;
 const BARS: u64 = 4;
@@ -324,6 +324,55 @@ fn builds_and_renders_a_drum_and_bass_song() {
     }
     let missing = client.try_call("render_stems", json!({"dir": sandbox.path("nope")}));
     assert!(missing.unwrap_err().contains("folder does not exist"));
+
+    // Loudness target, its report, and the analysis of the file agree.
+    let loud = client.call(
+        "render_wav",
+        json!({"path": sandbox.path("loud.wav"), "bit_depth": "pcm24",
+               "level": {"loudness": {"lufs": -16.0, "true_peak_dbtp": -1.0}}}),
+    );
+    let lufs = loud["loudness"]["integrated_lufs"].as_f64().unwrap();
+    let true_peak = loud["loudness"]["true_peak_dbtp"].as_f64().unwrap();
+    assert!(true_peak <= -0.99, "{loud}");
+    assert!(
+        (lufs + 16.0).abs() < 0.05 || (true_peak + 1.0).abs() < 0.05,
+        "{loud}"
+    );
+    let measured = loud["measured"]["loudness_lufs"].as_f64().unwrap();
+    assert!((measured - lufs).abs() < 0.5, "{loud}");
+    let normal = client.call(
+        "render_wav",
+        json!({"path": sandbox.path("normal.wav"), "bit_depth": "float32",
+               "level": {"normalize": {"ceiling_dbfs": 0.0}}}),
+    );
+    assert!(
+        (normal["peak"].as_f64().unwrap() - 1.0).abs() < 1e-3,
+        "{normal}"
+    );
+    let level_stems = sandbox.path("level stems");
+    std::fs::create_dir(&level_stems).unwrap();
+    let stems = client.call(
+        "render_stems",
+        json!({"dir": level_stems, "level": {"normalize": {}}, "dither": false}),
+    );
+    let gains: Vec<&Value> = stems["stems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|stem| &stem["loudness"]["gain_db"])
+        .collect();
+    assert!(gains.iter().all(|gain| *gain == gains[0]), "{stems}");
+    let pattern = client.call("project_snapshot", json!({}))["patterns"][0]["id"].clone();
+    let alone = client.call(
+        "render_wav",
+        json!({"path": sandbox.path("pattern.wav"), "pattern": pattern, "tail": "cut"}),
+    );
+    assert!(alone["frames"].as_u64().unwrap() > 0, "{alone}");
+    let too_loud = client.try_call(
+        "render_wav",
+        json!({"path": sandbox.path("x.wav"), "level": {"loudness": {"lufs": 2.0}}}),
+    );
+    assert!(too_loud.unwrap_err().contains("lufs"));
 
     let project = sandbox.path("song.osp");
     client.call("save_project", json!({"path": project}));

@@ -244,50 +244,76 @@ pub enum BitDepthSpec {
     Float32,
 }
 
-/// Audio file format of a render.
+/// Render file format.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AudioFormatSpec {
     /// Uncompressed WAV.
     #[default]
     Wav,
-    /// Lossless FLAC, 16 or 24 bits.
+    /// FLAC, pcm16 or pcm24.
     Flac,
-    /// MP3, constant bitrate, up to 48 kHz.
+    /// MP3, CBR, up to 48 kHz.
     Mp3,
-    /// Ogg Vorbis, variable bitrate.
+    /// Ogg Vorbis.
     Ogg,
 }
 
-/// What happens to sound that rings on past the end of a render.
+/// Sound past the end of a render.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TailSpec {
-    /// Keep a one second tail after the end.
+    /// One second tail.
     #[default]
     Leave,
     /// Stop exactly at the end.
     Cut,
-    /// Mix the tail onto the start so the file loops; the file is as long
-    /// as the rendered stretch.
+    /// Tail mixed onto the start, for loops.
     Wrap,
 }
 
-/// Which stretch of the song to render.
+/// Level after rendering.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LevelSpec {
+    /// As rendered.
+    #[default]
+    Off,
+    /// Sample peak to `ceiling_dbfs`.
+    Normalize {
+        /// dBFS, -60 to 0.
+        #[serde(default)]
+        ceiling_dbfs: f32,
+    },
+    /// Gain toward BS.1770 loudness, capped by the true-peak ceiling.
+    Loudness {
+        /// LUFS, -70 to 0.
+        lufs: f32,
+        /// dBTP, -20 to 0.
+        #[serde(default = "default_true_peak_ceiling")]
+        true_peak_dbtp: f32,
+    },
+}
+
+fn default_true_peak_ceiling() -> f32 {
+    crate::config::DEFAULT_TRUE_PEAK_CEILING_DBTP
+}
+
+/// Stretch of the song to render.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RangeSpec {
-    /// The whole song, from the start to the end of the last clip.
+    /// The whole song.
     #[default]
     Song,
-    /// The playlist's loop region (the ruler time selection).
+    /// The playlist loop region.
     LoopRegion,
     /// A stretch given in ticks (96 per quarter note).
     Ticks {
         /// First tick rendered.
         #[schemars(with = "u64")]
         start: studio_core::Tick,
-        /// First tick after the render; after `start`.
+        /// First tick after the render.
         #[schemars(with = "u64")]
         end: studio_core::Tick,
     },
