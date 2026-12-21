@@ -1,4 +1,4 @@
-//! Zipped project packages and templates.
+//! Zipped project packages, templates and user presets.
 
 use studio_control::{RequestPayload, SessionCommand};
 
@@ -69,9 +69,24 @@ const SESSION: &[VariantSpec] = &[
          new_from_template.",
         Effect::Read,
     ),
+    (
+        "save_preset",
+        "save_preset",
+        "Save a channel's or effect slot's current sound as a user preset with optional tags, \
+         replacing one of the same name for its processor. Returns the .ospreset path for \
+         load_preset.",
+        Effect::Edit,
+    ),
+    (
+        "edit_preset",
+        "edit_preset",
+        "Change a saved preset: change {action: rename, name} or {action: delete} for a user \
+         .ospreset file, or {action: favourite, favourite} to star any preset.",
+        Effect::Destructive,
+    ),
 ];
 
-/// Registers the package and template tools.
+/// Registers the package, template and user preset tools.
 pub fn register(registry: &mut ToolRegistry) {
     add_variants::<SessionCommand>(registry, "op", SESSION, "", RequestPayload::Session);
 }

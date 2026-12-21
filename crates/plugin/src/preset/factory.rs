@@ -162,8 +162,23 @@ pub fn find_factory_preset(id: &str) -> Option<&'static FactoryPreset> {
 /// Builds one factory preset against the built-in processors. Factory
 /// presets only name built-ins, so no host registry is needed.
 pub fn build_factory_preset(entry: &FactoryPreset) -> Result<Preset, PresetError> {
+    entry.build(builtins())
+}
+
+fn builtins() -> &'static Registry {
     static BUILTINS: OnceLock<Registry> = OnceLock::new();
-    entry.build(BUILTINS.get_or_init(Registry::with_builtins))
+    BUILTINS.get_or_init(Registry::with_builtins)
+}
+
+/// The parameters of a built-in processor set up as `config`, or `None`
+/// when `config` names no built-in or the built-in refuses its state.
+/// Hosted plugins need the host's registry and are never found here.
+pub fn builtin_params(config: &ProcessorConfig) -> Option<Vec<crate::param::ParamDescriptor>> {
+    let instance = builtins()
+        .get(&config.processor)?
+        .create(&config.state)
+        .ok()?;
+    Some(instance.controller.params().to_vec())
 }
 
 pub(super) const fn synth(

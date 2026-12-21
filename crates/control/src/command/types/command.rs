@@ -494,6 +494,17 @@ pub enum Command {
         /// Factory preset id or user preset file.
         preset: PresetSpec,
     },
+    /// Randomize a built-in instrument's or effect's parameters inside their
+    /// ranges. Gain, output and other level parameters stay put.
+    RandomizeProcessor {
+        /// Instrument channel or effect slot.
+        owner: ProcessorOwner,
+        /// subtle or wild.
+        amount: RandomAmountSpec,
+        /// Same seed, same result; omitted picks one.
+        #[serde(default)]
+        seed: Option<u64>,
+    },
     /// Load an impulse response file into a convolver effect slot, or change
     /// its stretch. Loading a file also selects the `Loaded file` impulse.
     /// Other parameters keep their values.

@@ -552,6 +552,14 @@ const KITS: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "randomize_processor",
+        "randomize_processor",
+        "Randomize a built-in instrument's or effect's parameters inside their ranges: amount \
+         subtle nudges knobs, wild picks any value. Gain, output and level parameters stay put. \
+         One undo step; reads back the owner's parameters.",
+        Effect::Edit,
+    ),
+    (
         "dump_slices",
         "dump_slices",
         "Replace a Loop Slicer channel's notes in a pattern with one note per slice, at the slice \

@@ -4059,3 +4059,104 @@ fn bellwood_starts_from_a_preset_takes_params_and_renders_a_line() {
     assert!(left.iter().all(|sample| sample.is_finite()));
     assert!(left.iter().any(|sample| sample.abs() > 0.05));
 }
+
+#[test]
+fn user_presets_save_list_star_rename_and_delete() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.triosc", "name": "Keys"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    let defaults = client.call("get_processor_params", json!({"owner": owner}));
+    let randomized = client.call(
+        "randomize_processor",
+        json!({"owner": owner, "amount": "wild", "seed": 9}),
+    );
+    assert_ne!(
+        randomized["state"]["params"], defaults["params"],
+        "{randomized}"
+    );
+    for param in randomized["state"]["params"].as_array().unwrap() {
+        let value = param["value"].as_f64().unwrap();
+        let (min, max) = (
+            param["min"].as_f64().unwrap(),
+            param["max"].as_f64().unwrap(),
+        );
+        assert!((min..=max).contains(&value), "{param}");
+    }
+
+    let saved = client.call(
+        "save_preset",
+        json!({"owner": owner, "name": "Odd Keys", "tags": ["Keys", "weird"]}),
+    );
+    assert_eq!(saved["name"], "Odd Keys", "{saved}");
+    let path = saved["path"].as_str().unwrap().to_owned();
+    assert!(
+        path.starts_with(sandbox.config().to_str().unwrap()),
+        "{path}"
+    );
+
+    let listed = client.call("list_presets", json!({"source": "user", "tag": "weird"}));
+    assert_eq!(listed["total"], 1, "{listed}");
+    assert_eq!(listed["presets"][0]["path"], path.as_str());
+    assert_eq!(listed["presets"][0]["tags"], json!(["keys", "weird"]));
+    let file = json!({"kind": "file", "path": path});
+    client.call(
+        "edit_preset",
+        json!({"preset": file, "change": {"action": "favourite", "favourite": true}}),
+    );
+    let factory = client.call("list_presets", json!({"processor": "openstudio.triosc"}))["presets"]
+        [0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    client.call(
+        "edit_preset",
+        json!({"preset": factory, "change": {"action": "favourite", "favourite": true}}),
+    );
+    let starred = client.call("list_presets", json!({"source": "all", "favourites": true}));
+    assert_eq!(starred["total"], 2, "{starred}");
+    assert!(
+        starred["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|preset| preset["favourite"] == true),
+        "{starred}"
+    );
+
+    let renamed = client.call(
+        "edit_preset",
+        json!({"preset": file, "change": {"action": "rename", "name": "Even Keys"}}),
+    );
+    let renamed_path = renamed["path"].as_str().unwrap().to_owned();
+    assert!(renamed_path.ends_with("Even Keys.ospreset"), "{renamed}");
+    client.call(
+        "load_preset",
+        json!({"owner": owner, "preset": {"kind": "file", "path": renamed_path}}),
+    );
+    let refused = client
+        .try_call(
+            "edit_preset",
+            json!({"preset": factory, "change": {"action": "delete"}}),
+        )
+        .unwrap_err();
+    assert!(refused.contains("not a user preset"), "{refused}");
+    client.call(
+        "edit_preset",
+        json!({"preset": {"kind": "file", "path": renamed_path}, "change": {"action": "delete"}}),
+    );
+    let left = client.call("list_presets", json!({"source": "user"}));
+    assert_eq!(left["total"], 0, "{left}");
+    let hosted = client
+        .try_call(
+            "randomize_processor",
+            json!({"owner": {"owner": "channel", "channel": 999}, "amount": "subtle"}),
+        )
+        .unwrap_err();
+    assert!(!hosted.is_empty());
+}

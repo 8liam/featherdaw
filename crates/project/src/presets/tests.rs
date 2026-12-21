@@ -136,3 +136,92 @@ fn a_drum_pads_kit_saves_and_loads_as_a_preset() {
         .instantiate(&loaded, &SETUP)
         .unwrap();
 }
+
+#[test]
+fn a_user_preset_saves_renames_and_deletes_with_its_favourite() {
+    studio_utils::paths::isolate_config_dir();
+    let tri = |name: &str| {
+        Preset::new(
+            name,
+            ProcessorConfig::new(ProcessorId::new(builtin::TRIOSC_ID)),
+        )
+    };
+    let config = tri("x").config;
+    let tags = vec!["Lead".to_owned(), "bright".to_owned()];
+    let (path, preset) = save_user_preset(config, " Rename Me ", &tags).unwrap();
+    assert_eq!(preset.name, "Rename Me");
+    assert_eq!(preset.tags, ["lead", "bright"]);
+    let key = preset_key(&path).unwrap();
+    assert!(key.starts_with("user:"), "{key}");
+    set_favourite(&key, true).unwrap();
+    let triosc = ProcessorId::new(builtin::TRIOSC_ID);
+    let listed = |name: &str| {
+        list_presets(&triosc)
+            .into_iter()
+            .find(|entry| entry.name == name)
+    };
+    let entry = listed("Rename Me").unwrap();
+    assert!(entry.favourite);
+    assert_eq!(entry.tags, ["lead", "bright"]);
+
+    let renamed = rename_user_preset(&path, "Renamed").unwrap();
+    assert!(!path.exists());
+    assert_eq!(load_preset(&renamed).unwrap().name, "Renamed");
+    assert!(listed("Renamed").unwrap().favourite);
+    assert!(listed("Rename Me").is_none());
+
+    let (other, _) = save_user_preset(tri("y").config, "Taken", &[]).unwrap();
+    assert!(matches!(
+        rename_user_preset(&renamed, "Taken"),
+        Err(crate::ProjectError::PresetExists { .. })
+    ));
+    delete_user_preset(&renamed).unwrap();
+    assert!(!renamed.exists());
+    let new_key = preset_key(&other).unwrap();
+    assert!(!load_favourites().iter().any(|key| key.contains("Renamed")));
+    delete_user_preset(&other).unwrap();
+    assert!(!load_favourites().contains(&new_key));
+}
+
+#[test]
+fn only_user_presets_rename_or_delete_and_names_are_checked() {
+    studio_utils::paths::isolate_config_dir();
+    let dir = tempfile::tempdir().unwrap();
+    let outside = dir.path().join("Elsewhere.ospreset");
+    save_preset(&outside, &synth_preset("Elsewhere")).unwrap();
+    assert!(matches!(
+        delete_user_preset(&outside),
+        Err(crate::ProjectError::NotUserPreset(_))
+    ));
+    assert!(outside.exists());
+    let factory = studio_library::presets::root()
+        .unwrap()
+        .join("Instruments/Synth");
+    let factory = std::fs::read_dir(factory)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| studio_library::presets::is_preset(path))
+        .unwrap();
+    assert!(rename_user_preset(&factory, "Mine").is_err());
+    assert!(
+        preset_key(&factory)
+            .unwrap()
+            .starts_with("factory:Instruments/Synth/")
+    );
+    assert!(matches!(
+        check_preset_name("   "),
+        Err(crate::ProjectError::PresetName(_))
+    ));
+    assert!(check_preset_name(&"x".repeat(65)).is_err());
+}
+
+#[test]
+fn factory_entries_carry_palette_tags() {
+    let synth = ProcessorId::new(builtin::SYNTH_ID);
+    let tagged = list_presets(&synth)
+        .into_iter()
+        .filter(|entry| entry.source == PresetSource::Factory)
+        .find(|entry| !entry.tags.is_empty());
+    assert!(tagged.is_some());
+}

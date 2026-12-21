@@ -317,6 +317,11 @@ pub enum Invalid {
         /// Factory preset ids for the target's processor, comma separated, or "none".
         compatible: String,
     },
+    /// Randomize needs a built-in processor's parameter ranges.
+    #[error(
+        "{0} is not a built-in processor; randomize_processor works on openstudio.* processors"
+    )]
+    NotBuiltin(String),
     /// A patch that cannot be loaded, with the reason.
     #[error("{0}")]
     Patch(String),

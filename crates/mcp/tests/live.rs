@@ -2589,3 +2589,63 @@ fn a_note_target_reaches_the_app_and_reads_back() {
         "{log:?}"
     );
 }
+
+#[test]
+fn preset_tools_reach_the_app() {
+    // The fake app runs in this process; keep its user presets out of the
+    // real config folder.
+    studio_utils::paths::isolate_config_dir();
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.fm"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    let defaults = client.call("get_processor_params", json!({"owner": owner}));
+    let randomized = client.call(
+        "randomize_processor",
+        json!({"owner": owner, "amount": "subtle", "seed": 3}),
+    );
+    assert_ne!(
+        randomized["state"]["params"], defaults["params"],
+        "{randomized}"
+    );
+    let saved = client.call(
+        "save_preset",
+        json!({"owner": owner, "name": "Live Bell", "tags": ["bell"]}),
+    );
+    let path = saved["path"].as_str().unwrap().to_owned();
+    assert!(std::path::Path::new(&path).is_file(), "{saved}");
+    let file = json!({"kind": "file", "path": path});
+    let renamed = client.call(
+        "edit_preset",
+        json!({"preset": file, "change": {"action": "rename", "name": "Live Bell 2"}}),
+    );
+    let renamed = renamed["path"].as_str().unwrap().to_owned();
+    client.call(
+        "edit_preset",
+        json!({"preset": {"kind": "file", "path": renamed}, "change": {"action": "delete"}}),
+    );
+    assert!(!std::path::Path::new(&renamed).exists());
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    assert!(
+        log.iter().any(|seen| seen == "command:randomize_processor"),
+        "{log:?}"
+    );
+    assert!(
+        log.iter().filter(|seen| *seen == "session").count() >= 3,
+        "{log:?}"
+    );
+}

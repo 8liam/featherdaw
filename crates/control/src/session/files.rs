@@ -8,6 +8,9 @@ use studio_core::Project;
 use studio_project::config::PACKAGE_EXTENSION;
 use studio_project::{BuiltinTemplate, load_user_template, save_user_template};
 
+use studio_plugin::{ProcessorConfig, find_factory_preset};
+
+use crate::command::{PresetChange, PresetSpec};
 use crate::error::{ControlError, Invalid};
 use crate::model::{TemplateSpec, TemplateView};
 use crate::view::Response;
@@ -101,5 +104,49 @@ pub fn list_templates(dir: &Path) -> Response {
             })
             .collect(),
         user: studio_project::list_user_templates(dir),
+    }
+}
+
+/// Saves `config` as the user preset `name` with `tags`.
+pub fn save_user_preset(
+    config: ProcessorConfig,
+    name: &str,
+    tags: &[String],
+) -> Result<Response, ControlError> {
+    let (path, preset) = studio_project::save_user_preset(config, name, tags)?;
+    Ok(Response::PresetSaved {
+        name: preset.name,
+        path,
+    })
+}
+
+/// Renames or deletes a user preset, or stars or unstars any preset.
+pub fn edit_preset(preset: &PresetSpec, change: &PresetChange) -> Result<Response, ControlError> {
+    match (preset, change) {
+        (PresetSpec::File { path }, PresetChange::Rename { name }) => {
+            let path = studio_project::rename_user_preset(path, name)?;
+            Ok(Response::PresetSaved {
+                name: name.trim().to_owned(),
+                path,
+            })
+        }
+        (PresetSpec::File { path }, PresetChange::Delete) => {
+            studio_project::delete_user_preset(path)?;
+            Ok(Response::Done)
+        }
+        (PresetSpec::Factory { id }, PresetChange::Rename { .. } | PresetChange::Delete) => {
+            Err(studio_project::ProjectError::NotUserPreset(id.into()).into())
+        }
+        (PresetSpec::Factory { id }, PresetChange::Favourite { favourite }) => {
+            find_factory_preset(id).ok_or_else(|| Invalid::UnknownPreset(id.clone()))?;
+            studio_project::set_favourite(&studio_project::factory_preset_key(id), *favourite)?;
+            Ok(Response::Done)
+        }
+        (PresetSpec::File { path }, PresetChange::Favourite { favourite }) => {
+            let key = studio_project::preset_key(path)
+                .ok_or_else(|| Invalid::PresetPath(path.clone()))?;
+            studio_project::set_favourite(&key, *favourite)?;
+            Ok(Response::Done)
+        }
     }
 }
