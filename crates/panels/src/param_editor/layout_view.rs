@@ -571,8 +571,11 @@ fn control_element(control: &Control, values: &Values<'_>) -> AnyElement {
 /// and faders carry themselves.
 pub(super) fn automatable(key: ProcessorKey, param: ParamId, element: AnyElement) -> AnyElement {
     let target = AutomationTarget::Processor { owner: key, param };
+    // Full width, so a name under the control wraps at the cell's width
+    // rather than the narrower control's.
     div()
         .id((AUTOMATE_ID, param.0 as usize))
+        .w_full()
         .child(element)
         .context_menu(move |menu, _, _| {
             menu.item(

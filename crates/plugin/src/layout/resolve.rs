@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-use super::config::{AUTO_ROW, OTHER_TITLE};
+use super::config::{AUTO_ROW, LABEL_UNITS, OTHER_TITLE};
 use super::spec::{ItemSpec, LayoutSpec, Name, SectionSpec};
 use super::types::{Control, CurveHandle, Display, Item, ParamLayout, Section, Tab, Widget};
 use crate::param::{ParamDescriptor, ParamId, ParamKind};
@@ -148,12 +148,20 @@ impl<'a> Resolver<'a> {
     }
 }
 
-/// A parameter name without the section prefix.
+/// A parameter name without the section prefix, its unit shortened.
 fn label(name: &Name, prefix: Option<&str>) -> Name {
-    match prefix.and_then(|prefix| name.strip_prefix(prefix)) {
+    let label = match prefix.and_then(|prefix| name.strip_prefix(prefix)) {
         Some(rest) if !rest.trim().is_empty() => Cow::Owned(rest.trim_start().to_owned()),
         _ => name.clone(),
-    }
+    };
+    LABEL_UNITS
+        .iter()
+        .find_map(|(unit, mark)| {
+            label
+                .strip_suffix(unit)
+                .map(|stem| Cow::Owned(format!("{stem}{mark}")))
+        })
+        .unwrap_or(label)
 }
 
 /// Resolves `spec` against `params`. Parameters the spec leaves out are
