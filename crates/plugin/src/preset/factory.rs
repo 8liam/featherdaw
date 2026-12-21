@@ -1157,6 +1157,17 @@ const TABLE: &[FactoryPreset] = &[
         ],
     ),
     effect(
+        PITCH_CORRECTOR_ID,
+        "Effects/Pitch Corrector",
+        "Live Vocal Monitor",
+        &[
+            ("Scale", 1.0),
+            ("Speed", 15.0),
+            ("Humanize", 0.3),
+            ("Low latency", 1.0),
+        ],
+    ),
+    effect(
         PITCH_SHIFTER_ID,
         "Effects/Pitch Shifter",
         "Octave Up Natural",

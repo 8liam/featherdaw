@@ -87,6 +87,11 @@ pub(crate) struct Mixer {
     instrument_out: Vec<f32>,
     /// The delayed dry signal of the effect running now.
     dry: Vec<f32>,
+    /// The track printed while recording, if any.
+    print_track: Option<usize>,
+    /// That track after its effects and stereo tools, before its fader,
+    /// laid out like one bus.
+    print: Vec<f32>,
 }
 
 /// Delay line holding a track's output, after the input lines.
@@ -156,6 +161,8 @@ impl Mixer {
             instruments: [None; MAX_CHANNELS],
             instrument_out: vec![0.0; bus_len],
             dry: vec![0.0; bus_len],
+            print_track: None,
+            print: vec![0.0; bus_len],
         };
         mixer.load(&[], &[], true);
         (mixer, feeder)
@@ -229,6 +236,9 @@ impl Mixer {
                 let start = track * self.bus_len;
                 self.sidechains[start..start + frames * OUTPUT_CHANNELS].fill(0.0);
             }
+        }
+        if self.print_track.is_some() {
+            self.print[..frames * OUTPUT_CHANNELS].fill(0.0);
         }
     }
 
@@ -323,6 +333,33 @@ impl Mixer {
         }
     }
 
+    /// Captures `track` after its effects from the next `process` on.
+    pub(crate) fn set_print_track(&mut self, track: Option<usize>) {
+        self.print_track = track.filter(|track| *track < MAX_MIXER_TRACKS);
+    }
+
+    /// The printed track's `frames` from `offset`, as written by the last
+    /// `process`: interleaved stereo after the effects, before the fader.
+    pub(crate) fn printed(&self, offset: usize, frames: usize) -> &[f32] {
+        let start = offset * OUTPUT_CHANNELS;
+        &self.print[start..start + frames * OUTPUT_CHANNELS]
+    }
+
+    /// Frames the effects of `track` delay its input, as the delay
+    /// compensation counts them.
+    pub(crate) fn effect_latency(&self, track: usize, processors: &ProcessorRack) -> usize {
+        self.strips.get(track).map_or(0, |strip| {
+            strip
+                .settings
+                .effects
+                .iter()
+                .flatten()
+                .filter(|effect| effect.mix > 0.0)
+                .map(|effect| processors.latency(effect.slot) as usize)
+                .sum()
+        })
+    }
+
     /// Runs every strip, effects first, and writes the master into `out`.
     /// `clicks` is the mono metronome for the same frames. It is added after
     /// the master strip, held back by the master's latency so it stays on
@@ -372,9 +409,19 @@ impl Mixer {
             let tools = strip.settings.stereo;
             let neutral = stereo::is_neutral(tools);
             let mut level = 0.0_f32;
+            let print_start = offset * OUTPUT_CHANNELS;
+            let mut print = (self.print_track == Some(track)).then(|| {
+                self.print[print_start..print_start + len]
+                    .as_chunks_mut::<OUTPUT_CHANNELS>()
+                    .0
+                    .iter_mut()
+            });
             for frame in bus.as_chunks_mut::<OUTPUT_CHANNELS>().0 {
                 if !neutral {
                     stereo::apply(frame, tools);
+                }
+                if let Some(printed) = print.as_mut().and_then(Iterator::next) {
+                    *printed = *frame;
                 }
                 level = level.max(frame[0].abs()).max(frame[1].abs());
                 frame[0] *= strip.left.tick();
