@@ -94,6 +94,8 @@ impl From<CurveSpec> for CurveShape {
             CurveSpec::Hold => Self::Hold,
             CurveSpec::Smooth => Self::Smooth,
             CurveSpec::Stairs => Self::Stairs,
+            CurveSpec::Double => Self::DoubleCurve,
+            CurveSpec::Pulse => Self::Pulse,
         }
     }
 }
@@ -105,6 +107,8 @@ impl From<CurveShape> for CurveSpec {
             CurveShape::Hold => Self::Hold,
             CurveShape::Smooth => Self::Smooth,
             CurveShape::Stairs => Self::Stairs,
+            CurveShape::DoubleCurve => Self::Double,
+            CurveShape::Pulse => Self::Pulse,
         }
     }
 }

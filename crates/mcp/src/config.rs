@@ -134,8 +134,9 @@ pub const SHARED_CONVENTION_PHRASES: [&str; 4] = [
 /// the command field descriptions in their `$defs`: about 10_000 over the
 /// measured size. Raised from 367_000 for `transform_notes`, then from
 /// 382_000 for `save_preset`, `edit_preset`, `randomize_processor` and the
-/// user preset filters of `list_presets`.
-pub const TOOL_LIST_BUDGET_BYTES: usize = 389_000;
+/// user preset filters of `list_presets`, then from 389_000 for the
+/// `double` and `pulse` curves and LFO fills of `set_automation_points`.
+pub const TOOL_LIST_BUDGET_BYTES: usize = 393_000;
 
 /// Appended to every mix assistant and set builder tool description; the
 /// full mode rules are in `INSTRUCTIONS`.

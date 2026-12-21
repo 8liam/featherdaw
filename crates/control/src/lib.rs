@@ -22,7 +22,7 @@ pub use apply::{
     Applied, AudioProbes, Planned, UndoStep, apply, apply_batch, apply_batch_probed, apply_probed,
     apply_recorded, check_sample_path, plan, probe_audio_clips,
 };
-pub use catalog::{CatalogQuery, check_processors, query_catalog};
+pub use catalog::{CatalogQuery, check_processors, fill_current_points, query_catalog};
 pub use command::*;
 pub use error::{ControlError, Invalid};
 pub use hints::explain;
