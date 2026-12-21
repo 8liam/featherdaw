@@ -299,6 +299,8 @@ Shift's step gate is plain parameters too, so it also needs no tool. `Gate` (id 
 | `delete_automation` | Delete an envelope with its clips | `Command::DeleteAutomation` |
 | `get_automation` | An envelope with its points | `Query::Automation` |
 
+Targets are `channel_volume`, `channel_pan`, `channel_pitch` (`channel`), `mixer_volume`, `mixer_pan` (`track`), `send_level` (`track`, `to`), `effect_mix`, `effect_enabled` (`slot`), `processor_param` (`owner`, `param`) and `tempo`. A `send_level` envelope drives the level of an existing send (`set_mixer_send`) from 0 to 2 linear gain; creating one for a missing send fails with `invalid_argument`, and a lane whose send was removed later does nothing. `effect_mix` drives a slot's wet share from 0 to 1. `effect_enabled` switches the slot on from 0.5 up. Both ramp over 10 ms in the engine, so a mix move does not zipper and switching a slot on or off crossfades between wet and dry instead of clicking. A disabled slot stays in the engine chain so it can fade back in; once faded out it does not run. Added in protocol 40; older projects load unchanged.
+
 ### Recording
 
 | Tool | Purpose | Maps to |
@@ -314,7 +316,7 @@ Live vocal pitch correction: add `openstudio.pitch_corrector` to the armed, moni
 
 With loop takes on, each pass of a loop becomes a take. Note takes are kept per pattern: the pattern plays the last pass and the earlier passes are stored in the group. Audio takes are clips on a new playlist track, one per pass, with every pass but the last muted. `project_snapshot` lists groups under `takes` as `{id, active, kind: "notes", pattern, note_counts}` or `{id, active, kind: "audio", clips}`. `select_take` swaps the pattern's recorded channels to the chosen take, or unmutes the chosen clip and mutes the rest; it is one undo step. Loop passes are split in pattern mode only, since song playback does not loop the selection yet.
 
-With automation in the record filter, moving a plugin parameter, mixer volume or pan, or the tempo while the song plays in song mode writes points into an automation clip. A missing envelope and clip are created, the points are thinned, and the recorded stretch replaces what was there. Changes from a plugin's own window are not captured. `set_record_filter` refuses a change that would turn notes, audio and automation all off. `describe_ui` reports `record_armed` and the current `record_filter`.
+With automation in the record filter, moving a plugin parameter, mixer volume or pan, a send level, an effect slot's mix or on/off switch, or the tempo while the song plays in song mode writes points into an automation clip. A missing envelope and clip are created, the points are thinned, and the recorded stretch replaces what was there. Changes from a plugin's own window are not captured. `set_record_filter` refuses a change that would turn notes, audio and automation all off. `describe_ui` reports `record_armed` and the current `record_filter`.
 
 ### Peak controllers
 

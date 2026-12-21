@@ -440,7 +440,9 @@ const MIX: &[VariantSpec] = &[
         "create_automation",
         "create_automation",
         "Create an automation envelope (values are knob positions 0 to 1) for a channel, mixer \
-         track, processor parameter or the tempo, and optionally place its clip.",
+         track, mixer send level (send_level, the send must exist; 0 to 2 gain), effect slot mix \
+         (effect_mix) or on/off (effect_enabled, on from 0.5), processor parameter or the tempo, \
+         and optionally place its clip.",
         Effect::Edit,
     ),
     (

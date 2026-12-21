@@ -368,6 +368,25 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         json!({"track": 1, "to": 2, "level": 1.0, "sidechain": true}),
     );
     assert_eq!(keyed["state"]["sidechain_sends"], json!([2]), "{keyed}");
+    let effect = client.call(
+        "add_effect",
+        json!({"track": 2, "processor": "openstudio.delay"}),
+    );
+    let slot = effect["slot"].as_u64().unwrap();
+    for target in [
+        json!({"target": "send_level", "track": 1, "to": 2}),
+        json!({"target": "effect_mix", "slot": slot}),
+        json!({"target": "effect_enabled", "slot": slot}),
+    ] {
+        let created = client.call(
+            "create_automation",
+            json!({"target": target,
+                   "points": [{"time": 0, "value": 0.0}, {"time": 96, "value": 1.0}]}),
+        );
+        let automation = created["automation"].as_u64().unwrap();
+        let detail = client.call("get_automation", json!({"automation": automation}));
+        assert_eq!(detail["target"], target, "{detail}");
+    }
     let controller = client.call("create_peak_controller", json!({"source": 1}))["controller"]
         .as_u64()
         .unwrap();
