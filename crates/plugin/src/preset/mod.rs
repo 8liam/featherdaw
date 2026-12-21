@@ -22,6 +22,7 @@ mod strand;
 #[cfg(test)]
 mod tests;
 mod thump;
+mod tines;
 mod types;
 mod underground;
 mod xenology;
