@@ -1,5 +1,5 @@
-//! The Misc and Arp sections of the channel settings dialog, and a layer
-//! channel's children, as on FL's channel settings tabs.
+//! The Misc, Arp and MIDI out sections of the channel settings dialog, and
+//! a layer channel's children, as on FL's channel settings tabs.
 
 use gpui::component::Sizable as _;
 use gpui::component::button::Button;
@@ -9,7 +9,10 @@ use gpui::{
 use studio_core::config::{
     ARP_GATE_MAX, ARP_GATE_MIN, ARP_RANGE_MAX, ARP_REPEAT_MAX, CUT_GROUP_MAX, SLIDE_MS_MAX,
 };
-use studio_core::{ChannelField, ChannelId, ChannelKind, ChannelVoice, Edit, Project};
+use studio_core::{
+    ChannelField, ChannelId, ChannelKind, ChannelVoice, Edit, MAX_MIXER_TRACKS, MixerTrackIndex,
+    Project,
+};
 use studio_state::AppState;
 use studio_ui::TooltipExt as _;
 use studio_ui::{Lcd, LcdSize};
@@ -105,6 +108,40 @@ pub(super) fn misc_section(id: ChannelId, voice: ChannelVoice, muted: Hsla) -> i
                 },
             ),
         ],
+    )
+}
+
+/// The MIDI out section of an instrument channel: the mixer track whose
+/// note-reading effects also get its notes. Stepping below track 0 turns
+/// it off.
+pub(super) fn midi_out_section(
+    id: ChannelId,
+    voice: ChannelVoice,
+    muted: Hsla,
+) -> impl IntoElement {
+    let text = voice
+        .note_target
+        .map_or_else(|| SETTINGS_OFF.to_owned(), |track| track.0.to_string());
+    section(
+        SETTINGS_MIDI_OUT,
+        muted,
+        [control(
+            id,
+            "note-target",
+            text,
+            SETTINGS_NOTE_TARGET,
+            SETTINGS_NOTE_TARGET_HINT,
+            muted,
+            |v, d| {
+                let last = i32::try_from(MAX_MIXER_TRACKS - 1).unwrap_or(i32::MAX);
+                let current = v.note_target.map_or(-1, |track| i32::from(track.0));
+                let next = current.saturating_add(d).clamp(-1, last);
+                ChannelVoice {
+                    note_target: u16::try_from(next).ok().map(MixerTrackIndex),
+                    ..v
+                }
+            },
+        )],
     )
 }
 

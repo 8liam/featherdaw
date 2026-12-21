@@ -17,7 +17,7 @@ use studio_ui::{Lcd, LcdSize, theme};
 use super::channel_row::{change_route, knob};
 use super::config::*;
 use super::types::{apply, batch, pan, volume};
-use super::voice_settings::{arp_section, children_section, misc_section};
+use super::voice_settings::{arp_section, children_section, midi_out_section, misc_section};
 use crate::param_editor::ParamEditor;
 
 /// Opens the settings of `id`: the plugin editor of an instrument channel,
@@ -161,6 +161,10 @@ impl Render for ChannelSettings {
                 this.child(misc_section(id, channel.voice, muted))
                     .child(arp_section(id, channel.voice, muted))
             })
+            .when(
+                matches!(channel.kind, ChannelKind::Instrument { .. }),
+                |this| this.child(midi_out_section(id, channel.voice, muted)),
+            )
     }
 }
 
