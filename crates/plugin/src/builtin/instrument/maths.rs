@@ -68,11 +68,7 @@ impl Maths for Fast {
         };
         let y = x * TAU;
         let y2 = y * y;
-        let series = SINE_TERMS
-            .iter()
-            .rev()
-            .fold(0.0, |sum, &term| sum * y2 + term);
-        y + y * y2 * series
+        y + y * y2 * polynomial(&SINE_TERMS, y2)
     }
 
     #[inline]
@@ -100,13 +96,33 @@ impl Maths for Libm {
 fn exp(x: f64) -> f64 {
     let whole = (x * LOG2_E).round();
     let t = x - whole * LN_2;
-    let series = EXP_TERMS
-        .iter()
-        .rev()
-        .fold(0.0, |sum, &term| sum * t + term);
-    let fraction = 1.0 + t + t * t * series;
+    let fraction = 1.0 + t + t * t * polynomial(&EXP_TERMS, t);
     let scale = f64::from_bits(((whole as i64 + EXPONENT_BIAS) as u64) << MANTISSA_BITS);
     fraction * scale
+}
+
+/// `terms[0] + terms[1] z + terms[2] z^2 + ...` by Estrin's scheme: pairs
+/// of terms first, then pairs of pairs, so the multiplies run side by side
+/// rather than in one long chain as Horner's rule makes them.
+#[inline]
+fn polynomial<const N: usize>(terms: &[f64; N], z: f64) -> f64 {
+    let mut values = *terms;
+    let mut count = N;
+    let mut power = z;
+    while count > 1 {
+        let pairs = count.div_ceil(2);
+        for pair in 0..pairs {
+            let low = values[2 * pair];
+            values[pair] = if 2 * pair + 1 < count {
+                low + values[2 * pair + 1] * power
+            } else {
+                low
+            };
+        }
+        count = pairs;
+        power *= power;
+    }
+    values[0]
 }
 
 #[cfg(test)]
@@ -115,6 +131,18 @@ mod tests {
 
     const STEPS: usize = 200_000;
     const LIMIT: f64 = 1e-11;
+
+    #[test]
+    fn the_polynomial_sums_every_term() {
+        let terms = [3.0, -2.0, 0.5, 4.0, -1.0];
+        let z = 1.7_f64;
+        let expected: f64 = terms
+            .iter()
+            .enumerate()
+            .map(|(power, term)| term * z.powi(power as i32))
+            .sum();
+        assert!((polynomial(&terms, z) - expected).abs() < 1e-12);
+    }
 
     #[test]
     fn the_fast_sine_matches_libm_over_many_cycles() {
