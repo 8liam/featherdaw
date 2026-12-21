@@ -113,6 +113,13 @@ const LIVE: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "set_ghost_notes",
+        "set_ghost_notes",
+        "Show or hide the piano roll's ghost notes (Alt+V) and set the channels left out of \
+         them. describe_ui reports ghost_notes. Session only.",
+        Effect::Edit,
+    ),
+    (
         "set_record_filter",
         "set_record_filter",
         "Choose what the next recording captures, like FL's record filter: notes, audio, automation \

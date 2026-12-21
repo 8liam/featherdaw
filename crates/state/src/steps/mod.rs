@@ -8,4 +8,4 @@ mod lane;
 mod tests;
 
 pub use editor::{PatternEditTarget, PatternEditor, pattern_editor, pattern_editor_in};
-pub use lane::{lane_key, melodic_lane, plain_lane, step_index};
+pub use lane::{lane_key, melodic_lane, plain_lane, step_cell, step_index, step_shift};

@@ -69,13 +69,21 @@ pub(super) fn set_steps(
     let velocity = validate::velocity(velocity.unwrap_or(DEFAULT_VELOCITY))?;
     let existing = lane_notes(project, pattern, channel)?;
     let key = root_key(project, channel);
+    // In a step lane, a step pitched or shifted by the graph editor is still
+    // that step; elsewhere only a plain step on the root key is.
+    let steps_only = studio_core::rack::plain_lane(&existing);
     let mut removed = Vec::new();
     let mut added = Vec::new();
     for (index, on) in steps.iter().enumerate() {
         let start = step_to_tick(index as u64);
-        let mut at_step = existing
-            .iter()
-            .filter(|note| note.start == start && note.key == key);
+        let cell = u32::try_from(index).ok();
+        let mut at_step = existing.iter().filter(|note| {
+            if steps_only {
+                studio_core::rack::step_cell(note) == cell
+            } else {
+                note.start == start && note.key == key
+            }
+        });
         if *on {
             if at_step.next().is_none() {
                 added.push(Note {
@@ -102,6 +110,7 @@ pub(super) fn set_steps(
 }
 
 fn note_from(project: &mut Project, spec: &NoteSpec) -> Result<Note, Invalid> {
+    validate::song_end(spec.start, spec.length)?;
     Ok(Note {
         id: project.allocate_note_id(),
         start: spec.start,
@@ -124,6 +133,7 @@ fn expression(spec: &NoteSpec) -> Result<NoteExpression, Invalid> {
         glide: spec.glide.map_or(base.glide, Into::into),
         color: spec.color.map_or(Ok(base.color), validate::note_color)?,
         fine_pitch: validate::fine_pitch(spec.fine_pitch.unwrap_or(base.fine_pitch))?,
+        group: spec.group,
     })
 }
 

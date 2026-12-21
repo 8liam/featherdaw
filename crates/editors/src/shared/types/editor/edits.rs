@@ -11,15 +11,17 @@ use studio_core::{
 use studio_state::{AppState, ProjectStore, types::EditTool};
 
 use crate::piano_roll::config::{
-    ARP_GATE, ARP_LABEL, CHOP_LABEL, CHOP_PATTERN_CELLS, FLIP_LABEL, GLUE_LABEL, HUMANIZE_LABEL,
-    KEYS_PER_OCTAVE, LEGATO_LABEL, LIMIT_LABEL, LIMIT_OCTAVES, LIMIT_VELOCITY_PRESETS, PERCENT,
-    QUANTIZE_LABEL, SCALE_SNAP_LABEL, STRUM_LABEL,
+    ARP_GATE, ARP_LABEL, CHOP_LABEL, CHOP_PATTERN_CELLS, FLIP_LABEL, GLUE_LABEL, GROUP_LABEL,
+    HUMANIZE_LABEL, KEYS_PER_OCTAVE, LEGATO_LABEL, LIMIT_LABEL, LIMIT_OCTAVES,
+    LIMIT_VELOCITY_PRESETS, PERCENT, QUANTIZE_LABEL, SCALE_SNAP_LABEL, STRUM_LABEL, UNGROUP_LABEL,
 };
+use crate::piano_roll::group::{group, ungroup};
 use crate::piano_roll::interaction::{legato, quantize};
+use crate::piano_roll::lane_target::LaneTarget;
 use crate::shared::{
     actions::Command,
     config::*,
-    snap::{cell_size, line_snap, resolved, snap_tick},
+    snap::{cell_size, line_snap, resolved},
     types::{Change, Item, Kind},
 };
 
@@ -100,12 +102,12 @@ impl Editor {
                     .map(|item| item.end())
                     .max()
                     .unwrap_or(Tick::ZERO);
-                let at = snap_tick(end, self.snap(), self.model.signature, SnapRound::Ceil);
+                let at = self.model.meter.snap(end, self.snap(), SnapRound::Ceil);
                 self.paste_items(items, at, DUPLICATE, cx);
             }
             Command::Paste => {
                 let at = self.current_playhead(cx).max(self.viewport.at_x(0.0));
-                let at = snap_tick(at, self.snap(), self.model.signature, SnapRound::Floor);
+                let at = self.model.meter.snap(at, self.snap(), SnapRound::Floor);
                 self.paste_items(self.clipboard.clone(), at, PASTE, cx);
             }
             Command::Nudge(ticks, rows) => {
@@ -168,19 +170,29 @@ impl Editor {
             Command::ScaleRoot(root) => self.piano.scale.root = root % KEYS_PER_OCTAVE,
             Command::ScaleKind(kind) => self.piano.scale.kind = kind,
             Command::ScaleSnap => self.piano.snap_to_scale = !self.piano.snap_to_scale,
-            Command::Ghosts => self.piano.ghosts = !self.piano.ghosts,
+            Command::Ghosts => {
+                let show = !self.settings.ghosts;
+                AppState::global(cx)
+                    .workspace
+                    .clone()
+                    .update(cx, |workspace, cx| {
+                        workspace.set_ghost_notes(Some(show), None, cx)
+                    });
+            }
+            Command::GhostChannel(channel) => {
+                AppState::global(cx)
+                    .workspace
+                    .clone()
+                    .update(cx, |workspace, cx| {
+                        workspace.toggle_ghost_channel(channel, cx)
+                    });
+            }
             Command::RulerMode => self.ruler = self.ruler.toggled(),
             Command::Chord(chord) => self.piano.chord = chord,
             Command::Glide(glide) => self.piano.toggle_glide(glide),
             Command::NoteColor(color) => self.piano.color = color,
-            Command::Lane(target) => {
-                self.piano.lane = target;
-                self.velocity = true;
-            }
-            Command::CycleLane => {
-                self.piano.lane = self.piano.lane.next();
-                self.velocity = true;
-            }
+            Command::Lane(target) => self.show_lane(target, cx),
+            Command::CycleLane => self.show_lane(self.piano.lane.next(), cx),
             Command::Strum => {
                 let direction = if self.piano.strum_down {
                     NoteDirection::Down
@@ -194,6 +206,14 @@ impl Editor {
                     direction,
                 };
                 self.transform(STRUM_LABEL, &op, cx);
+            }
+            Command::Group => {
+                let notes = group(&self.model.items, &self.note_targets_selected());
+                self.replace_notes(GROUP_LABEL, notes, cx);
+            }
+            Command::Ungroup => {
+                let notes = ungroup(&self.note_targets_selected());
+                self.replace_notes(UNGROUP_LABEL, notes, cx);
             }
             Command::RowWithNotes(delta) => self.select_row_with_notes(delta, cx),
             Command::QuantizeStrength(strength) => self.piano.quantize_strength = strength,
@@ -327,6 +347,38 @@ impl Editor {
             .collect()
     }
 
+    /// Selected notes only. Empty outside the piano roll.
+    fn note_targets_selected(&self) -> Vec<Note> {
+        if self.selection.is_empty() {
+            return Vec::new();
+        }
+        self.note_targets()
+    }
+
+    /// Adds every note that shares a group with a selected note.
+    pub(in crate::shared) fn extend_groups(&mut self) {
+        let groups: std::collections::BTreeSet<u32> = self
+            .model
+            .items
+            .iter()
+            .filter(|item| self.selection.contains(&item.id()))
+            .filter_map(|item| match item {
+                Item::Note(note) => note.expr.group,
+                Item::Clip { .. } => None,
+            })
+            .collect();
+        if groups.is_empty() {
+            return;
+        }
+        self.selection
+            .extend(self.model.items.iter().filter_map(|item| match item {
+                Item::Note(note) if note.expr.group.is_some_and(|g| groups.contains(&g)) => {
+                    Some(note.id.0)
+                }
+                _ => None,
+            }));
+    }
+
     /// Grid cell for note transforms. With snap off it follows the visible grid.
     fn transform_grid(&self) -> Tick {
         let snap = if self.settings.snap == Snap::None {
@@ -418,6 +470,21 @@ impl Editor {
         {
             self.selection = added.into_iter().chain(kept).collect();
         }
+    }
+
+    /// Shows the event lane on `target`. Pattern automation is only kept
+    /// fresh while a channel target shows, so one is read when it is picked.
+    fn show_lane(&mut self, target: LaneTarget, cx: &mut Context<Self>) {
+        self.piano.lane = target;
+        self.velocity = true;
+        if target.automation().is_some() {
+            self.refresh_model(cx);
+        }
+    }
+
+    fn replace_notes(&mut self, label: &'static str, notes: Vec<Note>, cx: &mut Context<Self>) {
+        let items = notes.into_iter().map(Item::Note).collect();
+        self.apply_items(label, vec![(Change::Replace, items)], cx);
     }
 
     fn select_row(&mut self, delta: i64, cx: &mut Context<Self>) {

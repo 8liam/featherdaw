@@ -13,7 +13,8 @@ use super::fields::*;
 use super::note_tools::{NoteFilterSpec, NoteTool};
 use crate::model::{
     AutomationTargetSpec, ChopGridSpec, ClipStretchSpec, EncoderModeSpec, FadeCurveSpec,
-    LinkCurveSpec, LinkSourceSpec, LinkTargetSpec, ProcessorOwner, StretchModeSpec,
+    LinkCurveSpec, LinkSourceSpec, LinkTargetSpec, MarkerActionSpec, ProcessorOwner,
+    StretchModeSpec,
 };
 use crate::view::ClipSourceView;
 
@@ -115,7 +116,7 @@ pub enum Command {
     },
     /// Move a pattern to another selector position.
     MovePattern {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
         /// New selector position, 0 is first.
@@ -123,7 +124,7 @@ pub enum Command {
     },
     /// Change one pattern setting.
     SetPattern {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
         /// Setting and value.
@@ -139,14 +140,14 @@ pub enum Command {
     },
     /// Delete a pattern with its playlist clips.
     DeletePattern {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
     },
     /// Turn step sequencer steps on or off for one channel, from step 0.
     /// A step is a one-step note at the channel's root key.
     SetSteps {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
         /// Channel id, from project_snapshot or the add_*_channel result.
@@ -161,7 +162,7 @@ pub enum Command {
     },
     /// Write piano roll notes for one channel in a pattern.
     WriteNotes {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
         /// Channel id, from project_snapshot or the add_*_channel result.
@@ -175,7 +176,7 @@ pub enum Command {
     },
     /// Delete notes of one channel in a pattern.
     ClearNotes {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
         /// Channel id, from project_snapshot or the add_*_channel result.
@@ -392,7 +393,7 @@ pub enum Command {
         #[serde(default)]
         name: Option<String>,
     },
-    /// Rename or move a time marker.
+    /// Rename or move a time marker, or set what playback does there.
     SetTimeMarker {
         /// Marker id.
         #[schemars(with = "u64")]
@@ -404,6 +405,12 @@ pub enum Command {
         #[serde(default)]
         #[schemars(with = "Option<u64>")]
         at: Option<Tick>,
+        /// What song playback does on reaching it; omitted keeps it.
+        #[serde(default)]
+        action: Option<MarkerActionSpec>,
+        /// Time signature from here, as "3/4"; "none" clears.
+        #[serde(default)]
+        signature: Option<String>,
     },
     /// Delete a time marker.
     DeleteTimeMarker {
@@ -529,6 +536,20 @@ pub enum Command {
         #[serde(default)]
         stretch: Option<f64>,
     },
+    /// Replace one pattern's curves in an `openstudio.stutter` (Reelcut) slot.
+    SetStutterPattern {
+        /// Effect slot id of an `openstudio.stutter`.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+        /// Pattern 1 to 16.
+        pattern: u8,
+        /// Omitted keeps it.
+        #[serde(default)]
+        volume: Option<Vec<[f32; 2]>>,
+        /// Omitted keeps it.
+        #[serde(default)]
+        time: Option<Vec<[f32; 2]>>,
+    },
     /// Create an automation envelope, optionally placed as a playlist clip.
     CreateAutomation {
         /// Envelope name; defaults to "Automation".
@@ -544,6 +565,10 @@ pub enum Command {
         /// and the envelope does nothing until a clip plays it.
         #[serde(default)]
         place: Option<ClipPlacement>,
+        /// Owning pattern instead of a clip: plays with it.
+        #[serde(default)]
+        #[schemars(with = "Option<u32>")]
+        pattern: Option<PatternId>,
     },
     /// Replace the points of an automation envelope.
     SetAutomationPoints {

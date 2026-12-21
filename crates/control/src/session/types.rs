@@ -120,7 +120,7 @@ pub enum SessionCommand {
 pub struct RenderSpec {
     /// Absolute file path; its extension picks the format.
     pub path: PathBuf,
-    /// At least 8000; default 48000.
+    /// 8000 to 384000; default 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Default: from the extension.
@@ -162,7 +162,7 @@ pub struct StemSpec {
     /// File name start; default the project name.
     #[serde(default)]
     pub name: Option<String>,
-    /// At least 8000; default 48000.
+    /// 8000 to 384000; default 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Default wav.
@@ -206,7 +206,7 @@ pub struct ConsolidateSpec {
     /// a "Rendered" folder next to the project file.
     #[serde(default)]
     pub dir: Option<PathBuf>,
-    /// Frames per second, at least 8000; defaults to 48000.
+    /// 8000 to 384000; default 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Sound past the clips' end: leave (default, one second), cut or wrap.
@@ -232,7 +232,7 @@ pub struct BouncePatternSpec {
     /// a "Rendered" folder next to the project file.
     #[serde(default)]
     pub dir: Option<PathBuf>,
-    /// Frames per second, at least 8000; defaults to 48000.
+    /// 8000 to 384000; default 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Sound past the pattern's end: leave (default, one second), cut or
@@ -389,7 +389,7 @@ pub enum LiveCommand {
     },
     /// Make a pattern the selected one in the channel rack and piano roll.
     SelectPattern {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
     },
@@ -426,7 +426,7 @@ pub enum LiveCommand {
     /// Open a pattern the way double-clicking its playlist clip does: the
     /// piano roll when it holds piano roll notes, else the channel rack.
     EditPattern {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
         /// Open the other editor, like Alt+double-click.
@@ -499,6 +499,18 @@ pub enum LiveCommand {
         /// Keep each pattern loop pass as a take.
         #[serde(default)]
         loop_takes: Option<bool>,
+    },
+    /// Show or hide the piano roll's ghost notes, and choose which channels
+    /// they leave out, as FL's ghost channels. Omitted fields keep their
+    /// value. Lasts for the session.
+    SetGhostNotes {
+        /// Show ghost notes at all (FL: Alt+V).
+        #[serde(default)]
+        show: Option<bool>,
+        /// Channels hidden from the ghosts; replaces the list.
+        #[serde(default)]
+        #[schemars(with = "Option<Vec<u32>>")]
+        hidden_channels: Option<Vec<ChannelId>>,
     },
     /// Switch the app's color theme, as Settings > Appearance does. Saved
     /// for the next launch; not part of the project or its undo history.

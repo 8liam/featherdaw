@@ -108,7 +108,11 @@ pub(crate) fn notes_items(
             Command::SnapNotesToScale,
         ))
         .separator();
-    let menu = limit_items(menu, view, editor, window, cx).separator();
+    let menu = limit_items(menu, view, editor, window, cx)
+        .separator()
+        .item(item(GROUP_ITEM, false, editor, Command::Group))
+        .item(item(UNGROUP_ITEM, false, editor, Command::Ungroup))
+        .separator();
     let select = editor.clone();
     menu.submenu(SELECT_MENU, window, cx, move |menu, _, _| {
         menu.item(item(
@@ -404,8 +408,8 @@ pub(crate) fn scale_items(
 }
 
 /// Toggles ghost notes, FL's ghost note icon.
-pub(crate) fn ghost_toggle(view: PianoView, editor: WeakEntity<Editor>) -> ToolButton {
-    ToolButton::new(GHOST_BUTTON_ID, FlIcon::GhostNotes, view.ghosts)
+pub(crate) fn ghost_toggle(on: bool, editor: WeakEntity<Editor>) -> ToolButton {
+    ToolButton::new(GHOST_BUTTON_ID, FlIcon::GhostNotes, on)
         .style(ToolStyle::Flat)
         .tip(GHOST_TOOLTIP.into())
         .shortcut(std::rc::Rc::new(super::actions::ToggleGhostNotes))

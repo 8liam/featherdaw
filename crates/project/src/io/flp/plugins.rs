@@ -1,7 +1,7 @@
 //! Reading the saved settings of the FL plugins that have a FeatherDAW
 //! stand-in, as values of the stand-in's parameters.
 
-use super::config::MS_PER_SECOND;
+use super::config::{MS_PER_SECOND, SOUNDFONT_EXTENSION};
 use super::plugin_config::*;
 
 /// What a plugin's saved state gave.
@@ -39,6 +39,8 @@ pub(crate) fn decode(plugin: &str, data: &[u8], bpm: f64) -> Decoded {
         soft_clipper(data)
     } else if is(FAST_DIST) {
         fast_dist(data)
+    } else if is(SOUNDGOODIZER) {
+        soundgoodizer(data)
     } else {
         return Decoded::Undocumented;
     };
@@ -56,6 +58,21 @@ fn fields(data: &[u8], count: usize) -> Option<Vec<i32>> {
             .map(|field| i32::from_le_bytes(*field))
             .collect(),
     )
+}
+
+/// The `.sf2` path in FL SoundFont player state `data`: the first string,
+/// a length byte then the text, that ends in the SoundFont extension.
+pub(crate) fn soundfont_path(data: &[u8]) -> Option<String> {
+    (0..data.len()).find_map(|at| {
+        let length = usize::from(*data.get(at)?);
+        let text = data.get(at.checked_add(1)?..at.checked_add(1 + length)?)?;
+        let text: String = text.iter().map(|byte| char::from(*byte)).collect();
+        let is_sf2 = text.len() > SOUNDFONT_EXTENSION.len()
+            && text
+                .get(text.len() - SOUNDFONT_EXTENSION.len()..)
+                .is_some_and(|tail| tail.eq_ignore_ascii_case(SOUNDFONT_EXTENSION));
+        is_sf2.then_some(text)
+    })
 }
 
 /// The automatable parameter `index` of FL plugin `plugin`, if its
@@ -342,6 +359,21 @@ fn fast_dist(data: &[u8]) -> Option<Decoded> {
                 },
             ),
             named(DIST_MIX_PARAM, f64::from(mix) / FAST_DIST_LEVEL_FULL),
+        ],
+        skipped: None,
+    })
+}
+
+fn soundgoodizer(data: &[u8]) -> Option<Decoded> {
+    let fields = fields(data, SOUNDGOODIZER_FIELDS)?;
+    let mode = usize::try_from(fields[SOUNDGOODIZER_MODE])
+        .ok()
+        .filter(|mode| *mode < SOUNDGOODIZER_MODES)?;
+    let amount = f64::from(fields[SOUNDGOODIZER_AMOUNT]) / SOUNDGOODIZER_AMOUNT_FULL;
+    Some(Decoded::Read {
+        values: vec![
+            named(MAXIMIZER_STYLE_PARAM, mode as f64),
+            named(MAXIMIZER_AMOUNT_PARAM, amount.clamp(0.0, 1.0)),
         ],
         skipped: None,
     })

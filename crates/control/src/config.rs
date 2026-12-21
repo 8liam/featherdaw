@@ -8,10 +8,27 @@ pub const DEFAULT_VELOCITY: f32 = 0.8;
 pub const LAYER_NAME: &str = "Layer";
 /// Most steps one `set_steps` command may address.
 pub const MAX_STEPS: usize = 4_096;
+/// Most commands one batch may carry. The app applies a batch on its main
+/// thread in one go, and a full 16 MiB line of small commands held it for
+/// over 30 seconds.
+pub const MAX_BATCH_COMMANDS: usize = 10_000;
+/// Bars of 4/4 a song may span. Notes, clips, automation, pattern lengths,
+/// the loop region and render ranges all end inside them, so a typo'd tick
+/// cannot make a render run for years or a tempo map fill memory.
+pub const MAX_SONG_BARS: u64 = 9_999;
+/// Last tick a song position may reach: `MAX_SONG_BARS` bars of 4/4.
+pub const MAX_SONG_TICKS: u64 = MAX_SONG_BARS * 4 * studio_core::PPQ as u64;
+/// Highest sample rate a render takes. Above it a long song would need
+/// gigabytes of buffer.
+pub const RENDER_SAMPLE_RATE_MAX: u32 = 384_000;
 /// Most notes one `write_notes` command may add.
 pub const MAX_NOTES_PER_COMMAND: usize = 100_000;
 /// Fewest points an automation envelope needs.
 pub const MIN_AUTOMATION_POINTS: usize = 2;
+/// `set_time_marker` signature value that clears a marker's time signature.
+pub const NO_MARKER_SIGNATURE: &str = "none";
+/// Between the numerator and denominator of a written time signature.
+pub const SIGNATURE_SEPARATOR: char = '/';
 /// Name of a new automation envelope when the command gives none.
 pub const DEFAULT_AUTOMATION_NAME: &str = "Automation";
 /// Instrument of channels a MIDI import adds when the command names none.
@@ -46,6 +63,8 @@ pub const POINTS_FIELD: &str = "points";
 pub const CLIPS_FIELD: &str = "clips";
 /// See `NOTES_FIELD`.
 pub const RESIZES_FIELD: &str = "resizes";
+/// See `NOTES_FIELD`.
+pub const MOVES_FIELD: &str = "moves";
 /// Most valid ids a not-found error lists, the ones closest to the bad id.
 pub const NEARBY_IDS_SHOWN: usize = 12;
 /// Tool that lists every id, named in not-found errors.

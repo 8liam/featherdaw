@@ -708,6 +708,55 @@ fn placing_never_replaces_a_live_socket() {
 }
 
 #[test]
+fn the_socket_is_bound_where_only_the_user_can_connect() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("control.sock");
+    // A folder a crash left behind is replaced.
+    let stale = dir.path().join(format!(".{}", std::process::id()));
+    std::fs::create_dir(&stale).unwrap();
+    std::fs::write(stale.join("s"), b"").unwrap();
+    let (hidden, _listener) = super::server::Hidden::bind(&path).unwrap();
+    assert_eq!(hidden.socket.parent(), Some(stale.as_path()));
+    let mode = std::fs::metadata(&hidden.folder)
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, super::config::PRIVATE_DIR_MODE);
+    assert!(hidden.socket.as_os_str().len() <= path.as_os_str().len());
+    drop(hidden);
+    assert!(!stale.exists());
+
+    let (jobs, _queue) = async_channel::bounded(1);
+    let server = ControlServer::start(path.clone(), jobs).unwrap();
+    let names: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(names, vec![std::ffi::OsString::from("control.sock")]);
+    let mode = std::fs::metadata(&server.path)
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, SOCKET_MODE);
+}
+
+#[test]
+fn connections_time_out_on_clients_that_stop_reading() {
+    let (ours, _theirs) = UnixStream::pair().unwrap();
+    super::server::set_timeouts(&ours).unwrap();
+    assert_eq!(
+        ours.write_timeout().unwrap(),
+        Some(super::config::WRITE_TIMEOUT)
+    );
+    assert_eq!(
+        ours.read_timeout().unwrap(),
+        Some(super::config::IDLE_TIMEOUT)
+    );
+}
+
+#[test]
 fn second_server_does_not_take_over() {
     let (dir, _server, _queue) = start();
     let (jobs, _queue) = async_channel::bounded(1);
@@ -1347,6 +1396,49 @@ fn live_edit_patterns_in_sets_where_patterns_open(cx: &mut TestAppContext) {
         // The default pattern has no piano roll notes, so only the setting
         // opens the piano roll.
         assert!(workspace.panels.is_visible(PanelKind::PianoRoll));
+    });
+}
+
+#[gpui::test]
+fn stutter_pattern_reaches_the_store(cx: &mut TestAppContext) {
+    use studio_core::ProcessorKey;
+    use studio_plugin::builtin::{STUTTER_ID, StutterPatterns};
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let hello = || {
+        request(
+            1,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let add = RequestPayload::Command(Command::AddEffect {
+        track: studio_core::MixerTrackIndex(1),
+        processor: STUTTER_ID.into(),
+        index: None,
+    });
+    let replies = exchange(&server, &queue, vec![hello(), request(2, add)], cx);
+    let Response::EffectAdded { slot } = ok(&replies[1]) else {
+        panic!("expected a slot, got {:?}", replies[1]);
+    };
+    let slot = *slot;
+    let time = vec![[0.0, 0.0], [1.0, 0.5]];
+    let draw = RequestPayload::Command(Command::SetStutterPattern {
+        slot,
+        pattern: 2,
+        volume: None,
+        time: Some(time.clone()),
+    });
+    let replies = exchange(&server, &queue, vec![hello(), request(3, draw)], cx);
+    ok(&replies[1]);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let config = project.processor(ProcessorKey::Effect(slot)).unwrap();
+        let bank = StutterPatterns::from_blob(&config.state.blob).unwrap();
+        assert_eq!(bank.get(1).unwrap().time, time);
+        assert_eq!(bank.get(0), StutterPatterns::factory().get(0));
     });
 }
 
@@ -1995,6 +2087,159 @@ fn controller_feedback_follows_values_set_over_the_socket(cx: &mut TestAppContex
         );
         assert!(studio_state::controller_feedback(now, cx).is_empty());
     });
+}
+
+#[gpui::test]
+fn send_and_effect_slot_automation_reaches_the_store(cx: &mut TestAppContext) {
+    use studio_control::PointSpec;
+    use studio_core::{AutomationTarget, MixerTrackIndex, SlotAutomation};
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let (from, to) = (MixerTrackIndex(1), MixerTrackIndex(2));
+    let hello = |id| {
+        request(
+            id,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let command = |command| RequestPayload::Command(command);
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(1),
+            request(
+                2,
+                command(Command::SetMixerSend {
+                    track: from,
+                    to,
+                    level: 1.0,
+                    sidechain: None,
+                }),
+            ),
+            request(
+                3,
+                command(Command::AddEffect {
+                    track: to,
+                    processor: "openstudio.delay".into(),
+                    index: None,
+                }),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    let Response::EffectAdded { slot } = ok(&replies[2]) else {
+        panic!("expected a slot, got {:?}", replies[2]);
+    };
+    let slot = *slot;
+    let points = || {
+        [0, 96]
+            .map(|time| PointSpec {
+                time: studio_core::Tick(time),
+                value: 0.5,
+                curve: None,
+                tension: None,
+            })
+            .to_vec()
+    };
+    let create = |id, target| {
+        request(
+            id,
+            command(Command::CreateAutomation {
+                name: None,
+                target,
+                points: points(),
+                place: None,
+                pattern: None,
+            }),
+        )
+    };
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(4),
+            create(5, AutomationTargetSpec::SendLevel { track: from, to }),
+            create(6, AutomationTargetSpec::EffectMix { slot }),
+            create(7, AutomationTargetSpec::EffectEnabled { slot }),
+        ],
+        cx,
+    );
+    for reply in &replies[1..] {
+        ok(reply);
+    }
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let targets: Vec<_> = project
+            .automation
+            .iter()
+            .map(|automation| automation.target)
+            .collect();
+        assert_eq!(
+            targets,
+            [
+                AutomationTarget::SendLevel { track: from, to },
+                AutomationTarget::EffectSlot {
+                    slot,
+                    param: SlotAutomation::Mix,
+                },
+                AutomationTarget::EffectSlot {
+                    slot,
+                    param: SlotAutomation::Enabled,
+                },
+            ]
+        );
+    });
+}
+
+#[gpui::test]
+fn live_ghost_notes_hide_and_show_channels(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let channel = cx.update(|cx| AppState::global(cx).project.read(cx).project().channels[0].id);
+    let live = |id, command| request(id, RequestPayload::Live(command));
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            live(
+                2,
+                LiveCommand::SetGhostNotes {
+                    show: Some(false),
+                    hidden_channels: Some(vec![channel]),
+                },
+            ),
+            live(
+                3,
+                LiveCommand::SetGhostNotes {
+                    show: None,
+                    hidden_channels: Some(vec![studio_core::ChannelId(9999)]),
+                },
+            ),
+            live(4, LiveCommand::DescribeUi),
+        ],
+        cx,
+    );
+    assert_eq!(ok(&replies[1]), &Response::Done);
+    assert!(
+        matches!(replies[2].result, Outcome::Error(_)),
+        "unknown channels are refused"
+    );
+    let Response::Ui(ui) = ok(&replies[3]) else {
+        panic!("describe_ui answers a ui view");
+    };
+    assert!(!ui.ghost_notes.show);
+    assert_eq!(ui.ghost_notes.hidden_channels, vec![channel]);
 }
 
 #[gpui::test]

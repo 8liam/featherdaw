@@ -447,6 +447,7 @@ fn parse_notes(bytes: &[u8]) -> Vec<FlNote> {
             channel: u16_at(note, 6).unwrap_or(0),
             length: u32_at(note, 8).unwrap_or(0),
             key: u16_at(note, 12).unwrap_or(0),
+            group: u16_at(note, 14).unwrap_or(0),
             fine_pitch: byte_at(note, 16),
             release: byte_at(note, 18),
             color: byte_at(note, 19),

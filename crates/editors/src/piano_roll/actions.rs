@@ -65,4 +65,6 @@ define_actions!(PianoRoll;
     SelectSameVelocity => "alt-shift-v" => Command::SelectSameVelocity,
     SelectOddNotes => "alt-o" => Command::SelectParity(studio_core::Parity::Odd),
     SelectEvenNotes => "alt-e" => Command::SelectParity(studio_core::Parity::Even),
+    GroupNotes => "shift-g" + "alt-shift-g" => Command::Group,
+    UngroupNotes => "alt-g" => Command::Ungroup,
 );

@@ -62,14 +62,14 @@ pub enum EditError {
     #[error("id {0} is already in use")]
     DuplicateId(u64),
     /// The mixer has no track at this index.
-    #[error("mixer track {0:?} is out of range")]
+    #[error("mixer track {} is out of range", .0.0)]
     MixerTrackOutOfRange(MixerTrackIndex),
     /// A send leaves master, targets its own track, repeats a destination,
     /// or has a level out of range.
-    #[error("invalid send on mixer track {0:?}")]
+    #[error("invalid send on mixer track {}", .0.0)]
     InvalidSend(MixerTrackIndex),
     /// The routing would feed a track's output back into itself.
-    #[error("mixer routing loops through track {0:?}")]
+    #[error("mixer routing would loop through track {}", .0.0)]
     MixerCycle(MixerTrackIndex),
     /// The time signature fails `TimeSignature::is_valid`.
     #[error("invalid time signature")]

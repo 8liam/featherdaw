@@ -143,7 +143,8 @@ impl Workspace {
         });
     }
 
-    /// Copies the current pattern, with new note ids, after itself.
+    /// Copies the current pattern, with new note ids and its envelopes,
+    /// after itself.
     pub(super) fn clone_pattern(&mut self, cx: &mut Context<Self>) {
         let app = AppState::global(cx);
         let project = app.project.clone();
@@ -155,19 +156,40 @@ impl Workspace {
         };
         let mut copy = pattern.clone();
         copy.name.push_str(CLONE_SUFFIX);
+        let mut envelopes: Vec<_> = source
+            .automation
+            .iter()
+            .filter(|envelope| envelope.pattern == Some(current))
+            .cloned()
+            .collect();
+        let first = source.automation.len();
         project.update(cx, |store, _| {
             copy.id = store.allocate_pattern_id();
             for note in copy.lanes.iter_mut().flat_map(|lane| &mut lane.notes) {
                 note.id = store.allocate_note_id();
             }
+            for envelope in &mut envelopes {
+                envelope.id = store.allocate_automation_id();
+                envelope.pattern = Some(copy.id);
+            }
         });
         let id = copy.id;
+        let mut edits = vec![Edit::AddPattern {
+            pattern: copy,
+            index: index + 1,
+        }];
+        edits.extend(
+            envelopes
+                .into_iter()
+                .enumerate()
+                .map(|(offset, automation)| Edit::AddAutomation {
+                    automation,
+                    index: first + offset,
+                }),
+        );
         let edit = Edit::Batch {
             label: EditLabel(Cow::Borrowed(CLONE_PATTERN_LABEL)),
-            edits: vec![Edit::AddPattern {
-                pattern: copy,
-                index: index + 1,
-            }],
+            edits,
         };
         apply_and_select(edit, id, cx);
     }

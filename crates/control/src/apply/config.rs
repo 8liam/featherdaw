@@ -50,6 +50,7 @@ pub(super) mod labels {
     pub const MOVE_EFFECT: &str = "Move effect";
     pub const REPLACE_EFFECT: &str = "Replace effect";
     pub const SET_IMPULSE: &str = "Load impulse";
+    pub const SET_STUTTER: &str = "Draw pattern";
     pub const UNMUTE_ALL: &str = "Unmute all tracks";
     pub const SET_PARAM: &str = "Change parameter";
     pub const LOAD_PRESET: &str = "Load preset";

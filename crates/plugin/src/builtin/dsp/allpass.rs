@@ -22,11 +22,27 @@ impl Allpass {
         self.line.clear();
     }
 
+    /// Every sample held, for tests that check the state settles.
+    #[cfg(test)]
+    pub(in crate::builtin) fn samples(&self) -> &[f32] {
+        self.line.samples()
+    }
+
     /// One frame through `(-gain + z^-delay) / (1 - gain z^-delay)`: flat
     /// in magnitude for any gain below one.
     #[inline]
     pub(in crate::builtin) fn process(&mut self, input: f32, gain: f32, delay: f32) -> f32 {
         let delayed = self.line.read_frac(delay);
+        let stored = flush_denormal(input + delayed * gain);
+        self.line.push(stored);
+        delayed - stored * gain
+    }
+
+    /// [`Allpass::process`] at a whole number of frames, which skips the
+    /// interpolation. It gives the same samples, bar the sign of a zero.
+    #[inline]
+    pub(in crate::builtin) fn process_at(&mut self, input: f32, gain: f32, delay: usize) -> f32 {
+        let delayed = self.line.read(delay);
         let stored = flush_denormal(input + delayed * gain);
         self.line.push(stored);
         delayed - stored * gain
@@ -54,5 +70,18 @@ mod tests {
             })
             .sum();
         assert!((energy - 1.0).abs() < 1.0e-3, "{energy}");
+    }
+
+    #[test]
+    fn a_whole_delay_matches_the_interpolated_read() {
+        let (mut whole, mut read) = (Allpass::default(), Allpass::default());
+        whole.allocate(37);
+        read.allocate(37);
+        for frame in 0..2_000 {
+            let input = ((frame * 7919) % 101) as f32 / 50.0 - 1.0;
+            let a = whole.process_at(input, 0.6, 37);
+            let b = read.process(input, 0.6, 37.0);
+            assert_eq!(a + 0.0, b + 0.0, "{frame}");
+        }
     }
 }

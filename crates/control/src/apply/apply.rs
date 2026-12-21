@@ -12,8 +12,8 @@ use super::{
     presets, rack, song,
 };
 use crate::command::{Command, ControllerLinkSpec};
-use crate::config::BATCH_LABEL;
-use crate::error::ControlError;
+use crate::config::{BATCH_LABEL, MAX_BATCH_COMMANDS};
+use crate::error::{ControlError, Invalid};
 use crate::hints::explain;
 use crate::view::Response;
 
@@ -83,6 +83,9 @@ pub fn apply_batch_probed(
     commands: Vec<Command>,
     probes: &AudioProbes,
 ) -> Result<Applied, ControlError> {
+    if commands.len() > MAX_BATCH_COMMANDS {
+        return Err(Invalid::BatchTooLong(commands.len(), MAX_BATCH_COMMANDS).into());
+    }
     let ids = project.id_counter();
     let mut inverses = Vec::with_capacity(commands.len());
     let mut responses = Vec::with_capacity(commands.len());
@@ -275,9 +278,13 @@ fn build(
         Command::SetAudioClipGain { clip, gain_db } => playlist::set_gain(project, clip, gain_db),
         Command::SetClipsMuted { clips, muted } => playlist::set_muted(project, &clips, muted),
         Command::AddTimeMarker { at, name } => Ok(playlist::add_marker(project, at, name)),
-        Command::SetTimeMarker { marker, name, at } => {
-            playlist::set_marker(project, marker, name, at)
-        }
+        Command::SetTimeMarker {
+            marker,
+            name,
+            at,
+            action,
+            signature,
+        } => playlist::set_marker(project, marker, name, at, action, signature.as_deref()),
         Command::DeleteTimeMarker { marker } => playlist::delete_marker(project, marker),
         Command::SetLoopRegion { start, end } => playlist::set_loop_region(start, end),
         Command::ClearLoopRegion => Ok(playlist::clear_loop_region()),
@@ -310,12 +317,19 @@ fn build(
             file,
             stretch,
         } => mixer::set_impulse(project, slot, file.as_deref(), stretch),
+        Command::SetStutterPattern {
+            slot,
+            pattern,
+            volume,
+            time,
+        } => mixer::set_stutter_pattern(project, slot, pattern, volume, time),
         Command::CreateAutomation {
             name,
             target,
             points,
             place,
-        } => automation::create(project, name, target, &points, place),
+            pattern,
+        } => automation::create(project, name, target, &points, place, pattern),
         Command::SetAutomationPoints { automation, points } => {
             automation::set_points(project, automation, &points)
         }
@@ -503,6 +517,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::SetProcessorParam { .. } => labels::SET_PARAM,
         Command::LoadPreset { .. } => labels::LOAD_PRESET,
         Command::SetEffectImpulse { .. } => labels::SET_IMPULSE,
+        Command::SetStutterPattern { .. } => labels::SET_STUTTER,
         Command::CreateAutomation { .. } => labels::CREATE_AUTOMATION,
         Command::SetAutomationPoints { .. } => labels::SET_AUTOMATION,
         Command::DeleteAutomation { .. } => labels::DELETE_AUTOMATION,

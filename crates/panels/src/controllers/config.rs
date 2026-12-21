@@ -73,6 +73,10 @@ pub(super) const INSERT: &str = "Insert";
 pub(super) const VOLUME_SUFFIX: &str = "volume";
 pub(super) const PAN_SUFFIX: &str = "pan";
 pub(super) const PITCH_SUFFIX: &str = "pitch";
+pub(super) const SEND_JOIN: &str = "send to";
+pub(super) const MIX_SUFFIX: &str = "mix";
+pub(super) const ENABLED_SUFFIX: &str = "on/off";
+pub(super) const SLOT_PREFIX: &str = "slot";
 pub(super) const PARAM_TARGET: &str = "Parameter";
 
 pub(super) const EDIT_CONTROLLER: &str = "Change controller";

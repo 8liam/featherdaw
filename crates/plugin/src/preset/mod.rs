@@ -10,8 +10,12 @@ mod drawbar;
 mod factory;
 mod format;
 mod fx_pack;
+mod genre_pack;
+#[cfg(test)]
+mod genre_pack_tests;
 mod grain;
 mod hexfm;
+mod motion_pack;
 mod palette;
 mod prism;
 mod prism_bass;
@@ -23,6 +27,7 @@ mod reverb_pack;
 mod stack;
 mod stepbass;
 mod strand;
+mod stutter;
 #[cfg(test)]
 mod tests;
 mod thump;

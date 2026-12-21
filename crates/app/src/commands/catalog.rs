@@ -241,6 +241,11 @@ mod tests {
         assert_eq!(save.label.as_ref(), "Save");
         assert_eq!(save.area.as_ref(), "File");
         assert_eq!(save.shortcut.as_deref(), Some(primary("S").as_str()));
+        let midi_export = find(&list, &actions::ExportMidi);
+        assert_eq!(
+            midi_export.shortcut.as_deref(),
+            Some(primary("Shift+M").as_str())
+        );
         // A FromMenu item runs and shows the inner action.
         let playlist = find(&list, &actions::TogglePlaylist);
         assert_eq!(playlist.label.as_ref(), "Playlist");
@@ -248,9 +253,12 @@ mod tests {
         let plugins = find(&list, &menus::ShowPlugins);
         assert_eq!(plugins.label.as_ref(), "Manage plugins");
         assert_eq!(plugins.area.as_ref(), "Add");
+        assert_eq!(plugins.shortcut.as_deref(), None);
         // F8 is the plugin picker; Linux keeps it for the browser.
-        let picker = (!cfg!(target_os = "linux")).then_some("F8");
-        assert_eq!(plugins.shortcut.as_deref(), picker);
+        let picker = find(&list, &menus::ShowPluginPicker);
+        assert_eq!(picker.label.as_ref(), "Plugin picker");
+        let f8 = (!cfg!(target_os = "linux")).then_some("F8");
+        assert_eq!(picker.shortcut.as_deref(), f8);
         // F10 and F11 open the settings window on their own tabs.
         let midi = find(
             &list,

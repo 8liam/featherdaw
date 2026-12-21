@@ -36,6 +36,8 @@ pub(crate) enum Command {
     ScaleKind(ScaleKind),
     ScaleSnap,
     Ghosts,
+    /// Show or hide one channel's ghost notes.
+    GhostChannel(studio_core::ChannelId),
     RulerMode,
     QuantizeStrength(u8),
     QuantizeNotes,
@@ -95,6 +97,10 @@ pub(crate) enum Command {
     SelectSameVelocity,
     /// Select notes on odd or even starts.
     SelectParity(Parity),
+    /// Group the selected notes (FL: Shift+G).
+    Group,
+    /// Ungroup the selected notes (FL: Alt+G).
+    Ungroup,
     /// Select the nearest channel above (negative) or below that has notes in the pattern.
     RowWithNotes(i64),
     /// A playlist-only command.

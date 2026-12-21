@@ -130,12 +130,22 @@ pub(crate) const SELECT_KEYS_ITEM: &str = "Same keys as selection";
 pub(crate) const SELECT_VELOCITY_ITEM: &str = "Velocity range of selection";
 pub(crate) const SELECT_ODD_ITEM: &str = "Odd notes";
 pub(crate) const SELECT_EVEN_ITEM: &str = "Even notes";
+pub(crate) const GROUP_ITEM: &str = "Group";
+pub(crate) const UNGROUP_ITEM: &str = "Ungroup";
+pub(crate) const GROUP_LABEL: &str = "Group notes";
+pub(crate) const UNGROUP_LABEL: &str = "Ungroup notes";
 
 pub(crate) const LANE_VELOCITY_LABEL: &str = "Velocity";
 pub(crate) const LANE_PAN_LABEL: &str = "Pan";
 pub(crate) const LANE_RELEASE_LABEL: &str = "Release";
 pub(crate) const LANE_MOD_X_LABEL: &str = "Mod X";
 pub(crate) const LANE_MOD_Y_LABEL: &str = "Mod Y";
+pub(crate) const LANE_FINE_PITCH_LABEL: &str = "Fine pitch";
+pub(crate) const LANE_CHANNEL_VOLUME_LABEL: &str = "Channel volume";
+pub(crate) const LANE_CHANNEL_PAN_LABEL: &str = "Channel panning";
+pub(crate) const LANE_CHANNEL_PITCH_LABEL: &str = "Channel pitch";
+/// Undo label of an event lane drag on a channel automation target.
+pub(crate) const LANE_AUTOMATION_LABEL: &str = "Edit pattern automation";
 pub(crate) const LANE_TARGET_MENU: &str = "Event editor target";
 pub(crate) const LANE_TARGET_BUTTON_ID: &str = "piano-lane-target";
 pub(crate) const LANE_TARGET_TOOLTIP: &str = "Event editor target";

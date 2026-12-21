@@ -119,6 +119,40 @@ fn song_mode_loops_over_the_time_selection() {
 }
 
 #[test]
+fn skip_markers_jump_and_pause_markers_stop_song_playback() {
+    use studio_core::{RenderMarker, RenderMarkerAction};
+    // Notes at 24 and 120; a skip at 48 jumps over the second to 144, and
+    // a pause at 168 stops there.
+    let mut marked = song(vec![note(24, 24, 0), note(120, 24, 0)]);
+    marked.markers = vec![
+        RenderMarker {
+            at: Tick(48),
+            action: RenderMarkerAction::Skip { to: Tick(144) },
+        },
+        RenderMarker {
+            at: Tick(168),
+            action: RenderMarkerAction::Pause,
+        },
+    ];
+    let mut rig = Rig::new(marked);
+    rig.send(EngineCommand::SetPlayMode(PlayMode::Song));
+    rig.send(EngineCommand::Play);
+    let out = rig.left(192 * TICK);
+    assert!(out[24 * TICK] > 0.1, "plays up to the skip");
+    // Unskipped, the note at 120 would sound here; skipped, this is after
+    // the pause.
+    let quiet = out[121 * TICK..140 * TICK].iter().all(|s| s.abs() < 0.1);
+    assert!(quiet, "the note at 120 is skipped");
+    let state = rig.state();
+    assert!(!state.playing, "the pause marker stops playback");
+    assert_eq!(state.playhead, Tick(168));
+    // Playing again starts from the pause marker without stopping at once.
+    rig.send(EngineCommand::Play);
+    rig.left(8 * TICK);
+    assert!(rig.state().playing);
+}
+
+#[test]
 fn a_pattern_repeats_inside_a_longer_clip() {
     let mut long = song(vec![note(24, 24, 0)]);
     long.clips[0].end = Tick(BAR * 2 + 48);

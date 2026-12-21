@@ -102,8 +102,8 @@ To try it out, choose Help > Open demo song. It loads Night drive, an 83 second 
 - A master and 32 inserts, each with a fader, pan, mute, solo and peak meters. Route an insert to the master or into another insert.
 - 10 effect slots per insert, with bypass and a dry/wet mix.
 - Built-in effects: 7-band EQ, compressor, limiter, gate, filter, distortion, reverb, delay with tempo sync and ping-pong, chorus, flanger, phaser and a stereo tool.
-- Mastering and character effects: multiband dynamics, Tri-Squash, loudness maximizer, soft clipper, transient shaper, Tape, Ducker, Grit, Dust Deck, Undertow, Grain Haze, and Plate, Spring and Shimmer reverbs.
-- Vocal effects: pitch corrector, pitch shifter, vocoder, de-esser, doubler and vocal rider, with a Vocal Chain preset group.
+- Mastering and character effects: multiband dynamics, Tri-Squash, loudness maximizer, soft clipper, transient shaper, Tape, Ducker, Grit, Rotary, Tremolo, Dust Deck, Undertow, Grain Haze, and Plate, Spring and Shimmer reverbs.
+- Vocal effects: pitch corrector, pitch shifter, formant shifter, vocoder, de-esser, doubler and vocal rider, with a Vocal Chain preset group.
 
 ### Instruments and presets
 
@@ -187,12 +187,14 @@ Keys are written for macOS. On Windows and Linux, use Ctrl for Cmd and Alt for O
 | Cmd+N | Save a numbered new version |
 | Opt+1 to Opt+9 | Open a recent project |
 | Cmd+R | Export WAV |
+| Cmd+Shift+M | Export MIDI |
 | =, - | Next, previous pattern |
 | Cmd+F4 | Next empty pattern |
 | Cmd+Shift+C, F2 | Clone, rename pattern (in the mixer, F2 renames the track) |
 | Backspace (Delete on a Mac) | Snap on or off |
 | F5, F6, F7, F9 | Playlist, channel rack, piano roll, mixer |
 | Opt+F8 (F8 on Linux) | Browser |
+| F8 (not on Linux) | Plugin picker: click an instrument to add a channel, or an effect to add it to the selected channel's mixer track |
 | Enter | Maximize or restore the playlist |
 | Esc, F12 | Close the focused panel, close all |
 | Tab | Next panel |

@@ -19,7 +19,9 @@ use studio_mixassist::{
 };
 use studio_plugin::Registry;
 
-use super::registry::{Effect, ToolRegistry, ToolResult, object_schema, parse};
+use super::registry::{
+    Effect, ToolRegistry, ToolResult, object_schema, parse, strip_def_descriptions,
+};
 use crate::backend::Studio;
 use crate::config::{MIXASSIST_LIVE_HINT, MIXASSIST_PROVIDER, RENDER_EXTENSION};
 use crate::error::ToolError;
@@ -44,10 +46,16 @@ impl ToolProvider for MixAssistTools {
                 tracing::warn!(tool = spec.name, "no adapter for mix assistant tool");
                 continue;
             };
+            let mut schema = object_schema(spec.input_schema);
+            // Its plan's commands are the command tools' arguments, which
+            // those tools already describe.
+            if spec.name == MIX_APPLY {
+                strip_def_descriptions(&mut schema);
+            }
             registry.add_raw(
                 spec.name,
                 format!("{}{MIXASSIST_LIVE_HINT}", spec.description),
-                object_schema(spec.input_schema),
+                schema,
                 effect,
                 handler,
             );
