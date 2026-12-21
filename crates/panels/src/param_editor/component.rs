@@ -13,7 +13,7 @@ use studio_state::{AppState, ProjectEvent};
 use studio_ui::ThemeColors;
 
 use super::config::*;
-use super::layout_view::is_live;
+use super::layout_view::{dialog_width, is_live};
 use super::prism::{self, PrismState};
 use super::types::ParamEditor;
 
@@ -108,14 +108,6 @@ impl ParamEditor {
     }
 }
 
-fn dialog_width(width: LayoutWidth) -> f32 {
-    match width {
-        LayoutWidth::Narrow => NARROW_WIDTH,
-        LayoutWidth::Medium => MEDIUM_WIDTH,
-        LayoutWidth::Wide => WIDE_WIDTH,
-    }
-}
-
 impl Render for ParamEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme_colors(cx);
@@ -171,6 +163,7 @@ impl Render for ParamEditor {
         }
         let selected = self.tab;
         let layout = self.layout(config.processor.as_str(), &params);
+        let width = layout.width;
         let titles: Vec<SharedString> = layout
             .tabs
             .iter()
@@ -181,7 +174,7 @@ impl Render for ParamEditor {
             return column.into_any_element();
         };
         self.keep_refreshing(is_live(&page), cx);
-        let body = self.layout_body(&config, &params, titles, tab, &page, colors, cx);
+        let body = self.layout_body(&config, &params, titles, tab, &page, width, colors, cx);
         column.child(body).into_any_element()
     }
 }

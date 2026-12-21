@@ -13,6 +13,28 @@ pub(super) const GAP: f32 = 8.0;
 pub(super) const CONTROL_GAP: f32 = 4.0;
 pub(super) const SECTION_PADDING: f32 = 6.0;
 pub(super) const SECTION_CORNER: f32 = 3.0;
+pub(super) const SECTION_BORDER: f32 = 1.0;
+/// The dialog's padding on each side, so the page is the dialog width less
+/// twice this.
+pub(super) const DIALOG_INSET: f32 = 16.0;
+/// Sections no wider than this, without pictures, stack into a side column.
+pub(super) const SIDE_MAX: f32 = 160.0;
+/// How much taller than its row a side column may grow, as a share.
+pub(super) const STACK_SLACK: f32 = 0.25;
+/// How far past the page a row may run before it wraps, as a share; its
+/// sections squeeze toward their narrowest instead.
+pub(super) const SQUEEZE: f32 = 0.12;
+/// Narrowest grid column of controls; `CELL_WIDTH` is the natural one.
+pub(super) const CELL_MIN_WIDTH: f32 = 60.0;
+/// Rough width of one character of a name, to size headings and switches.
+pub(super) const CHAR_WIDTH: f32 = 6.0;
+/// Diameter of a large knob (the theme's `knob_large`).
+pub(super) const KNOB_DIAMETER: f32 = 36.0;
+/// Name and value lines under a knob or fader, with their gaps.
+pub(super) const CELL_TEXT_HEIGHT: f32 = 2.0 * (NAME_LINE + CONTROL_GAP);
+/// Height of a compact LCD and of a small dropdown.
+pub(super) const LCD_HEIGHT: f32 = 16.0;
+pub(super) const CHOICE_HEIGHT: f32 = 20.0;
 /// Most height of the controls before they scroll.
 pub(super) const BODY_MAX_HEIGHT: f32 = 600.0;
 pub(super) const BODY_ID: &str = "param-body";
@@ -36,10 +58,14 @@ pub(super) const LINE_WIDTH: f32 = 1.5;
 /// Size of a curve display.
 pub(super) const DISPLAY_WIDTH: f32 = 272.0;
 pub(super) const DISPLAY_HEIGHT: f32 = 64.0;
-/// Width of a waveform cycle display.
+/// Narrowest a stretching picture is drawn.
+pub(super) const DISPLAY_MIN_WIDTH: f32 = 150.0;
+/// Width of a waveform cycle display, and its narrowest.
 pub(super) const WAVE_WIDTH: f32 = 136.0;
-/// Size of a step strip.
+pub(super) const WAVE_MIN_WIDTH: f32 = 96.0;
+/// Size of a step strip, and its narrowest.
 pub(super) const STEPS_WIDTH: f32 = 560.0;
+pub(super) const STEPS_MIN_WIDTH: f32 = 320.0;
 pub(super) const STEPS_HEIGHT: f32 = 72.0;
 /// Height of a keyboard strip.
 pub(super) const KEYS_HEIGHT: f32 = 36.0;

@@ -1,4 +1,5 @@
-//! The layout: a tab strip, sections in a wrapping flow, and the controls.
+//! The layout: a tab strip, sections packed into rows that fill the page,
+//! and the controls.
 
 use std::collections::HashMap;
 
@@ -12,7 +13,10 @@ use gpui::{
     px,
 };
 use studio_core::{AutomationTarget, Edit, ProcessorKey};
-use studio_plugin::layout::{Control, Display, Item, Section, Tab, Widget, envelope_curve};
+use studio_plugin::layout::{
+    Column, Control, Display, Item, LayoutWidth, PackRules, Section, Tab, Widget, envelope_curve,
+    pack,
+};
 use studio_plugin::visual::MeterReading;
 use studio_plugin::{ParamDescriptor, ParamId, ParamKind, ProcessorConfig, Readout};
 use studio_state::{AppState, create_automation_clip};
@@ -23,6 +27,7 @@ use studio_ui::{
 
 use super::config::*;
 use super::graph_view::{graph, meter_strip};
+use super::measure::{columns, display_size, is_control_row, section_size, span};
 use super::types::ParamEditor;
 use crate::automation_menu::{CREATE_AUTOMATION, automation_action, link_action};
 
@@ -60,6 +65,7 @@ impl ParamEditor {
         titles: Vec<SharedString>,
         selected: usize,
         page: &Tab,
+        width: LayoutWidth,
         colors: ThemeColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -118,11 +124,7 @@ impl ParamEditor {
                     cx.notify();
                 }))
         });
-        let sections = page
-            .sections
-            .iter()
-            .enumerate()
-            .map(|(index, section)| section_box(index, section, &values));
+        let rows = page_rows(page, width, &values);
         div()
             .flex()
             .flex_col()
@@ -133,16 +135,65 @@ impl ParamEditor {
                     .id(BODY_ID)
                     .max_h(px(BODY_MAX_HEIGHT))
                     .overflow_y_scroll()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_start()
-                            .gap(px(GAP))
-                            .children(sections),
-                    ),
+                    .child(div().flex().flex_col().gap(px(GAP)).children(rows)),
             )
             .into_any_element()
+    }
+}
+
+/// The page's sections packed into rows that fill its width. Sections of a
+/// row stretch to its height; small ones stack in a side column.
+fn page_rows(page: &Tab, width: LayoutWidth, values: &Values<'_>) -> Vec<AnyElement> {
+    let sizes: Vec<_> = page.sections.iter().map(section_size).collect();
+    let rules = PackRules {
+        width: dialog_width(width) - 2.0 * DIALOG_INSET,
+        gap: GAP,
+        side_max: SIDE_MAX,
+        stack_slack: STACK_SLACK,
+        squeeze: SQUEEZE,
+    };
+    pack(&sizes, rules)
+        .into_iter()
+        .map(|row| {
+            div()
+                .flex()
+                .items_stretch()
+                .gap(px(GAP))
+                .w_full()
+                .children(
+                    row.columns
+                        .iter()
+                        .map(|column| column_element(column, page, values)),
+                )
+                .into_any_element()
+        })
+        .collect()
+}
+
+/// One column of a packed row: its sections, sharing its height.
+fn column_element(column: &Column, page: &Tab, values: &Values<'_>) -> AnyElement {
+    let sections = column.sections.iter().filter_map(|place| {
+        let section = page.sections.get(place.section)?;
+        Some(section_box(place.section, section, values))
+    });
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(GAP))
+        .flex_basis(px(column.width))
+        .flex_grow(1.0)
+        .flex_shrink(1.0)
+        .min_w_0()
+        .children(sections)
+        .into_any_element()
+}
+
+/// Dialog width for a layout width hint.
+pub(super) fn dialog_width(width: LayoutWidth) -> f32 {
+    match width {
+        LayoutWidth::Narrow => NARROW_WIDTH,
+        LayoutWidth::Medium => MEDIUM_WIDTH,
+        LayoutWidth::Wide => WIDE_WIDTH,
     }
 }
 
@@ -230,16 +281,15 @@ fn section_box(index: usize, section: &Section, values: &Values<'_>) -> AnyEleme
                 .text_color(colors.text_muted)
                 .child(section.title.to_string()),
         );
-    let rows = section.rows.iter().map(|row| {
-        div()
-            .flex()
-            .items_start()
-            .gap(px(CONTROL_GAP))
-            .children(row.iter().map(|item| item_element(item, values)))
-    });
+    let grid = columns(section);
+    let rows = section
+        .rows
+        .iter()
+        .map(|row| row_element(row, grid, values));
     div()
         .flex()
         .flex_col()
+        .flex_1()
         .gap(px(CONTROL_GAP))
         .p(px(SECTION_PADDING))
         .rounded(px(SECTION_CORNER))
@@ -247,7 +297,61 @@ fn section_box(index: usize, section: &Section, values: &Values<'_>) -> AnyEleme
         .border_1()
         .border_color(colors.border)
         .child(header)
-        .children(rows)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .justify_center()
+                .gap(px(CONTROL_GAP))
+                .children(rows),
+        )
+        .into_any_element()
+}
+
+/// A row of a section. Controls sit on the section's grid of `grid`
+/// columns, so they line up from row to row; pictures stretch across.
+fn row_element(row: &[Item], grid: u16, values: &Values<'_>) -> AnyElement {
+    if grid > 0 && is_control_row(row) {
+        let cells = row.iter().map(|item| {
+            let (span, element) = match item {
+                Item::Control(control) => (
+                    span(control.widget, &control.label),
+                    control_element(control, values),
+                ),
+                Item::Display(_) => (1, item_element(item, values)),
+            };
+            div().col_span(span).flex().flex_col().child(element)
+        });
+        return div()
+            .grid()
+            .grid_cols(grid)
+            .gap(px(CONTROL_GAP))
+            .children(cells)
+            .into_any_element();
+    }
+    let entries = row.iter().map(|item| {
+        let cell = div().flex().flex_col().child(item_element(item, values));
+        match item {
+            Item::Display(display) if display_size(display).grows => cell
+                .flex_1()
+                .min_w(px(display_size(display).min))
+                .into_any_element(),
+            Item::Control(control) => cell
+                .w(px(
+                    f32::from(span(control.widget, &control.label)) * CELL_WIDTH
+                ))
+                .flex_shrink_0()
+                .into_any_element(),
+            Item::Display(_) => cell.flex_shrink_0().into_any_element(),
+        }
+    });
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(CONTROL_GAP))
+        .children(entries)
         .into_any_element()
 }
 
@@ -256,12 +360,10 @@ fn item_element(item: &Item, values: &Values<'_>) -> AnyElement {
         Item::Control(control) => control_element(control, values),
         Item::Display(Display::Analyzer(draw)) => CurveView::new(draw(&|id| values.value(id)))
             .backdrop(values.spectrum.clone())
-            .width(px(DISPLAY_WIDTH))
             .height(px(ANALYZER_HEIGHT))
             .into_any_element(),
         Item::Display(Display::Wave(draw)) => CurveView::new(draw(&|id| values.value(id)))
             .bipolar()
-            .width(px(WAVE_WIDTH))
             .height(px(DISPLAY_HEIGHT))
             .into_any_element(),
         Item::Display(Display::Steps(draw)) => {
@@ -276,7 +378,6 @@ fn item_element(item: &Item, values: &Values<'_>) -> AnyElement {
                 })
                 .collect();
             StepStrip::new(steps)
-                .width(px(STEPS_WIDTH))
                 .height(px(STEPS_HEIGHT))
                 .into_any_element()
         }
@@ -285,7 +386,6 @@ fn item_element(item: &Item, values: &Values<'_>) -> AnyElement {
             KeyStrip::new(map.low, map.high)
                 .zones(map.zones)
                 .marks(map.marks)
-                .width(px(DISPLAY_WIDTH))
                 .height(px(KEYS_HEIGHT))
                 .into_any_element()
         }
@@ -297,7 +397,6 @@ fn item_element(item: &Item, values: &Values<'_>) -> AnyElement {
                 .looped(marks.looped)
                 .reversed(marks.reversed)
                 .region(marks.region)
-                .width(px(DISPLAY_WIDTH))
                 .height(px(SAMPLE_HEIGHT))
                 .into_any_element()
         }
@@ -329,7 +428,6 @@ fn item_element(item: &Item, values: &Values<'_>) -> AnyElement {
             };
             CurveView::new(points)
                 .playhead(values.playhead)
-                .width(px(DISPLAY_WIDTH))
                 .height(px(DISPLAY_HEIGHT))
                 .into_any_element()
         }
@@ -374,7 +472,7 @@ fn control_element(control: &Control, values: &Values<'_>) -> AnyElement {
             key,
             param.id,
             labeled(
-                choice(key, param, value, text, CHOICE_WIDTH),
+                grid_choice(key, param, value, text),
                 label,
                 String::new(),
                 CHOICE_WIDTH,
@@ -386,6 +484,7 @@ fn control_element(control: &Control, values: &Values<'_>) -> AnyElement {
             let toggle = div()
                 .flex()
                 .items_center()
+                .justify_center()
                 .gap(px(CONTROL_GAP))
                 .child(led((TOGGLE_ID, id.0 as usize), key, id, value, colors))
                 .child(div().text_xs().child(label))
@@ -421,7 +520,9 @@ pub(super) fn labeled(
     colors: ThemeColors,
 ) -> AnyElement {
     div()
-        .w(px(width))
+        .w_full()
+        .max_w(px(width))
+        .mx_auto()
         .flex()
         .flex_col()
         .items_center()
@@ -551,13 +652,30 @@ pub(super) fn lcd(key: ProcessorKey, param: ParamDescriptor, text: String) -> An
         .into_any_element()
 }
 
-/// A dropdown of a choice parameter's labels.
+/// A dropdown of a choice parameter's labels, `width` wide.
 pub(super) fn choice(
     key: ProcessorKey,
     param: ParamDescriptor,
     value: f64,
     text: String,
     width: f32,
+) -> AnyElement {
+    choice_button(key, param, value, text, |button| button.w(px(width)))
+}
+
+/// A dropdown that fills its grid cell, up to `CHOICE_WIDTH`.
+fn grid_choice(key: ProcessorKey, param: ParamDescriptor, value: f64, text: String) -> AnyElement {
+    choice_button(key, param, value, text, |button| {
+        button.w_full().max_w(px(CHOICE_WIDTH))
+    })
+}
+
+fn choice_button(
+    key: ProcessorKey,
+    param: ParamDescriptor,
+    value: f64,
+    text: String,
+    size: impl FnOnce(Button) -> Button,
 ) -> AnyElement {
     let id = param.id;
     let labels: Vec<SharedString> = match &param.kind {
@@ -569,9 +687,7 @@ pub(super) fn choice(
     };
     let selected = (value - param.min).round().max(0.0) as usize;
     let min = param.min;
-    Button::new((CHOICE_ID, id.0 as usize))
-        .xsmall()
-        .w(px(width))
+    size(Button::new((CHOICE_ID, id.0 as usize)).xsmall())
         .label(text)
         .dropdown_caret(true)
         .dropdown_menu(move |mut menu, _, _| {

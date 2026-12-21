@@ -56,12 +56,13 @@ fn grid(style: GraphStyle) -> CurveGrid {
     }
 }
 
-/// Width and height of a graph of `style`.
-fn size(style: GraphStyle) -> (f32, f32) {
+/// Width and height of a graph of `style`. Graphs without a width stretch
+/// across their section.
+fn size(style: GraphStyle) -> (Option<f32>, f32) {
     match style {
-        GraphStyle::Transfer | GraphStyle::Shape => (GRAPH_SQUARE, GRAPH_SQUARE),
-        GraphStyle::Response => (DISPLAY_WIDTH, GRAPH_HEIGHT),
-        GraphStyle::Time | GraphStyle::Taps => (DISPLAY_WIDTH, GRAPH_TIME_HEIGHT),
+        GraphStyle::Transfer | GraphStyle::Shape => (Some(GRAPH_SQUARE), GRAPH_SQUARE),
+        GraphStyle::Response => (None, GRAPH_HEIGHT),
+        GraphStyle::Time | GraphStyle::Taps => (None, GRAPH_TIME_HEIGHT),
     }
 }
 
@@ -107,13 +108,15 @@ pub(super) fn graph(
         _ => CurveStroke::Filled,
     };
     let (width, height) = size(style);
-    CurveView::new(points)
+    let view = CurveView::new(points)
         .grid(grid(style))
         .stroke(stroke)
         .marker(marker)
-        .width(px(width))
-        .height(px(height))
-        .into_any_element()
+        .height(px(height));
+    match width {
+        Some(width) => view.width(px(width)).into_any_element(),
+        None => view.into_any_element(),
+    }
 }
 
 /// One meter with its name over it and a reading under it.
