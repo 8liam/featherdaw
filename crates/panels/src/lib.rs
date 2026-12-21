@@ -9,6 +9,7 @@ pub mod link_dialog;
 pub mod mixer;
 pub mod param_editor;
 mod plugin_menu;
+pub mod plugin_picker;
 pub mod presets;
 pub mod toolbar;
 

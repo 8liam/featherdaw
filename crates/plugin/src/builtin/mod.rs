@@ -32,6 +32,8 @@ mod grain;
 mod grainhaze;
 mod grit;
 mod hexfm;
+#[cfg(test)]
+mod hot_loop_tests;
 mod instrument;
 #[cfg(test)]
 mod instrument_tests;
@@ -68,6 +70,7 @@ mod stack;
 mod stepbass;
 mod stereo;
 mod strand;
+mod stutter;
 mod synth;
 mod tape;
 #[cfg(test)]
@@ -149,6 +152,11 @@ pub use stack::STACK_ID;
 pub use stepbass::STEPBASS_ID;
 pub use stereo::STEREO_ID;
 pub use strand::STRAND_ID;
+pub use stutter::{
+    CurvePoint as StutterPoint, MAX_POINTS as STUTTER_MAX_POINTS, MIN_POINTS as STUTTER_MIN_POINTS,
+    PATTERN_COUNT as STUTTER_PATTERNS, STUTTER_ID, StutterPattern, StutterPatterns,
+    curve_problem as stutter_curve_problem,
+};
 pub use synth::SYNTH_ID;
 pub use tape::TAPE_ID;
 pub use thump::THUMP_ID;
@@ -218,6 +226,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(tuner::factory()),
         Arc::new(stereo::factory()),
         Arc::new(shift::factory()),
+        Arc::new(stutter::factory()),
         Arc::new(multiband::factory()),
         Arc::new(trisquash::factory()),
         Arc::new(maximizer::factory()),
@@ -255,6 +264,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         COMPRESSOR_ID => compressor::layout(),
         REVERB_ID => reverb::layout(),
         SHIFT_ID => shift::layout(),
+        STUTTER_ID => stutter::layout(),
         STACK_ID => stack::layout(),
         MULTIBAND_ID => multiband::layout(),
         MAXIMIZER_ID => maximizer::layout(),

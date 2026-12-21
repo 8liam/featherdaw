@@ -359,7 +359,13 @@ pub fn new_marker(project: &mut Project, at: Tick, name: Option<String>) -> (Mar
     (
         id,
         Edit::AddMarker {
-            marker: TimeMarker { id, at, name },
+            marker: TimeMarker {
+                id,
+                at,
+                name,
+                action: crate::MarkerAction::None,
+                signature: None,
+            },
         },
     )
 }

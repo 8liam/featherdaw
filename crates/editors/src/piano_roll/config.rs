@@ -59,6 +59,10 @@ pub(crate) const CHOP_LABEL: &str = "Chop notes";
 pub(crate) const GLUE_LABEL: &str = "Glue notes";
 pub(crate) const STRUM_ITEM: &str = "Strum";
 pub(crate) const STRUM_LABEL: &str = "Strum notes";
+pub(crate) const GROUP_ITEM: &str = "Group";
+pub(crate) const UNGROUP_ITEM: &str = "Ungroup";
+pub(crate) const GROUP_LABEL: &str = "Group notes";
+pub(crate) const UNGROUP_LABEL: &str = "Ungroup notes";
 /// Delay between neighbouring chord notes of a strum, in ticks (a quarter step).
 pub(crate) const STRUM_STEP_TICKS: u64 = 6;
 
@@ -67,6 +71,12 @@ pub(crate) const LANE_PAN_LABEL: &str = "Pan";
 pub(crate) const LANE_RELEASE_LABEL: &str = "Release";
 pub(crate) const LANE_MOD_X_LABEL: &str = "Mod X";
 pub(crate) const LANE_MOD_Y_LABEL: &str = "Mod Y";
+pub(crate) const LANE_FINE_PITCH_LABEL: &str = "Fine pitch";
+pub(crate) const LANE_CHANNEL_VOLUME_LABEL: &str = "Channel volume";
+pub(crate) const LANE_CHANNEL_PAN_LABEL: &str = "Channel panning";
+pub(crate) const LANE_CHANNEL_PITCH_LABEL: &str = "Channel pitch";
+/// Undo label of an event lane drag on a channel automation target.
+pub(crate) const LANE_AUTOMATION_LABEL: &str = "Edit pattern automation";
 pub(crate) const LANE_TARGET_MENU: &str = "Event editor target";
 pub(crate) const LANE_TARGET_BUTTON_ID: &str = "piano-lane-target";
 pub(crate) const LANE_TARGET_TOOLTIP: &str = "Event editor target";

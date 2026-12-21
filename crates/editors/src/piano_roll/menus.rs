@@ -99,6 +99,9 @@ pub(crate) fn notes_items(
     .item(item(CHOP_ITEM, false, editor, Command::Chop))
     .item(glyph_item(FlIcon::Glue, GLUE_ITEM, editor, Command::Glue))
     .item(item(STRUM_ITEM, false, editor, Command::Strum))
+    .separator()
+    .item(item(GROUP_ITEM, false, editor, Command::Group))
+    .item(item(UNGROUP_ITEM, false, editor, Command::Ungroup))
 }
 
 /// Chord stamp shape for the Draw tool.
@@ -162,8 +165,8 @@ pub(crate) fn scale_items(
 }
 
 /// Toggles ghost notes, FL's ghost note icon.
-pub(crate) fn ghost_toggle(view: PianoView, editor: WeakEntity<Editor>) -> ToolButton {
-    ToolButton::new(GHOST_BUTTON_ID, FlIcon::GhostNotes, view.ghosts)
+pub(crate) fn ghost_toggle(on: bool, editor: WeakEntity<Editor>) -> ToolButton {
+    ToolButton::new(GHOST_BUTTON_ID, FlIcon::GhostNotes, on)
         .style(ToolStyle::Flat)
         .tip(GHOST_TOOLTIP.into())
         .shortcut(std::rc::Rc::new(super::actions::ToggleGhostNotes))

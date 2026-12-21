@@ -206,3 +206,66 @@ pub(super) fn assert_pitch(observed: f64, expected: f64, cents: f64) {
         "expected {expected:.2} Hz, got {observed:.2} Hz ({off:.1} cents)"
     );
 }
+
+/// The most a faster code path may move the output: the RMS of its
+/// difference from the old path, in dB against full scale.
+pub(super) const MAX_DIFFERENCE_DB: f64 = -100.0;
+
+/// The RMS of `new - old` over both channels, in dB against full scale.
+/// Identical renders give negative infinity.
+pub(super) fn difference_db(old: &[Vec<f32>; 2], new: &[Vec<f32>; 2]) -> f64 {
+    let (sum, count) = old
+        .iter()
+        .flatten()
+        .zip(new.iter().flatten())
+        .fold((0.0, 0usize), |(sum, count), (&old, &new)| {
+            (sum + (f64::from(new) - f64::from(old)).powi(2), count + 1)
+        });
+    10.0 * (sum / count.max(1) as f64).log10()
+}
+
+/// Renders `prepared` twice with the same events, as the old path and the
+/// new one, and asserts the new output stays within [`MAX_DIFFERENCE_DB`]
+/// of the old while still making sound.
+pub(super) fn assert_matches_old(
+    old: &mut dyn Processor,
+    new: &mut dyn Processor,
+    frames: usize,
+    events: &[Event],
+) {
+    old.prepare(&SETUP);
+    new.prepare(&SETUP);
+    let old = render_processor(old, frames, events, TransportInfo::default());
+    let new = render_processor(new, frames, events, TransportInfo::default());
+    assert!(peak(&old[0]) > 0.01, "the old path is silent");
+    let difference = difference_db(&old, &new);
+    println!("difference from the old path: {difference:.1} dBFS RMS");
+    assert!(
+        difference < MAX_DIFFERENCE_DB,
+        "the new path moves the output by {difference:.1} dBFS RMS"
+    );
+}
+
+/// The fastest of `runs` renders of `frames`, in nanoseconds per frame.
+/// Each run starts from a reset.
+pub(super) fn render_ns_per_frame(
+    processor: &mut dyn Processor,
+    frames: usize,
+    events: &[Event],
+    runs: usize,
+) -> f64 {
+    processor.prepare(&SETUP);
+    (0..runs)
+        .map(|_| {
+            processor.reset();
+            let start = std::time::Instant::now();
+            std::hint::black_box(render_processor(
+                processor,
+                frames,
+                events,
+                TransportInfo::default(),
+            ));
+            start.elapsed().as_nanos() as f64 / frames as f64
+        })
+        .fold(f64::MAX, f64::min)
+}

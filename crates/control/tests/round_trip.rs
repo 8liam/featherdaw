@@ -209,6 +209,7 @@ fn mix(project: &mut Project, kick: ChannelId, automation_track: PlaylistTrackId
                 track: automation_track,
                 start: Tick::ZERO,
             }),
+            pattern: None,
         },
     );
 }

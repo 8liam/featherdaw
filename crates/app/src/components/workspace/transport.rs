@@ -232,6 +232,7 @@ impl Workspace {
             menus::ToggleDebugOverlay => |this, _window, cx| this.toggle_overlay(cx),
             OpenHelp => |this, window, cx| this.transient = Some(dialogs::help(window, cx)),
             menus::ShowPlugins => |_this, window, cx| plugins_dialog::open(window, cx),
+            menus::ShowPluginPicker => |_this, window, cx| studio_panels::plugin_picker::open(window, cx),
             menus::OpenCommandPalette => |this, window, cx| this.open_palette(window, cx),
         )
     }

@@ -10,8 +10,8 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use studio_core::{
-    DEFAULT_MIXER_SEND_LEVEL, LinkAction, LinkTarget, MIXER_SEND_LEVEL_MAX, MixerSend,
-    MixerTrackIndex, Project,
+    AutomationTarget, DEFAULT_MIXER_SEND_LEVEL, LinkAction, LinkTarget, MIXER_SEND_LEVEL_MAX,
+    MixerSend, MixerTrackIndex, Project,
 };
 use studio_state::AppState;
 use studio_ui::TooltipExt as _;
@@ -201,6 +201,10 @@ fn level_knob(from: MixerTrackIndex, to: MixerTrackIndex, level: f32) -> Knob {
             });
         })
         .on_commit(move |value, _, cx| set_send(from, to, send_level(value), cx))
+        .context_action(crate::automation_menu::automation_action(
+            crate::automation_menu::CREATE_AUTOMATION,
+            AutomationTarget::SendLevel { track: from, to },
+        ))
         .context_action(crate::automation_menu::link_action(LinkTarget::Action(
             LinkAction::MixerSend { track: from, to },
         )))

@@ -424,6 +424,7 @@ fn builds_and_renders_a_drum_and_bass_song() {
         ("edit_pattern", json!({"pattern": 1, "alternate": true})),
         ("describe_ui", json!({})),
         ("set_edit_patterns_in", json!({"editor": "piano_roll"})),
+        ("set_ghost_notes", json!({"show": false})),
         ("set_theme", json!({"theme": "light"})),
     ] {
         let live = client.try_call(tool, args);
@@ -513,7 +514,7 @@ fn playlist_tools_edit_tracks_markers_selection_and_clip_sources() {
         .unwrap();
     client.call(
         "set_time_marker",
-        json!({"marker": marker, "name": "Break"}),
+        json!({"marker": marker, "name": "Break", "action": "pause", "signature": "3/4"}),
     );
     client.call("set_loop_region", json!({"start": 384, "end": 1536}));
     let empty = client.try_call("set_loop_region", json!({"start": 96, "end": 96}));
@@ -524,6 +525,13 @@ fn playlist_tools_edit_tracks_markers_selection_and_clip_sources() {
     assert_eq!(snapshot["tracks"][0]["id"], track);
     assert_eq!(snapshot["tracks"][0]["mode"], "instrument");
     assert_eq!(snapshot["markers"][0]["name"], "Break");
+    assert_eq!(snapshot["markers"][0]["action"], "pause");
+    assert_eq!(snapshot["markers"][0]["signature"], "3/4");
+    let odd = client.try_call(
+        "set_time_marker",
+        json!({"marker": marker, "signature": "3/5"}),
+    );
+    assert!(odd.unwrap_err().contains("3/5"));
     assert_eq!(snapshot["loop_region"]["end"], 1536);
     let slipped = snapshot["clips"]
         .as_array()
@@ -623,7 +631,7 @@ fn note_expression_round_trips_through_write_notes_and_get_pattern() {
         "write_notes",
         json!({"pattern": pattern, "channel": channel, "notes": [
             {"start": 0, "length": 96, "key": 60, "release": 0.25, "mod_x": 0.1,
-             "mod_y": 0.9, "glide": "slide", "color": 3, "fine_pitch": -35.0},
+             "mod_y": 0.9, "glide": "slide", "color": 3, "fine_pitch": -35.0, "group": 4},
             {"start": 96, "length": 96, "key": 62, "glide": "portamento"}
         ]}),
     );
@@ -634,6 +642,11 @@ fn note_expression_round_trips_through_write_notes_and_get_pattern() {
     assert_eq!(notes[0]["color"], 3);
     assert_eq!(notes[0]["fine_pitch"], -35.0);
     assert_eq!(notes[1]["fine_pitch"], 0.0);
+    assert_eq!(notes[0]["group"], 4);
+    assert!(
+        notes[1].get("group").is_none(),
+        "ungrouped notes leave it out"
+    );
     assert_eq!(notes[1]["glide"], "portamento");
     assert_eq!(notes[1]["release"], 0.5);
     let bad = client.try_call(
@@ -648,6 +661,45 @@ fn note_expression_round_trips_through_write_notes_and_get_pattern() {
                "notes": [{"start": 0, "length": 24, "key": 60, "fine_pitch": 121.0}]}),
     );
     assert!(detuned.unwrap_err().contains("fine pitch"));
+}
+
+#[test]
+fn pitched_and_shifted_steps_stay_steps_in_the_snapshot() {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    let snapshot = client.call("project_snapshot", json!({}));
+    let channel = snapshot["channels"][0]["id"].as_u64().unwrap();
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    // The graph editor's note and shift lanes: one step pitched up a fifth,
+    // one started a quarter of a step late.
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 24, "key": 60},
+            {"start": 24, "length": 24, "key": 67},
+            {"start": 102, "length": 24, "key": 60}
+        ]}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let lane = &snapshot["patterns"][0]["lanes"][0];
+    let steps = lane["steps"].as_str().unwrap_or_default();
+    assert!(steps.starts_with("xx..x."), "{lane}");
+    // set_steps turns the pitched step off and the shifted one stays put.
+    client.call(
+        "set_steps",
+        json!({"pattern": pattern, "channel": channel,
+               "steps": [true, false, false, false, true]}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let lane = &snapshot["patterns"][0]["lanes"][0];
+    assert_eq!(lane["notes"], 2, "{lane}");
+    assert!(
+        lane["steps"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("x...x.")
+    );
 }
 
 #[test]
@@ -984,8 +1036,44 @@ fn edits_read_back_the_state_they_left() {
     );
     assert_eq!(automation["state"]["clip"]["start"], 0, "{automation}");
 
+    // A pattern envelope, FL's event editor data: no clip, plays with the
+    // pattern.
+    let channel = client.call("project_snapshot", json!({}))["channels"][0]["id"].clone();
+    let events = client.call(
+        "create_automation",
+        json!({"target": {"target": "channel_pan", "channel": channel},
+               "points": [{"time": 0, "value": 0.0}, {"time": 96, "value": 1.0}],
+               "pattern": pattern}),
+    );
+    assert_eq!(
+        events["state"]["automation"]["pattern"], pattern,
+        "{events}"
+    );
+    assert!(events["state"]["clip"].is_null(), "{events}");
+    let both = client.try_call(
+        "create_automation",
+        json!({"target": {"target": "channel_pan", "channel": channel},
+               "points": [{"time": 0, "value": 0.0}, {"time": 96, "value": 1.0}],
+               "pattern": pattern, "place": {"track": track_id, "start": 0}}),
+    );
+    assert!(both.unwrap_err().contains("not both"));
+
+    // The envelope goes with its pattern, and undo brings both back.
+    let owned = |client: &mut Client| {
+        let snapshot = client.call("project_snapshot", json!({}));
+        snapshot["automation"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|envelope| envelope["pattern"] == pattern)
+            .count()
+    };
+    assert_eq!(owned(&mut client), 1);
     let deleted = client.call("delete_pattern", json!({"pattern": pattern}));
     assert!(deleted.get("state").is_none(), "{deleted}");
+    assert_eq!(owned(&mut client), 0);
+    client.call("undo", json!({}));
+    assert_eq!(owned(&mut client), 1);
 }
 
 #[test]
@@ -4121,6 +4209,100 @@ fn a_note_target_drives_a_pitch_corrector_in_midi_mode() {
         cleared["state"]["voice"]["note_target"].is_null(),
         "{cleared}"
     );
+}
+
+#[test]
+fn send_and_effect_slot_automation_drive_a_render() {
+    let sandbox = Sandbox::new();
+    let pad = sandbox.write_tone("Pad A.wav", 220.0, 3.0, 0.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let channel = client.call("add_sampler_channel", json!({"sample": pad}))["channel"]
+        .as_u64()
+        .unwrap();
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    let playlist_track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel,
+               "notes": [{"start": 0, "length": BAR_TICKS, "key": 60}]}),
+    );
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": playlist_track, "pattern": pattern, "start": 0}]}),
+    );
+    // The pad's track routes to a silent track and sends to a live one, so
+    // master hears only the send.
+    let source = client.call("assign_free_mixer_track", json!({"channel": channel}))["track"]
+        .as_u64()
+        .unwrap();
+    let (silent, bus) = (source + 1, source + 2);
+    client.call(
+        "set_mixer_track",
+        json!({"track": silent, "setting": {"setting": "volume", "value": 0.0}}),
+    );
+    client.call(
+        "set_mixer_track",
+        json!({"track": source, "setting": {"setting": "route_to", "value": silent}}),
+    );
+
+    let missing = client.try_call(
+        "create_automation",
+        json!({"target": {"target": "send_level", "track": source, "to": bus},
+               "points": [{"time": 0, "value": 0.0}, {"time": BAR_TICKS, "value": 0.5}]}),
+    );
+    assert!(missing.unwrap_err().contains("invalid_argument"));
+
+    client.call(
+        "set_mixer_send",
+        json!({"track": source, "to": bus, "level": 1.0}),
+    );
+    let target = json!({"target": "send_level", "track": source, "to": bus});
+    let created = client.call(
+        "create_automation",
+        json!({"target": target,
+               "points": [{"time": 0, "value": 0.0}, {"time": BAR_TICKS, "value": 0.5}],
+               "place": {"track": playlist_track, "start": 0}}),
+    );
+    let automation = created["automation"].as_u64().unwrap();
+    let detail = client.call("get_automation", json!({"automation": automation}));
+    assert_eq!(detail["target"], target, "{detail}");
+
+    let left = render_left(&sandbox, &mut client, "send.wav");
+    let rms = |from: usize, to: usize| {
+        let window = &left[from..to];
+        (window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32).sqrt()
+    };
+    let (early, late) = (rms(4_000, 20_000), rms(76_000, 92_000));
+    assert!(late > 0.01, "late rms {late}");
+    assert!(early < late * 0.3, "early {early} late {late}");
+
+    let effect = client.call(
+        "add_effect",
+        json!({"track": bus, "processor": "openstudio.delay"}),
+    );
+    let slot = effect["slot"].as_u64().unwrap();
+    for kind in ["effect_mix", "effect_enabled"] {
+        let target = json!({"target": kind, "slot": slot});
+        let created = client.call(
+            "create_automation",
+            json!({"target": target,
+                   "points": [{"time": 0, "value": 1.0}, {"time": BAR_TICKS, "value": 0.0}],
+                   "place": {"track": playlist_track, "start": 0}}),
+        );
+        let automation = created["automation"].as_u64().unwrap();
+        let detail = client.call("get_automation", json!({"automation": automation}));
+        assert_eq!(detail["target"], target, "{detail}");
+    }
+    let gone = client.try_call(
+        "create_automation",
+        json!({"target": {"target": "effect_mix", "slot": 99_999},
+               "points": [{"time": 0, "value": 0.0}, {"time": 96, "value": 1.0}]}),
+    );
+    assert!(gone.is_err());
+    render_left(&sandbox, &mut client, "slots.wav");
 }
 
 #[test]

@@ -21,6 +21,10 @@ pub const RENDER_SAMPLE_RATE_MAX: u32 = 384_000;
 pub const MAX_NOTES_PER_COMMAND: usize = 100_000;
 /// Fewest points an automation envelope needs.
 pub const MIN_AUTOMATION_POINTS: usize = 2;
+/// `set_time_marker` signature value that clears a marker's time signature.
+pub const NO_MARKER_SIGNATURE: &str = "none";
+/// Between the numerator and denominator of a written time signature.
+pub const SIGNATURE_SEPARATOR: char = '/';
 /// Name of a new automation envelope when the command gives none.
 pub const DEFAULT_AUTOMATION_NAME: &str = "Automation";
 /// Instrument of channels a MIDI import adds when the command names none.

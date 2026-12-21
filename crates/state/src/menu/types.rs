@@ -33,6 +33,7 @@ pub enum MenuCommand {
     AddChannel,
     AddPlaylistTrack,
     ManagePlugins,
+    PluginPicker,
     NextEmptyPattern,
     NextEmptyPatternNamed,
     FirstEmptyPattern,

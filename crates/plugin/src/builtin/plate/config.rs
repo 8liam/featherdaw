@@ -76,6 +76,8 @@ pub(super) const SETTLED_GAIN: f32 = 0.5;
 /// tuning rate, and the rate of the swing.
 pub(super) const SWING_FRAMES: f64 = 24.0;
 pub(super) const SWING_HZ: f64 = 0.9;
+/// Frames of input smeared at a time, before they enter the tank.
+pub(super) const CHUNK: usize = 64;
 /// Damping reaches this one-pole coefficient at full damping.
 pub(super) const DAMPING_MAX_COEF: f32 = 0.85;
 

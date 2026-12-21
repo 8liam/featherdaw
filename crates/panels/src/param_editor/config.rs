@@ -256,3 +256,9 @@ pub(super) const METER_CORRELATION: &str = "Correlation";
 pub(super) const METER_STEREO_WIDTH: &str = "Width";
 pub(super) const METER_IN_ID: &str = "effect-meter-in";
 pub(super) const METER_OUT_ID: &str = "effect-meter-out";
+/// Height of a curve the user draws on, taller than a picture.
+pub(super) const EDITABLE_HEIGHT: f32 = 96.0;
+/// How to draw on an editable curve.
+pub(super) const EDITABLE_HINT: &str = "Click to add or move a point, Alt-click to remove one";
+/// Shown when a drawn curve would not fit.
+pub(super) const EDITABLE_FULL: &str = "This curve holds no more points";
