@@ -69,6 +69,7 @@ fn render_key(config: &ProcessorConfig, instrument: bool, key: u8) -> f32 {
             channel: 0,
             note_id: None,
             glide: Default::default(),
+            fine_pitch: 0.0,
         };
         let events = [Event {
             offset: 0,

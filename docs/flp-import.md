@@ -84,7 +84,7 @@ Layouts come from PyFLP (Fast Dist, Soft Clipper), from notes in the GPL Lemon S
 - Settings of plugins not in the table above, and of every VST.
 - Automation of plugin parameters, mixer effect slots and sends. An automation clip linked to more than one target follows the first one FeatherDAW can automate.
 - Tempo automation outside 60 to 180 BPM, the range of FeatherDAW tempo envelopes: it is held at the nearest end.
-- Fine pitch on instrument channels: samplers play it, built-in instruments and hosted plugins ignore it for now. The warnings count these notes.
+- Fine pitch: samplers and built-in instruments play it. Plugins with no built-in stand-in ignore it, and the warnings count those notes.
 - Sampler settings beyond the sample and root key: envelopes, filters, time stretch, loop points.
 - FL inserts above 32 when all 32 FeatherDAW tracks are taken, and more than 10 effects per insert.
 - Arrangements after the first (FL 20+).

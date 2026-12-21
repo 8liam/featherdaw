@@ -130,11 +130,11 @@ impl Voice {
         self.note = Some(note);
         self.age = age;
         self.velocity = f64::from(note.velocity.clamp(0.0, 1.0));
-        self.step = step_for(note.key, sample_rate);
+        self.step = step_for(note.pitch(), sample_rate);
         self.glide_left = 0;
         self.glide = 1.0;
         if let NoteGlide::Portamento { from, frames } = note.glide {
-            self.glide_from(step_for(from, sample_rate), frames);
+            self.glide_from(step_for(f64::from(from), sample_rate), frames);
         }
         if self.is_idle() {
             self.phase = 0.0;
@@ -146,9 +146,9 @@ impl Voice {
 
     /// Bends this voice to `key` over `frames` without restarting it; its
     /// note, and so its note off, stays.
-    pub(super) fn slide(&mut self, key: u8, frames: u32, sample_rate: f64) {
+    pub(super) fn slide(&mut self, pitch: f64, frames: u32, sample_rate: f64) {
         let current = self.step * self.glide;
-        self.step = step_for(key, sample_rate);
+        self.step = step_for(pitch, sample_rate);
         self.glide_left = 0;
         self.glide = 1.0;
         self.glide_from(current, frames);
@@ -230,6 +230,6 @@ impl Voice {
 }
 
 /// Phase step per frame of `key`.
-fn step_for(key: u8, sample_rate: f64) -> f64 {
-    A4_HZ * 2.0_f64.powf((f64::from(key) - A4_KEY) / SEMITONES_PER_OCTAVE) / sample_rate
+fn step_for(pitch: f64, sample_rate: f64) -> f64 {
+    A4_HZ * 2.0_f64.powf((pitch - A4_KEY) / SEMITONES_PER_OCTAVE) / sample_rate
 }

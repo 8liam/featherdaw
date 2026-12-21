@@ -371,8 +371,8 @@ pub struct NoteSpec {
     /// Color group, 0 to 15; defaults to 0.
     #[serde(default)]
     pub color: Option<u8>,
-    /// Detune in cents, -120 to 120; defaults to 0. Sampler channels play
-    /// it; instrument plugins play the key.
+    /// Detune in cents, -120 to 120; defaults to 0. Samplers and built-in
+    /// instruments play it; hosted plugins play the key.
     #[serde(default)]
     pub fine_pitch: Option<f32>,
 }
