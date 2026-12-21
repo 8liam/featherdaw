@@ -54,7 +54,7 @@ fn the_tail_is_dense_within_a_few_milliseconds() {
 fn silence_after_a_tail_costs_no_more_than_audio() {
     let mut rig = rig(20_000.0);
     rig.mono(&noise(0.5, 2 * SECOND, 4));
-    rig.set(DECAY, 200.0);
+    rig.change(DECAY, 200.0);
     let (_, busy) = rig.timed(&noise(0.5, 10 * SECOND, 5));
     let (quiet, idle) = rig.timed(&vec![0.0; 10 * SECOND]);
     assert_no_subnormals(&quiet);

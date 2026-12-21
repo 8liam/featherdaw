@@ -509,3 +509,11 @@ fn plate_processes_the_render() {
         &[("Decay", 4_000.0), ("Modulation", 0.8), ("Mix", 0.6)],
     );
 }
+
+#[test]
+fn spring_processes_the_render() {
+    assert_new_params_process(
+        "openstudio.spring",
+        &[("Springs", 3.0), ("Drip", 1.0), ("Mix", 0.6)],
+    );
+}

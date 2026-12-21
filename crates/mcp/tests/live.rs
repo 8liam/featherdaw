@@ -1164,7 +1164,10 @@ fn reverb_pack_effects_are_added_and_set_through_the_app() {
 }
 
 /// Reverb pack effects and a parameter of each to set by name.
-const REVERB_PACK: [(&str, &str, f64); 1] = [("openstudio.plate", "Decay", 4_000.0)];
+const REVERB_PACK: [(&str, &str, f64); 2] = [
+    ("openstudio.plate", "Decay", 4_000.0),
+    ("openstudio.spring", "Drip", 0.8),
+];
 
 #[test]
 fn load_preset_reaches_the_app_as_a_command() {
