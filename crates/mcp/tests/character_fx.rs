@@ -537,6 +537,22 @@ fn spring_processes_the_render() {
 }
 
 #[test]
+fn rotary_processes_the_render() {
+    assert_new_params_process(
+        "openstudio.rotary",
+        &[("Fast", 1.0), ("Drive", 12.0), ("Spread", 1.0)],
+    );
+}
+
+#[test]
+fn tremolo_processes_the_render() {
+    assert_new_params_process(
+        "openstudio.tremolo",
+        &[("Shape", 2.0), ("Depth", 1.0), ("Stereo phase", 0.5)],
+    );
+}
+
+#[test]
 fn shimmer_processes_the_render_and_reads_its_pitch_by_label() {
     assert_new_params_process(
         "openstudio.shimmer",
@@ -631,4 +647,70 @@ fn set_stutter_pattern_draws_curves_and_checks_them() {
         )
         .unwrap_err();
     assert!(error.contains("not openstudio.stutter"), "{error}");
+}
+
+#[test]
+fn routed_notes_switch_reelcut_patterns() {
+    // Base note 48, so key 63 plays pattern 16.
+    const BASE_NOTE: u32 = 5;
+    const BASE: f64 = 48.0;
+    const SILENT_KEY: u64 = 63;
+    // Stereo 16-bit samples of half a bar at 120 BPM, and a margin for the
+    // synth's attack, the crossfade and the release.
+    const HALF_BAR: usize = 48_000 * 2;
+    const MARGIN: usize = 4_000;
+
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    song(&mut client);
+    let dry = render(&mut client, &sandbox, "dry.wav");
+    let slot = add_effect(&mut client, "openstudio.stutter");
+    client.call(
+        "set_stutter_pattern",
+        json!({"slot": slot, "pattern": 16, "volume": [[0, 0], [1, 0]]}),
+    );
+    set_param(&mut client, slot, BASE_NOTE, BASE);
+    let unrouted = render(&mut client, &sandbox, "unrouted.wav");
+    assert!(
+        difference(&dry, &unrouted) < 1.0,
+        "with no notes the default pattern plays"
+    );
+
+    // A muted channel on another insert sends a note over the second half.
+    let trigger = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.synth", "mixer_track": 2}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    for setting in [
+        json!({"setting": "note_target", "value": TRACK}),
+        json!({"setting": "muted", "value": true}),
+    ] {
+        client.call(
+            "set_channel",
+            json!({"channel": trigger, "setting": setting}),
+        );
+    }
+    // The song's pattern is the newest one.
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"].as_array().unwrap().last().unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": trigger,
+               "notes": [{"start": 192, "length": 192, "key": SILENT_KEY}]}),
+    );
+    let switched = render(&mut client, &sandbox, "switched.wav");
+    let level = |samples: &[i16]| difference(samples, &vec![0; samples.len()]);
+    let first = HALF_BAR - MARGIN;
+    assert!(difference(&dry[..first], &switched[..first]) < 1.0);
+    let second = HALF_BAR + MARGIN..HALF_BAR * 2 - MARGIN;
+    assert!(level(&dry[second.clone()]) > 100.0, "the song plays on");
+    assert!(
+        level(&switched[second]) < 1.0,
+        "the note plays the silent pattern"
+    );
 }

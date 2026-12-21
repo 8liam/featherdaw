@@ -15,6 +15,7 @@ mod genre_pack;
 mod genre_pack_tests;
 mod grain;
 mod hexfm;
+mod motion_pack;
 mod palette;
 mod prism;
 mod prism_bass;
