@@ -1,5 +1,6 @@
 //! Writing `.osp` files.
 
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::{Component, Path, PathBuf};
@@ -17,6 +18,7 @@ pub fn save_project(project: &Project, path: &Path) -> Result<(), ProjectError> 
     let mut snapshot = project.clone();
     let directory = project_directory(path)?;
     let packs_root = packs::root();
+    let mut folders = FolderCache::new();
     for sample in &mut snapshot.samples {
         if packs::relative_reference(&sample.path).is_some() {
             sample.relative_path = None;
@@ -38,7 +40,7 @@ pub fn save_project(project: &Project, path: &Path) -> Result<(), ProjectError> 
         let absolute = dunce::simplified(&sample.path);
         #[cfg(not(windows))]
         let absolute = &sample.path;
-        sample.relative_path = shortest_relative(absolute, &directory);
+        sample.relative_path = shortest_relative(absolute, &directory, &mut folders);
     }
     write_json(path, &snapshot)
 }
@@ -108,14 +110,23 @@ fn canonical_folder(folder: &Path) -> std::io::Result<PathBuf> {
     folder.canonicalize()
 }
 
+/// Canonical forms of the sample folders seen in one save, so the file
+/// system is asked once per folder rather than once per sample.
+type FolderCache = HashMap<PathBuf, Option<PathBuf>>;
+
 /// The project directory is canonical, but the sample path may not be. Tries
 /// the path as given and with its folder canonicalized, and keeps the one that
 /// climbs least: a symlink such as macOS /var otherwise climbs to the root, while
 /// a symlinked samples folder inside the project should stay `samples/...`.
-fn shortest_relative(path: &Path, directory: &Path) -> Option<PathBuf> {
+fn shortest_relative(path: &Path, directory: &Path, folders: &mut FolderCache) -> Option<PathBuf> {
     let canonical = path
         .parent()
-        .and_then(|folder| canonical_folder(folder).ok())
+        .and_then(|folder| {
+            folders
+                .entry(folder.to_path_buf())
+                .or_insert_with(|| canonical_folder(folder).ok())
+                .clone()
+        })
         .zip(path.file_name())
         .map(|(folder, name)| folder.join(name));
     let climbs = |relative: &PathBuf| {
@@ -223,7 +234,7 @@ mod tests {
         std::os::unix::fs::symlink(&elsewhere, project.join("samples")).unwrap();
         let sample = project.join("samples/kick.wav");
         assert_eq!(
-            shortest_relative(&sample, &project),
+            shortest_relative(&sample, &project, &mut FolderCache::new()),
             Some(PathBuf::from("samples/kick.wav"))
         );
     }
@@ -239,7 +250,7 @@ mod tests {
         let directory = real.join("proj");
         let sample = root.join("link/samples/kick.wav");
         assert_eq!(
-            shortest_relative(&sample, &directory),
+            shortest_relative(&sample, &directory, &mut FolderCache::new()),
             Some(PathBuf::from("../samples/kick.wav"))
         );
     }
