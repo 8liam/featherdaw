@@ -6,8 +6,8 @@ pub const PITCH_CORRECTOR_ID: &str = "openstudio.pitch_corrector";
 pub(super) const NAME: &str = "Pitch Corrector";
 
 /// Parameter ids. Saved in projects: never renumber.
-pub(super) const KEY: u32 = 0;
-pub(super) const SCALE: u32 = 1;
+pub const KEY: u32 = 0;
+pub const SCALE: u32 = 1;
 pub(super) const SPEED: u32 = 2;
 pub(super) const HUMANIZE: u32 = 3;
 pub(super) const KEEP_FORMANTS: u32 = 4;
@@ -16,7 +16,7 @@ pub(super) const REFERENCE: u32 = 6;
 pub(super) const LOW_LATENCY: u32 = 7;
 pub(super) const RANGE: u32 = 8;
 /// The first of twelve note switches, C to B, that the custom scale uses.
-pub(super) const NOTE_FIRST: u32 = 9;
+pub const NOTE_FIRST: u32 = 9;
 
 /// Parameter names.
 pub(super) const KEY_NAME: &str = "Key";
@@ -97,7 +97,7 @@ pub(super) const SCALES: [Scale; 13] = [
     },
 ];
 /// Index of the custom scale in `SCALES`.
-pub(super) const CUSTOM_SCALE: usize = 12;
+pub const CUSTOM_SCALE: usize = 12;
 
 /// A detection range: the lowest and highest pitch looked for, in Hz.
 pub(super) struct VoiceRange {
@@ -137,8 +137,8 @@ pub(super) const RANGES: [VoiceRange; 5] = [
 
 /// Defaults and ranges. Speed is the time a correction takes to settle
 /// (0 snaps at once); humanize is the share of vibrato and drift kept.
-pub(super) const KEY_DEFAULT: usize = 0;
-pub(super) const SCALE_DEFAULT: usize = 0;
+pub const KEY_DEFAULT: usize = 0;
+pub const SCALE_DEFAULT: usize = 0;
 pub(super) const SPEED_RANGE: (f64, f64) = (0.0, 500.0);
 pub(super) const SPEED_DEFAULT: f64 = 20.0;
 pub(super) const HUMANIZE_RANGE: (f64, f64) = (0.0, 1.0);
@@ -151,7 +151,7 @@ pub(super) const REFERENCE_RANGE: (f64, f64) = (415.0, 466.0);
 pub(super) const REFERENCE_DEFAULT: f64 = 440.0;
 pub(super) const LOW_LATENCY_DEFAULT: bool = false;
 pub(super) const RANGE_DEFAULT: usize = 0;
-pub(super) const NOTE_DEFAULT: bool = true;
+pub const NOTE_DEFAULT: bool = true;
 
 /// Frames between pitch analyses.
 pub(super) const DETECT_HOP: usize = 256;

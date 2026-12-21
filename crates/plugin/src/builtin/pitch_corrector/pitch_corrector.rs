@@ -203,11 +203,7 @@ fn glide_coef(ms: f64, frames_per_second: f64) -> f64 {
 }
 
 /// The pitch classes, C first, that `key` and `scale` allow.
-pub(super) fn scale_mask(
-    key: usize,
-    scale: usize,
-    notes: [bool; PITCH_CLASSES],
-) -> [bool; PITCH_CLASSES] {
+pub fn scale_mask(key: usize, scale: usize, notes: [bool; PITCH_CLASSES]) -> [bool; PITCH_CLASSES] {
     if scale == CUSTOM_SCALE {
         return notes;
     }

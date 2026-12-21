@@ -104,6 +104,7 @@ pub use multiband::MULTIBAND_ID;
 pub use pads::{MAX_PAD_LAYERS, PAD_COUNT, PADS_ID, PadError, PadKit, PadSamples, pad_param};
 pub use phaser::PHASER_ID;
 pub use pitch_corrector::PITCH_CORRECTOR_ID;
+pub use pitch_corrector::params as pitch_corrector_params;
 pub use pitch_shifter::PITCH_SHIFTER_ID;
 pub use prism::preview as prism_preview;
 pub use prism::{

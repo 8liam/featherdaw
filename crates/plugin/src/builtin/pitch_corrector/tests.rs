@@ -236,7 +236,9 @@ fn low_latency_mode_stays_under_ten_milliseconds() {
     rig.change(LOW_LATENCY, 1.0);
     let low = rig.latency();
     assert!(low < LOW_LATENCY_BUDGET, "{low} frames with formants");
-    assert!(low < normal, "{low} against {normal}");
+    // 8 ms half window plus a 256-frame formant frame, against 20 ms plus
+    // 2048 frames.
+    assert_eq!((low, normal), (448, 3_008));
     rig.change(KEEP_FORMANTS, 0.0);
     let bare = rig.latency();
     assert!(bare < low, "{bare} frames without formants");
@@ -282,9 +284,14 @@ fn reading_after(params: &[(u32, f64)], input: &[f32]) -> Option<CorrectionReadi
         rig.change(*id, *value);
     }
     rig.mono(input);
-    match controller.readout() {
+    let readout = controller.readout();
+    assert!(
+        matches!(readout, Some(Readout::Correction(_))),
+        "a corrector reports a correction, got {readout:?}"
+    );
+    match readout {
         Some(Readout::Correction(reading)) => reading,
-        other => panic!("a corrector reports a correction, got {other:?}"),
+        _ => None,
     }
 }
 
