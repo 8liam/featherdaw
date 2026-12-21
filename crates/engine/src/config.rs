@@ -71,6 +71,8 @@ pub const FULL_SCALE_24_BIT: f32 = 8_388_607.0;
 pub const METER_DECAY_DB_PER_SECOND: f32 = 40.0;
 /// Meter values below this read as silence.
 pub const METER_FLOOR: f32 = 1e-4;
+/// Time constant of the RMS meters, in seconds.
+pub const RMS_SECONDS: f32 = 0.3;
 /// Share of the newest reading in the smoothed CPU load.
 pub const CPU_LOAD_SMOOTHING: f32 = 0.1;
 /// A callback gap longer than this many buffer periods counts as an xrun.
