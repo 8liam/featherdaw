@@ -2210,6 +2210,20 @@ fn dust_deck_wear_reaches_the_app_as_commands() {
         events["state"]["automation"]["pattern"], pattern,
         "{events}"
     );
+    let owned = |client: &mut Client| {
+        let snapshot = client.call("project_snapshot", json!({}));
+        snapshot["automation"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|envelope| envelope["pattern"] == pattern)
+            .count()
+    };
+    client.call("create_pattern", json!({}));
+    client.call("delete_pattern", json!({"pattern": pattern}));
+    assert_eq!(owned(&mut client), 0, "the envelope goes with its pattern");
+    client.call("undo", json!({}));
+    assert_eq!(owned(&mut client), 1, "undo restores both");
     client.call("stop", json!({}));
     app.join().unwrap();
 
@@ -2218,6 +2232,7 @@ fn dust_deck_wear_reaches_the_app_as_commands() {
         "command:add_effect",
         "command:set_processor_param",
         "command:create_automation",
+        "command:delete_pattern",
     ] {
         assert!(
             log.iter().any(|seen| seen == expected),

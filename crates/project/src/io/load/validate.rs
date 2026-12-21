@@ -59,6 +59,7 @@ pub(crate) fn validate(project: &mut Project) -> Result<(), ProjectError> {
             .map(|slot| slot.id),
         "duplicate effect slot id",
     )?;
+    drop_orphan_envelopes(project, &patterns);
     let automation = unique(
         project.automation.iter().map(|automation| automation.id),
         "duplicate automation id",
@@ -254,6 +255,26 @@ pub(crate) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         return Err(InvalidProject("id counter is out of range"));
     }
     Ok(())
+}
+
+/// Drops envelopes owned by a pattern the file no longer has, with any clip
+/// that plays them.
+fn drop_orphan_envelopes(project: &mut Project, patterns: &HashSet<studio_core::PatternId>) {
+    let (orphans, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut project.automation)
+        .into_iter()
+        .partition(|envelope| envelope.pattern.is_some_and(|id| !patterns.contains(&id)));
+    project.automation = kept;
+    if orphans.is_empty() {
+        return;
+    }
+    let dropped: HashSet<_> = orphans.iter().map(|envelope| envelope.id).collect();
+    project.playlist.clips.retain(|clip| {
+        !matches!(clip.source, ClipSource::Automation { automation, .. } if dropped.contains(&automation))
+    });
+    tracing::warn!(
+        count = orphans.len(),
+        "envelopes of missing patterns dropped"
+    );
 }
 
 /// Whether a peak controller's source exists, its settings are in range and

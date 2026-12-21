@@ -1058,8 +1058,22 @@ fn edits_read_back_the_state_they_left() {
     );
     assert!(both.unwrap_err().contains("not both"));
 
+    // The envelope goes with its pattern, and undo brings both back.
+    let owned = |client: &mut Client| {
+        let snapshot = client.call("project_snapshot", json!({}));
+        snapshot["automation"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|envelope| envelope["pattern"] == pattern)
+            .count()
+    };
+    assert_eq!(owned(&mut client), 1);
     let deleted = client.call("delete_pattern", json!({"pattern": pattern}));
     assert!(deleted.get("state").is_none(), "{deleted}");
+    assert_eq!(owned(&mut client), 0);
+    client.call("undo", json!({}));
+    assert_eq!(owned(&mut client), 1);
 }
 
 #[test]

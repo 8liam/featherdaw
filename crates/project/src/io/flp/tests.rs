@@ -926,7 +926,7 @@ fn turns_automation_clips_into_envelopes() {
 }
 
 #[test]
-fn turns_pattern_control_points_into_automation() {
+fn turns_pattern_control_points_into_pattern_envelopes() {
     let mut controls = Vec::new();
     for (position, param, value) in [
         (0u32, 0u16, 5_000i32),
@@ -962,38 +962,17 @@ fn turns_pattern_control_points_into_automation() {
     let pan = &project.automation[1];
     assert!((pan.points[0].value - 1.0).abs() < 1e-6, "full right");
 
-    let track = project
-        .playlist
-        .tracks
-        .iter()
-        .find(|track| track.name == AUTOMATION_TRACK_NAME)
-        .expect("an automation track");
-    let starts: Vec<_> = project
+    let pattern = project.patterns[0].id;
+    assert_eq!(volume.pattern, Some(pattern));
+    assert_eq!(pan.pattern, Some(pattern));
+    let automation_clips = project
         .playlist
         .clips
         .iter()
-        .filter(|clip| clip.track == track.id)
-        .map(|clip| (clip.start, clip.source))
-        .collect();
-    assert_eq!(
-        starts,
-        [
-            (
-                Tick(0),
-                ClipSource::Automation {
-                    automation: volume.id,
-                    offset: Tick::ZERO
-                }
-            ),
-            (
-                Tick(768),
-                ClipSource::Automation {
-                    automation: volume.id,
-                    offset: Tick::ZERO
-                }
-            ),
-        ]
-    );
+        .filter(|clip| matches!(clip.source, ClipSource::Automation { .. }))
+        .count();
+    assert_eq!(automation_clips, 0, "pattern envelopes need no clips");
+    assert_eq!(project.playlist.clips.len(), 2);
     assert!(
         imported
             .warnings
