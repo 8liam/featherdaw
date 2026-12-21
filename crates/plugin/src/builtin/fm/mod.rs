@@ -1,8 +1,11 @@
 //! Two-operator FM with independent carrier and modulation envelopes.
 
 mod layout;
+#[cfg(test)]
+mod tests;
 pub(super) use layout::layout;
 use std::f64::consts::TAU;
+use std::marker::PhantomData;
 
 use super::factory::BuiltinFactory;
 use super::instrument::*;
@@ -35,14 +38,7 @@ pub(super) fn factory() -> BuiltinFactory {
     BuiltinFactory {
         info: info(FM_ID, "FM Synth"),
         params: || descriptors(&SPECS),
-        build: || {
-            Box::new(Fm {
-                rate: DEFAULT_RATE,
-                params: defaults(&SPECS),
-                voices: Voices::default(),
-                bend: 0.0,
-            })
-        },
+        build: || Box::new(Fm::<Fast>::new()),
     }
 }
 
@@ -53,15 +49,29 @@ struct Voice {
     modulation: Envelope,
 }
 
-struct Fm {
+/// The synth, with its sines from `M`.
+struct Fm<M> {
     rate: f64,
     params: [f64; SPECS.len()],
     voices: Voices<Voice>,
     /// Pitch bend in semitones.
     bend: f64,
+    maths: PhantomData<M>,
 }
 
-impl Segmented for Fm {
+impl<M: Maths> Fm<M> {
+    fn new() -> Self {
+        Self {
+            rate: DEFAULT_RATE,
+            params: defaults(&SPECS),
+            voices: Voices::default(),
+            bend: 0.0,
+            maths: PhantomData,
+        }
+    }
+}
+
+impl<M: Maths> Segmented for Fm<M> {
     fn event(&mut self, event: &EventKind) {
         match *event {
             EventKind::NoteOn(note) => self.voices.start(note, 16).data.modulation.trigger(),
@@ -108,9 +118,10 @@ impl Segmented for Fm {
                 if !slot.amp.active() {
                     break;
                 }
-                let offset = sine(voice.modulator) * voice.modulation.next(mod_env) * index / TAU;
+                let offset =
+                    M::sine(voice.modulator) * voice.modulation.next(mod_env) * index / TAU;
                 let level = slot.amp.next(amp) * velocity * gain;
-                *left += (sine(voice.carrier + offset) * level) as f32;
+                *left += (M::sine(voice.carrier + offset) * level) as f32;
                 voice.carrier = (voice.carrier + carrier_step).fract();
                 voice.modulator = (voice.modulator + mod_step).fract();
             }
@@ -122,7 +133,7 @@ impl Segmented for Fm {
     }
 }
 
-impl Processor for Fm {
+impl<M: Maths> Processor for Fm<M> {
     fn prepare(&mut self, setup: &ProcessSetup) {
         self.rate = f64::from(setup.sample_rate.max(1));
     }
