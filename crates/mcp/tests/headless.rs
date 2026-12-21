@@ -3351,3 +3351,28 @@ fn mixer_routing_errors_are_plain_and_master_has_no_route() {
         assert!(!error.contains("MixerTrackIndex"), "{error}");
     }
 }
+
+/// A huge sample rate used to render, and at u32::MAX a long song would
+/// need tens of gigabytes of buffer.
+#[test]
+fn render_sample_rates_stay_in_range() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    for rate in [0, 7_999, 384_001, u64::from(u32::MAX)] {
+        let error = client
+            .try_call(
+                "render_wav",
+                json!({"path": sandbox.path("rate.wav"), "sample_rate": rate}),
+            )
+            .unwrap_err();
+        assert!(
+            error.contains(&format!("sample rate {rate} is outside 8000..=384000")),
+            "{error}"
+        );
+    }
+    let rendered = client.call(
+        "render_wav",
+        json!({"path": sandbox.path("rate.wav"), "sample_rate": 96_000}),
+    );
+    assert_eq!(rendered["sample_rate"], 96_000, "{rendered}");
+}

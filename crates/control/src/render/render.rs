@@ -22,7 +22,7 @@ use super::types::{Consolidation, RenderOptions, RenderSettings, StemJob, StemSe
 use crate::command::{Command, PatternClipSpec};
 use crate::config::{
     CONSOLIDATE_FILE_STEM, CONSOLIDATE_MASTER_GAIN, CONSOLIDATE_MAX_FILES, FLAC_EXTENSION,
-    MAX_SONG_TICKS,
+    MAX_SONG_TICKS, RENDER_SAMPLE_RATE_MAX, RENDER_SAMPLE_RATE_MIN,
     MASTER_STEM_NAME, MP3_EXTENSION, OGG_EXTENSION, OGG_QUALITY_MAX, OGG_QUALITY_MIN,
     STEM_SEPARATOR, WAV_EXTENSION,
 };
@@ -54,8 +54,8 @@ pub fn extension_of(format: AudioFormatSpec) -> &'static str {
 }
 
 fn check_options(options: &RenderOptions) -> Result<(), Invalid> {
-    if options.sample_rate == 0 {
-        return Err(Invalid::SampleRate);
+    if !(RENDER_SAMPLE_RATE_MIN..=RENDER_SAMPLE_RATE_MAX).contains(&options.sample_rate) {
+        return Err(Invalid::SampleRate(options.sample_rate));
     }
     if options.bit_depth == BitDepthSpec::Float32 && options.format != AudioFormatSpec::Wav {
         return Err(Invalid::FloatDepth(options.format));

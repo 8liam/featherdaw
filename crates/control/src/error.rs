@@ -407,9 +407,13 @@ pub enum Invalid {
     /// Notes cannot go into an audio clip channel.
     #[error("channel plays audio clips and has no piano roll")]
     NoPianoRoll,
-    /// Render sample rate of zero.
-    #[error("sample rate must be above zero")]
-    SampleRate,
+    /// Render sample rate outside the supported range.
+    #[error(
+        "sample rate {0} is outside {min}..={max}",
+        min = crate::config::RENDER_SAMPLE_RATE_MIN,
+        max = crate::config::RENDER_SAMPLE_RATE_MAX
+    )]
+    SampleRate(u32),
     /// Render path whose extension does not match the format.
     #[error(
         "{path} does not end in .{extension}, the extension of the {format:?} format; change the path or the format"

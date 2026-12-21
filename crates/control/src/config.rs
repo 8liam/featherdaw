@@ -14,6 +14,11 @@ pub const MAX_STEPS: usize = 4_096;
 pub const MAX_SONG_BARS: u64 = 9_999;
 /// Last tick a song position may reach: `MAX_SONG_BARS` bars of 4/4.
 pub const MAX_SONG_TICKS: u64 = MAX_SONG_BARS * 4 * studio_core::PPQ as u64;
+/// Lowest sample rate a render takes, in frames per second.
+pub const RENDER_SAMPLE_RATE_MIN: u32 = 8_000;
+/// Highest sample rate a render takes. Above it a long song would need
+/// gigabytes of buffer.
+pub const RENDER_SAMPLE_RATE_MAX: u32 = 384_000;
 /// Most notes one `write_notes` command may add.
 pub const MAX_NOTES_PER_COMMAND: usize = 100_000;
 /// Fewest points an automation envelope needs.
