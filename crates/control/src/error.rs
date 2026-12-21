@@ -216,6 +216,9 @@ pub enum Invalid {
     /// A list longer than one command may carry.
     #[error("{0} items is over the limit of {1}")]
     TooMany(usize, usize),
+    /// A batch with more commands than one request may carry.
+    #[error("a batch of {0} commands is over the limit of {1}; split it into several batches")]
+    BatchTooLong(usize, usize),
     /// Input pair past the last one a device may have.
     #[error("input pair {0} is not below {max}", max = studio_core::MAX_MONITOR_CHANNELS / 2)]
     InputPair(u8),
