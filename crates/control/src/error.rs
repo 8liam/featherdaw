@@ -213,6 +213,12 @@ pub enum Invalid {
     /// Input pair past the last one a device may have.
     #[error("input pair {0} is not below {max}", max = studio_core::MAX_MONITOR_CHANNELS / 2)]
     InputPair(u8),
+    /// A route or send from master, which feeds the output and nothing else.
+    #[error("master (track 0) has no route or sends; route or send from an insert (1 to 32)")]
+    MasterOutput,
+    /// A send from a track to itself.
+    #[error("mixer track {0} cannot send to itself")]
+    SendToSelf(u16),
     /// Recording settings on master, which records and monitors nothing.
     #[error("master cannot be armed or monitor an input; use an insert (1 to 32)")]
     MasterRecording,

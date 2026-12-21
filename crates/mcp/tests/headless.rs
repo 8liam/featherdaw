@@ -3320,3 +3320,34 @@ fn song_positions_past_the_limit_are_refused() {
     assert_eq!(info["song_length"], 384, "{info}");
     client.call("pattern_stats", json!({}));
 }
+
+/// Routing errors name tracks by number, and master, which only feeds the
+/// output, takes no route or send instead of storing one it ignores.
+#[test]
+fn mixer_routing_errors_are_plain_and_master_has_no_route() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let route = |to: u64| json!({"setting": "route_to", "value": to});
+    let master = client
+        .try_call("set_mixer_track", json!({"track": 0, "setting": route(1)}))
+        .unwrap_err();
+    assert!(master.contains("master (track 0) has no route"), "{master}");
+    let state = client.call("get_mixer_track", json!({"track": 0}));
+    assert_eq!(state["route_to"], 0, "{state}");
+    let send = client
+        .try_call("set_mixer_send", json!({"track": 0, "to": 1, "level": 1.0}))
+        .unwrap_err();
+    assert!(send.contains("master (track 0) has no route or sends"), "{send}");
+    let own = client
+        .try_call("set_mixer_send", json!({"track": 1, "to": 1, "level": 1.0}))
+        .unwrap_err();
+    assert!(own.contains("mixer track 1 cannot send to itself"), "{own}");
+    client.call("set_mixer_send", json!({"track": 1, "to": 2, "level": 1.0}));
+    let looped = client
+        .try_call("set_mixer_send", json!({"track": 2, "to": 1, "level": 1.0}))
+        .unwrap_err();
+    assert!(looped.contains("would loop through track 1"), "{looped}");
+    for error in [master, send, own, looped] {
+        assert!(!error.contains("MixerTrackIndex"), "{error}");
+    }
+}

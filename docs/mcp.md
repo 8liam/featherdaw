@@ -92,7 +92,7 @@ The server sends the shared conventions once, in the `instructions` of its `init
 - Ids of built-in processors start with `openstudio.`, the app's first name. Every saved project and preset holds them, so they did not change with the rename to FeatherDAW.
 - Ids are never guessed. Every id field says where its value comes from: `project_snapshot` or the result of the tool that created the item. An unknown id fails with `not_found` and lists valid ids.
 - Volumes are linear gain. Channels go from 0 to 1.25, mixer tracks from 0 to 2 (about +6 dB). Pan goes from -1 (left) to 1 (right).
-- Mixer track 0 is master. Inserts are 1 to 32. New channels feed master unless the command names an insert.
+- Mixer track 0 is master. Inserts are 1 to 32. New channels feed master unless the command names an insert. Master feeds the output only: `route_to` and `set_mixer_send` on track 0 fail with `invalid_argument`.
 - Each mixer track has stereo tools that run after its effects and before the fader, in FL's order: swap left and right, then stereo separation (-1 mono, 0 unchanged, 1 side doubled), then phase invert. The FX master switch (`effects_bypassed`) skips the whole chain and keeps each slot's own enabled state.
 - Automation values are knob positions from 0 to 1, mapped onto the target's range.
 - A step is a note one step long at the channel's root key, as in FL Studio. `set_steps` and `write_notes` edit the same notes.
