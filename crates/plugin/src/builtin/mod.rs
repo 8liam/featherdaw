@@ -126,17 +126,17 @@ pub use prism::{
 pub use reverb::REVERB_ID;
 pub use sampler::{SAMPLER_ID, sample_blob, sample_file, sample_name};
 pub use shift::SHIFT_ID;
-pub use stutter::{
-    CurvePoint as StutterPoint, MAX_POINTS as STUTTER_MAX_POINTS,
-    MIN_POINTS as STUTTER_MIN_POINTS, PATTERN_COUNT as STUTTER_PATTERNS, STUTTER_ID,
-    StutterPattern, StutterPatterns, curve_problem as stutter_curve_problem,
-};
 pub use slicer::{MAX_SLICES, SLICER_BASE_KEY, SLICER_ID, SlicerLoop, slicer_base_key};
 pub use soft_clipper::SOFT_CLIPPER_ID;
 pub use stack::STACK_ID;
 pub use stepbass::STEPBASS_ID;
 pub use stereo::STEREO_ID;
 pub use strand::STRAND_ID;
+pub use stutter::{
+    CurvePoint as StutterPoint, MAX_POINTS as STUTTER_MAX_POINTS, MIN_POINTS as STUTTER_MIN_POINTS,
+    PATTERN_COUNT as STUTTER_PATTERNS, STUTTER_ID, StutterPattern, StutterPatterns,
+    curve_problem as stutter_curve_problem,
+};
 pub use synth::SYNTH_ID;
 pub use tape::TAPE_ID;
 pub use thump::THUMP_ID;

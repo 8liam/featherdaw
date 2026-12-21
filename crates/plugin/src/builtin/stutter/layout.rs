@@ -82,9 +82,6 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
 }
 
 #[cfg(test)]
-pub(super) fn lanes() -> [(
-    crate::layout::BlobCurveFn,
-    crate::layout::BlobWriteFn,
-); 2] {
+pub(super) fn lanes() -> [(crate::layout::BlobCurveFn, crate::layout::BlobWriteFn); 2] {
     [(volume_read, volume_write), (time_read, time_write)]
 }

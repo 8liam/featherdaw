@@ -4,7 +4,10 @@
 
 use std::borrow::Cow;
 
-use super::types::{BlobCurveFn, BlobWriteFn, CurveFn, EditableCurve, GraphStyle, KeysFn, LayoutWidth, MeterSet, SampleFn, StepsFn, Widget};
+use super::types::{
+    BlobCurveFn, BlobWriteFn, CurveFn, EditableCurve, GraphStyle, KeysFn, LayoutWidth, MeterSet,
+    SampleFn, StepsFn, Widget,
+};
 
 /// A name used in a layout.
 pub type Name = Cow<'static, str>;

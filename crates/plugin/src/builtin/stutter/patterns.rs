@@ -285,8 +285,11 @@ fn beat_pump() -> StutterPattern {
     }
 }
 
+/// Builds one factory pattern.
+type Build = fn() -> StutterPattern;
+
 /// The factory patterns, in slot order, with their names.
-pub(super) const FACTORY: [(&str, fn() -> StutterPattern); 8] = [
+pub(super) const FACTORY: [(&str, Build); 8] = [
     ("Half-time", half_time),
     ("Triplet stutter", triplet_stutter),
     ("Tape stop", tape_stop),

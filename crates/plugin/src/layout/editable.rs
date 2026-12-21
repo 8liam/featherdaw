@@ -78,12 +78,19 @@ mod tests {
         let points = [[0.0, 0.0], [0.5, 0.5], [1.0, 1.0]];
         let fewer = edit_points(&points, [0.5, 0.5], CurveClick::Remove);
         assert_eq!(fewer, LINE.to_vec());
-        assert_eq!(edit_points(&fewer, [0.0, 0.0], CurveClick::Remove), LINE.to_vec());
+        assert_eq!(
+            edit_points(&fewer, [0.0, 0.0], CurveClick::Remove),
+            LINE.to_vec()
+        );
     }
 
     #[test]
     fn bad_clicks_are_clamped() {
         let points = edit_points(&LINE, [f32::NAN, 2.0], CurveClick::Place);
-        assert!(points.iter().all(|[x, y]| (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y)));
+        assert!(
+            points
+                .iter()
+                .all(|[x, y]| (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y))
+        );
     }
 }

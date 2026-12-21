@@ -110,7 +110,12 @@ fn smoothing_takes_the_click_out_of_jumps() {
     // A quarter cycle off every beat, so a jump back lands on a peak.
     let (freq, level) = (232.5, 0.5);
     let natural = 2.0 * std::f32::consts::PI * freq / SAMPLE_RATE as f32 * level;
-    for name in ["Quarter repeat", "Triplet stutter", "Build roll", "Gate 1-16"] {
+    for name in [
+        "Quarter repeat",
+        "Triplet stutter",
+        "Build roll",
+        "Gate 1-16",
+    ] {
         let input = sine(freq, level, BAR * 2);
         let mut smooth = Rig::new(&factory());
         smooth.set(PATTERN, slot(name));
@@ -178,12 +183,16 @@ fn bar_trigger_follows_the_song_and_free_starts_at_play() {
             beats_per_bar: 4,
         };
         rig.mono(&vec![0.0; BLOCK]);
-        let Some(Readout::Gain(gain)) = instance.controller.readout() else {
-            panic!("a gain readout");
-        };
-        let cycle = gain.cycle.expect("a playhead");
+        let cycle = match instance.controller.readout() {
+            Some(Readout::Gain(gain)) => gain.cycle,
+            _ => None,
+        }
+        .expect("a gain readout with a playhead");
         let block = BLOCK as f32 / 24_000.0 / 4.0;
-        assert!((cycle - expected - block).abs() < 1.0e-4, "{trigger}: {cycle}");
+        assert!(
+            (cycle - expected - block).abs() < 1.0e-4,
+            "{trigger}: {cycle}"
+        );
     }
 }
 
@@ -204,7 +213,11 @@ fn an_empty_blob_is_the_factory_bank_and_saves_as_empty() {
     let bank = StutterPatterns::from_blob(&StateBlob::default()).expect("loads");
     assert_eq!(bank, StutterPatterns::factory());
     assert_eq!(bank.patterns().len(), PATTERN_COUNT);
-    assert_eq!(unity_slot() as usize, PATTERN_DEFAULT, "new instances change nothing");
+    assert_eq!(
+        unity_slot() as usize,
+        PATTERN_DEFAULT,
+        "new instances change nothing"
+    );
     assert_eq!(bank.to_blob(), StateBlob::default());
     for pattern in bank.patterns() {
         assert!(curve_problem(&pattern.volume).is_none());
@@ -215,11 +228,7 @@ fn an_empty_blob_is_the_factory_bank_and_saves_as_empty() {
 #[test]
 fn edited_patterns_round_trip_and_short_banks_fill_from_the_factory() {
     let mut bank = StutterPatterns::factory();
-    assert!(bank.set(
-        15,
-        Some(vec![[0.0, 0.2], [0.5, 1.0], [1.0, 0.2]]),
-        None
-    ));
+    assert!(bank.set(15, Some(vec![[0.0, 0.2], [0.5, 1.0], [1.0, 0.2]]), None));
     assert!(!bank.set(PATTERN_COUNT, None, None));
     let blob = bank.to_blob();
     assert!(!blob.0.is_empty());
