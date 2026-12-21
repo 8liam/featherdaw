@@ -307,6 +307,12 @@ fn build(
             file,
             stretch,
         } => mixer::set_impulse(project, slot, file.as_deref(), stretch),
+        Command::SetStutterPattern {
+            slot,
+            pattern,
+            volume,
+            time,
+        } => mixer::set_stutter_pattern(project, slot, pattern, volume, time),
         Command::CreateAutomation {
             name,
             target,
@@ -500,6 +506,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::SetProcessorParam { .. } => labels::SET_PARAM,
         Command::LoadPreset { .. } => labels::LOAD_PRESET,
         Command::SetEffectImpulse { .. } => labels::SET_IMPULSE,
+        Command::SetStutterPattern { .. } => labels::SET_STUTTER,
         Command::CreateAutomation { .. } => labels::CREATE_AUTOMATION,
         Command::SetAutomationPoints { .. } => labels::SET_AUTOMATION,
         Command::DeleteAutomation { .. } => labels::DELETE_AUTOMATION,

@@ -1,11 +1,12 @@
 //! Take group edits.
 
+use crate::config::labels;
 use crate::edit::types::Edit;
 use crate::error::EditError;
 use crate::ids::{ChannelId, TakeGroupId};
-use crate::project::{Project, TakeGroup, TakeSource};
+use crate::project::{PatternLane, Project, TakeGroup, TakeSource};
 
-use super::util::check_insert_index;
+use super::util::{check_insert_index, compound};
 
 fn position(project: &Project, id: TakeGroupId) -> Result<usize, EditError> {
     project
@@ -45,6 +46,8 @@ pub(super) fn select(project: &mut Project, id: TakeGroupId, take: u32) -> Resul
         return Err(EditError::TakeNotFound(id, take));
     }
     let previous = group.active;
+    // Clips whose mute state switching back would not restore.
+    let mut hand_muted = Vec::new();
     match &group.source {
         TakeSource::Notes { pattern, .. } => {
             let pattern_id = *pattern;
@@ -52,8 +55,14 @@ pub(super) fn select(project: &mut Project, id: TakeGroupId, take: u32) -> Resul
                 .pattern_index(pattern_id)
                 .ok_or(EditError::PatternNotFound(pattern_id))?;
             let Project {
-                patterns, takes, ..
+                channels: rack,
+                patterns,
+                takes,
+                ..
             } = project;
+            // Lanes of deleted channels stay in their take, out of the
+            // pattern, so undoing the delete and the switch gets them back.
+            let exists = |lane: &PatternLane| rack.iter().any(|channel| channel.id == lane.channel);
             let TakeSource::Notes { takes: passes, .. } = &mut takes[index].source else {
                 unreachable!("matched as notes above");
             };
@@ -67,23 +76,42 @@ pub(super) fn select(project: &mut Project, id: TakeGroupId, take: u32) -> Resul
             let (recorded, kept): (Vec<_>, Vec<_>) = std::mem::take(lanes)
                 .into_iter()
                 .partition(|lane| channels.binary_search(&lane.channel).is_ok());
-            passes[previous as usize].lanes = recorded;
+            let previous_lanes = &mut passes[previous as usize].lanes;
+            previous_lanes.retain(|lane| !exists(lane));
+            previous_lanes.extend(recorded);
+            previous_lanes.sort_by_key(|lane| lane.channel);
             *lanes = kept;
-            lanes.extend(passes[take as usize].lanes.iter().cloned());
+            lanes.extend(
+                passes[take as usize]
+                    .lanes
+                    .iter()
+                    .filter(|lane| exists(lane))
+                    .cloned(),
+            );
             lanes.sort_by_key(|lane| lane.channel);
         }
         TakeSource::Audio { clips } => {
             let clips = clips.clone();
             for clip in &mut project.playlist.clips {
                 if let Some(pass) = clips.iter().position(|id| *id == clip.id) {
+                    if clip.muted != (pass != previous as usize) {
+                        hand_muted.push(*clip);
+                    }
                     clip.muted = pass != take as usize;
                 }
             }
         }
     }
     project.takes[index].active = take;
-    Ok(Edit::SelectTake {
+    let back = Edit::SelectTake {
         group: id,
         take: previous,
-    })
+    };
+    if hand_muted.is_empty() {
+        return Ok(back);
+    }
+    Ok(compound(
+        labels::SELECT_TAKE,
+        vec![back, Edit::ReplaceClips { clips: hand_muted }],
+    ))
 }

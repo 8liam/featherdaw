@@ -1154,6 +1154,41 @@ fn convolver_impulse_reaches_the_app_as_a_command() {
 }
 
 #[test]
+fn stutter_pattern_reaches_the_app_as_a_command() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.stutter"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let drawn = client.call(
+        "set_stutter_pattern",
+        json!({"slot": slot, "pattern": 3, "volume": [[0, 1], [1, 0]], "time": [[0, 0], [1, 0.5]]}),
+    );
+    assert!(drawn["state"]["params"].is_array(), "{drawn}");
+    let error = client
+        .try_call("set_stutter_pattern", json!({"slot": slot, "pattern": 3}))
+        .unwrap_err();
+    assert!(error.contains("give volume, time or both"), "{error}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    assert!(
+        log.iter().any(|seen| seen == "command:set_stutter_pattern"),
+        "{log:?}"
+    );
+}
+
+#[test]
 fn floorline_is_added_and_set_through_the_app() {
     let sandbox = Sandbox::new();
     let socket = sandbox.config().join(SOCKET_FILE_NAME);
