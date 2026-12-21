@@ -36,6 +36,8 @@ pub(crate) enum Command {
     ScaleKind(ScaleKind),
     ScaleSnap,
     Ghosts,
+    /// Show or hide one channel's ghost notes.
+    GhostChannel(studio_core::ChannelId),
     RulerMode,
     QuantizeStrength(u8),
     QuantizeNotes,

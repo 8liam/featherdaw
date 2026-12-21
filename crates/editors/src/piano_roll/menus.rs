@@ -165,8 +165,8 @@ pub(crate) fn scale_items(
 }
 
 /// Toggles ghost notes, FL's ghost note icon.
-pub(crate) fn ghost_toggle(view: PianoView, editor: WeakEntity<Editor>) -> ToolButton {
-    ToolButton::new(GHOST_BUTTON_ID, FlIcon::GhostNotes, view.ghosts)
+pub(crate) fn ghost_toggle(on: bool, editor: WeakEntity<Editor>) -> ToolButton {
+    ToolButton::new(GHOST_BUTTON_ID, FlIcon::GhostNotes, on)
         .style(ToolStyle::Flat)
         .tip(GHOST_TOOLTIP.into())
         .shortcut(std::rc::Rc::new(super::actions::ToggleGhostNotes))

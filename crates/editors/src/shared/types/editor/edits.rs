@@ -163,7 +163,23 @@ impl Editor {
             Command::ScaleRoot(root) => self.piano.scale.root = root % KEYS_PER_OCTAVE,
             Command::ScaleKind(kind) => self.piano.scale.kind = kind,
             Command::ScaleSnap => self.piano.snap_to_scale = !self.piano.snap_to_scale,
-            Command::Ghosts => self.piano.ghosts = !self.piano.ghosts,
+            Command::Ghosts => {
+                let show = !self.settings.ghosts;
+                AppState::global(cx)
+                    .workspace
+                    .clone()
+                    .update(cx, |workspace, cx| {
+                        workspace.set_ghost_notes(Some(show), None, cx)
+                    });
+            }
+            Command::GhostChannel(channel) => {
+                AppState::global(cx)
+                    .workspace
+                    .clone()
+                    .update(cx, |workspace, cx| {
+                        workspace.toggle_ghost_channel(channel, cx)
+                    });
+            }
             Command::RulerMode => self.ruler = self.ruler.toggled(),
             Command::Chord(chord) => self.piano.chord = chord,
             Command::Glide(glide) => self.piano.toggle_glide(glide),

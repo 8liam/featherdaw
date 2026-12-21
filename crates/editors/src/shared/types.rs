@@ -158,6 +158,10 @@ pub(super) struct Settings {
     pub(super) snap: Snap,
     pub(super) tool: EditTool,
     pub(super) typing_piano: bool,
+    /// Whether ghost notes show.
+    pub(super) ghosts: bool,
+    /// The workspace ghost settings revision this model was read with.
+    pub(super) ghost_revision: u64,
 }
 
 pub(super) struct Gesture {

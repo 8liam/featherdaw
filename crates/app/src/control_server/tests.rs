@@ -1852,3 +1852,49 @@ fn import_flp_opens_the_file_untitled_in_the_app(cx: &mut TestAppContext) {
         assert_eq!(project.channels[0].name, "FL kick");
     });
 }
+
+#[gpui::test]
+fn live_ghost_notes_hide_and_show_channels(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let channel = cx.update(|cx| AppState::global(cx).project.read(cx).project().channels[0].id);
+    let live = |id, command| request(id, RequestPayload::Live(command));
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            live(
+                2,
+                LiveCommand::SetGhostNotes {
+                    show: Some(false),
+                    hidden_channels: Some(vec![channel]),
+                },
+            ),
+            live(
+                3,
+                LiveCommand::SetGhostNotes {
+                    show: None,
+                    hidden_channels: Some(vec![studio_core::ChannelId(9999)]),
+                },
+            ),
+            live(4, LiveCommand::DescribeUi),
+        ],
+        cx,
+    );
+    assert_eq!(ok(&replies[1]), &Response::Done);
+    assert!(
+        matches!(replies[2].result, Outcome::Error(_)),
+        "unknown channels are refused"
+    );
+    let Response::Ui(ui) = ok(&replies[3]) else {
+        panic!("describe_ui answers a ui view");
+    };
+    assert!(!ui.ghost_notes.show);
+    assert_eq!(ui.ghost_notes.hidden_channels, vec![channel]);
+}

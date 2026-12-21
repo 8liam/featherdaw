@@ -47,6 +47,10 @@ fn live_requests_need_the_app() {
             scroll_to_position: Some(false),
         },
         LiveCommand::DumpScoreLog { minutes: Some(5) },
+        LiveCommand::SetGhostNotes {
+            show: Some(false),
+            hidden_channels: None,
+        },
         LiveCommand::SetTheme {
             theme: crate::model::ThemeSpec::Light,
         },

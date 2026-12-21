@@ -74,6 +74,7 @@ pub(super) const SCALE_SUBMENU: &str = "Scale";
 pub(super) const CHORD_SUBMENU: &str = "Chord";
 pub(super) const SNAP_SUBMENU: &str = "Snap";
 pub(super) const GHOSTS_ITEM: &str = "Ghost notes";
+pub(super) const GHOST_CHANNELS_SUBMENU: &str = "Ghost channels";
 pub(super) const VELOCITY_ITEM: &str = "Velocity lane";
 pub(super) const TIME_RULER_ITEM: &str = "Show time in ruler";
 pub(super) const SHOW_ALL_ITEM: &str = "Show all";

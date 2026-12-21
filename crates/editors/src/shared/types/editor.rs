@@ -145,6 +145,9 @@ impl Editor {
                     this.stop_audition(cx);
                     this.settings = settings;
                     this.refresh_model(cx);
+                } else if this.settings.ghost_revision != settings.ghost_revision {
+                    this.settings = settings;
+                    this.refresh_model(cx);
                 } else if this.settings != settings {
                     this.settings = settings;
                     cx.notify();

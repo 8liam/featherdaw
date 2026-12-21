@@ -485,7 +485,7 @@ impl Editor {
         // only the clips near each one instead of the whole playlist.
         let mut neighbors: Option<studio_core::ClipNeighbors> = None;
         window.with_content_mask(Some(ContentMask { bounds: grid }), |window| {
-            if self.kind == Kind::PianoRoll && self.piano.ghosts {
+            if self.kind == Kind::PianoRoll && self.settings.ghosts {
                 let ghost = palette.colors.text_muted.opacity(GHOST_ALPHA);
                 let candidates = self
                     .model

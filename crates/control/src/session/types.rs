@@ -481,6 +481,18 @@ pub enum LiveCommand {
         #[serde(default)]
         loop_takes: Option<bool>,
     },
+    /// Show or hide the piano roll's ghost notes, and choose which channels
+    /// they leave out, as FL's ghost channels. Omitted fields keep their
+    /// value. Lasts for the session.
+    SetGhostNotes {
+        /// Show ghost notes at all (FL: Alt+V).
+        #[serde(default)]
+        show: Option<bool>,
+        /// Channels hidden from the ghosts; replaces the list.
+        #[serde(default)]
+        #[schemars(with = "Option<Vec<u32>>")]
+        hidden_channels: Option<Vec<ChannelId>>,
+    },
     /// Switch the app's color theme, as Settings > Appearance does. Saved
     /// for the next launch; not part of the project or its undo history.
     SetTheme {

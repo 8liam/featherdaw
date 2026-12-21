@@ -21,9 +21,9 @@ use common::{Client, Sandbox};
 use serde_json::json;
 use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_FILE_NAME};
 use studio_control::{
-    EngineHealth, Library, LiveCommand, PanelSpec, PlayModeSpec, RecordFilterView, RequestPayload,
-    Response, ResponseEnvelope, Session, SessionStatus, SpectrumBandView, ThemeSpec, ThemeView,
-    UiView, decode_request, encode_line,
+    EngineHealth, GhostNotesView, Library, LiveCommand, PanelSpec, PlayModeSpec, RecordFilterView,
+    RequestPayload, Response, ResponseEnvelope, Session, SessionStatus, SpectrumBandView,
+    ThemeSpec, ThemeView, UiView, decode_request, encode_line,
 };
 use studio_core::{ChannelId, PatternId, Tick};
 use studio_plugin::Registry;
@@ -61,6 +61,7 @@ struct FakeUi {
     record_filter: RecordFilterView,
     audio_file: Option<std::path::PathBuf>,
     theme: Option<ThemeSpec>,
+    ghosts: GhostNotesView,
 }
 
 impl FakeUi {
@@ -129,6 +130,17 @@ impl FakeUi {
                 };
             }
             LiveCommand::SetTheme { theme } => self.theme = Some(theme),
+            LiveCommand::SetGhostNotes {
+                show,
+                hidden_channels,
+            } => {
+                if let Some(show) = show {
+                    self.ghosts.show = show;
+                }
+                if let Some(hidden) = hidden_channels {
+                    self.ghosts.hidden_channels = hidden;
+                }
+            }
             LiveCommand::DescribeUi => {
                 let theme = self.theme.unwrap_or(ThemeSpec::Dark);
                 return Response::Ui(UiView {
@@ -151,6 +163,7 @@ impl FakeUi {
                             fixed => fixed,
                         },
                     },
+                    ghost_notes: self.ghosts.clone(),
                 });
             }
             _ => {}
@@ -303,6 +316,13 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "set_edit_patterns_in",
         json!({"editor": "channel_rack", "scroll_to_position": false}),
     );
+    client.call(
+        "set_ghost_notes",
+        json!({"show": false, "hidden_channels": [channel]}),
+    );
+    let ui = client.call("describe_ui", json!({}));
+    assert_eq!(ui["ghost_notes"]["show"], false, "{ui}");
+    assert_eq!(ui["ghost_notes"]["hidden_channels"][0], channel);
     let marker = client.call("add_time_marker", json!({"at": 384, "name": "Drop"}))["marker"]
         .as_u64()
         .unwrap();
@@ -542,6 +562,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "live:open_piano_roll",
         "live:edit_pattern",
         "live:set_edit_patterns_in",
+        "live:set_ghost_notes",
         "command:add_time_marker",
         "command:set_time_marker",
         "command:set_loop_region",

@@ -561,8 +561,31 @@ fn ghost_notes_come_from_other_channels_only(cx: &mut TestAppContext) {
         assert_eq!(editor.model.ghosts.len(), 1);
         assert!(editor.model.items.is_empty());
         assert!(editor.selection.is_empty());
-        assert!(editor.piano.ghosts);
+        assert!(editor.settings.ghosts);
     });
+    // The ghost channel menu hides one channel's ghosts and shows them again.
+    let other = cx.update(|_, cx| {
+        *editor
+            .read(cx)
+            .model
+            .ghost_channels
+            .values()
+            .next()
+            .unwrap()
+    });
+    for shown in [false, true] {
+        cx.update(|window, cx| {
+            editor.update(cx, |editor, cx| {
+                editor.command(
+                    crate::shared::actions::Command::GhostChannel(other),
+                    window,
+                    cx,
+                )
+            })
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| assert_eq!(editor.read(cx).model.ghosts.len(), usize::from(shown)));
+    }
     let ghost = position(&editor, 6, usize::from(127_u8 - 60), cx);
     cx.simulate_event(MouseDownEvent {
         button: MouseButton::Right,
@@ -581,7 +604,7 @@ fn ghost_notes_come_from_other_channels_only(cx: &mut TestAppContext) {
         assert_eq!(editor.model.items.len(), 1);
     });
     cx.simulate_keystrokes("alt-v");
-    cx.update(|_, cx| assert!(!editor.read(cx).piano.ghosts));
+    cx.update(|_, cx| assert!(!editor.read(cx).settings.ghosts));
 }
 
 #[gpui::test]

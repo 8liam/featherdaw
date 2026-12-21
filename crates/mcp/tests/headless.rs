@@ -375,6 +375,7 @@ fn builds_and_renders_a_drum_and_bass_song() {
         ("edit_pattern", json!({"pattern": 1, "alternate": true})),
         ("describe_ui", json!({})),
         ("set_edit_patterns_in", json!({"editor": "piano_roll"})),
+        ("set_ghost_notes", json!({"show": false})),
         ("set_theme", json!({"theme": "light"})),
     ] {
         let live = client.try_call(tool, args);

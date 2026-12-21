@@ -220,7 +220,7 @@ impl Editor {
             && event.button == MouseButton::Right
             && event.click_count >= 2
             && hit.is_none()
-            && self.piano.ghosts
+            && self.settings.ghosts
             && let Some(channel) = self.model.ghost_hit(position, layout, self.viewport)
         {
             let workspace = AppState::global(cx).workspace.clone();

@@ -22,6 +22,8 @@ impl Settings {
             snap: workspace.snap,
             tool: workspace.tool,
             typing_piano: workspace.typing_piano,
+            ghosts: workspace.ghost_notes.show,
+            ghost_revision: workspace.ghost_notes.revision,
         }
     }
 }
@@ -32,7 +34,9 @@ pub(crate) fn pattern_length(pattern: &Pattern, signature: TimeSignature) -> Tic
 
 impl Model {
     pub(super) fn read(kind: Kind, settings: Settings, cx: &App) -> Self {
-        let store = AppState::global(cx).project.read(cx);
+        let state = AppState::global(cx);
+        let ghost_notes = &state.workspace.read(cx).ghost_notes;
+        let store = state.project.read(cx);
         let project = store.project();
         let tempo = match kind {
             Kind::Playlist => store.tempo_map(),
@@ -87,6 +91,7 @@ impl Model {
                             .lanes
                             .iter()
                             .filter(|lane| Some(lane.channel) != settings.channel)
+                            .filter(|lane| !ghost_notes.hidden.contains(&lane.channel))
                         {
                             for note in &lane.notes {
                                 ghost_channels.insert(note.id.0, lane.channel);

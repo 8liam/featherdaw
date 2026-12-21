@@ -42,6 +42,8 @@ pub struct WorkspaceState {
     /// FL's "Edit patterns in > Scroll to position": a double-clicked clip
     /// opens the piano roll at the clicked time.
     pub scroll_to_position: bool,
+    /// Which other channels' notes the piano roll shows faintly.
+    pub ghost_notes: GhostNotes,
     /// The "Link to controller" dialog: the link being made and whether
     /// the next moved MIDI control fills it.
     pub controller_learn: studio_core::LearnState,
@@ -56,6 +58,35 @@ pub struct WorkspaceState {
     pub audio_editor_file: Option<std::path::PathBuf>,
     /// Counts open requests, so asking for the same file again reloads it.
     pub audio_editor_request: u64,
+}
+
+/// FL's ghost channels: the notes of the pattern's other channels drawn
+/// faintly behind the edited channel's. Lasts for the session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GhostNotes {
+    /// Whether ghost notes show at all (FL: Alt+V).
+    pub show: bool,
+    /// Channels left out of the ghosts.
+    pub hidden: std::collections::BTreeSet<ChannelId>,
+    /// Bumped on every change, so views can tell cheaply.
+    pub revision: u64,
+}
+
+impl Default for GhostNotes {
+    fn default() -> Self {
+        Self {
+            show: true,
+            hidden: Default::default(),
+            revision: 0,
+        }
+    }
+}
+
+impl GhostNotes {
+    /// Whether `channel`'s notes show as ghosts.
+    pub fn shows(&self, channel: ChannelId) -> bool {
+        self.show && !self.hidden.contains(&channel)
+    }
 }
 
 /// What a recording captures, as FL's record filter.
