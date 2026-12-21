@@ -241,6 +241,11 @@ mod tests {
         assert_eq!(save.label.as_ref(), "Save");
         assert_eq!(save.area.as_ref(), "File");
         assert_eq!(save.shortcut.as_deref(), Some(primary("S").as_str()));
+        let midi_export = find(&list, &actions::ExportMidi);
+        assert_eq!(
+            midi_export.shortcut.as_deref(),
+            Some(primary("Shift+M").as_str())
+        );
         // A FromMenu item runs and shows the inner action.
         let playlist = find(&list, &actions::TogglePlaylist);
         assert_eq!(playlist.label.as_ref(), "Playlist");

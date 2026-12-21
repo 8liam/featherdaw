@@ -180,6 +180,7 @@ Keys are written for macOS. On Windows and Linux, use Ctrl for Cmd and Alt for O
 | Cmd+N | Save a numbered new version |
 | Opt+1 to Opt+9 | Open a recent project |
 | Cmd+R | Export WAV |
+| Cmd+Shift+M | Export MIDI |
 | =, - | Next, previous pattern |
 | Cmd+F4 | Next empty pattern |
 | Cmd+Shift+C, F2 | Clone, rename pattern (in the mixer, F2 renames the track) |

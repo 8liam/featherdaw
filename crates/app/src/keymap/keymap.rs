@@ -30,6 +30,7 @@ fn command_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(SAVE_AS, SaveAs, context),
         KeyBinding::new(SAVE_NEW_VERSION, SaveNewVersion, context),
         KeyBinding::new(EXPORT, ExportWav, context),
+        KeyBinding::new(EXPORT_MIDI, ExportMidi, context),
         KeyBinding::new(NEXT_EMPTY_PATTERN, NextEmptyPattern, context),
         KeyBinding::new(CLONE_PATTERN, ClonePattern, context),
         KeyBinding::new(COMMAND_PALETTE, OpenCommandPalette, context),
