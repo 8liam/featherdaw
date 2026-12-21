@@ -111,7 +111,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 
 ## Built-ins
 
-`builtin::factories()` registers 60 processors: 20 instruments and 40 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
+`builtin::factories()` registers 61 processors: 21 instruments and 40 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
 
 | Id | Name | Kind | Parameters |
 | --- | --- | --- | --- |
@@ -135,6 +135,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.tines` | Tines | instrument | 19 |
 | `openstudio.wavetable` | Wavetable | instrument | 81 |
 | `openstudio.drawbar` | Drawbar | instrument | 31 |
+| `openstudio.bellwood` | Bellwood | instrument | 19 |
 | `openstudio.delay` | Delay | effect | 15 |
 | `openstudio.eq` | Equalizer | effect | 43 |
 | `openstudio.compressor` | Compressor | effect | 8 |
@@ -175,6 +176,14 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.transient` | Transient Shaper | effect | 7 |
 | `openstudio.visualizer` | Visualizer | effect | 3 |
 | `openstudio.spectrum` | Spectrum Analyzer | effect | 4 |
+
+## Bellwood
+
+`openstudio.bellwood` is modal mallet percussion with 24 voices. Each key strikes a body that rings as eight modes, each a decaying phasor: a complex state rotated and shrunk every frame, so a pitch bend moves the ring without changing its level. Model picks the body. Wood Bar and Metal Bar are tuned bars with their second and third modes near the fourth and tenth harmonics; Wood Bar damps its upper modes fast and Metal Bar rings four times as long. Free Bar is an untuned free-free beam (1, 2.76, 5.40, 8.93 and up), Bell is pitched at its nominal with the prime an octave and the hum two octaves down, Tine is a clamped-free beam (1, 6.27, 17.55) with a little second and third harmonic, and Glass is a thin bowl.
+
+The mallet is a half-sine contact pulse with an area of 1. Hardness sets the contact time from 6 ms (yarn) to 0.25 ms (plastic), and a shorter pulse reaches higher modes, so the brightness comes from the strike itself rather than a filter. Velocity Hardness lets a harder strike harden the mallet; Velocity sets how much velocity changes the level. Position moves the strike from the centre, which leaves out modes with a node there, towards the end. Mallet Noise adds a contact burst. Decay is the fundamental's ring time at middle C, halving every 24 keys up; Damping shortens the upper modes in proportion to their ratio, and Stretch spreads them out or squeezes them in.
+
+Resonator adds a tube under the bar: a second phasor 1.5 cents sharp of the fundamental that fills over 25 ms and rings 1.5 times as long, so it swells and beats slowly against the bar. Striking a key that still rings adds to the ring instead of restarting it, as a real bar does. Release damps a body after its note off. Sustain is a toggle that holds every body past its note off until it is turned off, at which point those whose keys are up are damped; link it to CC 64 with `link_controller` for a sustain pedal, since the engine sends no pedal events. Motor is a vibraphone-style amplitude wobble at Motor Rate, and Spread pans keys across the field (and offsets the motor between the sides). Tone is a low-pass after the voice sum, then Tune, Fine and Level. Fine pitch on notes is not played: `NoteEvent` does not carry it. The editor shows the struck modes as stems on an octave axis and the summed ring over 8 seconds, both from the functions the voice uses. A 24-voice chord at full Resonator renders 10 s in about 0.1 s in a release build. Its factory presets are under `Instruments/Bellwood/`.
 
 ## Tri-Squash
 
