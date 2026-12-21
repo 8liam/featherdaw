@@ -14,6 +14,7 @@ use studio_ui::ThemeColors;
 
 use super::config::*;
 use super::layout_view::{dialog_width, is_live};
+use super::live::LiveParams;
 use super::prism::{self, PrismState};
 use super::types::ParamEditor;
 
@@ -68,6 +69,8 @@ impl ParamEditor {
                 }),
                 // Instances, and so parameter lists, appear on the bridge's next tick.
                 cx.observe(&engine, |_, _, cx| cx.notify()),
+                // Pictures follow a control while it is dragged.
+                cx.observe_global::<LiveParams>(|_, cx| cx.notify()),
             ],
         }
     }

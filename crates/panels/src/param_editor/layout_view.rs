@@ -27,6 +27,7 @@ use studio_ui::{
 
 use super::config::*;
 use super::graph_view::{graph, meter_strip};
+use super::live::LiveParams;
 use super::measure::{columns, display_size, is_control_row, section_size, span};
 use super::types::ParamEditor;
 use crate::automation_menu::{CREATE_AUTOMATION, automation_action, link_action};
@@ -46,10 +47,15 @@ struct Values<'a> {
     meters: Option<MeterReading>,
     /// Playhead on the page's curves, from a gain readout's cycle.
     playhead: Option<f32>,
+    /// Values of controls under drag, newer than the project's.
+    live: Vec<(ParamId, f64)>,
 }
 
 impl Values<'_> {
     fn value(&self, id: ParamId) -> f64 {
+        if let Some((_, value)) = self.live.iter().find(|(live, _)| *live == id) {
+            return *value;
+        }
         let default = self.params.get(&id).map_or(0.0, |param| param.default);
         self.config.state.param(id).unwrap_or(default)
     }
@@ -70,6 +76,7 @@ impl ParamEditor {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let key = self.key;
+        let live = LiveParams::of(cx, key);
         let text = shown_text(key, page, cx);
         let controller = AppState::global(cx)
             .engine
@@ -112,6 +119,7 @@ impl ParamEditor {
             overview,
             meters,
             playhead,
+            live,
         };
         let strip = (titles.len() > 1).then(|| {
             TabBar::new(TABS_ID)
@@ -562,6 +570,7 @@ fn automation(key: ProcessorKey, param: ParamId) -> ContextAction {
 fn preview(key: ProcessorKey, param: &ParamDescriptor, position: f32, cx: &mut App) {
     let id = param.id;
     let value = param.from_normalized(f64::from(position));
+    LiveParams::set(key, id, value, cx);
     let engine = AppState::global(cx).engine.clone();
     let shown = engine.update(cx, |engine, _| {
         engine.set_processor_param(key, id, value);
@@ -601,6 +610,7 @@ pub(super) fn knob(key: ProcessorKey, param: ParamDescriptor, value: f64) -> Kno
         }))
         .on_change(move |position, _, cx| preview(key, &live, position, cx))
         .on_commit(move |position, _, cx| {
+            LiveParams::clear(key, id, cx);
             set(key, id, param.from_normalized(f64::from(position)), cx);
         })
 }
@@ -617,6 +627,7 @@ pub(super) fn slider(key: ProcessorKey, param: ParamDescriptor, value: f64) -> F
         }))
         .on_change(move |position, _, cx| preview(key, &live, position, cx))
         .on_commit(move |position, _, cx| {
+            LiveParams::clear(key, id, cx);
             set(key, id, param.from_normalized(f64::from(position)), cx);
         })
 }
