@@ -23,6 +23,7 @@ mod fm;
 mod gate;
 mod grain;
 mod grainhaze;
+mod grit;
 mod hexfm;
 mod instrument;
 #[cfg(test)]
@@ -100,6 +101,7 @@ pub use fm::FM_ID;
 pub use gate::GATE_ID;
 pub use grain::GRAIN_ID;
 pub use grainhaze::GRAINHAZE_ID;
+pub use grit::GRIT_ID;
 pub use hexfm::HEXFM_ID;
 pub use kick::KICK_ID;
 pub use limiter::LIMITER_ID;
@@ -188,6 +190,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(trisquash::factory()),
         Arc::new(maximizer::factory()),
         Arc::new(soft_clipper::factory()),
+        Arc::new(grit::factory()),
         Arc::new(transient::factory()),
         Arc::new(visualizer::visualizer_factory()),
         Arc::new(visualizer::spectrum_factory()),
@@ -236,6 +239,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         TUNER_ID => tuner::layout(),
         TAPE_ID => tape::layout(),
         DUCKER_ID => ducker::layout(),
+        GRIT_ID => grit::layout(),
         _ => return None,
     };
     Some(spec)

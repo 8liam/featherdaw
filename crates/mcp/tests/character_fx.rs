@@ -148,6 +148,12 @@ fn ducker_processes_the_render() {
 }
 
 #[test]
+fn grit_processes_the_render() {
+    // 18 dB of drive into a hard clip at -12 dB.
+    assert_processes("openstudio.grit", &[(0, 18.0), (3, 1.0), (4, -12.0)]);
+}
+
+#[test]
 fn distortion_thicken_processes_the_render() {
     // Thicken shape, 18 dB of drive.
     assert_processes("openstudio.distortion", &[(0, 4.0), (1, 18.0)]);
