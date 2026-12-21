@@ -12,6 +12,7 @@ mod factory;
 #[allow(unsafe_code)]
 mod ffi;
 mod host;
+mod notes;
 mod params;
 mod processor;
 mod scan;
