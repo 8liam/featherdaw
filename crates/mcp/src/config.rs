@@ -129,9 +129,13 @@ pub const SHARED_CONVENTION_PHRASES: [&str; 4] = [
 /// link feedback, then from 417_000 for the send level and effect slot
 /// automation targets, which every tool that takes an automation target
 /// repeats, then from 426_000 for note groups, ghost notes and marker
-/// actions, then from 428_000 for save_preset, edit_preset,
-/// randomize_processor and the user preset filters of list_presets.
-pub const TOOL_LIST_BUDGET_BYTES: usize = 436_000;
+/// actions, then from 428_000 for `set_stutter_pattern`. Lowered from
+/// 431_000 once `apply_batch` and `mix_apply_suggestions` stopped repeating
+/// the command field descriptions in their `$defs`: about 10_000 over the
+/// measured size. Raised from 367_000 for `transform_notes`, then from
+/// 382_000 for `save_preset`, `edit_preset`, `randomize_processor` and the
+/// user preset filters of `list_presets`.
+pub const TOOL_LIST_BUDGET_BYTES: usize = 389_000;
 
 /// Appended to every mix assistant and set builder tool description; the
 /// full mode rules are in `INSTRUCTIONS`.

@@ -99,6 +99,8 @@ pub(super) fn display_size(display: &Display) -> ItemSize {
             }
         },
         Display::Meters(set) => ItemSize::fixed(meter_width(*set), METER_STRIP_HEIGHT),
+        // The editable curve draws at a fixed size.
+        Display::Editable(_) => ItemSize::fixed(DISPLAY_WIDTH, EDITABLE_HEIGHT),
     }
 }
 
@@ -113,7 +115,7 @@ pub(super) fn fills_height(display: &Display) -> bool {
         | Display::Wave(_)
         | Display::Sample(_) => true,
         Display::Graph { style, .. } => !matches!(style, GraphStyle::Transfer | GraphStyle::Shape),
-        Display::Steps(_) | Display::Keys(_) | Display::Meters(_) => false,
+        Display::Steps(_) | Display::Keys(_) | Display::Meters(_) | Display::Editable(_) => false,
     }
 }
 

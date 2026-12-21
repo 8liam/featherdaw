@@ -307,3 +307,10 @@ pub(super) const RANDOM_SUBTLE: &str = "Subtle";
 pub(super) const RANDOM_WILD: &str = "Wild";
 pub(super) const TEXT_BUTTON_WIDTH: f32 = 20.0;
 pub(super) const RANDOM_WIDTH: f32 = 44.0;
+
+/// Height of a curve the user draws on, taller than a picture.
+pub(super) const EDITABLE_HEIGHT: f32 = 96.0;
+/// How to draw on an editable curve.
+pub(super) const EDITABLE_HINT: &str = "Click to add or move a point, Alt-click to remove one";
+/// Shown when a drawn curve would not fit.
+pub(super) const EDITABLE_FULL: &str = "This curve holds no more points";

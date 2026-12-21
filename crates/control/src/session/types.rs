@@ -139,7 +139,7 @@ pub enum SessionCommand {
 pub struct RenderSpec {
     /// Absolute file path; its extension picks the format.
     pub path: PathBuf,
-    /// At least 8000; default 48000.
+    /// 8000 to 384000; default 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Default: from the extension.
@@ -181,7 +181,7 @@ pub struct StemSpec {
     /// File name start; default the project name.
     #[serde(default)]
     pub name: Option<String>,
-    /// At least 8000; default 48000.
+    /// 8000 to 384000; default 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Default wav.
@@ -225,7 +225,7 @@ pub struct ConsolidateSpec {
     /// a "Rendered" folder next to the project file.
     #[serde(default)]
     pub dir: Option<PathBuf>,
-    /// Frames per second, at least 8000; defaults to 48000.
+    /// 8000 to 384000; default 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Sound past the clips' end: leave (default, one second), cut or wrap.
@@ -251,7 +251,7 @@ pub struct BouncePatternSpec {
     /// a "Rendered" folder next to the project file.
     #[serde(default)]
     pub dir: Option<PathBuf>,
-    /// Frames per second, at least 8000; defaults to 48000.
+    /// 8000 to 384000; default 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Sound past the pattern's end: leave (default, one second), cut or

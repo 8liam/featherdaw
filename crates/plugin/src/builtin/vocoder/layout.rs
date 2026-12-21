@@ -1,6 +1,6 @@
 //! The vocoder's editor: the carrier's filter bank across the spectrum over
 //! live bars of the input's band levels, the meters, then the carrier, the
-//! bands, the envelope and the output.
+//! MIDI notes, the bands, the envelope and the output.
 
 use super::config::{BAND_COUNTS, BANDS, HIGH, LOW, SEMITONES_PER_OCTAVE, SHIFT, WIDTH};
 use crate::builtin::display::{SvfKind, read, response, svf_db};
@@ -39,7 +39,9 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
                 "Carrier",
                 "Pitch (MIDI)",
                 "Chord",
+                "Detune",
             ]),
+            SectionSpec::new("Notes").params(["Glide", "Note release"]),
             SectionSpec::new("Filter bank").params([
                 "Bands",
                 "Low band",

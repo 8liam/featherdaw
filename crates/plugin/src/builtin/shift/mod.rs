@@ -10,7 +10,7 @@ pub(super) use layout::layout;
 mod config;
 mod gate;
 mod presets;
-mod shape;
+pub(super) mod shape;
 #[allow(clippy::module_inception)]
 mod shift;
 

@@ -736,3 +736,27 @@ fn load_timing() {
         );
     }
 }
+
+#[test]
+fn envelopes_of_missing_patterns_are_dropped_on_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("orphans.osp");
+    let mut project = Project::new_default();
+    let target = studio_core::AutomationTarget::Channel {
+        channel: project.channels[0].id,
+        param: studio_core::ChannelAutomation::Pan,
+    };
+    let owned = project.patterns[0].id;
+    let missing = project.allocate_pattern_id();
+    for pattern in [Some(owned), Some(missing), None] {
+        let id = project.allocate_automation_id();
+        project.automation.push(studio_core::Automation {
+            pattern,
+            ..studio_core::Automation::flat(id, "Pan", target, 0.5, Tick(96))
+        });
+    }
+    save_project(&project, &path).unwrap();
+    let loaded = load_project(&path).unwrap().project;
+    let kept: Vec<_> = loaded.automation.iter().map(|a| a.pattern).collect();
+    assert_eq!(kept, [Some(owned), None]);
+}

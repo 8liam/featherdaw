@@ -2,7 +2,7 @@ use super::TINES_ID;
 use crate::builtin::instrument::hz;
 use crate::builtin::probe::*;
 use crate::layout::ValueOf;
-use crate::{Event, EventKind, ParamId, ProcessorInstance, TransportInfo};
+use crate::{Event, EventKind, ParamId, Processor, ProcessorInstance, TransportInfo};
 
 /// A Tines with every extra off: no bell, hammer, drive, tremolo or chorus,
 /// and an open tone.
@@ -282,4 +282,40 @@ fn every_factory_preset_plays_a_clean_note_and_survives_saving() {
         count += 1;
     }
     assert_eq!(count, 8);
+}
+
+/// A Tines driven hard, with tremolo and chorus, so every curve the fast
+/// path replaces is in the output.
+fn driven<M: crate::builtin::instrument::Maths>() -> super::Tines<M> {
+    let mut tines = super::Tines::<M>::new();
+    for (index, value) in [
+        (super::params::BARK, 1.0),
+        (super::params::PICKUP, 0.8),
+        (super::params::BELL, 0.7),
+        (super::params::DRIVE, 18.0),
+        (super::params::TREMOLO, 0.6),
+        (super::params::CHORUS, 0.7),
+    ] {
+        tines.set_param(ParamId(index as u32), value);
+    }
+    tines
+}
+
+#[test]
+fn the_fast_curves_sound_as_the_libm_ones_did() {
+    use crate::builtin::instrument::{Fast, Libm};
+    let events: Vec<Event> = [(28, 1.0), (52, 0.4), (64, 0.9), (79, 0.7), (100, 1.0)]
+        .into_iter()
+        .enumerate()
+        .flat_map(|(index, (key, velocity))| {
+            let start = frames(0.2 * index as f64);
+            [struck(key, velocity, start), off(key, start + frames(0.8))]
+        })
+        .collect();
+    assert_matches_old(
+        &mut driven::<Libm>(),
+        &mut driven::<Fast>(),
+        frames(2.5),
+        &events,
+    );
 }

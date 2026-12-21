@@ -160,6 +160,9 @@ fn state(
             | Command::ClearNotes {
                 pattern, channel, ..
             }
+            | Command::TransformNotes {
+                pattern, channel, ..
+            }
             | Command::FillSteps {
                 pattern, channel, ..
             }
@@ -239,7 +242,7 @@ fn state(
                 other => return unexpected(&other),
             }
         }
-        (Command::SetEffectImpulse { slot, .. }, _) => {
+        (Command::SetEffectImpulse { slot, .. } | Command::SetStutterPattern { slot, .. }, _) => {
             let owner = ProcessorOwner::Effect { slot: *slot };
             let read = CatalogQuery::OwnerParams { owner };
             match studio.request(RequestPayload::Catalog(read))? {
