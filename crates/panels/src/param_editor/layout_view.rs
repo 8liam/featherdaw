@@ -28,7 +28,9 @@ use studio_ui::{
 use super::config::*;
 use super::graph_view::{graph, meter_strip};
 use super::live::LiveParams;
-use super::measure::{columns, display_size, fills_height, is_control_row, section_size, span};
+use super::measure::{
+    columns, display_size, fills_height, grid_width, is_control_row, section_size, span,
+};
 use super::types::ParamEditor;
 use crate::automation_menu::{CREATE_AUTOMATION, automation_action, link_action};
 
@@ -340,6 +342,9 @@ fn row_element(row: &[Item], grid: u16, values: &Values<'_>) -> AnyElement {
         return div()
             .grid()
             .grid_cols(grid)
+            .w_full()
+            .max_w(px(grid_width(grid, CELL_MAX_WIDTH)))
+            .mx_auto()
             .gap(px(CONTROL_GAP))
             .children(cells)
             .into_any_element();

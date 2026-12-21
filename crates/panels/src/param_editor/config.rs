@@ -26,6 +26,8 @@ pub(super) const STACK_SLACK: f32 = 0.25;
 pub(super) const SQUEEZE: f32 = 0.12;
 /// Narrowest grid column of controls; `CELL_WIDTH` is the natural one.
 pub(super) const CELL_MIN_WIDTH: f32 = 60.0;
+/// Widest grid column, so a few knobs under a wide picture stay together.
+pub(super) const CELL_MAX_WIDTH: f32 = 96.0;
 /// Rough width of one character of a name, to size headings and switches.
 pub(super) const CHAR_WIDTH: f32 = 6.0;
 /// Diameter of a large knob (the theme's `knob_large`).
