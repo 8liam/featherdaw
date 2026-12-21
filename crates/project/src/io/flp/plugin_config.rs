@@ -19,6 +19,7 @@ pub(crate) const DELAY_3: &str = "Fruity Delay 3";
 pub(crate) const LIMITER: &str = "Fruity Limiter";
 pub(crate) const SOFT_CLIPPER: &str = "Fruity Soft Clipper";
 pub(crate) const FAST_DIST: &str = "Fruity Fast Dist";
+pub(crate) const SOUNDGOODIZER: &str = "Soundgoodizer";
 
 /// Decibels of an amplitude ratio: `DB_PER_DECADE * log10(ratio)`.
 pub(crate) const DB_PER_DECADE: f64 = 20.0;
@@ -214,6 +215,15 @@ pub(crate) const FAST_DIST_LEVEL_FULL: f64 = 128.0;
 pub(crate) const FAST_DIST_SHAPES: [f64; 2] = [2.0, 1.0];
 pub(crate) const FAST_DIST_OUTPUT_FLOOR_DB: f64 = -24.0;
 
+// Soundgoodizer: a version field, the mode (A to D) and the amount. The
+// layout was read from states FL Studio 9 saved.
+pub(crate) const SOUNDGOODIZER_FIELDS: usize = 3;
+pub(crate) const SOUNDGOODIZER_MODE: usize = 1;
+pub(crate) const SOUNDGOODIZER_AMOUNT: usize = 2;
+pub(crate) const SOUNDGOODIZER_AMOUNT_FULL: f64 = 1_000.0;
+/// Modes A to D, as Loudness Maximizer styles in the same order.
+pub(crate) const SOUNDGOODIZER_MODES: usize = 4;
+
 // FeatherDAW parameter names.
 pub(crate) const OSC_WAVE: &str = "Wave";
 pub(crate) const OSC_COARSE: &str = "Coarse";
@@ -243,6 +253,8 @@ pub(crate) const DIST_SHAPE_PARAM: &str = "Shape";
 pub(crate) const DIST_DRIVE_PARAM: &str = "Drive";
 pub(crate) const DIST_OUTPUT_PARAM: &str = "Output";
 pub(crate) const DIST_MIX_PARAM: &str = "Mix";
+pub(crate) const MAXIMIZER_AMOUNT_PARAM: &str = "Amount";
+pub(crate) const MAXIMIZER_STYLE_PARAM: &str = "Style";
 pub(crate) const TOGGLE_ON: f64 = 1.0;
 pub(crate) const TOGGLE_OFF: f64 = 0.0;
 

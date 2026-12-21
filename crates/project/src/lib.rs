@@ -25,7 +25,7 @@ pub use controller::{
 };
 pub use error::ProjectError;
 pub use io::flp;
-pub use io::flp::{FlpError, FlpImport, import_flp, is_flp_file};
+pub use io::flp::{FlpError, FlpImport, import_flp, import_flp_with_library, is_flp_file};
 pub use io::{load_project, resolve_missing_samples, save_project};
 pub use package::{PackageReport, export_package, unpack_package};
 pub use presets::*;

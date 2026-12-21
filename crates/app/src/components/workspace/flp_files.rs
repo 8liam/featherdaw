@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use gpui::component::WindowExt as _;
 use gpui::component::notification::Notification;
 use gpui::{Context, Window};
-use studio_project::{ProjectError, import_flp, resolve_missing_samples};
+use studio_project::import_flp_with_library;
 use studio_state::AppState;
 
 use super::config::{FLP_IMPORT_FAILED, FLP_IMPORTED, FLP_WARNINGS_MORE, FLP_WARNINGS_SHOWN};
@@ -31,13 +31,9 @@ impl Workspace {
             .iter()
             .map(|folder| folder.path.clone())
             .collect();
-        let task = cx.background_executor().spawn(async move {
-            let mut imported = import_flp(&path)?;
-            if !imported.missing_samples.is_empty() && !roots.is_empty() {
-                imported.missing_samples = resolve_missing_samples(&mut imported.project, &roots);
-            }
-            Ok::<_, ProjectError>(imported)
-        });
+        let task = cx
+            .background_executor()
+            .spawn(async move { import_flp_with_library(&path, &roots) });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| match result {

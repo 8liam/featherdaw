@@ -56,6 +56,12 @@ fn flp_import_opens_untitled_headless() {
 }
 
 #[test]
+fn flp_import_stands_in_for_factory_samples_headless() {
+    let (sandbox, mut client) = headless();
+    checks::flp_import_stands_in_for_factory_samples(&mut client, &sandbox);
+}
+
+#[test]
 fn edits_land_in_renders_headless() {
     let (sandbox, mut client) = headless();
     checks::edits_land_in_renders(&mut client, &sandbox);
