@@ -1,6 +1,6 @@
 //! Editor command dispatch and binding definitions.
 
-use studio_core::{Glide, NoteColor};
+use studio_core::{FlipAxis, Glide, NoteColor, NoteDirection, Parity, QuantizeParts};
 use studio_state::EditTool;
 
 use crate::piano_roll::chord::ChordKind;
@@ -55,6 +55,46 @@ pub(crate) enum Command {
     CycleLane,
     /// Strum the selected chords.
     Strum,
+    /// Which note times quantize moves.
+    QuantizeParts(QuantizeParts),
+    /// Quantize swing, in percent.
+    QuantizeSwing(u8),
+    /// Largest humanize pan change, in percent.
+    HumanizePan(u8),
+    /// Largest humanize fine pitch change, in percent of the range.
+    HumanizeFine(u8),
+    /// Chop into the 3-3-2 figure of grid cells.
+    ChopPattern,
+    /// Delay of the last strummed note, in ticks.
+    StrumTime(u64),
+    /// Strum curve, in signed percent.
+    StrumTension(i8),
+    /// Strum velocity change, in signed percent.
+    StrumVelocity(i8),
+    /// Toggle downward strums.
+    StrumDown,
+    /// Turn chords into arpeggios.
+    Arpeggiate,
+    /// Arpeggio key order.
+    ArpDirection(NoteDirection),
+    /// Octaves an arpeggio climbs.
+    ArpOctaves(u8),
+    /// Mirror notes in time or pitch.
+    Flip(FlipAxis),
+    /// Move notes onto the scale.
+    SnapNotesToScale,
+    /// Fold keys and clamp velocities into the limit ranges.
+    Limit,
+    /// Lowest octave of the key limit.
+    LimitOctave(u8),
+    /// Velocity limit, in percent.
+    LimitVelocity(u8, u8),
+    /// Select every note on a key the selection uses.
+    SelectSameKeys,
+    /// Select every note inside the selection's velocity range.
+    SelectSameVelocity,
+    /// Select notes on odd or even starts.
+    SelectParity(Parity),
     /// Select the nearest channel above (negative) or below that has notes in the pattern.
     RowWithNotes(i64),
     /// A playlist-only command.

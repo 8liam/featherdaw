@@ -3,16 +3,19 @@
 use std::borrow::Cow;
 
 use gpui::{App, Context, Window};
-use studio_core::{ClipId, Edit, EditLabel, EngineCommand, Note, NoteId, Snap, SnapRound, Tick};
+use studio_core::{
+    ClipId, Edit, EditLabel, EngineCommand, HumanizeAmount, NOTE_FINE_PITCH_MAX, Note, NoteChanges,
+    NoteDirection, NoteFilter, NoteId, NoteOp, Snap, SnapRound, Tick, filter_notes,
+    note_change_edits, transform_notes,
+};
 use studio_state::{AppState, ProjectStore, types::EditTool};
 
 use crate::piano_roll::config::{
-    CHOP_LABEL, GLUE_LABEL, HUMANIZE_LABEL, KEYS_PER_OCTAVE, PERCENT, QUANTIZE_LABEL, STRUM_LABEL,
-    STRUM_STEP_TICKS,
+    ARP_GATE, ARP_LABEL, CHOP_LABEL, CHOP_PATTERN_CELLS, FLIP_LABEL, GLUE_LABEL, HUMANIZE_LABEL,
+    KEYS_PER_OCTAVE, LEGATO_LABEL, LIMIT_LABEL, LIMIT_OCTAVES, LIMIT_VELOCITY_PRESETS, PERCENT,
+    QUANTIZE_LABEL, SCALE_SNAP_LABEL, STRUM_LABEL,
 };
 use crate::piano_roll::interaction::{legato, quantize};
-use crate::piano_roll::strum::strum;
-use crate::piano_roll::transform::{Humanize, chop, glue, humanize, quantize_strength};
 use crate::shared::{
     actions::Command,
     config::*,
@@ -154,6 +157,9 @@ impl Editor {
                 let items = quantize(self.selected(), self.snap(), self.model.signature, starts);
                 self.apply_items(QUANTIZE, vec![(Change::Replace, items)], cx);
             }
+            Command::Legato if self.kind == Kind::PianoRoll => {
+                self.transform(LEGATO_LABEL, &NoteOp::Legato, cx)
+            }
             Command::Legato => {
                 let items = legato(&self.model.items, &self.selection);
                 self.apply_items(LEGATO, vec![(Change::Replace, items)], cx);
@@ -176,55 +182,122 @@ impl Editor {
                 self.velocity = true;
             }
             Command::Strum => {
-                let notes = strum(&self.note_targets(), Tick(STRUM_STEP_TICKS));
-                self.replace_notes(STRUM_LABEL, notes, cx);
+                let direction = if self.piano.strum_down {
+                    NoteDirection::Down
+                } else {
+                    NoteDirection::Up
+                };
+                let op = NoteOp::Strum {
+                    time: Tick(self.piano.strum_time),
+                    tension: signed_share(self.piano.strum_tension),
+                    velocity: signed_share(self.piano.strum_velocity),
+                    direction,
+                };
+                self.transform(STRUM_LABEL, &op, cx);
             }
             Command::RowWithNotes(delta) => self.select_row_with_notes(delta, cx),
             Command::QuantizeStrength(strength) => self.piano.quantize_strength = strength,
             Command::HumanizeTiming(amount) => self.piano.humanize_timing = amount,
             Command::HumanizeVelocity(amount) => self.piano.humanize_velocity = amount,
             Command::QuantizeNotes => {
-                let notes = quantize_strength(
-                    &self.note_targets(),
-                    self.transform_grid(),
-                    self.piano.quantize_strength,
-                );
-                self.replace_notes(QUANTIZE_LABEL, notes, cx);
+                let op = NoteOp::Quantize {
+                    grid: self.transform_grid(),
+                    parts: self.piano.quantize_parts,
+                    strength: self.piano.quantize_strength,
+                    swing: self.piano.quantize_swing,
+                };
+                self.transform(QUANTIZE_LABEL, &op, cx);
             }
             Command::Humanize => {
                 let grid = self.transform_grid().0;
-                let amount = Humanize {
+                let amount = HumanizeAmount {
                     timing: Tick(grid * u64::from(self.piano.humanize_timing) / PERCENT),
-                    velocity: self.piano.humanize_velocity,
+                    velocity: share(self.piano.humanize_velocity),
+                    pan: share(self.piano.humanize_pan),
+                    fine_pitch: share(self.piano.humanize_fine) * NOTE_FINE_PITCH_MAX,
                 };
-                let notes = humanize(&self.note_targets(), amount, self.piano.seed);
+                let op = NoteOp::Humanize {
+                    amount,
+                    seed: self.piano.seed,
+                };
                 self.piano.seed = self.piano.seed.wrapping_add(1);
-                self.replace_notes(HUMANIZE_LABEL, notes, cx);
+                self.transform(HUMANIZE_LABEL, &op, cx);
             }
             Command::Chop => {
-                let (shortened, pieces) = chop(&self.note_targets(), self.transform_grid());
-                let kept: Vec<u64> = shortened.iter().map(|note| note.id.0).collect();
-                let changes = vec![
-                    (
-                        Change::Replace,
-                        shortened.into_iter().map(Item::Note).collect(),
-                    ),
-                    (Change::Add, pieces.into_iter().map(Item::Note).collect()),
-                ];
-                self.apply_items(CHOP_LABEL, changes, cx);
-                self.selection.extend(kept);
+                let op = NoteOp::Chop {
+                    lengths: vec![self.transform_grid()],
+                };
+                self.transform(CHOP_LABEL, &op, cx);
             }
-            Command::Glue => {
-                let (lengthened, merged) = glue(&self.note_targets());
-                let changes = vec![
-                    (
-                        Change::Replace,
-                        lengthened.into_iter().map(Item::Note).collect(),
-                    ),
-                    (Change::Remove, merged.into_iter().map(Item::Note).collect()),
-                ];
-                self.apply_items(GLUE_LABEL, changes, cx);
+            Command::ChopPattern => {
+                let grid = self.transform_grid().0;
+                let op = NoteOp::Chop {
+                    lengths: CHOP_PATTERN_CELLS
+                        .iter()
+                        .map(|cells| Tick(grid * cells))
+                        .collect(),
+                };
+                self.transform(CHOP_LABEL, &op, cx);
             }
+            Command::Glue => self.transform(GLUE_LABEL, &NoteOp::Glue, cx),
+            Command::QuantizeParts(parts) => self.piano.quantize_parts = parts,
+            Command::QuantizeSwing(swing) => self.piano.quantize_swing = swing,
+            Command::HumanizePan(amount) => self.piano.humanize_pan = amount,
+            Command::HumanizeFine(amount) => self.piano.humanize_fine = amount,
+            Command::StrumTime(ticks) => self.piano.strum_time = ticks,
+            Command::StrumTension(tension) => self.piano.strum_tension = tension,
+            Command::StrumVelocity(change) => self.piano.strum_velocity = change,
+            Command::StrumDown => self.piano.strum_down = !self.piano.strum_down,
+            Command::Arpeggiate => {
+                let op = NoteOp::Arpeggiate {
+                    step: self.transform_grid(),
+                    gate: ARP_GATE,
+                    direction: self.piano.arp_direction,
+                    octaves: self.piano.arp_octaves,
+                };
+                self.transform(ARP_LABEL, &op, cx);
+            }
+            Command::ArpDirection(direction) => self.piano.arp_direction = direction,
+            Command::ArpOctaves(octaves) => self.piano.arp_octaves = octaves,
+            Command::Flip(axis) => self.transform(FLIP_LABEL, &NoteOp::Flip { axis }, cx),
+            Command::SnapNotesToScale => {
+                let op = NoteOp::SnapToScale {
+                    scale: self.piano.scale,
+                };
+                self.transform(SCALE_SNAP_LABEL, &op, cx);
+            }
+            Command::Limit => {
+                let low = (self.piano.limit_octave + 1).saturating_mul(KEYS_PER_OCTAVE);
+                let high = low.saturating_add(LIMIT_OCTAVES * KEYS_PER_OCTAVE - 1);
+                let (quiet, loud) = self.piano.limit_velocity;
+                let op = NoteOp::Limit {
+                    keys: Some((low, high.min(studio_core::MIDI_KEY_MAX))),
+                    velocity: (self.piano.limit_velocity != LIMIT_VELOCITY_PRESETS[0])
+                        .then(|| (share(quiet), share(loud))),
+                };
+                self.transform(LIMIT_LABEL, &op, cx);
+            }
+            Command::LimitOctave(octave) => self.piano.limit_octave = octave,
+            Command::LimitVelocity(quiet, loud) => self.piano.limit_velocity = (quiet, loud),
+            Command::SelectSameKeys => {
+                let keys: Vec<u8> = self.selected_notes().iter().map(|note| note.key).collect();
+                self.select_notes(|note| keys.contains(&note.key));
+            }
+            Command::SelectSameVelocity => {
+                let selected = self.selected_notes();
+                let quiet = selected.iter().map(|note| note.velocity).reduce(f32::min);
+                let loud = selected.iter().map(|note| note.velocity).reduce(f32::max);
+                if let (Some(quiet), Some(loud)) = (quiet, loud) {
+                    self.select_filter(NoteFilter {
+                        velocity: Some((quiet, loud)),
+                        ..NoteFilter::default()
+                    });
+                }
+            }
+            Command::SelectParity(parity) => self.select_filter(NoteFilter {
+                parity: Some(parity),
+                ..NoteFilter::default()
+            }),
         }
         self.redraw(cx);
     }
@@ -264,9 +337,87 @@ impl Editor {
         cell_size(snap, self.model.signature)
     }
 
-    fn replace_notes(&mut self, label: &'static str, notes: Vec<Note>, cx: &mut Context<Self>) {
-        let items = notes.into_iter().map(Item::Note).collect();
-        self.apply_items(label, vec![(Change::Replace, items)], cx);
+    /// Every note of the lane. Empty outside the piano roll.
+    fn lane_notes(&self) -> Vec<Note> {
+        if self.kind != Kind::PianoRoll {
+            return Vec::new();
+        }
+        self.model
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Note(note) => Some(*note),
+                Item::Clip { .. } => None,
+            })
+            .collect()
+    }
+
+    fn selected_notes(&self) -> Vec<Note> {
+        self.lane_notes()
+            .into_iter()
+            .filter(|note| self.selection.contains(&note.id.0))
+            .collect()
+    }
+
+    fn select_notes(&mut self, keep: impl Fn(&Note) -> bool) {
+        self.selection = self
+            .lane_notes()
+            .iter()
+            .filter(|note| keep(note))
+            .map(|note| note.id.0)
+            .collect();
+    }
+
+    fn select_filter(&mut self, filter: NoteFilter) {
+        self.selection = filter_notes(&self.lane_notes(), &filter)
+            .iter()
+            .map(|note| note.id.0)
+            .collect();
+    }
+
+    /// Runs `op` on the selected notes (or all of them) as one undo step.
+    /// Notes the transform adds become the selection, with the ones it reshaped.
+    fn transform(&mut self, label: &'static str, op: &NoteOp, cx: &mut Context<Self>) {
+        let targets = self.note_targets();
+        if targets.is_empty() {
+            return;
+        }
+        let changes = transform_notes(&self.lane_notes(), &targets, op);
+        self.apply_note_changes(label, changes, cx);
+    }
+
+    fn apply_note_changes(
+        &mut self,
+        label: &'static str,
+        changes: NoteChanges,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(channel) = self.settings.channel else {
+            return;
+        };
+        if changes.is_empty() {
+            return;
+        }
+        let pattern = self.settings.pattern;
+        let kept: Vec<u64> = changes.replaced.iter().map(|note| note.id.0).collect();
+        let project = AppState::global(cx).project.clone();
+        let added = project.update(cx, |store, cx| {
+            let edits = note_change_edits(pattern, channel, changes, || store.allocate_note_id());
+            let added: Vec<u64> = edits
+                .iter()
+                .filter_map(|edit| match edit {
+                    Edit::AddNotes { notes, .. } => Some(notes.iter().map(|note| note.id.0)),
+                    _ => None,
+                })
+                .flatten()
+                .collect();
+            apply_batch(store, label, edits, cx).then_some(added)
+        });
+        if let Some(added) = added
+            && !added.is_empty()
+        {
+            self.selection = added.into_iter().chain(kept).collect();
+        }
     }
 
     fn select_row(&mut self, delta: i64, cx: &mut Context<Self>) {
@@ -501,6 +652,16 @@ impl Editor {
             self.selection = added.into_iter().collect();
         }
     }
+}
+
+/// `percent` as a share of one.
+fn share(percent: u8) -> f32 {
+    f32::from(percent) / PERCENT as f32
+}
+
+/// Signed `percent` as a share of one.
+fn signed_share(percent: i8) -> f32 {
+    f32::from(percent) / PERCENT as f32
 }
 
 fn extent(items: impl Iterator<Item = Item>) -> (Tick, Tick) {
