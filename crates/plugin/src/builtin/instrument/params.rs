@@ -77,3 +77,35 @@ pub(in crate::builtin) fn set<const N: usize>(
         *slot = specs[id.0 as usize].clamp(value);
     }
 }
+
+/// The id of the parameter `name` in `specs`, found at compile time, so an
+/// editor picture can read a value without spelling out its position.
+/// Naming a parameter that does not exist fails the build.
+pub(in crate::builtin) const fn param_id(specs: &[Param], name: &str) -> crate::ParamId {
+    let mut index = 0;
+    while index < specs.len() {
+        if same(specs[index].0, name) {
+            return crate::ParamId(index as u32);
+        }
+        index += 1;
+    }
+    // No parameter of that name: indexing an empty list fails the constant's
+    // evaluation, so the build stops here.
+    let none: [crate::ParamId; 0] = [];
+    none[index]
+}
+
+const fn same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut index = 0;
+    while index < a.len() {
+        if a[index] != b[index] {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}

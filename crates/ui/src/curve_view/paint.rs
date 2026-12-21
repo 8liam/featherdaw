@@ -16,6 +16,8 @@ pub(super) struct Picture<'a> {
     pub(super) stroke: CurveStroke,
     pub(super) marker: Option<[f32; 2]>,
     pub(super) playhead: Option<f32>,
+    /// Fill toward a centre line at `y` 0.5 instead of the bottom.
+    pub(super) bipolar: bool,
 }
 
 fn segment(from: Point<Pixels>, to: Point<Pixels>, width: f32, color: Hsla, window: &mut Window) {
@@ -57,6 +59,7 @@ pub(super) fn paint(
         stroke,
         marker,
         playhead,
+        bipolar,
     } = picture;
     let inner = Bounds {
         origin: bounds.origin + point(px(INSET), px(INSET)),
@@ -93,7 +96,19 @@ pub(super) fn paint(
         let color = colors.text_muted.opacity(DIAGONAL_ALPHA);
         segment(at([0.0, 0.0]), at([1.0, 1.0]), GUIDE_WIDTH, color, window);
     }
-    let bottom = inner.origin.y + inner.size.height;
+    let bottom = if bipolar {
+        inner.origin.y + inner.size.height / 2.0
+    } else {
+        inner.origin.y + inner.size.height
+    };
+    if bipolar {
+        let mut centre = PathBuilder::stroke(px(GUIDE_WIDTH));
+        centre.move_to(point(inner.origin.x, bottom));
+        centre.line_to(point(inner.origin.x + inner.size.width, bottom));
+        if let Ok(centre) = centre.build() {
+            window.paint_path(centre, colors.grid_bar);
+        }
+    }
     let fill_under = |line: &[[f32; 2]], color, window: &mut Window| {
         let mut area: Vec<Point<Pixels>> = line.iter().copied().map(at).collect();
         let (first, last) = (area[0].x, area[area.len() - 1].x);

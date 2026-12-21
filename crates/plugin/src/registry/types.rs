@@ -60,6 +60,13 @@ pub trait Controller {
         None
     }
 
+    /// A coarse overview of the sample the processor plays, for a sample
+    /// display in its editor: peak levels 0 to 1, oldest first. `None` for
+    /// processors without a sample.
+    fn sample_overview(&self) -> Option<Arc<[f32]>> {
+        None
+    }
+
     /// The live meters of an effect: input and output peaks, gain reduction
     /// and the stereo picture. `None` for processors without them.
     fn meters(&self) -> Option<crate::visual::MeterReading> {

@@ -4,7 +4,7 @@
 
 use std::borrow::Cow;
 
-use super::types::{CurveFn, GraphStyle, LayoutWidth, MeterSet, Widget};
+use super::types::{CurveFn, GraphStyle, KeysFn, LayoutWidth, MeterSet, SampleFn, StepsFn, Widget};
 
 /// A name used in a layout.
 pub type Name = Cow<'static, str>;
@@ -25,6 +25,14 @@ pub enum ItemSpec {
     Curve(CurveFn),
     /// A curve the processor computes, over its live spectrum.
     Analyzer(CurveFn),
+    /// One cycle of a waveform the processor computes.
+    Wave(CurveFn),
+    /// A row of sequencer steps.
+    Steps(StepsFn),
+    /// A keyboard strip.
+    Keys(KeysFn),
+    /// The loaded sample with playback markers.
+    Sample(SampleFn),
     /// A curve the processor computes, drawn in a style.
     Graph(CurveFn, GraphStyle),
     /// A strip of live meters.
@@ -168,6 +176,27 @@ pub fn curve(draw: CurveFn) -> ItemSpec {
 /// A curve the processor computes, drawn over its live spectrum.
 pub fn analyzer(draw: CurveFn) -> ItemSpec {
     ItemSpec::Analyzer(draw)
+}
+
+/// One cycle of a waveform the processor computes, drawn around a centre
+/// line.
+pub fn wave(draw: CurveFn) -> ItemSpec {
+    ItemSpec::Wave(draw)
+}
+
+/// A row of sequencer steps.
+pub fn steps(draw: StepsFn) -> ItemSpec {
+    ItemSpec::Steps(draw)
+}
+
+/// A keyboard strip with the keys and zones that play.
+pub fn keys(draw: KeysFn) -> ItemSpec {
+    ItemSpec::Keys(draw)
+}
+
+/// The loaded sample's overview with playback markers.
+pub fn sample(draw: SampleFn) -> ItemSpec {
+    ItemSpec::Sample(draw)
 }
 
 /// A curve drawn in `style`.

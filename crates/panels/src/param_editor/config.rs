@@ -36,6 +36,15 @@ pub(super) const LINE_WIDTH: f32 = 1.5;
 /// Size of a curve display.
 pub(super) const DISPLAY_WIDTH: f32 = 272.0;
 pub(super) const DISPLAY_HEIGHT: f32 = 64.0;
+/// Width of a waveform cycle display.
+pub(super) const WAVE_WIDTH: f32 = 136.0;
+/// Size of a step strip.
+pub(super) const STEPS_WIDTH: f32 = 560.0;
+pub(super) const STEPS_HEIGHT: f32 = 72.0;
+/// Height of a keyboard strip.
+pub(super) const KEYS_HEIGHT: f32 = 36.0;
+/// Height of a sample overview.
+pub(super) const SAMPLE_HEIGHT: f32 = 72.0;
 /// Height of a live analyzer, taller than other displays.
 pub(super) const ANALYZER_HEIGHT: f32 = 120.0;
 /// How often an open analyzer repaints.
