@@ -184,3 +184,24 @@ fn take_groups_round_trip_through_json() {
     let plain = serde_json::to_string(&f.project).unwrap();
     assert!(!plain.contains("takes"));
 }
+
+#[test]
+fn selecting_a_take_leaves_lanes_of_deleted_channels_out_of_the_pattern() {
+    let f = fixture();
+    let (mut project, group) = note_group(&f);
+    let start = project.clone();
+    let remove = apply(&mut project, Edit::RemoveChannel { id: f.channel }).unwrap();
+    let select = apply(
+        &mut project,
+        Edit::SelectTake {
+            group: group.id,
+            take: 1,
+        },
+    )
+    .unwrap();
+    let pattern = project.pattern(f.pattern).unwrap();
+    assert!(pattern.lanes.iter().all(|lane| lane.channel != f.channel));
+    apply(&mut project, select).unwrap();
+    apply(&mut project, remove).unwrap();
+    assert_eq!(project, start);
+}

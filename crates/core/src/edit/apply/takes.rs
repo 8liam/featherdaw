@@ -3,7 +3,7 @@
 use crate::edit::types::Edit;
 use crate::error::EditError;
 use crate::ids::{ChannelId, TakeGroupId};
-use crate::project::{Project, TakeGroup, TakeSource};
+use crate::project::{PatternLane, Project, TakeGroup, TakeSource};
 
 use super::util::check_insert_index;
 
@@ -52,8 +52,14 @@ pub(super) fn select(project: &mut Project, id: TakeGroupId, take: u32) -> Resul
                 .pattern_index(pattern_id)
                 .ok_or(EditError::PatternNotFound(pattern_id))?;
             let Project {
-                patterns, takes, ..
+                channels: rack,
+                patterns,
+                takes,
+                ..
             } = project;
+            // Lanes of deleted channels stay in their take, out of the
+            // pattern, so undoing the delete and the switch gets them back.
+            let exists = |lane: &PatternLane| rack.iter().any(|channel| channel.id == lane.channel);
             let TakeSource::Notes { takes: passes, .. } = &mut takes[index].source else {
                 unreachable!("matched as notes above");
             };
@@ -67,9 +73,18 @@ pub(super) fn select(project: &mut Project, id: TakeGroupId, take: u32) -> Resul
             let (recorded, kept): (Vec<_>, Vec<_>) = std::mem::take(lanes)
                 .into_iter()
                 .partition(|lane| channels.binary_search(&lane.channel).is_ok());
-            passes[previous as usize].lanes = recorded;
+            let previous_lanes = &mut passes[previous as usize].lanes;
+            previous_lanes.retain(|lane| !exists(lane));
+            previous_lanes.extend(recorded);
+            previous_lanes.sort_by_key(|lane| lane.channel);
             *lanes = kept;
-            lanes.extend(passes[take as usize].lanes.iter().cloned());
+            lanes.extend(
+                passes[take as usize]
+                    .lanes
+                    .iter()
+                    .filter(|lane| exists(lane))
+                    .cloned(),
+            );
             lanes.sort_by_key(|lane| lane.channel);
         }
         TakeSource::Audio { clips } => {
