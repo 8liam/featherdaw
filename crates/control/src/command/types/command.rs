@@ -491,6 +491,20 @@ pub enum Command {
         #[serde(default)]
         stretch: Option<f64>,
     },
+    /// Replace one pattern's curves in an `openstudio.stutter` (Reelcut) slot.
+    SetStutterPattern {
+        /// Effect slot id of an `openstudio.stutter`.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+        /// Pattern 1 to 16.
+        pattern: u8,
+        /// Omitted keeps it.
+        #[serde(default)]
+        volume: Option<Vec<[f32; 2]>>,
+        /// Omitted keeps it.
+        #[serde(default)]
+        time: Option<Vec<[f32; 2]>>,
+    },
     /// Create an automation envelope, optionally placed as a playlist clip.
     CreateAutomation {
         /// Envelope name; defaults to "Automation".

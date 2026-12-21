@@ -1744,6 +1744,78 @@ fn set_impulse_loads_a_file_and_keeps_the_other_params() {
     assert_ne!(project, before);
 }
 
+#[test]
+fn set_stutter_pattern_edits_one_pattern_and_keeps_the_rest() {
+    use studio_core::ProcessorKey;
+    use studio_plugin::ParamId;
+    use studio_plugin::builtin::{REVERB_ID, STUTTER_ID, StutterPatterns};
+    let mut project = Project::new_default();
+    let added = |project: &mut Project, processor: &str| {
+        let command = Command::AddEffect {
+            track: MixerTrackIndex(1),
+            processor: processor.into(),
+            index: None,
+        };
+        match apply(project, command).unwrap().response {
+            Response::EffectAdded { slot } => slot,
+            other => panic!("{other:?}"),
+        }
+    };
+    let slot = added(&mut project, STUTTER_ID);
+    let mix = Command::SetProcessorParam {
+        owner: ProcessorOwner::Effect { slot },
+        param: 0,
+        value: Some(0.5),
+    };
+    apply(&mut project, mix).unwrap();
+    let volume = vec![[0.0, 1.0], [0.5, 0.0], [1.0, 1.0]];
+    let draw = Command::SetStutterPattern {
+        slot,
+        pattern: 4,
+        volume: Some(volume.clone()),
+        time: None,
+    };
+    apply(&mut project, draw).unwrap();
+    let config = project.processor(ProcessorKey::Effect(slot)).unwrap();
+    let bank = StutterPatterns::from_blob(&config.state.blob).unwrap();
+    let factory = StutterPatterns::factory();
+    assert_eq!(bank.get(3).unwrap().volume, volume);
+    assert_eq!(bank.get(3).unwrap().time, factory.get(3).unwrap().time);
+    assert_eq!(bank.get(0), factory.get(0));
+    assert_eq!(config.state.param(ParamId(0)), Some(0.5));
+
+    let reverb = added(&mut project, REVERB_ID);
+    let line = Some(vec![[0.0, 0.0], [1.0, 1.0]]);
+    let wrong = [
+        (slot, 0, line.clone(), None),
+        (slot, 17, line.clone(), None),
+        (slot, 1, None, None),
+        (slot, 1, None, Some(vec![[0.0, 0.0]])),
+        (slot, 1, Some(vec![[0.0, f32::NAN], [1.0, 1.0]]), None),
+        (slot, 1, None, Some(vec![[0.6, 0.0], [0.4, 1.0]])),
+        (reverb, 1, line, None),
+    ];
+    let before = project.clone();
+    for (slot, pattern, volume, time) in wrong {
+        let command = Command::SetStutterPattern {
+            slot,
+            pattern,
+            volume,
+            time,
+        };
+        assert!(matches!(
+            apply(&mut project, command),
+            Err(ControlError::Invalid(
+                Invalid::StutterPattern(_)
+                    | Invalid::NoStutterChange
+                    | Invalid::StutterCurve { .. }
+                    | Invalid::NotAStutter(_)
+            ))
+        ));
+    }
+    assert_eq!(project, before);
+}
+
 fn midi_file(dir: &std::path::Path) -> std::path::PathBuf {
     let mut project = Project::new_default();
     let channel = project.channels[0].id;
