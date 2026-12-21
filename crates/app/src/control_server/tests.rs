@@ -2293,6 +2293,106 @@ fn send_and_effect_slot_automation_reaches_the_store(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn processor_automation_starts_at_the_param_value_and_takes_an_lfo(cx: &mut TestAppContext) {
+    use studio_control::{LfoFillSpec, LfoShapeSpec, ProcessorOwner};
+    use studio_core::{CurveShape, MixerTrackIndex, Tick};
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let hello = |id| {
+        request(
+            id,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let command = |command| RequestPayload::Command(command);
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(1),
+            request(
+                2,
+                command(Command::AddEffect {
+                    track: MixerTrackIndex(1),
+                    processor: "openstudio.delay".into(),
+                    index: None,
+                }),
+            ),
+        ],
+        cx,
+    );
+    let Response::EffectAdded { slot } = ok(&replies[1]) else {
+        panic!("expected a slot, got {:?}", replies[1]);
+    };
+    let owner = ProcessorOwner::Effect { slot: *slot };
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(3),
+            request(
+                4,
+                command(Command::CreateAutomation {
+                    name: None,
+                    target: AutomationTargetSpec::ProcessorParam { owner, param: 0 },
+                    points: Vec::new(),
+                    place: None,
+                    pattern: None,
+                }),
+            ),
+        ],
+        cx,
+    );
+    let Response::AutomationCreated { automation, .. } = ok(&replies[1]) else {
+        panic!("expected an envelope, got {:?}", replies[1]);
+    };
+    let automation = *automation;
+    let lfo = LfoFillSpec {
+        start: Tick(0),
+        end: Tick(192),
+        shape: LfoShapeSpec::Saw,
+        rate: 1.0,
+        amplitude: None,
+        center: None,
+        phase: None,
+        tension: None,
+    };
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(5),
+            request(
+                6,
+                command(Command::SetAutomationPoints {
+                    automation,
+                    points: Vec::new(),
+                    lfo: Some(lfo),
+                }),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let points = &project.automation(automation).unwrap().points;
+        // A saw of two cycles (rise, drop, rise, top), then the bar end
+        // still at the delay's own value.
+        let values: Vec<f32> = points.iter().map(|point| point.value).collect();
+        assert_eq!(values[..4], [0.0, 1.0, 0.0, 1.0], "{points:?}");
+        assert_eq!(points.len(), 5, "{points:?}");
+        assert_eq!(points[4].time, Tick(384), "{points:?}");
+        assert!(values[4] > 0.0 && values[4] < 1.0, "{points:?}");
+        assert!(points.iter().all(|point| point.shape == CurveShape::Single));
+    });
+    assert!(undo_steps(cx) >= 3);
+}
+
+#[gpui::test]
 fn live_ghost_notes_hide_and_show_channels(cx: &mut TestAppContext) {
     init(cx);
     let (_dir, server, queue) = start();

@@ -4773,3 +4773,92 @@ fn user_presets_save_list_star_rename_and_delete() {
         .unwrap_err();
     assert!(!hosted.is_empty());
 }
+
+#[test]
+fn automation_curves_lfo_fills_and_current_values_work_headless() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    client.call(
+        "set_mixer_track",
+        json!({"track": 1, "setting": {"setting": "volume", "value": 0.5}}),
+    );
+    // No points: a bar flat at the track's own volume.
+    let created = client.call(
+        "create_automation",
+        json!({"target": {"target": "mixer_volume", "track": 1}}),
+    );
+    let automation = created["automation"].as_u64().unwrap();
+    let detail = client.call("get_automation", json!({"automation": automation}));
+    let points = detail["points"].as_array().unwrap().clone();
+    assert_eq!(points.len(), 2, "{detail}");
+    assert_eq!(points[0]["value"], points[1]["value"], "{detail}");
+    let value = points[0]["value"].as_f64().unwrap();
+    assert!(value > 0.0 && value < 1.0, "{detail}");
+
+    // A processor parameter reads its range from the registry.
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 1, "processor": "openstudio.delay"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    let param = client.call(
+        "create_automation",
+        json!({"target": {"target": "processor_param", "owner": owner, "param": 0}}),
+    );
+    assert!(param["automation"].as_u64().is_some(), "{param}");
+
+    // The new shapes round trip.
+    let shaped = client.call(
+        "set_automation_points",
+        json!({"automation": automation, "points": [
+            {"time": 0, "value": 0.0, "curve": "double", "tension": 0.5},
+            {"time": 96, "value": 1.0, "curve": "pulse"},
+            {"time": 192, "value": 0.0}]}),
+    );
+    assert_eq!(shaped["state"]["automation"]["points"], 3, "{shaped}");
+    let detail = client.call("get_automation", json!({"automation": automation}));
+    assert_eq!(detail["points"][0]["curve"], "double", "{detail}");
+    assert_eq!(detail["points"][1]["curve"], "pulse", "{detail}");
+
+    // An LFO over the current points: a square between 0.1 and 0.9.
+    client.call(
+        "set_automation_points",
+        json!({"automation": automation, "lfo": {
+            "start": 0, "end": 384, "shape": "square", "rate": 1.0, "amplitude": 0.8}}),
+    );
+    let detail = client.call("get_automation", json!({"automation": automation}));
+    let values: Vec<f64> = detail["points"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|point| (point["value"].as_f64().unwrap() * 10.0).round() / 10.0)
+        .collect();
+    // Edges every half beat, holding the last half into the end.
+    assert_eq!(
+        values,
+        [0.9, 0.1, 0.9, 0.1, 0.9, 0.1, 0.9, 0.1, 0.1],
+        "{detail}"
+    );
+    assert!(
+        detail["points"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|point| point["curve"] == "hold"),
+        "{detail}"
+    );
+
+    let error = client
+        .try_call(
+            "set_automation_points",
+            json!({"automation": automation, "lfo": {"start": 0, "end": 384, "rate": 0.0}}),
+        )
+        .unwrap_err();
+    assert!(error.contains("lfo rate"), "{error}");
+    let error = client
+        .try_call("set_automation_points", json!({"automation": automation}))
+        .unwrap_err();
+    assert!(error.contains("invalid_argument"), "{error}");
+}

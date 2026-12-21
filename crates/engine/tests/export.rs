@@ -105,9 +105,9 @@ fn tempo_automated_export_writes_the_full_rendered_body_and_tail() {
     let path = dir.path().join("tempo.wav");
     let report = export_wav(&song, Vec::new(), RATE, &ExportOptions::default(), &path).unwrap();
 
-    // The tempo change at frame 400 is sampled at frame 448. Those extra
-    // 48 frames at half speed add 24 frames to the body.
-    assert_eq!(report.frames, 19_424 + u64::from(RATE));
+    // The tempo change lands on its own frame, 400, so the body is exactly
+    // one tick at 75 BPM and the rest at 150.
+    assert_eq!(report.frames, 19_400 + u64::from(RATE));
     let reader = hound::WavReader::open(&path).unwrap();
     assert_eq!(u64::from(reader.duration()), report.frames);
 }

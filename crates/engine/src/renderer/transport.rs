@@ -78,7 +78,12 @@ impl Transport {
 
     /// Frames from now until `tick`. Zero or less means it is due.
     pub(crate) fn frames_until(&self, tick: u64) -> i64 {
-        let exact = (tick as f64 - self.anchor_tick) * self.frames_per_tick;
+        self.frames_until_exact(tick as f64)
+    }
+
+    /// Frames until the first frame at or after a fractional tick.
+    pub(crate) fn frames_until_exact(&self, tick: f64) -> i64 {
+        let exact = (tick - self.anchor_tick) * self.frames_per_tick;
         (exact - FRAME_EPSILON).ceil() as i64 - self.frame as i64
     }
 
