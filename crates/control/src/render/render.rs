@@ -164,13 +164,19 @@ pub fn resolve_range(project: &Project, range: RangeSpec) -> Result<Option<Rende
     Ok(Some(RenderRange { start, end }))
 }
 
-/// Decodes every sample of `project` at `sample_rate`. Samples that cannot
-/// be decoded play silent and are returned by path.
+/// Decodes every sample of `project` at `sample_rate`, several at once.
+/// Samples that cannot be decoded play silent and are returned by path.
 pub fn decode_samples(project: &Project, sample_rate: u32) -> (SamplePool, Vec<PathBuf>) {
     let mut pool = SamplePool::new();
     let mut skipped = Vec::new();
-    for sample in &project.samples {
-        match studio_media::decode_file(&sample.path, sample_rate) {
+    let paths: Vec<&Path> = project
+        .samples
+        .iter()
+        .map(|sample| sample.path.as_path())
+        .collect();
+    let decoded = studio_media::decode_files(&paths, sample_rate);
+    for (sample, result) in project.samples.iter().zip(decoded) {
+        match result {
             Ok(buffer) => {
                 pool.insert(sample.id, Arc::new(buffer));
             }

@@ -12,7 +12,7 @@ mod resample;
 mod stretch;
 mod types;
 
-pub use decode::decode_file;
+pub use decode::{decode_file, decode_files};
 pub use encode::{EncodeFormat, FlacBits, encode_file};
 pub use error::MediaError;
 pub use peaks::{PeakCache, compute_peaks};
