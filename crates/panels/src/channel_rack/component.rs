@@ -16,7 +16,7 @@ use studio_state::{AppState, ChangeScope, DraggedSample, ProjectEvent};
 use studio_ui::{FlGlyph, FlIcon, theme};
 
 use super::actions::RackCommand;
-use super::channel_row::{assign_sample, row_channel};
+use super::channel_row::{SampleTarget, assign_sample, row_channel};
 use super::config::*;
 use super::step_grid::pattern_steps;
 use super::types::{ChannelRack, apply};
@@ -93,6 +93,7 @@ impl ChannelRack {
             graph: Default::default(),
             graph_lane: None,
             preview: None,
+            last_color: None,
             _subscriptions: subscriptions,
         }
     }
@@ -187,7 +188,12 @@ impl Render for ChannelRack {
             .on_action(cx.listener(Self::command))
             .on_drop(cx.listener(|this, sample: &DraggedSample, window, cx| {
                 window.focus(&this.focus_handle, cx);
-                assign_sample(None, sample.path.clone(), sample.name.clone(), cx);
+                assign_sample(
+                    SampleTarget::NewChannel { mixer_track: None },
+                    sample.path.clone(),
+                    sample.name.clone(),
+                    cx,
+                );
                 cx.stop_propagation();
             }))
             .on_scroll(cx.listener(move |this, event: &gpui::ScrollEvent, _, cx| {

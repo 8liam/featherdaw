@@ -182,6 +182,9 @@ fn build(
         } => patterns::create(project, name, color, length_steps, index),
         Command::MovePattern { pattern, to } => patterns::reorder(project, pattern, to),
         Command::SetPattern { pattern, setting } => patterns::set(project, pattern, setting),
+        Command::TransposePattern { pattern, semitones } => {
+            patterns::transpose(project, pattern, semitones)
+        }
         Command::DeletePattern { pattern } => patterns::delete(project, pattern),
         Command::SetSteps {
             pattern,
@@ -206,6 +209,8 @@ fn build(
         Command::SetPlaylistTrack { track, setting } => {
             playlist::set_track(project, track, setting)
         }
+        Command::SoloPlaylistTrack { track } => playlist::solo_track(project, track),
+        Command::AutoNamePlaylistTrack { track } => playlist::auto_name_track(project, track),
         Command::PlacePatternClips { clips } => playlist::place_patterns(project, &clips),
         Command::PlaceAudioClip {
             track,
@@ -218,6 +223,9 @@ fn build(
         Command::ResizeClips { resizes } => playlist::resize_clips(project, &resizes),
         Command::DeleteClips { clips } => playlist::delete_clips(project, clips),
         Command::MakeClipsUnique { clips } => playlist::make_unique(project, &clips),
+        Command::ChopClips { clips, grid } => {
+            playlist::chop_clips(project, &clips, grid.into(), probes)
+        }
         Command::SetClipSource { clip, source } => playlist::set_source(project, clip, source),
         Command::SetAudioClipFades {
             clip,
@@ -243,6 +251,7 @@ fn build(
             resize,
             reverse,
             varispeed,
+            stretch_mode,
         } => playlist::set_stretch(
             project,
             clip,
@@ -253,8 +262,11 @@ fn build(
                 resize: resize.unwrap_or(true),
                 reverse,
                 varispeed,
+                stretch_mode,
             },
         ),
+        Command::SetAudioClipGain { clip, gain_db } => playlist::set_gain(project, clip, gain_db),
+        Command::SetClipsMuted { clips, muted } => playlist::set_muted(project, &clips, muted),
         Command::AddTimeMarker { at, name } => Ok(playlist::add_marker(project, at, name)),
         Command::SetTimeMarker { marker, name, at } => {
             playlist::set_marker(project, marker, name, at)
@@ -442,12 +454,15 @@ fn label_of(command: &Command) -> &'static str {
         Command::CreatePattern { .. } => labels::CREATE_PATTERN,
         Command::MovePattern { .. } => labels::MOVE_PATTERN,
         Command::SetPattern { .. } => labels::SET_PATTERN,
+        Command::TransposePattern { .. } => labels::TRANSPOSE_PATTERN,
         Command::DeletePattern { .. } => labels::DELETE_PATTERN,
         Command::SetSteps { .. } => labels::SET_STEPS,
         Command::WriteNotes { .. } => labels::WRITE_NOTES,
         Command::ClearNotes { .. } => labels::CLEAR_NOTES,
         Command::AddPlaylistTrack { .. } => labels::ADD_TRACK,
         Command::SetPlaylistTrack { .. } => labels::SET_TRACK,
+        Command::SoloPlaylistTrack { .. } => labels::SOLO_TRACK,
+        Command::AutoNamePlaylistTrack { .. } => labels::AUTO_NAME_TRACK,
         Command::PlacePatternClips { .. } => labels::PLACE_CLIPS,
         Command::PlaceAudioClip { .. } => labels::PLACE_AUDIO_CLIP,
         Command::MoveClips { .. } => labels::MOVE_CLIPS,
@@ -456,9 +471,13 @@ fn label_of(command: &Command) -> &'static str {
         Command::DeletePlaylistTrack { .. } => labels::DELETE_TRACK,
         Command::ClonePlaylistTrack { .. } => labels::CLONE_TRACK,
         Command::MakeClipsUnique { .. } => labels::MAKE_UNIQUE,
+        Command::ChopClips { .. } => labels::CHOP_CLIPS,
         Command::SetClipSource { .. } => labels::SET_CLIP_SOURCE,
         Command::SetAudioClipFades { .. } => labels::SET_CLIP_FADES,
         Command::SetAudioClipStretch { .. } => labels::SET_CLIP_STRETCH,
+        Command::SetAudioClipGain { .. } => labels::SET_CLIP_GAIN,
+        Command::SetClipsMuted { muted: true, .. } => labels::MUTE_CLIPS,
+        Command::SetClipsMuted { muted: false, .. } => labels::UNMUTE_CLIPS,
         Command::AddTimeMarker { .. } => labels::ADD_MARKER,
         Command::SetTimeMarker { .. } => labels::SET_MARKER,
         Command::DeleteTimeMarker { .. } => labels::DELETE_MARKER,

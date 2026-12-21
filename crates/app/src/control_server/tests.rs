@@ -750,6 +750,8 @@ fn live_navigation_selects_channels_and_opens_editors(cx: &mut TestAppContext) {
                 LiveCommand::OpenPianoRoll {
                     channel,
                     pattern: Some(pattern),
+                    at: None,
+                    key: None,
                 },
             ),
             live(
@@ -763,6 +765,8 @@ fn live_navigation_selects_channels_and_opens_editors(cx: &mut TestAppContext) {
                 LiveCommand::OpenPianoRoll {
                     channel,
                     pattern: Some(PatternId(u32::MAX)),
+                    at: None,
+                    key: None,
                 },
             ),
             live(
@@ -770,6 +774,7 @@ fn live_navigation_selects_channels_and_opens_editors(cx: &mut TestAppContext) {
                 LiveCommand::EditPattern {
                     pattern,
                     alternate: true,
+                    at: None,
                 },
             ),
             live(
@@ -777,6 +782,25 @@ fn live_navigation_selects_channels_and_opens_editors(cx: &mut TestAppContext) {
                 LiveCommand::EditPattern {
                     pattern: PatternId(u32::MAX),
                     alternate: false,
+                    at: None,
+                },
+            ),
+            live(
+                9,
+                LiveCommand::OpenPianoRoll {
+                    channel,
+                    pattern: None,
+                    at: Some(studio_core::Tick(96)),
+                    key: Some(200),
+                },
+            ),
+            live(
+                10,
+                LiveCommand::OpenPianoRoll {
+                    channel,
+                    pattern: None,
+                    at: Some(studio_core::Tick(96)),
+                    key: Some(64),
                 },
             ),
         ],
@@ -789,6 +813,8 @@ fn live_navigation_selects_channels_and_opens_editors(cx: &mut TestAppContext) {
     assert_eq!(error_code(&replies[5]), ErrorCode::NotFound);
     assert_eq!(ok(&replies[6]), &Response::Done);
     assert_eq!(error_code(&replies[7]), ErrorCode::NotFound);
+    assert_eq!(error_code(&replies[8]), ErrorCode::InvalidArgument);
+    assert_eq!(ok(&replies[9]), &Response::Done);
     cx.update(|cx| {
         let workspace = AppState::global(cx).workspace.read(cx);
         assert!(workspace.panels.is_visible(PanelKind::Mixer));
@@ -1297,6 +1323,7 @@ fn live_edit_patterns_in_sets_where_patterns_open(cx: &mut TestAppContext) {
                 2,
                 LiveCommand::SetEditPatternsIn {
                     editor: PatternEditorSpec::PianoRoll,
+                    scroll_to_position: Some(false),
                 },
             ),
             live(
@@ -1304,6 +1331,7 @@ fn live_edit_patterns_in_sets_where_patterns_open(cx: &mut TestAppContext) {
                 LiveCommand::EditPattern {
                     pattern,
                     alternate: false,
+                    at: Some(studio_core::Tick(48)),
                 },
             ),
         ],
@@ -1314,6 +1342,7 @@ fn live_edit_patterns_in_sets_where_patterns_open(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let workspace = AppState::global(cx).workspace.read(cx);
         assert_eq!(workspace.edit_patterns_in, PatternEditTarget::PianoRoll);
+        assert!(!workspace.scroll_to_position);
         // The default pattern has no piano roll notes, so only the setting
         // opens the piano roll.
         assert!(workspace.panels.is_visible(PanelKind::PianoRoll));
@@ -1598,6 +1627,7 @@ fn audio_clip_fades_and_stretch_change_the_live_project(cx: &mut TestAppContext)
                     resize: None,
                     reverse: Some(true),
                     varispeed: Some(true),
+                    stretch_mode: None,
                 }),
             ),
         ],
@@ -1744,6 +1774,70 @@ fn audio_editor_opens_files_and_visualizer_reads_check_the_slot(cx: &mut TestApp
     let request_count =
         cx.update(|cx| AppState::global(cx).workspace.read(cx).audio_editor_request);
     assert_eq!(request_count, 1);
+}
+
+#[gpui::test]
+fn a_note_target_reaches_the_store(cx: &mut TestAppContext) {
+    use studio_control::ChannelSetting;
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let command = |command| RequestPayload::Command(command);
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                2,
+                command(Command::AddInstrumentChannel {
+                    name: Some("Melody".into()),
+                    processor: studio_plugin::builtin::SYNTH_ID.into(),
+                    mixer_track: None,
+                    preset: None,
+                }),
+            ),
+        ],
+        cx,
+    );
+    let Response::ChannelAdded { channel, .. } = ok(&replies[1]) else {
+        panic!("unexpected reply {:?}", replies[1]);
+    };
+    let channel = *channel;
+    let track = studio_core::MixerTrackIndex(2);
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                3,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                4,
+                command(Command::SetChannel {
+                    channel,
+                    setting: ChannelSetting::NoteTarget(Some(track)),
+                }),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        assert_eq!(
+            project.channel(channel).unwrap().voice.note_target,
+            Some(track)
+        );
+    });
 }
 
 /// A minimal FL Studio 9 file: one sampler channel named `name` at 140 BPM.

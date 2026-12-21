@@ -9,6 +9,12 @@
 //! kept, a formant warp undoes the envelope move the shift causes.
 //! Unpitched input relaxes the shift back to zero.
 //!
+//! In MIDI target mode the newest held note (from a channel whose notes are
+//! routed to this mixer track) is the target instead of the scale. Note
+//! events arrive between rendered slices on their own frame and retarget at
+//! once. With no note held it falls back to the scale or passes the input
+//! through. Held notes live in a fixed array, so no event allocates.
+//!
 //! Low latency mode swaps in a short shifter window, a short formant frame
 //! and a faster analysis hop, for monitoring a live voice. Both sets are
 //! allocated in `prepare`, so the switch never allocates.
@@ -32,7 +38,7 @@ use crate::builtin::factory::apply_params;
 use crate::config::CHANNELS;
 use crate::error::PluginError;
 use crate::param::{ParamCurve, ParamDescriptor, ParamUnit};
-use crate::processor::{Processor, TransportInfo};
+use crate::processor::{EventKind, Processor, TransportInfo};
 use crate::registry::{
     Controller, CorrectionReading, PitchReading, ProcessorFactory, ProcessorInfo,
     ProcessorInstance, ProcessorKind, Readout,
@@ -78,6 +84,18 @@ fn params() -> Vec<ParamDescriptor> {
     for (offset, name) in (0..).zip(NOTE_PARAM_NAMES) {
         params.push(toggle_param(NOTE_FIRST + offset, name, NOTE_DEFAULT));
     }
+    params.push(ParamDescriptor::choice(
+        TARGET,
+        TARGET_NAME,
+        &TARGETS,
+        TARGET_DEFAULT,
+    ));
+    params.push(ParamDescriptor::choice(
+        FALLBACK,
+        FALLBACK_NAME,
+        &FALLBACKS,
+        FALLBACK_DEFAULT,
+    ));
     params
 }
 
@@ -214,8 +232,54 @@ pub fn scale_mask(key: usize, scale: usize, notes: [bool; PITCH_CLASSES]) -> [bo
     mask
 }
 
+/// MIDI notes held now, oldest first. Fixed size, so it never allocates.
+struct HeldNotes {
+    keys: [u8; MAX_HELD],
+    count: usize,
+}
+
+impl HeldNotes {
+    const fn new() -> Self {
+        Self {
+            keys: [0; MAX_HELD],
+            count: 0,
+        }
+    }
+
+    /// Holds `key` as the newest note. A full list drops its oldest.
+    fn press(&mut self, key: u8) {
+        self.release(key);
+        if self.count == MAX_HELD {
+            self.keys.copy_within(1.., 0);
+            self.count -= 1;
+        }
+        self.keys[self.count] = key;
+        self.count += 1;
+    }
+
+    fn release(&mut self, key: u8) {
+        if let Some(at) = self.keys[..self.count].iter().position(|held| *held == key) {
+            self.keys.copy_within(at + 1..self.count, at);
+            self.count -= 1;
+        }
+    }
+
+    fn clear(&mut self) {
+        self.count = 0;
+    }
+
+    fn newest(&self) -> Option<u8> {
+        self.count.checked_sub(1).map(|last| self.keys[last])
+    }
+}
+
 pub(super) struct PitchCorrector {
     rate: f64,
+    /// Follow held MIDI notes instead of the scale.
+    midi: bool,
+    /// With MIDI on and no note held, leave the input as it is.
+    pass_through: bool,
+    held: HeldNotes,
     key: usize,
     scale: usize,
     speed_ms: f64,
@@ -255,6 +319,9 @@ impl PitchCorrector {
     fn new(shared: Arc<Shared>) -> Self {
         let mut corrector = Self {
             rate: DEFAULT_SAMPLE_RATE,
+            midi: TARGET_DEFAULT == MIDI_TARGET,
+            pass_through: FALLBACK_DEFAULT == PASS_THROUGH,
+            held: HeldNotes::new(),
             key: KEY_DEFAULT,
             scale: SCALE_DEFAULT,
             speed_ms: SPEED_DEFAULT,
@@ -348,6 +415,20 @@ impl PitchCorrector {
         })
     }
 
+    /// The note to pull `pitch` to: the newest held MIDI note in MIDI mode,
+    /// else the nearest allowed one. `None` leaves the input alone.
+    fn choose(&self, pitch: f64) -> Option<i32> {
+        if self.midi {
+            if let Some(key) = self.held.newest() {
+                return Some(i32::from(key));
+            }
+            if self.pass_through {
+                return None;
+            }
+        }
+        self.nearest(pitch)
+    }
+
     /// Picks a new target shift from the latest analysis.
     fn retarget(&mut self) {
         let Some(found) = self.detector.latest() else {
@@ -360,7 +441,7 @@ impl PitchCorrector {
         self.taps.set_period(Some(self.rate / found.frequency));
         let pitch =
             REFERENCE_KEY + SEMITONES_PER_OCTAVE * (found.frequency / self.reference).log2();
-        let Some(note) = self.nearest(pitch) else {
+        let Some(note) = self.choose(pitch) else {
             self.note = None;
             self.target = 0.0;
             self.shared.clear();
@@ -412,6 +493,7 @@ impl Effect for PitchCorrector {
         self.formants.reset();
         self.formants_low.reset();
         self.taps.reset();
+        self.held.clear();
         self.note = None;
         self.target = 0.0;
         self.shift = 0.0;
@@ -448,9 +530,33 @@ impl Effect for PitchCorrector {
             id if (NOTE_FIRST..NOTE_FIRST + PITCH_CLASSES as u32).contains(&id) => {
                 self.notes[(id - NOTE_FIRST) as usize] = is_on(value);
             }
+            TARGET => {
+                self.midi = index(value, TARGETS.len(), TARGET_DEFAULT) == MIDI_TARGET;
+                self.retarget();
+            }
+            FALLBACK => {
+                self.pass_through = index(value, FALLBACKS.len(), FALLBACK_DEFAULT) == PASS_THROUGH;
+                self.retarget();
+            }
             _ => return,
         }
         self.update();
+    }
+
+    fn accepts_notes(&self) -> bool {
+        true
+    }
+
+    fn note(&mut self, kind: &EventKind) {
+        match kind {
+            EventKind::NoteOn(note) => self.held.press(note.key),
+            EventKind::NoteOff(note) => self.held.release(note.key),
+            EventKind::AllNotesOff => self.held.clear(),
+            EventKind::PitchBend { .. } | EventKind::Param { .. } => return,
+        }
+        if self.midi {
+            self.retarget();
+        }
     }
 
     fn render(

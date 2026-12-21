@@ -152,6 +152,8 @@ pub(crate) const TARGET_MIXER_MARK: u16 = 0x1f00;
 pub(crate) const TARGET_MIXER_MARK_MASK: u16 = 0xff00;
 /// Low-word bit of a plugin parameter.
 pub(crate) const TARGET_PLUGIN_PARAM: u16 = 0x8000;
+/// Low-word bits of a plugin parameter's number.
+pub(crate) const TARGET_PLUGIN_INDEX_BITS: u16 = 0x7fff;
 /// Bits of a target's low byte that hold a mixer setting id.
 pub(crate) const TARGET_SETTING_MASK: u16 = 0xff;
 /// Mixer places are `base + insert * stride + slot`. FL 12 and newer use

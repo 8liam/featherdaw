@@ -2,7 +2,7 @@ use super::config::*;
 use super::pitch_corrector::{factory, scale_mask};
 use crate::builtin::dsp::PitchDetector;
 use crate::builtin::test_support::*;
-use crate::processor::{ProcessSetup, Processor};
+use crate::processor::{EventKind, NoteEvent, ProcessSetup, Processor};
 use crate::registry::{Controller, CorrectionReading, ProcessorFactory, Readout};
 use crate::state::ProcessorState;
 
@@ -307,4 +307,122 @@ fn reports_the_heard_pitch_and_the_target_note() {
     assert_eq!(reading.target, 69);
     assert!((reading.shift_cents + 38.9).abs() < 2.0, "{reading:?}");
     assert_eq!(reading_after(&[], &vec![0.0; SECOND / 2]), None);
+}
+
+/// MIDI target mode as a parameter value.
+const MIDI: f64 = MIDI_TARGET as f64;
+/// The pass-through fallback as a parameter value.
+const PASS: f64 = PASS_THROUGH as f64;
+/// MIDI keys of A4 and C5.
+const A4: u8 = 69;
+const C5: u8 = 72;
+/// The frequency of C5.
+const C5_HZ: f64 = 523.25;
+
+fn note_event(key: u8) -> NoteEvent {
+    NoteEvent {
+        key,
+        velocity: 1.0,
+        channel: 0,
+        note_id: None,
+        glide: Default::default(),
+    }
+}
+
+fn on(frame: usize, key: u8) -> (usize, EventKind) {
+    (frame, EventKind::NoteOn(note_event(key)))
+}
+
+fn off(frame: usize, key: u8) -> (usize, EventKind) {
+    (frame, EventKind::NoteOff(note_event(key)))
+}
+
+/// A fresh corrector in MIDI mode set up by `params`, fed a 450 Hz sine
+/// with `events`.
+fn midi_corrected(params: &[(u32, f64)], frames: usize, events: &[(usize, EventKind)]) -> Vec<f32> {
+    let mut rig = Rig::new(&factory());
+    rig.set(TARGET, MIDI);
+    for (id, value) in params {
+        rig.set(*id, *value);
+    }
+    rig.mono_events(&sine(450.0, 0.5, frames), events)
+}
+
+#[test]
+fn midi_mode_moves_the_input_to_the_held_note() {
+    let events = [on(0, A4), off(SECOND, A4), on(SECOND, C5)];
+    let output = midi_corrected(&[(SPEED, 0.0), (KEEP_FORMANTS, 0.0)], SECOND * 2, &events);
+    let a4 = pitch_of(&output[SECOND / 2..SECOND]);
+    assert!(cents(a4, 440.0).abs() < TOLERANCE, "A4: {a4} Hz");
+    let c5 = pitch_of(&output[SECOND * 3 / 2..]);
+    assert!(cents(c5, C5_HZ).abs() < TOLERANCE, "C5: {c5} Hz");
+}
+
+#[test]
+fn the_newest_held_note_wins_and_a_release_falls_back_to_the_older_one() {
+    let events = [on(0, A4), on(SECOND / 2, C5), off(SECOND, C5)];
+    let output = midi_corrected(
+        &[(SPEED, 0.0), (KEEP_FORMANTS, 0.0)],
+        SECOND * 3 / 2,
+        &events,
+    );
+    let c5 = pitch_of(&output[SECOND * 3 / 4..SECOND]);
+    assert!(cents(c5, C5_HZ).abs() < TOLERANCE, "C5: {c5} Hz");
+    let a4 = pitch_of(&output[SECOND * 5 / 4..]);
+    assert!(cents(a4, 440.0).abs() < TOLERANCE, "A4: {a4} Hz");
+}
+
+#[test]
+fn midi_mode_without_a_note_falls_back_to_the_scale_or_passes_through() {
+    // 450 Hz is nearest A4 in the chromatic scale.
+    let output = midi_corrected(&[(SPEED, 0.0), (KEEP_FORMANTS, 0.0)], SECOND, &[]);
+    let got = pitch_of(&output[SECOND / 2..]);
+    assert!(cents(got, 440.0).abs() < TOLERANCE, "scale: {got} Hz");
+    let output = midi_corrected(
+        &[(SPEED, 0.0), (KEEP_FORMANTS, 0.0), (FALLBACK, PASS)],
+        SECOND,
+        &[],
+    );
+    let got = pitch_of(&output[SECOND / 2..]);
+    assert!(
+        cents(got, 450.0).abs() < TOLERANCE,
+        "pass through: {got} Hz"
+    );
+    // A released note goes back to passing through.
+    let events = [on(0, C5), off(SECOND / 2, C5)];
+    let output = midi_corrected(
+        &[(SPEED, 0.0), (KEEP_FORMANTS, 0.0), (FALLBACK, PASS)],
+        SECOND * 3 / 2,
+        &events,
+    );
+    let got = pitch_of(&output[SECOND..]);
+    assert!(
+        cents(got, 450.0).abs() < TOLERANCE,
+        "after release: {got} Hz"
+    );
+}
+
+#[test]
+fn scale_mode_ignores_notes() {
+    let events = [on(0, C5)];
+    let mut rig = Rig::new(&factory());
+    rig.set(SPEED, 0.0);
+    rig.set(KEEP_FORMANTS, 0.0);
+    let output = rig.mono_events(&sine(450.0, 0.5, SECOND), &events);
+    let got = pitch_of(&output[SECOND / 2..]);
+    assert!(cents(got, 440.0).abs() < TOLERANCE, "{got} Hz");
+}
+
+#[test]
+fn the_corrector_accepts_notes_and_old_states_keep_scale_mode() {
+    let instance = factory().create(&ProcessorState::default()).unwrap();
+    assert!(instance.processor.accepts_notes());
+    let params = instance.controller.params();
+    let target = params.iter().find(|param| param.id.0 == TARGET).unwrap();
+    assert_eq!(target.name, "Target");
+    assert_eq!(target.default, TARGET_DEFAULT as f64);
+    let fallback = params.iter().find(|param| param.id.0 == FALLBACK).unwrap();
+    assert_eq!(fallback.name, "No note");
+    // The new ids follow the note switches, so saved ids keep their meaning.
+    assert_eq!(TARGET, NOTE_FIRST + 12);
 }

@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use studio_control::TailSpec;
 use studio_core::PanelKind;
+use studio_engine::LevelMode;
 
 use super::types::ExportFormat;
 
@@ -109,6 +110,53 @@ pub(super) const EXPORT_TAILS: [(TailSpec, &str); 3] = [
     (TailSpec::Cut, "Cut remainder"),
     (TailSpec::Wrap, "Wrap remainder"),
 ];
+pub(super) const EXPORT_RATE: &str = "Sample rate";
+/// Sample rates and their labels; `None` is the audio engine's rate.
+pub(super) const EXPORT_RATES: [(Option<u32>, &str); 5] = [
+    (None, "Engine"),
+    (Some(44_100), "44.1 kHz"),
+    (Some(48_000), "48 kHz"),
+    (Some(88_200), "88.2 kHz"),
+    (Some(96_000), "96 kHz"),
+];
+pub(super) const EXPORT_BITRATE: &str = "MP3 bitrate";
+/// MP3 bitrates in kbps and their labels.
+pub(super) const EXPORT_BITRATES: [(u32, &str); 4] =
+    [(128, "128"), (192, "192"), (256, "256"), (320, "320")];
+pub(super) const EXPORT_LEVEL: &str = "Level";
+/// Level settings and their labels: FL's normalize, plus loudness targets
+/// with a -1 dBTP ceiling.
+pub(super) const EXPORT_LEVELS: [(LevelMode, &str); 5] = [
+    (LevelMode::Off, "Off"),
+    (LevelMode::Normalize { ceiling_db: 0.0 }, "Normalize"),
+    (
+        LevelMode::Loudness {
+            lufs: -14.0,
+            true_peak_db: -1.0,
+        },
+        "-14 LUFS",
+    ),
+    (
+        LevelMode::Loudness {
+            lufs: -16.0,
+            true_peak_db: -1.0,
+        },
+        "-16 LUFS",
+    ),
+    (
+        LevelMode::Loudness {
+            lufs: -23.0,
+            true_peak_db: -1.0,
+        },
+        "-23 LUFS",
+    ),
+];
+pub(super) const EXPORT_DITHER: &str = "Dither (16 and 24-bit)";
+pub(super) const EXPORT_PATTERN_ONLY: &str = "Current pattern only";
+/// Loudness of the exported file in the result notice.
+pub(super) const EXPORT_LUFS: &str = "LUFS";
+/// True peak of the exported file in the result notice.
+pub(super) const EXPORT_DBTP: &str = "dBTP";
 pub(super) const EXPORT_CANCEL: &str = "Cancel";
 pub(super) const EXPORT_CANCELLING: &str = "Cancelling";
 pub(super) const EXPORT_CANCELLED: &str = "Export cancelled";
@@ -118,7 +166,8 @@ pub(super) const EXPORT_REFRESH_MS: u64 = 100;
 pub(super) const EXPORTED: &str = "Exported";
 pub(super) const EXPORT_FAILED: &str = "Export failed";
 pub(super) const EXPORT_BUSY: &str = "An export is already running.";
-pub(super) const EXPORT_EMPTY: &str = "The playlist is empty, so there is nothing to export.";
+pub(super) const EXPORT_EMPTY: &str =
+    "The project has no clips or patterns, so there is nothing to export.";
 pub(super) const EXPORT_MISSING: &str = "Some samples are not loaded and will be silent";
 
 pub(super) const RENAME_PATTERN_TITLE: &str = "Rename pattern";
@@ -157,3 +206,16 @@ pub(super) const STAR_PROMPT_BODY: &str =
     "It's free and open source. A star on GitHub helps other producers find it.";
 pub(super) const STAR_PROMPT_DISMISS: &str = "No thanks";
 pub(super) const STAR_PROMPT_OPEN: &str = "Star on GitHub";
+
+/// Colors F2 steps through while the pattern rename dialog is open, after
+/// the default pattern green.
+pub(super) const PATTERN_COLOR_CYCLE: [studio_core::Rgb; 8] = [
+    studio_core::DEFAULT_PATTERN_COLOR,
+    studio_core::Rgb(0xb5_4a_4a),
+    studio_core::Rgb(0xc0_7a_3a),
+    studio_core::Rgb(0xb8_a4_3c),
+    studio_core::Rgb(0x3e_94_8e),
+    studio_core::Rgb(0x4a_6e_b0),
+    studio_core::Rgb(0x8a_5a_b0),
+    studio_core::Rgb(0x9a_9a_9a),
+];

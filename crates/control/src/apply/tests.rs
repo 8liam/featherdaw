@@ -962,6 +962,33 @@ fn playlist_arrangement_commands_round_trip_through_undo() {
             offset: Tick(48),
         }
     );
+    let length = project.clip(clips[0]).unwrap().length;
+    let Response::ClipsChopped { clips: pieces } = apply(
+        &mut project,
+        Command::ChopClips {
+            clips: vec![clips[0]],
+            grid: crate::model::ChopGridSpec::Beat,
+        },
+    )
+    .unwrap()
+    .response
+    else {
+        panic!("clips not chopped");
+    };
+    let beat = studio_core::time::ticks_per_signature_beat(project.time_signature);
+    assert_eq!(pieces.len() as u64, length.0 / beat.0);
+    assert_eq!(pieces[0].id, clips[0]);
+    assert_eq!(pieces[1].start, beat);
+    assert!(matches!(
+        apply(
+            &mut project,
+            Command::ChopClips {
+                clips: vec![clips[0]],
+                grid: crate::model::ChopGridSpec::Bar,
+            },
+        ),
+        Err(ControlError::Invalid(Invalid::NothingToChop))
+    ));
     let Response::MarkerAdded { marker } = apply(
         &mut project,
         Command::AddTimeMarker {
@@ -2397,4 +2424,66 @@ fn an_instrument_channel_can_start_from_a_factory_preset() {
         "{result:?}"
     );
     assert_eq!(project.channels, before);
+}
+
+#[test]
+fn an_instrument_channel_forwards_its_notes_to_a_mixer_track() {
+    let mut project = Project::new_default();
+    let added = run(
+        &mut project,
+        Command::AddInstrumentChannel {
+            name: Some("Melody".into()),
+            processor: studio_plugin::builtin::SYNTH_ID.into(),
+            mixer_track: None,
+            preset: None,
+        },
+    );
+    let Response::ChannelAdded { channel, .. } = added else {
+        panic!("unexpected {added:?}");
+    };
+    let track = MixerTrackIndex(3);
+    set(
+        &mut project,
+        channel,
+        ChannelSetting::NoteTarget(Some(track)),
+    )
+    .unwrap();
+    assert_eq!(
+        project.channel(channel).unwrap().voice.note_target,
+        Some(track)
+    );
+    let Response::Snapshot(view) = snapshot(&project) else {
+        panic!("not a snapshot");
+    };
+    let shown = view
+        .channels
+        .iter()
+        .find(|item| item.id == channel)
+        .unwrap();
+    assert_eq!(shown.voice.unwrap().note_target, Some(3));
+    set(&mut project, channel, ChannelSetting::NoteTarget(None)).unwrap();
+    assert_eq!(project.channel(channel).unwrap().voice.note_target, None);
+
+    let missing = set(
+        &mut project,
+        channel,
+        ChannelSetting::NoteTarget(Some(MixerTrackIndex(99))),
+    );
+    assert!(
+        matches!(missing, Err(ControlError::NotFound { .. })),
+        "{missing:?}"
+    );
+    let sampler = project.channels[0].id;
+    let wrong = set(
+        &mut project,
+        sampler,
+        ChannelSetting::NoteTarget(Some(track)),
+    );
+    assert!(
+        matches!(
+            wrong,
+            Err(ControlError::Invalid(Invalid::NoteTargetNeedsInstrument))
+        ),
+        "{wrong:?}"
+    );
 }

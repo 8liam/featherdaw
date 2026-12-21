@@ -136,6 +136,8 @@ pub(super) fn set(
     let field = match setting {
         ChannelSetting::Name(name) => ChannelField::Name(name),
         ChannelSetting::Color(color) => ChannelField::Color(color),
+        ChannelSetting::Icon(icon) => ChannelField::Icon(icon.into()),
+        ChannelSetting::MuteLocked(locked) => ChannelField::MuteLocked(locked),
         ChannelSetting::Volume(volume) => ChannelField::Volume(validate::channel_volume(volume)?),
         ChannelSetting::Pan(pan) => ChannelField::Pan(validate::pan(pan)?),
         ChannelSetting::Muted(muted) => ChannelField::Muted(muted),
@@ -191,6 +193,16 @@ pub(super) fn set(
         }
         ChannelSetting::Arp(spec) => {
             voice.arp = validate::arp(voice.arp, spec)?;
+            ChannelField::Voice(voice)
+        }
+        ChannelSetting::NoteTarget(track) => {
+            if !matches!(current, ChannelKind::Instrument { .. }) {
+                return Err(Invalid::NoteTargetNeedsInstrument.into());
+            }
+            if let Some(track) = track {
+                validate::mixer_track(project, track)?;
+            }
+            voice.note_target = track;
             ChannelField::Voice(voice)
         }
         ChannelSetting::LayerChildren(children) => {

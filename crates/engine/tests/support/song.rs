@@ -73,7 +73,8 @@ pub fn song(channels: u32, seed: u64) -> RenderSong {
                     fade_out_curve: FadeCurve::SCurve,
                 },
                 buffer_ppm: 1_500_000,
-                pitch_cents: 300,
+                speed_ppm: 1_189_207,
+                gain_millibels: -300,
                 reverse: false,
             },
         },
@@ -111,6 +112,7 @@ pub fn song(channels: u32, seed: u64) -> RenderSong {
             })
             .collect(),
         song_length: Tick(BAR * 4 + 48),
+        loop_region: None,
         automation: Vec::new(),
         tempo_map: Default::default(),
         // A stretched, pitched copy with fades, as clip settings make.

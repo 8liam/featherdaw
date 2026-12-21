@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "2 De-ess",
+  "config": {
+    "processor": "openstudio.deesser",
+    "state": {
+      "params": [
+        {
+          "id": 0,
+          "value": 6000.0
+        },
+        {
+          "id": 1,
+          "value": -28.0
+        },
+        {
+          "id": 2,
+          "value": 6.0
+        },
+        {
+          "id": 3,
+          "value": 0.0
+        },
+        {
+          "id": 4,
+          "value": 0.0
+        },
+        {
+          "id": 5,
+          "value": 60.0
+        }
+      ]
+    }
+  }
+}
