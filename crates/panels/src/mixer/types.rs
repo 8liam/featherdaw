@@ -49,6 +49,9 @@ pub(crate) struct SlotRename {
 
 pub(crate) struct TrackMeter {
     pub index: MixerTrackIndex,
+    /// On a docked strip, whose controls Tab reaches. Every meter redraws
+    /// each frame, so the others leave the focus handling out.
+    pub docked: bool,
     pub reading: MeterReading,
     /// Highest level since the last reset, linear.
     pub max_peak: f32,

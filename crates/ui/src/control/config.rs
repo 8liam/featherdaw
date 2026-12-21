@@ -5,10 +5,6 @@ pub(super) const CONTROL: &str = "Control";
 /// Key contexts of a control whose value the arrow keys change.
 pub(super) const SLIDER: &str = "Control Slider";
 
-/// Key context of a group whose items the arrow keys pick, such as the rack
-/// rows. Tab passes over the controls of the items that are not picked.
-pub(super) const PASSED_OVER: &str = "PassedOver";
-
 /// Keys of any focused control.
 pub(super) const IN_CONTROL: Option<&str> = Some("Control");
 /// A menu button opens through its popover's own Enter and Space.

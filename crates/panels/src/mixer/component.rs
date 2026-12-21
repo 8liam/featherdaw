@@ -49,7 +49,10 @@ impl Mixer {
         })
         .detach();
         let meters = (0..MAX_MIXER_TRACKS)
-            .map(|index| cx.new(|cx| TrackMeter::new(MixerTrackIndex(index as u16), cx)))
+            .map(|index| {
+                let index = MixerTrackIndex(index as u16);
+                cx.new(|cx| TrackMeter::new(index, index == MixerTrackIndex::MASTER, cx))
+            })
             .collect();
         let focus_handle = cx.focus_handle();
         let mixer = cx.weak_entity();
@@ -63,7 +66,7 @@ impl Mixer {
             .collect();
         let current_strip = strip(MixerTrackIndex::MASTER, cx);
         current_strip.update(cx, |strip, _| strip.current = true);
-        let current_meter = cx.new(|cx| TrackMeter::new(MixerTrackIndex::MASTER, cx));
+        let current_meter = cx.new(|cx| TrackMeter::new(MixerTrackIndex::MASTER, true, cx));
         let inspector = cx.new(|cx| Inspector::new(mixer.clone(), cx));
         let loudness = cx.new(LoudnessReadout::new);
         Self {

@@ -17,7 +17,7 @@ use studio_core::{
 };
 use studio_state::{AppState, ChangeScope, ProjectEvent};
 use studio_ui::{ControlExt as _, TooltipExt as _};
-use studio_ui::{FlGlyph, FlIcon, Theme, format_db, labeled, pass_over, theme};
+use studio_ui::{FlGlyph, FlIcon, Theme, format_db, labeled, theme};
 
 use super::component::edits::{apply_field, rename, unmute_all};
 use super::config::*;
@@ -150,7 +150,6 @@ impl Render for TrackControls {
         // Left and Right pick a track; Tab walks the controls of the docked
         // strips, which show the master and the picked track.
         let docked = self.current || index == MixerTrackIndex::MASTER;
-        let strip = if docked { strip } else { pass_over(strip) };
         strip
             .w_full()
             .h_full()
@@ -167,16 +166,16 @@ impl Render for TrackControls {
             })
             .capture_any_mouse_down(select)
             .child(self.number_cell(chosen, &palette))
-            .child(self.name_field(track, cx))
+            .child(self.name_field(track, docked, cx))
             .child(div().h(px(meter_space)).flex_none())
-            .child(tools_row(index, track, cx))
-            .child(record_row(index, track, cx))
+            .child(tools_row(index, track, docked, cx))
+            .child(record_row(index, track, docked, cx))
             .child(
                 div()
                     .h(px(LED_ROW_HEIGHT))
                     .flex()
                     .items_center()
-                    .child(mute_led(index, track, cx)),
+                    .child(mute_led(index, track, docked, cx)),
             )
             .child(
                 div()
@@ -184,8 +183,8 @@ impl Render for TrackControls {
                     .flex()
                     .items_center()
                     .gap(px(TOOL_GAP))
-                    .child(controls::pan(index, track.pan))
-                    .child(controls::separation(index, track.stereo_separation)),
+                    .child(controls::pan(index, track.pan).tab_stop(docked))
+                    .child(controls::separation(index, track.stereo_separation).tab_stop(docked)),
             )
             .child(
                 div()
@@ -194,6 +193,7 @@ impl Render for TrackControls {
                     .items_center()
                     .child(
                         controls::volume(index, track.volume, chosen, cx.weak_entity())
+                            .tab_stop(docked)
                             .height(fader_height),
                     ),
             )
@@ -213,7 +213,7 @@ impl Render for TrackControls {
                     .h(px(SEND_ROW_HEIGHT))
                     .flex()
                     .items_center()
-                    .children(send_switch(project, self.selected, index, cx)),
+                    .children(send_switch(project, self.selected, index, docked, cx)),
             )
             .into_any_element()
     }
@@ -255,7 +255,7 @@ impl TrackControls {
     ///
     /// FL draws the name rotated; GPUI cannot rotate text, so it is a compact
     /// horizontal line.
-    fn name_field(&self, track: &MixerTrack, cx: &App) -> AnyElement {
+    fn name_field(&self, track: &MixerTrack, tab_stop: bool, cx: &App) -> AnyElement {
         let index = self.index;
         let mixer = self.mixer.clone();
         let header = div()
@@ -280,7 +280,7 @@ impl TrackControls {
         header
             .cursor_pointer()
             .tip(NAME_HINT)
-            .control(Role::Button, cx)
+            .control_when(tab_stop, Role::Button, theme(cx).colors)
             .aria_label(track.name.clone())
             .aria_description(NAME_HINT)
             .on_click(move |event, window, cx| {
@@ -366,6 +366,7 @@ fn tool_toggle(
     hint: &'static str,
     index: MixerTrackIndex,
     field: Field,
+    tab_stop: bool,
     cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
     let colors = theme(cx).colors;
@@ -385,21 +386,26 @@ fn tool_toggle(
         })
         .cursor_pointer()
         .tip(hint)
-        .control(Role::Button, cx)
+        .control_when(tab_stop, Role::Button, colors)
         .on_click(move |_, _, cx| {
             apply_field(index, field.clone(), cx);
         })
 }
 
 /// Phase invert, stereo swap and the FX master switch, left to right.
-fn tools_row(index: MixerTrackIndex, track: &MixerTrack, cx: &App) -> impl IntoElement + use<> {
+fn tools_row(
+    index: MixerTrackIndex,
+    track: &MixerTrack,
+    tab_stop: bool,
+    cx: &App,
+) -> impl IntoElement + use<> {
     let colors = theme(cx).colors;
     let (phase, swap, bypassed) = (
         track.phase_inverted,
         track.swap_stereo,
         track.effects_bypassed,
     );
-    let toggle = |id, on, hint, field| tool_toggle(id, on, hint, index, field, cx);
+    let toggle = |id, on, hint, field| tool_toggle(id, on, hint, index, field, tab_stop, cx);
     let fx_color = if bypassed {
         colors.led_off
     } else {
@@ -467,7 +473,12 @@ fn next_monitor(mode: MonitorMode) -> MonitorMode {
 
 /// Record arm, input pair, monitoring and dry or wet takes, for inserts.
 /// Master has none.
-fn record_row(index: MixerTrackIndex, track: &MixerTrack, cx: &App) -> impl IntoElement + use<> {
+fn record_row(
+    index: MixerTrackIndex,
+    track: &MixerTrack,
+    tab_stop: bool,
+    cx: &App,
+) -> impl IntoElement + use<> {
     let row = div()
         .h(px(TOOLS_ROW_HEIGHT))
         .flex()
@@ -476,7 +487,7 @@ fn record_row(index: MixerTrackIndex, track: &MixerTrack, cx: &App) -> impl Into
     if index == MixerTrackIndex::MASTER {
         return row;
     }
-    let toggle = |id, on, hint, field| tool_toggle(id, on, hint, index, field, cx);
+    let toggle = |id, on, hint, field| tool_toggle(id, on, hint, index, field, tab_stop, cx);
     let input = match track.input {
         Some(pair) => format!("{}", u16::from(pair) * 2 + 1),
         None => INPUT_NONE_GLYPH.to_owned(),
@@ -533,7 +544,12 @@ fn record_row(index: MixerTrackIndex, track: &MixerTrack, cx: &App) -> impl Into
 
 /// Round green LED: click mutes, right-click or Ctrl/Alt+click solos,
 /// Ctrl+right-click unmutes every track. A solo adds a ring.
-fn mute_led(index: MixerTrackIndex, track: &MixerTrack, cx: &App) -> impl IntoElement + use<> {
+fn mute_led(
+    index: MixerTrackIndex,
+    track: &MixerTrack,
+    tab_stop: bool,
+    cx: &App,
+) -> impl IntoElement + use<> {
     let colors = theme(cx).colors;
     let (muted, solo) = (track.muted, track.solo);
     let hint = if solo {
@@ -552,7 +568,7 @@ fn mute_led(index: MixerTrackIndex, track: &MixerTrack, cx: &App) -> impl IntoEl
         .bg(if muted { colors.led_off } else { colors.led_on })
         .cursor_pointer()
         .tip(hint)
-        .control(Role::Switch, cx)
+        .control_when(tab_stop, Role::Switch, colors)
         .aria_toggled((!muted).into())
         .on_click(move |event, _, cx| {
             let modifiers = event.modifiers();
@@ -578,6 +594,7 @@ fn send_switch(
     project: &Project,
     selected: MixerTrackIndex,
     index: MixerTrackIndex,
+    tab_stop: bool,
     cx: &App,
 ) -> Option<AnyElement> {
     if selected == index || selected == MixerTrackIndex::MASTER {
@@ -621,7 +638,7 @@ fn send_switch(
             })
             .when(state != SendTarget::Blocked, |send| send.cursor_pointer())
             .tip(hint)
-            .control(Role::Switch, cx)
+            .control_when(tab_stop, Role::Switch, colors)
             .aria_toggled((state == SendTarget::Existing).into())
             .on_click(move |_, _, cx| match state {
                 SendTarget::Available => set_send(selected, index, DEFAULT_MIXER_SEND_LEVEL, cx),

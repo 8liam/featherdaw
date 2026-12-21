@@ -21,6 +21,7 @@ impl RenderOnce for Fader {
             value,
             default: self.default_value,
             step: self.step,
+            tab_stop: self.tab_stop,
             change: self.on_change,
             commit: self.on_commit,
         };

@@ -2,13 +2,12 @@
 
 use crate::TooltipExt as _;
 use gpui::{
-    App, InteractiveElement as _, IntoElement, MouseButton, RenderOnce, Role,
+    App, InteractiveElement as _, IntoElement, MouseButton, RenderOnce,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
 use super::config::{HEIGHT, RADIUS};
 use super::types::ClipIndicator;
-use crate::control::ControlExt as _;
 use crate::theme::theme;
 
 impl RenderOnce for ClipIndicator {
@@ -32,10 +31,6 @@ impl RenderOnce for ClipIndicator {
                 .cursor_pointer()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(move |_, window, cx| reset(window, cx));
-            // An unlit light has nothing to reset.
-            if self.clipped {
-                element = element.control(Role::Button, cx);
-            }
         }
         element
     }

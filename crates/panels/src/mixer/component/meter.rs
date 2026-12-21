@@ -18,7 +18,7 @@ use crate::mixer::config::{
 use crate::mixer::types::{LoudnessReadout, MeterReading, TrackMeter};
 
 impl TrackMeter {
-    pub(super) fn new(index: MixerTrackIndex, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(index: MixerTrackIndex, docked: bool, cx: &mut Context<Self>) -> Self {
         let engine = AppState::global(cx).engine.clone();
         let reading = MeterReading::of(engine.read(cx).state(), index);
         cx.subscribe(&engine, |this, engine, event, cx| {
@@ -32,6 +32,7 @@ impl TrackMeter {
         .detach();
         let mut meter = Self {
             index,
+            docked,
             reading: MeterReading::default(),
             max_peak: 0.0,
             clipped: false,
@@ -106,6 +107,7 @@ impl MeterReading {
 impl Render for TrackMeter {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let length = px(METER_LENGTH);
+        let colors = studio_ui::theme(cx).colors;
         let tooltip = self.tooltip();
         let clip = cx.weak_entity();
         let bars = cx.weak_entity();
@@ -128,7 +130,7 @@ impl Render for TrackMeter {
                     .id("meter-bars")
                     .cursor_pointer()
                     .tip(tooltip)
-                    .control(Role::Button, cx)
+                    .control_when(self.docked, Role::Button, colors)
                     .on_click(move |_, _, cx| {
                         let _ = bars.update(cx, |meter, cx| {
                             meter.reset();
@@ -190,6 +192,7 @@ mod tests {
     fn meter() -> TrackMeter {
         TrackMeter {
             index: MixerTrackIndex(1),
+            docked: false,
             reading: MeterReading::default(),
             max_peak: 0.0,
             clipped: false,

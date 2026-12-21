@@ -8,8 +8,5 @@ mod tests;
 
 pub(crate) use actions::key_bindings;
 pub use actions::{AdjustValue, FocusNextControl, FocusPreviousControl, LeaveControl};
-pub use component::{
-    ControlExt, Reveal, TabStep, button, control_focused, focus_after_click, focus_control,
-    pass_over, tab,
-};
+pub use component::{ControlExt, Reveal, button, control_focused, focus_after_click, tab};
 pub(crate) use component::{ValueKeys, focus_line, slider};

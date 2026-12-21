@@ -14,8 +14,7 @@ use gpui::{
 
 use super::actions::AdjustValue;
 use super::config::{
-    COARSE_COUNT, COARSE_STEP, CONTROL, FINE_DIVISOR, FOCUS_LINE_WIDTH, PASSED_OVER, SLIDER,
-    VALUE_STEP,
+    COARSE_COUNT, COARSE_STEP, CONTROL, FINE_DIVISOR, FOCUS_LINE_WIDTH, SLIDER, VALUE_STEP,
 };
 use crate::lcd::StepHandler;
 use crate::theme::{ThemeColors, theme};
@@ -29,20 +28,42 @@ pub trait ControlExt: Sized {
 
     /// The same, for views that carry the theme's colors and no `App`.
     fn control_in(self, role: Role, colors: ThemeColors) -> Self;
+
+    /// A control that is a tab stop only when `tab_stop`. In a list whose
+    /// items the arrow keys pick, only the picked item's controls are.
+    fn control_when(self, tab_stop: bool, role: Role, colors: ThemeColors) -> Self;
 }
 
 impl ControlExt for Stateful<Div> {
     fn control_in(self, role: Role, colors: ThemeColors) -> Self {
         focusable(self, CONTROL, role, colors.focus)
     }
+
+    fn control_when(self, tab_stop: bool, role: Role, colors: ThemeColors) -> Self {
+        if tab_stop {
+            self.control_in(role, colors)
+        } else {
+            self.role(role)
+        }
+    }
 }
 
-/// A tab stop whose value the arrow keys change.
-pub(crate) fn slider(element: Stateful<Div>, keys: ValueKeys, cx: &App) -> Stateful<Div> {
+/// A value the arrow keys change once Tab reached it, if it is a tab stop.
+pub(crate) fn slider(
+    element: Stateful<Div>,
+    keys: ValueKeys,
+    tab_stop: bool,
+    cx: &App,
+) -> Stateful<Div> {
     let (up, down) = (keys.0.clone(), keys.0.clone());
-    focusable(element, SLIDER, Role::Slider, theme(cx).colors.focus)
+    let element = if tab_stop {
+        focusable(element, SLIDER, Role::Slider, theme(cx).colors.focus)
+            .on_action(move |change: &AdjustValue, window, cx| (keys.0)(*change, window, cx))
+    } else {
+        element.role(Role::Slider)
+    };
+    element
         .aria_orientation(Orientation::Vertical)
-        .on_action(move |change: &AdjustValue, window, cx| (keys.0)(*change, window, cx))
         .on_a11y_action(AccessibleAction::Increment, move |_, window, cx| {
             up(AdjustValue::Step(1), window, cx);
         })
@@ -99,39 +120,6 @@ pub fn control_focused(window: &Window) -> bool {
         .context_stack()
         .last()
         .is_some_and(|context| context.contains(CONTROL))
-}
-
-/// Marks an item the arrow keys did not pick. Tab passes over its controls;
-/// the mouse and assistive technology still reach them.
-pub fn pass_over<E: InteractiveElement>(element: E) -> E {
-    element.key_context(PASSED_OVER)
-}
-
-/// Direction of the Tab key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TabStep {
-    Next,
-    Previous,
-}
-
-/// Moves the focus to the next control in tab order.
-pub fn focus_control(step: TabStep, window: &mut Window, cx: &mut App) {
-    let mut first = None;
-    loop {
-        match step {
-            TabStep::Next => window.focus_next(cx),
-            TabStep::Previous => window.focus_prev(cx),
-        }
-        let focused = window.focused(cx);
-        let passed_over = window
-            .context_stack()
-            .iter()
-            .any(|context| context.contains(PASSED_OVER));
-        if !passed_over || focused.is_none() || focused == first {
-            return;
-        }
-        first = first.or(focused);
-    }
 }
 
 /// Scrolls a picked item into view.

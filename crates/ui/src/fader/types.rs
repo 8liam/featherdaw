@@ -13,6 +13,7 @@ pub struct Fader {
     pub(crate) value: f32,
     pub(crate) default_value: f32,
     pub(crate) step: f32,
+    pub(crate) tab_stop: bool,
     pub(crate) label: Option<SharedString>,
     pub(crate) value_text: Option<ValueText>,
     pub(crate) height: Option<Pixels>,
@@ -30,6 +31,7 @@ impl Fader {
             value,
             default_value: 0.0,
             step: 0.0,
+            tab_stop: true,
             label: None,
             value_text: None,
             height: None,
@@ -49,6 +51,12 @@ impl Fader {
     /// Value restored by a reset.
     pub fn default_value(mut self, default_value: f32) -> Self {
         self.default_value = default_value;
+        self
+    }
+
+    /// Whether Tab stops here. Defaults to true.
+    pub fn tab_stop(mut self, tab_stop: bool) -> Self {
+        self.tab_stop = tab_stop;
         self
     }
 

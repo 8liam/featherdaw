@@ -18,7 +18,7 @@ use studio_plugin::{ProcessorConfig, ProcessorState};
 use studio_state::{AppState, DraggedSample, EngineBridge, EngineEvent};
 use studio_ui::{
     ControlExt as _, FlGlyph, FlIcon, Knob, Lcd, LcdSize, focus_after_click, format_db, format_pan,
-    pass_over, theme,
+    theme,
 };
 
 use super::channel_menu::channel_menu;
@@ -50,15 +50,18 @@ pub(crate) struct RowKnobs {
     kind: ChannelKind,
     pan: f32,
     volume: f32,
+    /// On a selected row, whose controls Tab reaches.
+    selected: bool,
 }
 
 impl RowKnobs {
-    pub(super) fn of(channel: &Channel) -> Self {
+    pub(super) fn of(channel: &Channel, selected: bool) -> Self {
         Self {
             id: channel.id,
             kind: channel.kind.clone(),
             pan: (pan(channel.pan) + 1.0) / 2.0,
             volume: volume(channel.volume) / CHANNEL_VOLUME_MAX,
+            selected,
         }
     }
 }
@@ -70,8 +73,11 @@ impl Render for RowKnobs {
             .flex()
             .items_center()
             .gap(px(GAP))
-            .child(knob(self.id, &self.kind, ChannelParam::Pan, self.pan))
-            .child(knob(self.id, &self.kind, ChannelParam::Volume, self.volume))
+            .child(knob(self.id, &self.kind, ChannelParam::Pan, self.pan).tab_stop(self.selected))
+            .child(
+                knob(self.id, &self.kind, ChannelParam::Volume, self.volume)
+                    .tab_stop(self.selected),
+            )
     }
 }
 
@@ -91,11 +97,12 @@ impl ChannelRack {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let id = channel.id;
+        let selected = self.selection.1.contains(&id);
         let rack = cx.weak_entity();
         let views = self.views.entry(id).or_insert_with(|| RowViews {
             led: cx.new(|cx| ActivityLed::new(index, engine, cx)),
             grid: cx.new(|_| StepGrid::new(rack, id)),
-            knobs: cx.new(|_| RowKnobs::of(&channel)),
+            knobs: cx.new(|_| RowKnobs::of(&channel, selected)),
         });
         if views.led.read(cx).index != index {
             views.led.update(cx, |led, cx| {
@@ -116,7 +123,7 @@ impl ChannelRack {
         let led = views.led.clone();
         let grid = views.grid.clone();
         let knobs = views.knobs.clone();
-        let shown = RowKnobs::of(&channel);
+        let shown = RowKnobs::of(&channel, selected);
         if *knobs.read(cx) != shown {
             knobs.update(cx, |knobs, cx| {
                 *knobs = shown;
@@ -146,7 +153,6 @@ impl ChannelRack {
             .h(palette.sizes.step_height)
             .style()
             .clone();
-        let selected = self.selection.1.contains(&id);
         let row_name = channel.name.clone();
         let mut name_color = studio_ui::Theme::project_color(channel.color);
         name_color.l = name_color.l.max(NAME_LIGHTNESS);
@@ -183,7 +189,7 @@ impl ChannelRack {
             })
             .cursor_pointer()
             .tip(mute_hint)
-            .control(Role::Switch, cx)
+            .control_when(selected, Role::Switch, colors)
             .aria_toggled((!channel.muted).into())
             .on_click(
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
@@ -216,6 +222,7 @@ impl ChannelRack {
                 MIXER_TRACK, channel.mixer_track.0
             ))
             .min_chars(2)
+            .tab_stop(selected)
             .size(LcdSize::Compact)
             .on_drag(move |delta, _, cx| change_route(id, delta, cx))
             .on_step(move |delta, _, cx| change_route(id, delta, cx));
@@ -275,7 +282,7 @@ impl ChannelRack {
                             .child(channel.name),
                     )
                     .tip(NAME_HINT)
-                    .control(Role::Button, cx)
+                    .control_when(selected, Role::Button, colors)
                     .aria_label(spoken_name)
                     .aria_description(NAME_HINT)
                     .on_mouse_down(
@@ -340,11 +347,7 @@ impl ChannelRack {
             .id(("rack-channel", id.0 as usize))
             .role(Role::Group)
             .aria_label(row_name);
-        let row = if selected {
-            self.reveal.item(row)
-        } else {
-            pass_over(row)
-        };
+        let row = if selected { self.reveal.item(row) } else { row };
         row.flex()
             .items_start()
             .gap(px(GAP))
@@ -555,7 +558,7 @@ fn select_led(
         })
         .cursor_pointer()
         .tip(SELECT_HINT)
-        .control(Role::CheckBox, cx)
+        .control_when(selected, Role::CheckBox, colors)
         .aria_toggled(selected.into())
         .on_click(
             cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {

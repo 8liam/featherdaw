@@ -1,12 +1,13 @@
 //! Showing, raising, focusing and remembering panels.
 
 use gpui::{
-    AnyView, AppContext as _, Context, Entity, FocusHandle, Focusable as _, SharedString, Window,
+    AnyView, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, SharedString,
+    Window,
 };
 use studio_core::{DEFAULT_PANELS, Edit, PanelGeometry, PanelKind, PanelLayout, Project};
 use studio_panels::{ChannelRack, Mixer};
 use studio_state::AppState;
-use studio_ui::{FloatingPanel, FloatingPanelEvent, TabStep, focus_control};
+use studio_ui::{FloatingPanel, FloatingPanelEvent};
 
 use super::config::*;
 use super::types::{Floating, Workspace};
@@ -273,11 +274,11 @@ impl Workspace {
     /// Moves the focus from control to control, across every open panel.
     pub(super) fn step_control(
         &mut self,
-        step: TabStep,
+        step: fn(&mut Window, &mut App),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        focus_control(step, window, cx);
+        step(window, cx);
         if let Some(kind) = self.focused_panel(window, cx) {
             self.raise(kind, cx);
         }

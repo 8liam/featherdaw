@@ -683,7 +683,7 @@ fn cached_row_knobs_follow_volume_and_pan_edits(cx: &mut TestAppContext) {
     let (rack, cx) = rack_window(cx);
     let (id, before) = cx.update(|_, cx| {
         let channel = &AppState::global(cx).project.read(cx).project().channels[0];
-        (channel.id, RowKnobs::of(channel))
+        (channel.id, RowKnobs::of(channel, true))
     });
     let shown =
         |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| rack.read(cx).shown_knobs(id, cx));
@@ -694,8 +694,12 @@ fn cached_row_knobs_follow_volume_and_pan_edits(cx: &mut TestAppContext) {
         }
     });
     cx.run_until_parked();
-    let after = cx
-        .update(|_, cx| RowKnobs::of(&AppState::global(cx).project.read(cx).project().channels[0]));
+    let after = cx.update(|_, cx| {
+        RowKnobs::of(
+            &AppState::global(cx).project.read(cx).project().channels[0],
+            true,
+        )
+    });
     assert_ne!(after, before);
     assert_eq!(shown(cx), Some(after));
 }

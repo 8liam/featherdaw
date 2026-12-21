@@ -52,7 +52,7 @@ impl RenderOnce for Lcd {
         let Some(step) = self.on_step.clone().or_else(|| self.on_drag.clone()) else {
             return element;
         };
-        element = slider(element, ValueKeys::steps(step), cx).aria_value(self.text);
+        element = slider(element, ValueKeys::steps(step), self.tab_stop, cx).aria_value(self.text);
         let down = state.clone();
         element = element.relative().cursor_ns_resize().on_mouse_down(
             MouseButton::Left,

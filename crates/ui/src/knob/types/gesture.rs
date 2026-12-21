@@ -43,6 +43,7 @@ pub(crate) struct ValueControl {
     pub(crate) default: f32,
     /// Distance between two settings of a value that only takes some, or zero.
     pub(crate) step: f32,
+    pub(crate) tab_stop: bool,
     pub(crate) change: Option<ValueHandler>,
     pub(crate) commit: Option<ValueHandler>,
 }
@@ -74,7 +75,7 @@ impl ValueControl {
     }
 
     pub(crate) fn bind(self, element: Stateful<gpui::Div>, cx: &App) -> Stateful<gpui::Div> {
-        let element = slider(element, self.keys(), cx)
+        let element = slider(element, self.keys(), self.tab_stop, cx)
             .aria_numeric_value(self.value.into())
             .aria_min_numeric_value(0.0)
             .aria_max_numeric_value(1.0);

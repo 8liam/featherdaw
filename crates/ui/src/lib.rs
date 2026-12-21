@@ -25,10 +25,7 @@ pub mod waveform;
 pub use assets::Assets;
 pub use bindings::key_bindings;
 pub use clip_indicator::*;
-pub use control::{
-    ControlExt, Reveal, TabStep, button, control_focused, focus_after_click, focus_control,
-    pass_over, tab,
-};
+pub use control::{ControlExt, Reveal, button, control_focused, focus_after_click, tab};
 pub use curve_view::*;
 pub use fader::*;
 pub use fl_icon::*;
