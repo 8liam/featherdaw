@@ -1858,6 +1858,11 @@ fn empty_template_is_empty_live() {
 }
 
 #[test]
+fn flp_import_opens_untitled_live() {
+    with_fake_app(common::checks::flp_import_opens_untitled);
+}
+
+#[test]
 fn edits_land_in_renders_live() {
     with_fake_app(common::checks::edits_land_in_renders);
 }

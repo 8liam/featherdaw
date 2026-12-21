@@ -28,6 +28,22 @@ const SESSION: &[VariantSpec] = &[
         Effect::Destructive,
     ),
     (
+        "import_flp",
+        "import_flp",
+        "Read an FL Studio .flp project into a new, untitled project, as opening a .flp in the \
+         app does; save_project with a .osp path keeps it. Reads tempo, time signature, title, \
+         channels (name, volume, pan, insert, sampler sample or generator), patterns (notes and \
+         step-sequencer steps), playlist pattern and audio clips (FL 9 pattern blocks become one \
+         track per pattern) and mixer inserts (name, volume, pan, routing, effect slots). Common \
+         FL plugins become the nearest built-in (3x Osc to triosc, Sytrus to hexfm, Fruity \
+         Reverb to reverb, Fruity Limiter to limiter and more) with default settings; others \
+         stay as silent flp:<name> placeholders. Samples are looked for beside the .flp. \
+         warnings lists what did not carry over; missing_samples the sample ids not found. \
+         Plugin settings, automation clips and FL inserts above 32 are not imported. With \
+         unsaved changes it fails unless discard_unsaved is true, which drops them.",
+        Effect::Destructive,
+    ),
+    (
         "new_from_template",
         "new_from_template",
         "Replace the open project with a new, untitled one from a template, like FL's File > New \

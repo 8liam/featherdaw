@@ -13,7 +13,7 @@ use studio_core::{
 use crate::config::{MIDI_KEY_MAX, MIXER_VOLUME_MAX};
 use crate::error::ProjectError;
 
-pub(super) fn validate(project: &mut Project) -> Result<(), ProjectError> {
+pub(crate) fn validate(project: &mut Project) -> Result<(), ProjectError> {
     use ProjectError::InvalidProject;
 
     if !(TEMPO_MIN..=TEMPO_MAX).contains(&project.tempo.0) {
