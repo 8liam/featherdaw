@@ -478,6 +478,7 @@ Rules:
 
 - Each request and each response is one JSON object on one line, ended by `\n`. `encode_line` never emits a raw newline inside a message.
 - A line is at most `MAX_LINE_BYTES` (16 MiB). Longer lines fail with `protocol`.
+- The app serves at most 16 connections at once. It closes one that sends nothing for 30 minutes, or that leaves a reply unread for 60 seconds, so a stalled client cannot hold a slot for good.
 - The client sends `hello` first. The server answers with its `protocol_version` and `live: true`.
 - The client picks `id`. The server echoes it. The app answers requests on one connection in order.
 - A failed request changes nothing and returns `error` with a code and message.

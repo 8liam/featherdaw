@@ -18,6 +18,7 @@ use studio_control::{
 use super::config::{
     ACCEPT_THREAD, APP_GONE, CLIENT_THREAD, ID_FIELD, IDLE_TIMEOUT, MAX_CONNECTIONS,
     MAX_LINE_BYTES, NOT_GREETED, NOT_UTF8, PRIVATE_DIR_MODE, Refusal, TEMP_SOCKET_NAME, UNKNOWN_ID,
+    WRITE_TIMEOUT,
 };
 use super::types::{ControlServer, Job, Reply, StartError};
 
@@ -213,9 +214,16 @@ fn accept(listener: &UnixListener, jobs: &async_channel::Sender<Job>, stop: &Ato
     }
 }
 
+/// Sets how long a connection may wait on its client. A client that stops
+/// reading its replies would otherwise hold its thread and slot for good.
+pub(super) fn set_timeouts(stream: &UnixStream) -> io::Result<()> {
+    stream.set_read_timeout(Some(IDLE_TIMEOUT))?;
+    stream.set_write_timeout(Some(WRITE_TIMEOUT))
+}
+
 /// Answers requests on one connection in order until it closes.
 fn serve(stream: UnixStream, jobs: &async_channel::Sender<Job>) -> io::Result<()> {
-    stream.set_read_timeout(Some(IDLE_TIMEOUT))?;
+    set_timeouts(&stream)?;
     let mut writer = stream.try_clone()?;
     let mut reader = BufReader::new(stream);
     let mut greeted = false;

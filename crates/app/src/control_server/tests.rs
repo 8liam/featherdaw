@@ -743,6 +743,20 @@ fn the_socket_is_bound_where_only_the_user_can_connect() {
 }
 
 #[test]
+fn connections_time_out_on_clients_that_stop_reading() {
+    let (ours, _theirs) = UnixStream::pair().unwrap();
+    super::server::set_timeouts(&ours).unwrap();
+    assert_eq!(
+        ours.write_timeout().unwrap(),
+        Some(super::config::WRITE_TIMEOUT)
+    );
+    assert_eq!(
+        ours.read_timeout().unwrap(),
+        Some(super::config::IDLE_TIMEOUT)
+    );
+}
+
+#[test]
 fn second_server_does_not_take_over() {
     let (dir, _server, _queue) = start();
     let (jobs, _queue) = async_channel::bounded(1);

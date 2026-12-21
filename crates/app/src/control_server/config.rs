@@ -38,6 +38,9 @@ pub(crate) const MAX_CONNECTIONS: usize = 16;
 /// closed. Long, because an MCP server keeps its connection open between
 /// tool calls; it reconnects when the next write fails.
 pub(crate) const IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// How long writing one reply may block on a client that does not read.
+/// A 16 MiB reply to a slow reader still fits well inside it.
+pub(crate) const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Name of the thread that accepts connections.
 pub(crate) const ACCEPT_THREAD: &str = "control-accept";
 /// Name of each connection thread.
