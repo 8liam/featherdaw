@@ -62,8 +62,12 @@ impl ParamEditor {
             refresh: None,
             analyzer_refresh: None,
             _subscriptions: [
-                cx.subscribe(&project, |_, _, event, cx| {
+                cx.subscribe(&project, |this, _, event, cx| {
                     if !matches!(event, ProjectEvent::Saved) {
+                        // A drag that ends where it began commits nothing;
+                        // its value must not hide a later change, such as
+                        // an undo.
+                        LiveParams::clear_owner(this.key, cx);
                         cx.notify();
                     }
                 }),
