@@ -41,7 +41,7 @@ The reader lives in `crates/project/src/io/flp`. Event ids follow [PyFLP](https:
 | Fruity DrumSynth Live | `drums` |
 | Fruity Granulizer | `grain` |
 | SimSynth, SimSynth Live, WASP, WASP XT, PoiZone, Harmless | `synth` |
-| Fruity Reverb, Fruity Reeverb (and 2) | `reverb` |
+| Fruity Reverb, Fruity Reeverb (and 2 of each) | `reverb` |
 | Fruity Convolver | `convolver` |
 | Fruity Delay, Delay 2, Delay 3, Delay Bank | `delay` |
 | Fruity Parametric EQ (and 2), Fruity 7 Band EQualizer | `eq` |
