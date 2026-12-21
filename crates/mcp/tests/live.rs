@@ -1998,6 +1998,11 @@ fn edits_land_in_renders_live() {
 }
 
 #[test]
+fn vocoder_talks_through_a_sidechain_synth_live() {
+    with_fake_app(common::checks::vocoder_talks_through_a_sidechain_synth);
+}
+
+#[test]
 fn params_carry_units_live() {
     with_fake_app(|client, _| common::checks::params_carry_units(client));
 }
