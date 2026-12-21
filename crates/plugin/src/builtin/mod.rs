@@ -29,6 +29,8 @@ mod grain;
 mod grainhaze;
 mod grit;
 mod hexfm;
+#[cfg(test)]
+mod hot_loop_tests;
 mod instrument;
 #[cfg(test)]
 mod instrument_tests;

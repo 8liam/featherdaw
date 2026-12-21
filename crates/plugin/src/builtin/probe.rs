@@ -179,3 +179,27 @@ pub(super) fn assert_pitch(observed: f64, expected: f64, cents: f64) {
         "expected {expected:.2} Hz, got {observed:.2} Hz ({off:.1} cents)"
     );
 }
+
+/// The fastest of `runs` renders of `frames`, in nanoseconds per frame.
+/// Each run starts from a reset.
+pub(super) fn render_ns_per_frame(
+    processor: &mut dyn Processor,
+    frames: usize,
+    events: &[Event],
+    runs: usize,
+) -> f64 {
+    processor.prepare(&SETUP);
+    (0..runs)
+        .map(|_| {
+            processor.reset();
+            let start = std::time::Instant::now();
+            std::hint::black_box(render_processor(
+                processor,
+                frames,
+                events,
+                TransportInfo::default(),
+            ));
+            start.elapsed().as_nanos() as f64 / frames as f64
+        })
+        .fold(f64::MAX, f64::min)
+}
