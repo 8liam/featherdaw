@@ -68,7 +68,10 @@ const BUILD: &[VariantSpec] = &[
          global swing), arp ({direction: \
          off|up|down|up_down|sticky|random, range: 1-4 octaves, time_ticks: 3-384 (24 is a \
          sixteenth), gate: 0.05-1, repeat: 1-16, chord: off|major|minor|major7|minor7|power}; \
-         fields left out keep their value) or layer_children (layer channels only). \
+         fields left out keep their value), note_target (instrument channels only: a mixer track \
+         whose note-reading effects, such as a pitch corrector with target midi, also get the \
+         channel's notes; null stops; mute the channel to hear only the corrected voice) or \
+         layer_children (layer channels only). \
          project_snapshot lists each Atlas layer's patch, each Prism oscillator's wavetable and each channel's voice rules.",
         Effect::Edit,
     ),

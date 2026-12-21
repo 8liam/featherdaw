@@ -146,6 +146,8 @@ pub const PITCH_FORMANTS_PARAM: &str = "Keep formants";
 pub const PITCH_LOW_LATENCY_PARAM: &str = "Low latency";
 pub const PITCH_RANGE_PARAM: &str = "Range";
 pub const PITCH_MIX_PARAM: &str = "Mix";
+pub const PITCH_TARGET_PARAM: &str = "Target";
+pub const PITCH_NO_NOTE_PARAM: &str = "No note";
 /// The scale choice that takes its notes from the note switches.
 pub const PITCH_CUSTOM_SCALE: &str = "Custom";
 /// Prefix of the twelve note switch names, "Note C" to "Note B".

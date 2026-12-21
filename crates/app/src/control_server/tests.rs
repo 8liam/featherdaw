@@ -1745,3 +1745,67 @@ fn audio_editor_opens_files_and_visualizer_reads_check_the_slot(cx: &mut TestApp
         cx.update(|cx| AppState::global(cx).workspace.read(cx).audio_editor_request);
     assert_eq!(request_count, 1);
 }
+
+#[gpui::test]
+fn a_note_target_reaches_the_store(cx: &mut TestAppContext) {
+    use studio_control::ChannelSetting;
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let command = |command| RequestPayload::Command(command);
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                2,
+                command(Command::AddInstrumentChannel {
+                    name: Some("Melody".into()),
+                    processor: studio_plugin::builtin::SYNTH_ID.into(),
+                    mixer_track: None,
+                    preset: None,
+                }),
+            ),
+        ],
+        cx,
+    );
+    let Response::ChannelAdded { channel, .. } = ok(&replies[1]) else {
+        panic!("unexpected reply {:?}", replies[1]);
+    };
+    let channel = *channel;
+    let track = studio_core::MixerTrackIndex(2);
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                3,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                4,
+                command(Command::SetChannel {
+                    channel,
+                    setting: ChannelSetting::NoteTarget(Some(track)),
+                }),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        assert_eq!(
+            project.channel(channel).unwrap().voice.note_target,
+            Some(track)
+        );
+    });
+}

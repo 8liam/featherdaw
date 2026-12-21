@@ -2221,3 +2221,64 @@ fn pitch_correction_and_wet_recording_reach_the_app() {
         );
     }
 }
+
+#[test]
+fn a_note_target_reaches_the_app_and_reads_back() {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let melody = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.synth"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "set_channel",
+        json!({"channel": melody, "setting": {"setting": "note_target", "value": 4}}),
+    );
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 4, "processor": "openstudio.pitch_corrector"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let params = client.call(
+        "set_pitch_correction",
+        json!({"slot": slot, "target": "midi", "no_note": "pass_through"}),
+    );
+    let value = |name: &str| {
+        params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {params}"))["value"]
+            .as_f64()
+            .unwrap()
+    };
+    assert_eq!(value("Target"), 1.0);
+    assert_eq!(value("No note"), 1.0);
+    let snapshot = client.call("project_snapshot", json!({}));
+    let shown = snapshot["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == melody)
+        .unwrap()
+        .clone();
+    assert_eq!(shown["voice"]["note_target"], 4, "{shown}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+    let log = seen.lock().unwrap().clone();
+    assert!(
+        log.iter().any(|seen| seen == "command:set_channel"),
+        "{log:?}"
+    );
+}

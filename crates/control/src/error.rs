@@ -226,6 +226,12 @@ pub enum Invalid {
     /// Voice rules set on a layer channel, which plays no notes itself.
     #[error("a layer channel plays no notes itself; set cut, mono, porta and arp on its children")]
     LayerVoice,
+    /// A note target set on a channel that is not an instrument.
+    #[error(
+        "note_target applies to instrument channels only; add one with add_instrument_channel \
+         (any synth) and write the target notes on it"
+    )]
+    NoteTargetNeedsInstrument,
     /// Cut itself asked for while every cut group is in use.
     #[error("every cut group 1 to 99 is in use; clear one before turning on cut_itself")]
     NoFreeCutGroup,

@@ -193,6 +193,16 @@ pub(super) fn set(
             voice.arp = validate::arp(voice.arp, spec)?;
             ChannelField::Voice(voice)
         }
+        ChannelSetting::NoteTarget(track) => {
+            if !matches!(current, ChannelKind::Instrument { .. }) {
+                return Err(Invalid::NoteTargetNeedsInstrument.into());
+            }
+            if let Some(track) = track {
+                validate::mixer_track(project, track)?;
+            }
+            voice.note_target = track;
+            ChannelField::Voice(voice)
+        }
         ChannelSetting::LayerChildren(children) => {
             if !matches!(current, ChannelKind::Layer { .. }) {
                 return Err(Invalid::NotALayer.into());
