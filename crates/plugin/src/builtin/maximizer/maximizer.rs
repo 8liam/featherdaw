@@ -73,7 +73,7 @@ impl Maximizer {
                     attack: time_coef(style.attack_ms[band], self.rate),
                     release: time_coef(style.release_ms[band], self.rate),
                     gain: db_to_lin(style.tilt_db[band] * amount + makeup_db),
-                    limit: false,
+                    ..BandSettings::NEUTRAL
                 },
             );
         }

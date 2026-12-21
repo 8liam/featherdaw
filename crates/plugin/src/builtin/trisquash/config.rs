@@ -96,10 +96,3 @@ pub(super) const TIME_SCALE_SPAN: f64 = 25.0;
 
 /// Window of the RMS detector, in ms.
 pub(super) const RMS_WINDOW_MS: f64 = 10.0;
-/// Most an upward stage lifts a band, in dB.
-pub(super) const MAX_UP_DB: f32 = 36.0;
-/// Below this detector level the upward lift starts fading out, in dBFS,
-/// so silence and noise floors are not pulled up.
-pub(super) const UP_FLOOR_DB: f32 = -70.0;
-/// Width of that fade, in dB. Below `UP_FLOOR_DB - UP_FADE_DB` there is no lift.
-pub(super) const UP_FADE_DB: f32 = 10.0;

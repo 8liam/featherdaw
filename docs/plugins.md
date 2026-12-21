@@ -172,7 +172,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.stereo` | Stereo | effect | 15 |
 | `openstudio.shift` | Shift | effect | 129 |
 | `openstudio.stutter` | Reelcut | effect | 9 |
-| `openstudio.multiband` | Multiband Dynamics | effect | 39 |
+| `openstudio.multiband` | Multiband Dynamics | effect | 68 |
 | `openstudio.trisquash` | Tri-Squash | effect | 22 |
 | `openstudio.maximizer` | Loudness Maximizer | effect | 3 |
 | `openstudio.soft_clipper` | Soft Clipper | effect | 5 |
@@ -188,6 +188,18 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 The mallet is a half-sine contact pulse with an area of 1. Hardness sets the contact time from 6 ms (yarn) to 0.25 ms (plastic), and a shorter pulse reaches higher modes, so the brightness comes from the strike itself rather than a filter. Velocity Hardness lets a harder strike harden the mallet; Velocity sets how much velocity changes the level. Position moves the strike from the centre, which leaves out modes with a node there, towards the end. Mallet Noise adds a contact burst. Decay is the fundamental's ring time at middle C, halving every 24 keys up; Damping shortens the upper modes in proportion to their ratio, and Stretch spreads them out or squeezes them in.
 
 Resonator adds a tube under the bar: a second phasor 1.5 cents sharp of the fundamental that fills over 25 ms and rings 1.5 times as long, so it swells and beats slowly against the bar. Striking a key that still rings adds to the ring instead of restarting it, as a real bar does. Release damps a body after its note off. Sustain is a toggle that holds every body past its note off until it is turned off, at which point those whose keys are up are damped; link it to CC 64 with `link_controller` for a sustain pedal, since the engine sends no pedal events. Motor is a vibraphone-style amplitude wobble at Motor Rate, and Spread pans keys across the field (and offsets the motor between the sides). Tone is a low-pass after the voice sum, then Tune, Fine and Level. Fine pitch on notes is not played: `NoteEvent` does not carry it. The editor shows the struck modes as stems on an octave axis and the summed ring over 8 seconds, both from the functions the voice uses. A 24-voice chord at full Resonator renders 10 s in about 0.1 s in a release build. Its factory presets are under `Instruments/Bellwood/`.
+
+## Multiband Dynamics
+
+`openstudio.multiband` splits the signal into 3 to 5 bands (Bands) with 4th-order Linkwitz-Riley crossovers. Every band also runs through an allpass at each split above it, so the bands stay in phase and sum back flat: within 0.1 dB from 40 Hz to 17 kHz in the tests, at every band count.
+
+Each band has a stereo-linked peak follower with Attack and Release. Over Threshold it cuts by Ratio, or by everything with Limit on. Under Up Threshold, Upward (0 to 100%) sets how far the level is lifted toward it, by at most 36 dB, and the lift fades out between -70 and -80 dBFS. An Up Threshold above Threshold acts as if equal. Knee (0 to 24 dB) softens both. Gain is the band's makeup. Bypass passes a band untouched; Solo mutes the bands that are not soloed, and a solo on a band that is not in use does nothing.
+
+Input drives the bands. Depth scales the gain changes of all bands in dB and leaves their Gain alone. Mix blends against the sum of the unprocessed bands, after Input and the lookahead, so a parallel blend does not comb filter. Output comes next, and a brickwall limiter with 1.5 ms of lookahead holds Ceiling last, so no Output setting can pass it. Lookahead (0 to 10 ms) delays the bands behind their detectors; both lookaheads are reported as latency. Sidechain on External feeds the detectors from the sidechain sends into the mixer track, split at the same crossovers, so a kick ducks only the bands it sounds in.
+
+The parameters after id 8 and the band block at id 200 were added later. With them at their defaults an old project renders bit for bit as before (`legacy_tests.rs`). The editor draws the band gains over the live output spectrum with a handle at each crossover in use, and a gain meter per band. In a release build on an M-series Mac the default three bands cost about 52 ns per stereo frame, and five bands with the sidechain and Upward on about 160 ns (`hot_loop_multiband`).
+
+Eight presets live under `Effects/Multiband Dynamics/`. Over the Top is the OTT-style squash (hard cuts, 75% Upward, Depth at 60%), Gentle Master works at 1.8:1 and below with wide knees, Vocal De-Harsh only touches 2.2 kHz and up, and 808 Tame holds the sub and evens out the harmonics.
 
 ## Tri-Squash
 
@@ -329,6 +341,7 @@ The pictures are:
 | `envelope(prefix)` | the ADSR shape of `{prefix}Attack` to `{prefix}Release` | most synths, Sampler, Drum Pads |
 | `curve(fn)` | a filled curve the processor computes, such as `filter_curve` or `fall_curve` | filter responses, pitch drops, decays, grain windows |
 | `analyzer(fn)` | a curve over the live spectrum from `Controller::spectrum` | EQ |
+| `crossovers(fn, splits)` | a band split over the live spectrum, with a handle at each crossover parameter `splits` returns; a drag stays between the neighbouring crossovers | Multiband Dynamics |
 | `wave(fn)` | one cycle around a centre line, from `wave_curve` or `cycle` | oscillator shapes, the TriOsc mix, the FM operator pair, LFOs, pitch envelopes |
 | `steps(fn)` | a step strip: a bar per step at its note, lit when on, with accent dots and slide ties; steps past the length are dimmed | Step Bass |
 | `keys(fn)` | a keyboard strip with shaded zones and marked keys (`KeyMap`, `KeyMap::around` for a root key) | Drum Synth, Drum Pads, Sampler, Grain Cloud, Loop Slicer, Atlas layers |

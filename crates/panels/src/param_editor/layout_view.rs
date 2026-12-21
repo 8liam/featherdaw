@@ -33,6 +33,7 @@ use super::measure::{
     columns, display_size, fills_height, grid_width, is_control_row, section_size, span,
 };
 use super::point_view::{PointParams, point_curve};
+use super::split_view::split_curve;
 use super::types::ParamEditor;
 use crate::automation_menu::{CREATE_AUTOMATION, automation_action, link_action};
 
@@ -222,7 +223,8 @@ fn displays(page: &Tab) -> impl Iterator<Item = &Display> {
 
 /// Whether `page` shows a live analyzer, which reads the spectrum.
 fn has_analyzer(page: &Tab) -> bool {
-    displays(page).any(|display| matches!(display, Display::Analyzer(_)))
+    displays(page)
+        .any(|display| matches!(display, Display::Analyzer(_) | Display::Crossovers { .. }))
 }
 
 /// Whether `page` shows a live display, which needs regular repaints.
@@ -454,6 +456,21 @@ fn item_element(item: &Item, fill: bool, values: &Values<'_>) -> AnyElement {
                 .height(px(SAMPLE_HEIGHT));
             if fill { view.fill_height() } else { view }.into_any_element()
         }
+        Item::Display(Display::Crossovers { draw, splits }) => {
+            let value = |id| values.value(id);
+            let params = splits(&value)
+                .iter()
+                .filter_map(|id| values.params.get(id).copied().cloned())
+                .collect();
+            split_curve(
+                values.key,
+                draw(&value),
+                values.spectrum.clone(),
+                params,
+                value,
+                fill,
+            )
+        }
         Item::Display(Display::Points { draw, handles }) => {
             let value = |id| values.value(id);
             let points = handles
@@ -505,6 +522,7 @@ fn item_element(item: &Item, fill: bool, values: &Values<'_>) -> AnyElement {
                 Display::Curve(draw)
                 | Display::Points { draw, .. }
                 | Display::Analyzer(draw)
+                | Display::Crossovers { draw, .. }
                 | Display::Wave(draw)
                 | Display::Graph { draw, .. } => draw(&|id| values.value(id)),
                 Display::Steps(_) | Display::Keys(_) | Display::Sample(_) => Vec::new(),

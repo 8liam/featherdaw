@@ -18,6 +18,7 @@ mod preset_filter;
 mod presets;
 mod prism;
 mod readout;
+mod split_view;
 mod types;
 mod visual_view;
 
