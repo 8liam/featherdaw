@@ -541,7 +541,8 @@ pub enum Command {
         target: AutomationTargetSpec,
         /// At least two points, times in ticks from the envelope start, the
         /// last after tick 0; values are knob positions 0 to 1. The clip ends
-        /// at the last point.
+        /// at the last point. Omitted holds the target's value for a bar.
+        #[serde(default)]
         points: Vec<PointSpec>,
         /// Playlist track and song tick for its clip; omitted creates no clip,
         /// and the envelope does nothing until a clip plays it.
@@ -557,8 +558,12 @@ pub enum Command {
         /// Automation id, from project_snapshot or the create_automation result.
         #[schemars(with = "u32")]
         automation: AutomationId,
-        /// At least two points, as for create_automation.
+        /// As for create_automation; omitted keeps them.
+        #[serde(default)]
         points: Vec<PointSpec>,
+        /// Then draw an LFO over a stretch.
+        #[serde(default)]
+        lfo: Option<LfoFillSpec>,
     },
     /// Delete an automation envelope with its clips.
     DeleteAutomation {

@@ -320,9 +320,11 @@ fn build(
             place,
             pattern,
         } => automation::create(project, name, target, &points, place, pattern),
-        Command::SetAutomationPoints { automation, points } => {
-            automation::set_points(project, automation, &points)
-        }
+        Command::SetAutomationPoints {
+            automation,
+            points,
+            lfo,
+        } => automation::set_points(project, automation, &points, lfo),
         Command::DeleteAutomation { automation } => automation::delete(project, automation),
         Command::CreatePeakController {
             source,

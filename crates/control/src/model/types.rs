@@ -101,9 +101,9 @@ pub enum CurveSpec {
     Smooth,
     /// Equal steps; tension sets how many.
     Stairs,
-    /// Two mirrored curves, an S.
+    /// S-curve; tension bends it.
     Double,
-    /// Square wave; tension sets how many pulses.
+    /// Square wave; tension sets pulses.
     Pulse,
 }
 
