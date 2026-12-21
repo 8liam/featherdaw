@@ -1,10 +1,13 @@
 //! Tuned bass drum with an exponential pitch sweep and a short noise transient.
 
+mod layout;
+
 use super::factory::BuiltinFactory;
 use super::instrument::*;
 use super::segments::{self, Segmented};
 use crate::config::CHANNELS;
 use crate::{EventKind, ParamId, ProcessBlock, ProcessSetup, Processor};
+pub(super) use layout::layout;
 
 use crate::ParamUnit::{Milliseconds, Percent, Semitones};
 use Scale::{Linear, Log};

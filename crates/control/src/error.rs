@@ -125,6 +125,9 @@ pub enum Invalid {
     /// The effect slot holds no Visualizer or Spectrum Analyzer.
     #[error("effect slot {0} is not a Visualizer or Spectrum Analyzer")]
     NotVisualizer(u64),
+    /// The effect slot holds no effect with live meters.
+    #[error("effect slot {0} has no live meters: use a built-in effect")]
+    NoMeters(u64),
     /// Readout band count outside 1..=max.
     #[error("bands {0} is outside 1..={max}", max = 128)]
     ReadoutBands(usize),
@@ -384,6 +387,9 @@ pub enum Invalid {
     /// Package path that is not an absolute .zip path.
     #[error("{0} is not an absolute path to a .zip file")]
     PackagePath(std::path::PathBuf),
+    /// FL Studio project path that is not an absolute .flp path.
+    #[error("{0} is not an absolute path to a .flp file")]
+    FlpPath(std::path::PathBuf),
     /// Folder to unpack into that is not absolute.
     #[error("{0} is not an absolute folder path")]
     PackageFolder(std::path::PathBuf),

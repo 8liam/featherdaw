@@ -5,7 +5,7 @@
 //! lookahead, while the audio is delayed by the same lookahead. A final clamp
 //! makes the ceiling exact.
 
-use crate::builtin::dsp::DelayLine;
+use crate::builtin::dsp::{DelayLine, lin_to_db};
 use crate::config::CHANNELS;
 
 /// A sliding minimum over a span of frames, in a fixed ring.
@@ -67,6 +67,8 @@ pub(in crate::builtin) struct PeakLimiter {
     average: Vec<f32>,
     average_at: usize,
     average_sum: f64,
+    /// Most gain taken off since the meter last read it, as `1 - gain`.
+    deepest: f32,
 }
 
 impl PeakLimiter {
@@ -117,6 +119,12 @@ impl PeakLimiter {
         self.average_sum = self.lookahead as f64;
     }
 
+    /// The most gain reduction since the last call, in dB, for a meter.
+    pub(in crate::builtin) fn take_reduction_db(&mut self) -> f32 {
+        let gain = 1.0 - std::mem::take(&mut self.deepest);
+        -lin_to_db(gain).min(0.0)
+    }
+
     /// Limits one stereo frame. Before `allocate` it passes audio through.
     #[inline]
     pub(in crate::builtin) fn process(&mut self, frame: [f32; CHANNELS]) -> [f32; CHANNELS] {
@@ -142,6 +150,7 @@ impl PeakLimiter {
         self.average[self.average_at] = self.released;
         self.average_at = (self.average_at + 1) % ring;
         let gain = ((self.average_sum / self.lookahead as f64) as f32).min(1.0);
+        self.deepest = self.deepest.max(1.0 - gain);
         let mut out = [0.0; CHANNELS];
         for (channel, sample) in frame.into_iter().enumerate() {
             self.lines[channel].push(sample);

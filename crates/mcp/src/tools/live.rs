@@ -80,6 +80,17 @@ const LIVE: &[VariantSpec] = &[
         Effect::Read,
     ),
     (
+        "read_effect_meters",
+        "read_effect_meters",
+        "What a built-in effect's meters in the running app show now, while audio plays through \
+         it: decaying input and output peaks per channel in dBFS, the gain reduction in dB (0 or \
+         more; compressor, limiter, gate, maximizer, multiband and other dynamics), the output \
+         correlation (1 mono, -1 out of phase) and width (side share, 0 to 1). Every built-in \
+         effect has meters except the Visualizer, Spectrum Analyzer, Tuner and Pitch Corrector \
+         (use read_visualizer for the first two). Play first; silence reads -160.",
+        Effect::Read,
+    ),
+    (
         "open_audio_editor",
         "open_audio_editor",
         "Open an audio file from a library folder in the app's audio editor panel and show it: \

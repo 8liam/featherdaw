@@ -79,3 +79,24 @@ impl PitchEnv {
         self.amount * (1.0 - clock / self.frames).powf(self.power)
     }
 }
+
+/// Share of the picture past the end of the sweep, so its landing shows.
+const PICTURE_TAIL: f64 = 1.25;
+/// Points across a pitch envelope picture.
+const PICTURE_POINTS: usize = 64;
+
+/// The pitch envelope `[amount, decay, curve]` as a picture around a centre
+/// line: up for a sweep from above, down for one from below, over a little
+/// more than the decay time.
+pub(in crate::builtin) fn pitch_env_curve(settings: [f64; 3]) -> crate::layout::CurvePoints {
+    // At 1000 frames a second, frames are milliseconds.
+    let env = PitchEnv::new(settings, MS_PER_SECOND);
+    let span = env.frames * PICTURE_TAIL;
+    (0..=PICTURE_POINTS)
+        .map(|step| {
+            let x = step as f64 / PICTURE_POINTS as f64;
+            let share = env.semitones(x * span) / PITCH_ENV_RANGE;
+            [x as f32, (0.5 + 0.5 * share.clamp(-1.0, 1.0)) as f32]
+        })
+        .collect()
+}

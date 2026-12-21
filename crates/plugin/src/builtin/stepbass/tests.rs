@@ -139,3 +139,26 @@ fn extreme_settings_stay_finite() {
         }
     }
 }
+
+#[test]
+fn stopping_the_transport_ends_a_key_whose_note_off_was_lost() {
+    let mut bass = sequenced(&[]);
+    let audio = render_processor(&mut bass, frames(1.0), &[on(48, 0)], playing(0.0));
+    assert!(peak(&audio[0]) > 0.05);
+    // Stopped, and the key's note off never arrives.
+    let stopped = render_processor(&mut bass, frames(10.0), &[], TransportInfo::default());
+    assert_eq!(peak(&stopped[0][frames(0.1)..]), 0.0);
+}
+
+#[test]
+fn a_key_pressed_while_stopped_still_runs_the_pattern() {
+    let mut bass = sequenced(&[]);
+    render_processor(&mut bass, frames(0.5), &[], playing(0.0));
+    let stopped = render_processor(
+        &mut bass,
+        frames(1.0),
+        &[on(48, 100)],
+        TransportInfo::default(),
+    );
+    assert!(peak(&stopped[0][frames(0.5)..]) > 0.05);
+}

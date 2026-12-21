@@ -7,6 +7,7 @@ mod character;
 mod config;
 mod factory;
 mod format;
+mod fx_pack;
 mod grain;
 mod hexfm;
 mod palette;
@@ -25,6 +26,7 @@ mod thump;
 mod tines;
 mod types;
 mod underground;
+mod wavetable;
 mod xenology;
 
 pub use config::PRESET_VERSION;

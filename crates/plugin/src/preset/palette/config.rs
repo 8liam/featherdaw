@@ -762,6 +762,79 @@ pub(super) const TAGS: &[SoundTags] = &[
         &[Pluggnb, Plugg, Rnb],
         0.55,
     ),
+    // Wavetable.
+    tag(
+        "Instruments/Wavetable/Neon Supersaw",
+        Lead,
+        &[Trap, Rage, Pop],
+        0.8,
+    ),
+    tag(
+        "Instruments/Wavetable/Choir Drift Pad",
+        Pad,
+        &[Ambient, Rnb, Cinematic],
+        0.4,
+    ),
+    tag(
+        "Instruments/Wavetable/PWM Pluck",
+        Pluck,
+        &[Pop, House, Plugg],
+        0.6,
+    ),
+    tag(
+        "Instruments/Wavetable/Sync Sweep Lead",
+        Lead,
+        &[Rage, Techno],
+        0.8,
+    ),
+    tag(
+        "Instruments/Wavetable/Fold Growl Bass",
+        Bass,
+        &[Dnb, Techno, Rage],
+        0.6,
+    ),
+    tag(
+        "Instruments/Wavetable/Velvet Sub",
+        SubBass,
+        &[Trap, Jerk, Drill],
+        0.05,
+    ),
+    tag(
+        "Instruments/Wavetable/Drawbar Keys",
+        Keys,
+        &[Rnb, House],
+        0.5,
+    ),
+    tag(
+        "Instruments/Wavetable/Bit Step Arp",
+        Arp,
+        &[Rage, Plugg, Techno],
+        0.7,
+    ),
+    tag(
+        "Instruments/Wavetable/Glass Harmonic Bell",
+        Bell,
+        &[Plugg, Pluggnb, Trap],
+        0.75,
+    ),
+    tag(
+        "Instruments/Wavetable/Comb Phase Pad",
+        Pad,
+        &[Ambient, Lofi],
+        0.45,
+    ),
+    tag(
+        "Instruments/Wavetable/Noise Lift",
+        Fx,
+        &[House, Techno, Trap],
+        0.7,
+    ),
+    tag(
+        "Instruments/Wavetable/Gated Vox Stab",
+        Stab,
+        &[House, Pop],
+        0.6,
+    ),
     // Bass Drum.
     keyed(
         "Instruments/Bass Drum/Classic 808",

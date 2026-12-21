@@ -65,6 +65,7 @@ fn allowed_without_project(payload: &RequestPayload) -> bool {
                 SessionCommand::New { .. }
                     | SessionCommand::Open { .. }
                     | SessionCommand::OpenPackage { .. }
+                    | SessionCommand::ImportFlp { .. }
                     | SessionCommand::NewFromTemplate { .. }
                     | SessionCommand::ListTemplates
             )
@@ -182,6 +183,7 @@ impl Studio {
                         SessionCommand::New { .. }
                             | SessionCommand::Open { .. }
                             | SessionCommand::OpenPackage { .. }
+                            | SessionCommand::ImportFlp { .. }
                             | SessionCommand::NewFromTemplate { .. }
                     )
                 );
