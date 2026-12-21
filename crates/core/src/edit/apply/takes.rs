@@ -1,11 +1,12 @@
 //! Take group edits.
 
+use crate::config::labels;
 use crate::edit::types::Edit;
 use crate::error::EditError;
 use crate::ids::{ChannelId, TakeGroupId};
 use crate::project::{PatternLane, Project, TakeGroup, TakeSource};
 
-use super::util::check_insert_index;
+use super::util::{check_insert_index, compound};
 
 fn position(project: &Project, id: TakeGroupId) -> Result<usize, EditError> {
     project
@@ -45,6 +46,8 @@ pub(super) fn select(project: &mut Project, id: TakeGroupId, take: u32) -> Resul
         return Err(EditError::TakeNotFound(id, take));
     }
     let previous = group.active;
+    // Clips whose mute state switching back would not restore.
+    let mut hand_muted = Vec::new();
     match &group.source {
         TakeSource::Notes { pattern, .. } => {
             let pattern_id = *pattern;
@@ -91,14 +94,24 @@ pub(super) fn select(project: &mut Project, id: TakeGroupId, take: u32) -> Resul
             let clips = clips.clone();
             for clip in &mut project.playlist.clips {
                 if let Some(pass) = clips.iter().position(|id| *id == clip.id) {
+                    if clip.muted != (pass != previous as usize) {
+                        hand_muted.push(*clip);
+                    }
                     clip.muted = pass != take as usize;
                 }
             }
         }
     }
     project.takes[index].active = take;
-    Ok(Edit::SelectTake {
+    let back = Edit::SelectTake {
         group: id,
         take: previous,
-    })
+    };
+    if hand_muted.is_empty() {
+        return Ok(back);
+    }
+    Ok(compound(
+        labels::SELECT_TAKE,
+        vec![back, Edit::ReplaceClips { clips: hand_muted }],
+    ))
 }

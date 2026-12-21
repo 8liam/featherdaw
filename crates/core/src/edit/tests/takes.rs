@@ -129,9 +129,36 @@ fn selecting_an_audio_take_mutes_the_other_clips() {
     assert!(!muted(&project, ids[0]));
     assert!(muted(&project, ids[1]));
     apply(&mut project, undo).unwrap();
-    assert!(muted(&project, ids[0]));
-    assert!(!muted(&project, ids[1]));
-    assert_eq!(project.takes, before.takes);
+    // Both clips were unmuted by hand, and undo keeps them so.
+    assert_eq!(project, before);
+}
+
+#[test]
+fn undoing_an_audio_take_switch_restores_clips_muted_by_hand() {
+    let f = fixture();
+    let mut project = f.project.clone();
+    let ids = [f.clips[0].id, f.clips[1].id];
+    let group = TakeGroup {
+        id: TakeGroupId(7003),
+        active: 0,
+        source: TakeSource::Audio {
+            clips: ids.to_vec(),
+        },
+    };
+    apply(&mut project, Edit::AddTakeGroup { group, index: 0 }).unwrap();
+    let select = |take| Edit::SelectTake {
+        group: TakeGroupId(7003),
+        take,
+    };
+    // Take 0 is active, and its clip and take 1's both play.
+    let before = project.clone();
+    let undo = apply(&mut project, select(1)).unwrap();
+    let redo = apply(&mut project, undo).unwrap();
+    assert_eq!(project, before);
+    let undo = apply(&mut project, redo).unwrap();
+    assert!(project.clip(ids[0]).unwrap().muted);
+    apply(&mut project, undo).unwrap();
+    assert_eq!(project, before);
 }
 
 #[test]
