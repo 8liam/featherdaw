@@ -3,12 +3,14 @@
 #[allow(clippy::module_inception)]
 mod chorus;
 mod config;
+mod layout;
 
 #[cfg(test)]
 mod tests;
 
-pub(super) use chorus::factory;
+pub(super) use chorus::{factory, metered_factory};
 pub use config::CHORUS_ID;
+pub(super) use layout::layout;
 
 /// Parameter ids other built-ins drive.
 pub(super) mod ids {

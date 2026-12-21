@@ -1020,6 +1020,7 @@ fn recording_settings_reach_the_store_and_workspace(cx: &mut TestAppContext) {
             request(2, set(MixerSetting::Armed(true))),
             request(3, set(MixerSetting::Input(Some(1)))),
             request(4, set(MixerSetting::Monitor(MonitorModeSpec::Auto))),
+            request(8, set(MixerSetting::RecordWet(true))),
             live(
                 5,
                 LiveCommand::SetRecordFilter {
@@ -1044,16 +1045,16 @@ fn recording_settings_reach_the_store_and_workspace(cx: &mut TestAppContext) {
         ],
         cx,
     );
-    for reply in &replies[1..6] {
+    for reply in &replies[1..7] {
         ok(reply);
     }
-    let Response::Ui(ui) = ok(&replies[5]) else {
-        panic!("expected a ui view, got {:?}", replies[5]);
+    let Response::Ui(ui) = ok(&replies[6]) else {
+        panic!("expected a ui view, got {:?}", replies[6]);
     };
     assert!(ui.record_filter.notes && ui.record_filter.automation);
     assert!(ui.record_filter.loop_takes && !ui.record_filter.audio);
-    let Outcome::Error(error) = &replies[6].result else {
-        panic!("expected a refusal, got {:?}", replies[6]);
+    let Outcome::Error(error) = &replies[7].result else {
+        panic!("expected a refusal, got {:?}", replies[7]);
     };
     assert_eq!(error.code, ErrorCode::InvalidArgument, "{error:?}");
     cx.update(|cx| {
@@ -1062,6 +1063,7 @@ fn recording_settings_reach_the_store_and_workspace(cx: &mut TestAppContext) {
         assert!(strip.armed);
         assert_eq!(strip.input, Some(1));
         assert_eq!(strip.monitor, MonitorMode::Auto);
+        assert!(strip.record_wet);
         // The refused change left the filter as it was.
         let filter = app.workspace.read(cx).record_filter;
         assert!(filter.notes && filter.automation && filter.loop_takes);
@@ -1751,6 +1753,12 @@ fn audio_editor_opens_files_and_visualizer_reads_check_the_slot(cx: &mut TestApp
                     bands: None,
                 },
             ),
+            live(
+                6,
+                LiveCommand::ReadEffectMeters {
+                    slot: studio_core::EffectSlotId(u64::MAX),
+                },
+            ),
         ],
         cx,
     );
@@ -1761,6 +1769,7 @@ fn audio_editor_opens_files_and_visualizer_reads_check_the_slot(cx: &mut TestApp
     assert!(ui.open_panels.contains(&PanelSpec::AudioEditor), "{ui:?}");
     assert_eq!(error_code(&replies[3]), ErrorCode::InvalidArgument);
     assert_eq!(error_code(&replies[4]), ErrorCode::NotFound);
+    assert_eq!(error_code(&replies[5]), ErrorCode::NotFound);
     let request_count =
         cx.update(|cx| AppState::global(cx).workspace.read(cx).audio_editor_request);
     assert_eq!(request_count, 1);

@@ -3,6 +3,8 @@
 //! full beats.
 
 mod config;
+mod layout;
+pub(super) use layout::layout;
 #[allow(clippy::module_inception)]
 mod trisquash;
 

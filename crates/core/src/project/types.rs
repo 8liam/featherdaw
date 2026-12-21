@@ -550,6 +550,10 @@ pub struct MixerTrack {
     /// When the track's input is heard through its effects.
     #[serde(default, skip_serializing_if = "MonitorMode::is_off")]
     pub monitor: MonitorMode,
+    /// Whether an audio take keeps the track's effects ("print wet"),
+    /// instead of the dry input. Needs the input monitored.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub record_wet: bool,
 }
 
 /// When a mixer track plays its live input through its effects.

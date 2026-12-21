@@ -428,6 +428,8 @@ pub enum MixerTrackField {
     Input(Option<u8>),
     /// When the input is heard.
     Monitor(MonitorMode),
+    /// Takes keep the effects.
+    RecordWet(bool),
 }
 
 /// A single automation setting and its value.

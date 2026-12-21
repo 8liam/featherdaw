@@ -2,6 +2,8 @@
 //! oscillator chord, since effects have no sidechain input.
 
 mod config;
+mod layout;
+pub(super) use layout::layout;
 mod filter;
 #[allow(clippy::module_inception)]
 mod vocoder;

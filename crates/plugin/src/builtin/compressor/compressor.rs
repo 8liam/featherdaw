@@ -5,11 +5,11 @@ use crate::builtin::dsp::{
     DelayLine, SmoothedParam, db_to_lin, lin_to_db, ms_to_frames, time_coef,
 };
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, ms_linear_param,
-    ms_param, number_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, metered_effect_factory,
+    ms_linear_param, ms_param, number_param,
 };
 use crate::builtin::effect::{detector_level, is_external};
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::{BuiltinFactory, MeteredFactory};
 use crate::config::CHANNELS;
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
@@ -18,6 +18,13 @@ use crate::processor::TransportInfo;
 pub(in crate::builtin) fn factory() -> BuiltinFactory {
     effect_factory(COMPRESSOR_ID, NAME, params, || {
         Box::new(EffectProcessor::new(Compressor::new()))
+    })
+}
+
+/// Registry entry of the editor's instance, with live meters.
+pub(in crate::builtin) fn metered_factory() -> MeteredFactory {
+    metered_effect_factory(COMPRESSOR_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(Compressor::new(), meter))
     })
 }
 
@@ -61,6 +68,8 @@ pub(super) struct Compressor {
     /// Linked level follower, linear.
     envelope: f32,
     lines: [DelayLine; CHANNELS],
+    /// Most gain reduction since the meter last read it, in dB.
+    deepest_db: f32,
 }
 
 impl Compressor {
@@ -80,6 +89,7 @@ impl Compressor {
             external: false,
             envelope: 0.0,
             lines: [DelayLine::default(), DelayLine::default()],
+            deepest_db: 0.0,
         };
         compressor.update();
         compressor
@@ -172,7 +182,9 @@ impl Effect for Compressor {
             };
             self.envelope = level + (self.envelope - level) * coef;
             let level_db = lin_to_db(self.envelope);
-            let gain = db_to_lin(self.curve(level_db) - level_db) * self.makeup.peek(frame);
+            let change_db = self.curve(level_db) - level_db;
+            self.deepest_db = self.deepest_db.max(-change_db);
+            let gain = db_to_lin(change_db) * self.makeup.peek(frame);
             let (mut wet_left, mut wet_right) = (*left, *right);
             if self.lookahead > 0 {
                 self.lines[0].push(*left);
@@ -188,6 +200,10 @@ impl Effect for Compressor {
 
     fn sidechain_input(&self) -> bool {
         true
+    }
+
+    fn take_reduction_db(&mut self) -> f32 {
+        std::mem::take(&mut self.deepest_db)
     }
 
     fn latency(&self) -> u32 {

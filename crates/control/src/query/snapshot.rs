@@ -325,6 +325,7 @@ fn is_unused(project: &Project, index: usize, track: &MixerTrack) -> bool {
         && !track.armed
         && track.input.is_none()
         && track.monitor.is_off()
+        && !track.record_wet
 }
 
 pub(super) fn effect_summary(slot: &studio_core::EffectSlot) -> EffectSummary {

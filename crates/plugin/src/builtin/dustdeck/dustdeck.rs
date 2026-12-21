@@ -18,9 +18,10 @@ use crate::builtin::dsp::{
     db_to_lin, flush_denormal, ms_to_frames, one_pole_coef,
 };
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param, percent_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param,
+    metered_effect_factory, percent_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::{BuiltinFactory, MeteredFactory};
 use crate::config::CHANNELS;
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
@@ -29,6 +30,13 @@ use crate::processor::TransportInfo;
 pub(in crate::builtin) fn factory() -> BuiltinFactory {
     effect_factory(DUSTDECK_ID, NAME, params, || {
         Box::new(EffectProcessor::new(DustDeck::new()))
+    })
+}
+
+/// Registry entry of the editor's instance, with live meters.
+pub(in crate::builtin) fn metered_factory() -> MeteredFactory {
+    metered_effect_factory(DUSTDECK_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(DustDeck::new(), meter))
     })
 }
 

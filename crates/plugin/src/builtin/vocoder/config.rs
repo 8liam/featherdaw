@@ -92,3 +92,6 @@ pub(super) const MAKEUP_POWER: f64 = 0.8;
 pub(super) const A4_NOTE: f64 = 69.0;
 pub(super) const A4_HZ: f64 = 440.0;
 pub(super) const NOISE_SEED: u32 = 0x00c0_ffee;
+
+/// Semitones per octave, for the editor's band picture.
+pub(super) const SEMITONES_PER_OCTAVE: f64 = 12.0;

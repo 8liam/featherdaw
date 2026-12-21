@@ -7,20 +7,22 @@
 //! needed gain when a peak arrives. A final clamp covers rounding.
 
 use super::config::*;
-use crate::builtin::dsp::{DelayLine, SmoothedParam, db_to_lin, ms_to_frames, time_coef};
-use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, ms_linear_param,
-    ms_param,
+use crate::builtin::dsp::{
+    DelayLine, SmoothedParam, db_to_lin, lin_to_db, ms_to_frames, time_coef,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::effect::{
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, metered_effect_factory,
+    ms_linear_param, ms_param,
+};
+use crate::builtin::factory::MeteredFactory;
 use crate::config::CHANNELS;
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
 
-/// Registry entry of the limiter.
-pub(in crate::builtin) fn factory() -> BuiltinFactory {
-    effect_factory(LIMITER_ID, NAME, params, || {
-        Box::new(EffectProcessor::new(Limiter::new()))
+/// Registry entry, with live meters for the editor.
+pub(in crate::builtin) fn factory() -> MeteredFactory {
+    metered_effect_factory(LIMITER_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(Limiter::new(), meter))
     })
 }
 
@@ -102,6 +104,8 @@ pub(super) struct Limiter {
     average: Vec<f32>,
     average_at: usize,
     average_sum: f64,
+    /// Lowest gain since the meter last read it, linear.
+    lowest_gain: f32,
 }
 
 impl Limiter {
@@ -122,6 +126,7 @@ impl Limiter {
             average: Vec::new(),
             average_at: 0,
             average_sum: 0.0,
+            lowest_gain: 1.0,
         };
         limiter.update();
         limiter
@@ -226,6 +231,7 @@ impl Effect for Limiter {
             self.average[self.average_at] = self.released;
             self.average_at = (self.average_at + 1) % ring;
             let gain = (self.average_sum / self.lookahead as f64) as f32;
+            self.lowest_gain = self.lowest_gain.min(gain);
             let delayed = [
                 self.lines[0].read(self.lookahead + 1),
                 self.lines[1].read(self.lookahead + 1),
@@ -238,5 +244,9 @@ impl Effect for Limiter {
 
     fn latency(&self) -> u32 {
         self.lookahead as u32
+    }
+
+    fn take_reduction_db(&mut self) -> f32 {
+        -lin_to_db(std::mem::replace(&mut self.lowest_gain, 1.0)).min(0.0)
     }
 }

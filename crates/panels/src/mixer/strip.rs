@@ -431,7 +431,8 @@ fn next_monitor(mode: MonitorMode) -> MonitorMode {
     }
 }
 
-/// Record arm, input pair and monitoring, for inserts. Master has none.
+/// Record arm, input pair, monitoring and dry or wet takes, for inserts.
+/// Master has none.
 fn record_row(index: MixerTrackIndex, track: &MixerTrack, palette: &Theme) -> impl IntoElement {
     let row = div()
         .h(px(TOOLS_ROW_HEIGHT))
@@ -480,6 +481,19 @@ fn record_row(index: MixerTrackIndex, track: &MixerTrack, palette: &Theme) -> im
             Field::Monitor(next_monitor(track.monitor)),
         )
         .child(monitor),
+    )
+    .child(
+        toggle(
+            "record-wet",
+            track.record_wet,
+            if track.record_wet {
+                RECORD_WET_HINT
+            } else {
+                RECORD_DRY_HINT
+            },
+            Field::RecordWet(!track.record_wet),
+        )
+        .child(RECORD_WET_GLYPH),
     )
 }
 

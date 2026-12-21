@@ -192,12 +192,14 @@ impl Renderer {
         let split_gains = self.split_gain_automation();
         let mut song_end = None;
         let mut offset = 0;
+        self.monitor.print_from = 0;
         while offset < frames {
             let mut length = frames - offset;
             if self.recording.is_some() {
                 let position =
                     playback + Duration::from_secs_f64(offset as f64 / f64::from(self.sample_rate));
                 length = self.advance_count_in(length, position);
+                self.start_print(offset, position);
             }
             let event_offset = if split_gains { 0 } else { offset };
             if self.automating() {
@@ -273,6 +275,7 @@ impl Renderer {
         let clicks = &self.clicks[offset..offset + frames];
         self.mixer
             .process(out, clicks, offset, &mut self.processors);
+        self.push_print(offset, frames);
         self.processors.finish_block();
         self.follow_controllers(frames);
     }

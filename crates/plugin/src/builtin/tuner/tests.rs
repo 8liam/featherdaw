@@ -29,7 +29,7 @@ fn listen(input: &[f32], reference: f64) -> (Vec<f32>, Option<PitchReading>) {
     );
     let reading = match readout {
         Some(Readout::Pitch(reading)) => reading,
-        Some(Readout::Gain(_)) | None => None,
+        _ => None,
     };
     (output, reading)
 }

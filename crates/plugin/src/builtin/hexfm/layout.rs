@@ -1,7 +1,22 @@
 //! Hex FM's editor: operators, the modulation matrix, then filter and output.
 
+use super::super::instrument::param_id;
 use super::config::OPERATORS;
-use crate::layout::{LayoutSpec, LayoutWidth, SectionSpec, adsr, envelope, slider};
+use super::params::SPECS;
+use crate::ParamId;
+use crate::layout::{
+    BASIC_FILTERS, CurvePoints, FilterShape, LayoutSpec, LayoutWidth, SectionSpec, ValueOf, adsr,
+    choice_of, curve, envelope, filter_curve, slider,
+};
+
+const FILTER_TYPE: ParamId = param_id(&SPECS, "Filter Type");
+const CUTOFF: ParamId = param_id(&SPECS, "Filter Cutoff");
+const RESONANCE: ParamId = param_id(&SPECS, "Filter Resonance");
+
+fn response(value: ValueOf<'_>) -> CurvePoints {
+    let shape = choice_of(&BASIC_FILTERS, value(FILTER_TYPE), FilterShape::Off);
+    filter_curve(shape, value(CUTOFF), value(RESONANCE))
+}
 
 fn operator(number: usize) -> SectionSpec {
     let prefix = format!("Op {number} ");
@@ -41,6 +56,7 @@ pub(in crate::builtin) fn layout() -> LayoutSpec {
             vec![
                 SectionSpec::new("Filter")
                     .prefix("Filter ")
+                    .row([curve(response)])
                     .params(["Filter Type"])
                     .params(["Filter Cutoff", "Filter Resonance", "Filter Key Track"])
                     .params(["Filter Env Amount"])

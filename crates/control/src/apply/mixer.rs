@@ -43,7 +43,10 @@ pub(super) fn set_track(
             MixerTrackField::StereoSeparation(validate::separation(width)?)
         }
         MixerSetting::EffectsBypassed(on) => MixerTrackField::EffectsBypassed(on),
-        MixerSetting::Armed(_) | MixerSetting::Input(_) | MixerSetting::Monitor(_)
+        MixerSetting::Armed(_)
+        | MixerSetting::Input(_)
+        | MixerSetting::Monitor(_)
+        | MixerSetting::RecordWet(_)
             if index == MixerTrackIndex::MASTER =>
         {
             return Err(Invalid::MasterRecording.into());
@@ -58,6 +61,7 @@ pub(super) fn set_track(
             MixerTrackField::Input(pair)
         }
         MixerSetting::Monitor(mode) => MixerTrackField::Monitor(mode.into()),
+        MixerSetting::RecordWet(on) => MixerTrackField::RecordWet(on),
     };
     Ok(Built::done(vec![Edit::SetMixerTrack { index, field }]))
 }

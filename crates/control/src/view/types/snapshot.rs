@@ -466,6 +466,9 @@ pub struct MixerTrackTools {
     /// When the input plays through the track: off, on or auto.
     #[serde(default, skip_serializing_if = "is_monitor_off")]
     pub monitor: MonitorModeSpec,
+    /// Whether audio takes keep the track's effects (print wet).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub record_wet: bool,
 }
 
 fn is_monitor_off(mode: &MonitorModeSpec) -> bool {
@@ -482,6 +485,7 @@ impl From<&studio_core::MixerTrack> for MixerTrackTools {
             armed: track.armed,
             input: track.input,
             monitor: track.monitor.into(),
+            record_wet: track.record_wet,
         }
     }
 }

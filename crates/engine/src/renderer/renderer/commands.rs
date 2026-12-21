@@ -30,6 +30,7 @@ impl Renderer {
                     | EngineCommand::InstallProcessor { .. }
                     | EngineCommand::RemoveProcessor { .. }
                     | EngineCommand::SetMonitorInput(_)
+                    | EngineCommand::SetPrintCapture(_)
             );
             if creates_garbage && !self.trash.has_room() {
                 return;
@@ -149,6 +150,7 @@ impl Renderer {
             }
             EngineCommand::SetMonitorInput(input) => self.set_monitor_input(input),
             EngineCommand::SetMonitorRoutes(routes) => self.set_monitor_routes(routes),
+            EngineCommand::SetPrintCapture(capture) => self.set_print_capture(capture),
         }
     }
 
