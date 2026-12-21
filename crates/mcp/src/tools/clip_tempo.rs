@@ -80,6 +80,8 @@ fn fit(studio: &mut Studio, args: FitArgs) -> ToolResult {
         reverse: None,
         varispeed: None,
         stretch_mode: None,
+        source_bpm: None,
+        follow_tempo: None,
     };
     match studio.request(RequestPayload::Command(command))? {
         Response::AudioClipSet { clip } => Ok(json!({

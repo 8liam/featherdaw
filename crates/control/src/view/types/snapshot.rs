@@ -392,6 +392,9 @@ pub struct AudioClipView {
     /// How the stretch is made.
     #[serde(default)]
     pub stretch_mode: StretchModeSpec,
+    /// Tempo the sample was recorded at, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_bpm: Option<f64>,
 }
 
 /// What a clip plays.

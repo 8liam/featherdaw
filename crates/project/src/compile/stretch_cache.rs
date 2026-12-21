@@ -140,3 +140,24 @@ fn reversed(buffer: &mut SampleBuffer) {
         channel.reverse();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reversing_twice_gives_the_sample_back() {
+        let frames = 1_001;
+        let sample = SampleBuffer {
+            sample_rate: 48_000,
+            channels: 2,
+            frames,
+            data: (0..frames * 2).map(|index| index as f32).collect(),
+        };
+        let backwards = stretched(SampleId(90_001), &sample, STRETCH_UNITY_PPM, true);
+        assert_eq!(backwards.data[0], (frames - 1) as f32);
+        assert_eq!(backwards.data[frames], (frames * 2 - 1) as f32);
+        let again = stretched(SampleId(90_002), &backwards, STRETCH_UNITY_PPM, true);
+        assert_eq!(*again.data, *sample.data);
+    }
+}

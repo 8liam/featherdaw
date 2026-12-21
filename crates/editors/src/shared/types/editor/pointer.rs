@@ -14,6 +14,7 @@ use super::{Editor, edits::apply_batch};
 use crate::piano_roll::chord::stamp;
 use crate::piano_roll::config::LANE_EDIT_LABEL;
 use crate::piano_roll::velocity_lane;
+use crate::playlist::config::GAIN;
 use crate::shared::resize::{ResizeEdge, edge_at};
 use crate::shared::{
     config::*,
@@ -271,6 +272,27 @@ impl Editor {
             return;
         }
         if event.button == MouseButton::Left
+            && !event.modifiers.secondary(cx)
+            && let Some(item @ Item::Clip { clip, row }) = hit
+            && self.gain_hit(item, position)
+        {
+            if event.click_count >= 2 {
+                let clip = crate::playlist::gain::reset(clip);
+                self.replace_changed(GAIN, item, vec![Item::Clip { clip, row }], cx);
+                return;
+            }
+            self.selection.clear();
+            self.selection.insert(item.id());
+            self.gesture = Some(Gesture {
+                button: event.button,
+                origin: position,
+                last: position,
+                mode: Mode::Gain(item),
+            });
+            self.redraw(cx);
+            return;
+        }
+        if event.button == MouseButton::Left
             && event.click_count >= 2
             && let Some(item) = hit
         {
@@ -305,6 +327,24 @@ impl Editor {
             (MouseButton::Right, _, _) => EditTool::Delete,
             // The piano roll has no slip; the shared tool falls back to Draw.
             (_, EditTool::Slip, Kind::PianoRoll) => EditTool::Draw,
+            // Alt+drag slips an audio clip without switching tools. Alt
+            // pressed after the drag starts still moves it off the grid.
+            (MouseButton::Left, EditTool::Draw, Kind::Playlist)
+                if event.modifiers.alt
+                    && !event.modifiers.shift
+                    && matches!(
+                        hit,
+                        Some(Item::Clip {
+                            clip: Clip {
+                                source: ClipSource::Audio { .. },
+                                ..
+                            },
+                            ..
+                        })
+                    ) =>
+            {
+                EditTool::Slip
+            }
             (_, tool, _) => tool,
         };
         let resize = (event.button == MouseButton::Left)
@@ -422,7 +462,10 @@ impl Editor {
         }
         let layout = self.layout.get();
         let item = self.model.hit(position, layout, self.viewport)?;
-        if self.clip_menu_hit(item, position) || self.fade_hit(item, position).is_some() {
+        if self.clip_menu_hit(item, position)
+            || self.fade_hit(item, position).is_some()
+            || self.gain_hit(item, position)
+        {
             return None;
         }
         let bounds = self.model.item_bounds(item, layout, self.viewport);
