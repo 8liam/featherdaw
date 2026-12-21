@@ -180,8 +180,18 @@ impl MeterSet {
     };
 }
 
+/// A point on a curve the editor lets you drag: one parameter moves it
+/// across, another up and down, each across its whole range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CurveHandle {
+    /// Moves the point across: its normalised value is `x`.
+    pub x: ParamId,
+    /// Moves the point up and down: its normalised value is `y`.
+    pub y: ParamId,
+}
+
 /// A small picture of what some parameters do.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum Display {
     /// An ADSR envelope from four parameters.
     Envelope {
@@ -196,6 +206,14 @@ pub enum Display {
     },
     /// A curve the processor computes itself.
     Curve(CurveFn),
+    /// A curve with points dragged to edit it. The curve must pass through
+    /// the handles at their parameters' normalised values.
+    Points {
+        /// The curve.
+        draw: CurveFn,
+        /// The draggable points.
+        handles: Vec<CurveHandle>,
+    },
     /// A response curve drawn over the live spectrum the processor's
     /// controller reports (`Controller::spectrum`).
     Analyzer(CurveFn),

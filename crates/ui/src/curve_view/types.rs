@@ -1,6 +1,8 @@
 //! Curve view types.
 
-use gpui::{IntoElement, Pixels};
+use std::rc::Rc;
+
+use gpui::{App, ElementId, IntoElement, Pixels, Window};
 
 use super::config::GUIDES;
 
@@ -40,6 +42,18 @@ impl Default for CurveGrid {
     }
 }
 
+/// Hears a draggable point move or let go: its index and where it is, `x`
+/// and `y` in 0 to 1.
+pub type HandleHandler = Rc<dyn Fn(usize, [f32; 2], &mut Window, &mut App)>;
+
+/// Points of a curve view that can be dragged.
+pub(crate) struct CurveHandles {
+    pub(crate) id: ElementId,
+    pub(crate) points: Vec<[f32; 2]>,
+    pub(crate) on_drag: Option<HandleHandler>,
+    pub(crate) on_release: Option<HandleHandler>,
+}
+
 /// A filled line through points with `x` and `y` in 0 to 1, `y` up.
 #[derive(IntoElement)]
 pub struct CurveView {
@@ -57,6 +71,8 @@ pub struct CurveView {
     pub(crate) marker: Option<[f32; 2]>,
     /// A playhead line at this `x`, 0 to 1.
     pub(crate) playhead: Option<f32>,
+    /// Points dragged to edit the curve.
+    pub(crate) handles: Option<CurveHandles>,
 }
 
 impl CurveView {
@@ -73,6 +89,7 @@ impl CurveView {
             stroke: CurveStroke::default(),
             playhead: None,
             marker: None,
+            handles: None,
         }
     }
 
@@ -127,6 +144,40 @@ impl CurveView {
     /// A dot at `[x, y]`, such as a live level on the curve.
     pub fn marker(mut self, at: Option<[f32; 2]>) -> Self {
         self.marker = at;
+        self
+    }
+
+    /// Points at `[x, y]` the user can drag. `id` keeps the drag between
+    /// renders.
+    pub fn handles(mut self, id: impl Into<ElementId>, points: Vec<[f32; 2]>) -> Self {
+        self.handles = Some(CurveHandles {
+            id: id.into(),
+            points,
+            on_drag: None,
+            on_release: None,
+        });
+        self
+    }
+
+    /// Hears each step of a point's drag. Needs `handles`.
+    pub fn on_handle_drag(
+        mut self,
+        handler: impl Fn(usize, [f32; 2], &mut Window, &mut App) + 'static,
+    ) -> Self {
+        if let Some(handles) = &mut self.handles {
+            handles.on_drag = Some(Rc::new(handler));
+        }
+        self
+    }
+
+    /// Hears a moved point let go, once per drag. Needs `handles`.
+    pub fn on_handle_release(
+        mut self,
+        handler: impl Fn(usize, [f32; 2], &mut Window, &mut App) + 'static,
+    ) -> Self {
+        if let Some(handles) = &mut self.handles {
+            handles.on_release = Some(Rc::new(handler));
+        }
         self
     }
 }
