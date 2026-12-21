@@ -1,7 +1,8 @@
 //! Curve view rendering.
 
 use gpui::{
-    App, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window, canvas, div, px,
+    App, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window, canvas, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use super::{
@@ -18,8 +19,15 @@ impl RenderOnce for CurveView {
         let (stroke, marker) = (self.stroke, self.marker);
         let playhead = self.playhead;
         let bipolar = self.bipolar;
+        let height = self.height.unwrap_or(px(DEFAULT_HEIGHT));
         let frame = div()
-            .h(self.height.unwrap_or(px(DEFAULT_HEIGHT)))
+            .map(|frame| {
+                if self.fill {
+                    frame.h_full().min_h(height)
+                } else {
+                    frame.h(height)
+                }
+            })
             .rounded(px(CORNER))
             .bg(colors.background)
             .border_1()
