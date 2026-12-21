@@ -136,6 +136,12 @@ fn floorline_processes_the_render() {
 }
 
 #[test]
+fn tape_processes_the_render() {
+    // 15 dB of drive, full wow, roll-off at 4 kHz.
+    assert_processes("openstudio.tape", &[(0, 15.0), (2, 1.0), (7, 4_000.0)]);
+}
+
+#[test]
 fn distortion_thicken_processes_the_render() {
     // Thicken shape, 18 dB of drive.
     assert_processes("openstudio.distortion", &[(0, 4.0), (1, 18.0)]);

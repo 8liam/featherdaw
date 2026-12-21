@@ -53,6 +53,7 @@ mod stepbass;
 mod stereo;
 mod strand;
 mod synth;
+mod tape;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -120,6 +121,7 @@ pub use stepbass::STEPBASS_ID;
 pub use stereo::STEREO_ID;
 pub use strand::STRAND_ID;
 pub use synth::SYNTH_ID;
+pub use tape::TAPE_ID;
 pub use thump::THUMP_ID;
 pub use transient::TRANSIENT_ID;
 pub use triosc::TRIOSC_ID;
@@ -171,6 +173,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(undertow::factory()),
         Arc::new(grainhaze::factory()),
         Arc::new(dustdeck::factory()),
+        Arc::new(tape::factory()),
         Arc::new(vocoder::factory()),
         Arc::new(pitch_shifter::factory()),
         Arc::new(pitch_corrector::factory()),
@@ -227,6 +230,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         PITCH_SHIFTER_ID => pitch_shifter::layout(),
         PITCH_CORRECTOR_ID => pitch_corrector::layout(),
         TUNER_ID => tuner::layout(),
+        TAPE_ID => tape::layout(),
         _ => return None,
     };
     Some(spec)

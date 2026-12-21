@@ -118,6 +118,12 @@ The vinyl half adds Crackle (clicks at Crackle density per second, panned at ran
 
 Every noise layer comes from one seeded generator that draws the same values every frame, so renders repeat sample for sample. The dry signal is read from the same line at the base delay and the effect reports 12 ms of latency. With every amount at zero and the tape at 15 ips it gives back the input unchanged, and Mix at 0 is the dry signal exactly. Six presets live under `Effects/Dust Deck/`: Light Tape, Worn Cassette, Dusty Vinyl, Broken VHS, Lofi Melody and Plugg Dust.
 
+## Tape
+
+`openstudio.tape` is a saturator first. Dust Deck ages the playback medium; Tape is for driving a bus or melody into warm compression. Drive (0 to 24 dB) pushes the signal into a tanh that Bias (-1 to 1) offsets, so one half of the wave saturates sooner and the curve adds even harmonics. The offset is taken back out and the result divided by the curve's slope at rest, so silence stays silent and quiet input gains exactly the Drive. Loud input flattens towards full scale. A DC blocker follows.
+
+Wow (up to 2.5 ms at 0.55 Hz) and Flutter (up to 0.25 ms at 6.5 Hz, with a quieter 2.7 Hz component) swing the read point of a delay line around a fixed 4 ms. The dry path reads the same line at 4 ms, so Mix stays phase-aligned, and the effect reports those 4 ms (192 frames at 48 kHz) as latency. Hiss (up to -42 dBFS, tilted up, different per channel) is added after the saturation and before Head bump (a 0 to 9 dB low shelf at Bump freq, 40 to 160 Hz, with a Q of 1.1 so it humps before it shelves) and Roll-off (a 2 to 20 kHz Butterworth low-pass). The editor draws the transfer curve at the current Drive and Bias. Three presets live under `Effects/Tape/`: Warm Bus, Cassette Wobble and Hot Reel.
+
 ## Prism
 
 `openstudio.prism` is the flagship wavetable synth: 370 parameters. Ids 0 to 142 are the original two-oscillator engine; everything after was appended, and with the new parameters at their defaults a patch renders bit for bit as before (`legacy_tests.rs` checks it).
