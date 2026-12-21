@@ -13,7 +13,7 @@ use crate::library::{Library, LibraryQuery};
 use crate::model::{PanelSpec, ProcessorKindSpec, ProcessorOwner};
 use crate::protocol::RequestPayload;
 use crate::protocol::config::PROTOCOL_VERSION;
-use crate::test_support::write_wav;
+use crate::test_support::{write_flp, write_wav};
 use crate::view::{EntryKindView, Response};
 
 fn session() -> Session {
@@ -257,6 +257,57 @@ fn open_and_new_refuse_unsaved_changes() {
     let error = open.unwrap_err();
     assert_eq!(error.code(), crate::ErrorCode::Unavailable);
     assert_eq!(session.project().tempo.0, 100.0);
+}
+
+#[test]
+fn imports_flp_as_an_untitled_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_flp(dir.path(), "Old.flp");
+    let mut session = session();
+    let response = session
+        .handle(RequestPayload::Session(SessionCommand::ImportFlp {
+            path: path.clone(),
+            discard_unsaved: false,
+        }))
+        .unwrap();
+    let Response::FlpImported {
+        channels,
+        patterns,
+        clips,
+        ..
+    } = response
+    else {
+        panic!("unexpected {response:?}");
+    };
+    assert_eq!((channels, patterns, clips), (1, 1, 0));
+    assert_eq!(session.path(), None);
+    assert!(!session.is_dirty());
+    assert_eq!(session.project().tempo.0, 120.0);
+    assert_eq!(session.project().channels[0].name, "Kick");
+
+    session
+        .handle(RequestPayload::Command(Command::SetTempo { bpm: 90.0 }))
+        .unwrap();
+    let refused = session.handle(RequestPayload::Session(SessionCommand::ImportFlp {
+        path: path.clone(),
+        discard_unsaved: false,
+    }));
+    assert!(matches!(refused, Err(ControlError::UnsavedNew)));
+    session
+        .handle(RequestPayload::Session(SessionCommand::ImportFlp {
+            path,
+            discard_unsaved: true,
+        }))
+        .unwrap();
+    for bad in ["Old.flp", "/nowhere/song.osp"] {
+        let error = session
+            .handle(RequestPayload::Session(SessionCommand::ImportFlp {
+                path: bad.into(),
+                discard_unsaved: true,
+            }))
+            .unwrap_err();
+        assert!(error.to_string().contains(".flp"), "{error}");
+    }
 }
 
 #[test]

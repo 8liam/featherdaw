@@ -780,3 +780,32 @@ fn piano_roll_reveals_the_requested_time_and_key(cx: &mut TestAppContext) {
         );
     });
 }
+
+#[gpui::test]
+fn a_piano_key_audition_ends_on_any_mouse_up_and_in_the_background(cx: &mut TestAppContext) {
+    init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    let key = cx.update(|_, cx| {
+        let view = editor.read(cx);
+        let grid = view.layout.get().grid();
+        let row = usize::from(127_u8 - 60);
+        point(
+            grid.left() - px(4.0),
+            view.model.row_top(row, view.viewport, grid) + view.model.row_height(row) / 2.0,
+        )
+    });
+    let plain = Modifiers::default();
+    let auditioning = |cx: &mut VisualTestContext| editor.read_with(cx, |e, _| e.audition);
+    cx.simulate_mouse_move(key, None, plain);
+    cx.simulate_mouse_down(key, MouseButton::Left, plain);
+    assert!(auditioning(cx).is_some());
+    // Released far from the keyboard.
+    cx.simulate_mouse_up(point(px(2_000.0), px(2_000.0)), MouseButton::Left, plain);
+    assert!(auditioning(cx).is_none());
+    cx.simulate_mouse_down(key, MouseButton::Left, plain);
+    assert!(auditioning(cx).is_some());
+    cx.deactivate_window();
+    assert!(auditioning(cx).is_none());
+}

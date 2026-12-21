@@ -177,6 +177,11 @@ impl ProcessorRack {
         self.queue(slot, offset, kind);
     }
 
+    /// Slots, filled or not.
+    pub(crate) fn slot_count(&self) -> u32 {
+        self.slot_events.len() as u32
+    }
+
     /// Frames of delay the processor in a slot adds. Empty slots add none.
     pub(crate) fn latency(&self, slot: u32) -> u32 {
         self.slots

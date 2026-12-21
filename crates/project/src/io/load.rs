@@ -14,6 +14,8 @@ use crate::types::LoadedProject;
 
 mod validate;
 
+pub(crate) use validate::validate as validate_project;
+
 #[derive(Deserialize)]
 struct Header {
     format_version: u32,

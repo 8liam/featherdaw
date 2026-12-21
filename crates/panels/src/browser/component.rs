@@ -22,6 +22,20 @@ use super::history::Step;
 use super::rows::{Sources, all_presets, build_rows};
 use super::types::{Browser, BrowserTab};
 
+/// Whether a dropped file is a project the app opens: `.osp` or FL Studio's
+/// `.flp`.
+fn is_project_file(path: &std::path::Path) -> bool {
+    path.is_file()
+        && path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| {
+                studio_library::config::PROJECT_EXTENSIONS
+                    .iter()
+                    .any(|known| ext.eq_ignore_ascii_case(known))
+            })
+}
+
 impl Browser {
     /// Creates the view.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -482,11 +496,18 @@ impl Render for Browser {
             }))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 window.focus(&this.focus_handle, cx);
-                let (midi, folders): (Vec<_>, Vec<_>) = paths
+                let (projects, rest): (Vec<_>, Vec<_>) = paths
                     .paths()
                     .iter()
                     .cloned()
+                    .partition(|path| is_project_file(path));
+                let (midi, folders): (Vec<_>, Vec<_>) = rest
+                    .into_iter()
                     .partition(|path| studio_project::midi::is_midi_file(path));
+                // One project replaces another, so only the first opens.
+                if let Some(path) = projects.into_iter().next() {
+                    studio_state::actions::request_open(path, cx);
+                }
                 for path in midi {
                     studio_state::actions::request_import_midi(path, cx);
                 }

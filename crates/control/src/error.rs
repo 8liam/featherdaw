@@ -387,6 +387,9 @@ pub enum Invalid {
     /// Package path that is not an absolute .zip path.
     #[error("{0} is not an absolute path to a .zip file")]
     PackagePath(std::path::PathBuf),
+    /// FL Studio project path that is not an absolute .flp path.
+    #[error("{0} is not an absolute path to a .flp file")]
+    FlpPath(std::path::PathBuf),
     /// Folder to unpack into that is not absolute.
     #[error("{0} is not an absolute folder path")]
     PackageFolder(std::path::PathBuf),

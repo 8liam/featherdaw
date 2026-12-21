@@ -630,3 +630,18 @@ fn a_locked_mute_led_keeps_its_state_through_solos(cx: &mut TestAppContext) {
         assert!(project.channels[0].muted);
     });
 }
+
+#[gpui::test]
+fn a_channel_preview_ends_when_the_window_goes_to_the_background(cx: &mut TestAppContext) {
+    let (rack, cx) = rack_window(cx);
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    let name = cx.debug_bounds("rack-name-1").unwrap().center();
+    let secondary = cx.update(|_, cx| Modifiers::secondary_key(cx));
+    cx.simulate_mouse_move(name, None, secondary);
+    cx.simulate_mouse_down(name, MouseButton::Left, secondary);
+    assert!(rack.read_with(cx, |rack, _| rack.preview.is_some()));
+    // The mouse up lands in another app.
+    cx.deactivate_window();
+    assert!(rack.read_with(cx, |rack, _| rack.preview.is_none()));
+}

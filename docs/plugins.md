@@ -48,7 +48,7 @@ pub trait ProcessorFactory: Send + Sync {
 
 `ProcessBlock` carries `frames`, planar stereo `inputs` and `outputs` (separate buffers, `CHANNELS = 2`), the block's `events` sorted by `offset`, and `TransportInfo` (playing, tempo, position in beats, beats per bar). Instruments overwrite the outputs and get silent inputs. Effects read the inputs and write the outputs.
 
-An effect whose `sidechain_input()` returns true gets `block.sidechain`: planar stereo key audio, `Some` while it sits on a mixer track. Every sidechain send into that track sums into one key, silent when none play. Other processors always see `None`. The compressor and gate use it through their `Sidechain` choice parameter (id 7): Internal detects on their own input, External on the key. External with no key detects silence, so the gain stays at rest (open on the compressor, closed on the gate).
+An effect whose `sidechain_input()` returns true gets `block.sidechain`: planar stereo key audio, `Some` while it sits on a mixer track. Every sidechain send into that track sums into one key, silent when none play. Other processors always see `None`. The compressor and gate use it through their `Sidechain` choice parameter (id 7): Internal detects on their own input, External on the key. External with no key detects silence, so the gain stays at rest (open on the compressor, closed on the gate). The ducker reads it when its `Trigger` choice (id 0) is Sidechain: each hit on the key starts one duck cycle.
 
 Events are `NoteOn` and `NoteOff` (key, velocity, MIDI channel, optional note id), `AllNotesOff`, `PitchBend { channel, value }` (value from -1 to 1, centre 0) and `Param { id, value }`, each at a frame offset inside the block. Inside the crate, `builtin/segments.rs` splits a block at event offsets so the built-ins get sample-accurate changes without writing that loop each time.
 
@@ -118,6 +118,26 @@ The vinyl half adds Crackle (clicks at Crackle density per second, panned at ran
 
 Every noise layer comes from one seeded generator that draws the same values every frame, so renders repeat sample for sample. The dry signal is read from the same line at the base delay and the effect reports 12 ms of latency. With every amount at zero and the tape at 15 ips it gives back the input unchanged, and Mix at 0 is the dry signal exactly. Six presets live under `Effects/Dust Deck/`: Light Tape, Worn Cassette, Dusty Vinyl, Broken VHS, Lofi Melody and Plugg Dust.
 
+## Tape
+
+`openstudio.tape` is a saturator first. Dust Deck ages the playback medium; Tape is for driving a bus or melody into warm compression. Drive (0 to 24 dB) pushes the signal into a tanh that Bias (-1 to 1) offsets, so one half of the wave saturates sooner and the curve adds even harmonics. The offset is taken back out and the result divided by the curve's slope at rest, so silence stays silent and quiet input gains exactly the Drive. Loud input flattens towards full scale. A DC blocker follows.
+
+Wow (up to 2.5 ms at 0.55 Hz) and Flutter (up to 0.25 ms at 6.5 Hz, with a quieter 2.7 Hz component) swing the read point of a delay line around a fixed 4 ms. The dry path reads the same line at 4 ms, so Mix stays phase-aligned, and the effect reports those 4 ms (192 frames at 48 kHz) as latency. Hiss (up to -42 dBFS, tilted up, different per channel) is added after the saturation and before Head bump (a 0 to 9 dB low shelf at Bump freq, 40 to 160 Hz, with a Q of 1.1 so it humps before it shelves) and Roll-off (a 2 to 20 kHz Butterworth low-pass). The editor draws the transfer curve at the current Drive and Bias. Three presets live under `Effects/Tape/`: Warm Bus, Cassette Wobble and Hot Reel.
+
+## Ducker
+
+`openstudio.ducker` shapes volume in time with the song, the classic sidechain pump without a kick. Shape picks the curve drawn over one cycle: Pump (drops at once and recovers by 80% of the cycle), Smooth (a cosine), Gate (down for the first 40%), Ramp (a straight rise) or Custom (straight lines through four time and level points that wrap from the last back to the first). Tension bends Pump, Smooth and Ramp and lengthens or shortens Gate. Rate sets the cycle from 2/1 to 1/16, with triplet and dotted lengths; Depth scales the drop; Offset moves the cycle against the beat.
+
+With Trigger on Tempo, the cycle is locked to `TransportInfo`: at each block start where the song position moved (or playback started) the beat counter jumps to `position_beats`, and it runs on at the tempo between blocks and while stopped (120 BPM when the host gives none). A seek or loop wrap lands on the right phase straight away. With Trigger on Sidechain, the key from the track's sidechain sends is followed with an instant attack and a 20 ms release. Crossing Threshold starts one cycle; when it ends the volume holds at full until the next hit, and the key must fall 6 dB under Threshold before it can trigger again. No key, no ducking. Attack and Release (0 ms is instant) smooth the volume as it falls and rises, so Gate does not click.
+
+The controller reports a `Readout::Gain` with the volume reached in each block and the cycle position. The editor draws the duck curve with a playhead at that position. Four presets live under `Effects/Ducker/`: Pump 1-4, Pump 1-8, Swell 1-2 and Kick Sidechain.
+
+## Grit
+
+`openstudio.grit` is a clipper that hears transients. Tri-Squash already covers 3-band upward and downward compression, so this pack adds Grit instead. A stereo-linked fast follower (0.3 ms attack, 15 ms release) and slow follower (15 ms, 150 ms) track the input level. Their gap in dB, less 2 dB so a steady tone's ripple does not count, times Sensitivity, over 6 dB, is how much of a transient the current frame is (0 to 1). Punch (-12 to 12 dB) times that share is added to Drive: below zero hits pass through cleaner and keep their snap, above zero they are slammed harder than the body.
+
+The driven signal is clipped at Ceiling (-18 to 0 dB) by Shape: Soft (tanh), Hard (a clamp) or Warm (tanh with the negative half clipping at 70% of the ceiling, then a DC blocker). Tone is a low-pass from 1 to 20 kHz that is bypassed fully open; there, Soft and Hard never pass the ceiling. The controller reports a `Readout::Gain` with two meters: Clip (the most the clipper took off in the last block) and Punch (the most drive transients got). The editor draws the clip curve at the body drive. Three presets live under `Effects/Grit/`: Drum Bus Grit, 808 Crunch and Slam Hits.
+
 ## Prism
 
 `openstudio.prism` is the flagship wavetable synth: 370 parameters. Ids 0 to 142 are the original two-oscillator engine; everything after was appended, and with the new parameters at their defaults a patch renders bit for bit as before (`legacy_tests.rs` checks it).
@@ -139,6 +159,14 @@ The OSC page puts one strip per oscillator (A, B, C) on the left: switch, table 
 Every control looks its parameter up by name in the running instance's parameter list, never by id. A name the instance does not have keeps its place but shows only a dimmed label, and a strip whose switch is missing is dimmed as a whole, so the editor works with older or newer Prism parameter lists. Controls reuse the generic editor's knobs, LCDs, dropdowns and switches and write through the same `Edit::SetProcessorParam`, so undo, automation clips, MCP edits and presets behave as they do elsewhere.
 
 The displays draw from `studio_plugin::builtin::prism_preview`: one cycle of the table at the current position with the next frames stacked faintly behind it, the filter's analytic response at a 48 kHz preview rate, the LFO shape and the envelope. They read the committed project state, so the picture moves when a knob drag is released, not during it. The wavetable display shows the unwarped frame, and the Imported table shows the first built-in table, as it plays while no file is loaded. A filter's route buttons expect each source's Route choices to be labelled "Filter 1", "Filter 2", "Both" and anything else for neither (such as "Direct"); the MIX page shows every route as a plain dropdown either way.
+
+## Wavetable
+
+`openstudio.wavetable` is a lighter wavetable synth than Prism: 81 parameters, two oscillators. Each scans one of ten built-in tables of 16 frames, crossfading between neighbouring frames. Every frame is generated from a formula (harmonic amplitudes, or a shape sampled at eight times the frame size and analysed with a real FFT) and stored as eleven band-limited copies, one per octave. A voice reads the copy whose top harmonic stays below Nyquist for its fastest unison copy, so a saw at C8 keeps its off-harmonic energy near -50 dB (`tests.rs` checks below -30 dB). The tables are built once in a `OnceLock` on the first factory or editor call; the audio thread only reads them.
+
+Each oscillator has up to eight unison copies spread across Detune (cents) and the stereo field. A sub (sine, triangle or square, one or two octaves down) and one-pole coloured noise join them. The mix runs through Drive (a tanh blend) into the shared state-variable filter as low, high or band pass; the 24 dB slope adds a second, unpeaked stage. Env 1 is the amplitude, Env 2 is free and drives the filter's Env Amount. Two LFOs, tempo-synced through the shared note lengths, velocity, key and a per-note random value feed an eight-slot matrix, evaluated every 16 frames. Poly, Mono and Legato modes glide over Glide milliseconds; the mono modes keep the last held key, as Xenology does.
+
+The editor (`layout.rs`) draws each oscillator's current frame with a `CurveFn` that reads the shared tables, the filter response, both envelopes and each LFO's shape, and lays the matrix out as a grid of Source, Destination and Amount rows. It uses only existing layout primitives.
 
 ## Adding a processor
 

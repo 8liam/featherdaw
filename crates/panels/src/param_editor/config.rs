@@ -145,6 +145,16 @@ pub(super) const METER_SPAN_CENTS: f32 = 50.0;
 /// Cents within which the marker shows the note as in tune.
 pub(super) const IN_TUNE_CENTS: f32 = 3.0;
 
+/// Width of one gain meter; it is `METER_HEIGHT` tall.
+pub(super) const GAIN_METER_WIDTH: f32 = 120.0;
+/// dB at either end of a gain meter: reduction fills left of center, boost right.
+pub(super) const GAIN_METER_SPAN_DB: f32 = 24.0;
+
+/// Text of a gain meter reading.
+pub(super) fn gain_detail(db: f32) -> String {
+    format!("{db:+.1} dB")
+}
+
 /// Cents and frequency of a pitch reading.
 pub(super) fn pitch_detail(cents: f32, frequency: f32) -> String {
     format!("{cents:+.1} ct   {frequency:.1} Hz")

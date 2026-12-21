@@ -60,6 +60,14 @@ pub enum ProjectError {
         /// Why it is unusable.
         source: crate::midi::MidiError,
     },
+    /// An FL Studio project could not be read.
+    #[error("{path}: {source}")]
+    Flp {
+        /// File involved in the operation.
+        path: PathBuf,
+        /// Why it is unusable.
+        source: crate::io::flp::FlpError,
+    },
     /// A zip package could not be read or written.
     #[error("{path}: {source}")]
     Zip {

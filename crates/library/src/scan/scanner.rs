@@ -4,7 +4,7 @@ use std::ffi::OsStr;
 
 use walkdir::{DirEntry, WalkDir};
 
-use crate::config::{AUDIO_EXTENSIONS, PROJECT_EXTENSION, SCAN_BATCH_SIZE};
+use crate::config::{AUDIO_EXTENSIONS, PROJECT_EXTENSIONS, SCAN_BATCH_SIZE};
 use crate::error::LibraryError;
 use crate::presets::EXTENSION as PRESET_EXTENSION;
 use crate::types::{EntryId, EntryKind, LibraryEntry, LibraryFolder, ScanBatch, ScanSummary};
@@ -82,7 +82,10 @@ impl LibraryFolder {
                 };
                 if extension.eq_ignore_ascii_case(PRESET_EXTENSION) {
                     EntryKind::Preset
-                } else if extension.eq_ignore_ascii_case(PROJECT_EXTENSION) {
+                } else if PROJECT_EXTENSIONS
+                    .iter()
+                    .any(|known| extension.eq_ignore_ascii_case(known))
+                {
                     EntryKind::Project
                 } else if let Some((_, format)) = AUDIO_EXTENSIONS.iter().find(|(extensions, _)| {
                     extensions
