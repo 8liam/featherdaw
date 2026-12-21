@@ -22,6 +22,7 @@ use studio_ui::{
 };
 
 use super::config::*;
+use super::editable_view::editable_curve;
 use super::graph_view::{graph, meter_strip};
 use super::types::ParamEditor;
 use crate::automation_menu::{CREATE_AUTOMATION, automation_action, link_action};
@@ -304,6 +305,18 @@ fn item_element(item: &Item, values: &Values<'_>) -> AnyElement {
         Item::Display(Display::Graph { draw, style }) => {
             graph(draw(&|id| values.value(id)), *style, values.meters)
         }
+        Item::Display(Display::Editable(curve)) => editable_curve(
+            *curve,
+            values.key,
+            values.config,
+            values
+                .params
+                .iter()
+                .map(|(id, param)| (*id, param.default))
+                .collect(),
+            values.playhead,
+            values.colors,
+        ),
         Item::Display(Display::Meters(set)) => {
             meter_strip(*set, values.meters.unwrap_or_default(), values.colors)
         }
@@ -325,7 +338,7 @@ fn item_element(item: &Item, values: &Values<'_>) -> AnyElement {
                 | Display::Wave(draw)
                 | Display::Graph { draw, .. } => draw(&|id| values.value(id)),
                 Display::Steps(_) | Display::Keys(_) | Display::Sample(_) => Vec::new(),
-                Display::Meters(_) => return div().into_any_element(),
+                Display::Meters(_) | Display::Editable(_) => return div().into_any_element(),
             };
             CurveView::new(points)
                 .playhead(values.playhead)
@@ -610,12 +623,12 @@ pub(super) fn led(
         .into_any_element()
 }
 
-fn hint(message: String, cx: &mut App) {
+pub(super) fn hint(message: String, cx: &mut App) {
     let workspace = AppState::global(cx).workspace.clone();
     workspace.update(cx, |state, cx| state.set_hint(message, cx));
 }
 
-fn apply(edit: Edit, cx: &mut App) {
+pub(super) fn apply(edit: Edit, cx: &mut App) {
     let project = AppState::global(cx).project.clone();
     if let Err(error) = project.update(cx, |store, cx| store.apply(edit, cx)) {
         hint(error.to_string(), cx);
