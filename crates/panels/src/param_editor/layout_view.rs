@@ -15,7 +15,10 @@ use studio_core::{AutomationTarget, Edit, ProcessorKey};
 use studio_plugin::layout::{Control, Display, Item, Section, Tab, Widget, envelope_curve};
 use studio_plugin::{ParamDescriptor, ParamId, ParamKind, ProcessorConfig};
 use studio_state::{AppState, create_automation_clip};
-use studio_ui::{ContextAction, CurveView, Fader, Knob, KnobSize, Lcd, LcdSize, ThemeColors};
+use studio_ui::{
+    ContextAction, CurveView, Fader, KeyStrip, Knob, KnobSize, Lcd, LcdSize, SampleView, StepStrip,
+    StripStep, ThemeColors,
+};
 
 use super::config::*;
 use super::types::ParamEditor;
@@ -30,6 +33,8 @@ struct Values<'a> {
     colors: ThemeColors,
     /// The live spectrum, read only when the page shows an analyzer.
     spectrum: Vec<[f32; 2]>,
+    /// The loaded sample's peaks, read only when the page shows a sample.
+    overview: Option<std::sync::Arc<[f32]>>,
 }
 
 impl Values<'_> {
@@ -65,6 +70,16 @@ impl ParamEditor {
         } else {
             Vec::new()
         };
+        let overview = if has_sample(page) {
+            AppState::global(cx)
+                .engine
+                .read(cx)
+                .processors()
+                .controller(key)
+                .and_then(|controller| controller.sample_overview())
+        } else {
+            None
+        };
         let values = Values {
             key,
             config,
@@ -72,6 +87,7 @@ impl ParamEditor {
             text,
             colors,
             spectrum,
+            overview,
         };
         let strip = (titles.len() > 1).then(|| {
             TabBar::new(TABS_ID)
@@ -118,6 +134,14 @@ pub(super) fn has_analyzer(page: &Tab) -> bool {
         .iter()
         .flat_map(|section| section.rows.iter().flatten())
         .any(|item| matches!(item, Item::Display(Display::Analyzer(_))))
+}
+
+/// Whether `page` shows a sample overview.
+fn has_sample(page: &Tab) -> bool {
+    page.sections
+        .iter()
+        .flat_map(|section| section.rows.iter().flatten())
+        .any(|item| matches!(item, Item::Display(Display::Sample(_))))
 }
 
 /// Display text of every parameter on `page`.
@@ -204,6 +228,48 @@ fn item_element(item: &Item, values: &Values<'_>) -> AnyElement {
             .width(px(DISPLAY_WIDTH))
             .height(px(ANALYZER_HEIGHT))
             .into_any_element(),
+        Item::Display(Display::Wave(draw)) => CurveView::new(draw(&|id| values.value(id)))
+            .bipolar()
+            .width(px(WAVE_WIDTH))
+            .height(px(DISPLAY_HEIGHT))
+            .into_any_element(),
+        Item::Display(Display::Steps(draw)) => {
+            let steps = draw(&|id| values.value(id))
+                .into_iter()
+                .map(|cell| StripStep {
+                    level: cell.level,
+                    on: cell.on,
+                    accent: cell.accent,
+                    slide: cell.slide,
+                    active: cell.active,
+                })
+                .collect();
+            StepStrip::new(steps)
+                .width(px(STEPS_WIDTH))
+                .height(px(STEPS_HEIGHT))
+                .into_any_element()
+        }
+        Item::Display(Display::Keys(draw)) => {
+            let map = draw(&|id| values.value(id));
+            KeyStrip::new(map.low, map.high)
+                .zones(map.zones)
+                .marks(map.marks)
+                .width(px(DISPLAY_WIDTH))
+                .height(px(KEYS_HEIGHT))
+                .into_any_element()
+        }
+        Item::Display(Display::Sample(draw)) => {
+            let marks = draw(&|id| values.value(id));
+            let peaks = values.overview.clone().unwrap_or_else(|| Vec::new().into());
+            SampleView::new(peaks)
+                .span(marks.start, marks.end)
+                .looped(marks.looped)
+                .reversed(marks.reversed)
+                .region(marks.region)
+                .width(px(DISPLAY_WIDTH))
+                .height(px(SAMPLE_HEIGHT))
+                .into_any_element()
+        }
         Item::Display(display) => {
             let points = match *display {
                 Display::Envelope {
@@ -217,7 +283,10 @@ fn item_element(item: &Item, values: &Values<'_>) -> AnyElement {
                     values.value(sustain),
                     values.value(release),
                 ),
-                Display::Curve(draw) | Display::Analyzer(draw) => draw(&|id| values.value(id)),
+                Display::Curve(draw) | Display::Analyzer(draw) | Display::Wave(draw) => {
+                    draw(&|id| values.value(id))
+                }
+                Display::Steps(_) | Display::Keys(_) | Display::Sample(_) => Vec::new(),
             };
             CurveView::new(points)
                 .width(px(DISPLAY_WIDTH))
