@@ -138,6 +138,7 @@ fn tool_names_are_unique_and_cover_the_design() {
         "open_audio_editor",
         "read_visualizer",
         "open_package",
+        "import_flp",
         "new_from_template",
         "save_template",
         "list_templates",

@@ -5,6 +5,8 @@ use studio_core::{
     RenderSong, Tick,
 };
 
+use std::sync::Arc;
+
 use super::Renderer;
 use crate::config::{COMMAND_QUEUE_CAPACITY, TRUE_THRESHOLD};
 use crate::voice::rules::{NotePlay, Players};
@@ -177,12 +179,21 @@ impl Renderer {
         }
     }
 
-    /// Stops the transport and releases what it was playing.
+    /// Stops the transport and releases what it was playing. Live notes end
+    /// too, as in FL: a key whose note off was lost must not keep sounding,
+    /// or keep an instrument's own sequencer looping, while stopped.
     fn halt(&mut self) {
         self.end_recording();
         self.transport.playing = false;
         self.release_scheduled();
+        self.release_live();
         self.metronome.silence();
+    }
+
+    fn release_live(&mut self) {
+        self.voices
+            .release_where(|voice| voice.origin == VoiceOrigin::Live);
+        self.processors.release_live();
     }
 
     fn release_scheduled(&mut self) {
@@ -232,6 +243,7 @@ impl Renderer {
         let idle = !self.transport.playing;
         self.keep_processor_automation();
         let old = std::mem::replace(&mut self.song, song);
+        self.release_rerouted(&old);
         self.trash.discard(Garbage::Song(old));
         // Channel indices and arpeggiator settings may have changed.
         self.rules.reset();
@@ -249,6 +261,32 @@ impl Renderer {
             self.automate(0);
         }
         self.reschedule();
+    }
+
+    /// A live note off names a channel index, so it reaches whatever plays
+    /// that index now. Live notes a swap leaves out of reach of the index
+    /// they started on (a deleted or moved channel, a changed instrument or
+    /// layer) end here, or their note off would never arrive.
+    fn release_rerouted(&mut self, old: &RenderSong) {
+        for slot in 0..self.processors.slot_count() {
+            if !self.processors.has_live(slot) {
+                continue;
+            }
+            let reachable = (0..old.channels.len() as u32)
+                .any(|index| plays_slot(old, index, slot) && plays_slot(&self.song, index, slot));
+            if !reachable {
+                self.processors.release_live_slot(slot, 0);
+            }
+        }
+        let song = &self.song;
+        self.voices.release_where(|voice| {
+            voice.origin == VoiceOrigin::Live
+                && !song
+                    .channels
+                    .get(voice.channel as usize)
+                    .and_then(|channel| channel.sample.as_ref())
+                    .is_some_and(|sample| Arc::ptr_eq(sample, &voice.buffer))
+        });
     }
 
     /// Notes play out after a swap, but a deleted or moved audio clip must not.
@@ -364,4 +402,19 @@ impl Renderer {
             });
         }
     }
+}
+
+/// Whether a live note on channel `index` of `song` reaches `slot`.
+fn plays_slot(song: &RenderSong, index: u32, slot: u32) -> bool {
+    let Some(channel) = song.channels.get(index as usize) else {
+        return false;
+    };
+    if channel.children.is_empty() {
+        return channel.instrument == Some(slot);
+    }
+    channel.children.iter().any(|&child| {
+        song.channels
+            .get(child as usize)
+            .is_some_and(|child| child.instrument == Some(slot))
+    })
 }

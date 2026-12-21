@@ -89,3 +89,33 @@ pub(crate) fn create_pattern(project: &mut Project) -> PatternId {
 pub(crate) fn first_track(project: &Project) -> PlaylistTrackId {
     project.playlist.tracks[0].id
 }
+
+/// Writes a tiny FL Studio 9 project: 120 BPM, one sampler channel "Kick"
+/// with one note in pattern 1, and returns its path.
+pub(crate) fn write_flp(dir: &Path, name: &str) -> PathBuf {
+    fn text(events: &mut Vec<u8>, id: u8, value: &str) {
+        events.push(id);
+        events.push(u8::try_from(value.len() + 1).unwrap());
+        events.extend(value.as_bytes());
+        events.push(0);
+    }
+    let mut events = Vec::new();
+    text(&mut events, 199, "9.0.0");
+    events.extend([66, 120, 0]);
+    events.extend([64, 0, 0, 21, 0]);
+    text(&mut events, 192, "Kick");
+    events.extend([65, 1, 0, 224, 24]);
+    events.extend(0u32.to_le_bytes());
+    events.extend([0, 0x40, 0, 0]);
+    events.extend(96u32.to_le_bytes());
+    events.extend([60, 0, 0, 0, 120, 0, 64, 0, 64, 100, 128, 128]);
+    let mut file = b"FLhd".to_vec();
+    file.extend(6u32.to_le_bytes());
+    file.extend([0, 0, 1, 0, 96, 0]);
+    file.extend(b"FLdt");
+    file.extend(u32::try_from(events.len()).unwrap().to_le_bytes());
+    file.extend(events);
+    let path = dir.join(name);
+    std::fs::write(&path, file).unwrap();
+    path
+}

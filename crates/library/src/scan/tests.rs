@@ -209,3 +209,23 @@ fn scan_large() {
     assert!(first < Duration::from_millis(200), "{first:?}");
     assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
 }
+
+#[test]
+fn scan_lists_feather_and_fl_projects() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["Song.osp", "Old.FLP", "notes.txt"] {
+        fs::write(dir.path().join(name), []).unwrap();
+    }
+    let mut entries = Vec::new();
+    scan_folder(&folder(dir.path()), &mut |batch| {
+        entries.extend(batch.entries)
+    })
+    .unwrap();
+    let mut projects: Vec<_> = entries
+        .iter()
+        .filter(|entry| entry.kind == EntryKind::Project)
+        .map(|entry| entry.name.as_str())
+        .collect();
+    projects.sort_unstable();
+    assert_eq!(projects, ["Old.FLP", "Song.osp"]);
+}

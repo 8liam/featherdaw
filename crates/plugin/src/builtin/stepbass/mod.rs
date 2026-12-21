@@ -198,6 +198,14 @@ impl StepBass {
         }
     }
 
+    /// Forgets every held key and closes the gate.
+    fn release_all(&mut self) {
+        self.held_len = 0;
+        self.gate = false;
+        self.last_step = None;
+        self.current = None;
+    }
+
     /// Advances the sequencer by one frame, starting or ending notes on the
     /// step grid.
     fn sequence(&mut self) {
@@ -299,12 +307,7 @@ impl Segmented for StepBass {
         match *event {
             EventKind::NoteOn(note) => self.note_on(note),
             EventKind::NoteOff(note) => self.note_off(note),
-            EventKind::AllNotesOff => {
-                self.held_len = 0;
-                self.gate = false;
-                self.last_step = None;
-                self.current = None;
-            }
+            EventKind::AllNotesOff => self.release_all(),
             EventKind::Param { id, value } => self.set_param(id, value),
             EventKind::PitchBend { value, .. } => self.bend = bend_semitones(value),
         }
@@ -341,6 +344,12 @@ impl Processor for StepBass {
     }
 
     fn process(&mut self, block: &mut ProcessBlock<'_>) {
+        // Keys held when the transport stops were the song's, or live keys
+        // the host releases on stop. Should a note off go missing, the
+        // pattern must not keep looping on its own while stopped.
+        if self.transport.playing && !block.transport.playing {
+            self.release_all();
+        }
         self.transport = block.transport;
         if block.transport.tempo > 0.0 {
             self.tempo = block.transport.tempo;

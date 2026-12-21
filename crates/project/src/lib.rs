@@ -18,6 +18,8 @@ mod types;
 pub use compile::{automation_scale, compile_song, tempo_map};
 pub use controller::{controller_edit, controller_plain, controller_position, links_for};
 pub use error::ProjectError;
+pub use io::flp;
+pub use io::flp::{FlpError, FlpImport, import_flp, is_flp_file};
 pub use io::{load_project, resolve_missing_samples, save_project};
 pub use package::{PackageReport, export_package, unpack_package};
 pub use presets::*;
