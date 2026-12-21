@@ -108,3 +108,60 @@ fn predelay_holds_the_tail_back() {
     assert!(response[..4_800].iter().all(|sample| *sample == 0.0));
     assert!(peak(&response[4_800..]) > 0.0);
 }
+
+/// FNV-1a over the bits of both channels, with negative zeros counted as
+/// positive: the faster all-pass reads may flip the sign of a zero.
+fn hash(output: &[Vec<f32>; 2]) -> u64 {
+    output
+        .iter()
+        .flatten()
+        .flat_map(|sample| (sample + 0.0).to_bits().to_le_bytes())
+        .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        })
+}
+
+/// The plate renders exactly as it did before its hot loop was reworked.
+/// The hashes are for the Apple silicon libm, whose `sinf` the LFO calls.
+/// Optimised builds fuse its sine and cosine into one `__sincosf_stret`
+/// call, which rounds differently, so they have hashes of their own.
+#[test]
+#[cfg_attr(
+    not(all(target_os = "macos", target_arch = "aarch64")),
+    ignore = "the hashes are for the Apple silicon libm"
+)]
+fn the_plate_renders_as_before() {
+    const FRAMES: usize = 3 * SECOND;
+    /// Saved parameters, then the debug and the optimised hash.
+    type Case = (&'static [(u32, f64)], u64, u64);
+    const CASES: [Case; 2] = [
+        (&[], 0x87fa_d339_71d1_3036, 0xb4f7_7417_d34f_5545),
+        (
+            &[
+                (PREDELAY, 35.0),
+                (DECAY, 6_000.0),
+                (DAMPING, 0.6),
+                (MODULATION, 1.0),
+                (WIDTH, 0.4),
+                (MIX, 0.7),
+            ],
+            0x0298_71ea_6957_aec7,
+            0x75c1_0780_c873_8008,
+        ),
+    ];
+    let left = noise(0.4, FRAMES, 7);
+    let right = sweep(40.0, 12_000.0, 0.3, FRAMES);
+    let hashes = CASES.map(|(params, _, _)| {
+        let hash = hash(&Rig::with_state(&factory(), params).run(&left, &right));
+        println!("plate {params:?}: {hash:#018x}");
+        hash
+    });
+    for ((params, debug, release), hash) in CASES.iter().zip(hashes) {
+        let expected = if cfg!(debug_assertions) {
+            debug
+        } else {
+            release
+        };
+        assert_eq!(hash, *expected, "{params:?}");
+    }
+}
