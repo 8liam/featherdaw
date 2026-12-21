@@ -239,7 +239,7 @@ While an editor is open, an idle timer runs every 16 ms (every 250 ms otherwise)
 
 `cargo test -p studio-host-au` runs Apple's AUDelay and DLSMusicDevice with no setup, on any Mac: rendering, notes to the instrument, state save and restore, and the host callbacks read back from a real unit. `cargo test -p studio-mcp --test hosted` drives the `featherdaw-mcp` binary in headless mode: it lists the Apple units, adds DLSMusicDevice as an instrument channel and AUDelay on the master, sets and reads back AUDelay's wet/dry mix, renders, saves, reopens and renders again.
 
-`FEATHERDAW_OPEN_PLUGIN=<processor id>` makes the app add that plugin on start, as an instrument channel or as the first effect on insert 1, and open its editor. It is for demos and screenshots.
+`FEATHERDAW_OPEN_PLUGIN=<processor id>` makes the app add that plugin on start, as an instrument channel or as the first effect on insert 1, and open its editor: the plugin's own window, or the parameter editor dialog for a built-in. It is for demos and screenshots.
 
 ### Support matrix (macOS)
 
