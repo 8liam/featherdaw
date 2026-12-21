@@ -635,6 +635,11 @@ pub struct EngineState {
     pub callbacks: u64,
     /// Peak level per mixer track.
     pub meters: [StereoPeak; MAX_MIXER_TRACKS],
+    /// RMS level per mixer track, linear, averaged over about 300 ms.
+    pub rms: [StereoPeak; MAX_MIXER_TRACKS],
+    /// Momentary loudness of the master output (ITU-R BS.1770, 400 ms), in
+    /// LUFS. Empty below the -70 LUFS gate or before 400 ms have played.
+    pub loudness: Option<f32>,
     /// Peak level per channel.
     pub channel_activity: [f32; MAX_CHANNELS],
 }
@@ -652,6 +657,8 @@ impl Default for EngineState {
             xruns: 0,
             callbacks: 0,
             meters: [StereoPeak::default(); MAX_MIXER_TRACKS],
+            rms: [StereoPeak::default(); MAX_MIXER_TRACKS],
+            loudness: None,
             channel_activity: [0.0; MAX_CHANNELS],
         }
     }

@@ -385,6 +385,8 @@ impl Renderer {
         state.xruns = self.xruns;
         state.callbacks = self.callbacks;
         self.mixer.meters(&mut state.meters);
+        self.mixer.rms(&mut state.rms);
+        state.loudness = self.mixer.loudness();
         state.channel_activity = self.activity;
         self.state.publish();
     }

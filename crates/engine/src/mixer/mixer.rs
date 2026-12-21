@@ -7,7 +7,8 @@ use studio_core::{
 use studio_utils::gain::pan_law;
 
 use super::delay::{DelayFeeder, DelayLines, Tap, crossfade_frames};
-use super::meter::{decay_over, fall_stereo};
+use super::live_loudness::LiveLoudness;
+use super::meter::{decay_over, fall_stereo, mean_square_coefficient, smooth_power};
 use super::smoothing::{Smoothed, ramp_frames};
 use super::stereo;
 use crate::config::{MASTER_TRACK, MAX_DELAY_COMPENSATION_FRAMES, OUTPUT_CHANNELS};
@@ -21,6 +22,8 @@ struct Strip {
     /// Gain of each entry of `settings.sends`.
     sends: [Smoothed; MAX_MIXER_SENDS],
     meter: StereoPeak,
+    /// Mean square per side after the fader, smoothed over `RMS_SECONDS`.
+    power: StereoPeak,
     /// Loudest sample of the last stretch, after the effects and stereo
     /// tools and before the fader. Peak controllers follow it.
     level: f32,
@@ -92,6 +95,8 @@ pub(crate) struct Mixer {
     /// That track after its effects and stereo tools, before its fader,
     /// laid out like one bus.
     print: Vec<f32>,
+    /// Momentary loudness of the master output.
+    loudness: LiveLoudness,
 }
 
 /// Delay line holding a track's output, after the input lines.
@@ -138,6 +143,7 @@ impl Mixer {
                 right: Smoothed::default(),
                 sends: [Smoothed::default(); MAX_MIXER_SENDS],
                 meter: StereoPeak::default(),
+                power: StereoPeak::default(),
                 level: 0.0,
                 input_delay: Tap::default(),
                 route_delay: Tap::default(),
@@ -163,6 +169,7 @@ impl Mixer {
             dry: vec![0.0; bus_len],
             print_track: None,
             print: vec![0.0; bus_len],
+            loudness: LiveLoudness::new(sample_rate),
         };
         mixer.load(&[], &[], true);
         (mixer, feeder)
@@ -380,6 +387,7 @@ impl Mixer {
     ) {
         let frames = out.len() / OUTPUT_CHANNELS;
         let decay = decay_over(frames, self.sample_rate);
+        let smoothing = mean_square_coefficient(frames, self.sample_rate);
         let len = frames * OUTPUT_CHANNELS;
         for position in 0..self.count {
             let track = self.order[position];
@@ -387,6 +395,7 @@ impl Mixer {
             let effects = self.strips[track].settings.effects;
             let strip = &mut self.strips[track];
             let mut peak = StereoPeak::default();
+            let mut energy = StereoPeak::default();
             let start = track * self.bus_len + offset * OUTPUT_CHANNELS;
             let bus = &mut self.buses[start..start + len];
             let key = (self.keyed & 1 << track != 0).then(|| &self.sidechains[start..start + len]);
@@ -435,13 +444,17 @@ impl Mixer {
                 frame[1] *= strip.right.tick();
                 peak.left = peak.left.max(frame[0].abs());
                 peak.right = peak.right.max(frame[1].abs());
+                energy.left += frame[0] * frame[0];
+                energy.right += frame[1] * frame[1];
             }
             strip.meter = fall_stereo(strip.meter, peak, decay);
+            strip.power = smooth_power(strip.power, energy, frames, smoothing);
             strip.level = level;
             self.delays
                 .write(output_line(track), &self.buses[start..start + len]);
             if track == MASTER_TRACK {
                 out.copy_from_slice(&self.buses[start..start + len]);
+                self.loudness.feed(out.as_chunks::<OUTPUT_CHANNELS>().0);
                 self.add_clicks(out, clicks);
                 continue;
             }
@@ -476,6 +489,7 @@ impl Mixer {
         self.delays.advance(frames);
         for strip in &mut self.strips[self.count..] {
             strip.meter = fall_stereo(strip.meter, StereoPeak::default(), decay);
+            strip.power = smooth_power(strip.power, StereoPeak::default(), frames, smoothing);
         }
     }
 
@@ -679,6 +693,21 @@ impl Mixer {
         for (meter, strip) in meters.iter_mut().zip(&self.strips) {
             *meter = strip.meter;
         }
+    }
+
+    /// RMS per track, linear.
+    pub(crate) fn rms(&self, rms: &mut [StereoPeak; MAX_MIXER_TRACKS]) {
+        for (rms, strip) in rms.iter_mut().zip(&self.strips) {
+            *rms = StereoPeak {
+                left: strip.power.left.sqrt(),
+                right: strip.power.right.sqrt(),
+            };
+        }
+    }
+
+    /// Momentary loudness of the master output, in LUFS.
+    pub(crate) fn loudness(&self) -> Option<f32> {
+        self.loudness.momentary()
     }
 
     /// Tracks whose audio a strip feeds: its route, then its audio sends.
