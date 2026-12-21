@@ -583,6 +583,62 @@ pub(super) const TAGS: &[SoundTags] = &[
         &[Plugg, Pluggnb, Rnb],
         0.7,
     ),
+    // Bellwood.
+    tag(
+        "Instruments/Bellwood/Rosewood",
+        Bell,
+        &[Pop, House, Rnb],
+        0.45,
+    ),
+    tag(
+        "Instruments/Bellwood/Soft Yarn",
+        Bell,
+        &[Lofi, Ambient, Rnb],
+        0.2,
+    ),
+    tag(
+        "Instruments/Bellwood/Motor Vibes",
+        Bell,
+        &[Rnb, Lofi, Cinematic],
+        0.4,
+    ),
+    tag("Instruments/Bellwood/Log Drum", Bass, &[House, Pop], 0.35),
+    tag(
+        "Instruments/Bellwood/Glock Sparkle",
+        Bell,
+        &[Pop, Cinematic, Trap],
+        0.9,
+    ),
+    tag(
+        "Instruments/Bellwood/Tower Bell",
+        Bell,
+        &[Cinematic, Ambient, Drill],
+        0.6,
+    ),
+    tag(
+        "Instruments/Bellwood/Thumb Piano",
+        Pluck,
+        &[Lofi, Pop, House],
+        0.55,
+    ),
+    tag(
+        "Instruments/Bellwood/Glass Bowl",
+        Pad,
+        &[Ambient, Cinematic],
+        0.5,
+    ),
+    tag(
+        "Instruments/Bellwood/Plugg Bells",
+        Bell,
+        &[Plugg, Pluggnb, Trap],
+        0.75,
+    ),
+    tag(
+        "Instruments/Bellwood/Dusty Kalimba",
+        Pluck,
+        &[Lofi, Rnb],
+        0.25,
+    ),
     // Drawbar.
     tag(
         "Instruments/Drawbar/Front Room",

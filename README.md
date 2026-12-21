@@ -109,7 +109,7 @@ To try it out, choose Help > Open demo song. It loads Night drive, an 83 second 
 
 - Stack, a four-oscillator synth for leads, plucks and pads, with hyper-saw stacks, two filters, a modulation matrix, a tempo-synced arpeggiator and its own effects.
 - Prism and Wavetable, two wavetable synths, and Xenology, a four-partial workstation synth.
-- Hex FM (six operators), Tines (electric piano), Drawbar (tonewheel organ with rotary speaker), Strand (plucked and bowed strings), Thump (808 and sub), Step Bass (with a 16-step sequencer) and Grain Cloud (granular).
+- Hex FM (six operators), Tines (electric piano), Drawbar (tonewheel organ with rotary speaker), Bellwood (modal mallets and bells), Strand (plucked and bowed strings), Thump (808 and sub), Step Bass (with a 16-step sequencer) and Grain Cloud (granular).
 - A three-oscillator synth with unison and glide, a kick and 808 synth, a drum synth with one sound per key, an FM synth and a simple starter synth.
 - A sampler with envelopes and looping. Drag any audio file onto its channel row; the project keeps the file with the song.
 - Loop Slicer, Drum Pads (16 pads with velocity layers) and Atlas (SFZ and SF2 multisamples).
