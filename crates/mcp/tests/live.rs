@@ -965,6 +965,34 @@ fn prism_wavetable_reaches_the_app_and_reads_back() {
 }
 
 #[test]
+fn channel_icon_reaches_the_app_as_a_command() {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let snapshot = client.call("project_snapshot", json!({}));
+    let channel = snapshot["channels"][0]["id"].as_u64().unwrap();
+    client.call(
+        "set_channel",
+        json!({"channel": channel, "setting": {"setting": "icon", "value": "synth"}}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["channels"][0]["icon"], "synth", "{snapshot}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+    let log = seen.lock().unwrap().clone();
+    assert!(
+        log.iter().any(|seen| seen == "command:set_channel"),
+        "set_channel not in {log:?}"
+    );
+}
+
+#[test]
 fn convolver_impulse_reaches_the_app_as_a_command() {
     let sandbox = Sandbox::new();
     let impulse = sandbox.write_tone("Hall.wav", 700.0, 0.4, 8.0);

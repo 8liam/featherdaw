@@ -157,7 +157,23 @@ impl ChannelRack {
             .as_ref()
             .filter(|(renaming, ..)| *renaming == id)
         {
-            name.child(Input::new(input))
+            // FL's name dialog: F2 picks a random color, F3 the last one used.
+            name.child(
+                div()
+                    .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, _, cx| {
+                        match event.keystroke.key.as_str() {
+                            RENAME_RANDOM_COLOR_KEY => this.random_color_on(id, cx),
+                            RENAME_LAST_COLOR_KEY => {
+                                if let Some(color) = this.last_color {
+                                    this.color_on(id, color, cx);
+                                }
+                            }
+                            _ => return,
+                        }
+                        cx.stop_propagation();
+                    }))
+                    .child(Input::new(input)),
+            )
         } else {
             let initial_name = channel.name.clone();
             let rack = cx.entity().downgrade();
@@ -423,15 +439,17 @@ pub(super) fn row_channel(channel: &Channel) -> Channel {
         muted: channel.muted,
         mixer_track: channel.mixer_track,
         voice: channel.voice,
+        icon: channel.icon,
     }
 }
 
 /// The track-mode glyph at the left of the channel button: piano roll for
 /// an instrument, waveform for a sampler or audio channel.
 fn type_glyph(channel: &Channel, color: gpui::Hsla) -> FlGlyph {
-    let icon = match channel.kind {
-        ChannelKind::Instrument { .. } | ChannelKind::Layer { .. } => FlIcon::PianoRoll,
-        ChannelKind::Sampler { .. } | ChannelKind::AudioClip { .. } => FlIcon::Sample,
+    let icon = match (channel.icon, &channel.kind) {
+        (Some(icon), _) => icon_glyph(icon),
+        (None, ChannelKind::Instrument { .. } | ChannelKind::Layer { .. }) => FlIcon::PianoRoll,
+        (None, ChannelKind::Sampler { .. } | ChannelKind::AudioClip { .. }) => FlIcon::Sample,
     };
     FlGlyph::new(icon).size(px(TYPE_GLYPH_SIZE)).color(color)
 }

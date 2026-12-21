@@ -460,6 +460,33 @@ fn arrange_sections_refuses_huge_or_overflowing_sections() {
 }
 
 #[test]
+fn set_channel_icon_round_trips_through_the_snapshot() {
+    let sandbox = Sandbox::new();
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    let snapshot = client.call("project_snapshot", json!({}));
+    let channel = snapshot["channels"][0]["id"].as_u64().unwrap();
+    assert!(snapshot["channels"][0].get("icon").is_none(), "{snapshot}");
+    client.call(
+        "set_channel",
+        json!({"channel": channel, "setting": {"setting": "icon", "value": "drums"}}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["channels"][0]["icon"], "drums", "{snapshot}");
+    client.call(
+        "set_channel",
+        json!({"channel": channel, "setting": {"setting": "icon", "value": "none"}}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert!(snapshot["channels"][0].get("icon").is_none(), "{snapshot}");
+    let bad = client.try_call(
+        "set_channel",
+        json!({"channel": channel, "setting": {"setting": "icon", "value": "tuba"}}),
+    );
+    assert!(bad.is_err());
+}
+
+#[test]
 fn note_expression_round_trips_through_write_notes_and_get_pattern() {
     let sandbox = Sandbox::new();
     sandbox.write_library_config();

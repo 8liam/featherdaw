@@ -111,6 +111,9 @@ pub(super) fn set(
         ChannelField::Voice(value) => {
             ChannelField::Voice(std::mem::replace(&mut channel.voice, value.clamped()))
         }
+        ChannelField::Icon(value) => {
+            ChannelField::Icon(std::mem::replace(&mut channel.icon, value))
+        }
     };
     Ok(Edit::SetChannel {
         id,

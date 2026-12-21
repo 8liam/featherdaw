@@ -147,6 +147,45 @@ pub struct Channel {
     /// Cut groups, mono, portamento and arpeggiator. Older files have none.
     #[serde(default, skip_serializing_if = "super::ChannelVoice::is_default")]
     pub voice: super::ChannelVoice,
+    /// Icon drawn on the channel button, FL's "Change icon". Older files have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<ChannelIcon>,
+}
+
+/// A channel button icon, picked from the channel menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChannelIcon {
+    /// Keyboard instrument.
+    Keys,
+    /// Sample or loop.
+    Sample,
+    /// Drums and percussion.
+    Drums,
+    /// Synthesizer or plugin.
+    Synth,
+    /// Vocal or recorded audio.
+    Voice,
+    /// Effect or sound design.
+    Fx,
+    /// Pattern or step part.
+    Steps,
+    /// A favourite.
+    Star,
+}
+
+impl ChannelIcon {
+    /// Every icon, in menu order.
+    pub const ALL: [Self; 8] = [
+        Self::Keys,
+        Self::Sample,
+        Self::Drums,
+        Self::Synth,
+        Self::Voice,
+        Self::Fx,
+        Self::Steps,
+        Self::Star,
+    ];
 }
 
 /// What a channel plays.

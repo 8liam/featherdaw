@@ -153,6 +153,7 @@ impl Channel {
             muted: false,
             mixer_track: MixerTrackIndex::MASTER,
             voice: ChannelVoice::default(),
+            icon: None,
         }
     }
 

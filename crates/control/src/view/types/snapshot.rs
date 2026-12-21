@@ -234,6 +234,9 @@ pub struct ChannelSummary {
     /// rule is at its default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice: Option<crate::model::VoiceView>,
+    /// Channel button icon; left out when none is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<crate::model::ChannelIconSpec>,
 }
 
 /// What a channel plays.

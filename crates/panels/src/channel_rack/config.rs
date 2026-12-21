@@ -1,7 +1,22 @@
 //! Channel rack labels, controls and dimensions.
 
 use studio_core::config::DEFAULT_CHANNEL_COLOR;
-use studio_core::{ArpChord, ArpDirection, Rgb};
+use studio_core::{ArpChord, ArpDirection, ChannelIcon, Rgb};
+use studio_ui::FlIcon;
+
+/// The glyph a channel icon draws on the channel button.
+pub(super) const fn icon_glyph(icon: ChannelIcon) -> FlIcon {
+    match icon {
+        ChannelIcon::Keys => FlIcon::PianoRoll,
+        ChannelIcon::Sample => FlIcon::Sample,
+        ChannelIcon::Drums => FlIcon::Metronome,
+        ChannelIcon::Synth => FlIcon::Plug,
+        ChannelIcon::Voice => FlIcon::ArmRecord,
+        ChannelIcon::Fx => FlIcon::FxSlot,
+        ChannelIcon::Steps => FlIcon::StepGrid,
+        ChannelIcon::Star => FlIcon::Star,
+    }
+}
 
 pub(super) const KEY_CONTEXT: &str = "ChannelRack";
 pub(super) const PATTERN_LENGTH: &str = "Pattern length in steps";
@@ -35,6 +50,25 @@ pub(super) const MENU_RENAME: &str = "Rename...";
 pub(super) const SELECT_HINT: &str = "Select channel";
 pub(super) const MENU_GRAPH_EDITOR: &str = "Graph editor";
 pub(super) const MENU_COLOR: &str = "Color";
+pub(super) const MENU_RANDOM_COLOR: &str = "Random color";
+pub(super) const MENU_ICON: &str = "Change icon";
+pub(super) const SET_ICON: &str = "Change channel icon";
+/// Channel menu icons, with their names and the glyph drawn on the button.
+/// "None" goes back to the kind glyph.
+pub(super) const CHANNEL_ICONS: [(&str, Option<ChannelIcon>); 9] = [
+    ("None", None),
+    ("Keys", Some(ChannelIcon::Keys)),
+    ("Sample", Some(ChannelIcon::Sample)),
+    ("Drums", Some(ChannelIcon::Drums)),
+    ("Synth", Some(ChannelIcon::Synth)),
+    ("Voice", Some(ChannelIcon::Voice)),
+    ("FX", Some(ChannelIcon::Fx)),
+    ("Steps", Some(ChannelIcon::Steps)),
+    ("Star", Some(ChannelIcon::Star)),
+];
+/// Rename field keys, as FL's name dialog: a random color, or the last one used.
+pub(super) const RENAME_RANDOM_COLOR_KEY: &str = "f2";
+pub(super) const RENAME_LAST_COLOR_KEY: &str = "f3";
 pub(super) const MENU_FILL: &str = "Fill each";
 pub(super) const MENU_FILL_ITEM: &str = "steps";
 pub(super) const MENU_FILL_FROM: &str = "from step";

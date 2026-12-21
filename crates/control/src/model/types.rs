@@ -169,6 +169,30 @@ pub enum TrackModeSpec {
     Instrument,
 }
 
+/// A channel button icon, as FL Studio's channel menu "Change icon".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ChannelIconSpec {
+    /// Keyboard instrument.
+    Keys,
+    /// Sample or loop.
+    Sample,
+    /// Drums and percussion.
+    Drums,
+    /// Synthesizer or plugin.
+    Synth,
+    /// Vocal or recorded audio.
+    Voice,
+    /// Effect or sound design.
+    Fx,
+    /// Pattern or step part.
+    Steps,
+    /// A favourite.
+    Star,
+    /// No icon: the button shows its kind glyph.
+    None,
+}
+
 /// Shape of an audio clip fade, as FL Studio's fade curve options.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

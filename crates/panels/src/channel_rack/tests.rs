@@ -543,3 +543,46 @@ fn a_sample_dropped_on_a_mixer_track_routes_a_new_channel(cx: &mut TestAppContex
         );
     });
 }
+
+#[gpui::test]
+fn channel_icon_random_color_and_rename_color_keys(cx: &mut TestAppContext) {
+    let (rack, cx) = rack_window(cx);
+    let channel = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|_, cx| {
+            let project = AppState::global(cx).project.read(cx).project();
+            project.channels[1].clone()
+        })
+    };
+    let id = channel(cx).id;
+    rack.update(cx, |rack, cx| {
+        rack.icon_on(id, Some(studio_core::ChannelIcon::Drums), cx)
+    });
+    assert_eq!(channel(cx).icon, Some(studio_core::ChannelIcon::Drums));
+    rack.update(cx, |rack, cx| rack.icon_on(id, None, cx));
+    assert_eq!(channel(cx).icon, None);
+
+    let before = channel(cx).color;
+    rack.update(cx, |rack, cx| rack.random_color_on(id, cx));
+    let random = channel(cx).color;
+    assert_ne!(
+        random, before,
+        "a random color differs from the current one"
+    );
+
+    let blue = studio_core::Rgb(0x4a_6e_b0);
+    let other = cx.update(|_, cx| AppState::global(cx).project.read(cx).project().channels[0].id);
+    rack.update(cx, |rack, cx| rack.color_on(other, blue, cx));
+    let name = channel(cx).name;
+    rack.update_in(cx, |rack, window, cx| {
+        rack.start_rename(id, &name, window, cx)
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("f3");
+    assert_eq!(
+        channel(cx).color,
+        blue,
+        "F3 in the name field reuses the last color"
+    );
+    cx.simulate_keystrokes("f2");
+    assert_ne!(channel(cx).color, blue, "F2 picks another color");
+}

@@ -77,6 +77,7 @@ impl ChannelRack {
             graph: Default::default(),
             graph_lane: None,
             preview: None,
+            last_color: None,
             _subscriptions: subscriptions,
         }
     }

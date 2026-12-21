@@ -8,7 +8,9 @@ use studio_core::{
     ChannelId, ClipId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, Rgb, Tick,
 };
 
-use crate::model::{ArpSpec, AutomationTargetSpec, CurveSpec, GlideSpec, TrackModeSpec};
+use crate::model::{
+    ArpSpec, AutomationTargetSpec, ChannelIconSpec, CurveSpec, GlideSpec, TrackModeSpec,
+};
 
 /// One channel setting and its value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -62,6 +64,9 @@ pub enum ChannelSetting {
     /// Children of a layer channel, in order; each must be an existing
     /// channel that is not a layer.
     LayerChildren(#[schemars(with = "Vec<u32>")] Vec<ChannelId>),
+    /// Icon on the channel button: keys, sample, drums, synth, voice, fx,
+    /// steps, star, or none for the kind glyph.
+    Icon(ChannelIconSpec),
 }
 
 /// The patch one Atlas layer plays.

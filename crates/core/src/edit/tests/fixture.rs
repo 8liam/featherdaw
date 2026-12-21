@@ -325,6 +325,7 @@ fn field_edits(f: &Fixture) -> Vec<Edit> {
         ChannelField::Kind(ChannelKind::AudioClip {
             sample: f.sample.id,
         }),
+        ChannelField::Icon(Some(crate::ChannelIcon::Drums)),
     ];
     let pattern_fields = [
         PatternField::Name(name()),

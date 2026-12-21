@@ -1,8 +1,11 @@
 //! FL's channel operations menu, opened by right-clicking a channel button.
 
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher as _, Hasher as _};
+
 use gpui::component::menu::{PopupMenu, PopupMenuItem};
 use gpui::{App, Context, WeakEntity, Window};
-use studio_core::{ChannelField, ChannelId, Edit};
+use studio_core::{ChannelField, ChannelIcon, ChannelId, Edit, Rgb};
 use studio_state::AppState;
 
 use super::actions::RackCommand;
@@ -33,8 +36,9 @@ impl ChannelRack {
     }
 
     /// Recolors the selection after targeting `id`.
-    fn color_on(&mut self, id: ChannelId, color: studio_core::Rgb, cx: &mut Context<Self>) {
+    pub(super) fn color_on(&mut self, id: ChannelId, color: Rgb, cx: &mut Context<Self>) {
         self.target_channel(id, cx);
+        self.last_color = Some(color);
         let edits = self
             .selection
             .1
@@ -46,6 +50,51 @@ impl ChannelRack {
             .collect::<Vec<_>>();
         if !edits.is_empty() {
             apply(batch(SET_COLOR, edits), cx);
+        }
+    }
+
+    /// Recolors the selection after targeting `id` with a palette color that
+    /// differs from `id`'s current one.
+    pub(super) fn random_color_on(&mut self, id: ChannelId, cx: &mut Context<Self>) {
+        let current = AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .channel(id)
+            .map(|channel| channel.color);
+        let others: Vec<Rgb> = CHANNEL_COLORS
+            .into_iter()
+            .map(|(_, color)| color)
+            .filter(|color| Some(*color) != current)
+            .collect();
+        let pick = RandomState::new().build_hasher().finish();
+        if let Some(color) = usize::try_from(pick % others.len().max(1) as u64)
+            .ok()
+            .and_then(|index| others.get(index))
+        {
+            self.color_on(id, *color, cx);
+        }
+    }
+
+    /// Gives the selection `icon` after targeting `id`.
+    pub(super) fn icon_on(
+        &mut self,
+        id: ChannelId,
+        icon: Option<ChannelIcon>,
+        cx: &mut Context<Self>,
+    ) {
+        self.target_channel(id, cx);
+        let edits = self
+            .selection
+            .1
+            .iter()
+            .map(|channel| Edit::SetChannel {
+                id: *channel,
+                field: ChannelField::Icon(icon),
+            })
+            .collect::<Vec<_>>();
+        if !edits.is_empty() {
+            apply(batch(SET_ICON, edits), cx);
         }
     }
 }
@@ -111,6 +160,31 @@ pub(super) fn channel_menu(
                     let _ = rack.update(cx, |rack, cx| rack.color_on(id, color, cx));
                 }))
             })
+    });
+    let random = rack.clone();
+    let menu = menu.item(
+        PopupMenuItem::new(MENU_RANDOM_COLOR).on_click(move |_, _, cx| {
+            let _ = random.update(cx, |rack, cx| rack.random_color_on(id, cx));
+        }),
+    );
+    let current_icon = AppState::global(cx)
+        .project
+        .read(cx)
+        .project()
+        .channel(id)
+        .and_then(|channel| channel.icon);
+    let icons = rack.clone();
+    let menu = menu.submenu(MENU_ICON, window, cx, move |menu, _, _| {
+        CHANNEL_ICONS.into_iter().fold(menu, |menu, (label, icon)| {
+            let rack = icons.clone();
+            menu.item(
+                PopupMenuItem::new(label)
+                    .checked(icon == current_icon)
+                    .on_click(move |_, _, cx| {
+                        let _ = rack.update(cx, |rack, cx| rack.icon_on(id, icon, cx));
+                    }),
+            )
+        })
     });
     let menu = [
         (MENU_CLONE, RackCommand::Clone),

@@ -59,6 +59,7 @@ pub(super) fn snapshot(project: &Project) -> Snapshot {
                 muted: channel.muted,
                 mixer_track: channel.mixer_track,
                 voice: (!channel.voice.is_default()).then(|| channel.voice.into()),
+                icon: channel.icon.map(|icon| Some(icon).into()),
             })
             .collect(),
         patterns: project
