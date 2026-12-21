@@ -2342,6 +2342,73 @@ fn the_ducker_pumps_on_the_song_beat_and_on_sidechain_hits() {
     assert!(keyed < 0.3, "keyed ratio {keyed}");
 }
 
+#[test]
+fn the_tremolo_chops_on_the_song_beat_and_the_rotary_spins_the_pad() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let (pad_track, _) = pad_and_kick(&sandbox, &mut client);
+    let dry = render_left(&sandbox, &mut client, "dry.wav");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": pad_track, "processor": "openstudio.tremolo"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    // A hard square once a beat at full depth: open for the first half of
+    // each beat, shut for the second.
+    for (name, value, display) in [
+        ("Sync", 8.0, "1/4"),
+        ("Shape", 2.0, "Square"),
+        ("Smooth", 0.0, "0%"),
+        ("Depth", 1.0, "100%"),
+    ] {
+        let id = param_named(&mut client, slot, name);
+        let set = client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": id, "value": value}),
+        );
+        assert_eq!(set["state"]["param"]["display"], display, "{set}");
+    }
+    let chopped = render_left(&sandbox, &mut client, "tremolo.wav");
+    let rms = |samples: &[f32], from: usize, to: usize| {
+        let window = &samples[from..to];
+        (window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32).sqrt()
+    };
+    for beat in 1..4 {
+        let start = beat * BEAT_FRAMES;
+        let open = rms(&chopped, start + 1_200, start + 10_800);
+        let shut = rms(&chopped, start + 13_200, start + 22_800);
+        assert!(open > 0.002, "beat {beat}: open {open}");
+        assert!(shut < 0.02 * open, "beat {beat}: shut {shut} open {open}");
+    }
+
+    // Swap it for the rotary on fast: the pad keeps its level but moves.
+    client.call("remove_effect", json!({"slot": slot}));
+    let slot = client.call(
+        "add_effect",
+        json!({"track": pad_track, "processor": "openstudio.rotary"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let fast = param_named(&mut client, slot, "Fast");
+    client.call(
+        "set_processor_param",
+        json!({"owner": {"owner": "effect", "slot": slot}, "param": fast, "value": 1.0}),
+    );
+    let spun = render_left(&sandbox, &mut client, "rotary.wav");
+    let span = 4 * BEAT_FRAMES;
+    let (level, wet) = (rms(&dry, 0, span), rms(&spun, 0, span));
+    assert!(wet > 0.3 * level && wet < 2.0 * level, "{wet} vs {level}");
+    let moved: f32 = dry[..span]
+        .iter()
+        .zip(&spun[..span])
+        .map(|(a, b)| (a - b).abs())
+        .sum::<f32>()
+        / span as f32;
+    assert!(moved > 0.1 * level, "moved {moved}");
+}
+
 /// The Vocal Chain presets list in insert order and load onto a mixer
 /// track's effect slots, and the vocal pack effects change the render.
 #[test]
