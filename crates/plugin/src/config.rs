@@ -1,5 +1,8 @@
 //! Limits shared by processors and hosts.
 
+/// Lowest sample rate built-ins are made for. Below it their filter ranges
+/// fold over, so hosts prepare processors at this rate or higher.
+pub const MIN_SAMPLE_RATE: u32 = 8_000;
 /// Audio channels of every processor bus. Processors are stereo in and out.
 pub const CHANNELS: usize = 2;
 /// Events a host queues for one processor in one block. Later events are dropped.

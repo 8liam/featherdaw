@@ -9,7 +9,7 @@ use crate::param::ParamId;
 /// Fixed facts a processor is prepared for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProcessSetup {
-    /// Frames per second.
+    /// Frames per second, at least `config::MIN_SAMPLE_RATE`.
     pub sample_rate: u32,
     /// Most frames in one `process` call.
     pub max_block_frames: usize,

@@ -130,7 +130,7 @@ The MCP server exposes one tool per row. Tool input schemas come from `command_s
 | `pattern_stats` | Groove density: hits per bar, velocity, stacked hits and common steps per pattern and lane, and what plays in each song section | `Query::PatternStats` |
 | `undo` | Undo one step | `SessionCommand::Undo` |
 | `redo` | Redo one step | `SessionCommand::Redo` |
-| `render_wav` | Render the song or a stretch to WAV (16, 24 or 32-bit float), FLAC, MP3 or Ogg, with a leave, cut or wrap tail | `SessionCommand::Render` |
+| `render_wav` | Render the song or a stretch to WAV (16, 24 or 32-bit float), FLAC, MP3 or Ogg, with a leave, cut or wrap tail, at 8000 Hz or above | `SessionCommand::Render` |
 | `render_stems` | Render the master and one file per mixer track into a folder | `SessionCommand::RenderStems` |
 | `render_report` | Peak and loudness per song section, for the master and every mixer track | `Query::PatternStats` for the sections, then `SessionCommand::RenderStems` into a temp folder |
 | `consolidate_clips` | Render clips to a WAV and swap them for one audio clip, one undo step | `SessionCommand::Consolidate` |
