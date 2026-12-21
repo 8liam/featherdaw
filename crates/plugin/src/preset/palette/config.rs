@@ -583,6 +583,52 @@ pub(super) const TAGS: &[SoundTags] = &[
         &[Plugg, Pluggnb, Rnb],
         0.7,
     ),
+    // Drawbar.
+    tag(
+        "Instruments/Drawbar/Front Room",
+        Keys,
+        &[Rnb, Lofi, House],
+        0.4,
+    ),
+    tag(
+        "Instruments/Drawbar/Sunday Shout",
+        Keys,
+        &[Rnb, Pop, House],
+        0.7,
+    ),
+    tag("Instruments/Drawbar/Late Set", Keys, &[Lofi, Rnb], 0.45),
+    tag("Instruments/Drawbar/Crunch Riff", Keys, &[Pop, Rage], 0.75),
+    tag(
+        "Instruments/Drawbar/Quiet Flute",
+        Keys,
+        &[Ambient, Lofi, Cinematic],
+        0.25,
+    ),
+    tag(
+        "Instruments/Drawbar/Wide Open",
+        Keys,
+        &[Pop, House, Cinematic],
+        0.8,
+    ),
+    tag(
+        "Instruments/Drawbar/Mellow Bed",
+        Pad,
+        &[Rnb, Lofi, Ambient],
+        0.2,
+    ),
+    tag(
+        "Instruments/Drawbar/Percussive Funk",
+        Keys,
+        &[House, Rnb, Pop],
+        0.6,
+    ),
+    tag(
+        "Instruments/Drawbar/Reed Nasal",
+        Keys,
+        &[Lofi, Cinematic],
+        0.55,
+    ),
+    tag("Instruments/Drawbar/Whistle Top", Keys, &[House, Pop], 0.85),
     // Thump.
     tag(
         "Instruments/Thump/Plugg Late Thump",

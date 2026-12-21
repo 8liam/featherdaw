@@ -99,6 +99,12 @@ const BUILD: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "transpose_pattern",
+        "transpose_pattern",
+        "Move every note of a pattern by semitones, clamped to 0-127.",
+        Effect::Edit,
+    ),
+    (
         "delete_pattern",
         "delete_pattern",
         "Delete a pattern with its playlist clips.",
@@ -190,6 +196,24 @@ const BUILD: &[VariantSpec] = &[
         Effect::Destructive,
     ),
     (
+        "solo_playlist_track",
+        "solo_playlist_track",
+        "Mute every other unlocked track; again unmutes them all.",
+        Effect::Edit,
+    ),
+    (
+        "auto_name_playlist_track",
+        "auto_name_playlist_track",
+        "Name and color a track after its first clip.",
+        Effect::Edit,
+    ),
+    (
+        "chop_clips",
+        "chop_clips",
+        "Chop clips on each bar, beat or step line; returns the pieces.",
+        Effect::Edit,
+    ),
+    (
         "make_clips_unique",
         "make_clips_unique",
         "Give clips their own copy of the pattern, audio channel or automation envelope they play \
@@ -258,7 +282,7 @@ const BUILD: &[VariantSpec] = &[
     (
         "set_loop_region",
         "set_loop_region",
-        "Set the playlist timeline selection (Ctrl+drag on the ruler) from start to end ticks.",
+        "Set the playlist time selection (ruler Ctrl+drag) in ticks; song play loops it.",
         Effect::Edit,
     ),
     (

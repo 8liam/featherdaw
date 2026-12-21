@@ -12,7 +12,7 @@ pub(crate) const CLIP_PROPERTIES_KEY: &str = "f2";
 /// Inset of the clip body from the clip edges.
 pub(super) const CLIP_INSET: f32 = 4.0;
 /// Height of the clip caption strip that holds the name.
-pub(super) const CAPTION_HEIGHT: f32 = 15.0;
+pub(crate) const CAPTION_HEIGHT: f32 = 15.0;
 /// Gap that separates a clip from the next one.
 pub(super) const CLIP_SEAM: f32 = 1.0;
 /// Darkest caption strip, so every project color reads as a tint.
@@ -157,6 +157,8 @@ pub(crate) const LOOP_GRID_ALPHA: f32 = 0.08;
 
 /// The playlist menu's "Edit patterns in" submenu.
 pub(crate) const EDIT_PATTERNS_IN: &str = "Edit patterns in";
+/// "Edit patterns in" toggle: open the piano roll at the clicked time.
+pub(crate) const SCROLL_TO_POSITION_ITEM: &str = "Scroll to position";
 /// Its choices, in FL order.
 pub(crate) const PATTERN_EDIT_TARGETS: [(PatternEditTarget, &str); 3] = [
     (PatternEditTarget::Automatic, "Automatic"),
@@ -166,6 +168,18 @@ pub(crate) const PATTERN_EDIT_TARGETS: [(PatternEditTarget, &str); 3] = [
 
 /// Undo labels and menu entries of the arrangement tools.
 pub(crate) const MAKE_UNIQUE: &str = "Make unique";
+/// Audio clip menu entry that opens the clip channel's settings.
+pub(crate) const CHANNEL_SETTINGS_ITEM: &str = "Channel settings";
+/// Clip menu entry that auditions the clip.
+pub(crate) const PREVIEW_ITEM: &str = "Preview";
+/// Clip menu submenu and undo label that cut clips on a grid.
+pub(crate) const CHOP_ITEM: &str = "Chop";
+/// Its grids, in FL order.
+pub(crate) const CHOP_GRIDS: [(studio_core::ChopGrid, &str); 3] = [
+    (studio_core::ChopGrid::Bar, "Bar"),
+    (studio_core::ChopGrid::Beat, "Beat"),
+    (studio_core::ChopGrid::Step, "Step"),
+];
 /// Clip menu entry that renders the clip, or the selection, to audio.
 pub(crate) const CONSOLIDATE_ITEM: &str = "Consolidate";
 pub(crate) const SLIP: &str = "Slip";
@@ -178,6 +192,12 @@ pub(crate) const SELECT_SIMILAR_ITEM: &str = "Select all similar";
 pub(crate) const DELETE_ITEM: &str = "Delete";
 pub(crate) const RENAME_TRACK_ITEM: &str = "Rename and color...";
 pub(crate) const TRACK_MODE_SUBMENU: &str = "Track mode";
+pub(crate) const TRACK_ICON_SUBMENU: &str = "Change icon";
+pub(crate) const TRACK_ICON: &str = "Track icon";
+pub(crate) const AUTO_NAME_TRACK_ITEM: &str = "Auto name";
+pub(crate) const AUTO_NAME_TRACK: &str = "Auto name track";
+pub(crate) const GROUP_TRACK_ITEM: &str = "Group with above track";
+pub(crate) const GROUP_TRACK: &str = "Group track";
 pub(crate) const TRACK_MODES: [(studio_core::TrackMode, &str); 3] = [
     (studio_core::TrackMode::Normal, "Normal"),
     (studio_core::TrackMode::Audio, "Audio track"),
@@ -249,3 +269,17 @@ pub(crate) const GAIN_STEPS: [(&str, i16); 4] = [
 ];
 pub(crate) const RESET_GAIN_ITEM: &str = "Reset gain";
 pub(crate) const GAIN: &str = "Change clip gain";
+
+/// Picker pattern menu entries.
+pub(crate) const PICKER_RENAME_ITEM: &str = "Rename...";
+pub(crate) const PICKER_TRANSPOSE_SUBMENU: &str = "Transpose";
+pub(crate) const PICKER_DELETE_ITEM: &str = "Delete";
+/// Undo label of a picker transpose.
+pub(crate) const PICKER_TRANSPOSE_LABEL: &str = "Transpose pattern";
+/// Transpose choices: an octave or a semitone either way.
+pub(crate) const PICKER_TRANSPOSE_STEPS: [(&str, i8); 4] = [
+    ("Up an octave", 12),
+    ("Up a semitone", 1),
+    ("Down a semitone", -1),
+    ("Down an octave", -12),
+];

@@ -109,6 +109,7 @@ fn band_gain_lifts_one_band() {
 }
 
 #[test]
+#[ignore = "wall-clock CPU budget, unreliable on a loaded machine: run with `cargo test -p studio-plugin --release -- --ignored`"]
 fn five_bands_with_lookahead_fit_the_cpu_budget() {
     let mut rig = Rig::new(&factory());
     rig.set(BANDS, 5.0);

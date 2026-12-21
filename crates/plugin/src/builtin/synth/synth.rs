@@ -198,6 +198,10 @@ impl Processor for Synth {
     }
 
     fn set_param(&mut self, id: ParamId, value: f64) {
+        // NaN passes every clamp below and would poison the voices.
+        if value.is_nan() {
+            return;
+        }
         let settings = &mut self.settings;
         match id.0 {
             WAVE => {

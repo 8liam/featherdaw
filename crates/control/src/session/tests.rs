@@ -34,13 +34,17 @@ fn live_requests_need_the_app() {
         LiveCommand::OpenPianoRoll {
             channel: studio_core::ChannelId(1),
             pattern: None,
+            at: Some(studio_core::Tick(96)),
+            key: None,
         },
         LiveCommand::EditPattern {
             pattern: studio_core::PatternId(1),
             alternate: false,
+            at: None,
         },
         LiveCommand::SetEditPatternsIn {
             editor: crate::PatternEditorSpec::ChannelRack,
+            scroll_to_position: Some(false),
         },
         LiveCommand::DumpScoreLog { minutes: Some(5) },
         LiveCommand::SetTheme {
@@ -324,6 +328,7 @@ fn midi_export_then_import_round_trips_through_the_session() {
             mod_y: None,
             glide: None,
             color: None,
+            fine_pitch: None,
         },
         crate::NoteSpec {
             start: studio_core::Tick(192),
@@ -336,6 +341,7 @@ fn midi_export_then_import_round_trips_through_the_session() {
             mod_y: None,
             glide: None,
             color: None,
+            fine_pitch: None,
         },
     ];
     session

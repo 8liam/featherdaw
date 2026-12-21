@@ -9,7 +9,7 @@ use crate::theme::theme;
 
 impl RenderOnce for StepStrip {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = theme(cx).colors;
+        let colors = theme(cx).colors.for_pictures();
         let steps = self.steps;
         let frame = div()
             .h(self.height.unwrap_or(px(DEFAULT_HEIGHT)))

@@ -236,6 +236,12 @@ pub struct ChannelSummary {
     /// rule is at its default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice: Option<crate::model::VoiceView>,
+    /// Channel button icon; left out when none is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<crate::model::ChannelIconSpec>,
+    /// Mute lock.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mute_locked: bool,
 }
 
 /// What a channel plays.
@@ -313,6 +319,15 @@ pub struct TrackSummary {
     /// Track mode.
     #[serde(default)]
     pub mode: TrackModeSpec,
+    /// Mute lock.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mute_locked: bool,
+    /// Header icon, if set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<crate::model::ChannelIconSpec>,
+    /// Grouped with the track above.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grouped: bool,
     /// Number of clips on it.
     pub clips: usize,
 }

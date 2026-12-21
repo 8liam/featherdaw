@@ -12,7 +12,10 @@ pub(crate) const AUTOMATION_UNAVAILABLE_HINT: &str = "This control cannot be aut
 /// Hint while waiting for a hardware control to link.
 pub(crate) const LEARN_HINT: &str = "Move a control on your MIDI device to link it";
 /// Hint after a controller was linked, before the CC number.
-pub(crate) const LINKED_HINT: &str = "Linked controller CC";
+pub(crate) const LINKED_HINT: &str = "Linked controller";
+/// Hint when "Link to controller" on the last tweaked control finds none.
+pub(crate) const NOTHING_TWEAKED_HINT: &str =
+    "Move a control first, then link the last tweaked one";
 /// Undo label of a value moved by a linked controller.
 pub(crate) const CONTROLLER_MOVE_LABEL: &str = "Controller move";
 /// Changes from one controller closer together than this are one undo step.

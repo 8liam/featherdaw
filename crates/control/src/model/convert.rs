@@ -1,11 +1,11 @@
 //! Conversions between wire forms and model types.
 
 use studio_core::{
-    AutomationTarget, ChannelAutomation, ClipStretch, CurveShape, FadeCurve, Glide,
-    MixerAutomation, PanelKind, PlayMode, ProcessorKey, SOURCE_BPM_SCALE, STRETCH_UNITY_PPM,
+    AutomationTarget, ChannelAutomation, ChannelIcon, ChopGrid, ClipStretch, CurveShape, FadeCurve,
+    Glide, MixerAutomation, PanelKind, PlayMode, ProcessorKey, SOURCE_BPM_SCALE, STRETCH_UNITY_PPM,
     StretchMode, ThemeChoice, TrackMode,
 };
-use studio_engine::{BitDepth, TailMode};
+use studio_engine::{BitDepth, LevelMode, TailMode};
 use studio_plugin::{ParamId, ProcessorKind};
 use studio_project::BuiltinTemplate;
 
@@ -193,6 +193,24 @@ impl From<BitDepthSpec> for BitDepth {
     }
 }
 
+impl From<LevelSpec> for LevelMode {
+    fn from(spec: LevelSpec) -> Self {
+        match spec {
+            LevelSpec::Off => Self::Off,
+            LevelSpec::Normalize { ceiling_dbfs } => Self::Normalize {
+                ceiling_db: ceiling_dbfs,
+            },
+            LevelSpec::Loudness {
+                lufs,
+                true_peak_dbtp,
+            } => Self::Loudness {
+                lufs,
+                true_peak_db: true_peak_dbtp,
+            },
+        }
+    }
+}
+
 impl From<TailSpec> for TailMode {
     fn from(spec: TailSpec) -> Self {
         match spec {
@@ -217,6 +235,48 @@ impl From<ProcessorKindSpec> for ProcessorKind {
         match spec {
             ProcessorKindSpec::Instrument => Self::Instrument,
             ProcessorKindSpec::Effect => Self::Effect,
+        }
+    }
+}
+
+impl From<ChopGridSpec> for ChopGrid {
+    fn from(spec: ChopGridSpec) -> Self {
+        match spec {
+            ChopGridSpec::Bar => Self::Bar,
+            ChopGridSpec::Beat => Self::Beat,
+            ChopGridSpec::Step => Self::Step,
+        }
+    }
+}
+
+impl From<Option<ChannelIcon>> for ChannelIconSpec {
+    fn from(icon: Option<ChannelIcon>) -> Self {
+        match icon {
+            Some(ChannelIcon::Keys) => Self::Keys,
+            Some(ChannelIcon::Sample) => Self::Sample,
+            Some(ChannelIcon::Drums) => Self::Drums,
+            Some(ChannelIcon::Synth) => Self::Synth,
+            Some(ChannelIcon::Voice) => Self::Voice,
+            Some(ChannelIcon::Fx) => Self::Fx,
+            Some(ChannelIcon::Steps) => Self::Steps,
+            Some(ChannelIcon::Star) => Self::Star,
+            None => Self::None,
+        }
+    }
+}
+
+impl From<ChannelIconSpec> for Option<ChannelIcon> {
+    fn from(spec: ChannelIconSpec) -> Self {
+        match spec {
+            ChannelIconSpec::Keys => Some(ChannelIcon::Keys),
+            ChannelIconSpec::Sample => Some(ChannelIcon::Sample),
+            ChannelIconSpec::Drums => Some(ChannelIcon::Drums),
+            ChannelIconSpec::Synth => Some(ChannelIcon::Synth),
+            ChannelIconSpec::Voice => Some(ChannelIcon::Voice),
+            ChannelIconSpec::Fx => Some(ChannelIcon::Fx),
+            ChannelIconSpec::Steps => Some(ChannelIcon::Steps),
+            ChannelIconSpec::Star => Some(ChannelIcon::Star),
+            ChannelIconSpec::None => None,
         }
     }
 }

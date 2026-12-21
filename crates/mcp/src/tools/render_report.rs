@@ -24,7 +24,7 @@ use crate::error::ToolError;
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RenderReportArgs {
-    /// Frames per second of the renders; defaults to 48000.
+    /// Frames per second of the renders, at least 8000; defaults to 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Also render and measure every mixer track; defaults to true. Off
@@ -205,6 +205,9 @@ fn render_report(studio: &mut Studio, args: RenderReportArgs) -> ToolResult {
         range: Some(RangeSpec::Song),
         mp3_kbps: None,
         ogg_quality: None,
+        dither: None,
+        level: None,
+        pattern: None,
     };
     let payload = RequestPayload::Session(SessionCommand::RenderStems(spec));
     let report = match studio.request(payload)? {

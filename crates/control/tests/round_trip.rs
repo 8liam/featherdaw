@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use studio_control::*;
 use studio_core::{ChannelId, MixerTrackIndex, PatternId, PlaylistTrackId, Project, Tick};
+use studio_engine::LevelMode;
 use studio_plugin::Registry;
 use studio_plugin::builtin::{CONVOLVER_ID, PRISM_ID, REVERB_ID, SYNTH_ID};
 use studio_project::{load_project, save_project};
@@ -461,6 +462,9 @@ fn render_formats_come_from_the_extension() {
             range: None,
             mp3_kbps: None,
             ogg_quality: None,
+            dither: None,
+            level: None,
+            pattern: None,
         };
         let settings = spec.settings(RATE).unwrap();
         let report = render_wav(&song.project, Arc::clone(&registry), &settings).expect(name);
@@ -482,6 +486,9 @@ fn render_formats_come_from_the_extension() {
         range: None,
         mp3_kbps: None,
         ogg_quality: None,
+        dither: None,
+        level: None,
+        pattern: None,
     };
     assert!(matches!(
         unknown.settings(RATE),
@@ -496,8 +503,17 @@ fn render_formats_come_from_the_extension() {
         },
     };
     assert!(matches!(
-        render_wav(&song.project, registry, &float_flac),
+        render_wav(&song.project, Arc::clone(&registry), &float_flac),
         Err(ControlError::Invalid(Invalid::FloatDepth(_)))
+    ));
+    // Built-in filters panic far below audio rates, so a tiny rate is refused.
+    let one_hertz = RenderSettings {
+        path: dir.path().join("one-hertz.wav"),
+        options: RenderOptions::new(1),
+    };
+    assert!(matches!(
+        render_wav(&song.project, registry, &one_hertz),
+        Err(ControlError::Invalid(Invalid::SampleRate))
     ));
 }
 
@@ -948,4 +964,247 @@ fn a_bounced_pattern_nulls_against_the_pattern() {
         .zip(&audio)
         .fold(0.0_f32, |worst, (a, b)| worst.max((a - b).abs()));
     assert!(residue < peak * 1e-3, "residue {residue} of peak {peak}");
+}
+
+/// Renders the test song with `options` to `name` and returns the report.
+fn render_as(dir: &Path, song: &Song, name: &str, options: RenderOptions) -> RenderReport {
+    let settings = RenderSettings {
+        path: dir.join(name),
+        options,
+    };
+    render_wav(
+        &song.project,
+        Arc::new(Registry::with_builtins()),
+        &settings,
+    )
+    .unwrap_or_else(|error| panic!("{name}: {error}"))
+}
+
+/// A decoded file, interleaved.
+fn decoded(path: &Path) -> Vec<f32> {
+    let buffer = studio_media::decode_file(path, RATE).unwrap();
+    assert_eq!(buffer.channels, 2);
+    let (left, right) = buffer.data.split_at(buffer.frames);
+    left.iter().zip(right).flat_map(|(l, r)| [*l, *r]).collect()
+}
+
+fn loudness_of(samples: &[f32]) -> f32 {
+    studio_engine::measure_loudness(samples, 2, RATE)
+        .integrated_lufs
+        .unwrap()
+}
+
+#[test]
+fn every_format_decodes_back_to_the_render() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = build(dir.path());
+    let base = RenderOptions {
+        tail: TailSpec::Cut,
+        ..RenderOptions::new(RATE)
+    };
+    let reference = {
+        let options = RenderOptions {
+            bit_depth: BitDepthSpec::Float32,
+            ..base.clone()
+        };
+        let report = render_as(dir.path(), &song, "reference.wav", options);
+        read_float(&report.path)
+    };
+    let lossless = [
+        (
+            "pcm16.wav",
+            AudioFormatSpec::Wav,
+            BitDepthSpec::Pcm16,
+            32_767.0,
+        ),
+        (
+            "pcm24.wav",
+            AudioFormatSpec::Wav,
+            BitDepthSpec::Pcm24,
+            8_388_607.0,
+        ),
+        (
+            "pcm16.flac",
+            AudioFormatSpec::Flac,
+            BitDepthSpec::Pcm16,
+            32_767.0,
+        ),
+        (
+            "pcm24.flac",
+            AudioFormatSpec::Flac,
+            BitDepthSpec::Pcm24,
+            8_388_607.0,
+        ),
+    ];
+    for (name, format, bit_depth, scale) in lossless {
+        let options = RenderOptions {
+            format,
+            bit_depth,
+            ..base.clone()
+        };
+        render_as(dir.path(), &song, name, options);
+        let samples = decoded(&dir.path().join(name));
+        assert_eq!(samples.len(), reference.len(), "{name}");
+        // Rounding is half a step and the dither at most one more; the
+        // decoder divides by 2^(bits-1), one step more at full scale.
+        // Integer files clip at full scale.
+        let worst = samples
+            .iter()
+            .zip(&reference)
+            .map(|(a, b)| (a - b.clamp(-1.0, 1.0)).abs() * scale)
+            .fold(0.0_f32, f32::max);
+        assert!(worst <= 2.6, "{name}: {worst} steps off");
+    }
+    let wanted = loudness_of(&reference);
+    for (name, format) in [
+        ("song.mp3", AudioFormatSpec::Mp3),
+        ("song.ogg", AudioFormatSpec::Ogg),
+    ] {
+        let options = RenderOptions {
+            format,
+            ..base.clone()
+        };
+        render_as(dir.path(), &song, name, options);
+        let samples = decoded(&dir.path().join(name));
+        // Encoder delay and padding add a few frames at most.
+        assert!(
+            samples.len().abs_diff(reference.len()) <= 2 * 3 * 1_152,
+            "{name}"
+        );
+        let lufs = loudness_of(&samples);
+        assert!((lufs - wanted).abs() < 0.5, "{name}: {lufs} vs {wanted}");
+    }
+}
+
+#[test]
+fn a_loudness_target_is_reported_and_measured_in_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = build(dir.path());
+    let options = RenderOptions {
+        bit_depth: BitDepthSpec::Float32,
+        level: LevelMode::Loudness {
+            lufs: -16.0,
+            true_peak_db: -1.0,
+        },
+        ..RenderOptions::new(RATE)
+    };
+    let report = render_as(dir.path(), &song, "loud.wav", options);
+    let lufs = report.loudness.integrated_lufs.unwrap();
+    let true_peak = report.loudness.true_peak_dbtp.unwrap();
+    assert!(true_peak <= -1.0 + 1e-3, "{true_peak}");
+    assert!(
+        (lufs - -16.0).abs() < 0.01 || (true_peak - -1.0).abs() < 0.01,
+        "{:?}",
+        report.loudness
+    );
+    let file = loudness_of(&read_float(&report.path));
+    assert!((file - lufs).abs() < 0.01, "{file} vs {lufs}");
+
+    let normalized = RenderOptions {
+        bit_depth: BitDepthSpec::Float32,
+        level: LevelMode::Normalize { ceiling_db: 0.0 },
+        ..RenderOptions::new(RATE)
+    };
+    let report = render_as(dir.path(), &song, "normal.wav", normalized);
+    assert!((report.peak - 1.0).abs() < 1e-4, "{}", report.peak);
+
+    let bad = RenderOptions {
+        level: LevelMode::Loudness {
+            lufs: 3.0,
+            true_peak_db: -1.0,
+        },
+        ..RenderOptions::new(RATE)
+    };
+    let settings = RenderSettings {
+        path: dir.path().join("bad.wav"),
+        options: bad,
+    };
+    let error = render_wav(
+        &song.project,
+        Arc::new(Registry::with_builtins()),
+        &settings,
+    )
+    .expect_err("too loud");
+    assert!(matches!(
+        error,
+        ControlError::Invalid(Invalid::Level { name: "lufs", .. })
+    ));
+}
+
+#[test]
+fn normalized_stems_keep_the_master_gain_and_still_sum() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = build(dir.path());
+    let out = dir.path().join("stems");
+    std::fs::create_dir(&out).unwrap();
+    let settings = StemSettings {
+        dir: out,
+        name: "Song".into(),
+        options: RenderOptions {
+            bit_depth: BitDepthSpec::Float32,
+            level: LevelMode::Normalize { ceiling_db: -1.0 },
+            ..RenderOptions::new(RATE)
+        },
+    };
+    let report = render_stems(
+        &song.project,
+        Arc::new(Registry::with_builtins()),
+        &settings,
+    )
+    .expect("stems");
+    // One file per active insert, plus the master.
+    assert_eq!(report.stems.len(), stem_tracks(&song.project).len() + 1);
+    let gain = report.stems[0].loudness.gain_db;
+    assert!(gain != 0.0);
+    assert!(
+        report
+            .stems
+            .iter()
+            .all(|stem| stem.loudness.gain_db == gain)
+    );
+    let master = read_float(&report.stems[0].path);
+    let mut sum = vec![0.0_f32; master.len()];
+    for stem in &report.stems[1..] {
+        for (total, sample) in sum.iter_mut().zip(read_float(&stem.path)) {
+            *total += sample;
+        }
+    }
+    let worst = master
+        .iter()
+        .zip(&sum)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f32, f32::max);
+    assert!(worst < 1e-3, "stems differ from the master by {worst}");
+}
+
+#[test]
+fn pattern_mode_renders_only_the_pattern() {
+    let dir = tempfile::tempdir().unwrap();
+    let song = build(dir.path());
+    let options = RenderOptions {
+        bit_depth: BitDepthSpec::Float32,
+        tail: TailSpec::Cut,
+        pattern: Some(song.drums),
+        ..RenderOptions::new(RATE)
+    };
+    let report = render_as(dir.path(), &song, "drums.wav", options);
+    // One bar of 16 steps at 120 bpm is two seconds.
+    assert!((report.seconds - 2.0).abs() < 0.01, "{}", report.seconds);
+    assert!(report.peak > 0.01);
+    let missing = RenderOptions {
+        pattern: Some(PatternId(9_999)),
+        ..RenderOptions::new(RATE)
+    };
+    let settings = RenderSettings {
+        path: dir.path().join("none.wav"),
+        options: missing,
+    };
+    assert!(
+        render_wav(
+            &song.project,
+            Arc::new(Registry::with_builtins()),
+            &settings
+        )
+        .is_err()
+    );
 }

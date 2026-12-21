@@ -78,6 +78,9 @@ pub struct RenderSong {
     pub mixer: Vec<RenderMixerTrack>,
     /// End of the last clip.
     pub song_length: Tick,
+    /// The playlist time selection. Song playback loops over it, as FL's
+    /// does; offline renders ignore it.
+    pub loop_region: Option<crate::LoopRegion>,
     /// One lane per automated target. Plays in song mode only.
     pub automation: Vec<RenderAutomation>,
     /// Song seconds for each tick, following the tempo lane in `automation`.
@@ -225,6 +228,8 @@ pub struct RenderNote {
     pub pan: f32,
     /// Porta or Slide flag of the note.
     pub glide: crate::project::Glide,
+    /// Detune in cents.
+    pub fine_pitch: f32,
 }
 
 /// What a scheduled clip plays.

@@ -85,6 +85,7 @@ fn note_expression_round_trips() {
             mod_y: 0.9,
             glide: Glide::Slide,
             color: NoteColor::new(3),
+            fine_pitch: -35.0,
         },
         ..plain_note()
     };

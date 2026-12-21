@@ -3,11 +3,16 @@
 use std::collections::VecDeque;
 use studio_ui::TooltipExt as _;
 
+use gpui::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui::{
     App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use studio_core::{PlayMode, Tick, TimeSignature, tick_to_bar_beat};
+use studio_core::{
+    LinkAction, LinkTarget, PlayMode, Tick, TimeSignature, TransportControl, tick_to_bar_beat,
+};
+
+use crate::automation_menu::LINK_CONTROLLER;
 use studio_state::{
     AppState, ChangeScope, EngineEvent, ProjectEvent,
     actions::{Panic, StopPlayback, TogglePlay, ToggleSongMode},
@@ -27,9 +32,33 @@ use super::types::{Cpu, Position, TimeMode};
 pub(crate) fn transport(mode: PlayMode, playing: bool, armed: bool, cx: &App) -> impl IntoElement {
     super::component::group(cx)
         .child(play_mode(mode, cx))
-        .child(action_button(if playing { PAUSE } else { PLAY }, playing, TogglePlay).solid())
-        .child(stop_button())
-        .child(record_button(armed, cx))
+        .child(linkable(
+            "play-link",
+            TransportControl::Play,
+            action_button(if playing { PAUSE } else { PLAY }, playing, TogglePlay).solid(),
+        ))
+        .child(linkable("stop-link", TransportControl::Stop, stop_button()))
+        .child(linkable(
+            "record-link",
+            TransportControl::Record,
+            record_button(armed, cx),
+        ))
+}
+
+/// A transport button whose right-click menu links it to a MIDI control.
+fn linkable(
+    id: &'static str,
+    control: TransportControl,
+    button: impl IntoElement,
+) -> impl IntoElement {
+    div().id(id).child(button).context_menu(move |menu, _, _| {
+        menu.item(
+            PopupMenuItem::new(LINK_CONTROLLER).on_click(move |_, window, cx| {
+                let target = LinkTarget::Action(LinkAction::Transport(control));
+                crate::link_dialog::open_link(target, window, cx);
+            }),
+        )
+    })
 }
 
 /// Stop. A double-click also stops all sound, as FL's Stop does.

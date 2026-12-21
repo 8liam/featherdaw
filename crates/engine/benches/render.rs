@@ -45,6 +45,7 @@ fn song() -> RenderSong {
                 release: studio_core::DEFAULT_NOTE_RELEASE,
                 pan: 0.1,
                 glide: Default::default(),
+                fine_pitch: 0.0,
             })
         })
         .collect();
@@ -80,6 +81,7 @@ fn song() -> RenderSong {
             })
             .collect(),
         song_length: Tick::ZERO,
+        loop_region: None,
         automation: Vec::new(),
         tempo_map: Default::default(),
         clip_buffers: Vec::new(),

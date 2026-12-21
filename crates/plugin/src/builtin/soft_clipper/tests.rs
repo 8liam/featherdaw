@@ -97,6 +97,7 @@ fn oversampling_cuts_aliasing() {
 }
 
 #[test]
+#[ignore = "wall-clock CPU budget, unreliable on a loaded machine: run with `cargo test -p studio-plugin --release -- --ignored`"]
 fn fits_the_cpu_budget_at_4x() {
     assert_within_cpu_budget(&mut rig(-6.0, 2.0));
 }

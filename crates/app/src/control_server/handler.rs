@@ -23,8 +23,9 @@ use studio_state::steps::PatternEditTarget;
 use studio_state::{AppState, ScoreDumpError};
 
 use super::config::{
-    ENGINE_RUNNING_WITHIN, HINT_PREFIX, NO_EDITOR, NO_SCORE_CHANNEL, NOTHING_RECORDED, PANEL_ORDER,
-    REDO_HINT_PREFIX, TASK_DROPPED, UNDO_HINT_PREFIX, UNSAVED,
+    ENGINE_RUNNING_WITHIN, HINT_PREFIX, KEY_OUT_OF_RANGE, MAX_MIDI_KEY, NO_EDITOR,
+    NO_SCORE_CHANNEL, NOTHING_RECORDED, PANEL_ORDER, REDO_HINT_PREFIX, TASK_DROPPED,
+    UNDO_HINT_PREFIX, UNSAVED,
 };
 use super::server::wire;
 use super::types::{Change, Handled, Reply};
@@ -518,17 +519,34 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
             check_channel(channel)?;
             workspace.update(cx, |state, cx| state.select_channel(channel, cx));
         }
-        LiveCommand::OpenPianoRoll { channel, pattern } => {
+        LiveCommand::OpenPianoRoll {
+            channel,
+            pattern,
+            at,
+            key,
+        } => {
             if let Some(pattern) = pattern {
                 check_pattern(pattern)?;
             }
             check_channel(channel)?;
-            workspace.update(cx, |state, cx| state.open_piano_roll(pattern, channel, cx));
+            if key.is_some_and(|key| key > MAX_MIDI_KEY) {
+                return Err(WireError::from(KEY_OUT_OF_RANGE));
+            }
+            workspace.update(cx, |state, cx| match at {
+                Some(at) => state.open_piano_roll_at(pattern, channel, at, key, cx),
+                None => state.open_piano_roll(pattern, channel, cx),
+            });
         }
-        LiveCommand::EditPattern { pattern, alternate } => {
+        LiveCommand::EditPattern {
+            pattern,
+            alternate,
+            at,
+        } => {
             check_pattern(pattern)?;
             workspace
-                .update(cx, |state, cx| state.edit_pattern(pattern, alternate, cx))
+                .update(cx, |state, cx| {
+                    state.edit_pattern_at(pattern, alternate, at, cx)
+                })
                 .ok_or(WireError::from(NO_EDITOR))?;
         }
         LiveCommand::DescribeUi => return Ok(describe_ui(cx)),
@@ -579,13 +597,21 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
                 Err(ScoreDumpError::State(error)) => Err(state_error(error)),
             };
         }
-        LiveCommand::SetEditPatternsIn { editor } => {
+        LiveCommand::SetEditPatternsIn {
+            editor,
+            scroll_to_position,
+        } => {
             let target = match editor {
                 PatternEditorSpec::Automatic => PatternEditTarget::Automatic,
                 PatternEditorSpec::ChannelRack => PatternEditTarget::ChannelRack,
                 PatternEditorSpec::PianoRoll => PatternEditTarget::PianoRoll,
             };
-            workspace.update(cx, |state, cx| state.set_edit_patterns_in(target, cx));
+            workspace.update(cx, |state, cx| {
+                state.set_edit_patterns_in(target, cx);
+                if let Some(on) = scroll_to_position {
+                    state.set_scroll_to_position(on, cx);
+                }
+            });
         }
         LiveCommand::SetRecordFilter {
             notes,

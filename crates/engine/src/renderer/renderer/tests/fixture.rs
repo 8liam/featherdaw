@@ -52,6 +52,7 @@ pub(super) fn note(start: u64, length: u64, channel: u32) -> RenderNote {
         release: studio_core::DEFAULT_NOTE_RELEASE,
         pan: 0.0,
         glide: Default::default(),
+        fine_pitch: 0.0,
     }
 }
 
@@ -89,6 +90,7 @@ pub(super) fn song(notes: Vec<RenderNote>) -> RenderSong {
         }],
         mixer: vec![track(0), track(0), track(0)],
         song_length: Tick(BAR),
+        loop_region: None,
         automation: Vec::new(),
         tempo_map: Default::default(),
         clip_buffers: Vec::new(),

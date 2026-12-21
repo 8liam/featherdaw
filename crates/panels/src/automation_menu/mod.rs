@@ -4,7 +4,8 @@
 mod config;
 
 use studio_core::AutomationTarget;
-use studio_state::{create_automation_clip, start_controller_learn};
+use studio_core::LinkTarget;
+use studio_state::create_automation_clip;
 use studio_ui::ContextAction;
 
 pub(crate) use config::*;
@@ -16,10 +17,11 @@ pub(crate) fn automation_action(label: &'static str, target: AutomationTarget) -
     })
 }
 
-/// A right-click menu entry that links the next moved MIDI controller to
-/// `target`, as FL's "Link to controller".
-pub(crate) fn link_action(target: AutomationTarget) -> ContextAction {
-    ContextAction::new(LINK_CONTROLLER, move |_, cx| {
-        start_controller_learn(target, cx);
+/// A right-click menu entry that opens "Link to controller" for `target`,
+/// as FL's: the dialog links the next moved MIDI control.
+pub(crate) fn link_action(target: impl Into<LinkTarget>) -> ContextAction {
+    let target = target.into();
+    ContextAction::new(LINK_CONTROLLER, move |window, cx| {
+        crate::link_dialog::open_link(target, window, cx);
     })
 }

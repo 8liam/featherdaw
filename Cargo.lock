@@ -7881,6 +7881,7 @@ name = "studio-panels"
 version = "0.1.0-alpha.9"
 dependencies = [
  "gpui-kit",
+ "hound",
  "smallvec",
  "studio-analysis",
  "studio-core",
@@ -7892,6 +7893,7 @@ dependencies = [
  "studio-state",
  "studio-ui",
  "studio-utils",
+ "tempfile",
  "tracing",
  "tracing-subscriber",
 ]
