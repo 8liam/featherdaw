@@ -382,7 +382,8 @@ pub enum Invalid {
     /// Link settings out of range.
     #[error(
         "link settings out of range: min and max are 0 to 1, pitch_bend links use cc 0, and \
-         relative encoder modes need source cc"
+         relative encoder modes need source cc, and \
+         transport targets take no feedback"
     )]
     ControllerLinkSettings,
     /// No link listens to this controller.

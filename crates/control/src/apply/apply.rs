@@ -390,6 +390,7 @@ fn build(
             curve,
             pickup,
             encoder,
+            feedback,
         } => midi::link(
             project,
             ControllerLink {
@@ -402,6 +403,7 @@ fn build(
                 curve: curve.into(),
                 pickup,
                 encoder: encoder.into(),
+                feedback,
             },
         ),
         Command::UnlinkController {

@@ -68,6 +68,7 @@ impl WorkspaceState {
             panels: panel_visibility(model),
             controller_learn: studio_core::LearnState::Idle,
             link_motions: Vec::new(),
+            link_feedback: Vec::new(),
             global_links: Vec::new(),
             score_log: Default::default(),
             audio_editor_file: None,

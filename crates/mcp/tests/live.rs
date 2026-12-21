@@ -407,7 +407,8 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     assert_eq!(imported["notes"], exported["notes"], "{imported}");
     client.call(
         "link_controller",
-        json!({"cc": 74, "target": {"target": "channel_pan", "channel": channel}}),
+        json!({"cc": 74, "target": {"target": "channel_pan", "channel": channel},
+               "feedback": true}),
     );
     client.call(
         "link_controller",
@@ -420,6 +421,8 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "{links}"
     );
     assert_eq!(links["links"][1]["pickup"], true, "{links}");
+    assert_eq!(links["links"][0]["feedback"], true, "{links}");
+    assert_eq!(links["links"][1]["feedback"], false, "{links}");
     let dumped = client.call("dump_score_log", json!({"minutes": 2}));
     assert_eq!(dumped["notes"], 3, "{dumped}");
     assert_eq!(dumped["channel"], 1, "{dumped}");

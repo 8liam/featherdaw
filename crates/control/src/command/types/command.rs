@@ -640,6 +640,12 @@ pub enum Command {
         /// Relative codes are for endless encoders, source cc only.
         #[serde(default)]
         encoder: EncoderModeSpec,
+        /// MIDI feedback: when the value moves (automation, mouse, these
+        /// tools), the app sends its position back to the controller's MIDI
+        /// output so motorised faders and LED rings follow. Not for
+        /// transport targets.
+        #[serde(default)]
+        feedback: bool,
     },
     /// Remove the link of one control.
     UnlinkController {

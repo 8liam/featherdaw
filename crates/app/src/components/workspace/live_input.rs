@@ -13,8 +13,9 @@ use studio_project::midi::ScoreLog;
 use studio_state::AppState;
 use studio_state::actions::{StopPlayback, TogglePlay, ToggleRecord};
 
+use super::config::LINK_FEEDBACK_INTERVAL;
 use super::types::Workspace;
-use crate::audio::midi::{Event, Inputs, Message};
+use crate::audio::midi::{Event, Inputs, Message, Outputs};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Pedal(pub(super) u64, pub(super) u8);
@@ -48,8 +49,14 @@ pub(super) struct LiveInput {
     /// the selection moves elsewhere.
     bent: Option<LiveChannel>,
     midi: Option<Inputs>,
+    /// Outputs of the connected devices, for controller feedback.
+    outputs: Outputs,
+    /// The input port each linked control was last heard on, so its
+    /// feedback goes back to the same device.
+    heard: HashMap<(LinkSource, u8, u8), u64>,
     _receive: Option<Task<()>>,
     _discover: Option<Task<()>>,
+    _feedback: Option<Task<()>>,
 }
 
 impl Workspace {
@@ -83,6 +90,42 @@ impl Workspace {
                 }
             }
         }));
+        // Feedback runs on the UI thread at a fixed rate: automation never
+        // sends more often than this, and the audio thread never sends.
+        self.live._feedback = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(LINK_FEEDBACK_INTERVAL).await;
+                if this.update(cx, |this, cx| this.send_feedback(cx)).is_err() {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// Sends controller feedback for linked values that moved, each to the
+    /// device its control was last heard on, else to every device with an
+    /// output.
+    fn send_feedback(&mut self, cx: &mut Context<Self>) {
+        let messages = studio_state::controller_feedback(Instant::now(), cx);
+        let Some(midi) = &self.live.midi else {
+            return;
+        };
+        for feedback in messages {
+            let device = self
+                .live
+                .heard
+                .iter()
+                .find(|((source, number, channel), _)| {
+                    feedback.link.hears(&ControlInput {
+                        channel: *channel,
+                        source: *source,
+                        number: *number,
+                        value: 0,
+                    })
+                })
+                .and_then(|(_, token)| midi.name(*token));
+            self.live.outputs.send(device, &feedback.message);
+        }
     }
 
     pub(super) fn select_midi(&mut self, selected: Option<Vec<String>>, cx: &mut Context<Self>) {
@@ -97,7 +140,9 @@ impl Workspace {
             return;
         };
         let removed = midi.refresh();
+        self.live.outputs.refresh(&midi.names());
         if !removed.is_empty() {
+            self.live.heard.retain(|_, token| !removed.contains(token));
             self.release_live(|source| matches!(source, Source::Midi(Pedal(port, _), _) if removed.contains(&port)), cx);
             self.live.pedal.retain(|pedal| !removed.contains(&pedal.0));
         }
@@ -180,6 +225,11 @@ impl Workspace {
             value,
         };
         let outcome = studio_state::control_input(input, event.received_at, cx);
+        if outcome.consumed {
+            self.live
+                .heard
+                .insert((source, number, event.channel), event.port);
+        }
         for control in outcome.transport {
             Self::press_transport(control, cx);
         }

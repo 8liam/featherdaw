@@ -1644,7 +1644,7 @@ fn midi_files_and_controller_links_work_headless() {
         "link_controller",
         json!({"cc": 36, "source": "note", "midi_channel": 9,
                "target": {"target": "mixer_send", "track": 1, "to": 2},
-               "min": 0.25, "max": 0.75, "curve": "log", "pickup": true}),
+               "min": 0.25, "max": 0.75, "curve": "log", "pickup": true, "feedback": true}),
     );
     client.call(
         "link_controller",
@@ -1668,6 +1668,8 @@ fn midi_files_and_controller_links_work_headless() {
     assert_eq!(note["min"], 0.25);
     assert_eq!(note["curve"], "log");
     assert_eq!(note["pickup"], true);
+    assert_eq!(note["feedback"], true);
+    assert_eq!(links[0]["feedback"], false, "feedback is off by default");
     assert_eq!(links[2]["encoder"], "twos_complement");
     assert_eq!(links[3]["source"], "pitch_bend");
     let bad = client
@@ -1678,6 +1680,13 @@ fn midi_files_and_controller_links_work_headless() {
         )
         .unwrap_err();
     assert!(bad.contains("link settings out of range"), "{bad}");
+    let bad = client
+        .try_call(
+            "link_controller",
+            json!({"cc": 21, "target": {"target": "transport_stop"}, "feedback": true}),
+        )
+        .unwrap_err();
+    assert!(bad.contains("transport targets take no feedback"), "{bad}");
     client.call(
         "unlink_controller",
         json!({"cc": 0, "source": "pitch_bend"}),
@@ -1691,6 +1700,10 @@ fn midi_files_and_controller_links_work_headless() {
     let links = links["links"].as_array().unwrap();
     assert_eq!(links.len(), 3);
     assert_eq!(links[1]["max"], 0.75);
+    assert_eq!(
+        links[1]["feedback"], true,
+        "feedback survives save and open"
+    );
 
     let live = client
         .try_call("dump_score_log", json!({"minutes": 5}))

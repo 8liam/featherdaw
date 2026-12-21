@@ -277,7 +277,7 @@ fn note_players(
         .collect()
 }
 
-fn audible_tracks(project: &Project) -> HashSet<PlaylistTrackId> {
+pub(super) fn audible_tracks(project: &Project) -> HashSet<PlaylistTrackId> {
     project
         .playlist
         .tracks

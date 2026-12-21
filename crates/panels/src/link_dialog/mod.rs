@@ -38,9 +38,9 @@ pub fn open_last_tweaked(window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Opens the dialog to change `link`.
-pub(crate) fn open_edit(link: ControllerLink, window: &mut Window, cx: &mut App) {
-    update_controller_learn(|learn| learn.edit(link), cx);
+/// Opens the dialog to change `link`, saved globally with `global`.
+pub(crate) fn open_edit(link: ControllerLink, global: bool, window: &mut Window, cx: &mut App) {
+    update_controller_learn(|learn| learn.edit(link, global), cx);
     show(window, cx);
 }
 
@@ -202,6 +202,7 @@ impl Render for LinkDialog {
             draft,
             auto_detect,
             detected,
+            ..
         } = AppState::global(cx).workspace.read(cx).controller_learn
         else {
             return div().into_any_element();
@@ -283,6 +284,13 @@ impl Render for LinkDialog {
             .tooltip(PICKUP_HINT)
             .selected(draft.pickup)
             .on_click(move |_, _, cx| set(|link| link.pickup = !draft.pickup, cx));
+        let feedback = Button::new("link-feedback")
+            .xsmall()
+            .label(FEEDBACK)
+            .tooltip(FEEDBACK_HINT)
+            .selected(draft.feedback)
+            .disabled(draft.target.transport().is_some())
+            .on_click(move |_, _, cx| set(|link| link.feedback = !draft.feedback, cx));
         let accept =
             |id: &'static str, text: &'static str, global: bool, cx: &mut Context<Self>| {
                 Button::new(id).small().label(text).on_click(cx.listener(
@@ -332,6 +340,7 @@ impl Render for LinkDialog {
                 curve.into_any_element(),
                 encoder.into_any_element(),
                 pickup.into_any_element(),
+                feedback.into_any_element(),
             ]))
             .children(self.error.clone().map(|error| {
                 div()
