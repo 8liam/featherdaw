@@ -133,7 +133,7 @@ FeatherDAW title bar: options menu arrow, "All" filter dropdown, pattern length 
 | PR12 | Alt+wheel over note -> change selected note property; Ctrl+Alt+wheel fine | [pr](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll.htm) (mouse-wheel property) | Alt+wheel changes velocity only: `pointer.rs:360` | partial | P2 |
 | PR13 | Click preview keyboard -> preview note | [pr](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll.htm) | `pointer.rs:286` | none | P1 |
 | PR14 | Ctrl+click keyboard -> select all notes of that pitch | [pr-using](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll.htm#pianoroll_using) | missing | missing | P2 |
-| PR15 | Event editor lane with target selector (velocity, pan, release, Mod X/Y, pitch, automation); Shift+F cycles | [pr](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll.htm) | Velocity-only lane: `crates/editors/src/piano_roll/velocity_lane.rs:11`; no target selector, no Shift+F | partial | P1 |
+| PR15 | Event editor lane with target selector (velocity, pan, release, Mod X/Y, pitch, automation); Shift+F cycles | [pr](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll.htm) | Lane targets velocity, pan, release, Mod X, Mod Y and fine pitch `crates/editors/src/piano_roll/lane_target.rs:11`, chosen from the header menu or cycled with Shift+F (`actions.rs:49`); MCP writes the same fields through `write_notes`. No automation target: patterns hold no channel automation events | partial | P1 |
 | PR16 | Shift+Enter flip separator (show/hide event editor) | [sc-pianoroll](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/basics_shortcuts.htm#shortcuts_pianoroll) | `actions.rs:46` | none | P2 |
 | PR17 | Ghost notes from other channels in the pattern; Alt+V toggle; ghost panel picks channels | [pr](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll.htm) (Ghost Notes) | Same-pattern ghosts drawn: `crates/editors/src/shared/types/drawing.rs:426`; toggle bound to Alt+G (`actions.rs:51`), not Alt+V; no channel panel; no out-of-pattern ghosts | partial | P1 |
 | PR18 | Double right-click ghost note -> switch to that channel | [pr](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll.htm) (Ghost Notes) | Double right-click ghost switches channel: `crates/editors/src/shared/types/editor/pointer.rs:216` | none | P1 |
@@ -261,7 +261,7 @@ FeatherDAW toolbar (`crates/panels/src/toolbar/component.rs:91`-`:152`): menu ba
 Every P0 row is closed. These P1 rows are still open or partial:
 
 1. PR17: ghost notes on Alt+V with channel panel and out-of-pattern ghosts.
-2. PR15: event editor target selector beyond velocity.
+2. PR15: event lane has no automation target.
 3. CR9: Graph editor (Ctrl+K).
 4. PL22: time markers (Alt+T) for skip, pause and time signature.
 5. TB2: F8 plugin picker.

@@ -71,6 +71,7 @@ pub(crate) const LANE_PAN_LABEL: &str = "Pan";
 pub(crate) const LANE_RELEASE_LABEL: &str = "Release";
 pub(crate) const LANE_MOD_X_LABEL: &str = "Mod X";
 pub(crate) const LANE_MOD_Y_LABEL: &str = "Mod Y";
+pub(crate) const LANE_FINE_PITCH_LABEL: &str = "Fine pitch";
 pub(crate) const LANE_TARGET_MENU: &str = "Event editor target";
 pub(crate) const LANE_TARGET_BUTTON_ID: &str = "piano-lane-target";
 pub(crate) const LANE_TARGET_TOOLTIP: &str = "Event editor target";

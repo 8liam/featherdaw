@@ -1,9 +1,10 @@
 //! Note property shown and edited in the event lane under the piano roll.
 
-use studio_core::Note;
+use studio_core::{NOTE_FINE_PITCH_MAX, Note};
 
 use super::config::{
-    LANE_MOD_X_LABEL, LANE_MOD_Y_LABEL, LANE_PAN_LABEL, LANE_RELEASE_LABEL, LANE_VELOCITY_LABEL,
+    LANE_FINE_PITCH_LABEL, LANE_MOD_X_LABEL, LANE_MOD_Y_LABEL, LANE_PAN_LABEL, LANE_RELEASE_LABEL,
+    LANE_VELOCITY_LABEL,
 };
 
 /// A note property with a 0 to 1 lane value, FL's event editor targets.
@@ -20,16 +21,19 @@ pub(crate) enum LaneTarget {
     ModX,
     /// Modulation Y.
     ModY,
+    /// Detune in cents; the lane middle is no detune.
+    FinePitch,
 }
 
 impl LaneTarget {
     /// Every target in the order Shift+F cycles through them.
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Velocity,
         Self::Pan,
         Self::Release,
         Self::ModX,
         Self::ModY,
+        Self::FinePitch,
     ];
 
     /// Name shown in the lane header and the target menu.
@@ -40,6 +44,7 @@ impl LaneTarget {
             Self::Release => LANE_RELEASE_LABEL,
             Self::ModX => LANE_MOD_X_LABEL,
             Self::ModY => LANE_MOD_Y_LABEL,
+            Self::FinePitch => LANE_FINE_PITCH_LABEL,
         }
     }
 
@@ -60,6 +65,9 @@ impl LaneTarget {
             Self::Release => note.expr.release,
             Self::ModX => note.expr.mod_x,
             Self::ModY => note.expr.mod_y,
+            Self::FinePitch => {
+                (note.expr.fine_pitch + NOTE_FINE_PITCH_MAX) / (2.0 * NOTE_FINE_PITCH_MAX)
+            }
         }
     }
 
@@ -72,6 +80,9 @@ impl LaneTarget {
             Self::Release => note.expr.release = value,
             Self::ModX => note.expr.mod_x = value,
             Self::ModY => note.expr.mod_y = value,
+            Self::FinePitch => {
+                note.expr.fine_pitch = value * 2.0 * NOTE_FINE_PITCH_MAX - NOTE_FINE_PITCH_MAX;
+            }
         }
         note
     }
@@ -100,6 +111,13 @@ mod tests {
         assert_eq!(LaneTarget::Pan.value(note()), 0.5);
         assert_eq!(LaneTarget::Pan.with_value(note(), 1.0).pan, 1.0);
         assert_eq!(LaneTarget::Pan.with_value(note(), 0.0).pan, -1.0);
+    }
+
+    #[test]
+    fn fine_pitch_maps_no_detune_to_the_lane_middle() {
+        assert_eq!(LaneTarget::FinePitch.value(note()), 0.5);
+        let up = LaneTarget::FinePitch.with_value(note(), 1.0);
+        assert_eq!(up.expr.fine_pitch, NOTE_FINE_PITCH_MAX);
     }
 
     #[test]
