@@ -161,5 +161,5 @@ fn fall_curves_hold_then_fall() {
         .filter(|[x, _]| *x <= 0.25)
         .all(|[_, y]| (*y - 1.0).abs() < 1e-6);
     assert!(held);
-    assert!(points[points.len() - 1][1] < 0.01);
+    assert!(points[points.len() - 1][1] < 0.1);
 }

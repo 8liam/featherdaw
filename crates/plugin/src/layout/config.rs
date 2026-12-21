@@ -46,3 +46,6 @@ pub(super) const RESONANCE_Q_RANGE: f64 = 7.5;
 pub(super) const KEYS_AROUND: u8 = 14;
 /// The highest MIDI key.
 pub(super) const TOP_KEY: u8 = 127;
+/// Falls drawn by `fall_curve` reach e^-this, about 5 %, at their time, so
+/// the tail stays visible on a linear axis.
+pub(super) const FALL_RATE: f64 = 3.0;

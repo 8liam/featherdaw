@@ -4,8 +4,8 @@
 use std::f64::consts::TAU;
 
 use super::config::{
-    CURVE_POINTS, FILTER_CEILING_DB, FILTER_FLOOR_DB, FILTER_MAX_HZ, FILTER_MIN_HZ, FILTER_PEAK_DB,
-    NOISE_SEED, PULSE_WIDTH, RESONANCE_Q_MIN, RESONANCE_Q_RANGE,
+    CURVE_POINTS, FALL_RATE, FILTER_CEILING_DB, FILTER_FLOOR_DB, FILTER_MAX_HZ, FILTER_MIN_HZ,
+    FILTER_PEAK_DB, NOISE_SEED, PULSE_WIDTH, RESONANCE_Q_MIN, RESONANCE_Q_RANGE,
 };
 use super::types::CurvePoints;
 
@@ -153,7 +153,7 @@ fn filter_db(shape: FilterShape, ratio: f64, q: f64) -> f64 {
     (20.0 * magnitude.max(f64::MIN_POSITIVE).log10()).min(FILTER_PEAK_DB)
 }
 
-/// An exponential fall from `from` (0 to 1) to 0 over `time`, within a
+/// An exponential fall from `from` (0 to 1) to about 5 % at `time`, within a
 /// window `span` long in the same unit. A `hold` at the top comes first.
 pub fn fall_curve(from: f64, hold: f64, time: f64, span: f64) -> CurvePoints {
     let span = span.max(f64::EPSILON);
@@ -163,8 +163,7 @@ pub fn fall_curve(from: f64, hold: f64, time: f64, span: f64) -> CurvePoints {
         .map(|step| {
             let x = step as f64 / CURVE_POINTS as f64;
             let t = (x * span - hold).max(0.0);
-            // About -60 dB, or 0.1 %, at `time`.
-            let y = from.clamp(0.0, 1.0) * (-6.9 * t / time).exp();
+            let y = from.clamp(0.0, 1.0) * (-FALL_RATE * t / time).exp();
             [x as f32, y as f32]
         })
         .collect()
