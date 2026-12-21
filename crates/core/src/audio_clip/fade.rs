@@ -4,10 +4,11 @@ use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 
 use super::config::{
-    CENTS_PER_OCTAVE, CLIP_PITCH_CENTS_MAX, CLIP_PITCH_CENTS_MIN, SOURCE_BPM_SCALE,
-    STRETCH_EPSILON, STRETCH_RATIO_MAX, STRETCH_RATIO_MIN, STRETCH_UNITY_PPM,
+    CENTS_PER_OCTAVE, CLIP_GAIN_MILLIBELS_MAX, CLIP_GAIN_MILLIBELS_MIN, CLIP_PITCH_CENTS_MAX,
+    CLIP_PITCH_CENTS_MIN, DB_PER_DECADE, MILLIBELS_PER_DB, SOURCE_BPM_SCALE, STRETCH_EPSILON,
+    STRETCH_RATIO_MAX, STRETCH_RATIO_MIN, STRETCH_UNITY_PPM,
 };
-use super::types::{AudioClipParams, ClipFades, ClipStretch, FadeCurve};
+use super::types::{AudioClipParams, ClipFades, ClipStretch, FadeCurve, StretchMode};
 use crate::ids::PlaylistTrackId;
 use crate::project::{Clip, ClipSource};
 use crate::time::{Bpm, Tick};
@@ -23,6 +24,12 @@ pub fn fade_gain(curve: FadeCurve, t: f32) -> f32 {
         FadeCurve::Logarithmic => 1.0 - (1.0 - t) * (1.0 - t),
         FadeCurve::SCurve => t * t * (3.0 - 2.0 * t),
     }
+}
+
+/// Linear gain of a clip gain in millibels, limited to the allowed range.
+pub fn clip_gain(millibels: i16) -> f32 {
+    let millibels = millibels.clamp(CLIP_GAIN_MILLIBELS_MIN, CLIP_GAIN_MILLIBELS_MAX);
+    10.0_f32.powf(f32::from(millibels) / MILLIBELS_PER_DB / DB_PER_DECADE)
 }
 
 /// Gain of a clip `at` ticks after its start under `fades`, for a clip
@@ -68,6 +75,20 @@ impl AudioClipParams {
         ratio.clamp(STRETCH_RATIO_MIN, STRETCH_RATIO_MAX)
     }
 
+    /// Linear gain of `gain_millibels`, limited to the allowed range.
+    pub fn gain(&self) -> f32 {
+        clip_gain(self.gain_millibels)
+    }
+
+    /// Speed the prepared audio plays at: the pitch factor, divided by the
+    /// stretch ratio when the stretch resamples.
+    pub fn speed(&self, tempo: Bpm) -> f64 {
+        match self.stretch_mode {
+            StretchMode::KeepPitch => self.pitch_factor(),
+            StretchMode::Resample => self.pitch_factor() / self.stretch_ratio(tempo),
+        }
+    }
+
     /// New length over original length at the project `tempo`: the stretch
     /// ratio, divided by the pitch factor under varispeed.
     pub fn time_ratio(&self, tempo: Bpm) -> f64 {
@@ -80,11 +101,12 @@ impl AudioClipParams {
     }
 
     /// Length of the prepared audio over the sample length: the time
-    /// ratio times the pitch factor. Playback then runs `pitch_factor`
-    /// times faster, so the clip keeps `time_ratio` and shifts the pitch.
-    /// Under varispeed this is the stretch ratio alone.
+    /// ratio times the playback speed. Playback then runs `speed` times
+    /// faster, so the clip keeps `time_ratio` and shifts the pitch. Under
+    /// varispeed this is the stretch ratio alone, and 1.0 when the stretch
+    /// also resamples.
     pub fn buffer_ratio(&self, tempo: Bpm) -> f64 {
-        self.time_ratio(tempo) * self.pitch_factor()
+        self.time_ratio(tempo) * self.speed(tempo)
     }
 
     /// Whether the clip plays its sample untouched.

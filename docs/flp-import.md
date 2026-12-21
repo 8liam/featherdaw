@@ -20,6 +20,7 @@ The reader lives in `crates/project/src/io/flp`. Event ids follow [PyFLP](https:
 | Step-sequencer steps (FL 9 and older) | One-step notes at the channel's root key |
 | Playlist pattern clips and audio clips | Clips on the same track rows, with their start offsets. FL 9 pattern blocks become one track per pattern, named after it |
 | Automation clips linked to channel volume, pan or pitch, mixer volume or pan, or tempo | Automation envelopes and clips. Points keep their position, value and tension; FL's hold and stairs curves become Hold and Stairs, other curves Single (Smooth for FL's smooth) |
+| Automation clips linked to a parameter of an effect that has a stand-in, where the parameter is known (below) | Envelopes on the stand-in's parameter |
 | Pattern control points (FL 9 "event" data for channel volume, pan and pitch) | One Hold envelope per pattern, channel and setting, on an "Automation" track beside each clip of the pattern |
 | Playlist track names | Track names |
 | Mixer inserts with name, color, volume, pan, routing | Mixer tracks 1 to 32. The first route is the output, other routes become sends with their level. Inserts above 32 that are used move to unused tracks, and the warnings say where |
@@ -40,7 +41,7 @@ The reader lives in `crates/project/src/io/flp`. Event ids follow [PyFLP](https:
 | Fruity DrumSynth Live | `drums` |
 | Fruity Granulizer | `grain` |
 | SimSynth, SimSynth Live, WASP, WASP XT, PoiZone, Harmless | `synth` |
-| Fruity Reverb, Fruity Reeverb (and 2) | `reverb` |
+| Fruity Reverb, Fruity Reeverb (and 2 of each) | `reverb` |
 | Fruity Convolver | `convolver` |
 | Fruity Delay, Delay 2, Delay 3, Delay Bank | `delay` |
 | Fruity Parametric EQ (and 2), Fruity 7 Band EQualizer | `eq` |
@@ -79,10 +80,24 @@ The reader decodes a plugin's saved state where its layout is documented, and se
 
 Layouts come from PyFLP (Fast Dist, Soft Clipper), from notes in the GPL Lemon Studio project (3x Osc, Reeverb 2, Delay 3, Limiter; facts only, no code) and from a project saved by FL 9 (Parametric EQ 1). No public source documents Fruity Compressor, Delay Bank, Reeverb 1, Sytrus or the other plugins, so their settings stay at the defaults.
 
+## Plugin parameter automation
+
+FL names an automated plugin parameter by its number in the plugin. The reader maps a number only where the plugin saves its parameters in that order, so the saved state's field number is the parameter's number. Ranges come from PyFLP. A clip's level of 0 to 1 spans FL's range, then goes through the same conversion as the saved settings.
+
+| FL plugin | FL parameter | FeatherDAW parameter |
+|---|---|---|
+| Fruity Soft Clipper | 0 Threshold (1 to 127) | Threshold, in dB of 128 |
+| Fruity Soft Clipper | 1 Post gain (0 to 160) | Output, in dB of 128 |
+| Fruity Fast Dist | 2 Type (A or B) | Shape |
+| Fruity Fast Dist | 3 Mix (0 to 128) | Mix |
+| Fruity Fast Dist | 4 Post (0 to 128) | Output, in dB of 128 |
+
+Fast Dist's pre and threshold set one FeatherDAW drive together, so automating either one alone does not map. Every other plugin parameter, VSTs included, is dropped, and the warning names the plugin and the parameter number.
+
 ## What does not carry over
 
 - Settings of plugins not in the table above, and of every VST.
-- Automation of plugin parameters, mixer effect slots and sends. An automation clip linked to more than one target follows the first one FeatherDAW can automate.
+- Automation of plugin parameters not in the table above, of instrument (channel) plugins, of mixer send levels and of effect slot on state and mix. FeatherDAW has no send-level or slot-mix automation. An automation clip linked to more than one target follows the first one FeatherDAW can automate, and the warnings name the links it dropped.
 - Tempo automation outside 60 to 180 BPM, the range of FeatherDAW tempo envelopes: it is held at the nearest end.
 - Fine pitch: samplers and built-in instruments play it. Plugins with no built-in stand-in ignore it, and the warnings count those notes.
 - Sampler settings beyond the sample and root key: envelopes, filters, time stretch, loop points.

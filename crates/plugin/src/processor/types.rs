@@ -226,6 +226,14 @@ pub trait Processor: Send {
         false
     }
 
+    /// Whether an effect reads note events, such as a pitch corrector that
+    /// follows MIDI target notes. The host forwards the notes of a channel
+    /// routed to the effect's mixer track only to effects that return true.
+    /// Instruments always get their notes and ignore this.
+    fn accepts_notes(&self) -> bool {
+        false
+    }
+
     /// Whether `process`, `reset` and `set_param` never allocate.
     fn realtime_safe(&self) -> bool {
         true

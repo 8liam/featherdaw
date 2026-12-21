@@ -1,7 +1,7 @@
 //! Geometry and edit primitives used by the mouse tools.
 
 use gpui::{Bounds, Pixels, Point, point, size};
-use studio_core::{Bpm, ClipSource, Tick, stretched_frames};
+use studio_core::{Bpm, Tick, split_clip};
 
 use super::types::Item;
 
@@ -12,57 +12,38 @@ pub(super) fn rectangle(a: Point<Pixels>, b: Point<Pixels>) -> Bounds<Pixels> {
     )
 }
 
-/// Cuts `item` at `at`. An audio clip's right piece starts later in the
-/// sample, by the frames the left piece plays at `tempo`; the left piece
-/// keeps the fade in and the right piece the fade out.
+/// Cuts `item` at `at`. Clips split as [`split_clip`] does; a note keeps
+/// its key and the right piece starts at `at`.
 pub(super) fn split(
     item: Item,
     at: Tick,
     frames_per_tick: f64,
     tempo: Bpm,
 ) -> Option<(Item, Item)> {
-    if at <= item.start() || at >= item.end() {
-        return None;
-    }
-    let left_length = at.saturating_sub(item.start());
-    let mut left = item.with_time(item.start(), left_length);
-    if let Item::Clip { clip, .. } = &mut left
-        && let ClipSource::Audio { audio, .. } = &mut clip.source
-    {
-        audio.fade_out = Tick::ZERO;
-        audio.fade_in = audio.fade_in.min(left_length);
-    }
-    let right = item.with_time(at, item.end().saturating_sub(at));
-    let right = match right {
-        Item::Clip { mut clip, row } => {
-            let length = clip.length;
-            match &mut clip.source {
-                ClipSource::Pattern { offset, .. } | ClipSource::Automation { offset, .. } => {
-                    *offset = offset.saturating_add(left_length);
-                }
-                ClipSource::Audio {
-                    offset_frames,
-                    audio,
-                    ..
-                } => {
-                    let frames =
-                        stretched_frames(left_length, frames_per_tick, audio.time_ratio(tempo));
-                    *offset_frames = offset_frames.saturating_add(frames.round() as u64);
-                    audio.fade_in = Tick::ZERO;
-                    audio.fade_out = audio.fade_out.min(length);
-                }
-            }
-            Item::Clip { clip, row }
+    match item {
+        Item::Clip { clip, row } => {
+            split_clip(clip, at, frames_per_tick, tempo).map(|(left, right)| {
+                (
+                    Item::Clip { clip: left, row },
+                    Item::Clip { clip: right, row },
+                )
+            })
         }
-        note => note,
-    };
-    Some((left, right))
+        note => {
+            if at <= note.start() || at >= note.end() {
+                return None;
+            }
+            let left = note.with_time(note.start(), at.saturating_sub(note.start()));
+            let right = note.with_time(at, note.end().saturating_sub(at));
+            Some((left, right))
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use studio_core::{ChannelId, Clip, ClipId, PlaylistTrackId};
+    use studio_core::{ChannelId, Clip, ClipId, ClipSource, PlaylistTrackId};
 
     #[test]
     fn slicing_audio_advances_only_the_right_source_offset() {

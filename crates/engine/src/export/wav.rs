@@ -5,10 +5,12 @@ use std::path::Path;
 
 use studio_core::{EngineCommand, EngineControl, PlayMode, RenderSong};
 
-use crate::config::{EXPORT_TAIL_SECONDS, FULL_SCALE_24_BIT, MAX_BLOCK_FRAMES, OUTPUT_CHANNELS};
+use super::finish::{Dither, apply_level, full_scale};
+use super::loudness::{LoudnessMeter, measure_loudness};
+use crate::config::{EXPORT_TAIL_SECONDS, MAX_BLOCK_FRAMES, OUTPUT_CHANNELS};
 use crate::error::EngineError;
 use crate::renderer::Renderer;
-use crate::types::{BitDepth, ExportOptions, ExportReport, RenderedAudio, TailMode};
+use crate::types::{BitDepth, ExportOptions, ExportReport, LevelMode, RenderedAudio, TailMode};
 
 /// Share of the progress bar given to the song; the rest is the tail.
 const SONG_SHARE: f32 = 0.95;
@@ -55,8 +57,9 @@ pub fn export_wav_with_progress(
         .map(|(report, finished)| finished.then_some(report))
 }
 
-/// Renders `song` into memory, with the tail handled as `options.tail` says.
-/// `options.bit_depth` is ignored. Returning `Break` from `progress` stops
+/// Renders `song` into memory, with the tail handled as `options.tail` says,
+/// measured, and with `options.level` applied. `options.bit_depth` and
+/// `options.dither` are ignored. Returning `Break` from `progress` stops
 /// rendering and returns `Ok(None)`.
 pub fn render_offline(
     song: &RenderSong,
@@ -68,14 +71,17 @@ pub fn render_offline(
     render_buffer(song, setup, sample_rate, options, Some(&mut progress))
 }
 
-/// Writes `audio` to a WAV file at `bit_depth`.
+/// Writes `audio` to a WAV file at `bit_depth`, with TPDF dither when
+/// `dither` is set and the depth is an integer one.
 pub fn write_wav(
     audio: &RenderedAudio,
     bit_depth: BitDepth,
+    dither: bool,
     path: &Path,
 ) -> Result<(), EngineError> {
     let mut writer = wav_writer(path, audio.channels, audio.sample_rate, bit_depth)?;
-    write_samples(&mut writer, bit_depth, &audio.samples)?;
+    let mut noise = dither.then(Dither::default);
+    write_samples(&mut writer, bit_depth, &audio.samples, noise.as_mut())?;
     writer.finalize()?;
     Ok(())
 }
@@ -108,12 +114,18 @@ fn render_buffer(
     let peak = samples
         .iter()
         .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
-    Ok(Some(RenderedAudio {
+    let sample_rate = sample_rate.max(1);
+    let loudness = measure_loudness(&samples, OUTPUT_CHANNELS as u16, sample_rate);
+    let mut audio = RenderedAudio {
         samples,
         channels: OUTPUT_CHANNELS as u16,
-        sample_rate: sample_rate.max(1),
+        sample_rate,
         peak,
-    }))
+        loudness,
+        gain_db: 0.0,
+    };
+    apply_level(&mut audio, options.level);
+    Ok(Some(audio))
 }
 
 /// Mixes the last `tail` of `frames` frames onto the start and drops them.
@@ -133,12 +145,12 @@ fn wrap_tail(samples: &mut Vec<f32>, frames: u64, tail: u64) {
     samples.truncate(body * OUTPUT_CHANNELS);
 }
 
-/// Bits, sample format and full-scale value of an export format.
-fn format_of(depth: BitDepth) -> (u16, hound::SampleFormat, f32) {
+/// Bits and sample format of an export format.
+fn format_of(depth: BitDepth) -> (u16, hound::SampleFormat) {
     match depth {
-        BitDepth::Sixteen => (16, hound::SampleFormat::Int, f32::from(i16::MAX)),
-        BitDepth::TwentyFour => (24, hound::SampleFormat::Int, FULL_SCALE_24_BIT),
-        BitDepth::Float32 => (32, hound::SampleFormat::Float, 1.0),
+        BitDepth::Sixteen => (16, hound::SampleFormat::Int),
+        BitDepth::TwentyFour => (24, hound::SampleFormat::Int),
+        BitDepth::Float32 => (32, hound::SampleFormat::Float),
     }
 }
 
@@ -148,7 +160,7 @@ fn wav_writer(
     sample_rate: u32,
     depth: BitDepth,
 ) -> Result<hound::WavWriter<std::io::BufWriter<std::fs::File>>, EngineError> {
-    let (bits_per_sample, sample_format, _) = format_of(depth);
+    let (bits_per_sample, sample_format) = format_of(depth);
     let spec = hound::WavSpec {
         channels,
         sample_rate,
@@ -158,19 +170,24 @@ fn wav_writer(
     Ok(hound::WavWriter::create(path, spec)?)
 }
 
+/// Writes `samples`, rounded to `depth`. `dither` adds TPDF noise before
+/// rounding; float depth is written as is.
 fn write_samples<W: std::io::Write + std::io::Seek>(
     writer: &mut hound::WavWriter<W>,
     depth: BitDepth,
     samples: &[f32],
+    mut dither: Option<&mut Dither>,
 ) -> Result<(), EngineError> {
-    let (_, _, full_scale) = format_of(depth);
-    for &sample in samples {
-        match depth {
-            BitDepth::Float32 => writer.write_sample(sample)?,
-            BitDepth::Sixteen | BitDepth::TwentyFour => {
-                writer.write_sample((sample.clamp(-1.0, 1.0) * full_scale).round() as i32)?;
-            }
+    let Some(scale) = full_scale(depth) else {
+        for &sample in samples {
+            writer.write_sample(sample)?;
         }
+        return Ok(());
+    };
+    for &sample in samples {
+        let noise = dither.as_mut().map_or(0.0, |dither| dither.noise(scale));
+        let value = (sample + noise).clamp(-1.0, 1.0) * scale;
+        writer.write_sample(value.round() as i32)?;
     }
     Ok(())
 }
@@ -183,18 +200,14 @@ fn export_wav_inner(
     path: &Path,
     progress: Progress<'_>,
 ) -> Result<(ExportReport, bool), EngineError> {
-    if options.tail == TailMode::Wrap {
-        // The start changes after the tail is rendered, so the whole file
-        // is held in memory first.
+    if options.tail == TailMode::Wrap || options.level != LevelMode::Off {
+        // The start changes after the tail is rendered, and the level needs
+        // the whole render measured, so the file is held in memory first.
         let Some(audio) = render_buffer(song, setup, sample_rate, options, progress)? else {
             return Ok((ExportReport::default(), false));
         };
-        write_wav(&audio, options.bit_depth, path)?;
-        let report = ExportReport {
-            frames: audio.frames(),
-            peak: audio.peak,
-        };
-        return Ok((report, true));
+        write_wav(&audio, options.bit_depth, options.dither, path)?;
+        return Ok((ExportReport::from(&audio), true));
     }
     let mut writer = wav_writer(
         path,
@@ -203,6 +216,8 @@ fn export_wav_inner(
         options.bit_depth,
     )?;
     let mut peak = 0.0_f32;
+    let mut meter = LoudnessMeter::new(OUTPUT_CHANNELS as u16, sample_rate.max(1));
+    let mut dither = options.dither.then(Dither::default);
     let outcome = render_frames(
         song,
         setup,
@@ -212,13 +227,16 @@ fn export_wav_inner(
             peak = block
                 .iter()
                 .fold(peak, |peak, sample| peak.max(sample.abs()));
-            write_samples(&mut writer, options.bit_depth, block)
+            meter.push(block);
+            write_samples(&mut writer, options.bit_depth, block, dither.as_mut())
         },
         progress,
     )?;
     let report = ExportReport {
         frames: outcome.frames,
         peak,
+        loudness: meter.reading(),
+        gain_db: 0.0,
     };
     if !outcome.finished {
         drop(writer);
@@ -252,6 +270,8 @@ fn render_frames(
     }
     let sample_rate = sample_rate.max(1);
     let mut song = song.clone();
+    // A render plays its range once; the time selection only loops playback.
+    song.loop_region = None;
     let start_tick = match options.range {
         Some(range) => {
             song.song_length = range.end.max(range.start);

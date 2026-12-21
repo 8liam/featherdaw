@@ -52,6 +52,8 @@ pub(crate) const OPEN_RECENT: [&str; 9] = [
 pub(crate) const TOGGLE_SNAP: &str = "backspace";
 /// Next pattern.
 pub(crate) const NEXT_PATTERN: &str = "=";
+/// Next pattern on the numpad, FL's key; numpad minus is `PREV_PATTERN`.
+pub(crate) const NEXT_PATTERN_NUMPAD: &str = "+";
 /// Previous pattern.
 pub(crate) const PREV_PATTERN: &str = "-";
 /// Next empty pattern.

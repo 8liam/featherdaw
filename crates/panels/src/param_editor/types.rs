@@ -23,7 +23,7 @@ pub struct ParamEditor {
     pub(crate) visual: Option<Box<super::visual_view::VisualState>>,
     /// The open page and source tab of Prism's own editor.
     pub(crate) prism: super::prism::PrismState,
-    pub(crate) _subscriptions: [Subscription; 2],
+    pub(crate) _subscriptions: [Subscription; 3],
     /// The pending repaint while a live readout is shown.
     pub(crate) refresh: Option<Task<()>>,
     /// Repaints while the open tab shows a live analyzer.

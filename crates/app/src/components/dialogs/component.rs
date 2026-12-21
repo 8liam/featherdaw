@@ -56,13 +56,16 @@ pub(crate) fn help(window: &mut Window, cx: &mut App) -> DialogId {
 }
 
 /// Asks for a new name. `apply` runs with a name that is not empty.
+/// `recolor` runs on each F2 while the dialog is open, FL's color cycle.
 pub(crate) fn rename(
     title: SharedString,
     current: SharedString,
     apply: impl Fn(String, &mut App) + 'static,
+    recolor: impl Fn(&mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) {
+    let recolor = Rc::new(recolor);
     let input = cx.new(|cx| {
         let mut input = InputState::new(window, cx);
         input.set_value(current, window, cx);
@@ -82,9 +85,17 @@ pub(crate) fn rename(
     window.open_dialog(cx, move |dialog, _, _| {
         let confirm = commit.clone();
         let click = commit.clone();
+        let recolor = recolor.clone();
         dialog
             .title(title.clone())
-            .child(Input::new(&field))
+            .child(div().child(Input::new(&field)).on_key_down(
+                move |event: &gpui::KeyDownEvent, _, cx| {
+                    if event.keystroke.key == RECOLOR_KEY {
+                        recolor(cx);
+                        cx.stop_propagation();
+                    }
+                },
+            ))
             .on_ok(move |_, _, cx| {
                 confirm(cx);
                 true

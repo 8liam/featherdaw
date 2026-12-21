@@ -14,4 +14,5 @@ mod voice_settings;
 
 pub use actions::key_bindings;
 pub use header::ChannelRackHeader;
+pub use settings::open_channel_settings;
 pub use types::*;
