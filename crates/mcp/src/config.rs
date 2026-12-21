@@ -124,8 +124,9 @@ pub const SHARED_CONVENTION_PHRASES: [&str; 4] = [
 /// fails past it; raise it on purpose when tools are added.
 /// Raised from 400_000 for the controller link settings (source, range,
 /// curve, pickup, encoder, send and transport targets), then from 410_000
-/// for clip gain, clip mute and the resample stretch mode.
-pub const TOOL_LIST_BUDGET_BYTES: usize = 415_000;
+/// for clip gain, clip mute and the resample stretch mode, then from 415_000
+/// for the note target channel setting.
+pub const TOOL_LIST_BUDGET_BYTES: usize = 416_000;
 
 /// Appended to every mix assistant and set builder tool description; the
 /// full mode rules are in `INSTRUCTIONS`.
