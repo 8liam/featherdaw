@@ -446,18 +446,29 @@ impl Mixer {
                 continue;
             }
             let destination = target * self.bus_len + offset * OUTPUT_CHANNELS;
-            let routed = self.delays.read_tap(
-                output_line(track),
-                &mut self.strips[track].route_delay,
-                frames,
-                self.fade,
-            );
             let bus = self.buses[destination..destination + len]
                 .as_chunks_mut::<OUTPUT_CHANNELS>()
                 .0;
-            for (frame, delayed) in bus.iter_mut().zip(routed) {
-                for (sample, delayed) in frame.iter_mut().zip(delayed) {
-                    *sample += delayed;
+            let strip = &mut self.strips[track];
+            if let Some(written) =
+                self.delays
+                    .written(output_line(track), &strip.route_delay, frames)
+            {
+                for (frame, written) in bus.iter_mut().zip(written) {
+                    frame[0] += written[0];
+                    frame[1] += written[1];
+                }
+            } else {
+                let routed = self.delays.read_tap(
+                    output_line(track),
+                    &mut strip.route_delay,
+                    frames,
+                    self.fade,
+                );
+                for (frame, delayed) in bus.iter_mut().zip(routed) {
+                    for (sample, delayed) in frame.iter_mut().zip(delayed) {
+                        *sample += delayed;
+                    }
                 }
             }
             self.add_sends(track, offset, frames);
@@ -525,15 +536,26 @@ impl Mixer {
                 &mut self.buses
             };
             let gain = &mut strip.sends[index];
+            let bus = buses[destination..destination + len]
+                .as_chunks_mut::<OUTPUT_CHANNELS>()
+                .0;
+            if let Some(written) =
+                self.delays
+                    .written(output_line(track), &strip.send_delays[index], frames)
+            {
+                for (frame, written) in bus.iter_mut().zip(written) {
+                    let level = gain.tick();
+                    frame[0] += written[0] * level;
+                    frame[1] += written[1] * level;
+                }
+                continue;
+            }
             let sent = self.delays.read_tap(
                 output_line(track),
                 &mut strip.send_delays[index],
                 frames,
                 self.fade,
             );
-            let bus = buses[destination..destination + len]
-                .as_chunks_mut::<OUTPUT_CHANNELS>()
-                .0;
             for (frame, delayed) in bus.iter_mut().zip(sent) {
                 let level = gain.tick();
                 for (sample, delayed) in frame.iter_mut().zip(delayed) {
