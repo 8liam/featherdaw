@@ -1,10 +1,13 @@
-//! Presets of the vocal pack: De-esser, Doubler and Vocal Rider, and the
+//! Presets of the vocal pack: De-esser, Doubler, Vocal Rider and Formant
+//! Shifter, and the
 //! Vocal Chain group, one preset per insert of a recorded lead vocal in
 //! chain order: pitch corrector, de-esser, compressor, EQ, then the
 //! doubler on a send.
 
 use super::factory::FactoryPreset;
-use crate::builtin::{COMPRESSOR_ID, DEESSER_ID, DOUBLER_ID, EQ_ID, PITCH_CORRECTOR_ID, RIDER_ID};
+use crate::builtin::{
+    COMPRESSOR_ID, DEESSER_ID, DOUBLER_ID, EQ_ID, FORMANT_ID, PITCH_CORRECTOR_ID, RIDER_ID,
+};
 
 const fn preset(
     processor: &'static str,
@@ -24,12 +27,13 @@ const fn preset(
 const DEESSER: &str = "Effects/De-esser";
 const DOUBLER: &str = "Effects/Doubler";
 const RIDER: &str = "Effects/Vocal Rider";
+const FORMANT: &str = "Effects/Formant Shifter";
 /// Folder of the Vocal Chain group. Its presets are steps of one chain, so
 /// they do not count towards an effect's own preset number.
 pub(super) const CHAIN: &str = "Effects/Vocal Chain";
 
 /// De-esser modes: 0 Split, 1 Wide. Doubler Mix 1 is the doubles only,
-/// for a send.
+/// for a send. Formant Shifter modes: 0 Quality, 1 Low latency.
 pub(super) const VOCAL_PACK: &[FactoryPreset] = &[
     preset(
         DEESSER_ID,
@@ -124,6 +128,30 @@ pub(super) const VOCAL_PACK: &[FactoryPreset] = &[
             ("Speed", 0.2),
             ("Gate", -55.0),
         ],
+    ),
+    preset(
+        FORMANT_ID,
+        FORMANT,
+        "Bigger Voice",
+        &[("Formant", -3.0), ("Throat", 0.4)],
+    ),
+    preset(
+        FORMANT_ID,
+        FORMANT,
+        "Smaller Voice",
+        &[("Formant", 3.5), ("Throat", -0.3)],
+    ),
+    preset(
+        FORMANT_ID,
+        FORMANT,
+        "Octave Down Same Tone",
+        &[("Pitch", -12.0)],
+    ),
+    preset(
+        FORMANT_ID,
+        FORMANT,
+        "Live Character Lift",
+        &[("Character", 0.6), ("Mode", 1.0)],
     ),
     // The chain: numbered so the folder lists in insert order.
     preset(

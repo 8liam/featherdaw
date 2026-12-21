@@ -166,6 +166,51 @@ fn doubler_processes_the_render() {
 }
 
 #[test]
+fn formant_shifter_processes_the_render() {
+    // Formants up 7 semitones, pitch kept.
+    assert_processes("openstudio.formant", &[(0, 7.0)]);
+}
+
+#[test]
+fn formant_shifter_is_listed_and_set_by_name() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let processors = client.call("list_processors", json!({"kind": "effect"}));
+    assert!(
+        processors.to_string().contains("openstudio.formant"),
+        "formant shifter not listed"
+    );
+    song(&mut client);
+    let dry = render(&mut client, &sandbox, "dry.wav");
+    let slot = add_effect(&mut client, "openstudio.formant");
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    for (name, value) in [("Pitch", -12.0), ("Throat", 0.5), ("Mode", 1.0)] {
+        let id = params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("no {name}: {params}"))["id"]
+            .as_u64()
+            .unwrap();
+        set_param(&mut client, slot, id as u32, value);
+    }
+    let after = client.call("get_processor_params", json!({"owner": owner}));
+    let mode = after["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["name"] == "Mode")
+        .unwrap()
+        .clone();
+    assert_eq!(mode["value"], 1.0, "{after}");
+    let wet = render(&mut client, &sandbox, "wet.wav");
+    let changed = difference(&dry, &wet);
+    assert!(changed > 20.0, "mean change {changed}");
+}
+
+#[test]
 fn rider_processes_the_render() {
     // Ride everything down towards -40 dB.
     assert_processes("openstudio.rider", &[(0, -40.0), (1, 24.0), (2, 1.0)]);
