@@ -39,3 +39,13 @@ pub(super) const KEEP_FORMANTS_DEFAULT: bool = false;
 
 pub(super) const SEMITONES_PER_OCTAVE: f64 = 12.0;
 pub(super) const CENTS_PER_SEMITONE: f64 = 100.0;
+
+/// Editor picture: the note whose harmonics it draws, how many, where its
+/// formant peaks and how wide it is in octaves, and the heights of the
+/// source (faint) and shifted harmonics.
+pub(super) const PICTURE_ROOT_HZ: f64 = 110.0;
+pub(super) const PICTURE_HARMONICS: usize = 24;
+pub(super) const PICTURE_FORMANT_HZ: f64 = 700.0;
+pub(super) const PICTURE_FORMANT_OCTAVES: f64 = 1.6;
+pub(super) const PICTURE_SOURCE_HEIGHT: f64 = 0.35;
+pub(super) const PICTURE_SHIFTED_HEIGHT: f64 = 0.95;

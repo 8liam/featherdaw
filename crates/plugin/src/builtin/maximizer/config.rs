@@ -92,3 +92,6 @@ pub(super) const STYLES: [Style; 4] = [
         tilt_db: [2.5, 0.5, -1.5],
     },
 ];
+
+/// Knee of the editor's transfer picture, in dB.
+pub(super) const PICTURE_KNEE_DB: f64 = 6.0;

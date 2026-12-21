@@ -115,3 +115,53 @@ fn envelope_curve_rises_holds_and_falls() {
     assert!(points.iter().any(|point| (point[1] - 1.0).abs() < 1e-6));
     assert!(points.iter().all(|point| (0.0..=1.0).contains(&point[1])));
 }
+
+#[test]
+fn graphs_and_meters_resolve_as_displays() {
+    fn line(_: ValueOf<'_>) -> CurvePoints {
+        transfer_curve(|level| level)
+    }
+    let params = vec![knob_param(0, "Mix")];
+    let spec = LayoutSpec::new(LayoutWidth::Narrow).tab(
+        "Main",
+        vec![
+            SectionSpec::new("Picture").row([transfer(line), meters(MeterSet::DYNAMICS)]),
+            SectionSpec::new("Out").params(["Mix"]),
+        ],
+    );
+    let (layout, issues) = resolve(&spec, &params);
+    assert!(issues.is_empty(), "{issues:?}");
+    let row = &layout.tabs[0].sections[0].rows[0];
+    assert!(matches!(
+        row[0],
+        Item::Display(Display::Graph {
+            style: GraphStyle::Transfer,
+            ..
+        })
+    ));
+    assert!(matches!(
+        row[1],
+        Item::Display(Display::Meters(MeterSet::DYNAMICS))
+    ));
+    assert!(row.iter().all(|item| match item {
+        Item::Display(display) => display.is_live(),
+        Item::Control(_) => false,
+    }));
+}
+
+#[test]
+fn graph_helpers_stay_in_the_unit_square() {
+    let unity = transfer_curve(|level| level);
+    assert!(unity.iter().all(|[x, y]| (x - y).abs() < 1e-6));
+    let flat = response_curve(12.0, |_| 0.0);
+    assert!(flat.iter().all(|[_, y]| (*y - 0.5).abs() < 1e-6));
+    assert!((response_x(response_hz(0.3)) - 0.3).abs() < 1e-9);
+    let clip = shape_curve(|x| x * 4.0);
+    assert_eq!(clip.first(), Some(&[0.0, 0.0]));
+    assert_eq!(clip.last(), Some(&[1.0, 1.0]));
+    let stems = tap_points([(0.25, 0.5), (2.0, 3.0)]);
+    assert_eq!(
+        stems,
+        vec![[0.25, 0.0], [0.25, 0.5], [1.0, 0.0], [1.0, 1.0]]
+    );
+}

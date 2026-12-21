@@ -10,9 +10,10 @@ use studio_control::{
     EngineHealth, Library, LiveCommand, PanelSpec, PatternEditorSpec, PlayModeSpec,
     RecordFilterView, RenderSettings, RequestPayload, Response, SessionCommand, SessionStatus,
     StemSettings, ThemeSpec, ThemeView, UiView, WireError, amplitude_db, apply_batch_probed,
-    apply_probed, check_processors, check_sample_path, edit_audio_file, explain, export_midi,
-    export_package, import_flp, list_templates, new_project, query, query_catalog, query_library,
-    render_wav, save_template, template_project, unpack_package, visualizer_readout,
+    apply_probed, check_processors, check_sample_path, edit_audio_file, effect_meters_readout,
+    explain, export_midi, export_package, import_flp, list_templates, new_project, query,
+    query_catalog, query_library, render_wav, save_template, template_project, unpack_package,
+    visualizer_readout,
 };
 use studio_core::{EditError, EngineCommand, PanelKind, PlayMode, Project, ThemeChoice};
 use studio_library::LibraryConfig;
@@ -545,6 +546,22 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
                     EditError::EffectNotFound(slot).into(),
                 ))),
                 None => Err(wire(studio_control::Invalid::NotVisualizer(slot.0).into())),
+            };
+        }
+        LiveCommand::ReadEffectMeters { slot } => {
+            let reading = app
+                .engine
+                .read(cx)
+                .processors()
+                .controller(studio_core::ProcessorKey::Effect(slot))
+                .and_then(|controller| controller.meters());
+            return match reading {
+                Some(reading) => Ok(effect_meters_readout(slot, reading)),
+                None if project.effect(slot).is_none() => Err(wire(explain(
+                    project,
+                    EditError::EffectNotFound(slot).into(),
+                ))),
+                None => Err(wire(studio_control::Invalid::NoMeters(slot.0).into())),
             };
         }
         LiveCommand::OpenAudioEditor { path } => {

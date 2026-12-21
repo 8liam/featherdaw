@@ -1,7 +1,9 @@
 //! Visualizer readouts, for the app's live handler.
 
 use studio_core::EffectSlotId;
-use studio_plugin::visual::{SPECTRUM_MAX_HZ, SPECTRUM_MIN_HZ, SpectrumAnalyzer, VisualTap};
+use studio_plugin::visual::{
+    MeterReading, SPECTRUM_MAX_HZ, SPECTRUM_MIN_HZ, SpectrumAnalyzer, VisualTap,
+};
 
 use super::config::{DEFAULT_READOUT_BANDS, MAX_READOUT_BANDS};
 use crate::error::{ControlError, Invalid};
@@ -57,6 +59,18 @@ pub fn visualizer_readout(
     })
 }
 
+/// What an effect's meters show now, levels in dBFS.
+pub fn effect_meters_readout(slot: EffectSlotId, reading: MeterReading) -> Response {
+    Response::EffectMeters {
+        slot,
+        input_db: reading.input.map(amplitude_db),
+        output_db: reading.output.map(amplitude_db),
+        reduction_db: reading.reduction_db.max(0.0),
+        correlation: reading.correlation,
+        width: reading.width,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,5 +97,30 @@ mod tests {
         let loudest = bands.iter().max_by(|a, b| a.db.total_cmp(&b.db)).unwrap();
         assert!(loudest.hz > 600.0 && loudest.hz < 1700.0, "{bands:?}");
         assert!(visualizer_readout(EffectSlotId(3), &tap, Some(0)).is_err());
+    }
+
+    #[test]
+    #[allow(clippy::panic, reason = "test")]
+    fn meters_read_back_in_decibels() {
+        let reading = MeterReading {
+            input: [0.5, 0.0],
+            output: [1.0, 0.25],
+            reduction_db: 3.0,
+            correlation: 0.5,
+            width: 0.2,
+        };
+        let Response::EffectMeters {
+            input_db,
+            output_db,
+            reduction_db,
+            ..
+        } = effect_meters_readout(EffectSlotId(4), reading)
+        else {
+            panic!("not meters");
+        };
+        assert!((input_db[0] + 6.02).abs() < 0.05, "{input_db:?}");
+        assert_eq!(input_db[1], studio_plugin::visual::SILENCE_DB);
+        assert!(output_db[0].abs() < 0.01, "{output_db:?}");
+        assert_eq!(reduction_db, 3.0);
     }
 }

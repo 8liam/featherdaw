@@ -98,6 +98,11 @@ impl<'a> Resolver<'a> {
             }
             ItemSpec::Curve(draw) => Some(Item::Display(Display::Curve(*draw))),
             ItemSpec::Analyzer(draw) => Some(Item::Display(Display::Analyzer(*draw))),
+            ItemSpec::Graph(draw, style) => Some(Item::Display(Display::Graph {
+                draw: *draw,
+                style: *style,
+            })),
+            ItemSpec::Meters(set) => Some(Item::Display(Display::Meters(*set))),
         }
     }
 

@@ -6,7 +6,7 @@ use gpui::{
 
 use super::{
     config::*,
-    paint::{paint, paint_marker},
+    paint::{Picture, paint},
     types::CurveView,
 };
 use crate::theme::theme;
@@ -14,7 +14,9 @@ use crate::theme::theme;
 impl RenderOnce for CurveView {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let colors = theme(cx).colors;
-        let (points, backdrop, marker) = (self.points, self.backdrop, self.marker);
+        let (points, backdrop, grid) = (self.points, self.backdrop, self.grid);
+        let (stroke, marker) = (self.stroke, self.marker);
+        let playhead = self.playhead;
         let frame = div()
             .h(self.height.unwrap_or(px(DEFAULT_HEIGHT)))
             .rounded(px(CORNER))
@@ -25,10 +27,15 @@ impl RenderOnce for CurveView {
                 canvas(
                     |_, _, _| (),
                     move |bounds, (), window, _| {
-                        paint(bounds, &points, &backdrop, colors, window);
-                        if let Some(x) = marker {
-                            paint_marker(bounds, x, colors, window);
-                        }
+                        let picture = Picture {
+                            points: &points,
+                            backdrop: &backdrop,
+                            grid: &grid,
+                            stroke,
+                            marker,
+                            playhead,
+                        };
+                        paint(bounds, picture, colors, window);
                     },
                 )
                 .size_full(),

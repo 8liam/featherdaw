@@ -60,6 +60,12 @@ pub trait Controller {
         None
     }
 
+    /// The live meters of an effect: input and output peaks, gain reduction
+    /// and the stereo picture. `None` for processors without them.
+    fn meters(&self) -> Option<crate::visual::MeterReading> {
+        None
+    }
+
     /// Main-thread housekeeping for hosted plugins: callbacks the plugin asked
     /// for, timers and editor resizes. The host calls it often while an
     /// instance exists, and more often while its editor is open.

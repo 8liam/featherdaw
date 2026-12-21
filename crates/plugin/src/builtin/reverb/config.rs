@@ -172,3 +172,10 @@ pub(super) const CLOUD_SWING_MS: f64 = 2.0;
 pub(super) const CLOUD_SWING_ROOM_MS: f64 = CLOUD_SWING_MS + MOD_SWING_MS + 1.0;
 /// Scale of a 16-point Hadamard mix that keeps it lossless.
 pub(super) const CLOUD_MIX_SCALE: f32 = 0.25;
+
+/// Editor pictures: early reflections drawn, and loop trips the tone
+/// picture stacks.
+pub(super) const PICTURE_REFLECTIONS: usize = 6;
+pub(super) const PICTURE_TRIPS: i32 = 4;
+/// Decibels the drawn reflections fall from the first to the last.
+pub(super) const PICTURE_REFLECTION_FALL_DB: f64 = 10.0;

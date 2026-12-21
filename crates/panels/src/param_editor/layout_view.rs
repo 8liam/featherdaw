@@ -13,11 +13,13 @@ use gpui::{
 };
 use studio_core::{AutomationTarget, Edit, ProcessorKey};
 use studio_plugin::layout::{Control, Display, Item, Section, Tab, Widget, envelope_curve};
+use studio_plugin::visual::MeterReading;
 use studio_plugin::{ParamDescriptor, ParamId, ParamKind, ProcessorConfig, Readout};
 use studio_state::{AppState, create_automation_clip};
 use studio_ui::{ContextAction, CurveView, Fader, Knob, KnobSize, Lcd, LcdSize, ThemeColors};
 
 use super::config::*;
+use super::graph_view::{graph, meter_strip};
 use super::types::ParamEditor;
 use crate::automation_menu::{CREATE_AUTOMATION, automation_action, link_action};
 
@@ -30,8 +32,10 @@ struct Values<'a> {
     colors: ThemeColors,
     /// The live spectrum, read only when the page shows an analyzer.
     spectrum: Vec<[f32; 2]>,
+    /// The live meters, read only when the page shows a live display.
+    meters: Option<MeterReading>,
     /// Playhead on the page's curves, from a gain readout's cycle.
-    marker: Option<f32>,
+    playhead: Option<f32>,
 }
 
 impl Values<'_> {
@@ -56,26 +60,30 @@ impl ParamEditor {
     ) -> AnyElement {
         let key = self.key;
         let text = shown_text(key, page, cx);
+        let controller = AppState::global(cx)
+            .engine
+            .read(cx)
+            .processors()
+            .controller(key);
         let spectrum = if has_analyzer(page) {
-            AppState::global(cx)
-                .engine
-                .read(cx)
-                .processors()
-                .controller(key)
+            controller
+                .as_ref()
                 .and_then(|controller| controller.spectrum())
                 .unwrap_or_default()
         } else {
             Vec::new()
         };
-        let marker = AppState::global(cx)
-            .engine
-            .read(cx)
-            .processors()
-            .controller(key)
+        let playhead = controller
+            .as_ref()
             .and_then(|controller| match controller.readout() {
                 Some(Readout::Gain(gain)) => gain.cycle,
                 _ => None,
             });
+        let meters = if is_live(page) {
+            controller.and_then(|controller| controller.meters())
+        } else {
+            None
+        };
         let values = Values {
             key,
             config,
@@ -83,7 +91,8 @@ impl ParamEditor {
             text,
             colors,
             spectrum,
-            marker,
+            meters,
+            playhead,
         };
         let strip = (titles.len() > 1).then(|| {
             TabBar::new(TABS_ID)
@@ -124,12 +133,25 @@ impl ParamEditor {
     }
 }
 
-/// Whether `page` shows a live analyzer, which needs regular repaints.
-pub(super) fn has_analyzer(page: &Tab) -> bool {
+/// Every display on `page`.
+fn displays(page: &Tab) -> impl Iterator<Item = &Display> {
     page.sections
         .iter()
         .flat_map(|section| section.rows.iter().flatten())
-        .any(|item| matches!(item, Item::Display(Display::Analyzer(_))))
+        .filter_map(|item| match item {
+            Item::Display(display) => Some(display),
+            Item::Control(_) => None,
+        })
+}
+
+/// Whether `page` shows a live analyzer, which reads the spectrum.
+fn has_analyzer(page: &Tab) -> bool {
+    displays(page).any(|display| matches!(display, Display::Analyzer(_)))
+}
+
+/// Whether `page` shows a live display, which needs regular repaints.
+pub(super) fn is_live(page: &Tab) -> bool {
+    displays(page).any(Display::is_live)
 }
 
 /// Display text of every parameter on `page`.
@@ -216,6 +238,12 @@ fn item_element(item: &Item, values: &Values<'_>) -> AnyElement {
             .width(px(DISPLAY_WIDTH))
             .height(px(ANALYZER_HEIGHT))
             .into_any_element(),
+        Item::Display(Display::Graph { draw, style }) => {
+            graph(draw(&|id| values.value(id)), *style, values.meters)
+        }
+        Item::Display(Display::Meters(set)) => {
+            meter_strip(*set, values.meters.unwrap_or_default(), values.colors)
+        }
         Item::Display(display) => {
             let points = match *display {
                 Display::Envelope {
@@ -229,10 +257,13 @@ fn item_element(item: &Item, values: &Values<'_>) -> AnyElement {
                     values.value(sustain),
                     values.value(release),
                 ),
-                Display::Curve(draw) | Display::Analyzer(draw) => draw(&|id| values.value(id)),
+                Display::Curve(draw) | Display::Analyzer(draw) | Display::Graph { draw, .. } => {
+                    draw(&|id| values.value(id))
+                }
+                Display::Meters(_) => return div().into_any_element(),
             };
             CurveView::new(points)
-                .marker(values.marker)
+                .playhead(values.playhead)
                 .width(px(DISPLAY_WIDTH))
                 .height(px(DISPLAY_HEIGHT))
                 .into_any_element()

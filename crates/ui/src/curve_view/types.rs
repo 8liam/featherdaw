@@ -2,6 +2,44 @@
 
 use gpui::{IntoElement, Pixels};
 
+use super::config::GUIDES;
+
+/// How the curve is drawn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CurveStroke {
+    /// One line through every point, with the area under it filled.
+    #[default]
+    Filled,
+    /// One line through every point, without a fill.
+    Line,
+    /// Each pair of points is its own segment, such as the stems of taps.
+    Segments,
+}
+
+/// Guide lines behind the curve, as positions from 0 to 1.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CurveGrid {
+    /// Vertical lines at these `x`.
+    pub vertical: Vec<f32>,
+    /// Horizontal lines at these `y`.
+    pub horizontal: Vec<f32>,
+    /// A line from the bottom left to the top right, such as unity gain.
+    pub diagonal: bool,
+}
+
+impl Default for CurveGrid {
+    /// Evenly spaced horizontal guides.
+    fn default() -> Self {
+        Self {
+            vertical: Vec::new(),
+            horizontal: (1..=GUIDES)
+                .map(|guide| guide as f32 / (GUIDES + 1) as f32)
+                .collect(),
+            diagonal: false,
+        }
+    }
+}
+
 /// A filled line through points with `x` and `y` in 0 to 1, `y` up.
 #[derive(IntoElement)]
 pub struct CurveView {
@@ -10,8 +48,11 @@ pub struct CurveView {
     pub(crate) backdrop: Vec<[f32; 2]>,
     pub(crate) width: Option<Pixels>,
     pub(crate) height: Option<Pixels>,
+    pub(crate) grid: CurveGrid,
+    pub(crate) stroke: CurveStroke,
+    pub(crate) marker: Option<[f32; 2]>,
     /// A playhead line at this `x`, 0 to 1.
-    pub(crate) marker: Option<f32>,
+    pub(crate) playhead: Option<f32>,
 }
 
 impl CurveView {
@@ -22,13 +63,16 @@ impl CurveView {
             backdrop: Vec::new(),
             width: None,
             height: None,
+            grid: CurveGrid::default(),
+            stroke: CurveStroke::default(),
+            playhead: None,
             marker: None,
         }
     }
 
     /// A playhead line at `x` 0 to 1, or none.
-    pub fn marker(mut self, x: Option<f32>) -> Self {
-        self.marker = x;
+    pub fn playhead(mut self, x: Option<f32>) -> Self {
+        self.playhead = x;
         self
     }
 
@@ -47,6 +91,24 @@ impl CurveView {
     /// Height; the default is the theme's.
     pub fn height(mut self, height: Pixels) -> Self {
         self.height = Some(height);
+        self
+    }
+
+    /// Guide lines; the default is a few horizontal ones.
+    pub fn grid(mut self, grid: CurveGrid) -> Self {
+        self.grid = grid;
+        self
+    }
+
+    /// How the curve is drawn; the default is a filled line.
+    pub fn stroke(mut self, stroke: CurveStroke) -> Self {
+        self.stroke = stroke;
+        self
+    }
+
+    /// A dot at `[x, y]`, such as a live level on the curve.
+    pub fn marker(mut self, at: Option<[f32; 2]>) -> Self {
+        self.marker = at;
         self
     }
 }

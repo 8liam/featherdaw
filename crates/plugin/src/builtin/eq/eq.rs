@@ -19,6 +19,7 @@ use crate::registry::{
     Controller, ProcessorFactory, ProcessorInfo, ProcessorInstance, ProcessorKind,
 };
 use crate::state::{ProcessorId, ProcessorState};
+use crate::visual::{MeterReading, MeterTap};
 
 /// Registry entry of the equaliser.
 pub(in crate::builtin) fn factory() -> EqFactory {
@@ -49,19 +50,21 @@ impl ProcessorFactory for EqFactory {
     fn create(&self, state: &ProcessorState) -> Result<ProcessorInstance, PluginError> {
         let params = params();
         let tap = SpectrumTap::new();
-        let mut processor = EffectProcessor::new(Eq::new(Arc::clone(&tap)));
+        let meter = MeterTap::shared();
+        let mut processor = EffectProcessor::metered(Eq::new(Arc::clone(&tap)), Arc::clone(&meter));
         apply_params(&mut processor, &params, state);
         Ok(ProcessorInstance {
             processor: Box::new(processor),
-            controller: Box::new(EqController { params, tap }),
+            controller: Box::new(EqController { params, tap, meter }),
         })
     }
 }
 
-/// Serves the parameters and the live spectrum of the output.
+/// Serves the parameters, the live spectrum of the output and the meters.
 struct EqController {
     params: Vec<ParamDescriptor>,
     tap: Arc<SpectrumTap>,
+    meter: Arc<MeterTap>,
 }
 
 impl Controller for EqController {
@@ -71,6 +74,10 @@ impl Controller for EqController {
 
     fn spectrum(&self) -> Option<CurvePoints> {
         Some(self.tap.spectrum())
+    }
+
+    fn meters(&self) -> Option<MeterReading> {
+        Some(self.meter.reading())
     }
 }
 

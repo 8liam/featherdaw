@@ -2749,6 +2749,7 @@ fn visualizer_effects_are_added_tuned_and_pass_audio_through() {
 
     for (tool, args) in [
         ("read_visualizer", json!({"slot": slots[0]})),
+        ("read_effect_meters", json!({"slot": slots[0]})),
         ("open_audio_editor", json!({"path": tone})),
         ("show_panel", json!({"panel": "audio_editor"})),
     ] {

@@ -11,4 +11,4 @@ mod filter;
 mod tests;
 
 pub use config::FILTER_ID;
-pub(super) use filter::factory;
+pub(super) use filter::{analyzed_factory, factory};

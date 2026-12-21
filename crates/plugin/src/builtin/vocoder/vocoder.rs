@@ -10,18 +10,18 @@ use super::config::*;
 use super::filter::BandPass;
 use crate::builtin::dsp::{SmoothedParam, db_to_lin, flush_denormal, time_coef};
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param, ms_param,
-    number_param, percent_param, stepped_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, hz_param, metered_effect_factory,
+    ms_param, number_param, percent_param, stepped_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::MeteredFactory;
 use crate::config::CHANNELS;
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
 
-/// Registry entry of the vocoder.
-pub(in crate::builtin) fn factory() -> BuiltinFactory {
-    effect_factory(VOCODER_ID, NAME, params, || {
-        Box::new(EffectProcessor::new(Vocoder::new()))
+/// Registry entry, with live meters for the editor.
+pub(in crate::builtin) fn factory() -> MeteredFactory {
+    metered_effect_factory(VOCODER_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(Vocoder::new(), meter))
     })
 }
 

@@ -4,7 +4,7 @@
 
 use std::borrow::Cow;
 
-use super::types::{CurveFn, LayoutWidth, Widget};
+use super::types::{CurveFn, GraphStyle, LayoutWidth, MeterSet, Widget};
 
 /// A name used in a layout.
 pub type Name = Cow<'static, str>;
@@ -25,6 +25,10 @@ pub enum ItemSpec {
     Curve(CurveFn),
     /// A curve the processor computes, over its live spectrum.
     Analyzer(CurveFn),
+    /// A curve the processor computes, drawn in a style.
+    Graph(CurveFn, GraphStyle),
+    /// A strip of live meters.
+    Meters(MeterSet),
 }
 
 /// A titled box of rows, by name.
@@ -164,4 +168,39 @@ pub fn curve(draw: CurveFn) -> ItemSpec {
 /// A curve the processor computes, drawn over its live spectrum.
 pub fn analyzer(draw: CurveFn) -> ItemSpec {
     ItemSpec::Analyzer(draw)
+}
+
+/// A curve drawn in `style`.
+pub fn graph(draw: CurveFn, style: GraphStyle) -> ItemSpec {
+    ItemSpec::Graph(draw, style)
+}
+
+/// A level transfer curve, with the live input level marked on it.
+pub fn transfer(draw: CurveFn) -> ItemSpec {
+    graph(draw, GraphStyle::Transfer)
+}
+
+/// A frequency response on a log axis.
+pub fn response(draw: CurveFn) -> ItemSpec {
+    graph(draw, GraphStyle::Response)
+}
+
+/// A shape over time.
+pub fn timeline(draw: CurveFn) -> ItemSpec {
+    graph(draw, GraphStyle::Time)
+}
+
+/// Separate stems, such as a delay's echoes.
+pub fn taps(draw: CurveFn) -> ItemSpec {
+    graph(draw, GraphStyle::Taps)
+}
+
+/// A waveshape from -1 to 1 on both axes.
+pub fn shape(draw: CurveFn) -> ItemSpec {
+    graph(draw, GraphStyle::Shape)
+}
+
+/// A strip of live meters.
+pub fn meters(set: MeterSet) -> ItemSpec {
+    ItemSpec::Meters(set)
 }

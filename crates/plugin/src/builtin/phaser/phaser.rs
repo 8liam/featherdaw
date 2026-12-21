@@ -3,9 +3,10 @@
 use super::config::*;
 use crate::builtin::dsp::{Lfo, PI, SmoothedParam, flush_denormal};
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, effect_factory, hz_param, percent_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, effect_factory, hz_param, metered_effect_factory,
+    percent_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::{BuiltinFactory, MeteredFactory};
 use crate::config::CHANNELS;
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
@@ -14,6 +15,13 @@ use crate::processor::TransportInfo;
 pub(in crate::builtin) fn factory() -> BuiltinFactory {
     effect_factory(PHASER_ID, NAME, params, || {
         Box::new(EffectProcessor::new(Phaser::new()))
+    })
+}
+
+/// Registry entry of the editor's instance, with live meters.
+pub(in crate::builtin) fn metered_factory() -> MeteredFactory {
+    metered_effect_factory(PHASER_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(Phaser::new(), meter))
     })
 }
 
