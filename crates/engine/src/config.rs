@@ -60,6 +60,8 @@ pub const FRAME_EPSILON: f64 = 1e-6;
 pub const TRUE_THRESHOLD: f32 = 0.5;
 /// Semitones in an octave.
 pub const SEMITONES_PER_OCTAVE: f64 = 12.0;
+/// Cents in one semitone.
+pub const CENTS_PER_SEMITONE: f64 = 100.0;
 /// Position of the master strip in `RenderSong::mixer`.
 pub const MASTER_TRACK: usize = 0;
 /// Largest sample value of a 24-bit export.

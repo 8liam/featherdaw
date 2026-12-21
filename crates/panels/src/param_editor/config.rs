@@ -13,6 +13,30 @@ pub(super) const GAP: f32 = 8.0;
 pub(super) const CONTROL_GAP: f32 = 4.0;
 pub(super) const SECTION_PADDING: f32 = 6.0;
 pub(super) const SECTION_CORNER: f32 = 3.0;
+pub(super) const SECTION_BORDER: f32 = 1.0;
+/// The dialog's padding on each side, so the page is the dialog width less
+/// twice this.
+pub(super) const DIALOG_INSET: f32 = 16.0;
+/// Sections no wider than this, without pictures, stack into a side column.
+pub(super) const SIDE_MAX: f32 = 160.0;
+/// How much taller than its row a side column may grow, as a share.
+pub(super) const STACK_SLACK: f32 = 0.25;
+/// How far past the page a row may run before it wraps, as a share; its
+/// sections squeeze toward their narrowest instead.
+pub(super) const SQUEEZE: f32 = 0.12;
+/// Narrowest grid column of controls; `CELL_WIDTH` is the natural one.
+pub(super) const CELL_MIN_WIDTH: f32 = 60.0;
+/// Widest grid column, so a few knobs under a wide picture stay together.
+pub(super) const CELL_MAX_WIDTH: f32 = 96.0;
+/// Rough width of one character of a name, to size headings and switches.
+pub(super) const CHAR_WIDTH: f32 = 6.0;
+/// Diameter of a large knob (the theme's `knob_large`).
+pub(super) const KNOB_DIAMETER: f32 = 36.0;
+/// Name and value lines under a knob or fader, with their gaps.
+pub(super) const CELL_TEXT_HEIGHT: f32 = 2.0 * (NAME_LINE + CONTROL_GAP);
+/// Height of a compact LCD and of a small dropdown.
+pub(super) const LCD_HEIGHT: f32 = 16.0;
+pub(super) const CHOICE_HEIGHT: f32 = 20.0;
 /// Most height of the controls before they scroll.
 pub(super) const BODY_MAX_HEIGHT: f32 = 600.0;
 pub(super) const BODY_ID: &str = "param-body";
@@ -36,10 +60,17 @@ pub(super) const LINE_WIDTH: f32 = 1.5;
 /// Size of a curve display.
 pub(super) const DISPLAY_WIDTH: f32 = 272.0;
 pub(super) const DISPLAY_HEIGHT: f32 = 64.0;
-/// Width of a waveform cycle display.
+/// Narrowest a stretching picture is drawn.
+pub(super) const DISPLAY_MIN_WIDTH: f32 = 150.0;
+/// Most a picture grows taller to fill its section, as a multiple of its
+/// own height.
+pub(super) const PICTURE_STRETCH: f32 = 2.0;
+/// Width of a waveform cycle display, and its narrowest.
 pub(super) const WAVE_WIDTH: f32 = 136.0;
-/// Size of a step strip.
+pub(super) const WAVE_MIN_WIDTH: f32 = 96.0;
+/// Size of a step strip, and its narrowest.
 pub(super) const STEPS_WIDTH: f32 = 560.0;
+pub(super) const STEPS_MIN_WIDTH: f32 = 320.0;
 pub(super) const STEPS_HEIGHT: f32 = 72.0;
 /// Height of a keyboard strip.
 pub(super) const KEYS_HEIGHT: f32 = 36.0;
@@ -75,6 +106,12 @@ pub(super) const NAME_LINE: f32 = 16.0;
 /// Most lines a parameter name may wrap to.
 pub(super) const NAME_LINES: usize = 2;
 pub(super) const PARAM_ID: &str = "param";
+/// Element id of a curve's draggable points.
+pub(super) const POINT_HANDLES_ID: &str = "param-points";
+/// Undo label of a dragged curve point.
+pub(super) const POINT_MOVE_LABEL: &str = "Move curve point";
+/// Between the two values a dragged point's hint names.
+pub(super) const POINT_TEXT_SEPARATOR: &str = ", ";
 pub(super) const REMOVED: &str = "This instrument or effect was removed.";
 pub(super) const LOADING: &str = "Loading parameters...";
 pub(super) const NO_PARAMS: &str = "This plugin has no parameters.";
@@ -153,6 +190,25 @@ pub(super) const METER_MARKER: f32 = 6.0;
 pub(super) const METER_SPAN_CENTS: f32 = 50.0;
 /// Cents within which the marker shows the note as in tune.
 pub(super) const IN_TUNE_CENTS: f32 = 3.0;
+/// Divisions of the cents meter, 10 cents each.
+pub(super) const PITCH_METER_TICKS: usize = 10;
+/// Width of a big note name.
+pub(super) const PITCH_NOTE_WIDTH: f32 = 72.0;
+pub(super) const HEARD_CAPTION: &str = "HEARD";
+pub(super) const TARGET_CAPTION: &str = "TARGET";
+pub(super) const SHIFT_CAPTION: &str = "shift";
+/// The pitch corrector's note keyboard.
+pub(super) const PITCH_KEY_ID: &str = "pitch-key";
+pub(super) const WHITE_KEY_WIDTH: f32 = 30.0;
+pub(super) const WHITE_KEY_HEIGHT: f32 = 84.0;
+pub(super) const BLACK_KEY_WIDTH: f32 = 20.0;
+pub(super) const BLACK_KEY_HEIGHT: f32 = 52.0;
+pub(super) const KEY_LAMP_SIZE: f32 = 6.0;
+/// Border width of the key the input is heard on.
+pub(super) const KEY_RING: f32 = 2.0;
+pub(super) const TOGGLE_NOTE_LABEL: &str = "Toggle scale note";
+pub(super) const KEYBOARD_HINT: &str =
+    "Click a key to allow or skip that note. Lit keys are in the scale.";
 
 /// Width of one gain meter; it is `METER_HEIGHT` tall.
 pub(super) const GAIN_METER_WIDTH: f32 = 120.0;

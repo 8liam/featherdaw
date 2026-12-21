@@ -101,6 +101,10 @@ fn tool_names_are_unique_and_cover_the_design() {
         "clone_playlist_track",
         "delete_playlist_track",
         "make_clips_unique",
+        "chop_clips",
+        "solo_playlist_track",
+        "transpose_pattern",
+        "auto_name_playlist_track",
         "set_clip_source",
         "set_audio_clip_fades",
         "set_audio_clip_stretch",
@@ -146,6 +150,7 @@ fn tool_names_are_unique_and_cover_the_design() {
         "select_take",
         "set_record_filter",
         "set_theme",
+        "set_pitch_correction",
     ] {
         assert!(names.contains(&expected), "missing {expected}");
     }

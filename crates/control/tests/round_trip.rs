@@ -503,8 +503,17 @@ fn render_formats_come_from_the_extension() {
         },
     };
     assert!(matches!(
-        render_wav(&song.project, registry, &float_flac),
+        render_wav(&song.project, Arc::clone(&registry), &float_flac),
         Err(ControlError::Invalid(Invalid::FloatDepth(_)))
+    ));
+    // Built-in filters panic far below audio rates, so a tiny rate is refused.
+    let one_hertz = RenderSettings {
+        path: dir.path().join("one-hertz.wav"),
+        options: RenderOptions::new(1),
+    };
+    assert!(matches!(
+        render_wav(&song.project, registry, &one_hertz),
+        Err(ControlError::Invalid(Invalid::SampleRate))
     ));
 }
 

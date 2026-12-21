@@ -325,6 +325,8 @@ fn field_edits(f: &Fixture) -> Vec<Edit> {
         ChannelField::Kind(ChannelKind::AudioClip {
             sample: f.sample.id,
         }),
+        ChannelField::Icon(Some(crate::ChannelIcon::Drums)),
+        ChannelField::MuteLocked(true),
     ];
     let pattern_fields = [
         PatternField::Name(name()),
@@ -337,6 +339,9 @@ fn field_edits(f: &Fixture) -> Vec<Edit> {
         PlaylistTrackField::Muted(true),
         PlaylistTrackField::Height(TrackHeight::Large),
         PlaylistTrackField::Mode(TrackMode::Audio),
+        PlaylistTrackField::MuteLocked(true),
+        PlaylistTrackField::Icon(Some(ChannelIcon::Drums)),
+        PlaylistTrackField::Grouped(true),
     ];
     let mixer_fields = [
         MixerTrackField::Name(name()),
@@ -353,6 +358,7 @@ fn field_edits(f: &Fixture) -> Vec<Edit> {
         MixerTrackField::Armed(true),
         MixerTrackField::Input(Some(1)),
         MixerTrackField::Monitor(MonitorMode::Auto),
+        MixerTrackField::RecordWet(true),
     ];
     let controller_fields = [
         ControllerField::Name(name()),

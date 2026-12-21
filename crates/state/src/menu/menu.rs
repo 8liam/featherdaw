@@ -27,6 +27,8 @@ impl MenuCommand {
             Self::ImportMidi => Box::new(actions::ImportMidi),
             Self::ImportMidiPianoRoll => Box::new(actions::ImportMidiPianoRoll),
             Self::DumpScoreLog => Box::new(actions::DumpScoreLog),
+            Self::LinkLastTweaked => Box::new(actions::LinkLastTweaked),
+            Self::ControllerLinks => Box::new(actions::ControllerLinks),
             Self::OpenRecent(index) => Box::new(actions::OpenRecent { index }),
             Self::ClearRecent => Box::new(actions::ClearRecent),
             Self::Undo => Box::new(actions::Undo),

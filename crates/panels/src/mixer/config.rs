@@ -66,6 +66,9 @@ pub(crate) const MONITOR_AUTO_GLYPH: &str = "A";
 pub(crate) const MONITOR_OFF_HINT: &str = "Monitoring off";
 pub(crate) const MONITOR_ON_HINT: &str = "Monitoring on";
 pub(crate) const MONITOR_AUTO_HINT: &str = "Monitor while armed";
+pub(crate) const RECORD_WET_GLYPH: &str = "W";
+pub(crate) const RECORD_DRY_HINT: &str = "Recording dry: effects stay live. Click to print them";
+pub(crate) const RECORD_WET_HINT: &str = "Printing effects into takes. Click to record dry";
 pub(crate) const FX_ON_HINT: &str = "Bypass effects";
 pub(crate) const FX_BYPASSED_HINT: &str = "Enable effects";
 pub(crate) const SEPARATION_LABEL: &str = "Stereo separation";
@@ -149,3 +152,6 @@ pub(crate) const ADD_SEND_LABEL: &str = "Add send";
 pub(crate) const REMOVE_SEND_LABEL: &str = "Remove send";
 pub(crate) const SEND_LEVEL_LABEL: &str = "Send level";
 pub(crate) const SEND_GLYPH_SIZE: f32 = 10.0;
+
+/// Strip opacity while a browser sample is dragged over it.
+pub(crate) const DROP_OPACITY: f32 = 0.6;

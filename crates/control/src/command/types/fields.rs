@@ -8,7 +8,9 @@ use studio_core::{
     ChannelId, ClipId, MixerTrackIndex, NoteId, PatternId, PlaylistTrackId, Rgb, Tick,
 };
 
-use crate::model::{ArpSpec, AutomationTargetSpec, CurveSpec, GlideSpec, TrackModeSpec};
+use crate::model::{
+    ArpSpec, AutomationTargetSpec, ChannelIconSpec, CurveSpec, GlideSpec, TrackModeSpec,
+};
 
 /// One channel setting and its value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -62,6 +64,10 @@ pub enum ChannelSetting {
     /// Children of a layer channel, in order; each must be an existing
     /// channel that is not a layer.
     LayerChildren(#[schemars(with = "Vec<u32>")] Vec<ChannelId>),
+    /// Button icon.
+    Icon(ChannelIconSpec),
+    /// Mute lock: solos skip it.
+    MuteLocked(bool),
 }
 
 /// The patch one Atlas layer plays.
@@ -227,6 +233,12 @@ pub enum PlaylistTrackSetting {
     Muted(bool),
     /// Track mode: normal, audio or instrument.
     Mode(TrackModeSpec),
+    /// Mute lock: solos skip it.
+    MuteLocked(bool),
+    /// Header icon.
+    Icon(ChannelIconSpec),
+    /// Sub-track of the track above.
+    Grouped(bool),
 }
 
 /// One peak controller setting and its value.
@@ -288,6 +300,9 @@ pub enum MixerSetting {
     /// When the input plays live through the track's effects: off, on, or
     /// auto (while armed). Inserts only. Needs an input.
     Monitor(MonitorModeSpec),
+    /// False records the dry input; true prints the effects into audio
+    /// takes. Inserts only; needs monitoring.
+    RecordWet(bool),
 }
 
 /// When a mixer track plays its live input.
@@ -368,6 +383,10 @@ pub struct NoteSpec {
     /// Color group, 0 to 15; defaults to 0.
     #[serde(default)]
     pub color: Option<u8>,
+    /// Detune in cents, -120 to 120; defaults to 0. Sampler channels play
+    /// it; instrument plugins play the key.
+    #[serde(default)]
+    pub fine_pitch: Option<f32>,
 }
 
 /// How written notes combine with a lane's existing notes.

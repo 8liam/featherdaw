@@ -100,6 +100,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                             release: note.expr.release,
                             pan: note.pan,
                             glide: note.expr.glide,
+                            fine_pitch: note.expr.fine_pitch,
                         });
                     }
                 }
@@ -172,6 +173,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         clips,
         mixer: compile_mixer(project, slots),
         song_length,
+        loop_region: project.playlist.loop_region,
         automation,
         tempo_map,
         clip_buffers: buffers.buffers,
@@ -182,6 +184,45 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
 /// Prepared audio frames per sample frame, in parts per million.
 fn buffer_ppm(audio: AudioClipParams, tempo: Bpm) -> u32 {
     (audio.buffer_ratio(tempo) * f64::from(STRETCH_UNITY_PPM)).round() as u32
+}
+
+/// The stretched or reversed clip buffers `compile_song` would have to make
+/// because the cache lacks them. Run them off the UI thread, then compile:
+/// the compile then finds them ready. Empty when there are more than the
+/// cache holds, so such a compile stretches inline as before.
+pub fn pending_stretches(
+    project: &Project,
+    pool: &SamplePool,
+) -> Vec<stretch_cache::PendingStretch> {
+    let audible_tracks = audible_tracks(project);
+    let mut seen = HashSet::new();
+    let pending: Vec<_> = project
+        .playlist
+        .clips
+        .iter()
+        .filter(|clip| !clip.muted && audible_tracks.contains(&clip.track))
+        .filter_map(|clip| match clip.source {
+            ClipSource::Audio { channel, audio, .. } => Some((channel, audio)),
+            _ => None,
+        })
+        .filter_map(|(channel, audio)| {
+            let ratio_ppm = buffer_ppm(audio, project.tempo);
+            if ratio_ppm == STRETCH_UNITY_PPM && !audio.reverse {
+                return None;
+            }
+            let ChannelKind::AudioClip { sample } = project.channel(channel)?.kind else {
+                return None;
+            };
+            if !seen.insert((sample, ratio_ppm, audio.reverse)) {
+                return None;
+            }
+            stretch_cache::pending(sample, pool.get(sample)?, ratio_ppm, audio.reverse)
+        })
+        .collect();
+    match stretch_cache::fits(pending.len()) {
+        true => pending,
+        false => Vec::new(),
+    }
 }
 
 /// Stretched or reversed clip audio of one snapshot, one buffer per sample,

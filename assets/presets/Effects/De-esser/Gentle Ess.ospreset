@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "Gentle Ess",
+  "config": {
+    "processor": "openstudio.deesser",
+    "state": {
+      "params": [
+        {
+          "id": 0,
+          "value": 6500.0
+        },
+        {
+          "id": 1,
+          "value": -26.0
+        },
+        {
+          "id": 2,
+          "value": 5.0
+        },
+        {
+          "id": 3,
+          "value": 0.0
+        },
+        {
+          "id": 4,
+          "value": 0.0
+        },
+        {
+          "id": 5,
+          "value": 60.0
+        }
+      ]
+    }
+  }
+}

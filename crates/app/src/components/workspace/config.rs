@@ -189,6 +189,9 @@ pub(super) const AUTOMATION_SONG_ONLY: &str =
     "Automation records in song mode only. Notes and audio still record.";
 pub(super) const MONITOR_FAILED: &str = "Could not open the audio input for monitoring.";
 pub(super) const NOTHING_CAPTURED: &str = "No notes, audio or automation captured";
+/// Shown when a track set to record wet is not monitoring its input.
+pub(super) const PRINT_NEEDS_MONITOR: &str =
+    "Record wet needs the input monitored; recording the dry input";
 
 /// How long the app runs before it asks for a GitHub star.
 pub(super) const STAR_PROMPT_DELAY: Duration = Duration::from_secs(15 * 60);
@@ -203,3 +206,16 @@ pub(super) const STAR_PROMPT_BODY: &str =
     "It's free and open source. A star on GitHub helps other producers find it.";
 pub(super) const STAR_PROMPT_DISMISS: &str = "No thanks";
 pub(super) const STAR_PROMPT_OPEN: &str = "Star on GitHub";
+
+/// Colors F2 steps through while the pattern rename dialog is open, after
+/// the default pattern green.
+pub(super) const PATTERN_COLOR_CYCLE: [studio_core::Rgb; 8] = [
+    studio_core::DEFAULT_PATTERN_COLOR,
+    studio_core::Rgb(0xb5_4a_4a),
+    studio_core::Rgb(0xc0_7a_3a),
+    studio_core::Rgb(0xb8_a4_3c),
+    studio_core::Rgb(0x3e_94_8e),
+    studio_core::Rgb(0x4a_6e_b0),
+    studio_core::Rgb(0x8a_5a_b0),
+    studio_core::Rgb(0x9a_9a_9a),
+];

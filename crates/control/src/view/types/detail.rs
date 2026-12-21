@@ -7,7 +7,10 @@ use serde::{Deserialize, Serialize};
 use studio_core::{AutomationId, ChannelId, MixerTrackIndex, NoteId, PatternId, Tick};
 
 use super::snapshot::{EffectSummary, MixerTrackTools};
-use crate::model::{AutomationTargetSpec, CurveSpec, GlideSpec, ParamUnitSpec, ProcessorKindSpec};
+use crate::model::{
+    AutomationTargetSpec, CurveSpec, EncoderModeSpec, GlideSpec, LinkCurveSpec, LinkSourceSpec,
+    LinkTargetSpec, ParamUnitSpec, ProcessorKindSpec,
+};
 
 /// Every note of a pattern.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -64,6 +67,9 @@ pub struct NoteView {
     pub glide: GlideSpec,
     /// Color group, 0 to 15.
     pub color: u8,
+    /// Detune in cents, -120 to 120.
+    #[serde(default)]
+    pub fine_pitch: f32,
 }
 
 /// One mixer track with effect parameter values.
@@ -335,12 +341,24 @@ pub struct SessionStatus {
 /// One MIDI controller link.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ControllerLinkView {
-    /// Controller number, 0 to 127.
+    /// Controller number or note key, 0 to 127; 0 for pitch_bend.
     pub cc: u8,
     /// MIDI channel 0 to 15, or null for every channel.
     pub midi_channel: Option<u8>,
-    /// The value the controller moves.
-    pub target: AutomationTargetSpec,
+    /// Kind of message the link listens to.
+    pub source: LinkSourceSpec,
+    /// What the control moves.
+    pub target: LinkTargetSpec,
+    /// Knob position at the control's lowest value.
+    pub min: f32,
+    /// Knob position at the control's highest value.
+    pub max: f32,
+    /// Mapping formula.
+    pub curve: LinkCurveSpec,
+    /// Soft takeover.
+    pub pickup: bool,
+    /// Absolute or relative encoder code.
+    pub encoder: EncoderModeSpec,
     /// False when the channel, mixer track or processor it moves is gone;
     /// such a link does nothing.
     pub target_exists: bool,

@@ -120,7 +120,7 @@ pub enum SessionCommand {
 pub struct RenderSpec {
     /// Absolute file path; its extension picks the format.
     pub path: PathBuf,
-    /// Default 48000.
+    /// At least 8000; default 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Default: from the extension.
@@ -162,7 +162,7 @@ pub struct StemSpec {
     /// File name start; default the project name.
     #[serde(default)]
     pub name: Option<String>,
-    /// Default 48000.
+    /// At least 8000; default 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Default wav.
@@ -206,7 +206,7 @@ pub struct ConsolidateSpec {
     /// a "Rendered" folder next to the project file.
     #[serde(default)]
     pub dir: Option<PathBuf>,
-    /// Frames per second; defaults to 48000.
+    /// Frames per second, at least 8000; defaults to 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Sound past the clips' end: leave (default, one second), cut or wrap.
@@ -232,7 +232,7 @@ pub struct BouncePatternSpec {
     /// a "Rendered" folder next to the project file.
     #[serde(default)]
     pub dir: Option<PathBuf>,
-    /// Frames per second; defaults to 48000.
+    /// Frames per second, at least 8000; defaults to 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Sound past the pattern's end: leave (default, one second), cut or
@@ -415,6 +415,13 @@ pub enum LiveCommand {
         #[serde(default)]
         #[schemars(with = "Option<u32>")]
         pattern: Option<PatternId>,
+        /// Pattern tick.
+        #[serde(default)]
+        #[schemars(with = "Option<u64>")]
+        at: Option<Tick>,
+        /// Key.
+        #[serde(default)]
+        key: Option<u8>,
     },
     /// Open a pattern the way double-clicking its playlist clip does: the
     /// piano roll when it holds piano roll notes, else the channel rack.
@@ -425,6 +432,10 @@ pub enum LiveCommand {
         /// Open the other editor, like Alt+double-click.
         #[serde(default)]
         alternate: bool,
+        /// Pattern tick.
+        #[serde(default)]
+        #[schemars(with = "Option<u64>")]
+        at: Option<Tick>,
     },
     /// Report the current pattern, selected channels, open panels and
     /// transport. Changes nothing.
@@ -465,6 +476,9 @@ pub enum LiveCommand {
     SetEditPatternsIn {
         /// Where patterns open.
         editor: PatternEditorSpec,
+        /// Honor `at`.
+        #[serde(default)]
+        scroll_to_position: Option<bool>,
     },
     /// Change what a recording captures, as FL's record filter. Omitted
     /// fields keep their value. Lasts for the session. Applies to the next

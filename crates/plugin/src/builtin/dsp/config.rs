@@ -35,9 +35,11 @@ pub(in crate::builtin) const SPECTRUM_MAX_HZ: f64 = 20_000.0;
 pub(super) const SPECTRUM_FLOOR_DB: f32 = -90.0;
 
 /// Lowest pitch the pitch detector looks for, in Hz. Sets its window.
-pub(super) const PITCH_MIN_FREQ: f64 = 55.0;
+pub(in crate::builtin) const PITCH_MIN_FREQ: f64 = 55.0;
+/// Shortest window of the pitch detector, in frames.
+pub(super) const PITCH_MIN_WINDOW: usize = 128;
 /// Highest pitch the pitch detector looks for, in Hz.
-pub(super) const PITCH_MAX_FREQ: f64 = 2_000.0;
+pub(in crate::builtin) const PITCH_MAX_FREQ: f64 = 2_000.0;
 /// Normalised difference below which a lag counts as the period (YIN).
 pub(super) const PITCH_THRESHOLD: f64 = 0.15;
 /// Deepest normalised difference that still counts as pitched when nothing

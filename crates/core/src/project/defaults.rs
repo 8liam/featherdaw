@@ -153,6 +153,8 @@ impl Channel {
             muted: false,
             mixer_track: MixerTrackIndex::MASTER,
             voice: ChannelVoice::default(),
+            icon: None,
+            mute_locked: false,
         }
     }
 
@@ -227,6 +229,9 @@ impl PlaylistTrack {
             muted: false,
             height: TrackHeight::Normal,
             mode: TrackMode::Normal,
+            mute_locked: false,
+            icon: None,
+            grouped: false,
         }
     }
 }
@@ -251,6 +256,7 @@ impl MixerTrack {
             armed: false,
             input: None,
             monitor: MonitorMode::Off,
+            record_wet: false,
         }
     }
 }
