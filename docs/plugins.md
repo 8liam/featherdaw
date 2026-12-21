@@ -191,7 +191,17 @@ The pictures are:
 | `keys(fn)` | a keyboard strip with shaded zones and marked keys (`KeyMap`, `KeyMap::around` for a root key) | Drum Synth, Drum Pads, Sampler, Grain Cloud, Loop Slicer, Atlas layers |
 | `sample(fn)` | the loaded sample's peaks (`Controller::sample_overview`) with start and end markers, a loop bar, a direction flag and a highlighted region (`SampleMarks`) | Sampler, Grain Cloud |
 
-Picture functions are plain `fn` pointers that read values by `ParamId`. Instruments built from a `Param` list find ids by name with `instrument::param_id`, a `const fn`, so a misspelt name fails the build. `choice_of` maps a choice parameter's value to a shape, and `BASIC_FILTERS` covers the common Off, Low Pass, High Pass and Band Pass list. A picture that needs one function per oscillator or layer uses a const-generic function, as TriOsc, Stack and Atlas do. The widgets behind them (`CurveView` with `bipolar`, `StepStrip`, `KeyStrip`, `SampleView`) live in `studio-ui` and take their colours from the active theme. Pictures read the committed project state, so they move when a knob drag is released.
+Picture functions are plain `fn` pointers that read values by `ParamId`. Instruments built from a `Param` list find ids by name with `instrument::param_id`, a `const fn`, so a misspelt name fails the build. `choice_of` maps a choice parameter's value to a shape, and `BASIC_FILTERS` covers the common Off, Low Pass, High Pass and Band Pass list. A picture that needs one function per oscillator or layer uses a const-generic function, as TriOsc, Stack and Atlas do. The widgets behind them (`CurveView` with `bipolar`, `StepStrip`, `KeyStrip`, `SampleView`) live in `studio-ui` and take their colours from the active theme. The accent and playhead are darkened or lightened where needed (`ThemeColors::for_pictures`) so lines keep a 3:1 contrast on the picture background in every theme. Pictures follow a knob or fader while it is dragged: the editor reads the dragged value from `LiveParams` before the project's, and the project takes the value on release.
+
+The editor packs a page's sections into rows (`layout::pack`, measured by `param_editor/measure.rs`):
+
+- Sections go left to right at their natural width. A row may run up to 12 % past the page if its sections squeeze toward their narrowest to fit.
+- Every row fills the page width. The spare width goes to sections with pictures, or to all of them when none has one.
+- Sections in a row share its height. Pictures span their section's width and grow up to twice their height to fill it.
+- A small section without a picture, such as an output fader, stacks into a side column of the row above instead of starting a row of its own.
+- Controls in a section sit on one grid, so knobs line up from row to row. A dropdown or a long switch takes two columns.
+
+`cargo test -p studio-panels measure` checks that every built-in page fills its rows and leaves no small section on its own. `FEATHERDAW_PRINT_PLANS=1` with `-- --nocapture` prints each packed page.
 
 ## Wavetable
 
