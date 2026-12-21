@@ -12,8 +12,8 @@ use super::{
     song,
 };
 use crate::command::{Command, ControllerLinkSpec};
-use crate::config::BATCH_LABEL;
-use crate::error::ControlError;
+use crate::config::{BATCH_LABEL, MAX_BATCH_COMMANDS};
+use crate::error::{ControlError, Invalid};
 use crate::hints::explain;
 use crate::view::Response;
 
@@ -83,6 +83,9 @@ pub fn apply_batch_probed(
     commands: Vec<Command>,
     probes: &AudioProbes,
 ) -> Result<Applied, ControlError> {
+    if commands.len() > MAX_BATCH_COMMANDS {
+        return Err(Invalid::BatchTooLong(commands.len(), MAX_BATCH_COMMANDS).into());
+    }
     let ids = project.id_counter();
     let mut inverses = Vec::with_capacity(commands.len());
     let mut responses = Vec::with_capacity(commands.len());

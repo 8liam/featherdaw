@@ -8,6 +8,7 @@ use studio_project::History;
 
 use super::*;
 use crate::command::*;
+use crate::config::MAX_BATCH_COMMANDS;
 use crate::error::{ControlError, Invalid};
 use crate::model::{
     AutomationTargetSpec, EncoderModeSpec, GlideSpec, LinkActionSpec, LinkCurveSpec,
@@ -338,6 +339,23 @@ fn batch_undoes_as_one_step() {
     history.record(undo.label, undo.inverse);
     history.undo(&mut project).unwrap();
     assert_eq!(snapshot(&project), before);
+}
+
+#[test]
+fn batches_past_the_command_limit_are_refused_unchanged() {
+    let mut project = Project::new_default();
+    let before = project.clone();
+    let tempo = || Command::SetTempo { bpm: 128.0 };
+    let error = apply_batch(&mut project, None, vec![tempo(); MAX_BATCH_COMMANDS + 1])
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert_eq!(
+        error,
+        "a batch of 10001 commands is over the limit of 10000; split it into several batches"
+    );
+    assert_eq!(project, before);
+    assert!(apply_batch(&mut project, None, vec![tempo(); MAX_BATCH_COMMANDS]).is_ok());
 }
 
 #[test]

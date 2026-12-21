@@ -138,7 +138,7 @@ The MCP server exposes one tool per row. Tool input schemas come from `command_s
 | `consolidate_clips` | Render clips to a WAV and swap them for one audio clip, one undo step | `SessionCommand::Consolidate` |
 | `bounce_pattern` | Render a pattern to a WAV and place it as an audio clip, keeping the pattern, one undo step | `SessionCommand::BouncePattern` |
 | `edit_audio_file` | Apply audio editor operations to a sample and save the result as a new WAV, optionally placing it on the playlist | `SessionCommand::EditAudioFile` |
-| `apply_batch` | Run several commands as one undo step, all or nothing | `RequestPayload::Batch` |
+| `apply_batch` | Run several commands as one undo step, all or nothing; at most 10,000 commands | `RequestPayload::Batch` |
 | `export_package` | Write the project and every sample, impulse and patch file it uses to one `.zip` with relative paths | `SessionCommand::ExportPackage` |
 | `open_package` | Unpack a `.zip` package into a new or empty folder and open its project | `SessionCommand::OpenPackage` |
 | `import_flp` | Read an FL Studio `.flp` into a new, untitled project, with warnings for what did not carry over | `SessionCommand::ImportFlp` |
@@ -479,6 +479,7 @@ Rules:
 
 - Each request and each response is one JSON object on one line, ended by `\n`. `encode_line` never emits a raw newline inside a message.
 - A line is at most `MAX_LINE_BYTES` (16 MiB). Longer lines fail with `protocol`.
+- The app serves at most 16 connections at once. It closes one that sends nothing for 30 minutes, or that leaves a reply unread for 60 seconds, so a stalled client cannot hold a slot for good.
 - The client sends `hello` first. The server answers with its `protocol_version` and `live: true`.
 - The client picks `id`. The server echoes it. The app answers requests on one connection in order.
 - A failed request changes nothing and returns `error` with a code and message.
@@ -523,7 +524,7 @@ Error messages are written so a client can fix the call without another query:
 
 - `plan(&mut Project, Command)` validates the command, allocates the ids it needs and returns one `Edit::Batch` labelled after the command, plus the `Response`. Only the id counter changes.
 - `apply(&mut Project, Command)` plans and applies, and returns `Applied { response, undo: Option<UndoStep> }`. `UndoStep` holds the label and the inverse edit, ready for `History::record`.
-- `apply_batch` applies several commands as one undo step. Later commands see the effects of earlier ones. If one fails, the earlier ones are rolled back.
+- `apply_batch` applies several commands as one undo step. Later commands see the effects of earlier ones. If one fails, the earlier ones are rolled back. A batch holds at most `MAX_BATCH_COMMANDS` (10,000) commands; a longer one fails with `invalid_argument` before anything changes. The app applies a batch on its main thread in one go, and a full 16 MiB line of small commands held it for over 30 seconds.
 - `apply_recorded(&mut Project, &mut History, Command)` applies and records in one call. The headless session calls `apply` and records the step itself, so it can also mark the project dirty.
 
 In the app, one command becomes one undo step, labelled like "Undo: Add channel".
@@ -531,10 +532,11 @@ In the app, one command becomes one undo step, labelled like "Undo: Add channel"
 ## 7. Security
 
 - The socket is local only. There is no TCP listener and no network access anywhere in the control path.
-- The app creates the socket with mode `SOCKET_MODE` (0600), so only the user can connect. It sets the mode before it accepts connections: bind with a restrictive umask, then `chmod` as a second check. The config dir itself stays user-owned.
+- The app creates the socket with mode `SOCKET_MODE` (0600), so only the user can connect. A new socket takes its mode from the umask, so the app binds it as `.<pid>/s` inside a new folder of mode 0700, sets 0600, and only then hard-links it to `control.sock` and removes the folder. No other user can connect at any point. The config dir itself stays user-owned.
 - On startup the app removes a stale socket file only after a connection attempt to it fails. If another instance answers, the new app does not take over the socket.
 - `socket_path()` rejects paths of 104 bytes or more, the macOS limit for Unix socket addresses.
 - The MCP server talks to its client over stdio only.
+- Every path the MCP server takes must be absolute and, on Windows, on a local drive. A UNC share (`\\server\share\...`, `\\?\UNC\...`), a device path (`\\.\pipe\...`) or another verbatim prefix fails with `invalid path ...: must be on a local drive, not a network share or device` before anything looks at the path, because even checking that a file on a share exists makes Windows connect to its host and offer the user's credentials. This covers sample, project, render, MIDI, package, consolidate and bounce folder, reference and user preset paths.
 - Sample paths must be absolute paths to existing audio files with a known extension. `browse_library` lists only folders inside a library folder. The MCP server also rejects sample and Atlas patch paths outside the library folders, since sounds come only from the user's library. `apply` itself does not enforce this, because the app accepts samples dropped from anywhere.
 - Reelcut (`openstudio.stutter`) keeps its sixteen patterns in the processor blob, so they save with the project without a parameter per point. `set_stutter_pattern` takes `pattern` 1 to 16 and `volume`, `time` or both, each 2 to 64 `[x, y]` points with both values 0 to 1 and `x` never falling. It checks them before the edit, replaces that pattern's curves through `Edit::SetProcessor` and keeps every parameter and every other pattern. A curve it refuses names the fault (`time curve: x falls from 0.5 to 0.2`). The Pattern parameter (`set_processor_param`, automation) picks the pattern that plays with no note held. To switch patterns from notes, like FL's Gross Beat, set `note_target` on an instrument channel to Reelcut's track with `set_channel` and write the notes there: `Base note` (id 5, MIDI key 0 to 112, default 60) plays pattern 1 and each key above it the next pattern, `Hold` (id 6: 0 Follow, 1 Restart) restarts the cycle on each note-on, `Latch` (id 7) keeps the last pattern after its release until all notes off, and `Velocity mix` (id 8) scales the mix by the note's velocity. All four are plain `set_processor_param` values, so no new tool or wire change was needed.
 - The convolver keeps its impulse file and stretch in the processor blob, not in parameters, because changing either rebuilds the kernels. That work happens when the processor is created, off the audio thread, so `set_effect_impulse` replaces the slot's processor state through `Edit::SetProcessor` and keeps every parameter. Loading a file also selects the `Loaded file` impulse. Before the edit, the command creates a convolver from the new state, so a file that does not decode fails with `invalid_argument` and leaves the project unchanged.

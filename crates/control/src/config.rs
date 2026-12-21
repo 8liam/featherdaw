@@ -8,6 +8,10 @@ pub const DEFAULT_VELOCITY: f32 = 0.8;
 pub const LAYER_NAME: &str = "Layer";
 /// Most steps one `set_steps` command may address.
 pub const MAX_STEPS: usize = 4_096;
+/// Most commands one batch may carry. The app applies a batch on its main
+/// thread in one go, and a full 16 MiB line of small commands held it for
+/// over 30 seconds.
+pub const MAX_BATCH_COMMANDS: usize = 10_000;
 /// Bars of 4/4 a song may span. Notes, clips, automation, pattern lengths,
 /// the loop region and render ranges all end inside them, so a typo'd tick
 /// cannot make a render run for years or a tempo map fill memory.

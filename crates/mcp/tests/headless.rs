@@ -12,6 +12,7 @@ mod common;
 
 use common::{Client, Sandbox};
 use serde_json::{Value, json};
+use studio_control::config::MAX_BATCH_COMMANDS;
 
 const BAR_TICKS: u64 = 384;
 const BARS: u64 = 4;
@@ -583,6 +584,55 @@ fn arrange_sections_refuses_huge_or_overflowing_sections() {
             !error.contains("panicked") && !error.contains("more than"),
             "{error}"
         ),
+    }
+}
+
+#[test]
+fn apply_batch_refuses_more_commands_than_the_limit() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let before = client.call("project_info", json!({}))["tempo_bpm"].clone();
+    assert_ne!(before, 128.0);
+    let tempo = json!({"op": "set_tempo", "bpm": 128});
+    let error = client
+        .try_call(
+            "apply_batch",
+            json!({"commands": vec![tempo.clone(); MAX_BATCH_COMMANDS + 1]}),
+        )
+        .unwrap_err();
+    assert!(error.contains("over the limit of 10000"), "{error}");
+    assert_eq!(client.call("project_info", json!({}))["tempo_bpm"], before);
+    client.call(
+        "apply_batch",
+        json!({"commands": vec![tempo; MAX_BATCH_COMMANDS]}),
+    );
+    assert_eq!(client.call("project_info", json!({}))["tempo_bpm"], 128.0);
+}
+
+#[test]
+fn network_paths_are_refused() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let share = r"\\192.0.2.1\share\song.osp";
+    for (tool, args) in [
+        ("open_project", json!({"path": share})),
+        ("save_project", json!({"path": share})),
+        (
+            "import_midi",
+            json!({"path": r"\\192.0.2.1\share\song.mid"}),
+        ),
+        (
+            "load_preset",
+            json!({"owner": {"owner": "channel", "channel": 1}, "preset": {"kind": "file", "path": r"\\192.0.2.1\s\a.ospreset"}}),
+        ),
+    ] {
+        let error = client.try_call(tool, args).unwrap_err();
+        let reason = if cfg!(windows) {
+            "not a network share"
+        } else {
+            "must be an absolute path"
+        };
+        assert!(error.contains(reason), "{tool}: {error}");
     }
 }
 

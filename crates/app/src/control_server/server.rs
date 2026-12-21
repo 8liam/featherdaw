@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::io::{self, BufRead as _, BufReader, ErrorKind, Read as _, Write as _};
-use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, PermissionsExt as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,7 +17,8 @@ use studio_control::{
 
 use super::config::{
     ACCEPT_THREAD, APP_GONE, CLIENT_THREAD, ID_FIELD, IDLE_TIMEOUT, MAX_CONNECTIONS,
-    MAX_LINE_BYTES, NOT_GREETED, NOT_UTF8, Refusal, TEMP_SUFFIX, UNKNOWN_ID,
+    MAX_LINE_BYTES, NOT_GREETED, NOT_UTF8, PRIVATE_DIR_MODE, Refusal, TEMP_SOCKET_NAME, UNKNOWN_ID,
+    WRITE_TIMEOUT,
 };
 use super::types::{ControlServer, Job, Reply, StartError};
 
@@ -52,21 +53,18 @@ impl ControlServer {
             }
             fs::remove_file(&path).map_err(io)?;
         }
-        // Bind under a temporary name and restrict it before it appears at the
-        // real path, so no other user can connect in between. The name holds
-        // the process id, so two instances starting together never share it.
-        let temp = temp_path(&path);
-        if temp.exists() {
-            fs::remove_file(&temp).map_err(io)?;
-        }
-        let listener = UnixListener::bind(&temp).map_err(io)?;
-        let placed = fs::set_permissions(&temp, fs::Permissions::from_mode(SOCKET_MODE))
+        // Bind inside a folder only the user can enter and restrict the
+        // socket before it appears at the real path, so no other user can
+        // connect in between: a new socket takes its mode from the umask.
+        let (hidden, listener) = Hidden::bind(&path).map_err(io)?;
+        let placed = fs::set_permissions(&hidden.socket, fs::Permissions::from_mode(SOCKET_MODE))
             .map_err(io)
-            .and_then(|()| place(&temp, &path))
+            .and_then(|()| place(&hidden.socket, &path))
             .and_then(|()| fs::metadata(&path).map_err(io));
         // After a hard link the temporary name is a second name for the
-        // socket; on failure it is all that is left. Either way it goes.
-        let _ = fs::remove_file(&temp);
+        // socket; on failure it is all that is left. Either way it goes,
+        // with its folder, when `hidden` drops.
+        drop(hidden);
         let inode = placed?.ino();
         let stop = Arc::new(AtomicBool::new(false));
         let accept_stop = Arc::clone(&stop);
@@ -90,10 +88,48 @@ impl Drop for ControlServer {
     }
 }
 
-/// `.<pid>.tmp` next to `path`: unique per process, and no longer than
-/// the socket's own name, so it fits the socket address limit too.
-fn temp_path(path: &Path) -> PathBuf {
-    path.with_file_name(format!(".{}.{TEMP_SUFFIX}", std::process::id()))
+/// The temporary name of a socket: `.<pid>/s` next to its real path, in a
+/// folder only the user can enter. The folder name holds the process id, so
+/// two instances starting together never share it, and the path is no
+/// longer than the socket's own name, so it fits the socket address limit
+/// too. Dropping it removes the temporary name and the folder.
+pub(super) struct Hidden {
+    pub(super) folder: PathBuf,
+    pub(super) socket: PathBuf,
+}
+
+impl Hidden {
+    /// Binds a socket under the temporary name of `path`.
+    pub(super) fn bind(path: &Path) -> io::Result<(Self, UnixListener)> {
+        let folder = path.with_file_name(format!(".{}", std::process::id()));
+        // A crash can leave the folder behind; anything else at the name is
+        // removed too, without following a link.
+        match fs::symlink_metadata(&folder) {
+            Ok(metadata) if metadata.is_dir() => {
+                let _ = fs::remove_file(folder.join(TEMP_SOCKET_NAME));
+                fs::remove_dir(&folder)?;
+            }
+            Ok(_) => fs::remove_file(&folder)?,
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        fs::DirBuilder::new()
+            .mode(PRIVATE_DIR_MODE)
+            .create(&folder)?;
+        let hidden = Self {
+            socket: folder.join(TEMP_SOCKET_NAME),
+            folder,
+        };
+        let listener = UnixListener::bind(&hidden.socket)?;
+        Ok((hidden, listener))
+    }
+}
+
+impl Drop for Hidden {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.socket);
+        let _ = fs::remove_dir(&self.folder);
+    }
 }
 
 /// Gives the socket bound at `temp` the name `path`. A hard link fails when
@@ -178,9 +214,16 @@ fn accept(listener: &UnixListener, jobs: &async_channel::Sender<Job>, stop: &Ato
     }
 }
 
+/// Sets how long a connection may wait on its client. A client that stops
+/// reading its replies would otherwise hold its thread and slot for good.
+pub(super) fn set_timeouts(stream: &UnixStream) -> io::Result<()> {
+    stream.set_read_timeout(Some(IDLE_TIMEOUT))?;
+    stream.set_write_timeout(Some(WRITE_TIMEOUT))
+}
+
 /// Answers requests on one connection in order until it closes.
 fn serve(stream: UnixStream, jobs: &async_channel::Sender<Job>) -> io::Result<()> {
-    stream.set_read_timeout(Some(IDLE_TIMEOUT))?;
+    set_timeouts(&stream)?;
     let mut writer = stream.try_clone()?;
     let mut reader = BufReader::new(stream);
     let mut greeted = false;
