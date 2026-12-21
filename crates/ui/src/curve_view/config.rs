@@ -11,3 +11,5 @@ pub(super) const GUIDES: usize = 3;
 pub(super) const GUIDE_WIDTH: f32 = 1.0;
 /// Opacity of the backdrop area.
 pub(super) const BACKDROP_ALPHA: f32 = 0.22;
+/// Width of the playhead marker line.
+pub(super) const MARKER_WIDTH: f32 = 1.5;

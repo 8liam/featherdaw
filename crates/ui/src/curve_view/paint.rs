@@ -62,3 +62,21 @@ pub(super) fn paint(
         window.paint_path(line, colors.accent);
     }
 }
+
+/// A vertical playhead line at `x` 0 to 1 across the plot.
+pub(super) fn paint_marker(
+    bounds: Bounds<Pixels>,
+    x: f32,
+    colors: ThemeColors,
+    window: &mut Window,
+) {
+    let left = bounds.origin.x + px(INSET);
+    let width = bounds.size.width - px(INSET * 2.0);
+    let at = left + width * x.clamp(0.0, 1.0);
+    let mut line = PathBuilder::stroke(px(MARKER_WIDTH));
+    line.move_to(point(at, bounds.origin.y + px(INSET)));
+    line.line_to(point(at, bounds.origin.y + bounds.size.height - px(INSET)));
+    if let Ok(line) = line.build() {
+        window.paint_path(line, colors.playhead);
+    }
+}

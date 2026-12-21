@@ -13,7 +13,7 @@ use gpui::{
 };
 use studio_core::{AutomationTarget, Edit, ProcessorKey};
 use studio_plugin::layout::{Control, Display, Item, Section, Tab, Widget, envelope_curve};
-use studio_plugin::{ParamDescriptor, ParamId, ParamKind, ProcessorConfig};
+use studio_plugin::{ParamDescriptor, ParamId, ParamKind, ProcessorConfig, Readout};
 use studio_state::{AppState, create_automation_clip};
 use studio_ui::{ContextAction, CurveView, Fader, Knob, KnobSize, Lcd, LcdSize, ThemeColors};
 
@@ -30,6 +30,8 @@ struct Values<'a> {
     colors: ThemeColors,
     /// The live spectrum, read only when the page shows an analyzer.
     spectrum: Vec<[f32; 2]>,
+    /// Playhead on the page's curves, from a gain readout's cycle.
+    marker: Option<f32>,
 }
 
 impl Values<'_> {
@@ -65,6 +67,15 @@ impl ParamEditor {
         } else {
             Vec::new()
         };
+        let marker = AppState::global(cx)
+            .engine
+            .read(cx)
+            .processors()
+            .controller(key)
+            .and_then(|controller| match controller.readout() {
+                Some(Readout::Gain(gain)) => gain.cycle,
+                _ => None,
+            });
         let values = Values {
             key,
             config,
@@ -72,6 +83,7 @@ impl ParamEditor {
             text,
             colors,
             spectrum,
+            marker,
         };
         let strip = (titles.len() > 1).then(|| {
             TabBar::new(TABS_ID)
@@ -220,6 +232,7 @@ fn item_element(item: &Item, values: &Values<'_>) -> AnyElement {
                 Display::Curve(draw) | Display::Analyzer(draw) => draw(&|id| values.value(id)),
             };
             CurveView::new(points)
+                .marker(values.marker)
                 .width(px(DISPLAY_WIDTH))
                 .height(px(DISPLAY_HEIGHT))
                 .into_any_element()

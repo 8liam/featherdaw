@@ -10,6 +10,7 @@ mod delay;
 mod distortion;
 mod drums;
 mod dsp;
+mod ducker;
 mod dustdeck;
 mod dynamics_kit;
 mod effect;
@@ -33,6 +34,7 @@ mod layout_tests;
 mod legacy_tests;
 mod limiter;
 mod maximizer;
+mod metered;
 mod multiband;
 mod pads;
 mod phaser;
@@ -88,6 +90,7 @@ pub use crusher::CRUSHER_ID;
 pub use delay::DELAY_ID;
 pub use distortion::DISTORTION_ID;
 pub use drums::{DRUMS_ID, GM_CLAP, GM_CLOSED_HAT, GM_KICK, GM_OPEN_HAT, GM_RIM, GM_SNARE};
+pub use ducker::DUCKER_ID;
 pub use dustdeck::DUSTDECK_ID;
 pub use eq::EQ_ID;
 pub use filter::FILTER_ID;
@@ -174,6 +177,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(grainhaze::factory()),
         Arc::new(dustdeck::factory()),
         Arc::new(tape::factory()),
+        Arc::new(ducker::factory()),
         Arc::new(vocoder::factory()),
         Arc::new(pitch_shifter::factory()),
         Arc::new(pitch_corrector::factory()),
@@ -231,6 +235,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         PITCH_CORRECTOR_ID => pitch_corrector::layout(),
         TUNER_ID => tuner::layout(),
         TAPE_ID => tape::layout(),
+        DUCKER_ID => ducker::layout(),
         _ => return None,
     };
     Some(spec)

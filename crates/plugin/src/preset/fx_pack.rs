@@ -1,7 +1,7 @@
-//! Presets of Tape.
+//! Presets of Tape and Ducker.
 
 use super::factory::FactoryPreset;
-use crate::builtin::TAPE_ID;
+use crate::builtin::{DUCKER_ID, TAPE_ID};
 
 const fn preset(
     processor: &'static str,
@@ -19,7 +19,10 @@ const fn preset(
 }
 
 const TAPE: &str = "Effects/Tape";
+const DUCKER: &str = "Effects/Ducker";
 
+/// Ducker rates by index: 2 is 1/2, 3 is 1/4, 4 is 1/8. Shapes: 0 Pump,
+/// 1 Smooth. Trigger 1 is Sidechain.
 pub(super) const FX_PACK: &[FactoryPreset] = &[
     preset(
         TAPE_ID,
@@ -58,5 +61,29 @@ pub(super) const FX_PACK: &[FactoryPreset] = &[
             ("Bump freq", 60.0),
             ("Output", -6.0),
         ],
+    ),
+    preset(
+        DUCKER_ID,
+        DUCKER,
+        "Pump 1-4",
+        &[("Rate", 3.0), ("Shape", 0.0)],
+    ),
+    preset(
+        DUCKER_ID,
+        DUCKER,
+        "Pump 1-8",
+        &[("Rate", 4.0), ("Shape", 0.0), ("Tension", -0.3)],
+    ),
+    preset(
+        DUCKER_ID,
+        DUCKER,
+        "Swell 1-2",
+        &[("Rate", 2.0), ("Shape", 1.0), ("Depth", 0.7)],
+    ),
+    preset(
+        DUCKER_ID,
+        DUCKER,
+        "Kick Sidechain",
+        &[("Trigger", 1.0), ("Threshold", -24.0), ("Depth", 0.85)],
     ),
 ];

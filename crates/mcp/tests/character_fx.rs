@@ -142,6 +142,12 @@ fn tape_processes_the_render() {
 }
 
 #[test]
+fn ducker_processes_the_render() {
+    // A 1/8 pump at full depth.
+    assert_processes("openstudio.ducker", &[(1, 4.0), (3, 1.0)]);
+}
+
+#[test]
 fn distortion_thicken_processes_the_render() {
     // Thicken shape, 18 dB of drive.
     assert_processes("openstudio.distortion", &[(0, 4.0), (1, 18.0)]);
