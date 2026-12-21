@@ -599,3 +599,28 @@ fn picker_transpose_moves_a_patterns_notes_as_one_step(cx: &mut TestAppContext) 
     cx.update(|_, cx| project.update(cx, |store, cx| store.undo(cx)));
     assert_eq!(key(cx), Some(60));
 }
+
+#[gpui::test]
+fn shift_q_snaps_selected_clip_starts_to_the_grid(cx: &mut TestAppContext) {
+    let (project, editor, cx) = playlist(cx);
+    let clip = place_clip(&editor, 0, cx).expect("clip placed");
+    cx.update(|_, cx| {
+        project.update(cx, |store, cx| {
+            let mut moved = store.project().clip(clip.id).copied().unwrap();
+            moved.start = Tick(clip.start.0 + 7);
+            store
+                .apply(Edit::ReplaceClips { clips: vec![moved] }, cx)
+                .unwrap();
+        });
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let focus = editor.read(cx).focus.clone();
+        focus.focus(window, cx);
+    });
+    cx.simulate_keystrokes("secondary-a shift-q");
+    cx.update(|_, cx| {
+        let start = project.read(cx).project().clip(clip.id).unwrap().start;
+        assert_eq!(start, clip.start, "the start snaps back to the grid");
+    });
+}
