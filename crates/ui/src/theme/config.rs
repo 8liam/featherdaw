@@ -260,6 +260,13 @@ pub(crate) const TIMELINE_SELECTION_ALPHA: f32 = 0.25;
 pub(super) const LUMINANCE_WEIGHTS: [f32; 3] = [0.2126, 0.7152, 0.0722];
 /// WCAG contrast adds this to both luminances.
 pub(super) const CONTRAST_FLARE: f32 = 0.05;
+/// WCAG AA for lines and shapes, which pictures keep against their
+/// background.
+pub(super) const GRAPHIC_CONTRAST: f32 = 3.0;
+/// Lightness step, and most steps, when an ink is darkened or lightened
+/// until it reads.
+pub(super) const LIGHTNESS_STEP: f32 = 0.02;
+pub(super) const LIGHTNESS_STEPS: usize = 50;
 /// sRGB decoding: the linear part ends here.
 pub(super) const SRGB_LINEAR_MAX: f32 = 0.04045;
 /// sRGB decoding: divisor of the linear part.

@@ -490,3 +490,93 @@ pub fn flp_import_opens_untitled(client: &mut Client, sandbox: &Sandbox) {
     client.call("save_project", json!({"path": saved}));
     assert!(saved.is_file());
 }
+
+/// The vocoder on a voice insert plays a synth sent to its sidechain: with
+/// the sidechain carrier and no send it is silent, a sidechain send makes it
+/// talk, and the internal carrier talks with no routing at all. The synth's
+/// own insert goes to a muted bus, so only the vocoder can be heard.
+pub fn vocoder_talks_through_a_sidechain_synth(client: &mut Client, sandbox: &Sandbox) {
+    let voice = sandbox.write_tone("Voice.wav", 660.0, 2.0, 0.0);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let voice_channel = client.call("add_sampler_channel", json!({"sample": voice}))["channel"]
+        .as_u64()
+        .unwrap();
+    let synth_channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.synth"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    for (channel, key) in [(voice_channel, 60), (synth_channel, 45)] {
+        client.call(
+            "write_notes",
+            json!({"pattern": pattern, "channel": channel,
+                   "notes": [{"start": 0, "length": 384, "key": key}]}),
+        );
+    }
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let assign = |client: &mut Client, channel: u64| {
+        client.call("assign_free_mixer_track", json!({"channel": channel}))["track"]
+            .as_u64()
+            .unwrap()
+    };
+    let (voice_track, synth_track) = (assign(client, voice_channel), assign(client, synth_channel));
+    let muted = synth_track + 1;
+    client.call(
+        "set_mixer_track",
+        json!({"track": muted, "setting": {"setting": "volume", "value": 0.0}}),
+    );
+    client.call(
+        "set_mixer_track",
+        json!({"track": synth_track, "setting": {"setting": "route_to", "value": muted}}),
+    );
+    let slot = client.call(
+        "add_effect",
+        json!({"track": voice_track, "processor": "openstudio.vocoder"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let source = param(&params, "Carrier source")["id"].clone();
+    let bands = param(&params, "Bands")["id"].clone();
+    client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": bands, "value": 3.0}),
+    );
+    let picked = client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": source, "value": 1.0}),
+    );
+    assert_eq!(picked["state"]["param"]["display"], "Sidechain", "{picked}");
+
+    let render = |client: &mut Client, name: &str| {
+        client.call(
+            "render_wav",
+            json!({"path": sandbox.path(name), "tail": "cut"}),
+        )
+    };
+    let unkeyed = render(client, "vocoder unkeyed.wav");
+    assert_eq!(unkeyed["silent"], true, "{unkeyed}");
+
+    client.call(
+        "set_mixer_send",
+        json!({"track": synth_track, "to": voice_track, "level": 1.0, "sidechain": true}),
+    );
+    let keyed = render(client, "vocoder keyed.wav");
+    assert_eq!(keyed["silent"], false, "{keyed}");
+    assert!(keyed["peak"].as_f64().unwrap() > 0.01, "{keyed}");
+
+    client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": source, "value": 0.0}),
+    );
+    let internal = render(client, "vocoder internal.wav");
+    assert_eq!(internal["silent"], false, "{internal}");
+}

@@ -12,6 +12,7 @@ use studio_core::{
     PatternId, PatternLane, PatternLength, PlaylistTrack, ProcessorKey, Project, Rgb,
     STEPS_PER_BEAT, SampleRef, TEMPO_MAX, TEMPO_MIN, Tick, TimeSignature,
 };
+use studio_plugin::config::BUILTIN_PREFIX;
 use studio_plugin::{ParamDescriptor, ProcessorConfig, ProcessorId, Registry};
 
 use super::automation::{self as fl_automation, FlPluginOwner, FlTarget};
@@ -435,8 +436,14 @@ impl Converter<'_> {
             }
         }
         for link in &fl.links {
-            if let FlTarget::Mixer { insert, .. } = fl_automation::target(link.target) {
-                used.insert(usize::from(insert));
+            match fl_automation::target(link.target) {
+                FlTarget::Mixer { insert, .. } | FlTarget::Slot { insert, .. } => {
+                    used.insert(usize::from(insert));
+                }
+                FlTarget::Send { insert, to } => {
+                    used.extend([usize::from(insert), usize::from(to)]);
+                }
+                _ => {}
             }
         }
         // Routes alone do not count: FL 9 routes every insert to its four
@@ -615,6 +622,29 @@ impl Converter<'_> {
                 track: self.track(insert).ok_or_else(not_imported)?,
                 param,
             },
+            FlTarget::Send { insert, to } => {
+                let track = self.track(insert).ok_or_else(not_imported)?;
+                let to = self.track(to).ok_or_else(not_imported)?;
+                // The main route became the output, not a send.
+                self.project
+                    .mixer_track(track)
+                    .filter(|strip| strip.sends.iter().any(|send| send.to == to))
+                    .ok_or_else(|| "the level of an insert's main output route".to_owned())?;
+                AutomationTarget::SendLevel { track, to }
+            }
+            FlTarget::Slot {
+                insert,
+                slot,
+                param,
+            } => AutomationTarget::EffectSlot {
+                slot: self
+                    .slot_map
+                    .get(&usize::from(insert))
+                    .and_then(|slots| slots.iter().find(|(at, _)| *at == usize::from(slot)))
+                    .map(|(_, id)| *id)
+                    .ok_or_else(not_imported)?,
+                param,
+            },
             FlTarget::Tempo => AutomationTarget::Tempo,
             FlTarget::Plugin { owner, index } => return self.plugin_target(owner, index),
             FlTarget::Unsupported(what) => return Err(what.to_owned()),
@@ -764,7 +794,7 @@ impl Converter<'_> {
 
     fn patterns(&mut self) {
         let fl = self.fl;
-        let mut detuned_instruments = 0usize;
+        let mut detuned_unplayed = 0usize;
         let mut orphans = 0usize;
         for (number, source) in &fl.patterns {
             let id = self.project.allocate_pattern_id();
@@ -782,8 +812,8 @@ impl Converter<'_> {
                     orphans += 1;
                     continue;
                 };
-                if note.fine_pitch != NOTE_FINE_PITCH_CENTRE && !self.samples_notes(channel) {
-                    detuned_instruments += 1;
+                if note.fine_pitch != NOTE_FINE_PITCH_CENTRE && !self.follows_fine_pitch(channel) {
+                    detuned_unplayed += 1;
                 }
                 let built = self.note(note);
                 lanes.entry(channel).or_default().push(built);
@@ -803,10 +833,10 @@ impl Converter<'_> {
                 self.pattern_controls(id, &name, &source.controls);
             }
         }
-        if detuned_instruments > 0 {
+        if detuned_unplayed > 0 {
             self.warnings.push(format!(
-                "{detuned_instruments} notes with fine pitch are on instrument channels; the \
-                 fine pitch is kept, but instruments play the note's key."
+                "{detuned_unplayed} notes with fine pitch are on channels whose plugin is not \
+                 built in; the fine pitch is kept, but those plugins play the note's key."
             ));
         }
         if orphans > 0 {
@@ -816,14 +846,20 @@ impl Converter<'_> {
         }
     }
 
-    /// Whether a channel plays notes with its own sample voices, which
-    /// follow a note's fine pitch.
-    fn samples_notes(&self, channel: ChannelId) -> bool {
+    /// Whether a channel plays a note's fine pitch: samplers and built-in
+    /// instruments do, and layers pass it on to their children.
+    fn follows_fine_pitch(&self, channel: ChannelId) -> bool {
         self.project
             .channels
             .iter()
             .find(|candidate| candidate.id == channel)
-            .is_some_and(|candidate| matches!(candidate.kind, ChannelKind::Sampler { .. }))
+            .is_some_and(|candidate| match &candidate.kind {
+                ChannelKind::Sampler { .. } | ChannelKind::Layer { .. } => true,
+                ChannelKind::Instrument { processor } => {
+                    processor.processor.as_str().starts_with(BUILTIN_PREFIX)
+                }
+                ChannelKind::AudioClip { .. } => false,
+            })
     }
 
     fn note(&mut self, note: &FlNote) -> Note {

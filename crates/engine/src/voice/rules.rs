@@ -204,6 +204,7 @@ impl Players<'_> {
                 note.release,
                 note.length,
                 glide,
+                note.fine_pitch,
             );
             return;
         }

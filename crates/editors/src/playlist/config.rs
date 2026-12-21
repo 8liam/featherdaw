@@ -278,6 +278,18 @@ pub(crate) const RESET_STRETCH_ITEM: &str = "Reset stretch and pitch";
 pub(crate) const REVERSE_ITEM: &str = "Reverse";
 /// Ties the clip's speed to its pitch, like a tape machine.
 pub(crate) const VARISPEED_ITEM: &str = "Varispeed (pitch changes speed)";
+/// Stretches by resampling, so the length also changes the pitch.
+pub(crate) const RESAMPLE_ITEM: &str = "Resample (stretch changes pitch)";
+pub(crate) const GAIN_SUBMENU: &str = "Gain";
+/// Clip menu gain entries: label and millibels added.
+pub(crate) const GAIN_STEPS: [(&str, i16); 4] = [
+    ("Gain +3 dB", 300),
+    ("Gain -3 dB", -300),
+    ("Gain +1 dB", 100),
+    ("Gain -1 dB", -100),
+];
+pub(crate) const RESET_GAIN_ITEM: &str = "Reset gain";
+pub(crate) const GAIN: &str = "Change clip gain";
 
 /// Picker pattern menu entries.
 pub(crate) const PICKER_RENAME_ITEM: &str = "Rename...";

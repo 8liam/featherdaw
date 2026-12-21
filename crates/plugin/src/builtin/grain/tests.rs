@@ -97,3 +97,24 @@ fn extreme_settings_stay_finite() {
         }
     }
 }
+
+#[test]
+fn fine_pitch_moves_the_grains_half_a_semitone() {
+    let play = |cents: f32| {
+        let mut cloud = GrainCloud::instance(sine());
+        set(&mut cloud, "Root Key (MIDI)", 69.0);
+        set(&mut cloud, "Stereo Spread", 0.0);
+        // One long grain at a time, so overlaps do not comb the tone.
+        set(&mut cloud, "Density", 1.0);
+        set(&mut cloud, "Grain Size", 500.0);
+        set(&mut cloud, "Spray", 0.0);
+        set(&mut cloud, "Position Spread", 0.0);
+        let event = crate::Event {
+            offset: 0,
+            kind: crate::EventKind::NoteOn(detuned(69, cents)),
+        };
+        let [left, _] = render(&mut cloud, frames(0.6), &[event], TransportInfo::default());
+        left[frames(0.1)..frames(0.4)].to_vec()
+    };
+    assert_half_semitone_up(&play(0.0), &play(50.0), 440.0);
+}

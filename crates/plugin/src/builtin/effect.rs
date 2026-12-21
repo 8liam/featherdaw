@@ -48,6 +48,14 @@ pub(super) trait Effect: Send {
     fn sidechain_input(&self) -> bool {
         false
     }
+    /// Whether the effect reads note events. Only effects that return true
+    /// get forwarded notes, through `note`.
+    fn accepts_notes(&self) -> bool {
+        false
+    }
+    /// Applies a note event (note on, note off, all notes off or pitch
+    /// bend) between rendered slices, on its frame.
+    fn note(&mut self, _kind: &EventKind) {}
     /// Frames of delay added to the signal.
     fn latency(&self) -> u32 {
         0
@@ -90,8 +98,9 @@ impl<E: Effect> EffectProcessor<E> {
 
 impl<E: Effect> Segmented for EffectProcessor<E> {
     fn event(&mut self, kind: &EventKind) {
-        if let EventKind::Param { id, value } = *kind {
-            Processor::set_param(self, id, value);
+        match *kind {
+            EventKind::Param { id, value } => Processor::set_param(self, id, value),
+            _ => self.effect.note(kind),
         }
     }
 
@@ -161,6 +170,10 @@ impl<E: Effect> Processor for EffectProcessor<E> {
 
     fn sidechain_input(&self) -> bool {
         self.effect.sidechain_input()
+    }
+
+    fn accepts_notes(&self) -> bool {
+        self.effect.accepts_notes()
     }
 }
 

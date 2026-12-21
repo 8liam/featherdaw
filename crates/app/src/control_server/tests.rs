@@ -1627,6 +1627,7 @@ fn audio_clip_fades_and_stretch_change_the_live_project(cx: &mut TestAppContext)
                     resize: None,
                     reverse: Some(true),
                     varispeed: Some(true),
+                    stretch_mode: None,
                 }),
             ),
         ],
@@ -1775,6 +1776,70 @@ fn audio_editor_opens_files_and_visualizer_reads_check_the_slot(cx: &mut TestApp
     assert_eq!(request_count, 1);
 }
 
+#[gpui::test]
+fn a_note_target_reaches_the_store(cx: &mut TestAppContext) {
+    use studio_control::ChannelSetting;
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let command = |command| RequestPayload::Command(command);
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                2,
+                command(Command::AddInstrumentChannel {
+                    name: Some("Melody".into()),
+                    processor: studio_plugin::builtin::SYNTH_ID.into(),
+                    mixer_track: None,
+                    preset: None,
+                }),
+            ),
+        ],
+        cx,
+    );
+    let Response::ChannelAdded { channel, .. } = ok(&replies[1]) else {
+        panic!("unexpected reply {:?}", replies[1]);
+    };
+    let channel = *channel;
+    let track = studio_core::MixerTrackIndex(2);
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                3,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            request(
+                4,
+                command(Command::SetChannel {
+                    channel,
+                    setting: ChannelSetting::NoteTarget(Some(track)),
+                }),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        assert_eq!(
+            project.channel(channel).unwrap().voice.note_target,
+            Some(track)
+        );
+    });
+}
+
 /// A minimal FL Studio 9 file: one sampler channel named `name` at 140 BPM.
 fn flp(name: &str) -> Vec<u8> {
     const DWORD: u8 = 128;
@@ -1850,6 +1915,191 @@ fn import_flp_opens_the_file_untitled_in_the_app(cx: &mut TestAppContext) {
         assert!((project.tempo.0 - 140.0).abs() < 1e-9);
         assert_eq!(project.channels.len(), 1);
         assert_eq!(project.channels[0].name, "FL kick");
+    });
+}
+
+#[gpui::test]
+fn controller_feedback_follows_values_set_over_the_socket(cx: &mut TestAppContext) {
+    use studio_control::{EncoderModeSpec, LinkCurveSpec, LinkSourceSpec};
+    init(cx);
+    let (_dir, server, queue) = start();
+    let track = studio_core::MixerTrackIndex(1);
+    let hello = |id| {
+        request(
+            id,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(1),
+            request(
+                2,
+                RequestPayload::Command(Command::LinkController {
+                    cc: 7,
+                    midi_channel: Some(2),
+                    target: AutomationTargetSpec::MixerPan { track }.into(),
+                    source: LinkSourceSpec::Cc,
+                    min: None,
+                    max: None,
+                    curve: LinkCurveSpec::Linear,
+                    pickup: false,
+                    encoder: EncoderModeSpec::Absolute,
+                    feedback: true,
+                }),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    let now = Instant::now();
+    cx.update(|cx| {
+        let links = &AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .controller_links;
+        assert!(links[0].feedback);
+        let first = studio_state::controller_feedback(now, cx);
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].message, [0xb2, 7, 64], "pan starts centered");
+    });
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(3),
+            request(
+                4,
+                RequestPayload::Command(Command::SetMixerTrack {
+                    track,
+                    setting: MixerSetting::Pan(-1.0),
+                }),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    cx.update(|cx| {
+        let moved = studio_state::controller_feedback(now, cx);
+        assert_eq!(moved.len(), 1);
+        assert_eq!(
+            moved[0].message,
+            [0xb2, 7, 0],
+            "the pan set over MCP goes out"
+        );
+        assert!(studio_state::controller_feedback(now, cx).is_empty());
+    });
+}
+
+#[gpui::test]
+fn send_and_effect_slot_automation_reaches_the_store(cx: &mut TestAppContext) {
+    use studio_control::PointSpec;
+    use studio_core::{AutomationTarget, MixerTrackIndex, SlotAutomation};
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let (from, to) = (MixerTrackIndex(1), MixerTrackIndex(2));
+    let hello = |id| {
+        request(
+            id,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let command = |command| RequestPayload::Command(command);
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(1),
+            request(
+                2,
+                command(Command::SetMixerSend {
+                    track: from,
+                    to,
+                    level: 1.0,
+                    sidechain: None,
+                }),
+            ),
+            request(
+                3,
+                command(Command::AddEffect {
+                    track: to,
+                    processor: "openstudio.delay".into(),
+                    index: None,
+                }),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    let Response::EffectAdded { slot } = ok(&replies[2]) else {
+        panic!("expected a slot, got {:?}", replies[2]);
+    };
+    let slot = *slot;
+    let points = || {
+        [0, 96]
+            .map(|time| PointSpec {
+                time: studio_core::Tick(time),
+                value: 0.5,
+                curve: None,
+                tension: None,
+            })
+            .to_vec()
+    };
+    let create = |id, target| {
+        request(
+            id,
+            command(Command::CreateAutomation {
+                name: None,
+                target,
+                points: points(),
+                place: None,
+                pattern: None,
+            }),
+        )
+    };
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(4),
+            create(5, AutomationTargetSpec::SendLevel { track: from, to }),
+            create(6, AutomationTargetSpec::EffectMix { slot }),
+            create(7, AutomationTargetSpec::EffectEnabled { slot }),
+        ],
+        cx,
+    );
+    for reply in &replies[1..] {
+        ok(reply);
+    }
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let targets: Vec<_> = project
+            .automation
+            .iter()
+            .map(|automation| automation.target)
+            .collect();
+        assert_eq!(
+            targets,
+            [
+                AutomationTarget::SendLevel { track: from, to },
+                AutomationTarget::EffectSlot {
+                    slot,
+                    param: SlotAutomation::Mix,
+                },
+                AutomationTarget::EffectSlot {
+                    slot,
+                    param: SlotAutomation::Enabled,
+                },
+            ]
+        );
     });
 }
 

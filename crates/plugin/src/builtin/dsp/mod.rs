@@ -1,5 +1,6 @@
 //! Small DSP building blocks shared by the built-in effects.
 
+mod allpass;
 mod biquad;
 mod config;
 mod delay_line;
@@ -14,6 +15,7 @@ mod sync;
 mod tap_shifter;
 mod util;
 
+pub(super) use allpass::Allpass;
 pub(super) use biquad::{Biquad, Coeffs};
 pub(super) use config::*;
 pub(super) use delay_line::DelayLine;

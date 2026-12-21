@@ -3,9 +3,9 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-use super::config::{AUTO_ROW, OTHER_TITLE};
+use super::config::{AUTO_ROW, LABEL_UNITS, OTHER_TITLE};
 use super::spec::{ItemSpec, LayoutSpec, Name, SectionSpec};
-use super::types::{Control, Display, Item, ParamLayout, Section, Tab, Widget};
+use super::types::{Control, CurveHandle, Display, Item, ParamLayout, Section, Tab, Widget};
 use crate::param::{ParamDescriptor, ParamId, ParamKind};
 
 /// Something wrong with a layout. The editor still shows every parameter.
@@ -97,6 +97,19 @@ impl<'a> Resolver<'a> {
                 }))
             }
             ItemSpec::Curve(draw) => Some(Item::Display(Display::Curve(*draw))),
+            ItemSpec::Points(draw, names) => {
+                let handles = names
+                    .iter()
+                    .map(|[x, y]| {
+                        let (x, y) = (self.lookup(x), self.lookup(y));
+                        Some(CurveHandle { x: x?, y: y? })
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                Some(Item::Display(Display::Points {
+                    draw: *draw,
+                    handles,
+                }))
+            }
             ItemSpec::Analyzer(draw) => Some(Item::Display(Display::Analyzer(*draw))),
             ItemSpec::Wave(draw) => Some(Item::Display(Display::Wave(*draw))),
             ItemSpec::Steps(draw) => Some(Item::Display(Display::Steps(*draw))),
@@ -135,12 +148,20 @@ impl<'a> Resolver<'a> {
     }
 }
 
-/// A parameter name without the section prefix.
+/// A parameter name without the section prefix, its unit shortened.
 fn label(name: &Name, prefix: Option<&str>) -> Name {
-    match prefix.and_then(|prefix| name.strip_prefix(prefix)) {
+    let label = match prefix.and_then(|prefix| name.strip_prefix(prefix)) {
         Some(rest) if !rest.trim().is_empty() => Cow::Owned(rest.trim_start().to_owned()),
         _ => name.clone(),
-    }
+    };
+    LABEL_UNITS
+        .iter()
+        .find_map(|(unit, mark)| {
+            label
+                .strip_suffix(unit)
+                .map(|stem| Cow::Owned(format!("{stem}{mark}")))
+        })
+        .unwrap_or(label)
 }
 
 /// Resolves `spec` against `params`. Parameters the spec leaves out are

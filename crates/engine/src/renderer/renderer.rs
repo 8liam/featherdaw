@@ -291,9 +291,13 @@ impl Renderer {
             let Some(slot) = self.mixer.instrument(index) else {
                 continue;
             };
-            let peak = self
-                .processors
-                .run_instrument(slot, self.mixer.instrument_out(frames));
+            let forward = self.song.channels[index]
+                .voice
+                .note_target
+                .map(|track| usize::from(track.0));
+            let peak =
+                self.processors
+                    .run_instrument(slot, forward, self.mixer.instrument_out(frames));
             self.mixer.add_instrument(index, offset, frames);
             if let Some(level) = self.block_activity.get_mut(index) {
                 *level = level.max(peak.left).max(peak.right);

@@ -1,6 +1,7 @@
 //! A channel vocoder. The input is the modulator; the carrier is an internal
-//! oscillator chord, since effects have no sidechain input.
+//! oscillator chord or the sidechain key.
 
+mod band_tap;
 mod config;
 mod layout;
 pub(super) use layout::layout;

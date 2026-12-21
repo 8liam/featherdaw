@@ -285,6 +285,13 @@ impl DelayLines {
         stored[start..].iter().chain(&stored[..start]).take(frames)
     }
 
+    /// The block a user without a line just wrote, when reading it through
+    /// `tap` would give it back unchanged: no line and no fade under way.
+    /// Lets callers skip the per-frame work of `read_tap`.
+    pub(super) fn written(&self, user: usize, tap: &Tap, frames: usize) -> Option<&[Frame]> {
+        (self.line_of[user].is_none() && tap.left == 0).then(|| &self.scratch[..frames])
+    }
+
     /// Whether a user's line holds `delay` frames of history. A new line
     /// starts empty.
     fn holds(&self, user: usize, delay: usize) -> bool {
