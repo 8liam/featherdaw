@@ -2038,6 +2038,18 @@ fn dust_deck_wear_reaches_the_app_as_commands() {
         automation["state"]["automation"]["points"], 2,
         "{automation}"
     );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].clone();
+    let events = client.call(
+        "create_automation",
+        json!({"target": {"target": "channel_volume", "channel": snapshot["channels"][0]["id"]},
+               "points": [{"time": 0, "value": 0.2}, {"time": 96, "value": 0.9}],
+               "pattern": pattern}),
+    );
+    assert_eq!(
+        events["state"]["automation"]["pattern"], pattern,
+        "{events}"
+    );
     client.call("stop", json!({}));
     app.join().unwrap();
 

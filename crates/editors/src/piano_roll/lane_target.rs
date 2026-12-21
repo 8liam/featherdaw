@@ -1,13 +1,16 @@
-//! Note property shown and edited in the event lane under the piano roll.
+//! Note property or channel automation shown and edited in the event lane
+//! under the piano roll.
 
-use studio_core::{NOTE_FINE_PITCH_MAX, Note};
+use studio_core::{ChannelAutomation, NOTE_FINE_PITCH_MAX, Note};
 
 use super::config::{
+    LANE_CHANNEL_PAN_LABEL, LANE_CHANNEL_PITCH_LABEL, LANE_CHANNEL_VOLUME_LABEL,
     LANE_FINE_PITCH_LABEL, LANE_MOD_X_LABEL, LANE_MOD_Y_LABEL, LANE_PAN_LABEL, LANE_RELEASE_LABEL,
     LANE_VELOCITY_LABEL,
 };
 
-/// A note property with a 0 to 1 lane value, FL's event editor targets.
+/// What the event lane edits, FL's event editor targets: a note property
+/// with a 0 to 1 lane value, or a channel setting automated by the pattern.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum LaneTarget {
     /// Note-on velocity.
@@ -23,18 +26,38 @@ pub(crate) enum LaneTarget {
     ModY,
     /// Detune in cents; the lane middle is no detune.
     FinePitch,
+    /// The channel's volume, as pattern automation events.
+    ChannelVolume,
+    /// The channel's panning, as pattern automation events.
+    ChannelPan,
+    /// The channel's pitch, as pattern automation events.
+    ChannelPitch,
 }
 
 impl LaneTarget {
     /// Every target in the order Shift+F cycles through them.
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::Velocity,
         Self::Pan,
         Self::Release,
         Self::ModX,
         Self::ModY,
         Self::FinePitch,
+        Self::ChannelVolume,
+        Self::ChannelPan,
+        Self::ChannelPitch,
     ];
+
+    /// The channel setting a pattern automation target drives; `None` for
+    /// note properties.
+    pub(crate) fn automation(self) -> Option<ChannelAutomation> {
+        match self {
+            Self::ChannelVolume => Some(ChannelAutomation::Volume),
+            Self::ChannelPan => Some(ChannelAutomation::Pan),
+            Self::ChannelPitch => Some(ChannelAutomation::Pitch),
+            _ => None,
+        }
+    }
 
     /// Name shown in the lane header and the target menu.
     pub(crate) fn label(self) -> &'static str {
@@ -45,6 +68,9 @@ impl LaneTarget {
             Self::ModX => LANE_MOD_X_LABEL,
             Self::ModY => LANE_MOD_Y_LABEL,
             Self::FinePitch => LANE_FINE_PITCH_LABEL,
+            Self::ChannelVolume => LANE_CHANNEL_VOLUME_LABEL,
+            Self::ChannelPan => LANE_CHANNEL_PAN_LABEL,
+            Self::ChannelPitch => LANE_CHANNEL_PITCH_LABEL,
         }
     }
 
@@ -57,7 +83,8 @@ impl LaneTarget {
         Self::ALL[(index + 1) % Self::ALL.len()]
     }
 
-    /// The note's value as a lane height, 0 to 1.
+    /// The note's value as a lane height, 0 to 1. Automation targets read
+    /// no note and give 0.
     pub(crate) fn value(self, note: Note) -> f32 {
         match self {
             Self::Velocity => note.velocity,
@@ -68,10 +95,12 @@ impl LaneTarget {
             Self::FinePitch => {
                 (note.expr.fine_pitch + NOTE_FINE_PITCH_MAX) / (2.0 * NOTE_FINE_PITCH_MAX)
             }
+            Self::ChannelVolume | Self::ChannelPan | Self::ChannelPitch => 0.0,
         }
     }
 
     /// The note with its value set from a lane height, clamped to 0 to 1.
+    /// Automation targets leave the note unchanged.
     pub(crate) fn with_value(self, mut note: Note, value: f32) -> Note {
         let value = value.clamp(0.0, 1.0);
         match self {
@@ -83,6 +112,7 @@ impl LaneTarget {
             Self::FinePitch => {
                 note.expr.fine_pitch = value * 2.0 * NOTE_FINE_PITCH_MAX - NOTE_FINE_PITCH_MAX;
             }
+            Self::ChannelVolume | Self::ChannelPan | Self::ChannelPitch => {}
         }
         note
     }
@@ -122,7 +152,10 @@ mod tests {
 
     #[test]
     fn every_target_round_trips_and_clamps() {
-        for target in LaneTarget::ALL {
+        for target in LaneTarget::ALL
+            .into_iter()
+            .filter(|t| t.automation().is_none())
+        {
             let changed = target.with_value(note(), 0.25);
             assert_eq!(target.value(changed), 0.25, "{target:?}");
             assert_eq!(target.value(target.with_value(note(), 2.0)), 1.0);

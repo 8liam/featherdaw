@@ -83,6 +83,7 @@ pub(super) fn snapshot(project: &Project) -> Snapshot {
                     .points
                     .last()
                     .map_or(Tick::ZERO, |point| point.time),
+                pattern: envelope.pattern,
             })
             .collect(),
         markers: project

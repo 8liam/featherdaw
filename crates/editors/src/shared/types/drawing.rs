@@ -652,6 +652,19 @@ impl Editor {
             palette.colors.text_muted,
         ));
         let target = self.piano.lane;
+        if let Some(param) = target.automation() {
+            window.with_content_mask(Some(ContentMask { bounds: lane }), |window| {
+                let color = palette.colors.accent;
+                for point in self.lane_events(param) {
+                    let x = lane.left() + px(self.viewport.x(point.time).floor());
+                    let bar = velocity_lane::bar(lane, x, point.value);
+                    quad(window, bar, color);
+                    let head = velocity_lane::head(bar);
+                    window.paint_quad(fill(head, color).corner_radii(head.size.width / 2.0));
+                }
+            });
+            return;
+        }
         let ticks = self.viewport.visible(layout.width());
         let start = self
             .model

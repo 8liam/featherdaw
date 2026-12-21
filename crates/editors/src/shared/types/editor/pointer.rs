@@ -196,6 +196,27 @@ impl Editor {
             return;
         }
         if self.velocity
+            && matches!(event.button, MouseButton::Left | MouseButton::Right)
+            && velocity_lane::bounds(layout).contains(&position)
+            && let Some(param) = self.piano.lane.automation()
+        {
+            if self.settings.channel.is_some() {
+                self.preview.envelope = Some(self.lane_events(param).to_vec());
+                self.gesture = Some(Gesture {
+                    button: event.button,
+                    origin: position,
+                    last: position,
+                    mode: Mode::Envelope {
+                        param,
+                        erase: event.button == MouseButton::Right,
+                    },
+                });
+                self.update_gesture(position, event.modifiers, cx);
+            }
+            self.redraw(cx);
+            return;
+        }
+        if self.velocity
             && event.button == MouseButton::Left
             && velocity_lane::bounds(layout).contains(&position)
         {

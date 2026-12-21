@@ -653,6 +653,7 @@ fn automation_with_clip() {
             target: AutomationTargetSpec::ChannelVolume { channel },
             points: vec![point(0, 0.5)],
             place: None,
+            pattern: None,
         },
     );
     assert!(matches!(
@@ -669,6 +670,7 @@ fn automation_with_clip() {
                 track,
                 start: Tick(0),
             }),
+            pattern: None,
         },
     );
     let Response::AutomationCreated {
@@ -682,6 +684,45 @@ fn automation_with_clip() {
     assert_eq!(
         project.automation(automation).unwrap().points[0].time,
         Tick(0)
+    );
+    let pattern = project.patterns[0].id;
+    let both = apply(
+        &mut project,
+        Command::CreateAutomation {
+            name: None,
+            target: AutomationTargetSpec::ChannelPan { channel },
+            points: vec![point(0, 0.0), point(96, 1.0)],
+            place: Some(ClipPlacement {
+                track,
+                start: Tick(0),
+            }),
+            pattern: Some(pattern),
+        },
+    );
+    assert!(matches!(
+        both,
+        Err(ControlError::Invalid(Invalid::PatternEnvelopeClip))
+    ));
+    let owned = run(
+        &mut project,
+        Command::CreateAutomation {
+            name: None,
+            target: AutomationTargetSpec::ChannelPan { channel },
+            points: vec![point(0, 0.0), point(96, 1.0)],
+            place: None,
+            pattern: Some(pattern),
+        },
+    );
+    let Response::AutomationCreated {
+        automation,
+        clip: None,
+    } = owned
+    else {
+        panic!("unexpected {owned:?}");
+    };
+    assert_eq!(
+        project.automation(automation).unwrap().pattern,
+        Some(pattern)
     );
 }
 

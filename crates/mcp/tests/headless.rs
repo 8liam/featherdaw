@@ -981,6 +981,28 @@ fn edits_read_back_the_state_they_left() {
     );
     assert_eq!(automation["state"]["clip"]["start"], 0, "{automation}");
 
+    // A pattern envelope, FL's event editor data: no clip, plays with the
+    // pattern.
+    let channel = client.call("project_snapshot", json!({}))["channels"][0]["id"].clone();
+    let events = client.call(
+        "create_automation",
+        json!({"target": {"target": "channel_pan", "channel": channel},
+               "points": [{"time": 0, "value": 0.0}, {"time": 96, "value": 1.0}],
+               "pattern": pattern}),
+    );
+    assert_eq!(
+        events["state"]["automation"]["pattern"], pattern,
+        "{events}"
+    );
+    assert!(events["state"]["clip"].is_null(), "{events}");
+    let both = client.try_call(
+        "create_automation",
+        json!({"target": {"target": "channel_pan", "channel": channel},
+               "points": [{"time": 0, "value": 0.0}, {"time": 96, "value": 1.0}],
+               "pattern": pattern, "place": {"track": track_id, "start": 0}}),
+    );
+    assert!(both.unwrap_err().contains("not both"));
+
     let deleted = client.call("delete_pattern", json!({"pattern": pattern}));
     assert!(deleted.get("state").is_none(), "{deleted}");
 }

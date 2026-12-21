@@ -22,8 +22,7 @@ pub enum ProcessorOwner {
     },
 }
 
-/// What an automation envelope drives. Envelope values are knob positions
-/// from 0 to 1, mapped onto the target's range.
+/// What an envelope drives; values are knob positions 0 to 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "target", rename_all = "snake_case")]
 pub enum AutomationTargetSpec {

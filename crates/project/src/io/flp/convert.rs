@@ -596,6 +596,7 @@ impl Converter<'_> {
                 color: channel.color.map_or(DEFAULT_AUTOMATION_COLOR, color),
                 target: resolved,
                 points,
+                pattern: None,
             });
             self.automation_clips.insert(channel.iid, id);
         }
@@ -758,6 +759,7 @@ impl Converter<'_> {
                 color: DEFAULT_AUTOMATION_COLOR,
                 target,
                 points: built,
+                pattern: None,
             });
             self.pattern_automation.entry(number).or_default().push(id);
         }

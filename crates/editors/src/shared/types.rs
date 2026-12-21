@@ -149,6 +149,16 @@ pub(super) struct Model {
     /// Song ticks to seconds. Read for the playlist only.
     pub(super) tempo: TempoMap,
     pub(super) pattern_end: Tick,
+    /// The piano roll pattern's automation of the piano roll channel, one
+    /// per channel setting, for the event lane.
+    pub(super) envelopes: Vec<LaneEnvelope>,
+}
+
+/// A pattern envelope of the piano roll channel.
+pub(super) struct LaneEnvelope {
+    pub(super) id: studio_core::AutomationId,
+    pub(super) param: studio_core::ChannelAutomation,
+    pub(super) points: Vec<studio_core::AutomationPoint>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -199,6 +209,12 @@ pub(super) enum Mode {
     Lane {
         note: Note,
     },
+    /// Drawing (or with `erase`, removing) pattern automation events of
+    /// `param` in the event lane.
+    Envelope {
+        param: studio_core::ChannelAutomation,
+        erase: bool,
+    },
     /// Ctrl+drag on the playlist ruler: the time selection from `anchor`.
     RulerSelect {
         anchor: Tick,
@@ -220,6 +236,8 @@ pub(super) struct Preview {
     pub(super) slice_x: Option<Pixels>,
     /// Time selection while it is dragged on the ruler.
     pub(super) loop_region: Option<studio_core::LoopRegion>,
+    /// Pattern automation events while they are drawn in the event lane.
+    pub(super) envelope: Option<Vec<studio_core::AutomationPoint>>,
 }
 
 #[derive(Clone, Copy)]

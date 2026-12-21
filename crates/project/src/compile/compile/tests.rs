@@ -525,6 +525,7 @@ fn the_tempo_map_follows_audible_tempo_clips() {
             shape: CurveShape::Hold,
             tension: 0.0,
         }],
+        pattern: None,
     });
     let track = project.playlist.tracks[0].id;
     let clip = ClipId(project.allocate_id());
@@ -549,6 +550,73 @@ fn the_tempo_map_follows_audible_tempo_clips() {
 
     project.playlist.tracks[0].muted = true;
     assert!(!tempo_map(&project).is_automated());
+}
+
+#[test]
+fn pattern_envelopes_play_under_every_loop_of_their_pattern() {
+    use studio_core::{
+        Automation, AutomationPoint, AutomationTarget, ChannelAutomation, CurveShape,
+        RenderAutomationTarget,
+    };
+
+    let mut project = Project::new_default();
+    project.playlist.clips.clear();
+    let channel = project.channels[0].id;
+    let pattern = project.patterns[0].id;
+    // One bar of 4/4 is 384 ticks.
+    project.patterns[0].length = PatternLength::Steps(16);
+    let id = project.allocate_automation_id();
+    let point = |time, value| AutomationPoint {
+        time: Tick(time),
+        value,
+        shape: CurveShape::Hold,
+        tension: 0.0,
+    };
+    project.automation.push(Automation {
+        id,
+        name: "Pan".into(),
+        color: studio_core::DEFAULT_AUTOMATION_COLOR,
+        target: AutomationTarget::Channel {
+            channel,
+            param: ChannelAutomation::Pan,
+        },
+        points: vec![point(0, 0.0), point(192, 1.0)],
+        pattern: Some(pattern),
+    });
+    let track = project.playlist.tracks[0].id;
+    let clip = ClipId(project.allocate_id());
+    project.playlist.clips.push(Clip {
+        id: clip,
+        track,
+        start: Tick(768),
+        length: Tick(768 + 96),
+        source: ClipSource::Pattern {
+            pattern,
+            offset: Tick(96),
+        },
+        muted: false,
+    });
+    let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
+    assert_eq!(song.automation.len(), 1, "one lane expected");
+    let lane = &song.automation[0];
+    assert_eq!(lane.target, RenderAutomationTarget::ChannelPan(0));
+    let spans: Vec<_> = lane
+        .spans
+        .iter()
+        .map(|span| (span.start.0, span.end.0, span.offset.0))
+        .collect();
+    // The clip starts a beat into the pattern and loops it twice more.
+    assert_eq!(
+        spans,
+        vec![(768, 1056, 96), (1056, 1440, 0), (1440, 1632, 0)]
+    );
+    // Hard left on the first beat of each loop, hard right from beat three.
+    assert_eq!(lane.value_at(1060.0), Some(-1.0));
+    assert_eq!(lane.value_at(1250.0), Some(1.0));
+
+    project.patterns.clear();
+    let song = compile_song(&project, &SamplePool::new(), &ProcessorSlots::default());
+    assert!(song.automation.is_empty());
 }
 
 #[test]

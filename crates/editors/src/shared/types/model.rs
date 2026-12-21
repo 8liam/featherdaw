@@ -5,12 +5,13 @@ use std::ops::Range;
 
 use gpui::{App, Bounds, Pixels, Point, point, px, size};
 use studio_core::{
-    ChannelId, Pattern, PlaylistTrackId, TempoMap, Tick, TimeSignature, TrackHeight,
+    AutomationTarget, ChannelId, Pattern, PatternId, PlaylistTrackId, Project, TempoMap, Tick,
+    TimeSignature, TrackHeight,
 };
 use studio_state::AppState;
 use studio_ui::theme;
 
-use super::{Item, Kind, Layout, Model, Settings};
+use super::{Item, Kind, LaneEnvelope, Layout, Model, Settings};
 use crate::shared::{config::*, selection::Spans, viewport::Viewport};
 
 impl Settings {
@@ -30,6 +31,31 @@ impl Settings {
 
 pub(crate) fn pattern_length(pattern: &Pattern, signature: TimeSignature) -> Tick {
     pattern.length_ticks(signature)
+}
+
+/// The first envelope of `pattern` for each setting of `channel`.
+fn lane_envelopes(project: &Project, pattern: PatternId, channel: ChannelId) -> Vec<LaneEnvelope> {
+    let mut envelopes: Vec<LaneEnvelope> = Vec::new();
+    for automation in &project.automation {
+        let AutomationTarget::Channel {
+            channel: owner,
+            param,
+        } = automation.target
+        else {
+            continue;
+        };
+        if automation.pattern == Some(pattern)
+            && owner == channel
+            && envelopes.iter().all(|envelope| envelope.param != param)
+        {
+            envelopes.push(LaneEnvelope {
+                id: automation.id,
+                param,
+                points: automation.points.clone(),
+            });
+        }
+    }
+    envelopes
 }
 
 impl Model {
@@ -108,6 +134,10 @@ impl Model {
                     })
             }
         };
+        let envelopes = match (kind, settings.channel) {
+            (Kind::PianoRoll, Some(channel)) => lane_envelopes(project, settings.pattern, channel),
+            _ => Vec::new(),
+        };
         let spans = Spans::new(&items);
         let ghost_spans = Spans::new(&ghosts);
         Self {
@@ -122,6 +152,7 @@ impl Model {
             signature: project.time_signature,
             tempo,
             pattern_end,
+            envelopes,
         }
     }
 

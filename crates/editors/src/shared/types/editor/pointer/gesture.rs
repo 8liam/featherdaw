@@ -145,6 +145,7 @@ impl Editor {
                 self.preview.slice_x = Some(layout.grid().left() + px(self.viewport.x(at)));
             }
             Mode::Zoom => self.preview.rectangle = Some(rectangle(origin, position)),
+            Mode::Envelope { erase, .. } => self.draw_envelope(position, *erase, modifiers.alt),
             Mode::Lane { note } => {
                 let value = velocity_lane::from_position(layout, position);
                 self.preview.items = vec![Item::Note(self.piano.lane.with_value(*note, value))];
@@ -291,6 +292,7 @@ impl Editor {
             items,
             hidden,
             loop_region,
+            envelope,
             ..
         } = std::mem::take(&mut self.preview);
         match gesture.mode {
@@ -368,6 +370,9 @@ impl Editor {
                     };
                     self.viewport.zoom_at(x, self.viewport.scale * factor);
                 }
+            }
+            Mode::Envelope { param, .. } => {
+                self.commit_envelope(param, envelope.unwrap_or_default(), cx);
             }
             Mode::Lane { note, .. } => {
                 let items = items

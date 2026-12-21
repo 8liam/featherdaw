@@ -525,4 +525,8 @@ pub struct AutomationSummary {
     /// Time of the last point in ticks.
     #[schemars(with = "u64")]
     pub length: Tick,
+    /// Owning pattern; none for clip envelopes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<u32>")]
+    pub pattern: Option<PatternId>,
 }

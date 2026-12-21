@@ -87,7 +87,7 @@ Both modes run the same `apply` and `query` code, so a command behaves the same 
 The server sends the shared conventions once, in the `instructions` of its `initialize` result (`INSTRUCTIONS` in `crates/mcp/src/config.rs`): ticks, volume and pan ranges, master track, colors, ids, undo steps, readback and the mix assistant's mode rules. Tool descriptions do not repeat them, which keeps `tools/list` small; a test fails if a description carries one of the shared phrases. Field-level ranges stay in the `Command` schema docs.
 
 - Time is in ticks: 96 per quarter note, 24 per step (a sixteenth), 384 per bar in 4/4. `project_info` returns `ppq`, `ticks_per_step` and `ticks_per_bar` for the current time signature.
-- Where a time counts from: note starts and `clear_notes` ranges from the pattern start, clip starts from the song start, automation point times from the envelope's clip start.
+- Where a time counts from: note starts and `clear_notes` ranges from the pattern start, clip starts from the song start, automation point times from the envelope's clip start, or from the pattern start for a pattern envelope.
 - Ids of built-in processors start with `openstudio.`, the app's first name. Every saved project and preset holds them, so they did not change with the rename to FeatherDAW.
 - Ids are never guessed. Every id field says where its value comes from: `project_snapshot` or the result of the tool that created the item. An unknown id fails with `not_found` and lists valid ids.
 - Volumes are linear gain. Channels go from 0 to 1.25, mixer tracks from 0 to 2 (about +6 dB). Pan goes from -1 (left) to 1 (right).
@@ -294,10 +294,12 @@ Shift's step gate is plain parameters too, so it also needs no tool. `Gate` (id 
 
 | Tool | Purpose | Maps to |
 | --- | --- | --- |
-| `create_automation` | Create an envelope and optionally place its clip | `Command::CreateAutomation` |
+| `create_automation` | Create an envelope and optionally place its clip, or give `pattern` for a pattern envelope that plays with the pattern | `Command::CreateAutomation` |
 | `set_automation_points` | Replace an envelope's points | `Command::SetAutomationPoints` |
 | `delete_automation` | Delete an envelope with its clips | `Command::DeleteAutomation` |
 | `get_automation` | An envelope with its points | `Query::Automation` |
+
+A pattern envelope is FL's event editor data: `create_automation` with `pattern` (and no `place`) makes an envelope that belongs to that pattern. It plays under every clip of the pattern, following the clip's pattern offset and each loop of the pattern inside the clip, so it needs no automation clip; giving both `pattern` and `place` is an error. Its point times count from the pattern start. The piano roll's event lane edits the same envelopes on its Channel volume, Channel panning and Channel pitch targets (drag draws events on the snap grid, right-drag erases them), and `project_snapshot` lists them with their `pattern`. Deleting the pattern leaves the envelope, which then plays nowhere.
 
 ### Recording
 

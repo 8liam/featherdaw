@@ -12,6 +12,7 @@ use crate::piano_roll::config::{
 };
 use crate::piano_roll::group::{group, ungroup};
 use crate::piano_roll::interaction::{legato, quantize};
+use crate::piano_roll::lane_target::LaneTarget;
 use crate::piano_roll::strum::strum;
 use crate::piano_roll::transform::{Humanize, chop, glue, humanize, quantize_strength};
 use crate::shared::{
@@ -184,14 +185,8 @@ impl Editor {
             Command::Chord(chord) => self.piano.chord = chord,
             Command::Glide(glide) => self.piano.toggle_glide(glide),
             Command::NoteColor(color) => self.piano.color = color,
-            Command::Lane(target) => {
-                self.piano.lane = target;
-                self.velocity = true;
-            }
-            Command::CycleLane => {
-                self.piano.lane = self.piano.lane.next();
-                self.velocity = true;
-            }
+            Command::Lane(target) => self.show_lane(target, cx),
+            Command::CycleLane => self.show_lane(self.piano.lane.next(), cx),
             Command::Strum => {
                 let notes = strum(&self.note_targets(), Tick(STRUM_STEP_TICKS));
                 self.replace_notes(STRUM_LABEL, notes, cx);
@@ -319,6 +314,16 @@ impl Editor {
             self.snap()
         };
         cell_size(snap, self.model.signature)
+    }
+
+    /// Shows the event lane on `target`. Pattern automation is only kept
+    /// fresh while a channel target shows, so one is read when it is picked.
+    fn show_lane(&mut self, target: LaneTarget, cx: &mut Context<Self>) {
+        self.piano.lane = target;
+        self.velocity = true;
+        if target.automation().is_some() {
+            self.refresh_model(cx);
+        }
     }
 
     fn replace_notes(&mut self, label: &'static str, notes: Vec<Note>, cx: &mut Context<Self>) {

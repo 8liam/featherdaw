@@ -370,7 +370,7 @@ pub enum LiveCommand {
     },
     /// Make a pattern the selected one in the channel rack and piano roll.
     SelectPattern {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
     },
@@ -407,7 +407,7 @@ pub enum LiveCommand {
     /// Open a pattern the way double-clicking its playlist clip does: the
     /// piano roll when it holds piano roll notes, else the channel rack.
     EditPattern {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
         /// Open the other editor, like Alt+double-click.

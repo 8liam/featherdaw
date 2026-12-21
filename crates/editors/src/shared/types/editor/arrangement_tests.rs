@@ -293,6 +293,7 @@ fn picker_choice_sets_what_draw_places(cx: &mut TestAppContext) {
                     shape: CurveShape::Single,
                     tension: 0.0,
                 }],
+                pattern: None,
             };
             store
                 .apply(

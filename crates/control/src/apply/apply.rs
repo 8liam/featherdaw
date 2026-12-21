@@ -307,7 +307,8 @@ fn build(
             target,
             points,
             place,
-        } => automation::create(project, name, target, &points, place),
+            pattern,
+        } => automation::create(project, name, target, &points, place, pattern),
         Command::SetAutomationPoints { automation, points } => {
             automation::set_points(project, automation, &points)
         }

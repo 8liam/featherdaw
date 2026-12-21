@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use studio_plugin::ParamId;
 
 use crate::color::Rgb;
-use crate::ids::{AutomationId, ChannelId, MixerTrackIndex};
+use crate::ids::{AutomationId, ChannelId, MixerTrackIndex, PatternId};
 use crate::project::ProcessorKey;
 use crate::time::Tick;
 
@@ -21,6 +21,11 @@ pub struct Automation {
     pub target: AutomationTarget,
     /// Sorted by time. Each point's shape applies to the segment after it.
     pub points: Vec<AutomationPoint>,
+    /// The pattern it belongs to, as FL's event editor data: it plays
+    /// wherever that pattern plays, times from the pattern start, and needs
+    /// no clip. Older files have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<PatternId>,
 }
 
 /// One envelope point.
