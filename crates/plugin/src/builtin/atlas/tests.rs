@@ -641,6 +641,7 @@ fn one_shot_ignores_note_off() {
 }
 
 #[test]
+#[ignore = "wall-clock CPU budget, unreliable on a loaded machine: run with `cargo test -p studio-plugin --release -- --ignored`"]
 fn stays_within_cpu_budget() {
     let mut state = AtlasState::default();
     for (slot, name) in state.layers.iter_mut().zip(ATLAS_BUILTIN_PATCHES) {

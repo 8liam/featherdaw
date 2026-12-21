@@ -8,6 +8,7 @@ use gpui::{Context, Entity, EventEmitter, Task};
 use studio_core::{
     AutomationTarget, EngineCommand, EngineControl, EngineState, PlayMode, ProcessorKey, SamplePool,
 };
+use studio_plugin::config::MIN_SAMPLE_RATE;
 use studio_plugin::{ParamId, ProcessSetup, Registry};
 use studio_project::ProcessorHost;
 
@@ -23,9 +24,10 @@ use crate::workspace_state::WorkspaceState;
 
 impl EventEmitter<EngineEvent> for EngineBridge {}
 
+/// A device that reports a nonsense rate still gets processors that run.
 fn setup(sample_rate: u32) -> ProcessSetup {
     ProcessSetup {
-        sample_rate,
+        sample_rate: sample_rate.max(MIN_SAMPLE_RATE),
         max_block_frames: MAX_BLOCK_FRAMES,
     }
 }

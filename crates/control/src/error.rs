@@ -209,7 +209,7 @@ pub enum Invalid {
     #[error("input pair {0} is not below {max}", max = studio_core::MAX_MONITOR_CHANNELS / 2)]
     InputPair(u8),
     /// Recording settings on master, which records and monitors nothing.
-    #[error("master cannot be armed or monitor an input; use an insert (1 to 32)")]
+    #[error("master cannot be armed, monitor or print an input; use an insert (1 to 32)")]
     MasterRecording,
     /// Pattern length of zero steps.
     #[error("pattern length must be at least one step")]
@@ -399,8 +399,11 @@ pub enum Invalid {
     /// Notes cannot go into an audio clip channel.
     #[error("channel plays audio clips and has no piano roll")]
     NoPianoRoll,
-    /// Render sample rate of zero.
-    #[error("sample rate must be above zero")]
+    /// Render sample rate below `studio_plugin::config::MIN_SAMPLE_RATE`.
+    #[error(
+        "sample rate must be at least {} Hz",
+        studio_plugin::config::MIN_SAMPLE_RATE
+    )]
     SampleRate,
     /// Render path whose extension does not match the format.
     #[error(

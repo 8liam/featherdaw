@@ -10,5 +10,14 @@ mod pitch_corrector;
 mod tests;
 
 pub use config::PITCH_CORRECTOR_ID;
+
+pub mod params {
+    //! Parameter ids and the scale rule of the pitch corrector, for its
+    //! note keyboard.
+    pub use super::config::{
+        CUSTOM_SCALE, KEY, KEY_DEFAULT, NOTE_DEFAULT, NOTE_FIRST, SCALE, SCALE_DEFAULT,
+    };
+    pub use super::pitch_corrector::scale_mask;
+}
 pub(super) use layout::layout;
 pub(super) use pitch_corrector::factory;

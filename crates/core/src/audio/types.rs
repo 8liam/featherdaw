@@ -546,6 +546,9 @@ pub enum EngineCommand {
     SetMonitorInput(Option<super::monitor::MonitorInput>),
     /// Which mixer tracks hear which live input pairs.
     SetMonitorRoutes(super::monitor::MonitorRoutes),
+    /// Start or stop printing a track while recording. The old capture is
+    /// handed back as garbage.
+    SetPrintCapture(Option<super::monitor::PrintCapture>),
 }
 
 /// A live channel value.
@@ -583,6 +586,8 @@ pub enum Garbage {
     Processor(ProcessorBox),
     /// A replaced live input source.
     Monitor(super::monitor::MonitorInput),
+    /// A finished or replaced print capture.
+    Print(super::monitor::PrintCapture),
 }
 
 /// Positions from the audio callback while recording.

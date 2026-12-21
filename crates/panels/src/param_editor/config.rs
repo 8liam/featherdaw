@@ -153,6 +153,25 @@ pub(super) const METER_MARKER: f32 = 6.0;
 pub(super) const METER_SPAN_CENTS: f32 = 50.0;
 /// Cents within which the marker shows the note as in tune.
 pub(super) const IN_TUNE_CENTS: f32 = 3.0;
+/// Divisions of the cents meter, 10 cents each.
+pub(super) const PITCH_METER_TICKS: usize = 10;
+/// Width of a big note name.
+pub(super) const PITCH_NOTE_WIDTH: f32 = 72.0;
+pub(super) const HEARD_CAPTION: &str = "HEARD";
+pub(super) const TARGET_CAPTION: &str = "TARGET";
+pub(super) const SHIFT_CAPTION: &str = "shift";
+/// The pitch corrector's note keyboard.
+pub(super) const PITCH_KEY_ID: &str = "pitch-key";
+pub(super) const WHITE_KEY_WIDTH: f32 = 30.0;
+pub(super) const WHITE_KEY_HEIGHT: f32 = 84.0;
+pub(super) const BLACK_KEY_WIDTH: f32 = 20.0;
+pub(super) const BLACK_KEY_HEIGHT: f32 = 52.0;
+pub(super) const KEY_LAMP_SIZE: f32 = 6.0;
+/// Border width of the key the input is heard on.
+pub(super) const KEY_RING: f32 = 2.0;
+pub(super) const TOGGLE_NOTE_LABEL: &str = "Toggle scale note";
+pub(super) const KEYBOARD_HINT: &str =
+    "Click a key to allow or skip that note. Lit keys are in the scale.";
 
 /// Width of one gain meter; it is `METER_HEIGHT` tall.
 pub(super) const GAIN_METER_WIDTH: f32 = 120.0;

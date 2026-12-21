@@ -15,6 +15,7 @@ use studio_engine::{
     BitDepth, ExportOptions, ExportReport, RenderRange, export_wav_with_progress, render_offline,
 };
 use studio_media::{EncodeFormat, FlacBits, encode_file};
+use studio_plugin::config::MIN_SAMPLE_RATE;
 use studio_plugin::{ProcessSetup, Registry};
 use studio_project::compile_offline_hosted;
 
@@ -53,7 +54,7 @@ pub fn extension_of(format: AudioFormatSpec) -> &'static str {
 }
 
 fn check_options(options: &RenderOptions) -> Result<(), Invalid> {
-    if options.sample_rate == 0 {
+    if options.sample_rate < MIN_SAMPLE_RATE {
         return Err(Invalid::SampleRate);
     }
     if options.bit_depth == BitDepthSpec::Float32 && options.format != AudioFormatSpec::Wav {

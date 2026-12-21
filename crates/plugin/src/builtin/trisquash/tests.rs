@@ -159,6 +159,7 @@ fn slower_time_lets_more_of_an_onset_through() {
 }
 
 #[test]
+#[ignore = "wall-clock CPU budget, unreliable on a loaded machine: run with `cargo test -p studio-plugin --release -- --ignored`"]
 fn fits_the_cpu_budget() {
     let mut rig = rig(1.0);
     assert_within_cpu_budget(&mut rig);
