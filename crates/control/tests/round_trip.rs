@@ -668,6 +668,7 @@ fn stretch(project: &mut Project, clip: studio_core::ClipId, semitones: i16, rev
             resize: None,
             reverse: Some(reverse),
             varispeed: Some(semitones != 0),
+            stretch_mode: None,
         },
     );
 }
@@ -722,6 +723,159 @@ fn varispeed_up_an_octave_halves_the_length_and_doubles_the_pitch() {
     let after = &left[half + half / 10..];
     let loudest = after.iter().fold(0.0_f32, |peak, s| peak.max(s.abs()));
     assert!(loudest < 1e-4, "silent after half a second: {loudest}");
+}
+
+/// Frames up to the last one louder than -60 dBFS.
+fn audible_frames(samples: &[f32]) -> usize {
+    samples
+        .iter()
+        .rposition(|sample| sample.abs() > 1e-3)
+        .map_or(0, |last| last + 1)
+}
+
+/// Sets `stretch`, `semitones` and `mode` on `clip`, keeping the pitch
+/// independent of the length.
+fn restretch(
+    project: &mut Project,
+    clip: studio_core::ClipId,
+    stretch: ClipStretchSpec,
+    semitones: i16,
+    mode: StretchModeSpec,
+) {
+    run(
+        project,
+        Command::SetAudioClipStretch {
+            clip,
+            stretch: Some(stretch),
+            semitones: Some(semitones),
+            cents: Some(0),
+            resize: None,
+            reverse: None,
+            varispeed: Some(false),
+            stretch_mode: Some(mode),
+        },
+    );
+}
+
+/// Renders the first `seconds` of `project` with every clip audible.
+fn render_seconds(project: &Project, path: PathBuf, seconds: u64) -> Vec<f32> {
+    // 120 bpm: two beats a second.
+    let range = RangeSpec::Ticks {
+        start: Tick::ZERO,
+        end: Tick(seconds * 2 * 96),
+    };
+    render_left(project, path, range)
+}
+
+#[test]
+fn a_pitch_shift_keeps_the_length_and_moves_f0_by_the_interval() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = write_wav(dir.path(), "tone.wav", 1.0, 440.0);
+    let (mut project, clip) = one_audio_clip(&wav);
+    restretch(
+        &mut project,
+        clip,
+        ClipStretchSpec::Off,
+        7,
+        StretchModeSpec::KeepPitch,
+    );
+    assert_eq!(
+        project.clip(clip).unwrap().length,
+        Tick(2 * 96),
+        "same length"
+    );
+    let left = render_seconds(&project, dir.path().join("fifth.wav"), 2);
+    let frames = RATE as usize;
+    let length = audible_frames(&left) as f64 / frames as f64;
+    assert!((length - 1.0).abs() < 0.01, "length {length} s");
+    let rate = crossing_rate(&left[frames / 10..frames - frames / 10]);
+    let expected = 440.0 * 2.0_f64.powf(7.0 / 12.0);
+    assert!(
+        (rate / expected - 1.0).abs() < 0.01,
+        "a fifth up: {rate} Hz, want {expected}"
+    );
+}
+
+#[test]
+fn a_time_stretch_hits_the_target_length_and_keeps_the_pitch() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = write_wav(dir.path(), "tone.wav", 1.0, 440.0);
+    let (mut project, clip) = one_audio_clip(&wav);
+    restretch(
+        &mut project,
+        clip,
+        ClipStretchSpec::Ratio { ratio: 1.5 },
+        0,
+        StretchModeSpec::KeepPitch,
+    );
+    assert_eq!(project.clip(clip).unwrap().length, Tick(3 * 96));
+    let left = render_seconds(&project, dir.path().join("long.wav"), 3);
+    let length = audible_frames(&left) as f64 / f64::from(RATE);
+    assert!((length / 1.5 - 1.0).abs() < 0.01, "length {length} s");
+    let rate = crossing_rate(&left[RATE as usize / 10..RATE as usize * 14 / 10]);
+    assert!((rate / 440.0 - 1.0).abs() < 0.01, "pitch kept: {rate} Hz");
+}
+
+#[test]
+fn a_resampled_stretch_plays_slower_and_lower() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = write_wav(dir.path(), "tone.wav", 1.0, 440.0);
+    let (mut project, clip) = one_audio_clip(&wav);
+    restretch(
+        &mut project,
+        clip,
+        ClipStretchSpec::Ratio { ratio: 2.0 },
+        0,
+        StretchModeSpec::Resample,
+    );
+    assert_eq!(project.clip(clip).unwrap().length, Tick(4 * 96));
+    let left = render_seconds(&project, dir.path().join("tape.wav"), 3);
+    let length = audible_frames(&left) as f64 / f64::from(RATE);
+    assert!((length / 2.0 - 1.0).abs() < 0.01, "length {length} s");
+    let rate = crossing_rate(&left[RATE as usize / 10..RATE as usize * 19 / 10]);
+    assert!(
+        (rate / 220.0 - 1.0).abs() < 0.01,
+        "an octave down: {rate} Hz"
+    );
+}
+
+#[test]
+fn clip_gain_scales_the_render_and_a_muted_clip_is_silent() {
+    let dir = tempfile::tempdir().unwrap();
+    let wav = write_wav(dir.path(), "tone.wav", 1.0, 440.0);
+    let (mut project, clip) = one_audio_clip(&wav);
+    let peak = |samples: &[f32]| samples.iter().fold(0.0_f32, |peak, s| peak.max(s.abs()));
+    let full = peak(&render_seconds(&project, dir.path().join("full.wav"), 1));
+    run(
+        &mut project,
+        Command::SetAudioClipGain {
+            clip,
+            gain_db: -6.02,
+        },
+    );
+    let quiet = peak(&render_seconds(&project, dir.path().join("quiet.wav"), 1));
+    assert!((quiet / full - 0.5).abs() < 0.01, "{quiet} vs {full}");
+    assert!(
+        apply(
+            &mut project,
+            Command::SetAudioClipGain {
+                clip,
+                gain_db: 30.0,
+            },
+        )
+        .is_err(),
+        "over +24 dB"
+    );
+    run(
+        &mut project,
+        Command::SetClipsMuted {
+            clips: vec![clip],
+            muted: true,
+        },
+    );
+    assert!(project.clip(clip).unwrap().muted);
+    let muted = peak(&render_seconds(&project, dir.path().join("muted.wav"), 1));
+    assert_eq!(muted, 0.0);
 }
 
 #[test]

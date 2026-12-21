@@ -1596,6 +1596,7 @@ fn audio_clip_fades_and_stretch_change_the_live_project(cx: &mut TestAppContext)
                     resize: None,
                     reverse: Some(true),
                     varispeed: Some(true),
+                    stretch_mode: None,
                 }),
             ),
         ],

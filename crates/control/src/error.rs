@@ -335,6 +335,9 @@ pub enum Invalid {
     /// Clip stretch ratio outside its range or not finite.
     #[error("stretch ratio {0} is outside {min}..={max}", min = studio_core::STRETCH_RATIO_MIN, max = studio_core::STRETCH_RATIO_MAX)]
     ClipStretch(f64),
+    /// Clip gain outside its range or not finite.
+    #[error("clip gain {0} dB is outside {min}..={max} dB", min = studio_core::CLIP_GAIN_MILLIBELS_MIN / 100, max = studio_core::CLIP_GAIN_MILLIBELS_MAX / 100)]
+    ClipGain(f32),
     /// A number that is NaN or infinite.
     #[error("value must be a finite number")]
     NonFinite,

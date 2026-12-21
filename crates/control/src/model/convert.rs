@@ -3,7 +3,7 @@
 use studio_core::{
     AutomationTarget, ChannelAutomation, ClipStretch, CurveShape, FadeCurve, Glide,
     MixerAutomation, PanelKind, PlayMode, ProcessorKey, SOURCE_BPM_SCALE, STRETCH_UNITY_PPM,
-    ThemeChoice, TrackMode,
+    StretchMode, ThemeChoice, TrackMode,
 };
 use studio_engine::{BitDepth, TailMode};
 use studio_plugin::{ParamId, ProcessorKind};
@@ -285,6 +285,24 @@ impl From<FadeCurveSpec> for FadeCurve {
             FadeCurveSpec::Exponential => Self::Exponential,
             FadeCurveSpec::Logarithmic => Self::Logarithmic,
             FadeCurveSpec::SCurve => Self::SCurve,
+        }
+    }
+}
+
+impl From<StretchMode> for StretchModeSpec {
+    fn from(mode: StretchMode) -> Self {
+        match mode {
+            StretchMode::KeepPitch => Self::KeepPitch,
+            StretchMode::Resample => Self::Resample,
+        }
+    }
+}
+
+impl From<StretchModeSpec> for StretchMode {
+    fn from(spec: StretchModeSpec) -> Self {
+        match spec {
+            StretchModeSpec::KeepPitch => Self::KeepPitch,
+            StretchModeSpec::Resample => Self::Resample,
         }
     }
 }
