@@ -154,6 +154,7 @@ impl Channel {
             mixer_track: MixerTrackIndex::MASTER,
             voice: ChannelVoice::default(),
             icon: None,
+            mute_locked: false,
         }
     }
 

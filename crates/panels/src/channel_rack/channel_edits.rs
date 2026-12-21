@@ -101,6 +101,15 @@ impl ChannelRack {
         }
     }
 
+    /// Locks or unlocks the mute LED of `id` (FL: Shift+click).
+    pub(in crate::channel_rack) fn lock_mute(&mut self, id: ChannelId, cx: &mut Context<Self>) {
+        let project = AppState::global(cx).project.read(cx).project();
+        if let Some(channel) = project.channel(id) {
+            let field = ChannelField::MuteLocked(!channel.mute_locked);
+            apply(Edit::SetChannel { id, field }, cx);
+        }
+    }
+
     pub(in crate::channel_rack) fn solo_index(&mut self, index: usize, cx: &mut Context<Self>) {
         let project = AppState::global(cx).project.read(cx).project();
         let Some(target) = project.channels.get(index).map(|channel| channel.id) else {
@@ -110,6 +119,7 @@ impl ChannelRack {
             project
                 .channels
                 .iter()
+                .filter(|channel| !channel.mute_locked)
                 .all(|channel| channel.muted == (channel.id != solo.channel))
         });
         let restoring = active.is_some_and(|solo| solo.channel == target);
@@ -123,9 +133,11 @@ impl ChannelRack {
             },
             |solo| solo.mutes.clone(),
         );
+        // A locked mute LED keeps its state through solos, as in FL.
         let edits = project
             .channels
             .iter()
+            .filter(|channel| !channel.mute_locked)
             .filter_map(|channel| {
                 let muted = if restoring {
                     saved_mutes

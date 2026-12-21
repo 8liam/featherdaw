@@ -150,6 +150,9 @@ pub struct Channel {
     /// Icon drawn on the channel button, FL's "Change icon". Older files have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<ChannelIcon>,
+    /// FL's mute lock (Shift+click the mute LED): solos leave it alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mute_locked: bool,
 }
 
 /// A channel button icon, picked from the channel menu.

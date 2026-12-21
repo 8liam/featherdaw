@@ -352,6 +352,8 @@ pub enum ChannelField {
     Voice(ChannelVoice),
     /// Channel button icon; `None` shows the kind glyph.
     Icon(Option<ChannelIcon>),
+    /// Mute lock.
+    MuteLocked(bool),
 }
 
 /// A single pattern setting and its value.

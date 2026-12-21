@@ -1003,6 +1003,12 @@ fn channel_icon_reaches_the_app_as_a_command() {
     );
     let snapshot = client.call("project_snapshot", json!({}));
     assert_eq!(snapshot["channels"][0]["icon"], "synth", "{snapshot}");
+    client.call(
+        "set_channel",
+        json!({"channel": channel, "setting": {"setting": "mute_locked", "value": true}}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["channels"][0]["mute_locked"], true, "{snapshot}");
     client.call("stop", json!({}));
     app.join().unwrap();
     let log = seen.lock().unwrap().clone();

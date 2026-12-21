@@ -1,7 +1,7 @@
 //! Rack row controls and activity LEDs.
 
 use gpui::component::input::{Input, InputEvent, InputState};
-use gpui::component::menu::ContextMenuExt as _;
+use gpui::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use studio_ui::TooltipExt as _;
 
 use gpui::{
@@ -92,6 +92,7 @@ impl ChannelRack {
         name_color.l = name_color.l.max(NAME_LIGHTNESS);
         let name_ink = colors.ink_on(name_color);
         let soloed = !channel.muted && self.solo.as_ref().is_some_and(|solo| solo.channel == id);
+        let locked = channel.mute_locked;
         let mute_hint = if soloed {
             SOLOED_HINT
         } else if channel.muted {
@@ -105,8 +106,16 @@ impl ChannelRack {
             .flex_none()
             .size(px(MUTE_SIZE))
             .rounded_full()
-            .border(px(if soloed { SOLO_RING } else { STEP_BORDER }))
-            .border_color(if soloed { colors.accent } else { colors.border })
+            .border(px(if soloed || locked {
+                SOLO_RING
+            } else {
+                STEP_BORDER
+            }))
+            .border_color(match (soloed, locked) {
+                (true, _) => colors.accent,
+                (false, true) => colors.text,
+                (false, false) => colors.border,
+            })
             .bg(if channel.muted {
                 colors.led_off
             } else {
@@ -117,23 +126,21 @@ impl ChannelRack {
             .on_click(
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                     window.focus(&this.focus_handle, cx);
-                    // FL: Ctrl+click or Alt+click solos.
+                    // FL: Ctrl+click or Alt+click solos, Shift+click locks.
                     let modifiers = event.modifiers();
                     if modifiers.secondary(cx) || modifiers.alt {
                         this.solo_index(index, cx);
+                    } else if modifiers.shift {
+                        this.lock_mute(id, cx);
                     } else {
                         this.mute_channel(id, cx);
                     }
                 }),
             )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, _, window, cx| {
-                    window.focus(&this.focus_handle, cx);
-                    this.solo_index(index, cx);
-                    cx.stop_propagation();
-                }),
-            );
+            .context_menu({
+                let rack = cx.entity().downgrade();
+                move |menu, _, _| mute_menu(menu, rack.clone(), id, index, locked)
+            });
         let track_name = AppState::global(cx)
             .project
             .read(cx)
@@ -440,6 +447,7 @@ pub(super) fn row_channel(channel: &Channel) -> Channel {
         mixer_track: channel.mixer_track,
         voice: channel.voice,
         icon: channel.icon,
+        mute_locked: channel.mute_locked,
     }
 }
 
@@ -660,6 +668,29 @@ impl Render for ActivityLed {
                 colors.led_off
             })
     }
+}
+
+/// FL's mute LED right-click menu: solo, or unsolo, and the mute lock.
+fn mute_menu(
+    menu: PopupMenu,
+    rack: gpui::WeakEntity<ChannelRack>,
+    id: ChannelId,
+    index: usize,
+    locked: bool,
+) -> PopupMenu {
+    let lock = rack.clone();
+    menu.item(
+        PopupMenuItem::new(MUTE_MENU_SOLO).on_click(move |_, _, cx| {
+            let _ = rack.update(cx, |rack, cx| rack.solo_index(index, cx));
+        }),
+    )
+    .item(
+        PopupMenuItem::new(MUTE_MENU_LOCK)
+            .checked(locked)
+            .on_click(move |_, _, cx| {
+                let _ = lock.update(cx, |rack, cx| rack.lock_mute(id, cx));
+            }),
+    )
 }
 
 #[cfg(test)]

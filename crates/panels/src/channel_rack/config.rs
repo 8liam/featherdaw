@@ -219,3 +219,7 @@ pub(super) const SET_CHILDREN: &str = "Set layer children";
 pub(super) const ADD_MENU_LAYER: &str = "Layer";
 pub(super) const LAYER_PREFIX: &str = "Layer";
 pub(super) const MENU_CHANNEL_SETTINGS: &str = "Channel settings...";
+
+/// Mute LED right-click menu entries.
+pub(super) const MUTE_MENU_SOLO: &str = "Solo";
+pub(super) const MUTE_MENU_LOCK: &str = "Lock state";

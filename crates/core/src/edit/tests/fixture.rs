@@ -326,6 +326,7 @@ fn field_edits(f: &Fixture) -> Vec<Edit> {
             sample: f.sample.id,
         }),
         ChannelField::Icon(Some(crate::ChannelIcon::Drums)),
+        ChannelField::MuteLocked(true),
     ];
     let pattern_fields = [
         PatternField::Name(name()),

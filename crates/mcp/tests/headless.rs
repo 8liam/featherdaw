@@ -549,6 +549,12 @@ fn set_channel_icon_round_trips_through_the_snapshot() {
     );
     let snapshot = client.call("project_snapshot", json!({}));
     assert!(snapshot["channels"][0].get("icon").is_none(), "{snapshot}");
+    client.call(
+        "set_channel",
+        json!({"channel": channel, "setting": {"setting": "mute_locked", "value": true}}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    assert_eq!(snapshot["channels"][0]["mute_locked"], true, "{snapshot}");
     let bad = client.try_call(
         "set_channel",
         json!({"channel": channel, "setting": {"setting": "icon", "value": "tuba"}}),

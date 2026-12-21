@@ -66,6 +66,8 @@ pub enum ChannelSetting {
     LayerChildren(#[schemars(with = "Vec<u32>")] Vec<ChannelId>),
     /// Button icon.
     Icon(ChannelIconSpec),
+    /// Mute lock: solos skip it.
+    MuteLocked(bool),
 }
 
 /// The patch one Atlas layer plays.

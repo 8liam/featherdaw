@@ -608,3 +608,25 @@ fn channel_icon_random_color_and_rename_color_keys(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("f2");
     assert_ne!(channel(cx).color, blue, "F2 picks another color");
 }
+
+#[gpui::test]
+fn a_locked_mute_led_keeps_its_state_through_solos(cx: &mut TestAppContext) {
+    let (_rack, cx) = rack_window(cx);
+    let lock = cx.debug_bounds("rack-mute-1").unwrap().center();
+    cx.simulate_mouse_move(lock, None, Modifiers::shift());
+    cx.simulate_click(lock, Modifiers::shift());
+    let mute = cx.debug_bounds("rack-mute-2").unwrap().center();
+    let secondary = cx.update(|_, cx| Modifiers::secondary_key(cx));
+    cx.simulate_mouse_move(mute, None, secondary);
+    cx.simulate_click(mute, secondary);
+    cx.update(|_, cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        assert!(project.channels[1].mute_locked);
+        assert!(
+            !project.channels[1].muted,
+            "the locked channel keeps playing"
+        );
+        assert!(!project.channels[2].muted);
+        assert!(project.channels[0].muted);
+    });
+}
