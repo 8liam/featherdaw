@@ -9,7 +9,7 @@ use studio_plugin::NoteGlide;
 
 use super::arp::{ArpNote, Arpeggiator};
 use super::pool::VoicePool;
-use super::sampler::{VoiceGlide, VoiceOrigin, VoiceStart, pitch_ratio};
+use super::sampler::{VoiceGlide, VoiceOrigin, VoiceStart, cents_ratio, pitch_ratio};
 use crate::config::MILLIS_PER_SECOND;
 use crate::processors::rack::ProcessorRack;
 use crate::renderer::renderer::trash::Trash;
@@ -65,6 +65,8 @@ pub(crate) struct NotePlay {
     pub(crate) offset: usize,
     /// The note's Porta or Slide flag.
     pub(crate) glide: Glide,
+    /// Detune in cents. Sampler voices play it; instruments get the key.
+    pub(crate) fine_pitch: f32,
 }
 
 /// What starting a note drives.
@@ -202,6 +204,7 @@ impl Players<'_> {
                 note.release,
                 note.length,
                 glide,
+                note.fine_pitch,
             );
             return;
         }
@@ -212,7 +215,9 @@ impl Players<'_> {
             from: pitch_ratio(previous, note.key),
             frames: glide_frames,
         });
-        let step = pitch_ratio(note.key, channel.root_key) * f64::from(buffer.sample_rate)
+        let step = pitch_ratio(note.key, channel.root_key)
+            * cents_ratio(note.fine_pitch)
+            * f64::from(buffer.sample_rate)
             / f64::from(self.sample_rate);
         let Some(slot) = self.voices.reserve(self.trash) else {
             return;
@@ -278,6 +283,7 @@ impl Players<'_> {
                 length: Some(step.frames),
                 offset,
                 glide: Glide::Off,
+                fine_pitch: 0.0,
             });
         }
     }

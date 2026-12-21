@@ -5,6 +5,7 @@ mod component;
 mod config;
 mod export;
 mod files;
+mod flp_files;
 mod layout;
 mod live_input;
 mod midi_files;

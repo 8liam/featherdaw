@@ -6,9 +6,9 @@ use std::ops::RangeInclusive;
 use studio_core::{
     ARP_GATE_MAX, ARP_GATE_MIN, ARP_RANGE_MAX, ARP_REPEAT_MAX, ARP_TIME_MAX_TICKS,
     ARP_TIME_MIN_TICKS, ArpSettings, CHANNEL_VOLUME_MAX, CUT_GROUP_MAX, ChannelId, ChannelKind,
-    MAX_LAYER_CHILDREN, MIXER_SEND_LEVEL_MAX, MixerTrackIndex, NOTE_COLOR_GROUPS, NoteColor,
-    PatternId, PlaylistTrackId, Project, SLIDE_MS_MAX, STEREO_SEPARATION_MAX,
-    STEREO_SEPARATION_MIN, Tick,
+    MAX_LAYER_CHILDREN, MIXER_SEND_LEVEL_MAX, MixerTrackIndex, NOTE_COLOR_GROUPS,
+    NOTE_FINE_PITCH_MAX, NoteColor, PatternId, PlaylistTrackId, Project, SLIDE_MS_MAX,
+    STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, Tick,
 };
 use studio_core::{TEMPO_MAX, TEMPO_MIN};
 use studio_project::config::MIXER_VOLUME_MAX;
@@ -74,6 +74,14 @@ pub(super) fn release(value: f32) -> Result<f32, Invalid> {
 
 pub(super) fn modulation(value: f32) -> Result<f32, Invalid> {
     within(value, UNIT, Invalid::Modulation(value))
+}
+
+pub(super) fn fine_pitch(value: f32) -> Result<f32, Invalid> {
+    within(
+        value,
+        -NOTE_FINE_PITCH_MAX..=NOTE_FINE_PITCH_MAX,
+        Invalid::FinePitch(value),
+    )
 }
 
 pub(super) fn note_color(value: u8) -> Result<NoteColor, Invalid> {

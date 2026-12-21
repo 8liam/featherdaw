@@ -122,7 +122,12 @@ pub const SHARED_CONVENTION_PHRASES: [&str; 4] = [
 
 /// Budget for the serialized `tools/list` result, in bytes. The size test
 /// fails past it; raise it on purpose when tools are added.
-pub const TOOL_LIST_BUDGET_BYTES: usize = 400_000;
+/// Raised from 400_000 for the controller link settings (source, range,
+/// curve, pickup, encoder, send and transport targets), then from 410_000
+/// for clip gain, clip mute and the resample stretch mode, then from 415_000
+/// for the note target channel setting, then from 416_000 for controller
+/// link feedback.
+pub const TOOL_LIST_BUDGET_BYTES: usize = 417_000;
 
 /// Appended to every mix assistant and set builder tool description; the
 /// full mode rules are in `INSTRUCTIONS`.
@@ -134,3 +139,35 @@ pub const MIXASSIST_PROVIDER: &str = "mixassist";
 pub const RENDER_REPORT_DIR_PREFIX: &str = "featherdaw-report";
 /// Start of every file name `render_report` renders.
 pub const RENDER_REPORT_STEM_NAME: &str = "report";
+
+/// Undo label of `set_pitch_correction`.
+pub const PITCH_CORRECTION_UNDO_LABEL: &str = "Set pitch correction";
+/// Pitch corrector parameter names `set_pitch_correction` sets.
+pub const PITCH_KEY_PARAM: &str = "Key";
+pub const PITCH_SCALE_PARAM: &str = "Scale";
+pub const PITCH_SPEED_PARAM: &str = "Speed";
+pub const PITCH_HUMANIZE_PARAM: &str = "Humanize";
+pub const PITCH_FORMANTS_PARAM: &str = "Keep formants";
+pub const PITCH_LOW_LATENCY_PARAM: &str = "Low latency";
+pub const PITCH_RANGE_PARAM: &str = "Range";
+pub const PITCH_MIX_PARAM: &str = "Mix";
+pub const PITCH_TARGET_PARAM: &str = "Target";
+pub const PITCH_NO_NOTE_PARAM: &str = "No note";
+/// The scale choice that takes its notes from the note switches.
+pub const PITCH_CUSTOM_SCALE: &str = "Custom";
+/// Prefix of the twelve note switch names, "Note C" to "Note B".
+pub const PITCH_NOTE_PREFIX: &str = "Note ";
+/// Sharp names of the pitch classes from C, as the Key choice lists them.
+pub const PITCH_CLASS_NAMES: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
+/// Flat spellings and the sharp names they stand for.
+pub const PITCH_FLAT_NAMES: [(&str, &str); 7] = [
+    ("Db", "C#"),
+    ("Eb", "D#"),
+    ("Gb", "F#"),
+    ("Ab", "G#"),
+    ("Bb", "A#"),
+    ("Cb", "B"),
+    ("Fb", "E"),
+];

@@ -4,6 +4,8 @@ use std::borrow::Cow;
 
 use crate::param::ParamId;
 
+pub use super::config::{RESPONSE_MAX_HZ, RESPONSE_MIN_HZ, TRANSFER_FLOOR_DB};
+
 /// The control that shows one parameter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Widget {
@@ -40,8 +42,156 @@ pub type ValueOf<'a> = &'a dyn Fn(ParamId) -> f64;
 /// Draws a curve from the current parameter values.
 pub type CurveFn = fn(ValueOf<'_>) -> CurvePoints;
 
+/// One step of a step-sequencer picture.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct StepCell {
+    /// Bar height, 0 to 1, such as the step's note.
+    pub level: f32,
+    /// The step plays.
+    pub on: bool,
+    /// The step is accented.
+    pub accent: bool,
+    /// The step slides into the next one.
+    pub slide: bool,
+    /// The step is inside the pattern length.
+    pub active: bool,
+}
+
+/// Draws a step grid from the current parameter values.
+pub type StepsFn = fn(ValueOf<'_>) -> Vec<StepCell>;
+
+/// A stretch of keyboard and the keys and zones a processor uses on it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct KeyMap {
+    /// Lowest key shown, as a MIDI note.
+    pub low: u8,
+    /// Highest key shown, as a MIDI note.
+    pub high: u8,
+    /// Key ranges that play, both ends included.
+    pub zones: Vec<[u8; 2]>,
+    /// Single keys that matter, such as a root key or a drum's key.
+    pub marks: Vec<u8>,
+}
+
+impl KeyMap {
+    /// The keys an octave or so either side of `root`, with `root` marked.
+    pub fn around(root: f64) -> Self {
+        let root = root.round().clamp(0.0, f64::from(super::config::TOP_KEY)) as u8;
+        let span = super::config::KEYS_AROUND;
+        let low = root.saturating_sub(span);
+        let high = root.saturating_add(span).min(super::config::TOP_KEY);
+        Self {
+            low,
+            high,
+            zones: Vec::new(),
+            marks: vec![root],
+        }
+    }
+}
+
+/// Draws a keyboard strip from the current parameter values.
+pub type KeysFn = fn(ValueOf<'_>) -> KeyMap;
+
+/// Where playback starts and ends in a loaded sample, as shares of its
+/// length.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SampleMarks {
+    /// Start of playback, 0 to 1.
+    pub start: f32,
+    /// End of playback, 0 to 1.
+    pub end: f32,
+    /// Playback loops between start and end.
+    pub looped: bool,
+    /// Playback runs backwards.
+    pub reversed: bool,
+    /// A highlighted stretch, such as where grains are read from.
+    pub region: Option<[f32; 2]>,
+}
+
+impl Default for SampleMarks {
+    fn default() -> Self {
+        Self {
+            start: 0.0,
+            end: 1.0,
+            looped: false,
+            reversed: false,
+            region: None,
+        }
+    }
+}
+
+/// Places the markers on a sample overview from the current parameter
+/// values.
+pub type SampleFn = fn(ValueOf<'_>) -> SampleMarks;
+
+/// How a graph is gridded and drawn. The points are always `x` and `y` in
+/// 0 to 1; the style says what the axes mean.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GraphStyle {
+    /// Level in against level out, both from [`TRANSFER_FLOOR_DB`] to 0 dB,
+    /// drawn square with the unity line. The editor marks the live input
+    /// level on it when the effect has meters.
+    Transfer,
+    /// A frequency response: `x` is log frequency from
+    /// [`RESPONSE_MIN_HZ`] to [`RESPONSE_MAX_HZ`].
+    Response,
+    /// A shape over time, such as a decay, with quarter guides.
+    Time,
+    /// Separate taps: each pair of points is one stem, such as from the
+    /// floor up or the top down, as in a delay's echo pattern.
+    Taps,
+    /// A sample waveshape: input -1 to 1 across, output -1 to 1 up, with
+    /// centre lines.
+    Shape,
+}
+
+/// Which live meters a meter strip shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MeterSet {
+    /// Input peak.
+    pub input: bool,
+    /// Output peak.
+    pub output: bool,
+    /// Gain reduction.
+    pub reduction: bool,
+    /// Correlation and width of the output.
+    pub stereo: bool,
+}
+
+impl MeterSet {
+    /// Input and output.
+    pub const LEVELS: Self = Self {
+        input: true,
+        output: true,
+        reduction: false,
+        stereo: false,
+    };
+    /// Input, gain reduction and output, for dynamics.
+    pub const DYNAMICS: Self = Self {
+        reduction: true,
+        ..Self::LEVELS
+    };
+    /// Output, correlation and width, for stereo tools.
+    pub const STEREO: Self = Self {
+        input: false,
+        output: true,
+        reduction: false,
+        stereo: true,
+    };
+}
+
+/// A point on a curve the editor lets you drag: one parameter moves it
+/// across, another up and down, each across its whole range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CurveHandle {
+    /// Moves the point across: its normalised value is `x`.
+    pub x: ParamId,
+    /// Moves the point up and down: its normalised value is `y`.
+    pub y: ParamId,
+}
+
 /// A small picture of what some parameters do.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum Display {
     /// An ADSR envelope from four parameters.
     Envelope {
@@ -56,9 +206,51 @@ pub enum Display {
     },
     /// A curve the processor computes itself.
     Curve(CurveFn),
+    /// A curve with points dragged to edit it. The curve must pass through
+    /// the handles at their parameters' normalised values.
+    Points {
+        /// The curve.
+        draw: CurveFn,
+        /// The draggable points.
+        handles: Vec<CurveHandle>,
+    },
     /// A response curve drawn over the live spectrum the processor's
     /// controller reports (`Controller::spectrum`).
     Analyzer(CurveFn),
+    /// One cycle of a waveform, `y` 0.5 being zero, drawn around a centre
+    /// line.
+    Wave(CurveFn),
+    /// A row of sequencer steps.
+    Steps(StepsFn),
+    /// A keyboard strip with the keys and zones that play.
+    Keys(KeysFn),
+    /// The loaded sample's overview (`Controller::sample_overview`) with
+    /// playback markers.
+    Sample(SampleFn),
+    /// A curve the processor computes, drawn in a style.
+    Graph {
+        /// The curve.
+        draw: CurveFn,
+        /// What the axes mean.
+        style: GraphStyle,
+    },
+    /// Live meters the controller reports (`Controller::meters`).
+    Meters(MeterSet),
+}
+
+impl Display {
+    /// Whether the picture moves on its own and needs regular repaints.
+    pub fn is_live(&self) -> bool {
+        matches!(
+            self,
+            Self::Analyzer(_)
+                | Self::Meters(_)
+                | Self::Graph {
+                    style: GraphStyle::Transfer,
+                    ..
+                }
+        )
+    }
 }
 
 /// One parameter and how it is shown.

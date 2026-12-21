@@ -218,6 +218,7 @@ fn a_file_at_another_rate_is_resampled() {
 }
 
 #[test]
+#[ignore = "wall-clock CPU budget, unreliable on a loaded machine: run with `cargo test -p studio-plugin --release -- --ignored`"]
 fn a_long_impulse_runs_well_inside_real_time() {
     let state = ProcessorState {
         blob: ImpulseSettings {

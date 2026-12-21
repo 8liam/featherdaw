@@ -1,11 +1,18 @@
 //! Limits shared by processors and hosts.
 
+/// Lowest sample rate built-ins are made for. Below it their filter ranges
+/// fold over, so hosts prepare processors at this rate or higher.
+pub const MIN_SAMPLE_RATE: u32 = 8_000;
 /// Audio channels of every processor bus. Processors are stereo in and out.
 pub const CHANNELS: usize = 2;
+/// Most gain meters a processor reports in one `Readout::Gain`.
+pub const MAX_GAIN_METERS: usize = 4;
 /// Events a host queues for one processor in one block. Later events are dropped.
 pub const MAX_EVENTS_PER_BLOCK: usize = 512;
 /// Seconds in a minute, for converting beats at a tempo to time.
 pub const SECONDS_PER_MINUTE: f64 = 60.0;
+/// Cents in a semitone, for a note's fine pitch.
+pub const CENTS_PER_SEMITONE: f64 = 100.0;
 /// Largest MIDI key.
 pub const MIDI_KEY_MAX: u8 = 127;
 /// Semitones a full pitch bend moves built-in instruments, each way.

@@ -3,19 +3,19 @@
 use super::config::*;
 use crate::builtin::dsp::{DelayLine, db_to_lin, lin_to_db, ms_to_frames, time_coef};
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, ms_linear_param,
-    ms_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, metered_effect_factory,
+    ms_linear_param, ms_param,
 };
 use crate::builtin::effect::{detector_level, is_external};
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::MeteredFactory;
 use crate::config::CHANNELS;
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
 
-/// Registry entry of the gate.
-pub(in crate::builtin) fn factory() -> BuiltinFactory {
-    effect_factory(GATE_ID, NAME, params, || {
-        Box::new(EffectProcessor::new(Gate::new()))
+/// Registry entry, with live meters for the editor.
+pub(in crate::builtin) fn factory() -> MeteredFactory {
+    metered_effect_factory(GATE_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(Gate::new(), meter))
     })
 }
 
@@ -68,6 +68,8 @@ pub(super) struct Gate {
     hold_left: usize,
     gain: f32,
     lines: [DelayLine; CHANNELS],
+    /// Lowest gain since the meter last read it, linear.
+    lowest_gain: f32,
 }
 
 impl Gate {
@@ -92,6 +94,7 @@ impl Gate {
             hold_left: 0,
             gain: 1.0,
             lines: [DelayLine::default(), DelayLine::default()],
+            lowest_gain: 1.0,
         };
         gate.update();
         gate
@@ -185,6 +188,7 @@ impl Effect for Gate {
                 (self.floor, self.release)
             };
             self.gain = target + (self.gain - target) * coef;
+            self.lowest_gain = self.lowest_gain.min(self.gain);
             let (mut wet_left, mut wet_right) = (*left, *right);
             if self.lookahead > 0 {
                 self.lines[0].push(*left);
@@ -199,6 +203,10 @@ impl Effect for Gate {
 
     fn sidechain_input(&self) -> bool {
         true
+    }
+
+    fn take_reduction_db(&mut self) -> f32 {
+        -lin_to_db(std::mem::replace(&mut self.lowest_gain, 1.0)).min(0.0)
     }
 
     fn latency(&self) -> u32 {

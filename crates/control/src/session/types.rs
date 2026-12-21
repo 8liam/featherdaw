@@ -13,8 +13,8 @@ use studio_project::History;
 
 use crate::library::Library;
 use crate::model::{
-    AudioFormatSpec, BitDepthSpec, PanelSpec, PatternEditorSpec, PlayModeSpec, RangeSpec, TailSpec,
-    TemplateSpec, ThemeSpec,
+    AudioFormatSpec, BitDepthSpec, LevelSpec, PanelSpec, PatternEditorSpec, PlayModeSpec,
+    RangeSpec, TailSpec, TemplateSpec, ThemeSpec,
 };
 
 /// File, render and history requests. Handled by the headless session and
@@ -79,6 +79,15 @@ pub enum SessionCommand {
         #[serde(default)]
         dir: Option<PathBuf>,
     },
+    /// Read an FL Studio .flp project into a new, untitled project, as
+    /// opening a .flp in the app does. Save it as .osp to keep it.
+    ImportFlp {
+        /// Absolute path to a .flp file.
+        path: PathBuf,
+        /// Drop unsaved changes instead of refusing; defaults to false.
+        #[serde(default)]
+        discard_unsaved: bool,
+    },
     /// Replace the open project with a new, untitled one from a template,
     /// as FL's File > New from template.
     NewFromTemplate {
@@ -106,65 +115,84 @@ pub enum SessionCommand {
 }
 
 /// A render request.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RenderSpec {
-    /// Absolute path of the file to write. The extension picks the format
-    /// when `format` is omitted.
+    /// Absolute file path; its extension picks the format.
     pub path: PathBuf,
-    /// Frames per second, 8000 to 384000; defaults to 48000.
+    /// 8000 to 384000; default 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
-    /// File format; defaults to the path's extension.
+    /// Default: from the extension.
     #[serde(default)]
     pub format: Option<AudioFormatSpec>,
-    /// Sample format of WAV and FLAC; defaults to 16-bit. float32 is WAV only.
+    /// WAV and FLAC sample format; default pcm16.
     #[serde(default)]
     pub bit_depth: Option<BitDepthSpec>,
-    /// Sound past the end: leave (default, one second), cut or wrap.
+    /// Default leave.
     #[serde(default)]
     pub tail: Option<TailSpec>,
-    /// Stretch to render; defaults to the whole song.
+    /// Default song.
     #[serde(default)]
     pub range: Option<RangeSpec>,
-    /// MP3 bitrate in kbps; defaults to 320.
+    /// Default 320.
     #[serde(default)]
     pub mp3_kbps: Option<u32>,
-    /// Ogg Vorbis quality, -1 to 10; defaults to 6.
+    /// -1 to 10; default 6.
     #[serde(default)]
     pub ogg_quality: Option<i8>,
+    /// TPDF dither to pcm16/24; default true.
+    #[serde(default)]
+    pub dither: Option<bool>,
+    /// Level after rendering; default off.
+    #[serde(default)]
+    pub level: Option<LevelSpec>,
+    /// Render only this pattern (FL pattern mode).
+    #[serde(default)]
+    #[schemars(with = "Option<u32>")]
+    pub pattern: Option<PatternId>,
 }
 
 /// A stem render request.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StemSpec {
-    /// Absolute path of an existing folder for the files.
+    /// Absolute path of an existing folder.
     pub dir: PathBuf,
-    /// Start of every file name; defaults to the project name.
+    /// File name start; default the project name.
     #[serde(default)]
     pub name: Option<String>,
-    /// Frames per second, 8000 to 384000; defaults to 48000.
+    /// 8000 to 384000; default 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
-    /// File format; defaults to wav.
+    /// Default wav.
     #[serde(default)]
     pub format: Option<AudioFormatSpec>,
-    /// Sample format of WAV and FLAC; defaults to 16-bit. float32 is WAV only.
+    /// WAV and FLAC sample format; default pcm16.
     #[serde(default)]
     pub bit_depth: Option<BitDepthSpec>,
-    /// Sound past the end: leave (default, one second), cut or wrap.
+    /// Default leave.
     #[serde(default)]
     pub tail: Option<TailSpec>,
-    /// Stretch to render; defaults to the whole song.
+    /// Default song.
     #[serde(default)]
     pub range: Option<RangeSpec>,
-    /// MP3 bitrate in kbps; defaults to 320.
+    /// Default 320.
     #[serde(default)]
     pub mp3_kbps: Option<u32>,
-    /// Ogg Vorbis quality, -1 to 10; defaults to 6.
+    /// -1 to 10; default 6.
     #[serde(default)]
     pub ogg_quality: Option<i8>,
+    /// TPDF dither to pcm16/24; default true.
+    #[serde(default)]
+    pub dither: Option<bool>,
+    /// Level after rendering; default off.
+    #[serde(default)]
+    pub level: Option<LevelSpec>,
+    /// Render only this pattern (FL pattern mode).
+    #[serde(default)]
+    #[schemars(with = "Option<u32>")]
+    pub pattern: Option<PatternId>,
 }
 
 /// A consolidate request.
@@ -178,7 +206,7 @@ pub struct ConsolidateSpec {
     /// a "Rendered" folder next to the project file.
     #[serde(default)]
     pub dir: Option<PathBuf>,
-    /// Frames per second, 8000 to 384000; defaults to 48000.
+    /// 8000 to 384000; default 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Sound past the clips' end: leave (default, one second), cut or wrap.
@@ -204,7 +232,7 @@ pub struct BouncePatternSpec {
     /// a "Rendered" folder next to the project file.
     #[serde(default)]
     pub dir: Option<PathBuf>,
-    /// Frames per second, 8000 to 384000; defaults to 48000.
+    /// 8000 to 384000; default 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Sound past the pattern's end: leave (default, one second), cut or
@@ -387,6 +415,13 @@ pub enum LiveCommand {
         #[serde(default)]
         #[schemars(with = "Option<u32>")]
         pattern: Option<PatternId>,
+        /// Pattern tick.
+        #[serde(default)]
+        #[schemars(with = "Option<u64>")]
+        at: Option<Tick>,
+        /// Key.
+        #[serde(default)]
+        key: Option<u8>,
     },
     /// Open a pattern the way double-clicking its playlist clip does: the
     /// piano roll when it holds piano roll notes, else the channel rack.
@@ -397,6 +432,10 @@ pub enum LiveCommand {
         /// Open the other editor, like Alt+double-click.
         #[serde(default)]
         alternate: bool,
+        /// Pattern tick.
+        #[serde(default)]
+        #[schemars(with = "Option<u64>")]
+        at: Option<Tick>,
     },
     /// Report the current pattern, selected channels, open panels and
     /// transport. Changes nothing.
@@ -411,6 +450,13 @@ pub enum LiveCommand {
         /// at most 128.
         #[serde(default)]
         bands: Option<usize>,
+    },
+    /// Read the live meters of a built-in effect: input and output peaks,
+    /// gain reduction and the output's stereo picture.
+    ReadEffectMeters {
+        /// Effect slot id of a built-in effect.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
     },
     /// Open an audio file in the audio editor panel and show the panel.
     OpenAudioEditor {
@@ -430,6 +476,9 @@ pub enum LiveCommand {
     SetEditPatternsIn {
         /// Where patterns open.
         editor: PatternEditorSpec,
+        /// Honor `at`.
+        #[serde(default)]
+        scroll_to_position: Option<bool>,
     },
     /// Change what a recording captures, as FL's record filter. Omitted
     /// fields keep their value. Lasts for the session. Applies to the next

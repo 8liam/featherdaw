@@ -125,6 +125,9 @@ pub enum Invalid {
     /// The effect slot holds no Visualizer or Spectrum Analyzer.
     #[error("effect slot {0} is not a Visualizer or Spectrum Analyzer")]
     NotVisualizer(u64),
+    /// The effect slot holds no effect with live meters.
+    #[error("effect slot {0} has no live meters: use a built-in effect")]
+    NoMeters(u64),
     /// Readout band count outside 1..=max.
     #[error("bands {0} is outside 1..={max}", max = 128)]
     ReadoutBands(usize),
@@ -146,6 +149,9 @@ pub enum Invalid {
     /// Mod X or Mod Y outside 0..=1 or not finite.
     #[error("modulation {0} is outside 0..=1")]
     Modulation(f32),
+    /// Note fine pitch outside the cents range or not finite.
+    #[error("fine pitch {0} is outside -{max}..={max} cents", max = studio_core::NOTE_FINE_PITCH_MAX)]
+    FinePitch(f32),
     /// Note color group past the last one.
     #[error("note color {0} is not below {groups}", groups = studio_core::NOTE_COLOR_GROUPS)]
     NoteColor(u8),
@@ -220,7 +226,7 @@ pub enum Invalid {
     #[error("mixer track {0} cannot send to itself")]
     SendToSelf(u16),
     /// Recording settings on master, which records and monitors nothing.
-    #[error("master cannot be armed or monitor an input; use an insert (1 to 32)")]
+    #[error("master cannot be armed, monitor or print an input; use an insert (1 to 32)")]
     MasterRecording,
     /// Pattern length of zero steps.
     #[error("pattern length must be at least one step")]
@@ -228,6 +234,9 @@ pub enum Invalid {
     /// The channel is not a sampler.
     #[error("channel is not a sampler")]
     NotASampler,
+    /// No clip crosses a grid line, so chop has nothing to cut.
+    #[error("no clip crosses a line of that grid; pick a finer grid or longer clips")]
+    NothingToChop,
     /// A root key set on a channel that has none.
     #[error(
         "root_key applies to sampler channels only; an instrument plays each note's own key, so \
@@ -237,6 +246,12 @@ pub enum Invalid {
     /// Voice rules set on a layer channel, which plays no notes itself.
     #[error("a layer channel plays no notes itself; set cut, mono, porta and arp on its children")]
     LayerVoice,
+    /// A note target set on a channel that is not an instrument.
+    #[error(
+        "note_target applies to instrument channels only; add one with add_instrument_channel \
+         (any synth) and write the target notes on it"
+    )]
+    NoteTargetNeedsInstrument,
     /// Cut itself asked for while every cut group is in use.
     #[error("every cut group 1 to 99 is in use; clear one before turning on cut_itself")]
     NoFreeCutGroup,
@@ -346,6 +361,9 @@ pub enum Invalid {
     /// Clip stretch ratio outside its range or not finite.
     #[error("stretch ratio {0} is outside {min}..={max}", min = studio_core::STRETCH_RATIO_MIN, max = studio_core::STRETCH_RATIO_MAX)]
     ClipStretch(f64),
+    /// Clip gain outside its range or not finite.
+    #[error("clip gain {0} dB is outside {min}..={max} dB", min = studio_core::CLIP_GAIN_MILLIBELS_MIN / 100, max = studio_core::CLIP_GAIN_MILLIBELS_MAX / 100)]
+    ClipGain(f32),
     /// A number that is NaN or infinite.
     #[error("value must be a finite number")]
     NonFinite,
@@ -387,6 +405,13 @@ pub enum Invalid {
     /// MIDI channel above 15.
     #[error("MIDI channel {0} is above 15; channels are 0 to 15")]
     MidiChannel(u8),
+    /// Link settings out of range.
+    #[error(
+        "link settings out of range: min and max are 0 to 1, pitch_bend links use cc 0, and \
+         relative encoder modes need source cc, and \
+         transport targets take no feedback"
+    )]
+    ControllerLinkSettings,
     /// No link listens to this controller.
     #[error("no controller link on cc {cc} {channel}; list_controller_links shows the links")]
     NoControllerLink {
@@ -398,6 +423,9 @@ pub enum Invalid {
     /// Package path that is not an absolute .zip path.
     #[error("{0} is not an absolute path to a .zip file")]
     PackagePath(std::path::PathBuf),
+    /// FL Studio project path that is not an absolute .flp path.
+    #[error("{0} is not an absolute path to a .flp file")]
+    FlpPath(std::path::PathBuf),
     /// Folder to unpack into that is not absolute.
     #[error("{0} is not an absolute folder path")]
     PackageFolder(std::path::PathBuf),
@@ -410,7 +438,7 @@ pub enum Invalid {
     /// Render sample rate outside the supported range.
     #[error(
         "sample rate {0} is outside {min}..={max}",
-        min = crate::config::RENDER_SAMPLE_RATE_MIN,
+        min = studio_plugin::config::MIN_SAMPLE_RATE,
         max = crate::config::RENDER_SAMPLE_RATE_MAX
     )]
     SampleRate(u32),
@@ -435,6 +463,18 @@ pub enum Invalid {
     /// Ogg quality outside oggenc's range.
     #[error("ogg quality {0} is outside {min}..={max}", min = crate::config::OGG_QUALITY_MIN, max = crate::config::OGG_QUALITY_MAX)]
     OggQuality(i8),
+    /// A level setting outside its range.
+    #[error("{name} {value} is outside {min}..={max}")]
+    Level {
+        /// Setting name, as the request spells it.
+        name: &'static str,
+        /// Value given.
+        value: f32,
+        /// Lowest value accepted.
+        min: f32,
+        /// Highest value accepted.
+        max: f32,
+    },
     /// A loop region render with no loop region set.
     #[error("the playlist has no loop region; set one with set_loop_region or pass a ticks range")]
     NoLoopRegion,

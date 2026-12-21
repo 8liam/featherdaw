@@ -192,12 +192,14 @@ impl Renderer {
         let split_gains = self.split_gain_automation();
         let mut song_end = None;
         let mut offset = 0;
+        self.monitor.print_from = 0;
         while offset < frames {
             let mut length = frames - offset;
             if self.recording.is_some() {
                 let position =
                     playback + Duration::from_secs_f64(offset as f64 / f64::from(self.sample_rate));
                 length = self.advance_count_in(length, position);
+                self.start_print(offset, position);
             }
             let event_offset = if split_gains { 0 } else { offset };
             if self.automating() {
@@ -206,6 +208,9 @@ impl Renderer {
             }
             if split_gains {
                 self.processors.transport = self.transport_info();
+            }
+            if self.loop_due() {
+                self.loop_back();
             }
             if self.transport.playing {
                 self.processors.release_due(event_offset);
@@ -270,6 +275,7 @@ impl Renderer {
         let clicks = &self.clicks[offset..offset + frames];
         self.mixer
             .process(out, clicks, offset, &mut self.processors);
+        self.push_print(offset, frames);
         self.processors.finish_block();
         self.follow_controllers(frames);
     }
@@ -280,9 +286,13 @@ impl Renderer {
             let Some(slot) = self.mixer.instrument(index) else {
                 continue;
             };
-            let peak = self
-                .processors
-                .run_instrument(slot, self.mixer.instrument_out(frames));
+            let forward = self.song.channels[index]
+                .voice
+                .note_target
+                .map(|track| usize::from(track.0));
+            let peak =
+                self.processors
+                    .run_instrument(slot, forward, self.mixer.instrument_out(frames));
             self.mixer.add_instrument(index, offset, frames);
             if let Some(level) = self.block_activity.get_mut(index) {
                 *level = level.max(peak.left).max(peak.right);

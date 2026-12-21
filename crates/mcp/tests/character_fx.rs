@@ -136,6 +136,42 @@ fn floorline_processes_the_render() {
 }
 
 #[test]
+fn tape_processes_the_render() {
+    // 15 dB of drive, full wow, roll-off at 4 kHz.
+    assert_processes("openstudio.tape", &[(0, 15.0), (2, 1.0), (7, 4_000.0)]);
+}
+
+#[test]
+fn ducker_processes_the_render() {
+    // A 1/8 pump at full depth.
+    assert_processes("openstudio.ducker", &[(1, 4.0), (3, 1.0)]);
+}
+
+#[test]
+fn grit_processes_the_render() {
+    // 18 dB of drive into a hard clip at -12 dB.
+    assert_processes("openstudio.grit", &[(0, 18.0), (3, 1.0), (4, -12.0)]);
+}
+
+#[test]
+fn deesser_processes_the_render() {
+    // Listen plays only the band over 3 kHz.
+    assert_processes("openstudio.deesser", &[(0, 3_000.0), (4, 1.0)]);
+}
+
+#[test]
+fn doubler_processes_the_render() {
+    // Four voices, doubles only.
+    assert_processes("openstudio.doubler", &[(0, 4.0), (4, 1.0)]);
+}
+
+#[test]
+fn rider_processes_the_render() {
+    // Ride everything down towards -40 dB.
+    assert_processes("openstudio.rider", &[(0, -40.0), (1, 24.0), (2, 1.0)]);
+}
+
+#[test]
 fn distortion_thicken_processes_the_render() {
     // Thicken shape, 18 dB of drive.
     assert_processes("openstudio.distortion", &[(0, 4.0), (1, 18.0)]);
@@ -482,4 +518,48 @@ fn reverb_shimmer_settings_read_back_by_label() {
 #[test]
 fn delay_smear_processes_the_render() {
     assert_new_params_process("openstudio.delay", &[("Smear", 1.0), ("Feedback", 0.8)]);
+}
+
+#[test]
+fn plate_processes_the_render() {
+    assert_new_params_process(
+        "openstudio.plate",
+        &[("Decay", 4_000.0), ("Modulation", 0.8), ("Mix", 0.6)],
+    );
+}
+
+#[test]
+fn spring_processes_the_render() {
+    assert_new_params_process(
+        "openstudio.spring",
+        &[("Springs", 3.0), ("Drip", 1.0), ("Mix", 0.6)],
+    );
+}
+
+#[test]
+fn shimmer_processes_the_render_and_reads_its_pitch_by_label() {
+    assert_new_params_process(
+        "openstudio.shimmer",
+        &[("Pitch", 3.0), ("Amount", 1.0), ("Mix", 0.7)],
+    );
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let slot = add_effect(&mut client, "openstudio.shimmer");
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    for (name, value) in [("Pitch", 2.0), ("Freeze", 1.0)] {
+        let id = param_id(&params, name).unwrap();
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": id, "value": value}),
+        );
+    }
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let pitch = params["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["name"] == "Pitch")
+        .unwrap();
+    assert_eq!(pitch["display"], "+5", "{params}");
 }

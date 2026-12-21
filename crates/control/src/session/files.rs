@@ -49,6 +49,25 @@ pub fn unpack_package(path: &Path, dir: Option<&Path>) -> Result<PathBuf, Contro
     Ok(studio_project::unpack_package(path, &folder)?)
 }
 
+/// Reads the FL Studio project at `path` into a new, untitled project, and
+/// the reply that describes it.
+pub fn import_flp(path: &Path) -> Result<(Project, Response), ControlError> {
+    if !path.is_absolute() || !studio_project::is_flp_file(path) {
+        return Err(Invalid::FlpPath(path.to_path_buf()).into());
+    }
+    let imported = studio_project::import_flp(path)?;
+    let project = imported.project;
+    let response = Response::FlpImported {
+        path: path.to_path_buf(),
+        channels: project.channels.len(),
+        patterns: project.patterns.len(),
+        clips: project.playlist.clips.len(),
+        missing_samples: imported.missing_samples,
+        warnings: imported.warnings,
+    };
+    Ok((project, response))
+}
+
 /// A new untitled project from `template`; user templates come from `dir`.
 pub fn template_project(template: &TemplateSpec, dir: &Path) -> Result<Project, ControlError> {
     let mut project = match template {

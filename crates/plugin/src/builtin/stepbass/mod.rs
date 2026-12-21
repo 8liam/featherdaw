@@ -45,7 +45,9 @@ struct Step {
 struct StepBass {
     rate: f64,
     params: [f64; PARAM_COUNT],
-    held: [u8; HELD_KEYS],
+    /// Held keys, oldest first, each with the pitch it plays at (its key
+    /// plus its fine pitch).
+    held: [(u8, f64); HELD_KEYS],
     held_len: usize,
     /// The block's transport and the frame within the block being rendered.
     transport: TransportInfo,
@@ -84,7 +86,7 @@ impl StepBass {
         Self {
             rate: DEFAULT_RATE,
             params: defaults(&SPECS),
-            held: [0; HELD_KEYS],
+            held: [(0, 0.0); HELD_KEYS],
             held_len: 0,
             transport: TransportInfo::default(),
             cursor: 0,
@@ -126,24 +128,24 @@ impl StepBass {
         }
     }
 
-    fn last_key(&self) -> Option<u8> {
+    fn last_key(&self) -> Option<(u8, f64)> {
         self.held_len.checked_sub(1).map(|last| self.held[last])
     }
 
-    fn press(&mut self, key: u8) {
+    fn press(&mut self, key: u8, pitch: f64) {
         self.remove(key);
         if self.held_len == HELD_KEYS {
             self.held.copy_within(1.., 0);
             self.held_len -= 1;
         }
-        self.held[self.held_len] = key;
+        self.held[self.held_len] = (key, pitch);
         self.held_len += 1;
     }
 
     fn remove(&mut self, key: u8) {
         if let Some(at) = self.held[..self.held_len]
             .iter()
-            .position(|&held| held == key)
+            .position(|&(held, _)| held == key)
         {
             self.held.copy_within(at + 1..self.held_len, at);
             self.held_len -= 1;
@@ -171,7 +173,7 @@ impl StepBass {
 
     fn note_on(&mut self, note: NoteEvent) {
         let legato = self.held_len > 0;
-        self.press(note.key);
+        self.press(note.key, note.pitch());
         if self.sequencing() {
             if !legato {
                 self.last_step = None;
@@ -179,15 +181,11 @@ impl StepBass {
             }
             return;
         }
-        self.trigger(
-            f64::from(note.key),
-            note.velocity >= ACCENT_VELOCITY,
-            legato,
-        );
+        self.trigger(note.pitch(), note.velocity >= ACCENT_VELOCITY, legato);
     }
 
     fn note_off(&mut self, note: NoteEvent) {
-        let was = self.last_key();
+        let was = self.last_key().map(|(key, _)| key);
         self.remove(note.key);
         match self.last_key() {
             None => {
@@ -195,17 +193,25 @@ impl StepBass {
                 self.last_step = None;
                 self.current = None;
             }
-            Some(key) if !self.sequencing() && was == Some(note.key) => {
-                self.trigger(f64::from(key), false, true);
+            Some((_, pitch)) if !self.sequencing() && was == Some(note.key) => {
+                self.trigger(pitch, false, true);
             }
             Some(_) => {}
         }
     }
 
+    /// Forgets every held key and closes the gate.
+    fn release_all(&mut self) {
+        self.held_len = 0;
+        self.gate = false;
+        self.last_step = None;
+        self.current = None;
+    }
+
     /// Advances the sequencer by one frame, starting or ending notes on the
     /// step grid.
     fn sequence(&mut self) {
-        let Some(root) = self.last_key() else {
+        let Some((_, root)) = self.last_key() else {
             return;
         };
         let per_frame = self.tempo / SECONDS_PER_MINUTE / self.rate;
@@ -227,7 +233,7 @@ impl StepBass {
                 .current
                 .is_some_and(|previous| previous.on && previous.slide);
             if step.on {
-                self.trigger(f64::from(root) + step.note, step.accent, tied);
+                self.trigger(root + step.note, step.accent, tied);
             } else {
                 self.gate = false;
             }
@@ -311,12 +317,7 @@ impl Segmented for StepBass {
         match *event {
             EventKind::NoteOn(note) => self.note_on(note),
             EventKind::NoteOff(note) => self.note_off(note),
-            EventKind::AllNotesOff => {
-                self.held_len = 0;
-                self.gate = false;
-                self.last_step = None;
-                self.current = None;
-            }
+            EventKind::AllNotesOff => self.release_all(),
             EventKind::Param { id, value } => self.set_param(id, value),
             EventKind::PitchBend { value, .. } => self.bend = bend_semitones(value),
         }
@@ -361,6 +362,12 @@ impl Processor for StepBass {
     }
 
     fn process(&mut self, block: &mut ProcessBlock<'_>) {
+        // Keys held when the transport stops were the song's, or live keys
+        // the host releases on stop. Should a note off go missing, the
+        // pattern must not keep looping on its own while stopped.
+        if self.transport.playing && !block.transport.playing {
+            self.release_all();
+        }
         self.transport = block.transport;
         if block.transport.tempo > 0.0 {
             self.tempo = block.transport.tempo;

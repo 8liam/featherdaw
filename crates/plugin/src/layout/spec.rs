@@ -4,7 +4,7 @@
 
 use std::borrow::Cow;
 
-use super::types::{CurveFn, LayoutWidth, Widget};
+use super::types::{CurveFn, GraphStyle, KeysFn, LayoutWidth, MeterSet, SampleFn, StepsFn, Widget};
 
 /// A name used in a layout.
 pub type Name = Cow<'static, str>;
@@ -23,8 +23,23 @@ pub enum ItemSpec {
     Envelope([Name; 4]),
     /// A curve the processor computes.
     Curve(CurveFn),
+    /// A curve with draggable points, each named by its across and up
+    /// parameters.
+    Points(CurveFn, Vec<[Name; 2]>),
     /// A curve the processor computes, over its live spectrum.
     Analyzer(CurveFn),
+    /// One cycle of a waveform the processor computes.
+    Wave(CurveFn),
+    /// A row of sequencer steps.
+    Steps(StepsFn),
+    /// A keyboard strip.
+    Keys(KeysFn),
+    /// The loaded sample with playback markers.
+    Sample(SampleFn),
+    /// A curve the processor computes, drawn in a style.
+    Graph(CurveFn, GraphStyle),
+    /// A strip of live meters.
+    Meters(MeterSet),
 }
 
 /// A titled box of rows, by name.
@@ -161,7 +176,76 @@ pub fn curve(draw: CurveFn) -> ItemSpec {
     ItemSpec::Curve(draw)
 }
 
+/// A curve with a draggable point for each `[across, up]` pair of
+/// parameter names. The curve must pass through the points at the
+/// parameters' normalised values.
+pub fn point_curve<const N: usize>(draw: CurveFn, handles: [[&'static str; 2]; N]) -> ItemSpec {
+    ItemSpec::Points(
+        draw,
+        handles
+            .into_iter()
+            .map(|pair| pair.map(Cow::Borrowed))
+            .collect(),
+    )
+}
+
 /// A curve the processor computes, drawn over its live spectrum.
 pub fn analyzer(draw: CurveFn) -> ItemSpec {
     ItemSpec::Analyzer(draw)
+}
+
+/// One cycle of a waveform the processor computes, drawn around a centre
+/// line.
+pub fn wave(draw: CurveFn) -> ItemSpec {
+    ItemSpec::Wave(draw)
+}
+
+/// A row of sequencer steps.
+pub fn steps(draw: StepsFn) -> ItemSpec {
+    ItemSpec::Steps(draw)
+}
+
+/// A keyboard strip with the keys and zones that play.
+pub fn keys(draw: KeysFn) -> ItemSpec {
+    ItemSpec::Keys(draw)
+}
+
+/// The loaded sample's overview with playback markers.
+pub fn sample(draw: SampleFn) -> ItemSpec {
+    ItemSpec::Sample(draw)
+}
+
+/// A curve drawn in `style`.
+pub fn graph(draw: CurveFn, style: GraphStyle) -> ItemSpec {
+    ItemSpec::Graph(draw, style)
+}
+
+/// A level transfer curve, with the live input level marked on it.
+pub fn transfer(draw: CurveFn) -> ItemSpec {
+    graph(draw, GraphStyle::Transfer)
+}
+
+/// A frequency response on a log axis.
+pub fn response(draw: CurveFn) -> ItemSpec {
+    graph(draw, GraphStyle::Response)
+}
+
+/// A shape over time.
+pub fn timeline(draw: CurveFn) -> ItemSpec {
+    graph(draw, GraphStyle::Time)
+}
+
+/// Separate stems, such as a delay's echoes.
+pub fn taps(draw: CurveFn) -> ItemSpec {
+    graph(draw, GraphStyle::Taps)
+}
+
+/// A waveshape from -1 to 1 on both axes.
+pub fn shape(draw: CurveFn) -> ItemSpec {
+    graph(draw, GraphStyle::Shape)
+}
+
+/// A strip of live meters.
+pub fn meters(set: MeterSet) -> ItemSpec {
+    ItemSpec::Meters(set)
 }

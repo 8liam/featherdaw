@@ -62,6 +62,8 @@ pub(in crate::builtin) struct BandEngine {
     envelope: [f32; MAX_BANDS],
     lookahead: usize,
     lines: [[DelayLine; CHANNELS]; MAX_BANDS],
+    /// Most band gain reduction since the meter last read it, in dB.
+    deepest_db: f32,
 }
 
 impl BandEngine {
@@ -73,6 +75,7 @@ impl BandEngine {
             envelope: [0.0; MAX_BANDS],
             lookahead: 0,
             lines: Default::default(),
+            deepest_db: 0.0,
         }
     }
 
@@ -131,6 +134,12 @@ impl BandEngine {
         }
     }
 
+    /// The most gain reduction in any band since the last call, in dB, for
+    /// a meter. Band makeup is not counted.
+    pub(in crate::builtin) fn take_reduction_db(&mut self) -> f32 {
+        std::mem::take(&mut self.deepest_db)
+    }
+
     /// Processes one stereo frame.
     #[inline]
     pub(in crate::builtin) fn process(&mut self, frame: [f32; CHANNELS]) -> [f32; CHANNELS] {
@@ -150,8 +159,9 @@ impl BandEngine {
                 settings.release
             };
             *envelope = level + (*envelope - level) * coef;
-            let gain =
-                db_to_lin(settings.gain_db(lin_to_db(*envelope))) * self.makeup[band].peek(0);
+            let change_db = settings.gain_db(lin_to_db(*envelope));
+            self.deepest_db = self.deepest_db.max(-change_db);
+            let gain = db_to_lin(change_db) * self.makeup[band].peek(0);
             self.makeup[band].advance(1);
             for (channel, total) in out.iter_mut().enumerate() {
                 let sample = split[channel][band];

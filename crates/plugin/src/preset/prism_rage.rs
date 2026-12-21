@@ -551,6 +551,7 @@ mod tests {
             channel: 0,
             note_id: None,
             glide: Default::default(),
+            fine_pitch: 0.0,
         };
         let hold = (HOLD_SECONDS * RATE as f32) as usize;
         let total = (TOTAL_SECONDS * RATE as f32) as usize;

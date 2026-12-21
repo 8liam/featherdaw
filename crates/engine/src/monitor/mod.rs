@@ -2,7 +2,7 @@
 
 mod ring;
 
-pub use ring::{MonitorFeeder, RingMonitor, monitor_ring};
+pub use ring::{MonitorFeeder, PrintFeeder, PrintReader, RingMonitor, monitor_ring, print_ring};
 
 #[cfg(test)]
 mod tests;

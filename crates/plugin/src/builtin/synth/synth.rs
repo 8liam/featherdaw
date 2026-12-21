@@ -108,7 +108,7 @@ impl Synth {
                 .filter(|voice| !voice.is_released())
                 .max_by_key(|voice| voice.age)
         {
-            voice.slide(note.key, frames, self.sample_rate);
+            voice.slide(note.pitch(), frames, self.sample_rate);
             return;
         }
         self.started += 1;
@@ -198,6 +198,10 @@ impl Processor for Synth {
     }
 
     fn set_param(&mut self, id: ParamId, value: f64) {
+        // NaN passes every clamp below and would poison the voices.
+        if value.is_nan() {
+            return;
+        }
         let settings = &mut self.settings;
         match id.0 {
             WAVE => {

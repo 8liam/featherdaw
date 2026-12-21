@@ -9,7 +9,10 @@ use studio_project::History;
 use super::*;
 use crate::command::*;
 use crate::error::{ControlError, Invalid};
-use crate::model::{AutomationTargetSpec, GlideSpec, ProcessorOwner};
+use crate::model::{
+    AutomationTargetSpec, EncoderModeSpec, GlideSpec, LinkActionSpec, LinkCurveSpec,
+    LinkSourceSpec, LinkTargetSpec, ProcessorOwner,
+};
 use crate::query::{Query, query};
 use crate::test_support::*;
 use crate::view::Response;
@@ -959,6 +962,33 @@ fn playlist_arrangement_commands_round_trip_through_undo() {
             offset: Tick(48),
         }
     );
+    let length = project.clip(clips[0]).unwrap().length;
+    let Response::ClipsChopped { clips: pieces } = apply(
+        &mut project,
+        Command::ChopClips {
+            clips: vec![clips[0]],
+            grid: crate::model::ChopGridSpec::Beat,
+        },
+    )
+    .unwrap()
+    .response
+    else {
+        panic!("clips not chopped");
+    };
+    let beat = studio_core::time::ticks_per_signature_beat(project.time_signature);
+    assert_eq!(pieces.len() as u64, length.0 / beat.0);
+    assert_eq!(pieces[0].id, clips[0]);
+    assert_eq!(pieces[1].start, beat);
+    assert!(matches!(
+        apply(
+            &mut project,
+            Command::ChopClips {
+                clips: vec![clips[0]],
+                grid: crate::model::ChopGridSpec::Bar,
+            },
+        ),
+        Err(ControlError::Invalid(Invalid::NothingToChop))
+    ));
     let Response::MarkerAdded { marker } = apply(
         &mut project,
         Command::AddTimeMarker {
@@ -1736,6 +1766,7 @@ fn midi_file(dir: &std::path::Path) -> std::path::PathBuf {
                     mod_y: None,
                     glide: None,
                     color: None,
+                    fine_pitch: None,
                 }],
                 mode: WriteMode::Add,
             },
@@ -1848,10 +1879,8 @@ fn midi_import_adds_channels_or_fills_one_piano_roll() {
 fn controller_links_are_made_replaced_listed_and_removed() {
     let mut project = Project::new_default();
     let channel = project.channels[0].id;
-    let link = |cc, midi_channel, target| Command::LinkController {
-        cc,
-        midi_channel,
-        target,
+    let link = |cc, midi_channel, target: AutomationTargetSpec| {
+        link_command(cc, midi_channel, target.into())
     };
     apply(
         &mut project,
@@ -1869,7 +1898,7 @@ fn controller_links_are_made_replaced_listed_and_removed() {
         panic!("not links");
     };
     assert_eq!(links.len(), 2);
-    assert_eq!(links[0].target, AutomationTargetSpec::Tempo);
+    assert_eq!(links[0].target, AutomationTargetSpec::Tempo.into());
     assert_eq!(links[1].midi_channel, Some(1));
     assert!(links.iter().all(|link| link.target_exists));
 
@@ -1886,6 +1915,7 @@ fn controller_links_are_made_replaced_listed_and_removed() {
         Command::UnlinkController {
             cc: 9,
             midi_channel: None,
+            source: LinkSourceSpec::Cc,
         },
     ] {
         assert!(apply(&mut project, bad).is_err());
@@ -1897,6 +1927,7 @@ fn controller_links_are_made_replaced_listed_and_removed() {
         Command::UnlinkController {
             cc: 7,
             midi_channel: None,
+            source: LinkSourceSpec::Cc,
         },
     )
     .unwrap();
@@ -1911,6 +1942,165 @@ fn controller_links_are_made_replaced_listed_and_removed() {
         panic!("not links");
     };
     assert!(!links[1].target_exists);
+}
+
+fn link_command(cc: u8, midi_channel: Option<u8>, target: LinkTargetSpec) -> Command {
+    Command::LinkController {
+        cc,
+        midi_channel,
+        target,
+        source: LinkSourceSpec::Cc,
+        min: None,
+        max: None,
+        curve: LinkCurveSpec::Linear,
+        pickup: false,
+        encoder: EncoderModeSpec::Absolute,
+        feedback: false,
+    }
+}
+
+#[test]
+fn controller_links_keep_their_settings_and_reach_sends_and_transport() {
+    let mut project = Project::new_default();
+    let send = LinkTargetSpec::Action(LinkActionSpec::MixerSend {
+        track: MixerTrackIndex(1),
+        to: MixerTrackIndex(2),
+    });
+    let full = Command::LinkController {
+        cc: 36,
+        midi_channel: Some(9),
+        target: send,
+        source: LinkSourceSpec::Note,
+        min: Some(0.25),
+        max: Some(0.75),
+        curve: LinkCurveSpec::Log,
+        pickup: true,
+        encoder: EncoderModeSpec::Absolute,
+        feedback: true,
+    };
+    apply(&mut project, full).unwrap();
+    apply(
+        &mut project,
+        link_command(
+            36,
+            Some(9),
+            LinkTargetSpec::Action(LinkActionSpec::TransportPlay),
+        ),
+    )
+    .unwrap();
+    let bend = Command::LinkController {
+        cc: 0,
+        midi_channel: None,
+        target: AutomationTargetSpec::Tempo.into(),
+        source: LinkSourceSpec::PitchBend,
+        min: None,
+        max: None,
+        curve: LinkCurveSpec::Inverted,
+        pickup: false,
+        encoder: EncoderModeSpec::Absolute,
+        feedback: false,
+    };
+    apply(&mut project, bend).unwrap();
+    let Response::ControllerLinks { links } = query(&project, Query::ControllerLinks).unwrap()
+    else {
+        panic!("not links");
+    };
+    assert_eq!(
+        links.len(),
+        3,
+        "a note and a cc on 36 are different controls"
+    );
+    assert_eq!(links[0].source, LinkSourceSpec::Note);
+    assert_eq!((links[0].min, links[0].max), (0.25, 0.75));
+    assert_eq!(links[0].curve, LinkCurveSpec::Log);
+    assert!(links[0].pickup);
+    assert!(links[0].feedback);
+    assert!(!links[2].feedback);
+    assert_eq!(links[0].target, send);
+    assert!(links.iter().all(|link| link.target_exists));
+
+    let bad_settings = [
+        Command::LinkController {
+            cc: 1,
+            midi_channel: None,
+            target: AutomationTargetSpec::Tempo.into(),
+            source: LinkSourceSpec::Note,
+            min: None,
+            max: None,
+            curve: LinkCurveSpec::Linear,
+            pickup: false,
+            encoder: EncoderModeSpec::TwosComplement,
+            feedback: false,
+        },
+        Command::LinkController {
+            cc: 1,
+            midi_channel: None,
+            target: AutomationTargetSpec::Tempo.into(),
+            source: LinkSourceSpec::Cc,
+            min: Some(1.5),
+            max: None,
+            curve: LinkCurveSpec::Linear,
+            pickup: false,
+            encoder: EncoderModeSpec::Absolute,
+            feedback: false,
+        },
+        link_command(
+            1,
+            None,
+            LinkTargetSpec::Action(LinkActionSpec::MixerSend {
+                track: MixerTrackIndex(1),
+                to: MixerTrackIndex(99),
+            }),
+        ),
+        Command::LinkController {
+            cc: 1,
+            midi_channel: None,
+            target: LinkTargetSpec::Action(LinkActionSpec::TransportStop),
+            source: LinkSourceSpec::Cc,
+            min: None,
+            max: None,
+            curve: LinkCurveSpec::Linear,
+            pickup: false,
+            encoder: EncoderModeSpec::Absolute,
+            feedback: true,
+        },
+    ];
+    for bad in bad_settings {
+        assert!(apply(&mut project, bad).is_err());
+    }
+    apply(
+        &mut project,
+        Command::UnlinkController {
+            cc: 36,
+            midi_channel: Some(9),
+            source: LinkSourceSpec::Note,
+        },
+    )
+    .unwrap();
+    assert_eq!(project.controller_links.len(), 2);
+
+    // The wire form of a send target and a transport button.
+    let json = serde_json::json!({"op": "link_controller", "cc": 5,
+        "target": {"target": "transport_record"}, "encoder": "binary_offset"});
+    let command: Command = serde_json::from_value(json).unwrap();
+    assert!(matches!(
+        command,
+        Command::LinkController {
+            target: LinkTargetSpec::Action(LinkActionSpec::TransportRecord),
+            encoder: EncoderModeSpec::BinaryOffset,
+            ..
+        }
+    ));
+    let json = serde_json::json!({"op": "link_controller", "cc": 5,
+        "target": {"target": "mixer_volume", "track": 0}});
+    let command: Command = serde_json::from_value(json).unwrap();
+    assert!(matches!(
+        command,
+        Command::LinkController {
+            target: LinkTargetSpec::Value(AutomationTargetSpec::MixerVolume { .. }),
+            ..
+        }
+    ));
 }
 
 fn set(
@@ -2253,4 +2443,66 @@ fn an_instrument_channel_can_start_from_a_factory_preset() {
         "{result:?}"
     );
     assert_eq!(project.channels, before);
+}
+
+#[test]
+fn an_instrument_channel_forwards_its_notes_to_a_mixer_track() {
+    let mut project = Project::new_default();
+    let added = run(
+        &mut project,
+        Command::AddInstrumentChannel {
+            name: Some("Melody".into()),
+            processor: studio_plugin::builtin::SYNTH_ID.into(),
+            mixer_track: None,
+            preset: None,
+        },
+    );
+    let Response::ChannelAdded { channel, .. } = added else {
+        panic!("unexpected {added:?}");
+    };
+    let track = MixerTrackIndex(3);
+    set(
+        &mut project,
+        channel,
+        ChannelSetting::NoteTarget(Some(track)),
+    )
+    .unwrap();
+    assert_eq!(
+        project.channel(channel).unwrap().voice.note_target,
+        Some(track)
+    );
+    let Response::Snapshot(view) = snapshot(&project) else {
+        panic!("not a snapshot");
+    };
+    let shown = view
+        .channels
+        .iter()
+        .find(|item| item.id == channel)
+        .unwrap();
+    assert_eq!(shown.voice.unwrap().note_target, Some(3));
+    set(&mut project, channel, ChannelSetting::NoteTarget(None)).unwrap();
+    assert_eq!(project.channel(channel).unwrap().voice.note_target, None);
+
+    let missing = set(
+        &mut project,
+        channel,
+        ChannelSetting::NoteTarget(Some(MixerTrackIndex(99))),
+    );
+    assert!(
+        matches!(missing, Err(ControlError::NotFound { .. })),
+        "{missing:?}"
+    );
+    let sampler = project.channels[0].id;
+    let wrong = set(
+        &mut project,
+        sampler,
+        ChannelSetting::NoteTarget(Some(track)),
+    );
+    assert!(
+        matches!(
+            wrong,
+            Err(ControlError::Invalid(Invalid::NoteTargetNeedsInstrument))
+        ),
+        "{wrong:?}"
+    );
 }

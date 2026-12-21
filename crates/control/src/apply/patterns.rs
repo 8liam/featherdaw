@@ -63,6 +63,16 @@ pub(super) fn reorder(project: &Project, id: PatternId, to: usize) -> Result<Bui
     Ok(Built::done(vec![Edit::MovePattern { id, to }]))
 }
 
+pub(super) fn transpose(
+    project: &Project,
+    id: PatternId,
+    semitones: i8,
+) -> Result<Built, ControlError> {
+    Ok(Built::done(studio_core::transpose_pattern(
+        project, id, semitones,
+    )?))
+}
+
 pub(super) fn delete(project: &Project, id: PatternId) -> Result<Built, ControlError> {
     validate::pattern(project, id)?;
     Ok(Built::done(vec![Edit::RemovePattern { id }]))

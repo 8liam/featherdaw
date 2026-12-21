@@ -8,7 +8,9 @@ use studio_core::{
 };
 
 use crate::command::{ControllerLinkSpec, LfoSpec, MonitorModeSpec, PointSpec};
-use crate::model::{AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, TrackModeSpec};
+use crate::model::{
+    AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, StretchModeSpec, TrackModeSpec,
+};
 
 /// Song settings and item counts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -234,6 +236,12 @@ pub struct ChannelSummary {
     /// rule is at its default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice: Option<crate::model::VoiceView>,
+    /// Channel button icon; left out when none is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<crate::model::ChannelIconSpec>,
+    /// Mute lock.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mute_locked: bool,
 }
 
 /// What a channel plays.
@@ -311,6 +319,15 @@ pub struct TrackSummary {
     /// Track mode.
     #[serde(default)]
     pub mode: TrackModeSpec,
+    /// Mute lock.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mute_locked: bool,
+    /// Header icon, if set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<crate::model::ChannelIconSpec>,
+    /// Grouped with the track above.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grouped: bool,
     /// Number of clips on it.
     pub clips: usize,
 }
@@ -363,6 +380,12 @@ pub struct AudioClipView {
     /// The pitch shift also changes the speed.
     #[serde(default)]
     pub varispeed: bool,
+    /// Clip gain in dB.
+    #[serde(default)]
+    pub gain_db: f32,
+    /// How the stretch is made.
+    #[serde(default)]
+    pub stretch_mode: StretchModeSpec,
 }
 
 /// What a clip plays.
@@ -451,6 +474,9 @@ pub struct MixerTrackTools {
     /// When the input plays through the track: off, on or auto.
     #[serde(default, skip_serializing_if = "is_monitor_off")]
     pub monitor: MonitorModeSpec,
+    /// Whether audio takes keep the track's effects (print wet).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub record_wet: bool,
 }
 
 fn is_monitor_off(mode: &MonitorModeSpec) -> bool {
@@ -467,6 +493,7 @@ impl From<&studio_core::MixerTrack> for MixerTrackTools {
             armed: track.armed,
             input: track.input,
             monitor: track.monitor.into(),
+            record_wet: track.record_wet,
         }
     }
 }

@@ -6,18 +6,18 @@ use crate::builtin::dsp::{
     ms_to_frames, note_index, synced_rate,
 };
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param, is_on,
-    percent_param, toggle_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, hz_param, is_on,
+    metered_effect_factory, percent_param, toggle_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::MeteredFactory;
 use crate::config::CHANNELS;
 use crate::param::{ParamCurve, ParamDescriptor, ParamUnit};
 use crate::processor::TransportInfo;
 
-/// Registry entry of the stereo tool.
-pub(in crate::builtin) fn factory() -> BuiltinFactory {
-    effect_factory(STEREO_ID, NAME, params, || {
-        Box::new(EffectProcessor::new(Stereo::new()))
+/// Registry entry, with live meters for the editor.
+pub(in crate::builtin) fn factory() -> MeteredFactory {
+    metered_effect_factory(STEREO_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(Stereo::new(), meter))
     })
 }
 

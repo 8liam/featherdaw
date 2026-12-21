@@ -78,6 +78,9 @@ pub struct RenderSong {
     pub mixer: Vec<RenderMixerTrack>,
     /// End of the last clip.
     pub song_length: Tick,
+    /// The playlist time selection. Song playback loops over it, as FL's
+    /// does; offline renders ignore it.
+    pub loop_region: Option<crate::LoopRegion>,
     /// One lane per automated target. Plays in song mode only.
     pub automation: Vec<RenderAutomation>,
     /// Song seconds for each tick, following the tempo lane in `automation`.
@@ -225,6 +228,8 @@ pub struct RenderNote {
     pub pan: f32,
     /// Porta or Slide flag of the note.
     pub glide: crate::project::Glide,
+    /// Detune in cents.
+    pub fine_pitch: f32,
 }
 
 /// What a scheduled clip plays.
@@ -258,8 +263,10 @@ pub struct RenderClipAudio {
     pub fades: ClipFades,
     /// Prepared audio frames per sample frame, in parts per million.
     pub buffer_ppm: u32,
-    /// Pitch shift in cents, applied as playback speed.
-    pub pitch_cents: i16,
+    /// Playback speed of the prepared audio, in parts per million.
+    pub speed_ppm: u32,
+    /// Clip gain in millibels.
+    pub gain_millibels: i16,
     /// Whether the prepared audio is the sample backwards.
     pub reverse: bool,
 }
@@ -270,7 +277,8 @@ impl Default for RenderClipAudio {
             buffer: None,
             fades: ClipFades::default(),
             buffer_ppm: STRETCH_UNITY_PPM,
-            pitch_cents: 0,
+            speed_ppm: STRETCH_UNITY_PPM,
+            gain_millibels: 0,
             reverse: false,
         }
     }
@@ -546,6 +554,9 @@ pub enum EngineCommand {
     SetMonitorInput(Option<super::monitor::MonitorInput>),
     /// Which mixer tracks hear which live input pairs.
     SetMonitorRoutes(super::monitor::MonitorRoutes),
+    /// Start or stop printing a track while recording. The old capture is
+    /// handed back as garbage.
+    SetPrintCapture(Option<super::monitor::PrintCapture>),
 }
 
 /// A live channel value.
@@ -583,6 +594,8 @@ pub enum Garbage {
     Processor(ProcessorBox),
     /// A replaced live input source.
     Monitor(super::monitor::MonitorInput),
+    /// A finished or replaced print capture.
+    Print(super::monitor::PrintCapture),
 }
 
 /// Positions from the audio callback while recording.

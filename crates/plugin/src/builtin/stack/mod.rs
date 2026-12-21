@@ -174,7 +174,7 @@ impl Engine {
     }
 
     fn note_on(&mut self, note: NoteEvent, params: &[f64; COUNT]) {
-        let key = f64::from(note.key);
+        let key = note.pitch();
         let glides = params[GLIDE] > 0.0;
         let count = Self::unison(params);
         let random_phase = params[RANDOM_PHASE] >= 0.5;
@@ -425,13 +425,20 @@ impl Processor for Stack {
     }
 
     fn process(&mut self, block: &mut ProcessBlock<'_>) {
-        self.transport = block.transport;
         let tempo = if block.transport.tempo > 0.0 {
             block.transport.tempo
         } else {
             FALLBACK_TEMPO
         };
         self.engine.beats_per_frame = tempo / SECONDS_PER_MINUTE / self.engine.rate;
+        let was_playing = self.transport.playing;
+        self.transport = block.transport;
+        // Keys held when the transport stops were the song's, or live keys
+        // the host releases on stop. Should a note off go missing, the arp
+        // must not keep looping on its own while stopped.
+        if was_playing && !block.transport.playing {
+            self.release_arp();
+        }
         self.engine.playing = block.transport.playing && block.transport.tempo > 0.0;
         if self.engine.playing {
             self.engine.beats = block.transport.position_beats;

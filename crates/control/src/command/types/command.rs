@@ -10,7 +10,10 @@ use studio_core::{
 };
 
 use super::fields::*;
-use crate::model::{AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, ProcessorOwner};
+use crate::model::{
+    AutomationTargetSpec, ChopGridSpec, ClipStretchSpec, EncoderModeSpec, FadeCurveSpec,
+    LinkCurveSpec, LinkSourceSpec, LinkTargetSpec, ProcessorOwner, StretchModeSpec,
+};
 use crate::view::ClipSourceView;
 
 /// One project mutation. Each command is one undo step in the app.
@@ -125,6 +128,14 @@ pub enum Command {
         /// Setting and value.
         setting: PatternSetting,
     },
+    /// Move every note of a pattern (FL's picker Transpose).
+    TransposePattern {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Semitones, negative for down.
+        semitones: i8,
+    },
     /// Delete a pattern with its playlist clips.
     DeletePattern {
         /// Pattern id, from project_snapshot or the create_pattern result.
@@ -204,6 +215,18 @@ pub enum Command {
         /// Setting and value.
         setting: PlaylistTrackSetting,
     },
+    /// Solo a playlist track like Ctrl+clicking its mute switch; again unsolos.
+    SoloPlaylistTrack {
+        /// Playlist track id.
+        #[schemars(with = "u32")]
+        track: PlaylistTrackId,
+    },
+    /// Name and color a track after its first clip (FL's Auto name).
+    AutoNamePlaylistTrack {
+        /// Playlist track id.
+        #[schemars(with = "u32")]
+        track: PlaylistTrackId,
+    },
     /// Place pattern clips in the playlist.
     PlacePatternClips {
         /// Clips to place.
@@ -253,6 +276,14 @@ pub enum Command {
         /// Clip ids.
         #[schemars(with = "Vec<u64>")]
         clips: Vec<ClipId>,
+    },
+    /// FL's clip menu Chop.
+    ChopClips {
+        /// Clip ids.
+        #[schemars(with = "Vec<u64>")]
+        clips: Vec<ClipId>,
+        /// Grid.
+        grid: ChopGridSpec,
     },
     /// Change what a clip plays, or slide its content with the offset while
     /// it keeps its start and length (slip editing).
@@ -313,6 +344,26 @@ pub enum Command {
         /// semitones plays twice as fast.
         #[serde(default)]
         varispeed: Option<bool>,
+        /// How the stretch is made: keep_pitch (time stretch) or resample
+        /// (tape style: a longer clip also plays lower).
+        #[serde(default)]
+        stretch_mode: Option<StretchModeSpec>,
+    },
+    /// Set an audio clip's gain, as FL's clip channel volume.
+    SetAudioClipGain {
+        /// Audio clip id.
+        #[schemars(with = "u64")]
+        clip: ClipId,
+        /// Gain in dB, -60 to 24; 0 leaves the level unchanged.
+        gain_db: f32,
+    },
+    /// Mute or unmute playlist clips of any kind.
+    SetClipsMuted {
+        /// Clip ids.
+        #[schemars(with = "Vec<u64>")]
+        clips: Vec<ClipId>,
+        /// True silences the clips.
+        muted: bool,
     },
     /// Add a named time marker to the playlist.
     AddTimeMarker {
@@ -609,25 +660,52 @@ pub enum Command {
         #[serde(default)]
         set_tempo: Option<bool>,
     },
-    /// Link a MIDI controller to a value, as FL's "Link to controller". A
-    /// link on the same controller and channel is replaced.
+    /// Link a MIDI controller to a value, as FL's "Link to controller" and
+    /// its Remote control settings. A link on the same control (source,
+    /// number and channel) is replaced.
     LinkController {
-        /// Controller number, 0 to 127.
+        /// Controller number or note key, 0 to 127; 0 for pitch_bend.
         cc: u8,
         /// MIDI channel, 0 to 15; omitted listens on every channel.
         #[serde(default)]
         midi_channel: Option<u8>,
-        /// The value the controller moves.
-        target: AutomationTargetSpec,
+        /// What the control moves.
+        target: LinkTargetSpec,
+        /// Note: cc is the key, velocity while held. pitch_bend: cc 0.
+        #[serde(default)]
+        source: LinkSourceSpec,
+        /// Knob position 0 to 1 at the lowest value; default 0.
+        #[serde(default)]
+        min: Option<f32>,
+        /// Knob position at the highest value; default 1. Below min inverts.
+        #[serde(default)]
+        max: Option<f32>,
+        #[serde(default)]
+        curve: LinkCurveSpec,
+        /// Soft takeover: move the value only once the control reaches it.
+        #[serde(default)]
+        pickup: bool,
+        /// Relative codes are for endless encoders, source cc only.
+        #[serde(default)]
+        encoder: EncoderModeSpec,
+        /// MIDI feedback: when the value moves (automation, mouse, these
+        /// tools), the app sends its position back to the controller's MIDI
+        /// output so motorised faders and LED rings follow. Not for
+        /// transport targets.
+        #[serde(default)]
+        feedback: bool,
     },
-    /// Remove the link of one controller.
+    /// Remove the link of one control.
     UnlinkController {
-        /// Controller number, 0 to 127.
+        /// Controller number or note key, 0 to 127; 0 for pitch_bend.
         cc: u8,
         /// MIDI channel as given to link_controller; omitted means the link
         /// that listens on every channel.
         #[serde(default)]
         midi_channel: Option<u8>,
+        /// Note: cc is the key, velocity while held. pitch_bend: cc 0.
+        #[serde(default)]
+        source: LinkSourceSpec,
     },
     /// Load a loop into a Loop Slicer channel (processor openstudio.slicer)
     /// and cut it into slices. Slice n plays on the slicer's base key + n.

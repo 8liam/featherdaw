@@ -1,15 +1,15 @@
 //! The `Processor` trait and its block, event and setup types.
 
 use crate::config::{
-    CHANNELS, MIDI_DATA_BITS, MIDI_DATA_MASK, MIDI_PITCH_BEND_CENTER, MIDI_PITCH_BEND_MAX,
-    SECONDS_PER_MINUTE,
+    CENTS_PER_SEMITONE, CHANNELS, MIDI_DATA_BITS, MIDI_DATA_MASK, MIDI_PITCH_BEND_CENTER,
+    MIDI_PITCH_BEND_MAX, SECONDS_PER_MINUTE,
 };
 use crate::param::ParamId;
 
 /// Fixed facts a processor is prepared for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProcessSetup {
-    /// Frames per second.
+    /// Frames per second, at least `config::MIN_SAMPLE_RATE`.
     pub sample_rate: u32,
     /// Most frames in one `process` call.
     pub max_block_frames: usize,
@@ -89,6 +89,18 @@ pub struct NoteEvent {
     /// How a note on moves in pitch: FL's Porta and Slide note flags. Plain
     /// for note offs and for hosted plugins, which ignore it.
     pub glide: NoteGlide,
+    /// Detune of this note alone in cents, FL's note fine pitch. 0.0 for
+    /// note offs and live notes. Hosted CLAP and VST3 plugins get it as the
+    /// note's tuning; Audio Units and MIDI-only CLAP plugins ignore it.
+    pub fine_pitch: f32,
+}
+
+impl NoteEvent {
+    /// The pitch the note sounds at, in fractional MIDI keys: its key plus
+    /// its fine pitch.
+    pub fn pitch(&self) -> f64 {
+        f64::from(self.key) + f64::from(self.fine_pitch) / CENTS_PER_SEMITONE
+    }
 }
 
 /// The pitch move of a note on, from the note's Porta or Slide flag. The
@@ -211,6 +223,14 @@ pub trait Processor: Send {
     /// Whether the processor has a sidechain input bus. The host fills
     /// `ProcessBlock::sidechain` only for processors that return true.
     fn sidechain_input(&self) -> bool {
+        false
+    }
+
+    /// Whether an effect reads note events, such as a pitch corrector that
+    /// follows MIDI target notes. The host forwards the notes of a channel
+    /// routed to the effect's mixer track only to effects that return true.
+    /// Instruments always get their notes and ignore this.
+    fn accepts_notes(&self) -> bool {
         false
     }
 

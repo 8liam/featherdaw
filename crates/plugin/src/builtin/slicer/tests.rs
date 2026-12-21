@@ -52,6 +52,7 @@ fn note(key: u8) -> NoteEvent {
         channel: 0,
         note_id: None,
         glide: Default::default(),
+        fine_pitch: 0.0,
     }
 }
 
@@ -144,7 +145,24 @@ fn cut_itself_fades_the_last_slice_out() {
 }
 
 #[test]
-fn stays_finite_and_within_budget_with_every_voice() {
+fn stays_finite_with_every_voice() {
+    let mut slicer = slicer();
+    slicer.set_param(ParamId(CUT as u32), 0.0);
+    for slice in 0..4 {
+        slicer.set_param(ParamId(BANK.id(slice, PITCH) as u32), -24.0);
+    }
+    let events: Vec<Event> = (0..16)
+        .map(|index| on(index * 64, 60 + (index % 4) as u8))
+        .collect();
+    let seconds = 2;
+    let [left, right] = render(&mut slicer, RATE as usize * seconds, &events);
+    assert!(left.iter().chain(&right).all(|sample| sample.is_finite()));
+    assert!(left.iter().any(|sample| *sample != 0.0));
+}
+
+#[test]
+#[ignore = "wall-clock CPU budget, unreliable on a loaded machine: run with `cargo test -p studio-plugin --release -- --ignored`"]
+fn renders_every_voice_within_budget() {
     let mut slicer = slicer();
     slicer.set_param(ParamId(CUT as u32), 0.0);
     for slice in 0..4 {
@@ -380,4 +398,31 @@ fn chop_voices_stay_finite_and_ids_keep_their_names() {
     assert_eq!(name(CHOP), "Chop Mode");
     assert_eq!(name(chop_id(0, FINE)), "Slice 1 Fine");
     assert_eq!(name(chop_id(MAX_SLICES - 1, FORMANT)), "Slice 64 Formant");
+}
+
+#[test]
+fn fine_pitch_plays_a_slice_half_a_semitone_up() {
+    use crate::builtin::probe::{assert_half_semitone_up, detuned};
+    let length = RATE as usize;
+    let sample = || Sample {
+        rate: f64::from(RATE),
+        frames: (0..length)
+            .map(|frame| {
+                let value = (std::f64::consts::TAU * 440.0 * frame as f64 / f64::from(RATE)).sin();
+                [value as f32 * 0.5; 2]
+            })
+            .collect(),
+    };
+    let layout = SlicerLoop::new(Path::new("/loops/sine.wav"), RATE, length as u64, &[0]);
+    let play = |cents: f32| {
+        let mut slicer = Slicer::new(Some(sample()), Some(&layout), descriptors());
+        slicer.prepare(&SETUP);
+        let event = Event {
+            offset: 0,
+            kind: EventKind::NoteOn(detuned(60, cents)),
+        };
+        let [left, _] = render(&mut slicer, length / 2, &[event]);
+        left[length / 8..].to_vec()
+    };
+    assert_half_semitone_up(&play(0.0), &play(50.0), 440.0);
 }

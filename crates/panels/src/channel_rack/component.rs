@@ -10,13 +10,13 @@ use gpui::{
     Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div, px,
 };
 use studio_core::config::DEFAULT_PATTERN_STEPS;
-use studio_core::{Edit, PatternField, PatternLength};
+use studio_core::{Edit, EngineCommand, PatternField, PatternLength};
 use studio_plugin::ProcessorKind;
 use studio_state::{AppState, ChangeScope, DraggedSample, ProjectEvent};
 use studio_ui::{FlGlyph, FlIcon, theme};
 
 use super::actions::RackCommand;
-use super::channel_row::{assign_sample, row_channel};
+use super::channel_row::{SampleTarget, assign_sample, row_channel};
 use super::config::*;
 use super::step_grid::pattern_steps;
 use super::types::{ChannelRack, apply};
@@ -29,16 +29,18 @@ mod step_edits;
 
 impl ChannelRack {
     /// Creates the view.
-    pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let app = AppState::global(cx);
         let project = app.project.clone();
         let workspace = app.workspace.clone();
+        let engine = app.engine.clone();
         let state = workspace.read(cx);
         let selection = (state.current_pattern, state.selected_channels.clone());
         let subscriptions = vec![
             cx.subscribe(&project, |this, _, event, cx| {
                 match event {
                     ProjectEvent::Loaded => {
+                        this.stop_preview(cx);
                         this.gesture = None;
                         this.rename = None;
                         this.solo = None;
@@ -64,6 +66,20 @@ impl ChannelRack {
                     cx.notify();
                 }
             }),
+            // The mouse up that ends a Ctrl+click preview never comes once
+            // the window is in the background.
+            cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    this.stop_preview(cx);
+                }
+            }),
+            cx.on_release(move |this, cx| {
+                if let Some((channel, key)) = this.preview.take() {
+                    engine.update(cx, |engine, _| {
+                        engine.send(EngineCommand::NoteOff { channel, key })
+                    });
+                }
+            }),
         ];
         Self {
             focus_handle: cx.focus_handle(),
@@ -77,6 +93,7 @@ impl ChannelRack {
             graph: Default::default(),
             graph_lane: None,
             preview: None,
+            last_color: None,
             _subscriptions: subscriptions,
         }
     }
@@ -171,7 +188,12 @@ impl Render for ChannelRack {
             .on_action(cx.listener(Self::command))
             .on_drop(cx.listener(|this, sample: &DraggedSample, window, cx| {
                 window.focus(&this.focus_handle, cx);
-                assign_sample(None, sample.path.clone(), sample.name.clone(), cx);
+                assign_sample(
+                    SampleTarget::NewChannel { mixer_track: None },
+                    sample.path.clone(),
+                    sample.name.clone(),
+                    cx,
+                );
                 cx.stop_propagation();
             }))
             .on_scroll(cx.listener(move |this, event: &gpui::ScrollEvent, _, cx| {

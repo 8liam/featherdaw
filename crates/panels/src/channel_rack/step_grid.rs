@@ -10,7 +10,7 @@ use gpui::{
 };
 pub(super) use studio_core::rack::pattern_steps;
 use studio_core::time::ticks_per_step;
-use studio_core::{ChannelId, Note};
+use studio_core::{ChannelId, Note, Tick};
 use studio_state::AppState;
 use studio_state::steps::{lane_key, plain_lane, step_index};
 use studio_ui::{ThemeColors, theme};
@@ -101,7 +101,8 @@ impl Render for StepGrid {
             move |bounds, hitbox, window, _| {
                 if let Some(notes) = &melody {
                     paint_melody(notes, bounds, count, palette.colors, window);
-                    // FL: click shows or hides the piano roll, right-click opens it.
+                    // FL: click shows or hides the piano roll, right-click opens it
+                    // centered on the clicked notes.
                     window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                         if phase == DispatchPhase::Bubble
                             && hitbox.is_hovered_at(event.position, window)
@@ -110,9 +111,12 @@ impl Render for StepGrid {
                             match event.button {
                                 MouseButton::Left => workspace
                                     .update(cx, |state, cx| state.toggle_piano_roll(channel, cx)),
-                                MouseButton::Right => workspace.update(cx, |state, cx| {
-                                    state.open_piano_roll(None, channel, cx)
-                                }),
+                                MouseButton::Right => {
+                                    let at = melody_tick(bounds, count, event.position);
+                                    workspace.update(cx, |state, cx| {
+                                        state.open_piano_roll_at(None, channel, at, None, cx)
+                                    })
+                                }
                                 _ => return,
                             }
                             cx.stop_propagation();
@@ -210,6 +214,17 @@ fn paint_steps(
     }
 }
 
+/// The pattern tick under `position` in a mini piano roll of `count` steps.
+fn melody_tick(bounds: Bounds<Pixels>, count: u32, position: Point<Pixels>) -> Tick {
+    let duration = u64::from(count) * ticks_per_step().0;
+    let width = f32::from(bounds.size.width);
+    if width <= 0.0 {
+        return Tick::ZERO;
+    }
+    let share = (f32::from(position.x - bounds.origin.x) / width).clamp(0.0, 1.0);
+    Tick(((duration as f32 * share) as u64).min(duration.saturating_sub(1)))
+}
+
 fn paint_melody(
     notes: &[Note],
     bounds: Bounds<Pixels>,
@@ -249,5 +264,23 @@ fn paint_melody(
                 colors.note
             },
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{Bounds, point, px, size};
+    use studio_core::Tick;
+    use studio_core::time::ticks_per_step;
+
+    #[test]
+    fn melody_tick_maps_the_click_across_the_pattern() {
+        let bounds = Bounds::new(point(px(100.0), px(0.0)), size(px(160.0), px(20.0)));
+        let step = ticks_per_step().0;
+        let at = |x: f32| super::melody_tick(bounds, 16, point(px(x), px(5.0)));
+        assert_eq!(at(100.0), Tick::ZERO);
+        assert_eq!(at(180.0), Tick(step * 8));
+        assert_eq!(at(400.0), Tick(step * 16 - 1));
+        assert_eq!(at(0.0), Tick::ZERO);
     }
 }

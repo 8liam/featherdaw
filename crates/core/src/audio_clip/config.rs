@@ -18,3 +18,11 @@ pub const STRETCH_RATIO_MAX: f64 = 4.0;
 pub const SOURCE_BPM_SCALE: f64 = 1000.0;
 /// Ratios closer to 1.0 than this play the original audio.
 pub const STRETCH_EPSILON: f64 = 1e-6;
+/// Highest clip gain, in millibels (+24 dB).
+pub const CLIP_GAIN_MILLIBELS_MAX: i16 = 2400;
+/// Lowest clip gain, in millibels (-60 dB).
+pub const CLIP_GAIN_MILLIBELS_MIN: i16 = -6000;
+/// Millibels in one decibel.
+pub const MILLIBELS_PER_DB: f32 = 100.0;
+/// Decibels per factor of ten in amplitude.
+pub const DB_PER_DECADE: f32 = 20.0;

@@ -39,9 +39,19 @@ pub struct WorkspaceState {
     pub panels: PanelVisibility,
     /// Where double-clicked pattern clips open, for this session.
     pub edit_patterns_in: crate::steps::PatternEditTarget,
-    /// The value the next moved MIDI controller links to, after "Link to
-    /// controller".
-    pub controller_learn: Option<studio_core::AutomationTarget>,
+    /// FL's "Edit patterns in > Scroll to position": a double-clicked clip
+    /// opens the piano roll at the clicked time.
+    pub scroll_to_position: bool,
+    /// The "Link to controller" dialog: the link being made and whether
+    /// the next moved MIDI control fills it.
+    pub controller_learn: studio_core::LearnState,
+    /// Soft takeover and button state of each active controller link.
+    pub link_motions: Vec<(studio_core::ControllerLink, studio_core::LinkMotion)>,
+    /// What MIDI feedback last sent for each link with feedback on.
+    pub link_feedback: Vec<crate::project_store::FeedbackMemory>,
+    /// Global controller links from the settings; project links on the
+    /// same control override them.
+    pub global_links: Vec<studio_core::ControllerLink>,
     /// Notes played on MIDI inputs, for "Dump score log to selected pattern".
     pub score_log: studio_project::midi::ScoreLog,
     /// The file the audio editor was last asked to open.
@@ -94,4 +104,15 @@ pub enum WorkspaceEvent {
     PanelShown(PanelKind),
     /// Close this panel and move the focus on. It is already marked hidden.
     PanelHidden(PanelKind),
+    /// Scroll the piano roll to pattern tick `at`, centering `key` when
+    /// given, as FL's "Scroll to position" and the mini preview right-click.
+    RevealPianoRoll {
+        /// Pattern-local tick to bring to the left edge.
+        at: studio_core::Tick,
+        /// Key to center vertically.
+        key: Option<u8>,
+    },
+    /// Open the settings of this channel, as a double-click on an audio
+    /// clip's title bar does in FL.
+    OpenChannelSettings(studio_core::ChannelId),
 }

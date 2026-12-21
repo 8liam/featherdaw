@@ -11,18 +11,18 @@
 use super::config::*;
 use crate::builtin::dsp::{DelayLine, FormantWarp, SmoothedParam, TapShifter, ms_to_frames};
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, effect_factory, is_on, ms_linear_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, is_on, metered_effect_factory, ms_linear_param,
     number_param, percent_param, toggle_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::MeteredFactory;
 use crate::config::CHANNELS;
 use crate::param::{ParamCurve, ParamDescriptor, ParamUnit};
 use crate::processor::TransportInfo;
 
-/// Registry entry of the pitch shifter.
-pub(in crate::builtin) fn factory() -> BuiltinFactory {
-    effect_factory(PITCH_SHIFTER_ID, NAME, params, || {
-        Box::new(EffectProcessor::new(PitchShifter::new()))
+/// Registry entry, with live meters for the editor.
+pub(in crate::builtin) fn factory() -> MeteredFactory {
+    metered_effect_factory(PITCH_SHIFTER_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(PitchShifter::new(), meter))
     })
 }
 

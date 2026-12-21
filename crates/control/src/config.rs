@@ -14,8 +14,6 @@ pub const MAX_STEPS: usize = 4_096;
 pub const MAX_SONG_BARS: u64 = 9_999;
 /// Last tick a song position may reach: `MAX_SONG_BARS` bars of 4/4.
 pub const MAX_SONG_TICKS: u64 = MAX_SONG_BARS * 4 * studio_core::PPQ as u64;
-/// Lowest sample rate a render takes, in frames per second.
-pub const RENDER_SAMPLE_RATE_MIN: u32 = 8_000;
 /// Highest sample rate a render takes. Above it a long song would need
 /// gigabytes of buffer.
 pub const RENDER_SAMPLE_RATE_MAX: u32 = 384_000;
@@ -64,6 +62,19 @@ pub const OGG_QUALITY_MAX: i8 = 10;
 pub const DEFAULT_OGG_QUALITY: i8 = 6;
 /// MP3 bitrate in kbps when the request gives none.
 pub const DEFAULT_MP3_KBPS: u32 = 320;
+/// True-peak ceiling of a loudness target when the request gives none.
+pub const DEFAULT_TRUE_PEAK_CEILING_DBTP: f32 = -1.0;
+/// Whether renders reduced to 16 or 24 bits are dithered when the request
+/// does not say.
+pub const DEFAULT_DITHER: bool = true;
+/// Loudness targets a render accepts, in LUFS.
+pub const LOUDNESS_TARGET_RANGE: std::ops::RangeInclusive<f32> = -70.0..=0.0;
+/// True-peak ceilings a render accepts, in dBTP.
+pub const TRUE_PEAK_CEILING_RANGE: std::ops::RangeInclusive<f32> = -20.0..=0.0;
+/// Fixed level gains a render accepts, in dB.
+pub const LEVEL_GAIN_RANGE: std::ops::RangeInclusive<f32> = -60.0..=24.0;
+/// Normalize ceilings a render accepts, in dBFS.
+pub const NORMALIZE_CEILING_RANGE: std::ops::RangeInclusive<f32> = -60.0..=0.0;
 /// File extensions of the render formats, lower case.
 pub const WAV_EXTENSION: &str = "wav";
 /// See `WAV_EXTENSION`.

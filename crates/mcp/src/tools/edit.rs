@@ -68,7 +68,10 @@ const BUILD: &[VariantSpec] = &[
          global swing), arp ({direction: \
          off|up|down|up_down|sticky|random, range: 1-4 octaves, time_ticks: 3-384 (24 is a \
          sixteenth), gate: 0.05-1, repeat: 1-16, chord: off|major|minor|major7|minor7|power}; \
-         fields left out keep their value) or layer_children (layer channels only). \
+         fields left out keep their value), note_target (instrument channels only: a mixer track \
+         whose note-reading effects, such as a pitch corrector with target midi, also get the \
+         channel's notes; null stops; mute the channel to hear only the corrected voice) or \
+         layer_children (layer channels only). \
          project_snapshot lists each Atlas layer's patch, each Prism oscillator's wavetable and each channel's voice rules.",
         Effect::Edit,
     ),
@@ -96,6 +99,12 @@ const BUILD: &[VariantSpec] = &[
         "set_pattern",
         "Rename, recolor or set length_steps of a pattern (16 steps per 4/4 bar; null makes the \
          length follow the notes).",
+        Effect::Edit,
+    ),
+    (
+        "transpose_pattern",
+        "transpose_pattern",
+        "Move every note of a pattern by semitones, clamped to 0-127.",
         Effect::Edit,
     ),
     (
@@ -190,6 +199,24 @@ const BUILD: &[VariantSpec] = &[
         Effect::Destructive,
     ),
     (
+        "solo_playlist_track",
+        "solo_playlist_track",
+        "Mute every other unlocked track; again unmutes them all.",
+        Effect::Edit,
+    ),
+    (
+        "auto_name_playlist_track",
+        "auto_name_playlist_track",
+        "Name and color a track after its first clip.",
+        Effect::Edit,
+    ),
+    (
+        "chop_clips",
+        "chop_clips",
+        "Chop clips on each bar, beat or step line; returns the pieces.",
+        Effect::Edit,
+    ),
+    (
         "make_clips_unique",
         "make_clips_unique",
         "Give clips their own copy of the pattern, audio channel or automation envelope they play \
@@ -220,8 +247,21 @@ const BUILD: &[VariantSpec] = &[
          {mode: ratio, ratio: 0.25-4} (2 doubles the length) or {mode: tempo, source_bpm} to fit \
          a loop recorded at source_bpm to the song tempo. semitones (-12 to 12) and cents (-100 \
          to 100) shift the pitch without changing the length, unless varispeed is true (tape \
-         style: +12 plays twice as fast). reverse plays the sample backwards. The clip length \
-         follows the stretch unless resize is false. Omitted fields keep their value.",
+         style: +12 plays twice as fast). stretch_mode resample makes a longer clip also lower. \
+         reverse plays the sample backwards. The clip length follows the stretch unless resize \
+         is false. Omitted fields keep their value.",
+        Effect::Edit,
+    ),
+    (
+        "set_audio_clip_gain",
+        "set_audio_clip_gain",
+        "Set an audio clip's own gain in dB, -60 to 24. Returns the clip.",
+        Effect::Edit,
+    ),
+    (
+        "set_clips_muted",
+        "set_clips_muted",
+        "Mute or unmute playlist clips of any kind.",
         Effect::Edit,
     ),
     (
@@ -245,7 +285,7 @@ const BUILD: &[VariantSpec] = &[
     (
         "set_loop_region",
         "set_loop_region",
-        "Set the playlist timeline selection (Ctrl+drag on the ruler) from start to end ticks.",
+        "Set the playlist time selection (ruler Ctrl+drag) in ticks; song play loops it.",
         Effect::Edit,
     ),
     (
@@ -263,9 +303,10 @@ const MIX: &[VariantSpec] = &[
         "Change one mixer track setting: name, color, volume (0 to 2), pan (-1 to 1), muted, solo, \
          route_to (another mixer track index; routing must not loop), phase_inverted, swap_stereo, \
          stereo_separation (-1 mono to 1 wide), effects_bypassed (FX master switch), armed (record \
-         arm), input (stereo input pair 0 to 15, 0 is inputs 1 and 2, or null) or monitor (off, on, \
-         auto: hear the input through the track's effects, auto only while armed). Track 0 is \
-         master, inserts are 1 to 32; armed, input and monitor are inserts only.",
+         arm), input (stereo input pair 0 to 15, 0 is inputs 1 and 2, or null), monitor (off, on, \
+         auto: hear the input through the track's effects, auto only while armed) or record_wet \
+         (true prints the effects into audio takes; needs monitoring). Track 0 is master, \
+         inserts are 1 to 32; armed, input, monitor and record_wet are inserts only.",
         Effect::Edit,
     ),
     (
@@ -274,7 +315,8 @@ const MIX: &[VariantSpec] = &[
         "Set a post-fader send from an insert (not master) to another mixer track; level is linear \
          gain 0 to 2, and 0 removes the send. sidechain true makes it FL's \"Sidechain to this \
          track\": it feeds the destination's sidechain input (compressor or gate with Sidechain set \
-         to External) and carries no audio there; omit it to keep the send's current kind.",
+         to External, ducker with Trigger set to Sidechain) and carries no audio there; omit it \
+         to keep the send's current kind.",
         Effect::Edit,
     ),
     (

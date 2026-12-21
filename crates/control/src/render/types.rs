@@ -2,16 +2,16 @@
 
 use std::path::PathBuf;
 
-use studio_core::{ClipId, MixerTrackIndex, PlaylistTrackId, Project, Tick};
-use studio_engine::{ExportReport, RenderRange};
+use studio_core::{ClipId, MixerTrackIndex, PatternId, PlaylistTrackId, Project, Tick};
+use studio_engine::{ExportReport, LevelMode, RenderRange};
 
 use crate::command::Command;
-use crate::config::{DEFAULT_MP3_KBPS, DEFAULT_OGG_QUALITY};
+use crate::config::{DEFAULT_DITHER, DEFAULT_MP3_KBPS, DEFAULT_OGG_QUALITY};
 use crate::model::{AudioFormatSpec, BitDepthSpec, RangeSpec, TailSpec};
-use crate::view::{Response, StemReport};
+use crate::view::{LoudnessReport, Response, StemReport};
 
 /// How to render, apart from where.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RenderOptions {
     /// Frames per second of the file.
     pub sample_rate: u32,
@@ -27,10 +27,18 @@ pub struct RenderOptions {
     pub mp3_kbps: u32,
     /// Ogg Vorbis quality, -1 to 10.
     pub ogg_quality: i8,
+    /// TPDF dither when reducing to 16 or 24 bits (WAV and FLAC).
+    pub dither: bool,
+    /// Gain applied once the whole render is measured.
+    pub level: LevelMode,
+    /// Render only this pattern from its start (FL's pattern mode) instead
+    /// of the playlist.
+    pub pattern: Option<PatternId>,
 }
 
 impl RenderOptions {
-    /// 16-bit WAV of the whole song at `sample_rate`, with a one second tail.
+    /// Dithered 16-bit WAV of the whole song at `sample_rate`, with a one
+    /// second tail and the level left alone.
     pub fn new(sample_rate: u32) -> Self {
         Self {
             sample_rate,
@@ -40,12 +48,15 @@ impl RenderOptions {
             range: RangeSpec::default(),
             mp3_kbps: DEFAULT_MP3_KBPS,
             ogg_quality: DEFAULT_OGG_QUALITY,
+            dither: DEFAULT_DITHER,
+            level: LevelMode::Off,
+            pattern: None,
         }
     }
 }
 
 /// Where and how to render.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RenderSettings {
     /// File to write. Its extension must match `options.format`.
     pub path: PathBuf,
@@ -54,7 +65,7 @@ pub struct RenderSettings {
 }
 
 /// Where and how to render one file per mixer track plus the master.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct StemSettings {
     /// Existing folder the files go into.
     pub dir: PathBuf,
@@ -88,6 +99,7 @@ impl StemJob {
             frames: report.frames,
             seconds: super::render::seconds(report.frames, sample_rate),
             peak: report.peak,
+            loudness: LoudnessReport::from(report),
         }
     }
 }

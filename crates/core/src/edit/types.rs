@@ -13,8 +13,8 @@ use crate::ids::{
     PatternId, PlaylistTrackId, SampleId, TakeGroupId,
 };
 use crate::project::{
-    Channel, ChannelKind, ChannelVoice, Clip, ControllerLink, EffectSlot, LoopRegion, MixerSend,
-    MonitorMode, Note, PanelLayout, Pattern, PatternLength, PlaylistTrack, ProcessorKey,
+    Channel, ChannelIcon, ChannelKind, ChannelVoice, Clip, ControllerLink, EffectSlot, LoopRegion,
+    MixerSend, MonitorMode, Note, PanelLayout, Pattern, PatternLength, PlaylistTrack, ProcessorKey,
     ProjectInfo, SampleRef, TakeGroup, TimeMarker, TrackHeight, TrackMode,
 };
 use crate::time::{Bpm, Tick, TimeSignature};
@@ -350,6 +350,10 @@ pub enum ChannelField {
     Kind(ChannelKind),
     /// Cut groups, mono, portamento and arpeggiator.
     Voice(ChannelVoice),
+    /// Channel button icon; `None` shows the kind glyph.
+    Icon(Option<ChannelIcon>),
+    /// Mute lock.
+    MuteLocked(bool),
 }
 
 /// A single pattern setting and its value.
@@ -376,6 +380,12 @@ pub enum PlaylistTrackField {
     Height(TrackHeight),
     /// Track mode.
     Mode(TrackMode),
+    /// Mute lock.
+    MuteLocked(bool),
+    /// Header icon.
+    Icon(Option<ChannelIcon>),
+    /// Grouped with the track above.
+    Grouped(bool),
 }
 
 /// A single time marker setting and its value.
@@ -418,6 +428,8 @@ pub enum MixerTrackField {
     Input(Option<u8>),
     /// When the input is heard.
     Monitor(MonitorMode),
+    /// Takes keep the effects.
+    RecordWet(bool),
 }
 
 /// A single automation setting and its value.

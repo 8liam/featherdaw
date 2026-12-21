@@ -21,18 +21,21 @@ const COMMANDS: &[VariantSpec] = &[
     (
         "link_controller",
         "link_controller",
-        "Link a MIDI controller (CC 0 to 127, optionally on one MIDI channel 0 to 15) to a value, \
-         like FL's right-click > Link to controller. Targets are the automation targets: channel \
-         volume, pan or pitch, mixer volume or pan, a processor parameter, or tempo. The link is \
-         saved with the project; moving the hardware control in the running app moves the value \
-         across its whole range. A link on the same CC and channel is replaced. Learning from \
-         hardware needs the app.",
+        "Link a MIDI control to a value or transport button, like FL's Link to controller and \
+         its Remote control settings. Targets: the automation targets, mixer_send {track, to}, \
+         transport_play, transport_stop, transport_record. Saved with the project; a link on \
+         the same source, number and channel is replaced. In the running app moves are recorded \
+         as automation while automation recording runs. feedback: true makes the running app \
+         send the value back to the controller's MIDI output when it moves (automation, mouse, \
+         these tools), so motorised faders and LED rings follow; off by default, not for \
+         transport targets. Auto detect and global links need the app.",
         Effect::Edit,
     ),
     (
         "unlink_controller",
         "unlink_controller",
-        "Remove the controller link on one CC (and MIDI channel, if the link has one).",
+        "Remove the controller link on one control: cc and source (cc, note or pitch_bend; \
+         default cc), and MIDI channel if the link has one.",
         Effect::Destructive,
     ),
 ];
@@ -40,8 +43,10 @@ const COMMANDS: &[VariantSpec] = &[
 const QUERIES: &[VariantSpec] = &[(
     "list_controller_links",
     "controller_links",
-    "Every MIDI controller link of the project: CC, MIDI channel (null for any), target, and \
-     whether the target still exists.",
+    "Every MIDI controller link of the project: source, CC or key, MIDI channel (null for any), \
+     target, min, max, curve, pickup, encoder mode, feedback, and whether the target still \
+     exists. \
+     Global links kept in the app's settings are not listed.",
     Effect::Read,
 )];
 

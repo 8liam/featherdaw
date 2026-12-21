@@ -59,7 +59,14 @@ pub(in crate::builtin) struct FormantWarp {
 impl FormantWarp {
     /// Sizes the transform for `sample_rate`. Allocates.
     pub(in crate::builtin) fn allocate(&mut self, sample_rate: f64) {
-        let size = ((sample_rate * FORMANT_FRAME_SECONDS).round() as usize)
+        self.allocate_frame(sample_rate, FORMANT_FRAME_SECONDS);
+    }
+
+    /// Sizes the transform frame to about `frame_seconds`, rounded up to a
+    /// power of two. Shorter frames cut the latency and blur the envelope.
+    /// Allocates.
+    pub(in crate::builtin) fn allocate_frame(&mut self, sample_rate: f64, frame_seconds: f64) {
+        let size = ((sample_rate * frame_seconds).round() as usize)
             .next_power_of_two()
             .max(FORMANT_OVERLAP * 2);
         self.size = size;

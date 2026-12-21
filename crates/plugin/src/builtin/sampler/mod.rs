@@ -3,6 +3,9 @@
 //! access and decoding finish in factory creation, on the UI thread, never on
 //! the audio thread.
 
+mod layout;
+
+pub(super) use layout::layout;
 pub(super) mod sample;
 
 use super::factory::apply_params;
@@ -63,8 +66,10 @@ impl ProcessorFactory for SamplerFactory {
 
     fn create(&self, state: &ProcessorState) -> Result<ProcessorInstance, PluginError> {
         let params = descriptors(&SPECS);
+        let sample = Sample::load(&state.blob)?;
+        let overview = Some(sample.overview(OVERVIEW_COLUMNS));
         let mut processor = Sampler {
-            sample: Sample::load(&state.blob)?,
+            sample,
             params: defaults(&SPECS),
             rate: DEFAULT_RATE,
             voices: Voices::default(),
@@ -76,6 +81,7 @@ impl ProcessorFactory for SamplerFactory {
             controller: Box::new(SampleController {
                 params,
                 blob: state.blob.clone(),
+                overview,
             }),
         })
     }
@@ -85,11 +91,20 @@ impl ProcessorFactory for SamplerFactory {
 pub(super) struct SampleController {
     pub(super) params: Vec<ParamDescriptor>,
     pub(super) blob: StateBlob,
+    /// Peaks of the loaded sample for the editor's display.
+    pub(super) overview: Option<std::sync::Arc<[f32]>>,
 }
+
+/// Columns in a sample overview.
+pub(super) const OVERVIEW_COLUMNS: usize = 256;
 
 impl Controller for SampleController {
     fn params(&self) -> &[ParamDescriptor] {
         &self.params
+    }
+
+    fn sample_overview(&self) -> Option<std::sync::Arc<[f32]>> {
+        self.overview.clone()
     }
 
     fn save_blob(&mut self) -> Option<StateBlob> {
@@ -204,7 +219,7 @@ impl Segmented for Sampler {
         right.fill(0.0);
         for slot in &mut self.voices.slots {
             let Some(note) = slot.note else { continue };
-            let step = source_step * ratio(f64::from(note.key) - root + range * bend);
+            let step = source_step * ratio(note.pitch() - root + range * bend);
             let gain = gain * f64::from(note.velocity.clamp(0.0, 1.0));
             for (left, right) in left.iter_mut().zip(right.iter_mut()) {
                 if !slot.amp.active() {

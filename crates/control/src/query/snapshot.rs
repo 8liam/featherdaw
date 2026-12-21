@@ -5,7 +5,8 @@ use std::path::Path;
 use studio_core::time::{ticks_per_bar, ticks_per_step};
 use studio_core::{
     ChannelKind, ClipSource, DEFAULT_MIXER_VOLUME, DEFAULT_STEREO_SEPARATION, INSERT_NAME_PREFIX,
-    MixerTrack, MixerTrackIndex, PPQ, Pattern, PatternLane, Project, SampleId, Tick,
+    MILLIBELS_PER_DB, MixerTrack, MixerTrackIndex, PPQ, Pattern, PatternLane, Project, SampleId,
+    Tick,
 };
 
 use studio_plugin::ProcessorConfig;
@@ -59,6 +60,8 @@ pub(super) fn snapshot(project: &Project) -> Snapshot {
                 muted: channel.muted,
                 mixer_track: channel.mixer_track,
                 voice: (!channel.voice.is_default()).then(|| channel.voice.into()),
+                icon: channel.icon.map(|icon| Some(icon).into()),
+                mute_locked: channel.mute_locked,
             })
             .collect(),
         patterns: project
@@ -236,6 +239,9 @@ fn tracks(project: &Project) -> Vec<TrackSummary> {
             name: track.name.clone(),
             muted: track.muted,
             mode: track.mode.into(),
+            mute_locked: track.mute_locked,
+            icon: track.icon.map(|icon| Some(icon).into()),
+            grouped: track.grouped,
             clips: project
                 .playlist
                 .clips
@@ -288,6 +294,8 @@ fn audio_view(source: ClipSource) -> Option<crate::view::AudioClipView> {
         stretch: audio.stretch.into(),
         reverse: audio.reverse,
         varispeed: audio.varispeed,
+        gain_db: f32::from(audio.gain_millibels) / MILLIBELS_PER_DB,
+        stretch_mode: audio.stretch_mode.into(),
     })
 }
 
@@ -320,6 +328,7 @@ fn is_unused(project: &Project, index: usize, track: &MixerTrack) -> bool {
         && !track.armed
         && track.input.is_none()
         && track.monitor.is_off()
+        && !track.record_wet
 }
 
 pub(super) fn effect_summary(slot: &studio_core::EffectSlot) -> EffectSummary {

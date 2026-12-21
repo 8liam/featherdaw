@@ -39,6 +39,9 @@ impl Workspace {
                 state.set_panel_visible(kind, visible.contains(&kind), cx);
             }
             state.set_hint(FIRST_HINT, cx);
+            state
+                .global_links
+                .clone_from(&launch.settings.controller_links);
         });
         let mut this = Self {
             focus_handle: cx.focus_handle(),
@@ -104,6 +107,11 @@ impl Workspace {
                 |this, _, event, window, cx| match event {
                     WorkspaceEvent::PanelShown(kind) => this.set_panel(*kind, true, window, cx),
                     WorkspaceEvent::PanelHidden(kind) => this.set_panel(*kind, false, window, cx),
+                    // The piano roll scrolls itself.
+                    WorkspaceEvent::RevealPianoRoll { .. } => {}
+                    WorkspaceEvent::OpenChannelSettings(channel) => {
+                        studio_panels::channel_rack::open_channel_settings(*channel, window, cx)
+                    }
                 },
             ),
             cx.subscribe_in(&engine, window, |this, _, event, window, cx| match event {
@@ -113,6 +121,11 @@ impl Workspace {
                     this.audio_notice(message.to_string(), window, cx);
                 }
                 _ => {}
+            }),
+            // Key ups go to the focused view: once focus leaves the workspace
+            // (a dialog, a popup) a typed key's release never reaches it.
+            cx.on_focus_out(&self.focus_handle, window, |this, _, _, cx| {
+                this.release_notes(cx);
             }),
             cx.observe_window_activation(window, |this, window, cx| {
                 if !window.is_window_active() {
@@ -255,6 +268,7 @@ impl Render for Workspace {
             .bg(colors.background)
             .text_color(colors.text)
             .on_key_up(cx.listener(Self::key_up))
+            .on_modifiers_changed(cx.listener(Self::modifiers_changed))
             .child(self.toolbar.clone())
             .child(self.main_area(cx))
             .children(self.overlay.element(cx))
