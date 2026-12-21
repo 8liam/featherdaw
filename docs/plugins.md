@@ -109,6 +109,70 @@ The Sampler's blob is a UTF-8 path. A file inside the packs folder is stored as 
 
 Offline export builds fresh instances with `studio_project::compile_offline_hosted` so a render never shares state with live playback. The app keeps the returned `ProcessorHost` (the controllers) on the UI thread until the render ends, so plugins shut down on the thread that created them.
 
+## Built-ins
+
+`builtin::factories()` registers 57 processors: 20 instruments and 37 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
+
+| Id | Name | Kind | Parameters |
+| --- | --- | --- | --- |
+| `openstudio.synth` | Synth | instrument | 8 |
+| `openstudio.triosc` | Tri Osc | instrument | 41 |
+| `openstudio.stack` | Stack | instrument | 155 |
+| `openstudio.kick` | Bass Drum | instrument | 6 |
+| `openstudio.drums` | Drum Synth | instrument | 4 |
+| `openstudio.sampler` | Sampler | instrument | 15 |
+| `openstudio.slicer` | Loop Slicer | instrument | 390 |
+| `openstudio.pads` | Drum Pads | instrument | 146 |
+| `openstudio.fm` | FM Synth | instrument | 13 |
+| `openstudio.atlas` | Atlas | instrument | 70 |
+| `openstudio.prism` | Prism | instrument | 370 |
+| `openstudio.hexfm` | Hex FM | instrument | 113 |
+| `openstudio.strand` | Strand | instrument | 15 |
+| `openstudio.grain` | Grain Cloud | instrument | 18 |
+| `openstudio.stepbass` | Step Bass | instrument | 78 |
+| `openstudio.thump` | Thump | instrument | 17 |
+| `openstudio.xenology` | Xenology | instrument | 239 |
+| `openstudio.tines` | Tines | instrument | 19 |
+| `openstudio.wavetable` | Wavetable | instrument | 81 |
+| `openstudio.drawbar` | Drawbar | instrument | 31 |
+| `openstudio.delay` | Delay | effect | 15 |
+| `openstudio.eq` | Equalizer | effect | 43 |
+| `openstudio.compressor` | Compressor | effect | 8 |
+| `openstudio.limiter` | Limiter | effect | 4 |
+| `openstudio.gate` | Gate | effect | 8 |
+| `openstudio.filter` | Filter | effect | 39 |
+| `openstudio.distortion` | Distortion | effect | 8 |
+| `openstudio.floorline` | Floorline | effect | 12 |
+| `openstudio.chorus` | Chorus | effect | 5 |
+| `openstudio.flanger` | Flanger | effect | 6 |
+| `openstudio.phaser` | Phaser | effect | 7 |
+| `openstudio.reverb` | Reverb | effect | 18 |
+| `openstudio.convolver` | Convolver | effect | 4 |
+| `openstudio.waveshaper` | Waveshaper | effect | 15 |
+| `openstudio.crusher` | Crusher | effect | 7 |
+| `openstudio.undertow` | Undertow | effect | 15 |
+| `openstudio.grainhaze` | Grain Haze | effect | 13 |
+| `openstudio.dustdeck` | Dust Deck | effect | 17 |
+| `openstudio.tape` | Tape | effect | 10 |
+| `openstudio.ducker` | Ducker | effect | 17 |
+| `openstudio.vocoder` | Vocoder | effect | 12 |
+| `openstudio.pitch_shifter` | Pitch Shifter | effect | 6 |
+| `openstudio.pitch_corrector` | Pitch Corrector | effect | 21 |
+| `openstudio.deesser` | De-esser | effect | 6 |
+| `openstudio.doubler` | Doubler | effect | 6 |
+| `openstudio.rider` | Vocal Rider | effect | 5 |
+| `openstudio.tuner` | Tuner | effect | 1 |
+| `openstudio.stereo` | Stereo | effect | 15 |
+| `openstudio.shift` | Shift | effect | 129 |
+| `openstudio.multiband` | Multiband Dynamics | effect | 39 |
+| `openstudio.trisquash` | Tri-Squash | effect | 22 |
+| `openstudio.maximizer` | Loudness Maximizer | effect | 3 |
+| `openstudio.soft_clipper` | Soft Clipper | effect | 5 |
+| `openstudio.grit` | Grit | effect | 8 |
+| `openstudio.transient` | Transient Shaper | effect | 7 |
+| `openstudio.visualizer` | Visualizer | effect | 3 |
+| `openstudio.spectrum` | Spectrum Analyzer | effect | 4 |
+
 ## Tri-Squash
 
 `openstudio.trisquash` splits the signal into three Linkwitz-Riley bands (Low Crossover 60 to 500 Hz, default 88 Hz; High Crossover 1 to 8 kHz, default 2.5 kHz). Each band has a stereo-linked RMS detector with a 10 ms window. Above the band's Down Threshold it cuts by the Down Ratio. Below its Up Threshold it lifts by the Up Ratio, by at most 36 dB, and the lift fades out between -70 and -80 dBFS so silence and hiss stay down. Attack and release are fixed per band (47.8/282 ms low, 22.4/282 ms mid, 13.5/132 ms high) and Time scales them from 0.2x at 0% to 5x at 100%.
@@ -236,7 +300,7 @@ The editor (`layout.rs`) draws each oscillator's current frame with a `CurveFn` 
 
 ## Adding a processor
 
-Built-ins: add a folder under `crates/plugin/src/builtin/`, implement `Processor` and a parameter list, wrap them in the crate's `BuiltinFactory` and list it in `builtin::factories()`, with an id under `openstudio.`. The synth (`openstudio.synth`) and delay (`openstudio.delay`) are small examples. Thump (`openstudio.thump`) shows a mono voice with legato glide and a second, delayed voice (its kick layer) reused from another built-in. Tines (`openstudio.tines`) shows a polyphonic modal voice with its own voice stealing, a per-voice nonlinearity (the pickup) and a stereo effect chain after the mono voice sum; its editor draws curves from the same functions the voice uses. Drawbar (`openstudio.drawbar`) shows an instrument with no voices at all: one bank of phase accumulators shared by every key, which add their levels to the wheels they tap, so its cost depends on the wheels sounding rather than the notes held. Xenology (`openstudio.xenology`) shows a large instrument: a parameter list built by macros from per-partial blocks, procedurally generated wave tables shared through a `OnceLock`, other built-in effects driven as its multi-effect and sends, and per-partial editor curves drawn by const-generic `CurveFn`s.
+Built-ins: add a folder under `crates/plugin/src/builtin/`, implement `Processor` and a parameter list, wrap them in the crate's `BuiltinFactory` and list it in `builtin::factories()`, with an id under `openstudio.`. Add a row for it to the Built-ins table above. The synth (`openstudio.synth`) and delay (`openstudio.delay`) are small examples. Thump (`openstudio.thump`) shows a mono voice with legato glide and a second, delayed voice (its kick layer) reused from another built-in. Tines (`openstudio.tines`) shows a polyphonic modal voice with its own voice stealing, a per-voice nonlinearity (the pickup) and a stereo effect chain after the mono voice sum; its editor draws curves from the same functions the voice uses. Drawbar (`openstudio.drawbar`) shows an instrument with no voices at all: one bank of phase accumulators shared by every key, which add their levels to the wheels they tap, so its cost depends on the wheels sounding rather than the notes held. Xenology (`openstudio.xenology`) shows a large instrument: a parameter list built by macros from per-partial blocks, procedurally generated wave tables shared through a `OnceLock`, other built-in effects driven as its multi-effect and sends, and per-partial editor curves drawn by const-generic `CurveFn`s.
 
 Shared DSP lives in `builtin/dsp` (filters, smoothing, followers) and `builtin/dynamics_kit` (Linkwitz-Riley band splitter, halfband oversampler, band compressor, limiter). Floorline (`openstudio.floorline`) shows a split-band effect built from both: it splits at `Split`, keeps the sub clean and mono, drives the upper band at 2x or 4x the rate, delays the sub to match and reports that delay through `latency()`.
 
