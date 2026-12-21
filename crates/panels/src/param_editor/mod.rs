@@ -1,6 +1,7 @@
 //! The plugin editor: an FL-style wrapper bar over the processor's
 //! parameters, laid out in tabs and sections.
 
+mod compare;
 mod component;
 mod config;
 mod graph_view;
@@ -9,6 +10,10 @@ mod layout_view;
 mod live;
 mod measure;
 mod point_view;
+mod preset_browser;
+#[cfg(test)]
+mod preset_browser_tests;
+mod preset_filter;
 mod presets;
 mod prism;
 mod readout;

@@ -55,6 +55,8 @@ impl ParamEditor {
             key,
             title: SharedString::default(),
             current: None,
+            browser: None,
+            ab: Default::default(),
             tab: 0,
             layout: None,
             visual: None,
@@ -137,6 +139,7 @@ impl Render for ParamEditor {
         });
         let window_state = loaded.as_ref().and_then(|(_, window)| *window);
         let bar = self.wrapper_bar(&config, window_state, colors, cx);
+        let browser = self.browser_panel(colors, cx);
         let sampler = self.sampler_row(&config, colors, cx);
         let slicer = self.slicer_row(&config, colors, cx);
         let pads = self.pads_row(&config, cx);
@@ -148,6 +151,7 @@ impl Render for ParamEditor {
             .flex_col()
             .gap(px(GAP))
             .child(bar)
+            .children(browser)
             .children(sampler)
             .children(slicer)
             .children(pads)
