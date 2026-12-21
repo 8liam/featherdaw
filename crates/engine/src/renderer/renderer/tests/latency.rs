@@ -67,7 +67,7 @@ impl Processor for Latent {
 }
 
 pub(super) fn effect(slot: u32) -> Option<RenderEffect> {
-    Some(RenderEffect { slot, mix: 1.0 })
+    Some(RenderEffect::on(slot, 1.0))
 }
 
 /// One sampler channel per insert, every note starting together:
@@ -393,7 +393,7 @@ fn a_latent_instrument_lines_up_with_sampler_channels() {
 fn the_dry_half_of_a_latent_effect_waits_for_the_wet_half() {
     const DELAY: usize = 90;
     let mut source = two_inserts();
-    source.mixer[2].effects[0] = Some(RenderEffect { slot: 10, mix: 0.5 });
+    source.mixer[2].effects[0] = Some(RenderEffect::on(10, 0.5));
     let mut rig = Rig::new(source);
     install(&mut rig, 10, Latent::boxed(DELAY));
     rig.send(EngineCommand::Play);

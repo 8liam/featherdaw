@@ -26,6 +26,7 @@ define_actions!(Playlist;
     MuteSelection => "alt-m" => Command::Mute(true),
     UnmuteSelection => "alt-shift-m" => Command::Mute(false),
     InvertSelection => "shift-i" => Command::Invert,
+    QuantizeClipStarts => "shift-q" => Command::Quantize(true),
     TimelineStart => "home" => Command::Home,
     ZoomIn => "pageup" => Command::Zoom(1.0),
     ZoomOut => "pagedown" => Command::Zoom(-1.0),

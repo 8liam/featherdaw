@@ -87,6 +87,15 @@ pub(crate) fn validate(project: &mut Project) -> Result<(), ProjectError> {
         .sort_by_key(|marker| (marker.at, marker.id));
     if project
         .playlist
+        .markers
+        .iter()
+        .filter_map(|marker| marker.signature)
+        .any(|signature| !signature.is_valid())
+    {
+        return Err(InvalidProject("invalid time signature marker"));
+    }
+    if project
+        .playlist
         .loop_region
         .is_some_and(|region| region.end <= region.start)
     {

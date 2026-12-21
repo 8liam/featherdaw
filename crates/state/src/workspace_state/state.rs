@@ -5,7 +5,7 @@ use smallvec::smallvec;
 use studio_core::{ChannelId, PanelKind, PatternId, PlayMode, Project, Snap, Tick};
 
 use super::config::INITIAL_METRONOME;
-use super::types::{ChannelSelection, WorkspaceEvent, WorkspaceState};
+use super::types::{ChannelSelection, GhostNotes, WorkspaceEvent, WorkspaceState};
 use crate::project_store::ProjectStore;
 use crate::steps::{PatternEditTarget, PatternEditor, pattern_editor_in};
 use crate::types::{ChangeScope, EditTool, PanelVisibility, ProjectEvent};
@@ -66,6 +66,7 @@ impl WorkspaceState {
             typing_piano: false,
             edit_patterns_in: PatternEditTarget::default(),
             scroll_to_position: true,
+            ghost_notes: GhostNotes::default(),
             hint: SharedString::default(),
             panels: panel_visibility(model),
             controller_learn: studio_core::LearnState::Idle,
@@ -138,6 +139,34 @@ impl WorkspaceState {
     pub fn set_edit_patterns_in(&mut self, target: PatternEditTarget, cx: &mut Context<Self>) {
         self.edit_patterns_in = target;
         cx.notify();
+    }
+
+    /// Shows or hides ghost notes, and with `hidden` replaces the channels
+    /// left out of them.
+    pub fn set_ghost_notes(
+        &mut self,
+        show: Option<bool>,
+        hidden: Option<std::collections::BTreeSet<ChannelId>>,
+        cx: &mut Context<Self>,
+    ) {
+        let ghosts = &mut self.ghost_notes;
+        if let Some(show) = show {
+            ghosts.show = show;
+        }
+        if let Some(hidden) = hidden {
+            ghosts.hidden = hidden;
+        }
+        ghosts.revision = ghosts.revision.wrapping_add(1);
+        cx.notify();
+    }
+
+    /// Shows or hides one channel's ghost notes.
+    pub fn toggle_ghost_channel(&mut self, channel: ChannelId, cx: &mut Context<Self>) {
+        let mut hidden = self.ghost_notes.hidden.clone();
+        if !hidden.remove(&channel) {
+            hidden.insert(channel);
+        }
+        self.set_ghost_notes(None, Some(hidden), cx);
     }
 
     /// Turns "Scroll to position" on or off.

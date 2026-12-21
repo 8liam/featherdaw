@@ -111,6 +111,10 @@ impl Renderer {
                 });
             }
             EngineCommand::SetMixerSendLevel { track, to, level } => {
+                let target = RenderAutomationTarget::MixerSend { track, to };
+                if self.edit_automated(target, f64::from(level)) {
+                    return;
+                }
                 self.mixer.edit(usize::from(track), |strip| {
                     let send = strip.sends.iter_mut().flatten().find(|send| send.to == to);
                     if let Some(send) = send {
@@ -232,6 +236,19 @@ impl Renderer {
             self.jump(region.start);
             if self.recording.is_some() {
                 self.transport.wrapped_ticks = wrapped;
+            }
+        }
+    }
+
+    /// Acts on a time marker playback reached: a skip jumps to the next
+    /// marker, a pause stops with the playhead on the marker.
+    pub(super) fn at_marker(&mut self, action: studio_core::RenderMarkerAction) {
+        match action {
+            studio_core::RenderMarkerAction::Skip { to } => self.jump(to),
+            studio_core::RenderMarkerAction::Pause => {
+                let at = self.transport.position();
+                self.halt();
+                self.transport.seek(at);
             }
         }
     }

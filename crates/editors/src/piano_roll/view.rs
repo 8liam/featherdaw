@@ -14,8 +14,6 @@ pub(crate) struct PianoView {
     pub(crate) scale: Scale,
     /// Whether drawn and moved notes land on scale keys.
     pub(crate) snap_to_scale: bool,
-    /// Whether other channels' notes in the pattern show faintly.
-    pub(crate) ghosts: bool,
     /// How far quantize moves starts, in percent.
     pub(crate) quantize_strength: u8,
     /// Largest humanize timing shift, in percent of the grid cell.
@@ -39,7 +37,6 @@ impl Default for PianoView {
         Self {
             scale: Scale::default(),
             snap_to_scale: false,
-            ghosts: true,
             quantize_strength: DEFAULT_QUANTIZE_STRENGTH,
             humanize_timing: DEFAULT_HUMANIZE_TIMING,
             humanize_velocity: DEFAULT_HUMANIZE_VELOCITY,

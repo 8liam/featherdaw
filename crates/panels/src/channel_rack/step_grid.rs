@@ -12,7 +12,7 @@ pub(super) use studio_core::rack::pattern_steps;
 use studio_core::time::ticks_per_step;
 use studio_core::{ChannelId, Note, Tick};
 use studio_state::AppState;
-use studio_state::steps::{lane_key, plain_lane, step_index};
+use studio_state::steps::{plain_lane, step_cell};
 use studio_ui::{ThemeColors, theme};
 
 use super::config::*;
@@ -50,22 +50,10 @@ impl StepGrid {
         self.revision != Some(revision) || self.steps != steps || &self.preview != preview
     }
 
-    pub(super) fn sync(
-        &mut self,
-        revision: u64,
-        steps: u32,
-        root: u8,
-        notes: &[Note],
-        preview: StepPreview,
-    ) {
+    pub(super) fn sync(&mut self, revision: u64, steps: u32, notes: &[Note], preview: StepPreview) {
         if self.revision != Some(revision) {
-            self.content = if plain_lane(notes, root) {
-                GridContent::Steps(
-                    notes
-                        .iter()
-                        .filter_map(|note| step_index(note, lane_key(notes, root)))
-                        .collect(),
-                )
+            self.content = if plain_lane(notes) {
+                GridContent::Steps(notes.iter().filter_map(step_cell).collect())
             } else {
                 GridContent::Melody(Rc::from(notes))
             };

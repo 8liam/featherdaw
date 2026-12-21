@@ -233,6 +233,11 @@ impl EngineBridge {
                 to: studio_core::MixerTrackIndex(to),
             },
         ));
+        let target = AutomationTarget::SendLevel {
+            track: studio_core::MixerTrackIndex(track),
+            to: studio_core::MixerTrackIndex(to),
+        };
+        self.capture_automation(target, f64::from(level));
         self.send(EngineCommand::SetMixerSendLevel { track, to, level });
     }
 

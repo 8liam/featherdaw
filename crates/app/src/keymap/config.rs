@@ -44,6 +44,8 @@ pub(crate) const SAVE_AS: &str = studio_ui::primary_shortcut!("shift-s");
 pub(crate) const SAVE_NEW_VERSION: &str = studio_ui::primary_shortcut!("n");
 /// Export the song.
 pub(crate) const EXPORT: &str = studio_ui::primary_shortcut!("r");
+/// Export the song as a MIDI file (FL: Ctrl+Shift+M).
+pub(crate) const EXPORT_MIDI: &str = studio_ui::primary_shortcut!("shift-m");
 /// Recent files, first to ninth.
 pub(crate) const OPEN_RECENT: [&str; 9] = [
     "alt-1", "alt-2", "alt-3", "alt-4", "alt-5", "alt-6", "alt-7", "alt-8", "alt-9",

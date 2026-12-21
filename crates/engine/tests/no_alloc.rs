@@ -96,6 +96,18 @@ fn automation() -> Vec<RenderAutomation> {
         (RenderAutomationTarget::MixerVolume(2), linear(0.0, 2.0)),
         (RenderAutomationTarget::MixerPan(3), linear(-1.0, 1.0)),
         (
+            RenderAutomationTarget::MixerSend { track: 1, to: 5 },
+            linear(0.0, 2.0),
+        ),
+        (
+            RenderAutomationTarget::EffectMix { track: 1, index: 0 },
+            linear(0.0, 1.0),
+        ),
+        (
+            RenderAutomationTarget::EffectEnabled { track: 2, index: 0 },
+            linear(0.0, 1.0),
+        ),
+        (
             RenderAutomationTarget::Processor {
                 slot: 0,
                 param: ParamId(5),
@@ -154,15 +166,10 @@ fn hosted(seed: u64) -> RenderSong {
         };
     }
     for track in 1..=DELAYS {
-        song.mixer[usize::from(track)].effects[0] = Some(RenderEffect {
-            slot: EFFECT_SLOT + u32::from(track),
-            mix: 0.5,
-        });
+        song.mixer[usize::from(track)].effects[0] =
+            Some(RenderEffect::on(EFFECT_SLOT + u32::from(track), 0.5));
     }
-    song.mixer[usize::from(VOCAL_TRACK)].effects[1] = Some(RenderEffect {
-        slot: CORRECTOR_SLOT,
-        mix: 1.0,
-    });
+    song.mixer[usize::from(VOCAL_TRACK)].effects[1] = Some(RenderEffect::on(CORRECTOR_SLOT, 1.0));
     // Sends, including a send into a track that routes elsewhere.
     song.mixer[1].sends[0] = Some(RenderSend {
         to: 5,
@@ -180,10 +187,7 @@ fn hosted(seed: u64) -> RenderSong {
         sidechain: false,
     });
     song.mixer[5].route_to = 6;
-    song.mixer[5].effects[0] = Some(RenderEffect {
-        slot: LIMITER_SLOT,
-        mix: 1.0,
-    });
+    song.mixer[5].effects[0] = Some(RenderEffect::on(LIMITER_SLOT, 1.0));
     // A sidechain send into a keyed compressor, and a peak controller that
     // follows insert 1 and drives a mixer volume and a processor parameter.
     song.mixer[3].sends[0] = Some(RenderSend {
@@ -191,10 +195,7 @@ fn hosted(seed: u64) -> RenderSong {
         level: 1.0,
         sidechain: true,
     });
-    song.mixer[KEYED_TRACK].effects[0] = Some(RenderEffect {
-        slot: COMPRESSOR_SLOT,
-        mix: 1.0,
-    });
+    song.mixer[KEYED_TRACK].effects[0] = Some(RenderEffect::on(COMPRESSOR_SLOT, 1.0));
     // The compressor's threshold, in dB.
     let threshold = AutomationScale::Linear {
         min: -60.0,
@@ -519,10 +520,7 @@ fn unsafe_processors_run_inside_an_allocation_permit() {
     let (mut renderer, mut handle) = Renderer::new(DEFAULT_SAMPLE_RATE, MAX_BLOCK_FRAMES);
     let mut block = vec![0.0_f32; DEFAULT_BUFFER_FRAMES as usize * 2];
     let mut song = song(1, 0);
-    song.mixer[0].effects[0] = Some(RenderEffect {
-        slot: EFFECT_SLOT,
-        mix: 1.0,
-    });
+    song.mixer[0].effects[0] = Some(RenderEffect::on(EFFECT_SLOT, 1.0));
     for command in [
         EngineCommand::InstallProcessor {
             slot: EFFECT_SLOT,
@@ -562,10 +560,7 @@ fn growing_and_shrinking_delay_lines_does_not_allocate_on_the_audio_thread() {
     let mut block = vec![0.0_f32; DEFAULT_BUFFER_FRAMES as usize * 2];
     let mut song = song(4, 0);
     // Half wet, so the dry signal gets a delay line too.
-    song.mixer[1].effects[0] = Some(RenderEffect {
-        slot: EFFECT_SLOT,
-        mix: 0.5,
-    });
+    song.mixer[1].effects[0] = Some(RenderEffect::on(EFFECT_SLOT, 0.5));
     for command in [
         EngineCommand::InstallProcessor {
             slot: EFFECT_SLOT,

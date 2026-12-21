@@ -653,6 +653,7 @@ fn automation_with_clip() {
             target: AutomationTargetSpec::ChannelVolume { channel },
             points: vec![point(0, 0.5)],
             place: None,
+            pattern: None,
         },
     );
     assert!(matches!(
@@ -669,6 +670,7 @@ fn automation_with_clip() {
                 track,
                 start: Tick(0),
             }),
+            pattern: None,
         },
     );
     let Response::AutomationCreated {
@@ -682,6 +684,45 @@ fn automation_with_clip() {
     assert_eq!(
         project.automation(automation).unwrap().points[0].time,
         Tick(0)
+    );
+    let pattern = project.patterns[0].id;
+    let both = apply(
+        &mut project,
+        Command::CreateAutomation {
+            name: None,
+            target: AutomationTargetSpec::ChannelPan { channel },
+            points: vec![point(0, 0.0), point(96, 1.0)],
+            place: Some(ClipPlacement {
+                track,
+                start: Tick(0),
+            }),
+            pattern: Some(pattern),
+        },
+    );
+    assert!(matches!(
+        both,
+        Err(ControlError::Invalid(Invalid::PatternEnvelopeClip))
+    ));
+    let owned = run(
+        &mut project,
+        Command::CreateAutomation {
+            name: None,
+            target: AutomationTargetSpec::ChannelPan { channel },
+            points: vec![point(0, 0.0), point(96, 1.0)],
+            place: None,
+            pattern: Some(pattern),
+        },
+    );
+    let Response::AutomationCreated {
+        automation,
+        clip: None,
+    } = owned
+    else {
+        panic!("unexpected {owned:?}");
+    };
+    assert_eq!(
+        project.automation(automation).unwrap().pattern,
+        Some(pattern)
     );
 }
 
@@ -1007,9 +1048,53 @@ fn playlist_arrangement_commands_round_trip_through_undo() {
             marker,
             name: Some("Drop".into()),
             at: Some(Tick(768)),
+            action: Some(crate::model::MarkerActionSpec::Pause),
+            signature: Some("7/8".into()),
         },
     )
     .unwrap();
+    assert_eq!(
+        project.playlist.markers[0].action,
+        studio_core::MarkerAction::Pause
+    );
+    assert_eq!(
+        project.playlist.markers[0].signature,
+        Some(studio_core::TimeSignature {
+            numerator: 7,
+            denominator: 8
+        })
+    );
+    for bad in ["7/9", "seven", "0/4"] {
+        let refused = apply(
+            &mut project,
+            Command::SetTimeMarker {
+                marker,
+                name: None,
+                at: None,
+                action: None,
+                signature: Some(bad.into()),
+            },
+        );
+        assert!(
+            matches!(
+                refused,
+                Err(ControlError::Invalid(Invalid::TimeSignature(..)))
+            ),
+            "{bad}"
+        );
+    }
+    apply(
+        &mut project,
+        Command::SetTimeMarker {
+            marker,
+            name: None,
+            at: None,
+            action: None,
+            signature: Some("none".into()),
+        },
+    )
+    .unwrap();
+    assert_eq!(project.playlist.markers[0].signature, None);
     assert_eq!(project.playlist.markers[0].name, "Drop");
     assert_eq!(project.playlist.markers[0].at, Tick(768));
     assert!(matches!(
@@ -1034,6 +1119,10 @@ fn playlist_arrangement_commands_round_trip_through_undo() {
         panic!("no snapshot");
     };
     assert_eq!(view.markers.len(), 1);
+    assert_eq!(
+        view.markers[0].action,
+        crate::model::MarkerActionSpec::Pause
+    );
     assert_eq!(view.loop_region.map(|region| region.end), Some(Tick(384)));
     apply(&mut project, Command::ClearLoopRegion).unwrap();
     apply(&mut project, Command::DeleteTimeMarker { marker }).unwrap();
@@ -1767,6 +1856,7 @@ fn midi_file(dir: &std::path::Path) -> std::path::PathBuf {
                     glide: None,
                     color: None,
                     fine_pitch: None,
+                    group: None,
                 }],
                 mode: WriteMode::Add,
             },

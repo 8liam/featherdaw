@@ -7,13 +7,13 @@ use std::time::Instant;
 use gpui::App;
 use studio_control::{
     Applied, AudioEditSpec, AudioProbes, BouncePatternSpec, ConsolidateSpec, ControlError,
-    EngineHealth, Library, LiveCommand, PanelSpec, PatternEditorSpec, PlayModeSpec, PunchModeSpec,
-    PunchSpec, RecordFilterView, RenderSettings, RequestPayload, Response, SessionCommand,
-    SessionStatus, StemSettings, ThemeSpec, ThemeView, UiView, WireError, amplitude_db,
-    apply_batch_probed, apply_probed, check_processors, check_sample_path, edit_audio_file,
-    effect_meters_readout, explain, export_midi, export_package, import_flp, list_templates,
-    new_project, query, query_catalog, query_library, render_wav, save_template, template_project,
-    unpack_package, visualizer_readout,
+    EngineHealth, GhostNotesView, Library, LiveCommand, PanelSpec, PatternEditorSpec, PlayModeSpec,
+    PunchModeSpec, PunchSpec, RecordFilterView, RenderSettings, RequestPayload, Response,
+    SessionCommand, SessionStatus, StemSettings, ThemeSpec, ThemeView, UiView, WireError,
+    amplitude_db, apply_batch_probed, apply_probed, check_processors, check_sample_path,
+    edit_audio_file, effect_meters_readout, explain, export_midi, export_package, import_flp,
+    list_templates, new_project, query, query_catalog, query_library, render_wav, save_template,
+    template_project, unpack_package, visualizer_readout,
 };
 use studio_core::{EditError, EngineCommand, PanelKind, PlayMode, Project, ThemeChoice, Tick};
 use studio_library::LibraryConfig;
@@ -474,6 +474,10 @@ fn describe_ui(cx: &mut App) -> Response {
             choice: ThemeSpec::from(theme.choice),
             shown: ThemeSpec::from(theme.shown),
         },
+        ghost_notes: GhostNotesView {
+            show: workspace.ghost_notes.show,
+            hidden_channels: workspace.ghost_notes.hidden.iter().copied().collect(),
+        },
     })
 }
 
@@ -668,6 +672,18 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
                 }
                 cx.notify();
             });
+        }
+        LiveCommand::SetGhostNotes {
+            show,
+            hidden_channels,
+        } => {
+            if let Some(hidden) = &hidden_channels {
+                for channel in hidden {
+                    check_channel(*channel)?;
+                }
+            }
+            let hidden = hidden_channels.map(|channels| channels.into_iter().collect());
+            workspace.update(cx, |state, cx| state.set_ghost_notes(show, hidden, cx));
         }
         LiveCommand::SetTheme { theme } => {
             let choice = ThemeChoice::from(theme);

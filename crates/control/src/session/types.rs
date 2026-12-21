@@ -389,7 +389,7 @@ pub enum LiveCommand {
     },
     /// Make a pattern the selected one in the channel rack and piano roll.
     SelectPattern {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
     },
@@ -426,7 +426,7 @@ pub enum LiveCommand {
     /// Open a pattern the way double-clicking its playlist clip does: the
     /// piano roll when it holds piano roll notes, else the channel rack.
     EditPattern {
-        /// Pattern id, from project_snapshot or the create_pattern result.
+        /// Pattern id, from project_snapshot or create_pattern.
         #[schemars(with = "u32")]
         pattern: PatternId,
         /// Open the other editor, like Alt+double-click.
@@ -509,6 +509,18 @@ pub enum LiveCommand {
         /// Positive moves audio takes earlier.
         #[serde(default)]
         latency_offset_us: Option<i32>,
+    },
+    /// Show or hide the piano roll's ghost notes, and choose which channels
+    /// they leave out, as FL's ghost channels. Omitted fields keep their
+    /// value. Lasts for the session.
+    SetGhostNotes {
+        /// Show ghost notes at all (FL: Alt+V).
+        #[serde(default)]
+        show: Option<bool>,
+        /// Channels hidden from the ghosts; replaces the list.
+        #[serde(default)]
+        #[schemars(with = "Option<Vec<u32>>")]
+        hidden_channels: Option<Vec<ChannelId>>,
     },
     /// Switch the app's color theme, as Settings > Appearance does. Saved
     /// for the next launch; not part of the project or its undo history.

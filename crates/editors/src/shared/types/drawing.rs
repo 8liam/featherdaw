@@ -391,31 +391,44 @@ impl Editor {
         if time_ruler {
             self.paint_time_ruler(layout, ruler, palette, window, labels);
         }
-        let bar = ticks_per_bar(self.model.signature).0;
-        let spacing = grid_spacing(self.viewport.scale, self.model.signature);
-        let stride = bar_label_stride(self.viewport.scale, self.model.signature);
-        let first = range.start.0.div_ceil(spacing).saturating_mul(spacing);
-        for tick in (first..range.end.0).step_by(spacing as usize) {
-            let x = grid.left() + px(self.viewport.x(Tick(tick)).floor());
-            let kind = line_kind(tick, self.model.signature);
-            let bar_line = kind == LineKind::Bar;
-            let color = match kind {
-                LineKind::Bar => palette.colors.grid_bar,
-                LineKind::Beat => palette.colors.grid_beat,
-                LineKind::Step => palette.colors.grid_step,
-            };
-            let line = Bounds::new(point(x, grid.top()), size(px(LINE), grid.size.height));
-            quad(window, line.intersect(&grid), color);
-            if bar_line && !time_ruler && (tick / bar).is_multiple_of(stride) {
-                let label_span = spacing.max(bar.saturating_mul(stride));
-                let width =
-                    (grid.right() - x).min(px((label_span as f64 * self.viewport.scale) as f32));
-                let bounds = Bounds::new(point(x, ruler.top()), size(width, ruler.size.height));
-                labels.push(Label::new(
-                    (tick / bar + 1).to_string(),
-                    bounds,
-                    palette.colors.text_muted,
-                ));
+        // Each time signature segment draws its own grid from its start.
+        let segments = self.model.meter.segments();
+        for (index, segment) in segments.iter().enumerate() {
+            let start = segment.start.0;
+            let end = segments
+                .get(index + 1)
+                .map_or(u64::MAX, |next| next.start.0);
+            let (from, until) = (range.start.0.max(start), range.end.0.min(end));
+            if from >= until {
+                continue;
+            }
+            let signature = segment.signature;
+            let bar = ticks_per_bar(signature).0.max(1);
+            let spacing = grid_spacing(self.viewport.scale, signature).max(1);
+            let stride = bar_label_stride(self.viewport.scale, signature);
+            let first = (from - start).div_ceil(spacing).saturating_mul(spacing);
+            for offset in (first..until - start).step_by(spacing as usize) {
+                let x = grid.left() + px(self.viewport.x(Tick(start + offset)).floor());
+                let kind = line_kind(offset, signature);
+                let bar_line = kind == LineKind::Bar;
+                let color = match kind {
+                    LineKind::Bar => palette.colors.grid_bar,
+                    LineKind::Beat => palette.colors.grid_beat,
+                    LineKind::Step => palette.colors.grid_step,
+                };
+                let line = Bounds::new(point(x, grid.top()), size(px(LINE), grid.size.height));
+                quad(window, line.intersect(&grid), color);
+                if bar_line && !time_ruler && (offset / bar).is_multiple_of(stride) {
+                    let label_span = spacing.max(bar.saturating_mul(stride));
+                    let width = (grid.right() - x)
+                        .min(px((label_span as f64 * self.viewport.scale) as f32));
+                    let bounds = Bounds::new(point(x, ruler.top()), size(width, ruler.size.height));
+                    labels.push(Label::new(
+                        (segment.first_bar + offset / bar + 1).to_string(),
+                        bounds,
+                        palette.colors.text_muted,
+                    ));
+                }
             }
         }
     }
@@ -485,7 +498,7 @@ impl Editor {
         // only the clips near each one instead of the whole playlist.
         let mut neighbors: Option<studio_core::ClipNeighbors> = None;
         window.with_content_mask(Some(ContentMask { bounds: grid }), |window| {
-            if self.kind == Kind::PianoRoll && self.piano.ghosts {
+            if self.kind == Kind::PianoRoll && self.settings.ghosts {
                 let ghost = palette.colors.text_muted.opacity(GHOST_ALPHA);
                 let candidates = self
                     .model
@@ -652,6 +665,19 @@ impl Editor {
             palette.colors.text_muted,
         ));
         let target = self.piano.lane;
+        if let Some(param) = target.automation() {
+            window.with_content_mask(Some(ContentMask { bounds: lane }), |window| {
+                let color = palette.colors.accent;
+                for point in self.lane_events(param) {
+                    let x = lane.left() + px(self.viewport.x(point.time).floor());
+                    let bar = velocity_lane::bar(lane, x, point.value);
+                    quad(window, bar, color);
+                    let head = velocity_lane::head(bar);
+                    window.paint_quad(fill(head, color).corner_radii(head.size.width / 2.0));
+                }
+            });
+            return;
+        }
         let ticks = self.viewport.visible(layout.width());
         let start = self
             .model

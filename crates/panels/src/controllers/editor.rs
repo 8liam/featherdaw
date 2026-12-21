@@ -12,7 +12,8 @@ use gpui::{
 };
 use studio_core::{
     AutomationPoint, AutomationTarget, ChannelAutomation, ControllerField, ControllerId,
-    ControllerKind, Lfo, MixerAutomation, MixerTrackIndex, Project, TargetLink, parse_formula,
+    ControllerKind, Lfo, MixerAutomation, MixerTrackIndex, Project, SlotAutomation, TargetLink,
+    parse_formula,
 };
 use studio_state::{AppState, ProjectEvent};
 
@@ -226,6 +227,25 @@ fn target_name(project: &Project, target: AutomationTarget) -> String {
             };
             format!("{} {suffix}", track_name(project, track))
         }
+        AutomationTarget::SendLevel { track, to } => format!(
+            "{} {SEND_JOIN} {}",
+            track_name(project, track),
+            track_name(project, to)
+        ),
+        AutomationTarget::EffectSlot { slot, param } => {
+            let suffix = match param {
+                SlotAutomation::Mix => MIX_SUFFIX,
+                SlotAutomation::Enabled => ENABLED_SUFFIX,
+            };
+            match project.effect_position(slot) {
+                Some((track, index)) => format!(
+                    "{} {SLOT_PREFIX} {} {suffix}",
+                    track_name(project, track),
+                    index + 1
+                ),
+                None => format!("{SLOT_PREFIX} {suffix}"),
+            }
+        }
         AutomationTarget::Processor { param, .. } => format!("{PARAM_TARGET} {}", param.0),
         AutomationTarget::Tempo => TEMPO_TARGET.to_owned(),
     }
@@ -246,6 +266,22 @@ fn link_choices(project: &Project) -> Vec<(String, AutomationTarget)> {
         for param in [MixerAutomation::Volume, MixerAutomation::Pan] {
             let target = AutomationTarget::MixerTrack { track, param };
             choices.push((target_name(project, target), target));
+        }
+        let Some(strip) = project.mixer_track(track) else {
+            continue;
+        };
+        for send in &strip.sends {
+            let target = AutomationTarget::SendLevel { track, to: send.to };
+            choices.push((target_name(project, target), target));
+        }
+        for effect in &strip.effects {
+            for param in [SlotAutomation::Mix, SlotAutomation::Enabled] {
+                let target = AutomationTarget::EffectSlot {
+                    slot: effect.id,
+                    param,
+                };
+                choices.push((target_name(project, target), target));
+            }
         }
     }
     for channel in &project.channels {

@@ -89,6 +89,11 @@ fn markers_loop_region_and_track_mode_round_trip_and_stay_optional() {
         id,
         at: Tick(384),
         name: "Drop".into(),
+        action: studio_core::MarkerAction::Pause,
+        signature: Some(studio_core::TimeSignature {
+            numerator: 5,
+            denominator: 4,
+        }),
     });
     project.playlist.loop_region = studio_core::LoopRegion::between(Tick(0), Tick(768));
     project.playlist.tracks[0].mode = studio_core::TrackMode::Audio;
@@ -601,6 +606,7 @@ fn note_expression_survives_save_and_load() {
             glide: Glide::Slide,
             color: NoteColor::new(3),
             fine_pitch: 42.0,
+            group: Some(1),
         },
     );
     save_project(&project, &path).unwrap();
