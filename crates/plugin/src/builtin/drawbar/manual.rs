@@ -2,6 +2,10 @@
 //! wheel is shared by every key, as on the real thing: a key adds its
 //! drawbar levels to the wheels it contacts, and the bank sums each wheel
 //! once. Two keys that share a wheel never beat against each other.
+//!
+//! Each sounding wheel turns its sine and cosine by a fixed rotation per
+//! frame, started afresh from the wheel's phase every chunk, so rounding
+//! never builds up.
 
 use std::f64::consts::TAU;
 
@@ -113,11 +117,108 @@ struct Key {
     contact: f64,
 }
 
+/// How the bank turns its wheels into samples.
+pub(super) trait Wheels: Send + Sync + 'static {
+    /// Adds every sounding wheel to `out`, ramping each from its gain to
+    /// its `target`, and moves every wheel's phase on by `out.len()`.
+    fn spin(manual: &mut Manual, target: &[f64; WHEELS], table: &SineTable, out: &mut [f64]);
+}
+
+/// Rotating sines, a few wheels at a time.
+pub(super) struct Rotating;
+
+impl Wheels for Rotating {
+    fn spin(manual: &mut Manual, target: &[f64; WHEELS], _table: &SineTable, out: &mut [f64]) {
+        let length = out.len() as f64;
+        let mut sounding = [0; WHEELS];
+        let mut count = 0;
+        for (wheel, (&start, &end)) in manual.gain.iter().zip(target).enumerate() {
+            if start != 0.0 || end != 0.0 {
+                sounding[count] = wheel;
+                count += 1;
+            }
+        }
+        for group in sounding[..count].chunks(LANES) {
+            // Lanes past the last wheel stay silent: a zero sine stays zero.
+            let mut sine = [0.0; LANES];
+            let mut cosine = [0.0; LANES];
+            let mut turn_cos = [1.0; LANES];
+            let mut turn_sin = [0.0; LANES];
+            let mut gain = [0.0; LANES];
+            let mut slope = [0.0; LANES];
+            for (lane, &wheel) in group.iter().enumerate() {
+                (sine[lane], cosine[lane]) = (TAU * manual.phase[wheel]).sin_cos();
+                [turn_cos[lane], turn_sin[lane]] = manual.turn[wheel];
+                gain[lane] = manual.gain[wheel];
+                slope[lane] = (target[wheel] - gain[lane]) / length;
+            }
+            for out in out.iter_mut() {
+                let mut sum = 0.0;
+                for lane in 0..LANES {
+                    gain[lane] += slope[lane];
+                    sum += gain[lane] * sine[lane];
+                    let last = sine[lane];
+                    sine[lane] = last * turn_cos[lane] + cosine[lane] * turn_sin[lane];
+                    cosine[lane] = cosine[lane] * turn_cos[lane] - last * turn_sin[lane];
+                }
+                *out += sum;
+            }
+        }
+        for ((phase, &step), (gain, &end)) in manual
+            .phase
+            .iter_mut()
+            .zip(&manual.step)
+            .zip(manual.gain.iter_mut().zip(target))
+        {
+            let moved = *phase + step * length;
+            *phase = moved - moved.floor();
+            *gain = end;
+        }
+    }
+}
+
+/// The sine table the bank read before [`Rotating`], one wheel at a time:
+/// the old output, for tests.
+#[cfg(test)]
+pub(super) struct Tabled;
+
+#[cfg(test)]
+impl Wheels for Tabled {
+    fn spin(manual: &mut Manual, target: &[f64; WHEELS], table: &SineTable, out: &mut [f64]) {
+        let length = out.len() as f64;
+        for wheel in 0..WHEELS {
+            let step = manual.step[wheel];
+            let start = manual.gain[wheel];
+            let end = target[wheel];
+            let mut phase = manual.phase[wheel];
+            if start == 0.0 && end == 0.0 {
+                phase += step * length;
+                manual.phase[wheel] = phase - phase.floor();
+                continue;
+            }
+            let slope = (end - start) / length;
+            let mut gain = start;
+            for out in out.iter_mut() {
+                gain += slope;
+                *out += gain * table.at(phase);
+                phase += step;
+                if phase >= 1.0 {
+                    phase -= phase.floor();
+                }
+            }
+            manual.phase[wheel] = phase;
+            manual.gain[wheel] = end;
+        }
+    }
+}
+
 pub(super) struct Manual {
     keys: [Key; KEYS],
     held: usize,
     phase: [f64; WHEELS],
     step: [f64; WHEELS],
+    /// Cosine and sine of each wheel's turn per frame.
+    turn: [[f64; 2]; WHEELS],
     /// How much of each wheel passes, fading out near the Nyquist limit.
     keep: [f64; WHEELS],
     gain: [f64; WHEELS],
@@ -138,6 +239,7 @@ impl Manual {
             // stopped.
             phase: std::array::from_fn(|wheel| (wheel as f64 * 0.618_034).fract()),
             step: [0.0; WHEELS],
+            turn: [[1.0, 0.0]; WHEELS],
             keep: [0.0; WHEELS],
             gain: [0.0; WHEELS],
             tuning: [f64::NAN; 2],
@@ -164,10 +266,18 @@ impl Manual {
             return;
         }
         self.tuning = [tune, rate];
-        for (index, (step, keep)) in self.step.iter_mut().zip(&mut self.keep).enumerate() {
+        for (index, ((step, keep), turn)) in self
+            .step
+            .iter_mut()
+            .zip(&mut self.keep)
+            .zip(&mut self.turn)
+            .enumerate()
+        {
             let pitch = f64::from(LOWEST_WHEEL_KEY) + index as f64 + tune;
             *step = hz(pitch) / rate;
             *keep = ((WHEEL_LIMIT - *step) / WHEEL_FADE).clamp(0.0, 1.0);
+            let (sin, cos) = (TAU * *step).sin_cos();
+            *turn = [cos, sin];
         }
     }
 
@@ -257,39 +367,16 @@ impl Manual {
         target
     }
 
-    /// Adds `out.len()` frames, at most `MIX_FRAMES`, of the bank to `out`.
-    pub(super) fn render(
+    /// Adds `out.len()` frames, at most `MIX_FRAMES`, of the bank to `out`,
+    /// with its wheels spun by `W`.
+    pub(super) fn render<W: Wheels>(
         &mut self,
         registration: &Registration,
         table: &SineTable,
         out: &mut [f64],
     ) {
-        let frames = out.len();
-        let target = self.targets(registration, frames);
-        let length = frames as f64;
-        for wheel in 0..WHEELS {
-            let step = self.step[wheel];
-            let start = self.gain[wheel];
-            let end = target[wheel];
-            let mut phase = self.phase[wheel];
-            if start == 0.0 && end == 0.0 {
-                phase += step * length;
-                self.phase[wheel] = phase - phase.floor();
-                continue;
-            }
-            let slope = (end - start) / length;
-            let mut gain = start;
-            for out in out.iter_mut() {
-                gain += slope;
-                *out += gain * table.at(phase);
-                phase += step;
-                if phase >= 1.0 {
-                    phase -= phase.floor();
-                }
-            }
-            self.phase[wheel] = phase;
-            self.gain[wheel] = end;
-        }
+        let target = self.targets(registration, out.len());
+        W::spin(self, &target, table, out);
         if self.click_env > SILENT {
             let [low, high] = &mut self.click_state;
             for out in out.iter_mut() {

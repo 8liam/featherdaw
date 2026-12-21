@@ -32,6 +32,8 @@ mod grain;
 mod grainhaze;
 mod grit;
 mod hexfm;
+#[cfg(test)]
+mod hot_loop_tests;
 mod instrument;
 #[cfg(test)]
 mod instrument_tests;
@@ -56,6 +58,7 @@ mod prism;
 mod probe;
 mod reverb;
 mod rider;
+mod rotary;
 mod sample_kit;
 mod sampler;
 mod segments;
@@ -78,6 +81,7 @@ mod tests;
 mod thump;
 mod tines;
 mod transient;
+mod tremolo;
 mod triosc;
 mod trisquash;
 mod tuner;
@@ -140,6 +144,7 @@ pub use prism::{
 };
 pub use reverb::REVERB_ID;
 pub use rider::RIDER_ID;
+pub use rotary::ROTARY_ID;
 pub use sampler::{SAMPLER_ID, sample_blob, sample_file, sample_name};
 pub use shift::SHIFT_ID;
 pub use shimmer::SHIMMER_ID;
@@ -160,6 +165,7 @@ pub use tape::TAPE_ID;
 pub use thump::THUMP_ID;
 pub use tines::TINES_ID;
 pub use transient::TRANSIENT_ID;
+pub use tremolo::TREMOLO_ID;
 pub use triosc::TRIOSC_ID;
 pub use trisquash::TRISQUASH_ID;
 pub use tuner::{TUNER_ID, note_name};
@@ -214,6 +220,8 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(grainhaze::factory()),
         Arc::new(dustdeck::metered_factory()),
         Arc::new(tape::factory()),
+        Arc::new(rotary::factory()),
+        Arc::new(tremolo::factory()),
         Arc::new(ducker::factory()),
         Arc::new(vocoder::factory()),
         Arc::new(pitch_shifter::factory()),
@@ -303,6 +311,8 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         VISUALIZER_ID => visualizer::visualizer_layout(),
         SPECTRUM_ID => visualizer::spectrum_layout(),
         TAPE_ID => tape::layout(),
+        ROTARY_ID => rotary::layout(),
+        TREMOLO_ID => tremolo::layout(),
         DUCKER_ID => ducker::layout(),
         GRIT_ID => grit::layout(),
         DEESSER_ID => deesser::layout(),

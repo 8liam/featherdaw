@@ -2392,6 +2392,73 @@ fn the_ducker_pumps_on_the_song_beat_and_on_sidechain_hits() {
     assert!(keyed < 0.3, "keyed ratio {keyed}");
 }
 
+#[test]
+fn the_tremolo_chops_on_the_song_beat_and_the_rotary_spins_the_pad() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let (pad_track, _) = pad_and_kick(&sandbox, &mut client);
+    let dry = render_left(&sandbox, &mut client, "dry.wav");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": pad_track, "processor": "openstudio.tremolo"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    // A hard square once a beat at full depth: open for the first half of
+    // each beat, shut for the second.
+    for (name, value, display) in [
+        ("Sync", 8.0, "1/4"),
+        ("Shape", 2.0, "Square"),
+        ("Smooth", 0.0, "0%"),
+        ("Depth", 1.0, "100%"),
+    ] {
+        let id = param_named(&mut client, slot, name);
+        let set = client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": id, "value": value}),
+        );
+        assert_eq!(set["state"]["param"]["display"], display, "{set}");
+    }
+    let chopped = render_left(&sandbox, &mut client, "tremolo.wav");
+    let rms = |samples: &[f32], from: usize, to: usize| {
+        let window = &samples[from..to];
+        (window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32).sqrt()
+    };
+    for beat in 1..4 {
+        let start = beat * BEAT_FRAMES;
+        let open = rms(&chopped, start + 1_200, start + 10_800);
+        let shut = rms(&chopped, start + 13_200, start + 22_800);
+        assert!(open > 0.002, "beat {beat}: open {open}");
+        assert!(shut < 0.02 * open, "beat {beat}: shut {shut} open {open}");
+    }
+
+    // Swap it for the rotary on fast: the pad keeps its level but moves.
+    client.call("remove_effect", json!({"slot": slot}));
+    let slot = client.call(
+        "add_effect",
+        json!({"track": pad_track, "processor": "openstudio.rotary"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let fast = param_named(&mut client, slot, "Fast");
+    client.call(
+        "set_processor_param",
+        json!({"owner": {"owner": "effect", "slot": slot}, "param": fast, "value": 1.0}),
+    );
+    let spun = render_left(&sandbox, &mut client, "rotary.wav");
+    let span = 4 * BEAT_FRAMES;
+    let (level, wet) = (rms(&dry, 0, span), rms(&spun, 0, span));
+    assert!(wet > 0.3 * level && wet < 2.0 * level, "{wet} vs {level}");
+    let moved: f32 = dry[..span]
+        .iter()
+        .zip(&spun[..span])
+        .map(|(a, b)| (a - b).abs())
+        .sum::<f32>()
+        / span as f32;
+    assert!(moved > 0.1 * level, "moved {moved}");
+}
+
 /// The Vocal Chain presets list in insert order and load onto a mixer
 /// track's effect slots, and the vocal pack effects change the render.
 #[test]
@@ -3798,6 +3865,136 @@ fn prism_bass_bank_lists_by_role_loads_and_renders() {
         .unwrap()
         .clone();
     assert_eq!(attack["value"], 3_000.0, "{loaded}");
+}
+
+/// A tick far past any song used to be accepted, then a render ran for
+/// ever or a tempo map tried to allocate petabytes and killed the server.
+#[test]
+fn song_positions_past_the_limit_are_refused() {
+    const FAR: u64 = 1_000_000_000_000_000;
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let snapshot = client.call("project_snapshot", json!({}));
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    let channel = snapshot["channels"][0]["id"].as_u64().unwrap();
+    let pattern = client.call("create_pattern", json!({"length_steps": 16}))["pattern"]
+        .as_u64()
+        .unwrap();
+    let clip = client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    )["clips"][0]
+        .as_u64()
+        .unwrap();
+    let far_points = json!([{"time": 0, "value": 0.5}, {"time": FAR, "value": 0.6}]);
+    let refused = [
+        (
+            "write_notes",
+            json!({"pattern": pattern, "channel": channel,
+                   "notes": [{"start": FAR, "length": 24, "key": 60}]}),
+        ),
+        (
+            "write_notes",
+            json!({"pattern": pattern, "channel": channel,
+                   "notes": [{"start": u64::MAX, "length": u64::MAX, "key": 60}]}),
+        ),
+        ("create_pattern", json!({"length_steps": u32::MAX})),
+        (
+            "place_pattern_clips",
+            json!({"clips": [{"track": track, "pattern": pattern, "start": FAR}]}),
+        ),
+        (
+            "move_clips",
+            json!({"moves": [{"clip": clip, "start": FAR}]}),
+        ),
+        (
+            "resize_clips",
+            json!({"resizes": [{"clip": clip, "length": FAR}]}),
+        ),
+        (
+            "create_automation",
+            json!({"target": {"target": "tempo"}, "points": far_points,
+                   "place": {"track": track, "start": 0}}),
+        ),
+        (
+            "create_automation",
+            json!({"target": {"target": "tempo"},
+                   "points": [{"time": 0, "value": 0.5}, {"time": 384, "value": 0.6}],
+                   "place": {"track": track, "start": FAR}}),
+        ),
+        ("set_loop_region", json!({"start": 0, "end": FAR})),
+        (
+            "render_wav",
+            json!({"path": sandbox.path("far.wav"), "range": {"ticks": {"start": 0, "end": FAR}}}),
+        ),
+    ];
+    for (tool, args) in refused {
+        let error = client.try_call(tool, args).unwrap_err();
+        assert!(error.contains("past the song limit"), "{tool}: {error}");
+    }
+    // Nothing was added, so the server still renders the one-bar song.
+    let info = client.call("project_info", json!({}));
+    assert_eq!(info["song_length"], 384, "{info}");
+    client.call("pattern_stats", json!({}));
+}
+
+/// Routing errors name tracks by number, and master, which only feeds the
+/// output, takes no route or send instead of storing one it ignores.
+#[test]
+fn mixer_routing_errors_are_plain_and_master_has_no_route() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let route = |to: u64| json!({"setting": "route_to", "value": to});
+    let master = client
+        .try_call("set_mixer_track", json!({"track": 0, "setting": route(1)}))
+        .unwrap_err();
+    assert!(master.contains("master (track 0) has no route"), "{master}");
+    let state = client.call("get_mixer_track", json!({"track": 0}));
+    assert_eq!(state["route_to"], 0, "{state}");
+    let send = client
+        .try_call("set_mixer_send", json!({"track": 0, "to": 1, "level": 1.0}))
+        .unwrap_err();
+    assert!(
+        send.contains("master (track 0) has no route or sends"),
+        "{send}"
+    );
+    let own = client
+        .try_call("set_mixer_send", json!({"track": 1, "to": 1, "level": 1.0}))
+        .unwrap_err();
+    assert!(own.contains("mixer track 1 cannot send to itself"), "{own}");
+    client.call("set_mixer_send", json!({"track": 1, "to": 2, "level": 1.0}));
+    let looped = client
+        .try_call("set_mixer_send", json!({"track": 2, "to": 1, "level": 1.0}))
+        .unwrap_err();
+    assert!(looped.contains("would loop through track 1"), "{looped}");
+    for error in [master, send, own, looped] {
+        assert!(!error.contains("MixerTrackIndex"), "{error}");
+    }
+}
+
+/// A huge sample rate used to render, and at u32::MAX a long song would
+/// need tens of gigabytes of buffer.
+#[test]
+fn render_sample_rates_stay_in_range() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    for rate in [0, 7_999, 384_001, u64::from(u32::MAX)] {
+        let error = client
+            .try_call(
+                "render_wav",
+                json!({"path": sandbox.path("rate.wav"), "sample_rate": rate}),
+            )
+            .unwrap_err();
+        assert!(
+            error.contains(&format!("sample rate {rate} is outside 8000..=384000")),
+            "{error}"
+        );
+    }
+    let rendered = client.call(
+        "render_wav",
+        json!({"path": sandbox.path("rate.wav"), "sample_rate": 96_000}),
+    );
+    assert_eq!(rendered["sample_rate"], 96_000, "{rendered}");
 }
 
 /// The value of the parameter called `name` in a parameter list.

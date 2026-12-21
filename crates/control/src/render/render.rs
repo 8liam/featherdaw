@@ -24,9 +24,9 @@ use super::types::{Consolidation, RenderOptions, RenderSettings, StemJob, StemSe
 use crate::command::{Command, PatternClipSpec};
 use crate::config::{
     CONSOLIDATE_FILE_STEM, CONSOLIDATE_MASTER_GAIN, CONSOLIDATE_MAX_FILES, FLAC_EXTENSION,
-    LEVEL_GAIN_RANGE, LOUDNESS_TARGET_RANGE, MASTER_STEM_NAME, MP3_EXTENSION,
-    NORMALIZE_CEILING_RANGE, OGG_EXTENSION, OGG_QUALITY_MAX, OGG_QUALITY_MIN, STEM_SEPARATOR,
-    TRUE_PEAK_CEILING_RANGE, WAV_EXTENSION,
+    LEVEL_GAIN_RANGE, LOUDNESS_TARGET_RANGE, MASTER_STEM_NAME, MAX_SONG_TICKS, MP3_EXTENSION,
+    NORMALIZE_CEILING_RANGE, OGG_EXTENSION, OGG_QUALITY_MAX, OGG_QUALITY_MIN,
+    RENDER_SAMPLE_RATE_MAX, STEM_SEPARATOR, TRUE_PEAK_CEILING_RANGE, WAV_EXTENSION,
 };
 use crate::error::{ControlError, Invalid};
 use crate::model::{AudioFormatSpec, BitDepthSpec, RangeSpec};
@@ -56,8 +56,8 @@ pub fn extension_of(format: AudioFormatSpec) -> &'static str {
 }
 
 fn check_options(options: &RenderOptions) -> Result<(), Invalid> {
-    if options.sample_rate < MIN_SAMPLE_RATE {
-        return Err(Invalid::SampleRate);
+    if !(MIN_SAMPLE_RATE..=RENDER_SAMPLE_RATE_MAX).contains(&options.sample_rate) {
+        return Err(Invalid::SampleRate(options.sample_rate));
     }
     if options.bit_depth == BitDepthSpec::Float32 && options.format != AudioFormatSpec::Wav {
         return Err(Invalid::FloatDepth(options.format));
@@ -157,6 +157,9 @@ pub fn resolve_range(project: &Project, range: RangeSpec) -> Result<Option<Rende
             start: start.0,
             end: end.0,
         });
+    }
+    if end.0 > MAX_SONG_TICKS {
+        return Err(Invalid::PastSongEnd(end.0));
     }
     Ok(Some(RenderRange { start, end }))
 }

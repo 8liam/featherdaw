@@ -8,7 +8,7 @@ use super::config::*;
 use crate::PluginError;
 use crate::builtin::dsp::{
     Follower, Lfo, MAX_FREQ_RATIO, NOTE_LABELS, PI, SMOOTHING_BLOCK, SmoothedParam, SpectrumTap,
-    control_block, db_to_lin, note_index, saturate, synced_rate,
+    control_block, db_to_lin, flush_denormal, note_index, saturate, synced_rate,
 };
 use crate::builtin::effect::{
     DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, VENDOR, db_param, effect_factory, hz_param,
@@ -236,14 +236,15 @@ impl Slot {
         let v3 = v0 - ic[1];
         let v1 = self.a1 * ic[0] + self.a2 * v3;
         let v2 = ic[1] + self.a2 * ic[0] + self.a3 * v3;
-        ic[0] = 2.0 * v1 - ic[0];
-        ic[1] = 2.0 * v2 - ic[1];
-        match self.mode {
+        // A silent input lets the state decay through the subnormal range.
+        ic[0] = flush_denormal(2.0 * v1 - ic[0]);
+        ic[1] = flush_denormal(2.0 * v2 - ic[1]);
+        flush_denormal(match self.mode {
             LOW_PASS => v2,
             HIGH_PASS => v0 - self.damping * v1 - v2,
             BAND_PASS => self.damping * v1,
             _ => v0 - self.damping * v1,
-        }
+        })
     }
 
     /// Filters `signal` in place.

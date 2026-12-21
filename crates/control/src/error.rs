@@ -161,6 +161,14 @@ pub enum Invalid {
     /// MIDI key above 127.
     #[error("key {0} is above {max}", max = crate::config::MIDI_KEY_MAX)]
     Key(u8),
+    /// A note, clip, envelope, pattern or range that ends past the longest
+    /// song.
+    #[error(
+        "ends at tick {0}, past the song limit of tick {max} ({bars} bars of 4/4)",
+        max = crate::config::MAX_SONG_TICKS,
+        bars = crate::config::MAX_SONG_BARS
+    )]
+    PastSongEnd(u64),
     /// A note or clip with zero length.
     #[error("length must be at least one tick")]
     ZeroLength,
@@ -214,6 +222,12 @@ pub enum Invalid {
     /// Input pair past the last one a device may have.
     #[error("input pair {0} is not below {max}", max = studio_core::MAX_MONITOR_CHANNELS / 2)]
     InputPair(u8),
+    /// A route or send from master, which feeds the output and nothing else.
+    #[error("master (track 0) has no route or sends; route or send from an insert (1 to 32)")]
+    MasterOutput,
+    /// A send from a track to itself.
+    #[error("mixer track {0} cannot send to itself")]
+    SendToSelf(u16),
     /// Recording settings on master, which records and monitors nothing.
     #[error("master cannot be armed, monitor or print an input; use an insert (1 to 32)")]
     MasterRecording,
@@ -444,12 +458,13 @@ pub enum Invalid {
     /// A pattern envelope plays with its pattern and takes no clip.
     #[error("give pattern or place, not both: a pattern envelope plays wherever its pattern plays")]
     PatternEnvelopeClip,
-    /// Render sample rate below `studio_plugin::config::MIN_SAMPLE_RATE`.
+    /// Render sample rate outside the supported range.
     #[error(
-        "sample rate must be at least {} Hz",
-        studio_plugin::config::MIN_SAMPLE_RATE
+        "sample rate {0} is outside {min}..={max}",
+        min = studio_plugin::config::MIN_SAMPLE_RATE,
+        max = crate::config::RENDER_SAMPLE_RATE_MAX
     )]
-    SampleRate,
+    SampleRate(u32),
     /// Render path whose extension does not match the format.
     #[error(
         "{path} does not end in .{extension}, the extension of the {format:?} format; change the path or the format"

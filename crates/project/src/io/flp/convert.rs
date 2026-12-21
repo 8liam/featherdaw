@@ -17,6 +17,7 @@ use studio_plugin::{ParamDescriptor, ProcessorConfig, ProcessorId, Registry};
 
 use super::automation::{self as fl_automation, FlPluginOwner, FlTarget};
 use super::config::*;
+use super::factory::{self, FactorySample};
 use super::plugin_config::AutomatedParam;
 use super::plugins::{self, Decoded};
 use super::types::{
@@ -45,6 +46,10 @@ impl Warnings {
 struct Converter<'a> {
     fl: &'a FlProject,
     folder: &'a Path,
+    /// FL installs on this computer, for factory samples and SoundFonts.
+    fl_roots: &'a [PathBuf],
+    /// Factory samples that were not found, for bundled stand-ins.
+    factory: Vec<FactorySample>,
     project: Project,
     warnings: Warnings,
     channels: HashMap<u16, ChannelId>,
@@ -68,9 +73,16 @@ struct Converter<'a> {
     sample_rates: HashMap<ChannelId, u32>,
 }
 
-/// Converts `fl` into a new untitled project. Sample paths are looked up
-/// relative to `folder`, the project file's folder.
-pub(crate) fn convert(fl: &FlProject, folder: &Path, stem: &str) -> FlpImport {
+/// Converts `fl` into a new untitled project, and lists the factory samples
+/// that were not found. Sample paths are looked up relative to `folder`,
+/// the project file's folder, and factory paths in the FL installs at
+/// `fl_roots`.
+pub(crate) fn convert(
+    fl: &FlProject,
+    folder: &Path,
+    stem: &str,
+    fl_roots: &[PathBuf],
+) -> (FlpImport, Vec<FactorySample>) {
     let mut project = Project::new_default();
     project.channels.clear();
     project.patterns.clear();
@@ -78,6 +90,8 @@ pub(crate) fn convert(fl: &FlProject, folder: &Path, stem: &str) -> FlpImport {
     let mut converter = Converter {
         fl,
         folder,
+        fl_roots,
+        factory: Vec::new(),
         project,
         warnings: Warnings::default(),
         channels: HashMap::new(),
@@ -105,11 +119,12 @@ pub(crate) fn convert(fl: &FlProject, folder: &Path, stem: &str) -> FlpImport {
     converter.automation_clips();
     converter.patterns();
     converter.playlist();
-    FlpImport {
+    let imported = FlpImport {
         project: converter.project,
         warnings: converter.warnings.lines,
         missing_samples: converter.missing,
-    }
+    };
+    (imported, converter.factory)
 }
 
 /// Channels that playlist items place as audio.
@@ -180,8 +195,9 @@ fn builtin_name(registry: &Registry, id: &ProcessorId) -> String {
 }
 
 /// FL writes paths with backslashes, often relative to its own data folder
-/// or behind a `%FLStudio...%` placeholder.
-fn find_sample(raw: &str, folder: &Path) -> SampleLookup {
+/// or behind a `%FLStudio...%` placeholder. Factory paths are also looked
+/// for in the FL installs at `fl_roots`.
+fn find_sample(raw: &str, folder: &Path, fl_roots: &[PathBuf]) -> SampleLookup {
     let unified = raw.replace('\\', "/");
     let given = PathBuf::from(&unified);
     let relative: PathBuf = unified
@@ -195,6 +211,12 @@ fn find_sample(raw: &str, folder: &Path) -> SampleLookup {
     candidates.push(folder.join(&relative));
     if let Some(name) = relative.file_name() {
         candidates.push(folder.join(name));
+    }
+    if factory::is_factory(raw) {
+        for root in fl_roots {
+            candidates.push(root.join(&relative));
+            candidates.push(root.join(FL_DATA_FOLDER).join(&relative));
+        }
     }
     match candidates.iter().find(|path| path.is_file()) {
         Some(path) => SampleLookup {
@@ -347,7 +369,9 @@ impl Converter<'_> {
                 };
                 let (mut config, matched) = processor(&names, GENERATOR_MAP);
                 let shown = names.first().copied().unwrap_or(plugin);
-                if matched {
+                if config.processor.as_str() == studio_plugin::builtin::ATLAS_ID {
+                    self.soundfont(&mut config, shown, channel.data.as_deref());
+                } else if matched {
                     let state = (plugin != WRAPPER_NAME)
                         .then_some(plugin)
                         .zip(channel.data.as_deref());
@@ -364,7 +388,7 @@ impl Converter<'_> {
     }
 
     fn sample(&mut self, raw: &str, channel: &str) -> studio_core::SampleId {
-        let lookup = find_sample(raw, self.folder);
+        let lookup = find_sample(raw, self.folder, self.fl_roots);
         if let Some(existing) = self
             .project
             .samples
@@ -376,10 +400,19 @@ impl Converter<'_> {
         let id = self.project.allocate_sample_id();
         if !lookup.found {
             self.missing.push(id);
-            self.warnings.push(format!(
-                "Sample for \"{channel}\" not found: {raw}. Put it beside the .flp or in a \
-                 library folder."
-            ));
+            if factory::is_factory(raw) {
+                // Warned about once the library was searched.
+                self.factory.push(FactorySample {
+                    id,
+                    channel: channel.to_owned(),
+                    raw: raw.to_owned(),
+                });
+            } else {
+                self.warnings.push(format!(
+                    "Sample for \"{channel}\" not found: {raw}. Put it beside the .flp or in \
+                     a library folder."
+                ));
+            }
         }
         self.project.samples.push(SampleRef {
             id,
@@ -534,6 +567,52 @@ impl Converter<'_> {
             line.push_str(&format!("; {} had no match", unmatched.join(", ")));
         }
         line.push('.');
+        self.warnings.push(line);
+    }
+
+    /// Points Atlas, standing in for FL's SoundFont player, at the same
+    /// `.sf2`. One that is not on this computer becomes the built-in patch
+    /// closest to its name.
+    fn soundfont(&mut self, config: &mut ProcessorConfig, shown: &str, data: Option<&[u8]>) {
+        use studio_plugin::builtin::{AtlasPatch, AtlasState};
+        let raw = data.and_then(plugins::soundfont_path);
+        let lookup = raw
+            .as_deref()
+            .map(|raw| find_sample(raw, self.folder, self.fl_roots));
+        let mut state = AtlasState::default();
+        let line = match (&raw, lookup) {
+            (Some(raw), Some(lookup)) if lookup.found => {
+                let file = factory::file_stem(raw).to_owned();
+                state.layers[0] = Some(AtlasPatch::File {
+                    path: lookup.path,
+                    preset: 0,
+                });
+                format!(
+                    "{shown} was replaced by FeatherDAW's Atlas playing {file}; it plays the \
+                     SoundFont's first preset, and its other settings were not carried over."
+                )
+            }
+            (Some(raw), _) => {
+                let patch = factory::stand_in(factory::file_stem(raw), SOUNDFONT_STAND_INS);
+                if let Some(name) = patch {
+                    state.layers[0] = Some(AtlasPatch::Builtin {
+                        name: name.to_owned(),
+                    });
+                }
+                let label = state.layers[0]
+                    .as_ref()
+                    .map_or_else(String::new, AtlasPatch::label);
+                format!(
+                    "{shown} was replaced by FeatherDAW's Atlas; its SoundFont was not found \
+                     ({raw}), so it plays Atlas's \"{label}\" patch."
+                )
+            }
+            (None, _) => format!(
+                "{shown} was replaced by FeatherDAW's Atlas; its SoundFont could not be read, \
+                 so it plays Atlas's default patch."
+            ),
+        };
+        config.state.blob = state.to_blob();
         self.warnings.push(line);
     }
 

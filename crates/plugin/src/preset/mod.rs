@@ -12,6 +12,7 @@ mod format;
 mod fx_pack;
 mod grain;
 mod hexfm;
+mod motion_pack;
 mod palette;
 mod prism;
 mod prism_bass;

@@ -104,6 +104,10 @@ pub(super) const SILENT: f64 = 1e-6;
 pub(super) const TABLE_SIZE: usize = 4_096;
 /// Frames mixed at a time: wheel gains ramp linearly across one.
 pub(super) const MIX_FRAMES: usize = 32;
+/// Wheels spun side by side in one pass over a chunk. Each wheel's
+/// rotation depends on its last sample, so several at once keep the CPU
+/// busy while each one waits.
+pub(super) const LANES: usize = 4;
 /// Points in each editor curve.
 pub(super) const CURVE_POINTS: usize = 200;
 /// Seconds the rotor ramp picture spans.
