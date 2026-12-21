@@ -29,7 +29,7 @@ fn hand_written_layouts_resolve_without_issues() {
         let again: Vec<ParamId> = resolve(&spec, params).0.params().collect();
         assert_eq!(placed, again, "{id}");
     }
-    assert_eq!(written, 53);
+    assert_eq!(written, 54);
 }
 
 #[test]

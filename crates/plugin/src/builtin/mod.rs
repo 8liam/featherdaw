@@ -6,6 +6,7 @@ mod chorus;
 mod compressor;
 mod convolver;
 mod crusher;
+mod deesser;
 mod delay;
 mod display;
 mod distortion;
@@ -91,6 +92,7 @@ pub use convolver::{
     CONVOLVER_ID, CONVOLVER_IMPULSE_PARAM, IMPULSE_FILE, ImpulseSettings, STRETCH_RANGE,
 };
 pub use crusher::CRUSHER_ID;
+pub use deesser::DEESSER_ID;
 pub use delay::DELAY_ID;
 pub use distortion::DISTORTION_ID;
 pub use drums::{DRUMS_ID, GM_CLAP, GM_CLOSED_HAT, GM_KICK, GM_OPEN_HAT, GM_RIM, GM_SNARE};
@@ -188,6 +190,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(vocoder::factory()),
         Arc::new(pitch_shifter::factory()),
         Arc::new(pitch_corrector::factory()),
+        Arc::new(deesser::factory()),
         Arc::new(tuner::factory()),
         Arc::new(stereo::factory()),
         Arc::new(shift::factory()),
@@ -266,6 +269,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         TAPE_ID => tape::layout(),
         DUCKER_ID => ducker::layout(),
         GRIT_ID => grit::layout(),
+        DEESSER_ID => deesser::layout(),
         _ => return None,
     };
     Some(spec)
