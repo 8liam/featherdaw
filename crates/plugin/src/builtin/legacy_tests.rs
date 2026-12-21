@@ -310,7 +310,7 @@ const INSTRUMENTS: &[Case] = &[
         name: "stack default",
         factory: || Box::new(super::stack::factory()),
         params: &[],
-        expected: 0x4ab9_c96b_8a3f_8d95,
+        expected: 0xb085_9068_29a6_a90e,
     },
     Case {
         name: "stack old project",
@@ -323,13 +323,13 @@ const INSTRUMENTS: &[Case] = &[
             (122, 25.0),
             (123, 0.9),
         ],
-        expected: 0xd970_3eac_a7aa_3722,
+        expected: 0x0465_c8f1_e9f7_bdfc,
     },
     Case {
         name: "stack old mono project",
         factory: || Box::new(super::stack::factory()),
         params: &[(119, 2.0), (120, 90.0), (121, 3.0)],
-        expected: 0x5417_098a_7dcc_8bec,
+        expected: 0x6248_b7f1_d3e7_0348,
     },
     Case {
         name: "prism default",

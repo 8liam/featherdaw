@@ -1,13 +1,15 @@
 //! Render checks for the genre pack: every preset plays a few full-velocity
 //! notes across its range, and each must peak between -30 and -6 dBFS, hold
 //! no DC, stay finite and free of denormals, and fall silent soon after its
-//! release.
+//! release. Every Stack factory preset gets the DC checks too, since Stack's
+//! filter drive is where uneven waves pick up an offset.
 
 #![allow(clippy::panic, reason = "test")]
 
-use super::factory::build_factory_preset;
+use super::factory::{build_factory_preset, factory_entries};
 use super::genre_pack::GENRE_PACK;
 use super::palette::{Genre, SoundRole, tags_of};
+use crate::builtin::STACK_ID;
 use crate::{Event, EventKind, NoteEvent, ProcessBlock, ProcessSetup, ProcessorConfig, Registry};
 
 const RATE: u32 = 48_000;
@@ -39,6 +41,10 @@ const DRONES: &[&str] = &[
     "Instruments/Stack/Cinematic Dark Strings",
 ];
 
+/// Seconds a key is held for the sustained DC check, and the window at its
+/// end the mean is taken over, long enough for whole cycles to average out.
+const SUSTAIN_HOLD: f32 = 2.0;
+const SUSTAIN_WINDOW: f32 = 1.0;
 /// Genre pack presets each genre must lead with.
 const PER_GENRE: usize = 3;
 
@@ -112,7 +118,11 @@ fn play(config: &ProcessorConfig, key: u8, limit: f32) -> Take {
         for (frame, (l, r)) in left.iter().zip(&right).enumerate() {
             for (channel, sample) in [*l, *r].into_iter().enumerate() {
                 assert!(sample.is_finite(), "non-finite output on key {key}");
-                assert!(!sample.is_subnormal(), "denormal output on key {key}");
+                assert!(
+                    !sample.is_subnormal(),
+                    "denormal output on key {key}: {sample:e} at {}",
+                    start + frame
+                );
                 peak = peak.max(sample.abs());
                 sums[channel] += f64::from(sample);
             }
@@ -135,6 +145,66 @@ fn play(config: &ProcessorConfig, key: u8, limit: f32) -> Take {
         .map(|sum| (sum / frames as f64).abs() as f32)
         .fold(0.0, f32::max);
     Take { peak, dc, tail }
+}
+
+/// Largest channel mean over the last `SUSTAIN_WINDOW` seconds of a key
+/// held for `SUSTAIN_HOLD` seconds.
+fn held_dc(config: &ProcessorConfig, key: u8) -> f32 {
+    let mut instance = Registry::with_builtins()
+        .instantiate(config, &SETUP)
+        .expect("instantiates");
+    let end = (SUSTAIN_HOLD * RATE as f32) as usize;
+    let from = end - (SUSTAIN_WINDOW * RATE as f32) as usize;
+    let input = vec![0.0_f32; BLOCK];
+    let (mut sums, mut frames) = ([0.0_f64; 2], 0_usize);
+    for start in (0..end).step_by(BLOCK) {
+        let events = [Event {
+            offset: 0,
+            kind: EventKind::NoteOn(note(key)),
+        }];
+        let (mut left, mut right) = (vec![0.0_f32; BLOCK], vec![0.0_f32; BLOCK]);
+        let mut block = ProcessBlock {
+            frames: BLOCK,
+            inputs: [&input, &input],
+            outputs: [&mut left, &mut right],
+            sidechain: None,
+            events: if start == 0 { &events } else { &[] },
+            transport: Default::default(),
+        };
+        instance.processor.process(&mut block);
+        if start >= from {
+            for (sum, channel) in sums.iter_mut().zip([&left, &right]) {
+                *sum += channel.iter().map(|sample| f64::from(*sample)).sum::<f64>();
+            }
+            frames += BLOCK;
+        }
+    }
+    sums.iter()
+        .map(|sum| (sum / frames as f64).abs() as f32)
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn every_stack_factory_preset_holds_no_dc() {
+    let mut failures = Vec::new();
+    let mut checked = 0;
+    for entry in factory_entries().filter(|entry| entry.processor == STACK_ID) {
+        let id = entry.id();
+        let role = tags_of(&id).map_or(SoundRole::Lead, |tags| tags.role);
+        let preset = build_factory_preset(entry).unwrap_or_else(|error| panic!("{id}: {error}"));
+        for key in keys(role) {
+            let note_dc = play(&preset.config, key, TAIL_LIMIT).dc;
+            let held = held_dc(&preset.config, key);
+            if note_dc.max(held) > DC_LIMIT {
+                failures.push(format!(
+                    "{id} key {key}: DC {note_dc:.4} over the note, {held:.4} held"
+                ));
+            }
+        }
+        checked += 1;
+    }
+    assert!(checked > 0, "no Stack presets");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[test]
