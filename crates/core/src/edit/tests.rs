@@ -87,6 +87,43 @@ fn removing_a_channel_removes_its_content() {
 }
 
 #[test]
+fn removing_a_pattern_removes_its_envelopes_and_undo_restores_them() {
+    let f = fixture();
+    let mut project = f.project.clone();
+    let target = crate::AutomationTarget::Channel {
+        channel: f.channel,
+        param: crate::ChannelAutomation::Volume,
+    };
+    let envelope = |id: u32, pattern: Option<PatternId>| crate::Automation {
+        pattern,
+        ..crate::Automation::flat(AutomationId(id), "Env", target, 0.5, Tick(96))
+    };
+    let edits = [
+        envelope(7001, Some(f.pattern)),
+        envelope(7002, None),
+        envelope(7003, Some(f.pattern)),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, automation)| Edit::AddAutomation { automation, index })
+    .collect();
+    apply(
+        &mut project,
+        Edit::Batch {
+            label: EditLabel(Cow::Borrowed(labels::ADD_AUTOMATION)),
+            edits,
+        },
+    )
+    .unwrap();
+    let before = project.clone();
+    let undo = apply(&mut project, Edit::RemovePattern { id: f.pattern }).unwrap();
+    let left: Vec<_> = project.automation.iter().map(|a| a.id).collect();
+    assert_eq!(left, [AutomationId(7002)]);
+    apply(&mut project, undo).unwrap();
+    assert_eq!(project, before);
+}
+
+#[test]
 fn failed_edits_leave_the_project_untouched() {
     let f = fixture();
     let missing_note = Edit::RemoveNotes {
