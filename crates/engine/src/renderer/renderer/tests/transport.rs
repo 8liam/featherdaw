@@ -220,7 +220,7 @@ fn seeking_into_an_audio_clip_plays_it_once() {
     rig.send(EngineCommand::SetPosition(Tick(144)));
     rig.send(EngineCommand::Play);
     let before = rig.left(256);
-    assert!(before[0] > 0.1);
+    assert!(before[declick_frames(RATE) as usize] > 0.1);
     // A swap with the clip unchanged must not start a second voice.
     rig.send(EngineCommand::SwapSong(Box::new(audio_song())));
     let after = rig.left(256);
@@ -535,10 +535,101 @@ fn a_prepared_buffer_plays_from_the_stretched_offset_at_the_pitched_speed() {
     let start = 96 * TICK;
     // Frames advance two at a time for an octave up, so one step is twice
     // the channel gain.
-    let gain = (out[start + 1] - out[start]) / 2.0;
-    let speed = (out[start + 1001] - out[start + 1]) / 1000.0 / gain;
+    // Measured past the declick at the clip start.
+    let steady = start + declick_frames(RATE) as usize;
+    let gain = (out[steady + 1] - out[steady]) / 2.0;
+    let speed = (out[steady + 1001] - out[steady + 1]) / 1000.0 / gain;
     assert!((speed - 2.0).abs() < 0.01, "speed {speed}");
     // Offset 10 sample frames lands on prepared frame 20.
-    let first = out[start] / gain;
+    let first = out[steady] / gain - 2.0 * (steady - start) as f32;
     assert!((first - 20.0).abs() < 0.5, "first frame {first}");
+}
+
+/// Plays `song` from the start and returns the left output of the first
+/// `frames` frames.
+fn rendered(song: studio_core::RenderSong, frames: usize) -> Vec<f32> {
+    let mut rig = Rig::new(song);
+    rig.send(EngineCommand::SetPlayMode(PlayMode::Song));
+    rig.send(EngineCommand::Play);
+    rig.left(frames)
+}
+
+fn largest_jump(out: &[f32]) -> f32 {
+    out.windows(2)
+        .map(|pair| (pair[1] - pair[0]).abs())
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn clip_edges_in_the_middle_of_a_sample_do_not_click() {
+    let out = rendered(audio_song(), 60_000);
+    let level = out[144 * TICK];
+    assert!(level > 0.1);
+    // A steady signal cut on both sides moves by one declick step at most.
+    let step = level / declick_frames(RATE) as f32;
+    let jump = largest_jump(&out);
+    assert!(jump <= step * 1.01, "jump {jump}, step {step}");
+}
+
+#[test]
+fn a_clip_that_outlasts_its_sample_ends_without_a_click() {
+    let mut song = audio_song();
+    song.channels[0].sample = Some(dc(1_000));
+    let out = rendered(song, 60_000);
+    let level = out[96 * TICK + 500];
+    assert!(level > 0.1);
+    let jump = largest_jump(&out);
+    assert!(jump <= level / declick_frames(RATE) as f32 * 1.01, "{jump}");
+}
+
+#[test]
+fn a_clip_from_the_sample_start_keeps_its_attack() {
+    let mut song = audio_song();
+    if let RenderClipKind::Audio { offset_frames, .. } = &mut song.clips[0].kind {
+        *offset_frames = 0;
+    }
+    let out = rendered(song, 60_000);
+    assert_eq!(out[96 * TICK], out[144 * TICK]);
+}
+
+#[test]
+fn a_sliced_clip_plays_like_the_whole_one() {
+    let whole = audio_song();
+    let mut sliced = audio_song();
+    let mut right = sliced.clips[0];
+    sliced.clips[0].end = Tick(144);
+    right.start = Tick(144);
+    if let RenderClipKind::Audio { offset_frames, .. } = &mut right.kind {
+        *offset_frames += 48 * TICK as u64;
+    }
+    sliced.clips.insert(1, right);
+    let whole = rendered(whole, 60_000);
+    let sliced = rendered(sliced, 60_000);
+    let worst = whole
+        .iter()
+        .zip(&sliced)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f32::max);
+    assert!(worst < 1e-5, "off by {worst}");
+}
+
+#[test]
+fn clip_fades_are_silent_at_both_ends_and_gain_scales_the_level() {
+    let plain = rendered(audio_song(), 60_000);
+    let out = rendered(
+        faded_song(studio_core::RenderClipAudio {
+            fades: studio_core::ClipFades {
+                fade_in: Tick(24),
+                fade_out: Tick(24),
+                ..Default::default()
+            },
+            gain_millibels: -600,
+            ..Default::default()
+        }),
+        60_000,
+    );
+    assert_eq!(out[96 * TICK], 0.0);
+    assert_eq!(out[192 * TICK], 0.0);
+    let ratio = out[144 * TICK] / plain[144 * TICK];
+    assert!((ratio - 0.501_187).abs() < 1e-4, "gain {ratio}");
 }
