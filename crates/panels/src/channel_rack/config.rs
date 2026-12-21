@@ -4,6 +4,8 @@ use studio_core::config::DEFAULT_CHANNEL_COLOR;
 use studio_core::{ArpChord, ArpDirection, Rgb};
 
 pub(super) const KEY_CONTEXT: &str = "ChannelRack";
+/// Name a screen reader speaks for the panel.
+pub(super) const PANEL_LABEL: &str = "Channel rack";
 pub(super) const PATTERN_LENGTH: &str = "Pattern length in steps";
 pub(super) const PAN: &str = "Pan";
 pub(super) const VOLUME: &str = "Volume";
@@ -113,6 +115,12 @@ pub(super) const SOLO_RING: f32 = 2.0;
 pub(super) const MUTED_OPACITY: f32 = 0.5;
 pub(super) const LED_THRESHOLD: f32 = 0.001;
 pub(super) const STEP_BORDER: f32 = 1.0;
+/// Line around the step the keyboard edits.
+pub(super) const STEP_CURSOR_WIDTH: f32 = 2.0;
+/// Hint bar text for the step under the cursor, before its number and state.
+pub(super) const STEP_CURSOR_HINT: &str = "Step";
+pub(super) const STEP_IS_ON: &str = "on";
+pub(super) const STEP_IS_OFF: &str = "off";
 pub(super) const STEP_GAP: f32 = 2.0;
 pub(super) const NAME_TEXT: f32 = 13.0;
 /// Darkest name button, so every channel color reads as a tint.

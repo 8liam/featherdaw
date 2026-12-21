@@ -27,6 +27,10 @@ pub struct ChannelRack {
     pub(super) rename: Option<(ChannelId, Entity<InputState>, Subscription)>,
     pub(super) views: HashMap<ChannelId, RowViews>,
     pub(super) grid_revision: u64,
+    /// Step the keyboard edits, on the first selected channel.
+    pub(super) step_cursor: Option<u32>,
+    /// Scrolls to the channel the arrow keys select.
+    pub(super) reveal: studio_ui::Reveal,
     pub(super) clipboard: Vec<Vec<Note>>,
     pub(super) solo: Option<Solo>,
     /// Graph editor visibility and target.

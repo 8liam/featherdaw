@@ -25,6 +25,12 @@ pub(super) enum RackCommand {
     },
     /// Show or hide the graph editor (FL: Ctrl+K).
     ToggleGraph,
+    /// Move the step cursor of the selected channel.
+    StepCursor(i32),
+    /// Turn the step under the cursor on or off.
+    ToggleStep,
+    /// Hide the step cursor.
+    LeaveSteps,
 }
 
 /// Bindings in the `ChannelRack` context.
@@ -35,6 +41,10 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("down", RackCommand::Select(1), context),
         KeyBinding::new("alt-up", RackCommand::Move(-1), context),
         KeyBinding::new("alt-down", RackCommand::Move(1), context),
+        KeyBinding::new("left", RackCommand::StepCursor(-1), context),
+        KeyBinding::new("right", RackCommand::StepCursor(1), context),
+        KeyBinding::new("enter", RackCommand::ToggleStep, context),
+        KeyBinding::new("escape", RackCommand::LeaveSteps, context),
         KeyBinding::new("alt-c", RackCommand::Clone, context),
         KeyBinding::new("alt-delete", RackCommand::Delete, context),
         KeyBinding::new(

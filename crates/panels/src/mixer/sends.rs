@@ -2,7 +2,7 @@
 
 use gpui::component::{
     Sizable as _,
-    button::{Button, ButtonVariants as _},
+    button::ButtonVariants as _,
     menu::{DropdownMenu as _, PopupMenuItem},
 };
 use gpui::{
@@ -169,7 +169,7 @@ fn send_row(
         .child(div().flex_1().min_w_0().truncate().text_xs().child(name))
         .child(level_knob(from, to, send.level))
         .child(
-            Button::new("remove-send")
+            studio_ui::button("remove-send")
                 .xsmall()
                 .ghost()
                 .child(
@@ -215,7 +215,7 @@ fn send_level(normalized: f32) -> f32 {
 }
 
 fn add_send_button(from: MixerTrackIndex, colors: ThemeColors) -> impl IntoElement {
-    Button::new("add-send")
+    studio_ui::button("add-send")
         .xsmall()
         .w_full()
         .child(

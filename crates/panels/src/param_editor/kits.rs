@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use studio_ui::TooltipExt as _;
 
 use gpui::component::Sizable as _;
-use gpui::component::button::Button;
 use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     PathPromptOptions, SharedString, Styled as _, Window, div,
@@ -54,7 +53,7 @@ impl ParamEditor {
                     cx.stop_propagation();
                 }))
                 .child(
-                    Button::new("slicer-load")
+                    studio_ui::button("slicer-load")
                         .small()
                         .label(LOAD_LOOP)
                         .tip(LOAD_LOOP_TOOLTIP)
@@ -65,7 +64,7 @@ impl ParamEditor {
                         })),
                 )
                 .child(
-                    Button::new("slicer-dump")
+                    studio_ui::button("slicer-dump")
                         .small()
                         .label(DUMP_SLICES)
                         .tip(DUMP_SLICES_TOOLTIP)
@@ -104,7 +103,7 @@ impl ParamEditor {
                     cx.stop_propagation();
                 }))
                 .child(
-                    Button::new((PAD_BUTTON_ID, pad))
+                    studio_ui::button((PAD_BUTTON_ID, pad))
                         .small()
                         .label(SharedString::from(format!("{} {name}", pad + 1)))
                         .tip(PAD_TOOLTIP)

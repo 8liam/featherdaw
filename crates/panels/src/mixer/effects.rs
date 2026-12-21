@@ -2,17 +2,17 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
-use studio_ui::TooltipExt as _;
+use studio_ui::{ControlExt as _, TooltipExt as _};
 
 use gpui::component::{
     Sizable as _,
-    button::{Button, ButtonVariants as _},
+    button::ButtonVariants as _,
     input::{Input, InputState},
     menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
 };
 use gpui::{
     AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    Render, Role, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
     prelude::FluentBuilder as _, px,
 };
 use studio_core::{
@@ -103,7 +103,7 @@ pub(super) fn effect_column(
                         .filter(|rename| rename.slot == slot.id)
                         .map(|rename| rename.input.clone()),
                 };
-                effect_row(row, &registry, mixer.clone(), colors)
+                effect_row(row, &registry, mixer.clone(), cx)
             }
             None => empty_row(index, position, count, &registry, colors),
         })
@@ -170,7 +170,7 @@ fn slot_menu(
     colors: ThemeColors,
     menu: impl Fn(PopupMenu, &mut Window, &mut gpui::Context<PopupMenu>) -> PopupMenu + 'static,
 ) -> impl IntoElement {
-    Button::new(id)
+    studio_ui::button(id)
         .ghost()
         .xsmall()
         .size(px(SLOT_MENU_SIZE))
@@ -198,8 +198,9 @@ fn effect_row(
     row: SlotRow<'_>,
     registry: &Arc<Registry>,
     mixer: WeakEntity<Mixer>,
-    colors: ThemeColors,
+    cx: &App,
 ) -> AnyElement {
+    let colors = theme(cx).colors;
     let SlotRow {
         slot,
         name,
@@ -272,7 +273,7 @@ fn effect_row(
             .min_w_0()
             .child(Input::new(&input).xsmall())
             .into_any_element(),
-        None => slot_name(id, name, title, enabled),
+        None => slot_name(id, name, title, enabled, cx),
     };
     slot_frame(colors)
         .id(("effect", id.0 as usize))
@@ -320,6 +321,8 @@ fn effect_row(
                 })
                 .cursor_pointer()
                 .tip(if enabled { ENABLED_HINT } else { BYPASSED_HINT })
+                .control(Role::Switch, cx)
+                .aria_toggled(enabled.into())
                 .on_click(move |_, _, cx| {
                     let on = f64::from(u8::from(!enabled));
                     capture(id, SlotAutomation::Enabled, on, cx);
@@ -339,7 +342,7 @@ fn capture(slot: EffectSlotId, param: SlotAutomation, plain: f64, cx: &mut App) 
 }
 
 /// The slot name: a click opens the effect's editor.
-fn slot_name(id: EffectSlotId, name: String, title: String, enabled: bool) -> AnyElement {
+fn slot_name(id: EffectSlotId, name: String, title: String, enabled: bool, cx: &App) -> AnyElement {
     div()
         .id("name")
         .flex_1()
@@ -349,6 +352,7 @@ fn slot_name(id: EffectSlotId, name: String, title: String, enabled: bool) -> An
         .cursor_pointer()
         .when(!enabled, |name| name.opacity(BYPASSED_OPACITY))
         .tip(title.clone())
+        .control(Role::Button, cx)
         .on_click(move |_, window, cx| {
             ParamEditor::open(ProcessorKey::Effect(id), title.clone(), window, cx);
         })

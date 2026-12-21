@@ -7,7 +7,7 @@ use gpui::component::WindowExt as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Bounds, Context, InteractiveElement as _, IntoElement, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Render,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Render, Role,
     StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
 };
 use studio_core::{
@@ -15,6 +15,7 @@ use studio_core::{
     ticks_per_bar, time::SnapRound,
 };
 use studio_state::{AppState, ProjectEvent};
+use studio_ui::ControlExt as _;
 use studio_ui::theme;
 
 use super::config::*;
@@ -252,6 +253,9 @@ impl Render for AutomationEditor {
                 .rounded_sm()
                 .cursor_pointer()
                 .text_xs()
+                .control(Role::Button, cx)
+                .aria_label(*label)
+                .aria_toggled((shape == Some(option)).into())
                 .bg(if shape == Some(option) {
                     colors.accent
                 } else {

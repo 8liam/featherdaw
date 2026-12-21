@@ -5,7 +5,7 @@ mod config;
 mod list;
 
 use gpui::component::WindowExt as _;
-use gpui::component::button::{Button, ButtonVariants as _};
+use gpui::component::button::ButtonVariants as _;
 use gpui::component::{Disableable as _, Selectable as _, Sizable as _};
 use gpui::{
     AnyElement, App, AppContext as _, Context, IntoElement, ParentElement as _, Render,
@@ -212,7 +212,7 @@ impl Render for LinkDialog {
         } else {
             WAITING.to_owned()
         };
-        let detect = Button::new("link-auto-detect")
+        let detect = studio_ui::button("link-auto-detect")
             .xsmall()
             .label(AUTO_DETECT)
             .tooltip(AUTO_DETECT_HINT)
@@ -220,7 +220,7 @@ impl Render for LinkDialog {
             .on_click(move |_, _, cx| {
                 update_controller_learn(|learn| learn.set_auto_detect(!auto_detect), cx);
             });
-        let source = Button::new("link-source")
+        let source = studio_ui::button("link-source")
             .xsmall()
             .label(label(&SOURCES, draft.source))
             .on_click(move |_, _, cx| {
@@ -263,14 +263,14 @@ impl Render for LinkDialog {
         let max = knob("link-max", MAX, draft.max, |value, cx| {
             set(|link| link.max = value, cx);
         });
-        let curve = Button::new("link-curve")
+        let curve = studio_ui::button("link-curve")
             .xsmall()
             .label(label(&CURVES, draft.curve))
             .on_click(move |_, _, cx| {
                 let curve = next(&CURVES, draft.curve);
                 set(|link| link.curve = curve, cx);
             });
-        let encoder = Button::new("link-encoder")
+        let encoder = studio_ui::button("link-encoder")
             .xsmall()
             .label(label(&ENCODERS, draft.encoder))
             .disabled(draft.source != LinkSource::Cc)
@@ -278,13 +278,13 @@ impl Render for LinkDialog {
                 let encoder = next(&ENCODERS, draft.encoder);
                 set(|link| link.encoder = encoder, cx);
             });
-        let pickup = Button::new("link-pickup")
+        let pickup = studio_ui::button("link-pickup")
             .xsmall()
             .label(PICKUP)
             .tooltip(PICKUP_HINT)
             .selected(draft.pickup)
             .on_click(move |_, _, cx| set(|link| link.pickup = !draft.pickup, cx));
-        let feedback = Button::new("link-feedback")
+        let feedback = studio_ui::button("link-feedback")
             .xsmall()
             .label(FEEDBACK)
             .tooltip(FEEDBACK_HINT)
@@ -293,15 +293,18 @@ impl Render for LinkDialog {
             .on_click(move |_, _, cx| set(|link| link.feedback = !draft.feedback, cx));
         let accept =
             |id: &'static str, text: &'static str, global: bool, cx: &mut Context<Self>| {
-                Button::new(id).small().label(text).on_click(cx.listener(
-                    move |this: &mut Self, _, window: &mut Window, cx| {
-                        match accept_controller_learn(global, cx) {
-                            Ok(_) => window.close_dialog(cx),
-                            Err(error) => this.error = Some(error),
-                        }
-                        cx.notify();
-                    },
-                ))
+                studio_ui::button(id)
+                    .small()
+                    .label(text)
+                    .on_click(
+                        cx.listener(move |this: &mut Self, _, window: &mut Window, cx| {
+                            match accept_controller_learn(global, cx) {
+                                Ok(_) => window.close_dialog(cx),
+                                Err(error) => this.error = Some(error),
+                            }
+                            cx.notify();
+                        }),
+                    )
             };
         let buttons = row(vec![
             accept("link-accept", ACCEPT, false, cx)
@@ -310,7 +313,7 @@ impl Render for LinkDialog {
             accept("link-accept-global", ACCEPT_GLOBAL, true, cx)
                 .tooltip(ACCEPT_GLOBAL_HINT)
                 .into_any_element(),
-            Button::new("link-cancel")
+            studio_ui::button("link-cancel")
                 .small()
                 .label(CANCEL)
                 .on_click(|_, window, cx| window.close_dialog(cx))

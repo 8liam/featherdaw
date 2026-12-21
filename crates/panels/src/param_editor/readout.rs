@@ -3,7 +3,7 @@
 //! allows. The editor repaints on a timer while it shows one.
 
 use gpui::{
-    AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use studio_core::{Edit, EditLabel, ProcessorKey};
@@ -15,6 +15,7 @@ use studio_plugin::{
     CorrectionReading, GainMeter, GainReadout, ParamId, PitchReading, ProcessorConfig, Readout,
 };
 use studio_state::AppState;
+use studio_ui::ControlExt as _;
 use studio_ui::ThemeColors;
 
 use super::config::*;
@@ -252,6 +253,10 @@ fn toggle(key: ProcessorKey, config: &ProcessorConfig, class: usize, cx: &mut Ap
     }
 }
 
+const NOTE_NAMES: [&str; 12] = [
+    "C", "C sharp", "D", "D sharp", "E", "F", "F sharp", "G", "G sharp", "A", "A sharp", "B",
+];
+
 /// Pitch classes of the white keys from C, and of the black keys with the
 /// white key each sits after.
 const WHITE: [usize; 7] = [0, 2, 4, 5, 7, 9, 11];
@@ -312,6 +317,9 @@ fn keyboard(
             .border_color(ring)
             .bg(face(class, black))
             .cursor_pointer()
+            .control_in(Role::Switch, colors)
+            .aria_label(NOTE_NAMES[class])
+            .aria_toggled(mask[class].into())
             .on_click(move |_, _, cx| toggle(key, &config, class, cx))
             .child(
                 div()

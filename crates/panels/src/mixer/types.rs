@@ -23,6 +23,8 @@ pub struct Mixer {
     /// Height added to every fader so the strips fill a tall panel, as FL
     /// stretches its faders when the mixer is maximized.
     pub(crate) fader_stretch: Pixels,
+    /// Scroll position of the insert strips.
+    pub(crate) scroll: gpui::ScrollHandle,
 }
 
 /// The track inspector as a view of its own, so the frames drawn for meters

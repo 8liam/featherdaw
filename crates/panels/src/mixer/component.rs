@@ -11,7 +11,8 @@ use studio_state::{AppState, ChangeScope, DraggedSample, ProjectEvent};
 use studio_ui::{Theme, theme};
 
 use super::actions::{
-    LinkChannels, MoveTrackLeft, MoveTrackRight, RenameTrack, SelectAllTracks, SoloTrack,
+    LinkChannels, MoveTrackLeft, MoveTrackRight, RenameTrack, SelectAllTracks, SelectNextTrack,
+    SelectPreviousTrack, SoloTrack,
 };
 use super::config::{
     CLIP_GAP, CLIP_HEIGHT, DOCK_GAP, DROP_OPACITY, EFFECTS_WIDTH, KEY_CONTEXT, METER_LENGTH,
@@ -68,6 +69,7 @@ impl Mixer {
             focus_handle,
             selected: MixerTrackIndex::MASTER,
             all_selected: false,
+            scroll: Default::default(),
             meters,
             strips,
             current_strip,
@@ -90,6 +92,19 @@ impl Mixer {
 
     pub(crate) fn select(&mut self, index: MixerTrackIndex, cx: &mut Context<Self>) {
         self.set_selection(index, false, cx);
+    }
+
+    /// Left and Right: the track beside the selected one, scrolled into view.
+    fn select_beside(&mut self, delta: i16, cx: &mut Context<Self>) {
+        let project = AppState::global(cx).project.read(cx).project();
+        let last = project.mixer.tracks.len().saturating_sub(1);
+        let index = self.selected.0.saturating_add_signed(delta);
+        let index = index.min(u16::try_from(last).unwrap_or(u16::MAX));
+        self.select(MixerTrackIndex(index), cx);
+        // The master is docked and not in the scrolled list.
+        if let Some(insert) = usize::from(index).checked_sub(1) {
+            self.scroll.scroll_to_item(insert);
+        }
     }
 
     pub(in crate::mixer) fn set_selection(
@@ -328,6 +343,7 @@ impl Render for Mixer {
             .flex()
             .overflow_x_scroll()
             .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .children(
                 self.strips
                     .iter()
@@ -342,12 +358,19 @@ impl Render for Mixer {
             )
             .child(measure);
         div()
+            .id("mixer")
             .key_context(KEY_CONTEXT)
+            .role(gpui::Role::Group)
+            .aria_label(MIXER_TITLE)
             .track_focus(&self.focus_handle)
             .size_full()
             .flex()
             .bg(palette.colors.panel)
             .text_color(palette.colors.text)
+            .on_action(cx.listener(|this, _: &SelectPreviousTrack, _, cx| {
+                this.select_beside(-1, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SelectNextTrack, _, cx| this.select_beside(1, cx)))
             .on_action(cx.listener(|this, _: &SoloTrack, _, cx| this.toggle_solo(cx)))
             .on_action(cx.listener(|this, _: &RenameTrack, window, cx| this.rename(window, cx)))
             .on_action(cx.listener(|this, _: &LinkChannels, _, cx| this.link_channels(cx)))

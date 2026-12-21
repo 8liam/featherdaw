@@ -5,12 +5,13 @@ use gpui::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, UniformListScrollHandle,
-    WeakEntity, Window, div, px, uniform_list,
+    Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    UniformListScrollHandle, WeakEntity, Window, div, px, uniform_list,
 };
 use studio_core::{ChannelKind, PatternId};
 use studio_state::actions::{DeletePattern, RenamePattern};
 use studio_state::{AppState, WorkspaceState, types::DraggedPattern};
+use studio_ui::ControlExt as _;
 
 use studio_ui::{FlIcon, Theme, ToolButton, ToolStyle, theme};
 
@@ -142,8 +143,10 @@ fn patterns(
                 let editor = editor.clone();
                 let color = Theme::project_color(pattern.color);
                 Some(
-                    row(name, color, cx)
+                    row(name.clone(), color, cx)
                         .id(("pattern", id.0 as usize))
+                        .control(Role::Button, cx)
+                        .aria_label(name)
                         .cursor_pointer()
                         .when(place == PlaceSource::Pattern && id == current, |this| {
                             this.bg(colors.selected)
@@ -273,8 +276,10 @@ pub(crate) fn picker(
             .children(listed(other, cx).into_iter().enumerate().map(
                 |(index, (name, color, source))| {
                     let editor = editor.clone();
-                    row(name, color, cx)
+                    row(name.clone(), color, cx)
                         .id((PICKER_ROW_ID, index))
+                        .control(Role::Button, cx)
+                        .aria_label(name)
                         .cursor_pointer()
                         .when(place == source, |this| this.bg(colors.selected))
                         .hover(|style| style.bg(colors.hover))
