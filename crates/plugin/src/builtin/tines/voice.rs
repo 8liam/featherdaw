@@ -138,11 +138,12 @@ pub(super) struct Voice {
 
 impl Voice {
     /// Strikes `key` at `velocity` (0 to 1).
-    pub(super) fn strike(&mut self, key: u8, velocity: f64, seed: u32, shared: &Shared) {
+    /// Strikes the tine at `pitch`, in fractional MIDI keys.
+    pub(super) fn strike(&mut self, pitch: f64, velocity: f64, seed: u32, shared: &Shared) {
         let velocity = velocity.clamp(0.0, 1.0);
         let curve = velocity.powf(VELOCITY_CURVE);
         *self = Self {
-            key: f64::from(key),
+            key: pitch,
             gain: 1.0 - shared.velocity + shared.velocity * curve,
             pickup: Pickup::new(shared.bark, shared.bias, velocity),
             tine_env: 1.0,

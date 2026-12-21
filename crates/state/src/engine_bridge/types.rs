@@ -42,8 +42,20 @@ pub struct EngineBridge {
     pub(crate) last_tweaked: Option<studio_core::LinkTarget>,
     /// Monitor routes last accepted by the engine.
     pub(crate) sent_monitor_routes: studio_core::MonitorRoutes,
+    /// Clip buffers being stretched in the background for the next song.
+    /// The song stays dirty until it ends.
+    pub(crate) stretching: Option<Task<()>>,
     pub(crate) _poll: Option<Task<()>>,
     pub(crate) _subscriptions: [Subscription; 2],
+}
+
+/// Where a song compile makes clip audio the stretch cache lacks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stretch {
+    /// On a background thread first; the song waits for it. For the poll.
+    Background,
+    /// Inside the compile, so the song is sent now. For play and record.
+    Inline,
 }
 
 /// One control move made while automation was being recorded.

@@ -5,11 +5,14 @@
 mod auto;
 mod config;
 mod curve;
+mod pack;
 mod resolve;
 mod shapes;
 mod spec;
 mod types;
 
+#[cfg(test)]
+mod pack_tests;
 #[cfg(test)]
 mod tests;
 
@@ -18,6 +21,7 @@ pub use curve::{
     envelope_curve, response_curve, response_hz, response_x, shape_curve, tap_points,
     transfer_curve,
 };
+pub use pack::{BoxSize, Column, PackRules, PackedRow, Placement, pack};
 pub use resolve::{LayoutIssue, default_widget, resolve};
 pub use shapes::{
     BASIC_FILTERS, FilterShape, WaveShape, choice_of, cycle, fall_curve, filter_curve, wave_curve,

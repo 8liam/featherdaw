@@ -64,6 +64,9 @@ fn render(session: &mut Session, path: PathBuf) -> (Vec<u8>, f32) {
         range: None,
         mp3_kbps: None,
         ogg_quality: None,
+        dither: None,
+        level: None,
+        pattern: None,
     };
     let Response::Rendered(report) = request(session, SessionCommand::Render(spec)) else {
         panic!("render");

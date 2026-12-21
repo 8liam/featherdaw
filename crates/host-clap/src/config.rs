@@ -45,5 +45,8 @@ pub(crate) const MIDI_NOTE_ON: u8 = 0x90;
 pub(crate) const MIDI_CONTROL_CHANGE: u8 = 0xB0;
 /// MIDI controller "all notes off".
 pub(crate) const MIDI_ALL_NOTES_OFF: u8 = 123;
+/// MIDI channels and keys, the size of the held-note fine pitch table.
+pub(crate) const MIDI_CHANNELS: usize = 16;
+pub(crate) const MIDI_KEYS: usize = 128;
 /// Largest MIDI data byte.
 pub(crate) const MIDI_DATA_MAX: f32 = 127.0;

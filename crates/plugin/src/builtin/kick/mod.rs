@@ -81,9 +81,10 @@ pub(super) struct KickVoice {
 }
 
 impl KickVoice {
-    pub(super) fn start(&mut self, key: u8, velocity: f32, rate: f64) {
+    /// Starts a hit at `key`, detuned by `fine_pitch` cents.
+    pub(super) fn start(&mut self, key: u8, velocity: f32, fine_pitch: f32, rate: f64) {
         *self = Self {
-            base_step: hz(f64::from(key)) / rate,
+            base_step: hz(f64::from(key)) * cents_ratio(fine_pitch) / rate,
             velocity: f64::from(velocity.clamp(0.0, 1.0)),
             body: 1.0,
             pitch_env: 1.0,
@@ -121,7 +122,10 @@ struct Kick {
 impl Segmented for Kick {
     fn event(&mut self, event: &EventKind) {
         match *event {
-            EventKind::NoteOn(note) => self.voice.start(note.key, note.velocity, self.rate),
+            EventKind::NoteOn(note) => {
+                self.voice
+                    .start(note.key, note.velocity, note.fine_pitch, self.rate)
+            }
             // Pitch is set per hit, so a bend does not change a sounding drum.
             EventKind::NoteOff(_) | EventKind::PitchBend { .. } => {}
             EventKind::AllNotesOff => self.reset(),

@@ -47,6 +47,8 @@ pub struct WorkspaceState {
     pub controller_learn: studio_core::LearnState,
     /// Soft takeover and button state of each active controller link.
     pub link_motions: Vec<(studio_core::ControllerLink, studio_core::LinkMotion)>,
+    /// What MIDI feedback last sent for each link with feedback on.
+    pub link_feedback: Vec<crate::project_store::FeedbackMemory>,
     /// Global controller links from the settings; project links on the
     /// same control override them.
     pub global_links: Vec<studio_core::ControllerLink>,

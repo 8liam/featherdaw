@@ -65,6 +65,7 @@ const NO_NOTE: NoteEvent = NoteEvent {
     channel: 0,
     note_id: None,
     glide: crate::NoteGlide::Off,
+    fine_pitch: 0.0,
 };
 
 pub(super) struct Arp {

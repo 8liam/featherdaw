@@ -176,7 +176,7 @@ impl Segmented for HexFm {
                 continue;
             }
             let velocity = f64::from(note.velocity.clamp(0.0, 1.0));
-            let key = f64::from(note.key) + self.bend;
+            let key = note.pitch() + self.bend;
             let base = hz(key);
             let steps: [f64; OPERATORS] = std::array::from_fn(|op| {
                 patch.fixed[op].unwrap_or(base * patch.ratios[op]) / self.rate

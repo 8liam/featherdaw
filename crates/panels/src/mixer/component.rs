@@ -4,8 +4,7 @@ use gpui::component::input::{InputEvent, InputState};
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
-    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, canvas, div,
-    prelude::FluentBuilder as _, px,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, canvas, div, px,
 };
 use studio_core::{EffectSlotId, MAX_MIXER_TRACKS, MixerTrackIndex};
 use studio_state::{AppState, ChangeScope, DraggedSample, ProjectEvent};
@@ -15,11 +14,12 @@ use super::actions::{
     LinkChannels, MoveTrackLeft, MoveTrackRight, RenameTrack, SelectAllTracks, SoloTrack,
 };
 use super::config::{
-    CLIP_GAP, CLIP_HEIGHT, DOCK_GAP, DROP_OPACITY, KEY_CONTEXT, METER_LENGTH, METER_PAD,
-    MIXER_TITLE, NAME_HEIGHT, NUMBER_HEIGHT, STRETCH_EPSILON, STRIP_WIDTH, TITLE_SEPARATOR,
+    CLIP_GAP, CLIP_HEIGHT, DOCK_GAP, DROP_OPACITY, EFFECTS_WIDTH, KEY_CONTEXT, METER_LENGTH,
+    METER_PAD, MIXER_TITLE, NAME_HEIGHT, NUMBER_HEIGHT, STRETCH_EPSILON, STRIP_WIDTH,
+    TITLE_SEPARATOR,
 };
 use super::effects::{effect_column, effect_name, rename_slot};
-use super::types::{Mixer, SlotRename, TrackControls, TrackMeter};
+use super::types::{Inspector, Mixer, SlotRename, TrackControls, TrackMeter};
 use crate::channel_rack::channel_row::{SampleTarget, assign_sample};
 
 pub(in crate::mixer) mod edits;
@@ -63,6 +63,7 @@ impl Mixer {
         let current_strip = strip(MixerTrackIndex::MASTER, cx);
         current_strip.update(cx, |strip, _| strip.current = true);
         let current_meter = cx.new(|cx| TrackMeter::new(MixerTrackIndex::MASTER, cx));
+        let inspector = cx.new(|cx| Inspector::new(mixer.clone(), cx));
         Self {
             focus_handle,
             selected: MixerTrackIndex::MASTER,
@@ -73,6 +74,7 @@ impl Mixer {
             current_meter,
             inspector_visible: true,
             slot_rename: None,
+            inspector,
             fader_stretch: px(0.0),
         }
     }
@@ -243,6 +245,33 @@ impl Mixer {
     }
 }
 
+impl Mixer {
+    /// The inspector of the selected track. A rename field types into an
+    /// input the cache would not follow, so it is drawn fresh meanwhile.
+    fn inspector(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.slot_rename.is_some() {
+            return effect_column(
+                self.selected,
+                self.slot_rename.as_ref(),
+                cx.weak_entity(),
+                cx,
+            );
+        }
+        let selected = self.selected;
+        self.inspector
+            .update(cx, |inspector, cx| inspector.show(selected, cx));
+        self.inspector
+            .clone()
+            .cached(
+                StyleRefinement::default()
+                    .flex_none()
+                    .w(px(EFFECTS_WIDTH))
+                    .h_full(),
+            )
+            .into_any_element()
+    }
+}
+
 impl Focusable for Mixer {
     fn focus_handle(&self, _cx: &App) -> FocusHandle {
         self.focus_handle.clone()
@@ -336,13 +365,6 @@ impl Render for Mixer {
                     .bg(palette.colors.background),
             )
             .child(inserts)
-            .when(self.inspector_visible, |mixer| {
-                mixer.child(effect_column(
-                    self.selected,
-                    self.slot_rename.as_ref(),
-                    cx.weak_entity(),
-                    cx,
-                ))
-            })
+            .children(self.inspector_visible.then(|| self.inspector(cx)))
     }
 }

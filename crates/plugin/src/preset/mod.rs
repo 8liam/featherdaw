@@ -18,6 +18,7 @@ mod prism_jerk;
 #[cfg(test)]
 mod prism_jerk_tests;
 mod prism_rage;
+mod reverb_pack;
 mod stack;
 mod stepbass;
 mod strand;
@@ -28,6 +29,7 @@ mod tines;
 mod types;
 mod underground;
 mod vocal_pack;
+mod vocoder;
 mod wavetable;
 mod xenology;
 

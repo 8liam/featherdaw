@@ -23,6 +23,9 @@ pub enum ItemSpec {
     Envelope([Name; 4]),
     /// A curve the processor computes.
     Curve(CurveFn),
+    /// A curve with draggable points, each named by its across and up
+    /// parameters.
+    Points(CurveFn, Vec<[Name; 2]>),
     /// A curve the processor computes, over its live spectrum.
     Analyzer(CurveFn),
     /// One cycle of a waveform the processor computes.
@@ -171,6 +174,19 @@ pub fn adsr(prefix: &str) -> Vec<ItemSpec> {
 /// A curve the processor computes.
 pub fn curve(draw: CurveFn) -> ItemSpec {
     ItemSpec::Curve(draw)
+}
+
+/// A curve with a draggable point for each `[across, up]` pair of
+/// parameter names. The curve must pass through the points at the
+/// parameters' normalised values.
+pub fn point_curve<const N: usize>(draw: CurveFn, handles: [[&'static str; 2]; N]) -> ItemSpec {
+    ItemSpec::Points(
+        draw,
+        handles
+            .into_iter()
+            .map(|pair| pair.map(Cow::Borrowed))
+            .collect(),
+    )
 }
 
 /// A curve the processor computes, drawn over its live spectrum.

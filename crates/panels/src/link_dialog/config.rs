@@ -31,6 +31,9 @@ pub(super) const NUMBER: &str = "Ctrl";
 pub(super) const NUMBER_HINT: &str = "Controller number or key";
 pub(super) const MIN: &str = "Min";
 pub(super) const MAX: &str = "Max";
+pub(super) const FEEDBACK: &str = "Feedback";
+pub(super) const FEEDBACK_HINT: &str =
+    "Send the value back to the controller so motorised faders and LED rings follow";
 pub(super) const PICKUP: &str = "Pickup";
 pub(super) const PICKUP_HINT: &str =
     "Soft takeover: move the value only after the control reaches it";

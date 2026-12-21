@@ -16,6 +16,11 @@ pub(in crate::builtin) fn bend_ratio(value: f32) -> f64 {
     ratio(bend_semitones(value))
 }
 
+/// A note's fine pitch in cents as a frequency ratio; exactly 1.0 at 0.0.
+pub(in crate::builtin) fn cents_ratio(cents: f32) -> f64 {
+    ratio(f64::from(cents) / crate::config::CENTS_PER_SEMITONE)
+}
+
 pub(in crate::builtin) fn hz(key: f64) -> f64 {
     440.0 * ratio(key - 69.0)
 }

@@ -25,9 +25,9 @@ use crate::types::{ChangeScope, ProjectEvent};
 pub use audio_clip::audio_length;
 pub use automation::{automation_source, create_automation_clip, free_track};
 pub use controllers::{
-    ControlOutcome, ScoreDumpError, accept_controller_learn, control_change, control_input,
-    dump_score_log, remove_controller_link, set_global_links, start_controller_learn,
-    start_last_tweaked_learn, update_controller_learn,
+    ControlOutcome, FeedbackMemory, LinkFeedback, ScoreDumpError, accept_controller_learn,
+    control_change, control_input, controller_feedback, dump_score_log, remove_controller_link,
+    set_global_links, start_controller_learn, start_last_tweaked_learn, update_controller_learn,
 };
 
 type HistoryStep = fn(&mut History, &mut Project) -> Result<Option<EditLabel>, ProjectError>;

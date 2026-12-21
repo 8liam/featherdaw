@@ -210,9 +210,21 @@ fn invalid_settings_are_caught() {
             cc: 3,
             ..good
         },
+        ControllerLink {
+            feedback: true,
+            target: LinkTarget::Action(LinkAction::Transport(TransportControl::Play)),
+            ..good
+        },
     ] {
         assert!(!bad.is_valid(), "{bad:?}");
     }
+    assert!(
+        ControllerLink {
+            feedback: true,
+            ..good
+        }
+        .is_valid()
+    );
 }
 
 #[test]
@@ -252,7 +264,9 @@ fn learning_fills_the_draft_from_the_moved_control() {
         number: 75,
         value: 31,
     }));
-    let link = learn.accept().unwrap();
+    let learned = learn.accept().unwrap();
+    assert_eq!(learned.replaces, None, "a new link replaces nothing");
+    let link = learned.link;
     assert_eq!(link.cc, 75);
     assert_eq!(link.midi_channel, Some(5));
     assert!(link.pickup);
@@ -269,7 +283,7 @@ fn learning_fills_the_draft_from_the_moved_control() {
         number: 9,
         value: 8192,
     });
-    let link = learn.accept().unwrap();
+    let link = learn.accept().unwrap().link;
     assert_eq!(
         (link.source, link.cc, link.encoder),
         (LinkSource::PitchBend, 0, EncoderMode::Absolute)
@@ -281,13 +295,90 @@ fn learning_fills_the_draft_from_the_moved_control() {
     assert!(!learn.feed(&cc(1, 1)));
     learn.update(|draft| draft.cc = 12);
     learn.choose();
-    assert_eq!(learn.accept().unwrap().cc, 12);
+    assert_eq!(learn.accept().unwrap().link.cc, 12);
 
     // Editing keeps the link and cancel drops it.
-    learn.edit(link);
+    learn.edit(link, false);
     assert_eq!(learn.draft(), Some(&link));
     learn.cancel();
     assert_eq!(learn.draft(), None);
+
+    // An edit that moves the link to another control still replaces it.
+    learn.edit(link, true);
+    learn.set_auto_detect(true);
+    assert!(learn.feed(&cc(20, 64)));
+    let learned = learn.accept().unwrap();
+    assert_eq!(learned.link.cc, 20);
+    assert_eq!(learned.replaces, Some(EditedLink { link, global: true }));
+}
+
+#[test]
+fn replace_link_swaps_the_edited_link_in_place() {
+    let a = ControllerLink::cc(1, AutomationTarget::Tempo);
+    let b = ControllerLink::cc(2, volume());
+    let c = ControllerLink::cc(3, volume());
+    let moved = ControllerLink { cc: 9, ..b };
+    assert_eq!(replace_link(&[a, b, c], Some(&b), moved), vec![a, moved, c]);
+    // Moving onto another link's control drops that one too.
+    let onto_c = ControllerLink { cc: 3, ..b };
+    assert_eq!(replace_link(&[a, b, c], Some(&b), onto_c), vec![a, onto_c]);
+    let onto_a = ControllerLink { cc: 1, ..c };
+    assert_eq!(replace_link(&[a, b, c], Some(&c), onto_a), vec![b, onto_a]);
+    // An old link that is gone just adds.
+    assert_eq!(replace_link(&[a], Some(&b), moved), vec![a, moved]);
+    assert_eq!(without_link(&[a, b, c], &b), vec![a, c]);
+}
+
+#[test]
+fn feedback_values_invert_the_mapping() {
+    let mut link = ControllerLink::cc(7, volume());
+    for curve in [
+        LinkCurve::Linear,
+        LinkCurve::Inverted,
+        LinkCurve::Log,
+        LinkCurve::InvertedLog,
+    ] {
+        link.curve = curve;
+        link.min = 0.2;
+        link.max = 0.8;
+        for value in [0, 1, 40, 64, 100, 127] {
+            let position = link.absolute_position(&cc(7, value));
+            assert_eq!(
+                link.feedback_value(position),
+                Some(value),
+                "{curve:?} {value}"
+            );
+        }
+    }
+    link.curve = LinkCurve::Linear;
+    assert_eq!(link.feedback_value(0.0), Some(0), "below min clamps");
+    assert_eq!(link.feedback_value(1.0), Some(127), "above max clamps");
+    link.max = 0.2;
+    assert_eq!(
+        link.feedback_value(0.5),
+        None,
+        "an empty range has no value"
+    );
+
+    let bend = ControllerLink {
+        source: LinkSource::PitchBend,
+        cc: 0,
+        ..ControllerLink::cc(0, volume())
+    };
+    assert_eq!(bend.feedback_value(0.5), Some(8192));
+    assert_eq!(bend.feedback_message(8192, 3), [0xe3, 0x00, 0x40]);
+    assert_eq!(bend.feedback_message(16_383, 0), [0xe0, 0x7f, 0x7f]);
+    let on_five = ControllerLink {
+        midi_channel: Some(5),
+        ..ControllerLink::cc(74, volume())
+    };
+    assert_eq!(on_five.feedback_message(100, 0), [0xb5, 74, 100]);
+    let key = ControllerLink {
+        source: LinkSource::Note,
+        ..ControllerLink::cc(60, volume())
+    };
+    assert_eq!(key.feedback_message(90, 1), [0x91, 60, 90]);
+    assert_eq!(key.feedback_message(0, 1), [0x81, 60, 0]);
 }
 
 #[test]
@@ -298,6 +389,7 @@ fn old_links_load_and_plain_links_save_as_before() {
     assert_eq!(link.max, 1.0);
     assert_eq!(link.source, LinkSource::Cc);
     assert!(!link.pickup);
+    assert!(!link.feedback, "feedback is off in old files");
     assert_eq!(serde_json::to_string(&link).unwrap(), old);
     let tempo: ControllerLink = serde_json::from_str(r#"{"cc":1,"target":"Tempo"}"#).unwrap();
     assert_eq!(tempo.target, LinkTarget::Value(AutomationTarget::Tempo));
@@ -315,6 +407,7 @@ fn old_links_load_and_plain_links_save_as_before() {
         curve: LinkCurve::InvertedLog,
         pickup: true,
         encoder: EncoderMode::Absolute,
+        feedback: true,
     };
     let text = serde_json::to_string(&full).unwrap();
     assert_eq!(serde_json::from_str::<ControllerLink>(&text).unwrap(), full);
