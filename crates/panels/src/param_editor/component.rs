@@ -13,7 +13,8 @@ use studio_state::{AppState, ProjectEvent};
 use studio_ui::ThemeColors;
 
 use super::config::*;
-use super::layout_view::is_live;
+use super::layout_view::{dialog_width, is_live};
+use super::live::LiveParams;
 use super::prism::{self, PrismState};
 use super::types::ParamEditor;
 
@@ -61,13 +62,19 @@ impl ParamEditor {
             refresh: None,
             analyzer_refresh: None,
             _subscriptions: [
-                cx.subscribe(&project, |_, _, event, cx| {
+                cx.subscribe(&project, |this, _, event, cx| {
                     if !matches!(event, ProjectEvent::Saved) {
+                        // A drag that ends where it began commits nothing;
+                        // its value must not hide a later change, such as
+                        // an undo.
+                        LiveParams::clear_owner(this.key, cx);
                         cx.notify();
                     }
                 }),
                 // Instances, and so parameter lists, appear on the bridge's next tick.
                 cx.observe(&engine, |_, _, cx| cx.notify()),
+                // Pictures follow a control while it is dragged.
+                cx.observe_global::<LiveParams>(|_, cx| cx.notify()),
             ],
         }
     }
@@ -105,14 +112,6 @@ impl ParamEditor {
                 }
             }
         }));
-    }
-}
-
-fn dialog_width(width: LayoutWidth) -> f32 {
-    match width {
-        LayoutWidth::Narrow => NARROW_WIDTH,
-        LayoutWidth::Medium => MEDIUM_WIDTH,
-        LayoutWidth::Wide => WIDE_WIDTH,
     }
 }
 
@@ -171,6 +170,7 @@ impl Render for ParamEditor {
         }
         let selected = self.tab;
         let layout = self.layout(config.processor.as_str(), &params);
+        let width = layout.width;
         let titles: Vec<SharedString> = layout
             .tabs
             .iter()
@@ -181,7 +181,7 @@ impl Render for ParamEditor {
             return column.into_any_element();
         };
         self.keep_refreshing(is_live(&page), cx);
-        let body = self.layout_body(&config, &params, titles, tab, &page, colors, cx);
+        let body = self.layout_body(&config, &params, titles, tab, &page, width, colors, cx);
         column.child(body).into_any_element()
     }
 }

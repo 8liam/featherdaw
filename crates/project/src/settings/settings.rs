@@ -106,6 +106,31 @@ mod tests {
     }
 
     #[test]
+    fn global_controller_links_round_trip_and_old_settings_have_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SETTINGS_FILE);
+        save_to(&path, &AppSettings::default()).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("controller_links"));
+        assert!(read_from(&path).unwrap().controller_links.is_empty());
+        let link = studio_core::ControllerLink {
+            pickup: true,
+            ..studio_core::ControllerLink::cc(
+                10,
+                studio_core::LinkTarget::Action(studio_core::LinkAction::Transport(
+                    studio_core::TransportControl::Stop,
+                )),
+            )
+        };
+        let settings = AppSettings {
+            controller_links: vec![link],
+            ..AppSettings::default()
+        };
+        save_to(&path, &settings).unwrap();
+        assert_eq!(read_from(&path).unwrap().controller_links, vec![link]);
+    }
+
+    #[test]
     fn every_theme_round_trips() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(SETTINGS_FILE);

@@ -149,6 +149,9 @@ pub enum Invalid {
     /// Mod X or Mod Y outside 0..=1 or not finite.
     #[error("modulation {0} is outside 0..=1")]
     Modulation(f32),
+    /// Note fine pitch outside the cents range or not finite.
+    #[error("fine pitch {0} is outside -{max}..={max} cents", max = studio_core::NOTE_FINE_PITCH_MAX)]
+    FinePitch(f32),
     /// Note color group past the last one.
     #[error("note color {0} is not below {groups}", groups = studio_core::NOTE_COLOR_GROUPS)]
     NoteColor(u8),
@@ -217,6 +220,9 @@ pub enum Invalid {
     /// The channel is not a sampler.
     #[error("channel is not a sampler")]
     NotASampler,
+    /// No clip crosses a grid line, so chop has nothing to cut.
+    #[error("no clip crosses a line of that grid; pick a finer grid or longer clips")]
+    NothingToChop,
     /// A root key set on a channel that has none.
     #[error(
         "root_key applies to sampler channels only; an instrument plays each note's own key, so \
@@ -376,6 +382,12 @@ pub enum Invalid {
     /// MIDI channel above 15.
     #[error("MIDI channel {0} is above 15; channels are 0 to 15")]
     MidiChannel(u8),
+    /// Link settings out of range.
+    #[error(
+        "link settings out of range: min and max are 0 to 1, pitch_bend links use cc 0, and \
+         relative encoder modes need source cc"
+    )]
+    ControllerLinkSettings,
     /// No link listens to this controller.
     #[error("no controller link on cc {cc} {channel}; list_controller_links shows the links")]
     NoControllerLink {

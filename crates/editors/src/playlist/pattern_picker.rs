@@ -1,13 +1,16 @@
 //! Pattern list and drag source.
 
+use gpui::Entity;
+use gpui::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, SharedString, StatefulInteractiveElement as _, Styled as _, UniformListScrollHandle,
     WeakEntity, Window, div, px, uniform_list,
 };
-use studio_core::ChannelKind;
-use studio_state::{AppState, types::DraggedPattern};
+use studio_core::{ChannelKind, PatternId};
+use studio_state::actions::{DeletePattern, RenamePattern};
+use studio_state::{AppState, WorkspaceState, types::DraggedPattern};
 
 use studio_ui::{FlIcon, Theme, ToolButton, ToolStyle, theme};
 
@@ -146,17 +149,28 @@ fn patterns(
                             this.bg(colors.selected)
                         })
                         .hover(|style| style.bg(colors.hover))
-                        .on_click(move |_, _, cx| {
-                            workspace
-                                .update(cx, |workspace, cx| workspace.set_current_pattern(id, cx));
-                            let _ = editor.update(cx, |editor, cx| {
-                                editor.set_place(PlaceSource::Pattern, cx)
-                            });
+                        .on_click({
+                            let workspace = workspace.clone();
+                            move |event, window, cx| {
+                                workspace.update(cx, |workspace, cx| {
+                                    workspace.set_current_pattern(id, cx)
+                                });
+                                let _ = editor.update(cx, |editor, cx| {
+                                    editor.set_place(PlaceSource::Pattern, cx)
+                                });
+                                // FL: Shift+click renames.
+                                if event.modifiers().shift {
+                                    window.dispatch_action(Box::new(RenamePattern), cx);
+                                }
+                            }
                         })
                         .on_drag(DraggedPattern { pattern: id }, move |_, _, _, cx| {
                             cx.new(|_| PatternDrag {
                                 name: drag_name.clone(),
                             })
+                        })
+                        .context_menu(move |menu, window, cx| {
+                            pattern_menu(menu, id, workspace.clone(), window, cx)
                         }),
                 )
             })
@@ -167,6 +181,59 @@ fn patterns(
     .w_full()
     .track_scroll(&scroll)
     .into_any_element()
+}
+
+/// FL's picker pattern menu: rename, transpose and delete. Each makes the
+/// pattern current first, as the app's pattern commands act on that.
+fn pattern_menu(
+    menu: PopupMenu,
+    pattern: PatternId,
+    workspace: Entity<WorkspaceState>,
+    window: &mut Window,
+    cx: &mut gpui::Context<PopupMenu>,
+) -> PopupMenu {
+    let current = move |workspace: &Entity<WorkspaceState>, cx: &mut App| {
+        workspace.update(cx, |workspace, cx| {
+            workspace.set_current_pattern(pattern, cx)
+        });
+    };
+    let rename = workspace.clone();
+    let delete = workspace;
+    menu.item(
+        PopupMenuItem::new(PICKER_RENAME_ITEM).on_click(move |_, window, cx| {
+            current(&rename, cx);
+            window.dispatch_action(Box::new(RenamePattern), cx);
+        }),
+    )
+    .submenu(PICKER_TRANSPOSE_SUBMENU, window, cx, move |menu, _, _| {
+        PICKER_TRANSPOSE_STEPS
+            .into_iter()
+            .fold(menu, |menu, (label, semitones)| {
+                menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                    transpose(pattern, semitones, cx);
+                }))
+            })
+    })
+    .separator()
+    .item(
+        PopupMenuItem::new(PICKER_DELETE_ITEM).on_click(move |_, window, cx| {
+            current(&delete, cx);
+            window.dispatch_action(Box::new(DeletePattern), cx);
+        }),
+    )
+}
+
+/// Moves every note of `pattern` by `semitones` as one undo step.
+pub(crate) fn transpose(pattern: PatternId, semitones: i8, cx: &mut App) {
+    let project = AppState::global(cx).project.clone();
+    project.update(cx, |store, cx| {
+        match studio_core::transpose_pattern(store.project(), pattern, semitones) {
+            Ok(edits) => {
+                crate::shared::types::apply_batch(store, PICKER_TRANSPOSE_LABEL, edits, cx);
+            }
+            Err(error) => tracing::warn!(%error, "transpose failed"),
+        }
+    });
 }
 
 /// Clip picker with audio, automation and pattern tabs. A click picks what

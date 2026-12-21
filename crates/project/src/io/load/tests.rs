@@ -600,6 +600,7 @@ fn note_expression_survives_save_and_load() {
             mod_y: 0.9,
             glide: Glide::Slide,
             color: NoteColor::new(3),
+            fine_pitch: 42.0,
         },
     );
     save_project(&project, &path).unwrap();
@@ -622,6 +623,10 @@ fn out_of_range_note_expression_is_rejected() {
         },
         NoteExpression {
             color: NoteColor(studio_core::NOTE_COLOR_GROUPS),
+            ..base
+        },
+        NoteExpression {
+            fine_pitch: studio_core::NOTE_FINE_PITCH_MAX + 1.0,
             ..base
         },
     ] {

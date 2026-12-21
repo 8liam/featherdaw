@@ -130,7 +130,7 @@ fn levels(pan: i32, volume: u32) -> Vec<u8> {
 fn param(id: u8, insert: u16, slot: u16, value: i32) -> Vec<u8> {
     let mut bytes = vec![0; 4];
     bytes.extend([id, 0]);
-    bytes.extend(((insert << PARAM_INSERT_SHIFT) | slot).to_le_bytes());
+    bytes.extend((MIXER_PLACE_BASE_OLD + insert * MIXER_PLACE_STRIDE + slot).to_le_bytes());
     bytes.extend(value.to_le_bytes());
     bytes
 }
@@ -595,13 +595,794 @@ fn imports_a_real_file() {
                         .unwrap_or_else(|| slot.processor.processor.to_string())
                 })
                 .collect();
-            println!("insert {index} {:?}: {effects:?}", track.name);
+            let set: usize = track
+                .effects
+                .iter()
+                .map(|slot| slot.processor.state.params.len())
+                .sum();
+            println!(
+                "insert {index} {:?}: {effects:?}, {set} settings carried over",
+                track.name
+            );
         }
     }
+    let detuned = project
+        .patterns
+        .iter()
+        .flat_map(|pattern| &pattern.lanes)
+        .flat_map(|lane| &lane.notes)
+        .filter(|note| note.expr.fine_pitch != 0.0)
+        .count();
+    let automation_clips = project
+        .playlist
+        .clips
+        .iter()
+        .filter(|clip| matches!(clip.source, ClipSource::Automation { .. }))
+        .count();
+    println!(
+        "automation: {} envelopes, {automation_clips} clips; fine-pitched notes: {detuned}",
+        project.automation.len()
+    );
     println!("missing samples: {}", imported.missing_samples.len());
     for warning in &imported.warnings {
         println!("warning: {warning}");
     }
     assert!(!project.channels.is_empty());
     assert!(!project.patterns.is_empty());
+}
+
+/// Little-endian 32-bit fields, as FL saves plugin states.
+fn fields(values: &[i32]) -> Vec<u8> {
+    values
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect()
+}
+
+/// A playlist item with a raw start offset.
+fn item_at(position: u32, base: u16, index: u16, length: u32, rvidx: u16, offset: u32) -> Vec<u8> {
+    let mut bytes = item(position, base, index, length, rvidx, 0);
+    bytes[24..28].copy_from_slice(&offset.to_le_bytes());
+    bytes
+}
+
+/// A mixer parameter at an explicit place word.
+fn param_at(id: u8, place: u16, value: i32) -> Vec<u8> {
+    let mut bytes = vec![0; 4];
+    bytes.extend([id, 0]);
+    bytes.extend(place.to_le_bytes());
+    bytes.extend(value.to_le_bytes());
+    bytes
+}
+
+/// An automation clip's data: points of (beats since the last, value, mode).
+fn automation(points: &[(f64, f64, u8)]) -> Vec<u8> {
+    let mut bytes = vec![0; AUTOMATION_HEADER_SIZE];
+    let count = u32::try_from(points.len()).unwrap();
+    bytes[AUTOMATION_COUNT_OFFSET..].copy_from_slice(&count.to_le_bytes());
+    for (delta, value, mode) in points {
+        bytes.extend(delta.to_le_bytes());
+        bytes.extend(value.to_le_bytes());
+        bytes.extend(0.0f32.to_le_bytes());
+        bytes.extend([*mode, 0, 0, 0]);
+    }
+    bytes.extend([0; 8]);
+    bytes
+}
+
+/// An automation link from clip channel `clip` to `target`.
+fn link(clip: u16, target: u32) -> Vec<u8> {
+    let mut bytes = vec![0; 20];
+    bytes[2..4].copy_from_slice(&clip.to_le_bytes());
+    bytes[8..12].copy_from_slice(&target.to_le_bytes());
+    bytes
+}
+
+/// The value a stand-in got for its parameter `name`, if one was set.
+fn setting(config: &studio_plugin::ProcessorConfig, name: &str) -> Option<f64> {
+    let registry = studio_plugin::Registry::with_builtins();
+    let instance = registry
+        .get(&config.processor)
+        .unwrap()
+        .create(&Default::default())
+        .unwrap();
+    let id = instance
+        .controller
+        .params()
+        .iter()
+        .find(|param| param.name == name)
+        .expect("a parameter with this name")
+        .id;
+    config.state.param(id)
+}
+
+fn close(actual: Option<f64>, expected: f64, tolerance: f64) {
+    let actual = actual.expect("a value");
+    assert!(
+        (actual - expected).abs() <= tolerance,
+        "{actual} is not {expected}"
+    );
+}
+
+/// A slot with its plugin and saved state.
+fn slot(w: &mut Writer, index: u16, plugin: &str, state: &[u8]) {
+    w.word(SLOT_INDEX, index)
+        .text(PLUGIN_INTERNAL_NAME, plugin)
+        .data(PLUGIN_DATA, state);
+}
+
+#[test]
+fn carries_effect_settings_over() {
+    let mut w = Writer::fl20();
+    w.dword(TEMPO, 120_000);
+    // EQ 2: version, levels, frequencies, widths, types, orders, main.
+    let mut eq = vec![8, 600, 0, -300, 0, 0, 0, 0];
+    eq.extend([37_114, 10_000, 20_000, 30_000, 40_000, 50_000, 60_000]);
+    eq.extend([32_768; 7]);
+    eq.extend([5, 6, 6, 0, 6, 6, 7]);
+    eq.extend([2; 7]);
+    eq.push(-250);
+    slot(&mut w, 0, "Fruity Parametric EQ 2", &fields(&eq));
+    let mut reverb = fields(&[
+        10_001, 75, 40, 48, 50, 100, 30, 221, 100, 500, 32, 128, 64, 128, 684, 1_024,
+    ]);
+    reverb.extend([0, 0]);
+    slot(&mut w, 1, "Fruity Reeverb 2", &reverb);
+    let mut delay = vec![
+        1, 6_000, 2, 1, 0, 96, 3_000, 500, 6_000, 3_000, 0, 0, 0, 3_000, 0,
+    ];
+    delay.extend([
+        3_000, 0, 3_000, 3_000, 0, 0, 0, 60_000, 6_000, 6_000, 0, 6_000,
+    ]);
+    slot(&mut w, 2, "Fruity Delay 3", &fields(&delay));
+    let limiter = [
+        7, 1_000, 1_000, 500, 1_115, 3, 5_000, 3, 2_882, 1_000, 0, 0, 0, 6_666, 1, 650, 1_000, 0,
+        4_187,
+    ];
+    slot(&mut w, 3, "Fruity Limiter", &fields(&limiter));
+    slot(&mut w, 4, "Fruity Soft Clipper", &fields(&[64, 128]));
+    slot(
+        &mut w,
+        5,
+        "Fruity Fast Dist",
+        &fields(&[128, 5, 1, 64, 128]),
+    );
+    slot(&mut w, 6, "Fruity Compressor", &fields(&[1, 2, 3]));
+    let mut broken = eq.clone();
+    broken[22] = 9;
+    slot(&mut w, 7, "Fruity Parametric EQ 2", &fields(&broken));
+    w.dword(INSERT_OUTPUT, u32::MAX);
+    let imported = import(&w.finish(96), Path::new("."));
+    let effects = &imported.project.mixer.tracks[0].effects;
+    let config = |index: usize| &effects[index].processor;
+
+    let eq = config(0);
+    close(setting(eq, "Low cut type"), 1.0, 0.0);
+    close(setting(eq, "Low cut gain"), 6.0, 1e-9);
+    close(setting(eq, "Low cut freq"), 1_000.0, 1.0);
+    close(setting(eq, "Low cut Q"), 1.15, 1e-9);
+    close(setting(eq, "Peak 1 gain"), -3.0, 1e-9);
+    close(setting(eq, "Peak 1 Q"), 0.72, 1e-9);
+    close(setting(eq, "Peak 2 on"), 0.0, 0.0);
+    close(setting(eq, "High cut type"), 3.0, 0.0);
+    close(setting(eq, "Output"), -2.5, 1e-9);
+
+    let reverb = config(1);
+    close(setting(reverb, "Size"), 0.5, 1e-9);
+    close(setting(reverb, "Decay"), 3_000.0, 1e-9);
+    close(setting(reverb, "Predelay"), 125.0, 1e-9);
+    close(setting(reverb, "Diffusion"), 0.8, 1e-9);
+    close(setting(reverb, "Damping"), 0.0, 1e-9);
+    close(setting(reverb, "Width"), 0.5, 1e-9);
+    close(setting(reverb, "Mix"), 0.5, 1e-9);
+    close(setting(reverb, "Mod depth"), 0.5, 1e-9);
+    close(setting(reverb, "Early"), (11f64.sqrt() - 1.0) / 10.0, 1e-9);
+
+    let delay = config(2);
+    close(setting(delay, "Time"), 250.0, 1e-9);
+    close(setting(delay, "Feedback"), 0.5, 1e-9);
+    close(setting(delay, "Mix"), 0.5, 1e-9);
+    close(setting(delay, "Ping-pong"), 1.0, 0.0);
+
+    let limiter = config(3);
+    close(setting(limiter, "Gain"), 0.0, 1e-9);
+    close(setting(limiter, "Ceiling"), -8.73, 0.01);
+    close(setting(limiter, "Lookahead"), 2.0, 0.01);
+    close(setting(limiter, "Release"), 42.77, 0.01);
+
+    let clipper = config(4);
+    close(setting(clipper, "Threshold"), -6.02, 0.01);
+    close(setting(clipper, "Output"), 0.0, 1e-9);
+
+    let dist = config(5);
+    close(setting(dist, "Shape"), 1.0, 0.0);
+    close(setting(dist, "Drive"), 6.02, 0.01);
+    close(setting(dist, "Mix"), 0.5, 1e-9);
+    close(setting(dist, "Output"), 0.0, 1e-9);
+
+    assert!(config(6).state.params.is_empty());
+    assert!(config(7).state.params.is_empty());
+    let warned = |text: &str| imported.warnings.iter().any(|line| line.contains(text));
+    assert!(
+        warned("Fruity Limiter was replaced by FeatherDAW's Limiter with its settings, except"),
+        "{:?}",
+        imported.warnings
+    );
+    assert!(warned(
+        "Fruity Compressor was replaced by FeatherDAW's Compressor; its settings were not carried over."
+    ));
+    assert!(warned("in a layout FeatherDAW does not read"));
+}
+
+#[test]
+fn carries_3x_osc_settings_over() {
+    let mut state = vec![14, 0, 3, 0, 0, 0, 0];
+    state.extend([64, -64, 1, -12, 25, 0, 0]);
+    state.extend([0, 0, 5, 12, -10, 0, 0]);
+    state.extend([0, 0]);
+    let mut w = Writer::fl9();
+    w.word(CHANNEL_NEW, 0)
+        .byte(CHANNEL_TYPE, 2)
+        .text(PLUGIN_INTERNAL_NAME, "3x Osc")
+        .data(PLUGIN_DATA, &fields(&state));
+    let imported = import(&w.finish(96), Path::new("."));
+    let config = imported.project.channels[0].processor().unwrap();
+    close(setting(config, "Osc 1 Wave"), 2.0, 0.0);
+    close(setting(config, "Osc 1 Level"), 0.72, 1e-9);
+    close(setting(config, "Osc 2 Wave"), 1.0, 0.0);
+    close(setting(config, "Osc 2 Coarse"), -12.0, 0.0);
+    close(setting(config, "Osc 2 Fine (cents)"), 25.0, 1e-9);
+    close(setting(config, "Osc 2 Level"), 0.36, 1e-9);
+    close(setting(config, "Osc 2 Pan"), -1.0, 1e-9);
+    close(setting(config, "Osc 3 Wave"), 4.0, 0.0);
+    close(setting(config, "Osc 3 Coarse"), 12.0, 0.0);
+    close(setting(config, "Osc 3 Level"), 0.0, 1e-9);
+}
+
+#[test]
+fn turns_automation_clips_into_envelopes() {
+    let mut w = Writer::fl20();
+    let insert_one = (MIXER_PLACE_BASE + MIXER_PLACE_STRIDE) as u32;
+    let mixer_volume = (insert_one << 16) | u32::from(TARGET_MIXER_MARK) | u32::from(PARAM_VOLUME);
+    w.data(AUTOMATION_LINK, &link(1, u32::from(TARGET_CHANNEL_VOLUME)))
+        .data(AUTOMATION_LINK, &link(2, mixer_volume))
+        .data(AUTOMATION_LINK, &link(3, TARGET_TEMPO))
+        .data(AUTOMATION_LINK, &link(4, u32::from(TARGET_PLUGIN_PARAM)));
+    w.word(CHANNEL_NEW, 0)
+        .byte(CHANNEL_TYPE, TYPE_SAMPLER)
+        .text(PLUGIN_NAME, "Kick");
+    let clips: [(u16, &str, Vec<u8>); 4] = [
+        (
+            1,
+            "Fade",
+            automation(&[(0.0, 0.0, 0), (2.0, 0.781_25, CURVE_HOLD)]),
+        ),
+        (2, "Bus", automation(&[(0.0, 0.8, 0)])),
+        (3, "Speed", automation(&[(0.0, 0.214_843_75, 0)])),
+        (4, "Knob", automation(&[(0.0, 0.5, 0)])),
+    ];
+    for (number, name, data) in &clips {
+        w.word(CHANNEL_NEW, *number)
+            .byte(CHANNEL_TYPE, TYPE_AUTOMATION)
+            .text(PLUGIN_NAME, name)
+            .data(AUTOMATION_DATA, data);
+    }
+    let base = 20_480;
+    w.data(
+        PLAYLIST_ITEMS,
+        &item_at(0, base, 1, 384, WIDE_PLAYLIST_LAST, 1.0f32.to_bits()),
+    );
+    w.dword(INSERT_OUTPUT, u32::MAX)
+        .dword(INSERT_OUTPUT, u32::MAX);
+    let imported = import(&w.finish(96), Path::new("."));
+    let project = &imported.project;
+    assert_eq!(project.automation.len(), 3, "{:?}", imported.warnings);
+
+    let fade = &project.automation[0];
+    assert_eq!(fade.name, "Fade");
+    assert_eq!(
+        fade.target,
+        studio_core::AutomationTarget::Channel {
+            channel: project.channels[0].id,
+            param: studio_core::ChannelAutomation::Volume,
+        }
+    );
+    assert_eq!(fade.points[1].time, Tick(2 * u64::from(PPQ)));
+    assert_eq!(fade.points[1].shape, studio_core::CurveShape::Hold);
+    let unity = 1.0 / studio_core::CHANNEL_VOLUME_MAX;
+    assert!((fade.points[1].value - unity).abs() < 1e-6);
+
+    let bus = &project.automation[1];
+    assert_eq!(
+        bus.target,
+        studio_core::AutomationTarget::MixerTrack {
+            track: MixerTrackIndex(1),
+            param: studio_core::MixerAutomation::Volume,
+        }
+    );
+    let scale = crate::automation_scale(bus.target, None).unwrap();
+    assert!((scale.to_plain(f64::from(bus.points[0].value)) - 1.0).abs() < 1e-3);
+
+    let speed = &project.automation[2];
+    assert_eq!(speed.target, studio_core::AutomationTarget::Tempo);
+    let scale = crate::automation_scale(speed.target, None).unwrap();
+    let bpm = scale.to_plain(f64::from(speed.points[0].value));
+    assert!((bpm - 120.0).abs() < 0.01, "{bpm}");
+
+    let clip = &project.playlist.clips[0];
+    assert_eq!(
+        clip.source,
+        ClipSource::Automation {
+            automation: fade.id,
+            offset: Tick(u64::from(PPQ)),
+        }
+    );
+    assert!(
+        imported.warnings.iter().any(|line| line
+            .contains("\"Knob\" was not imported: FeatherDAW cannot automate plugin parameters")),
+        "{:?}",
+        imported.warnings
+    );
+}
+
+#[test]
+fn turns_pattern_control_points_into_automation() {
+    let mut controls = Vec::new();
+    for (position, param, value) in [
+        (0u32, 0u16, 5_000i32),
+        (96, 0, 10_000),
+        (48, 1, 12_800),
+        (0, 99, 1),
+    ] {
+        controls.extend(position.to_le_bytes());
+        controls.extend(param.to_le_bytes());
+        controls.extend(0u16.to_le_bytes());
+        controls.extend(value.to_le_bytes());
+    }
+    let mut w = Writer::fl9();
+    w.word(CHANNEL_NEW, 0)
+        .byte(CHANNEL_TYPE, TYPE_SAMPLER)
+        .text(CHANNEL_NAME_OLD, "Kick");
+    w.word(PATTERN_NEW, 1)
+        .data(PATTERN_NOTES, &note(0, 0, 24, 60, 100, 64))
+        .data(PATTERN_CONTROLS, &controls);
+    let mut items = item(0, 0, 0x6000, 384, BLOCK_ROW_BASE - 1, 0);
+    items.extend(item(768, 0, 0x6000, 384, BLOCK_ROW_BASE - 1, 0));
+    w.data(PLAYLIST_ITEMS, &items);
+    let imported = import(&w.finish(96), Path::new("."));
+    let project = &imported.project;
+    assert_eq!(project.automation.len(), 2);
+    let volume = &project.automation[0];
+    assert_eq!(volume.name, "Pattern 1 Kick volume");
+    assert_eq!(volume.points.len(), 2);
+    assert_eq!(volume.points[1].time, Tick(96));
+    assert_eq!(volume.points[0].shape, studio_core::CurveShape::Hold);
+    let half = 0.5 / studio_core::CHANNEL_VOLUME_MAX;
+    assert!((volume.points[0].value - half).abs() < 1e-6);
+    let pan = &project.automation[1];
+    assert!((pan.points[0].value - 1.0).abs() < 1e-6, "full right");
+
+    let track = project
+        .playlist
+        .tracks
+        .iter()
+        .find(|track| track.name == AUTOMATION_TRACK_NAME)
+        .expect("an automation track");
+    let starts: Vec<_> = project
+        .playlist
+        .clips
+        .iter()
+        .filter(|clip| clip.track == track.id)
+        .map(|clip| (clip.start, clip.source))
+        .collect();
+    assert_eq!(
+        starts,
+        [
+            (
+                Tick(0),
+                ClipSource::Automation {
+                    automation: volume.id,
+                    offset: Tick::ZERO
+                }
+            ),
+            (
+                Tick(768),
+                ClipSource::Automation {
+                    automation: volume.id,
+                    offset: Tick::ZERO
+                }
+            ),
+        ]
+    );
+    assert!(
+        imported
+            .warnings
+            .iter()
+            .any(|line| line.starts_with("1 pattern control points were dropped"))
+    );
+}
+
+#[test]
+fn keeps_note_fine_pitch() {
+    let mut detuned = note(0, 0, 24, 60, 100, 64);
+    detuned[16] = NOTE_FINE_PITCH_CENTRE + 30;
+    let mut flat = note(0, 1, 24, 60, 100, 64);
+    flat[16] = NOTE_FINE_PITCH_CENTRE - 50;
+    detuned.extend(flat);
+    let mut w = Writer::fl9();
+    w.word(CHANNEL_NEW, 0).byte(CHANNEL_TYPE, TYPE_SAMPLER);
+    w.word(CHANNEL_NEW, 1)
+        .byte(CHANNEL_TYPE, 2)
+        .text(PLUGIN_INTERNAL_NAME, "3x Osc");
+    w.word(PATTERN_NEW, 1).data(PATTERN_NOTES, &detuned);
+    let imported = import(&w.finish(96), Path::new("."));
+    let lanes = &imported.project.patterns[0].lanes;
+    assert!((lanes[0].notes[0].expr.fine_pitch - 30.0).abs() < 1e-6);
+    assert!((lanes[1].notes[0].expr.fine_pitch + 50.0).abs() < 1e-6);
+    assert!(
+        imported
+            .warnings
+            .iter()
+            .any(|line| line.starts_with("1 notes with fine pitch are on instrument channels")),
+        "{:?}",
+        imported.warnings
+    );
+}
+
+/// A mono 16-bit WAV of `frames` silent frames.
+fn wav(rate: u32, frames: u32) -> Vec<u8> {
+    let data = frames * 2;
+    let mut bytes = b"RIFF".to_vec();
+    bytes.extend((36 + data).to_le_bytes());
+    bytes.extend(b"WAVEfmt ");
+    bytes.extend(16u32.to_le_bytes());
+    bytes.extend(1u16.to_le_bytes());
+    bytes.extend(1u16.to_le_bytes());
+    bytes.extend(rate.to_le_bytes());
+    bytes.extend((rate * 2).to_le_bytes());
+    bytes.extend(2u16.to_le_bytes());
+    bytes.extend(16u16.to_le_bytes());
+    bytes.extend(b"data");
+    bytes.extend(data.to_le_bytes());
+    bytes.extend(vec![0; data as usize]);
+    bytes
+}
+
+#[test]
+fn reads_clip_start_offsets() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("Vox.wav"), wav(48_000, 48_000)).unwrap();
+    let mut w = Writer::fl20();
+    w.word(PATTERN_NEW, 1)
+        .data(PATTERN_NOTES, &note(0, 0, 96, 60, 100, 64));
+    w.word(CHANNEL_NEW, 0)
+        .byte(CHANNEL_TYPE, 4)
+        .text(SAMPLE_PATH, "Vox.wav");
+    w.word(CHANNEL_NEW, 1)
+        .byte(CHANNEL_TYPE, 4)
+        .text(SAMPLE_PATH, "Gone.wav");
+    let base = 20_480;
+    let mut items = item_at(0, base, base + 1, 384, WIDE_PLAYLIST_LAST, 48);
+    items.extend(item_at(
+        0,
+        base,
+        0,
+        384,
+        WIDE_PLAYLIST_LAST - 1,
+        500.0f32.to_bits(),
+    ));
+    items.extend(item_at(
+        0,
+        base,
+        1,
+        384,
+        WIDE_PLAYLIST_LAST - 2,
+        500.0f32.to_bits(),
+    ));
+    w.data(PLAYLIST_ITEMS, &items);
+    let imported = import(&w.finish(96), dir.path());
+    let sources: Vec<_> = imported
+        .project
+        .playlist
+        .clips
+        .iter()
+        .map(|clip| clip.source)
+        .collect();
+    assert!(matches!(
+        sources[0],
+        ClipSource::Pattern { offset, .. } if offset == Tick(48)
+    ));
+    assert!(matches!(
+        sources[1],
+        ClipSource::Audio {
+            offset_frames: 24_000,
+            ..
+        }
+    ));
+    let fallback = u64::from(FALLBACK_SAMPLE_RATE) / 2;
+    assert!(matches!(
+        sources[2],
+        ClipSource::Audio { offset_frames, .. } if offset_frames == fallback
+    ));
+}
+
+#[test]
+fn moves_high_inserts_into_free_tracks() {
+    let mut w = Writer::fl20();
+    w.word(CHANNEL_NEW, 0)
+        .byte(CHANNEL_TYPE, TYPE_SAMPLER)
+        .byte(CHANNEL_ROUTED_TO, 40);
+    let mut to_master = vec![0u8; 41];
+    to_master[0] = 1;
+    for index in 0..=40 {
+        if index == 40 {
+            w.text(INSERT_NAME, "Vox bus");
+        }
+        w.data(INSERT_ROUTING, &to_master)
+            .dword(INSERT_OUTPUT, u32::MAX);
+    }
+    let place = MIXER_PLACE_BASE + 40 * MIXER_PLACE_STRIDE;
+    w.data(MIXER_PARAMS, &param_at(PARAM_VOLUME, place, 6_400));
+    let imported = import(&w.finish(96), Path::new("."));
+    let project = &imported.project;
+    assert_eq!(project.channels[0].mixer_track, MixerTrackIndex(1));
+    let track = &project.mixer.tracks[1];
+    assert_eq!(track.name, "Vox bus");
+    assert!((track.volume - 0.125).abs() < 1e-6, "{}", track.volume);
+    assert!(
+        imported
+            .warnings
+            .iter()
+            .any(|line| line.contains("40 to 1")),
+        "{:?}",
+        imported.warnings
+    );
+}
+
+#[test]
+fn imports_the_first_arrangement() {
+    let mut w = Writer::fl20();
+    w.word(PATTERN_NEW, 1)
+        .data(PATTERN_NOTES, &note(0, 0, 96, 60, 100, 64));
+    w.word(CHANNEL_NEW, 0).byte(CHANNEL_TYPE, TYPE_SAMPLER);
+    let base = 20_480;
+    w.word(ARRANGEMENT_NEW, 0)
+        .text(ARRANGEMENT_NAME, "Main")
+        .data(
+            PLAYLIST_ITEMS,
+            &item(0, base, base + 1, 384, WIDE_PLAYLIST_LAST, 0),
+        )
+        .data(TRACK_DATA, &[0; 4])
+        .text(TRACK_NAME, "Lead");
+    w.word(ARRANGEMENT_NEW, 1)
+        .text(ARRANGEMENT_NAME, "Radio edit")
+        .data(
+            PLAYLIST_ITEMS,
+            &item(960, base, base + 1, 96, WIDE_PLAYLIST_LAST - 3, 0),
+        )
+        .data(TRACK_DATA, &[0; 4])
+        .text(TRACK_NAME, "Other");
+    let imported = import(&w.finish(96), Path::new("."));
+    let playlist = &imported.project.playlist;
+    assert_eq!(playlist.clips.len(), 1);
+    assert_eq!(playlist.clips[0].start, Tick(0));
+    assert_eq!(playlist.tracks[0].name, "Lead");
+    assert!(playlist.tracks.iter().all(|track| track.name != "Other"));
+    assert!(
+        imported.warnings.iter().any(|line| line
+            == "Only the first of 2 arrangements was imported; not imported: Radio edit."),
+        "{:?}",
+        imported.warnings
+    );
+}
+
+/// The target word of plugin parameter `index` in mixer slot `slot` of
+/// insert `insert`.
+fn slot_param(insert: u16, slot: u16, index: u16) -> u32 {
+    let place = u32::from(MIXER_PLACE_BASE + insert * MIXER_PLACE_STRIDE + slot);
+    (place << TARGET_PLACE_SHIFT) | u32::from(TARGET_PLUGIN_PARAM | index)
+}
+
+/// The target word of a mixer setting of insert `insert`.
+fn mixer_setting(insert: u16, id: u8) -> u32 {
+    let place = u32::from(MIXER_PLACE_BASE + insert * MIXER_PLACE_STRIDE);
+    (place << TARGET_PLACE_SHIFT) | u32::from(TARGET_MIXER_MARK) | u32::from(id)
+}
+
+/// A song whose automation clips drive plugin parameters and mixer
+/// settings: Soft Clipper, Fast Dist, Fruity Compressor and a VST on master.
+fn plugin_automation_song() -> Writer {
+    let mut w = Writer::fl20();
+    let links = [
+        (1, slot_param(0, 0, 1)),
+        (2, slot_param(0, 1, 3)),
+        (3, slot_param(0, 2, 2)),
+        (4, slot_param(0, 3, 0)),
+        (5, mixer_setting(1, PARAM_ROUTE_FIRST)),
+        (6, mixer_setting(1, PARAM_SLOT_MIX)),
+        (7, slot_param(0, 9, 0)),
+        (8, u32::from(TARGET_PLUGIN_PARAM | 4)),
+        (9, mixer_setting(1, PARAM_PAN)),
+        (9, mixer_setting(1, PARAM_ROUTE_FIRST)),
+    ];
+    for (clip, target) in links {
+        w.data(AUTOMATION_LINK, &link(clip, target));
+    }
+    w.word(CHANNEL_NEW, 0)
+        .byte(CHANNEL_TYPE, 2)
+        .text(PLUGIN_INTERNAL_NAME, "3x Osc");
+    let names = [
+        "Clip out", "Dist mix", "Squash", "Serum", "Send", "Slot mix", "Empty", "Osc", "Pan",
+    ];
+    for (number, name) in (1..).zip(names) {
+        w.word(CHANNEL_NEW, number)
+            .byte(CHANNEL_TYPE, TYPE_AUTOMATION)
+            .text(PLUGIN_NAME, name)
+            .data(
+                AUTOMATION_DATA,
+                &automation(&[(0.0, 0.8, 0), (1.0, 0.5, CURVE_HOLD), (1.0, 0.0, 0)]),
+            );
+    }
+    slot(&mut w, 0, "Fruity Soft Clipper", &fields(&[100, 128]));
+    slot(
+        &mut w,
+        1,
+        "Fruity Fast Dist",
+        &fields(&[128, 10, 0, 128, 128]),
+    );
+    slot(&mut w, 2, "Fruity Compressor", &fields(&[1, 2, 3]));
+    w.word(SLOT_INDEX, 3)
+        .text(PLUGIN_INTERNAL_NAME, WRAPPER_NAME)
+        .text(PLUGIN_NAME, "Serum");
+    w.dword(INSERT_OUTPUT, u32::MAX)
+        .dword(INSERT_OUTPUT, u32::MAX);
+    w
+}
+
+#[test]
+fn automates_mapped_plugin_parameters() {
+    let imported = import(&plugin_automation_song().finish(96), Path::new("."));
+    let project = &imported.project;
+    let effects = &project.mixer.tracks[0].effects;
+    let registry = studio_plugin::Registry::with_builtins();
+    let descriptor = |slot: usize, name: &str| {
+        registry
+            .get(&effects[slot].processor.processor)
+            .unwrap()
+            .create(&Default::default())
+            .unwrap()
+            .controller
+            .params()
+            .iter()
+            .find(|param| param.name == name)
+            .cloned()
+            .unwrap()
+    };
+    let envelope = |name: &str| {
+        project
+            .automation
+            .iter()
+            .find(|automation| automation.name == name)
+            .expect("an envelope with this name")
+    };
+    let plain = |automation: &studio_core::Automation, param, at: usize| {
+        let scale = crate::automation_scale(automation.target, Some(&param)).unwrap();
+        scale.to_plain(f64::from(automation.points[at].value))
+    };
+
+    // Soft Clipper post gain: 0.8 of 0 to 160 is FL's unity, 0 dB.
+    let clip = envelope("Clip out");
+    let output = descriptor(0, "Output");
+    assert_eq!(
+        clip.target,
+        studio_core::AutomationTarget::Processor {
+            owner: studio_core::ProcessorKey::Effect(effects[0].id),
+            param: output.id,
+        }
+    );
+    assert!(plain(clip, output.clone(), 0).abs() < 0.05);
+    assert_eq!(clip.points[1].shape, studio_core::CurveShape::Hold);
+    assert_eq!(clip.points[1].time, Tick(u64::from(PPQ)));
+    // At zero, the quietest output.
+    assert!((plain(clip, output, 2) - output_floor(&descriptor(0, "Output"))).abs() < 0.05);
+
+    // Fast Dist mix: halfway is half wet.
+    let mix = envelope("Dist mix");
+    let param = descriptor(1, "Mix");
+    assert_eq!(
+        mix.target,
+        studio_core::AutomationTarget::Processor {
+            owner: studio_core::ProcessorKey::Effect(effects[1].id),
+            param: param.id,
+        }
+    );
+    assert!((plain(mix, param.clone(), 1) - 0.5).abs() < 1e-3);
+    assert!((plain(mix, param, 0) - 0.8).abs() < 1e-3);
+
+    let warned = |text: &str| imported.warnings.iter().any(|line| line.contains(text));
+    for text in [
+        "\"Squash\" was not imported: FeatherDAW cannot automate parameter 2 of Fruity Compressor.",
+        "\"Serum\" was not imported: FeatherDAW cannot automate parameter 0 of Serum.",
+        "\"Send\" was not imported: FeatherDAW cannot automate mixer send levels.",
+        "\"Slot mix\" was not imported: FeatherDAW cannot automate the on state and mix",
+        "\"Empty\" was not imported: FeatherDAW cannot automate plugin parameters.",
+        "\"Osc\" was not imported: FeatherDAW cannot automate parameter 4 of 3x Osc.",
+        "\"Pan\" also drives mixer send levels, which FeatherDAW cannot automate",
+    ] {
+        assert!(warned(text), "{text}: {:?}", imported.warnings);
+    }
+    let pan = envelope("Pan");
+    assert_eq!(
+        pan.target,
+        studio_core::AutomationTarget::MixerTrack {
+            track: MixerTrackIndex(1),
+            param: studio_core::MixerAutomation::Pan,
+        }
+    );
+    assert_eq!(project.automation.len(), 3, "{:?}", imported.warnings);
+}
+
+/// The value FeatherDAW's output parameter takes for FL's silent setting:
+/// the importer's floor, held inside the parameter's range.
+fn output_floor(param: &studio_plugin::ParamDescriptor) -> f64 {
+    param.clamp(super::plugin_config::CLIPPER_OUTPUT_FLOOR_DB)
+}
+
+#[test]
+fn never_panics_on_garbled_automation() {
+    let song = plugin_automation_song().finish(96);
+    for end in 0..song.len() {
+        let _ = import_flp_bytes(&song[..end], Path::new("."), "x");
+    }
+    let mut state: u32 = 0x9e37_79b9;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state
+    };
+    for _ in 0..300 {
+        let mut bytes = song.clone();
+        for _ in 0..(next() % 16 + 1) {
+            let at = usize::try_from(next()).unwrap() % bytes.len();
+            bytes[at] = u8::try_from(next() & 0xff).unwrap();
+        }
+        let _ = import_flp_bytes(&bytes, Path::new("."), "x");
+    }
+    // Links and points with random targets, values and modes.
+    for _ in 0..300 {
+        let mut w = Writer::fl20();
+        w.data(AUTOMATION_LINK, &link(1, next()));
+        w.word(CHANNEL_NEW, 0)
+            .byte(CHANNEL_TYPE, 2)
+            .text(PLUGIN_INTERNAL_NAME, "3x Osc");
+        let level = f64::from(next()) / f64::from(u32::MAX) * 4.0 - 2.0;
+        let mode = u8::try_from(next() & 0xff).unwrap();
+        w.word(CHANNEL_NEW, 1)
+            .byte(CHANNEL_TYPE, TYPE_AUTOMATION)
+            .data(
+                AUTOMATION_DATA,
+                &automation(&[
+                    (f64::from(next() % 64), level, mode),
+                    (f64::NAN, f64::INFINITY, 0),
+                ]),
+            );
+        slot(
+            &mut w,
+            0,
+            "Fruity Fast Dist",
+            &fields(&[128, 10, 0, 128, 128]),
+        );
+        slot(&mut w, 1, "Fruity Soft Clipper", &fields(&[100, 128]));
+        w.dword(INSERT_OUTPUT, u32::MAX);
+        let imported = import_flp_bytes(&w.finish(96), Path::new("."), "x").unwrap();
+        for automation in &imported.project.automation {
+            assert!(
+                automation
+                    .points
+                    .iter()
+                    .all(|point| point.value.is_finite() && (0.0..=1.0).contains(&point.value))
+            );
+        }
+    }
 }

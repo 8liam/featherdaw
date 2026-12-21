@@ -30,7 +30,8 @@ use crate::piano_roll::menus::{
 use crate::piano_roll::paint::group_color;
 use crate::piano_roll::view::PianoView;
 use crate::playlist::config::{
-    EDIT_PATTERNS_IN, PATTERN_EDIT_TARGETS, RULER_BUTTON_ID, RULER_TIME_LABEL, RULER_TOOLTIP, SLIP,
+    EDIT_PATTERNS_IN, PATTERN_EDIT_TARGETS, RULER_BUTTON_ID, RULER_TIME_LABEL, RULER_TOOLTIP,
+    SCROLL_TO_POSITION_ITEM, SLIP,
 };
 use crate::playlist::ruler::RulerMode;
 
@@ -372,8 +373,12 @@ fn piano_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
 /// FL Studio's "Edit patterns in" choices, checked at the current one.
 fn edit_patterns_in_items(menu: PopupMenu, cx: &App) -> PopupMenu {
     let workspace = AppState::global(cx).workspace.clone();
-    let current = workspace.read(cx).edit_patterns_in;
-    PATTERN_EDIT_TARGETS
+    let (current, scroll) = {
+        let state = workspace.read(cx);
+        (state.edit_patterns_in, state.scroll_to_position)
+    };
+    let toggle = workspace.clone();
+    let menu = PATTERN_EDIT_TARGETS
         .into_iter()
         .fold(menu, |menu, (target, label)| {
             let workspace = workspace.clone();
@@ -386,7 +391,16 @@ fn edit_patterns_in_items(menu: PopupMenu, cx: &App) -> PopupMenu {
                         })
                     }),
             )
-        })
+        });
+    menu.separator().item(
+        PopupMenuItem::new(SCROLL_TO_POSITION_ITEM)
+            .checked(scroll)
+            .on_click(move |_, _, cx| {
+                toggle.update(cx, |workspace, cx| {
+                    workspace.set_scroll_to_position(!scroll, cx)
+                })
+            }),
+    )
 }
 
 fn playlist_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {

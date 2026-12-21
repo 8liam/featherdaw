@@ -70,6 +70,40 @@ pub(crate) struct FlChannel {
     pub color: Option<u32>,
     pub root_note: Option<u32>,
     pub children: Vec<u16>,
+    /// The plugin's saved state.
+    pub data: Option<Vec<u8>>,
+    /// An automation clip's points (channel type 5).
+    pub automation: Option<Vec<FlAutoPoint>>,
+}
+
+/// One point of an automation clip.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct FlAutoPoint {
+    /// Beats from the clip's start.
+    pub beats: f64,
+    /// 0.0 to 1.0 over the target's range.
+    pub value: f64,
+    pub tension: f32,
+    pub mode: u8,
+}
+
+/// A pattern control point: one value of a channel setting at a position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FlControl {
+    pub position: u32,
+    pub channel: u16,
+    pub param: u16,
+    /// In the setting's own unit, such as 0 to 12800 for volume.
+    pub value: i32,
+}
+
+/// A link from an automation clip channel to what it drives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FlLink {
+    /// The automation channel's number.
+    pub clip: u16,
+    /// FL's target word: a channel, mixer or plugin setting.
+    pub target: u32,
 }
 
 /// One note in a pattern.
@@ -97,6 +131,7 @@ pub(crate) struct FlPattern {
     pub notes: Vec<FlNote>,
     /// Step-sequencer steps: channel and step number.
     pub steps: Vec<(u16, u16)>,
+    pub controls: Vec<FlControl>,
 }
 
 /// One playlist item.
@@ -108,7 +143,9 @@ pub(crate) struct FlItem {
     pub length: u32,
     pub track_rvidx: u16,
     pub flags: u16,
-    pub start_offset: f32,
+    /// The clip's start inside its source, as stored: pattern ticks as an
+    /// integer, audio milliseconds or automation beats as a float.
+    pub start_offset: u32,
 }
 
 /// One effect slot.
@@ -118,6 +155,8 @@ pub(crate) struct FlSlot {
     pub internal: Option<String>,
     pub name: Option<String>,
     pub wrapper_slot: Option<u16>,
+    /// The plugin's saved state.
+    pub data: Option<Vec<u8>>,
 }
 
 /// One mixer insert. Index 0 is master.
@@ -159,7 +198,10 @@ pub(crate) struct FlProject {
     pub track_names: BTreeMap<u16, String>,
     pub inserts: Vec<FlInsert>,
     pub params: Vec<FlParam>,
+    pub links: Vec<FlLink>,
     pub arrangements: u32,
+    /// Names of every arrangement, in file order; `None` when unnamed.
+    pub arrangement_names: Vec<Option<String>>,
     /// Problems found while reading, in file order.
     pub warnings: Vec<String>,
 }

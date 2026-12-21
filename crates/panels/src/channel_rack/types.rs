@@ -32,6 +32,8 @@ pub struct ChannelRack {
     pub(super) graph_lane: Option<Entity<GraphLane>>,
     /// Channel index and key of a Ctrl+click preview that is sounding.
     pub(super) preview: Option<(u32, u8)>,
+    /// The color last picked from the channel menu, for F3 in the rename field.
+    pub(super) last_color: Option<studio_core::Rgb>,
     pub(super) _subscriptions: Vec<Subscription>,
 }
 

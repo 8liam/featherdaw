@@ -12,3 +12,5 @@ pub(super) const CIRCLE_SEGMENTS: f32 = 32.0;
 pub(super) const DASH: f32 = 1.75;
 /// Element size when the caller sets none.
 pub(super) const DEFAULT_SIZE: f32 = 16.0;
+/// Glyph placements whose built paths are kept between frames.
+pub(super) const MAX_BUILT_GLYPHS: usize = 1024;

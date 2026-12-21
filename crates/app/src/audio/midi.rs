@@ -17,8 +17,13 @@ pub(crate) enum Message {
     NoteOff(u8),
     Sustain(bool),
     AllNotesOff,
-    /// -1.0 (full down) to 1.0 (full up); 0.0 is centered.
-    PitchBend(f32),
+    /// The pitch wheel.
+    PitchBend {
+        /// -1.0 (full down) to 1.0 (full up); 0.0 is centered.
+        value: f32,
+        /// The 14-bit value, 0 to 16383; 8192 is centered.
+        raw: u16,
+    },
     /// Any control change except sustain and the all-notes-off messages.
     Controller {
         cc: u8,
@@ -43,7 +48,10 @@ pub(crate) fn parse(data: &[u8]) -> Option<(u8, Message)> {
         (0xb0, 120 | 123, _) => Message::AllNotesOff,
         (0xb0, cc, value) => Message::Controller { cc, value },
         // The first data byte is the least significant seven bits.
-        (0xe0, lsb, msb) => Message::PitchBend(pitch_bend_from_midi(lsb, msb)),
+        (0xe0, lsb, msb) => Message::PitchBend {
+            value: pitch_bend_from_midi(lsb, msb),
+            raw: u16::from(msb) << 7 | u16::from(lsb),
+        },
         _ => return None,
     };
     Some((status & 0x0f, message))
@@ -192,10 +200,11 @@ mod tests {
 
     fn bend(data: &[u8]) -> (u8, f32) {
         let parsed = parse(data);
-        let Some((channel, Message::PitchBend(value))) = parsed else {
+        let Some((channel, Message::PitchBend { value, raw })) = parsed else {
             assert_eq!(parsed, None, "{data:?} is not a pitch bend");
             return (u8::MAX, f32::NAN);
         };
+        assert_eq!(raw, u16::from(data[2]) << 7 | u16::from(data[1]));
         (channel, value)
     }
 

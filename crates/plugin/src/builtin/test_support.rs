@@ -263,3 +263,41 @@ impl Rig {
         }
     }
 }
+
+/// Seconds an impulse response takes to fall 60 dB: twice the time its
+/// Schroeder energy decay takes to fall from -5 to -35 dB.
+pub(super) fn decay_seconds(response: &[f32]) -> f64 {
+    let mut remaining = vec![0.0_f64; response.len()];
+    let mut sum = 0.0;
+    for (energy, sample) in remaining.iter_mut().zip(response).rev() {
+        sum += f64::from(*sample).powi(2);
+        *energy = sum;
+    }
+    let total = sum.max(f64::MIN_POSITIVE);
+    let reach = |db: f64| {
+        remaining
+            .iter()
+            .position(|energy| 10.0 * (energy / total).log10() <= db)
+            .unwrap_or(response.len())
+    };
+    2.0 * (reach(-35.0) - reach(-5.0)) as f64 / f64::from(SAMPLE_RATE)
+}
+
+/// Fails if any sample is subnormal, the range that slows a CPU down.
+pub(super) fn assert_no_subnormals(samples: &[f32]) {
+    assert!(
+        samples
+            .iter()
+            .all(|sample| *sample == 0.0 || sample.abs() >= f32::MIN_POSITIVE),
+        "output has subnormal samples"
+    );
+}
+
+impl Rig {
+    /// `mono`, timed.
+    pub(super) fn timed(&mut self, input: &[f32]) -> (Vec<f32>, std::time::Duration) {
+        let start = std::time::Instant::now();
+        let output = self.mono(input);
+        (output, start.elapsed())
+    }
+}

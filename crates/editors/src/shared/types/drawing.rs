@@ -254,13 +254,36 @@ impl Editor {
                                 ),
                                 led,
                             )
-                            .corner_radii(led_size / 2.0),
+                            .corner_radii(led_size / 2.0)
+                            // A locked switch gets a ring, so solos visibly skip it.
+                            .border_widths(if track.mute_locked { px(LINE) } else { px(0.0) })
+                            .border_color(palette.colors.text),
                         );
+                        // A grouped track sits indented under its parent;
+                        // an icon goes before the name.
+                        let mut inset = px(ITEM_PADDING);
+                        if track.grouped {
+                            inset += px(TRACK_GROUP_INDENT);
+                        }
+                        if let Some(icon) = track.icon {
+                            let glyph = Bounds::new(
+                                point(left + inset, y + px(TRACK_ICON_INSET)),
+                                size(px(TRACK_ICON_SIZE), px(TRACK_ICON_SIZE)),
+                            );
+                            if glyph.bottom() <= header.bottom() {
+                                studio_ui::FlIcon::for_channel_icon(icon).paint(
+                                    glyph,
+                                    palette.colors.text,
+                                    window,
+                                );
+                                inset += px(TRACK_ICON_SIZE + TRACK_ICON_INSET);
+                            }
+                        }
                         if let Some(name) = self.model.track_names.get(row) {
                             let name_bounds = Bounds::new(
-                                point(left + px(ITEM_PADDING), y),
+                                point(left + inset, y),
                                 size(
-                                    layout.header - px(ITEM_PADDING),
+                                    (layout.header - inset).max(px(0.0)),
                                     height.min(px(TRACK_NAME_HEIGHT)),
                                 ),
                             );

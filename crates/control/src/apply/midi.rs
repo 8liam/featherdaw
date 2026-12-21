@@ -3,8 +3,9 @@
 use std::path::Path;
 
 use studio_core::{
-    AutomationTarget, Channel, ChannelId, ChannelKind, ControllerLink, Edit, MIDI_CHANNELS,
-    MIDI_DATA_MAX, Note, NoteExpression, Pattern, PatternId, Project, TimeSignature,
+    Channel, ChannelId, ChannelKind, ControllerLink, Edit, LinkAction, LinkSource, LinkTarget,
+    MIDI_CHANNELS, MIDI_DATA_MAX, Note, NoteExpression, Pattern, PatternId, Project, TimeSignature,
+    with_link,
 };
 use studio_plugin::{ProcessorConfig, ProcessorId, ProcessorState};
 use studio_project::midi::{MidiNote, load_midi};
@@ -14,7 +15,6 @@ use super::types::Built;
 use super::validate;
 use crate::config::DEFAULT_MIDI_INSTRUMENT;
 use crate::error::{ControlError, Invalid};
-use crate::model::AutomationTargetSpec;
 use crate::view::Response;
 
 /// Where an import puts its notes.
@@ -165,27 +165,20 @@ fn check_control(cc: u8, midi_channel: Option<u8>) -> Result<(), Invalid> {
     }
 }
 
-pub(super) fn link(
-    project: &Project,
-    cc: u8,
-    midi_channel: Option<u8>,
-    target: AutomationTargetSpec,
-) -> Result<Built, ControlError> {
-    check_control(cc, midi_channel)?;
-    let target = AutomationTarget::from(target);
-    check_target(project, target)?;
-    let link = ControllerLink {
-        midi_channel,
-        cc,
-        target,
-    };
-    let mut links: Vec<_> = project
-        .controller_links
-        .iter()
-        .filter(|other| !other.same_control(&link))
-        .copied()
-        .collect();
-    links.push(link);
+pub(super) fn link(project: &Project, link: ControllerLink) -> Result<Built, ControlError> {
+    check_control(link.cc, link.midi_channel)?;
+    if !link.is_valid() {
+        return Err(Invalid::ControllerLinkSettings.into());
+    }
+    match link.target {
+        LinkTarget::Value(target) => check_target(project, target)?,
+        LinkTarget::Action(LinkAction::MixerSend { track, to }) => {
+            validate::mixer_track(project, track)?;
+            validate::mixer_track(project, to)?;
+        }
+        LinkTarget::Action(LinkAction::Transport(_)) => {}
+    }
+    let links = with_link(&project.controller_links, link);
     Ok(Built::done(vec![Edit::SetControllerLinks { links }]))
 }
 
@@ -193,13 +186,16 @@ pub(super) fn unlink(
     project: &Project,
     cc: u8,
     midi_channel: Option<u8>,
+    source: LinkSource,
 ) -> Result<Built, ControlError> {
     check_control(cc, midi_channel)?;
     let before = project.controller_links.len();
     let links: Vec<_> = project
         .controller_links
         .iter()
-        .filter(|link| !(link.cc == cc && link.midi_channel == midi_channel))
+        .filter(|link| {
+            !(link.source == source && link.cc == cc && link.midi_channel == midi_channel)
+        })
         .copied()
         .collect();
     if links.len() == before {

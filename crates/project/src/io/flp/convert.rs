@@ -4,19 +4,25 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use studio_core::{
-    CHANNEL_VOLUME_MAX, Channel, ChannelId, ChannelKind, Clip, ClipSource, DEFAULT_PLAYLIST_TRACKS,
-    EffectSlot, EffectSlotId, Glide, MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_LAYER_CHILDREN,
-    MAX_MIXER_SENDS, MAX_MIXER_TRACKS, MixerSend, MixerTrackIndex, Note, NoteColor, NoteExpression,
-    PPQ, Pattern, PatternId, PatternLane, PatternLength, PlaylistTrack, Project, Rgb,
-    STEPS_PER_BEAT, SampleRef, TEMPO_MAX, TEMPO_MIN, Tick, TimeSignature,
+    Automation, AutomationId, AutomationPoint, AutomationScale, AutomationTarget,
+    CHANNEL_VOLUME_MAX, Channel, ChannelAutomation, ChannelId, ChannelKind, Clip, ClipSource,
+    CurveShape, DEFAULT_AUTOMATION_COLOR, DEFAULT_PLAYLIST_TRACKS, EffectSlot, EffectSlotId, Glide,
+    MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_LAYER_CHILDREN, MAX_MIXER_SENDS, MAX_MIXER_TRACKS,
+    MixerSend, MixerTrackIndex, NOTE_FINE_PITCH_MAX, Note, NoteColor, NoteExpression, PPQ, Pattern,
+    PatternId, PatternLane, PatternLength, PlaylistTrack, PlaylistTrackId, ProcessorKey, Project,
+    Rgb, STEPS_PER_BEAT, SampleRef, TEMPO_MAX, TEMPO_MIN, Tick, TimeSignature,
 };
-use studio_plugin::{ProcessorConfig, ProcessorId, Registry};
+use studio_plugin::{ParamDescriptor, ProcessorConfig, ProcessorId, Registry};
 
+use super::automation::{self as fl_automation, FlPluginOwner, FlTarget};
 use super::config::*;
+use super::plugin_config::AutomatedParam;
+use super::plugins::{self, Decoded};
 use super::types::{
-    FlChannel, FlInsert, FlItem, FlNote, FlParam, FlPattern, FlProject, FlVersion, FlpImport,
-    SampleLookup,
+    FlAutoPoint, FlChannel, FlControl, FlInsert, FlItem, FlNote, FlParam, FlPattern, FlProject,
+    FlVersion, FlpImport, SampleLookup,
 };
+use crate::compile::automation_scale;
 use crate::config::MIXER_VOLUME_MAX;
 use crate::midi::to_project_ticks;
 
@@ -46,9 +52,21 @@ struct Converter<'a> {
     patterns: BTreeMap<u16, PatternId>,
     /// Per insert: FL slot number and the effect made for it.
     slot_map: HashMap<usize, Vec<(usize, EffectSlotId)>>,
-    /// Built-ins, for their display names in warnings.
+    /// The FL plugin each effect was made for, by its shown name.
+    effect_plugins: HashMap<EffectSlotId, String>,
+    /// Built-ins, for their display names in warnings and parameters.
     registry: Registry,
+    /// Parameters of each built-in used so far.
+    params: HashMap<ProcessorId, Vec<ParamDescriptor>>,
     missing: Vec<studio_core::SampleId>,
+    /// FeatherDAW mixer track of each FL insert; `None` when it has no room.
+    inserts: Vec<Option<MixerTrackIndex>>,
+    /// Automation clip channels by FL channel number.
+    automation_clips: HashMap<u16, AutomationId>,
+    /// Envelopes made from a pattern's control points, by FL pattern.
+    pattern_automation: BTreeMap<u16, Vec<AutomationId>>,
+    /// Sample rate of each audio clip channel's sample, when it was read.
+    sample_rates: HashMap<ChannelId, u32>,
 }
 
 /// Converts `fl` into a new untitled project. Sample paths are looked up
@@ -68,17 +86,27 @@ pub(crate) fn convert(fl: &FlProject, folder: &Path, stem: &str) -> FlpImport {
         audio_channels: audio_channels(fl),
         patterns: BTreeMap::new(),
         slot_map: HashMap::new(),
+        effect_plugins: HashMap::new(),
         registry: Registry::with_builtins(),
+        params: HashMap::new(),
         missing: Vec::new(),
+        inserts: Vec::new(),
+        automation_clips: HashMap::new(),
+        pattern_automation: BTreeMap::new(),
+        sample_rates: HashMap::new(),
     };
     for warning in &fl.warnings {
         converter.warnings.push(warning.clone());
     }
     converter.song(stem);
+    converter.map_inserts();
     converter.channels();
+    // Effects come before automation clips, which may drive their
+    // parameters.
+    converter.mixer();
+    converter.automation_clips();
     converter.patterns();
     converter.playlist();
-    converter.mixer();
     FlpImport {
         project: converter.project,
         warnings: converter.warnings.lines,
@@ -122,7 +150,7 @@ fn centred_unit(raw: u8) -> f32 {
     }
 }
 
-fn mixer_gain(raw: i32) -> f32 {
+pub(crate) fn mixer_gain(raw: i32) -> f32 {
     let ratio = (raw as f32 / MIXER_VOLUME_UNITY).max(0.0);
     ratio.powi(MIXER_VOLUME_EXPONENT).min(MIXER_VOLUME_MAX)
 }
@@ -247,9 +275,7 @@ impl Converter<'_> {
             }
             let name = channel_name(channel);
             if channel.kind == TYPE_AUTOMATION {
-                self.warnings.push(format!(
-                    "Automation clip \"{name}\" was not imported: FL automation is not read yet."
-                ));
+                // Made into an envelope once every channel exists.
                 continue;
             }
             let id = self.project.allocate_channel_id();
@@ -321,14 +347,13 @@ impl Converter<'_> {
                     Some(display) if plugin == WRAPPER_NAME => vec![display],
                     _ => vec![plugin],
                 };
-                let (config, matched) = processor(&names, GENERATOR_MAP);
+                let (mut config, matched) = processor(&names, GENERATOR_MAP);
                 let shown = names.first().copied().unwrap_or(plugin);
                 if matched {
-                    self.warnings.push(format!(
-                        "{shown} was replaced by FeatherDAW's {}; its sound settings were not \
-                         carried over.",
-                        builtin_name(&self.registry, &config.processor)
-                    ));
+                    let state = (plugin != WRAPPER_NAME)
+                        .then_some(plugin)
+                        .zip(channel.data.as_deref());
+                    self.settings(&mut config, shown, state);
                 } else {
                     self.warnings.push(format!(
                         "{shown} has no FeatherDAW match; channel \"{name}\" keeps a silent \
@@ -370,21 +395,377 @@ impl Converter<'_> {
         let Some(insert) = channel.insert.and_then(|insert| u16::try_from(insert).ok()) else {
             return MixerTrackIndex::MASTER;
         };
-        if usize::from(insert) < MAX_MIXER_TRACKS {
-            MixerTrackIndex(insert)
-        } else {
+        match self.track(insert) {
+            Some(track) => track,
+            None => {
+                self.warnings.push(format!(
+                    "Channel \"{name}\" played through insert {insert}, which had no room in \
+                     FeatherDAW's {} inserts, so it plays through master.",
+                    MAX_MIXER_TRACKS - 1
+                ));
+                MixerTrackIndex::MASTER
+            }
+        }
+    }
+
+    /// The FeatherDAW mixer track of FL insert `insert`.
+    fn track(&self, insert: u16) -> Option<MixerTrackIndex> {
+        self.inserts.get(usize::from(insert)).copied().flatten()
+    }
+
+    /// Gives each FL insert a FeatherDAW mixer track. Inserts up to the
+    /// last FeatherDAW one keep their number. Higher inserts that are used
+    /// (a channel plays through them, they hold effects or a name, or
+    /// automation drives them) move to the lowest unused tracks while there
+    /// is room.
+    fn map_inserts(&mut self) {
+        let fl = self.fl;
+        let count = self.project.mixer.tracks.len();
+        let total = fl.inserts.len().max(count);
+        let mut used = BTreeSet::new();
+        used.insert(0usize);
+        for channel in &fl.channels {
+            if let Some(insert) = channel
+                .insert
+                .and_then(|insert| usize::try_from(insert).ok())
+            {
+                used.insert(insert);
+            }
+        }
+        for (index, insert) in fl.inserts.iter().enumerate() {
+            if !insert.slots.is_empty() || insert.name.is_some() {
+                used.insert(index);
+            }
+        }
+        for link in &fl.links {
+            if let FlTarget::Mixer { insert, .. } = fl_automation::target(link.target) {
+                used.insert(usize::from(insert));
+            }
+        }
+        // Routes alone do not count: FL 9 routes every insert to its four
+        // send tracks.
+        let mut map: Vec<Option<MixerTrackIndex>> = (0..total)
+            .map(|index| {
+                (index < count)
+                    .then(|| u16::try_from(index).ok().map(MixerTrackIndex))
+                    .flatten()
+            })
+            .collect();
+        let mut free = (1..count).filter(|index| !used.contains(index));
+        let mut moved = Vec::new();
+        let mut dropped = Vec::new();
+        for index in used.iter().copied().filter(|index| *index >= count) {
+            match free.next() {
+                Some(track) => {
+                    let track = MixerTrackIndex(u16::try_from(track).unwrap_or(0));
+                    // The unused insert there gives its track up.
+                    map[usize::from(track.0)] = None;
+                    if let Some(slot) = map.get_mut(index) {
+                        *slot = Some(track);
+                    }
+                    moved.push(format!("{index} to {}", track.0));
+                }
+                None => dropped.push(index.to_string()),
+            }
+        }
+        if !moved.is_empty() {
             self.warnings.push(format!(
-                "Channel \"{name}\" played through insert {insert}; FeatherDAW has {} inserts, \
-                 so it plays through master.",
-                MAX_MIXER_TRACKS - 1
+                "FeatherDAW has {} inserts; FL inserts were moved to unused ones: {}.",
+                count - 1,
+                moved.join(", ")
             ));
-            MixerTrackIndex::MASTER
+        }
+        if !dropped.is_empty() {
+            self.warnings.push(format!(
+                "FeatherDAW has {} inserts and none were free for FL inserts {}; what played \
+                 through them plays through master.",
+                count - 1,
+                dropped.join(", ")
+            ));
+        }
+        self.inserts = map;
+    }
+
+    /// Sets a stand-in's parameters from the FL plugin's saved state, and
+    /// says what did not carry over. `state` is the FL plugin's internal
+    /// name and its data, when it has both.
+    fn settings(
+        &mut self,
+        config: &mut ProcessorConfig,
+        shown: &str,
+        state: Option<(&str, &[u8])>,
+    ) {
+        let builtin = builtin_name(&self.registry, &config.processor);
+        let bpm = self.project.tempo.0;
+        let decoded = state.map_or(Decoded::Undocumented, |(plugin, data)| {
+            plugins::decode(plugin, data, bpm)
+        });
+        let Decoded::Read { values, skipped } = decoded else {
+            let why = if decoded == Decoded::Unreadable {
+                "its saved settings are in a layout FeatherDAW does not read"
+            } else {
+                "its settings were not carried over"
+            };
+            self.warnings.push(format!(
+                "{shown} was replaced by FeatherDAW's {builtin}; {why}."
+            ));
+            return;
+        };
+        let descriptors = self.descriptors(&config.processor);
+        let mut unmatched = Vec::new();
+        for (name, value) in values {
+            match descriptors.iter().find(|param| param.name == name) {
+                Some(param) if value.is_finite() => {
+                    config.state.set_param(param.id, Some(param.clamp(value)));
+                }
+                Some(_) => {}
+                None => unmatched.push(name),
+            }
+        }
+        let mut line = format!("{shown} was replaced by FeatherDAW's {builtin} with its settings");
+        if let Some(skipped) = skipped {
+            line.push_str(&format!(", except its {skipped}"));
+        }
+        if !unmatched.is_empty() {
+            line.push_str(&format!("; {} had no match", unmatched.join(", ")));
+        }
+        line.push('.');
+        self.warnings.push(line);
+    }
+
+    /// The parameters of built-in `processor`.
+    fn descriptors(&mut self, processor: &ProcessorId) -> &[ParamDescriptor] {
+        self.params.entry(processor.clone()).or_insert_with(|| {
+            self.registry
+                .get(processor)
+                .and_then(|factory| factory.create(&Default::default()).ok())
+                .map(|instance| instance.controller.params().to_vec())
+                .unwrap_or_default()
+        })
+    }
+
+    /// Automation clip channels become envelopes driving their first
+    /// target FeatherDAW can automate.
+    fn automation_clips(&mut self) {
+        let fl = self.fl;
+        for channel in fl.channels.iter().filter(|c| c.kind == TYPE_AUTOMATION) {
+            let name = channel_name(channel);
+            let Some(points) = &channel.automation else {
+                self.warnings.push(format!(
+                    "Automation clip \"{name}\" was not imported: its points could not be read."
+                ));
+                continue;
+            };
+            let mut unsupported = Vec::new();
+            let mut found = None;
+            for link in fl.links.iter().filter(|link| link.clip == channel.iid) {
+                match self.automation_target(fl_automation::target(link.target)) {
+                    Ok(resolved) if found.is_none() => found = Some(resolved),
+                    Ok(_) => {
+                        self.warnings.push(format!(
+                            "Automation clip \"{name}\" drives more than one setting; only \
+                             the first was kept."
+                        ));
+                    }
+                    Err(what) => unsupported.push(what),
+                }
+            }
+            let Some((resolved, mapping)) = found else {
+                let why = unsupported
+                    .first()
+                    .map_or("it drives nothing".to_owned(), |what| {
+                        format!("FeatherDAW cannot automate {what}")
+                    });
+                self.warnings.push(format!(
+                    "Automation clip \"{name}\" was not imported: {why}."
+                ));
+                continue;
+            };
+            if !unsupported.is_empty() {
+                self.warnings.push(format!(
+                    "Automation clip \"{name}\" also drives {}, which FeatherDAW cannot \
+                     automate; it keeps its first other target.",
+                    unsupported.join(", ")
+                ));
+            }
+            let points = clip_points(points, &mapping);
+            let id = self.project.allocate_automation_id();
+            self.project.automation.push(Automation {
+                id,
+                name,
+                color: channel.color.map_or(DEFAULT_AUTOMATION_COLOR, color),
+                target: resolved,
+                points,
+            });
+            self.automation_clips.insert(channel.iid, id);
+        }
+    }
+
+    /// The FeatherDAW target of an FL one and how its values convert, or
+    /// what FeatherDAW cannot automate, for the warning.
+    fn automation_target(
+        &mut self,
+        target: FlTarget,
+    ) -> Result<(AutomationTarget, ClipMapping), String> {
+        let not_imported = || "settings that were not imported".to_owned();
+        let resolved = match target {
+            FlTarget::Channel { channel, param } => AutomationTarget::Channel {
+                channel: *self.channels.get(&channel).ok_or_else(not_imported)?,
+                param,
+            },
+            FlTarget::Mixer { insert, param } => AutomationTarget::MixerTrack {
+                track: self.track(insert).ok_or_else(not_imported)?,
+                param,
+            },
+            FlTarget::Tempo => AutomationTarget::Tempo,
+            FlTarget::Plugin { owner, index } => return self.plugin_target(owner, index),
+            FlTarget::Unsupported(what) => return Err(what.to_owned()),
+        };
+        let scale = automation_scale(resolved, None).ok_or_else(not_imported)?;
+        Ok((resolved, ClipMapping::Fl { target, scale }))
+    }
+
+    /// A plugin parameter target, when its plugin became a built-in whose
+    /// parameter is known.
+    fn plugin_target(
+        &mut self,
+        owner: FlPluginOwner,
+        index: u16,
+    ) -> Result<(AutomationTarget, ClipMapping), String> {
+        let (key, plugin, processor) = match owner {
+            FlPluginOwner::Channel(number) => {
+                let channel = self
+                    .fl
+                    .channels
+                    .iter()
+                    .find(|channel| channel.iid == number);
+                let plugin = channel
+                    .and_then(|channel| channel.plugin.clone())
+                    .unwrap_or_default();
+                let imported = self.channels.get(&number).and_then(|id| {
+                    self.project
+                        .channels
+                        .iter()
+                        .find(|channel| channel.id == *id)
+                        .and_then(|channel| Some((*id, channel.processor()?.processor.clone())))
+                });
+                let (id, processor) = imported.ok_or_else(|| plugin_params(&plugin))?;
+                (ProcessorKey::Channel(id), plugin, processor)
+            }
+            FlPluginOwner::Slot { insert, slot } => {
+                let effect = self
+                    .slot_map
+                    .get(&usize::from(insert))
+                    .and_then(|slots| slots.iter().find(|(at, _)| *at == usize::from(slot)))
+                    .map(|(_, id)| *id)
+                    .ok_or_else(|| plugin_params(""))?;
+                let plugin = self
+                    .effect_plugins
+                    .get(&effect)
+                    .cloned()
+                    .unwrap_or_default();
+                let processor = self
+                    .project
+                    .mixer
+                    .tracks
+                    .iter()
+                    .flat_map(|track| &track.effects)
+                    .find(|slot| slot.id == effect)
+                    .map(|slot| slot.processor.processor.clone())
+                    .ok_or_else(|| plugin_params(&plugin))?;
+                (ProcessorKey::Effect(effect), plugin, processor)
+            }
+        };
+        let link =
+            plugins::automated(&plugin, index).ok_or_else(|| plugin_param(&plugin, index))?;
+        let descriptor = self
+            .descriptors(&processor)
+            .iter()
+            .find(|param| param.name == link.param)
+            .cloned()
+            .ok_or_else(|| plugin_param(&plugin, index))?;
+        let resolved = AutomationTarget::Processor {
+            owner: key,
+            param: descriptor.id,
+        };
+        let scale =
+            automation_scale(resolved, Some(&descriptor)).ok_or_else(|| plugin_params(&plugin))?;
+        Ok((resolved, ClipMapping::Plugin { link, scale }))
+    }
+
+    /// A pattern's control points become one envelope per channel setting,
+    /// each value held until the next.
+    fn pattern_controls(&mut self, number: u16, pattern: &str, controls: &[FlControl]) {
+        let mut lanes: BTreeMap<(u16, u16), Vec<&FlControl>> = BTreeMap::new();
+        let mut skipped = 0usize;
+        for control in controls {
+            if fl_automation::control_param(control.param).is_some()
+                && self.channels.contains_key(&control.channel)
+            {
+                lanes
+                    .entry((control.channel, control.param))
+                    .or_default()
+                    .push(control);
+            } else {
+                skipped += 1;
+            }
+        }
+        if skipped > 0 {
+            self.warnings.push(format!(
+                "{skipped} pattern control points were dropped: FeatherDAW automates only \
+                 channel volume, pan and pitch of imported channels."
+            ));
+        }
+        for ((fl_channel, setting), mut points) in lanes {
+            let (Some(channel), Some(param)) = (
+                self.channels.get(&fl_channel).copied(),
+                fl_automation::control_param(setting),
+            ) else {
+                continue;
+            };
+            points.sort_by_key(|control| control.position);
+            let target = AutomationTarget::Channel { channel, param };
+            let Some(scale) = automation_scale(target, None) else {
+                continue;
+            };
+            let built = points
+                .iter()
+                .map(|control| {
+                    let plain = fl_automation::channel_plain(param, f64::from(control.value));
+                    AutomationPoint {
+                        time: self.ticks(control.position),
+                        value: (scale.to_normalized(plain) as f32).clamp(0.0, 1.0),
+                        shape: CurveShape::Hold,
+                        tension: 0.0,
+                    }
+                })
+                .collect();
+            let channel_name = self
+                .project
+                .channels
+                .iter()
+                .find(|candidate| candidate.id == channel)
+                .map_or_else(String::new, |candidate| candidate.name.clone());
+            let setting_name = match param {
+                ChannelAutomation::Volume => "volume",
+                ChannelAutomation::Pan => "pan",
+                ChannelAutomation::Pitch => "pitch",
+            };
+            let id = self.project.allocate_automation_id();
+            self.project.automation.push(Automation {
+                id,
+                name: format!("{pattern} {channel_name} {setting_name}"),
+                color: DEFAULT_AUTOMATION_COLOR,
+                target,
+                points: built,
+            });
+            self.pattern_automation.entry(number).or_default().push(id);
         }
     }
 
     fn patterns(&mut self) {
         let fl = self.fl;
-        let mut fine_pitch = 0usize;
+        let mut detuned_instruments = 0usize;
         let mut orphans = 0usize;
         for (number, source) in &fl.patterns {
             let id = self.project.allocate_pattern_id();
@@ -402,8 +783,8 @@ impl Converter<'_> {
                     orphans += 1;
                     continue;
                 };
-                if note.fine_pitch != NOTE_FINE_PITCH_CENTRE {
-                    fine_pitch += 1;
+                if note.fine_pitch != NOTE_FINE_PITCH_CENTRE && !self.samples_notes(channel) {
+                    detuned_instruments += 1;
                 }
                 let built = self.note(note);
                 lanes.entry(channel).or_default().push(built);
@@ -417,12 +798,16 @@ impl Converter<'_> {
                 })
                 .collect();
             self.patterns.insert(*number, id);
+            let name = pattern.name.clone();
             self.project.patterns.push(pattern);
+            if !source.controls.is_empty() {
+                self.pattern_controls(*number, &name, &source.controls);
+            }
         }
-        if fine_pitch > 0 {
+        if detuned_instruments > 0 {
             self.warnings.push(format!(
-                "{fine_pitch} notes have fine pitch, which FeatherDAW notes do not store; they \
-                 play in tune."
+                "{detuned_instruments} notes with fine pitch are on instrument channels; the \
+                 fine pitch is kept, but instruments play the note's key."
             ));
         }
         if orphans > 0 {
@@ -430,6 +815,16 @@ impl Converter<'_> {
                 "{orphans} notes were dropped: their channel was not imported."
             ));
         }
+    }
+
+    /// Whether a channel plays notes with its own sample voices, which
+    /// follow a note's fine pitch.
+    fn samples_notes(&self, channel: ChannelId) -> bool {
+        self.project
+            .channels
+            .iter()
+            .find(|candidate| candidate.id == channel)
+            .is_some_and(|candidate| matches!(candidate.kind, ChannelKind::Sampler { .. }))
     }
 
     fn note(&mut self, note: &FlNote) -> Note {
@@ -459,6 +854,8 @@ impl Converter<'_> {
                     Glide::Off
                 },
                 color: NoteColor::new(note.color),
+                fine_pitch: (f32::from(note.fine_pitch) - f32::from(NOTE_FINE_PITCH_CENTRE))
+                    .clamp(-NOTE_FINE_PITCH_MAX, NOTE_FINE_PITCH_MAX),
             },
         }
     }
@@ -559,22 +956,91 @@ impl Converter<'_> {
                 None => skipped += 1,
             }
         }
+        self.pattern_automation_clips();
         self.project
             .playlist
             .clips
             .sort_by_key(|clip| (clip.start, clip.id));
         if skipped > 0 {
             self.warnings.push(format!(
-                "{skipped} playlist clips were not imported (automation clips or missing \
-                 patterns)."
+                "{skipped} playlist clips were not imported: what they play was not imported."
             ));
         }
         if fl.arrangements > 1 {
+            let later: Vec<String> = fl
+                .arrangement_names
+                .iter()
+                .enumerate()
+                .skip(1)
+                .map(|(index, name)| {
+                    name.clone()
+                        .unwrap_or_else(|| format!("Arrangement {}", index + 1))
+                })
+                .collect();
             self.warnings.push(format!(
-                "Only the first of {} arrangements was imported.",
-                fl.arrangements
+                "Only the first of {} arrangements was imported; not imported: {}.",
+                fl.arrangements,
+                later.join(", ")
             ));
         }
+    }
+
+    /// Pattern control points play wherever their pattern plays: each
+    /// envelope gets its own track, with a clip beside every clip of the
+    /// pattern.
+    fn pattern_automation_clips(&mut self) {
+        let placed: Vec<(PatternId, Tick, Tick, Tick)> = self
+            .project
+            .playlist
+            .clips
+            .iter()
+            .filter_map(|clip| match clip.source {
+                ClipSource::Pattern { pattern, offset } => {
+                    Some((pattern, clip.start, clip.length, offset))
+                }
+                ClipSource::Audio { .. } | ClipSource::Automation { .. } => None,
+            })
+            .collect();
+        let envelopes: Vec<(PatternId, AutomationId)> = self
+            .pattern_automation
+            .iter()
+            .filter_map(|(number, ids)| Some((*self.patterns.get(number)?, ids)))
+            .flat_map(|(pattern, ids)| ids.iter().map(move |id| (pattern, *id)))
+            .collect();
+        for (pattern, automation) in envelopes {
+            let clips: Vec<_> = placed
+                .iter()
+                .filter(|(placed, ..)| *placed == pattern)
+                .collect();
+            if clips.is_empty() {
+                continue;
+            }
+            let track = self.automation_track();
+            for (_, start, length, offset) in clips {
+                let id = self.project.allocate_clip_id();
+                self.project.playlist.clips.push(Clip {
+                    id,
+                    track,
+                    start: *start,
+                    length: *length,
+                    source: ClipSource::Automation {
+                        automation,
+                        offset: *offset,
+                    },
+                    muted: false,
+                });
+            }
+        }
+    }
+
+    /// A new playlist track for imported pattern automation.
+    fn automation_track(&mut self) -> PlaylistTrackId {
+        let id = self.project.allocate_playlist_track_id();
+        let number = self.project.playlist.tracks.len() + 1;
+        let mut track = PlaylistTrack::numbered(id, number);
+        track.name = AUTOMATION_TRACK_NAME.to_owned();
+        self.project.playlist.tracks.push(track);
+        id
     }
 
     fn clip(
@@ -596,36 +1062,34 @@ impl Converter<'_> {
             (Row::Track(row), source)
         };
         let track = *rows.get(&row)?;
-        let offset = if item.start_offset.is_finite() && item.start_offset > 0.0 {
-            self.ticks(item.start_offset as u32)
-        } else {
-            Tick::ZERO
-        };
         let source = match source {
             Source::Pattern(number) => ClipSource::Pattern {
                 pattern: *self.patterns.get(&number)?,
-                offset,
+                offset: tick_offset(item.start_offset)
+                    .map_or(Tick::ZERO, |ticks| self.ticks(ticks)),
             },
             Source::Channel(fl_channel) => {
-                let channel = *self.channels.get(&fl_channel)?;
-                let audio = self.project.channels.iter().any(|candidate| {
-                    candidate.id == channel
-                        && matches!(candidate.kind, ChannelKind::AudioClip { .. })
-                });
-                if !audio {
-                    return None;
-                }
-                if offset > Tick::ZERO {
-                    self.warnings.push(
-                        "Audio clip start offsets were not imported; those clips start at the \
-                         beginning of their sample."
-                            .to_owned(),
-                    );
-                }
-                ClipSource::Audio {
-                    channel,
-                    offset_frames: 0,
-                    audio: Default::default(),
+                if let Some(automation) = self.automation_clips.get(&fl_channel).copied() {
+                    ClipSource::Automation {
+                        automation,
+                        offset: float_offset(item.start_offset).map_or(Tick::ZERO, beats_to_ticks),
+                    }
+                } else {
+                    let channel = *self.channels.get(&fl_channel)?;
+                    let audio = self.project.channels.iter().any(|candidate| {
+                        candidate.id == channel
+                            && matches!(candidate.kind, ChannelKind::AudioClip { .. })
+                    });
+                    if !audio {
+                        return None;
+                    }
+                    let offset_frames = float_offset(item.start_offset)
+                        .map_or(0, |ms| self.audio_frames(channel, ms));
+                    ClipSource::Audio {
+                        channel,
+                        offset_frames,
+                        audio: Default::default(),
+                    }
                 }
             }
         };
@@ -639,31 +1103,47 @@ impl Converter<'_> {
         })
     }
 
+    /// Frames into an audio clip channel's sample for an FL offset in
+    /// milliseconds.
+    fn audio_frames(&mut self, channel: ChannelId, ms: f64) -> u64 {
+        let rate = match self.sample_rates.get(&channel) {
+            Some(rate) => *rate,
+            None => {
+                let path = self.project.channels.iter().find_map(|candidate| {
+                    match (candidate.id == channel, &candidate.kind) {
+                        (true, ChannelKind::AudioClip { sample }) => self
+                            .project
+                            .samples
+                            .iter()
+                            .find(|reference| reference.id == *sample)
+                            .map(|reference| reference.path.clone()),
+                        _ => None,
+                    }
+                });
+                let rate = path
+                    .and_then(|path| studio_media::probe_info(&path).ok())
+                    .map_or(FALLBACK_SAMPLE_RATE, |info| info.sample_rate);
+                self.sample_rates.insert(channel, rate);
+                rate
+            }
+        };
+        (ms / MS_PER_SECOND * f64::from(rate)).round() as u64
+    }
+
     fn mixer(&mut self) {
         let fl = self.fl;
-        let count = self.project.mixer.tracks.len();
-        let mut dropped = false;
         for (index, insert) in fl.inserts.iter().enumerate() {
-            if index >= count {
-                dropped |= !insert.slots.is_empty() || insert.name.is_some();
+            let Some(track) = self.inserts.get(index).copied().flatten() else {
                 continue;
-            }
-            self.insert(index, insert);
-        }
-        if dropped {
-            self.warnings.push(format!(
-                "FeatherDAW has {} inserts; effects and names on higher FL inserts were not \
-                 imported.",
-                count - 1
-            ));
+            };
+            self.insert(index, usize::from(track.0), insert);
         }
         for param in &fl.params {
             self.param(param);
         }
     }
 
-    fn insert(&mut self, index: usize, insert: &FlInsert) {
-        let count = self.project.mixer.tracks.len();
+    fn insert(&mut self, index: usize, track_index: usize, insert: &FlInsert) {
         let mut slots: Vec<_> = insert.slots.iter().enumerate().collect();
         slots.sort_by_key(|(order, slot)| {
             slot.index.or(slot.wrapper_slot).map_or(*order, usize::from)
@@ -688,19 +1168,19 @@ impl Converter<'_> {
                 ));
                 break;
             }
-            let (config, matched) = processor(&names, EFFECT_MAP);
+            let (mut config, matched) = processor(&names, EFFECT_MAP);
             if matched {
-                self.warnings.push(format!(
-                    "{shown} was replaced by FeatherDAW's {}; its settings were not carried \
-                     over.",
-                    builtin_name(&self.registry, &config.processor)
-                ));
+                let state = (internal != WRAPPER_NAME && !internal.is_empty())
+                    .then_some(internal)
+                    .zip(slot.data.as_deref());
+                self.settings(&mut config, shown, state);
             } else {
                 self.warnings.push(format!(
                     "{shown} has no FeatherDAW match; its mixer slot keeps a silent placeholder."
                 ));
             }
             let id = self.project.allocate_effect_slot_id();
+            self.effect_plugins.insert(id, shown.to_owned());
             let mut effect = EffectSlot::new(id, config);
             if !matched {
                 effect.name = Some(shown.to_owned());
@@ -715,7 +1195,17 @@ impl Converter<'_> {
                 .map(|(slot, effect)| (*slot, effect.id))
                 .collect(),
         );
-        let track = &mut self.project.mixer.tracks[index];
+        let targets: Vec<usize> = insert
+            .routes
+            .iter()
+            .enumerate()
+            .filter(|(target, routed)| **routed && *target != index)
+            .filter_map(|(target, _)| u16::try_from(target).ok())
+            .filter_map(|target| self.track(target))
+            .map(|track| usize::from(track.0))
+            .filter(|target| *target != track_index)
+            .collect();
+        let track = &mut self.project.mixer.tracks[track_index];
         if let Some(name) = &insert.name {
             track.name = name.clone();
         }
@@ -723,16 +1213,9 @@ impl Converter<'_> {
             track.color = color(value);
         }
         track.effects = effects.into_iter().map(|(_, effect)| effect).collect();
-        if index == 0 {
+        if track_index == 0 {
             return;
         }
-        let targets: Vec<usize> = insert
-            .routes
-            .iter()
-            .enumerate()
-            .filter(|(target, routed)| **routed && *target != index && *target < count)
-            .map(|(target, _)| target)
-            .collect();
         let Some(first) = targets.first().copied() else {
             return;
         };
@@ -755,7 +1238,19 @@ impl Converter<'_> {
                 .find(|(slot, _)| *slot == usize::from(param.slot))
                 .map(|(_, id)| *id)
         });
-        let Some(track) = self.project.mixer.tracks.get_mut(index) else {
+        let Some(track_index) = self.track(param.insert) else {
+            return;
+        };
+        let send_target = (PARAM_ROUTE_FIRST..=PARAM_ROUTE_LAST)
+            .contains(&param.id)
+            .then(|| self.track(u16::from(param.id - PARAM_ROUTE_FIRST)))
+            .flatten();
+        let Some(track) = self
+            .project
+            .mixer
+            .tracks
+            .get_mut(usize::from(track_index.0))
+        else {
             return;
         };
         match param.id {
@@ -777,14 +1272,12 @@ impl Converter<'_> {
                 }
             }
             PARAM_ROUTE_FIRST..=PARAM_ROUTE_LAST => {
-                let target = u16::from(param.id - PARAM_ROUTE_FIRST);
+                let Some(target) = send_target else {
+                    return;
+                };
                 let level = (param.value as f32 / MIXER_LEVEL_FULL)
                     .clamp(0.0, studio_core::MIXER_SEND_LEVEL_MAX);
-                if let Some(send) = track
-                    .sends
-                    .iter_mut()
-                    .find(|send| send.to == MixerTrackIndex(target))
-                {
+                if let Some(send) = track.sends.iter_mut().find(|send| send.to == target) {
                     send.level = level;
                 }
             }
@@ -806,6 +1299,83 @@ enum Row {
 enum Source {
     Pattern(u16),
     Channel(u16),
+}
+
+/// How an automation clip's levels become envelope values.
+enum ClipMapping {
+    /// A channel, mixer or song setting.
+    Fl {
+        target: FlTarget,
+        scale: AutomationScale,
+    },
+    /// A built-in's parameter standing in for an FL plugin's.
+    Plugin {
+        link: &'static AutomatedParam,
+        scale: AutomationScale,
+    },
+}
+
+/// An FL automation clip's points as envelope points.
+fn clip_points(points: &[FlAutoPoint], mapping: &ClipMapping) -> Vec<AutomationPoint> {
+    let mut built: Vec<AutomationPoint> = points
+        .iter()
+        .filter_map(|point| {
+            let (plain, scale) = match mapping {
+                ClipMapping::Fl { target, scale } => {
+                    (fl_automation::clip_plain(*target, point.value)?, scale)
+                }
+                ClipMapping::Plugin { link, scale } => (link.plain(point.value)?, scale),
+            };
+            let value = scale.to_normalized(plain) as f32;
+            Some(AutomationPoint {
+                time: beats_to_ticks(point.beats),
+                value: value.clamp(0.0, 1.0),
+                shape: fl_automation::shape(point.mode),
+                tension: point.tension.clamp(-1.0, 1.0),
+            })
+        })
+        .collect();
+    built.sort_by_key(|point| point.time);
+    built
+}
+
+/// What an unmapped plugin's parameters are called in warnings.
+fn plugin_params(plugin: &str) -> String {
+    if plugin.is_empty() {
+        "plugin parameters".to_owned()
+    } else {
+        format!("parameters of {plugin}")
+    }
+}
+
+/// What an unmapped plugin parameter is called in warnings.
+fn plugin_param(plugin: &str, index: u16) -> String {
+    if plugin.is_empty() {
+        format!("plugin parameter {index}")
+    } else {
+        format!("parameter {index} of {plugin}")
+    }
+}
+
+/// FL beats as project ticks.
+fn beats_to_ticks(beats: f64) -> Tick {
+    if beats.is_finite() && beats > 0.0 {
+        Tick((beats * f64::from(PPQ)).round() as u64)
+    } else {
+        Tick::ZERO
+    }
+}
+
+/// A pattern clip's start offset in file ticks. FL writes all ones, or the
+/// float -1, for none.
+fn tick_offset(raw: u32) -> Option<u32> {
+    (raw != u32::MAX && raw != (-1.0f32).to_bits() && raw > 0).then_some(raw)
+}
+
+/// An audio or automation clip's start offset; -1 is none.
+fn float_offset(raw: u32) -> Option<f64> {
+    let value = f32::from_bits(raw);
+    (value.is_finite() && value > 0.0).then_some(f64::from(value))
 }
 
 /// The name FL shows for a channel.
