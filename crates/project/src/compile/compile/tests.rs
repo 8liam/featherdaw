@@ -199,7 +199,7 @@ fn stretched_clips_share_prepared_audio_and_overlaps_crossfade() {
     assert_eq!(audio.len(), 3);
     assert_eq!(audio[0].buffer, Some(0));
     assert_eq!(audio[0].buffer_ppm, 3_000_000);
-    assert_eq!(audio[0].pitch_cents, 1200);
+    assert_eq!(audio[0].speed_ppm, 2_000_000);
     assert_eq!(audio[0].fades.fade_out, Tick(40));
     assert_eq!(audio[0].fades.fade_out_curve, FadeCurve::EqualPower);
     assert_eq!(audio[1].fades.fade_in, Tick(40));

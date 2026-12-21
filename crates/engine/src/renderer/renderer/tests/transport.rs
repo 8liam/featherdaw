@@ -360,11 +360,29 @@ fn audio_clip_fades_shape_the_level() {
 }
 
 #[test]
+fn audio_clip_gain_scales_the_level() {
+    let mut plain = Rig::new(audio_song());
+    // -6.02 dB is half the amplitude.
+    let mut quiet = Rig::new(faded_song(studio_core::RenderClipAudio {
+        gain_millibels: -602,
+        ..Default::default()
+    }));
+    for rig in [&mut plain, &mut quiet] {
+        rig.send(EngineCommand::SetPlayMode(PlayMode::Song));
+        rig.send(EngineCommand::Play);
+    }
+    let full = plain.left(60_000);
+    let out = quiet.left(60_000);
+    let ratio = out[150 * TICK] / full[150 * TICK];
+    assert!((ratio - 0.5).abs() < 0.01, "gain {ratio}");
+}
+
+#[test]
 fn a_prepared_buffer_plays_from_the_stretched_offset_at_the_pitched_speed() {
     let mut song = faded_song(studio_core::RenderClipAudio {
         buffer: Some(0),
         buffer_ppm: 2_000_000,
-        pitch_cents: 1200,
+        speed_ppm: 2_000_000,
         ..Default::default()
     });
     // A ramp: each frame's value is its index, so the output shows the

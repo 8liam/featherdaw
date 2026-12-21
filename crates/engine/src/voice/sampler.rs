@@ -66,12 +66,14 @@ pub(crate) struct ClipEnvelope {
     pub(crate) fade_out: f64,
     pub(crate) fade_in_curve: FadeCurve,
     pub(crate) fade_out_curve: FadeCurve,
+    /// Linear clip gain.
+    pub(crate) gain: f32,
 }
 
 impl ClipEnvelope {
     /// Gain of the current frame, then steps one frame on.
     fn next_gain(&mut self) -> f32 {
-        let mut gain = 1.0;
+        let mut gain = self.gain;
         if self.fade_in > 0.0 && self.played < self.fade_in {
             gain *= fade_gain(self.fade_in_curve, (self.played / self.fade_in) as f32);
         }

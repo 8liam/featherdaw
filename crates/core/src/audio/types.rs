@@ -258,8 +258,10 @@ pub struct RenderClipAudio {
     pub fades: ClipFades,
     /// Prepared audio frames per sample frame, in parts per million.
     pub buffer_ppm: u32,
-    /// Pitch shift in cents, applied as playback speed.
-    pub pitch_cents: i16,
+    /// Playback speed of the prepared audio, in parts per million.
+    pub speed_ppm: u32,
+    /// Clip gain in millibels.
+    pub gain_millibels: i16,
     /// Whether the prepared audio is the sample backwards.
     pub reverse: bool,
 }
@@ -270,7 +272,8 @@ impl Default for RenderClipAudio {
             buffer: None,
             fades: ClipFades::default(),
             buffer_ppm: STRETCH_UNITY_PPM,
-            pitch_cents: 0,
+            speed_ppm: STRETCH_UNITY_PPM,
+            gain_millibels: 0,
             reverse: false,
         }
     }
