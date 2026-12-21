@@ -26,6 +26,7 @@ mod thump;
 mod tines;
 mod types;
 mod underground;
+mod vocoder;
 mod wavetable;
 mod xenology;
 
