@@ -340,3 +340,21 @@ impl Rig {
         (output, start.elapsed())
     }
 }
+
+/// Runs `input` through `effect` as both channels, block by block, and
+/// returns the left output. Skips the processor wrapper, so a test can read
+/// the effect's state afterwards.
+pub(super) fn render_effect<E: super::effect::Effect>(effect: &mut E, input: &[f32]) -> Vec<f32> {
+    let mut out = Vec::with_capacity(input.len());
+    let (mut left, mut right) = ([0.0_f32; BLOCK], [0.0_f32; BLOCK]);
+    for chunk in input.chunks(BLOCK) {
+        let frames = chunk.len();
+        effect.render(
+            [chunk, chunk],
+            [&mut left[..frames], &mut right[..frames]],
+            &Default::default(),
+        );
+        out.extend_from_slice(&left[..frames]);
+    }
+    out
+}

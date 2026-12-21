@@ -145,6 +145,25 @@ pub(super) struct Plate {
     taps: [[(usize, Line, usize, f32); 7]; CHANNELS],
 }
 
+#[cfg(test)]
+impl Plate {
+    /// Whether every value the predelay, diffusers and tank hold is exactly
+    /// zero: what silence after a tail must leave, so it costs no denormal
+    /// math.
+    pub(super) fn is_settled(&self) -> bool {
+        let zero = |samples: &[f32]| samples.iter().all(|sample| *sample == 0.0);
+        let diffusers = self.diffusers.iter().all(|stage| zero(stage.samples()));
+        let halves = self.halves.iter().all(|half| {
+            zero(half.swung.samples())
+                && zero(half.first.samples())
+                && zero(half.settled.samples())
+                && zero(half.second.samples())
+                && half.damped == 0.0
+        });
+        zero(self.pre.samples()) && self.band == 0.0 && diffusers && halves && zero(&self.returns)
+    }
+}
+
 impl Plate {
     pub(super) fn new() -> Self {
         Self {
