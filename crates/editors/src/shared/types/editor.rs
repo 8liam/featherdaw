@@ -27,6 +27,7 @@ mod arrangement;
 mod audio_menu;
 mod controls;
 pub(crate) mod edits;
+mod envelope;
 mod pointer;
 use crate::shared::{config::*, selection::Selection, viewport::Viewport};
 
@@ -145,6 +146,9 @@ impl Editor {
                     this.stop_audition(cx);
                     this.settings = settings;
                     this.refresh_model(cx);
+                } else if this.settings.ghost_revision != settings.ghost_revision {
+                    this.settings = settings;
+                    this.refresh_model(cx);
                 } else if this.settings != settings {
                     this.settings = settings;
                     cx.notify();
@@ -204,9 +208,14 @@ impl Editor {
             ProjectEvent::Changed(ChangeScope::Pattern(pattern)) => {
                 self.kind == Kind::Playlist || pattern == self.settings.pattern
             }
-            ProjectEvent::Changed(
-                ChangeScope::Playlist | ChangeScope::Samples | ChangeScope::Channels,
-            ) => self.kind == Kind::Playlist,
+            // Automation edits come as playlist changes; the event lane
+            // shows pattern automation on its channel targets.
+            ProjectEvent::Changed(ChangeScope::Playlist) => {
+                self.kind == Kind::Playlist || self.piano.lane.automation().is_some()
+            }
+            ProjectEvent::Changed(ChangeScope::Samples | ChangeScope::Channels) => {
+                self.kind == Kind::Playlist
+            }
             _ => false,
         }
     }

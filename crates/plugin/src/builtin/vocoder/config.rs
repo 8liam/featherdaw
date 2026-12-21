@@ -18,6 +18,8 @@ pub(super) const ATTACK: u32 = 8;
 pub(super) const RELEASE: u32 = 9;
 pub(super) const OUTPUT: u32 = 10;
 pub(super) const MIX: u32 = 11;
+pub(super) const SOURCE: u32 = 12;
+pub(super) const SIBILANCE: u32 = 13;
 
 /// Parameter names.
 pub(super) const BANDS_NAME: &str = "Bands";
@@ -32,12 +34,21 @@ pub(super) const ATTACK_NAME: &str = "Attack";
 pub(super) const RELEASE_NAME: &str = "Release";
 pub(super) const OUTPUT_NAME: &str = "Output";
 pub(super) const MIX_NAME: &str = "Mix";
+pub(super) const SOURCE_NAME: &str = "Carrier source";
+pub(super) const SIBILANCE_NAME: &str = "Sibilance";
 
-/// Band counts, in value order.
-pub(super) const BANDS_LABELS: [&str; 3] = ["8", "16", "24"];
-pub(super) const BAND_COUNTS: [usize; 3] = [8, 16, 24];
+/// Band counts, in value order. New counts go at the end: saved projects
+/// store the index.
+pub(super) const BANDS_LABELS: [&str; 4] = ["8", "16", "24", "32"];
+pub(super) const BAND_COUNTS: [usize; 4] = [8, 16, 24, 32];
 pub(super) const BANDS_DEFAULT: usize = 1;
-pub(super) const MAX_BANDS: usize = 24;
+pub(super) const MAX_BANDS: usize = 32;
+
+/// Where the carrier comes from, in value order: the internal oscillators,
+/// or the sidechain key (a synth sent with "Sidechain to this track").
+pub(super) const SOURCE_LABELS: [&str; 2] = ["Internal", "Sidechain"];
+pub(super) const SOURCE_SIDECHAIN: usize = 1;
+pub(super) const SOURCE_DEFAULT: usize = 0;
 
 /// Carrier waves, in value order.
 pub(super) const CARRIER_LABELS: [&str; 4] = ["Saw", "Pulse", "Noise", "Saw and noise"];
@@ -80,6 +91,16 @@ pub(super) const OUTPUT_RANGE: (f64, f64) = (-24.0, 24.0);
 pub(super) const OUTPUT_DEFAULT: f64 = 0.0;
 pub(super) const MIX_RANGE: (f64, f64) = (0.0, 1.0);
 pub(super) const MIX_DEFAULT: f64 = 1.0;
+pub(super) const SIBILANCE_RANGE: (f64, f64) = (0.0, 1.0);
+pub(super) const SIBILANCE_DEFAULT: f64 = 0.0;
+
+/// Corner of the high-passed input mixed back in for consonants such as
+/// "s" and "t", which a pitched carrier cannot spell.
+pub(super) const SIBILANCE_HZ: f64 = 5_000.0;
+/// Q of each of the two cascaded sibilance high-pass stages (Butterworth).
+pub(super) const SIBILANCE_Q: f64 = std::f64::consts::FRAC_1_SQRT_2;
+/// Gain on the sibilance band at full amount.
+pub(super) const SIBILANCE_GAIN: f32 = 2.0;
 
 /// Highest band centre as a share of the sample rate.
 pub(super) const MAX_BAND_RATIO: f64 = 0.45;
@@ -95,3 +116,8 @@ pub(super) const NOISE_SEED: u32 = 0x00c0_ffee;
 
 /// Semitones per octave, for the editor's band picture.
 pub(super) const SEMITONES_PER_OCTAVE: f64 = 12.0;
+
+/// Band meter floor, in dB: a band this quiet draws empty.
+pub(super) const BAND_METER_FLOOR_DB: f32 = -60.0;
+/// Level shown for a silent band, below the floor.
+pub(super) const BAND_METER_SILENCE: f32 = 1.0e-6;

@@ -69,7 +69,7 @@ fn a_sidechain_send_carries_no_audio_to_its_destination() {
 fn only_effects_with_a_sidechain_input_hear_the_key() {
     for (declares, expected) in [(true, LEVEL * 2.0), (false, LEVEL)] {
         let mut keyed = keyed_song();
-        keyed.mixer[2].effects[0] = Some(RenderEffect { slot: 0, mix: 1.0 });
+        keyed.mixer[2].effects[0] = Some(RenderEffect::on(0, 1.0));
         let mut rig = Rig::new(keyed);
         install(&mut rig, 0, ProcessorBox(Box::new(KeyEcho { declares })));
         rig.send(EngineCommand::Play);

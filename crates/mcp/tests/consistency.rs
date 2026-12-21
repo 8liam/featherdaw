@@ -56,6 +56,12 @@ fn flp_import_opens_untitled_headless() {
 }
 
 #[test]
+fn flp_import_stands_in_for_factory_samples_headless() {
+    let (sandbox, mut client) = headless();
+    checks::flp_import_stands_in_for_factory_samples(&mut client, &sandbox);
+}
+
+#[test]
 fn edits_land_in_renders_headless() {
     let (sandbox, mut client) = headless();
     checks::edits_land_in_renders(&mut client, &sandbox);
@@ -83,4 +89,10 @@ fn prism_rage_presets_list_and_load_headless() {
 fn genre_chains_place_new_effects_headless() {
     let (_sandbox, mut client) = headless();
     checks::genre_chains_place_new_effects(&mut client);
+}
+
+#[test]
+fn vocoder_talks_through_a_sidechain_synth_headless() {
+    let (sandbox, mut client) = headless();
+    checks::vocoder_talks_through_a_sidechain_synth(&mut client, &sandbox);
 }

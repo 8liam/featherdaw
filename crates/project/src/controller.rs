@@ -2,8 +2,8 @@
 
 use studio_core::{
     AutomationScale, AutomationTarget, Bpm, ChannelAutomation, ChannelField, ControlInput,
-    ControllerLink, Edit, LinkAction, LinkTarget, MIDI_DATA_MAX, MIXER_SEND_LEVEL_MAX,
-    MixerAutomation, MixerSend, MixerTrackField, Project,
+    ControllerLink, EFFECT_SWITCH_ON, Edit, EffectField, LinkAction, LinkTarget, MIDI_DATA_MAX,
+    MIXER_SEND_LEVEL_MAX, MixerAutomation, MixerSend, MixerTrackField, Project, SlotAutomation,
 };
 use studio_plugin::ParamDescriptor;
 
@@ -79,7 +79,15 @@ pub fn link_plain(
             return config.state.param(id).or(param.map(|param| param.default));
         }
         LinkTarget::Value(AutomationTarget::Tempo) => return Some(project.tempo.0),
-        LinkTarget::Action(LinkAction::MixerSend { track, to }) => project
+        LinkTarget::Value(AutomationTarget::EffectSlot { slot, param }) => {
+            let effect = project.effect(slot)?;
+            match param {
+                SlotAutomation::Mix => effect.mix,
+                SlotAutomation::Enabled => f32::from(u8::from(effect.enabled)),
+            }
+        }
+        LinkTarget::Value(AutomationTarget::SendLevel { track, to })
+        | LinkTarget::Action(LinkAction::MixerSend { track, to }) => project
             .mixer_track(track)?
             .sends
             .iter()
@@ -155,7 +163,16 @@ pub fn link_edit(
         LinkTarget::Value(AutomationTarget::Tempo) => Edit::SetTempo {
             tempo: Bpm(plain).clamped(),
         },
-        LinkTarget::Action(LinkAction::MixerSend { track, to }) => {
+        LinkTarget::Value(AutomationTarget::EffectSlot { slot, param }) => {
+            project.effect(slot)?;
+            let field = match param {
+                SlotAutomation::Mix => EffectField::Mix(plain as f32),
+                SlotAutomation::Enabled => EffectField::Enabled(plain >= EFFECT_SWITCH_ON),
+            };
+            Edit::SetEffect { id: slot, field }
+        }
+        LinkTarget::Value(AutomationTarget::SendLevel { track, to })
+        | LinkTarget::Action(LinkAction::MixerSend { track, to }) => {
             let mut sends = project.mixer_track(track)?.sends.clone();
             let level = plain as f32;
             match sends.iter_mut().find(|send| send.to == to) {

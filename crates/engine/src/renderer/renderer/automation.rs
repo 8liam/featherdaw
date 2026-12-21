@@ -1,7 +1,7 @@
 //! Playing automation lanes: values are read at the start of each segment,
 //! and segments are kept short while a lane is active.
 
-use studio_core::{AutomationScale, Bpm, PlayMode, RenderAutomationTarget};
+use studio_core::{AutomationScale, Bpm, EFFECT_SWITCH_ON, PlayMode, RenderAutomationTarget};
 use studio_plugin::EventKind;
 
 use super::Renderer;
@@ -14,6 +14,9 @@ fn affects_gain(target: RenderAutomationTarget) -> bool {
             | RenderAutomationTarget::ChannelPan(_)
             | RenderAutomationTarget::MixerVolume(_)
             | RenderAutomationTarget::MixerPan(_)
+            | RenderAutomationTarget::MixerSend { .. }
+            | RenderAutomationTarget::EffectMix { .. }
+            | RenderAutomationTarget::EffectEnabled { .. }
     )
 }
 
@@ -135,12 +138,25 @@ impl Renderer {
             use RenderAutomationTarget::*;
             let channel = |index| self.song.channels.get(index as usize);
             let track = |index| self.mixer.settings(index as usize);
+            let effect = |index, at: u8| *track(index)?.effects.get(usize::from(at))?;
             let baseline = match target {
                 ChannelVolume(index) => channel(index).map(|channel| f64::from(channel.volume)),
                 ChannelPan(index) => channel(index).map(|channel| f64::from(channel.pan)),
                 ChannelPitch(index) => channel(index).map(|channel| f64::from(channel.pitch)),
                 MixerVolume(index) => track(index).map(|strip| f64::from(strip.volume)),
                 MixerPan(index) => track(index).map(|strip| f64::from(strip.pan)),
+                MixerSend { track: index, to } => track(index).and_then(|strip| {
+                    let send = strip.sends.iter().flatten().find(|send| send.to == to)?;
+                    Some(f64::from(send.level))
+                }),
+                EffectMix {
+                    track: index,
+                    index: at,
+                } => effect(index, at).map(|effect| f64::from(effect.mix)),
+                EffectEnabled {
+                    track: index,
+                    index: at,
+                } => effect(index, at).map(|effect| if effect.enabled { 1.0 } else { 0.0 }),
                 Processor { .. } => default,
                 Tempo => Some(self.transport.tempo().0),
             };
@@ -204,6 +220,26 @@ impl Renderer {
             RenderAutomationTarget::MixerPan(track) => {
                 self.mixer
                     .edit(usize::from(track), |strip| strip.pan = value as f32);
+            }
+            RenderAutomationTarget::MixerSend { track, to } => {
+                self.mixer.edit(usize::from(track), |strip| {
+                    let send = strip.sends.iter_mut().flatten().find(|send| send.to == to);
+                    if let Some(send) = send {
+                        send.level = value as f32;
+                    }
+                });
+            }
+            RenderAutomationTarget::EffectMix { track, index } => {
+                self.mixer
+                    .edit_effect(usize::from(track), usize::from(index), |effect| {
+                        effect.mix = (value as f32).clamp(0.0, 1.0);
+                    });
+            }
+            RenderAutomationTarget::EffectEnabled { track, index } => {
+                self.mixer
+                    .edit_effect(usize::from(track), usize::from(index), |effect| {
+                        effect.enabled = value >= EFFECT_SWITCH_ON;
+                    });
             }
             RenderAutomationTarget::Processor { slot, param } => {
                 self.processors

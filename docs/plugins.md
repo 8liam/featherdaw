@@ -49,7 +49,7 @@ pub trait ProcessorFactory: Send + Sync {
 
 `ProcessBlock` carries `frames`, planar stereo `inputs` and `outputs` (separate buffers, `CHANNELS = 2`), the block's `events` sorted by `offset`, and `TransportInfo` (playing, tempo, position in beats, beats per bar). Instruments overwrite the outputs and get silent inputs. Effects read the inputs and write the outputs.
 
-An effect whose `sidechain_input()` returns true gets `block.sidechain`: planar stereo key audio, `Some` while it sits on a mixer track. Every sidechain send into that track sums into one key, silent when none play. Other processors always see `None`. The compressor and gate use it through their `Sidechain` choice parameter (id 7): Internal detects on their own input, External on the key. External with no key detects silence, so the gain stays at rest (open on the compressor, closed on the gate). The ducker reads it when its `Trigger` choice (id 0) is Sidechain: each hit on the key starts one duck cycle.
+An effect whose `sidechain_input()` returns true gets `block.sidechain`: planar stereo key audio, `Some` while it sits on a mixer track. Every sidechain send into that track sums into one key, silent when none play. Other processors always see `None`. The compressor and gate use it through their `Sidechain` choice parameter (id 7): Internal detects on their own input, External on the key. External with no key detects silence, so the gain stays at rest (open on the compressor, closed on the gate). The ducker reads it when its `Trigger` choice (id 0) is Sidechain: each hit on the key starts one duck cycle. The vocoder plays the key as its carrier when `Carrier source` (id 12) is Sidechain.
 
 Events are `NoteOn` and `NoteOff` (key, velocity, MIDI channel, optional note id), `AllNotesOff`, `PitchBend { channel, value }` (value from -1 to 1, centre 0) and `Param { id, value }`, each at a frame offset inside the block. Inside the crate, `builtin/segments.rs` splits a block at event offsets so the built-ins get sample-accurate changes without writing that loop each time.
 
@@ -111,7 +111,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 
 ## Built-ins
 
-`builtin::factories()` registers 60 processors: 20 instruments and 40 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
+`builtin::factories()` registers 64 processors: 21 instruments and 43 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
 
 | Id | Name | Kind | Parameters |
 | --- | --- | --- | --- |
@@ -135,6 +135,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.tines` | Tines | instrument | 19 |
 | `openstudio.wavetable` | Wavetable | instrument | 81 |
 | `openstudio.drawbar` | Drawbar | instrument | 31 |
+| `openstudio.bellwood` | Bellwood | instrument | 19 |
 | `openstudio.delay` | Delay | effect | 15 |
 | `openstudio.eq` | Equalizer | effect | 43 |
 | `openstudio.compressor` | Compressor | effect | 8 |
@@ -169,6 +170,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.tuner` | Tuner | effect | 1 |
 | `openstudio.stereo` | Stereo | effect | 15 |
 | `openstudio.shift` | Shift | effect | 129 |
+| `openstudio.stutter` | Reelcut | effect | 5 |
 | `openstudio.multiband` | Multiband Dynamics | effect | 39 |
 | `openstudio.trisquash` | Tri-Squash | effect | 22 |
 | `openstudio.maximizer` | Loudness Maximizer | effect | 3 |
@@ -177,6 +179,14 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.transient` | Transient Shaper | effect | 7 |
 | `openstudio.visualizer` | Visualizer | effect | 3 |
 | `openstudio.spectrum` | Spectrum Analyzer | effect | 4 |
+
+## Bellwood
+
+`openstudio.bellwood` is modal mallet percussion with 24 voices. Each key strikes a body that rings as eight modes, each a decaying phasor: a complex state rotated and shrunk every frame, so a pitch bend moves the ring without changing its level. Model picks the body. Wood Bar and Metal Bar are tuned bars with their second and third modes near the fourth and tenth harmonics; Wood Bar damps its upper modes fast and Metal Bar rings four times as long. Free Bar is an untuned free-free beam (1, 2.76, 5.40, 8.93 and up), Bell is pitched at its nominal with the prime an octave and the hum two octaves down, Tine is a clamped-free beam (1, 6.27, 17.55) with a little second and third harmonic, and Glass is a thin bowl.
+
+The mallet is a half-sine contact pulse with an area of 1. Hardness sets the contact time from 6 ms (yarn) to 0.25 ms (plastic), and a shorter pulse reaches higher modes, so the brightness comes from the strike itself rather than a filter. Velocity Hardness lets a harder strike harden the mallet; Velocity sets how much velocity changes the level. Position moves the strike from the centre, which leaves out modes with a node there, towards the end. Mallet Noise adds a contact burst. Decay is the fundamental's ring time at middle C, halving every 24 keys up; Damping shortens the upper modes in proportion to their ratio, and Stretch spreads them out or squeezes them in.
+
+Resonator adds a tube under the bar: a second phasor 1.5 cents sharp of the fundamental that fills over 25 ms and rings 1.5 times as long, so it swells and beats slowly against the bar. Striking a key that still rings adds to the ring instead of restarting it, as a real bar does. Release damps a body after its note off. Sustain is a toggle that holds every body past its note off until it is turned off, at which point those whose keys are up are damped; link it to CC 64 with `link_controller` for a sustain pedal, since the engine sends no pedal events. Motor is a vibraphone-style amplitude wobble at Motor Rate, and Spread pans keys across the field (and offsets the motor between the sides). Tone is a low-pass after the voice sum, then Tune, Fine and Level. Fine pitch on notes is not played: `NoteEvent` does not carry it. The editor shows the struck modes as stems on an octave axis and the summed ring over 8 seconds, both from the functions the voice uses. A 24-voice chord at full Resonator renders 10 s in about 0.1 s in a release build. Its factory presets are under `Instruments/Bellwood/`.
 
 ## Tri-Squash
 
@@ -215,6 +225,22 @@ Wow (up to 2.5 ms at 0.55 Hz) and Flutter (up to 0.25 ms at 6.5 Hz, with a quiet
 With Trigger on Tempo, the cycle is locked to `TransportInfo`: at each block start where the song position moved (or playback started) the beat counter jumps to `position_beats`, and it runs on at the tempo between blocks and while stopped (120 BPM when the host gives none). A seek or loop wrap lands on the right phase straight away. With Trigger on Sidechain, the key from the track's sidechain sends is followed with an instant attack and a 20 ms release. Crossing Threshold starts one cycle; when it ends the volume holds at full until the next hit, and the key must fall 6 dB under Threshold before it can trigger again. No key, no ducking. Attack and Release (0 ms is instant) smooth the volume as it falls and rises, so Gate does not click.
 
 The controller reports a `Readout::Gain` with the volume reached in each block and the cycle position. The editor draws the duck curve with a playhead at that position. Four presets live under `Effects/Ducker/`: Pump 1-4, Pump 1-8, Swell 1-2 and Kick Sidechain.
+
+## Vocoder
+
+`openstudio.vocoder` is a channel vocoder. The track's input is the modulator, usually a voice. Carrier source picks what it shapes: Internal plays the built-in carrier, so it talks with no routing; Sidechain plays the key from the track's sidechain sends, so a synth sent with "Sidechain to this track" spells out the words. Sidechain with no send is silence. The internal carrier is a polyBLEP saw, a pulse, noise or saw with 30% noise, at Pitch (MIDI 24 to 84) as a Unison, Fifth, Minor, Major or Stack chord. Effects get no MIDI notes yet, so Pitch sets a fixed carrier pitch.
+
+Bands (8, 16, 24 or 32) splits both signals with log-spaced pairs of state-variable band-passes from Low band to High band (capped at 45% of the sample rate). Band width scales every Q. Each modulator band has a peak follower with Attack and Release, and its level scales the matching carrier band. Formant shift (-12 to 12 semitones) moves the carrier bands against the modulator ones, so the voice sounds smaller or larger. Changing the band count while playing retunes in place; bands that start playing again begin from silence. Sibilance mixes a 24 dB per octave high-pass of the input at 5 kHz back in, so "s" and "t" stay clear over a pitched carrier. Output and Mix finish it. The result is the same on both channels. Nothing allocates on the audio thread, and a NaN or infinite key or input frame is treated as silence before it reaches the filters.
+
+The controller reports each modulator band's level through `Controller::spectrum` as bars, and the input and output peaks through `Controller::meters`. The editor draws the carrier's filter bank over those bars, next to the level meters. Seven presets live under `Effects/Vocoder/`: Classic Robot, Glass Stack, Low Formant Fifths, Pocket Radio and Whisper Bank use the internal carrier; Talking Synth and Sidechain Choir read the sidechain. 32 bands with a sidechain key and sibilance render about 108 times faster than real time on one core (Apple silicon, release build, `vocoder_cpu_benchmark`).
+
+## Reelcut
+
+`openstudio.stutter` (Reelcut) is a tempo-synced time and volume sequencer for stutters, tape stops, half-time and gates. It overlaps Shift, so it reuses Shift's breakpoint `Shape`, and differs in three ways: the curves live in the blob rather than in parameters, there are sixteen switchable patterns, and the editor curves are drawn on. Each pattern holds two curves of 2 to 64 `[x, y]` points over one cycle, with `x` never falling (equal `x` makes a vertical step). The volume curve is the gain. The time curve is where in the cycle playback reads: the rising diagonal plays straight through, a flatter line slows down, a falling line plays backwards and a step down repeats. A point ahead of the input plays live.
+
+Length sets the cycle (1/2, 1, 2 or 4 bars). The read delay is `(x - y)` times the cycle, capped at one bar, and the history buffer holds 8 seconds (one 4/4 bar at 30 BPM). It is allocated in `prepare` at the session rate, so tempo changes never allocate; slower bars read at most 8 seconds back. Trigger on Bar follows `position_beats` at each block where the song moved, so cycles start on bars; Free restarts the cycle when playback starts and then runs on its own. Pattern is a choice parameter, so automation switches patterns. Built-ins cannot take notes on effect slots yet, so MIDI note switching is not available. Smooth (0 to 20 ms) sets both the crossfade when the read position jumps more than 8 frames and a linear volume slew, so a full-range gate step takes that long. Non-finite input samples are written as zero, and bad tempo, meter and position values fall back to 120 BPM in 4/4.
+
+An empty blob loads the factory bank, so a project saved before an edit, or a new instance, sounds the same. The bank saves as JSON with a version field. Missing patterns come from the factory bank, and points are clamped, sorted and capped on load. Slots 1 to 8 are Half-time, Triplet stutter, Tape stop, Reverse tail, Gate 1-16, Quarter repeat, Build roll and Beat pump; slots 9 to 16 play straight, and new instances start on slot 9. Eight presets under `Effects/Reelcut/` pick those slots. The editor shows the selected pattern's two curves with a playhead from the controller's `Readout::Gain`. A click adds or moves a point and an Alt-click removes one; each click is one undoable `Edit::SetProcessor`. `set_stutter_pattern` draws a pattern over MCP. In a release build on an Apple Silicon Mac, Reelcut renders a minute of stereo audio in 0.054 s, about 1,100 times real time or 19 ns a frame (`stutter_cpu_benchmark`, ignored by default).
 
 ## Grit
 
@@ -293,6 +319,7 @@ The pictures are:
 | `wave(fn)` | one cycle around a centre line, from `wave_curve` or `cycle` | oscillator shapes, the TriOsc mix, the FM operator pair, LFOs, pitch envelopes |
 | `steps(fn)` | a step strip: a bar per step at its note, lit when on, with accent dots and slide ties; steps past the length are dimmed | Step Bass |
 | `keys(fn)` | a keyboard strip with shaded zones and marked keys (`KeyMap`, `KeyMap::around` for a root key) | Drum Synth, Drum Pads, Sampler, Grain Cloud, Loop Slicer, Atlas layers |
+| `editable(read, write)` | a breakpoint curve kept in the blob, drawn on by clicking (`edit_points`: a click moves the nearest point within 4% or adds one, an Alt-click removes one, and the end points keep their `x`), with the playhead of a `Readout::Gain` | Reelcut |
 | `sample(fn)` | the loaded sample's peaks (`Controller::sample_overview`) with start and end markers, a loop bar, a direction flag and a highlighted region (`SampleMarks`) | Sampler, Grain Cloud |
 
 Picture functions are plain `fn` pointers that read values by `ParamId`. Instruments built from a `Param` list find ids by name with `instrument::param_id`, a `const fn`, so a misspelt name fails the build. `choice_of` maps a choice parameter's value to a shape, and `BASIC_FILTERS` covers the common Off, Low Pass, High Pass and Band Pass list. A picture that needs one function per oscillator or layer uses a const-generic function, as TriOsc, Stack and Atlas do. The widgets behind them (`CurveView` with `bipolar`, `StepStrip`, `KeyStrip`, `SampleView`) live in `studio-ui` and take their colours from the active theme. The accent and playhead are darkened or lightened where needed (`ThemeColors::for_pictures`) so lines keep a 3:1 contrast on the picture background in every theme. Pictures follow a knob or fader while it is dragged: the editor reads the dragged value from `LiveParams` before the project's, and the project takes the value on release.

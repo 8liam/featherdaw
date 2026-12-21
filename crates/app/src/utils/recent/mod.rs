@@ -5,7 +5,7 @@ mod types;
 
 use std::path::{Path, PathBuf};
 
-use studio_project::{ProjectError, load_settings, save_settings};
+use studio_project::{ProjectError, update_settings};
 
 pub(crate) use types::RecentEntry;
 
@@ -31,9 +31,7 @@ pub(crate) fn recent_entries(
 
 /// Empties the recent projects list in the settings file.
 pub(crate) fn clear_recent_files() -> Result<(), ProjectError> {
-    let mut settings = load_settings()?;
-    settings.recent_files.clear();
-    save_settings(&settings)
+    update_settings(|settings| settings.recent_files.clear())
 }
 
 #[cfg(test)]

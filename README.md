@@ -109,7 +109,7 @@ To try it out, choose Help > Open demo song. It loads Night drive, an 83 second 
 
 - Stack, a four-oscillator synth for leads, plucks and pads, with hyper-saw stacks, two filters, a modulation matrix, a tempo-synced arpeggiator and its own effects.
 - Prism and Wavetable, two wavetable synths, and Xenology, a four-partial workstation synth.
-- Hex FM (six operators), Tines (electric piano), Drawbar (tonewheel organ with rotary speaker), Strand (plucked and bowed strings), Thump (808 and sub), Step Bass (with a 16-step sequencer) and Grain Cloud (granular).
+- Hex FM (six operators), Tines (electric piano), Drawbar (tonewheel organ with rotary speaker), Bellwood (modal mallets and bells), Strand (plucked and bowed strings), Thump (808 and sub), Step Bass (with a 16-step sequencer) and Grain Cloud (granular).
 - A three-oscillator synth with unison and glide, a kick and 808 synth, a drum synth with one sound per key, an FM synth and a simple starter synth.
 - A sampler with envelopes and looping. Drag any audio file onto its channel row; the project keeps the file with the song.
 - Loop Slicer, Drum Pads (16 pads with velocity layers) and Atlas (SFZ and SF2 multisamples).
@@ -187,12 +187,14 @@ Keys are written for macOS. On Windows and Linux, use Ctrl for Cmd and Alt for O
 | Cmd+N | Save a numbered new version |
 | Opt+1 to Opt+9 | Open a recent project |
 | Cmd+R | Export WAV |
+| Cmd+Shift+M | Export MIDI |
 | =, - | Next, previous pattern |
 | Cmd+F4 | Next empty pattern |
 | Cmd+Shift+C, F2 | Clone, rename pattern (in the mixer, F2 renames the track) |
 | Backspace (Delete on a Mac) | Snap on or off |
 | F5, F6, F7, F9 | Playlist, channel rack, piano roll, mixer |
 | Opt+F8 (F8 on Linux) | Browser |
+| F8 (not on Linux) | Plugin picker: click an instrument to add a channel, or an effect to add it to the selected channel's mixer track |
 | Enter | Maximize or restore the playlist |
 | Esc, F12 | Close the focused panel, close all |
 | Tab | Next panel |

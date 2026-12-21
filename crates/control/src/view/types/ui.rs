@@ -45,6 +45,28 @@ pub struct UiView {
     pub engine: Option<EngineHealth>,
     /// The color theme.
     pub theme: ThemeView,
+    /// Which other channels' notes the piano roll shows faintly.
+    #[serde(default)]
+    pub ghost_notes: GhostNotesView,
+}
+
+/// The piano roll's ghost notes, FL's ghost channels.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct GhostNotesView {
+    /// Whether ghost notes show at all.
+    pub show: bool,
+    /// Channels left out of the ghosts.
+    #[schemars(with = "Vec<u32>")]
+    pub hidden_channels: Vec<ChannelId>,
+}
+
+impl Default for GhostNotesView {
+    fn default() -> Self {
+        Self {
+            show: true,
+            hidden_channels: Vec::new(),
+        }
+    }
 }
 
 /// The app's color theme.
