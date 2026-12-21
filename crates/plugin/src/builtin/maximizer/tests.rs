@@ -64,6 +64,7 @@ fn reported_latency_matches_the_impulse() {
 }
 
 #[test]
+#[ignore = "wall-clock CPU budget, unreliable on a loaded machine: run with `cargo test -p studio-plugin --release -- --ignored`"]
 fn fits_the_cpu_budget() {
     assert_within_cpu_budget(&mut rig(1.0));
 }

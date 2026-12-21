@@ -39,6 +39,8 @@ mod maximizer;
 mod metered;
 mod multiband;
 mod pads;
+#[cfg(test)]
+mod param_edge_tests;
 mod phaser;
 mod pitch_corrector;
 mod pitch_shifter;

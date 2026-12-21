@@ -451,6 +451,10 @@ impl Processor for Delay {
     }
 
     fn set_param(&mut self, id: ParamId, value: f64) {
+        // NaN passes every clamp below and would poison the delay line.
+        if value.is_nan() {
+            return;
+        }
         match id.0 {
             TIME => self.time_ms = value.clamp(TIME_RANGE.0, TIME_RANGE.1),
             FEEDBACK => self.feedback = value.clamp(FEEDBACK_RANGE.0, FEEDBACK_RANGE.1) as f32,

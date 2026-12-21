@@ -134,7 +134,19 @@ fn one_shot_ignores_note_off_until_turned_off() {
 }
 
 #[test]
-fn stays_finite_and_within_budget_with_every_voice() {
+fn stays_finite_with_every_voice() {
+    let mut pads = pads();
+    let events: Vec<Event> = (0..16)
+        .map(|index| on(index * 32, 36 + index as u8))
+        .collect();
+    let seconds = 1;
+    let [left, right] = render(&mut pads, RATE as usize * seconds, &events);
+    assert!(left.iter().chain(&right).all(|sample| sample.is_finite()));
+}
+
+#[test]
+#[ignore = "wall-clock CPU budget, unreliable on a loaded machine: run with `cargo test -p studio-plugin --release -- --ignored`"]
+fn renders_every_voice_within_budget() {
     let mut pads = pads();
     let events: Vec<Event> = (0..16)
         .map(|index| on(index * 32, 36 + index as u8))

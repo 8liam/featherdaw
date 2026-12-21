@@ -121,7 +121,7 @@ pub struct RenderSpec {
     /// Absolute path of the file to write. The extension picks the format
     /// when `format` is omitted.
     pub path: PathBuf,
-    /// Frames per second; defaults to 48000.
+    /// Frames per second, at least 8000; defaults to 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// File format; defaults to the path's extension.
@@ -153,7 +153,7 @@ pub struct StemSpec {
     /// Start of every file name; defaults to the project name.
     #[serde(default)]
     pub name: Option<String>,
-    /// Frames per second; defaults to 48000.
+    /// Frames per second, at least 8000; defaults to 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// File format; defaults to wav.
@@ -187,7 +187,7 @@ pub struct ConsolidateSpec {
     /// a "Rendered" folder next to the project file.
     #[serde(default)]
     pub dir: Option<PathBuf>,
-    /// Frames per second; defaults to 48000.
+    /// Frames per second, at least 8000; defaults to 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Sound past the clips' end: leave (default, one second), cut or wrap.
@@ -213,7 +213,7 @@ pub struct BouncePatternSpec {
     /// a "Rendered" folder next to the project file.
     #[serde(default)]
     pub dir: Option<PathBuf>,
-    /// Frames per second; defaults to 48000.
+    /// Frames per second, at least 8000; defaults to 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Sound past the pattern's end: leave (default, one second), cut or
