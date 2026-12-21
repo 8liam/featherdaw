@@ -288,6 +288,9 @@ pub enum MixerSetting {
     /// When the input plays live through the track's effects: off, on, or
     /// auto (while armed). Inserts only. Needs an input.
     Monitor(MonitorModeSpec),
+    /// False records the dry input; true prints the effects into audio
+    /// takes. Inserts only; needs monitoring.
+    RecordWet(bool),
 }
 
 /// When a mixer track plays its live input.
