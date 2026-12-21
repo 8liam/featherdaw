@@ -38,6 +38,7 @@ export const sounds = {
         "Filter",
         "Distortion",
         "Reverb",
+        "Plate, spring and shimmer",
         "Delay",
         "Chorus",
         "Flanger",

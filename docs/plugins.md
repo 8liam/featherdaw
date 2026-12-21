@@ -111,7 +111,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 
 ## Built-ins
 
-`builtin::factories()` registers 57 processors: 20 instruments and 37 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
+`builtin::factories()` registers 60 processors: 20 instruments and 40 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
 
 | Id | Name | Kind | Parameters |
 | --- | --- | --- | --- |
@@ -148,6 +148,9 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.phaser` | Phaser | effect | 7 |
 | `openstudio.reverb` | Reverb | effect | 18 |
 | `openstudio.convolver` | Convolver | effect | 4 |
+| `openstudio.plate` | Plate | effect | 6 |
+| `openstudio.spring` | Spring | effect | 6 |
+| `openstudio.shimmer` | Shimmer | effect | 8 |
 | `openstudio.waveshaper` | Waveshaper | effect | 15 |
 | `openstudio.crusher` | Crusher | effect | 7 |
 | `openstudio.undertow` | Undertow | effect | 15 |
