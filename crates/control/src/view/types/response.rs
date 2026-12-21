@@ -263,6 +263,13 @@ pub enum Response {
         /// File written.
         path: PathBuf,
     },
+    /// A user preset was saved or renamed.
+    PresetSaved {
+        /// Preset name.
+        name: String,
+        /// File written.
+        path: PathBuf,
+    },
     /// Every MIDI controller link.
     ControllerLinks {
         /// Links in the order they were made.

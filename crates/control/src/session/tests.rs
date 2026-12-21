@@ -7,7 +7,7 @@ use studio_plugin::Registry;
 
 use super::*;
 use crate::catalog::CatalogQuery;
-use crate::command::Command;
+use crate::command::{Command, PresetChange, PresetSpec};
 use crate::error::ControlError;
 use crate::library::{Library, LibraryQuery};
 use crate::model::{PanelSpec, ProcessorKindSpec, ProcessorOwner};
@@ -533,4 +533,75 @@ fn new_discards_only_when_asked_and_undo_clears_dirty() {
         .unwrap();
     assert_eq!(session.project().meta.name, "Fresh");
     assert!(!session.is_dirty());
+}
+
+#[test]
+fn save_rename_star_and_delete_a_user_preset() {
+    studio_utils::paths::isolate_config_dir();
+    let mut session = session();
+    let Ok(Response::ChannelAdded { channel, .. }) =
+        session.handle(RequestPayload::Command(Command::AddInstrumentChannel {
+            processor: studio_plugin::builtin::FM_ID.into(),
+            name: None,
+            mixer_track: None,
+            preset: None,
+        }))
+    else {
+        panic!("no channel");
+    };
+    let owner = ProcessorOwner::Channel { channel };
+    let saved = session
+        .handle(RequestPayload::Session(SessionCommand::SavePreset {
+            owner,
+            name: "Session Bell".into(),
+            tags: vec!["Bell".into()],
+        }))
+        .unwrap();
+    let Response::PresetSaved { name, path } = saved else {
+        panic!("unexpected {saved:?}");
+    };
+    assert_eq!(name, "Session Bell");
+    assert_eq!(studio_project::load_preset(&path).unwrap().tags, ["bell"]);
+    let edit = |session: &mut Session, preset: PresetSpec, change| {
+        session.handle(RequestPayload::Session(SessionCommand::EditPreset {
+            preset,
+            change,
+        }))
+    };
+    let file = |path: &std::path::Path| PresetSpec::File {
+        path: path.to_path_buf(),
+    };
+    edit(
+        &mut session,
+        file(&path),
+        PresetChange::Favourite { favourite: true },
+    )
+    .unwrap();
+    let Ok(Response::PresetSaved { path: renamed, .. }) = edit(
+        &mut session,
+        file(&path),
+        PresetChange::Rename {
+            name: "Session Bell 2".into(),
+        },
+    ) else {
+        panic!("no rename");
+    };
+    let fm = studio_plugin::ProcessorId::new(studio_plugin::builtin::FM_ID);
+    let entry = studio_project::list_presets(&fm)
+        .into_iter()
+        .find(|entry| entry.name == "Session Bell 2")
+        .unwrap();
+    assert!(entry.favourite);
+    let factory = PresetSpec::Factory {
+        id: "Instruments/Synth/Clean Sine Sub".into(),
+    };
+    assert!(edit(&mut session, factory.clone(), PresetChange::Delete).is_err());
+    edit(
+        &mut session,
+        factory,
+        PresetChange::Favourite { favourite: false },
+    )
+    .unwrap();
+    edit(&mut session, file(&renamed), PresetChange::Delete).unwrap();
+    assert!(!renamed.exists());
 }

@@ -163,6 +163,43 @@ pub enum PresetSpec {
     },
 }
 
+/// How far randomize_processor moves the parameters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RandomAmountSpec {
+    /// Nudge continuous knobs a little; choices and switches stay.
+    Subtle,
+    /// Any value in each range; feedback and resonance stay below the top.
+    Wild,
+}
+
+impl From<RandomAmountSpec> for studio_plugin::RandomAmount {
+    fn from(amount: RandomAmountSpec) -> Self {
+        match amount {
+            RandomAmountSpec::Subtle => Self::Subtle,
+            RandomAmountSpec::Wild => Self::Wild,
+        }
+    }
+}
+
+/// A change to a saved preset.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PresetChange {
+    /// Rename a user preset: the name inside and the file name.
+    Rename {
+        /// New name, 1 to 64 characters.
+        name: String,
+    },
+    /// Delete a user preset file.
+    Delete,
+    /// Star or unstar a factory or user preset.
+    Favourite {
+        /// True stars it, false unstars it.
+        favourite: bool,
+    },
+}
+
 /// The accepted shapes of a preset argument.
 #[derive(Deserialize, JsonSchema)]
 #[serde(untagged)]

@@ -190,3 +190,55 @@ fn saving_writes_a_preset_the_list_finds(cx: &mut TestAppContext) {
     );
     assert_eq!(load_preset(&path).unwrap(), saved);
 }
+
+#[gpui::test]
+fn randomize_changes_the_sound_in_one_undo_step_and_keeps_levels(cx: &mut TestAppContext) {
+    init(cx);
+    let key = ProcessorKey::Channel(add_instrument(SYNTH_ID, cx));
+    let before = config(key, cx);
+    cx.update(|cx| randomize(key, studio_plugin::RandomAmount::Wild, cx))
+        .unwrap();
+    let after = config(key, cx);
+    assert_ne!(after, before);
+    for param in studio_plugin::builtin_params(&after).unwrap() {
+        if studio_plugin::is_level_param(&param) {
+            assert_eq!(after.state.param(param.id), None, "{}", param.name);
+        }
+    }
+    undo(cx);
+    assert_eq!(config(key, cx), before);
+}
+
+#[gpui::test]
+fn compare_recall_is_skipped_when_nothing_changes(cx: &mut TestAppContext) {
+    init(cx);
+    let key = ProcessorKey::Channel(add_instrument(SYNTH_ID, cx));
+    let before = config(key, cx);
+    let history = |cx: &mut TestAppContext| {
+        cx.update(|cx| AppState::global(cx).project.read(cx).history_len())
+    };
+    let steps = history(cx);
+    cx.update(|cx| set_config(key, before.clone(), COMPARE, cx))
+        .unwrap();
+    assert_eq!(history(cx), steps);
+    let preset = first_factory(SYNTH_ID);
+    cx.update(|cx| set_config(key, preset.config.clone(), COMPARE, cx))
+        .unwrap();
+    assert_eq!(config(key, cx), preset.config);
+    assert_eq!(history(cx), steps + 1);
+}
+
+#[gpui::test]
+fn save_user_writes_a_named_tagged_preset(cx: &mut TestAppContext) {
+    init(cx);
+    let key = ProcessorKey::Channel(add_instrument(SYNTH_ID, cx));
+    let tags = ["Pad".to_owned(), " soft ".to_owned()];
+    let (path, preset) = cx
+        .update(|cx| save_user(key, "Editor Pad", &tags, cx))
+        .unwrap();
+    assert_eq!(preset.tags, ["pad", "soft"]);
+    assert_eq!(load_preset(&path).unwrap(), preset);
+    let error = cx.update(|cx| save_user(key, "  ", &tags, cx)).unwrap_err();
+    assert!(error.contains("name"), "{error}");
+    studio_project::delete_user_preset(&path).unwrap();
+}

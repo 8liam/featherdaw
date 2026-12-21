@@ -2798,3 +2798,50 @@ fn transform_notes_runs_tools_on_filtered_notes_as_one_undo_step() {
     .unwrap_err();
     assert!(error.to_string().contains("octaves 9"), "{error}");
 }
+
+#[test]
+fn randomize_processor_moves_params_in_range_as_one_undo_step() {
+    let mut project = Project::new_default();
+    let mut history = History::default();
+    let synth = add_kit_channel(&mut project, studio_plugin::builtin::SYNTH_ID);
+    let owner = ProcessorOwner::Channel { channel: synth };
+    let before = snapshot(&project);
+    let randomize = |seed| Command::RandomizeProcessor {
+        owner,
+        amount: RandomAmountSpec::Wild,
+        seed: Some(seed),
+    };
+    apply_recorded(&mut project, &mut history, randomize(5)).unwrap();
+    assert_eq!(history.undo_len(), 1);
+    let config = project.channel(synth).unwrap().processor().unwrap().clone();
+    let params = studio_plugin::builtin_params(&config).unwrap();
+    assert!(!config.state.params.is_empty());
+    for param in &params {
+        if let Some(value) = config.state.param(param.id) {
+            assert!((param.min..=param.max).contains(&value), "{}", param.name);
+            assert!(!studio_plugin::is_level_param(param), "{}", param.name);
+        }
+    }
+    history.undo(&mut project).unwrap();
+    assert_eq!(snapshot(&project), before);
+    apply(&mut project, randomize(5)).unwrap();
+    assert_eq!(project.channel(synth).unwrap().processor(), Some(&config));
+}
+
+#[test]
+fn randomize_processor_refuses_a_hosted_plugin() {
+    let mut project = Project::new_default();
+    let hosted = add_kit_channel(&mut project, "au:aumu:dls :appl");
+    let result = apply(
+        &mut project,
+        Command::RandomizeProcessor {
+            owner: ProcessorOwner::Channel { channel: hosted },
+            amount: RandomAmountSpec::Subtle,
+            seed: None,
+        },
+    );
+    assert!(
+        matches!(result, Err(ControlError::Invalid(Invalid::NotBuiltin(_)))),
+        "{result:?}"
+    );
+}

@@ -2331,3 +2331,79 @@ fn transform_notes_edits_the_live_lane_in_one_undo_step(cx: &mut TestAppContext)
         assert_eq!(starts, [(60, 0), (64, 12), (67, 24)]);
     });
 }
+
+#[gpui::test]
+fn preset_requests_save_randomize_and_delete_in_the_app(cx: &mut TestAppContext) {
+    use studio_control::{PresetChange, PresetSpec, ProcessorOwner, RandomAmountSpec};
+    init(cx);
+    let (_dir, server, queue) = start();
+    let hello = || {
+        request(
+            1,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let add = request(
+        2,
+        RequestPayload::Command(Command::AddInstrumentChannel {
+            name: None,
+            processor: SYNTH_ID.into(),
+            mixer_track: None,
+            preset: None,
+        }),
+    );
+    let replies = exchange(&server, &queue, vec![hello(), add], cx);
+    let Response::ChannelAdded { channel, .. } = ok(&replies[1]) else {
+        panic!("expected a channel, got {replies:?}");
+    };
+    let owner = ProcessorOwner::Channel { channel: *channel };
+    let before = undo_steps(cx);
+    let randomize = request(
+        2,
+        RequestPayload::Command(Command::RandomizeProcessor {
+            owner,
+            amount: RandomAmountSpec::Wild,
+            seed: Some(11),
+        }),
+    );
+    let save = request(
+        3,
+        RequestPayload::Session(SessionCommand::SavePreset {
+            owner,
+            name: "App Live Preset".into(),
+            tags: vec!["live".into()],
+        }),
+    );
+    let replies = exchange(&server, &queue, vec![hello(), randomize, save], cx);
+    assert!(matches!(ok(&replies[1]), Response::Done), "{replies:?}");
+    assert_eq!(undo_steps(cx), before + 1);
+    let Response::PresetSaved { path, .. } = ok(&replies[2]) else {
+        panic!("expected a saved preset, got {replies:?}");
+    };
+    let saved = studio_project::load_preset(path).unwrap();
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let config = project.channel(*channel).unwrap().processor().unwrap();
+        assert_eq!(saved.config.state.params.len(), config.state.params.len());
+        for (saved, live) in saved.config.state.params.iter().zip(&config.state.params) {
+            assert_eq!(saved.id, live.id);
+            assert!(
+                (saved.value - live.value).abs() < 1e-9,
+                "{saved:?} {live:?}"
+            );
+        }
+    });
+    assert_eq!(saved.tags, ["live"]);
+    let delete = request(
+        2,
+        RequestPayload::Session(SessionCommand::EditPreset {
+            preset: PresetSpec::File { path: path.clone() },
+            change: PresetChange::Delete,
+        }),
+    );
+    let replies = exchange(&server, &queue, vec![hello(), delete], cx);
+    assert!(matches!(ok(&replies[1]), Response::Done), "{replies:?}");
+    assert!(!path.exists());
+}

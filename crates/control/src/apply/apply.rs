@@ -457,6 +457,11 @@ fn build(
         } => kits::load_pad(project, channel, pad, &sample, layer),
         Command::LoadGrainSample { channel, sample } => kits::load_grain(project, channel, &sample),
         Command::LoadPreset { owner, preset } => presets::load(project, owner, &preset),
+        Command::RandomizeProcessor {
+            owner,
+            amount,
+            seed,
+        } => presets::randomize(project, owner, amount, seed),
         Command::DumpSlices { pattern, channel } => kits::dump(project, pattern, channel),
         Command::SelectTake { group, take } => Ok(Built::done(vec![Edit::SelectTake {
             group: studio_core::TakeGroupId(group),
@@ -516,6 +521,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::SetEffect { .. } => labels::SET_EFFECT,
         Command::SetProcessorParam { .. } => labels::SET_PARAM,
         Command::LoadPreset { .. } => labels::LOAD_PRESET,
+        Command::RandomizeProcessor { .. } => labels::RANDOMIZE,
         Command::SetEffectImpulse { .. } => labels::SET_IMPULSE,
         Command::SetStutterPattern { .. } => labels::SET_STUTTER,
         Command::CreateAutomation { .. } => labels::CREATE_AUTOMATION,

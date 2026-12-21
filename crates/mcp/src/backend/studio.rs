@@ -68,6 +68,7 @@ fn allowed_without_project(payload: &RequestPayload) -> bool {
                     | SessionCommand::ImportFlp { .. }
                     | SessionCommand::NewFromTemplate { .. }
                     | SessionCommand::ListTemplates
+                    | SessionCommand::EditPreset { .. }
             )
     )
 }

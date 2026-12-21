@@ -11,10 +11,11 @@ use studio_core::{
 use studio_plugin::Registry;
 use studio_project::History;
 
+use crate::command::{PresetChange, PresetSpec};
 use crate::library::Library;
 use crate::model::{
     AudioFormatSpec, BitDepthSpec, LevelSpec, PanelSpec, PatternEditorSpec, PlayModeSpec,
-    RangeSpec, TailSpec, TemplateSpec, ThemeSpec,
+    ProcessorOwner, RangeSpec, TailSpec, TemplateSpec, ThemeSpec,
 };
 
 /// File, render and history requests. Handled by the headless session and
@@ -105,6 +106,24 @@ pub enum SessionCommand {
     },
     /// List the built-in and user templates.
     ListTemplates,
+    /// Save an instrument channel's or effect slot's current state as a user
+    /// preset, replacing one with the same name for the same processor.
+    SavePreset {
+        /// Instrument channel or effect slot.
+        owner: ProcessorOwner,
+        /// Preset name, 1 to 64 characters.
+        name: String,
+        /// Browser tags, such as "bass" or "dark".
+        #[serde(default)]
+        tags: Vec<String>,
+    },
+    /// Rename or delete a user preset, or star or unstar any preset.
+    EditPreset {
+        /// Factory preset id or user preset file.
+        preset: PresetSpec,
+        /// What to change.
+        change: PresetChange,
+    },
     /// Apply edits to an audio file and write the result to a new WAV
     /// file, optionally placing it in the playlist.
     EditAudioFile(AudioEditSpec),
