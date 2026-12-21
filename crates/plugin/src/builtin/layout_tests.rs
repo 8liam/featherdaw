@@ -29,7 +29,7 @@ fn hand_written_layouts_resolve_without_issues() {
         let again: Vec<ParamId> = resolve(&spec, params).0.params().collect();
         assert_eq!(placed, again, "{id}");
     }
-    assert_eq!(written, 53);
+    assert_eq!(written, 54);
 }
 
 #[test]
@@ -175,6 +175,9 @@ fn instrument_pictures_stay_in_range_at_defaults_and_extremes() {
                     | Display::Wave(draw)
                     | Display::Graph { draw, .. } => {
                         assert!(in_unit(&draw(&value)), "{id} curve");
+                    }
+                    Display::Editable(curve) => {
+                        assert!(in_unit(&(curve.read)(&[], &value)), "{id} editable curve");
                     }
                     Display::Meters(_) => {}
                     Display::Steps(draw) => {
@@ -332,6 +335,11 @@ fn effect_pictures_stay_in_the_unit_square_at_the_extremes() {
                 let draw = match display {
                     Display::Curve(draw) | Display::Analyzer(draw) | Display::Wave(draw) => draw,
                     Display::Graph { draw, .. } => draw,
+                    Display::Editable(curve) => {
+                        let points = (curve.read)(&[], &value);
+                        assert!(points.len() >= 2, "{id}");
+                        continue;
+                    }
                     Display::Envelope { .. }
                     | Display::Meters(_)
                     | Display::Steps(_)

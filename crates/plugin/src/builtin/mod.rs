@@ -58,6 +58,7 @@ mod stack;
 mod stepbass;
 mod stereo;
 mod strand;
+mod stutter;
 mod synth;
 mod tape;
 #[cfg(test)]
@@ -125,6 +126,11 @@ pub use prism::{
 pub use reverb::REVERB_ID;
 pub use sampler::{SAMPLER_ID, sample_blob, sample_file, sample_name};
 pub use shift::SHIFT_ID;
+pub use stutter::{
+    CurvePoint as StutterPoint, MAX_POINTS as STUTTER_MAX_POINTS,
+    MIN_POINTS as STUTTER_MIN_POINTS, PATTERN_COUNT as STUTTER_PATTERNS, STUTTER_ID,
+    StutterPattern, StutterPatterns, curve_problem as stutter_curve_problem,
+};
 pub use slicer::{MAX_SLICES, SLICER_BASE_KEY, SLICER_ID, SlicerLoop, slicer_base_key};
 pub use soft_clipper::SOFT_CLIPPER_ID;
 pub use stack::STACK_ID;
@@ -194,6 +200,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(tuner::factory()),
         Arc::new(stereo::factory()),
         Arc::new(shift::factory()),
+        Arc::new(stutter::factory()),
         Arc::new(multiband::factory()),
         Arc::new(trisquash::factory()),
         Arc::new(maximizer::factory()),
@@ -229,6 +236,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         COMPRESSOR_ID => compressor::layout(),
         REVERB_ID => reverb::layout(),
         SHIFT_ID => shift::layout(),
+        STUTTER_ID => stutter::layout(),
         STACK_ID => stack::layout(),
         MULTIBAND_ID => multiband::layout(),
         MAXIMIZER_ID => maximizer::layout(),

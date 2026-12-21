@@ -20,6 +20,7 @@ mod prism_rage;
 mod stack;
 mod stepbass;
 mod strand;
+mod stutter;
 #[cfg(test)]
 mod tests;
 mod thump;
