@@ -6,13 +6,48 @@ use studio_engine::{AudioEngine, EngineConfig, EngineError, EngineHandle};
 use studio_project::AudioSettings;
 use studio_state::AppState;
 
-use super::types::Audio;
+use super::config::OPEN_THREAD_NAME;
+use super::types::{Audio, PendingAudio, Started};
+
+/// Starts opening the output device for `settings` on its own thread.
+pub(crate) fn open(settings: &AudioSettings) -> PendingAudio {
+    let config = engine_config(settings);
+    let thread_config = config.clone();
+    std::thread::Builder::new()
+        .name(OPEN_THREAD_NAME.to_owned())
+        .spawn(move || AudioEngine::start(&thread_config))
+        .map_or_else(
+            |error| {
+                tracing::warn!(%error, "opening audio on the main thread");
+                PendingAudio::Inline(config)
+            },
+            PendingAudio::Opening,
+        )
+}
+
+impl PendingAudio {
+    /// Waits for the device. A panic while opening is passed on, as it
+    /// would be had the device opened on this thread.
+    fn wait(self) -> Started {
+        match self {
+            Self::Opening(thread) => thread
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            Self::Inline(config) => AudioEngine::start(&config),
+        }
+    }
+}
 
 /// Creates the stores around a running engine, or without audio when the device
-/// cannot be opened. Returns the error in that case.
-pub(crate) fn init(settings: &AudioSettings, cx: &mut App) -> Option<EngineError> {
+/// cannot be opened. Returns the error in that case. `pending` must have
+/// been opened with `settings`.
+pub(crate) fn init(
+    settings: &AudioSettings,
+    pending: PendingAudio,
+    cx: &mut App,
+) -> Option<EngineError> {
     let config = engine_config(settings);
-    match AudioEngine::start(&config) {
+    match pending.wait() {
         Ok((engine, handle)) => {
             let sample_rate = engine.sample_rate();
             let device_error = handle.device_error_flag();
