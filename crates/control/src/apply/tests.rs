@@ -1955,6 +1955,7 @@ fn link_command(cc: u8, midi_channel: Option<u8>, target: LinkTargetSpec) -> Com
         curve: LinkCurveSpec::Linear,
         pickup: false,
         encoder: EncoderModeSpec::Absolute,
+        feedback: false,
     }
 }
 
@@ -1975,6 +1976,7 @@ fn controller_links_keep_their_settings_and_reach_sends_and_transport() {
         curve: LinkCurveSpec::Log,
         pickup: true,
         encoder: EncoderModeSpec::Absolute,
+        feedback: true,
     };
     apply(&mut project, full).unwrap();
     apply(
@@ -1996,6 +1998,7 @@ fn controller_links_keep_their_settings_and_reach_sends_and_transport() {
         curve: LinkCurveSpec::Inverted,
         pickup: false,
         encoder: EncoderModeSpec::Absolute,
+        feedback: false,
     };
     apply(&mut project, bend).unwrap();
     let Response::ControllerLinks { links } = query(&project, Query::ControllerLinks).unwrap()
@@ -2011,6 +2014,8 @@ fn controller_links_keep_their_settings_and_reach_sends_and_transport() {
     assert_eq!((links[0].min, links[0].max), (0.25, 0.75));
     assert_eq!(links[0].curve, LinkCurveSpec::Log);
     assert!(links[0].pickup);
+    assert!(links[0].feedback);
+    assert!(!links[2].feedback);
     assert_eq!(links[0].target, send);
     assert!(links.iter().all(|link| link.target_exists));
 
@@ -2025,6 +2030,7 @@ fn controller_links_keep_their_settings_and_reach_sends_and_transport() {
             curve: LinkCurveSpec::Linear,
             pickup: false,
             encoder: EncoderModeSpec::TwosComplement,
+            feedback: false,
         },
         Command::LinkController {
             cc: 1,
@@ -2036,6 +2042,7 @@ fn controller_links_keep_their_settings_and_reach_sends_and_transport() {
             curve: LinkCurveSpec::Linear,
             pickup: false,
             encoder: EncoderModeSpec::Absolute,
+            feedback: false,
         },
         link_command(
             1,
@@ -2045,6 +2052,18 @@ fn controller_links_keep_their_settings_and_reach_sends_and_transport() {
                 to: MixerTrackIndex(99),
             }),
         ),
+        Command::LinkController {
+            cc: 1,
+            midi_channel: None,
+            target: LinkTargetSpec::Action(LinkActionSpec::TransportStop),
+            source: LinkSourceSpec::Cc,
+            min: None,
+            max: None,
+            curve: LinkCurveSpec::Linear,
+            pickup: false,
+            encoder: EncoderModeSpec::Absolute,
+            feedback: true,
+        },
     ];
     for bad in bad_settings {
         assert!(apply(&mut project, bad).is_err());

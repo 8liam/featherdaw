@@ -1917,3 +1917,81 @@ fn import_flp_opens_the_file_untitled_in_the_app(cx: &mut TestAppContext) {
         assert_eq!(project.channels[0].name, "FL kick");
     });
 }
+
+#[gpui::test]
+fn controller_feedback_follows_values_set_over_the_socket(cx: &mut TestAppContext) {
+    use studio_control::{EncoderModeSpec, LinkCurveSpec, LinkSourceSpec};
+    init(cx);
+    let (_dir, server, queue) = start();
+    let track = studio_core::MixerTrackIndex(1);
+    let hello = |id| {
+        request(
+            id,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(1),
+            request(
+                2,
+                RequestPayload::Command(Command::LinkController {
+                    cc: 7,
+                    midi_channel: Some(2),
+                    target: AutomationTargetSpec::MixerPan { track }.into(),
+                    source: LinkSourceSpec::Cc,
+                    min: None,
+                    max: None,
+                    curve: LinkCurveSpec::Linear,
+                    pickup: false,
+                    encoder: EncoderModeSpec::Absolute,
+                    feedback: true,
+                }),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    let now = Instant::now();
+    cx.update(|cx| {
+        let links = &AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .controller_links;
+        assert!(links[0].feedback);
+        let first = studio_state::controller_feedback(now, cx);
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].message, [0xb2, 7, 64], "pan starts centered");
+    });
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(3),
+            request(
+                4,
+                RequestPayload::Command(Command::SetMixerTrack {
+                    track,
+                    setting: MixerSetting::Pan(-1.0),
+                }),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    cx.update(|cx| {
+        let moved = studio_state::controller_feedback(now, cx);
+        assert_eq!(moved.len(), 1);
+        assert_eq!(
+            moved[0].message,
+            [0xb2, 7, 0],
+            "the pan set over MCP goes out"
+        );
+        assert!(studio_state::controller_feedback(now, cx).is_empty());
+    });
+}

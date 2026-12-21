@@ -5,6 +5,6 @@ mod automation;
 pub(crate) mod compile;
 mod stretch_cache;
 
-pub use automation::automation_scale;
+pub use automation::{automation_position, automation_scale};
 pub use compile::{compile_song, pending_stretches, tempo_map};
 pub use stretch_cache::PendingStretch;
