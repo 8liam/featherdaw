@@ -197,6 +197,9 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
 pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
     let spec = match processor {
         SYNTH_ID => synth::layout(),
+        KICK_ID => kick::layout(),
+        DRUMS_ID => drums::layout(),
+        SAMPLER_ID => sampler::layout(),
         TRIOSC_ID => triosc::layout(),
         FM_ID => fm::layout(),
         ATLAS_ID => atlas::layout(),

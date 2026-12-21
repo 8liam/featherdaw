@@ -28,6 +28,7 @@ pub trait Controller {
     fn format_value(&self, id: ParamId, value: f64) -> String { /* from the descriptor */ }
     fn save_blob(&mut self) -> Option<StateBlob> { Some(StateBlob::default()) }
     fn spectrum(&self) -> Option<CurvePoints> { None }    // the EQ's analyzer
+    fn sample_overview(&self) -> Option<Arc<[f32]>> { None } // peaks for a sample picture
     // Hosted plugins override these; built-ins keep the defaults.
     fn idle(&mut self) {}                                  // main-thread work, timers, editor resizes
     fn drain_param_changes(&mut self, out: &mut Vec<ParamChange>) {}
@@ -139,6 +140,24 @@ The OSC page puts one strip per oscillator (A, B, C) on the left: switch, table 
 Every control looks its parameter up by name in the running instance's parameter list, never by id. A name the instance does not have keeps its place but shows only a dimmed label, and a strip whose switch is missing is dimmed as a whole, so the editor works with older or newer Prism parameter lists. Controls reuse the generic editor's knobs, LCDs, dropdowns and switches and write through the same `Edit::SetProcessorParam`, so undo, automation clips, MCP edits and presets behave as they do elsewhere.
 
 The displays draw from `studio_plugin::builtin::prism_preview`: one cycle of the table at the current position with the next frames stacked faintly behind it, the filter's analytic response at a 48 kHz preview rate, the LFO shape and the envelope. They read the committed project state, so the picture moves when a knob drag is released, not during it. The wavetable display shows the unwarped frame, and the Imported table shows the first built-in table, as it plays while no file is loaded. A filter's route buttons expect each source's Route choices to be labelled "Filter 1", "Filter 2", "Both" and anything else for neither (such as "Direct"); the MIX page shows every route as a plain dropdown either way.
+
+## Editor layouts
+
+A built-in's editor is a `LayoutSpec` from its `layout.rs` (`crates/plugin/src/layout`): tabs of titled sections, each a list of rows. A row holds parameter controls by name and pictures that redraw from the current values. `builtin::layout_spec` lists the hand-written layouts; any other processor gets `auto_layout`, which groups parameters by the first word of their names. The tests in `builtin/layout_tests.rs` check that every layout places each parameter once and that every instrument has a layout of its own with at least one picture.
+
+The pictures are:
+
+| Item | Draws | Used by |
+| --- | --- | --- |
+| `envelope(prefix)` | the ADSR shape of `{prefix}Attack` to `{prefix}Release` | most synths, Sampler, Drum Pads |
+| `curve(fn)` | a filled curve the processor computes, such as `filter_curve` or `fall_curve` | filter responses, pitch drops, decays, grain windows |
+| `analyzer(fn)` | a curve over the live spectrum from `Controller::spectrum` | EQ |
+| `wave(fn)` | one cycle around a centre line, from `wave_curve` or `cycle` | oscillator shapes, the TriOsc mix, the FM operator pair, LFOs, pitch envelopes |
+| `steps(fn)` | a step strip: a bar per step at its note, lit when on, with accent dots and slide ties; steps past the length are dimmed | Step Bass |
+| `keys(fn)` | a keyboard strip with shaded zones and marked keys (`KeyMap`, `KeyMap::around` for a root key) | Drum Synth, Drum Pads, Sampler, Grain Cloud, Loop Slicer, Atlas layers |
+| `sample(fn)` | the loaded sample's peaks (`Controller::sample_overview`) with start and end markers, a loop bar, a direction flag and a highlighted region (`SampleMarks`) | Sampler, Grain Cloud |
+
+Picture functions are plain `fn` pointers that read values by `ParamId`. Instruments built from a `Param` list find ids by name with `instrument::param_id`, a `const fn`, so a misspelt name fails the build. `choice_of` maps a choice parameter's value to a shape, and `BASIC_FILTERS` covers the common Off, Low Pass, High Pass and Band Pass list. A picture that needs one function per oscillator or layer uses a const-generic function, as TriOsc, Stack and Atlas do. The widgets behind them (`CurveView` with `bipolar`, `StepStrip`, `KeyStrip`, `SampleView`) live in `studio-ui` and take their colours from the active theme. Pictures read the committed project state, so they move when a knob drag is released.
 
 ## Adding a processor
 
