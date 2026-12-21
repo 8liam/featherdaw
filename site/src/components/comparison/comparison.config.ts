@@ -67,7 +67,7 @@ export const table = {
     },
     {
       topic: "Opens .flp projects",
-      featherdaw: "No",
+      featherdaw: "Imports them, with built-in stand-ins for FL plugins",
       flStudio: "Yes",
     },
     { topic: "Stage", featherdaw: "Alpha", flStudio: "Established product" },
@@ -92,7 +92,7 @@ export const choose = {
     },
     {
       title: "Stay with FL Studio if",
-      text: "You have .flp projects to open, deadlines to meet, or you depend on its own plugins. Plugin hosting in FeatherDAW is new and only tested on macOS.",
+      text: "You need .flp projects to come across exactly, have deadlines to meet, or depend on its own plugins. Plugin hosting in FeatherDAW is new and only tested on macOS.",
       link: {
         label: "Known limitations",
         href: repo + "#known-limitations",
@@ -107,7 +107,7 @@ export const questions: FaqProps = {
     {
       question: "Can FeatherDAW open FL Studio projects?",
       answer:
-        "No. It has its own .osp project files. You can move audio and MIDI files across.",
+        "Yes, as a new project. Patterns, notes, the playlist, mixer routing and automation come across. FL plugins become the nearest built-in instrument or effect, and settings carry over for a few of them. A notification lists what did not, and you save the result as an .osp file.",
     },
     {
       question: "Will my plugins work?",
