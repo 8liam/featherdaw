@@ -1,0 +1,57 @@
+---
+import { slipstream } from "./slipstream.config";
+import { slipstreamShape } from "./slipstream.geometry";
+import type { SlipstreamProps } from "./slipstream.types";
+
+type Props = SlipstreamProps;
+
+const { ribbon, shadedLanes, lanes, beats, notes } = slipstreamShape();
+const { opacity, colors } = slipstream;
+---
+
+<svg
+  viewBox={`0 0 ${slipstream.width} ${slipstream.height}`}
+  preserveAspectRatio="xMidYMid slice"
+  fill="none"
+  aria-hidden="true"
+  {...Astro.props}
+>
+  <g class="drift">
+    <path d={ribbon} fill={colors.ribbon} opacity={opacity.ribbon} />
+    <g fill={colors.shadedLane} opacity={opacity.shadedLane}>
+      {shadedLanes.map((d) => <path d={d} />)}
+    </g>
+    <g stroke={colors.grid} stroke-width="1" fill="none">
+      {lanes.map((d, i) => (
+        <path
+          d={d}
+          opacity={i % (opacity.barLaneEvery / slipstream.perLane) ? opacity.lane : opacity.barLane}
+        />
+      ))}
+      {beats.map((beat) => (
+        <path d={beat.d} opacity={beat.bar ? opacity.bar : opacity.beat} />
+      ))}
+    </g>
+    <g stroke={colors.grid} stroke-opacity={opacity.outline} stroke-width=".6">
+      {notes.map((note) => (
+        <path d={note.d} fill={note.color} opacity={opacity.note} />
+      ))}
+    </g>
+  </g>
+</svg>
+<style>
+  svg {
+    width: 100%;
+    height: 100%;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .drift {
+      animation: drift 9s ease-in-out infinite alternate;
+    }
+  }
+  @keyframes drift {
+    to {
+      transform: translateY(-1.25%);
+    }
+  }
+</style>

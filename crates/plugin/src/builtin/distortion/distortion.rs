@@ -12,9 +12,9 @@ use crate::builtin::dsp::{
 };
 use crate::builtin::effect::{
     DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param, is_on,
-    percent_param, stepped_param, toggle_param,
+    metered_effect_factory, percent_param, stepped_param, toggle_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::{BuiltinFactory, MeteredFactory};
 use crate::config::CHANNELS;
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
@@ -23,6 +23,13 @@ use crate::processor::TransportInfo;
 pub(in crate::builtin) fn factory() -> BuiltinFactory {
     effect_factory(DISTORTION_ID, NAME, params, || {
         Box::new(EffectProcessor::new(Distortion::new()))
+    })
+}
+
+/// Registry entry of the editor's instance, with live meters.
+pub(in crate::builtin) fn metered_factory() -> MeteredFactory {
+    metered_effect_factory(DISTORTION_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(Distortion::new(), meter))
     })
 }
 
@@ -44,7 +51,7 @@ fn params() -> Vec<ParamDescriptor> {
     ]
 }
 
-fn shape(kind: u32, x: f32) -> f32 {
+pub(super) fn shape(kind: u32, x: f32) -> f32 {
     match kind {
         SOFT | THICKEN => x.tanh(),
         HARD => x.clamp(-1.0, 1.0),

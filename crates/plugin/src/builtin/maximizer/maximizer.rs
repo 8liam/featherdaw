@@ -6,17 +6,17 @@ use super::config::*;
 use crate::builtin::dsp::{SmoothedParam, db_to_lin, ms_to_frames, time_coef};
 use crate::builtin::dynamics_kit::{BandEngine, BandSettings, MAX_CROSSOVERS, PeakLimiter};
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, percent_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, metered_effect_factory, percent_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::MeteredFactory;
 use crate::config::CHANNELS;
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
 
-/// Registry entry of the maximizer.
-pub(in crate::builtin) fn factory() -> BuiltinFactory {
-    effect_factory(MAXIMIZER_ID, NAME, params, || {
-        Box::new(EffectProcessor::new(Maximizer::new()))
+/// Registry entry, with live meters for the editor.
+pub(in crate::builtin) fn factory() -> MeteredFactory {
+    metered_effect_factory(MAXIMIZER_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(Maximizer::new(), meter))
     })
 }
 
@@ -143,5 +143,9 @@ impl Effect for Maximizer {
 
     fn latency(&self) -> u32 {
         (self.engine.latency() + self.limiter.latency()) as u32
+    }
+
+    fn take_reduction_db(&mut self) -> f32 {
+        self.engine.take_reduction_db() + self.limiter.take_reduction_db()
     }
 }

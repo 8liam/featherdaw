@@ -103,6 +103,18 @@ impl ProcessorRack {
                 index += 1;
             }
         }
+        self.release_live_slot(slot, offset);
+    }
+
+    /// Whether a slot has a live note that has not been released.
+    pub(crate) fn has_live(&self, slot: u32) -> bool {
+        self.slot_events
+            .get(slot as usize)
+            .is_some_and(|events| events.live.contains(&true))
+    }
+
+    /// Ends the live notes of a slot at `offset`.
+    pub(crate) fn release_live_slot(&mut self, slot: u32, offset: usize) {
         let Some(events) = self.slot_events.get(slot as usize) else {
             return;
         };
@@ -114,6 +126,13 @@ impl ProcessorRack {
                 let id = u32::from(key);
                 self.queue_release(slot, offset, EventKind::NoteOff(note(key, 0.0, id)));
             }
+        }
+    }
+
+    /// Ends every live note now, for stop and pause.
+    pub(crate) fn release_live(&mut self) {
+        for slot in 0..self.slot_events.len() as u32 {
+            self.release_live_slot(slot, 0);
         }
     }
 

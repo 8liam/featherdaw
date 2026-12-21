@@ -11,7 +11,9 @@ use studio_plugin::builtin::note_name;
 use studio_plugin::builtin::pitch_corrector_params::{
     CUSTOM_SCALE, KEY, KEY_DEFAULT, NOTE_DEFAULT, NOTE_FIRST, SCALE, SCALE_DEFAULT, scale_mask,
 };
-use studio_plugin::{CorrectionReading, ParamId, PitchReading, ProcessorConfig, Readout};
+use studio_plugin::{
+    CorrectionReading, GainMeter, GainReadout, ParamId, PitchReading, ProcessorConfig, Readout,
+};
 use studio_state::AppState;
 use studio_ui::ThemeColors;
 
@@ -39,6 +41,7 @@ impl ParamEditor {
         match readout {
             Readout::Pitch(reading) => tuner_panel(reading, colors),
             Readout::Correction(reading) => correction_panel(self.key, config, reading, colors),
+            Readout::Gain(gain) => gain_row(gain, colors),
         }
     }
 }
@@ -342,6 +345,70 @@ fn keyboard(
                 .text_xs()
                 .text_color(colors.text_muted)
                 .child(KEYBOARD_HINT),
+        )
+        .into_any_element()
+}
+
+/// Each gain meter: its name, a bar from the center (reduction left, boost
+/// right) and its value. The playhead of a `GainReadout` is drawn on the
+/// layout's curve instead.
+fn gain_row(gain: GainReadout, colors: ThemeColors) -> AnyElement {
+    let meters = gain
+        .meters
+        .into_iter()
+        .flatten()
+        .map(|meter| gain_meter(meter, colors));
+    div()
+        .flex()
+        .items_center()
+        .gap(px(GAP))
+        .p(px(SECTION_PADDING))
+        .rounded(px(SECTION_CORNER))
+        .bg(colors.panel)
+        .border_1()
+        .border_color(colors.border)
+        .children(meters)
+        .into_any_element()
+}
+
+fn gain_meter(meter: GainMeter, colors: ThemeColors) -> AnyElement {
+    let half = GAIN_METER_WIDTH / 2.0;
+    let share = (meter.db / GAIN_METER_SPAN_DB).clamp(-1.0, 1.0);
+    let width = share.abs() * half;
+    let fill = div()
+        .absolute()
+        .top_0()
+        .h_full()
+        .w(px(width))
+        .left(px(if share < 0.0 { half - width } else { half }))
+        .bg(colors.accent);
+    let bar = div()
+        .relative()
+        .w(px(GAIN_METER_WIDTH))
+        .h(px(METER_HEIGHT))
+        .rounded(px(SECTION_CORNER))
+        .bg(colors.step_off)
+        .child(fill)
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .h_full()
+                .w(px(METER_LINE))
+                .left(px(half - METER_LINE / 2.0))
+                .bg(colors.border),
+        );
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(CONTROL_GAP))
+        .child(div().text_xs().text_color(colors.text).child(meter.label))
+        .child(bar)
+        .child(
+            div()
+                .text_xs()
+                .text_color(colors.text_muted)
+                .child(gain_detail(meter.db)),
         )
         .into_any_element()
 }

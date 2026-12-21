@@ -126,3 +126,9 @@ pub(super) const SMEAR_DEFAULT: f64 = 0.0;
 pub(super) const SMEAR_MAX_GAIN: f32 = 0.7;
 /// Smear all-pass lengths in ms, per channel; the right is detuned.
 pub(super) const SMEAR_MS: [[f64; 4]; 2] = [[13.7, 23.3, 37.1, 59.3], [14.9, 25.1, 39.7, 61.7]];
+
+/// Editor pictures: echoes the tap picture shows, the beat length it
+/// assumes for synced times (120 BPM), and the level of the first echo
+/// before the mix.
+pub(super) const PICTURE_ECHOES: usize = 8;
+pub(super) const PICTURE_BEAT_MS: f64 = 500.0;

@@ -17,6 +17,9 @@ pub const SEARCH_RESULT_LIMIT: usize = 2_000;
 
 /// Extension of a project file, without the dot.
 pub const PROJECT_EXTENSION: &str = "osp";
+/// Project file extensions the browser lists and opens: FeatherDAW's own
+/// and FL Studio's, which opens as an untitled import.
+pub const PROJECT_EXTENSIONS: [&str; 2] = [PROJECT_EXTENSION, "flp"];
 /// Recently used files kept in the browser.
 pub const MAX_RECENT: usize = 20;
 /// Locations kept in the browser's back and forward history, each way.

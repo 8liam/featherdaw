@@ -275,7 +275,8 @@ const MIX: &[VariantSpec] = &[
         "Set a post-fader send from an insert (not master) to another mixer track; level is linear \
          gain 0 to 2, and 0 removes the send. sidechain true makes it FL's \"Sidechain to this \
          track\": it feeds the destination's sidechain input (compressor or gate with Sidechain set \
-         to External) and carries no audio there; omit it to keep the send's current kind.",
+         to External, ducker with Trigger set to Sidechain) and carries no audio there; omit it \
+         to keep the send's current kind.",
         Effect::Edit,
     ),
     (

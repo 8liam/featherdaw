@@ -122,7 +122,7 @@ pub const SHARED_CONVENTION_PHRASES: [&str; 4] = [
 
 /// Budget for the serialized `tools/list` result, in bytes. The size test
 /// fails past it; raise it on purpose when tools are added.
-pub const TOOL_LIST_BUDGET_BYTES: usize = 400_000;
+pub const TOOL_LIST_BUDGET_BYTES: usize = 405_000;
 
 /// Appended to every mix assistant and set builder tool description; the
 /// full mode rules are in `INSTRUCTIONS`.

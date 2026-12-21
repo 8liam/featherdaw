@@ -49,6 +49,11 @@ pub(super) const TEMPLATE_FAILED: &str = "Could not open the template";
 pub(super) const TEMPLATE_SAVED: &str = "Saved template";
 pub(super) const TEMPLATE_SAVE_FAILED: &str = "Could not save the template";
 /// MIDI file extension.
+pub(super) const FLP_IMPORTED: &str = "Imported from FL Studio. Save it as .osp to keep it";
+pub(super) const FLP_IMPORT_FAILED: &str = "Could not import the FL Studio project";
+/// Warnings listed after an FL Studio import; the rest are counted.
+pub(super) const FLP_WARNINGS_SHOWN: usize = 8;
+pub(super) const FLP_WARNINGS_MORE: &str = "more did not carry over";
 pub(super) const MIDI_EXTENSION: &str = "mid";
 pub(super) const MIDI_IMPORT_PROMPT: &str = "Import";
 pub(super) const MIDI_EXPORTED: &str = "Exported";

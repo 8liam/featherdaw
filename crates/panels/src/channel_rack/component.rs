@@ -10,7 +10,7 @@ use gpui::{
     Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div, px,
 };
 use studio_core::config::DEFAULT_PATTERN_STEPS;
-use studio_core::{Edit, PatternField, PatternLength};
+use studio_core::{Edit, EngineCommand, PatternField, PatternLength};
 use studio_plugin::ProcessorKind;
 use studio_state::{AppState, ChangeScope, DraggedSample, ProjectEvent};
 use studio_ui::{FlGlyph, FlIcon, theme};
@@ -29,16 +29,18 @@ mod step_edits;
 
 impl ChannelRack {
     /// Creates the view.
-    pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let app = AppState::global(cx);
         let project = app.project.clone();
         let workspace = app.workspace.clone();
+        let engine = app.engine.clone();
         let state = workspace.read(cx);
         let selection = (state.current_pattern, state.selected_channels.clone());
         let subscriptions = vec![
             cx.subscribe(&project, |this, _, event, cx| {
                 match event {
                     ProjectEvent::Loaded => {
+                        this.stop_preview(cx);
                         this.gesture = None;
                         this.rename = None;
                         this.solo = None;
@@ -62,6 +64,20 @@ impl ChannelRack {
                     }
                     this.selection = (state.current_pattern, state.selected_channels.clone());
                     cx.notify();
+                }
+            }),
+            // The mouse up that ends a Ctrl+click preview never comes once
+            // the window is in the background.
+            cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    this.stop_preview(cx);
+                }
+            }),
+            cx.on_release(move |this, cx| {
+                if let Some((channel, key)) = this.preview.take() {
+                    engine.update(cx, |engine, _| {
+                        engine.send(EngineCommand::NoteOff { channel, key })
+                    });
                 }
             }),
         ];

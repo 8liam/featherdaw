@@ -91,6 +91,16 @@ impl FakeUi {
                     bands,
                 };
             }
+            LiveCommand::ReadEffectMeters { slot } => {
+                return Response::EffectMeters {
+                    slot,
+                    input_db: [-6.0, -6.5],
+                    output_db: [-3.0, -3.5],
+                    reduction_db: 4.0,
+                    correlation: 0.9,
+                    width: 0.1,
+                };
+            }
             LiveCommand::OpenAudioEditor { path } => {
                 self.audio_file = Some(path);
                 self.show(PanelSpec::AudioEditor);
@@ -1054,6 +1064,58 @@ fn floorline_is_added_and_set_through_the_app() {
 }
 
 #[test]
+fn tape_ducker_and_grit_are_added_and_set_through_the_app() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    for (processor, name, value) in [
+        ("openstudio.tape", "Wow", 0.4),
+        ("openstudio.ducker", "Depth", 0.6),
+        ("openstudio.grit", "Punch", 4.0),
+    ] {
+        let slot = client.call("add_effect", json!({"track": 1, "processor": processor}))["slot"]
+            .as_u64()
+            .unwrap();
+        let owner = json!({"owner": "effect", "slot": slot});
+        let params = client.call("get_processor_params", json!({"owner": owner}));
+        let id = params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("{processor} has no {name}: {params}"))["id"]
+            .as_u64()
+            .unwrap();
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": id, "value": value}),
+        );
+        let after = client.call("get_processor_params", json!({"owner": owner}));
+        let read = after["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["id"] == id)
+            .unwrap()["value"]
+            .as_f64()
+            .unwrap();
+        assert!((read - value).abs() < 1.0e-9, "{processor}: {after}");
+    }
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for op in ["command:add_effect", "command:set_processor_param"] {
+        assert!(log.iter().any(|seen| seen == op), "{op} missing: {log:?}");
+    }
+}
+
+#[test]
 fn load_preset_reaches_the_app_as_a_command() {
     let sandbox = Sandbox::new();
     let socket = sandbox.config().join(SOCKET_FILE_NAME);
@@ -1130,6 +1192,52 @@ fn thump_channel_and_param_reach_the_app_as_commands() {
         json!({"owner": owner, "param": body["id"], "value": 0.8}),
     );
     assert_eq!(set["state"]["param"]["value"], 0.8, "{set}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for expected in [
+        "command:add_instrument_channel",
+        "command:set_processor_param",
+    ] {
+        assert!(
+            log.iter().any(|seen| seen == expected),
+            "{expected} not in {log:?}"
+        );
+    }
+}
+
+#[test]
+fn tines_channel_and_param_reach_the_app_as_commands() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.tines", "preset": "Instruments/Tines/Soft Tonebar"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let tine = params["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["name"] == "Tine")
+        .unwrap_or_else(|| panic!("{params}"))
+        .clone();
+    assert_eq!(tine["value"], 0.25, "{params}");
+    let set = client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": tine["id"], "value": 0.9}),
+    );
+    assert_eq!(set["state"]["param"]["value"], 0.9, "{set}");
     client.call("stop", json!({}));
     app.join().unwrap();
 
@@ -1546,6 +1654,14 @@ fn audio_editor_and_visualizer_tools_reach_the_app() {
     let readout = client.call("read_visualizer", json!({"slot": slot, "bands": 8}));
     assert_eq!(readout["bands"].as_array().unwrap().len(), 8, "{readout}");
     assert_eq!(readout["peak_db"][0], -6.0, "{readout}");
+    let compressor = client.call(
+        "add_effect",
+        json!({"track": mixer, "processor": "openstudio.compressor"}),
+    )["slot"]
+        .clone();
+    let meters = client.call("read_effect_meters", json!({"slot": compressor}));
+    assert_eq!(meters["reduction_db"], 4.0, "{meters}");
+    assert_eq!(meters["output_db"][0], -3.0, "{meters}");
     client.call("stop", json!({}));
     app.join().unwrap();
 
@@ -1553,6 +1669,7 @@ fn audio_editor_and_visualizer_tools_reach_the_app() {
     for kind in [
         "live:open_audio_editor",
         "live:read_visualizer",
+        "live:read_effect_meters",
         "session",
         "live:describe_ui",
     ] {
@@ -1803,6 +1920,11 @@ fn unsaved_changes_need_discard_live() {
 #[test]
 fn empty_template_is_empty_live() {
     with_fake_app(|client, _| common::checks::empty_template_is_empty(client));
+}
+
+#[test]
+fn flp_import_opens_untitled_live() {
+    with_fake_app(common::checks::flp_import_opens_untitled);
 }
 
 #[test]

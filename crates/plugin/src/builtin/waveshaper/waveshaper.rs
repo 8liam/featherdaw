@@ -10,18 +10,18 @@ use std::f64::consts::PI;
 use super::config::*;
 use crate::builtin::dsp::{Biquad, Coeffs, DcBlocker, SmoothedParam, db_to_lin};
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, is_on, number_param,
-    percent_param, toggle_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, is_on, metered_effect_factory,
+    number_param, percent_param, toggle_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::MeteredFactory;
 use crate::config::CHANNELS;
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
 
-/// Registry entry of the waveshaper.
-pub(in crate::builtin) fn factory() -> BuiltinFactory {
-    effect_factory(WAVESHAPER_ID, NAME, params, || {
-        Box::new(EffectProcessor::new(Waveshaper::new()))
+/// Registry entry, with live meters for the editor.
+pub(in crate::builtin) fn factory() -> MeteredFactory {
+    metered_effect_factory(WAVESHAPER_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(Waveshaper::new(), meter))
     })
 }
 
@@ -48,7 +48,7 @@ fn params() -> Vec<ParamDescriptor> {
     params
 }
 
-fn point_id(index: usize) -> u32 {
+pub(super) fn point_id(index: usize) -> u32 {
     FIRST_POINT + index as u32
 }
 
@@ -58,7 +58,7 @@ fn point_x(index: usize) -> f64 {
 }
 
 /// The preset curve `kind` at `x` in -1..1.
-fn preset(kind: u32, x: f64) -> f64 {
+pub(super) fn preset(kind: u32, x: f64) -> f64 {
     match kind {
         VELVET => (VELVET_KNEE * x).tanh() / VELVET_KNEE.tanh(),
         BITE => x.signum() * (1.0 - (1.0 - x.abs()).powi(BITE_POWER)),
@@ -76,7 +76,7 @@ fn preset(kind: u32, x: f64) -> f64 {
 }
 
 /// A Catmull-Rom curve through `points` at `x` in -1..1.
-fn drawn(points: &[f64; POINTS], x: f64) -> f64 {
+pub(super) fn drawn(points: &[f64; POINTS], x: f64) -> f64 {
     let segments = (POINTS - 1) as f64;
     let position = ((x + 1.0) / 2.0 * segments).clamp(0.0, segments);
     let index = (position as usize).min(POINTS - 2);

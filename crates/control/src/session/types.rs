@@ -79,6 +79,15 @@ pub enum SessionCommand {
         #[serde(default)]
         dir: Option<PathBuf>,
     },
+    /// Read an FL Studio .flp project into a new, untitled project, as
+    /// opening a .flp in the app does. Save it as .osp to keep it.
+    ImportFlp {
+        /// Absolute path to a .flp file.
+        path: PathBuf,
+        /// Drop unsaved changes instead of refusing; defaults to false.
+        #[serde(default)]
+        discard_unsaved: bool,
+    },
     /// Replace the open project with a new, untitled one from a template,
     /// as FL's File > New from template.
     NewFromTemplate {
@@ -411,6 +420,13 @@ pub enum LiveCommand {
         /// at most 128.
         #[serde(default)]
         bands: Option<usize>,
+    },
+    /// Read the live meters of a built-in effect: input and output peaks,
+    /// gain reduction and the output's stereo picture.
+    ReadEffectMeters {
+        /// Effect slot id of a built-in effect.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
     },
     /// Open an audio file in the audio editor panel and show the panel.
     OpenAudioEditor {

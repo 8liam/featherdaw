@@ -114,6 +114,11 @@ impl Workspace {
                 }
                 _ => {}
             }),
+            // Key ups go to the focused view: once focus leaves the workspace
+            // (a dialog, a popup) a typed key's release never reaches it.
+            cx.on_focus_out(&self.focus_handle, window, |this, _, _, cx| {
+                this.release_notes(cx);
+            }),
             cx.observe_window_activation(window, |this, window, cx| {
                 if !window.is_window_active() {
                     this.release_notes(cx);
@@ -255,6 +260,7 @@ impl Render for Workspace {
             .bg(colors.background)
             .text_color(colors.text)
             .on_key_up(cx.listener(Self::key_up))
+            .on_modifiers_changed(cx.listener(Self::modifiers_changed))
             .child(self.toolbar.clone())
             .child(self.main_area(cx))
             .children(self.overlay.element(cx))

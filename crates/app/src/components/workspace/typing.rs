@@ -1,7 +1,7 @@
 //! Typing keyboard to piano.
 
 use gpui::component::WindowExt as _;
-use gpui::{App, Context, KeyUpEvent, Keystroke, Window};
+use gpui::{App, Context, KeyUpEvent, Keystroke, ModifiersChangedEvent, Window};
 use studio_state::AppState;
 
 use super::config::INPUT_CONTEXT;
@@ -56,6 +56,19 @@ impl Workspace {
             .find(|(key, _)| *key == event.keystroke.key)
         {
             self.live_up(Source::Typing(PIANO_BASE_KEY + offset), cx);
+        }
+    }
+
+    /// macOS sends no key up for a key released while Command is down, so
+    /// a typed note held into a Command chord ends when Command goes down.
+    pub(super) fn modifiers_changed(
+        &mut self,
+        event: &ModifiersChangedEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.modifiers.platform {
+            self.release_notes(cx);
         }
     }
 

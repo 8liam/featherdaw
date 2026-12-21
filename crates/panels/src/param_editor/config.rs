@@ -36,6 +36,15 @@ pub(super) const LINE_WIDTH: f32 = 1.5;
 /// Size of a curve display.
 pub(super) const DISPLAY_WIDTH: f32 = 272.0;
 pub(super) const DISPLAY_HEIGHT: f32 = 64.0;
+/// Width of a waveform cycle display.
+pub(super) const WAVE_WIDTH: f32 = 136.0;
+/// Size of a step strip.
+pub(super) const STEPS_WIDTH: f32 = 560.0;
+pub(super) const STEPS_HEIGHT: f32 = 72.0;
+/// Height of a keyboard strip.
+pub(super) const KEYS_HEIGHT: f32 = 36.0;
+/// Height of a sample overview.
+pub(super) const SAMPLE_HEIGHT: f32 = 72.0;
 /// Height of a live analyzer, taller than other displays.
 pub(super) const ANALYZER_HEIGHT: f32 = 120.0;
 /// How often an open analyzer repaints.
@@ -164,7 +173,49 @@ pub(super) const TOGGLE_NOTE_LABEL: &str = "Toggle scale note";
 pub(super) const KEYBOARD_HINT: &str =
     "Click a key to allow or skip that note. Lit keys are in the scale.";
 
+/// Width of one gain meter; it is `METER_HEIGHT` tall.
+pub(super) const GAIN_METER_WIDTH: f32 = 120.0;
+/// dB at either end of a gain meter: reduction fills left of center, boost right.
+pub(super) const GAIN_METER_SPAN_DB: f32 = 24.0;
+
+/// Text of a gain meter reading.
+pub(super) fn gain_detail(db: f32) -> String {
+    format!("{db:+.1} dB")
+}
+
 /// Cents and frequency of a pitch reading.
 pub(super) fn pitch_detail(cents: f32, frequency: f32) -> String {
     format!("{cents:+.1} ct   {frequency:.1} Hz")
 }
+/// Effect graphs: the square size of transfer and shape graphs, and the
+/// height of response and time graphs.
+pub(super) const GRAPH_SQUARE: f32 = 120.0;
+pub(super) const GRAPH_HEIGHT: f32 = 120.0;
+pub(super) const GRAPH_TIME_HEIGHT: f32 = 88.0;
+/// Guide spacing of a transfer graph, in dB.
+pub(super) const TRANSFER_GRID_DB: f64 = 12.0;
+/// Guide spacing as a share of a graph: quarters and the centre.
+pub(super) const GRAPH_QUARTER: f64 = 0.25;
+pub(super) const GRAPH_HALF: f64 = 0.5;
+/// Frequency guides of a response graph sit a decade apart.
+pub(super) const DECADE: f64 = 10.0;
+/// Decibels per decade of linear gain.
+pub(super) const DB_PER_DECADE: f32 = 20.0;
+/// Effect meter strip: the meters' length, the cell around each, and the
+/// gain reduction a full bar shows, in dB.
+pub(super) const METER_LENGTH: f32 = 84.0;
+pub(super) const METER_STRIP_HEIGHT: f32 = 120.0;
+pub(super) const METER_CELL_WIDTH: f32 = 48.0;
+pub(super) const METER_CELL_GAP: f32 = 2.0;
+pub(super) const METER_BAR_THICKNESS: f32 = 8.0;
+pub(super) const STEREO_BAR_LENGTH: f32 = 112.0;
+pub(super) const REDUCTION_RANGE_DB: f32 = 24.0;
+pub(super) const PERCENT: f32 = 100.0;
+/// Effect meter names and element ids.
+pub(super) const METER_IN: &str = "In";
+pub(super) const METER_OUT: &str = "Out";
+pub(super) const METER_REDUCTION: &str = "GR";
+pub(super) const METER_CORRELATION: &str = "Correlation";
+pub(super) const METER_STEREO_WIDTH: &str = "Width";
+pub(super) const METER_IN_ID: &str = "effect-meter-in";
+pub(super) const METER_OUT_ID: &str = "effect-meter-out";

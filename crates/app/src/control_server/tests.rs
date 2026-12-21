@@ -1724,6 +1724,12 @@ fn audio_editor_opens_files_and_visualizer_reads_check_the_slot(cx: &mut TestApp
                     bands: None,
                 },
             ),
+            live(
+                6,
+                LiveCommand::ReadEffectMeters {
+                    slot: studio_core::EffectSlotId(u64::MAX),
+                },
+            ),
         ],
         cx,
     );
@@ -1734,6 +1740,7 @@ fn audio_editor_opens_files_and_visualizer_reads_check_the_slot(cx: &mut TestApp
     assert!(ui.open_panels.contains(&PanelSpec::AudioEditor), "{ui:?}");
     assert_eq!(error_code(&replies[3]), ErrorCode::InvalidArgument);
     assert_eq!(error_code(&replies[4]), ErrorCode::NotFound);
+    assert_eq!(error_code(&replies[5]), ErrorCode::NotFound);
     let request_count =
         cx.update(|cx| AppState::global(cx).workspace.read(cx).audio_editor_request);
     assert_eq!(request_count, 1);

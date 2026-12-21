@@ -10,9 +10,10 @@ use studio_control::{
     EngineHealth, Library, LiveCommand, PanelSpec, PatternEditorSpec, PlayModeSpec,
     RecordFilterView, RenderSettings, RequestPayload, Response, SessionCommand, SessionStatus,
     StemSettings, ThemeSpec, ThemeView, UiView, WireError, amplitude_db, apply_batch_probed,
-    apply_probed, check_processors, check_sample_path, edit_audio_file, explain, export_midi,
-    export_package, list_templates, new_project, query, query_catalog, query_library, render_wav,
-    save_template, template_project, unpack_package, visualizer_readout,
+    apply_probed, check_processors, check_sample_path, edit_audio_file, effect_meters_readout,
+    explain, export_midi, export_package, import_flp, list_templates, new_project, query,
+    query_catalog, query_library, render_wav, save_template, template_project, unpack_package,
+    visualizer_readout,
 };
 use studio_core::{EditError, EngineCommand, PanelKind, PlayMode, Project, ThemeChoice};
 use studio_library::LibraryConfig;
@@ -187,6 +188,10 @@ fn session(command: SessionCommand, cx: &mut App) -> Handled {
             Handled::Later(cx.spawn(async move |_| task.await.map_err(wire)))
         }
         SessionCommand::OpenPackage { path, dir } => open_package(path, dir, cx),
+        SessionCommand::ImportFlp {
+            path,
+            discard_unsaved,
+        } => import_flp_file(path, discard_unsaved, cx),
         SessionCommand::NewFromTemplate {
             template,
             discard_unsaved,
@@ -226,6 +231,22 @@ fn replace_untitled(
     let project = build()?;
     open_untitled(project, cx);
     Ok(Response::Done)
+}
+
+/// Reads an FL Studio project on a background thread, then opens it as a
+/// new, untitled project, like `replace_untitled`.
+fn import_flp_file(path: PathBuf, discard: bool, cx: &mut App) -> Handled {
+    if !discard && AppState::global(cx).project.read(cx).is_dirty() {
+        return Handled::Ready(Err(wire(ControlError::UnsavedNew)));
+    }
+    let task = cx
+        .background_executor()
+        .spawn(async move { import_flp(&path) });
+    Handled::Later(cx.spawn(async move |cx| {
+        let (project, response) = task.await.map_err(wire)?;
+        cx.update(|cx| open_untitled(project, cx));
+        Ok(response)
+    }))
 }
 
 /// Unpacks on a background thread, then opens the project like `open`.
@@ -525,6 +546,22 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
                     EditError::EffectNotFound(slot).into(),
                 ))),
                 None => Err(wire(studio_control::Invalid::NotVisualizer(slot.0).into())),
+            };
+        }
+        LiveCommand::ReadEffectMeters { slot } => {
+            let reading = app
+                .engine
+                .read(cx)
+                .processors()
+                .controller(studio_core::ProcessorKey::Effect(slot))
+                .and_then(|controller| controller.meters());
+            return match reading {
+                Some(reading) => Ok(effect_meters_readout(slot, reading)),
+                None if project.effect(slot).is_none() => Err(wire(explain(
+                    project,
+                    EditError::EffectNotFound(slot).into(),
+                ))),
+                None => Err(wire(studio_control::Invalid::NoMeters(slot.0).into())),
             };
         }
         LiveCommand::OpenAudioEditor { path } => {
