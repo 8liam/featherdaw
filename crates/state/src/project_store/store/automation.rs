@@ -4,7 +4,7 @@ use gpui::App;
 use studio_core::{
     Automation, AutomationId, AutomationTarget, ChannelAutomation, Clip, ClipSource, Edit,
     EditLabel, MixerAutomation, PlayMode, PlaylistTrack, PlaylistTrackId, ProcessorKey, Project,
-    Tick, labels, ticks_per_bar,
+    SlotAutomation, Tick, labels, ticks_per_bar,
 };
 use studio_project::{ProcessorHost, automation_scale};
 
@@ -37,6 +37,25 @@ pub fn automation_source(
                 MixerAutomation::Pan => (PAN_NAME, f64::from(strip.pan)),
             };
             (format!("{} {part}", strip.name), value)
+        }
+        AutomationTarget::SendLevel { track, to } => {
+            let strip = project.mixer_track(track)?;
+            let send = strip.sends.iter().find(|send| send.to == to)?;
+            let destination = project.mixer_track(to)?;
+            let name = format!("{} {SEND_NAME} {}", strip.name, destination.name);
+            (name, f64::from(send.level))
+        }
+        AutomationTarget::EffectSlot { slot, param } => {
+            let effect = project.effect(slot)?;
+            let (part, value) = match param {
+                SlotAutomation::Mix => (MIX_NAME, f64::from(effect.mix)),
+                SlotAutomation::Enabled => (ENABLED_NAME, f64::from(u8::from(effect.enabled))),
+            };
+            let label = match &effect.name {
+                Some(name) => name.clone(),
+                None => effect.processor.processor.0.rsplit('.').next()?.to_owned(),
+            };
+            (format!("{label} {part}"), value)
         }
         AutomationTarget::Processor { owner, param } => {
             let descriptor = host

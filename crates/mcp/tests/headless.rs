@@ -3994,6 +3994,100 @@ fn a_note_target_drives_a_pitch_corrector_in_midi_mode() {
 }
 
 #[test]
+fn send_and_effect_slot_automation_drive_a_render() {
+    let sandbox = Sandbox::new();
+    let pad = sandbox.write_tone("Pad A.wav", 220.0, 3.0, 0.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let channel = client.call("add_sampler_channel", json!({"sample": pad}))["channel"]
+        .as_u64()
+        .unwrap();
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    let playlist_track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel,
+               "notes": [{"start": 0, "length": BAR_TICKS, "key": 60}]}),
+    );
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": playlist_track, "pattern": pattern, "start": 0}]}),
+    );
+    // The pad's track routes to a silent track and sends to a live one, so
+    // master hears only the send.
+    let source = client.call("assign_free_mixer_track", json!({"channel": channel}))["track"]
+        .as_u64()
+        .unwrap();
+    let (silent, bus) = (source + 1, source + 2);
+    client.call(
+        "set_mixer_track",
+        json!({"track": silent, "setting": {"setting": "volume", "value": 0.0}}),
+    );
+    client.call(
+        "set_mixer_track",
+        json!({"track": source, "setting": {"setting": "route_to", "value": silent}}),
+    );
+
+    let missing = client.try_call(
+        "create_automation",
+        json!({"target": {"target": "send_level", "track": source, "to": bus},
+               "points": [{"time": 0, "value": 0.0}, {"time": BAR_TICKS, "value": 0.5}]}),
+    );
+    assert!(missing.unwrap_err().contains("invalid_argument"));
+
+    client.call(
+        "set_mixer_send",
+        json!({"track": source, "to": bus, "level": 1.0}),
+    );
+    let target = json!({"target": "send_level", "track": source, "to": bus});
+    let created = client.call(
+        "create_automation",
+        json!({"target": target,
+               "points": [{"time": 0, "value": 0.0}, {"time": BAR_TICKS, "value": 0.5}],
+               "place": {"track": playlist_track, "start": 0}}),
+    );
+    let automation = created["automation"].as_u64().unwrap();
+    let detail = client.call("get_automation", json!({"automation": automation}));
+    assert_eq!(detail["target"], target, "{detail}");
+
+    let left = render_left(&sandbox, &mut client, "send.wav");
+    let rms = |from: usize, to: usize| {
+        let window = &left[from..to];
+        (window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32).sqrt()
+    };
+    let (early, late) = (rms(4_000, 20_000), rms(76_000, 92_000));
+    assert!(late > 0.01, "late rms {late}");
+    assert!(early < late * 0.3, "early {early} late {late}");
+
+    let effect = client.call(
+        "add_effect",
+        json!({"track": bus, "processor": "openstudio.delay"}),
+    );
+    let slot = effect["slot"].as_u64().unwrap();
+    for kind in ["effect_mix", "effect_enabled"] {
+        let target = json!({"target": kind, "slot": slot});
+        let created = client.call(
+            "create_automation",
+            json!({"target": target,
+                   "points": [{"time": 0, "value": 1.0}, {"time": BAR_TICKS, "value": 0.0}],
+                   "place": {"track": playlist_track, "start": 0}}),
+        );
+        let automation = created["automation"].as_u64().unwrap();
+        let detail = client.call("get_automation", json!({"automation": automation}));
+        assert_eq!(detail["target"], target, "{detail}");
+    }
+    let gone = client.try_call(
+        "create_automation",
+        json!({"target": {"target": "effect_mix", "slot": 99_999},
+               "points": [{"time": 0, "value": 0.0}, {"time": 96, "value": 1.0}]}),
+    );
+    assert!(gone.is_err());
+    render_left(&sandbox, &mut client, "slots.wav");
+}
+
+#[test]
 fn bellwood_starts_from_a_preset_takes_params_and_renders_a_line() {
     let sandbox = Sandbox::new();
     let mut client = Client::spawn(&sandbox);

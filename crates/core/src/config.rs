@@ -35,6 +35,8 @@ pub const STEREO_SEPARATION_MAX: f32 = 1.0;
 pub const DEFAULT_STEREO_SEPARATION: f32 = 0.0;
 /// Wet share of a new effect slot.
 pub const DEFAULT_EFFECT_MIX: f32 = 1.0;
+/// Automated or linked value from which an effect slot's switch is on.
+pub const EFFECT_SWITCH_ON: f64 = 0.5;
 /// Most sampler voices sounding at once.
 pub const MAX_VOICES: usize = 128;
 /// Slowest tempo (FL range).

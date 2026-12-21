@@ -278,7 +278,7 @@ fn sends_are_compiled_and_dropped_when_the_routing_is_invalid() {
 }
 
 #[test]
-fn instruments_and_enabled_effects_get_their_slots() {
+fn instruments_and_effects_get_their_slots() {
     use studio_core::{Channel, EffectSlot, ProcessorKey};
     use studio_plugin::{ProcessSetup, ProcessorConfig, ProcessorId, Registry, builtin};
 
@@ -313,17 +313,21 @@ fn instruments_and_enabled_effects_get_their_slots() {
     assert!(channel.instrument.is_some() && channel.sample.is_none());
     assert!(song.channels[0].instrument.is_none());
     let chain = song.mixer[2].effects;
+    let slot = |index: usize| host.slots().get(ProcessorKey::Effect(effects[index].id));
     assert_eq!(
-        chain[0].map(|effect| effect.slot),
-        host.slots().get(ProcessorKey::Effect(effects[0].id))
+        chain[0].map(|effect| (effect.slot, effect.enabled)),
+        slot(0).map(|slot| (slot, true))
+    );
+    // A disabled slot keeps its place, so switching it fades.
+    assert_eq!(
+        chain[1].map(|effect| (effect.slot, effect.enabled)),
+        slot(1).map(|slot| (slot, false))
     );
     assert_eq!(
-        chain[1].map(|effect| (effect.slot, effect.mix)),
-        host.slots()
-            .get(ProcessorKey::Effect(effects[2].id))
-            .map(|slot| (slot, 0.25))
+        chain[2].map(|effect| (effect.slot, effect.mix)),
+        slot(2).map(|slot| (slot, 0.25))
     );
-    assert!(chain[2..].iter().all(Option::is_none));
+    assert!(chain[3..].iter().all(Option::is_none));
 
     // The FX master switch empties the chain but leaves each slot enabled.
     project.mixer.tracks[2].effects_bypassed = true;
@@ -828,5 +832,88 @@ fn fit_tempo_ui_timing() {
     let compile = ms(started);
     println!(
         "before: compile {before:.2} ms on UI | after: list {list:.3} ms + compile {compile:.3} ms on UI, stretch {background:.2} ms in background"
+    );
+}
+
+#[test]
+fn send_and_slot_targets_resolve_to_engine_positions() {
+    use studio_core::{
+        Automation, AutomationTarget, EffectSlot, MixerSend, ProcessorKey, RenderAutomationTarget,
+        SlotAutomation,
+    };
+    use studio_plugin::{ProcessSetup, ProcessorConfig, ProcessorId, Registry, builtin};
+
+    let mut project = Project::new_default();
+    let delay = ProcessorConfig::new(ProcessorId::new(builtin::DELAY_ID));
+    let effects: Vec<_> = (0..2)
+        .map(|_| EffectSlot::new(project.allocate_effect_slot_id(), delay.clone()))
+        .collect();
+    project.mixer.tracks[3].effects = effects.clone();
+    project.mixer.tracks[3].effects[0].enabled = false;
+    project.mixer.tracks[1].sends = vec![MixerSend::audio(MixerTrackIndex(2), 1.0)];
+    let mut host = crate::ProcessorHost::new(
+        std::sync::Arc::new(Registry::with_builtins()),
+        ProcessSetup {
+            sample_rate: 48_000,
+            max_block_frames: 512,
+        },
+    );
+    host.sync(&project);
+    assert!(
+        host.slots()
+            .get(ProcessorKey::Effect(effects[1].id))
+            .is_some()
+    );
+
+    let targets = [
+        AutomationTarget::SendLevel {
+            track: MixerTrackIndex(1),
+            to: MixerTrackIndex(2),
+        },
+        AutomationTarget::EffectSlot {
+            slot: effects[1].id,
+            param: SlotAutomation::Mix,
+        },
+        AutomationTarget::EffectSlot {
+            slot: effects[0].id,
+            param: SlotAutomation::Enabled,
+        },
+        // No such send: skipped.
+        AutomationTarget::SendLevel {
+            track: MixerTrackIndex(1),
+            to: MixerTrackIndex(4),
+        },
+    ];
+    for (index, target) in targets.into_iter().enumerate() {
+        let id = project.allocate_automation_id();
+        let name = format!("Lane {index}");
+        project
+            .automation
+            .push(Automation::flat(id, name, target, 0.5, Tick(96)));
+        let clip = automation_clip(&mut project, id, 0, 96);
+        project.playlist.clips.push(clip);
+    }
+    let song = compile_song(&project, &SamplePool::new(), host.slots());
+    let lanes: Vec<_> = song
+        .automation
+        .iter()
+        .map(|lane| (lane.target, lane.value_at(10.0)))
+        .collect();
+    assert_eq!(
+        lanes,
+        [
+            (
+                RenderAutomationTarget::MixerSend { track: 1, to: 2 },
+                Some(f64::from(studio_core::MIXER_SEND_LEVEL_MAX) / 2.0)
+            ),
+            (
+                RenderAutomationTarget::EffectMix { track: 3, index: 1 },
+                Some(0.5)
+            ),
+            (
+                RenderAutomationTarget::EffectEnabled { track: 3, index: 0 },
+                Some(0.5)
+            ),
+        ]
     );
 }

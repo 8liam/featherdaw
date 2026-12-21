@@ -439,8 +439,14 @@ impl Converter<'_> {
             }
         }
         for link in &fl.links {
-            if let FlTarget::Mixer { insert, .. } = fl_automation::target(link.target) {
-                used.insert(usize::from(insert));
+            match fl_automation::target(link.target) {
+                FlTarget::Mixer { insert, .. } | FlTarget::Slot { insert, .. } => {
+                    used.insert(usize::from(insert));
+                }
+                FlTarget::Send { insert, to } => {
+                    used.extend([usize::from(insert), usize::from(to)]);
+                }
+                _ => {}
             }
         }
         // Routes alone do not count: FL 9 routes every insert to its four
@@ -616,6 +622,29 @@ impl Converter<'_> {
             },
             FlTarget::Mixer { insert, param } => AutomationTarget::MixerTrack {
                 track: self.track(insert).ok_or_else(not_imported)?,
+                param,
+            },
+            FlTarget::Send { insert, to } => {
+                let track = self.track(insert).ok_or_else(not_imported)?;
+                let to = self.track(to).ok_or_else(not_imported)?;
+                // The main route became the output, not a send.
+                self.project
+                    .mixer_track(track)
+                    .filter(|strip| strip.sends.iter().any(|send| send.to == to))
+                    .ok_or_else(|| "the level of an insert's main output route".to_owned())?;
+                AutomationTarget::SendLevel { track, to }
+            }
+            FlTarget::Slot {
+                insert,
+                slot,
+                param,
+            } => AutomationTarget::EffectSlot {
+                slot: self
+                    .slot_map
+                    .get(&usize::from(insert))
+                    .and_then(|slots| slots.iter().find(|(at, _)| *at == usize::from(slot)))
+                    .map(|(_, id)| *id)
+                    .ok_or_else(not_imported)?,
                 param,
             },
             FlTarget::Tempo => AutomationTarget::Tempo,

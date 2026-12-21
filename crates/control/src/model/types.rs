@@ -57,6 +57,27 @@ pub enum AutomationTargetSpec {
         #[schemars(with = "u16")]
         track: MixerTrackIndex,
     },
+    /// Level of an existing send, 0 to 2 gain.
+    SendLevel {
+        /// Sending track.
+        #[schemars(with = "u16")]
+        track: MixerTrackIndex,
+        /// Receiving track.
+        #[schemars(with = "u16")]
+        to: MixerTrackIndex,
+    },
+    /// Effect slot wet mix.
+    EffectMix {
+        /// Slot id.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+    },
+    /// Effect slot on (from 0.5) or off; fades.
+    EffectEnabled {
+        /// Slot id.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+    },
     /// A parameter of an instrument or effect.
     ProcessorParam {
         /// Instrument channel or effect slot.

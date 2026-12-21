@@ -6,12 +6,14 @@ use std::sync::Arc;
 use studio_core::{
     AutomationId, AutomationScale, AutomationTarget, CHANNEL_PITCH_RANGE, CHANNEL_VOLUME_MAX,
     ChannelAutomation, ChannelId, ClipSource, ControllerKind, Lfo, MAX_AUTOMATION_LANES,
-    MAX_PEAK_CONTROLLER_TARGETS, MAX_PEAK_CONTROLLERS, MixerAutomation, Project, RenderAutomation,
-    RenderAutomationSpan, RenderAutomationTarget, RenderController, RenderControllerKind,
-    RenderControllerTarget, TEMPO_AUTOMATION_MAX, TEMPO_AUTOMATION_MIN, parse_formula,
+    MAX_PEAK_CONTROLLER_TARGETS, MAX_PEAK_CONTROLLERS, MIXER_SEND_LEVEL_MAX, MixerAutomation,
+    Project, RenderAutomation, RenderAutomationSpan, RenderAutomationTarget, RenderController,
+    RenderControllerKind, RenderControllerTarget, SlotAutomation, TEMPO_AUTOMATION_MAX,
+    TEMPO_AUTOMATION_MIN, parse_formula,
 };
 use studio_plugin::ParamDescriptor;
 
+use super::compile::effect_position;
 use crate::config::MIXER_VOLUME_MAX;
 use crate::processors::ProcessorSlots;
 
@@ -32,6 +34,8 @@ pub fn automation_scale(
             MixerAutomation::Volume => linear(0.0, f64::from(MIXER_VOLUME_MAX)),
             MixerAutomation::Pan => linear(-1.0, 1.0),
         },
+        AutomationTarget::SendLevel { .. } => linear(0.0, f64::from(MIXER_SEND_LEVEL_MAX)),
+        AutomationTarget::EffectSlot { .. } => linear(0.0, 1.0),
         AutomationTarget::Processor { .. } => param.cloned().map(AutomationScale::Param),
         AutomationTarget::Tempo => linear(TEMPO_AUTOMATION_MIN, TEMPO_AUTOMATION_MAX),
     }
@@ -86,6 +90,24 @@ fn resolve(
             match param {
                 MixerAutomation::Volume => RenderAutomationTarget::MixerVolume(track.0),
                 MixerAutomation::Pan => RenderAutomationTarget::MixerPan(track.0),
+            }
+        }
+        AutomationTarget::SendLevel { track, to } => {
+            project
+                .mixer_track(track)?
+                .sends
+                .iter()
+                .find(|send| send.to == to)?;
+            RenderAutomationTarget::MixerSend {
+                track: track.0,
+                to: to.0,
+            }
+        }
+        AutomationTarget::EffectSlot { slot, param } => {
+            let (track, index) = effect_position(project, slot, slots)?;
+            match param {
+                SlotAutomation::Mix => RenderAutomationTarget::EffectMix { track, index },
+                SlotAutomation::Enabled => RenderAutomationTarget::EffectEnabled { track, index },
             }
         }
         AutomationTarget::Processor { owner, param } => RenderAutomationTarget::Processor {

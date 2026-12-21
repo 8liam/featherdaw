@@ -1996,3 +1996,109 @@ fn controller_feedback_follows_values_set_over_the_socket(cx: &mut TestAppContex
         assert!(studio_state::controller_feedback(now, cx).is_empty());
     });
 }
+
+#[gpui::test]
+fn send_and_effect_slot_automation_reaches_the_store(cx: &mut TestAppContext) {
+    use studio_control::PointSpec;
+    use studio_core::{AutomationTarget, MixerTrackIndex, SlotAutomation};
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let (from, to) = (MixerTrackIndex(1), MixerTrackIndex(2));
+    let hello = |id| {
+        request(
+            id,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let command = |command| RequestPayload::Command(command);
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(1),
+            request(
+                2,
+                command(Command::SetMixerSend {
+                    track: from,
+                    to,
+                    level: 1.0,
+                    sidechain: None,
+                }),
+            ),
+            request(
+                3,
+                command(Command::AddEffect {
+                    track: to,
+                    processor: "openstudio.delay".into(),
+                    index: None,
+                }),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    let Response::EffectAdded { slot } = ok(&replies[2]) else {
+        panic!("expected a slot, got {:?}", replies[2]);
+    };
+    let slot = *slot;
+    let points = || {
+        [0, 96]
+            .map(|time| PointSpec {
+                time: studio_core::Tick(time),
+                value: 0.5,
+                curve: None,
+                tension: None,
+            })
+            .to_vec()
+    };
+    let create = |id, target| {
+        request(
+            id,
+            command(Command::CreateAutomation {
+                name: None,
+                target,
+                points: points(),
+                place: None,
+            }),
+        )
+    };
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(4),
+            create(5, AutomationTargetSpec::SendLevel { track: from, to }),
+            create(6, AutomationTargetSpec::EffectMix { slot }),
+            create(7, AutomationTargetSpec::EffectEnabled { slot }),
+        ],
+        cx,
+    );
+    for reply in &replies[1..] {
+        ok(reply);
+    }
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let targets: Vec<_> = project
+            .automation
+            .iter()
+            .map(|automation| automation.target)
+            .collect();
+        assert_eq!(
+            targets,
+            [
+                AutomationTarget::SendLevel { track: from, to },
+                AutomationTarget::EffectSlot {
+                    slot,
+                    param: SlotAutomation::Mix,
+                },
+                AutomationTarget::EffectSlot {
+                    slot,
+                    param: SlotAutomation::Enabled,
+                },
+            ]
+        );
+    });
+}
