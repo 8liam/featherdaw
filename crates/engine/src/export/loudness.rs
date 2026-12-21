@@ -11,7 +11,7 @@ use crate::types::LoudnessReading;
 
 /// One direct form I biquad.
 #[derive(Debug, Clone, Copy, Default)]
-struct Biquad {
+pub(crate) struct Biquad {
     b: [f64; 3],
     a: [f64; 2],
     x: [f64; 2],
@@ -19,7 +19,7 @@ struct Biquad {
 }
 
 impl Biquad {
-    fn process(&mut self, input: f64) -> f64 {
+    pub(crate) fn process(&mut self, input: f64) -> f64 {
         let out = self.b[0] * input + self.b[1] * self.x[0] + self.b[2] * self.x[1]
             - self.a[0] * self.y[0]
             - self.a[1] * self.y[1];
@@ -30,7 +30,7 @@ impl Biquad {
 }
 
 /// The two K-weighting stages at `rate`, as libebur128 derives them.
-fn k_weighting(rate: f64) -> [Biquad; 2] {
+pub(crate) fn k_weighting(rate: f64) -> [Biquad; 2] {
     let k = (std::f64::consts::PI * K_SHELF_HZ / rate).tan();
     let vh = 10_f64.powf(K_SHELF_GAIN_DB / 20.0);
     let vb = vh.powf(K_SHELF_BAND_EXPONENT);

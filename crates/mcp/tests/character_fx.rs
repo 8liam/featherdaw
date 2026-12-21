@@ -166,6 +166,51 @@ fn doubler_processes_the_render() {
 }
 
 #[test]
+fn formant_shifter_processes_the_render() {
+    // Formants up 7 semitones, pitch kept.
+    assert_processes("openstudio.formant", &[(0, 7.0)]);
+}
+
+#[test]
+fn formant_shifter_is_listed_and_set_by_name() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let processors = client.call("list_processors", json!({"kind": "effect"}));
+    assert!(
+        processors.to_string().contains("openstudio.formant"),
+        "formant shifter not listed"
+    );
+    song(&mut client);
+    let dry = render(&mut client, &sandbox, "dry.wav");
+    let slot = add_effect(&mut client, "openstudio.formant");
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    for (name, value) in [("Pitch", -12.0), ("Throat", 0.5), ("Mode", 1.0)] {
+        let id = params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("no {name}: {params}"))["id"]
+            .as_u64()
+            .unwrap();
+        set_param(&mut client, slot, id as u32, value);
+    }
+    let after = client.call("get_processor_params", json!({"owner": owner}));
+    let mode = after["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["name"] == "Mode")
+        .unwrap()
+        .clone();
+    assert_eq!(mode["value"], 1.0, "{after}");
+    let wet = render(&mut client, &sandbox, "wet.wav");
+    let changed = difference(&dry, &wet);
+    assert!(changed > 20.0, "mean change {changed}");
+}
+
+#[test]
 fn rider_processes_the_render() {
     // Ride everything down towards -40 dB.
     assert_processes("openstudio.rider", &[(0, -40.0), (1, 24.0), (2, 1.0)]);
@@ -647,4 +692,70 @@ fn set_stutter_pattern_draws_curves_and_checks_them() {
         )
         .unwrap_err();
     assert!(error.contains("not openstudio.stutter"), "{error}");
+}
+
+#[test]
+fn routed_notes_switch_reelcut_patterns() {
+    // Base note 48, so key 63 plays pattern 16.
+    const BASE_NOTE: u32 = 5;
+    const BASE: f64 = 48.0;
+    const SILENT_KEY: u64 = 63;
+    // Stereo 16-bit samples of half a bar at 120 BPM, and a margin for the
+    // synth's attack, the crossfade and the release.
+    const HALF_BAR: usize = 48_000 * 2;
+    const MARGIN: usize = 4_000;
+
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    song(&mut client);
+    let dry = render(&mut client, &sandbox, "dry.wav");
+    let slot = add_effect(&mut client, "openstudio.stutter");
+    client.call(
+        "set_stutter_pattern",
+        json!({"slot": slot, "pattern": 16, "volume": [[0, 0], [1, 0]]}),
+    );
+    set_param(&mut client, slot, BASE_NOTE, BASE);
+    let unrouted = render(&mut client, &sandbox, "unrouted.wav");
+    assert!(
+        difference(&dry, &unrouted) < 1.0,
+        "with no notes the default pattern plays"
+    );
+
+    // A muted channel on another insert sends a note over the second half.
+    let trigger = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.synth", "mixer_track": 2}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    for setting in [
+        json!({"setting": "note_target", "value": TRACK}),
+        json!({"setting": "muted", "value": true}),
+    ] {
+        client.call(
+            "set_channel",
+            json!({"channel": trigger, "setting": setting}),
+        );
+    }
+    // The song's pattern is the newest one.
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"].as_array().unwrap().last().unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": trigger,
+               "notes": [{"start": 192, "length": 192, "key": SILENT_KEY}]}),
+    );
+    let switched = render(&mut client, &sandbox, "switched.wav");
+    let level = |samples: &[i16]| difference(samples, &vec![0; samples.len()]);
+    let first = HALF_BAR - MARGIN;
+    assert!(difference(&dry[..first], &switched[..first]) < 1.0);
+    let second = HALF_BAR + MARGIN..HALF_BAR * 2 - MARGIN;
+    assert!(level(&dry[second.clone()]) > 100.0, "the song plays on");
+    assert!(
+        level(&switched[second]) < 1.0,
+        "the note plays the silent pattern"
+    );
 }

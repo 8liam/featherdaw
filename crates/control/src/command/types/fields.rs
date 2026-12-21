@@ -163,6 +163,43 @@ pub enum PresetSpec {
     },
 }
 
+/// How far randomize_processor moves the parameters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RandomAmountSpec {
+    /// Nudge continuous knobs a little; choices and switches stay.
+    Subtle,
+    /// Any value in each range; feedback and resonance stay below the top.
+    Wild,
+}
+
+impl From<RandomAmountSpec> for studio_plugin::RandomAmount {
+    fn from(amount: RandomAmountSpec) -> Self {
+        match amount {
+            RandomAmountSpec::Subtle => Self::Subtle,
+            RandomAmountSpec::Wild => Self::Wild,
+        }
+    }
+}
+
+/// A change to a saved preset.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PresetChange {
+    /// Rename a user preset: the name inside and the file name.
+    Rename {
+        /// New name, 1 to 64 characters.
+        name: String,
+    },
+    /// Delete a user preset file.
+    Delete,
+    /// Star or unstar a factory or user preset.
+    Favourite {
+        /// True stars it, false unstars it.
+        favourite: bool,
+    },
+}
+
 /// The accepted shapes of a preset argument.
 #[derive(Deserialize, JsonSchema)]
 #[serde(untagged)]
@@ -286,8 +323,7 @@ pub enum MixerSetting {
     Muted(bool),
     /// Soloed or not.
     Solo(bool),
-    /// Mixer track index this one outputs to; not itself, and the routing
-    /// must not loop. Inserts output to 0 (master) by default.
+    /// Track this one outputs to; must not loop. Default 0 (master).
     RouteTo(#[schemars(with = "u16")] MixerTrackIndex),
     /// Polarity of both sides flipped or not.
     PhaseInverted(bool),
@@ -295,21 +331,19 @@ pub enum MixerSetting {
     SwapStereo(bool),
     /// Stereo width, -1 (mono) to 1 (side doubled); 0 leaves it unchanged.
     StereoSeparation(f32),
-    /// FX master switch: true skips the whole effect chain, keeping each
-    /// slot's own enabled state.
+    /// FX master switch: true skips the effect chain.
     EffectsBypassed(bool),
-    /// Armed for recording. Inserts only. Recording audio takes the input
-    /// of the first armed insert that has one, and its clip plays through it.
+    /// Armed for recording. Inserts only; audio records the input of the
+    /// first armed insert with one.
     Armed(bool),
-    /// Stereo input pair of the audio input device, 0 (inputs 1 and 2) to
-    /// 15, or null for none. Inserts only.
+    /// Input pair, 0 (inputs 1 and 2) to 15, or null. Inserts only.
     Input(Option<u8>),
-    /// When the input plays live through the track's effects: off, on, or
-    /// auto (while armed). Inserts only. Needs an input.
+    /// Input monitoring: off, on or auto (while armed). Inserts only.
     Monitor(MonitorModeSpec),
-    /// False records the dry input; true prints the effects into audio
-    /// takes. Inserts only; needs monitoring.
+    /// True prints effects into takes. Inserts only.
     RecordWet(bool),
+    /// Name icon.
+    Icon(ChannelIconSpec),
 }
 
 /// When a mixer track plays its live input.

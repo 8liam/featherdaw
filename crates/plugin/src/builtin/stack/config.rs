@@ -28,6 +28,12 @@ pub(super) const CONTROL_FRAMES: usize = 16;
 pub(super) const FALLBACK_TEMPO: f64 = 120.0;
 /// Seconds per minute, for beats per second.
 pub(super) const SECONDS_PER_MINUTE: f64 = 60.0;
+/// Level under which the DC blocker's tail snaps to silence once its input
+/// is that quiet too: -120 dBFS, so a stopped note ends in exact zeros.
+pub(super) const DC_TAIL_FLOOR: f32 = 1.0e-6;
+/// Bound on the output after the DC blocker. The saturation keeps the
+/// signal under 1, but taking its DC out can lift a peak past it.
+pub(super) const OUTPUT_LIMIT: f32 = 0.999;
 /// Middle C, the key where key tracking is neutral.
 pub(super) const KEY_CENTER: f64 = 60.0;
 /// Keys over which the key modulation source spans -1 to 1.

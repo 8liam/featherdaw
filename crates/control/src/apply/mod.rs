@@ -9,6 +9,7 @@ mod controllers;
 mod kits;
 mod midi;
 mod mixer;
+mod note_tools;
 mod notes;
 mod patterns;
 mod playlist;

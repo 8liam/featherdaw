@@ -12,6 +12,7 @@ mod common;
 
 use common::{Client, Sandbox};
 use serde_json::{Value, json};
+use studio_control::config::MAX_BATCH_COMMANDS;
 
 const BAR_TICKS: u64 = 384;
 const BARS: u64 = 4;
@@ -583,6 +584,55 @@ fn arrange_sections_refuses_huge_or_overflowing_sections() {
             !error.contains("panicked") && !error.contains("more than"),
             "{error}"
         ),
+    }
+}
+
+#[test]
+fn apply_batch_refuses_more_commands_than_the_limit() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let before = client.call("project_info", json!({}))["tempo_bpm"].clone();
+    assert_ne!(before, 128.0);
+    let tempo = json!({"op": "set_tempo", "bpm": 128});
+    let error = client
+        .try_call(
+            "apply_batch",
+            json!({"commands": vec![tempo.clone(); MAX_BATCH_COMMANDS + 1]}),
+        )
+        .unwrap_err();
+    assert!(error.contains("over the limit of 10000"), "{error}");
+    assert_eq!(client.call("project_info", json!({}))["tempo_bpm"], before);
+    client.call(
+        "apply_batch",
+        json!({"commands": vec![tempo; MAX_BATCH_COMMANDS]}),
+    );
+    assert_eq!(client.call("project_info", json!({}))["tempo_bpm"], 128.0);
+}
+
+#[test]
+fn network_paths_are_refused() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let share = r"\\192.0.2.1\share\song.osp";
+    for (tool, args) in [
+        ("open_project", json!({"path": share})),
+        ("save_project", json!({"path": share})),
+        (
+            "import_midi",
+            json!({"path": r"\\192.0.2.1\share\song.mid"}),
+        ),
+        (
+            "load_preset",
+            json!({"owner": {"owner": "channel", "channel": 1}, "preset": {"kind": "file", "path": r"\\192.0.2.1\s\a.ospreset"}}),
+        ),
+    ] {
+        let error = client.try_call(tool, args).unwrap_err();
+        let reason = if cfg!(windows) {
+            "not a network share"
+        } else {
+            "must be an absolute path"
+        };
+        assert!(error.contains(reason), "{tool}: {error}");
     }
 }
 
@@ -3097,6 +3147,21 @@ fn recording_settings_and_takes_work_headless() {
     client.call("undo", json!({}));
     let snapshot = client.call("project_snapshot", json!({}));
     assert_eq!(snapshot["takes"][0]["active"], 1);
+
+    // Punch, count-in and the latency offset belong to the running app.
+    let live = client
+        .try_call(
+            "set_record_filter",
+            json!({
+                "punch": "range",
+                "punch_start": 384,
+                "punch_end": 768,
+                "count_in_bars": 2,
+                "latency_offset_us": 1250
+            }),
+        )
+        .unwrap_err();
+    assert!(live.starts_with("live_only"), "{live}");
 }
 
 #[test]
@@ -4038,6 +4103,19 @@ fn pitch_correction_and_wet_recording_set_headless() {
         json!({"track": 0, "setting": {"setting": "record_wet", "value": true}}),
     );
     assert!(master.unwrap_err().contains("master"));
+
+    client.call(
+        "set_mixer_track",
+        json!({"track": 0, "setting": {"setting": "icon", "value": "star"}}),
+    );
+    let track = client.call("get_mixer_track", json!({"track": 0}));
+    assert_eq!(track["icon"], "star", "{track}");
+    client.call(
+        "set_mixer_track",
+        json!({"track": 0, "setting": {"setting": "icon", "value": "none"}}),
+    );
+    let track = client.call("get_mixer_track", json!({"track": 0}));
+    assert!(track.get("icon").is_none(), "none clears it: {track}");
 }
 
 #[test]
@@ -4532,6 +4610,107 @@ fn a_note_target_plays_a_vocoder_in_midi_mode() {
     let wav = sandbox.path("vocoder no notes.wav");
     let rendered = client.call("render_wav", json!({"path": wav}));
     assert_eq!(rendered["silent"], true, "{rendered}");
+}
+
+#[test]
+fn user_presets_save_list_star_rename_and_delete() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.triosc", "name": "Keys"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    let defaults = client.call("get_processor_params", json!({"owner": owner}));
+    let randomized = client.call(
+        "randomize_processor",
+        json!({"owner": owner, "amount": "wild", "seed": 9}),
+    );
+    assert_ne!(
+        randomized["state"]["params"], defaults["params"],
+        "{randomized}"
+    );
+    for param in randomized["state"]["params"].as_array().unwrap() {
+        let value = param["value"].as_f64().unwrap();
+        let (min, max) = (
+            param["min"].as_f64().unwrap(),
+            param["max"].as_f64().unwrap(),
+        );
+        assert!((min..=max).contains(&value), "{param}");
+    }
+
+    let saved = client.call(
+        "save_preset",
+        json!({"owner": owner, "name": "Odd Keys", "tags": ["Keys", "weird"]}),
+    );
+    assert_eq!(saved["name"], "Odd Keys", "{saved}");
+    let path = saved["path"].as_str().unwrap().to_owned();
+    assert!(
+        path.starts_with(sandbox.config().to_str().unwrap()),
+        "{path}"
+    );
+
+    let listed = client.call("list_presets", json!({"source": "user", "tag": "weird"}));
+    assert_eq!(listed["total"], 1, "{listed}");
+    assert_eq!(listed["presets"][0]["path"], path.as_str());
+    assert_eq!(listed["presets"][0]["tags"], json!(["keys", "weird"]));
+    let file = json!({"kind": "file", "path": path});
+    client.call(
+        "edit_preset",
+        json!({"preset": file, "change": {"action": "favourite", "favourite": true}}),
+    );
+    let factory = client.call("list_presets", json!({"processor": "openstudio.triosc"}))["presets"]
+        [0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    client.call(
+        "edit_preset",
+        json!({"preset": factory, "change": {"action": "favourite", "favourite": true}}),
+    );
+    let starred = client.call("list_presets", json!({"source": "all", "favourites": true}));
+    assert_eq!(starred["total"], 2, "{starred}");
+    assert!(
+        starred["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|preset| preset["favourite"] == true),
+        "{starred}"
+    );
+
+    let renamed = client.call(
+        "edit_preset",
+        json!({"preset": file, "change": {"action": "rename", "name": "Even Keys"}}),
+    );
+    let renamed_path = renamed["path"].as_str().unwrap().to_owned();
+    assert!(renamed_path.ends_with("Even Keys.ospreset"), "{renamed}");
+    client.call(
+        "load_preset",
+        json!({"owner": owner, "preset": {"kind": "file", "path": renamed_path}}),
+    );
+    let refused = client
+        .try_call(
+            "edit_preset",
+            json!({"preset": factory, "change": {"action": "delete"}}),
+        )
+        .unwrap_err();
+    assert!(refused.contains("not a user preset"), "{refused}");
+    client.call(
+        "edit_preset",
+        json!({"preset": {"kind": "file", "path": renamed_path}, "change": {"action": "delete"}}),
+    );
+    let left = client.call("list_presets", json!({"source": "user"}));
+    assert_eq!(left["total"], 0, "{left}");
+    let hosted = client
+        .try_call(
+            "randomize_processor",
+            json!({"owner": {"owner": "channel", "channel": 999}, "amount": "subtle"}),
+        )
+        .unwrap_err();
+    assert!(!hosted.is_empty());
 }
 
 #[test]

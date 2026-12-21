@@ -216,6 +216,9 @@ pub enum Invalid {
     /// A list longer than one command may carry.
     #[error("{0} items is over the limit of {1}")]
     TooMany(usize, usize),
+    /// A batch with more commands than one request may carry.
+    #[error("a batch of {0} commands is over the limit of {1}; split it into several batches")]
+    BatchTooLong(usize, usize),
     /// Input pair past the last one a device may have.
     #[error("input pair {0} is not below {max}", max = studio_core::MAX_MONITOR_CHANNELS / 2)]
     InputPair(u8),
@@ -348,6 +351,11 @@ pub enum Invalid {
         /// Factory preset ids for the target's processor, comma separated, or "none".
         compatible: String,
     },
+    /// Randomize needs a built-in processor's parameter ranges.
+    #[error(
+        "{0} is not a built-in processor; randomize_processor works on openstudio.* processors"
+    )]
+    NotBuiltin(String),
     /// A patch that cannot be loaded, with the reason.
     #[error("{0}")]
     Patch(String),
@@ -545,6 +553,18 @@ pub enum Invalid {
         low: u8,
         /// Highest key.
         high: u8,
+    },
+    /// A piano roll tool setting outside its range or not finite.
+    #[error("{name} {value} is outside {min}..={max}")]
+    NoteTool {
+        /// Setting name.
+        name: &'static str,
+        /// Value sent.
+        value: f64,
+        /// Lowest allowed.
+        min: f64,
+        /// Highest allowed.
+        max: f64,
     },
     /// An envelope controller point later than the longest envelope.
     #[error("envelope point at tick {0} is past the {max}-tick limit", max = studio_core::MAX_ENVELOPE_CONTROLLER_TICKS)]

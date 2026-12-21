@@ -566,6 +566,9 @@ pub struct MixerTrack {
     /// instead of the dry input. Needs the input monitored.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub record_wet: bool,
+    /// Icon by the name, from the channel icon set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<ChannelIcon>,
 }
 
 /// When a mixer track plays its live input through its effects.

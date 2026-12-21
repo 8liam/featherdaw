@@ -274,6 +274,16 @@ Tool keys P, B, D, E, C, T, Z, Delete, Cmd+A, Cmd+D, Cmd+B, Cmd+C/X/V, Shift+arr
 | Cycle event editor target | Shift+F | Shift+F | `shift-f` |
 | Ghost notes on/off | Alt+V | Opt+V | `alt-v` |
 | Strum selected chords | Alt+S | Opt+S | `alt-s` |
+| Chop to the 3-3-2 figure | Alt+U (chop tool) | Opt+U | `alt-u` |
+| Arpeggiate chords | Alt+A | Opt+A | `alt-a` |
+| Flip horizontally / vertically | Alt+Y (flip tool) | Opt+Y | `alt-y`, `alt-shift-y` |
+| Snap notes to the scale | none | none | `alt-x` |
+| Limit keys and velocities | Alt+K | Opt+K | `alt-k` |
+| Select notes on the selection's keys | none | none | `alt-shift-k` |
+| Select notes in the selection's velocity range | none | none | `alt-shift-v` |
+| Select odd / even notes | none | none | `alt-o`, `alt-e` |
+
+The Notes menu (wrench) holds every note tool with its settings: quantize strength, times (start, end, duration or both) and swing; humanize timing, velocity, pan and fine pitch; chop to grid or 3-3-2; glue; legato; strum time, tension, velocity and direction; arpeggio direction and octaves; flip; snap to scale; limit key range and velocity; and the select tools. Each tool acts on the selection, or every note when nothing is selected, as one undo step. The transforms live in `studio_core::transform_notes`, which `transform_notes` over MCP also runs.
 
 ### Mixer (context `Mixer`)
 

@@ -16,15 +16,16 @@ use gpui::{
 };
 use studio_core::ProcessorKey;
 use studio_library::presets as preset_paths;
-use studio_plugin::ProcessorConfig;
 use studio_plugin::builtin::{
     ATLAS_BUILTIN_PATCHES, ATLAS_ID, ATLAS_PATCH_EXTENSIONS, AtlasPatch, AtlasState, GRAIN_ID,
     PRISM_ID, SAMPLER_ID, sample_file, sample_name, wavetable_name,
 };
+use studio_plugin::{ProcessorConfig, RandomAmount};
 use studio_project::{list_presets, load_preset};
 use studio_state::{AppState, DraggedSample};
 use studio_ui::{FlGlyph, FlIcon, ThemeColors};
 
+use super::compare::Slot;
 use super::config::*;
 use super::types::ParamEditor;
 use crate::presets::{self, LoadedPreset};
@@ -50,14 +51,21 @@ impl ParamEditor {
             .tip(MENU_TOOLTIP)
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
-                let (save, load) = (this.clone(), this.clone());
+                let (save, save_file, load) = (this.clone(), this.clone(), this.clone());
                 let mut menu = menu
                     .scrollable(true)
                     .max_h(px(PRESET_MENU_HEIGHT))
                     .item(PopupMenuItem::new(SAVE).on_click(move |_, window, cx| {
-                        save.update(cx, |editor, cx| editor.pick_save_path(window, cx))
+                        save.update(cx, |editor, cx| editor.open_save_form(window, cx))
                             .ok();
                     }))
+                    .item(
+                        PopupMenuItem::new(SAVE_FILE).on_click(move |_, window, cx| {
+                            save_file
+                                .update(cx, |editor, cx| editor.pick_save_path(window, cx))
+                                .ok();
+                        }),
+                    )
                     .item(PopupMenuItem::new(LOAD).on_click(move |_, window, cx| {
                         load.update(cx, |editor, cx| editor.pick_preset_file(window, cx))
                             .ok();
@@ -74,8 +82,13 @@ impl ParamEditor {
                     }
                     previous = Some(entry.source);
                     let (this, path) = (this.clone(), entry.path.clone());
+                    let label = if entry.favourite {
+                        format!("{FAVOURITE_MARK}{}", entry.name)
+                    } else {
+                        entry.name
+                    };
                     menu = menu.item(
-                        PopupMenuItem::new(entry.name)
+                        PopupMenuItem::new(label)
                             .checked(current.as_deref() == Some(entry.path.as_path()))
                             .on_click(move |_, _, cx| {
                                 let path = path.clone();
@@ -119,6 +132,16 @@ impl ParamEditor {
             )
             .child(
                 glyph_button(
+                    BROWSE_ID,
+                    FlIcon::Browser,
+                    BROWSE_TOOLTIP,
+                    self.browser.is_some(),
+                    colors,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.toggle_browser(window, cx))),
+            )
+            .child(
+                glyph_button(
                     "preset-previous",
                     FlIcon::Previous,
                     PREVIOUS_TOOLTIP,
@@ -132,11 +155,63 @@ impl ParamEditor {
                 glyph_button("preset-next", FlIcon::Next, NEXT_TOOLTIP, false, colors)
                     .on_click(cx.listener(|this, _, _, cx| this.step(1, cx))),
             )
+            .child(self.compare_buttons(colors, cx))
+            .child(self.random_menu())
             .children(detach)
             .child(
                 glyph_button(CLOSE_ID, FlIcon::Close, CLOSE_TOOLTIP, false, colors)
                     .on_click(|_, window, cx| window.close_dialog(cx)),
             )
+            .into_any_element()
+    }
+
+    /// The A and B compare buttons and the copy button between them.
+    fn compare_buttons(&self, colors: ThemeColors, cx: &mut Context<Self>) -> AnyElement {
+        let active = self.ab.active;
+        let slot = |id, label, slot: Slot, cx: &mut Context<Self>| {
+            text_button(id, label, COMPARE_TOOLTIP, active == slot, colors)
+                .on_click(cx.listener(move |this, _, _, cx| this.compare(slot, cx)))
+        };
+        div()
+            .flex()
+            .items_center()
+            .child(slot(COMPARE_A_ID, COMPARE_A, Slot::A, cx))
+            .child(
+                text_button(
+                    COMPARE_COPY_ID,
+                    COMPARE_COPY,
+                    COMPARE_COPY_TOOLTIP,
+                    false,
+                    colors,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.copy_compare(cx))),
+            )
+            .child(slot(COMPARE_B_ID, COMPARE_B, Slot::B, cx))
+            .into_any_element()
+    }
+
+    /// The randomize menu: a subtle or a wild change.
+    fn random_menu(&self) -> AnyElement {
+        let key = self.key;
+        Button::new(RANDOM_ID)
+            .xsmall()
+            .w(px(RANDOM_WIDTH))
+            .label(RANDOM_LABEL)
+            .tip(RANDOM_TOOLTIP)
+            .dropdown_menu(move |menu, _, _| {
+                [
+                    (RANDOM_SUBTLE, RandomAmount::Subtle),
+                    (RANDOM_WILD, RandomAmount::Wild),
+                ]
+                .into_iter()
+                .fold(menu, |menu, (label, amount)| {
+                    menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                        if let Err(error) = presets::randomize(key, amount, cx) {
+                            hint(error, cx);
+                        }
+                    }))
+                })
+            })
             .into_any_element()
     }
 
@@ -587,7 +662,7 @@ fn with_extension(mut path: PathBuf) -> PathBuf {
     path
 }
 
-fn hint(message: String, cx: &mut App) {
+pub(super) fn hint(message: String, cx: &mut App) {
     let workspace = AppState::global(cx).workspace.clone();
     workspace.update(cx, |state, cx| state.set_hint(message, cx));
 }
@@ -617,6 +692,32 @@ fn glyph_button(
         } else {
             colors.text
         }))
+}
+
+/// A small text button for the wrapper bar, such as the A/B slots.
+fn text_button(
+    id: &'static str,
+    label: &'static str,
+    tooltip: &'static str,
+    active: bool,
+    colors: ThemeColors,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .h(px(GLYPH_BUTTON))
+        .min_w(px(TEXT_BUTTON_WIDTH))
+        .rounded(px(GLYPH_CORNER))
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .text_xs()
+        .when(active, |button| button.bg(colors.hover))
+        .hover(move |style| style.bg(colors.hover))
+        .tip(tooltip)
+        .text_color(if active { colors.accent } else { colors.text })
+        .child(label)
 }
 
 /// Opens or closes the plugin's own editor; the controls stay as the

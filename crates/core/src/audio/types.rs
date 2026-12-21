@@ -512,10 +512,15 @@ pub struct PreviewRequest {
 pub enum EngineCommand {
     /// Start the transport.
     Play,
-    /// Start recording, optionally counting in for one bar before playback.
+    /// Start recording, optionally counting in before playback.
     StartRecording {
-        /// Whether to count in when starting from a stopped transport.
-        count_in: bool,
+        /// Bars to count in when starting from a stopped transport; 0 for
+        /// none.
+        count_in_bars: u8,
+        /// Keep looping over the song's time selection while recording,
+        /// so each pass can become a take. Song playback otherwise plays
+        /// straight through while it records.
+        loop_song: bool,
     },
     /// Disarm while continuing to play.
     EndRecording,
@@ -699,6 +704,11 @@ pub struct EngineState {
     pub callbacks: u64,
     /// Peak level per mixer track.
     pub meters: [StereoPeak; MAX_MIXER_TRACKS],
+    /// RMS level per mixer track, linear, averaged over about 300 ms.
+    pub rms: [StereoPeak; MAX_MIXER_TRACKS],
+    /// Momentary loudness of the master output (ITU-R BS.1770, 400 ms), in
+    /// LUFS. Empty below the -70 LUFS gate or before 400 ms have played.
+    pub loudness: Option<f32>,
     /// Peak level per channel.
     pub channel_activity: [f32; MAX_CHANNELS],
 }
@@ -716,6 +726,8 @@ impl Default for EngineState {
             xruns: 0,
             callbacks: 0,
             meters: [StereoPeak::default(); MAX_MIXER_TRACKS],
+            rms: [StereoPeak::default(); MAX_MIXER_TRACKS],
+            loudness: None,
             channel_activity: [0.0; MAX_CHANNELS],
         }
     }

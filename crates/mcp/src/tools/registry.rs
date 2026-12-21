@@ -94,6 +94,38 @@ pub fn prune_defs(schema: &mut JsonObject) {
     }
 }
 
+/// Schema keywords whose values are data, not schemas.
+const DATA_KEYWORDS: [&str; 4] = ["const", "default", "enum", "examples"];
+/// Key of a schema's description text.
+const DESCRIPTION_KEY: &str = "description";
+
+/// Removes description text from every schema under `value`, leaving the
+/// rest of each schema as it was.
+fn strip_descriptions(value: &mut Value) {
+    match value {
+        Value::Object(object) => {
+            if object.get(DESCRIPTION_KEY).is_some_and(Value::is_string) {
+                object.remove(DESCRIPTION_KEY);
+            }
+            object
+                .iter_mut()
+                .filter(|(key, _)| !DATA_KEYWORDS.contains(&key.as_str()))
+                .for_each(|(_, child)| strip_descriptions(child));
+        }
+        Value::Array(items) => items.iter_mut().for_each(strip_descriptions),
+        _ => {}
+    }
+}
+
+/// Removes the descriptions inside a schema's `$defs`, keeping those of its
+/// own properties. For tools that take other tools' arguments, such as
+/// `apply_batch`, whose own schemas already describe each field.
+pub fn strip_def_descriptions(schema: &mut JsonObject) {
+    if let Some(defs) = schema.get_mut(DEFS_KEY) {
+        strip_descriptions(defs);
+    }
+}
+
 /// Makes sure a schema is an object schema, as MCP requires.
 pub fn object_schema(value: Value) -> JsonObject {
     let mut object = match value {

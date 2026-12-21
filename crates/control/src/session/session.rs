@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use studio_core::{EditError, EditLabel, PatternId, Project};
+use studio_core::{EditError, EditLabel, PatternId, ProcessorKey, Project};
 use studio_plugin::Registry;
 use studio_project::midi::{MidiScope, save_midi};
 use studio_project::{History, ProjectError, load_project, save_project, user_templates_dir};
@@ -12,7 +12,8 @@ use studio_project::{History, ProjectError, load_project, save_project, user_tem
 use super::audio_edit::edit_audio_file;
 use super::config::DEFAULT_RENDER_SAMPLE_RATE;
 use super::files::{
-    export_package, import_flp, list_templates, save_template, template_project, unpack_package,
+    edit_preset, export_package, import_flp, list_templates, save_template, save_user_preset,
+    template_project, unpack_package,
 };
 use super::types::{AudioEditSpec, BouncePatternSpec, ConsolidateSpec, Session, SessionCommand};
 use crate::apply::{Applied, apply, apply_batch};
@@ -182,6 +183,16 @@ impl Session {
                 save_template(&self.project, &self.templates_dir()?, name)
             }
             SessionCommand::ListTemplates => Ok(list_templates(&self.templates_dir()?)),
+            SessionCommand::SavePreset { owner, name, tags } => {
+                let key = ProcessorKey::from(owner);
+                let config = self
+                    .project
+                    .processor(key)
+                    .cloned()
+                    .ok_or(EditError::NoProcessor(key))?;
+                save_user_preset(config, &name, &tags)
+            }
+            SessionCommand::EditPreset { preset, change } => edit_preset(&preset, &change),
             SessionCommand::Save { path } => self.save(path),
             SessionCommand::Render(spec) => {
                 let settings = spec.settings(DEFAULT_RENDER_SAMPLE_RATE)?;

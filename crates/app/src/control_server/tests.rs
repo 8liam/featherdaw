@@ -708,6 +708,55 @@ fn placing_never_replaces_a_live_socket() {
 }
 
 #[test]
+fn the_socket_is_bound_where_only_the_user_can_connect() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("control.sock");
+    // A folder a crash left behind is replaced.
+    let stale = dir.path().join(format!(".{}", std::process::id()));
+    std::fs::create_dir(&stale).unwrap();
+    std::fs::write(stale.join("s"), b"").unwrap();
+    let (hidden, _listener) = super::server::Hidden::bind(&path).unwrap();
+    assert_eq!(hidden.socket.parent(), Some(stale.as_path()));
+    let mode = std::fs::metadata(&hidden.folder)
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, super::config::PRIVATE_DIR_MODE);
+    assert!(hidden.socket.as_os_str().len() <= path.as_os_str().len());
+    drop(hidden);
+    assert!(!stale.exists());
+
+    let (jobs, _queue) = async_channel::bounded(1);
+    let server = ControlServer::start(path.clone(), jobs).unwrap();
+    let names: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(names, vec![std::ffi::OsString::from("control.sock")]);
+    let mode = std::fs::metadata(&server.path)
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, SOCKET_MODE);
+}
+
+#[test]
+fn connections_time_out_on_clients_that_stop_reading() {
+    let (ours, _theirs) = UnixStream::pair().unwrap();
+    super::server::set_timeouts(&ours).unwrap();
+    assert_eq!(
+        ours.write_timeout().unwrap(),
+        Some(super::config::WRITE_TIMEOUT)
+    );
+    assert_eq!(
+        ours.read_timeout().unwrap(),
+        Some(super::config::IDLE_TIMEOUT)
+    );
+}
+
+#[test]
 fn second_server_does_not_take_over() {
     let (dir, _server, _queue) = start();
     let (jobs, _queue) = async_channel::bounded(1);
@@ -983,6 +1032,10 @@ fn mixer_stereo_tools_and_unmute_all_reach_the_store(cx: &mut TestAppContext) {
             request(4, set(MixerSetting::EffectsBypassed(true))),
             request(5, set(MixerSetting::Solo(true))),
             request(6, RequestPayload::Command(Command::UnmuteAllMixerTracks)),
+            request(
+                7,
+                set(MixerSetting::Icon(studio_control::ChannelIconSpec::Voice)),
+            ),
         ],
         cx,
     );
@@ -995,6 +1048,7 @@ fn mixer_stereo_tools_and_unmute_all_reach_the_store(cx: &mut TestAppContext) {
         assert!(strip.phase_inverted && strip.effects_bypassed);
         assert_eq!(strip.stereo_separation, -0.25);
         assert!(!strip.solo);
+        assert_eq!(strip.icon, Some(studio_core::ChannelIcon::Voice));
     });
 }
 
@@ -1030,6 +1084,12 @@ fn recording_settings_reach_the_store_and_workspace(cx: &mut TestAppContext) {
                     automation: Some(true),
                     quantize: None,
                     loop_takes: Some(true),
+                    punch: None,
+                    punch_start: None,
+                    punch_end: None,
+                    count_in: None,
+                    count_in_bars: None,
+                    latency_offset_us: None,
                 },
             ),
             live(6, LiveCommand::DescribeUi),
@@ -1041,6 +1101,12 @@ fn recording_settings_reach_the_store_and_workspace(cx: &mut TestAppContext) {
                     automation: Some(false),
                     quantize: None,
                     loop_takes: None,
+                    punch: None,
+                    punch_start: None,
+                    punch_end: None,
+                    count_in: None,
+                    count_in_bars: None,
+                    latency_offset_us: None,
                 },
             ),
         ],
@@ -1068,6 +1134,82 @@ fn recording_settings_reach_the_store_and_workspace(cx: &mut TestAppContext) {
         // The refused change left the filter as it was.
         let filter = app.workspace.read(cx).record_filter;
         assert!(filter.notes && filter.automation && filter.loop_takes);
+    });
+}
+
+#[gpui::test]
+fn record_options_set_punch_count_in_and_the_saved_latency_offset(cx: &mut TestAppContext) {
+    use studio_control::{PunchModeSpec, PunchSpec};
+    use studio_core::Tick;
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let live = |id, command| request(id, RequestPayload::Live(command));
+    let options = |punch: Option<(PunchModeSpec, u64, u64)>, count_in_bars, latency_offset_us| {
+        LiveCommand::SetRecordFilter {
+            notes: None,
+            audio: Some(true),
+            automation: None,
+            quantize: None,
+            loop_takes: Some(true),
+            punch: punch.map(|(mode, _, _)| mode),
+            punch_start: punch.map(|(_, start, _)| Tick(start)),
+            punch_end: punch.map(|(_, _, end)| Tick(end)),
+            count_in: Some(true),
+            count_in_bars,
+            latency_offset_us,
+        }
+    };
+    let range = PunchSpec::Range {
+        start: Tick(384),
+        end: Tick(768),
+    };
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            live(
+                2,
+                options(Some((PunchModeSpec::Range, 384, 768)), Some(2), Some(1_250)),
+            ),
+            live(3, LiveCommand::DescribeUi),
+            live(4, options(None, Some(5), None)),
+            live(5, options(None, None, Some(600_000))),
+            live(6, options(Some((PunchModeSpec::Range, 10, 10)), None, None)),
+            live(
+                7,
+                options(Some((PunchModeSpec::Selection, 0, 0)), None, None),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    let Response::Ui(ui) = ok(&replies[2]) else {
+        panic!("expected a ui view, got {:?}", replies[2]);
+    };
+    assert_eq!(ui.record_filter.punch, range);
+    assert!(ui.record_filter.count_in && ui.record_filter.audio);
+    assert_eq!(ui.record_filter.count_in_bars, 2);
+    for reply in &replies[3..6] {
+        let Outcome::Error(error) = &reply.result else {
+            panic!("expected a refusal, got {reply:?}");
+        };
+        assert_eq!(error.code, ErrorCode::InvalidArgument, "{error:?}");
+    }
+    ok(&replies[6]);
+    let saved = studio_project::load_settings().unwrap();
+    assert_eq!(saved.audio.record_offset_us, 1_250);
+    cx.update(|cx| {
+        let state = AppState::global(cx).workspace.read(cx);
+        assert_eq!(state.record_filter.punch, studio_state::Punch::Selection);
+        assert_eq!(state.count_in_bars, 2, "the refused length changed nothing");
+        assert!(state.count_in);
     });
 }
 
@@ -2291,4 +2433,170 @@ fn live_ghost_notes_hide_and_show_channels(cx: &mut TestAppContext) {
     };
     assert!(!ui.ghost_notes.show);
     assert_eq!(ui.ghost_notes.hidden_channels, vec![channel]);
+}
+
+#[gpui::test]
+fn transform_notes_edits_the_live_lane_in_one_undo_step(cx: &mut TestAppContext) {
+    use studio_control::{NoteSelection, NoteSpec, NoteTool, WriteMode};
+    use studio_core::Tick;
+    init(cx);
+    let (_dir, server, queue) = start();
+    let (channel, pattern) = cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        (project.channels[0].id, project.patterns[0].id)
+    });
+    let hello = || {
+        request(
+            1,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let notes = [60, 64, 67]
+        .map(|key| NoteSpec {
+            start: Tick(0),
+            length: Tick(96),
+            key,
+            ..Default::default()
+        })
+        .to_vec();
+    exchange(
+        &server,
+        &queue,
+        vec![
+            hello(),
+            request(
+                2,
+                RequestPayload::Command(Command::WriteNotes {
+                    pattern,
+                    channel,
+                    notes,
+                    mode: WriteMode::ReplaceLane,
+                }),
+            ),
+        ],
+        cx,
+    );
+    let before = undo_steps(cx);
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(),
+            request(
+                3,
+                RequestPayload::Command(Command::TransformNotes {
+                    pattern,
+                    channel,
+                    selection: NoteSelection::All,
+                    filter: Default::default(),
+                    tool: NoteTool::Strum {
+                        time: Tick(24),
+                        tension: 0.0,
+                        velocity: 0.0,
+                        direction: Default::default(),
+                    },
+                }),
+            ),
+        ],
+        cx,
+    );
+    assert!(
+        matches!(
+            ok(&replies[1]),
+            Response::NotesTransformed { changed: 2, .. }
+        ),
+        "{:?}",
+        replies[1]
+    );
+    assert_eq!(undo_steps(cx), before + 1);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let mut starts: Vec<(u8, u64)> = project.patterns[0]
+            .lane(channel)
+            .unwrap()
+            .notes
+            .iter()
+            .map(|note| (note.key, note.start.0))
+            .collect();
+        starts.sort_unstable();
+        assert_eq!(starts, [(60, 0), (64, 12), (67, 24)]);
+    });
+}
+
+#[gpui::test]
+fn preset_requests_save_randomize_and_delete_in_the_app(cx: &mut TestAppContext) {
+    use studio_control::{PresetChange, PresetSpec, ProcessorOwner, RandomAmountSpec};
+    init(cx);
+    let (_dir, server, queue) = start();
+    let hello = || {
+        request(
+            1,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let add = request(
+        2,
+        RequestPayload::Command(Command::AddInstrumentChannel {
+            name: None,
+            processor: SYNTH_ID.into(),
+            mixer_track: None,
+            preset: None,
+        }),
+    );
+    let replies = exchange(&server, &queue, vec![hello(), add], cx);
+    let Response::ChannelAdded { channel, .. } = ok(&replies[1]) else {
+        panic!("expected a channel, got {replies:?}");
+    };
+    let owner = ProcessorOwner::Channel { channel: *channel };
+    let before = undo_steps(cx);
+    let randomize = request(
+        2,
+        RequestPayload::Command(Command::RandomizeProcessor {
+            owner,
+            amount: RandomAmountSpec::Wild,
+            seed: Some(11),
+        }),
+    );
+    let save = request(
+        3,
+        RequestPayload::Session(SessionCommand::SavePreset {
+            owner,
+            name: "App Live Preset".into(),
+            tags: vec!["live".into()],
+        }),
+    );
+    let replies = exchange(&server, &queue, vec![hello(), randomize, save], cx);
+    assert!(matches!(ok(&replies[1]), Response::Done), "{replies:?}");
+    assert_eq!(undo_steps(cx), before + 1);
+    let Response::PresetSaved { path, .. } = ok(&replies[2]) else {
+        panic!("expected a saved preset, got {replies:?}");
+    };
+    let saved = studio_project::load_preset(path).unwrap();
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let config = project.channel(*channel).unwrap().processor().unwrap();
+        assert_eq!(saved.config.state.params.len(), config.state.params.len());
+        for (saved, live) in saved.config.state.params.iter().zip(&config.state.params) {
+            assert_eq!(saved.id, live.id);
+            assert!(
+                (saved.value - live.value).abs() < 1e-9,
+                "{saved:?} {live:?}"
+            );
+        }
+    });
+    assert_eq!(saved.tags, ["live"]);
+    let delete = request(
+        2,
+        RequestPayload::Session(SessionCommand::EditPreset {
+            preset: PresetSpec::File { path: path.clone() },
+            change: PresetChange::Delete,
+        }),
+    );
+    let replies = exchange(&server, &queue, vec![hello(), delete], cx);
+    assert!(matches!(ok(&replies[1]), Response::Done), "{replies:?}");
+    assert!(!path.exists());
 }

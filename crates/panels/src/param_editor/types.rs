@@ -14,6 +14,10 @@ pub struct ParamEditor {
     pub(crate) title: SharedString,
     /// The last preset loaded or saved here, for the arrows and the menu label.
     pub(crate) current: Option<LoadedPreset>,
+    /// The preset browser under the wrapper bar, while it is open.
+    pub(crate) browser: Option<super::preset_browser::PresetBrowser>,
+    /// The A/B compare slots.
+    pub(crate) ab: super::compare::Compare,
     /// The open tab of the layout.
     pub(crate) tab: usize,
     /// The layout, built once the parameter list is known, with the

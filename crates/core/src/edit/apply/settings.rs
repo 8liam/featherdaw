@@ -81,6 +81,9 @@ fn replace_field(
         MixerTrackField::RecordWet(value) => {
             MixerTrackField::RecordWet(std::mem::replace(&mut track.record_wet, value))
         }
+        MixerTrackField::Icon(value) => {
+            MixerTrackField::Icon(std::mem::replace(&mut track.icon, value))
+        }
     })
 }
 

@@ -16,6 +16,11 @@ pub(crate) const LOAD_PATCH: &str = "Load Atlas patch";
 pub(crate) const NOT_AN_ATLAS: &str = "Only the Atlas instrument plays SFZ and SF2 patches.";
 pub(crate) const NOT_AN_ATLAS_LAYER: &str = "Atlas has four layers.";
 pub(crate) const NO_FOLDER: &str = "The preset folder is not available.";
+pub(crate) const NOT_BUILTIN: &str = "Randomize works on built-in instruments and effects.";
+/// Undo label of a randomize.
+pub(crate) const RANDOMIZE: &str = "Randomize";
+/// Undo label of switching A/B compare slots.
+pub(crate) const COMPARE: &str = "Compare A/B";
 
 /// Message for a preset that belongs to another processor.
 pub(crate) fn wrong_processor(preset: &str, needs: &str) -> String {

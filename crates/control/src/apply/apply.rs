@@ -8,12 +8,12 @@ use studio_project::History;
 use super::config::labels;
 use super::types::{Applied, AudioProbes, Built, Planned, UndoStep};
 use super::{
-    automation, channels, controllers, kits, midi, mixer, notes, patterns, playlist, presets, rack,
-    song,
+    automation, channels, controllers, kits, midi, mixer, note_tools, notes, patterns, playlist,
+    presets, rack, song,
 };
 use crate::command::{Command, ControllerLinkSpec};
-use crate::config::BATCH_LABEL;
-use crate::error::ControlError;
+use crate::config::{BATCH_LABEL, MAX_BATCH_COMMANDS};
+use crate::error::{ControlError, Invalid};
 use crate::hints::explain;
 use crate::view::Response;
 
@@ -83,6 +83,9 @@ pub fn apply_batch_probed(
     commands: Vec<Command>,
     probes: &AudioProbes,
 ) -> Result<Applied, ControlError> {
+    if commands.len() > MAX_BATCH_COMMANDS {
+        return Err(Invalid::BatchTooLong(commands.len(), MAX_BATCH_COMMANDS).into());
+    }
     let ids = project.id_counter();
     let mut inverses = Vec::with_capacity(commands.len());
     let mut responses = Vec::with_capacity(commands.len());
@@ -203,6 +206,13 @@ fn build(
             channel,
             selection,
         } => notes::clear(project, pattern, channel, selection),
+        Command::TransformNotes {
+            pattern,
+            channel,
+            selection,
+            filter,
+            tool,
+        } => note_tools::transform(project, pattern, channel, selection, filter, &tool),
         Command::AddPlaylistTrack { name, index } => playlist::add_track(project, name, index),
         Command::DeletePlaylistTrack { track } => playlist::delete_track(project, track),
         Command::ClonePlaylistTrack { track } => playlist::clone_track(project, track),
@@ -449,6 +459,11 @@ fn build(
         } => kits::load_pad(project, channel, pad, &sample, layer),
         Command::LoadGrainSample { channel, sample } => kits::load_grain(project, channel, &sample),
         Command::LoadPreset { owner, preset } => presets::load(project, owner, &preset),
+        Command::RandomizeProcessor {
+            owner,
+            amount,
+            seed,
+        } => presets::randomize(project, owner, amount, seed),
         Command::DumpSlices { pattern, channel } => kits::dump(project, pattern, channel),
         Command::SelectTake { group, take } => Ok(Built::done(vec![Edit::SelectTake {
             group: studio_core::TakeGroupId(group),
@@ -474,6 +489,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::SetSteps { .. } => labels::SET_STEPS,
         Command::WriteNotes { .. } => labels::WRITE_NOTES,
         Command::ClearNotes { .. } => labels::CLEAR_NOTES,
+        Command::TransformNotes { .. } => labels::TRANSFORM_NOTES,
         Command::AddPlaylistTrack { .. } => labels::ADD_TRACK,
         Command::SetPlaylistTrack { .. } => labels::SET_TRACK,
         Command::SoloPlaylistTrack { .. } => labels::SOLO_TRACK,
@@ -507,6 +523,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::SetEffect { .. } => labels::SET_EFFECT,
         Command::SetProcessorParam { .. } => labels::SET_PARAM,
         Command::LoadPreset { .. } => labels::LOAD_PRESET,
+        Command::RandomizeProcessor { .. } => labels::RANDOMIZE,
         Command::SetEffectImpulse { .. } => labels::SET_IMPULSE,
         Command::SetStutterPattern { .. } => labels::SET_STUTTER,
         Command::CreateAutomation { .. } => labels::CREATE_AUTOMATION,

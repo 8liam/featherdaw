@@ -27,6 +27,7 @@ mod fine_pitch_tests;
 mod flanger;
 mod floorline;
 mod fm;
+mod formant;
 mod gate;
 mod grain;
 mod grainhaze;
@@ -122,6 +123,7 @@ pub use filter::FILTER_ID;
 pub use flanger::FLANGER_ID;
 pub use floorline::FLOORLINE_ID;
 pub use fm::FM_ID;
+pub use formant::FORMANT_ID;
 pub use gate::GATE_ID;
 pub use grain::GRAIN_ID;
 pub use grainhaze::GRAINHAZE_ID;
@@ -226,6 +228,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(vocoder::factory()),
         Arc::new(pitch_shifter::factory()),
         Arc::new(pitch_corrector::factory()),
+        Arc::new(formant::factory()),
         Arc::new(deesser::factory()),
         Arc::new(doubler::factory()),
         Arc::new(rider::factory()),
@@ -296,6 +299,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         WAVETABLE_ID => wavetable::layout(),
         PITCH_SHIFTER_ID => pitch_shifter::layout(),
         PITCH_CORRECTOR_ID => pitch_corrector::layout(),
+        FORMANT_ID => formant::layout(),
         TUNER_ID => tuner::layout(),
         CHORUS_ID => chorus::layout(),
         CONVOLVER_ID => convolver::layout(),

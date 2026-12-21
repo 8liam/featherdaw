@@ -160,6 +160,9 @@ fn state(
             | Command::ClearNotes {
                 pattern, channel, ..
             }
+            | Command::TransformNotes {
+                pattern, channel, ..
+            }
             | Command::FillSteps {
                 pattern, channel, ..
             }
@@ -232,7 +235,7 @@ fn state(
                 None => return Ok(None),
             }
         }
-        (Command::LoadPreset { owner, .. }, _) => {
+        (Command::LoadPreset { owner, .. } | Command::RandomizeProcessor { owner, .. }, _) => {
             let read = CatalogQuery::OwnerParams { owner: *owner };
             match studio.request(RequestPayload::Catalog(read))? {
                 Response::Params { params } => json!({"owner": owner, "params": params}),

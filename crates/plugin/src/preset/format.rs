@@ -1,6 +1,6 @@
 //! Reading and writing preset text.
 
-use super::config::PRESET_VERSION;
+use super::config::{MAX_TAG_CHARS, MAX_TAGS, PRESET_VERSION};
 use super::types::{Preset, PresetError};
 use crate::state::ProcessorConfig;
 
@@ -12,7 +12,15 @@ impl Preset {
             version: PRESET_VERSION,
             name: name.into(),
             config,
+            tags: Vec::new(),
         }
+    }
+
+    /// The same preset with `tags`, cleaned by [`clean_tags`].
+    #[must_use]
+    pub fn with_tags<S: AsRef<str>>(mut self, tags: impl IntoIterator<Item = S>) -> Self {
+        self.tags = clean_tags(tags);
+        self
     }
 
     /// The file text: pretty JSON with a trailing newline.
@@ -32,6 +40,27 @@ impl Preset {
             });
         }
         preset.config.state.normalize();
+        preset.tags = clean_tags(&preset.tags);
         Ok(preset)
     }
+}
+
+/// Tags as the browser shows them: trimmed, lower case, without empty or
+/// repeated ones, each at most `MAX_TAG_CHARS` characters and at most
+/// `MAX_TAGS` of them, in the order given.
+pub fn clean_tags<S: AsRef<str>>(tags: impl IntoIterator<Item = S>) -> Vec<String> {
+    let mut cleaned: Vec<String> = Vec::new();
+    for tag in tags {
+        let tag: String = tag
+            .as_ref()
+            .trim()
+            .to_lowercase()
+            .chars()
+            .take(MAX_TAG_CHARS)
+            .collect();
+        if !tag.is_empty() && !cleaned.contains(&tag) && cleaned.len() < MAX_TAGS {
+            cleaned.push(tag);
+        }
+    }
+    cleaned
 }

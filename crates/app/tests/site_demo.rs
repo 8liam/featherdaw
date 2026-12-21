@@ -51,7 +51,7 @@ const GOLDEN_BARS: (u64, u64) = (12, 16);
 /// FNV-1a over the bits of every rendered sample of `GOLDEN_BARS`.
 /// Performance work must leave it alone; change it only for a deliberate
 /// change to the sound, and say so in the commit.
-const GOLDEN_HASH: u64 = 0xb4d1_e1ba_da5c_43e9;
+const GOLDEN_HASH: u64 = 0x9c20_f53a_861d_c8df;
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 

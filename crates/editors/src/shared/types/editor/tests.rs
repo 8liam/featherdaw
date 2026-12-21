@@ -705,7 +705,7 @@ fn glide_keys_lane_cycle_strum_and_key_select(cx: &mut TestAppContext) {
             .map(|item| (127 - item.row() as u8, item.start()))
             .collect();
         assert!(starts.contains(&(60, Tick(0))), "{starts:?}");
-        assert!(starts.contains(&(64, Tick(6))), "{starts:?}");
+        assert!(starts.contains(&(64, Tick(24))), "{starts:?}");
     });
 
     let key = cx.update(|_, cx| {
@@ -880,6 +880,83 @@ fn a_piano_key_audition_ends_on_any_mouse_up_and_in_the_background(cx: &mut Test
     assert!(auditioning(cx).is_some());
     cx.deactivate_window();
     assert!(auditioning(cx).is_none());
+}
+
+#[gpui::test]
+fn note_tool_keys_arpeggiate_select_flip_and_undo_one_step_each(cx: &mut TestAppContext) {
+    use studio_core::{Edit, Note};
+    let project = init(cx);
+    let (editor, cx) = cx.add_window_view(|window, cx| Editor::new(Kind::PianoRoll, window, cx));
+    cx.update(|window, cx| {
+        let focus = editor.read(cx).focus.clone();
+        focus.focus(window, cx);
+    });
+    let (pattern, channel) = cx.update(|_, cx| {
+        let editor = editor.read(cx);
+        (editor.settings.pattern, editor.settings.channel)
+    });
+    let channel = channel.expect("the demo selects a channel");
+    cx.update(|_, cx| {
+        project.update(cx, |store, cx| {
+            let notes = [60, 64, 67]
+                .map(|key| Note {
+                    id: store.allocate_note_id(),
+                    start: Tick(0),
+                    length: Tick(192),
+                    key,
+                    velocity: 0.8,
+                    pan: 0.0,
+                    muted: false,
+                    expr: Default::default(),
+                })
+                .to_vec();
+            store
+                .apply(
+                    Edit::AddNotes {
+                        pattern,
+                        channel,
+                        notes,
+                    },
+                    cx,
+                )
+                .expect("the chord goes in");
+        })
+    });
+    cx.run_until_parked();
+    let notes = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let mut notes: Vec<(u64, u8)> = editor
+                .read(cx)
+                .model
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    super::Item::Note(note) => Some((note.start.0, note.key)),
+                    super::Item::Clip { .. } => None,
+                })
+                .collect();
+            notes.sort_unstable();
+            notes
+        })
+    };
+    let chord = notes(cx);
+    assert_eq!(chord, [(0, 60), (0, 64), (0, 67)]);
+
+    cx.simulate_keystrokes("alt-a");
+    let arpeggio = notes(cx);
+    assert!(arpeggio.len() > 3, "{arpeggio:?}");
+    let keys: Vec<u8> = arpeggio.iter().map(|(_, key)| *key).take(3).collect();
+    assert_eq!(keys, [60, 64, 67]);
+    cx.update(|_, cx| assert_eq!(editor.read(cx).selection.len(), arpeggio.len()));
+
+    cx.simulate_keystrokes("secondary-d alt-o");
+    cx.update(|_, cx| assert_eq!(editor.read(cx).selection.len(), arpeggio.len().div_ceil(2)));
+    cx.simulate_keystrokes("alt-shift-y");
+    assert_ne!(notes(cx), arpeggio);
+    cx.update(|_, cx| project.update(cx, |store, cx| store.undo(cx)));
+    assert_eq!(notes(cx), arpeggio);
+    cx.update(|_, cx| project.update(cx, |store, cx| store.undo(cx)));
+    assert_eq!(notes(cx), chord);
 }
 
 #[gpui::test]

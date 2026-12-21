@@ -8,6 +8,7 @@ use studio_project::History;
 
 use super::*;
 use crate::command::*;
+use crate::config::MAX_BATCH_COMMANDS;
 use crate::error::{ControlError, Invalid};
 use crate::model::{
     AutomationTargetSpec, EncoderModeSpec, GlideSpec, LinkActionSpec, LinkCurveSpec,
@@ -338,6 +339,23 @@ fn batch_undoes_as_one_step() {
     history.record(undo.label, undo.inverse);
     history.undo(&mut project).unwrap();
     assert_eq!(snapshot(&project), before);
+}
+
+#[test]
+fn batches_past_the_command_limit_are_refused_unchanged() {
+    let mut project = Project::new_default();
+    let before = project.clone();
+    let tempo = || Command::SetTempo { bpm: 128.0 };
+    let error = apply_batch(&mut project, None, vec![tempo(); MAX_BATCH_COMMANDS + 1])
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert_eq!(
+        error,
+        "a batch of 10001 commands is over the limit of 10000; split it into several batches"
+    );
+    assert_eq!(project, before);
+    assert!(apply_batch(&mut project, None, vec![tempo(); MAX_BATCH_COMMANDS]).is_ok());
 }
 
 #[test]
@@ -2666,5 +2684,164 @@ fn an_instrument_channel_forwards_its_notes_to_a_mixer_track() {
             Err(ControlError::Invalid(Invalid::NoteTargetNeedsInstrument))
         ),
         "{wrong:?}"
+    );
+}
+
+#[test]
+fn transform_notes_runs_tools_on_filtered_notes_as_one_undo_step() {
+    let mut project = Project::new_default();
+    let mut history = History::default();
+    let pattern = project.patterns[0].id;
+    let channel = project.channels[1].id;
+    let notes = [(0, 60), (30, 64), (50, 72), (96, 48)]
+        .map(|(start, key)| NoteSpec {
+            start: Tick(start),
+            length: Tick(96),
+            key,
+            ..Default::default()
+        })
+        .to_vec();
+    run(
+        &mut project,
+        Command::WriteNotes {
+            pattern,
+            channel,
+            notes,
+            mode: WriteMode::Add,
+        },
+    );
+    let lane = |project: &Project| {
+        let mut notes: Vec<(u64, u64, u8)> = project
+            .pattern(pattern)
+            .unwrap()
+            .lane(channel)
+            .unwrap()
+            .notes
+            .iter()
+            .map(|n| (n.start.0, n.length.0, n.key))
+            .collect();
+        notes.sort_unstable();
+        notes
+    };
+    let before = lane(&project);
+    let transform = |selection, filter, tool| Command::TransformNotes {
+        pattern,
+        channel,
+        selection,
+        filter,
+        tool,
+    };
+    // Quantize only the notes from key 62 up.
+    let quantize = transform(
+        NoteSelection::All,
+        NoteFilterSpec {
+            keys: Some([62, 127]),
+            ..Default::default()
+        },
+        NoteTool::Quantize {
+            grid: Tick(24),
+            parts: QuantizePartsSpec::Start,
+            strength: 100,
+            swing: 0,
+        },
+    );
+    let applied = apply_recorded(&mut project, &mut history, quantize).unwrap();
+    assert_eq!(
+        applied,
+        Response::NotesTransformed {
+            changed: 2,
+            added: Vec::new(),
+            removed: 0
+        }
+    );
+    assert_eq!(
+        lane(&project),
+        [(0, 96, 60), (24, 96, 64), (48, 96, 72), (96, 96, 48)]
+    );
+    history.undo(&mut project).unwrap();
+    assert_eq!(lane(&project), before);
+
+    // Chop the first note into 3-3-2 steps.
+    let chop = transform(
+        NoteSelection::Range {
+            start: Tick(0),
+            end: Tick(1),
+        },
+        NoteFilterSpec::default(),
+        NoteTool::Chop {
+            lengths: vec![Tick(36), Tick(36), Tick(24)],
+        },
+    );
+    let Response::NotesTransformed { changed, added, .. } = run(&mut project, chop) else {
+        panic!("chop answers with NotesTransformed");
+    };
+    assert_eq!((changed, added.len()), (1, 2));
+    assert_eq!(
+        lane(&project)[..3],
+        [(0, 36, 60), (30, 96, 64), (36, 36, 60)]
+    );
+
+    // Out-of-range settings are refused before anything changes.
+    let error = apply(
+        &mut project,
+        transform(
+            NoteSelection::All,
+            NoteFilterSpec::default(),
+            NoteTool::Arpeggiate {
+                step: Tick(24),
+                gate: 80,
+                direction: NoteDirectionSpec::Up,
+                octaves: 9,
+            },
+        ),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("octaves 9"), "{error}");
+}
+
+#[test]
+fn randomize_processor_moves_params_in_range_as_one_undo_step() {
+    let mut project = Project::new_default();
+    let mut history = History::default();
+    let synth = add_kit_channel(&mut project, studio_plugin::builtin::SYNTH_ID);
+    let owner = ProcessorOwner::Channel { channel: synth };
+    let before = snapshot(&project);
+    let randomize = |seed| Command::RandomizeProcessor {
+        owner,
+        amount: RandomAmountSpec::Wild,
+        seed: Some(seed),
+    };
+    apply_recorded(&mut project, &mut history, randomize(5)).unwrap();
+    assert_eq!(history.undo_len(), 1);
+    let config = project.channel(synth).unwrap().processor().unwrap().clone();
+    let params = studio_plugin::builtin_params(&config).unwrap();
+    assert!(!config.state.params.is_empty());
+    for param in &params {
+        if let Some(value) = config.state.param(param.id) {
+            assert!((param.min..=param.max).contains(&value), "{}", param.name);
+            assert!(!studio_plugin::is_level_param(param), "{}", param.name);
+        }
+    }
+    history.undo(&mut project).unwrap();
+    assert_eq!(snapshot(&project), before);
+    apply(&mut project, randomize(5)).unwrap();
+    assert_eq!(project.channel(synth).unwrap().processor(), Some(&config));
+}
+
+#[test]
+fn randomize_processor_refuses_a_hosted_plugin() {
+    let mut project = Project::new_default();
+    let hosted = add_kit_channel(&mut project, "au:aumu:dls :appl");
+    let result = apply(
+        &mut project,
+        Command::RandomizeProcessor {
+            owner: ProcessorOwner::Channel { channel: hosted },
+            amount: RandomAmountSpec::Subtle,
+            seed: None,
+        },
+    );
+    assert!(
+        matches!(result, Err(ControlError::Invalid(Invalid::NotBuiltin(_)))),
+        "{result:?}"
     );
 }
