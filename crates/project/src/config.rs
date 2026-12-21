@@ -34,3 +34,6 @@ pub(crate) const PACKAGE_MAX_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 pub(crate) const TEMPLATES_DIR: &str = "templates";
 /// Longest template name, in characters.
 pub(crate) const TEMPLATE_NAME_MAX: usize = 64;
+
+/// Largest round-trip correction either way, in microseconds.
+pub const RECORD_OFFSET_US_RANGE: std::ops::RangeInclusive<i32> = -500_000..=500_000;

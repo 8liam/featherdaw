@@ -499,25 +499,35 @@ pub enum LiveCommand {
         #[serde(default)]
         scroll_to_position: Option<bool>,
     },
-    /// Change what a recording captures, as FL's record filter. Omitted
-    /// fields keep their value. Lasts for the session. Applies to the next
-    /// recording.
+    /// Change the record filter for the next recording, for the session.
     SetRecordFilter {
-        /// Record notes.
         #[serde(default)]
         notes: Option<bool>,
-        /// Record audio input.
         #[serde(default)]
         audio: Option<bool>,
-        /// Record automation from control moves during song playback.
         #[serde(default)]
         automation: Option<bool>,
-        /// Snap recorded note starts to the grid.
+        /// Snap note starts to the grid.
         #[serde(default)]
         quantize: Option<bool>,
-        /// Keep each pattern loop pass as a take.
         #[serde(default)]
         loop_takes: Option<bool>,
+        /// range keeps punch_start..punch_end ticks.
+        #[serde(default)]
+        punch: Option<crate::view::PunchModeSpec>,
+        #[serde(default)]
+        #[schemars(with = "Option<u64>")]
+        punch_start: Option<Tick>,
+        #[serde(default)]
+        #[schemars(with = "Option<u64>")]
+        punch_end: Option<Tick>,
+        #[serde(default)]
+        count_in: Option<bool>,
+        #[serde(default)]
+        count_in_bars: Option<u8>,
+        /// Positive moves audio takes earlier.
+        #[serde(default)]
+        latency_offset_us: Option<i32>,
     },
     /// Show or hide the piano roll's ghost notes, and choose which channels
     /// they leave out, as FL's ghost channels. Omitted fields keep their

@@ -15,6 +15,7 @@ pub(super) const SAMPLE_RATES: [u32; 6] = [44_100, 48_000, 88_200, 96_000, 176_4
 pub(super) const BUFFER_FRAMES: [u32; 8] = [32, 64, 128, 256, 512, 1024, 2048, 4096];
 pub(super) const AUTOSAVE_MINUTES: [u32; 6] = [1, 2, 5, 10, 15, 30];
 pub(super) const DENOMINATORS: [u32; 6] = [1, 2, 4, 8, 16, 32];
+pub(super) const COUNT_IN_BAR_CHOICES: [u32; 4] = [1, 2, 3, 4];
 
 pub(super) const CANCEL: &str = "Cancel";
 pub(super) const APPLY: &str = "Apply";
@@ -28,7 +29,10 @@ pub(super) const RECORD_NOTES: &str = "Record notes";
 pub(super) const RECORD_QUANTIZE: &str = "Snap recorded note starts to the toolbar grid";
 pub(super) const RECORD_AUTOMATION: &str =
     "Record automation from control moves during song playback";
-pub(super) const RECORD_LOOP_TAKES: &str = "Keep each loop pass as a separate take";
+pub(super) const RECORD_LOOP_TAKES: &str =
+    "Keep each loop pass as a separate take (song mode loops the time selection)";
+pub(super) const RECORD_PUNCH: &str = "Punch in and out at the playlist time selection";
+pub(super) const COUNT_IN_BARS: &str = "Count-in (bars)";
 
 // Audio
 pub(super) const OUTPUT_DEVICE: &str = "Output device";
@@ -36,6 +40,7 @@ pub(super) const INPUT_DEVICE: &str = "Input device";
 pub(super) const SAMPLE_RATE: &str = "Preferred sample rate (Hz)";
 pub(super) const BUFFER: &str = "Preferred buffer (frames)";
 pub(super) const RECORD_AUDIO: &str = "Record audio input to playlist";
+pub(super) const LATENCY_OFFSET: &str = "Recording offset (ms, + if takes land late)";
 pub(super) const SYSTEM_DEFAULT: &str = "System default";
 
 // General
@@ -87,6 +92,9 @@ pub(super) const fn theme_label(choice: ThemeChoice) -> &'static str {
 
 // Errors
 pub(super) const NO_RECORDING: &str = "Enable notes, audio or automation recording.";
+pub(super) const BAD_OFFSET: &str = "Enter a recording offset from -500 to 500 ms.";
+/// Microseconds in a millisecond, for the recording offset field.
+pub(super) const MICROS_PER_MS: f64 = 1_000.0;
 pub(super) const BAD_TEMPO: &str = "Enter a tempo in BPM from";
 pub(super) const BAD_TEMPO_TO: &str = "to";
 pub(super) const SAVE_FAILED: &str = "Could not save settings.";

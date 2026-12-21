@@ -20,6 +20,8 @@ pub(super) struct Draft {
 
 /// Audio device choices and the label of each "System default" row.
 pub(super) struct Devices {
+    /// Recording offset in milliseconds.
+    pub(super) latency: Entity<InputState>,
     pub(super) output: Choice,
     pub(super) input: Choice,
     pub(super) rate: Choice,
@@ -56,6 +58,7 @@ pub(super) struct Fields {
     pub(super) project: std::rc::Rc<ProjectFields>,
     pub(super) info: std::rc::Rc<InfoFields>,
     pub(super) autosave: Choice,
+    pub(super) count_in_bars: Choice,
     pub(super) theme: std::rc::Rc<ThemeField>,
     /// MIDI port ids and names, with gone ports kept.
     pub(super) ports: std::rc::Rc<Vec<(String, String)>>,

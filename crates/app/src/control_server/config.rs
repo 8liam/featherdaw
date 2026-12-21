@@ -99,6 +99,21 @@ pub(crate) const NOTHING_RECORDED: Refusal = Refusal {
     code: ErrorCode::InvalidArgument,
     message: "the record filter must keep notes, audio or automation on",
 };
+/// A count-in outside 1 to 4 bars.
+pub(crate) const COUNT_IN_OUT_OF_RANGE: Refusal = Refusal {
+    code: ErrorCode::InvalidArgument,
+    message: "count_in_bars must be 1 to 4",
+};
+/// A latency offset beyond half a second either way.
+pub(crate) const OFFSET_OUT_OF_RANGE: Refusal = Refusal {
+    code: ErrorCode::InvalidArgument,
+    message: "latency_offset_us must be -500000 to 500000",
+};
+/// A punch range without both ends, or ending at or before its start.
+pub(crate) const EMPTY_PUNCH: Refusal = Refusal {
+    code: ErrorCode::InvalidArgument,
+    message: "punch range needs punch_start before punch_end",
+};
 /// The score log needs a channel that takes notes.
 pub(crate) const NO_SCORE_CHANNEL: Refusal = Refusal {
     code: ErrorCode::InvalidArgument,

@@ -8,31 +8,31 @@ use gpui::App;
 use studio_control::{
     Applied, AudioEditSpec, AudioProbes, BouncePatternSpec, ConsolidateSpec, ControlError,
     EngineHealth, GhostNotesView, Library, LiveCommand, PanelSpec, PatternEditorSpec, PlayModeSpec,
-    RecordFilterView, RenderSettings, RequestPayload, Response, SessionCommand, SessionStatus,
-    StemSettings, ThemeSpec, ThemeView, UiView, WireError, amplitude_db, apply_batch_probed,
-    apply_probed, check_processors, check_sample_path, edit_audio_file, edit_preset,
-    effect_meters_readout, explain, export_midi, export_package, import_flp, list_templates,
-    new_project, query, query_catalog, query_library, render_wav, save_template, save_user_preset,
-    template_project, unpack_package, visualizer_readout,
+    PunchModeSpec, PunchSpec, RecordFilterView, RenderSettings, RequestPayload, Response,
+    SessionCommand, SessionStatus, StemSettings, ThemeSpec, ThemeView, UiView, WireError,
+    amplitude_db, apply_batch_probed, apply_probed, check_processors, check_sample_path,
+    edit_audio_file, edit_preset, effect_meters_readout, explain, export_midi, export_package,
+    import_flp, list_templates, new_project, query, query_catalog, query_library, render_wav,
+    save_template, save_user_preset, template_project, unpack_package, visualizer_readout,
 };
 use studio_core::{
-    EditError, EngineCommand, PanelKind, PlayMode, ProcessorKey, Project, ThemeChoice,
+    EditError, EngineCommand, PanelKind, PlayMode, ProcessorKey, Project, ThemeChoice, Tick,
 };
 use studio_library::LibraryConfig;
 use studio_plugin::Registry;
 use studio_project::user_templates_dir;
 use studio_state::steps::PatternEditTarget;
-use studio_state::{AppState, ScoreDumpError};
+use studio_state::{AppState, COUNT_IN_BARS_RANGE, Punch, RecordFilter, ScoreDumpError};
 
 use super::config::{
-    ENGINE_RUNNING_WITHIN, HINT_PREFIX, KEY_OUT_OF_RANGE, MAX_MIDI_KEY, NO_EDITOR,
-    NO_SCORE_CHANNEL, NOTHING_RECORDED, PANEL_ORDER, REDO_HINT_PREFIX, TASK_DROPPED,
-    UNDO_HINT_PREFIX, UNSAVED,
+    COUNT_IN_OUT_OF_RANGE, EMPTY_PUNCH, ENGINE_RUNNING_WITHIN, HINT_PREFIX, KEY_OUT_OF_RANGE,
+    MAX_MIDI_KEY, NO_EDITOR, NO_SCORE_CHANNEL, NOTHING_RECORDED, OFFSET_OUT_OF_RANGE, PANEL_ORDER,
+    REDO_HINT_PREFIX, TASK_DROPPED, UNDO_HINT_PREFIX, UNSAVED,
 };
 use super::server::wire;
 use super::types::{Change, Handled, Reply};
 use crate::project_files::{open_untitled, synced_project};
-use crate::utils::save_theme;
+use crate::utils::{save_record_offset, save_theme};
 
 /// Handles one request. Hello is answered by the connection thread.
 /// `probes` holds the audio files the payload places, read ahead.
@@ -494,13 +494,12 @@ fn describe_ui(cx: &mut App) -> Response {
         playhead: engine.playhead,
         tempo_bpm: engine.tempo.0,
         record_armed: workspace.record_armed,
-        record_filter: RecordFilterView {
-            notes: workspace.record_filter.notes,
-            audio: workspace.record_filter.audio,
-            automation: workspace.record_filter.automation,
-            quantize: workspace.record_filter.quantize,
-            loop_takes: workspace.record_filter.loop_takes,
-        },
+        record_filter: record_filter_view(
+            workspace.record_filter,
+            workspace.count_in,
+            workspace.count_in_bars,
+            crate::audio::settings(cx).record_offset_us,
+        ),
         audio_editor_file: workspace.audio_editor_file.clone(),
         engine: Some(health),
         theme: ThemeView {
@@ -655,8 +654,25 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
             automation,
             quantize,
             loop_takes,
+            punch,
+            punch_start,
+            punch_end,
+            count_in,
+            count_in_bars,
+            latency_offset_us,
         } => {
             let mut filter = workspace.read(cx).record_filter;
+            if let Some(mode) = punch {
+                filter.punch = punch_from_spec(mode, punch_start, punch_end)?;
+            }
+            if count_in_bars.is_some_and(|bars| !COUNT_IN_BARS_RANGE.contains(&bars)) {
+                return Err(COUNT_IN_OUT_OF_RANGE.into());
+            }
+            if latency_offset_us
+                .is_some_and(|us| !studio_project::config::RECORD_OFFSET_US_RANGE.contains(&us))
+            {
+                return Err(OFFSET_OUT_OF_RANGE.into());
+            }
             for (value, field) in [
                 (notes, &mut filter.notes),
                 (audio, &mut filter.audio),
@@ -671,8 +687,21 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
             if !filter.any() {
                 return Err(NOTHING_RECORDED.into());
             }
+            if let Some(offset_us) = latency_offset_us {
+                // Saved first: a failed request must change nothing.
+                save_record_offset(offset_us).map_err(|error| wire(error.into()))?;
+                let mut settings = crate::audio::settings(cx);
+                settings.record_offset_us = offset_us;
+                crate::audio::set_settings(settings, cx);
+            }
             workspace.update(cx, |state, cx| {
                 state.record_filter = filter;
+                if let Some(on) = count_in {
+                    state.count_in = on;
+                }
+                if let Some(bars) = count_in_bars {
+                    state.count_in_bars = bars;
+                }
                 cx.notify();
             });
         }
@@ -696,4 +725,49 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
         }
     }
     Ok(Response::Done)
+}
+
+/// The recording options as `describe_ui` reports them.
+fn record_filter_view(
+    filter: RecordFilter,
+    count_in: bool,
+    count_in_bars: u8,
+    offset_us: i32,
+) -> RecordFilterView {
+    RecordFilterView {
+        notes: filter.notes,
+        audio: filter.audio,
+        automation: filter.automation,
+        quantize: filter.quantize,
+        loop_takes: filter.loop_takes,
+        punch: match filter.punch {
+            Punch::Off => PunchSpec::Off,
+            Punch::Selection => PunchSpec::Selection,
+            Punch::Range(range) => PunchSpec::Range {
+                start: range.start,
+                end: range.end,
+            },
+        },
+        count_in,
+        count_in_bars,
+        latency_offset_us: offset_us,
+    }
+}
+
+/// The punch a request asks for, refusing a missing or empty range.
+fn punch_from_spec(
+    mode: PunchModeSpec,
+    start: Option<Tick>,
+    end: Option<Tick>,
+) -> Result<Punch, WireError> {
+    Ok(match mode {
+        PunchModeSpec::Off => Punch::Off,
+        PunchModeSpec::Selection => Punch::Selection,
+        PunchModeSpec::Range => match (start, end) {
+            (Some(start), Some(end)) if start < end => {
+                Punch::Range(studio_core::LoopRegion { start, end })
+            }
+            _ => return Err(EMPTY_PUNCH.into()),
+        },
+    })
 }

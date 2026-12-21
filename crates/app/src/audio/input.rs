@@ -35,6 +35,8 @@ pub(crate) struct InputCapture {
     writer: Option<JoinHandle<Result<Option<AudioTake>>>>,
     /// Tells a print writer the engine has stopped feeding it.
     stop: Option<Arc<AtomicBool>>,
+    /// The user's round-trip correction, in microseconds.
+    offset_us: i32,
 }
 
 struct Packet {
@@ -150,6 +152,7 @@ impl InputCapture {
             origin,
             writer: Some(writer),
             stop: None,
+            offset_us: settings.record_offset_us,
         })
     }
 
@@ -177,13 +180,17 @@ impl InputCapture {
                 origin: Arc::new(OnceLock::new()),
                 writer: Some(writer),
                 stop: Some(stop),
+                // The engine prints in step with the transport: no round trip.
+                offset_us: 0,
             },
             feeder,
         ))
     }
 
+    /// Sets when the take's first frame was heard, the playback time of the
+    /// first recorded transport frame.
     pub(crate) fn mark_start(&self, time: Instant) {
-        let _ = self.origin.set(time);
+        let _ = self.origin.set(aligned_origin(time, self.offset_us));
     }
 
     pub(crate) fn finish(mut self) -> Result<Option<AudioTake>> {
@@ -205,6 +212,20 @@ impl Drop for InputCapture {
         if let Some(stop) = &self.stop {
             stop.store(true, Ordering::Release);
         }
+    }
+}
+
+/// The capture time that lines up with transport frame zero. Device
+/// timestamps already carry the latency the input and output devices
+/// report (cpal adds the CoreAudio device latency and safety offset), so
+/// sound played at `start` and looped back is stamped `start`. `offset_us`
+/// corrects what the devices leave out: positive when takes land late.
+pub(crate) fn aligned_origin(start: Instant, offset_us: i32) -> Instant {
+    let offset = Duration::from_micros(u64::from(offset_us.unsigned_abs()));
+    if offset_us >= 0 {
+        start + offset
+    } else {
+        start.checked_sub(offset).unwrap_or(start)
     }
 }
 
@@ -477,4 +498,102 @@ pub(crate) fn test_print(dir: &Path) -> AudioTake {
         [0.1, 0.2, 0.3, 0.4]
     );
     take
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RATE: u32 = 48_000;
+    /// One beat at 120 BPM.
+    const GRID_FRAME: usize = 24_000;
+    const TAKE_FRAMES: usize = 32_768;
+
+    fn seconds(value: f64) -> Duration {
+        Duration::from_secs_f64(value)
+    }
+
+    /// A click played on transport frame `GRID_FRAME`, sent from the
+    /// output straight back into the input, as a loopback cable does. The
+    /// devices report part of their latency (cpal folds that into the
+    /// timestamps) and leave `hidden` seconds unreported. The input clock
+    /// runs `phase` frames off the output clock. Returns the frame the
+    /// click lands on in the written take.
+    fn loopback(dir: &Path, hidden: f64, phase: f64, offset_us: i32) -> usize {
+        let base = Instant::now();
+        let output_reported = 0.005;
+        let rate = f64::from(RATE);
+        // The output callback runs at `base`; cpal stamps its playback
+        // `output_reported` later, and the engine starts the take there.
+        let started_at = base + seconds(output_reported);
+        // The converters really take `hidden` longer than reported.
+        let heard = output_reported + hidden / 2.0 + GRID_FRAME as f64 / rate;
+        // Input frame n is sampled at `input_start + n / rate`.
+        let input_start = 0.002 + phase / rate;
+        let click = ((heard - input_start) * rate).round() as usize;
+        // cpal stamps a capture as its callback time less the reported
+        // input latency (4 ms here), which cancels that part exactly; the
+        // hidden input half shows up as a late stamp.
+        let stamp_error = hidden / 2.0;
+        let (mut producer, consumer) = rtrb::RingBuffer::new(QUEUE_PACKETS);
+        for start in (0..TAKE_FRAMES).step_by(PACKET_FRAMES) {
+            let mut packet = Packet {
+                time: base + seconds(input_start + stamp_error + start as f64 / rate),
+                samples: [0.0; PACKET_FRAMES * 2],
+                len: PACKET_FRAMES,
+            };
+            if (start..start + PACKET_FRAMES).contains(&click) {
+                packet.samples[click - start] = 1.0;
+            }
+            assert!(producer.push(packet).is_ok());
+        }
+        drop(producer);
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: RATE,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let path = dir.join(format!("loopback {hidden} {phase} {offset_us}.wav"));
+        let origin = OnceLock::from(aligned_origin(started_at, offset_us));
+        let take = write_take(path, spec, consumer, &origin, &AtomicBool::new(false))
+            .unwrap()
+            .unwrap();
+        let mut wav = hound::WavReader::open(&take.path).unwrap();
+        let samples: Vec<f32> = wav.samples::<f32>().collect::<Result<_, _>>().unwrap();
+        samples.iter().position(|&sample| sample == 1.0).unwrap()
+    }
+
+    #[test]
+    fn a_looped_back_click_lands_on_the_grid_within_one_sample() {
+        let dir = tempfile::tempdir().unwrap();
+        // 1.3 ms the devices do not report, corrected by the user offset.
+        let hidden = 0.0013;
+        for phase in [0.0, 0.25, 0.5, 0.83] {
+            let frame = loopback(dir.path(), hidden, phase, 1_300);
+            assert!(
+                frame.abs_diff(GRID_FRAME) <= 1,
+                "phase {phase}: landed on {frame}"
+            );
+        }
+        // Reported latency alone is compensated without any offset.
+        let frame = loopback(dir.path(), 0.0, 0.4, 0);
+        assert!(frame.abs_diff(GRID_FRAME) <= 1, "landed on {frame}");
+        // Without the offset, the unreported part makes the take late.
+        let late = loopback(dir.path(), hidden, 0.0, 0);
+        assert_eq!(
+            late - GRID_FRAME,
+            (hidden * f64::from(RATE)).round() as usize
+        );
+    }
+
+    #[test]
+    fn a_negative_offset_moves_the_origin_earlier() {
+        let start = Instant::now() + Duration::from_secs(1);
+        assert_eq!(
+            aligned_origin(start, -2_000),
+            start - Duration::from_millis(2)
+        );
+        assert_eq!(aligned_origin(start, 0), start);
+    }
 }

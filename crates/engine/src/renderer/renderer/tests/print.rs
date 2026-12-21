@@ -64,7 +64,10 @@ fn a_printed_take_keeps_the_effects_and_drops_their_latency() {
     render(&mut rig, &mut feeder, 0);
     let mut printed = Vec::new();
     assert_eq!(reader.drain_into(&mut printed), 0);
-    rig.send(EngineCommand::StartRecording { count_in: false });
+    rig.send(EngineCommand::StartRecording {
+        count_in_bars: 0,
+        loop_song: false,
+    });
     for block in 1..12 {
         render(&mut rig, &mut feeder, block * BLOCK);
     }
