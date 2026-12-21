@@ -219,3 +219,63 @@ fn the_editor_curve_follows_shape_and_depth() {
             .all(|[x, y]| (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y))
     );
 }
+
+#[test]
+fn custom_points_are_dragged_on_a_curve_through_them() {
+    use super::ducker::point_id;
+    use crate::layout::{CurveHandle, Display, Item};
+    let params = factory()
+        .create(&ProcessorState::default())
+        .expect("ducker builds")
+        .controller
+        .params()
+        .to_vec();
+    let layout = crate::builtin::editor_layout(DUCKER_ID, &params);
+    let found: Vec<_> = layout
+        .tabs
+        .iter()
+        .flat_map(|tab| &tab.sections)
+        .flat_map(|section| section.rows.iter().flatten())
+        .filter_map(|item| match item {
+            Item::Display(Display::Points { draw, handles }) => Some((*draw, handles.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(found.len(), 1, "one point curve");
+    let (draw, handles) = &found[0];
+    let expected: Vec<_> = (0..CUSTOM_POINTS)
+        .map(|index| CurveHandle {
+            x: ParamId(point_id(index, 0)),
+            y: ParamId(point_id(index, 1)),
+        })
+        .collect();
+    assert_eq!(handles, &expected);
+    // Shape and depth are not custom: the picture still shows the points.
+    let points = [[0.05, 0.2], [0.3, 0.6], [0.5, 0.9], [0.8, 0.4]];
+    let value = |id: ParamId| match id.0 {
+        SHAPE => SHAPE_PUMP as f64,
+        DEPTH => 0.5,
+        id if id >= POINT_BASE => {
+            let offset = (id - POINT_BASE) as usize;
+            points[offset / 2][offset % 2]
+        }
+        _ => 0.0,
+    };
+    let curve = draw(&value);
+    for [time, level] in points {
+        let nearest = curve
+            .iter()
+            .min_by(|a, b| {
+                (a[0] - time as f32)
+                    .abs()
+                    .total_cmp(&(b[0] - time as f32).abs())
+            })
+            .expect("curve has points");
+        let step = 1.0 / CURVE_POINTS as f32;
+        assert!((nearest[0] - time as f32).abs() <= step);
+        assert!(
+            (nearest[1] - level as f32).abs() < 0.02,
+            "{nearest:?} vs {level}"
+        );
+    }
+}

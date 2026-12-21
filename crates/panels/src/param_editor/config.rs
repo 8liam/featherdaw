@@ -106,6 +106,12 @@ pub(super) const NAME_LINE: f32 = 16.0;
 /// Most lines a parameter name may wrap to.
 pub(super) const NAME_LINES: usize = 2;
 pub(super) const PARAM_ID: &str = "param";
+/// Element id of a curve's draggable points.
+pub(super) const POINT_HANDLES_ID: &str = "param-points";
+/// Undo label of a dragged curve point.
+pub(super) const POINT_MOVE_LABEL: &str = "Move curve point";
+/// Between the two values a dragged point's hint names.
+pub(super) const POINT_TEXT_SEPARATOR: &str = ", ";
 pub(super) const REMOVED: &str = "This instrument or effect was removed.";
 pub(super) const LOADING: &str = "Loading parameters...";
 pub(super) const NO_PARAMS: &str = "This plugin has no parameters.";

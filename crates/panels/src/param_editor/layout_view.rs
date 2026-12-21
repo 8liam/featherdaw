@@ -31,6 +31,7 @@ use super::live::LiveParams;
 use super::measure::{
     columns, display_size, fills_height, grid_width, is_control_row, section_size, span,
 };
+use super::point_view::{PointParams, point_curve};
 use super::types::ParamEditor;
 use crate::automation_menu::{CREATE_AUTOMATION, automation_action, link_action};
 
@@ -452,6 +453,23 @@ fn item_element(item: &Item, fill: bool, values: &Values<'_>) -> AnyElement {
                 .height(px(SAMPLE_HEIGHT));
             if fill { view.fill_height() } else { view }.into_any_element()
         }
+        Item::Display(Display::Points { draw, handles }) => {
+            let value = |id| values.value(id);
+            let points = handles
+                .iter()
+                .filter_map(|handle| {
+                    PointParams::of(*handle, |id| values.params.get(&id).copied().cloned())
+                })
+                .collect();
+            point_curve(
+                values.key,
+                draw(&value),
+                points,
+                value,
+                values.playhead,
+                fill,
+            )
+        }
         Item::Display(Display::Graph { draw, style }) => {
             graph(draw(&|id| values.value(id)), *style, values.meters, fill)
         }
@@ -459,19 +477,20 @@ fn item_element(item: &Item, fill: bool, values: &Values<'_>) -> AnyElement {
             meter_strip(*set, values.meters.unwrap_or_default(), values.colors)
         }
         Item::Display(display) => {
-            let points = match *display {
+            let points = match display {
                 Display::Envelope {
                     attack,
                     decay,
                     sustain,
                     release,
                 } => envelope_curve(
-                    values.value(attack),
-                    values.value(decay),
-                    values.value(sustain),
-                    values.value(release),
+                    values.value(*attack),
+                    values.value(*decay),
+                    values.value(*sustain),
+                    values.value(*release),
                 ),
                 Display::Curve(draw)
+                | Display::Points { draw, .. }
                 | Display::Analyzer(draw)
                 | Display::Wave(draw)
                 | Display::Graph { draw, .. } => draw(&|id| values.value(id)),
@@ -614,8 +633,21 @@ fn automation(key: ProcessorKey, param: ParamId) -> ContextAction {
 
 /// Moves the engine while a control is dragged and names the value.
 fn preview(key: ProcessorKey, param: &ParamDescriptor, position: f32, cx: &mut App) {
-    let id = param.id;
     let value = param.from_normalized(f64::from(position));
+    if let Some(shown) = preview_value(key, param, value, cx) {
+        hint(shown, cx);
+    }
+}
+
+/// Moves the picture and the engine to `value` of `param` while it is
+/// dragged, and returns its name and shown value.
+pub(super) fn preview_value(
+    key: ProcessorKey,
+    param: &ParamDescriptor,
+    value: f64,
+    cx: &mut App,
+) -> Option<String> {
+    let id = param.id;
     LiveParams::set(key, id, value, cx);
     let engine = AppState::global(cx).engine.clone();
     let shown = engine.update(cx, |engine, _| {
@@ -625,9 +657,7 @@ fn preview(key: ProcessorKey, param: &ParamDescriptor, position: f32, cx: &mut A
             .controller(key)
             .map(|controller| controller.format_value(id, value))
     });
-    if let Some(shown) = shown {
-        hint(format!("{} {shown}", param.name), cx);
-    }
+    shown.map(|shown| format!("{} {shown}", param.name))
 }
 
 pub(super) fn set(key: ProcessorKey, id: ParamId, value: f64, cx: &mut App) {
@@ -783,12 +813,12 @@ pub(super) fn led(
         .into_any_element()
 }
 
-fn hint(message: String, cx: &mut App) {
+pub(super) fn hint(message: String, cx: &mut App) {
     let workspace = AppState::global(cx).workspace.clone();
     workspace.update(cx, |state, cx| state.set_hint(message, cx));
 }
 
-fn apply(edit: Edit, cx: &mut App) {
+pub(super) fn apply(edit: Edit, cx: &mut App) {
     let project = AppState::global(cx).project.clone();
     if let Err(error) = project.update(cx, |store, cx| store.apply(edit, cx)) {
         hint(error.to_string(), cx);

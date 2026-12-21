@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use super::config::{AUTO_ROW, OTHER_TITLE};
 use super::spec::{ItemSpec, LayoutSpec, Name, SectionSpec};
-use super::types::{Control, Display, Item, ParamLayout, Section, Tab, Widget};
+use super::types::{Control, CurveHandle, Display, Item, ParamLayout, Section, Tab, Widget};
 use crate::param::{ParamDescriptor, ParamId, ParamKind};
 
 /// Something wrong with a layout. The editor still shows every parameter.
@@ -97,6 +97,19 @@ impl<'a> Resolver<'a> {
                 }))
             }
             ItemSpec::Curve(draw) => Some(Item::Display(Display::Curve(*draw))),
+            ItemSpec::Points(draw, names) => {
+                let handles = names
+                    .iter()
+                    .map(|[x, y]| {
+                        let (x, y) = (self.lookup(x), self.lookup(y));
+                        Some(CurveHandle { x: x?, y: y? })
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                Some(Item::Display(Display::Points {
+                    draw: *draw,
+                    handles,
+                }))
+            }
             ItemSpec::Analyzer(draw) => Some(Item::Display(Display::Analyzer(*draw))),
             ItemSpec::Wave(draw) => Some(Item::Display(Display::Wave(*draw))),
             ItemSpec::Steps(draw) => Some(Item::Display(Display::Steps(*draw))),
