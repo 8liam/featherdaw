@@ -206,6 +206,9 @@ pub(super) const STAR_PROMPT_BODY: &str =
     "It's free and open source. A star on GitHub helps other producers find it.";
 pub(super) const STAR_PROMPT_DISMISS: &str = "No thanks";
 pub(super) const STAR_PROMPT_OPEN: &str = "Star on GitHub";
+/// How often controller feedback checks linked values and sends the ones
+/// that moved: about 30 messages a second per link at most.
+pub(super) const LINK_FEEDBACK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(33);
 
 /// Colors F2 steps through while the pattern rename dialog is open, after
 /// the default pattern green.

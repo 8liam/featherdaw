@@ -29,6 +29,7 @@ mod tines;
 mod types;
 mod underground;
 mod vocal_pack;
+mod vocoder;
 mod wavetable;
 mod xenology;
 

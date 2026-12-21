@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 use gpui::{App, Context};
 use studio_core::{
     ChannelId, ChannelKind, ControlInput, ControllerLink, Edit, EditLabel, LearnError, LinkMotion,
-    LinkTarget, Note, NoteExpression, PatternId, TransportControl, active_links, with_link,
+    LinkTarget, Note, NoteExpression, PatternId, PlayMode, TransportControl, active_links,
+    replace_link, without_link,
 };
 use studio_project::{ProcessorHost, link_current, link_edit};
 
@@ -78,27 +79,47 @@ pub fn update_controller_learn(change: impl FnOnce(&mut studio_core::LearnState)
 }
 
 /// Saves the link of the open "Link to controller" dialog, in the project
-/// or, with `global`, in the settings. Replaces a link on the same control.
+/// or, with `global`, in the settings. Replaces a link on the same control,
+/// and the link the dialog was opened to change, wherever it was saved.
+/// The project side is one undo step.
 pub fn accept_controller_learn(global: bool, cx: &mut App) -> Result<ControllerLink, String> {
     let app = AppState::global(cx);
     let (project, workspace) = (app.project.clone(), app.workspace.clone());
-    let link = workspace
+    let learned = workspace
         .update(cx, |state, cx| {
             let result = state.controller_learn.accept();
             cx.notify();
             result
         })
         .map_err(|error: LearnError| error.to_string())?;
-    if global {
-        let links = with_link(&workspace.read(cx).global_links, link);
-        set_global_links(links, cx).map_err(|error| error.to_string())?;
+    let link = learned.link;
+    let old = |in_global: bool| {
+        learned
+            .replaces
+            .filter(|edited| edited.global == in_global)
+            .map(|edited| edited.link)
+    };
+    let global_links = &workspace.read(cx).global_links;
+    let global_links = if global {
+        Some(replace_link(global_links, old(true).as_ref(), link))
     } else {
-        let links = with_link(&project.read(cx).project().controller_links, link);
+        old(true).map(|old| without_link(global_links, &old))
+    };
+    let project_links = &project.read(cx).project().controller_links;
+    let project_links = if global {
+        old(false).map(|old| without_link(project_links, &old))
+    } else {
+        Some(replace_link(project_links, old(false).as_ref(), link))
+    };
+    if let Some(links) = project_links {
         project
             .update(cx, |store, cx| {
                 store.apply(Edit::SetControllerLinks { links }, cx)
             })
             .map_err(|error| error.to_string())?;
+    }
+    if let Some(links) = global_links {
+        set_global_links(links, cx).map_err(|error| error.to_string())?;
     }
     set_hint(format!("{LINKED_HINT} {}", link.cc), cx);
     Ok(link)
@@ -234,9 +255,137 @@ pub fn control_input(input: ControlInput, now: Instant, cx: &mut App) -> Control
             motions
                 .retain(|(other, _)| !(other.same_control(&link) && other.target == link.target));
             motions.push((link, motion));
+            if link.feedback {
+                let memory = feedback_memory(&mut state.link_feedback, link);
+                memory.heard = Some((now, input.channel));
+            }
         });
     }
     outcome
+}
+
+/// One MIDI feedback message to send to a controller.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LinkFeedback {
+    /// The link whose value moved.
+    pub link: ControllerLink,
+    /// The control change, note or pitch bend that shows the value.
+    pub message: [u8; 3],
+}
+
+/// What MIDI feedback remembers about one link.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FeedbackMemory {
+    /// The link, matched by control and target.
+    link: ControllerLink,
+    /// Control value sent last.
+    sent: Option<u16>,
+    /// When the control last moved the link, and on which MIDI channel.
+    heard: Option<(Instant, u8)>,
+}
+
+fn same_link(a: &ControllerLink, b: &ControllerLink) -> bool {
+    a.same_control(b) && a.target == b.target
+}
+
+fn feedback_memory(
+    memories: &mut Vec<FeedbackMemory>,
+    link: ControllerLink,
+) -> &mut FeedbackMemory {
+    let index = memories
+        .iter()
+        .position(|memory| same_link(&memory.link, &link))
+        .unwrap_or_else(|| {
+            memories.push(FeedbackMemory {
+                link,
+                sent: None,
+                heard: None,
+            });
+            memories.len() - 1
+        });
+    let memory = &mut memories[index];
+    memory.link = link;
+    memory
+}
+
+/// The feedback messages that bring controllers up to date: one for each
+/// link with feedback on whose value moved since the last call, by
+/// automation, the mouse, a control command or anything else. During song
+/// playback the automation's value counts. A link the control itself moved
+/// within `LINK_FEEDBACK_HOLD` sends nothing, so it does not fight the
+/// hand. Project links override global links on the same control. Call it
+/// on a timer: the timer's period throttles the messages.
+pub fn controller_feedback(now: Instant, cx: &mut App) -> Vec<LinkFeedback> {
+    let app = AppState::global(cx);
+    let (project, workspace, engine) = (
+        app.project.clone(),
+        app.workspace.clone(),
+        app.engine.clone(),
+    );
+    let model = project.read(cx).project();
+    let own = &model.controller_links;
+    let links: Vec<ControllerLink> = own
+        .iter()
+        .chain(
+            workspace
+                .read(cx)
+                .global_links
+                .iter()
+                .filter(|link| !own.iter().any(|other| other.same_control(link))),
+        )
+        .filter(|link| link.feedback && link.target.transport().is_none())
+        .copied()
+        .collect();
+    if links.is_empty() && workspace.read(cx).link_feedback.is_empty() {
+        return Vec::new();
+    }
+    let engine = engine.read(cx);
+    let state = engine.state();
+    let song_tick =
+        (state.playing && state.mode == PlayMode::Song).then_some(state.playhead.0 as f64);
+    let positions: Vec<(ControllerLink, Option<u16>)> = links
+        .iter()
+        .map(|link| {
+            let automated = song_tick
+                .zip(link.target.value())
+                .and_then(|(tick, target)| {
+                    studio_project::automation_position(model, target, tick)
+                });
+            let position = automated.or_else(|| {
+                let descriptor = param_descriptor(engine.processors(), link.target);
+                link_current(model, link.target, descriptor.as_ref())
+            });
+            (
+                *link,
+                position.and_then(|position| link.feedback_value(position)),
+            )
+        })
+        .collect();
+    workspace.update(cx, |state, _| {
+        let memories = &mut state.link_feedback;
+        memories.retain(|memory| links.iter().any(|link| same_link(link, &memory.link)));
+        let mut messages = Vec::new();
+        for (link, value) in positions {
+            let Some(value) = value else {
+                continue;
+            };
+            let memory = feedback_memory(memories, link);
+            let held = memory
+                .heard
+                .is_some_and(|(at, _)| now.saturating_duration_since(at) < LINK_FEEDBACK_HOLD);
+            if held || memory.sent == Some(value) {
+                memory.sent = Some(value);
+                continue;
+            }
+            memory.sent = Some(value);
+            let channel = memory.heard.map_or(0, |(_, channel)| channel);
+            messages.push(LinkFeedback {
+                link,
+                message: link.feedback_message(value, channel),
+            });
+        }
+        messages
+    })
 }
 
 fn move_link(

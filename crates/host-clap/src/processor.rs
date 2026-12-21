@@ -2,39 +2,23 @@
 
 use std::sync::Arc;
 
-use clack_host::events::event_types::{
-    MidiEvent, NoteExpressionEvent, NoteExpressionType, NoteOffEvent, NoteOnEvent, ParamValueEvent,
-    TransportEvent, TransportFlags,
-};
+use clack_host::events::event_types::{ParamValueEvent, TransportEvent, TransportFlags};
 use clack_host::events::io::{OutputEventBuffer, OutputEvents, TryPushError};
 use clack_host::events::spaces::CoreEventSpace;
-use clack_host::events::{EventFlags, Match, UnknownEvent};
+use clack_host::events::{EventFlags, UnknownEvent};
 use clack_host::prelude::*;
 use clack_host::utils::{BeatTime, SecondsTime};
 use studio_host_common::ParamSender;
-use studio_plugin::config::{CHANNELS, MIDI_PITCH_BEND, PITCH_BEND_RANGE_SEMITONES};
+use studio_plugin::config::CHANNELS;
 use studio_plugin::{
-    Event, EventKind, NoteEvent, ParamChange, ParamChangeKind, ParamId, ProcessBlock, ProcessSetup,
-    Processor, TransportInfo, pitch_bend_to_midi,
+    Event, EventKind, ParamChange, ParamChangeKind, ParamId, ProcessBlock, ProcessSetup, Processor,
+    TransportInfo,
 };
 
-use crate::config::{
-    EVENT_CAPACITY, MIDI_ALL_NOTES_OFF, MIDI_CONTROL_CHANGE, MIDI_DATA_MAX, MIDI_NOTE_OFF,
-    MIDI_NOTE_ON, NOTE_PORT, TIME_SIGNATURE_DENOMINATOR,
-};
+use crate::config::{EVENT_CAPACITY, TIME_SIGNATURE_DENOMINATOR};
 use crate::host::{AudioScope, ClapHost};
+use crate::notes::{InputEvents, NoteDialect, NoteSender};
 use crate::shared::Teardown;
-
-/// How notes reach the plugin.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NoteDialect {
-    /// The plugin has no note input.
-    None,
-    /// CLAP note events.
-    Clap,
-    /// Raw MIDI 1.0 bytes.
-    Midi,
-}
 
 /// Fixed facts about the activated plugin.
 pub(crate) struct Layout {
@@ -56,14 +40,12 @@ pub(crate) struct ClapProcessor {
     output_buffers: Vec<Vec<f32>>,
     input_ports: AudioPorts,
     output_ports: AudioPorts,
-    events_in: EventBuffer,
-    /// Most events `events_in` takes per block, so it never grows.
-    event_limit: usize,
+    events_in: InputEvents,
     pending: Vec<(ParamId, f64)>,
     sender: ParamSender,
     steady_time: u64,
-    /// Current pitch bend in semitones, applied to new notes in the CLAP dialect.
-    bend: f64,
+    /// Turns notes into input events and keeps the bend and held fine pitch.
+    notes: NoteSender,
 }
 
 impl ClapProcessor {
@@ -96,22 +78,12 @@ impl ClapProcessor {
                 channels(&layout.outputs),
                 layout.outputs.len(),
             ),
-            events_in: EventBuffer::with_capacity(event_limit),
-            event_limit,
+            events_in: InputEvents::with_limit(event_limit),
             pending,
             sender,
             steady_time: 0,
-            bend: 0.0,
+            notes: NoteSender::new(layout.notes),
             layout,
-        }
-    }
-
-    /// Adds an input event, dropping it when the block is full. Every event
-    /// the host sends is smaller than the size `with_capacity` reserves for,
-    /// so the buffer never allocates.
-    fn push_in<E: AsRef<UnknownEvent>>(&mut self, event: &E) {
-        if (self.events_in.len() as usize) < self.event_limit {
-            self.events_in.push(event);
         }
     }
 
@@ -119,85 +91,30 @@ impl ClapProcessor {
         self.events_in.clear();
         let pending = std::mem::take(&mut self.pending);
         for &(id, value) in &pending {
-            self.push_in(&param_event(0, id, value));
+            self.events_in.push(&param_event(0, id, value));
         }
         self.pending = pending;
         self.pending.clear();
         for event in events {
             match event.kind {
                 EventKind::Param { id, value } => {
-                    self.push_in(&param_event(event.offset, id, value));
+                    self.events_in.push(&param_event(event.offset, id, value));
                 }
-                EventKind::NoteOn(note) => self.push_note(event.offset, note, true),
-                EventKind::NoteOff(note) => self.push_note(event.offset, note, false),
-                EventKind::AllNotesOff => self.push_all_notes_off(event.offset),
+                EventKind::NoteOn(note) => {
+                    self.notes
+                        .note(&mut self.events_in, event.offset, note, true);
+                }
+                EventKind::NoteOff(note) => {
+                    self.notes
+                        .note(&mut self.events_in, event.offset, note, false);
+                }
+                EventKind::AllNotesOff => {
+                    self.notes.all_notes_off(&mut self.events_in, event.offset)
+                }
                 EventKind::PitchBend { channel, value } => {
-                    self.push_pitch_bend(event.offset, channel, value);
+                    self.notes
+                        .pitch_bend(&mut self.events_in, event.offset, channel, value);
                 }
-            }
-        }
-    }
-
-    fn push_note(&mut self, offset: u32, note: NoteEvent, on: bool) {
-        match self.layout.notes {
-            NoteDialect::None => {}
-            NoteDialect::Clap => {
-                let note_id = note.note_id.map_or(Match::All, Match::Specific);
-                let pckn = Pckn::new(
-                    NOTE_PORT,
-                    u16::from(note.channel),
-                    u16::from(note.key),
-                    note_id,
-                );
-                let velocity = f64::from(note.velocity);
-                if on {
-                    self.push_in(&NoteOnEvent::new(offset, pckn, velocity));
-                    if self.bend != 0.0 {
-                        let tuning = NoteExpressionType::Tuning;
-                        self.push_in(&NoteExpressionEvent::new(offset, pckn, tuning, self.bend));
-                    }
-                } else {
-                    self.push_in(&NoteOffEvent::new(offset, pckn, velocity));
-                }
-            }
-            NoteDialect::Midi => {
-                let status = if on { MIDI_NOTE_ON } else { MIDI_NOTE_OFF };
-                let velocity = (note.velocity.clamp(0.0, 1.0) * MIDI_DATA_MAX).round() as u8;
-                let data = [status | (note.channel & 0x0F), note.key & 0x7F, velocity];
-                self.push_in(&MidiEvent::new(offset, NOTE_PORT, data));
-            }
-        }
-    }
-
-    /// MIDI pitch bend, or in the CLAP dialect a tuning expression on every
-    /// sounding note of the channel and on notes started later.
-    fn push_pitch_bend(&mut self, offset: u32, channel: u8, value: f32) {
-        self.bend = f64::from(value) * PITCH_BEND_RANGE_SEMITONES;
-        match self.layout.notes {
-            NoteDialect::None => {}
-            NoteDialect::Clap => {
-                let pckn = Pckn::new(NOTE_PORT, u16::from(channel), Match::All, Match::All);
-                let tuning = NoteExpressionType::Tuning;
-                self.push_in(&NoteExpressionEvent::new(offset, pckn, tuning, self.bend));
-            }
-            NoteDialect::Midi => {
-                let [lsb, msb] = pitch_bend_to_midi(value);
-                let data = [MIDI_PITCH_BEND | (channel & 0x0F), lsb, msb];
-                self.push_in(&MidiEvent::new(offset, NOTE_PORT, data));
-            }
-        }
-    }
-
-    fn push_all_notes_off(&mut self, offset: u32) {
-        match self.layout.notes {
-            NoteDialect::None => {}
-            NoteDialect::Clap => {
-                let pckn = Pckn::new(NOTE_PORT, Match::All, Match::All, Match::All);
-                self.push_in(&NoteOffEvent::new(offset, pckn, 0.0));
-            }
-            NoteDialect::Midi => {
-                let data = [MIDI_CONTROL_CHANGE, MIDI_ALL_NOTES_OFF, 0];
-                self.push_in(&MidiEvent::new(offset, NOTE_PORT, data));
             }
         }
     }
@@ -343,7 +260,7 @@ impl Processor for ClapProcessor {
         let result = started.process(
             &inputs,
             &mut outputs,
-            &self.events_in.as_input(),
+            &self.events_in.buffer().as_input(),
             &mut OutputEvents::from_buffer(&mut sink),
             Some(self.steady_time),
             Some(&transport),
@@ -402,7 +319,7 @@ mod tests {
         let (mut sender, mut receiver) = param_queue();
         let mut sink = ParamSink(&mut sender);
         let mut events = OutputEvents::from_buffer(&mut sink);
-        let note = NoteOnEvent::new(0, Pckn::match_all(), 1.0);
+        let note = clack_host::events::event_types::NoteOnEvent::new(0, Pckn::match_all(), 1.0);
         assert!(events.try_push(note).is_ok(), "other events are ignored");
         for index in 0..PARAM_QUEUE_CAPACITY {
             let event = param_event(0, ParamId(1), index as f64);

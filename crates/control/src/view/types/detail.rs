@@ -359,6 +359,8 @@ pub struct ControllerLinkView {
     pub pickup: bool,
     /// Absolute or relative encoder code.
     pub encoder: EncoderModeSpec,
+    /// The value is sent back to the controller when it moves.
+    pub feedback: bool,
     /// False when the channel, mixer track or processor it moves is gone;
     /// such a link does nothing.
     pub target_exists: bool,
