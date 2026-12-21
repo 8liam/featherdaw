@@ -12,6 +12,7 @@ mod common;
 
 use common::{Client, Sandbox};
 use serde_json::{Value, json};
+use studio_control::config::MAX_BATCH_COMMANDS;
 
 const BAR_TICKS: u64 = 384;
 const BARS: u64 = 4;
@@ -584,6 +585,28 @@ fn arrange_sections_refuses_huge_or_overflowing_sections() {
             "{error}"
         ),
     }
+}
+
+#[test]
+fn apply_batch_refuses_more_commands_than_the_limit() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let before = client.call("project_info", json!({}))["tempo_bpm"].clone();
+    assert_ne!(before, 128.0);
+    let tempo = json!({"op": "set_tempo", "bpm": 128});
+    let error = client
+        .try_call(
+            "apply_batch",
+            json!({"commands": vec![tempo.clone(); MAX_BATCH_COMMANDS + 1]}),
+        )
+        .unwrap_err();
+    assert!(error.contains("over the limit of 10000"), "{error}");
+    assert_eq!(client.call("project_info", json!({}))["tempo_bpm"], before);
+    client.call(
+        "apply_batch",
+        json!({"commands": vec![tempo; MAX_BATCH_COMMANDS]}),
+    );
+    assert_eq!(client.call("project_info", json!({}))["tempo_bpm"], 128.0);
 }
 
 #[test]

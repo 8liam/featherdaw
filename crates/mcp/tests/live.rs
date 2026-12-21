@@ -19,6 +19,7 @@ use std::thread::JoinHandle;
 
 use common::{Client, Sandbox};
 use serde_json::json;
+use studio_control::config::MAX_BATCH_COMMANDS;
 use studio_control::protocol_config::{PROTOCOL_VERSION, SOCKET_FILE_NAME};
 use studio_control::{
     EngineHealth, GhostNotesView, Library, LiveCommand, PanelSpec, PlayModeSpec, RecordFilterView,
@@ -1186,6 +1187,30 @@ fn stutter_pattern_reaches_the_app_as_a_command() {
         log.iter().any(|seen| seen == "command:set_stutter_pattern"),
         "{log:?}"
     );
+}
+
+#[test]
+fn oversized_batches_are_refused_through_the_app() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let tempo = json!({"op": "set_tempo", "bpm": 128});
+    let error = client
+        .try_call(
+            "apply_batch",
+            json!({"commands": vec![tempo; MAX_BATCH_COMMANDS + 1]}),
+        )
+        .unwrap_err();
+    assert!(error.contains("over the limit of 10000"), "{error}");
+    client.call("stop", json!({}));
+    app.join().unwrap();
+    let log = seen.lock().unwrap().clone();
+    assert!(log.iter().any(|seen| seen == "batch"), "{log:?}");
 }
 
 #[test]

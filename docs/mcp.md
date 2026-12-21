@@ -137,7 +137,7 @@ The MCP server exposes one tool per row. Tool input schemas come from `command_s
 | `consolidate_clips` | Render clips to a WAV and swap them for one audio clip, one undo step | `SessionCommand::Consolidate` |
 | `bounce_pattern` | Render a pattern to a WAV and place it as an audio clip, keeping the pattern, one undo step | `SessionCommand::BouncePattern` |
 | `edit_audio_file` | Apply audio editor operations to a sample and save the result as a new WAV, optionally placing it on the playlist | `SessionCommand::EditAudioFile` |
-| `apply_batch` | Run several commands as one undo step, all or nothing | `RequestPayload::Batch` |
+| `apply_batch` | Run several commands as one undo step, all or nothing; at most 10,000 commands | `RequestPayload::Batch` |
 | `export_package` | Write the project and every sample, impulse and patch file it uses to one `.zip` with relative paths | `SessionCommand::ExportPackage` |
 | `open_package` | Unpack a `.zip` package into a new or empty folder and open its project | `SessionCommand::OpenPackage` |
 | `import_flp` | Read an FL Studio `.flp` into a new, untitled project, with warnings for what did not carry over | `SessionCommand::ImportFlp` |
@@ -522,7 +522,7 @@ Error messages are written so a client can fix the call without another query:
 
 - `plan(&mut Project, Command)` validates the command, allocates the ids it needs and returns one `Edit::Batch` labelled after the command, plus the `Response`. Only the id counter changes.
 - `apply(&mut Project, Command)` plans and applies, and returns `Applied { response, undo: Option<UndoStep> }`. `UndoStep` holds the label and the inverse edit, ready for `History::record`.
-- `apply_batch` applies several commands as one undo step. Later commands see the effects of earlier ones. If one fails, the earlier ones are rolled back.
+- `apply_batch` applies several commands as one undo step. Later commands see the effects of earlier ones. If one fails, the earlier ones are rolled back. A batch holds at most `MAX_BATCH_COMMANDS` (10,000) commands; a longer one fails with `invalid_argument` before anything changes. The app applies a batch on its main thread in one go, and a full 16 MiB line of small commands held it for over 30 seconds.
 - `apply_recorded(&mut Project, &mut History, Command)` applies and records in one call. The headless session calls `apply` and records the step itself, so it can also mark the project dirty.
 
 In the app, one command becomes one undo step, labelled like "Undo: Add channel".
