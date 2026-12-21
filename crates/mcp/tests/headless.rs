@@ -3404,6 +3404,79 @@ fn pitch_correction_and_wet_recording_set_headless() {
 }
 
 #[test]
+fn drawbar_starts_from_a_preset_takes_params_and_renders_chords() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+
+    let listed = client.call(
+        "list_presets",
+        json!({"role": "keys", "processor": "openstudio.drawbar"}),
+    );
+    assert_eq!(
+        listed["presets"][0]["processor"], "openstudio.drawbar",
+        "{listed}"
+    );
+    let added = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.drawbar", "preset": "Instruments/Drawbar/Late Set"}),
+    );
+    let channel = added["channel"].as_u64().unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let by_name = |name: &str| {
+        params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("{name} in {params}"))
+            .clone()
+    };
+    assert_eq!(by_name("Percussion")["value"], 1.0, "{params}");
+    assert_eq!(by_name("Drawbar 8'")["value"], 8.0, "{params}");
+    assert_eq!(by_name("Horn Fast")["unit"], "hz", "{params}");
+    for (name, value) in [("Drawbar 4'", 6.0), ("Speed", 1.0)] {
+        let set = client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": by_name(name)["id"], "value": value}),
+        );
+        assert_eq!(set["state"]["param"]["value"], value, "{set}");
+    }
+    // The Speed switch links to a controller like any parameter.
+    let speed =
+        json!({"target": "processor_param", "owner": owner, "param": by_name("Speed")["id"]});
+    client.call("link_controller", json!({"cc": 1, "target": speed}));
+    let links = client.call("list_controller_links", json!({}));
+    assert_eq!(links["links"][0]["target_exists"], true, "{links}");
+
+    let pattern = client.call(
+        "create_pattern",
+        json!({"name": "Organ", "length_steps": 16}),
+    )["pattern"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 384, "key": 48, "velocity": 0.9},
+            {"start": 0, "length": 384, "key": 60, "velocity": 0.9},
+            {"start": 0, "length": 384, "key": 64, "velocity": 0.9},
+            {"start": 0, "length": 384, "key": 67, "velocity": 0.9}
+        ]}),
+    );
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let left = render_left(&sandbox, &mut client, "drawbar.wav");
+    assert!(left.iter().all(|sample| sample.is_finite()));
+    assert!(left.iter().any(|sample| sample.abs() > 0.05));
+}
+
+#[test]
 fn tines_starts_from_a_preset_takes_params_and_renders_chords() {
     let sandbox = Sandbox::new();
     let mut client = Client::spawn(&sandbox);
