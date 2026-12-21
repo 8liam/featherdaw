@@ -17,8 +17,8 @@ use std::f64::consts::{FRAC_PI_4, PI, SQRT_2};
 
 use super::factory::apply_params;
 use super::instrument::*;
-use super::sampler::SampleController;
 use super::sampler::sample::Sample;
+use super::sampler::{OVERVIEW_COLUMNS, SampleController};
 use super::segments::{self, Segmented};
 use crate::config::CHANNELS;
 use crate::{
@@ -41,13 +41,16 @@ impl ProcessorFactory for GrainFactory {
 
     fn create(&self, state: &ProcessorState) -> Result<ProcessorInstance, PluginError> {
         let params = descriptors(&SPECS);
-        let mut processor = GrainCloud::new(Sample::load(&state.blob)?);
+        let sample = Sample::load(&state.blob)?;
+        let overview = Some(sample.overview(OVERVIEW_COLUMNS));
+        let mut processor = GrainCloud::new(sample);
         apply_params(&mut processor, &params, state);
         Ok(ProcessorInstance {
             processor: Box::new(processor),
             controller: Box::new(SampleController {
                 params,
                 blob: state.blob.clone(),
+                overview,
             }),
         })
     }
@@ -301,6 +304,7 @@ impl GrainCloud {
     /// A cloud over an in-memory sample, as a playable instance.
     fn instance(sample: Sample) -> ProcessorInstance {
         let params = descriptors(&SPECS);
+        let overview = Some(sample.overview(OVERVIEW_COLUMNS));
         let mut processor = Self::new(sample);
         processor.prepare(&ProcessSetup {
             sample_rate: super::probe::RATE,
@@ -311,6 +315,7 @@ impl GrainCloud {
             controller: Box::new(SampleController {
                 params,
                 blob: crate::StateBlob::default(),
+                overview,
             }),
         }
     }

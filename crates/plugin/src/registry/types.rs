@@ -60,6 +60,13 @@ pub trait Controller {
         None
     }
 
+    /// A coarse overview of the sample the processor plays, for a sample
+    /// display in its editor: peak levels 0 to 1, oldest first. `None` for
+    /// processors without a sample.
+    fn sample_overview(&self) -> Option<Arc<[f32]>> {
+        None
+    }
+
     /// Main-thread housekeeping for hosted plugins: callbacks the plugin asked
     /// for, timers and editor resizes. The host calls it often while an
     /// instance exists, and more often while its editor is open.
