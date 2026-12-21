@@ -1,5 +1,5 @@
 //! Channel voice rules from FL's channel settings Misc and Arp tabs: cut
-//! groups, mono, portamento and the arpeggiator.
+//! groups, mono, portamento, the arpeggiator and where the notes go out.
 
 use serde::{Deserialize, Serialize};
 
@@ -8,7 +8,7 @@ use crate::config::{
     ARP_TIME_MIN_TICKS, CUT_GROUP_MAX, DEFAULT_ARP_GATE, DEFAULT_ARP_TIME_TICKS, DEFAULT_SLIDE_MS,
     DEFAULT_SWING_MIX, SLIDE_MS_MAX,
 };
-use crate::ids::ChannelId;
+use crate::ids::{ChannelId, MixerTrackIndex};
 
 use super::types::Project;
 
@@ -33,6 +33,11 @@ pub struct ChannelVoice {
     /// Share of the global swing this channel's notes follow, 0.0 to 1.0
     /// (FL's channel Swing mix).
     pub swing_mix: f32,
+    /// Mixer track whose note-reading effects (such as the pitch corrector
+    /// in MIDI mode) also get this channel's notes, like FL's channel MIDI
+    /// out into Pitcher. The channel's own instrument still plays them.
+    /// Instrument channels only.
+    pub note_target: Option<MixerTrackIndex>,
 }
 
 impl Default for ChannelVoice {
@@ -45,6 +50,7 @@ impl Default for ChannelVoice {
             slide_ms: DEFAULT_SLIDE_MS,
             arp: ArpSettings::default(),
             swing_mix: DEFAULT_SWING_MIX,
+            note_target: None,
         }
     }
 }
@@ -238,6 +244,19 @@ mod tests {
         hat.voice.arp.direction = ArpDirection::Sticky;
         let json = serde_json::to_string(&hat).unwrap();
         assert_eq!(serde_json::from_str::<Channel>(&json).unwrap(), hat);
+    }
+
+    #[test]
+    fn note_targets_are_saved_and_old_voices_have_none() {
+        let old: ChannelVoice = serde_json::from_str(r#"{"cut":1,"mono":true}"#).unwrap();
+        assert_eq!(old.note_target, None);
+        let routed = ChannelVoice {
+            note_target: Some(MixerTrackIndex(3)),
+            ..ChannelVoice::default()
+        };
+        assert!(!routed.is_default());
+        let json = serde_json::to_string(&routed).unwrap();
+        assert_eq!(serde_json::from_str::<ChannelVoice>(&json).unwrap(), routed);
     }
 
     #[test]

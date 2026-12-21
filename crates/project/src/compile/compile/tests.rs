@@ -6,6 +6,7 @@ use studio_core::{
 };
 
 use super::*;
+use crate::PendingStretch;
 
 fn note(id: u64, tick: u64, muted: bool) -> Note {
     Note {
@@ -210,7 +211,7 @@ fn stretched_clips_share_prepared_audio_and_overlaps_crossfade() {
     assert_eq!(audio.len(), 3);
     assert_eq!(audio[0].buffer, Some(0));
     assert_eq!(audio[0].buffer_ppm, 3_000_000);
-    assert_eq!(audio[0].pitch_cents, 1200);
+    assert_eq!(audio[0].speed_ppm, 2_000_000);
     assert_eq!(audio[0].fades.fade_out, Tick(40));
     assert_eq!(audio[0].fades.fade_out_curve, FadeCurve::EqualPower);
     assert_eq!(audio[1].fades.fade_in, Tick(40));
@@ -749,6 +750,89 @@ fn compile_timing() {
             started.elapsed().as_secs_f64() * 1000.0 / f64::from(RUNS)
         );
     }
+}
+
+/// A project with one clip of `sample`, `seconds` of stereo audio at 48 kHz,
+/// fitted to a source tempo of 100 BPM at the project's 120.
+fn fitted_clip(sample: SampleId, seconds: usize) -> (Project, SamplePool) {
+    use studio_core::{AudioClipParams, ClipStretch};
+
+    let mut project = Project::new_default();
+    let channel = project.channels[1].id;
+    project.channels[1].kind = ChannelKind::AudioClip { sample };
+    project.playlist.clips = vec![Clip {
+        id: ClipId(1),
+        track: project.playlist.tracks[0].id,
+        start: Tick(0),
+        length: Tick(100),
+        source: ClipSource::Audio {
+            channel,
+            offset_frames: 0,
+            audio: AudioClipParams {
+                stretch: ClipStretch::from_source_tempo(studio_core::Bpm(100.0)),
+                ..AudioClipParams::default()
+            },
+        },
+        muted: false,
+    }];
+    let frames = 48_000 * seconds;
+    let data: Vec<f32> = (0..frames * 2)
+        .map(|index| ((index % 480) as f32 / 240.0 - 1.0) * 0.5)
+        .collect();
+    let mut pool = SamplePool::new();
+    pool.insert(
+        sample,
+        Arc::new(SampleBuffer {
+            sample_rate: 48_000,
+            channels: 2,
+            frames,
+            data: data.into_boxed_slice(),
+        }),
+    );
+    (project, pool)
+}
+
+#[test]
+fn pending_stretches_warm_the_cache_for_the_next_compile() {
+    let (project, pool) = fitted_clip(SampleId(9_001), 1);
+    let pending = pending_stretches(&project, &pool);
+    assert_eq!(pending.len(), 1, "the fitted clip needs one buffer");
+    pending.into_iter().for_each(PendingStretch::run);
+    assert!(pending_stretches(&project, &pool).is_empty());
+    let first = compile_song(&project, &pool, &ProcessorSlots::default());
+    let again = compile_song(&project, &pool, &ProcessorSlots::default());
+    assert_eq!(first.clip_buffers.len(), 1);
+    assert!(Arc::ptr_eq(&first.clip_buffers[0], &again.clip_buffers[0]));
+}
+
+/// UI-thread time after Fit to tempo on a 3-minute stereo clip: before,
+/// the poll's compile stretched inline; now it lists the pending stretch,
+/// runs it in the background, then compiles from the cache.
+/// `cargo test -p studio-project --release fit_tempo_ui_timing -- --ignored --nocapture`.
+#[test]
+#[ignore = "timing harness"]
+fn fit_tempo_ui_timing() {
+    const SECONDS: usize = 180;
+    let ms = |started: std::time::Instant| started.elapsed().as_secs_f64() * 1000.0;
+
+    let (project, pool) = fitted_clip(SampleId(9_101), SECONDS);
+    let started = std::time::Instant::now();
+    std::hint::black_box(compile_song(&project, &pool, &ProcessorSlots::default()));
+    let before = ms(started);
+
+    let (project, pool) = fitted_clip(SampleId(9_102), SECONDS);
+    let started = std::time::Instant::now();
+    let pending = pending_stretches(&project, &pool);
+    let list = ms(started);
+    let started = std::time::Instant::now();
+    pending.into_iter().for_each(PendingStretch::run);
+    let background = ms(started);
+    let started = std::time::Instant::now();
+    std::hint::black_box(compile_song(&project, &pool, &ProcessorSlots::default()));
+    let compile = ms(started);
+    println!(
+        "before: compile {before:.2} ms on UI | after: list {list:.3} ms + compile {compile:.3} ms on UI, stretch {background:.2} ms in background"
+    );
 }
 
 #[test]

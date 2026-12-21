@@ -3,9 +3,9 @@
 use studio_core::{
     AutomationTarget, ChannelAutomation, ChannelIcon, ChopGrid, ClipStretch, CurveShape, FadeCurve,
     Glide, MixerAutomation, PanelKind, PlayMode, ProcessorKey, SOURCE_BPM_SCALE, STRETCH_UNITY_PPM,
-    SlotAutomation, ThemeChoice, TrackMode,
+    SlotAutomation, StretchMode, ThemeChoice, TrackMode,
 };
-use studio_engine::{BitDepth, TailMode};
+use studio_engine::{BitDepth, LevelMode, TailMode};
 use studio_plugin::{ParamId, ProcessorKind};
 use studio_project::BuiltinTemplate;
 
@@ -207,6 +207,24 @@ impl From<BitDepthSpec> for BitDepth {
     }
 }
 
+impl From<LevelSpec> for LevelMode {
+    fn from(spec: LevelSpec) -> Self {
+        match spec {
+            LevelSpec::Off => Self::Off,
+            LevelSpec::Normalize { ceiling_dbfs } => Self::Normalize {
+                ceiling_db: ceiling_dbfs,
+            },
+            LevelSpec::Loudness {
+                lufs,
+                true_peak_dbtp,
+            } => Self::Loudness {
+                lufs,
+                true_peak_db: true_peak_dbtp,
+            },
+        }
+    }
+}
+
 impl From<TailSpec> for TailMode {
     fn from(spec: TailSpec) -> Self {
         match spec {
@@ -341,6 +359,24 @@ impl From<FadeCurveSpec> for FadeCurve {
             FadeCurveSpec::Exponential => Self::Exponential,
             FadeCurveSpec::Logarithmic => Self::Logarithmic,
             FadeCurveSpec::SCurve => Self::SCurve,
+        }
+    }
+}
+
+impl From<StretchMode> for StretchModeSpec {
+    fn from(mode: StretchMode) -> Self {
+        match mode {
+            StretchMode::KeepPitch => Self::KeepPitch,
+            StretchMode::Resample => Self::Resample,
+        }
+    }
+}
+
+impl From<StretchModeSpec> for StretchMode {
+    fn from(spec: StretchModeSpec) -> Self {
+        match spec {
+            StretchModeSpec::KeepPitch => Self::KeepPitch,
+            StretchModeSpec::Resample => Self::Resample,
         }
     }
 }

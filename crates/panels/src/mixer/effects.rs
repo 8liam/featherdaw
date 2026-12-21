@@ -11,8 +11,8 @@ use gpui::component::{
     menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
 };
 use gpui::{
-    AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
+    AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
     prelude::FluentBuilder as _, px,
 };
 use studio_core::{
@@ -20,18 +20,48 @@ use studio_core::{
     MixerTrackIndex, ProcessorKey, SlotAutomation,
 };
 use studio_plugin::{ProcessorConfig, ProcessorId, ProcessorKind, Registry};
-use studio_state::{AppState, create_automation_clip};
+use studio_state::{AppState, ProjectEvent, create_automation_clip};
 use studio_ui::{FlGlyph, FlIcon, Knob, KnobSize, ThemeColors, theme};
 
 use super::component::edits::apply_edit;
 use super::config::*;
 use super::strip::route_control;
-use super::types::{Mixer, SlotRename};
+use super::types::{Inspector, Mixer, SlotRename};
 use crate::automation_menu::{
     CREATE_AUTOMATION, CREATE_ENABLED_AUTOMATION, automation_action, link_action,
 };
 use crate::param_editor::ParamEditor;
 use crate::plugin_menu::{OnPick, add_processors, missing_name};
+
+impl Inspector {
+    pub(super) fn new(mixer: WeakEntity<Mixer>, cx: &mut Context<Self>) -> Self {
+        let app = AppState::global(cx);
+        let (project, engine) = (app.project.clone(), app.engine.clone());
+        Self {
+            index: MixerTrackIndex::MASTER,
+            mixer,
+            _subscriptions: [
+                cx.subscribe(&project, |_, _, _: &ProjectEvent, cx| cx.notify()),
+                // Notifies on transport and registry changes, not per frame.
+                cx.observe(&engine, |_, _, cx| cx.notify()),
+            ],
+        }
+    }
+
+    /// Shows `index`, re-rendering only when it changed.
+    pub(super) fn show(&mut self, index: MixerTrackIndex, cx: &mut Context<Self>) {
+        if self.index != index {
+            self.index = index;
+            cx.notify();
+        }
+    }
+}
+
+impl Render for Inspector {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        effect_column(self.index, None, self.mixer.clone(), cx)
+    }
+}
 
 /// Ten slots, then the output picker and the sends of `index`. `rename` is
 /// the slot whose name is being edited, if any.

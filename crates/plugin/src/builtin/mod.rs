@@ -6,9 +6,12 @@ mod chorus;
 mod compressor;
 mod convolver;
 mod crusher;
+mod deesser;
 mod delay;
 mod display;
 mod distortion;
+mod doubler;
+mod drawbar;
 mod drums;
 mod dsp;
 mod ducker;
@@ -18,6 +21,8 @@ mod effect;
 mod eq;
 mod factory;
 mod filter;
+#[cfg(test)]
+mod fine_pitch_tests;
 mod flanger;
 mod floorline;
 mod fm;
@@ -44,16 +49,20 @@ mod param_edge_tests;
 mod phaser;
 mod pitch_corrector;
 mod pitch_shifter;
+mod plate;
 mod prism;
 #[cfg(test)]
 mod probe;
 mod reverb;
+mod rider;
 mod sample_kit;
 mod sampler;
 mod segments;
 mod shift;
+mod shimmer;
 mod slicer;
 mod soft_clipper;
+mod spring;
 mod stack;
 mod stepbass;
 mod stereo;
@@ -93,8 +102,11 @@ pub use convolver::{
     CONVOLVER_ID, CONVOLVER_IMPULSE_PARAM, IMPULSE_FILE, ImpulseSettings, STRETCH_RANGE,
 };
 pub use crusher::CRUSHER_ID;
+pub use deesser::DEESSER_ID;
 pub use delay::DELAY_ID;
 pub use distortion::DISTORTION_ID;
+pub use doubler::DOUBLER_ID;
+pub use drawbar::DRAWBAR_ID;
 pub use drums::{DRUMS_ID, GM_CLAP, GM_CLOSED_HAT, GM_KICK, GM_OPEN_HAT, GM_RIM, GM_SNARE};
 pub use ducker::DUCKER_ID;
 pub use dustdeck::DUSTDECK_ID;
@@ -117,16 +129,20 @@ pub use phaser::PHASER_ID;
 pub use pitch_corrector::PITCH_CORRECTOR_ID;
 pub use pitch_corrector::params as pitch_corrector_params;
 pub use pitch_shifter::PITCH_SHIFTER_ID;
+pub use plate::PLATE_ID;
 pub use prism::preview as prism_preview;
 pub use prism::{
     PRISM_ID, PrismWavetables, check_wavetable, set_wavetable as set_prism_wavetable,
     wavetable_name,
 };
 pub use reverb::REVERB_ID;
+pub use rider::RIDER_ID;
 pub use sampler::{SAMPLER_ID, sample_blob, sample_file, sample_name};
 pub use shift::SHIFT_ID;
+pub use shimmer::SHIMMER_ID;
 pub use slicer::{MAX_SLICES, SLICER_BASE_KEY, SLICER_ID, SlicerLoop, slicer_base_key};
 pub use soft_clipper::SOFT_CLIPPER_ID;
+pub use spring::SPRING_ID;
 pub use stack::STACK_ID;
 pub use stepbass::STEPBASS_ID;
 pub use stereo::STEREO_ID;
@@ -181,6 +197,9 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(phaser::metered_factory()),
         Arc::new(reverb::metered_factory()),
         Arc::new(convolver::factory()),
+        Arc::new(plate::factory()),
+        Arc::new(spring::factory()),
+        Arc::new(shimmer::factory()),
         Arc::new(waveshaper::factory()),
         Arc::new(crusher::metered_factory()),
         Arc::new(undertow::factory()),
@@ -191,6 +210,9 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(vocoder::factory()),
         Arc::new(pitch_shifter::factory()),
         Arc::new(pitch_corrector::factory()),
+        Arc::new(deesser::factory()),
+        Arc::new(doubler::factory()),
+        Arc::new(rider::factory()),
         Arc::new(tuner::factory()),
         Arc::new(stereo::factory()),
         Arc::new(shift::factory()),
@@ -210,6 +232,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(xenology::factory()),
         Arc::new(tines::factory()),
         Arc::new(wavetable::factory()),
+        Arc::new(drawbar::factory()),
     ]
 }
 
@@ -248,6 +271,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         STEPBASS_ID => stepbass::layout(),
         THUMP_ID => thump::layout(),
         TINES_ID => tines::layout(),
+        DRAWBAR_ID => drawbar::layout(),
         XENOLOGY_ID => xenology::layout(),
         WAVETABLE_ID => wavetable::layout(),
         PITCH_SHIFTER_ID => pitch_shifter::layout(),
@@ -269,6 +293,12 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         TAPE_ID => tape::layout(),
         DUCKER_ID => ducker::layout(),
         GRIT_ID => grit::layout(),
+        DEESSER_ID => deesser::layout(),
+        DOUBLER_ID => doubler::layout(),
+        RIDER_ID => rider::layout(),
+        PLATE_ID => plate::layout(),
+        SPRING_ID => spring::layout(),
+        SHIMMER_ID => shimmer::layout(),
         _ => return None,
     };
     Some(spec)

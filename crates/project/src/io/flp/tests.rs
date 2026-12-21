@@ -1019,11 +1019,12 @@ fn keeps_note_fine_pitch() {
     let lanes = &imported.project.patterns[0].lanes;
     assert!((lanes[0].notes[0].expr.fine_pitch - 30.0).abs() < 1e-6);
     assert!((lanes[1].notes[0].expr.fine_pitch + 50.0).abs() < 1e-6);
+    // 3x Osc becomes Tri Osc, which plays fine pitch, so nothing is lost.
     assert!(
-        imported
+        !imported
             .warnings
             .iter()
-            .any(|line| line.starts_with("1 notes with fine pitch are on instrument channels")),
+            .any(|line| line.contains("notes with fine pitch")),
         "{:?}",
         imported.warnings
     );

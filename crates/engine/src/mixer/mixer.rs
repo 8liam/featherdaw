@@ -437,7 +437,7 @@ impl Mixer {
                 }
                 let user = dry_line(track, index);
                 if !self.delays.has_line(user) {
-                    processors.run_effect(effect.slot, wet, bus, None, key);
+                    processors.run_effect(effect.slot, track, wet, bus, None, key);
                     continue;
                 }
                 self.delays.write(user, bus);
@@ -452,7 +452,7 @@ impl Mixer {
                 {
                     *frame = delayed;
                 }
-                processors.run_effect(effect.slot, wet, bus, Some(dry), key);
+                processors.run_effect(effect.slot, track, wet, bus, Some(dry), key);
             }
             let tools = strip.settings.stereo;
             let neutral = stereo::is_neutral(tools);

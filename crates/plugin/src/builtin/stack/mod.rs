@@ -174,7 +174,7 @@ impl Engine {
     }
 
     fn note_on(&mut self, note: NoteEvent, params: &[f64; COUNT]) {
-        let key = f64::from(note.key);
+        let key = note.pitch();
         let glides = params[GLIDE] > 0.0;
         let count = Self::unison(params);
         let random_phase = params[RANDOM_PHASE] >= 0.5;

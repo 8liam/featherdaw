@@ -81,6 +81,16 @@ pub const LINK_RELATIVE_STEP: f64 = 1.0 / 128.0;
 pub const LINK_PICKUP_TOLERANCE: f64 = 0.02;
 /// Base of the log mapping formula: higher bends harder.
 pub const LINK_LOG_BASE: f64 = 10.0;
+/// Low four bits of a MIDI status byte: the channel.
+pub const MIDI_CHANNEL_MASK: u8 = 0x0f;
+/// Status of a note off, before the channel.
+pub const MIDI_STATUS_NOTE_OFF: u8 = 0x80;
+/// Status of a note on, before the channel.
+pub const MIDI_STATUS_NOTE_ON: u8 = 0x90;
+/// Status of a control change, before the channel.
+pub const MIDI_STATUS_CC: u8 = 0xb0;
+/// Status of a pitch bend, before the channel.
+pub const MIDI_STATUS_PITCH_BEND: u8 = 0xe0;
 /// Appended to the name of a cloned channel.
 pub const CLONED_CHANNEL_SUFFIX: &str = " copy";
 /// MIDI key at which a sample plays at its own pitch.

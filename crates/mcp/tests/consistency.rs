@@ -84,3 +84,9 @@ fn genre_chains_place_new_effects_headless() {
     let (_sandbox, mut client) = headless();
     checks::genre_chains_place_new_effects(&mut client);
 }
+
+#[test]
+fn vocoder_talks_through_a_sidechain_synth_headless() {
+    let (sandbox, mut client) = headless();
+    checks::vocoder_talks_through_a_sidechain_synth(&mut client, &sandbox);
+}

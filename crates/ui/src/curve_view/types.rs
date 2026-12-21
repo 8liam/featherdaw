@@ -1,6 +1,8 @@
 //! Curve view types.
 
-use gpui::{IntoElement, Pixels};
+use std::rc::Rc;
+
+use gpui::{App, ElementId, IntoElement, Pixels, Window};
 
 use super::config::GUIDES;
 
@@ -40,6 +42,18 @@ impl Default for CurveGrid {
     }
 }
 
+/// Hears a draggable point move or let go: its index and where it is, `x`
+/// and `y` in 0 to 1.
+pub type HandleHandler = Rc<dyn Fn(usize, [f32; 2], &mut Window, &mut App)>;
+
+/// Points of a curve view that can be dragged.
+pub(crate) struct CurveHandles {
+    pub(crate) id: ElementId,
+    pub(crate) points: Vec<[f32; 2]>,
+    pub(crate) on_drag: Option<HandleHandler>,
+    pub(crate) on_release: Option<HandleHandler>,
+}
+
 /// A filled line through points with `x` and `y` in 0 to 1, `y` up.
 #[derive(IntoElement)]
 pub struct CurveView {
@@ -48,6 +62,8 @@ pub struct CurveView {
     pub(crate) backdrop: Vec<[f32; 2]>,
     pub(crate) width: Option<Pixels>,
     pub(crate) height: Option<Pixels>,
+    /// Grow to the parent's height.
+    pub(crate) fill: bool,
     /// Fill toward a centre line at `y` 0.5 instead of the bottom.
     pub(crate) bipolar: bool,
     pub(crate) grid: CurveGrid,
@@ -55,6 +71,8 @@ pub struct CurveView {
     pub(crate) marker: Option<[f32; 2]>,
     /// A playhead line at this `x`, 0 to 1.
     pub(crate) playhead: Option<f32>,
+    /// Points dragged to edit the curve.
+    pub(crate) handles: Option<CurveHandles>,
 }
 
 impl CurveView {
@@ -65,11 +83,13 @@ impl CurveView {
             backdrop: Vec::new(),
             width: None,
             height: None,
+            fill: false,
             bipolar: false,
             grid: CurveGrid::default(),
             stroke: CurveStroke::default(),
             playhead: None,
             marker: None,
+            handles: None,
         }
     }
 
@@ -103,6 +123,12 @@ impl CurveView {
         self
     }
 
+    /// Grows to its parent's height, never below its own.
+    pub fn fill_height(mut self) -> Self {
+        self.fill = true;
+        self
+    }
+
     /// Guide lines; the default is a few horizontal ones.
     pub fn grid(mut self, grid: CurveGrid) -> Self {
         self.grid = grid;
@@ -118,6 +144,40 @@ impl CurveView {
     /// A dot at `[x, y]`, such as a live level on the curve.
     pub fn marker(mut self, at: Option<[f32; 2]>) -> Self {
         self.marker = at;
+        self
+    }
+
+    /// Points at `[x, y]` the user can drag. `id` keeps the drag between
+    /// renders.
+    pub fn handles(mut self, id: impl Into<ElementId>, points: Vec<[f32; 2]>) -> Self {
+        self.handles = Some(CurveHandles {
+            id: id.into(),
+            points,
+            on_drag: None,
+            on_release: None,
+        });
+        self
+    }
+
+    /// Hears each step of a point's drag. Needs `handles`.
+    pub fn on_handle_drag(
+        mut self,
+        handler: impl Fn(usize, [f32; 2], &mut Window, &mut App) + 'static,
+    ) -> Self {
+        if let Some(handles) = &mut self.handles {
+            handles.on_drag = Some(Rc::new(handler));
+        }
+        self
+    }
+
+    /// Hears a moved point let go, once per drag. Needs `handles`.
+    pub fn on_handle_release(
+        mut self,
+        handler: impl Fn(usize, [f32; 2], &mut Window, &mut App) + 'static,
+    ) -> Self {
+        if let Some(handles) = &mut self.handles {
+            handles.on_release = Some(Rc::new(handler));
+        }
         self
     }
 }

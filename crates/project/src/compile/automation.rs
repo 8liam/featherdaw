@@ -41,6 +41,34 @@ pub fn automation_scale(
     }
 }
 
+/// The knob position, 0 to 1, the song's automation gives `target` at
+/// song position `tick`, as the engine plays it: the latest audible clip
+/// that starts at or before `tick` wins, and holds its last value after it
+/// ends. `None` before the first clip, or when no clip automates `target`.
+pub fn automation_position(project: &Project, target: AutomationTarget, tick: f64) -> Option<f64> {
+    let tracks = super::compile::audible_tracks(project);
+    let (clip, automation, offset) = project
+        .playlist
+        .clips
+        .iter()
+        .filter(|clip| !clip.muted && clip.length.0 > 0 && tracks.contains(&clip.track))
+        .filter(|clip| clip.start.0 as f64 <= tick)
+        .filter_map(|clip| {
+            let ClipSource::Automation { automation, offset } = clip.source else {
+                return None;
+            };
+            let automation = project
+                .automation
+                .iter()
+                .find(|lane| lane.id == automation && lane.target == target)?;
+            Some((clip, automation, offset))
+        })
+        .max_by_key(|(clip, _, _)| (clip.start, clip.id))?;
+    let end = clip.start.saturating_add(clip.length).0 as f64;
+    let inner = tick.min(end) - clip.start.0 as f64 + offset.0 as f64;
+    studio_core::value_at(&automation.points, inner).map(f64::from)
+}
+
 /// The engine target of an automation target, if it still exists.
 fn resolve(
     project: &Project,

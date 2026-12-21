@@ -438,9 +438,11 @@ impl Voice {
         self.velocity = velocity;
         self.detune = detune;
         self.pan = pan;
+        // Zones go by the key; the voice sounds at the key plus its fine pitch.
+        let pitch = note.pitch();
         match from {
-            Some(from) if glide_frames >= 1.0 => self.glide(from, key, glide_frames),
-            _ => self.jump(key),
+            Some(from) if glide_frames >= 1.0 => self.glide(from, pitch, glide_frames),
+            _ => self.jump(pitch),
         }
         for index in 0..PARTIALS {
             self.drift[index] = 0.5 + 0.5 * noise.next();

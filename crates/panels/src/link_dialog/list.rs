@@ -50,7 +50,7 @@ fn link_row(index: usize, link: ControllerLink, global: bool, cx: &App) -> impl 
         .label(EDIT)
         .on_click(move |_, window, cx| {
             window.close_dialog(cx);
-            open_edit(link, window, cx);
+            open_edit(link, global, window, cx);
         });
     let remove = Button::new(("link-remove", index))
         .xsmall()

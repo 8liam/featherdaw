@@ -171,6 +171,9 @@ pub const BPM_SECOND_PERIOD_WEIGHT: f32 = 0.5;
 pub const TEMPO_MIN_SECS: f64 = 2.0;
 /// Fewest onsets for a tempo.
 pub const TEMPO_MIN_ONSETS: u32 = 4;
+/// How far a detected loop tempo may move, as a fraction, so the loop lasts
+/// a whole number of bars.
+pub const LOOP_BAR_SNAP: f64 = 0.04;
 /// Lowest confidence that still reports a tempo.
 pub const TEMPO_MIN_CONFIDENCE: f32 = 0.1;
 

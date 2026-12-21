@@ -33,3 +33,6 @@ pub(crate) const TEMPO_NAME: &str = "Tempo";
 pub(crate) const SEND_NAME: &str = "send to";
 pub(crate) const MIX_NAME: &str = "mix";
 pub(crate) const ENABLED_NAME: &str = "on/off";
+/// How long after a control moves a link its feedback stays quiet, so a
+/// motorised fader does not fight the hand.
+pub(crate) const LINK_FEEDBACK_HOLD: std::time::Duration = std::time::Duration::from_millis(300);

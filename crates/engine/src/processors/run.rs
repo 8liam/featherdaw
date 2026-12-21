@@ -6,7 +6,7 @@ use studio_core::{RenderChannel, StereoPeak};
 use studio_plugin::config::CHANNELS;
 use studio_plugin::{EventKind, ProcessBlock};
 
-use super::rack::{Installed, ProcessorRack};
+use super::rack::{Installed, ProcessorRack, forward};
 use crate::config::OUTPUT_CHANNELS;
 use crate::mixer::smoothing::Smoothed;
 use crate::voice::sampler::voice_gains;
@@ -21,6 +21,27 @@ pub(super) fn guarded<T>(realtime_safe: bool, call: impl FnOnce() -> T) -> T {
     #[cfg(not(feature = "alloc-check"))]
     let _ = realtime_safe;
     call()
+}
+
+/// What a slot plays in this block.
+#[derive(Debug, Clone, Copy)]
+enum Role {
+    /// An instrument, with the mixer track its notes are forwarded to.
+    Instrument { forward: Option<usize> },
+    /// An effect on mixer `track`; `keyed` says the sidechain buffer holds
+    /// a key for this block.
+    Effect { track: usize, keyed: bool },
+}
+
+/// Whether an event is a note event an effect can follow.
+fn is_note(kind: &EventKind) -> bool {
+    matches!(
+        kind,
+        EventKind::NoteOn(_)
+            | EventKind::NoteOff(_)
+            | EventKind::AllNotesOff
+            | EventKind::PitchBend { .. }
+    )
 }
 
 /// Reads a processor's latency again after a parameter change, such as a
@@ -56,10 +77,14 @@ impl ProcessorRack {
     }
 
     /// Processes one slot from `inputs` into `outputs` with its queued events.
-    /// `keyed` says `sidechain` holds a key for this block; it reaches the
-    /// processor only if it has a sidechain input. Returns false when the
-    /// slot is empty.
-    fn run(&mut self, slot: u32, frames: usize, effect: bool, keyed: bool) -> bool {
+    /// An instrument's note events are also forwarded to its channel's note
+    /// target; an effect that accepts notes gets those forwarded to its
+    /// track, on their frames. A key reaches an effect only if it has a
+    /// sidechain input. Returns false when the slot is empty.
+    fn run(&mut self, slot: u32, frames: usize, role: Role) -> bool {
+        if let Role::Instrument { forward } = role {
+            self.retarget_notes(slot, forward);
+        }
         let Some(installed) = self.slots.get_mut(slot as usize).and_then(Option::as_mut) else {
             return false;
         };
@@ -71,6 +96,29 @@ impl ProcessorRack {
         }
         self.pending.retain(|(target, _)| *target != slot);
         self.slot_events[slot as usize].queued = 0;
+        match role {
+            Role::Instrument {
+                forward: Some(track),
+            } => {
+                for event in self.events.as_slice() {
+                    if is_note(&event.kind) {
+                        forward(&mut self.forwarded, &mut self.dropped, track, *event);
+                    }
+                }
+            }
+            Role::Effect { track, .. } if installed.accepts_notes => {
+                for (to, event) in &self.forwarded {
+                    if *to == track && !self.events.push(*event) {
+                        self.dropped = self.dropped.saturating_add(1);
+                    }
+                }
+            }
+            _ => {}
+        }
+        let (effect, keyed) = match role {
+            Role::Instrument { .. } => (false, false),
+            Role::Effect { keyed, .. } => (true, keyed),
+        };
         let [in_left, in_right] = &self.inputs;
         let inputs = if effect {
             [&in_left[..frames], &in_right[..frames]]
@@ -115,11 +163,18 @@ impl ProcessorRack {
     }
 
     /// Runs an instrument and adds its output, after channel gains, into an
-    /// interleaved bus. Returns the loudest values added.
-    pub(crate) fn run_instrument(&mut self, slot: u32, bus: &mut [f32]) -> StereoPeak {
+    /// interleaved bus. Its note events are also forwarded to mixer track
+    /// `forward`, when the channel has a note target. Returns the loudest
+    /// values added.
+    pub(crate) fn run_instrument(
+        &mut self,
+        slot: u32,
+        forward: Option<usize>,
+        bus: &mut [f32],
+    ) -> StereoPeak {
         let frames = bus.len() / OUTPUT_CHANNELS;
         let mut peak = StereoPeak::default();
-        if !self.run(slot, frames, false, false) {
+        if !self.run(slot, frames, Role::Instrument { forward }) {
             return peak;
         }
         let Some([left_gain, right_gain]) = self.gains.get_mut(slot as usize) else {
@@ -141,10 +196,13 @@ impl ProcessorRack {
     /// result with the dry signal, frame by frame: `dry` when given, which
     /// lines the dry signal up with a latent effect, or else the bus as it
     /// came in. `key` is the track's interleaved sidechain input, if it
-    /// receives any. An empty slot passes audio unchanged.
+    /// receives any. `track` is the mixer track the effect sits on, whose
+    /// forwarded notes it gets if it accepts notes. An empty slot passes
+    /// audio unchanged.
     pub(crate) fn run_effect(
         &mut self,
         slot: u32,
+        track: usize,
         wet: &mut Smoothed,
         bus: &mut [f32],
         dry: Option<&[f32]>,
@@ -155,7 +213,11 @@ impl ProcessorRack {
         if let Some(key) = key {
             deinterleave(key, &mut self.sidechain);
         }
-        if !self.run(slot, frames, true, key.is_some()) || wet.is_silent() {
+        let role = Role::Effect {
+            track,
+            keyed: key.is_some(),
+        };
+        if !self.run(slot, frames, role) || wet.is_silent() {
             return;
         }
         if let Some(dry) = dry {
@@ -188,6 +250,7 @@ impl ProcessorRack {
             }
         }
         self.pending.clear();
+        self.forwarded.clear();
     }
 }
 

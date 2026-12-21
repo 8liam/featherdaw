@@ -12,7 +12,8 @@ use studio_core::{
 };
 use studio_engine::config::MAX_BLOCK_FRAMES;
 use studio_engine::{
-    BitDepth, ExportOptions, ExportReport, RenderRange, export_wav_with_progress, render_offline,
+    BitDepth, ExportOptions, ExportReport, LevelMode, RenderRange, apply_dither,
+    export_wav_with_progress, render_offline,
 };
 use studio_media::{EncodeFormat, FlacBits, encode_file};
 use studio_plugin::config::MIN_SAMPLE_RATE;
@@ -23,12 +24,13 @@ use super::types::{Consolidation, RenderOptions, RenderSettings, StemJob, StemSe
 use crate::command::{Command, PatternClipSpec};
 use crate::config::{
     CONSOLIDATE_FILE_STEM, CONSOLIDATE_MASTER_GAIN, CONSOLIDATE_MAX_FILES, FLAC_EXTENSION,
-    MASTER_STEM_NAME, MP3_EXTENSION, OGG_EXTENSION, OGG_QUALITY_MAX, OGG_QUALITY_MIN,
-    STEM_SEPARATOR, WAV_EXTENSION,
+    LEVEL_GAIN_RANGE, LOUDNESS_TARGET_RANGE, MASTER_STEM_NAME, MP3_EXTENSION,
+    NORMALIZE_CEILING_RANGE, OGG_EXTENSION, OGG_QUALITY_MAX, OGG_QUALITY_MIN, STEM_SEPARATOR,
+    TRUE_PEAK_CEILING_RANGE, WAV_EXTENSION,
 };
 use crate::error::{ControlError, Invalid};
 use crate::model::{AudioFormatSpec, BitDepthSpec, RangeSpec};
-use crate::view::{RenderReport, Response, StemsReport};
+use crate::view::{LoudnessReport, RenderReport, Response, StemsReport};
 
 /// The format a path's extension names, if any.
 pub fn format_of_path(path: &Path) -> Option<AudioFormatSpec> {
@@ -63,7 +65,69 @@ fn check_options(options: &RenderOptions) -> Result<(), Invalid> {
     if !(OGG_QUALITY_MIN..=OGG_QUALITY_MAX).contains(&options.ogg_quality) {
         return Err(Invalid::OggQuality(options.ogg_quality));
     }
-    Ok(())
+    check_level(options.level)
+}
+
+fn check_level(level: LevelMode) -> Result<(), Invalid> {
+    let within = |name: &'static str, value: f32, range: std::ops::RangeInclusive<f32>| {
+        if range.contains(&value) {
+            Ok(())
+        } else {
+            Err(Invalid::Level {
+                name,
+                value,
+                min: *range.start(),
+                max: *range.end(),
+            })
+        }
+    };
+    match level {
+        LevelMode::Off => Ok(()),
+        LevelMode::Normalize { ceiling_db } => {
+            within("ceiling_dbfs", ceiling_db, NORMALIZE_CEILING_RANGE)
+        }
+        LevelMode::Loudness { lufs, true_peak_db } => {
+            within("lufs", lufs, LOUDNESS_TARGET_RANGE)?;
+            within("true_peak_dbtp", true_peak_db, TRUE_PEAK_CEILING_RANGE)
+        }
+        LevelMode::Gain { db } => within("gain_db", db, LEVEL_GAIN_RANGE),
+    }
+}
+
+/// `project` as `options.pattern` asks: the project itself, or for pattern
+/// mode a copy whose playlist holds only that pattern from tick 0 on an
+/// unmuted track, without song automation.
+pub fn source_project<'a>(
+    project: &'a Project,
+    options: &RenderOptions,
+) -> Result<std::borrow::Cow<'a, Project>, ControlError> {
+    let Some(pattern) = options.pattern else {
+        return Ok(std::borrow::Cow::Borrowed(project));
+    };
+    let mut copy = project.clone();
+    copy.playlist.clips.clear();
+    copy.playlist.loop_region = None;
+    let track = copy
+        .playlist
+        .tracks
+        .first()
+        .map(|row| row.id)
+        .ok_or(Invalid::NoClips)?;
+    crate::apply::apply(
+        &mut copy,
+        Command::PlacePatternClips {
+            clips: vec![PatternClipSpec {
+                track,
+                pattern,
+                start: Tick::ZERO,
+                length: None,
+            }],
+        },
+    )?;
+    if let Some(row) = copy.playlist.tracks.first_mut() {
+        row.muted = false;
+    }
+    Ok(std::borrow::Cow::Owned(copy))
 }
 
 fn check_path(path: &Path, format: AudioFormatSpec) -> Result<(), Invalid> {
@@ -97,9 +161,9 @@ pub fn resolve_range(project: &Project, range: RangeSpec) -> Result<Option<Rende
     Ok(Some(RenderRange { start, end }))
 }
 
-/// Decodes every sample of `project`. Samples that cannot be decoded play
-/// silent and are returned by path.
-fn decode_samples(project: &Project, sample_rate: u32) -> (SamplePool, Vec<PathBuf>) {
+/// Decodes every sample of `project` at `sample_rate`. Samples that cannot
+/// be decoded play silent and are returned by path.
+pub fn decode_samples(project: &Project, sample_rate: u32) -> (SamplePool, Vec<PathBuf>) {
     let mut pool = SamplePool::new();
     let mut skipped = Vec::new();
     for sample in &project.samples {
@@ -134,7 +198,8 @@ fn encode_format(options: &RenderOptions) -> Option<EncodeFormat> {
     }
 }
 
-/// Renders a compiled song to `path` in `options.format`, over `range`.
+/// Renders a compiled song to `path` in `options.format`, over `range`,
+/// with the level and dither `options` ask for.
 /// Reports progress from 0 to 1; returning `Break` stops the render, removes
 /// any partial file and returns `Ok(None)`.
 pub fn render_song_file(
@@ -151,20 +216,47 @@ pub fn render_song_file(
         bit_depth: BitDepth::from(options.bit_depth),
         tail: options.tail.into(),
         range,
+        // Only WAV is quantized by the engine; FLAC is dithered below.
+        dither: options.dither && options.format == AudioFormatSpec::Wav,
+        level: options.level,
     };
+    render_with(song, setup, path, options, &export, progress)
+}
+
+/// `render_song_file` with the engine options already worked out, so a
+/// stem can take the master's gain.
+fn render_with(
+    song: &RenderSong,
+    setup: Vec<EngineCommand>,
+    path: &Path,
+    options: &RenderOptions,
+    export: &ExportOptions,
+    progress: impl FnMut(f32) -> ControlFlow<()>,
+) -> Result<Option<ExportReport>, ControlError> {
     let Some(format) = encode_format(options) else {
         return Ok(export_wav_with_progress(
             song,
             setup,
             options.sample_rate,
-            &export,
+            export,
             path,
             progress,
         )?);
     };
-    let Some(audio) = render_offline(song, setup, options.sample_rate, &export, progress)? else {
+    let Some(mut audio) = render_offline(song, setup, options.sample_rate, export, progress)?
+    else {
         return Ok(None);
     };
+    let report = ExportReport::from(&audio);
+    if let EncodeFormat::Flac { bits } = format
+        && options.dither
+    {
+        let depth = match bits {
+            FlacBits::Sixteen => BitDepth::Sixteen,
+            FlacBits::TwentyFour => BitDepth::TwentyFour,
+        };
+        apply_dither(&mut audio.samples, depth);
+    }
     encode_file(
         path,
         &audio.samples,
@@ -172,10 +264,7 @@ pub fn render_song_file(
         audio.sample_rate,
         format,
     )?;
-    Ok(Some(ExportReport {
-        frames: audio.frames(),
-        peak: audio.peak,
-    }))
+    Ok(Some(report))
 }
 
 fn render_compiled(
@@ -217,15 +306,17 @@ pub fn render_wav(
     let options = &settings.options;
     check_options(options)?;
     check_path(&settings.path, options.format)?;
-    let range = resolve_range(project, options.range)?;
-    let (pool, skipped_samples) = decode_samples(project, options.sample_rate);
-    let report = render_compiled(project, &pool, &registry, &settings.path, options, range)?;
+    let project = source_project(project, options)?;
+    let range = resolve_range(&project, options.range)?;
+    let (pool, skipped_samples) = decode_samples(&project, options.sample_rate);
+    let report = render_compiled(&project, &pool, &registry, &settings.path, options, range)?;
     Ok(RenderReport {
         path: settings.path.clone(),
         sample_rate: options.sample_rate,
         frames: report.frames,
         seconds: seconds(report.frames, options.sample_rate),
         peak: report.peak,
+        loudness: LoudnessReport::from(&report),
         skipped_samples,
     })
 }
@@ -316,7 +407,21 @@ pub fn plan_stems(project: &Project, settings: &StemSettings) -> Vec<StemJob> {
     jobs
 }
 
-/// Checks stem settings before anything renders.
+/// The options of every stem file after the master: the master's level
+/// gain as a fixed gain, so the stems still sum to the master file.
+pub fn stem_options(options: &RenderOptions, master: &ExportReport) -> RenderOptions {
+    let level = match options.level {
+        LevelMode::Off => LevelMode::Off,
+        _ => LevelMode::Gain { db: master.gain_db },
+    };
+    RenderOptions {
+        level,
+        ..options.clone()
+    }
+}
+
+/// Checks stem settings before anything renders. `project` is the source
+/// project `source_project` gives.
 pub fn check_stems(
     project: &Project,
     settings: &StemSettings,
@@ -331,19 +436,28 @@ pub fn check_stems(
 /// Renders the master mix and one file per mixer track (FL's "split mixer
 /// tracks"). Each track file is the track soloed through the master, so on
 /// a song with flat routing and no master effects the track files sum to
-/// the master file. Samples are decoded once. Blocking.
+/// the master file. Master effects that are not linear (a limiter, a
+/// compressor) break the sum. A level setting is worked out on the master
+/// and its gain given to every track file. Samples are decoded once.
+/// Blocking.
 pub fn render_stems(
     project: &Project,
     registry: Arc<Registry>,
     settings: &StemSettings,
 ) -> Result<StemsReport, ControlError> {
     let options = &settings.options;
-    let range = check_stems(project, settings)?;
-    let (pool, skipped_samples) = decode_samples(project, options.sample_rate);
+    let project = source_project(project, options)?;
+    let range = check_stems(&project, settings)?;
+    let (pool, skipped_samples) = decode_samples(&project, options.sample_rate);
     let mut stems = Vec::new();
-    for job in plan_stems(project, settings) {
+    let mut track_options = None;
+    for job in plan_stems(&project, settings) {
+        let options = track_options.as_ref().unwrap_or(options);
         let report = render_compiled(&job.project, &pool, &registry, &job.path, options, range)?;
         stems.push(job.report(&report, options.sample_rate));
+        if track_options.is_none() {
+            track_options = Some(stem_options(options, &report));
+        }
     }
     Ok(StemsReport {
         sample_rate: options.sample_rate,

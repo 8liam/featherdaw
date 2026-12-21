@@ -29,7 +29,7 @@ fn shape_picture(value: ValueOf<'_>) -> CurvePoints {
 }
 
 pub(in crate::builtin) fn layout() -> LayoutSpec {
-    LayoutSpec::new(LayoutWidth::Medium).tab(
+    LayoutSpec::new(LayoutWidth::Wide).tab(
         "Main",
         vec![
             SectionSpec::new("Curve").row([shape(shape_picture), meters(MeterSet::LEVELS)]),

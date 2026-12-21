@@ -41,7 +41,7 @@ The reader lives in `crates/project/src/io/flp`. Event ids follow [PyFLP](https:
 | Fruity DrumSynth Live | `drums` |
 | Fruity Granulizer | `grain` |
 | SimSynth, SimSynth Live, WASP, WASP XT, PoiZone, Harmless | `synth` |
-| Fruity Reverb, Fruity Reeverb (and 2) | `reverb` |
+| Fruity Reverb, Fruity Reeverb (and 2 of each) | `reverb` |
 | Fruity Convolver | `convolver` |
 | Fruity Delay, Delay 2, Delay 3, Delay Bank | `delay` |
 | Fruity Parametric EQ (and 2), Fruity 7 Band EQualizer | `eq` |
@@ -99,7 +99,7 @@ Fast Dist's pre and threshold set one FeatherDAW drive together, so automating e
 - Settings of plugins not in the table above, and of every VST.
 - Automation of plugin parameters not in the table above, of instrument (channel) plugins, and of the level of an insert's main output route, which becomes the track's output rather than a send. A send level of FL's full scale imports as unity gain, and a slot's on state switches at half way. An automation clip linked to more than one target follows the first one FeatherDAW can automate, and the warnings name the links it dropped.
 - Tempo automation outside 60 to 180 BPM, the range of FeatherDAW tempo envelopes: it is held at the nearest end.
-- Fine pitch on instrument channels: samplers play it, built-in instruments and hosted plugins ignore it for now. The warnings count these notes.
+- Fine pitch: samplers and built-in instruments play it. Plugins with no built-in stand-in ignore it, and the warnings count those notes.
 - Sampler settings beyond the sample and root key: envelopes, filters, time stretch, loop points.
 - FL inserts above 32 when all 32 FeatherDAW tracks are taken, and more than 10 effects per insert.
 - Arrangements after the first (FL 20+).
