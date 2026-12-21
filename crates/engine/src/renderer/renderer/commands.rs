@@ -192,6 +192,25 @@ impl Renderer {
         self.rules.reset();
     }
 
+    /// Whether song playback has reached the end of the time selection.
+    pub(super) fn loop_due(&self) -> bool {
+        let transport = &self.transport;
+        transport.playing
+            && transport.mode == PlayMode::Song
+            && !transport.recording
+            && self
+                .song
+                .loop_region
+                .is_some_and(|region| transport.due(region.end.0))
+    }
+
+    /// Jumps back to the start of the time selection.
+    pub(super) fn loop_back(&mut self) {
+        if let Some(region) = self.song.loop_region {
+            self.jump(region.start);
+        }
+    }
+
     fn jump(&mut self, tick: Tick) {
         self.release_scheduled();
         self.transport.seek(tick.0 as f64);

@@ -251,7 +251,7 @@ const BUILD: &[VariantSpec] = &[
     (
         "set_loop_region",
         "set_loop_region",
-        "Set the playlist timeline selection (Ctrl+drag on the ruler) from start to end ticks.",
+        "Set the playlist time selection (ruler Ctrl+drag) in ticks; song play loops it.",
         Effect::Edit,
     ),
     (
