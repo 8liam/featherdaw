@@ -90,7 +90,8 @@ pub struct NoteEvent {
     /// for note offs and for hosted plugins, which ignore it.
     pub glide: NoteGlide,
     /// Detune of this note alone in cents, FL's note fine pitch. 0.0 for
-    /// note offs and live notes; hosted plugins ignore it.
+    /// note offs and live notes. Hosted CLAP and VST3 plugins get it as the
+    /// note's tuning; Audio Units and MIDI-only CLAP plugins ignore it.
     pub fine_pitch: f32,
 }
 
