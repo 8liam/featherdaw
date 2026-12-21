@@ -25,6 +25,10 @@ pub(super) enum RackCommand {
     },
     /// Show or hide the graph editor (FL: Ctrl+K).
     ToggleGraph,
+    /// Play the selected channels' steps back to front.
+    Reverse,
+    /// Draw new random steps on the selected channels.
+    Randomize,
 }
 
 /// Bindings in the `ChannelRack` context.

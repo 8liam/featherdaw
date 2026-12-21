@@ -1197,7 +1197,10 @@ fn loop_steps_groups_and_step_transforms_are_checked() {
         Err(ControlError::Invalid(Invalid::LoopSteps(_)))
     ));
     set(&mut project, ChannelSetting::Group(Some(" Drums ".into()))).unwrap();
-    assert_eq!(project.channel(first).unwrap().group.as_deref(), Some("Drums"));
+    assert_eq!(
+        project.channel(first).unwrap().group.as_deref(),
+        Some("Drums")
+    );
     set(&mut project, ChannelSetting::Group(Some("  ".into()))).unwrap();
     assert_eq!(project.channel(first).unwrap().group, None);
     assert!(matches!(

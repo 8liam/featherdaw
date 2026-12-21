@@ -5,12 +5,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use studio_core::{
-    AudioClipParams, Bpm, ChannelId, ChannelKind, ClipNeighbors, ClipSource, DEFAULT_ROOT_KEY,
-    MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MixerTrackIndex, PlaylistTrackId, ProcessorKey, Project,
-    RenderAutomation, RenderAutomationTarget, RenderChannel, RenderClip, RenderClipAudio,
-    RenderClipKind, RenderEffect, RenderMixerTrack, RenderNote, RenderPattern, RenderSend,
-    RenderSong, RenderStereo, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN, STRETCH_UNITY_PPM,
-    SampleBuffer, SampleId, SamplePool, TempoMap, Tick, ACCENT_VELOCITY_BOOST,
+    ACCENT_VELOCITY_BOOST, AudioClipParams, Bpm, ChannelId, ChannelKind, ClipNeighbors, ClipSource,
+    DEFAULT_ROOT_KEY, MAX_EFFECT_SLOTS, MAX_MIXER_SENDS, MixerTrackIndex, PlaylistTrackId,
+    ProcessorKey, Project, RenderAutomation, RenderAutomationTarget, RenderChannel, RenderClip,
+    RenderClipAudio, RenderClipKind, RenderEffect, RenderMixerTrack, RenderNote, RenderPattern,
+    RenderSend, RenderSong, RenderStereo, STEREO_SEPARATION_MAX, STEREO_SEPARATION_MIN,
+    STRETCH_UNITY_PPM, SampleBuffer, SampleId, SamplePool, TempoMap, Tick,
 };
 
 use studio_core::rack::{channel_steps, swung_start};
@@ -208,8 +208,12 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
 fn lane_loop_ticks(project: &Project, channel: ChannelId, length: Tick) -> Option<Tick> {
     let channel = project.channel(channel)?;
     channel.loop_steps?;
-    let pattern = u32::try_from(length.0.div_ceil(studio_core::time::ticks_per_step().0.max(1)))
-        .unwrap_or(u32::MAX);
+    let pattern = u32::try_from(
+        length
+            .0
+            .div_ceil(studio_core::time::ticks_per_step().0.max(1)),
+    )
+    .unwrap_or(u32::MAX);
     let every = step_to_tick(u64::from(channel_steps(channel, pattern)));
     (every < length && every > Tick::ZERO).then_some(every)
 }

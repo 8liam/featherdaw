@@ -205,8 +205,14 @@ fn transform_steps_shifts_reverses_and_randomizes_inside_the_loop() {
     let every = FillEvery::new(4).unwrap();
     let edits = fill_steps(&mut project, pattern, channel, every, 0, 0.8).unwrap();
     apply_all(&mut project, edits);
-    let edits =
-        transform_steps(&mut project, pattern, channel, StepTransform::Shift(-1), None).unwrap();
+    let edits = transform_steps(
+        &mut project,
+        pattern,
+        channel,
+        StepTransform::Shift(-1),
+        None,
+    )
+    .unwrap();
     apply_all(&mut project, edits);
     assert_eq!(steps_of(&project, pattern), vec![3, 7, 11, 15]);
     let edits =
@@ -233,7 +239,11 @@ fn transform_steps_shifts_reverses_and_randomizes_inside_the_loop() {
     assert!(!first.is_empty() && first.len() < 16, "{first:?}");
     let edits = transform_steps(&mut project, pattern, channel, random, None).unwrap();
     apply_all(&mut project, edits);
-    assert_eq!(steps_of(&project, pattern), first, "a seed gives the same steps");
+    assert_eq!(
+        steps_of(&project, pattern),
+        first,
+        "a seed gives the same steps"
+    );
     let full = StepTransform::Randomize {
         seed: 1,
         density: 1.0,

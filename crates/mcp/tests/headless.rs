@@ -265,7 +265,11 @@ fn builds_and_renders_a_drum_and_bass_song() {
     client.call("transform_steps", random.clone());
     let first_draw = lane_starts(&mut client, kick_copy);
     client.call("transform_steps", random);
-    assert_eq!(lane_starts(&mut client, kick_copy), first_draw, "a seed repeats");
+    assert_eq!(
+        lane_starts(&mut client, kick_copy),
+        first_draw,
+        "a seed repeats"
+    );
     let dense = client.try_call(
         "transform_steps",
         json!({"pattern": pattern, "channel": kick_copy,

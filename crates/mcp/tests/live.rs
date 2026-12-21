@@ -285,7 +285,10 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "transform_steps",
         json!({"pattern": first_pattern, "channel": copy, "transform": {"kind": "reverse"}}),
     );
-    assert_eq!(reversed["state"]["lane"]["channel"], copy, "readback: {reversed}");
+    assert_eq!(
+        reversed["state"]["lane"]["channel"], copy,
+        "readback: {reversed}"
+    );
     client.call(
         "transform_steps",
         json!({"pattern": first_pattern, "channel": copy,
