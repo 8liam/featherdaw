@@ -3249,3 +3249,67 @@ fn prism_bass_bank_lists_by_role_loads_and_renders() {
         .clone();
     assert_eq!(attack["value"], 3_000.0, "{loaded}");
 }
+
+#[test]
+fn tines_starts_from_a_preset_takes_params_and_renders_chords() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+
+    let listed = client.call(
+        "list_presets",
+        json!({"role": "keys", "processor": "openstudio.tines"}),
+    );
+    assert_eq!(
+        listed["presets"][0]["processor"], "openstudio.tines",
+        "{listed}"
+    );
+    let added = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.tines", "preset": "Instruments/Tines/Stage Bark"}),
+    );
+    let channel = added["channel"].as_u64().unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let by_name = |name: &str| {
+        params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("{name} in {params}"))
+            .clone()
+    };
+    assert_eq!(by_name("Bark")["value"], 0.85, "{params}");
+    assert_eq!(by_name("Tremolo Rate")["unit"], "hz", "{params}");
+    let set = client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": by_name("Chorus")["id"], "value": 0.6}),
+    );
+    assert_eq!(set["state"]["param"]["value"], 0.6, "{set}");
+
+    let pattern = client.call(
+        "create_pattern",
+        json!({"name": "Keys", "length_steps": 16}),
+    )["pattern"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": channel, "notes": [
+            {"start": 0, "length": 384, "key": 60, "velocity": 0.9},
+            {"start": 0, "length": 384, "key": 64, "velocity": 0.7},
+            {"start": 0, "length": 384, "key": 67, "velocity": 0.7},
+            {"start": 0, "length": 384, "key": 71, "velocity": 0.6}
+        ]}),
+    );
+    let track = client.call("project_snapshot", json!({}))["tracks"][0]["id"]
+        .as_u64()
+        .unwrap();
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let left = render_left(&sandbox, &mut client, "tines.wav");
+    assert!(left.iter().all(|sample| sample.is_finite()));
+    assert!(left.iter().any(|sample| sample.abs() > 0.05));
+}
