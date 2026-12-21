@@ -1419,6 +1419,61 @@ fn deesser_doubler_and_rider_are_added_and_set_through_the_app() {
 }
 
 #[test]
+fn the_formant_shifter_is_added_and_set_through_the_app() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let processor = "openstudio.formant";
+    let slot = client.call("add_effect", json!({"track": 1, "processor": processor}))["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    for (name, value) in [
+        ("Formant", -4.0),
+        ("Pitch", 3.0),
+        ("Character", 0.5),
+        ("Throat", -0.25),
+        ("Mode", 1.0),
+    ] {
+        let id = params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("{processor} has no {name}: {params}"))["id"]
+            .as_u64()
+            .unwrap();
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": id, "value": value}),
+        );
+        let after = client.call("get_processor_params", json!({"owner": owner}));
+        let read = after["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["id"] == id)
+            .unwrap()["value"]
+            .as_f64()
+            .unwrap();
+        assert!((read - value).abs() < 1.0e-9, "{name}: {after}");
+    }
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for op in ["command:add_effect", "command:set_processor_param"] {
+        assert!(log.iter().any(|seen| seen == op), "{op} missing: {log:?}");
+    }
+}
+
+#[test]
 fn reverb_pack_effects_are_added_and_set_through_the_app() {
     add_and_set_through_the_app(&REVERB_PACK);
 }

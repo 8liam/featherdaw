@@ -73,5 +73,18 @@ pub(super) const FORMANT_ENVELOPE_PASSES: usize = 8;
 pub(super) const FORMANT_LOG_FLOOR: f32 = 1.0e-9;
 /// Most a warp may boost or cut one bin, as a natural log (about 24 dB).
 pub(super) const FORMANT_MAX_LOG_GAIN: f32 = 2.76;
+/// Pitch range an adaptive formant warp looks for, in Hz.
+pub(super) const FORMANT_MAX_PITCH_HZ: f64 = 1_000.0;
+pub(super) const FORMANT_MIN_PITCH_HZ: f64 = 50.0;
+/// Cepstral peak, in nepers, above which a frame counts as pitched. Noise
+/// stays near 0.05 at a 2048-frame transform; a clear voice reaches far
+/// over 0.1.
+pub(super) const FORMANT_VOICED_CEPSTRUM: f32 = 0.1;
+/// Share of the pitch period an adaptive lifter keeps: 3 ms at 100 Hz.
+pub(super) const FORMANT_ADAPTIVE_FRACTION: f32 = 0.3;
+/// Longest adaptive lifter, in seconds.
+pub(super) const FORMANT_ADAPTIVE_MAX_SECONDS: f64 = 0.004;
+/// Frequency below which a formant-warp tilt bends the warp, in Hz.
+pub(in crate::builtin) const FORMANT_TILT_PIVOT_HZ: f64 = 1_000.0;
 /// Warps this close to one pass the spectrum untouched.
 pub(super) const FORMANT_UNITY: f64 = 1.0e-6;

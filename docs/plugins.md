@@ -164,6 +164,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.vocoder` | Vocoder | effect | 17 |
 | `openstudio.pitch_shifter` | Pitch Shifter | effect | 6 |
 | `openstudio.pitch_corrector` | Pitch Corrector | effect | 21 |
+| `openstudio.formant` | Formant Shifter | effect | 6 |
 | `openstudio.deesser` | De-esser | effect | 6 |
 | `openstudio.doubler` | Doubler | effect | 6 |
 | `openstudio.rider` | Vocal Rider | effect | 5 |
@@ -261,6 +262,16 @@ Three effects sit next to the pitch corrector for recorded vocals. None adds lat
 `openstudio.rider` (Vocal Rider) reads the stereo level with a 40 ms mean-square detector. While it sits over Gate (-80 to -30 dB), the gain heads for the move that puts the level on Target (-40 to -6 dB), limited to Range (0 to 24 dB) either way. Under Gate, breaths and gaps, the gain holds. The gain glides in decibels over 3 s at Speed 0 down to 80 ms at Speed 1, so it rides phrases instead of pumping on syllables. Output trims after. The editor draws the settled gain curve (level out against level in) with the live input level, and the reduction meter shows any cut.
 
 Each ships three presets under `Effects/De-esser/`, `Effects/Doubler/` and `Effects/Vocal Rider/`. The Vocal Chain group under `Effects/Vocal Chain/` is one preset per insert of a lead vocal, numbered in chain order: `1 Tune` (pitch corrector), `2 De-ess`, `3 Compress`, `4 Tone` (EQ) and `5 Double Send` (doubler at Mix 1, for a send track). These do not count towards each effect's own preset number.
+## Formant Shifter
+
+`openstudio.formant` (Formant Shifter) moves a voice's formants without moving its pitch. Formant runs from -12 to +12 semitones. Each channel goes into a delay line. With Pitch (-12 to +12 semitones) at zero it is read straight through; otherwise the pitch shifter's two crossfaded taps read it at the new ratio. Either way the result goes through a spectral envelope warp: a Hann-windowed short-time Fourier transform at a quarter-frame hop, with the envelope found by iterated cepstral smoothing ("true envelope"), so it sits on the harmonic peaks instead of sagging between them. Each bin is scaled by the envelope at the source frequency over the envelope at its own. The warp first puts back the envelope the pitch shift moved, then moves it by Formant, so pitch and formants stay independent.
+
+The envelope's lifter follows the voice. Each frame finds its pitch period as the highest cepstral peak between 50 Hz and 1 kHz. A clear peak (over 0.1) sets the lifter to 0.3 of the period, between 1.5 and 4 ms. A low voice then gets a sharp first formant and a high voice's harmonics stay out of the envelope. Unpitched frames keep 1.5 ms. Boosts and cuts per bin stop at 24 dB.
+
+Character is a gender macro over both: at +1 it adds 4 semitones to the formants and 5 to the pitch for a smaller voice, and at -1 it takes them off for a bigger one. The sums stay inside the Formant and Pitch ranges. Throat bends the warp below 1 kHz by `(f / 1 kHz) ^ (-0.35 x Throat)`, so +1 pulls a 500 Hz first formant down about 4 semitones and leaves the formants above 1 kHz where Formant put them. Mix crossfades with the dry signal, which is delayed to line up.
+
+Mode picks the shifter window and transform frame. Quality uses a 40 ms window and a 2048-frame transform at 48 kHz: 960 + 2048 frames, about 63 ms. Low latency uses an 8 ms window and a 512-frame transform: 192 + 512 frames, about 15 ms, with a coarser envelope that cannot follow pitches under about 190 Hz. The reported latency is always the full delay of the current mode and does not move with the other settings. The editor draws a vowel's envelope as the input has it (faint, low) and as it leaves (tall) with the output's harmonics as stems, beside the live level meters. Four presets ship under `Effects/Formant Shifter/`.
+
 ## Plate
 
 `openstudio.plate` is a dense, bright plate. The input is summed to mono, held back by Predelay (0 to 250 ms), band limited and smeared by four all-passes, then fed into a tank of two halves that cross-feed in a figure-8 (the topology Jon Dattorro published in 1997). Each half runs a swung all-pass, a delay, a one-pole Damping low-pass, a second all-pass and a second delay. The decay gain of each stretch follows from its length, so the impulse response falls 60 dB over Decay (0.2 to 20 s) at any sample rate; with Damping at 0 the measured fall is within 25% of the setting. Modulation swings each half's first all-pass by up to 24 frames at the 29.8 kHz tuning rate, 0.9 Hz, the two halves a quarter cycle apart. Seven taps per side spread over both halves set the stereo image, and Width blends it back to mono. Every feedback path flushes denormals, so a finished tail costs no more CPU than audio. The editor draws the decay over time and the tail's tone beside the level meters. Three presets live under `Effects/Plate/`: Vocal Plate, Snare Plate and Long Bright Plate.
