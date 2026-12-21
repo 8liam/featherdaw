@@ -3,6 +3,7 @@ use std::time::Instant;
 use realfft::RealFftPlanner;
 
 use super::config::*;
+use super::manual::{Rotating, Tabled, Wheels};
 use super::params::*;
 use super::{DRAWBAR_ID, Drawbar};
 use crate::builtin::instrument::hz;
@@ -378,7 +379,7 @@ fn without_the_rotary_the_level_stays_steady() {
 
 #[test]
 fn switching_speed_ramps_each_rotor_at_its_own_rate() {
-    let mut organ = Drawbar::new();
+    let mut organ = Drawbar::<Rotating>::new();
     organ.prepare(&ProcessSetup {
         sample_rate: RATE,
         max_block_frames: BLOCK,
@@ -395,7 +396,7 @@ fn switching_speed_ramps_each_rotor_at_its_own_rate() {
             value,
         },
     };
-    let run = |organ: &mut Drawbar, seconds: f64, events: &[Event]| {
+    let run = |organ: &mut Drawbar<Rotating>, seconds: f64, events: &[Event]| {
         render_processor(organ, frames(seconds), events, TransportInfo::default());
         (organ.chain.horn.speed, organ.chain.drum.speed)
     };
@@ -625,5 +626,44 @@ fn drawbar_render_time() {
         "drawbar: 10-note chord, {seconds} s at {RATE} Hz rendered in {:.1} ms ({:.2}% of real time)",
         best * 1_000.0,
         best / seconds * 100.0
+    );
+}
+
+/// The default patch with every drawbar out, percussion, click and
+/// leakage on, so the bank is as full as it gets.
+fn full<W: Wheels>() -> Drawbar<W> {
+    let mut organ = Drawbar::<W>::new();
+    for bar in 0..DRAWBARS {
+        organ.set_param(ParamId((DRAWBAR_FIRST + bar) as u32), DRAWBAR_MAX);
+    }
+    for (index, value) in [(PERCUSSION, 1.0), (KEY_CLICK, 1.0), (LEAKAGE, 1.0)] {
+        organ.set_param(ParamId(index as u32), value);
+    }
+    organ
+}
+
+#[test]
+fn the_rotating_wheels_sound_as_the_sine_table_did() {
+    let mut events: Vec<Event> = [24, 36, 43, 48, 52, 55, 60, 64, 67, 71, 74, 96, 108, 127]
+        .into_iter()
+        .enumerate()
+        .flat_map(|(index, key)| {
+            let start = at(0.05 * index as f64);
+            [on(key, start), off(key, start + at(1.5))]
+        })
+        .collect();
+    events.push(Event {
+        offset: at(1.0) as u32,
+        kind: EventKind::PitchBend {
+            channel: 0,
+            value: 0.5,
+        },
+    });
+    events.sort_by_key(|event| event.offset);
+    assert_matches_old(
+        &mut full::<Tabled>(),
+        &mut full::<Rotating>(),
+        at(3.0),
+        &events,
     );
 }
