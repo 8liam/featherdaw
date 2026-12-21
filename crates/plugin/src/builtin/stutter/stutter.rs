@@ -1,5 +1,9 @@
-//! The Reelcut processor: a history buffer read back through the selected
-//! pattern's time curve, then shaped by its volume curve.
+//! The Reelcut processor: a history buffer read back through the playing
+//! pattern's time curve, then shaped by its volume curve. MIDI notes routed
+//! to the slot pick the pattern, like FL's Gross Beat: the newest held key
+//! in range plays its slot, and with none held the Pattern parameter's slot
+//! plays. Every change of the playing pattern crossfades from the frame of
+//! its note.
 
 use std::sync::Arc;
 
@@ -8,13 +12,14 @@ use super::patterns::StutterPatterns;
 use crate::builtin::dsp::{DelayLine, GainTap, ms_to_frames};
 use crate::builtin::effect::{
     DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, VENDOR, ms_linear_param, percent_param,
+    stepped_param, toggle_param,
 };
 use crate::builtin::factory::apply_params;
 use crate::builtin::shift::shape::{Point, Shape};
 use crate::config::CHANNELS;
 use crate::error::PluginError;
 use crate::param::ParamDescriptor;
-use crate::processor::TransportInfo;
+use crate::processor::{EventKind, TransportInfo};
 use crate::registry::{
     Controller, GainReadout, ProcessorFactory, ProcessorInfo, ProcessorInstance, ProcessorKind,
     Readout,
@@ -39,6 +44,15 @@ pub(super) fn params() -> Vec<ParamDescriptor> {
         ParamDescriptor::choice(LENGTH, LENGTH_NAME, &lengths, LENGTH_DEFAULT),
         ParamDescriptor::choice(TRIGGER, TRIGGER_NAME, &TRIGGERS, TRIGGER_BAR),
         ms_linear_param(SMOOTH, SMOOTH_NAME, SMOOTH_RANGE, SMOOTH_DEFAULT),
+        stepped_param(
+            BASE_NOTE,
+            BASE_NOTE_NAME,
+            BASE_NOTE_RANGE,
+            BASE_NOTE_DEFAULT,
+        ),
+        ParamDescriptor::choice(HOLD, HOLD_NAME, &HOLDS, HOLD_FOLLOW),
+        toggle_param(LATCH, LATCH_NAME, false),
+        toggle_param(VELOCITY, VELOCITY_NAME, false),
     ]
 }
 
@@ -106,10 +120,72 @@ fn shape(points: &[[f32; 2]]) -> Shape {
     shape
 }
 
+/// MIDI notes held now with their velocities, oldest first. Fixed size, so
+/// it never allocates.
+#[derive(Debug, Clone, Copy, Default)]
+struct HeldNotes {
+    notes: [(u8, f32); MAX_HELD],
+    count: usize,
+}
+
+impl HeldNotes {
+    /// Holds `key` as the newest note. A full list drops its oldest.
+    fn press(&mut self, key: u8, velocity: f32) {
+        self.release(key);
+        if self.count == MAX_HELD {
+            self.notes.copy_within(1.., 0);
+            self.count -= 1;
+        }
+        self.notes[self.count] = (key, velocity);
+        self.count += 1;
+    }
+
+    fn release(&mut self, key: u8) {
+        if let Some(at) = self.notes[..self.count]
+            .iter()
+            .position(|(held, _)| *held == key)
+        {
+            self.notes.copy_within(at + 1..self.count, at);
+            self.count -= 1;
+        }
+    }
+
+    fn clear(&mut self) {
+        self.count = 0;
+    }
+
+    /// Newest first.
+    fn newest(&self) -> impl Iterator<Item = (u8, f32)> + '_ {
+        self.notes[..self.count].iter().rev().copied()
+    }
+}
+
+/// What plays: a pattern slot and the share of the mix it gets.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Playing {
+    slot: usize,
+    velocity: f32,
+}
+
 pub(super) struct Stutter {
     rate: f64,
     mix: f32,
+    /// The Pattern parameter's slot, which plays with no note held.
     pattern: usize,
+    base_note: u8,
+    hold: usize,
+    latch: bool,
+    velocity_mix: bool,
+    held: HeldNotes,
+    /// The last note in range, kept by Latch after its release.
+    latched: Option<(u8, f32)>,
+    playing: Playing,
+    /// The playing pattern changed between slices: the next frame starts a
+    /// switch crossfade.
+    switched: bool,
+    /// Beat the playing pattern's cycle starts from: 0 to follow the song,
+    /// or the beat of the note that restarted it.
+    origin: f64,
     length: usize,
     trigger: usize,
     smooth_ms: f64,
@@ -127,7 +203,16 @@ pub(super) struct Stutter {
     delay: f64,
     /// Delay of the read head being faded out.
     old_delay: f64,
+    /// Gain and mix of the head being faded out, frozen by a pattern switch;
+    /// `None` follows the new head, for a jump inside one pattern.
+    old_gain: Option<f32>,
+    old_mix: Option<f32>,
+    fade_len: usize,
     fade_left: usize,
+    /// Shortest switch crossfade, in frames.
+    switch_fade: usize,
+    /// Mix of the last frame, the Mix parameter times the note's velocity.
+    mix_now: f32,
     gain: f32,
     tap: Arc<GainTap>,
 }
@@ -145,6 +230,18 @@ impl Stutter {
             rate: DEFAULT_SAMPLE_RATE,
             mix: MIX_DEFAULT as f32,
             pattern: PATTERN_DEFAULT,
+            base_note: BASE_NOTE_DEFAULT as u8,
+            hold: HOLD_FOLLOW,
+            latch: false,
+            velocity_mix: false,
+            held: HeldNotes::default(),
+            latched: None,
+            playing: Playing {
+                slot: PATTERN_DEFAULT,
+                velocity: 1.0,
+            },
+            switched: false,
+            origin: 0.0,
             length: LENGTH_DEFAULT,
             trigger: TRIGGER_BAR,
             smooth_ms: SMOOTH_DEFAULT,
@@ -157,7 +254,12 @@ impl Stutter {
             was_playing: false,
             delay: 0.0,
             old_delay: 0.0,
+            old_gain: None,
+            old_mix: None,
+            fade_len: 0,
             fade_left: 0,
+            switch_fade: 0,
+            mix_now: MIX_DEFAULT as f32,
             gain: 1.0,
             tap,
         };
@@ -167,6 +269,7 @@ impl Stutter {
 
     fn update(&mut self) {
         self.crossfade = ms_to_frames(self.smooth_ms, self.rate);
+        self.switch_fade = ms_to_frames(SWITCH_FADE_MS, self.rate).max(1);
         // A linear ramp: a full-range volume step takes the smoothing time.
         self.slew = if self.crossfade > 0 {
             (self.crossfade as f32).recip()
@@ -176,7 +279,53 @@ impl Stutter {
     }
 
     fn lanes(&self) -> &Lanes {
-        &self.lanes[self.pattern]
+        &self.lanes[self.playing.slot]
+    }
+
+    /// The slot `key` plays, if it is one of the sixteen above the base.
+    fn slot_of(&self, key: u8) -> Option<usize> {
+        usize::from(key)
+            .checked_sub(usize::from(self.base_note))
+            .filter(|slot| *slot < PATTERN_COUNT)
+    }
+
+    /// What should play now: the newest held key in range, then a latched
+    /// key, then the Pattern parameter's slot at full mix.
+    fn choose(&self) -> Playing {
+        let velocity = |velocity: f32| {
+            if self.velocity_mix {
+                velocity.clamp(0.0, 1.0)
+            } else {
+                1.0
+            }
+        };
+        self.held
+            .newest()
+            .chain(self.latched.filter(|_| self.latch))
+            .find_map(|(key, vel)| {
+                self.slot_of(key).map(|slot| Playing {
+                    slot,
+                    velocity: velocity(vel),
+                })
+            })
+            .unwrap_or(Playing {
+                slot: self.pattern,
+                velocity: 1.0,
+            })
+    }
+
+    /// Picks what plays and crossfades to it from the next frame if it
+    /// changed. Back on the Pattern parameter's slot the cycle follows the
+    /// song again.
+    fn retarget(&mut self) {
+        let playing = self.choose();
+        if playing != self.playing {
+            self.playing = playing;
+            self.switched = true;
+        }
+        if self.held.count == 0 && !(self.latch && self.latched.is_some()) {
+            self.origin = 0.0;
+        }
     }
 
     /// Bar mode follows the host clock at block starts and free-runs while
@@ -241,7 +390,16 @@ impl Effect for Stutter {
         self.was_playing = false;
         self.delay = 0.0;
         self.old_delay = 0.0;
+        self.old_gain = None;
+        self.old_mix = None;
+        self.fade_len = 0;
         self.fade_left = 0;
+        self.held.clear();
+        self.latched = None;
+        self.origin = 0.0;
+        self.playing = self.choose();
+        self.switched = false;
+        self.mix_now = self.mix * self.playing.velocity;
         self.gain = self.lanes().volume.value(0.0, 0.0);
     }
 
@@ -252,15 +410,60 @@ impl Effect for Stutter {
         let slot = |value: f64, len: usize| (value.max(0.0).round() as usize).min(len - 1);
         match id {
             MIX => self.mix = value.clamp(MIX_RANGE.0, MIX_RANGE.1) as f32,
-            PATTERN => self.pattern = slot(value, PATTERN_COUNT),
+            PATTERN => {
+                self.pattern = slot(value, PATTERN_COUNT);
+                self.retarget();
+            }
             LENGTH => self.length = slot(value, LENGTHS.len()),
             TRIGGER => self.trigger = slot(value, TRIGGERS.len()),
             SMOOTH => {
                 self.smooth_ms = value.clamp(SMOOTH_RANGE.0, SMOOTH_RANGE.1);
                 self.update();
             }
+            BASE_NOTE => {
+                let (low, high) = BASE_NOTE_RANGE;
+                self.base_note = value.round().clamp(low, high) as u8;
+                self.retarget();
+            }
+            HOLD => self.hold = slot(value, HOLDS.len()),
+            LATCH => {
+                self.latch = value >= 0.5;
+                self.retarget();
+            }
+            VELOCITY => {
+                self.velocity_mix = value >= 0.5;
+                self.retarget();
+            }
             _ => {}
         }
+    }
+
+    fn accepts_notes(&self) -> bool {
+        true
+    }
+
+    fn note(&mut self, kind: &EventKind) {
+        match kind {
+            EventKind::NoteOn(note) => {
+                self.held.press(note.key, note.velocity);
+                if self.slot_of(note.key).is_some() {
+                    self.latched = Some((note.key, note.velocity));
+                    if self.hold == HOLD_RESTART {
+                        // The cycle starts on this frame, and a crossfade
+                        // covers the jump even when the slot stays.
+                        self.origin = self.beat;
+                        self.switched = true;
+                    }
+                }
+            }
+            EventKind::NoteOff(note) => self.held.release(note.key),
+            EventKind::AllNotesOff => {
+                self.held.clear();
+                self.latched = None;
+            }
+            EventKind::PitchBend { .. } | EventKind::Param { .. } => return,
+        }
+        self.retarget();
     }
 
     fn render(
@@ -291,42 +494,64 @@ impl Effect for Stutter {
         // history the buffer holds.
         let window = self.lines[0].capacity().saturating_sub(2) as f64;
         let largest = (beats_per_bar * frames_per_beat).min(window);
-        let dry = 1.0 - self.mix;
         for (frame, (left, right)) in in_left.iter().zip(in_right).enumerate() {
             let (left, right) = (finite(*left), finite(*right));
             self.lines[0].push(left);
             self.lines[1].push(right);
 
-            let x = phase(self.beat, cycle_beats);
+            let x = phase(self.beat - self.origin, cycle_beats);
             let (y, target) = {
                 let lanes = self.lanes();
                 (lanes.time.value(x, 0.0), lanes.volume.value(x, 0.0))
             };
             // Reading ahead of the input cannot happen: it plays live.
             let delay = (f64::from(x - y) * cycle_frames).clamp(0.0, largest);
-            if self.crossfade > 0 && (delay - self.delay).abs() > JUMP_FRAMES {
+            if self.switched {
+                // A new pattern: fade the old head out with its own gain
+                // and mix, and start the new one at its curve's gain.
+                self.switched = false;
                 self.old_delay = self.delay;
+                self.old_gain = Some(self.gain);
+                self.old_mix = Some(self.mix_now);
+                self.fade_len = self.crossfade.max(self.switch_fade);
+                self.fade_left = self.fade_len;
+                self.gain = target;
+            } else if self.crossfade > 0 && (delay - self.delay).abs() > JUMP_FRAMES {
+                self.old_delay = self.delay;
+                self.old_gain = None;
+                self.old_mix = None;
+                self.fade_len = self.crossfade;
                 self.fade_left = self.crossfade;
             }
             self.delay = delay;
-            let (mut wet_left, mut wet_right) = (self.read(0, delay), self.read(1, delay));
-            if self.fade_left > 0 {
-                // The old head keeps playing forward while it fades.
-                self.old_delay = self.old_delay.min(largest);
-                let old = self.fade_left as f32 / self.crossfade.max(1) as f32;
-                let new = 1.0 - old;
-                wet_left = wet_left * new + self.read(0, self.old_delay) * old;
-                wet_right = wet_right * new + self.read(1, self.old_delay) * old;
-                self.fade_left -= 1;
-            }
-
             self.gain += (target - self.gain).clamp(-self.slew, self.slew);
+            self.mix_now = self.mix * self.playing.velocity;
 
-            let wet = self.gain * self.mix;
-            out_left[frame] = left * dry + wet_left * wet;
-            out_right[frame] = right * dry + wet_right * wet;
+            let mix = self.mix_now;
+            let gain = self.gain;
+            let mut out = [left, right].map(|dry| dry * (1.0 - mix));
+            for (channel, out) in out.iter_mut().enumerate() {
+                *out += self.read(channel, delay) * gain * mix;
+            }
+            if self.fade_left > 0 {
+                // The old head keeps playing forward while it fades. Its
+                // share falls from the first frame, so a switch is heard on
+                // the frame of its note.
+                self.old_delay = self.old_delay.min(largest);
+                self.fade_left -= 1;
+                let old = self.fade_left as f32 / self.fade_len.max(1) as f32;
+                let (old_gain, old_mix) =
+                    (self.old_gain.unwrap_or(gain), self.old_mix.unwrap_or(mix));
+                for (channel, (out, dry)) in out.iter_mut().zip([left, right]).enumerate() {
+                    let faded = dry * (1.0 - old_mix)
+                        + self.read(channel, self.old_delay) * old_gain * old_mix;
+                    *out = *out * (1.0 - old) + faded * old;
+                }
+            }
+            [out_left[frame], out_right[frame]] = out;
             self.beat += beats_per_frame;
         }
-        self.tap.set_cycle(Some(phase(self.beat, cycle_beats)));
+        self.tap
+            .set_cycle(Some(phase(self.beat - self.origin, cycle_beats)));
     }
 }
