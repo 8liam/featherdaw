@@ -1,17 +1,66 @@
 //! Curve view painting.
 
-use gpui::{Bounds, PathBuilder, Pixels, Point, Window, point, px};
+use std::f32::consts::TAU;
+
+use gpui::{Bounds, Hsla, PathBuilder, Pixels, Point, Window, point, px};
 
 use super::config::*;
+use super::types::{CurveGrid, CurveStroke};
 use crate::ThemeColors;
+
+/// What one curve view paints.
+pub(super) struct Picture<'a> {
+    pub(super) points: &'a [[f32; 2]],
+    pub(super) backdrop: &'a [[f32; 2]],
+    pub(super) grid: &'a CurveGrid,
+    pub(super) stroke: CurveStroke,
+    pub(super) marker: Option<[f32; 2]>,
+    pub(super) playhead: Option<f32>,
+    /// Fill toward a centre line at `y` 0.5 instead of the bottom.
+    pub(super) bipolar: bool,
+}
+
+fn segment(from: Point<Pixels>, to: Point<Pixels>, width: f32, color: Hsla, window: &mut Window) {
+    let mut line = PathBuilder::stroke(px(width));
+    line.move_to(from);
+    line.line_to(to);
+    if let Ok(line) = line.build() {
+        window.paint_path(line, color);
+    }
+}
+
+fn dot(centre: Point<Pixels>, radius: f32, color: Hsla, window: &mut Window) {
+    let ring: Vec<Point<Pixels>> = (0..MARKER_SIDES)
+        .map(|side| {
+            let angle = TAU * side as f32 / MARKER_SIDES as f32;
+            point(
+                centre.x + px(radius * angle.cos()),
+                centre.y + px(radius * angle.sin()),
+            )
+        })
+        .collect();
+    let mut fill = PathBuilder::fill();
+    fill.add_polygon(&ring, true);
+    if let Ok(fill) = fill.build() {
+        window.paint_path(fill, color);
+    }
+}
 
 pub(super) fn paint(
     bounds: Bounds<Pixels>,
-    points: &[[f32; 2]],
-    backdrop: &[[f32; 2]],
+    picture: Picture<'_>,
     colors: ThemeColors,
     window: &mut Window,
 ) {
+    let Picture {
+        points,
+        backdrop,
+        grid,
+        stroke,
+        marker,
+        playhead,
+        bipolar,
+    } = picture;
     let inner = Bounds {
         origin: bounds.origin + point(px(INSET), px(INSET)),
         size: gpui::size(
@@ -19,22 +68,47 @@ pub(super) fn paint(
             bounds.size.height - px(INSET * 2.0),
         ),
     };
-    for guide in 1..=GUIDES {
-        let y = inner.origin.y + inner.size.height * (guide as f32 / (GUIDES + 1) as f32);
-        let mut line = PathBuilder::stroke(px(GUIDE_WIDTH));
-        line.move_to(point(inner.origin.x, y));
-        line.line_to(point(inner.origin.x + inner.size.width, y));
-        if let Ok(line) = line.build() {
-            window.paint_path(line, colors.grid_beat);
-        }
-    }
     let at = |[x, y]: [f32; 2]| -> Point<Pixels> {
         point(
             inner.origin.x + inner.size.width * x.clamp(0.0, 1.0),
             inner.origin.y + inner.size.height * (1.0 - y.clamp(0.0, 1.0)),
         )
     };
-    let bottom = inner.origin.y + inner.size.height;
+    for y in &grid.horizontal {
+        segment(
+            at([0.0, *y]),
+            at([1.0, *y]),
+            GUIDE_WIDTH,
+            colors.grid_beat,
+            window,
+        );
+    }
+    for x in &grid.vertical {
+        segment(
+            at([*x, 0.0]),
+            at([*x, 1.0]),
+            GUIDE_WIDTH,
+            colors.grid_beat,
+            window,
+        );
+    }
+    if grid.diagonal {
+        let color = colors.text_muted.opacity(DIAGONAL_ALPHA);
+        segment(at([0.0, 0.0]), at([1.0, 1.0]), GUIDE_WIDTH, color, window);
+    }
+    let bottom = if bipolar {
+        inner.origin.y + inner.size.height / 2.0
+    } else {
+        inner.origin.y + inner.size.height
+    };
+    if bipolar {
+        let mut centre = PathBuilder::stroke(px(GUIDE_WIDTH));
+        centre.move_to(point(inner.origin.x, bottom));
+        centre.line_to(point(inner.origin.x + inner.size.width, bottom));
+        if let Ok(centre) = centre.build() {
+            window.paint_path(centre, colors.grid_bar);
+        }
+    }
     let fill_under = |line: &[[f32; 2]], color, window: &mut Window| {
         let mut area: Vec<Point<Pixels>> = line.iter().copied().map(at).collect();
         let (first, last) = (area[0].x, area[area.len() - 1].x);
@@ -49,31 +123,49 @@ pub(super) fn paint(
     if backdrop.len() >= 2 {
         fill_under(backdrop, colors.text_muted.opacity(BACKDROP_ALPHA), window);
     }
-    if points.len() < 2 {
-        return;
+    if points.len() >= 2 {
+        match stroke {
+            CurveStroke::Segments => {
+                for [from, to] in points.as_chunks::<2>().0 {
+                    segment(at(*from), at(*to), LINE_WIDTH, colors.accent, window);
+                }
+            }
+            CurveStroke::Filled | CurveStroke::Line => {
+                if stroke == CurveStroke::Filled {
+                    fill_under(points, colors.accent.opacity(FILL_ALPHA), window);
+                }
+                let mut line = PathBuilder::stroke(px(LINE_WIDTH));
+                line.move_to(at(points[0]));
+                for point in &points[1..] {
+                    line.line_to(at(*point));
+                }
+                if let Ok(line) = line.build() {
+                    window.paint_path(line, colors.accent);
+                }
+            }
+        }
     }
-    fill_under(points, colors.accent.opacity(FILL_ALPHA), window);
-    let mut line = PathBuilder::stroke(px(LINE_WIDTH));
-    line.move_to(at(points[0]));
-    for point in &points[1..] {
-        line.line_to(at(*point));
+    if let Some(x) = playhead {
+        paint_playhead(bounds, x, colors, window);
     }
-    if let Ok(line) = line.build() {
-        window.paint_path(line, colors.accent);
+    if let Some(marker) = marker {
+        let centre = at(marker);
+        dot(
+            centre,
+            MARKER_HALO,
+            colors.accent.opacity(MARKER_HALO_ALPHA),
+            window,
+        );
+        dot(centre, MARKER_RADIUS, colors.text, window);
     }
 }
 
 /// A vertical playhead line at `x` 0 to 1 across the plot.
-pub(super) fn paint_marker(
-    bounds: Bounds<Pixels>,
-    x: f32,
-    colors: ThemeColors,
-    window: &mut Window,
-) {
+fn paint_playhead(bounds: Bounds<Pixels>, x: f32, colors: ThemeColors, window: &mut Window) {
     let left = bounds.origin.x + px(INSET);
     let width = bounds.size.width - px(INSET * 2.0);
     let at = left + width * x.clamp(0.0, 1.0);
-    let mut line = PathBuilder::stroke(px(MARKER_WIDTH));
+    let mut line = PathBuilder::stroke(px(PLAYHEAD_WIDTH));
     line.move_to(point(at, bounds.origin.y + px(INSET)));
     line.line_to(point(at, bounds.origin.y + bounds.size.height - px(INSET)));
     if let Ok(line) = line.build() {

@@ -60,6 +60,19 @@ pub trait Controller {
         None
     }
 
+    /// A coarse overview of the sample the processor plays, for a sample
+    /// display in its editor: peak levels 0 to 1, oldest first. `None` for
+    /// processors without a sample.
+    fn sample_overview(&self) -> Option<Arc<[f32]>> {
+        None
+    }
+
+    /// The live meters of an effect: input and output peaks, gain reduction
+    /// and the stereo picture. `None` for processors without them.
+    fn meters(&self) -> Option<crate::visual::MeterReading> {
+        None
+    }
+
     /// Main-thread housekeeping for hosted plugins: callbacks the plugin asked
     /// for, timers and editor resizes. The host calls it often while an
     /// instance exists, and more often while its editor is open.
@@ -117,9 +130,23 @@ pub trait Controller {
 pub enum Readout {
     /// The pitch a tuner hears, or `None` while the input has no clear pitch.
     Pitch(Option<PitchReading>),
+    /// What a pitch corrector hears and the note it pulls it to, or `None`
+    /// while the input has no clear pitch.
+    Correction(Option<CorrectionReading>),
     /// Gain meters of a dynamics or volume-shaping effect, and where its
     /// drawn cycle is playing.
     Gain(GainReadout),
+}
+
+/// A pitch corrector's view of its input.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CorrectionReading {
+    /// The pitch heard.
+    pub input: PitchReading,
+    /// MIDI key the input is pulled to.
+    pub target: u8,
+    /// Shift applied right now, in cents.
+    pub shift_cents: f32,
 }
 
 /// Live gain meters, left to right, and an optional playhead.

@@ -1,9 +1,12 @@
 //! Launch hook: `FEATHERDAW_OPEN_PLUGIN=<processor id>` adds that plugin
-//! once it is registered and opens its editor. For demos and screenshots.
+//! once it is registered and opens its editor: the plugin's own window, or
+//! the parameter editor dialog for a plugin without one. For demos and
+//! screenshots.
 
 use gpui::{App, Context};
 use studio_core::{Channel, Edit, EffectSlot, MixerTrackIndex, ProcessorKey};
-use studio_plugin::{ProcessorConfig, ProcessorId, ProcessorKind};
+use studio_panels::ParamEditor;
+use studio_plugin::{PluginError, ProcessorConfig, ProcessorId, ProcessorKind};
 use studio_state::AppState;
 
 use super::config::{OPEN_PLUGIN_CHANNEL, OPEN_PLUGIN_ENV};
@@ -82,6 +85,10 @@ impl PluginLibrary {
                 });
                 match opened {
                     None => Some(LaunchHook::Added(key, name)),
+                    Some(Err(PluginError::NoEditor)) => {
+                        open_dialog(key, name, cx);
+                        None
+                    }
                     Some(result) => {
                         if let Err(error) = result {
                             tracing::warn!(%error, "launch hook could not open the editor");
@@ -93,5 +100,17 @@ impl PluginLibrary {
             None => None,
         };
         self.hook = next;
+    }
+}
+
+/// Opens the parameter editor dialog of `key` in the first app window.
+fn open_dialog(key: ProcessorKey, name: String, cx: &mut App) {
+    let Some(window) = cx.windows().first().copied() else {
+        tracing::warn!("launch hook found no window for the editor");
+        return;
+    };
+    let opened = window.update(cx, |_, window, cx| ParamEditor::open(key, name, window, cx));
+    if let Err(error) = opened {
+        tracing::warn!(%error, "launch hook could not open the editor");
     }
 }

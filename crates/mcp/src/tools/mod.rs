@@ -17,6 +17,7 @@ mod registry;
 mod render;
 mod render_report;
 mod variant;
+mod vocal;
 
 pub use registry::{
     Effect, ToolEntry, ToolRegistry, ToolResult, empty_schema, object_schema, parse, schema_of,
@@ -40,6 +41,7 @@ pub fn all_tools() -> ToolRegistry {
     midi::register(&mut registry);
     files::register(&mut registry);
     live::register(&mut registry);
+    vocal::register(&mut registry);
     for provider in extension::registered() {
         tracing::debug!(provider = provider.name(), "registering extension tools");
         provider.register(&mut registry);

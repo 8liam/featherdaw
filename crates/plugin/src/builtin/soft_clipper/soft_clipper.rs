@@ -6,16 +6,16 @@
 use super::config::*;
 use crate::builtin::dsp::{SmoothedParam, db_to_lin};
 use crate::builtin::dynamics_kit::{Factor, Oversampler};
-use crate::builtin::effect::{Effect, EffectProcessor, db_param, effect_factory};
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::effect::{Effect, EffectProcessor, db_param, metered_effect_factory};
+use crate::builtin::factory::MeteredFactory;
 use crate::config::CHANNELS;
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
 
-/// Registry entry of the soft clipper.
-pub(in crate::builtin) fn factory() -> BuiltinFactory {
-    effect_factory(SOFT_CLIPPER_ID, NAME, params, || {
-        Box::new(EffectProcessor::new(SoftClipper::new()))
+/// Registry entry, with live meters for the editor.
+pub(in crate::builtin) fn factory() -> MeteredFactory {
+    metered_effect_factory(SOFT_CLIPPER_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(SoftClipper::new(), meter))
     })
 }
 
@@ -41,7 +41,7 @@ fn params() -> Vec<ParamDescriptor> {
 
 /// The static curve, in linear units.
 #[derive(Clone, Copy)]
-struct Curve {
+pub(super) struct Curve {
     threshold: f32,
     /// Where the knee starts.
     linear_until: f32,
@@ -50,7 +50,7 @@ struct Curve {
 }
 
 impl Curve {
-    fn new(threshold_db: f64, knee_db: f64) -> Self {
+    pub(super) fn new(threshold_db: f64, knee_db: f64) -> Self {
         let threshold = db_to_lin(threshold_db as f32);
         let linear_until = threshold * db_to_lin(-knee_db as f32);
         Self {
@@ -61,7 +61,7 @@ impl Curve {
     }
 
     #[inline]
-    fn apply(&self, x: f32) -> f32 {
+    pub(super) fn apply(&self, x: f32) -> f32 {
         let magnitude = x.abs();
         if magnitude <= self.linear_until {
             return x;

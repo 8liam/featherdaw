@@ -13,18 +13,18 @@ use super::config::*;
 use crate::builtin::dsp::{Biquad, Coeffs, DcBlocker, SmoothedParam, db_to_lin, flush_denormal};
 use crate::builtin::dynamics_kit::{BandSplitter, Factor, MAX_BANDS, MAX_CROSSOVERS, Oversampler};
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param, is_on,
-    number_param, percent_param, toggle_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, hz_param, is_on,
+    metered_effect_factory, number_param, percent_param, toggle_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::MeteredFactory;
 use crate::config::CHANNELS;
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
 
-/// Registry entry of Floorline.
-pub(in crate::builtin) fn factory() -> BuiltinFactory {
-    effect_factory(FLOORLINE_ID, NAME, params, || {
-        Box::new(EffectProcessor::new(Floorline::new()))
+/// Registry entry, with live meters.
+pub(in crate::builtin) fn factory() -> MeteredFactory {
+    metered_effect_factory(FLOORLINE_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(Floorline::new(), meter))
     })
 }
 
@@ -68,7 +68,7 @@ fn curve(kind: u32, x: f32) -> f32 {
 
 /// `curve(gain * x + bias) - curve(bias)`: silence stays silent at any bias.
 #[derive(Clone, Copy)]
-struct Shaper {
+pub(super) struct Shaper {
     kind: u32,
     gain: f32,
     bias: f32,
@@ -76,7 +76,7 @@ struct Shaper {
 }
 
 impl Shaper {
-    fn new(kind: u32, gain: f32, bias: f32) -> Self {
+    pub(super) fn new(kind: u32, gain: f32, bias: f32) -> Self {
         Self {
             kind,
             gain,
@@ -86,7 +86,7 @@ impl Shaper {
     }
 
     #[inline]
-    fn apply(&self, x: f32) -> f32 {
+    pub(super) fn apply(&self, x: f32) -> f32 {
         curve(self.kind, x * self.gain + self.bias) - self.offset
     }
 }

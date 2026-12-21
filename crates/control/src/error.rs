@@ -125,6 +125,9 @@ pub enum Invalid {
     /// The effect slot holds no Visualizer or Spectrum Analyzer.
     #[error("effect slot {0} is not a Visualizer or Spectrum Analyzer")]
     NotVisualizer(u64),
+    /// The effect slot holds no effect with live meters.
+    #[error("effect slot {0} has no live meters: use a built-in effect")]
+    NoMeters(u64),
     /// Readout band count outside 1..=max.
     #[error("bands {0} is outside 1..={max}", max = 128)]
     ReadoutBands(usize),
@@ -209,7 +212,7 @@ pub enum Invalid {
     #[error("input pair {0} is not below {max}", max = studio_core::MAX_MONITOR_CHANNELS / 2)]
     InputPair(u8),
     /// Recording settings on master, which records and monitors nothing.
-    #[error("master cannot be armed or monitor an input; use an insert (1 to 32)")]
+    #[error("master cannot be armed, monitor or print an input; use an insert (1 to 32)")]
     MasterRecording,
     /// Pattern length of zero steps.
     #[error("pattern length must be at least one step")]

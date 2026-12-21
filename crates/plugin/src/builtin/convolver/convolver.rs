@@ -5,6 +5,8 @@
 //! the kernels of every impulse at the host rate, so the impulse choice only
 //! switches an index on the audio thread.
 
+use std::sync::Arc;
+
 use super::config::*;
 use super::impulse::{FileImpulse, ImpulseSettings, generate};
 use super::partitioned::{Convolution, Fft, Kernel};
@@ -21,6 +23,7 @@ use crate::registry::{
     Controller, ProcessorFactory, ProcessorInfo, ProcessorInstance, ProcessorKind,
 };
 use crate::state::{ProcessorId, ProcessorState, StateBlob};
+use crate::visual::{MeterReading, MeterTap};
 
 /// Registry entry of the convolver.
 pub(in crate::builtin) fn factory() -> ConvolverFactory {
@@ -57,13 +60,16 @@ impl ProcessorFactory for ConvolverFactory {
             .map(FileImpulse::load)
             .transpose()?;
         let params = params();
-        let mut processor = EffectProcessor::new(Convolver::new(settings.stretch, file));
+        let meter = MeterTap::shared();
+        let mut processor =
+            EffectProcessor::metered(Convolver::new(settings.stretch, file), Arc::clone(&meter));
         apply_params(&mut processor, &params, state);
         Ok(ProcessorInstance {
             processor: Box::new(processor),
             controller: Box::new(ImpulseController {
                 params,
                 blob: settings.to_blob(),
+                meter,
             }),
         })
     }
@@ -72,6 +78,7 @@ impl ProcessorFactory for ConvolverFactory {
 struct ImpulseController {
     params: Vec<ParamDescriptor>,
     blob: StateBlob,
+    meter: Arc<MeterTap>,
 }
 
 impl Controller for ImpulseController {
@@ -81,6 +88,10 @@ impl Controller for ImpulseController {
 
     fn save_blob(&mut self) -> Option<StateBlob> {
         Some(self.blob.clone())
+    }
+
+    fn meters(&self) -> Option<MeterReading> {
+        Some(self.meter.reading())
     }
 }
 

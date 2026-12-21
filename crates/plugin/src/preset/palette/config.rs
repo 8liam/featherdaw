@@ -549,6 +549,40 @@ pub(super) const TAGS: &[SoundTags] = &[
         &[Techno, Dnb],
         0.2,
     ),
+    // Tines.
+    tag("Instruments/Tines/Suitcase", Keys, &[Rnb, Lofi, Pop], 0.45),
+    tag(
+        "Instruments/Tines/Stage Bark",
+        Keys,
+        &[Rnb, Pop, House],
+        0.65,
+    ),
+    tag(
+        "Instruments/Tines/Soft Tonebar",
+        Keys,
+        &[Rnb, Lofi, Ambient],
+        0.25,
+    ),
+    tag(
+        "Instruments/Tines/Bell Keys",
+        Keys,
+        &[Pop, Rnb, Pluggnb],
+        0.75,
+    ),
+    tag("Instruments/Tines/Dusty Keys", Keys, &[Lofi, Rnb], 0.2),
+    tag(
+        "Instruments/Tines/Chorus Ballad",
+        Keys,
+        &[Rnb, Pop, Ambient],
+        0.45,
+    ),
+    tag("Instruments/Tines/Fast Pan", Keys, &[Rnb, House, Pop], 0.5),
+    tag(
+        "Instruments/Tines/Plugg Glass Keys",
+        Keys,
+        &[Plugg, Pluggnb, Rnb],
+        0.7,
+    ),
     // Thump.
     tag(
         "Instruments/Thump/Plugg Late Thump",

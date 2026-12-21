@@ -9,17 +9,18 @@ use crate::builtin::dsp::{
     Biquad, Coeffs, SmoothedParam, db_to_lin, lin_to_db, saturate, time_coef,
 };
 use crate::builtin::effect::{
-    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, effect_factory, hz_param, percent_param,
+    DEFAULT_SAMPLE_RATE, Effect, EffectProcessor, db_param, hz_param, metered_effect_factory,
+    percent_param,
 };
-use crate::builtin::factory::BuiltinFactory;
+use crate::builtin::factory::MeteredFactory;
 use crate::config::CHANNELS;
 use crate::param::ParamDescriptor;
 use crate::processor::TransportInfo;
 
-/// Registry entry of the transient shaper.
-pub(in crate::builtin) fn factory() -> BuiltinFactory {
-    effect_factory(TRANSIENT_ID, NAME, params, || {
-        Box::new(EffectProcessor::new(TransientShaper::new()))
+/// Registry entry, with live meters for the editor.
+pub(in crate::builtin) fn factory() -> MeteredFactory {
+    metered_effect_factory(TRANSIENT_ID, NAME, params, |meter| {
+        Box::new(EffectProcessor::metered(TransientShaper::new(), meter))
     })
 }
 

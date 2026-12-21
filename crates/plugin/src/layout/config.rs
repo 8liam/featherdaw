@@ -25,3 +25,35 @@ pub(super) const TIME_EXPONENT: f64 = 0.5;
 pub(super) const SEGMENT_POINTS: usize = 12;
 /// How sharply decay and release curves bend.
 pub(super) const SEGMENT_BEND: f64 = 4.0;
+
+/// Points across one wave cycle, filter response or falling envelope.
+pub(super) const CURVE_POINTS: usize = 96;
+/// Duty cycle of a square.
+pub(super) const PULSE_WIDTH: f64 = 0.5;
+/// Mixes the step number into a repeatable noise picture.
+pub(super) const NOISE_SEED: u64 = 0x9e37_79b9_7f4a_7c15;
+/// Filter picture: the frequency axis, the decibel range drawn, the
+/// tallest resonant peak, and the Q that resonance 0 and 1 give.
+pub(super) const FILTER_MIN_HZ: f64 = 20.0;
+pub(super) const FILTER_MAX_HZ: f64 = 20_000.0;
+pub(super) const FILTER_FLOOR_DB: f64 = -36.0;
+pub(super) const FILTER_CEILING_DB: f64 = 18.0;
+pub(super) const FILTER_PEAK_DB: f64 = 18.0;
+pub(super) const RESONANCE_Q_MIN: f64 = 0.5;
+pub(super) const RESONANCE_Q_RANGE: f64 = 7.5;
+
+/// Keys a root-key strip shows either side of the root.
+pub(super) const KEYS_AROUND: u8 = 14;
+/// The highest MIDI key.
+pub(super) const TOP_KEY: u8 = 127;
+/// Falls drawn by `fall_curve` reach e^-this, about 5 %, at their time, so
+/// the tail stays visible on a linear axis.
+pub(super) const FALL_RATE: f64 = 3.0;
+
+/// Bottom of a transfer graph's level axes, in dBFS; the top is 0.
+pub const TRANSFER_FLOOR_DB: f64 = -60.0;
+/// Frequency span of a response graph, in hertz.
+pub const RESPONSE_MIN_HZ: f64 = 20.0;
+pub const RESPONSE_MAX_HZ: f64 = 20_000.0;
+/// Points a graph helper samples across its width.
+pub const GRAPH_POINTS: usize = 96;

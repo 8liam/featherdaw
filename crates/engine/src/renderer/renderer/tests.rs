@@ -4,6 +4,7 @@ mod fixture;
 mod latency;
 mod memory;
 mod mixing;
+mod print;
 mod processors;
 mod sidechain;
 mod transport;
