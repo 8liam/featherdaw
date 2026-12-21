@@ -18,6 +18,7 @@ mod prism_jerk;
 #[cfg(test)]
 mod prism_jerk_tests;
 mod prism_rage;
+mod reverb_pack;
 mod stack;
 mod stepbass;
 mod strand;

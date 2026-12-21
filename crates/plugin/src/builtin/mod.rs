@@ -47,6 +47,7 @@ mod param_edge_tests;
 mod phaser;
 mod pitch_corrector;
 mod pitch_shifter;
+mod plate;
 mod prism;
 #[cfg(test)]
 mod probe;
@@ -56,8 +57,10 @@ mod sample_kit;
 mod sampler;
 mod segments;
 mod shift;
+mod shimmer;
 mod slicer;
 mod soft_clipper;
+mod spring;
 mod stack;
 mod stepbass;
 mod stereo;
@@ -124,6 +127,7 @@ pub use phaser::PHASER_ID;
 pub use pitch_corrector::PITCH_CORRECTOR_ID;
 pub use pitch_corrector::params as pitch_corrector_params;
 pub use pitch_shifter::PITCH_SHIFTER_ID;
+pub use plate::PLATE_ID;
 pub use prism::preview as prism_preview;
 pub use prism::{
     PRISM_ID, PrismWavetables, check_wavetable, set_wavetable as set_prism_wavetable,
@@ -133,8 +137,10 @@ pub use reverb::REVERB_ID;
 pub use rider::RIDER_ID;
 pub use sampler::{SAMPLER_ID, sample_blob, sample_file, sample_name};
 pub use shift::SHIFT_ID;
+pub use shimmer::SHIMMER_ID;
 pub use slicer::{MAX_SLICES, SLICER_BASE_KEY, SLICER_ID, SlicerLoop, slicer_base_key};
 pub use soft_clipper::SOFT_CLIPPER_ID;
+pub use spring::SPRING_ID;
 pub use stack::STACK_ID;
 pub use stepbass::STEPBASS_ID;
 pub use stereo::STEREO_ID;
@@ -189,6 +195,9 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(phaser::metered_factory()),
         Arc::new(reverb::metered_factory()),
         Arc::new(convolver::factory()),
+        Arc::new(plate::factory()),
+        Arc::new(spring::factory()),
+        Arc::new(shimmer::factory()),
         Arc::new(waveshaper::factory()),
         Arc::new(crusher::metered_factory()),
         Arc::new(undertow::factory()),
@@ -285,6 +294,9 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         DEESSER_ID => deesser::layout(),
         DOUBLER_ID => doubler::layout(),
         RIDER_ID => rider::layout(),
+        PLATE_ID => plate::layout(),
+        SPRING_ID => spring::layout(),
+        SHIMMER_ID => shimmer::layout(),
         _ => return None,
     };
     Some(spec)
