@@ -102,13 +102,18 @@ To try it out, choose Help > Open demo song. It loads Night drive, an 83 second 
 - A master and 32 inserts, each with a fader, pan, mute, solo and peak meters. Route an insert to the master or into another insert.
 - 10 effect slots per insert, with bypass and a dry/wet mix.
 - Built-in effects: 7-band EQ, compressor, limiter, gate, filter, distortion, reverb, delay with tempo sync and ping-pong, chorus, flanger, phaser and a stereo tool.
+- Mastering and character effects: multiband dynamics, Tri-Squash, loudness maximizer, soft clipper, transient shaper, Tape, Ducker, Grit, Dust Deck, Undertow and Grain Haze.
+- Vocal effects: pitch corrector, pitch shifter, vocoder, de-esser, doubler and vocal rider, with a Vocal Chain preset group.
 
 ### Instruments and presets
 
 - Stack, a four-oscillator synth for leads, plucks and pads, with hyper-saw stacks, two filters, a modulation matrix, a tempo-synced arpeggiator and its own effects.
+- Prism and Wavetable, two wavetable synths, and Xenology, a four-partial workstation synth.
+- Hex FM (six operators), Tines (electric piano), Drawbar (tonewheel organ with rotary speaker), Strand (plucked and bowed strings), Thump (808 and sub), Step Bass (with a 16-step sequencer) and Grain Cloud (granular).
 - A three-oscillator synth with unison and glide, a kick and 808 synth, a drum synth with one sound per key, an FM synth and a simple starter synth.
 - A sampler with envelopes and looping. Drag any audio file onto its channel row; the project keeps the file with the song.
-- Every built-in instrument has factory presets, as do the reverb, delay, compressor, EQ and distortion. Save your own as `.ospreset` files.
+- Loop Slicer, Drum Pads (16 pads with velocity layers) and Atlas (SFZ and SF2 multisamples).
+- Every built-in instrument has factory presets, as do most effects. Save your own as `.ospreset` files.
 - Knob changes are heard live, and each knob drag is one undo step.
 
 ### Plugins
@@ -128,6 +133,7 @@ To try it out, choose Help > Open demo song. It loads Night drive, an 83 second 
 ### Recording
 
 - Play the selected channel from a MIDI controller, with velocity and sustain pedal.
+- Right-click a control and choose "Link to controller..." to drive it from a MIDI knob, fader, note or pitch bend.
 - Arm recording to capture MIDI and typing-keyboard notes into the current pattern, with an optional one-bar count-in and note quantization.
 - Record audio input as a WAV take on the playlist.
 - Choose the output, input, sample rate, buffer size and MIDI ports in Options > Audio and MIDI settings.
@@ -141,6 +147,7 @@ To try it out, choose Help > Open demo song. It loads Night drive, an 83 second 
 
 - Projects are `.osp` files. Save, save as, save a numbered new version, and reopen one of the last 10 projects.
 - Projects point to your samples instead of copying them. A moved sample is looked for next to the project and in your browser folders.
+- Open FL Studio `.flp` projects as new projects. FL plugins become the nearest built-in, and a notification lists what did not carry over. See [docs/flp-import.md](docs/flp-import.md).
 - Undo and redo up to 500 steps.
 - Export to a 16-bit or 24-bit stereo WAV, in the background with a progress bar.
 - An edited project is backed up every 5 minutes to the `autosave` folder in the config directory, which keeps the last 10. Your own file is never touched. After a crash, FeatherDAW offers to open the latest backup.
@@ -242,7 +249,7 @@ Keys are written for macOS. On Windows and Linux, use Ctrl for Cmd and Alt for O
 - Pitch automation only affects sample channels.
 - Tempo automation changes playback and export speed, but the toolbar tempo, song position and playlist ruler still assume a constant tempo.
 - Effect mix knobs on mixer inserts cannot be automated.
-- No time stretching. There is no time signature control, and new projects are 4/4.
+- Audio clips can be time-stretched only over MCP (`set_audio_clip_stretch`). The app has no stretch control yet.
 - Moving or resizing a panel counts as an undo step, so Cmd+Z may move a window before it undoes your last note.
 - MP3 and Ogg loading has not been tested.
 - FeatherDAW was built on macOS, and testing so far is mostly automated. Treat the Windows and Linux builds as the least proven.
