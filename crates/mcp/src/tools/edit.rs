@@ -220,8 +220,26 @@ const BUILD: &[VariantSpec] = &[
          {mode: ratio, ratio: 0.25-4} (2 doubles the length) or {mode: tempo, source_bpm} to fit \
          a loop recorded at source_bpm to the song tempo. semitones (-12 to 12) and cents (-100 \
          to 100) shift the pitch without changing the length, unless varispeed is true (tape \
-         style: +12 plays twice as fast). reverse plays the sample backwards. The clip length \
-         follows the stretch unless resize is false. Omitted fields keep their value.",
+         style: +12 plays twice as fast). stretch_mode keep_pitch (default) time stretches; \
+         resample plays a longer clip slower and lower, like tape, and the semitones still \
+         shift on top. reverse plays the sample backwards. The clip length follows the stretch \
+         unless resize is false. Omitted fields keep their value. To fit a loop without knowing \
+         its tempo, use fit_audio_clip_to_tempo.",
+        Effect::Edit,
+    ),
+    (
+        "set_audio_clip_gain",
+        "set_audio_clip_gain",
+        "Set an audio clip's own gain in dB, -60 to 24 (FL: the audio clip channel's volume, \
+         but for this clip only). It multiplies the fades. Returns the clip with its audio \
+         settings.",
+        Effect::Edit,
+    ),
+    (
+        "set_clips_muted",
+        "set_clips_muted",
+        "Mute or unmute playlist clips of any kind (the app: the clip's mute toggle). A muted \
+         audio clip does not crossfade with its neighbors.",
         Effect::Edit,
     ),
     (

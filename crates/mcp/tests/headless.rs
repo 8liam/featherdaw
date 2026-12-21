@@ -2208,6 +2208,69 @@ fn internal_controllers_move_parameters_in_a_headless_render() {
 }
 
 #[test]
+fn audio_clip_gain_mute_stretch_mode_and_tempo_fit_headless() {
+    let sandbox = Sandbox::new();
+    // Four bars of 4/4 at 100 BPM: a click every 0.6 s for 9.6 s.
+    let clicks = sandbox.write_clicks("Loop 100.wav", 9.6, 0.6);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let snapshot = client.call("project_snapshot", json!({}));
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    let clip = client.call(
+        "place_audio_clip",
+        json!({"track": track, "sample": clicks, "start": 0}),
+    )["clip"]
+        .as_u64()
+        .unwrap();
+
+    let fitted = client.call("fit_audio_clip_to_tempo", json!({"clip": clip}));
+    assert_eq!(fitted["detected"], true, "{fitted}");
+    let bpm = fitted["source_bpm"].as_f64().unwrap();
+    assert!((bpm - 100.0).abs() < 0.05, "{fitted}");
+    // Four bars of 384 ticks at the song tempo.
+    let length = fitted["clip"]["length"].as_u64().unwrap();
+    assert!(length.abs_diff(4 * 384) <= 2, "{fitted}");
+    assert_eq!(fitted["clip"]["audio"]["stretch"]["mode"], "tempo");
+    let given = client.call(
+        "fit_audio_clip_to_tempo",
+        json!({"clip": clip, "source_bpm": 120.0, "resize": false}),
+    );
+    assert_eq!(given["detected"], false, "{given}");
+    assert_eq!(given["clip"]["audio"]["stretch"]["source_bpm"], 120.0);
+
+    let tape = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": clip, "stretch": {"mode": "ratio", "ratio": 2.0},
+               "stretch_mode": "resample"}),
+    );
+    assert_eq!(tape["clip"]["audio"]["stretch_mode"], "resample", "{tape}");
+    let gained = client.call(
+        "set_audio_clip_gain",
+        json!({"clip": clip, "gain_db": -4.5}),
+    );
+    assert_eq!(gained["clip"]["audio"]["gain_db"], -4.5, "{gained}");
+    assert_eq!(gained["clip"]["audio"]["stretch_mode"], "resample");
+    let loud = client.try_call(
+        "set_audio_clip_gain",
+        json!({"clip": clip, "gain_db": 40.0}),
+    );
+    assert!(loud.unwrap_err().contains("clip gain"), "over +24 dB");
+
+    let muted = client.call("set_clips_muted", json!({"clips": [clip], "muted": true}));
+    assert_eq!(muted["state"]["clips"][0]["muted"], true, "{muted}");
+    let snapshot = client.call("project_snapshot", json!({}));
+    let saved = snapshot["clips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|summary| summary["id"] == clip)
+        .unwrap();
+    assert_eq!(saved["muted"], true, "{saved}");
+    assert_eq!(saved["audio"]["gain_db"], -4.5);
+}
+
+#[test]
 fn audio_clips_fade_crossfade_stretch_and_pitch_headless() {
     let sandbox = Sandbox::new();
     let tone = sandbox.write_tone("Pad.wav", 220.0, 1.0, 0.5);

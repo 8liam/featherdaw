@@ -341,6 +341,29 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     );
     assert_eq!(tape["clip"]["audio"]["varispeed"], true, "{tape}");
     assert_eq!(tape["clip"]["audio"]["reverse"], true);
+    let resampled = client.call(
+        "set_audio_clip_stretch",
+        json!({"clip": audio, "stretch_mode": "resample"}),
+    );
+    assert_eq!(
+        resampled["clip"]["audio"]["stretch_mode"], "resample",
+        "{resampled}"
+    );
+    let gained = client.call(
+        "set_audio_clip_gain",
+        json!({"clip": audio, "gain_db": -3.0}),
+    );
+    assert_eq!(gained["clip"]["audio"]["gain_db"], -3.0, "{gained}");
+    let fitted = client.call(
+        "fit_audio_clip_to_tempo",
+        json!({"clip": audio, "source_bpm": 90.0}),
+    );
+    assert_eq!(
+        fitted["clip"]["audio"]["stretch"]["source_bpm"], 90.0,
+        "{fitted}"
+    );
+    let muted = client.call("set_clips_muted", json!({"clips": [audio], "muted": true}));
+    assert_eq!(muted["state"]["clips"][0]["muted"], true, "{muted}");
     client.call("delete_time_marker", json!({"marker": marker}));
     client.call("clone_playlist_track", json!({"track": track}));
     client.call("delete_playlist_track", json!({"track": track}));
@@ -525,6 +548,8 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
         "command:place_audio_clip",
         "command:set_audio_clip_fades",
         "command:set_audio_clip_stretch",
+        "command:set_audio_clip_gain",
+        "command:set_clips_muted",
         "command:delete_time_marker",
         "command:clone_playlist_track",
         "command:delete_playlist_track",
