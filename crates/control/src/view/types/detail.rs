@@ -254,8 +254,34 @@ pub struct RenderReport {
     pub seconds: f64,
     /// Highest absolute sample value; 1.0 is full scale.
     pub peak: f32,
+    /// Loudness measured after the level gain.
+    pub loudness: LoudnessReport,
     /// Samples whose files could not be decoded and played silent.
     pub skipped_samples: Vec<PathBuf>,
+}
+
+/// BS.1770 loudness of a rendered file, measured on the float mix after
+/// the level gain and before dither and encoding. Lossy formats can move
+/// the true peak a little.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LoudnessReport {
+    /// Gated integrated loudness in LUFS; null when everything is below the
+    /// -70 LUFS gate.
+    pub integrated_lufs: Option<f32>,
+    /// 4x oversampled true peak in dBTP; null for silence.
+    pub true_peak_dbtp: Option<f32>,
+    /// Gain the level setting applied, in dB.
+    pub gain_db: f32,
+}
+
+impl From<&studio_engine::ExportReport> for LoudnessReport {
+    fn from(report: &studio_engine::ExportReport) -> Self {
+        Self {
+            integrated_lufs: report.loudness.integrated_lufs,
+            true_peak_dbtp: report.loudness.true_peak_dbtp,
+            gain_db: report.gain_db,
+        }
+    }
 }
 
 /// One file of a stem render.
@@ -274,6 +300,8 @@ pub struct StemReport {
     pub seconds: f64,
     /// Highest absolute sample value; 1.0 is full scale.
     pub peak: f32,
+    /// Loudness measured after the level gain.
+    pub loudness: LoudnessReport,
 }
 
 /// What a stem render wrote: the master mix first, then one file per

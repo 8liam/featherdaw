@@ -423,6 +423,18 @@ pub enum Invalid {
     /// Ogg quality outside oggenc's range.
     #[error("ogg quality {0} is outside {min}..={max}", min = crate::config::OGG_QUALITY_MIN, max = crate::config::OGG_QUALITY_MAX)]
     OggQuality(i8),
+    /// A level setting outside its range.
+    #[error("{name} {value} is outside {min}..={max}")]
+    Level {
+        /// Setting name, as the request spells it.
+        name: &'static str,
+        /// Value given.
+        value: f32,
+        /// Lowest value accepted.
+        min: f32,
+        /// Highest value accepted.
+        max: f32,
+    },
     /// A loop region render with no loop region set.
     #[error("the playlist has no loop region; set one with set_loop_region or pass a ticks range")]
     NoLoopRegion,

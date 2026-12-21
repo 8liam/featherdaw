@@ -1374,6 +1374,16 @@ fn render_tools_reach_the_app_as_session_requests() {
         json!({"dir": stems_dir, "bit_depth": "float32"}),
     );
     assert!(stems["stems"].as_array().unwrap().len() >= 2, "{stems}");
+    let loud = client.call(
+        "render_wav",
+        json!({"path": sandbox.path("live loud.flac"), "dither": true,
+               "level": {"loudness": {"lufs": -18.0}}}),
+    );
+    assert!(loud["loudness"]["integrated_lufs"].is_number(), "{loud}");
+    assert!(
+        loud["loudness"]["true_peak_dbtp"].as_f64().unwrap() <= -0.99,
+        "{loud}"
+    );
 
     let snapshot = client.call("project_snapshot", json!({}));
     let clip = snapshot["clips"][0].clone();
