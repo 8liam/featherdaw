@@ -51,6 +51,7 @@ pub struct Knob {
     pub(crate) id: ElementId,
     pub(crate) value: f32,
     pub(crate) default_value: f32,
+    pub(crate) step: f32,
     pub(crate) bipolar: bool,
     pub(crate) size: KnobSize,
     pub(crate) label: Option<SharedString>,
@@ -67,6 +68,7 @@ impl Knob {
             id: id.into(),
             value,
             default_value: 0.0,
+            step: 0.0,
             bipolar: false,
             size: KnobSize::default(),
             label: None,
@@ -86,6 +88,13 @@ impl Knob {
     /// Value restored by a reset.
     pub fn default_value(mut self, default_value: f32) -> Self {
         self.default_value = default_value;
+        self
+    }
+
+    /// Distance between two settings of a value that only takes some. An
+    /// arrow key moves at least this far.
+    pub fn step(mut self, step: f32) -> Self {
+        self.step = step;
         self
     }
 

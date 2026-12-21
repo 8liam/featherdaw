@@ -6,10 +6,12 @@ use std::rc::Rc;
 
 use gpui::{
     App, DispatchPhase, InteractiveElement as _, IntoElement, MouseButton, MouseMoveEvent,
-    MouseUpEvent, ParentElement as _, Pixels, RenderOnce, Styled as _, Window, canvas,
+    MouseUpEvent, ParentElement as _, Pixels, RenderOnce, StatefulInteractiveElement as _,
+    Styled as _, Window, canvas,
 };
 
 use super::{config::*, paint::face, types::Lcd};
+use crate::control::{ValueKeys, slider};
 use crate::theme::theme;
 
 #[derive(Clone, Copy)]
@@ -33,14 +35,24 @@ impl RenderOnce for Lcd {
             .read(cx)
             .clone();
         let colors = theme(cx).colors;
-        let mut element =
-            face(self.min_chars, self.text, self.style, self.size, colors).id(self.id);
+        let mut element = face(
+            self.min_chars,
+            self.text.clone(),
+            self.style,
+            self.size,
+            colors,
+        )
+        .id(self.id);
         if let Some(tooltip) = self.tooltip {
             element = element.tip(tooltip.clone());
         }
-        if self.on_drag.is_none() && self.on_step.is_none() {
-            return element;
+        if let Some(label) = self.label {
+            element = element.aria_label(label);
         }
+        let Some(step) = self.on_step.clone().or_else(|| self.on_drag.clone()) else {
+            return element;
+        };
+        element = slider(element, ValueKeys::steps(step), cx).aria_value(self.text);
         let down = state.clone();
         element = element.relative().cursor_ns_resize().on_mouse_down(
             MouseButton::Left,

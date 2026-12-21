@@ -17,11 +17,9 @@ pub(super) const MIN_WIDTH: f32 = 240.0;
 pub(super) const MIN_HEIGHT: f32 = 120.0;
 pub(super) const GRIP_STROKE: f32 = 1.0;
 pub(super) const GRIP_INSET: f32 = 3.0;
-pub(super) const MENU_ID: &str = "panel-menu";
-pub(super) const MINIMIZE_ID: &str = "panel-minimize";
-pub(super) const MAXIMIZE_ID: &str = "panel-maximize";
-pub(super) const CLOSE_ID: &str = "panel-close";
-pub(super) const MINIMIZE_ICON: FlIcon = FlIcon::Minimize;
-pub(super) const MAXIMIZE_ICON: FlIcon = FlIcon::Maximize;
-pub(super) const CLOSE_ICON: FlIcon = FlIcon::Close;
-pub(super) const MENU_ICON: FlIcon = FlIcon::MenuTriangle;
+/// Id, glyph and spoken name of a title bar button.
+pub(super) type TitleButton = (&'static str, FlIcon, &'static str);
+pub(super) const MENU: TitleButton = ("panel-menu", FlIcon::MenuTriangle, "Panel menu");
+pub(super) const MINIMIZE: TitleButton = ("panel-minimize", FlIcon::Minimize, "Minimize panel");
+pub(super) const MAXIMIZE: TitleButton = ("panel-maximize", FlIcon::Maximize, "Maximize panel");
+pub(super) const CLOSE: TitleButton = ("panel-close", FlIcon::Close, "Close panel");
