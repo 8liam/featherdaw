@@ -150,6 +150,7 @@ pub fn render_song_file(
         bit_depth: BitDepth::from(options.bit_depth),
         tail: options.tail.into(),
         range,
+        ..ExportOptions::default()
     };
     let Some(format) = encode_format(options) else {
         return Ok(export_wav_with_progress(
@@ -171,10 +172,7 @@ pub fn render_song_file(
         audio.sample_rate,
         format,
     )?;
-    Ok(Some(ExportReport {
-        frames: audio.frames(),
-        peak: audio.peak,
-    }))
+    Ok(Some(ExportReport::from(&audio)))
 }
 
 fn render_compiled(

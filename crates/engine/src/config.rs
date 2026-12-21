@@ -106,3 +106,38 @@ pub(crate) const ARP_KEY_MAX: u8 = 127;
 /// Covers rounding between note and step lengths, so a chord never gets a
 /// stray step at its end.
 pub(crate) const ARP_END_SLACK_FRAMES: u64 = 16;
+
+/// ITU-R BS.1770 stage one (high shelf) centre frequency, as libebur128.
+pub(crate) const K_SHELF_HZ: f64 = 1_681.974_450_955_533;
+/// Stage one shelf gain in dB.
+pub(crate) const K_SHELF_GAIN_DB: f64 = 3.999_843_853_973_347;
+/// Stage one shelf Q.
+pub(crate) const K_SHELF_Q: f64 = 0.707_175_236_955_419_6;
+/// Stage one shelf slope exponent for the band gain.
+pub(crate) const K_SHELF_BAND_EXPONENT: f64 = 0.499_666_774_154_541_6;
+/// BS.1770 stage two (high pass) corner frequency.
+pub(crate) const K_HIGH_PASS_HZ: f64 = 38.135_470_876_024_44;
+/// Stage two high pass Q.
+pub(crate) const K_HIGH_PASS_Q: f64 = 0.500_327_037_323_877_3;
+/// Offset of the loudness formula, so a 1 kHz sine reads its RMS level.
+pub(crate) const LOUDNESS_OFFSET_DB: f64 = -0.691;
+/// Gating block length and its step, in 100 ms sub-blocks.
+pub(crate) const LOUDNESS_BLOCK_STEPS: usize = 4;
+/// Sub-blocks per second (each 100 ms).
+pub(crate) const LOUDNESS_STEPS_PER_SECOND: u32 = 10;
+/// Absolute gate of integrated loudness.
+pub(crate) const LOUDNESS_ABSOLUTE_GATE_LUFS: f64 = -70.0;
+/// Relative gate below the absolutely gated loudness.
+pub(crate) const LOUDNESS_RELATIVE_GATE_LU: f64 = -10.0;
+/// Oversampling of the true-peak meter below `TRUE_PEAK_2X_RATE`.
+pub(crate) const TRUE_PEAK_FACTOR_LOW: usize = 4;
+/// Oversampling from `TRUE_PEAK_2X_RATE` up to `TRUE_PEAK_1X_RATE`.
+pub(crate) const TRUE_PEAK_FACTOR_HIGH: usize = 2;
+/// Rate from which the true-peak meter oversamples two times.
+pub(crate) const TRUE_PEAK_2X_RATE: u32 = 96_000;
+/// Rate from which the true-peak meter reads sample peaks.
+pub(crate) const TRUE_PEAK_1X_RATE: u32 = 192_000;
+/// Taps per phase of the true-peak interpolator.
+pub(crate) const TRUE_PEAK_TAPS: usize = 12;
+/// Seed of the export dither noise, so renders are repeatable.
+pub(crate) const DITHER_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
