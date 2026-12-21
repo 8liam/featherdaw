@@ -482,3 +482,64 @@ fn channel_button_previews_and_leds_solo_and_select_all(cx: &mut TestAppContext)
         assert_eq!(app.workspace.read(cx).selected_channels.len(), count);
     });
 }
+
+#[gpui::test]
+fn a_sample_dropped_on_a_mixer_track_routes_a_new_channel(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui::init(cx);
+        studio_ui::init(cx);
+        studio_utils::paths::isolate_config_dir();
+        AppState::init_demo(cx);
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("snare.wav");
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+    for frame in 0..1_000_i16 {
+        writer.write_sample(frame % 100 * 100).unwrap();
+    }
+    writer.finalize().unwrap();
+    let before = cx.update(|cx| {
+        AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .channels
+            .len()
+    });
+    cx.update(|cx| {
+        assign_sample(
+            SampleTarget::NewChannel {
+                mixer_track: Some(MixerTrackIndex(7)),
+            },
+            path.clone(),
+            "snare".into(),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let app = AppState::global(cx);
+        let project = app.project.read(cx).project();
+        assert_eq!(project.channels.len(), before + 1);
+        let channel = project.channels.last().unwrap();
+        assert_eq!(channel.name, "snare");
+        assert_eq!(channel.mixer_track, MixerTrackIndex(7));
+        assert!(matches!(
+            channel.kind,
+            studio_core::ChannelKind::Sampler {
+                sample: Some(_),
+                ..
+            }
+        ));
+        assert_eq!(
+            app.workspace.read(cx).selected_channels.as_slice(),
+            &[channel.id]
+        );
+    });
+}

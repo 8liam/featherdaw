@@ -29,7 +29,7 @@ use crate::automation_menu::{
 
 #[path = "sample_drop.rs"]
 mod sample_drop;
-pub(crate) use sample_drop::assign_sample;
+pub(crate) use sample_drop::{SampleTarget, assign_sample};
 use sample_drop::{load_into_kit, load_into_sampler};
 
 pub(super) struct RowViews {
@@ -268,7 +268,12 @@ impl ChannelRack {
                     if !load_into_sampler(id, &sample.path, cx)
                         && !load_into_kit(id, &sample.path, cx)
                     {
-                        assign_sample(Some(id), sample.path.clone(), sample.name.clone(), cx);
+                        assign_sample(
+                            SampleTarget::Channel(id),
+                            sample.path.clone(),
+                            sample.name.clone(),
+                            cx,
+                        );
                     }
                     cx.stop_propagation();
                 }),
