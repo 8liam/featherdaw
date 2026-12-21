@@ -77,6 +77,7 @@ impl ParamEditor {
             index: ParamIndex::new(params),
             text: param_text(self.key, params.iter().map(|param| param.id), cx),
             theme,
+            live: super::live::LiveParams::of(cx, self.key),
         };
         let state = self.prism;
         let page = match state.page {

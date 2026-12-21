@@ -251,6 +251,7 @@ fn build(
             resize,
             reverse,
             varispeed,
+            stretch_mode,
         } => playlist::set_stretch(
             project,
             clip,
@@ -261,8 +262,11 @@ fn build(
                 resize: resize.unwrap_or(true),
                 reverse,
                 varispeed,
+                stretch_mode,
             },
         ),
+        Command::SetAudioClipGain { clip, gain_db } => playlist::set_gain(project, clip, gain_db),
+        Command::SetClipsMuted { clips, muted } => playlist::set_muted(project, &clips, muted),
         Command::AddTimeMarker { at, name } => Ok(playlist::add_marker(project, at, name)),
         Command::SetTimeMarker {
             marker,
@@ -403,6 +407,7 @@ fn build(
             curve,
             pickup,
             encoder,
+            feedback,
         } => midi::link(
             project,
             ControllerLink {
@@ -415,6 +420,7 @@ fn build(
                 curve: curve.into(),
                 pickup,
                 encoder: encoder.into(),
+                feedback,
             },
         ),
         Command::UnlinkController {
@@ -476,6 +482,9 @@ fn label_of(command: &Command) -> &'static str {
         Command::SetClipSource { .. } => labels::SET_CLIP_SOURCE,
         Command::SetAudioClipFades { .. } => labels::SET_CLIP_FADES,
         Command::SetAudioClipStretch { .. } => labels::SET_CLIP_STRETCH,
+        Command::SetAudioClipGain { .. } => labels::SET_CLIP_GAIN,
+        Command::SetClipsMuted { muted: true, .. } => labels::MUTE_CLIPS,
+        Command::SetClipsMuted { muted: false, .. } => labels::UNMUTE_CLIPS,
         Command::AddTimeMarker { .. } => labels::ADD_MARKER,
         Command::SetTimeMarker { .. } => labels::SET_MARKER,
         Command::DeleteTimeMarker { .. } => labels::DELETE_MARKER,

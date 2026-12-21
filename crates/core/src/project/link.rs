@@ -6,8 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::automation::AutomationTarget;
 use crate::config::{
-    LINK_LOG_BASE, LINK_PICKUP_TOLERANCE, LINK_RELATIVE_STEP, MIDI_CHANNELS, MIDI_DATA_MAX,
-    PITCH_BEND_MAX,
+    LINK_LOG_BASE, LINK_PICKUP_TOLERANCE, LINK_RELATIVE_STEP, MIDI_CHANNEL_MASK, MIDI_CHANNELS,
+    MIDI_DATA_MAX, MIDI_STATUS_CC, MIDI_STATUS_NOTE_OFF, MIDI_STATUS_NOTE_ON,
+    MIDI_STATUS_PITCH_BEND, PITCH_BEND_MAX,
 };
 use crate::ids::MixerTrackIndex;
 
@@ -44,6 +45,10 @@ pub struct ControllerLink {
     /// codes of endless encoders.
     #[serde(default, skip_serializing_if = "is_default")]
     pub encoder: EncoderMode,
+    /// MIDI feedback: when the value moves, send its position back to the
+    /// controller so motorised faders and LED rings follow.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub feedback: bool,
 }
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
@@ -130,7 +135,7 @@ pub enum TransportControl {
 }
 
 /// Kind of MIDI message a link listens to.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LinkSource {
     /// Control change number `cc`.
     #[default]
@@ -212,6 +217,7 @@ impl Default for ControllerLink {
             curve: LinkCurve::Linear,
             pickup: false,
             encoder: EncoderMode::Absolute,
+            feedback: false,
         }
     }
 }
@@ -250,7 +256,8 @@ impl ControllerLink {
     }
 
     /// Whether the numbers are in range: channel, controller, knob range,
-    /// and relative modes only on control changes.
+    /// relative modes only on control changes, and feedback only for
+    /// values.
     pub fn is_valid(&self) -> bool {
         let unit = |value: f32| value.is_finite() && (0.0..=1.0).contains(&value);
         self.cc <= MIDI_DATA_MAX
@@ -261,6 +268,7 @@ impl ControllerLink {
             && unit(self.max)
             && (self.source != LinkSource::PitchBend || self.cc == 0)
             && (self.encoder == EncoderMode::Absolute || self.source == LinkSource::Cc)
+            && !(self.feedback && self.target.transport().is_some())
     }
 
     /// The knob position, 0 to 1, an absolute value gives.
@@ -268,6 +276,43 @@ impl ControllerLink {
         let shaped = shape(self.curve, input.unit());
         let min = f64::from(self.min);
         (min + (f64::from(self.max) - min) * shaped).clamp(0.0, 1.0)
+    }
+
+    /// The control value, 0 to 127 or 0 to 16383 for pitch bend, that puts
+    /// the knob at `position`: the inverse of [`Self::absolute_position`].
+    /// Positions outside the link's range give its nearest end. `None` when
+    /// min and max are equal, so every value gives the same position.
+    pub fn feedback_value(&self, position: f64) -> Option<u16> {
+        let (min, max) = (f64::from(self.min), f64::from(self.max));
+        let span = max - min;
+        if span.abs() < f64::EPSILON || !position.is_finite() {
+            return None;
+        }
+        let unit = unshape(self.curve, ((position - min) / span).clamp(0.0, 1.0));
+        let top = match self.source {
+            LinkSource::PitchBend => PITCH_BEND_MAX,
+            LinkSource::Cc | LinkSource::Note => u16::from(MIDI_DATA_MAX),
+        };
+        Some((unit * f64::from(top)).round().clamp(0.0, f64::from(top)) as u16)
+    }
+
+    /// The MIDI message that sends control value `value` on `channel` (the
+    /// link's own channel wins): a control change, a note on (a note off
+    /// for zero) or a pitch bend.
+    pub fn feedback_message(&self, value: u16, channel: u8) -> [u8; 3] {
+        let channel = self.midi_channel.unwrap_or(channel) & MIDI_CHANNEL_MASK;
+        let data = u8::try_from(value.min(u16::from(MIDI_DATA_MAX))).unwrap_or(MIDI_DATA_MAX);
+        match self.source {
+            LinkSource::Cc => [MIDI_STATUS_CC | channel, self.cc, data],
+            LinkSource::Note if value == 0 => [MIDI_STATUS_NOTE_OFF | channel, self.cc, 0],
+            LinkSource::Note => [MIDI_STATUS_NOTE_ON | channel, self.cc, data],
+            LinkSource::PitchBend => {
+                let value = value.min(PITCH_BEND_MAX);
+                let low = u8::try_from(value & u16::from(MIDI_DATA_MAX)).unwrap_or(0);
+                let high = u8::try_from(value >> 7).unwrap_or(MIDI_DATA_MAX);
+                [MIDI_STATUS_PITCH_BEND | channel, low, high]
+            }
+        }
     }
 }
 
@@ -281,6 +326,19 @@ pub fn shape(curve: LinkCurve, x: f64) -> f64 {
         LinkCurve::Log => log(x),
         LinkCurve::InvertedLog => 1.0 - log(1.0 - x),
     }
+}
+
+/// The inverse of [`shape`]: the `x` that gives `y`.
+pub fn unshape(curve: LinkCurve, y: f64) -> f64 {
+    let y = y.clamp(0.0, 1.0);
+    let unlog = |y: f64| (y * (LINK_LOG_BASE - 1.0) + 1.0).ln() / LINK_LOG_BASE.ln();
+    match curve {
+        LinkCurve::Linear => y,
+        LinkCurve::Inverted => 1.0 - y,
+        LinkCurve::Log => unlog(y),
+        LinkCurve::InvertedLog => 1.0 - unlog(1.0 - y),
+    }
+    .clamp(0.0, 1.0)
 }
 
 /// Encoder ticks a relative value means: positive is up. `Absolute` gives 0.
@@ -387,7 +445,27 @@ pub enum LearnState {
         auto_detect: bool,
         /// A control was detected or typed in.
         detected: bool,
+        /// The saved link the dialog changes; accepting replaces it.
+        editing: Option<EditedLink>,
     },
+}
+
+/// A saved link opened in "Link to controller" to change.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EditedLink {
+    /// The link as saved.
+    pub link: ControllerLink,
+    /// It is a global link, saved in the settings.
+    pub global: bool,
+}
+
+/// A link "Link to controller" made, and the saved link it replaces.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LearnedLink {
+    /// The link to save.
+    pub link: ControllerLink,
+    /// The saved link the dialog was opened to change, to remove.
+    pub replaces: Option<EditedLink>,
 }
 
 /// Why a learned link was not made.
@@ -414,15 +492,19 @@ impl LearnState {
             },
             auto_detect: true,
             detected: false,
+            editing: None,
         };
     }
 
-    /// Opens the dialog to edit `link`, auto detect off.
-    pub fn edit(&mut self, link: ControllerLink) {
+    /// Opens the dialog to change `link`, auto detect off. `global` says
+    /// where it is saved. Accepting replaces it, even when the control or
+    /// target changed.
+    pub fn edit(&mut self, link: ControllerLink, global: bool) {
         *self = Self::Listening {
             draft: link,
             auto_detect: false,
             detected: true,
+            editing: Some(EditedLink { link, global }),
         };
     }
 
@@ -468,6 +550,7 @@ impl LearnState {
             draft,
             auto_detect: true,
             detected,
+            ..
         } = self
         else {
             return false;
@@ -488,10 +571,14 @@ impl LearnState {
         true
     }
 
-    /// Closes the dialog and returns the link to save.
-    pub fn accept(&mut self) -> Result<ControllerLink, LearnError> {
+    /// Closes the dialog and returns the link to save, with the link it
+    /// replaces when the dialog was opened to change one.
+    pub fn accept(&mut self) -> Result<LearnedLink, LearnError> {
         let Self::Listening {
-            draft, detected, ..
+            draft,
+            detected,
+            editing,
+            ..
         } = *self
         else {
             return Err(LearnError::NotListening);
@@ -503,19 +590,50 @@ impl LearnState {
             return Err(LearnError::Invalid);
         }
         *self = Self::Idle;
-        Ok(draft)
+        Ok(LearnedLink {
+            link: draft,
+            replaces: editing,
+        })
     }
 }
 
 /// `links` with `link` added, replacing a link on the same control.
 pub fn with_link(links: &[ControllerLink], link: ControllerLink) -> Vec<ControllerLink> {
-    let mut links: Vec<_> = links
+    replace_link(links, None, link)
+}
+
+/// `links` with `old` swapped for `link`, which takes its place in the
+/// list. A link on the same control as `link` goes too. Without `old`, or
+/// when `old` is not in `links`, `link` goes at the end.
+pub fn replace_link(
+    links: &[ControllerLink],
+    old: Option<&ControllerLink>,
+    link: ControllerLink,
+) -> Vec<ControllerLink> {
+    let index = old.and_then(|old| links.iter().position(|other| other == old));
+    let mut kept: Vec<_> = links
         .iter()
-        .filter(|other| !other.same_control(&link))
-        .copied()
+        .enumerate()
+        .filter(|(at, other)| Some(*at) != index && !other.same_control(&link))
+        .map(|(_, other)| *other)
         .collect();
-    links.push(link);
+    let at = index.map_or(kept.len(), |index| {
+        links[..index]
+            .iter()
+            .filter(|other| !other.same_control(&link))
+            .count()
+    });
+    kept.insert(at, link);
+    kept
+}
+
+/// `links` without `old`.
+pub fn without_link(links: &[ControllerLink], old: &ControllerLink) -> Vec<ControllerLink> {
     links
+        .iter()
+        .filter(|other| *other != old)
+        .copied()
+        .collect()
 }
 
 /// The links `input` drives: project links first; a global link only when

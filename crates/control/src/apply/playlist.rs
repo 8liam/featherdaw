@@ -4,10 +4,11 @@ use std::path::Path;
 
 use studio_core::time::frames_per_tick;
 use studio_core::{
-    AudioClipParams, Bpm, CENTS_PER_SEMITONE, CLIP_PITCH_CENTS_MAX, CLIP_PITCH_CENTS_MIN, Channel,
-    ChannelField, ChannelId, ChannelKind, ChopGrid, Clip, ClipId, ClipSource, ClipStretch, Edit,
-    EditError, LoopRegion, MarkerField, MarkerId, MixerTrackIndex, PlaylistTrackField,
-    PlaylistTrackId, Project, STRETCH_RATIO_MAX, STRETCH_RATIO_MIN, Tick, TimeSignature, chop_clip,
+    AudioClipParams, Bpm, CENTS_PER_SEMITONE, CLIP_GAIN_MILLIBELS_MAX, CLIP_GAIN_MILLIBELS_MIN,
+    CLIP_PITCH_CENTS_MAX, CLIP_PITCH_CENTS_MIN, Channel, ChannelField, ChannelId, ChannelKind,
+    ChopGrid, Clip, ClipId, ClipSource, ClipStretch, Edit, EditError, LoopRegion, MILLIBELS_PER_DB,
+    MarkerField, MarkerId, MixerTrackIndex, PlaylistTrackField, PlaylistTrackId, Project,
+    STRETCH_RATIO_MAX, STRETCH_RATIO_MIN, Tick, TimeSignature, chop_clip,
 };
 
 use super::samples::{audio_length, sample_for};
@@ -16,7 +17,7 @@ use super::validate;
 use crate::command::{ClipMove, ClipResize, PatternClipSpec, PlaylistTrackSetting};
 use crate::config::{CLIPS_FIELD, NO_MARKER_SIGNATURE, RESIZES_FIELD, SIGNATURE_SEPARATOR};
 use crate::error::{ControlError, Invalid};
-use crate::model::{ClipStretchSpec, FadeCurveSpec};
+use crate::model::{ClipStretchSpec, FadeCurveSpec, StretchModeSpec};
 use crate::query::clip_summary;
 use crate::view::{ClipSourceView, Response};
 
@@ -368,6 +369,7 @@ pub(super) struct StretchChange {
     pub(super) resize: bool,
     pub(super) reverse: Option<bool>,
     pub(super) varispeed: Option<bool>,
+    pub(super) stretch_mode: Option<StretchModeSpec>,
 }
 
 fn audio_clip(project: &Project, id: ClipId) -> Result<(Clip, AudioClipParams), ControlError> {
@@ -463,6 +465,9 @@ pub(super) fn set_stretch(
     if let Some(varispeed) = change.varispeed {
         audio.varispeed = varispeed;
     }
+    if let Some(mode) = change.stretch_mode {
+        audio.stretch_mode = mode.into();
+    }
     let after = audio.time_ratio(project.tempo);
     if change.resize && after != before {
         let length = (clip.length.0 as f64 * after / before).round() as u64;
@@ -471,6 +476,33 @@ pub(super) fn set_stretch(
         audio.fade_out = audio.fade_out.min(clip.length);
     }
     Ok(with_audio(clip, audio))
+}
+
+pub(super) fn set_gain(project: &Project, id: ClipId, gain_db: f32) -> Result<Built, ControlError> {
+    let (clip, mut audio) = audio_clip(project, id)?;
+    let millibels = gain_db * MILLIBELS_PER_DB;
+    let range = f32::from(CLIP_GAIN_MILLIBELS_MIN)..=f32::from(CLIP_GAIN_MILLIBELS_MAX);
+    if !millibels.is_finite() || !range.contains(&millibels) {
+        return Err(Invalid::ClipGain(gain_db).into());
+    }
+    audio.gain_millibels = millibels.round() as i16;
+    Ok(with_audio(clip, audio))
+}
+
+pub(super) fn set_muted(
+    project: &Project,
+    ids: &[ClipId],
+    muted: bool,
+) -> Result<Built, ControlError> {
+    let clips = ids
+        .iter()
+        .map(|&id| {
+            let mut clip = *project.clip(id).ok_or(EditError::ClipNotFound(id))?;
+            clip.muted = muted;
+            Ok(clip)
+        })
+        .collect::<Result<Vec<_>, ControlError>>()?;
+    Ok(Built::done(vec![Edit::ReplaceClips { clips }]))
 }
 
 pub(super) fn add_marker(project: &mut Project, at: Tick, name: Option<String>) -> Built {

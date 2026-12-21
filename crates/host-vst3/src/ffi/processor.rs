@@ -189,14 +189,7 @@ impl Vst3Processor {
             (
                 NOTE_ON,
                 Event__type0 {
-                    noteOn: NoteOnEvent {
-                        channel: i16::from(note.channel),
-                        pitch: i16::from(note.key),
-                        tuning: 0.0,
-                        velocity: note.velocity,
-                        length: 0,
-                        noteId: note_id,
-                    },
+                    noteOn: note_on_event(&note, note_id),
                 },
             )
         } else {
@@ -227,6 +220,7 @@ impl Vst3Processor {
                             channel: channel as u8,
                             note_id: None,
                             glide: Default::default(),
+                            fine_pitch: 0.0,
                         },
                         false,
                         offset,
@@ -234,6 +228,19 @@ impl Vst3Processor {
                 }
             }
         }
+    }
+}
+
+/// The VST3 note on for a note: its key, with its fine pitch as the event's
+/// tuning in cents. 0 cents leaves the tuning at 0.0, as before fine pitch.
+fn note_on_event(note: &NoteEvent, note_id: i32) -> NoteOnEvent {
+    NoteOnEvent {
+        channel: i16::from(note.channel),
+        pitch: i16::from(note.key),
+        tuning: note.fine_pitch,
+        velocity: note.velocity,
+        length: 0,
+        noteId: note_id,
     }
 }
 
@@ -379,5 +386,29 @@ mod tests {
         let count = unsafe { changes.getParameterCount() };
         assert_eq!(usize::try_from(count).unwrap(), params);
         assert_eq!(queue_count(1), PARAM_QUEUES);
+    }
+
+    fn note(fine_pitch: f32) -> NoteEvent {
+        NoteEvent {
+            key: 60,
+            velocity: 0.5,
+            channel: 2,
+            note_id: Some(9),
+            glide: Default::default(),
+            fine_pitch,
+        }
+    }
+
+    #[test]
+    fn fine_pitch_is_sent_as_the_note_on_tuning_in_cents() {
+        for (fine_pitch, tuning) in [(0.0, 0.0), (50.0, 50.0)] {
+            let event = note_on_event(&note(fine_pitch), 9);
+            assert_eq!(event.tuning.to_bits(), f32::to_bits(tuning));
+            assert_eq!(event.pitch, 60);
+            assert_eq!(event.channel, 2);
+            assert_eq!(event.velocity, 0.5);
+            assert_eq!(event.length, 0);
+            assert_eq!(event.noteId, 9);
+        }
     }
 }

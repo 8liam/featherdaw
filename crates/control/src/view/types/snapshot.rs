@@ -8,7 +8,9 @@ use studio_core::{
 };
 
 use crate::command::{ControllerLinkSpec, LfoSpec, MonitorModeSpec, PointSpec};
-use crate::model::{AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, TrackModeSpec};
+use crate::model::{
+    AutomationTargetSpec, ClipStretchSpec, FadeCurveSpec, StretchModeSpec, TrackModeSpec,
+};
 
 /// Song settings and item counts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -384,6 +386,12 @@ pub struct AudioClipView {
     /// The pitch shift also changes the speed.
     #[serde(default)]
     pub varispeed: bool,
+    /// Clip gain in dB.
+    #[serde(default)]
+    pub gain_db: f32,
+    /// How the stretch is made.
+    #[serde(default)]
+    pub stretch_mode: StretchModeSpec,
 }
 
 /// What a clip plays.

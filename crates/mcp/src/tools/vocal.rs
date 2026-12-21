@@ -1,5 +1,5 @@
-//! `set_pitch_correction`: key, scale, notes, retune speed and the rest of
-//! a pitch corrector in one undo step, by name.
+//! `set_pitch_correction`: key, scale, notes, retune speed, MIDI target
+//! mode and the rest of a pitch corrector in one undo step, by name.
 
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -11,7 +11,8 @@ use crate::backend::Studio;
 use crate::config::{
     PITCH_CLASS_NAMES, PITCH_CORRECTION_UNDO_LABEL, PITCH_CUSTOM_SCALE, PITCH_FLAT_NAMES,
     PITCH_FORMANTS_PARAM, PITCH_HUMANIZE_PARAM, PITCH_KEY_PARAM, PITCH_LOW_LATENCY_PARAM,
-    PITCH_MIX_PARAM, PITCH_NOTE_PREFIX, PITCH_RANGE_PARAM, PITCH_SCALE_PARAM, PITCH_SPEED_PARAM,
+    PITCH_MIX_PARAM, PITCH_NO_NOTE_PARAM, PITCH_NOTE_PREFIX, PITCH_RANGE_PARAM, PITCH_SCALE_PARAM,
+    PITCH_SPEED_PARAM, PITCH_TARGET_PARAM,
 };
 use crate::error::ToolError;
 
@@ -48,6 +49,13 @@ pub struct PitchCorrectionArgs {
     /// Wet, 0 to 1.
     #[serde(default)]
     pub mix: Option<f64>,
+    /// scale, or midi: pull to the newest note held on a channel whose
+    /// note_target is this track.
+    #[serde(default)]
+    pub target: Option<String>,
+    /// In midi mode with no note held: scale, or pass_through.
+    #[serde(default)]
+    pub no_note: Option<String>,
 }
 
 /// The sharp name of a pitch class written `name`, ignoring case.
@@ -196,6 +204,12 @@ fn set_pitch_correction(studio: &mut Studio, args: PitchCorrectionArgs) -> ToolR
     if let Some(share) = args.mix {
         setter.number(PITCH_MIX_PARAM, share)?;
     }
+    if let Some(target) = &args.target {
+        setter.label(PITCH_TARGET_PARAM, target)?;
+    }
+    if let Some(fallback) = &args.no_note {
+        setter.label(PITCH_NO_NOTE_PARAM, &fallback.replace('_', " "))?;
+    }
     if setter.commands.is_empty() {
         return Err(ToolError::Arguments("nothing to set".into()));
     }
@@ -215,7 +229,9 @@ pub fn register(registry: &mut ToolRegistry) {
     registry.add::<PitchCorrectionArgs, _>(
         "set_pitch_correction",
         "Set an openstudio.pitch_corrector slot by name: key, scale or custom notes, retune, \
-         humanize, formants, low latency, range, mix. Returns its parameters.",
+         humanize, formants, low latency, range, mix, target (scale or midi: follow the notes of \
+         an instrument channel whose set_channel note_target is this track) and no_note (scale or \
+         pass_through, used in midi mode while no note is held). Returns its parameters.",
         Effect::Edit,
         set_pitch_correction,
     );

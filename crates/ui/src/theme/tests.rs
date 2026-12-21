@@ -20,6 +20,8 @@ const SHOWN: [ThemeChoice; 4] = [
 ];
 /// WCAG AA for body text.
 const TEXT_CONTRAST: f32 = 4.5;
+/// WCAG AA for lines and shapes.
+const GRAPHIC_CONTRAST: f32 = 3.0;
 /// The best two inks can do on a mid tone stays a little under AA.
 const INK_CONTRAST: f32 = 3.5;
 
@@ -174,6 +176,21 @@ fn switching_repaints_cached_views_in_every_window(cx: &mut TestAppContext) {
             let (count, panel) = painted.get();
             assert!(count > before, "{choice:?}");
             assert_eq!(panel, Some(colors(choice).panel), "{choice:?}");
+        }
+    }
+}
+
+#[test]
+fn pictures_draw_in_inks_that_read_on_their_background() {
+    for choice in SHOWN {
+        let colors = colors(choice);
+        let pictures = colors.for_pictures();
+        for (name, ink) in [("accent", pictures.accent), ("playhead", pictures.playhead)] {
+            let ratio = contrast(ink, pictures.background);
+            assert!(ratio >= GRAPHIC_CONTRAST, "{choice:?} {name}: {ratio:.2}");
+        }
+        if contrast(colors.accent, colors.background) >= GRAPHIC_CONTRAST {
+            assert_eq!(pictures.accent, colors.accent, "{choice:?} kept its accent");
         }
     }
 }

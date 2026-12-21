@@ -68,8 +68,37 @@ pub struct RenderRange {
     pub end: Tick,
 }
 
+/// Gain applied to the whole render once it is measured.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum LevelMode {
+    /// Leave the level as rendered.
+    #[default]
+    Off,
+    /// Scale so the highest sample sits at `ceiling_db` dBFS (FL's
+    /// "normalize").
+    Normalize {
+        /// Target sample peak in dBFS.
+        ceiling_db: f32,
+    },
+    /// Scale toward an integrated loudness, never past a true-peak ceiling.
+    /// Gain only: no limiter, so a loud target under a low ceiling stops
+    /// short and the report says where it landed.
+    Loudness {
+        /// Target integrated loudness in LUFS.
+        lufs: f32,
+        /// Highest true peak allowed, in dBTP.
+        true_peak_db: f32,
+    },
+    /// A fixed gain, such as the one the master file of a stem render got,
+    /// so the stems still sum to it.
+    Gain {
+        /// Gain in dB.
+        db: f32,
+    },
+}
+
 /// Export settings.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ExportOptions {
     /// Output sample format.
     pub bit_depth: BitDepth,
@@ -77,6 +106,31 @@ pub struct ExportOptions {
     pub tail: TailMode,
     /// Song time to render; `None` renders the whole song.
     pub range: Option<RenderRange>,
+    /// Add TPDF dither when the float render is reduced to 16 or 24 bits.
+    /// Float output is never dithered.
+    pub dither: bool,
+    /// Gain applied once the whole render is measured.
+    pub level: LevelMode,
+}
+
+/// BS.1770 loudness of a render.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct LoudnessReading {
+    /// Gated integrated loudness in LUFS; `None` when everything is below
+    /// the -70 LUFS gate.
+    pub integrated_lufs: Option<f32>,
+    /// Peak of the 4x oversampled signal in dBTP; `None` for silence.
+    pub true_peak_dbtp: Option<f32>,
+}
+
+impl LoudnessReading {
+    /// The reading after a gain of `gain_db`.
+    pub fn with_gain(self, gain_db: f32) -> Self {
+        Self {
+            integrated_lufs: self.integrated_lufs.map(|lufs| lufs + gain_db),
+            true_peak_dbtp: self.true_peak_dbtp.map(|peak| peak + gain_db),
+        }
+    }
 }
 
 /// A render held in memory, interleaved.
@@ -90,6 +144,10 @@ pub struct RenderedAudio {
     pub sample_rate: u32,
     /// Highest absolute sample value.
     pub peak: f32,
+    /// Loudness of `samples`.
+    pub loudness: LoudnessReading,
+    /// Gain `ExportOptions::level` applied, in dB.
+    pub gain_db: f32,
 }
 
 impl RenderedAudio {
@@ -106,4 +164,19 @@ pub struct ExportReport {
     pub frames: u64,
     /// Highest absolute sample value.
     pub peak: f32,
+    /// Loudness of the audio written, before dither and encoding.
+    pub loudness: LoudnessReading,
+    /// Gain `ExportOptions::level` applied, in dB.
+    pub gain_db: f32,
+}
+
+impl From<&RenderedAudio> for ExportReport {
+    fn from(audio: &RenderedAudio) -> Self {
+        Self {
+            frames: audio.frames(),
+            peak: audio.peak,
+            loudness: audio.loudness,
+            gain_db: audio.gain_db,
+        }
+    }
 }

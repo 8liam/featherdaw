@@ -41,6 +41,17 @@ pub enum ClipStretch {
     },
 }
 
+/// How an audio clip's stretch changes its sound.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StretchMode {
+    /// Time stretch that keeps the pitch.
+    #[default]
+    KeepPitch,
+    /// Resampling: a longer clip plays slower and lower, like tape.
+    Resample,
+}
+
 /// Fades, stretch and pitch of one audio clip.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(default)]
@@ -70,6 +81,12 @@ pub struct AudioClipParams {
     /// plays twice as fast and an octave up.
     #[serde(skip_serializing_if = "is_false")]
     pub varispeed: bool,
+    /// Clip gain in millibels (hundredths of a dB), applied with the fades.
+    #[serde(skip_serializing_if = "is_zero_gain")]
+    pub gain_millibels: i16,
+    /// Whether the stretch keeps the pitch or resamples.
+    #[serde(skip_serializing_if = "is_keep_pitch")]
+    pub stretch_mode: StretchMode,
 }
 
 /// The fades an audio clip plays with, after crossfades with its neighbors.
@@ -95,6 +112,14 @@ fn is_zero_cents(cents: &i16) -> bool {
 
 fn is_unstretched(stretch: &ClipStretch) -> bool {
     *stretch == ClipStretch::Off
+}
+
+fn is_zero_gain(gain: &i16) -> bool {
+    *gain == 0
+}
+
+fn is_keep_pitch(mode: &StretchMode) -> bool {
+    *mode == StretchMode::KeepPitch
 }
 
 fn is_false(flag: &bool) -> bool {
