@@ -18,7 +18,7 @@ use studio_core::{
     ProjectInfo, Rgb, SampleId, SampleRef, TakeGroup, TakeGroupId, TakeSource, TargetLink, Tick,
     TimeMarker, TimeSignature, TrackHeight, TrackMode, TransportControl, XySettings,
 };
-use studio_core::{Bpm, Channel, Glide, NoteColor, NoteExpression};
+use studio_core::{Bpm, Channel, Glide, MarkerAction, NoteColor, NoteExpression};
 use studio_plugin::{ParamId, ProcessorConfig, ProcessorId};
 
 /// Number of edit kinds `edit` picks from.
@@ -403,6 +403,7 @@ impl Gen<'_> {
                 glide: glide[self.rng.index(glide.len())],
                 color: NoteColor::new(self.rng.below(16) as u8),
                 fine_pitch: self.rng.unit(-studio_core::NOTE_FINE_PITCH_MAX, 120.0),
+                group: None,
             }
         } else {
             NoteExpression::default()
@@ -674,6 +675,8 @@ impl Gen<'_> {
                 id,
                 at: self.rng.tick(),
                 name: self.rng.name(),
+                action: MarkerAction::default(),
+                signature: None,
             },
         }
     }
@@ -753,6 +756,7 @@ impl Gen<'_> {
             color: self.rng.color(),
             target: self.automation_target(),
             points: self.points(),
+            pattern: None,
         };
         Edit::AddAutomation {
             automation,
