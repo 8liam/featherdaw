@@ -1,14 +1,44 @@
 //! Scales glyph shapes to their bounds and builds paths.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use gpui::{Bounds, Hsla, Path, PathBuilder, Pixels, Point, Window, point, px};
 
 use super::config::*;
 use super::types::{FlIcon, GridPoint, Ink, Shape};
 
+/// An icon at exact bounds, as raw `f32` bits so it compares exactly.
+type GlyphKey = (FlIcon, [u32; 4]);
+
+thread_local! {
+    /// Built paths by icon and bounds. Glyphs mostly sit still between
+    /// frames, so a repaint reuses the paths instead of building them again.
+    static BUILT: RefCell<HashMap<GlyphKey, Rc<[Path]>>> = RefCell::default();
+}
+
 /// Paints `icon` centered in `bounds`.
 pub(super) fn paint(icon: FlIcon, bounds: Bounds<Pixels>, color: Hsla, window: &mut Window) {
-    for path in paths(icon, bounds).into_iter().flatten() {
-        window.paint_path(path, color);
+    let corners = [
+        bounds.origin.x,
+        bounds.origin.y,
+        bounds.size.width,
+        bounds.size.height,
+    ];
+    let key = (icon, corners.map(|value| f32::from(value).to_bits()));
+    let built = BUILT.with_borrow_mut(|built| {
+        // Scrolling lists move glyphs to new bounds; start over rather than grow.
+        if built.len() >= MAX_BUILT_GLYPHS && !built.contains_key(&key) {
+            built.clear();
+        }
+        built
+            .entry(key)
+            .or_insert_with(|| paths(icon, bounds).into_iter().flatten().collect())
+            .clone()
+    });
+    for path in built.iter() {
+        window.paint_path(path.clone(), color);
     }
 }
 

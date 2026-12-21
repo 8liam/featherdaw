@@ -61,6 +61,13 @@ pub enum ChannelSetting {
     SwingMix(f32),
     /// Arpeggiator settings; fields left out keep their value.
     Arp(ArpSpec),
+    /// Mixer track (0 is master, inserts 1 to 32) whose note-reading
+    /// effects also get this instrument channel's notes, scheduled and live,
+    /// like FL's channel MIDI out into Pitcher: a pitch corrector there in
+    /// MIDI target mode pulls the voice to the held note. The channel's own
+    /// instrument still plays them (mute it to hear only the voice). Null
+    /// stops forwarding. Instrument channels only.
+    NoteTarget(#[schemars(with = "Option<u16>")] Option<MixerTrackIndex>),
     /// Children of a layer channel, in order; each must be an existing
     /// channel that is not a layer.
     LayerChildren(#[schemars(with = "Vec<u32>")] Vec<ChannelId>),
@@ -383,8 +390,8 @@ pub struct NoteSpec {
     /// Color group, 0 to 15; defaults to 0.
     #[serde(default)]
     pub color: Option<u8>,
-    /// Detune in cents, -120 to 120; defaults to 0. Sampler channels play
-    /// it; instrument plugins play the key.
+    /// Detune in cents, -120 to 120; defaults to 0. Samplers and built-in
+    /// instruments play it; hosted plugins play the key.
     #[serde(default)]
     pub fine_pitch: Option<f32>,
 }

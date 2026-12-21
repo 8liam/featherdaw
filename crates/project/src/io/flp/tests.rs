@@ -1019,11 +1019,12 @@ fn keeps_note_fine_pitch() {
     let lanes = &imported.project.patterns[0].lanes;
     assert!((lanes[0].notes[0].expr.fine_pitch - 30.0).abs() < 1e-6);
     assert!((lanes[1].notes[0].expr.fine_pitch + 50.0).abs() < 1e-6);
+    // 3x Osc becomes Tri Osc, which plays fine pitch, so nothing is lost.
     assert!(
-        imported
+        !imported
             .warnings
             .iter()
-            .any(|line| line.starts_with("1 notes with fine pitch are on instrument channels")),
+            .any(|line| line.contains("notes with fine pitch")),
         "{:?}",
         imported.warnings
     );
@@ -1174,4 +1175,215 @@ fn imports_the_first_arrangement() {
         "{:?}",
         imported.warnings
     );
+}
+
+/// The target word of plugin parameter `index` in mixer slot `slot` of
+/// insert `insert`.
+fn slot_param(insert: u16, slot: u16, index: u16) -> u32 {
+    let place = u32::from(MIXER_PLACE_BASE + insert * MIXER_PLACE_STRIDE + slot);
+    (place << TARGET_PLACE_SHIFT) | u32::from(TARGET_PLUGIN_PARAM | index)
+}
+
+/// The target word of a mixer setting of insert `insert`.
+fn mixer_setting(insert: u16, id: u8) -> u32 {
+    let place = u32::from(MIXER_PLACE_BASE + insert * MIXER_PLACE_STRIDE);
+    (place << TARGET_PLACE_SHIFT) | u32::from(TARGET_MIXER_MARK) | u32::from(id)
+}
+
+/// A song whose automation clips drive plugin parameters and mixer
+/// settings: Soft Clipper, Fast Dist, Fruity Compressor and a VST on master.
+fn plugin_automation_song() -> Writer {
+    let mut w = Writer::fl20();
+    let links = [
+        (1, slot_param(0, 0, 1)),
+        (2, slot_param(0, 1, 3)),
+        (3, slot_param(0, 2, 2)),
+        (4, slot_param(0, 3, 0)),
+        (5, mixer_setting(1, PARAM_ROUTE_FIRST)),
+        (6, mixer_setting(1, PARAM_SLOT_MIX)),
+        (7, slot_param(0, 9, 0)),
+        (8, u32::from(TARGET_PLUGIN_PARAM | 4)),
+        (9, mixer_setting(1, PARAM_PAN)),
+        (9, mixer_setting(1, PARAM_ROUTE_FIRST)),
+    ];
+    for (clip, target) in links {
+        w.data(AUTOMATION_LINK, &link(clip, target));
+    }
+    w.word(CHANNEL_NEW, 0)
+        .byte(CHANNEL_TYPE, 2)
+        .text(PLUGIN_INTERNAL_NAME, "3x Osc");
+    let names = [
+        "Clip out", "Dist mix", "Squash", "Serum", "Send", "Slot mix", "Empty", "Osc", "Pan",
+    ];
+    for (number, name) in (1..).zip(names) {
+        w.word(CHANNEL_NEW, number)
+            .byte(CHANNEL_TYPE, TYPE_AUTOMATION)
+            .text(PLUGIN_NAME, name)
+            .data(
+                AUTOMATION_DATA,
+                &automation(&[(0.0, 0.8, 0), (1.0, 0.5, CURVE_HOLD), (1.0, 0.0, 0)]),
+            );
+    }
+    slot(&mut w, 0, "Fruity Soft Clipper", &fields(&[100, 128]));
+    slot(
+        &mut w,
+        1,
+        "Fruity Fast Dist",
+        &fields(&[128, 10, 0, 128, 128]),
+    );
+    slot(&mut w, 2, "Fruity Compressor", &fields(&[1, 2, 3]));
+    w.word(SLOT_INDEX, 3)
+        .text(PLUGIN_INTERNAL_NAME, WRAPPER_NAME)
+        .text(PLUGIN_NAME, "Serum");
+    w.dword(INSERT_OUTPUT, u32::MAX)
+        .dword(INSERT_OUTPUT, u32::MAX);
+    w
+}
+
+#[test]
+fn automates_mapped_plugin_parameters() {
+    let imported = import(&plugin_automation_song().finish(96), Path::new("."));
+    let project = &imported.project;
+    let effects = &project.mixer.tracks[0].effects;
+    let registry = studio_plugin::Registry::with_builtins();
+    let descriptor = |slot: usize, name: &str| {
+        registry
+            .get(&effects[slot].processor.processor)
+            .unwrap()
+            .create(&Default::default())
+            .unwrap()
+            .controller
+            .params()
+            .iter()
+            .find(|param| param.name == name)
+            .cloned()
+            .unwrap()
+    };
+    let envelope = |name: &str| {
+        project
+            .automation
+            .iter()
+            .find(|automation| automation.name == name)
+            .expect("an envelope with this name")
+    };
+    let plain = |automation: &studio_core::Automation, param, at: usize| {
+        let scale = crate::automation_scale(automation.target, Some(&param)).unwrap();
+        scale.to_plain(f64::from(automation.points[at].value))
+    };
+
+    // Soft Clipper post gain: 0.8 of 0 to 160 is FL's unity, 0 dB.
+    let clip = envelope("Clip out");
+    let output = descriptor(0, "Output");
+    assert_eq!(
+        clip.target,
+        studio_core::AutomationTarget::Processor {
+            owner: studio_core::ProcessorKey::Effect(effects[0].id),
+            param: output.id,
+        }
+    );
+    assert!(plain(clip, output.clone(), 0).abs() < 0.05);
+    assert_eq!(clip.points[1].shape, studio_core::CurveShape::Hold);
+    assert_eq!(clip.points[1].time, Tick(u64::from(PPQ)));
+    // At zero, the quietest output.
+    assert!((plain(clip, output, 2) - output_floor(&descriptor(0, "Output"))).abs() < 0.05);
+
+    // Fast Dist mix: halfway is half wet.
+    let mix = envelope("Dist mix");
+    let param = descriptor(1, "Mix");
+    assert_eq!(
+        mix.target,
+        studio_core::AutomationTarget::Processor {
+            owner: studio_core::ProcessorKey::Effect(effects[1].id),
+            param: param.id,
+        }
+    );
+    assert!((plain(mix, param.clone(), 1) - 0.5).abs() < 1e-3);
+    assert!((plain(mix, param, 0) - 0.8).abs() < 1e-3);
+
+    let warned = |text: &str| imported.warnings.iter().any(|line| line.contains(text));
+    for text in [
+        "\"Squash\" was not imported: FeatherDAW cannot automate parameter 2 of Fruity Compressor.",
+        "\"Serum\" was not imported: FeatherDAW cannot automate parameter 0 of Serum.",
+        "\"Send\" was not imported: FeatherDAW cannot automate mixer send levels.",
+        "\"Slot mix\" was not imported: FeatherDAW cannot automate the on state and mix",
+        "\"Empty\" was not imported: FeatherDAW cannot automate plugin parameters.",
+        "\"Osc\" was not imported: FeatherDAW cannot automate parameter 4 of 3x Osc.",
+        "\"Pan\" also drives mixer send levels, which FeatherDAW cannot automate",
+    ] {
+        assert!(warned(text), "{text}: {:?}", imported.warnings);
+    }
+    let pan = envelope("Pan");
+    assert_eq!(
+        pan.target,
+        studio_core::AutomationTarget::MixerTrack {
+            track: MixerTrackIndex(1),
+            param: studio_core::MixerAutomation::Pan,
+        }
+    );
+    assert_eq!(project.automation.len(), 3, "{:?}", imported.warnings);
+}
+
+/// The value FeatherDAW's output parameter takes for FL's silent setting:
+/// the importer's floor, held inside the parameter's range.
+fn output_floor(param: &studio_plugin::ParamDescriptor) -> f64 {
+    param.clamp(super::plugin_config::CLIPPER_OUTPUT_FLOOR_DB)
+}
+
+#[test]
+fn never_panics_on_garbled_automation() {
+    let song = plugin_automation_song().finish(96);
+    for end in 0..song.len() {
+        let _ = import_flp_bytes(&song[..end], Path::new("."), "x");
+    }
+    let mut state: u32 = 0x9e37_79b9;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state
+    };
+    for _ in 0..300 {
+        let mut bytes = song.clone();
+        for _ in 0..(next() % 16 + 1) {
+            let at = usize::try_from(next()).unwrap() % bytes.len();
+            bytes[at] = u8::try_from(next() & 0xff).unwrap();
+        }
+        let _ = import_flp_bytes(&bytes, Path::new("."), "x");
+    }
+    // Links and points with random targets, values and modes.
+    for _ in 0..300 {
+        let mut w = Writer::fl20();
+        w.data(AUTOMATION_LINK, &link(1, next()));
+        w.word(CHANNEL_NEW, 0)
+            .byte(CHANNEL_TYPE, 2)
+            .text(PLUGIN_INTERNAL_NAME, "3x Osc");
+        let level = f64::from(next()) / f64::from(u32::MAX) * 4.0 - 2.0;
+        let mode = u8::try_from(next() & 0xff).unwrap();
+        w.word(CHANNEL_NEW, 1)
+            .byte(CHANNEL_TYPE, TYPE_AUTOMATION)
+            .data(
+                AUTOMATION_DATA,
+                &automation(&[
+                    (f64::from(next() % 64), level, mode),
+                    (f64::NAN, f64::INFINITY, 0),
+                ]),
+            );
+        slot(
+            &mut w,
+            0,
+            "Fruity Fast Dist",
+            &fields(&[128, 10, 0, 128, 128]),
+        );
+        slot(&mut w, 1, "Fruity Soft Clipper", &fields(&[100, 128]));
+        w.dword(INSERT_OUTPUT, u32::MAX);
+        let imported = import_flp_bytes(&w.finish(96), Path::new("."), "x").unwrap();
+        for automation in &imported.project.automation {
+            assert!(
+                automation
+                    .points
+                    .iter()
+                    .all(|point| point.value.is_finite() && (0.0..=1.0).contains(&point.value))
+            );
+        }
+    }
 }

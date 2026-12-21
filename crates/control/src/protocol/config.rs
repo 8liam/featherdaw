@@ -1,7 +1,7 @@
 //! Protocol constants.
 
 /// Version of the request and response format. Bump on breaking changes.
-pub const PROTOCOL_VERSION: u32 = 40;
+pub const PROTOCOL_VERSION: u32 = 43;
 /// File name of the app's control socket inside the config directory.
 pub const SOCKET_FILE_NAME: &str = "control.sock";
 /// Permission bits of the socket file: read and write for the user only.

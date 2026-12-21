@@ -17,6 +17,10 @@ pub(super) const LOW_LATENCY: u32 = 7;
 pub(super) const RANGE: u32 = 8;
 /// The first of twelve note switches, C to B, that the custom scale uses.
 pub const NOTE_FIRST: u32 = 9;
+/// Where the target note comes from: the scale or held MIDI notes.
+pub const TARGET: u32 = 21;
+/// What MIDI target mode does while no note is held.
+pub const FALLBACK: u32 = 22;
 
 /// Parameter names.
 pub(super) const KEY_NAME: &str = "Key";
@@ -28,6 +32,8 @@ pub(super) const MIX_NAME: &str = "Mix";
 pub(super) const REFERENCE_NAME: &str = "Reference";
 pub(super) const LOW_LATENCY_NAME: &str = "Low latency";
 pub(super) const RANGE_NAME: &str = "Range";
+pub(super) const TARGET_NAME: &str = "Target";
+pub(super) const FALLBACK_NAME: &str = "No note";
 /// Names of the note switches, C to B.
 pub(super) const NOTE_PARAM_NAMES: [&str; 12] = [
     "Note C", "Note C#", "Note D", "Note D#", "Note E", "Note F", "Note F#", "Note G", "Note G#",
@@ -135,6 +141,17 @@ pub(super) const RANGES: [VoiceRange; 5] = [
     },
 ];
 
+/// Target choices, in menu order. Saved by index: only append.
+pub(super) const TARGETS: [&str; 2] = ["Scale", "MIDI"];
+/// Index of the MIDI target in `TARGETS`.
+pub const MIDI_TARGET: usize = 1;
+/// Fallback choices, in menu order. Saved by index: only append.
+pub(super) const FALLBACKS: [&str; 2] = ["Scale", "Pass through"];
+/// Index of the pass-through fallback in `FALLBACKS`.
+pub const PASS_THROUGH: usize = 1;
+/// Most MIDI notes held at once; the newest one is the target.
+pub(super) const MAX_HELD: usize = 16;
+
 /// Defaults and ranges. Speed is the time a correction takes to settle
 /// (0 snaps at once); humanize is the share of vibrato and drift kept.
 pub const KEY_DEFAULT: usize = 0;
@@ -152,6 +169,8 @@ pub(super) const REFERENCE_DEFAULT: f64 = 440.0;
 pub(super) const LOW_LATENCY_DEFAULT: bool = false;
 pub(super) const RANGE_DEFAULT: usize = 0;
 pub const NOTE_DEFAULT: bool = true;
+pub const TARGET_DEFAULT: usize = 0;
+pub const FALLBACK_DEFAULT: usize = 0;
 
 /// Frames between pitch analyses.
 pub(super) const DETECT_HOP: usize = 256;

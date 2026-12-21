@@ -18,6 +18,7 @@ fn note(offset: u32, on: bool) -> Event {
         channel: 0,
         note_id: None,
         glide: Default::default(),
+        fine_pitch: 0.0,
     };
     Event {
         offset,
@@ -109,6 +110,7 @@ fn more_notes_than_voices_steal() {
                 channel: 0,
                 note_id: None,
                 glide: Default::default(),
+                fine_pitch: 0.0,
             }),
         })
         .collect();

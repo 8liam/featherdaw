@@ -26,8 +26,9 @@ use studio_plugin::{
 
 use crate::ffi;
 use crate::host::{ClapHost, MainThread, Shared};
+use crate::notes::NoteDialect;
 use crate::params;
-use crate::processor::{ClapProcessor, Layout, NoteDialect};
+use crate::processor::{ClapProcessor, Layout};
 use crate::shared::Teardown;
 
 /// Extensions the controller uses, looked up once.

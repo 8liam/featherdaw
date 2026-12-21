@@ -17,8 +17,23 @@ pub(crate) enum FlTarget {
         param: MixerAutomation,
     },
     Tempo,
+    /// A parameter of a channel's plugin or a mixer slot's effect, by FL's
+    /// parameter number.
+    Plugin {
+        owner: FlPluginOwner,
+        index: u16,
+    },
     /// Something FeatherDAW cannot automate, named for the warning.
     Unsupported(&'static str),
+}
+
+/// What holds an automated plugin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FlPluginOwner {
+    /// A channel's generator, by FL channel number.
+    Channel(u16),
+    /// An effect, by FL insert and slot.
+    Slot { insert: u16, slot: u16 },
 }
 
 /// The target of an automation link's target word.
@@ -28,9 +43,13 @@ pub(crate) fn target(word: u32) -> FlTarget {
     }
     let place = u16::try_from(word >> TARGET_PLACE_SHIFT).unwrap_or(u16::MAX);
     let setting = u16::try_from(word & TARGET_SETTING_BITS).unwrap_or(0);
+    let index = setting & TARGET_PLUGIN_INDEX_BITS;
     if word < TARGET_CHANNEL_LIMIT {
         if setting & TARGET_PLUGIN_PARAM != 0 {
-            return FlTarget::Unsupported("plugin parameters");
+            return FlTarget::Plugin {
+                owner: FlPluginOwner::Channel(place),
+                index,
+            };
         }
         return match control_param(setting) {
             Some(param) => FlTarget::Channel {
@@ -41,18 +60,31 @@ pub(crate) fn target(word: u32) -> FlTarget {
         };
     }
     if setting & TARGET_PLUGIN_PARAM != 0 {
-        return FlTarget::Unsupported("plugin parameters");
+        if place < MIXER_PLACE_BASE {
+            return FlTarget::Unsupported("parameters of plugins outside the mixer and channels");
+        }
+        let (insert, slot) = mixer_place(place);
+        return FlTarget::Plugin {
+            owner: FlPluginOwner::Slot { insert, slot },
+            index,
+        };
     }
     if setting & TARGET_MIXER_MARK_MASK == TARGET_MIXER_MARK {
         let (insert, _) = mixer_place(place);
-        let param = match u8::try_from(setting & TARGET_SETTING_MASK).unwrap_or(0) {
-            PARAM_VOLUME => Some(MixerAutomation::Volume),
-            PARAM_PAN => Some(MixerAutomation::Pan),
-            _ => None,
-        };
-        return match param {
-            Some(param) => FlTarget::Mixer { insert, param },
-            None => FlTarget::Unsupported("mixer settings other than volume and pan"),
+        return match u8::try_from(setting & TARGET_SETTING_MASK).unwrap_or(0) {
+            PARAM_VOLUME => FlTarget::Mixer {
+                insert,
+                param: MixerAutomation::Volume,
+            },
+            PARAM_PAN => FlTarget::Mixer {
+                insert,
+                param: MixerAutomation::Pan,
+            },
+            PARAM_ROUTE_FIRST..=PARAM_ROUTE_LAST => FlTarget::Unsupported("mixer send levels"),
+            PARAM_SLOT_ENABLED | PARAM_SLOT_MIX => {
+                FlTarget::Unsupported("the on state and mix of mixer effect slots")
+            }
+            _ => FlTarget::Unsupported("mixer settings other than volume and pan"),
         };
     }
     FlTarget::Unsupported("song settings other than tempo")
@@ -102,7 +134,7 @@ pub(crate) fn clip_plain(target: FlTarget, level: f64) -> Option<f64> {
         FlTarget::Tempo => {
             (TEMPO_MILLI_MIN + level * (TEMPO_MILLI_MAX - TEMPO_MILLI_MIN)) / MILLI_PER_UNIT
         }
-        FlTarget::Unsupported(_) => return None,
+        FlTarget::Plugin { .. } | FlTarget::Unsupported(_) => return None,
     })
 }
 

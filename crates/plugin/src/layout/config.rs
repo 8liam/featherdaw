@@ -3,6 +3,10 @@
 /// Suffixes of the four ADSR parameter names, in order.
 pub(super) const ADSR_SUFFIXES: [&str; 4] = ["Attack", "Decay", "Sustain", "Release"];
 
+/// Unit suffixes of parameter names and the short marks their labels show,
+/// so a name such as "Unison Detune (cents)" fits two lines under a knob.
+pub(super) const LABEL_UNITS: [(&str, &str); 1] = [(" (cents)", " ¢")];
+
 /// Section of the parameters a layout leaves out, and of an automatic
 /// layout's single parameters.
 pub(super) const GENERAL_TITLE: &str = "General";

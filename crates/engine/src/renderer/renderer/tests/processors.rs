@@ -17,6 +17,8 @@ pub(super) struct Probe {
     add: f32,
     held: u32,
     frame: u64,
+    /// Reported by `accepts_notes`.
+    notes: bool,
 }
 
 impl Probe {
@@ -28,6 +30,20 @@ impl Probe {
             add,
             held: 0,
             frame: 0,
+            notes: false,
+        }))
+    }
+
+    /// A pass-through effect that reads forwarded notes.
+    pub(super) fn listener(log: &Log) -> ProcessorBox {
+        ProcessorBox(Box::new(Probe {
+            log: Arc::clone(log),
+            effect: true,
+            gain: 1.0,
+            add: 0.0,
+            held: 0,
+            frame: 0,
+            notes: true,
         }))
     }
 }
@@ -71,6 +87,10 @@ impl Processor for Probe {
             self.gain = value as f32;
         }
     }
+
+    fn accepts_notes(&self) -> bool {
+        self.notes
+    }
 }
 
 pub(super) fn install(rig: &mut Rig, slot: u32, processor: ProcessorBox) {
@@ -85,7 +105,7 @@ pub(super) fn instrument_song(notes: Vec<studio_core::RenderNote>) -> RenderSong
     song
 }
 
-fn kinds(log: &Log) -> Vec<(u64, &'static str)> {
+pub(super) fn kinds(log: &Log) -> Vec<(u64, &'static str)> {
     log.lock()
         .unwrap()
         .iter()
@@ -495,5 +515,34 @@ fn porta_and_slide_notes_reach_the_instrument_with_their_glide() {
             (67, NoteGlide::Portamento { from: 60, frames }),
             (72, NoteGlide::Slide { frames }),
         ]
+    );
+}
+
+/// A note's fine pitch reaches the instrument on its note on only.
+#[test]
+fn fine_pitch_reaches_the_instrument_on_the_note_on() {
+    let log = Log::default();
+    let detuned = studio_core::RenderNote {
+        fine_pitch: 50.0,
+        ..note(4, 4, 0)
+    };
+    let plain = note(12, 4, 0);
+    let mut rig = Rig::new(instrument_song(vec![detuned, plain]));
+    install(&mut rig, 0, Probe::boxed(&log, false, 1.0, 0.0));
+    rig.send(EngineCommand::Play);
+    rig.left(RATE as usize / 4);
+    let pitches: Vec<(&str, f32)> = log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|(_, kind)| match kind {
+            EventKind::NoteOn(note) => Some(("on", note.fine_pitch)),
+            EventKind::NoteOff(note) => Some(("off", note.fine_pitch)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        pitches,
+        [("on", 50.0), ("off", 0.0), ("on", 0.0), ("off", 0.0)]
     );
 }

@@ -52,6 +52,7 @@ fn note(key: u8) -> NoteEvent {
         channel: 0,
         note_id: None,
         glide: Default::default(),
+        fine_pitch: 0.0,
     }
 }
 
@@ -397,4 +398,31 @@ fn chop_voices_stay_finite_and_ids_keep_their_names() {
     assert_eq!(name(CHOP), "Chop Mode");
     assert_eq!(name(chop_id(0, FINE)), "Slice 1 Fine");
     assert_eq!(name(chop_id(MAX_SLICES - 1, FORMANT)), "Slice 64 Formant");
+}
+
+#[test]
+fn fine_pitch_plays_a_slice_half_a_semitone_up() {
+    use crate::builtin::probe::{assert_half_semitone_up, detuned};
+    let length = RATE as usize;
+    let sample = || Sample {
+        rate: f64::from(RATE),
+        frames: (0..length)
+            .map(|frame| {
+                let value = (std::f64::consts::TAU * 440.0 * frame as f64 / f64::from(RATE)).sin();
+                [value as f32 * 0.5; 2]
+            })
+            .collect(),
+    };
+    let layout = SlicerLoop::new(Path::new("/loops/sine.wav"), RATE, length as u64, &[0]);
+    let play = |cents: f32| {
+        let mut slicer = Slicer::new(Some(sample()), Some(&layout), descriptors());
+        slicer.prepare(&SETUP);
+        let event = Event {
+            offset: 0,
+            kind: EventKind::NoteOn(detuned(60, cents)),
+        };
+        let [left, _] = render(&mut slicer, length / 2, &[event]);
+        left[length / 8..].to_vec()
+    };
+    assert_half_semitone_up(&play(0.0), &play(50.0), 440.0);
 }

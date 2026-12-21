@@ -127,6 +127,7 @@ pub fn factory_entries() -> impl Iterator<Item = &'static FactoryPreset> {
         .chain(super::stepbass::STEPBASS_PRESETS)
         .chain(super::thump::THUMP_PRESETS)
         .chain(super::tines::TINES_PRESETS)
+        .chain(super::drawbar::DRAWBAR_PRESETS)
         .chain(super::xenology::XENOLOGY_PRESETS)
         .chain(super::wavetable::WAVETABLE_PRESETS)
         .chain(super::bank::BANK)
@@ -134,6 +135,8 @@ pub fn factory_entries() -> impl Iterator<Item = &'static FactoryPreset> {
         .chain(super::underground::GATES)
         .chain(super::character::CHARACTER)
         .chain(super::fx_pack::FX_PACK)
+        .chain(super::vocal_pack::VOCAL_PACK)
+        .chain(super::reverb_pack::REVERB_PACK)
         .chain(
             super::atlas::ATLAS_PRESETS
                 .iter()
@@ -1166,6 +1169,12 @@ const TABLE: &[FactoryPreset] = &[
             ("Humanize", 0.3),
             ("Low latency", 1.0),
         ],
+    ),
+    effect(
+        PITCH_CORRECTOR_ID,
+        "Effects/Pitch Corrector",
+        "MIDI Melody",
+        &[("Target", 1.0), ("Speed", 10.0), ("Humanize", 0.2)],
     ),
     effect(
         PITCH_SHIFTER_ID,

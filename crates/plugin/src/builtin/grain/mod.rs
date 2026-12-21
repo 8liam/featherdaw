@@ -171,7 +171,7 @@ impl GrainCloud {
         let frames = self.sample.frames.len() as f64;
         let jitter = self.noise.next() * 0.5 * self.params[SPREAD];
         let at = (self.params[POSITION] + self.clouds[cloud].scan + jitter).rem_euclid(1.0);
-        let semitones = f64::from(note.key) - self.params[ROOT]
+        let semitones = note.pitch() - self.params[ROOT]
             + self.params[PITCH]
             + self.bend
             + self.noise.next() * self.params[PITCH_SPREAD];
