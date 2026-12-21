@@ -273,6 +273,23 @@ pub enum Invalid {
     /// Impulse stretch outside its range or not finite.
     #[error("stretch {0} is outside {min}..={max}", min = studio_plugin::builtin::STRETCH_RANGE.0, max = studio_plugin::builtin::STRETCH_RANGE.1)]
     Stretch(f64),
+    /// The effect slot does not hold Reelcut.
+    #[error("effect slot holds {0}, not {STUTTER_ID}", STUTTER_ID = studio_plugin::builtin::STUTTER_ID)]
+    NotAStutter(String),
+    /// A Reelcut pattern number outside 1 to 16.
+    #[error("pattern {0} is outside 1..={max}", max = studio_plugin::builtin::STUTTER_PATTERNS)]
+    StutterPattern(u8),
+    /// A pattern change with no curve.
+    #[error("give volume, time or both")]
+    NoStutterChange,
+    /// A Reelcut curve that cannot be drawn.
+    #[error("{lane} curve: {problem}")]
+    StutterCurve {
+        /// Which curve.
+        lane: &'static str,
+        /// What is wrong with it.
+        problem: String,
+    },
     /// Sample path that is not an absolute path to an audio file.
     #[error("{0} is not an absolute path to an existing audio file")]
     SamplePath(std::path::PathBuf),

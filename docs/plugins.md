@@ -111,7 +111,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 
 ## Built-ins
 
-`builtin::factories()` registers 61 processors: 21 instruments and 40 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
+`builtin::factories()` registers 62 processors: 21 instruments and 41 effects. The id is what a project saves and what `add_instrument_channel` and `add_effect` take. `get_processor_params` lists every parameter with its id, range, unit and choices; parameters are set by name or id with `set_processor_param`. Parameter counts grow as processors gain features, so treat `get_processor_params` as the source of truth.
 
 | Id | Name | Kind | Parameters |
 | --- | --- | --- | --- |
@@ -168,6 +168,7 @@ Offline export builds fresh instances with `studio_project::compile_offline_host
 | `openstudio.tuner` | Tuner | effect | 1 |
 | `openstudio.stereo` | Stereo | effect | 15 |
 | `openstudio.shift` | Shift | effect | 129 |
+| `openstudio.stutter` | Reelcut | effect | 5 |
 | `openstudio.multiband` | Multiband Dynamics | effect | 39 |
 | `openstudio.trisquash` | Tri-Squash | effect | 22 |
 | `openstudio.maximizer` | Loudness Maximizer | effect | 3 |
@@ -230,6 +231,14 @@ The controller reports a `Readout::Gain` with the volume reached in each block a
 Bands (8, 16, 24 or 32) splits both signals with log-spaced pairs of state-variable band-passes from Low band to High band (capped at 45% of the sample rate). Band width scales every Q. Each modulator band has a peak follower with Attack and Release, and its level scales the matching carrier band. Formant shift (-12 to 12 semitones) moves the carrier bands against the modulator ones, so the voice sounds smaller or larger. Changing the band count while playing retunes in place; bands that start playing again begin from silence. Sibilance mixes a 24 dB per octave high-pass of the input at 5 kHz back in, so "s" and "t" stay clear over a pitched carrier. Output and Mix finish it. The result is the same on both channels. Nothing allocates on the audio thread, and a NaN or infinite key or input frame is treated as silence before it reaches the filters.
 
 The controller reports each modulator band's level through `Controller::spectrum` as bars, and the input and output peaks through `Controller::meters`. The editor draws the carrier's filter bank over those bars, next to the level meters. Seven presets live under `Effects/Vocoder/`: Classic Robot, Glass Stack, Low Formant Fifths, Pocket Radio and Whisper Bank use the internal carrier; Talking Synth and Sidechain Choir read the sidechain. 32 bands with a sidechain key and sibilance render about 108 times faster than real time on one core (Apple silicon, release build, `vocoder_cpu_benchmark`).
+
+## Reelcut
+
+`openstudio.stutter` (Reelcut) is a tempo-synced time and volume sequencer for stutters, tape stops, half-time and gates. It overlaps Shift, so it reuses Shift's breakpoint `Shape`, and differs in three ways: the curves live in the blob rather than in parameters, there are sixteen switchable patterns, and the editor curves are drawn on. Each pattern holds two curves of 2 to 64 `[x, y]` points over one cycle, with `x` never falling (equal `x` makes a vertical step). The volume curve is the gain. The time curve is where in the cycle playback reads: the rising diagonal plays straight through, a flatter line slows down, a falling line plays backwards and a step down repeats. A point ahead of the input plays live.
+
+Length sets the cycle (1/2, 1, 2 or 4 bars). The read delay is `(x - y)` times the cycle, capped at one bar, and the history buffer holds 8 seconds (one 4/4 bar at 30 BPM). It is allocated in `prepare` at the session rate, so tempo changes never allocate; slower bars read at most 8 seconds back. Trigger on Bar follows `position_beats` at each block where the song moved, so cycles start on bars; Free restarts the cycle when playback starts and then runs on its own. Pattern is a choice parameter, so automation switches patterns. Built-ins cannot take notes on effect slots yet, so MIDI note switching is not available. Smooth (0 to 20 ms) sets both the crossfade when the read position jumps more than 8 frames and a linear volume slew, so a full-range gate step takes that long. Non-finite input samples are written as zero, and bad tempo, meter and position values fall back to 120 BPM in 4/4.
+
+An empty blob loads the factory bank, so a project saved before an edit, or a new instance, sounds the same. The bank saves as JSON with a version field. Missing patterns come from the factory bank, and points are clamped, sorted and capped on load. Slots 1 to 8 are Half-time, Triplet stutter, Tape stop, Reverse tail, Gate 1-16, Quarter repeat, Build roll and Beat pump; slots 9 to 16 play straight, and new instances start on slot 9. Eight presets under `Effects/Reelcut/` pick those slots. The editor shows the selected pattern's two curves with a playhead from the controller's `Readout::Gain`. A click adds or moves a point and an Alt-click removes one; each click is one undoable `Edit::SetProcessor`. `set_stutter_pattern` draws a pattern over MCP. In a release build on an Apple Silicon Mac, Reelcut renders a minute of stereo audio in 0.054 s, about 1,100 times real time or 19 ns a frame (`stutter_cpu_benchmark`, ignored by default).
 
 ## Grit
 
@@ -296,6 +305,7 @@ The pictures are:
 | `wave(fn)` | one cycle around a centre line, from `wave_curve` or `cycle` | oscillator shapes, the TriOsc mix, the FM operator pair, LFOs, pitch envelopes |
 | `steps(fn)` | a step strip: a bar per step at its note, lit when on, with accent dots and slide ties; steps past the length are dimmed | Step Bass |
 | `keys(fn)` | a keyboard strip with shaded zones and marked keys (`KeyMap`, `KeyMap::around` for a root key) | Drum Synth, Drum Pads, Sampler, Grain Cloud, Loop Slicer, Atlas layers |
+| `editable(read, write)` | a breakpoint curve kept in the blob, drawn on by clicking (`edit_points`: a click moves the nearest point within 4% or adds one, an Alt-click removes one, and the end points keep their `x`), with the playhead of a `Readout::Gain` | Reelcut |
 | `sample(fn)` | the loaded sample's peaks (`Controller::sample_overview`) with start and end markers, a loop bar, a direction flag and a highlighted region (`SampleMarks`) | Sampler, Grain Cloud |
 
 Picture functions are plain `fn` pointers that read values by `ParamId`. Instruments built from a `Param` list find ids by name with `instrument::param_id`, a `const fn`, so a misspelt name fails the build. `choice_of` maps a choice parameter's value to a shape, and `BASIC_FILTERS` covers the common Off, Low Pass, High Pass and Band Pass list. A picture that needs one function per oscillator or layer uses a const-generic function, as TriOsc, Stack and Atlas do. The widgets behind them (`CurveView` with `bipolar`, `StepStrip`, `KeyStrip`, `SampleView`) live in `studio-ui` and take their colours from the active theme. The accent and playhead are darkened or lightened where needed (`ThemeColors::for_pictures`) so lines keep a 3:1 contrast on the picture background in every theme. Pictures follow a knob or fader while it is dragged: the editor reads the dragged value from `LiveParams` before the project's, and the project takes the value on release.

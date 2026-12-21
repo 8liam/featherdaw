@@ -3,6 +3,7 @@
 
 mod component;
 mod config;
+mod editable_view;
 mod graph_view;
 mod kits;
 mod layout_view;
