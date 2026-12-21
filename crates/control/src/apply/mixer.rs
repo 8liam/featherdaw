@@ -8,6 +8,7 @@ use studio_core::{
 
 use studio_plugin::builtin::{
     CONVOLVER_ID, CONVOLVER_IMPULSE_PARAM, IMPULSE_FILE, ImpulseSettings, STRETCH_RANGE,
+    STUTTER_ID, STUTTER_PATTERNS, StutterPatterns, StutterPoint, stutter_curve_problem,
 };
 use studio_plugin::{ParamId, ProcessorConfig, ProcessorId, ProcessorState};
 
@@ -33,6 +34,9 @@ pub(super) fn set_track(
         MixerSetting::Pan(pan) => MixerTrackField::Pan(validate::pan(pan)?),
         MixerSetting::Muted(muted) => MixerTrackField::Muted(muted),
         MixerSetting::Solo(solo) => MixerTrackField::Solo(solo),
+        MixerSetting::RouteTo(_) if index == MixerTrackIndex::MASTER => {
+            return Err(Invalid::MasterOutput.into());
+        }
         MixerSetting::RouteTo(to) => {
             validate::mixer_track(project, to)?;
             MixerTrackField::RouteTo(to)
@@ -76,6 +80,12 @@ pub(super) fn set_send(
 ) -> Result<Built, ControlError> {
     let level = validate::send_level(level)?;
     validate::mixer_track(project, to)?;
+    if index == MixerTrackIndex::MASTER {
+        return Err(Invalid::MasterOutput.into());
+    }
+    if index == to {
+        return Err(Invalid::SendToSelf(to.0).into());
+    }
     let strip = project
         .mixer_track(index)
         .ok_or(EditError::MixerTrackOutOfRange(index))?;
@@ -255,4 +265,47 @@ pub(crate) fn impulse_config(
         processor: current.processor.clone(),
         state,
     })
+}
+
+/// Replaces the curves given for one pattern of a Reelcut slot. Other
+/// patterns and every parameter keep their values.
+pub(super) fn set_stutter_pattern(
+    project: &Project,
+    id: EffectSlotId,
+    pattern: u8,
+    volume: Option<Vec<StutterPoint>>,
+    time: Option<Vec<StutterPoint>>,
+) -> Result<Built, ControlError> {
+    let current = &project
+        .effect(id)
+        .ok_or(EditError::EffectNotFound(id))?
+        .processor;
+    if current.processor.as_str() != STUTTER_ID {
+        return Err(Invalid::NotAStutter(current.processor.as_str().to_owned()).into());
+    }
+    let index = usize::from(pattern)
+        .checked_sub(1)
+        .filter(|index| *index < STUTTER_PATTERNS)
+        .ok_or(Invalid::StutterPattern(pattern))?;
+    if volume.is_none() && time.is_none() {
+        return Err(Invalid::NoStutterChange.into());
+    }
+    for (lane, points) in [("volume", &volume), ("time", &time)] {
+        if let Some(problem) = points.as_deref().and_then(stutter_curve_problem) {
+            return Err(Invalid::StutterCurve { lane, problem }.into());
+        }
+    }
+    // A blob Reelcut cannot read is replaced by the factory bank, as Reelcut
+    // would refuse it.
+    let mut bank = StutterPatterns::from_blob(&current.state.blob).unwrap_or_default();
+    bank.set(index, volume, time);
+    let mut state = current.state.clone();
+    state.blob = bank.to_blob();
+    Ok(Built::done(vec![Edit::SetProcessor {
+        target: ProcessorKey::Effect(id),
+        config: ProcessorConfig {
+            processor: current.processor.clone(),
+            state,
+        },
+    }]))
 }

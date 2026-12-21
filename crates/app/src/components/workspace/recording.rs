@@ -6,16 +6,16 @@ use std::time::Instant;
 use gpui::component::{WindowExt as _, notification::Notification};
 use gpui::{Context, Window};
 use studio_core::{
-    AutomationTarget, Bpm, ChannelId, Clip, ClipSource, Edit, EditLabel, EngineCommand,
+    AutomationTarget, Bpm, ChannelId, Clip, ClipSource, Edit, EditLabel, EngineCommand, LoopRegion,
     MixerTrackIndex, Note, NoteId, NoteTake, PatternField, PatternId, PatternLane, PatternLength,
     PlayMode, PlaylistTrack, PlaylistTrackId, PrintCapture, Project, RecordingPosition,
     RenderAutomation, RenderAutomationTarget, SampleId, SamplePool, Snap, SnapRound, TakeGroup,
     TakeSource, Tick, TimeSignature, frames_per_tick, snap_tick, ticks_per_bar,
 };
 use studio_project::ProcessorSlots;
-use studio_state::{AppState, ProjectStore};
+use studio_state::{AppState, ProjectStore, Punch};
 
-use super::config::{AUTOMATION_SONG_ONLY, NOTHING_CAPTURED, PRINT_NEEDS_MONITOR};
+use super::config::{AUTOMATION_SONG_ONLY, NOTHING_CAPTURED, PRINT_NEEDS_MONITOR, PUNCH_SONG_ONLY};
 use super::live_input::Source;
 use super::types::Workspace;
 use crate::audio::{
@@ -37,8 +37,13 @@ pub(super) struct Take {
     /// Recorded notes by loop pass and channel. The pass is always 0
     /// unless loop passes are kept as takes.
     notes: BTreeMap<(u64, ChannelId), Vec<Note>>,
-    /// Keep each pattern loop pass as its own take.
+    /// Keep each loop pass as its own take.
     loop_takes: bool,
+    /// The song time selection song playback loops over while recording.
+    /// `None` in pattern mode, where the pattern is the loop.
+    song_loop: Option<LoopRegion>,
+    /// Song time outside which nothing recorded is kept.
+    punch: Option<LoopRegion>,
     input: Option<InputCapture>,
     /// The armed mixer track whose input is recorded; its channel feeds it.
     input_track: Option<MixerTrackIndex>,
@@ -106,17 +111,19 @@ impl Take {
         let Some(pos) = self.position_at(received_at) else {
             return;
         };
-        let raw = match self.mode {
-            PlayMode::Pattern => {
-                Tick(pos.origin.0.saturating_add(pos.elapsed.0) % self.pattern_length.0)
+        let unwrapped = pos.origin.0.saturating_add(pos.elapsed.0);
+        let (raw, pass) = match (self.mode, self.song_loop) {
+            (PlayMode::Pattern, _) => (
+                Tick(unwrapped % self.pattern_length.0),
+                unwrapped / self.pattern_length.0,
+            ),
+            (PlayMode::Song, Some(region)) => {
+                let (pass, at) = fold_song(Tick(unwrapped), region);
+                (Tick(at.0.saturating_sub(self.anchor(pos).0)), pass)
             }
-            PlayMode::Song => pos.elapsed,
+            (PlayMode::Song, None) => (pos.elapsed, 0),
         };
-        let pass = if self.loop_takes {
-            pos.origin.0.saturating_add(pos.elapsed.0) / self.pattern_length.0
-        } else {
-            0
-        };
+        let pass = if self.loop_takes { pass } else { 0 };
         let mut start = snap_tick(raw, self.snap, self.signature, SnapRound::Nearest);
         if self.mode == PlayMode::Pattern {
             start.0 %= self.pattern_length.0;
@@ -147,6 +154,17 @@ impl Take {
         if self.mode == PlayMode::Pattern {
             length = length.min(self.pattern_length.0 - pending.start.0);
         }
+        let anchor = self.position.map_or(Tick::ZERO, |pos| self.anchor(pos));
+        let at = anchor.saturating_add(pending.start);
+        if let Some(region) = self.song_loop.filter(|_| self.mode == PlayMode::Song) {
+            length = length.min(region.end.0.saturating_sub(at.0)).max(1);
+        }
+        if let Some(punch) = self.punch {
+            if at < punch.start || at >= punch.end {
+                return;
+            }
+            length = length.min(punch.end.0 - at.0);
+        }
         self.notes
             .entry((pending.pass, channel))
             .or_default()
@@ -162,34 +180,54 @@ impl Take {
             });
     }
 
-    fn note_edits(self, store: &mut ProjectStore, edits: &mut Vec<Edit>) {
+    /// Song tick that recorded note starts count from: the record start,
+    /// or the loop start when a looping song recording began before it.
+    fn anchor(&self, position: RecordingPosition) -> Tick {
+        match self.song_loop {
+            Some(region) if self.mode == PlayMode::Song => position.origin.min(region.start),
+            _ => position.origin,
+        }
+    }
+
+    fn note_edits(mut self, store: &mut ProjectStore, edits: &mut Vec<Edit>) {
         let Some(pattern) = store.project().pattern(self.pattern) else {
             return;
         };
         let old_length = pattern.length_ticks(self.signature);
         let passes: BTreeSet<u64> = self.notes.keys().map(|(pass, _)| *pass).collect();
-        if passes.len() > 1 {
-            take_note_edits(store, self.pattern, self.notes, edits);
-            return;
-        }
-        let mut merged: BTreeMap<ChannelId, Vec<Note>> = BTreeMap::new();
-        for ((_, channel), notes) in self.notes {
-            merged.entry(channel).or_default().extend(notes);
-        }
+        let notes = std::mem::take(&mut self.notes);
         let mut end = Tick::ZERO;
-        for (channel, mut notes) in merged {
-            if store.project().channel_index(channel).is_none() {
-                continue;
+        if passes.len() > 1 {
+            end = notes
+                .values()
+                .flatten()
+                .map(|note| note.start.saturating_add(note.length))
+                .max()
+                .unwrap_or(Tick::ZERO);
+            take_note_edits(store, self.pattern, notes, edits);
+            // Pattern takes play in the pattern; song takes still need a clip.
+            if self.mode != PlayMode::Song {
+                return;
             }
-            for note in &mut notes {
-                note.id = store.allocate_note_id();
-                end = end.max(note.start.saturating_add(note.length));
+        } else {
+            let mut merged: BTreeMap<ChannelId, Vec<Note>> = BTreeMap::new();
+            for ((_, channel), notes) in notes {
+                merged.entry(channel).or_default().extend(notes);
             }
-            edits.push(Edit::AddNotes {
-                pattern: self.pattern,
-                channel,
-                notes,
-            });
+            for (channel, mut notes) in merged {
+                if store.project().channel_index(channel).is_none() {
+                    continue;
+                }
+                for note in &mut notes {
+                    note.id = store.allocate_note_id();
+                    end = end.max(note.start.saturating_add(note.length));
+                }
+                edits.push(Edit::AddNotes {
+                    pattern: self.pattern,
+                    channel,
+                    notes,
+                });
+            }
         }
         let mut length = old_length;
         if self.mode == PlayMode::Song && end > old_length {
@@ -203,7 +241,7 @@ impl Take {
         if self.mode != PlayMode::Song || end == Tick::ZERO {
             return;
         }
-        let Some(start) = self.position.map(|position| position.origin) else {
+        let Some(start) = self.position.map(|position| self.anchor(position)) else {
             return;
         };
         let source = ClipSource::Pattern {
@@ -435,58 +473,111 @@ pub(super) struct LoopPass {
     pub(super) length: Tick,
 }
 
-/// Splits a recording of `length` ticks that started at `origin` inside a
-/// loop of `loop_length` ticks into passes. The first pass starts at the
-/// origin, later ones at the loop start.
-pub(super) fn loop_passes(origin: Tick, length: Tick, loop_length: Tick) -> Vec<LoopPass> {
+/// Splits a recording of `length` ticks that started at `origin` while
+/// playback looped over `region` into passes. The first pass starts at the
+/// origin, which may lie before the region (pre-roll), later ones at the
+/// region start.
+pub(super) fn loop_passes(origin: Tick, length: Tick, region: LoopRegion) -> Vec<LoopPass> {
     let mut passes = Vec::new();
-    if loop_length.0 == 0 {
+    let loop_length = region.length().0;
+    if loop_length == 0 {
         return passes;
     }
-    let mut start = Tick(origin.0 % loop_length.0);
+    let mut start = if origin < region.end {
+        origin
+    } else {
+        Tick(region.start.0 + (origin.0 - region.start.0) % loop_length)
+    };
     let mut offset = 0;
     while offset < length.0 {
-        let span = (loop_length.0 - start.0).min(length.0 - offset);
+        let span = (region.end.0 - start.0).min(length.0 - offset);
         passes.push(LoopPass {
             start,
             offset: Tick(offset),
             length: Tick(span),
         });
         offset += span;
-        start = Tick::ZERO;
+        start = region.start;
     }
     passes
 }
 
-/// Adds the take's audio as a playlist clip. With `loop_length`, a take
-/// that spans more than one loop pass becomes one clip per pass, each on
-/// its own track, grouped as takes with the last pass active.
+/// Where unwrapped song tick `at` of a recording looping over `region`
+/// plays, and in which pass: 0 until the first jump back.
+fn fold_song(at: Tick, region: LoopRegion) -> (u64, Tick) {
+    let length = region.length().0;
+    if at < region.end || length == 0 {
+        return (0, at);
+    }
+    let past = at.0 - region.end.0;
+    (past / length + 1, Tick(region.start.0 + past % length))
+}
+
+/// The passes cut to what falls inside `punch`; passes wholly outside it
+/// are dropped.
+pub(super) fn punch_passes(passes: Vec<LoopPass>, punch: Option<LoopRegion>) -> Vec<LoopPass> {
+    let Some(punch) = punch else {
+        return passes;
+    };
+    passes
+        .into_iter()
+        .filter_map(|pass| {
+            let start = pass.start.max(punch.start);
+            let end = pass.start.saturating_add(pass.length).min(punch.end);
+            (start < end).then(|| LoopPass {
+                start,
+                offset: pass.offset.saturating_add(start.saturating_sub(pass.start)),
+                length: end.saturating_sub(start),
+            })
+        })
+        .collect()
+}
+
+/// How a take's audio becomes clips: the loop playback went round, and
+/// the song range to keep.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct AudioLayout {
+    /// With a loop, a take that spans more than one pass becomes one clip
+    /// per pass, each on its own track, grouped as takes with the last
+    /// pass active.
+    pub(super) loop_region: Option<LoopRegion>,
+    /// Punch range: clips are cut to it.
+    pub(super) punch: Option<LoopRegion>,
+}
+
+/// Adds the take's audio as playlist clips. Returns the new sample, or
+/// `None` when nothing falls inside the punch range.
 fn audio_edits(
     store: &mut ProjectStore,
     take: &AudioTake,
     start: Tick,
     tempo: &TempoMap,
-    loop_length: Option<Tick>,
+    layout: AudioLayout,
     edits: &mut Vec<Edit>,
-) -> SampleId {
+) -> Option<SampleId> {
     // The last frame already lies inside the clip, as with an imported loop.
     let seconds = take.frames.saturating_sub(1) as f64 / f64::from(take.sample_rate);
     let (ticks, remainder) = tempo.advance(start, seconds);
     let length = Tick(ticks.0.saturating_add(u64::from(remainder > 0.0)).max(1));
-    let passes = loop_length.map_or_else(Vec::new, |loop_length| {
-        loop_passes(start, length, loop_length)
-    });
-    let first = match passes.first() {
-        Some(pass) if passes.len() > 1 => pass.length,
-        _ => length,
+    let whole = LoopPass {
+        start,
+        offset: Tick::ZERO,
+        length,
     };
-    let track = take_track(store, start, first, edits);
+    let passes = match layout.loop_region {
+        Some(region) => loop_passes(start, length, region),
+        None => vec![whole],
+    };
+    let passes = punch_passes(passes, layout.punch);
+    let first = *passes.first()?;
+    let frames_per_tick = frames_per_tick(take.sample_rate, tempo.base);
+    let track = take_track(store, first.start, first.length, edits);
     let sample = store.allocate_sample_id();
     let mut audio_edits = store.audio_clip_edits(
         sample,
         &take.path,
         track,
-        start,
+        first.start,
         take.frames,
         take.sample_rate,
     );
@@ -494,7 +585,10 @@ fn audio_edits(
     for edit in &mut audio_edits {
         if let Edit::AddClips { clips } = edit {
             for clip in clips {
-                clip.length = first;
+                clip.length = first.length;
+                if let ClipSource::Audio { offset_frames, .. } = &mut clip.source {
+                    *offset_frames = (first.offset.0 as f64 * frames_per_tick).round() as u64;
+                }
                 template = Some(*clip);
             }
         }
@@ -512,7 +606,7 @@ fn audio_edits(
             edits,
         );
     }
-    sample
+    Some(sample)
 }
 
 /// Adds a clip for every pass after the first, mutes all but the last and
@@ -624,14 +718,30 @@ impl Workspace {
             notes_enabled: options.notes,
             held: HashMap::new(),
             notes: BTreeMap::new(),
-            loop_takes: options.loop_takes && workspace.play_mode == PlayMode::Pattern,
+            loop_takes: false,
+            song_loop: None,
+            punch: None,
             input: None,
             input_track: None,
             printed_to: None,
             automation: options.automation && workspace.play_mode == PlayMode::Song,
         };
-        let song_only = options.automation && workspace.play_mode != PlayMode::Song;
-        let count_in = workspace.count_in;
+        let song = workspace.play_mode == PlayMode::Song;
+        let selection = project.playlist.loop_region;
+        let playhead = app.engine.read(cx).state().playhead;
+        // A song loops over the selection only from a playhead before its
+        // end, as playback would jump back at once otherwise.
+        take.song_loop =
+            selection.filter(|region| song && options.loop_takes && playhead < region.end);
+        take.loop_takes = options.loop_takes && (!song || take.song_loop.is_some());
+        take.punch = options.punch.range(selection).filter(|_| song);
+        let punch_song_only = options.punch != Punch::Off && !song;
+        let song_only = options.automation && !song;
+        let count_in_bars = if workspace.count_in {
+            workspace.count_in_bars
+        } else {
+            0
+        };
         let armed = project
             .mixer
             .tracks
@@ -693,6 +803,9 @@ impl Workspace {
         if song_only {
             hint(AUTOMATION_SONG_ONLY, cx);
         }
+        if punch_song_only {
+            hint(PUNCH_SONG_ONLY, cx);
+        }
         if unmonitored && options.audio {
             hint(PRINT_NEEDS_MONITOR, cx);
         }
@@ -702,8 +815,9 @@ impl Workspace {
         }
         let bridge = AppState::global(cx).engine.clone();
         let automation = take.automation;
+        let loop_song = take.song_loop.is_some();
         let started = bridge.update(cx, |bridge, cx| {
-            let started = bridge.start_recording(count_in, cx);
+            let started = bridge.start_recording(count_in_bars, loop_song, cx);
             if started && automation {
                 bridge.start_automation_capture();
             }
@@ -712,7 +826,7 @@ impl Workspace {
         if started {
             self.take = Some(take);
             hint(
-                if count_in {
+                if count_in_bars > 0 {
                     "Recording armed with count-in"
                 } else {
                     "Recording"
@@ -796,7 +910,16 @@ impl Workspace {
             }
         });
         let start = take.position.map_or(Tick::ZERO, |position| position.origin);
-        let loop_length = take.loop_takes.then_some(take.pattern_length);
+        let layout = AudioLayout {
+            loop_region: match take.song_loop {
+                Some(region) => Some(region),
+                None => take
+                    .loop_takes
+                    .then(|| LoopRegion::between(Tick::ZERO, take.pattern_length))
+                    .flatten(),
+            },
+            punch: take.punch,
+        };
         // A printed take already holds the track's effects, so it plays
         // past them.
         let input_track = take.printed_to.or(take.input_track);
@@ -806,10 +929,14 @@ impl Workspace {
         let result = project.update(cx, |store, cx| {
             let mut edits = Vec::new();
             take.note_edits(store, &mut edits);
-            let sample = audio.as_ref().map(|audio| {
+            let sample = audio.as_ref().and_then(|audio| {
                 let tempo =
                     TempoMap::from_project(store.project(), engine.read(cx).processors().slots());
-                let sample = audio_edits(store, audio, start, &tempo, loop_length, &mut edits);
+                let sample = audio_edits(store, audio, start, &tempo, layout, &mut edits);
+                if sample.is_none() {
+                    // Nothing fell inside the punch range.
+                    let _ = std::fs::remove_file(&audio.path);
+                }
                 if let Some(track) = input_track {
                     route_new_channels(&mut edits, track);
                 }

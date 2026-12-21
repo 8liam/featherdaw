@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "House Round Kick",
+  "config": {
+    "processor": "openstudio.kick",
+    "state": {
+      "params": [
+        {
+          "id": 0,
+          "value": 26.0
+        },
+        {
+          "id": 1,
+          "value": 35.0
+        },
+        {
+          "id": 2,
+          "value": 450.0
+        },
+        {
+          "id": 3,
+          "value": 0.2
+        },
+        {
+          "id": 4,
+          "value": 0.1
+        },
+        {
+          "id": 5,
+          "value": 0.45
+        }
+      ]
+    }
+  }
+}

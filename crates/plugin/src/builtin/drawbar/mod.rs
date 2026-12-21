@@ -16,6 +16,8 @@ mod tests;
 pub use config::DRAWBAR_ID;
 pub(super) use layout::layout;
 
+use std::marker::PhantomData;
+
 use super::factory::BuiltinFactory;
 use super::instrument::*;
 use super::segments::{self, Segmented};
@@ -23,18 +25,19 @@ use crate::config::CHANNELS;
 use crate::{EventKind, ParamId, ProcessBlock, ProcessSetup, Processor};
 use config::*;
 use fx::{Chain, ChainState};
-use manual::{Manual, Registration, SineTable};
+use manual::{Manual, Registration, Rotating, SineTable, Wheels};
 use params::*;
 
 pub(super) fn factory() -> BuiltinFactory {
     BuiltinFactory {
         info: info(DRAWBAR_ID, NAME),
         params: || descriptors(&SPECS),
-        build: || Box::new(Drawbar::new()),
+        build: || Box::new(Drawbar::<Rotating>::new()),
     }
 }
 
-struct Drawbar {
+/// The organ, with its wheels spun by `W`.
+struct Drawbar<W> {
     rate: f64,
     params: [f64; PARAM_COUNT],
     /// Pitch bend in semitones.
@@ -44,9 +47,10 @@ struct Drawbar {
     chain: ChainState,
     /// Mono bank sum of the current chunk.
     mix: [f64; MIX_FRAMES],
+    wheels: PhantomData<W>,
 }
 
-impl Drawbar {
+impl<W: Wheels> Drawbar<W> {
     fn new() -> Self {
         let params = defaults(&SPECS);
         let mut chain = ChainState::default();
@@ -60,6 +64,7 @@ impl Drawbar {
             manual: Manual::new(),
             chain,
             mix: [0.0; MIX_FRAMES],
+            wheels: PhantomData,
         }
     }
 
@@ -68,7 +73,7 @@ impl Drawbar {
     }
 }
 
-impl Segmented for Drawbar {
+impl<W: Wheels> Segmented for Drawbar<W> {
     fn event(&mut self, event: &EventKind) {
         match *event {
             EventKind::NoteOn(note) => self.manual.note_on(note.key, &self.registration()),
@@ -90,7 +95,7 @@ impl Segmented for Drawbar {
         {
             let mix = &mut self.mix[..left.len()];
             mix.fill(0.0);
-            self.manual.render(&registration, &self.table, mix);
+            self.manual.render::<W>(&registration, &self.table, mix);
             self.chain.ramp(&chain, mix.len());
             for ((left, right), &sample) in left.iter_mut().zip(right.iter_mut()).zip(mix.iter()) {
                 let [l, r] = self.chain.next(&chain, &self.table, sample);
@@ -101,7 +106,7 @@ impl Segmented for Drawbar {
     }
 }
 
-impl Processor for Drawbar {
+impl<W: Wheels> Processor for Drawbar<W> {
     fn prepare(&mut self, setup: &ProcessSetup) {
         self.rate = f64::from(setup.sample_rate.max(1));
         self.chain.prepare(self.rate);

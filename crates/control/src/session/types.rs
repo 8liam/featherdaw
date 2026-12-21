@@ -11,10 +11,11 @@ use studio_core::{
 use studio_plugin::Registry;
 use studio_project::History;
 
+use crate::command::{PresetChange, PresetSpec};
 use crate::library::Library;
 use crate::model::{
     AudioFormatSpec, BitDepthSpec, LevelSpec, PanelSpec, PatternEditorSpec, PlayModeSpec,
-    RangeSpec, TailSpec, TemplateSpec, ThemeSpec,
+    ProcessorOwner, RangeSpec, TailSpec, TemplateSpec, ThemeSpec,
 };
 
 /// File, render and history requests. Handled by the headless session and
@@ -105,6 +106,24 @@ pub enum SessionCommand {
     },
     /// List the built-in and user templates.
     ListTemplates,
+    /// Save an instrument channel's or effect slot's current state as a user
+    /// preset, replacing one with the same name for the same processor.
+    SavePreset {
+        /// Instrument channel or effect slot.
+        owner: ProcessorOwner,
+        /// Preset name, 1 to 64 characters.
+        name: String,
+        /// Browser tags, such as "bass" or "dark".
+        #[serde(default)]
+        tags: Vec<String>,
+    },
+    /// Rename or delete a user preset, or star or unstar any preset.
+    EditPreset {
+        /// Factory preset id or user preset file.
+        preset: PresetSpec,
+        /// What to change.
+        change: PresetChange,
+    },
     /// Apply edits to an audio file and write the result to a new WAV
     /// file, optionally placing it in the playlist.
     EditAudioFile(AudioEditSpec),
@@ -120,7 +139,7 @@ pub enum SessionCommand {
 pub struct RenderSpec {
     /// Absolute file path; its extension picks the format.
     pub path: PathBuf,
-    /// At least 8000; default 48000.
+    /// 8000 to 384000; default 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Default: from the extension.
@@ -162,7 +181,7 @@ pub struct StemSpec {
     /// File name start; default the project name.
     #[serde(default)]
     pub name: Option<String>,
-    /// At least 8000; default 48000.
+    /// 8000 to 384000; default 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Default wav.
@@ -206,7 +225,7 @@ pub struct ConsolidateSpec {
     /// a "Rendered" folder next to the project file.
     #[serde(default)]
     pub dir: Option<PathBuf>,
-    /// Frames per second, at least 8000; defaults to 48000.
+    /// 8000 to 384000; default 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Sound past the clips' end: leave (default, one second), cut or wrap.
@@ -232,7 +251,7 @@ pub struct BouncePatternSpec {
     /// a "Rendered" folder next to the project file.
     #[serde(default)]
     pub dir: Option<PathBuf>,
-    /// Frames per second, at least 8000; defaults to 48000.
+    /// 8000 to 384000; default 48000.
     #[serde(default)]
     pub sample_rate: Option<u32>,
     /// Sound past the pattern's end: leave (default, one second), cut or
@@ -480,25 +499,35 @@ pub enum LiveCommand {
         #[serde(default)]
         scroll_to_position: Option<bool>,
     },
-    /// Change what a recording captures, as FL's record filter. Omitted
-    /// fields keep their value. Lasts for the session. Applies to the next
-    /// recording.
+    /// Change the record filter for the next recording, for the session.
     SetRecordFilter {
-        /// Record notes.
         #[serde(default)]
         notes: Option<bool>,
-        /// Record audio input.
         #[serde(default)]
         audio: Option<bool>,
-        /// Record automation from control moves during song playback.
         #[serde(default)]
         automation: Option<bool>,
-        /// Snap recorded note starts to the grid.
+        /// Snap note starts to the grid.
         #[serde(default)]
         quantize: Option<bool>,
-        /// Keep each pattern loop pass as a take.
         #[serde(default)]
         loop_takes: Option<bool>,
+        /// range keeps punch_start..punch_end ticks.
+        #[serde(default)]
+        punch: Option<crate::view::PunchModeSpec>,
+        #[serde(default)]
+        #[schemars(with = "Option<u64>")]
+        punch_start: Option<Tick>,
+        #[serde(default)]
+        #[schemars(with = "Option<u64>")]
+        punch_end: Option<Tick>,
+        #[serde(default)]
+        count_in: Option<bool>,
+        #[serde(default)]
+        count_in_bars: Option<u8>,
+        /// Positive moves audio takes earlier.
+        #[serde(default)]
+        latency_offset_us: Option<i32>,
     },
     /// Show or hide the piano roll's ghost notes, and choose which channels
     /// they leave out, as FL's ghost channels. Omitted fields keep their

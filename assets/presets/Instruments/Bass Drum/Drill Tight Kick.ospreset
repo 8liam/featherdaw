@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "Drill Tight Kick",
+  "config": {
+    "processor": "openstudio.kick",
+    "state": {
+      "params": [
+        {
+          "id": 0,
+          "value": 30.0
+        },
+        {
+          "id": 1,
+          "value": 24.0
+        },
+        {
+          "id": 2,
+          "value": 280.0
+        },
+        {
+          "id": 3,
+          "value": 0.35
+        },
+        {
+          "id": 4,
+          "value": 0.25
+        },
+        {
+          "id": 5,
+          "value": 0.45
+        }
+      ]
+    }
+  }
+}

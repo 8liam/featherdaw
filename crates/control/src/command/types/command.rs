@@ -10,6 +10,7 @@ use studio_core::{
 };
 
 use super::fields::*;
+use super::note_tools::{NoteFilterSpec, NoteTool};
 use crate::model::{
     AutomationTargetSpec, ChopGridSpec, ClipStretchSpec, EncoderModeSpec, FadeCurveSpec,
     LinkCurveSpec, LinkSourceSpec, LinkTargetSpec, MarkerActionSpec, ProcessorOwner,
@@ -185,6 +186,23 @@ pub enum Command {
         /// note ids from get_pattern.
         #[serde(default)]
         selection: NoteSelection,
+    },
+    /// Run a piano roll tool on one lane's notes, as one undo step.
+    TransformNotes {
+        /// Pattern id.
+        #[schemars(with = "u32")]
+        pattern: PatternId,
+        /// Channel id.
+        #[schemars(with = "u32")]
+        channel: ChannelId,
+        /// Notes; defaults to all.
+        #[serde(default)]
+        selection: NoteSelection,
+        /// Narrows the selection.
+        #[serde(default, rename = "where")]
+        filter: NoteFilterSpec,
+        /// Tool and settings.
+        tool: NoteTool,
     },
     /// Add a playlist track, at the bottom unless `index` says where.
     AddPlaylistTrack {
@@ -501,6 +519,17 @@ pub enum Command {
         /// Factory preset id or user preset file.
         preset: PresetSpec,
     },
+    /// Randomize a built-in instrument's or effect's parameters inside their
+    /// ranges. Gain, output and other level parameters stay put.
+    RandomizeProcessor {
+        /// Instrument channel or effect slot.
+        owner: ProcessorOwner,
+        /// subtle or wild.
+        amount: RandomAmountSpec,
+        /// Same seed, same result; omitted picks one.
+        #[serde(default)]
+        seed: Option<u64>,
+    },
     /// Load an impulse response file into a convolver effect slot, or change
     /// its stretch. Loading a file also selects the `Loaded file` impulse.
     /// Other parameters keep their values.
@@ -517,6 +546,20 @@ pub enum Command {
         /// stretch.
         #[serde(default)]
         stretch: Option<f64>,
+    },
+    /// Replace one pattern's curves in an `openstudio.stutter` (Reelcut) slot.
+    SetStutterPattern {
+        /// Effect slot id of an `openstudio.stutter`.
+        #[schemars(with = "u64")]
+        slot: EffectSlotId,
+        /// Pattern 1 to 16.
+        pattern: u8,
+        /// Omitted keeps it.
+        #[serde(default)]
+        volume: Option<Vec<[f32; 2]>>,
+        /// Omitted keeps it.
+        #[serde(default)]
+        time: Option<Vec<[f32; 2]>>,
     },
     /// Create an automation envelope, optionally placed as a playlist clip.
     CreateAutomation {

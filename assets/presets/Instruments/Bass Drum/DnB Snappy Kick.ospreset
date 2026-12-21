@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "DnB Snappy Kick",
+  "config": {
+    "processor": "openstudio.kick",
+    "state": {
+      "params": [
+        {
+          "id": 0,
+          "value": 34.0
+        },
+        {
+          "id": 1,
+          "value": 18.0
+        },
+        {
+          "id": 2,
+          "value": 200.0
+        },
+        {
+          "id": 3,
+          "value": 0.45
+        },
+        {
+          "id": 4,
+          "value": 0.2
+        },
+        {
+          "id": 5,
+          "value": 0.45
+        }
+      ]
+    }
+  }
+}

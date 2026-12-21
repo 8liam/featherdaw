@@ -1,5 +1,6 @@
 use super::config::*;
-use super::shimmer::factory;
+use super::shimmer::{Shimmer, factory};
+use crate::builtin::effect::Effect;
 use crate::builtin::test_support::*;
 
 const SECOND: usize = 48_000;
@@ -96,17 +97,29 @@ fn the_longest_decay_at_full_shimmer_stays_bounded_and_dies_away() {
     assert!(peak(&tail) < 8.0, "{}", peak(&tail));
 }
 
+/// Silence after a tail must not cost more than audio. Denormal math is
+/// what makes it cost more, so rather than time it on a busy machine the
+/// test checks that every value the shimmer holds has settled to zero.
 #[test]
-fn silence_after_a_tail_costs_no_more_than_audio() {
-    let mut rig = rig(DECAY_RANGE.1, 1.0);
-    rig.mono(&noise(0.5, 2 * SECOND, 4));
-    rig.change(DECAY, DECAY_RANGE.0);
-    let (_, busy) = rig.timed(&noise(0.5, 10 * SECOND, 5));
-    let (quiet, idle) = rig.timed(&vec![0.0; 10 * SECOND]);
+fn silence_after_a_tail_settles_every_state_to_zero() {
+    let mut shimmer = Shimmer::new();
+    shimmer.prepare(f64::from(SAMPLE_RATE), BLOCK);
+    for (id, value) in [
+        (MIX, 1.0),
+        (DECAY, DECAY_RANGE.1),
+        (AMOUNT, 1.0),
+        (DAMPING, 0.0),
+    ] {
+        shimmer.set_param(id, value);
+    }
+    render_effect(&mut shimmer, &noise(0.5, 2 * SECOND, 4));
+    shimmer.set_param(DECAY, DECAY_RANGE.0);
+    render_effect(&mut shimmer, &noise(0.5, 10 * SECOND, 5));
+    assert!(!shimmer.is_settled(), "noise leaves a tail");
+    let quiet = render_effect(&mut shimmer, &vec![0.0; 10 * SECOND]);
     assert_no_subnormals(&quiet);
     assert!(quiet[quiet.len() - SECOND..].iter().all(|s| *s == 0.0));
-    println!("shimmer: 10 s of noise in {busy:?}, 10 s of silence in {idle:?}");
-    assert!(idle < busy * 2, "silence {idle:?}, audio {busy:?}");
+    assert!(shimmer.is_settled(), "state left after 10 s of silence");
 }
 
 #[test]

@@ -21,6 +21,8 @@ fn take(store: &ProjectStore, snap: Snap, mode: PlayMode) -> Take {
         held: HashMap::new(),
         notes: BTreeMap::new(),
         loop_takes: false,
+        song_loop: None,
+        punch: None,
         input: None,
         printed_to: None,
         input_track: None,
@@ -132,7 +134,14 @@ fn captured_audio_becomes_a_playlist_clip_and_undo_keeps_the_wav(cx: &mut TestAp
         let start = Tick(192);
         let mut edits = Vec::new();
         let tempo = TempoMap::from_project(store.project(), &ProcessorSlots::default());
-        audio_edits(store, &take, start, &tempo, None, &mut edits);
+        audio_edits(
+            store,
+            &take,
+            start,
+            &tempo,
+            AudioLayout::default(),
+            &mut edits,
+        );
         store
             .apply(
                 Edit::Batch {
@@ -214,7 +223,14 @@ fn audio_take_length_integrates_tempo_changes_from_its_start(cx: &mut TestAppCon
             .unwrap();
         let tempo = TempoMap::from_project(store.project(), &ProcessorSlots::default());
         let mut edits = Vec::new();
-        audio_edits(store, &take, start, &tempo, None, &mut edits);
+        audio_edits(
+            store,
+            &take,
+            start,
+            &tempo,
+            AudioLayout::default(),
+            &mut edits,
+        );
         store
             .apply(
                 Edit::Batch {
@@ -324,15 +340,202 @@ fn loop_passes_start_at_the_origin_then_at_the_loop_start() {
         offset: Tick(offset),
         length: Tick(length),
     };
+    let bar = LoopRegion::between(Tick(0), Tick(384)).unwrap();
     assert_eq!(
-        loop_passes(Tick(96), Tick(700), Tick(384)),
+        loop_passes(Tick(96), Tick(700), bar),
         vec![pass(96, 0, 288), pass(0, 288, 384), pass(0, 672, 28)]
     );
+    assert_eq!(loop_passes(Tick(0), Tick(100), bar), vec![pass(0, 0, 100)]);
+    let empty = LoopRegion {
+        start: Tick(5),
+        end: Tick(5),
+    };
+    assert!(loop_passes(Tick(0), Tick(100), empty).is_empty());
+    // A song selection with a pre-roll before it: the first pass runs from
+    // the record start to the selection end.
+    let selection = LoopRegion::between(Tick(384), Tick(768)).unwrap();
     assert_eq!(
-        loop_passes(Tick(0), Tick(100), Tick(384)),
-        vec![pass(0, 0, 100)]
+        loop_passes(Tick(192), Tick(1000), selection),
+        vec![pass(192, 0, 576), pass(384, 576, 384), pass(384, 960, 40)]
     );
-    assert!(loop_passes(Tick(0), Tick(100), Tick(0)).is_empty());
+}
+
+#[test]
+fn punch_cuts_passes_to_its_range_and_drops_the_rest() {
+    let pass = |start, offset, length| LoopPass {
+        start: Tick(start),
+        offset: Tick(offset),
+        length: Tick(length),
+    };
+    let passes = vec![pass(192, 0, 576), pass(384, 576, 384)];
+    assert_eq!(punch_passes(passes.clone(), None), passes);
+    let punch = LoopRegion::between(Tick(480), Tick(600));
+    assert_eq!(
+        punch_passes(passes, punch),
+        vec![pass(480, 288, 120), pass(480, 672, 120)]
+    );
+    let outside = LoopRegion::between(Tick(0), Tick(100));
+    assert!(punch_passes(vec![pass(192, 0, 576)], outside).is_empty());
+}
+
+#[test]
+fn song_ticks_fold_into_the_selection_pass_by_pass() {
+    let selection = LoopRegion::between(Tick(384), Tick(768)).unwrap();
+    assert_eq!(fold_song(Tick(500), selection), (0, Tick(500)));
+    assert_eq!(fold_song(Tick(768), selection), (1, Tick(384)));
+    assert_eq!(fold_song(Tick(768 + 384 + 10), selection), (2, Tick(394)));
+}
+
+#[gpui::test]
+fn punched_audio_keeps_only_the_punch_range(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut take = crate::audio::input::test_take(dir.path());
+    let project = cx.new(ProjectStore::new);
+    project.update(cx, |store, cx| {
+        let tempo = TempoMap::fixed(store.project().tempo);
+        let frames_per_tick = frames_per_tick(take.sample_rate, tempo.base);
+        take.frames = (768.0 * frames_per_tick) as usize + 1;
+        let layout = AudioLayout {
+            loop_region: None,
+            punch: LoopRegion::between(Tick(384 + 96), Tick(384 + 288)),
+        };
+        let mut edits = Vec::new();
+        assert!(audio_edits(store, &take, Tick(384), &tempo, layout, &mut edits).is_some());
+        store
+            .apply(
+                Edit::Batch {
+                    label: EditLabel("Record take".into()),
+                    edits,
+                },
+                cx,
+            )
+            .unwrap();
+        let clip = store.project().playlist.clips[0];
+        assert_eq!(clip.start, Tick(480));
+        assert_eq!(clip.length, Tick(192));
+        let ClipSource::Audio { offset_frames, .. } = clip.source else {
+            unreachable!()
+        };
+        assert_eq!(offset_frames, (96.0 * frames_per_tick).round() as u64);
+        // A take wholly outside the punch adds nothing.
+        let layout = AudioLayout {
+            loop_region: None,
+            punch: LoopRegion::between(Tick(0), Tick(96)),
+        };
+        let mut edits = Vec::new();
+        assert!(audio_edits(store, &take, Tick(384), &tempo, layout, &mut edits).is_none());
+        assert!(edits.is_empty());
+    });
+}
+
+#[gpui::test]
+fn song_loop_audio_from_a_pre_roll_stacks_one_take_per_selection_pass(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut take = crate::audio::input::test_take(dir.path());
+    let project = cx.new(ProjectStore::new);
+    project.update(cx, |store, cx| {
+        let tempo = TempoMap::fixed(store.project().tempo);
+        let frames_per_tick = frames_per_tick(take.sample_rate, tempo.base);
+        // From one beat of pre-roll, through the selection twice.
+        take.frames = ((96 + 384 * 2) as f64 * frames_per_tick) as usize + 1;
+        let selection = LoopRegion::between(Tick(384), Tick(768));
+        let layout = AudioLayout {
+            loop_region: selection,
+            punch: selection,
+        };
+        let mut edits = Vec::new();
+        audio_edits(store, &take, Tick(288), &tempo, layout, &mut edits);
+        store
+            .apply(
+                Edit::Batch {
+                    label: EditLabel("Record take".into()),
+                    edits,
+                },
+                cx,
+            )
+            .unwrap();
+        let project = store.project();
+        let TakeSource::Audio { clips: ids } = project.takes[0].source.clone() else {
+            unreachable!()
+        };
+        assert_eq!(ids.len(), 2, "the pre-roll is punched out");
+        for (index, id) in ids.iter().enumerate() {
+            let clip = project.clip(*id).unwrap();
+            assert_eq!(clip.start, Tick(384));
+            assert_eq!(clip.length, Tick(384));
+            let ClipSource::Audio { offset_frames, .. } = clip.source else {
+                unreachable!()
+            };
+            let offset = 96 + 384 * index as u64;
+            assert_eq!(
+                offset_frames,
+                (offset as f64 * frames_per_tick).round() as u64
+            );
+            assert_eq!(clip.muted, index == 0);
+        }
+    });
+}
+
+#[gpui::test]
+fn song_loop_notes_fold_into_takes_and_punch_drops_notes_outside(cx: &mut TestAppContext) {
+    let project = cx.new(ProjectStore::new);
+    project.update(cx, |store, cx| {
+        let channel = store.project().channels[0].id;
+        let mut take = take(store, Snap::None, PlayMode::Song);
+        let selection = LoopRegion::between(Tick(384), Tick(768)).unwrap();
+        take.song_loop = Some(selection);
+        take.loop_takes = true;
+        take.punch = Some(selection);
+        let at = |take: &mut Take, elapsed: u64| take.sync(position(288, elapsed));
+        let source = Source::Typing(60);
+        // In the pre-roll: punched out.
+        at(&mut take, 10);
+        take.down(source, channel, 60, 0.8, None);
+        at(&mut take, 20);
+        take.up(source, None);
+        // Pass 0, song tick 480.
+        at(&mut take, 192);
+        take.down(source, channel, 60, 0.8, None);
+        at(&mut take, 240);
+        take.up(source, None);
+        // Pass 1, song tick 400: unwrapped 768 + 16.
+        at(&mut take, 784 - 288);
+        take.down(source, channel, 62, 0.8, None);
+        at(&mut take, 784 - 288 + 24);
+        take.up(source, None);
+        let mut edits = Vec::new();
+        take.note_edits(store, &mut edits);
+        store
+            .apply(
+                Edit::Batch {
+                    label: EditLabel("Record take".into()),
+                    edits,
+                },
+                cx,
+            )
+            .unwrap();
+        let project = store.project();
+        let TakeSource::Notes { takes, .. } = &project.takes[0].source else {
+            unreachable!()
+        };
+        assert_eq!(takes.len(), 2);
+        // Notes count from the record start, where the clip goes.
+        let starts = |take: &NoteTake| -> Vec<(u8, Tick)> {
+            take.lanes[0]
+                .notes
+                .iter()
+                .map(|note| (note.key, note.start))
+                .collect()
+        };
+        assert_eq!(starts(&takes[0]), vec![(60, Tick(192))]);
+        assert_eq!(starts(&takes[1]), vec![(62, Tick(112))]);
+        let lane = project.patterns[0].lane(channel).unwrap();
+        assert_eq!(lane.notes.len(), 1, "the last pass is active");
+        assert_eq!(lane.notes[0].key, 62);
+        assert!(project.playlist.clips.iter().any(
+            |clip| clip.start == Tick(288) && matches!(clip.source, ClipSource::Pattern { .. })
+        ));
+    });
 }
 
 fn record_note(take: &mut Take, channel: ChannelId, key: u8, from: u64, to: u64) {
@@ -467,7 +670,11 @@ fn looped_audio_stacks_one_clip_per_pass(cx: &mut TestAppContext) {
         // Two and a half loops of audio.
         take.frames = (960.0 * frames_per_tick) as usize + 1;
         let mut edits = Vec::new();
-        audio_edits(store, &take, Tick(0), &tempo, Some(loop_length), &mut edits);
+        let layout = AudioLayout {
+            loop_region: LoopRegion::between(Tick::ZERO, loop_length),
+            punch: None,
+        };
+        audio_edits(store, &take, Tick(0), &tempo, layout, &mut edits);
         store
             .apply(
                 Edit::Batch {
@@ -516,7 +723,14 @@ fn a_printed_take_plays_past_the_track_it_was_printed_from(cx: &mut TestAppConte
     project.update(cx, |store, cx| {
         let mut edits = Vec::new();
         let tempo = TempoMap::from_project(store.project(), &ProcessorSlots::default());
-        audio_edits(store, &take, Tick::ZERO, &tempo, None, &mut edits);
+        audio_edits(
+            store,
+            &take,
+            Tick::ZERO,
+            &tempo,
+            AudioLayout::default(),
+            &mut edits,
+        );
         // The armed insert routes to bus 3, so the printed clip goes there.
         route_new_channels(&mut edits, MixerTrackIndex(3));
         store

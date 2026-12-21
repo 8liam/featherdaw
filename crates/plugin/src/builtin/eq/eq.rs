@@ -257,6 +257,10 @@ impl Effect for Eq {
             for (left, right) in out_left.iter_mut().zip(out_right.iter_mut()) {
                 [*left, *right] = band.process([*left, *right]);
             }
+            band.filters
+                .iter_mut()
+                .flatten()
+                .for_each(|filter| filter.flush(FLUSH));
         }
         for (frame, (left, right)) in out_left.iter_mut().zip(out_right.iter_mut()).enumerate() {
             let gain = self.output.peek(frame);
