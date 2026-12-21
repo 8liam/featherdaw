@@ -16,7 +16,10 @@ mod templates;
 mod types;
 
 pub use compile::{automation_scale, compile_song, tempo_map};
-pub use controller::{controller_edit, controller_plain, controller_position, links_for};
+pub use controller::{
+    controller_edit, controller_plain, controller_position, link_current, link_edit, link_plain,
+    link_scale, links_for, links_hearing,
+};
 pub use error::ProjectError;
 pub use io::flp;
 pub use io::flp::{FlpError, FlpImport, import_flp, is_flp_file};

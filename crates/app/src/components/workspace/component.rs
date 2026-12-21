@@ -39,6 +39,9 @@ impl Workspace {
                 state.set_panel_visible(kind, visible.contains(&kind), cx);
             }
             state.set_hint(FIRST_HINT, cx);
+            state
+                .global_links
+                .clone_from(&launch.settings.controller_links);
         });
         let mut this = Self {
             focus_handle: cx.focus_handle(),
@@ -104,6 +107,11 @@ impl Workspace {
                 |this, _, event, window, cx| match event {
                     WorkspaceEvent::PanelShown(kind) => this.set_panel(*kind, true, window, cx),
                     WorkspaceEvent::PanelHidden(kind) => this.set_panel(*kind, false, window, cx),
+                    // The piano roll scrolls itself.
+                    WorkspaceEvent::RevealPianoRoll { .. } => {}
+                    WorkspaceEvent::OpenChannelSettings(channel) => {
+                        studio_panels::channel_rack::open_channel_settings(*channel, window, cx)
+                    }
                 },
             ),
             cx.subscribe_in(&engine, window, |this, _, event, window, cx| match event {
