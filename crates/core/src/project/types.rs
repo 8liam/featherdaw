@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use studio_plugin::ProcessorConfig;
 
 use crate::audio_clip::AudioClipParams;
-use crate::automation::{Automation, AutomationTarget};
+use crate::automation::Automation;
 use crate::color::Rgb;
 use crate::ids::{
     AutomationId, ChannelId, ClipId, EffectSlotId, MarkerId, MixerTrackIndex, NoteId, PatternId,
@@ -51,36 +51,11 @@ pub struct Project {
     /// Hardware controls linked to project values, FL's per-project links.
     /// Older files have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub controller_links: Vec<ControllerLink>,
+    pub controller_links: Vec<super::link::ControllerLink>,
     /// Loop recording takes. Older files have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub takes: Vec<super::takes::TakeGroup>,
     pub(super) next_id: u64,
-}
-
-/// A MIDI control change linked to a project value, as FL Studio's "Link to
-/// controller". Links whose target is gone stay saved and do nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ControllerLink {
-    /// MIDI channel, 0 to 15, or `None` for any channel.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub midi_channel: Option<u8>,
-    /// Controller number, 0 to 127.
-    pub cc: u8,
-    /// The value the controller moves.
-    pub target: AutomationTarget,
-}
-
-impl ControllerLink {
-    /// Whether a control change on `channel` with number `cc` drives this link.
-    pub fn matches(&self, channel: u8, cc: u8) -> bool {
-        self.cc == cc && self.midi_channel.is_none_or(|own| own == channel)
-    }
-
-    /// Whether both links listen to the same control.
-    pub fn same_control(&self, other: &Self) -> bool {
-        self.cc == other.cc && self.midi_channel == other.midi_channel
-    }
 }
 
 /// Descriptive data about a project.

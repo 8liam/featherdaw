@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use studio_core::{Edit, EditLabel, Project};
+use studio_core::{ControllerLink, Edit, EditLabel, Project};
 use studio_project::History;
 
 use super::config::labels;
@@ -384,8 +384,31 @@ fn build(
             cc,
             midi_channel,
             target,
-        } => midi::link(project, cc, midi_channel, target),
-        Command::UnlinkController { cc, midi_channel } => midi::unlink(project, cc, midi_channel),
+            source,
+            min,
+            max,
+            curve,
+            pickup,
+            encoder,
+        } => midi::link(
+            project,
+            ControllerLink {
+                midi_channel,
+                cc,
+                target: target.into(),
+                source: source.into(),
+                min: min.unwrap_or(0.0),
+                max: max.unwrap_or(1.0),
+                curve: curve.into(),
+                pickup,
+                encoder: encoder.into(),
+            },
+        ),
+        Command::UnlinkController {
+            cc,
+            midi_channel,
+            source,
+        } => midi::unlink(project, cc, midi_channel, source.into()),
         Command::LoadSlicerLoop {
             channel,
             sample,
