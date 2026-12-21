@@ -203,6 +203,9 @@ const TOOLS: MenuSpec = MenuSpec {
         SEP,
         item("Dump score log to selected pattern", C::DumpScoreLog),
         SEP,
+        item("Last tweaked: link to controller...", C::LinkLastTweaked),
+        item("Controller links...", C::ControllerLinks),
+        SEP,
         item("Command palette", C::CommandPalette),
     ],
 };

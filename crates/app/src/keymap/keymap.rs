@@ -60,6 +60,7 @@ fn plain_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(SONG_MODE, ToggleSongMode, context),
         KeyBinding::new(TOGGLE_SNAP, ToggleSnap, context),
         KeyBinding::new(NEXT_PATTERN, NextPattern, context),
+        KeyBinding::new(NEXT_PATTERN_NUMPAD, NextPattern, context),
         KeyBinding::new(PREV_PATTERN, PrevPattern, context),
         KeyBinding::new(RENAME_PATTERN, RenamePattern, context),
         KeyBinding::new(PLAYLIST, TogglePlaylist, context),

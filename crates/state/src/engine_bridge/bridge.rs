@@ -8,6 +8,7 @@ use gpui::{Context, Entity, EventEmitter, Task};
 use studio_core::{
     AutomationTarget, EngineCommand, EngineControl, EngineState, PlayMode, ProcessorKey, SamplePool,
 };
+use studio_plugin::config::MIN_SAMPLE_RATE;
 use studio_plugin::{ParamId, ProcessSetup, Registry};
 use studio_project::ProcessorHost;
 
@@ -23,9 +24,10 @@ use crate::workspace_state::WorkspaceState;
 
 impl EventEmitter<EngineEvent> for EngineBridge {}
 
+/// A device that reports a nonsense rate still gets processors that run.
 fn setup(sample_rate: u32) -> ProcessSetup {
     ProcessSetup {
-        sample_rate,
+        sample_rate: sample_rate.max(MIN_SAMPLE_RATE),
         max_block_frames: MAX_BLOCK_FRAMES,
     }
 }
@@ -80,6 +82,7 @@ impl EngineBridge {
             dropped: 0,
             last_drop_warning: None,
             automation_capture: None,
+            last_tweaked: None,
             sent_monitor_routes: NO_MONITOR_ROUTES,
             _poll: poll,
             _subscriptions: subscriptions,
@@ -182,9 +185,21 @@ impl EngineBridge {
         self.automation_capture.take().unwrap_or_default()
     }
 
-    /// Notes a live control move. It is kept only while automation is
-    /// being captured and the song is playing.
+    /// Notes a live control move made by the user: it becomes the last
+    /// tweaked control, and is recorded as `capture_automation` does.
     pub fn touch_automation(&mut self, target: AutomationTarget, plain: f64) {
+        self.last_tweaked = Some(studio_core::LinkTarget::Value(target));
+        self.capture_automation(target, plain);
+    }
+
+    /// The control the user moved last.
+    pub fn last_tweaked(&self) -> Option<studio_core::LinkTarget> {
+        self.last_tweaked
+    }
+
+    /// Notes a control move. It is kept only while automation is being
+    /// captured and the song is playing.
+    pub fn capture_automation(&mut self, target: AutomationTarget, plain: f64) {
         let time = self.state.playhead;
         let playing = self.state.playing && self.state.mode == PlayMode::Song;
         if let Some(capture) = self.automation_capture.as_mut()
@@ -201,6 +216,12 @@ impl EngineBridge {
     /// Live send level during a knob drag. Record the level with
     /// `ProjectStore::set_mixer_send` when the gesture ends.
     pub fn set_mixer_send_level(&mut self, track: u16, to: u16, level: f32) {
+        self.last_tweaked = Some(studio_core::LinkTarget::Action(
+            studio_core::LinkAction::MixerSend {
+                track: studio_core::MixerTrackIndex(track),
+                to: studio_core::MixerTrackIndex(to),
+            },
+        ));
         self.send(EngineCommand::SetMixerSendLevel { track, to, level });
     }
 

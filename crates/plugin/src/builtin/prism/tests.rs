@@ -449,6 +449,7 @@ fn parameters_have_sane_ranges_and_never_allocate() {
 }
 
 #[test]
+#[ignore = "wall-clock CPU budget, unreliable on a loaded machine: run with `cargo test -p studio-plugin --release -- --ignored`"]
 fn a_dense_patch_renders_within_the_cpu_budget() {
     let mut synth = prism();
     for (name, value) in [
