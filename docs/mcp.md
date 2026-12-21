@@ -659,7 +659,7 @@ The mode is picked on the first tool call (section 2). `connection_status` repor
 
 ### Tools
 
-`tools/list` is kept small. Each tool's input schema carries only the `$defs` it reaches through `$ref`, directly or through other definitions (`prune_defs` in `crates/mcp/src/tools/registry.rs`, run for every tool on registration). Shared conventions live in the server instructions (section 3). A test fails if any schema holds an unreferenced definition or if the serialized tool list grows past `TOOL_LIST_BUDGET_BYTES` in `crates/mcp/src/config.rs`; raise the budget on purpose when adding tools.
+`tools/list` is kept small. Each tool's input schema carries only the `$defs` it reaches through `$ref`, directly or through other definitions (`prune_defs` in `crates/mcp/src/tools/registry.rs`, run for every tool on registration). `apply_batch` and `mix_apply_suggestions` take other tools' arguments, so their `$defs` drop description text (`strip_def_descriptions`) and keep the shapes; each command tool describes its own fields. Shared conventions live in the server instructions (section 3). A test fails if any schema holds an unreferenced definition or if the serialized tool list grows past `TOOL_LIST_BUDGET_BYTES` in `crates/mcp/src/config.rs`; raise the budget on purpose when adding tools.
 
 Changes from the table in section 4: `status` is `connection_status` (it also reports the mode), `search_library` is `search_samples` (with analysis filters), and `sample_info` is folded into `sample_analysis`. The compose, bulk and `analyze_folder` tools are new.
 
