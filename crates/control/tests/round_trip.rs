@@ -514,7 +514,7 @@ fn render_formats_come_from_the_extension() {
     };
     assert!(matches!(
         render_wav(&song.project, registry, &one_hertz),
-        Err(ControlError::Invalid(Invalid::SampleRate))
+        Err(ControlError::Invalid(Invalid::SampleRate(_)))
     ));
 }
 

@@ -373,7 +373,10 @@ fn piano_items(state: &HeaderState, cx: &App) -> Vec<AnyElement> {
             SCALE_BUTTON_ID,
             FlIcon::ScaleNote,
             view.snap_to_scale,
-            format!("{SCALE_TIP}{TITLE_SEPARATOR}{}", view.scale.label()),
+            format!(
+                "{SCALE_TIP}{TITLE_SEPARATOR}{}",
+                crate::piano_roll::scale::label(view.scale)
+            ),
             cx,
             move |menu, window, cx| scale_items(menu, view, &scale_editor, window, cx),
         ),

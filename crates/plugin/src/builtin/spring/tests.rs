@@ -1,6 +1,7 @@
 use super::config::*;
-use super::spring::{factory, transit_ms};
+use super::spring::{Spring, factory, transit_ms};
 use crate::builtin::dsp::{Biquad, Coeffs};
+use crate::builtin::effect::Effect;
 use crate::builtin::test_support::*;
 
 const SECOND: usize = 48_000;
@@ -102,18 +103,46 @@ fn more_springs_thicken_the_tail() {
     assert!(busy(3.0) > busy(1.0));
 }
 
+/// Runs `input` through `spring` as both channels, block by block, and
+/// returns the left output.
+fn run(spring: &mut Spring, input: &[f32]) -> Vec<f32> {
+    let mut out = Vec::with_capacity(input.len());
+    let (mut left, mut right) = ([0.0_f32; BLOCK], [0.0_f32; BLOCK]);
+    for chunk in input.chunks(BLOCK) {
+        let frames = chunk.len();
+        spring.render(
+            [chunk, chunk],
+            [&mut left[..frames], &mut right[..frames]],
+            &Default::default(),
+        );
+        out.extend_from_slice(&left[..frames]);
+    }
+    out
+}
+
+/// Silence after a tail must not cost more than audio. Denormal math is
+/// what makes it cost more, so rather than time it on a busy machine the
+/// test checks that every value the spring holds has settled to zero.
 #[test]
-fn silence_after_a_tail_costs_no_more_than_audio() {
-    let mut rig = rig(DECAY_RANGE.1);
-    rig.set(SPRINGS, 3.0);
-    rig.mono(&noise(0.5, 2 * SECOND, 4));
-    rig.change(DECAY, DECAY_RANGE.0);
-    let (_, busy) = rig.timed(&noise(0.5, 10 * SECOND, 5));
-    let (quiet, idle) = rig.timed(&vec![0.0; 10 * SECOND]);
+fn silence_after_a_tail_settles_every_state_to_zero() {
+    let mut spring = Spring::new();
+    spring.prepare(f64::from(SAMPLE_RATE), BLOCK);
+    for (id, value) in [
+        (MIX, 1.0),
+        (DECAY, DECAY_RANGE.1),
+        (TONE, 1.0),
+        (SPRINGS, 3.0),
+    ] {
+        spring.set_param(id, value);
+    }
+    run(&mut spring, &noise(0.5, 2 * SECOND, 4));
+    spring.set_param(DECAY, DECAY_RANGE.0);
+    run(&mut spring, &noise(0.5, 10 * SECOND, 5));
+    assert!(!spring.is_settled(), "noise leaves a tail");
+    let quiet = run(&mut spring, &vec![0.0; 10 * SECOND]);
     assert_no_subnormals(&quiet);
     assert!(quiet[quiet.len() - SECOND..].iter().all(|s| *s == 0.0));
-    println!("spring: 10 s of noise in {busy:?}, 10 s of silence in {idle:?}");
-    assert!(idle < busy * 2, "silence {idle:?}, audio {busy:?}");
+    assert!(spring.is_settled(), "state left after 10 s of silence");
 }
 
 #[test]

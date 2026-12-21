@@ -1,5 +1,6 @@
 //! Vocoder presets. Five play the internal carrier, so they talk as soon as
-//! a voice comes in; two read a synth sent to the track's sidechain.
+//! a voice comes in; two read a synth sent to the track's sidechain; two
+//! play the notes of a channel whose note target is the vocoder's track.
 
 use super::factory::FactoryPreset;
 use crate::builtin::VOCODER_ID;
@@ -16,7 +17,7 @@ const fn vocoder(name: &'static str, values: &'static [(&'static str, f64)]) -> 
 
 /// Bands by index: 0 is 8, 1 is 16, 2 is 24, 3 is 32. Carriers: 0 Saw,
 /// 1 Pulse, 2 Noise, 3 Saw and noise. Chords: 1 Fifth, 3 Major, 4 Stack.
-/// Carrier source 1 is Sidechain.
+/// 4 Supersaw. Carrier source 1 is Sidechain, 2 MIDI.
 pub(super) const VOCODER_PRESETS: &[FactoryPreset] = &[
     vocoder(
         "Classic Robot",
@@ -85,6 +86,29 @@ pub(super) const VOCODER_PRESETS: &[FactoryPreset] = &[
             ("High band", 3_500.0),
             ("Band width", 0.6),
             ("Mix", 0.85),
+        ],
+    ),
+    vocoder(
+        "MIDI Choir",
+        &[
+            ("Carrier source", 2.0),
+            ("Carrier", 4.0),
+            ("Detune", 0.5),
+            ("Bands", 2.0),
+            ("Band width", 1.3),
+            ("Release", 120.0),
+            ("Note release", 350.0),
+            ("Sibilance", 0.25),
+        ],
+    ),
+    vocoder(
+        "MIDI Glide Lead",
+        &[
+            ("Carrier source", 2.0),
+            ("Glide", 80.0),
+            ("Note release", 90.0),
+            ("Bands", 1.0),
+            ("Sibilance", 0.3),
         ],
     ),
 ];

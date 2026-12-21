@@ -76,6 +76,16 @@ pub enum Response {
         /// Number of notes deleted.
         removed: usize,
     },
+    /// A piano roll tool ran.
+    NotesTransformed {
+        /// Notes changed in place.
+        changed: usize,
+        /// New note ids (chop pieces, arpeggio notes).
+        #[schemars(with = "Vec<u64>")]
+        added: Vec<NoteId>,
+        /// Notes deleted (glued or arpeggiated away).
+        removed: usize,
+    },
     /// A playlist track was added.
     TrackAdded {
         /// New playlist track id.
@@ -249,6 +259,13 @@ pub enum Response {
     /// The project was saved as a user template.
     TemplateSaved {
         /// Template name.
+        name: String,
+        /// File written.
+        path: PathBuf,
+    },
+    /// A user preset was saved or renamed.
+    PresetSaved {
+        /// Preset name.
         name: String,
         /// File written.
         path: PathBuf,

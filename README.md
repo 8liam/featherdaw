@@ -102,8 +102,8 @@ To try it out, choose Help > Open demo song. It loads Night drive, an 83 second 
 - A master and 32 inserts, each with a fader, pan, mute, solo and peak meters. Route an insert to the master or into another insert.
 - 10 effect slots per insert, with bypass and a dry/wet mix.
 - Built-in effects: 7-band EQ, compressor, limiter, gate, filter, distortion, reverb, delay with tempo sync and ping-pong, chorus, flanger, phaser and a stereo tool.
-- Mastering and character effects: multiband dynamics, Tri-Squash, loudness maximizer, soft clipper, transient shaper, Tape, Ducker, Grit, Dust Deck, Undertow, Grain Haze, and Plate, Spring and Shimmer reverbs.
-- Vocal effects: pitch corrector, pitch shifter, vocoder, de-esser, doubler and vocal rider, with a Vocal Chain preset group.
+- Mastering and character effects: multiband dynamics, Tri-Squash, loudness maximizer, soft clipper, transient shaper, Tape, Ducker, Grit, Rotary, Tremolo, Dust Deck, Undertow, Grain Haze, and Plate, Spring and Shimmer reverbs.
+- Vocal effects: pitch corrector, pitch shifter, formant shifter, vocoder, de-esser, doubler and vocal rider, with a Vocal Chain preset group.
 
 ### Instruments and presets
 

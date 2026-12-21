@@ -26,6 +26,7 @@ use studio_ui::{
 };
 
 use super::config::*;
+use super::editable_view::editable_curve;
 use super::graph_view::{graph, meter_strip};
 use super::live::LiveParams;
 use super::measure::{
@@ -473,6 +474,18 @@ fn item_element(item: &Item, fill: bool, values: &Values<'_>) -> AnyElement {
         Item::Display(Display::Graph { draw, style }) => {
             graph(draw(&|id| values.value(id)), *style, values.meters, fill)
         }
+        Item::Display(Display::Editable(curve)) => editable_curve(
+            *curve,
+            values.key,
+            values.config,
+            values
+                .params
+                .iter()
+                .map(|(id, param)| (*id, param.default))
+                .collect(),
+            values.playhead,
+            values.colors,
+        ),
         Item::Display(Display::Meters(set)) => {
             meter_strip(*set, values.meters.unwrap_or_default(), values.colors)
         }
@@ -495,7 +508,7 @@ fn item_element(item: &Item, fill: bool, values: &Values<'_>) -> AnyElement {
                 | Display::Wave(draw)
                 | Display::Graph { draw, .. } => draw(&|id| values.value(id)),
                 Display::Steps(_) | Display::Keys(_) | Display::Sample(_) => Vec::new(),
-                Display::Meters(_) => return div().into_any_element(),
+                Display::Meters(_) | Display::Editable(_) => return div().into_any_element(),
             };
             curve(
                 CurveView::new(points)

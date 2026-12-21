@@ -1,5 +1,6 @@
 use super::config::*;
-use super::plate::factory;
+use super::plate::{Plate, factory};
+use crate::builtin::effect::Effect;
 use crate::builtin::test_support::*;
 
 const SECOND: usize = 48_000;
@@ -50,17 +51,29 @@ fn the_tail_is_dense_within_a_few_milliseconds() {
     assert!(busy > 4_000, "{busy} of 4800 frames");
 }
 
+/// Silence after a tail must not cost more than audio. Denormal math is
+/// what makes it cost more, so rather than time it on a busy machine the
+/// test checks that every value the plate holds has settled to zero.
 #[test]
-fn silence_after_a_tail_costs_no_more_than_audio() {
-    let mut rig = rig(20_000.0);
-    rig.mono(&noise(0.5, 2 * SECOND, 4));
-    rig.change(DECAY, 200.0);
-    let (_, busy) = rig.timed(&noise(0.5, 10 * SECOND, 5));
-    let (quiet, idle) = rig.timed(&vec![0.0; 10 * SECOND]);
+fn silence_after_a_tail_settles_every_state_to_zero() {
+    let mut plate = Plate::new();
+    plate.prepare(f64::from(SAMPLE_RATE), BLOCK);
+    for (id, value) in [
+        (MIX, 1.0),
+        (DECAY, 20_000.0),
+        (PREDELAY, 0.0),
+        (DAMPING, 0.0),
+    ] {
+        plate.set_param(id, value);
+    }
+    render_effect(&mut plate, &noise(0.5, 2 * SECOND, 4));
+    plate.set_param(DECAY, 200.0);
+    render_effect(&mut plate, &noise(0.5, 10 * SECOND, 5));
+    assert!(!plate.is_settled(), "noise leaves a tail");
+    let quiet = render_effect(&mut plate, &vec![0.0; 10 * SECOND]);
     assert_no_subnormals(&quiet);
     assert!(quiet[quiet.len() - SECOND..].iter().all(|s| *s == 0.0));
-    println!("plate: 10 s of noise in {busy:?}, 10 s of silence in {idle:?}");
-    assert!(idle < busy * 2, "silence {idle:?}, audio {busy:?}");
+    assert!(plate.is_settled(), "state left after 10 s of silence");
 }
 
 #[test]
@@ -107,4 +120,61 @@ fn predelay_holds_the_tail_back() {
     let response = rig.mono(&impulse(0, SECOND));
     assert!(response[..4_800].iter().all(|sample| *sample == 0.0));
     assert!(peak(&response[4_800..]) > 0.0);
+}
+
+/// FNV-1a over the bits of both channels, with negative zeros counted as
+/// positive: the faster all-pass reads may flip the sign of a zero.
+fn hash(output: &[Vec<f32>; 2]) -> u64 {
+    output
+        .iter()
+        .flatten()
+        .flat_map(|sample| (sample + 0.0).to_bits().to_le_bytes())
+        .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        })
+}
+
+/// The plate renders exactly as it did before its hot loop was reworked.
+/// The hashes are for the Apple silicon libm, whose `sinf` the LFO calls.
+/// Optimised builds fuse its sine and cosine into one `__sincosf_stret`
+/// call, which rounds differently, so they have hashes of their own.
+#[test]
+#[cfg_attr(
+    not(all(target_os = "macos", target_arch = "aarch64")),
+    ignore = "the hashes are for the Apple silicon libm"
+)]
+fn the_plate_renders_as_before() {
+    const FRAMES: usize = 3 * SECOND;
+    /// Saved parameters, then the debug and the optimised hash.
+    type Case = (&'static [(u32, f64)], u64, u64);
+    const CASES: [Case; 2] = [
+        (&[], 0x87fa_d339_71d1_3036, 0xb4f7_7417_d34f_5545),
+        (
+            &[
+                (PREDELAY, 35.0),
+                (DECAY, 6_000.0),
+                (DAMPING, 0.6),
+                (MODULATION, 1.0),
+                (WIDTH, 0.4),
+                (MIX, 0.7),
+            ],
+            0x0298_71ea_6957_aec7,
+            0x75c1_0780_c873_8008,
+        ),
+    ];
+    let left = noise(0.4, FRAMES, 7);
+    let right = sweep(40.0, 12_000.0, 0.3, FRAMES);
+    let hashes = CASES.map(|(params, _, _)| {
+        let hash = hash(&Rig::with_state(&factory(), params).run(&left, &right));
+        println!("plate {params:?}: {hash:#018x}");
+        hash
+    });
+    for ((params, debug, release), hash) in CASES.iter().zip(hashes) {
+        let expected = if cfg!(debug_assertions) {
+            debug
+        } else {
+            release
+        };
+        assert_eq!(hash, *expected, "{params:?}");
+    }
 }

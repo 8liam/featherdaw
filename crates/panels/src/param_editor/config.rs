@@ -256,3 +256,61 @@ pub(super) const METER_CORRELATION: &str = "Correlation";
 pub(super) const METER_STEREO_WIDTH: &str = "Width";
 pub(super) const METER_IN_ID: &str = "effect-meter-in";
 pub(super) const METER_OUT_ID: &str = "effect-meter-out";
+
+// Preset browser, A/B compare and randomize in the wrapper bar.
+pub(super) const BROWSE_ID: &str = "preset-browse";
+pub(super) const BROWSE_TOOLTIP: &str = "Browse presets";
+pub(super) const SAVE_FILE: &str = "Save to file...";
+pub(super) const FAVOURITE_MARK: &str = "* ";
+pub(super) const PRESET_SEARCH: &str = "Search presets";
+pub(super) const PRESET_LIST_ID: &str = "preset-list";
+pub(super) const PRESET_ROW_ID: &str = "preset-row";
+pub(super) const PRESET_STAR_ID: &str = "preset-star";
+pub(super) const PRESET_RENAME_ID: &str = "preset-rename";
+pub(super) const PRESET_DELETE_ID: &str = "preset-delete";
+pub(super) const PRESET_CHIP_ID: &str = "preset-chip";
+pub(super) const PRESET_LIST_HEIGHT: f32 = 220.0;
+pub(super) const PRESET_ROW_HEIGHT: f32 = 22.0;
+pub(super) const PRESET_TAGS_WIDTH: f32 = 150.0;
+/// Most tag chips the browser shows.
+pub(super) const MAX_TAG_CHIPS: usize = 10;
+pub(super) const CHIP_ALL: &str = "All";
+pub(super) const CHIP_FAVOURITES: &str = "Favourites";
+pub(super) const CHIP_FACTORY: &str = "Factory";
+pub(super) const CHIP_USER: &str = "User";
+pub(super) const NO_MATCHES: &str = "No presets match";
+pub(super) const STAR_TOOLTIP: &str = "Favourite";
+pub(super) const RENAME_TOOLTIP: &str = "Rename";
+pub(super) const DELETE_TOOLTIP: &str = "Delete";
+pub(super) const CONFIRM_DELETE: &str = "Delete?";
+pub(super) const CONFIRM_DELETE_ID: &str = "preset-delete-confirm";
+pub(super) const SAVE_NAME: &str = "Preset name";
+pub(super) const SAVE_TAGS: &str = "Tags, comma separated";
+pub(super) const SAVE_BUTTON_ID: &str = "preset-save";
+pub(super) const SAVE_BUTTON: &str = "Save";
+pub(super) const SAVE_CANCEL_ID: &str = "preset-save-cancel";
+pub(super) const SAVE_CANCEL: &str = "Cancel";
+pub(super) const SAVED_PREFIX: &str = "Saved preset";
+pub(super) const DELETED_PREFIX: &str = "Deleted preset";
+pub(super) const COMPARE_A_ID: &str = "preset-compare-a";
+pub(super) const COMPARE_B_ID: &str = "preset-compare-b";
+pub(super) const COMPARE_COPY_ID: &str = "preset-compare-copy";
+pub(super) const COMPARE_A: &str = "A";
+pub(super) const COMPARE_B: &str = "B";
+pub(super) const COMPARE_COPY: &str = ">";
+pub(super) const COMPARE_TOOLTIP: &str = "Compare: switch to this slot";
+pub(super) const COMPARE_COPY_TOOLTIP: &str = "Copy this slot to the other";
+pub(super) const RANDOM_ID: &str = "preset-random";
+pub(super) const RANDOM_LABEL: &str = "Rnd";
+pub(super) const RANDOM_TOOLTIP: &str = "Randomize (levels stay put)";
+pub(super) const RANDOM_SUBTLE: &str = "Subtle";
+pub(super) const RANDOM_WILD: &str = "Wild";
+pub(super) const TEXT_BUTTON_WIDTH: f32 = 20.0;
+pub(super) const RANDOM_WIDTH: f32 = 44.0;
+
+/// Height of a curve the user draws on, taller than a picture.
+pub(super) const EDITABLE_HEIGHT: f32 = 96.0;
+/// How to draw on an editable curve.
+pub(super) const EDITABLE_HINT: &str = "Click to add or move a point, Alt-click to remove one";
+/// Shown when a drawn curve would not fit.
+pub(super) const EDITABLE_FULL: &str = "This curve holds no more points";

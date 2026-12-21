@@ -170,8 +170,6 @@ pub(crate) const TEMPO_MILLI_MIN: f64 = 10_000.0;
 pub(crate) const TEMPO_MILLI_MAX: f64 = 522_000.0;
 pub(crate) const MILLI_PER_UNIT: f64 = 1_000.0;
 pub(crate) const CENTS_PER_SEMITONE: f64 = 100.0;
-/// Name of the playlist track that holds imported pattern automation.
-pub(crate) const AUTOMATION_TRACK_NAME: &str = "Automation";
 
 /// Note flag of a slide note.
 pub(crate) const NOTE_FLAG_SLIDE: u16 = 0x0008;
@@ -254,6 +252,71 @@ pub(crate) const GENERATOR_MAP: &[(&str, &str)] = &[
     ("WASP XT", studio_plugin::builtin::SYNTH_ID),
     ("PoiZone", studio_plugin::builtin::SYNTH_ID),
     ("Harmless", studio_plugin::builtin::SYNTH_ID),
+    (SOUNDFONT_PLAYER, studio_plugin::builtin::ATLAS_ID),
+];
+
+/// FL's SoundFont player. Atlas stands in and loads the same `.sf2`.
+pub(crate) const SOUNDFONT_PLAYER: &str = "Fruity Soundfont Player";
+/// Extension of a SoundFont file, compared without case.
+pub(crate) const SOUNDFONT_EXTENSION: &str = ".sf2";
+/// Atlas built-in patches for a SoundFont that is not on this computer,
+/// matched against its file name like `FACTORY_SAMPLE_STAND_INS`.
+pub(crate) const SOUNDFONT_STAND_INS: &[(&str, &str)] = &[
+    ("string", "Soft Pad"),
+    ("str", "Soft Pad"),
+    ("ensemble", "Soft Pad"),
+    ("pad", "Soft Pad"),
+    ("bass", "Round Bass"),
+    ("organ", "Drawbar Organ"),
+    ("piano", "Tine EP"),
+    ("rhodes", "Tine EP"),
+    ("choir", "Air Choir"),
+    ("voice", "Air Choir"),
+    ("flute", "Breath Flute"),
+    ("bell", "Tubular Bell"),
+    ("guitar", "Nylon Pluck"),
+    ("pluck", "Nylon Pluck"),
+];
+
+/// FL install folders, as `(parent, name prefix, inside)`: each folder in
+/// `parent` whose name starts with the prefix holds FL's factory data at
+/// `inside`. Factory paths in a project are relative to that data.
+#[cfg(target_os = "macos")]
+pub(crate) const FL_INSTALL_FOLDERS: &[(&str, &str, &str)] =
+    &[("/Applications", "FL Studio", "Contents/Resources/FL")];
+#[cfg(target_os = "windows")]
+pub(crate) const FL_INSTALL_FOLDERS: &[(&str, &str, &str)] = &[
+    (r"C:\Program Files\Image-Line", "FL Studio", ""),
+    (r"C:\Program Files (x86)\Image-Line", "FL Studio", ""),
+];
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub(crate) const FL_INSTALL_FOLDERS: &[(&str, &str, &str)] = &[];
+/// The folder inside an FL install that holds its factory data.
+pub(crate) const FL_DATA_FOLDER: &str = "Data";
+/// First folder of a factory path: FL's stock samples, presets and packs.
+pub(crate) const FL_FACTORY_FOLDER: &str = "Patches";
+
+/// Bundled samples that stand in for a missing FL factory drum sample. A
+/// file name matches a word when one of its words, or two neighbouring
+/// words run together, starts with it, without case. The first match wins,
+/// so open hats come before hats.
+pub(crate) const FACTORY_SAMPLE_STAND_INS: &[(&str, &str)] = &[
+    ("openhat", "Drums/Hats/Hat - Open.wav"),
+    ("ohat", "Drums/Hats/Hat - Open.wav"),
+    ("kick", "Drums/Kicks/Kick - Deep.wav"),
+    ("bd", "Drums/Kicks/Kick - Deep.wav"),
+    ("snare", "Drums/Snares/Snare - Dry.wav"),
+    ("snr", "Drums/Snares/Snare - Dry.wav"),
+    ("clap", "Drums/Claps/Clap - Tight.wav"),
+    ("hat", "Drums/Hats/Hat - Closed Tight.wav"),
+    ("hh", "Drums/Hats/Hat - Closed Tight.wav"),
+    ("ride", "Drums/Cymbals/Ride - Bell.wav"),
+    ("crash", "Drums/Cymbals/Crash - Wash.wav"),
+    ("cymbal", "Drums/Cymbals/Crash - Wash.wav"),
+    ("rim", "Drums/Percussion/Rim - Wood.wav"),
+    ("tom", "Drums/Percussion/Tom - Low.wav"),
+    ("shaker", "Drums/Percussion/Shaker - Pocket.wav"),
+    ("conga", "Drums/Percussion/Conga - Skin.wav"),
 ];
 
 /// FL effects and the built-in effect that stands in for each.

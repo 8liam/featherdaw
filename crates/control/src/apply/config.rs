@@ -17,6 +17,7 @@ pub(super) mod labels {
     pub const SET_STEPS: &str = "Edit steps";
     pub const WRITE_NOTES: &str = "Add notes";
     pub const CLEAR_NOTES: &str = "Delete notes";
+    pub const TRANSFORM_NOTES: &str = "Note tool";
     pub const ADD_TRACK: &str = "Add track";
     pub const SET_TRACK: &str = "Change track";
     pub const PLACE_CLIPS: &str = "Add clips";
@@ -49,9 +50,11 @@ pub(super) mod labels {
     pub const MOVE_EFFECT: &str = "Move effect";
     pub const REPLACE_EFFECT: &str = "Replace effect";
     pub const SET_IMPULSE: &str = "Load impulse";
+    pub const SET_STUTTER: &str = "Draw pattern";
     pub const UNMUTE_ALL: &str = "Unmute all tracks";
     pub const SET_PARAM: &str = "Change parameter";
     pub const LOAD_PRESET: &str = "Load preset";
+    pub const RANDOMIZE: &str = "Randomize";
     pub const CREATE_AUTOMATION: &str = "Add automation";
     pub const SET_AUTOMATION: &str = "Edit automation";
     pub const DELETE_AUTOMATION: &str = "Delete automation";

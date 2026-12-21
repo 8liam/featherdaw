@@ -18,6 +18,12 @@ impl DelayLine {
         self.buffer.fill(0.0);
     }
 
+    /// Every sample held, for tests that check the state settles.
+    #[cfg(test)]
+    pub(in crate::builtin) fn samples(&self) -> &[f32] {
+        &self.buffer
+    }
+
     /// Longest delay that can be read, in frames.
     pub(in crate::builtin) fn capacity(&self) -> usize {
         self.buffer.len().saturating_sub(1)

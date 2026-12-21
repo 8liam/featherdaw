@@ -351,8 +351,11 @@ fn keyboard(
 
 /// Each gain meter: its name, a bar from the center (reduction left, boost
 /// right) and its value. The playhead of a `GainReadout` is drawn on the
-/// layout's curve instead.
+/// layout's curve instead, so a readout of only a playhead shows nothing.
 fn gain_row(gain: GainReadout, colors: ThemeColors) -> AnyElement {
+    if gain.meters.iter().all(Option::is_none) {
+        return div().into_any_element();
+    }
     let meters = gain
         .meters
         .into_iter()

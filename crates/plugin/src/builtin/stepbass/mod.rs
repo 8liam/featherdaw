@@ -16,6 +16,7 @@ pub(super) use layout::layout;
 
 use std::f64::consts::PI;
 
+use super::dsp::DcBlocker;
 use super::factory::BuiltinFactory;
 use super::instrument::*;
 use super::segments::{self, Segmented};
@@ -71,6 +72,8 @@ struct StepBass {
     feedback: f64,
     /// Pitch bend in semitones.
     bend: f64,
+    /// Removes the offset the saturating ladder leaves on a saw.
+    dc: DcBlocker,
     /// Absolute frame of each note start, for the timing tests.
     #[cfg(test)]
     onsets: Vec<usize>,
@@ -103,6 +106,7 @@ impl StepBass {
             ladder: [0.0; 4],
             feedback: 0.0,
             bend: 0.0,
+            dc: dc_blocker(DEFAULT_RATE),
             #[cfg(test)]
             onsets: Vec::with_capacity(64),
             #[cfg(test)]
@@ -247,7 +251,8 @@ impl StepBass {
         }
     }
 
-    /// One frame of the voice.
+    /// One frame of the voice before the amp envelope, which `render`
+    /// applies after the output stage; zero once the envelope has closed.
     fn voice(&mut self) -> f64 {
         if self.sliding {
             let time = self.params[SLIDE] * 0.001 * self.rate;
@@ -263,6 +268,7 @@ impl StepBass {
         if self.amp == 0.0 {
             self.ladder = [0.0; 4];
             self.feedback = 0.0;
+            self.dc.reset();
             return 0.0;
         }
         let step = (hz(self.pitch + self.bend) / self.rate).min(0.45);
@@ -296,8 +302,14 @@ impl StepBass {
         }
         self.feedback = signal;
         let compensation = 1.0 + 0.25 * resonance;
-        signal * compensation * self.amp * (1.0 + self.accent * ACCENT_LEVEL) * OUTPUT_GAIN
+        signal * compensation * (1.0 + self.accent * ACCENT_LEVEL) * OUTPUT_GAIN
     }
+}
+
+fn dc_blocker(rate: f64) -> DcBlocker {
+    let mut dc = DcBlocker::new();
+    dc.set_rate(rate);
+    dc
 }
 
 impl Segmented for StepBass {
@@ -317,7 +329,13 @@ impl Segmented for StepBass {
             if self.sequencing() {
                 self.sequence();
             }
-            *left = output(self.voice() * level);
+            let voice = self.voice();
+            // The saturating ladder and output stage turn the asymmetric
+            // saw into an offset; the blocker removes it before the amp
+            // envelope, so a released note still ends in exact silence.
+            // Removing the offset can push a clipped wave past full scale.
+            let shaped = self.dc.process(output(voice * level)).clamp(-1.0, 1.0);
+            *left = shaped * self.amp as f32;
             *right = *left;
             self.cursor += 1;
             #[cfg(test)]
@@ -331,6 +349,7 @@ impl Segmented for StepBass {
 impl Processor for StepBass {
     fn prepare(&mut self, setup: &ProcessSetup) {
         self.rate = f64::from(setup.sample_rate.max(1));
+        self.dc = dc_blocker(self.rate);
     }
 
     fn reset(&mut self) {
@@ -339,6 +358,7 @@ impl Processor for StepBass {
         *self = Self::new();
         self.params = params;
         self.rate = rate;
+        self.dc = dc_blocker(rate);
     }
 
     fn process(&mut self, block: &mut ProcessBlock<'_>) {

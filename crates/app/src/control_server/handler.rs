@@ -11,11 +11,13 @@ use studio_control::{
     PunchModeSpec, PunchSpec, RecordFilterView, RenderSettings, RequestPayload, Response,
     SessionCommand, SessionStatus, StemSettings, ThemeSpec, ThemeView, UiView, WireError,
     amplitude_db, apply_batch_probed, apply_probed, check_processors, check_sample_path,
-    edit_audio_file, effect_meters_readout, explain, export_midi, export_package, import_flp,
-    list_templates, new_project, query, query_catalog, query_library, render_wav, save_template,
-    template_project, unpack_package, visualizer_readout,
+    edit_audio_file, edit_preset, effect_meters_readout, explain, export_midi, export_package,
+    import_flp, list_templates, new_project, query, query_catalog, query_library, render_wav,
+    save_template, save_user_preset, template_project, unpack_package, visualizer_readout,
 };
-use studio_core::{EditError, EngineCommand, PanelKind, PlayMode, Project, ThemeChoice, Tick};
+use studio_core::{
+    EditError, EngineCommand, PanelKind, PlayMode, ProcessorKey, Project, ThemeChoice, Tick,
+};
 use studio_library::LibraryConfig;
 use studio_plugin::Registry;
 use studio_project::user_templates_dir;
@@ -216,7 +218,37 @@ fn session(command: SessionCommand, cx: &mut App) -> Handled {
                 .map(|dir| list_templates(&dir))
                 .map_err(|error| wire(error.into())),
         ),
+        SessionCommand::SavePreset { owner, name, tags } => {
+            Handled::Ready(save_preset(owner.into(), &name, &tags, cx))
+        }
+        SessionCommand::EditPreset { preset, change } => {
+            Handled::Ready(edit_preset(&preset, &change).map_err(wire))
+        }
     }
+}
+
+/// Saves the live state of a channel's or slot's processor as a user
+/// preset. A hosted plugin is asked for its state first, as the editor's
+/// save does, since the project's copy can lag behind.
+fn save_preset(key: ProcessorKey, name: &str, tags: &[String], cx: &mut App) -> Reply {
+    let app = AppState::global(cx);
+    let mut config = app
+        .project
+        .read(cx)
+        .project()
+        .processor(key)
+        .cloned()
+        .ok_or_else(|| wire(EditError::NoProcessor(key).into()))?;
+    let engine = app.engine.clone();
+    if let Some(blob) = engine.update(cx, |engine, _| {
+        engine
+            .processors_mut()
+            .controller_mut(key)
+            .and_then(|controller| controller.save_blob())
+    }) {
+        config.state.blob = blob;
+    }
+    save_user_preset(config, name, tags).map_err(wire)
 }
 
 /// Replaces the project with a new, untitled one only when nothing unsaved

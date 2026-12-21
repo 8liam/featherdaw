@@ -14,6 +14,10 @@ pub struct Preset {
     pub name: String,
     /// The processor kind and its saved state.
     pub config: ProcessorConfig,
+    /// Words the preset browser filters by, such as `bass` or `dark`.
+    /// Older files have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 /// Why a preset could not be read or built.

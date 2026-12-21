@@ -13,7 +13,7 @@ use studio_core::{ChannelId, MIDI_KEY_MAX, PatternId, PlaylistTrackId, Tick};
 use studio_plugin::builtin::DRUMS_ID;
 
 use super::compose::GrooveStyleArgs;
-use super::registry::{Effect, ToolRegistry, ToolResult};
+use super::registry::{Effect, ToolRegistry, ToolResult, parse, schema_of, strip_def_descriptions};
 use crate::backend::Studio;
 use crate::config::{
     ARRANGE_MAX_CLIPS, ARRANGE_UNDO_LABEL, DEFAULT_GROOVE_STEPS, DEFAULT_STEP_KEY, DRUM_SYNTH_KEYS,
@@ -332,13 +332,19 @@ pub fn register(registry: &mut ToolRegistry) {
         Effect::Edit,
         arrange,
     );
-    registry.add::<BatchArgs, _>(
+    // Each command's fields are described on its own tool, so the batch
+    // schema keeps their shapes and drops the repeated text.
+    let mut schema = schema_of::<BatchArgs>();
+    strip_def_descriptions(&mut schema);
+    registry.add_raw(
         "apply_batch",
         "Apply several commands in order as one undo step, all or nothing. Each command is \
              {\"op\": <command tool name>, ...that tool's arguments}. Commands cannot use ids \
              created earlier in the same batch: create channels and patterns first.",
+        schema,
         Effect::Edit,
         |studio, args| {
+            let args: BatchArgs = parse(args)?;
             let payload = RequestPayload::Batch {
                 label: args.label,
                 commands: args.commands,

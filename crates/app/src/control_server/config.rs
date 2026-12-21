@@ -14,9 +14,11 @@ pub(crate) const DISABLED_VALUE: &str = "0";
 pub(crate) const MAX_LINE_BYTES: usize = studio_control::protocol_config::MAX_LINE_BYTES;
 /// Requests waiting for the main thread before clients block.
 pub(crate) const JOB_QUEUE: usize = 64;
-/// Suffix of the socket's temporary name while its permissions are set,
-/// before it is linked into place.
-pub(crate) const TEMP_SUFFIX: &str = "tmp";
+/// File name of the socket inside its private folder while its permissions
+/// are set, before it is linked into place.
+pub(crate) const TEMP_SOCKET_NAME: &str = "s";
+/// Mode of that folder: only the user may enter it.
+pub(crate) const PRIVATE_DIR_MODE: u32 = 0o700;
 /// Panels in the order `describe_ui` lists the open ones.
 pub(crate) const PANEL_ORDER: [PanelKind; 6] = [
     PanelKind::Playlist,
@@ -36,6 +38,9 @@ pub(crate) const MAX_CONNECTIONS: usize = 16;
 /// closed. Long, because an MCP server keeps its connection open between
 /// tool calls; it reconnects when the next write fails.
 pub(crate) const IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// How long writing one reply may block on a client that does not read.
+/// A 16 MiB reply to a slow reader still fits well inside it.
+pub(crate) const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Name of the thread that accepts connections.
 pub(crate) const ACCEPT_THREAD: &str = "control-accept";
 /// Name of each connection thread.

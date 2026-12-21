@@ -12,6 +12,7 @@ mod common;
 
 use common::{Client, Sandbox};
 use serde_json::{Value, json};
+use studio_control::config::MAX_BATCH_COMMANDS;
 
 const BAR_TICKS: u64 = 384;
 const BARS: u64 = 4;
@@ -587,6 +588,55 @@ fn arrange_sections_refuses_huge_or_overflowing_sections() {
 }
 
 #[test]
+fn apply_batch_refuses_more_commands_than_the_limit() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let before = client.call("project_info", json!({}))["tempo_bpm"].clone();
+    assert_ne!(before, 128.0);
+    let tempo = json!({"op": "set_tempo", "bpm": 128});
+    let error = client
+        .try_call(
+            "apply_batch",
+            json!({"commands": vec![tempo.clone(); MAX_BATCH_COMMANDS + 1]}),
+        )
+        .unwrap_err();
+    assert!(error.contains("over the limit of 10000"), "{error}");
+    assert_eq!(client.call("project_info", json!({}))["tempo_bpm"], before);
+    client.call(
+        "apply_batch",
+        json!({"commands": vec![tempo; MAX_BATCH_COMMANDS]}),
+    );
+    assert_eq!(client.call("project_info", json!({}))["tempo_bpm"], 128.0);
+}
+
+#[test]
+fn network_paths_are_refused() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let share = r"\\192.0.2.1\share\song.osp";
+    for (tool, args) in [
+        ("open_project", json!({"path": share})),
+        ("save_project", json!({"path": share})),
+        (
+            "import_midi",
+            json!({"path": r"\\192.0.2.1\share\song.mid"}),
+        ),
+        (
+            "load_preset",
+            json!({"owner": {"owner": "channel", "channel": 1}, "preset": {"kind": "file", "path": r"\\192.0.2.1\s\a.ospreset"}}),
+        ),
+    ] {
+        let error = client.try_call(tool, args).unwrap_err();
+        let reason = if cfg!(windows) {
+            "not a network share"
+        } else {
+            "must be an absolute path"
+        };
+        assert!(error.contains(reason), "{tool}: {error}");
+    }
+}
+
+#[test]
 fn set_channel_icon_round_trips_through_the_snapshot() {
     let sandbox = Sandbox::new();
     sandbox.write_library_config();
@@ -1058,8 +1108,22 @@ fn edits_read_back_the_state_they_left() {
     );
     assert!(both.unwrap_err().contains("not both"));
 
+    // The envelope goes with its pattern, and undo brings both back.
+    let owned = |client: &mut Client| {
+        let snapshot = client.call("project_snapshot", json!({}));
+        snapshot["automation"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|envelope| envelope["pattern"] == pattern)
+            .count()
+    };
+    assert_eq!(owned(&mut client), 1);
     let deleted = client.call("delete_pattern", json!({"pattern": pattern}));
     assert!(deleted.get("state").is_none(), "{deleted}");
+    assert_eq!(owned(&mut client), 0);
+    client.call("undo", json!({}));
+    assert_eq!(owned(&mut client), 1);
 }
 
 #[test]
@@ -2326,6 +2390,73 @@ fn the_ducker_pumps_on_the_song_beat_and_on_sidechain_hits() {
     );
     let keyed = duck_ratio(&render_left(&sandbox, &mut client, "keyed.wav"));
     assert!(keyed < 0.3, "keyed ratio {keyed}");
+}
+
+#[test]
+fn the_tremolo_chops_on_the_song_beat_and_the_rotary_spins_the_pad() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let (pad_track, _) = pad_and_kick(&sandbox, &mut client);
+    let dry = render_left(&sandbox, &mut client, "dry.wav");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": pad_track, "processor": "openstudio.tremolo"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    // A hard square once a beat at full depth: open for the first half of
+    // each beat, shut for the second.
+    for (name, value, display) in [
+        ("Sync", 8.0, "1/4"),
+        ("Shape", 2.0, "Square"),
+        ("Smooth", 0.0, "0%"),
+        ("Depth", 1.0, "100%"),
+    ] {
+        let id = param_named(&mut client, slot, name);
+        let set = client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": id, "value": value}),
+        );
+        assert_eq!(set["state"]["param"]["display"], display, "{set}");
+    }
+    let chopped = render_left(&sandbox, &mut client, "tremolo.wav");
+    let rms = |samples: &[f32], from: usize, to: usize| {
+        let window = &samples[from..to];
+        (window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32).sqrt()
+    };
+    for beat in 1..4 {
+        let start = beat * BEAT_FRAMES;
+        let open = rms(&chopped, start + 1_200, start + 10_800);
+        let shut = rms(&chopped, start + 13_200, start + 22_800);
+        assert!(open > 0.002, "beat {beat}: open {open}");
+        assert!(shut < 0.02 * open, "beat {beat}: shut {shut} open {open}");
+    }
+
+    // Swap it for the rotary on fast: the pad keeps its level but moves.
+    client.call("remove_effect", json!({"slot": slot}));
+    let slot = client.call(
+        "add_effect",
+        json!({"track": pad_track, "processor": "openstudio.rotary"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let fast = param_named(&mut client, slot, "Fast");
+    client.call(
+        "set_processor_param",
+        json!({"owner": {"owner": "effect", "slot": slot}, "param": fast, "value": 1.0}),
+    );
+    let spun = render_left(&sandbox, &mut client, "rotary.wav");
+    let span = 4 * BEAT_FRAMES;
+    let (level, wet) = (rms(&dry, 0, span), rms(&spun, 0, span));
+    assert!(wet > 0.3 * level && wet < 2.0 * level, "{wet} vs {level}");
+    let moved: f32 = dry[..span]
+        .iter()
+        .zip(&spun[..span])
+        .map(|(a, b)| (a - b).abs())
+        .sum::<f32>()
+        / span as f32;
+    assert!(moved > 0.1 * level, "moved {moved}");
 }
 
 /// The Vocal Chain presets list in insert order and load onto a mixer
@@ -3751,6 +3882,136 @@ fn prism_bass_bank_lists_by_role_loads_and_renders() {
     assert_eq!(attack["value"], 3_000.0, "{loaded}");
 }
 
+/// A tick far past any song used to be accepted, then a render ran for
+/// ever or a tempo map tried to allocate petabytes and killed the server.
+#[test]
+fn song_positions_past_the_limit_are_refused() {
+    const FAR: u64 = 1_000_000_000_000_000;
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let snapshot = client.call("project_snapshot", json!({}));
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    let channel = snapshot["channels"][0]["id"].as_u64().unwrap();
+    let pattern = client.call("create_pattern", json!({"length_steps": 16}))["pattern"]
+        .as_u64()
+        .unwrap();
+    let clip = client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    )["clips"][0]
+        .as_u64()
+        .unwrap();
+    let far_points = json!([{"time": 0, "value": 0.5}, {"time": FAR, "value": 0.6}]);
+    let refused = [
+        (
+            "write_notes",
+            json!({"pattern": pattern, "channel": channel,
+                   "notes": [{"start": FAR, "length": 24, "key": 60}]}),
+        ),
+        (
+            "write_notes",
+            json!({"pattern": pattern, "channel": channel,
+                   "notes": [{"start": u64::MAX, "length": u64::MAX, "key": 60}]}),
+        ),
+        ("create_pattern", json!({"length_steps": u32::MAX})),
+        (
+            "place_pattern_clips",
+            json!({"clips": [{"track": track, "pattern": pattern, "start": FAR}]}),
+        ),
+        (
+            "move_clips",
+            json!({"moves": [{"clip": clip, "start": FAR}]}),
+        ),
+        (
+            "resize_clips",
+            json!({"resizes": [{"clip": clip, "length": FAR}]}),
+        ),
+        (
+            "create_automation",
+            json!({"target": {"target": "tempo"}, "points": far_points,
+                   "place": {"track": track, "start": 0}}),
+        ),
+        (
+            "create_automation",
+            json!({"target": {"target": "tempo"},
+                   "points": [{"time": 0, "value": 0.5}, {"time": 384, "value": 0.6}],
+                   "place": {"track": track, "start": FAR}}),
+        ),
+        ("set_loop_region", json!({"start": 0, "end": FAR})),
+        (
+            "render_wav",
+            json!({"path": sandbox.path("far.wav"), "range": {"ticks": {"start": 0, "end": FAR}}}),
+        ),
+    ];
+    for (tool, args) in refused {
+        let error = client.try_call(tool, args).unwrap_err();
+        assert!(error.contains("past the song limit"), "{tool}: {error}");
+    }
+    // Nothing was added, so the server still renders the one-bar song.
+    let info = client.call("project_info", json!({}));
+    assert_eq!(info["song_length"], 384, "{info}");
+    client.call("pattern_stats", json!({}));
+}
+
+/// Routing errors name tracks by number, and master, which only feeds the
+/// output, takes no route or send instead of storing one it ignores.
+#[test]
+fn mixer_routing_errors_are_plain_and_master_has_no_route() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let route = |to: u64| json!({"setting": "route_to", "value": to});
+    let master = client
+        .try_call("set_mixer_track", json!({"track": 0, "setting": route(1)}))
+        .unwrap_err();
+    assert!(master.contains("master (track 0) has no route"), "{master}");
+    let state = client.call("get_mixer_track", json!({"track": 0}));
+    assert_eq!(state["route_to"], 0, "{state}");
+    let send = client
+        .try_call("set_mixer_send", json!({"track": 0, "to": 1, "level": 1.0}))
+        .unwrap_err();
+    assert!(
+        send.contains("master (track 0) has no route or sends"),
+        "{send}"
+    );
+    let own = client
+        .try_call("set_mixer_send", json!({"track": 1, "to": 1, "level": 1.0}))
+        .unwrap_err();
+    assert!(own.contains("mixer track 1 cannot send to itself"), "{own}");
+    client.call("set_mixer_send", json!({"track": 1, "to": 2, "level": 1.0}));
+    let looped = client
+        .try_call("set_mixer_send", json!({"track": 2, "to": 1, "level": 1.0}))
+        .unwrap_err();
+    assert!(looped.contains("would loop through track 1"), "{looped}");
+    for error in [master, send, own, looped] {
+        assert!(!error.contains("MixerTrackIndex"), "{error}");
+    }
+}
+
+/// A huge sample rate used to render, and at u32::MAX a long song would
+/// need tens of gigabytes of buffer.
+#[test]
+fn render_sample_rates_stay_in_range() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    for rate in [0, 7_999, 384_001, u64::from(u32::MAX)] {
+        let error = client
+            .try_call(
+                "render_wav",
+                json!({"path": sandbox.path("rate.wav"), "sample_rate": rate}),
+            )
+            .unwrap_err();
+        assert!(
+            error.contains(&format!("sample rate {rate} is outside 8000..=384000")),
+            "{error}"
+        );
+    }
+    let rendered = client.call(
+        "render_wav",
+        json!({"path": sandbox.path("rate.wav"), "sample_rate": 96_000}),
+    );
+    assert_eq!(rendered["sample_rate"], 96_000, "{rendered}");
+}
+
 /// The value of the parameter called `name` in a parameter list.
 fn param_value(params: &serde_json::Value, name: &str) -> f64 {
     params["params"]
@@ -4241,4 +4502,200 @@ fn bellwood_starts_from_a_preset_takes_params_and_renders_a_line() {
     let left = render_left(&sandbox, &mut client, "bellwood.wav");
     assert!(left.iter().all(|sample| sample.is_finite()));
     assert!(left.iter().any(|sample| sample.abs() > 0.05));
+}
+
+/// Power of `hz` in `samples` at 48 kHz (Goertzel).
+fn power_at(samples: &[f32], hz: f64) -> f64 {
+    let coeff = 2.0 * (std::f64::consts::TAU * hz / 48_000.0).cos();
+    let (mut s1, mut s2) = (0.0_f64, 0.0_f64);
+    for sample in samples {
+        let s0 = f64::from(*sample) + coeff * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+    }
+    (s1 * s1 + s2 * s2 - coeff * s1 * s2) / samples.len() as f64
+}
+
+#[test]
+fn a_note_target_plays_a_vocoder_in_midi_mode() {
+    const VOCODER: &str = "openstudio.vocoder";
+    const SYNTH: &str = "openstudio.synth";
+    /// The vocoder's `Carrier source` parameter and its MIDI choice.
+    const SOURCE: u64 = 12;
+    const MIDI: f64 = 2.0;
+    /// A3, 220 Hz: its second harmonic sits beside the 450 Hz voice.
+    const A3: u64 = 57;
+
+    let sandbox = Sandbox::new();
+    let voice_tone = sandbox.write_tone("Voice.wav", 450.0, 2.0, 0.0);
+    sandbox.write_library_config();
+    let mut client = Client::spawn(&sandbox);
+    client.call("set_tempo", json!({"bpm": 120.0}));
+    let voice = client.call("add_sampler_channel", json!({"sample": voice_tone}))["channel"]
+        .as_u64()
+        .unwrap();
+    let melody = client.call(
+        "add_instrument_channel",
+        json!({"name": "Melody", "processor": SYNTH}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let snapshot = client.call("project_snapshot", json!({}));
+    let pattern = snapshot["patterns"][0]["id"].as_u64().unwrap();
+    let track = snapshot["tracks"][0]["id"].as_u64().unwrap();
+    for (channel, key) in [(voice, 60), (melody, A3)] {
+        client.call(
+            "write_notes",
+            json!({"pattern": pattern, "channel": channel,
+                   "notes": [{"start": 0, "length": BAR_TICKS, "key": key}]}),
+        );
+    }
+    client.call(
+        "place_pattern_clips",
+        json!({"clips": [{"track": track, "pattern": pattern, "start": 0}]}),
+    );
+    let mixer = client.call("assign_free_mixer_track", json!({"channel": voice}))["track"]
+        .as_u64()
+        .unwrap();
+    let slot = client.call("add_effect", json!({"track": mixer, "processor": VOCODER}))["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    client.call(
+        "set_processor_param",
+        json!({"owner": owner, "param": SOURCE, "value": MIDI}),
+    );
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let source = params["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|param| param["id"] == SOURCE)
+        .unwrap();
+    assert_eq!(source["display"], "MIDI", "{source}");
+    client.call(
+        "set_channel",
+        json!({"channel": melody, "setting": {"setting": "note_target", "value": mixer}}),
+    );
+    client.call(
+        "set_channel",
+        json!({"channel": melody, "setting": {"setting": "muted", "value": true}}),
+    );
+
+    // The voice speaks through the carrier playing A3: its harmonic at
+    // 440 Hz, not the voice's own 450 Hz.
+    let left = render_left(&sandbox, &mut client, "vocoder midi.wav");
+    let window = &left[24_000..72_000];
+    let (carrier, voice_pitch) = (power_at(window, 440.0), power_at(window, 450.0));
+    assert!(carrier > voice_pitch * 10.0, "{carrier} vs {voice_pitch}");
+
+    // With no notes routed, a MIDI mode vocoder plays nothing.
+    client.call(
+        "set_channel",
+        json!({"channel": melody, "setting": {"setting": "note_target", "value": null}}),
+    );
+    let wav = sandbox.path("vocoder no notes.wav");
+    let rendered = client.call("render_wav", json!({"path": wav}));
+    assert_eq!(rendered["silent"], true, "{rendered}");
+}
+
+#[test]
+fn user_presets_save_list_star_rename_and_delete() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let channel = client.call(
+        "add_instrument_channel",
+        json!({"processor": "openstudio.triosc", "name": "Keys"}),
+    )["channel"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "channel", "channel": channel});
+    let defaults = client.call("get_processor_params", json!({"owner": owner}));
+    let randomized = client.call(
+        "randomize_processor",
+        json!({"owner": owner, "amount": "wild", "seed": 9}),
+    );
+    assert_ne!(
+        randomized["state"]["params"], defaults["params"],
+        "{randomized}"
+    );
+    for param in randomized["state"]["params"].as_array().unwrap() {
+        let value = param["value"].as_f64().unwrap();
+        let (min, max) = (
+            param["min"].as_f64().unwrap(),
+            param["max"].as_f64().unwrap(),
+        );
+        assert!((min..=max).contains(&value), "{param}");
+    }
+
+    let saved = client.call(
+        "save_preset",
+        json!({"owner": owner, "name": "Odd Keys", "tags": ["Keys", "weird"]}),
+    );
+    assert_eq!(saved["name"], "Odd Keys", "{saved}");
+    let path = saved["path"].as_str().unwrap().to_owned();
+    assert!(
+        path.starts_with(sandbox.config().to_str().unwrap()),
+        "{path}"
+    );
+
+    let listed = client.call("list_presets", json!({"source": "user", "tag": "weird"}));
+    assert_eq!(listed["total"], 1, "{listed}");
+    assert_eq!(listed["presets"][0]["path"], path.as_str());
+    assert_eq!(listed["presets"][0]["tags"], json!(["keys", "weird"]));
+    let file = json!({"kind": "file", "path": path});
+    client.call(
+        "edit_preset",
+        json!({"preset": file, "change": {"action": "favourite", "favourite": true}}),
+    );
+    let factory = client.call("list_presets", json!({"processor": "openstudio.triosc"}))["presets"]
+        [0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    client.call(
+        "edit_preset",
+        json!({"preset": factory, "change": {"action": "favourite", "favourite": true}}),
+    );
+    let starred = client.call("list_presets", json!({"source": "all", "favourites": true}));
+    assert_eq!(starred["total"], 2, "{starred}");
+    assert!(
+        starred["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|preset| preset["favourite"] == true),
+        "{starred}"
+    );
+
+    let renamed = client.call(
+        "edit_preset",
+        json!({"preset": file, "change": {"action": "rename", "name": "Even Keys"}}),
+    );
+    let renamed_path = renamed["path"].as_str().unwrap().to_owned();
+    assert!(renamed_path.ends_with("Even Keys.ospreset"), "{renamed}");
+    client.call(
+        "load_preset",
+        json!({"owner": owner, "preset": {"kind": "file", "path": renamed_path}}),
+    );
+    let refused = client
+        .try_call(
+            "edit_preset",
+            json!({"preset": factory, "change": {"action": "delete"}}),
+        )
+        .unwrap_err();
+    assert!(refused.contains("not a user preset"), "{refused}");
+    client.call(
+        "edit_preset",
+        json!({"preset": {"kind": "file", "path": renamed_path}, "change": {"action": "delete"}}),
+    );
+    let left = client.call("list_presets", json!({"source": "user"}));
+    assert_eq!(left["total"], 0, "{left}");
+    let hosted = client
+        .try_call(
+            "randomize_processor",
+            json!({"owner": {"owner": "channel", "channel": 999}, "amount": "subtle"}),
+        )
+        .unwrap_err();
+    assert!(!hosted.is_empty());
 }
