@@ -81,6 +81,9 @@ pub struct RenderSong {
     /// The playlist time selection. Song playback loops over it, as FL's
     /// does; offline renders ignore it.
     pub loop_region: Option<crate::LoopRegion>,
+    /// Time markers with an action, sorted by position. Song playback acts
+    /// on them; offline renders ignore them.
+    pub markers: Vec<RenderMarker>,
     /// One lane per automated target. Plays in song mode only.
     pub automation: Vec<RenderAutomation>,
     /// Song seconds for each tick, following the tempo lane in `automation`.
@@ -90,6 +93,27 @@ pub struct RenderSong {
     /// Internal controllers, at most `MAX_PEAK_CONTROLLERS`. They play in
     /// every mode, whether or not the song is playing.
     pub controllers: Vec<RenderController>,
+}
+
+/// A time marker song playback acts on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RenderMarker {
+    /// Position in the song.
+    pub at: Tick,
+    /// What playback does there.
+    pub action: RenderMarkerAction,
+}
+
+/// What song playback does at a marker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderMarkerAction {
+    /// Jump to this position, the next marker.
+    Skip {
+        /// Where playback continues.
+        to: Tick,
+    },
+    /// Stop with the playhead on the marker.
+    Pause,
 }
 
 /// An internal controller as the audio thread sees it.
@@ -263,8 +287,10 @@ pub struct RenderClipAudio {
     pub fades: ClipFades,
     /// Prepared audio frames per sample frame, in parts per million.
     pub buffer_ppm: u32,
-    /// Pitch shift in cents, applied as playback speed.
-    pub pitch_cents: i16,
+    /// Playback speed of the prepared audio, in parts per million.
+    pub speed_ppm: u32,
+    /// Clip gain in millibels.
+    pub gain_millibels: i16,
     /// Whether the prepared audio is the sample backwards.
     pub reverse: bool,
 }
@@ -275,7 +301,8 @@ impl Default for RenderClipAudio {
             buffer: None,
             fades: ClipFades::default(),
             buffer_ppm: STRETCH_UNITY_PPM,
-            pitch_cents: 0,
+            speed_ppm: STRETCH_UNITY_PPM,
+            gain_millibels: 0,
             reverse: false,
         }
     }
@@ -316,6 +343,27 @@ pub enum RenderAutomationTarget {
     MixerVolume(u16),
     /// Mixer strip pan by track number.
     MixerPan(u16),
+    /// Level of the send from `track` to `to`, by track numbers.
+    MixerSend {
+        /// Sending track number.
+        track: u16,
+        /// Receiving track number.
+        to: u16,
+    },
+    /// Wet share of an effect, by track number and chain position.
+    EffectMix {
+        /// Mixer track number.
+        track: u16,
+        /// Position in that strip's `effects`.
+        index: u8,
+    },
+    /// Whether an effect runs, by track number and chain position.
+    EffectEnabled {
+        /// Mixer track number.
+        track: u16,
+        /// Position in that strip's `effects`.
+        index: u8,
+    },
     /// A processor parameter.
     Processor {
         /// Engine processor slot.
@@ -367,13 +415,32 @@ impl RenderAutomation {
     }
 }
 
-/// An enabled effect in a mixer strip's chain.
+/// An effect in a mixer strip's chain.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RenderEffect {
     /// Engine processor slot.
     pub slot: u32,
     /// Wet share, 0.0 to 1.0.
     pub mix: f32,
+    /// Whether the effect runs. A disabled effect passes audio unchanged;
+    /// switching fades between the wet and dry signal.
+    pub enabled: bool,
+}
+
+impl RenderEffect {
+    /// An enabled effect.
+    pub fn on(slot: u32, mix: f32) -> Self {
+        Self {
+            slot,
+            mix,
+            enabled: true,
+        }
+    }
+
+    /// The wet share it plays at now: its mix, or 0.0 when disabled.
+    pub fn wet(self) -> f32 {
+        if self.enabled { self.mix } else { 0.0 }
+    }
 }
 
 /// A mixer strip as the audio thread sees it.
@@ -389,7 +456,7 @@ pub struct RenderMixerTrack {
     pub solo: bool,
     /// Destination mixer track index.
     pub route_to: u16,
-    /// Enabled effects in chain order, packed at the front.
+    /// Effects in chain order, packed at the front.
     pub effects: [Option<RenderEffect>; MAX_EFFECT_SLOTS],
     /// Post-fader sends, packed at the front.
     pub sends: [Option<RenderSend>; MAX_MIXER_SENDS],

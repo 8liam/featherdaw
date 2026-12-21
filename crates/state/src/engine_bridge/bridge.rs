@@ -10,13 +10,13 @@ use studio_core::{
 };
 use studio_plugin::config::MIN_SAMPLE_RATE;
 use studio_plugin::{ParamId, ProcessSetup, Registry};
-use studio_project::ProcessorHost;
+use studio_project::{PendingStretch, ProcessorHost};
 
 use super::config::{
     ACTIVE_POLL_INTERVAL, DEFAULT_SAMPLE_RATE, DEVICE_ERROR_MESSAGE, DROP_WARNING_INTERVAL,
     IDLE_POLL_INTERVAL, MAX_BLOCK_FRAMES, NO_MONITOR_ROUTES,
 };
-use super::types::{AutomationCapture, EngineBridge, EngineHealth};
+use super::types::{AutomationCapture, EngineBridge, EngineHealth, Stretch};
 use crate::app_state::AppState;
 use crate::project_store::ProjectStore;
 use crate::types::{ChangeScope, EngineEvent, ProjectEvent};
@@ -84,6 +84,7 @@ impl EngineBridge {
             automation_capture: None,
             last_tweaked: None,
             sent_monitor_routes: NO_MONITOR_ROUTES,
+            stretching: None,
             _poll: poll,
             _subscriptions: subscriptions,
         };
@@ -113,7 +114,7 @@ impl EngineBridge {
 
     /// Starts playback with the current project and transport settings.
     pub fn play(&mut self, cx: &mut Context<Self>) {
-        if self.engine.is_some() && self.sync_song_and_transport(cx) {
+        if self.engine.is_some() && self.sync_song_and_transport(Stretch::Inline, cx) {
             self.send(EngineCommand::Play);
         }
     }
@@ -121,7 +122,7 @@ impl EngineBridge {
     /// Enters recording after the current song and transport settings are queued.
     pub fn start_recording(&mut self, count_in: bool, cx: &mut Context<Self>) -> bool {
         self.engine.is_some()
-            && self.sync_song_and_transport(cx)
+            && self.sync_song_and_transport(Stretch::Inline, cx)
             && self.try_send(EngineCommand::StartRecording { count_in })
     }
 
@@ -222,6 +223,11 @@ impl EngineBridge {
                 to: studio_core::MixerTrackIndex(to),
             },
         ));
+        let target = AutomationTarget::SendLevel {
+            track: studio_core::MixerTrackIndex(track),
+            to: studio_core::MixerTrackIndex(to),
+        };
+        self.capture_automation(target, f64::from(level));
         self.send(EngineCommand::SetMixerSendLevel { track, to, level });
     }
 
@@ -279,7 +285,7 @@ impl EngineBridge {
         if self.engine.is_none() {
             return false;
         }
-        self.sync_song_and_transport(cx);
+        self.sync_song_and_transport(Stretch::Background, cx);
         self.refresh_state(cx);
         self.check_device(cx);
         self.song_dirty || is_sounding(&self.state)
@@ -339,9 +345,43 @@ impl EngineBridge {
         cx.notify();
     }
 
+    /// Starts stretching, off this thread, the clip buffers the next song
+    /// lacks. Returns whether the song must wait for them. The compile after
+    /// reads the project as it is then, so edits made meanwhile are kept.
+    fn stretch_in_background(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.stretching.is_some() {
+            return true;
+        }
+        let Some(state) = cx.try_global::<AppState>() else {
+            return false;
+        };
+        let pending = studio_project::pending_stretches(
+            self.project.read(cx).project(),
+            state.samples.read(cx).pool(),
+        );
+        if pending.is_empty() {
+            return false;
+        }
+        let work = cx
+            .background_executor()
+            .spawn(async move { pending.into_iter().for_each(PendingStretch::run) });
+        self.stretching = Some(cx.spawn(async move |this, cx| {
+            work.await;
+            let _ = this.update(cx, |bridge, _| {
+                bridge.stretching = None;
+                bridge.song_dirty = true;
+            });
+        }));
+        true
+    }
+
     /// Brings the processors up to date, then compiles the project and swaps
-    /// it in. Stays dirty if the queue is full.
-    fn send_song(&mut self, cx: &mut Context<Self>) {
+    /// it in. Stays dirty if the queue is full, or with `Stretch::Background`
+    /// while clip audio is still being stretched.
+    fn send_song(&mut self, stretch: Stretch, cx: &mut Context<Self>) {
+        if stretch == Stretch::Background && self.stretch_in_background(cx) {
+            return;
+        }
         let commands = self.processor_commands(cx);
         let changed = !commands.is_empty();
         for command in commands {
@@ -375,9 +415,9 @@ impl EngineBridge {
         }
     }
 
-    fn sync_song_and_transport(&mut self, cx: &mut Context<Self>) -> bool {
+    fn sync_song_and_transport(&mut self, stretch: Stretch, cx: &mut Context<Self>) -> bool {
         if self.song_dirty {
-            self.send_song(cx);
+            self.send_song(stretch, cx);
         }
         !self.song_dirty && self.sync_transport(cx)
     }

@@ -7,7 +7,7 @@ use assert_no_alloc::assert_no_alloc;
 
 use crate::config::CHANNELS;
 use crate::param::ParamId;
-use crate::processor::{ProcessBlock, ProcessSetup, Processor, TransportInfo};
+use crate::processor::{Event, EventKind, ProcessBlock, ProcessSetup, Processor, TransportInfo};
 use crate::state::ProcessorState;
 
 use crate::registry::ProcessorFactory;
@@ -137,6 +137,45 @@ impl Rig {
         [out_left, out_right]
     }
 
+    /// Renders the same signal on both channels with `events` at their
+    /// frames from the start of `input` (sorted), and returns the left output.
+    pub(super) fn mono_events(&mut self, input: &[f32], events: &[(usize, EventKind)]) -> Vec<f32> {
+        let mut out_left = vec![0.0; input.len()];
+        let mut out_right = vec![0.0; input.len()];
+        let mut block_events: Vec<Event> = Vec::with_capacity(events.len());
+        let mut start = 0;
+        while start < input.len() {
+            let end = (start + BLOCK).min(input.len());
+            block_events.clear();
+            block_events.extend(
+                events
+                    .iter()
+                    .filter(|(frame, _)| (start..end).contains(frame))
+                    .map(|(frame, kind)| Event {
+                        offset: (frame - start) as u32,
+                        kind: *kind,
+                    }),
+            );
+            let transport = self.transport;
+            let processor = &mut self.processor;
+            let (ol, or) = (&mut out_left[start..end], &mut out_right[start..end]);
+            let events = block_events.as_slice();
+            assert_no_alloc(|| {
+                let mut block = ProcessBlock {
+                    frames: end - start,
+                    inputs: [&input[start..end], &input[start..end]],
+                    outputs: [ol, or],
+                    sidechain: None,
+                    events,
+                    transport,
+                };
+                processor.process(&mut block);
+            });
+            start = end;
+        }
+        out_left
+    }
+
     /// Renders the same signal on both channels and returns the left output.
     pub(super) fn mono(&mut self, input: &[f32]) -> Vec<f32> {
         let [left, _] = self.run(input, input);
@@ -261,5 +300,43 @@ impl Rig {
             setup,
             transport: TransportInfo::default(),
         }
+    }
+}
+
+/// Seconds an impulse response takes to fall 60 dB: twice the time its
+/// Schroeder energy decay takes to fall from -5 to -35 dB.
+pub(super) fn decay_seconds(response: &[f32]) -> f64 {
+    let mut remaining = vec![0.0_f64; response.len()];
+    let mut sum = 0.0;
+    for (energy, sample) in remaining.iter_mut().zip(response).rev() {
+        sum += f64::from(*sample).powi(2);
+        *energy = sum;
+    }
+    let total = sum.max(f64::MIN_POSITIVE);
+    let reach = |db: f64| {
+        remaining
+            .iter()
+            .position(|energy| 10.0 * (energy / total).log10() <= db)
+            .unwrap_or(response.len())
+    };
+    2.0 * (reach(-35.0) - reach(-5.0)) as f64 / f64::from(SAMPLE_RATE)
+}
+
+/// Fails if any sample is subnormal, the range that slows a CPU down.
+pub(super) fn assert_no_subnormals(samples: &[f32]) {
+    assert!(
+        samples
+            .iter()
+            .all(|sample| *sample == 0.0 || sample.abs() >= f32::MIN_POSITIVE),
+        "output has subnormal samples"
+    );
+}
+
+impl Rig {
+    /// `mono`, timed.
+    pub(super) fn timed(&mut self, input: &[f32]) -> (Vec<f32>, std::time::Duration) {
+        let start = std::time::Instant::now();
+        let output = self.mono(input);
+        (output, start.elapsed())
     }
 }

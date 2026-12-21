@@ -13,17 +13,17 @@ use super::config::{NOT_INSTALLED, UNKNOWN_VENDOR};
 /// Runs with the picked processor's id and name.
 pub(crate) type OnPick = Rc<dyn Fn(ProcessorId, String, &mut Window, &mut App)>;
 
-pub(super) type Entries = Vec<(ProcessorId, String)>;
+pub(crate) type Entries = Vec<(ProcessorId, String)>;
 
 /// Processors of one kind: built-ins, then plugins by format and vendor.
 #[derive(Debug, Default, PartialEq)]
-pub(super) struct Groups {
-    pub(super) builtins: Entries,
-    pub(super) formats: BTreeMap<PluginFormat, BTreeMap<String, Entries>>,
+pub(crate) struct Groups {
+    pub(crate) builtins: Entries,
+    pub(crate) formats: BTreeMap<PluginFormat, BTreeMap<String, Entries>>,
 }
 
 /// Groups the registry's processors of `kind`. Plugins are sorted by name.
-pub(super) fn group(registry: &Registry, kind: ProcessorKind) -> Groups {
+pub(crate) fn group(registry: &Registry, kind: ProcessorKind) -> Groups {
     let mut groups = Groups::default();
     for info in registry.list_kind(kind) {
         let entry = (info.id.clone(), info.name.clone());

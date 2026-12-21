@@ -122,7 +122,7 @@ impl WavetableSynth {
 
     fn note_on(&mut self, note: NoteEvent) {
         let patch = self.patch();
-        let key = f64::from(note.key);
+        let key = note.pitch();
         let velocity = f64::from(note.velocity.clamp(0.0, 1.0));
         let glide = self.glide_frames();
         if self.mode() == MODE_POLY {
@@ -190,12 +190,12 @@ impl WavetableSynth {
                     slot.note = Some(back);
                     let velocity = f64::from(back.velocity.clamp(0.0, 1.0));
                     slot.data
-                        .retarget(&patch, f64::from(back.key), velocity, glide, retrigger);
+                        .retarget(&patch, back.pitch(), velocity, glide, retrigger);
                     if retrigger {
                         slot.amp.trigger();
                     }
                 }
-                self.last_key = Some(f64::from(back.key));
+                self.last_key = Some(back.pitch());
             }
             Some(_) => {}
         }

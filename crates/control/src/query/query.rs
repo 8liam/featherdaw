@@ -39,6 +39,7 @@ fn read(project: &Project, query: Query) -> Result<Response, ControlError> {
                     curve: link.curve.into(),
                     pickup: link.pickup,
                     encoder: link.encoder.into(),
+                    feedback: link.feedback,
                     target_exists: detail::link_target_exists(project, link.target),
                 })
                 .collect(),

@@ -34,6 +34,7 @@ pub(super) fn pattern(project: &Project, id: PatternId) -> Result<PatternDetail,
                         glide: note.expr.glide.into(),
                         color: note.expr.color.0,
                         fine_pitch: note.expr.fine_pitch,
+                        group: note.expr.group,
                     })
                     .collect(),
             })
@@ -133,6 +134,10 @@ pub(super) fn target_exists(project: &Project, target: studio_core::AutomationTa
     match target {
         AutomationTarget::Channel { channel, .. } => project.channel(channel).is_some(),
         AutomationTarget::MixerTrack { track, .. } => project.mixer_track(track).is_some(),
+        AutomationTarget::SendLevel { track, to } => project
+            .mixer_track(track)
+            .is_some_and(|strip| strip.sends.iter().any(|send| send.to == to)),
+        AutomationTarget::EffectSlot { slot, .. } => project.effect(slot).is_some(),
         AutomationTarget::Processor { owner, .. } => project.processor(owner).is_some(),
         AutomationTarget::Tempo => true,
     }

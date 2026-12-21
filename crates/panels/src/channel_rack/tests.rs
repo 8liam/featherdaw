@@ -5,6 +5,9 @@ use gpui::{Modifiers, MouseButton, TestAppContext, point, px};
 use studio_core::{MixerTrackIndex, Tick};
 
 use super::*;
+use crate::channel_rack::channel_row::RowKnobs;
+use crate::channel_rack::types::apply;
+use studio_core::{ChannelField, Edit};
 
 #[gpui::test]
 fn drag_paints_and_erases_in_one_project_edit(cx: &mut TestAppContext) {
@@ -444,6 +447,35 @@ fn fill_and_graph_editor_set_step_velocities(cx: &mut TestAppContext) {
     cx.simulate_mouse_up(low, MouseButton::Left, modifiers);
     assert!(first_lane(cx)[0].expr.release < 0.2);
 
+    // Right-drag draws a ramp from step 0 to step 12.
+    rack.update(cx, |rack, cx| {
+        rack.set_graph_target(super::super::types::GraphTarget::Velocity, cx)
+    });
+    cx.run_until_parked();
+    let at = |step: f32, height: f32| {
+        point(
+            graph.origin.x + width * (step + 0.5),
+            graph.origin.y + graph.size.height * (1.0 - height),
+        )
+    };
+    cx.simulate_mouse_move(at(0.0, 0.1), None, modifiers);
+    cx.simulate_mouse_down(at(0.0, 0.1), MouseButton::Right, modifiers);
+    cx.simulate_mouse_move(at(12.0, 0.7), Some(MouseButton::Right), modifiers);
+    cx.simulate_mouse_up(at(12.0, 0.7), MouseButton::Right, modifiers);
+    let ramp: Vec<f32> = first_lane(cx).iter().map(|note| note.velocity).collect();
+    assert!(ramp.windows(2).all(|pair| pair[0] < pair[1]), "{ramp:?}");
+    assert!((ramp[1] - 0.3).abs() < 0.05, "{ramp:?}");
+
+    // Ctrl+drag down a quarter of the lane scales every bar by 0.75.
+    let secondary = cx.update(|_, cx| Modifiers::secondary_key(cx));
+    cx.simulate_mouse_down(at(4.0, 0.5), MouseButton::Left, secondary);
+    cx.simulate_mouse_move(at(4.0, 0.25), Some(MouseButton::Left), secondary);
+    cx.simulate_mouse_up(at(4.0, 0.25), MouseButton::Left, secondary);
+    let scaled: Vec<f32> = first_lane(cx).iter().map(|note| note.velocity).collect();
+    for (before, after) in ramp.iter().zip(&scaled) {
+        assert!((before * 0.75 - after).abs() < 0.02, "{ramp:?} {scaled:?}");
+    }
+
     cx.simulate_keystrokes("secondary-k");
     assert!(!rack.read_with(cx, |rack, _| rack.graph.visible));
 
@@ -644,4 +676,26 @@ fn a_channel_preview_ends_when_the_window_goes_to_the_background(cx: &mut TestAp
     // The mouse up lands in another app.
     cx.deactivate_window();
     assert!(rack.read_with(cx, |rack, _| rack.preview.is_none()));
+}
+
+#[gpui::test]
+fn cached_row_knobs_follow_volume_and_pan_edits(cx: &mut TestAppContext) {
+    let (rack, cx) = rack_window(cx);
+    let (id, before) = cx.update(|_, cx| {
+        let channel = &AppState::global(cx).project.read(cx).project().channels[0];
+        (channel.id, RowKnobs::of(channel))
+    });
+    let shown =
+        |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| rack.read(cx).shown_knobs(id, cx));
+    assert_eq!(shown(cx), Some(before.clone()));
+    cx.update(|_, cx| {
+        for field in [ChannelField::Volume(0.25), ChannelField::Pan(-0.5)] {
+            apply(Edit::SetChannel { id, field }, cx);
+        }
+    });
+    cx.run_until_parked();
+    let after = cx
+        .update(|_, cx| RowKnobs::of(&AppState::global(cx).project.read(cx).project().channels[0]));
+    assert_ne!(after, before);
+    assert_eq!(shown(cx), Some(after));
 }

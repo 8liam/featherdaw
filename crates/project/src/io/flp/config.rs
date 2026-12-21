@@ -170,8 +170,6 @@ pub(crate) const TEMPO_MILLI_MIN: f64 = 10_000.0;
 pub(crate) const TEMPO_MILLI_MAX: f64 = 522_000.0;
 pub(crate) const MILLI_PER_UNIT: f64 = 1_000.0;
 pub(crate) const CENTS_PER_SEMITONE: f64 = 100.0;
-/// Name of the playlist track that holds imported pattern automation.
-pub(crate) const AUTOMATION_TRACK_NAME: &str = "Automation";
 
 /// Note flag of a slide note.
 pub(crate) const NOTE_FLAG_SLIDE: u16 = 0x0008;

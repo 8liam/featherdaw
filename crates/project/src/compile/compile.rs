@@ -133,7 +133,8 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
                         buffer: buffers.prepare(project, pool, channel, audio),
                         fades: neighbors.fades(clip).unwrap_or_default(),
                         buffer_ppm: buffer_ppm(audio, project.tempo),
-                        pitch_cents: audio.pitch_cents,
+                        speed_ppm: speed_ppm(audio, project.tempo),
+                        gain_millibels: audio.gain_millibels,
                         reverse: audio.reverse,
                     },
                 },
@@ -174,6 +175,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         mixer: compile_mixer(project, slots),
         song_length,
         loop_region: project.playlist.loop_region,
+        markers: compile_markers(&project.playlist.markers),
         automation,
         tempo_map,
         clip_buffers: buffers.buffers,
@@ -184,6 +186,50 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
 /// Prepared audio frames per sample frame, in parts per million.
 fn buffer_ppm(audio: AudioClipParams, tempo: Bpm) -> u32 {
     (audio.buffer_ratio(tempo) * f64::from(STRETCH_UNITY_PPM)).round() as u32
+}
+
+/// Playback speed of the prepared audio, in parts per million.
+fn speed_ppm(audio: AudioClipParams, tempo: Bpm) -> u32 {
+    (audio.speed(tempo) * f64::from(STRETCH_UNITY_PPM)).round() as u32
+}
+
+/// The stretched or reversed clip buffers `compile_song` would have to make
+/// because the cache lacks them. Run them off the UI thread, then compile:
+/// the compile then finds them ready. Empty when there are more than the
+/// cache holds, so such a compile stretches inline as before.
+pub fn pending_stretches(
+    project: &Project,
+    pool: &SamplePool,
+) -> Vec<stretch_cache::PendingStretch> {
+    let audible_tracks = audible_tracks(project);
+    let mut seen = HashSet::new();
+    let pending: Vec<_> = project
+        .playlist
+        .clips
+        .iter()
+        .filter(|clip| !clip.muted && audible_tracks.contains(&clip.track))
+        .filter_map(|clip| match clip.source {
+            ClipSource::Audio { channel, audio, .. } => Some((channel, audio)),
+            _ => None,
+        })
+        .filter_map(|(channel, audio)| {
+            let ratio_ppm = buffer_ppm(audio, project.tempo);
+            if ratio_ppm == STRETCH_UNITY_PPM && !audio.reverse {
+                return None;
+            }
+            let ChannelKind::AudioClip { sample } = project.channel(channel)?.kind else {
+                return None;
+            };
+            if !seen.insert((sample, ratio_ppm, audio.reverse)) {
+                return None;
+            }
+            stretch_cache::pending(sample, pool.get(sample)?, ratio_ppm, audio.reverse)
+        })
+        .collect();
+    match stretch_cache::fits(pending.len()) {
+        true => pending,
+        false => Vec::new(),
+    }
 }
 
 /// Stretched or reversed clip audio of one snapshot, one buffer per sample,
@@ -278,7 +324,7 @@ fn note_players(
         .collect()
 }
 
-fn audible_tracks(project: &Project) -> HashSet<PlaylistTrackId> {
+pub(super) fn audible_tracks(project: &Project) -> HashSet<PlaylistTrackId> {
     project
         .playlist
         .tracks
@@ -288,27 +334,58 @@ fn audible_tracks(project: &Project) -> HashSet<PlaylistTrackId> {
         .collect()
 }
 
-/// Enabled effects that have an engine slot, packed in chain order.
+/// The effects of a track that reach the engine: those with an engine
+/// slot, in chain order. The FX master switch skips the chain but keeps each
+/// slot's own state.
+fn chain(
+    track: &studio_core::MixerTrack,
+    slots: &ProcessorSlots,
+) -> impl Iterator<Item = (studio_core::EffectSlotId, RenderEffect)> {
+    track
+        .effects
+        .iter()
+        .filter(|_| !track.effects_bypassed)
+        .filter_map(|effect| {
+            let slot = slots.get(ProcessorKey::Effect(effect.id))?;
+            let render = RenderEffect {
+                slot,
+                mix: effect.mix.clamp(0.0, 1.0),
+                enabled: effect.enabled,
+            };
+            Some((effect.id, render))
+        })
+        .take(MAX_EFFECT_SLOTS)
+}
+
+/// Effects that have an engine slot, packed in chain order. Disabled ones
+/// stay in place, so switching them on or off fades.
 fn compile_effects(
     track: &studio_core::MixerTrack,
     slots: &ProcessorSlots,
 ) -> [Option<RenderEffect>; MAX_EFFECT_SLOTS] {
     let mut effects = [None; MAX_EFFECT_SLOTS];
-    // The FX master switch skips the chain but keeps each slot's own state.
-    let enabled = track
-        .effects
-        .iter()
-        .filter(|effect| effect.enabled && !track.effects_bypassed);
-    let live = enabled.filter_map(|effect| {
-        Some(RenderEffect {
-            slot: slots.get(ProcessorKey::Effect(effect.id))?,
-            mix: effect.mix.clamp(0.0, 1.0),
-        })
-    });
-    for (target, effect) in effects.iter_mut().zip(live) {
+    for (target, (_, effect)) in effects.iter_mut().zip(chain(track, slots)) {
         *target = Some(effect);
     }
     effects
+}
+
+/// The mixer track number and chain position of effect `slot` in the
+/// snapshot, if it reaches the engine.
+pub(crate) fn effect_position(
+    project: &Project,
+    slot: studio_core::EffectSlotId,
+    slots: &ProcessorSlots,
+) -> Option<(u16, u8)> {
+    project
+        .mixer
+        .tracks
+        .iter()
+        .enumerate()
+        .find_map(|(track, strip)| {
+            let index = chain(strip, slots).position(|(id, _)| id == slot)?;
+            Some((u16::try_from(track).ok()?, u8::try_from(index).ok()?))
+        })
 }
 
 /// Copies the sends, or drops them all if the routing breaks a rule. Edits and
@@ -393,3 +470,27 @@ fn compile_mixer(project: &Project, slots: &ProcessorSlots) -> Vec<RenderMixerTr
 
 #[cfg(test)]
 mod tests;
+
+/// Markers with an action, as playback meets them. A skip marker jumps to
+/// the next marker after it; with none after it, it does nothing.
+fn compile_markers(markers: &[studio_core::TimeMarker]) -> Vec<studio_core::RenderMarker> {
+    markers
+        .iter()
+        .filter_map(|marker| {
+            let action = match marker.action {
+                studio_core::MarkerAction::None => return None,
+                studio_core::MarkerAction::Pause => studio_core::RenderMarkerAction::Pause,
+                studio_core::MarkerAction::Skip => studio_core::RenderMarkerAction::Skip {
+                    to: markers
+                        .iter()
+                        .map(|next| next.at)
+                        .find(|at| *at > marker.at)?,
+                },
+            };
+            Some(studio_core::RenderMarker {
+                at: marker.at,
+                action,
+            })
+        })
+        .collect()
+}

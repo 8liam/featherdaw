@@ -6,11 +6,14 @@ mod auto;
 mod config;
 mod curve;
 mod editable;
+mod pack;
 mod resolve;
 mod shapes;
 mod spec;
 mod types;
 
+#[cfg(test)]
+mod pack_tests;
 #[cfg(test)]
 mod tests;
 
@@ -20,6 +23,7 @@ pub use curve::{
     transfer_curve,
 };
 pub use editable::{CurveClick, edit_points};
+pub use pack::{BoxSize, Column, PackRules, PackedRow, Placement, pack};
 pub use resolve::{LayoutIssue, default_widget, resolve};
 pub use shapes::{
     BASIC_FILTERS, FilterShape, WaveShape, choice_of, cycle, fall_curve, filter_curve, wave_curve,

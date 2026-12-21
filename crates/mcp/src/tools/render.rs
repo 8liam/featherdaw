@@ -3,8 +3,8 @@
 
 use serde_json::{Value, json};
 use studio_control::{
-    BouncePatternSpec, ConsolidateSpec, Query, RenderSpec, RequestPayload, Response,
-    SessionCommand, StemSpec,
+    BouncePatternSpec, ConsolidateSpec, LoudnessReport, Query, RenderSpec, RequestPayload,
+    Response, SessionCommand, StemSpec,
 };
 
 use super::registry::{Effect, ToolRegistry, ToolResult};
@@ -32,6 +32,16 @@ fn measure(path: &std::path::Path, project_bpm: f64) -> Value {
     }
 }
 
+/// The export's own BS.1770 reading: integrated loudness and true peak
+/// after the level gain, and the gain itself.
+fn loudness(report: &LoudnessReport) -> Value {
+    json!({
+        "integrated_lufs": report.integrated_lufs,
+        "true_peak_dbtp": report.true_peak_dbtp,
+        "gain_db": report.gain_db,
+    })
+}
+
 fn project_bpm(studio: &mut Studio) -> Result<f64, ToolError> {
     match studio.request(RequestPayload::Query(Query::Info))? {
         Response::Info(info) => Ok(info.tempo_bpm),
@@ -53,6 +63,7 @@ fn render(studio: &mut Studio, args: RenderSpec) -> ToolResult {
         "peak": report.peak,
         "silent": report.peak <= 0.0,
         "skipped_samples": report.skipped_samples,
+        "loudness": loudness(&report.loudness),
         "measured": measure(&report.path, bpm),
     }))
 }
@@ -75,6 +86,7 @@ fn render_stems(studio: &mut Studio, args: StemSpec) -> ToolResult {
                 "frames": stem.frames,
                 "peak": stem.peak,
                 "silent": stem.peak <= 0.0,
+                "loudness": loudness(&stem.loudness),
             })
         })
         .collect();
@@ -127,28 +139,21 @@ fn placed(studio: &mut Studio, payload: RequestPayload) -> ToolResult {
 pub fn register(registry: &mut ToolRegistry) {
     registry.add::<RenderSpec, _>(
         "render_wav",
-        "Render the song (the playlist) to an audio file and measure it: duration, sample peak, \
-         RMS and BS.1770 integrated loudness (channel power summed, as render_report). \
-         measured.tempo_bpm is the project tempo; tempo_estimate_bpm and key_estimate are \
-         guesses from the audio (a key may read as its relative, also given). The extension \
-         picks the format: .wav \
-         (pcm16, pcm24 or float32), .flac (pcm16 or pcm24), .mp3 (mp3_kbps, up to 48 kHz) or \
-         .ogg (ogg_quality -1 to 10). tail: leave (one second after the end, default), cut, or \
-         wrap (the tail is mixed onto the start so the file loops). range: song (default), \
-         loop_region (the playlist time selection) or {\"ticks\": {\"start\", \"end\"}}. Place \
-         clips first; an empty playlist renders silence. Headless renders include hosted \
-         plugins that list_processors shows.",
+        "Render the song to an audio file and measure it: duration, peak, RMS and BS.1770 \
+         loudness as render_report. measured.tempo_bpm is the project tempo; the tempo and key \
+         estimates are guesses. level: normalize or a loudness target (gain only, capped by \
+         true peak); loudness gives LUFS, dBTP and gain. An empty playlist renders silence. \
+         Headless renders include hosted plugins.",
         Effect::Edit,
         render,
     );
     registry.add::<StemSpec, _>(
         "render_stems",
-        "Render the master mix and one file per mixer track into an existing folder (FL's \
-         split mixer tracks): \"<name> - Master.<ext>\" and \"<name> - NN <track>.<ext>\". \
-         Every insert fed by a channel gets a file, plus the inserts they route or send to; \
-         muted inserts are skipped. Each file is that insert soloed through the master, so \
-         with flat routing and no master effects the stems sum to the master. Takes the same \
-         format, bit_depth, tail, range, mp3_kbps and ogg_quality as render_wav.",
+        "Render the master and one file per mixer track into an existing folder (FL's split \
+         mixer tracks): \"<name> - Master.<ext>\" and \"<name> - NN <track>.<ext>\". Inserts \
+         fed by channels and their route or send targets get a file; muted ones do not. Each is \
+         soloed through the master, so with flat routing and no master effects they sum to the \
+         master. Settings as render_wav; all take the master's level gain.",
         Effect::Edit,
         render_stems,
     );

@@ -23,6 +23,8 @@ pub(crate) struct Installed {
     pub(crate) latency: u32,
     /// Whether it has a sidechain input, read once at install.
     pub(crate) sidechain_input: bool,
+    /// Whether it reads forwarded notes, read once at install.
+    pub(crate) accepts_notes: bool,
 }
 
 pub(super) struct SlotEvents {
@@ -52,6 +54,13 @@ pub(crate) struct ProcessorRack {
     reserved: usize,
     /// One processor's events, sorted, while it runs.
     pub(crate) events: EventList,
+    /// Note events of instruments whose channel forwards its notes, tagged
+    /// with the mixer track they go to, for that track's note-reading
+    /// effects in the same block.
+    pub(crate) forwarded: Vec<(usize, Event)>,
+    /// The mixer track each instrument slot last forwarded its notes to, so
+    /// a change or removal can end the notes it left held there.
+    pub(crate) note_targets: Vec<Option<usize>>,
     pub(crate) held: Vec<HeldNote>,
     pub(super) next_scheduled_id: u32,
     /// Channel volume and pan of each instrument slot.
@@ -83,6 +92,8 @@ impl ProcessorRack {
             slot_events: (0..MAX_PROCESSORS).map(|_| SlotEvents::default()).collect(),
             reserved: 0,
             events: EventList::new(),
+            forwarded: Vec::with_capacity(MAX_PENDING_EVENTS),
+            note_targets: vec![None; MAX_PROCESSORS],
             held: Vec::with_capacity(MAX_HELD_NOTES),
             next_scheduled_id: FIRST_SCHEDULED_ID,
             gains: vec![[Smoothed::default(); CHANNELS]; MAX_PROCESSORS],
@@ -107,11 +118,13 @@ impl ProcessorRack {
         let realtime_safe = processor.0.realtime_safe();
         let latency = guarded(realtime_safe, || processor.0.latency());
         let sidechain_input = guarded(realtime_safe, || processor.0.sidechain_input());
+        let accepts_notes = guarded(realtime_safe, || processor.0.accepts_notes());
         let old = target.replace(Installed {
             processor,
             realtime_safe,
             latency,
             sidechain_input,
+            accepts_notes,
         });
         self.revision = self.revision.wrapping_add(1);
         self.forget(slot);
@@ -130,8 +143,10 @@ impl ProcessorRack {
         }
     }
 
-    /// Drops what was queued for a slot's previous processor.
+    /// Drops what was queued for a slot's previous processor, and ends the
+    /// notes it forwarded.
     fn forget(&mut self, slot: u32) {
+        self.retarget_notes(slot, None);
         if let Some(events) = self.slot_events.get_mut(slot as usize) {
             self.reserved -= events.reserved;
             *events = SlotEvents::default();
@@ -177,6 +192,24 @@ impl ProcessorRack {
         self.queue(slot, offset, kind);
     }
 
+    /// Points an instrument slot's forwarded notes at `track`. A change ends
+    /// the notes still held on the old track's effects.
+    pub(crate) fn retarget_notes(&mut self, slot: u32, track: Option<usize>) {
+        let Some(current) = self.note_targets.get_mut(slot as usize) else {
+            return;
+        };
+        let previous = std::mem::replace(current, track);
+        if let Some(old) = previous
+            && previous != track
+        {
+            let end = Event {
+                offset: 0,
+                kind: EventKind::AllNotesOff,
+            };
+            forward(&mut self.forwarded, &mut self.dropped, old, end);
+        }
+    }
+
     /// Slots, filled or not.
     pub(crate) fn slot_count(&self) -> u32 {
         self.slot_events.len() as u32
@@ -208,5 +241,20 @@ impl ProcessorRack {
                 self.queue(slot as u32, 0, EventKind::AllNotesOff);
             }
         }
+    }
+}
+
+/// Queues a note event for the note-reading effects of `track`, or counts
+/// it as dropped when the queue is full.
+pub(super) fn forward(
+    forwarded: &mut Vec<(usize, Event)>,
+    dropped: &mut u64,
+    track: usize,
+    event: Event,
+) {
+    if forwarded.len() == forwarded.capacity() {
+        *dropped = dropped.saturating_add(1);
+    } else {
+        forwarded.push((track, event));
     }
 }

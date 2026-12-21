@@ -113,7 +113,7 @@ pub(crate) enum ExportFormat {
 }
 
 /// What the export dialog chose.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ExportChoice {
     /// File format.
     pub(crate) format: ExportFormat,
@@ -123,4 +123,30 @@ pub(crate) struct ExportChoice {
     pub(crate) loop_region: bool,
     /// One file per mixer track plus the master, into a folder.
     pub(crate) stems: bool,
+    /// Frames per second; `None` is the engine rate.
+    pub(crate) sample_rate: Option<u32>,
+    /// MP3 bitrate in kbps.
+    pub(crate) mp3_kbps: u32,
+    /// TPDF dither when reducing to 16 or 24 bits.
+    pub(crate) dither: bool,
+    /// Gain once the render is measured.
+    pub(crate) level: studio_engine::LevelMode,
+    /// Render only the current pattern (FL's pattern mode).
+    pub(crate) pattern: bool,
+}
+
+impl Default for ExportChoice {
+    fn default() -> Self {
+        Self {
+            format: ExportFormat::default(),
+            tail: studio_control::TailSpec::default(),
+            loop_region: false,
+            stems: false,
+            sample_rate: None,
+            mp3_kbps: studio_control::config::DEFAULT_MP3_KBPS,
+            dither: studio_control::config::DEFAULT_DITHER,
+            level: studio_engine::LevelMode::Off,
+            pattern: false,
+        }
+    }
 }

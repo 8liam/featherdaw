@@ -12,6 +12,10 @@ pub const MAX_STEPS: usize = 4_096;
 pub const MAX_NOTES_PER_COMMAND: usize = 100_000;
 /// Fewest points an automation envelope needs.
 pub const MIN_AUTOMATION_POINTS: usize = 2;
+/// `set_time_marker` signature value that clears a marker's time signature.
+pub const NO_MARKER_SIGNATURE: &str = "none";
+/// Between the numerator and denominator of a written time signature.
+pub const SIGNATURE_SEPARATOR: char = '/';
 /// Name of a new automation envelope when the command gives none.
 pub const DEFAULT_AUTOMATION_NAME: &str = "Automation";
 /// Instrument of channels a MIDI import adds when the command names none.
@@ -51,6 +55,19 @@ pub const OGG_QUALITY_MAX: i8 = 10;
 pub const DEFAULT_OGG_QUALITY: i8 = 6;
 /// MP3 bitrate in kbps when the request gives none.
 pub const DEFAULT_MP3_KBPS: u32 = 320;
+/// True-peak ceiling of a loudness target when the request gives none.
+pub const DEFAULT_TRUE_PEAK_CEILING_DBTP: f32 = -1.0;
+/// Whether renders reduced to 16 or 24 bits are dithered when the request
+/// does not say.
+pub const DEFAULT_DITHER: bool = true;
+/// Loudness targets a render accepts, in LUFS.
+pub const LOUDNESS_TARGET_RANGE: std::ops::RangeInclusive<f32> = -70.0..=0.0;
+/// True-peak ceilings a render accepts, in dBTP.
+pub const TRUE_PEAK_CEILING_RANGE: std::ops::RangeInclusive<f32> = -20.0..=0.0;
+/// Fixed level gains a render accepts, in dB.
+pub const LEVEL_GAIN_RANGE: std::ops::RangeInclusive<f32> = -60.0..=24.0;
+/// Normalize ceilings a render accepts, in dBFS.
+pub const NORMALIZE_CEILING_RANGE: std::ops::RangeInclusive<f32> = -60.0..=0.0;
 /// File extensions of the render formats, lower case.
 pub const WAV_EXTENSION: &str = "wav";
 /// See `WAV_EXTENSION`.

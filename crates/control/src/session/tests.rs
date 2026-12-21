@@ -47,6 +47,10 @@ fn live_requests_need_the_app() {
             scroll_to_position: Some(false),
         },
         LiveCommand::DumpScoreLog { minutes: Some(5) },
+        LiveCommand::SetGhostNotes {
+            show: Some(false),
+            hidden_channels: None,
+        },
         LiveCommand::SetTheme {
             theme: crate::model::ThemeSpec::Light,
         },
@@ -329,6 +333,7 @@ fn midi_export_then_import_round_trips_through_the_session() {
             glide: None,
             color: None,
             fine_pitch: None,
+            group: None,
         },
         crate::NoteSpec {
             start: studio_core::Tick(192),
@@ -342,6 +347,7 @@ fn midi_export_then_import_round_trips_through_the_session() {
             glide: None,
             color: None,
             fine_pitch: None,
+            group: None,
         },
     ];
     session

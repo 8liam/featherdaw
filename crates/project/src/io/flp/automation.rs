@@ -1,6 +1,8 @@
 //! FL automation targets and values in FeatherDAW terms.
 
-use studio_core::{ChannelAutomation, CurveShape, MixerAutomation};
+use studio_core::{
+    ChannelAutomation, CurveShape, EFFECT_SWITCH_ON, MixerAutomation, SlotAutomation,
+};
 
 use super::config::*;
 use super::parse::mixer_place;
@@ -15,6 +17,17 @@ pub(crate) enum FlTarget {
     Mixer {
         insert: u16,
         param: MixerAutomation,
+    },
+    /// The level of the route from one insert to another.
+    Send {
+        insert: u16,
+        to: u16,
+    },
+    /// The on state or mix of a mixer effect slot.
+    Slot {
+        insert: u16,
+        slot: u16,
+        param: SlotAutomation,
     },
     Tempo,
     /// A parameter of a channel's plugin or a mixer slot's effect, by FL's
@@ -70,7 +83,12 @@ pub(crate) fn target(word: u32) -> FlTarget {
         };
     }
     if setting & TARGET_MIXER_MARK_MASK == TARGET_MIXER_MARK {
-        let (insert, _) = mixer_place(place);
+        let (insert, slot) = mixer_place(place);
+        let slot_target = |param| FlTarget::Slot {
+            insert,
+            slot,
+            param,
+        };
         return match u8::try_from(setting & TARGET_SETTING_MASK).unwrap_or(0) {
             PARAM_VOLUME => FlTarget::Mixer {
                 insert,
@@ -80,10 +98,12 @@ pub(crate) fn target(word: u32) -> FlTarget {
                 insert,
                 param: MixerAutomation::Pan,
             },
-            PARAM_ROUTE_FIRST..=PARAM_ROUTE_LAST => FlTarget::Unsupported("mixer send levels"),
-            PARAM_SLOT_ENABLED | PARAM_SLOT_MIX => {
-                FlTarget::Unsupported("the on state and mix of mixer effect slots")
-            }
+            id @ PARAM_ROUTE_FIRST..=PARAM_ROUTE_LAST => FlTarget::Send {
+                insert,
+                to: u16::from(id - PARAM_ROUTE_FIRST),
+            },
+            PARAM_SLOT_ENABLED => slot_target(SlotAutomation::Enabled),
+            PARAM_SLOT_MIX => slot_target(SlotAutomation::Mix),
             _ => FlTarget::Unsupported("mixer settings other than volume and pan"),
         };
     }
@@ -131,6 +151,16 @@ pub(crate) fn clip_plain(target: FlTarget, level: f64) -> Option<f64> {
             )),
             MixerAutomation::Pan => level * 2.0 - 1.0,
         },
+        // Both span 0 to FL's full level, which imports as unity.
+        FlTarget::Send { .. }
+        | FlTarget::Slot {
+            param: SlotAutomation::Mix,
+            ..
+        } => level,
+        FlTarget::Slot {
+            param: SlotAutomation::Enabled,
+            ..
+        } => f64::from(u8::from(level >= EFFECT_SWITCH_ON)),
         FlTarget::Tempo => {
             (TEMPO_MILLI_MIN + level * (TEMPO_MILLI_MAX - TEMPO_MILLI_MIN)) / MILLI_PER_UNIT
         }

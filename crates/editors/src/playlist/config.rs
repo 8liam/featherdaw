@@ -208,6 +208,27 @@ pub(crate) const CLONE_TRACK_ITEM: &str = "Clone";
 pub(crate) const DELETE_TRACK_ITEM: &str = "Delete track";
 pub(crate) const RENAME_MARKER_ITEM: &str = "Rename...";
 pub(crate) const LOOP_MARKER_ITEM: &str = "Loop to next marker";
+/// Marker actions in the marker menu, FL's Skip and Pause.
+pub(crate) const MARKER_ACTION_ITEMS: [(&str, studio_core::MarkerAction); 2] = [
+    ("Skip to next marker", studio_core::MarkerAction::Skip),
+    ("Pause", studio_core::MarkerAction::Pause),
+];
+pub(crate) const MARKER_ACTION: &str = "Change marker action";
+/// The marker menu's time signature submenu, its "no change" entry and the
+/// signatures it offers, as `(numerator, denominator)`.
+pub(crate) const MARKER_SIGNATURE_SUBMENU: &str = "Time signature";
+pub(crate) const MARKER_NO_SIGNATURE_ITEM: &str = "None";
+pub(crate) const MARKER_SIGNATURES: [(u8, u8); 8] = [
+    (2, 4),
+    (3, 4),
+    (4, 4),
+    (5, 4),
+    (6, 8),
+    (7, 8),
+    (9, 8),
+    (12, 8),
+];
+pub(crate) const MARKER_SIGNATURE: &str = "Change marker time signature";
 pub(crate) const INSERT_TRACK: &str = "Insert track";
 pub(crate) const CLONE_TRACK: &str = "Clone track";
 pub(crate) const DELETE_TRACK: &str = "Delete track";
@@ -257,6 +278,18 @@ pub(crate) const RESET_STRETCH_ITEM: &str = "Reset stretch and pitch";
 pub(crate) const REVERSE_ITEM: &str = "Reverse";
 /// Ties the clip's speed to its pitch, like a tape machine.
 pub(crate) const VARISPEED_ITEM: &str = "Varispeed (pitch changes speed)";
+/// Stretches by resampling, so the length also changes the pitch.
+pub(crate) const RESAMPLE_ITEM: &str = "Resample (stretch changes pitch)";
+pub(crate) const GAIN_SUBMENU: &str = "Gain";
+/// Clip menu gain entries: label and millibels added.
+pub(crate) const GAIN_STEPS: [(&str, i16); 4] = [
+    ("Gain +3 dB", 300),
+    ("Gain -3 dB", -300),
+    ("Gain +1 dB", 100),
+    ("Gain -1 dB", -100),
+];
+pub(crate) const RESET_GAIN_ITEM: &str = "Reset gain";
+pub(crate) const GAIN: &str = "Change clip gain";
 
 /// Picker pattern menu entries.
 pub(crate) const PICKER_RENAME_ITEM: &str = "Rename...";

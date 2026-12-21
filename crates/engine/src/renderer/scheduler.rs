@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use studio_core::time::ticks_per_signature_beat;
 use studio_core::{
-    CENTS_PER_OCTAVE, PlayMode, RenderClip, RenderClipKind, RenderNote, RenderPattern, RenderSong,
-    STRETCH_UNITY_PPM, Tick,
+    PlayMode, RenderClip, RenderClipKind, RenderMarkerAction, RenderNote, RenderPattern,
+    RenderSong, STRETCH_UNITY_PPM, Tick, clip_gain,
 };
 
 use super::renderer::trash::Trash;
@@ -62,6 +62,8 @@ pub(crate) struct Scheduler {
     clip: usize,
     active: Vec<ActiveClip>,
     beat: u64,
+    /// Next time marker with an action in song mode.
+    marker: usize,
 }
 
 /// Length of a metronome beat: the time signature's beat unit.
@@ -110,7 +112,25 @@ impl Scheduler {
             clip: 0,
             active: Vec::with_capacity(MAX_ACTIVE_CLIPS),
             beat: 0,
+            marker: 0,
         }
+    }
+
+    /// The action of the marker song playback has reached, once each pass.
+    pub(crate) fn take_marker(
+        &mut self,
+        transport: &Transport,
+        song: &RenderSong,
+    ) -> Option<RenderMarkerAction> {
+        if transport.mode != PlayMode::Song || transport.recording {
+            return None;
+        }
+        let marker = song.markers.get(self.marker)?;
+        if !transport.due(marker.at.0) {
+            return None;
+        }
+        self.marker += 1;
+        Some(marker.action)
     }
 
     /// Points every cursor at the first event that has not played yet. When
@@ -143,6 +163,11 @@ impl Scheduler {
 
     fn seek_song(&mut self, transport: &Transport, stage: &mut Stage<'_>) {
         let song = stage.song;
+        // A marker under the playhead stays quiet: starting or landing on it
+        // must not pause or skip at once.
+        self.marker = song
+            .markers
+            .partition_point(|marker| transport.due(marker.at.0));
         self.clip = song
             .clips
             .partition_point(|clip| transport.passed(clip.start.0));
@@ -320,6 +345,11 @@ impl Scheduler {
                 if let Some(clip) = song.clips.get(self.clip) {
                     consider(clip.start.0);
                 }
+                if !transport.recording
+                    && let Some(marker) = song.markers.get(self.marker)
+                {
+                    consider(marker.at.0);
+                }
                 for at in &self.active {
                     let Some(clip) = song.clips.get(at.clip) else {
                         continue;
@@ -394,8 +424,8 @@ fn start_audio_clip(clip: &RenderClip, transport: &Transport, stage: &mut Stage<
         return;
     }
     let frames_per_tick = transport.frames_per_tick();
-    let pitch = 2.0_f64.powf(f64::from(audio.pitch_cents) / CENTS_PER_OCTAVE);
-    let step = pitch * f64::from(buffer.sample_rate) / f64::from(stage.sample_rate);
+    let speed = f64::from(audio.speed_ppm) / f64::from(STRETCH_UNITY_PPM);
+    let step = speed * f64::from(buffer.sample_rate) / f64::from(stage.sample_rate);
     let buffer_ratio = f64::from(audio.buffer_ppm) / f64::from(STRETCH_UNITY_PPM);
     let elapsed = (transport.position() - clip.start.0 as f64).max(0.0);
     let elapsed_frames = (elapsed * frames_per_tick).round();
@@ -406,6 +436,7 @@ fn start_audio_clip(clip: &RenderClip, transport: &Transport, stage: &mut Stage<
         fade_out: audio.fades.fade_out.0 as f64 * frames_per_tick,
         fade_in_curve: audio.fades.fade_in_curve,
         fade_out_curve: audio.fades.fade_out_curve,
+        gain: clip_gain(audio.gain_millibels),
     };
     let Some(slot) = stage.voices.reserve(stage.trash) else {
         return;
