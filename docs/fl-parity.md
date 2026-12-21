@@ -46,7 +46,7 @@ This matrix treats [pl-editin](https://www.image-line.com/fl-studio-learning/fl-
 | PL19 | Ctrl+Right-drag zoom to area; Ctrl+Right-click unzoom; Ctrl+Shift+Right-click zoom to clip | [pl-clipedit](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm#Playlist_Clipediting) | missing | missing | P2 |
 | PL20 | Click ruler -> move play position | [pl-timeline](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm#Playlist_TimeLine) | `pointer.rs:118` | none | P0 |
 | PL21 | Ctrl+drag ruler -> timeline selection (plays as loop, renders as section); double-click ruler clears it | [pl-toolbar](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm#Playlist_ToolbarIcons) | Ctrl+drag ruler sets it, double-click clears: `crates/editors/src/shared/types/editor/arrangement.rs:477`; song playback loops over it `crates/engine/src/renderer/renderer/commands.rs:196`; export can render just it `crates/app/src/components/workspace/export.rs:147` | none | P1 |
-| PL22 | Time markers: Alt+T add, right-click marker menu (loop, skip, pause, time signature, rename) | [pl-timeline](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm#Playlist_TimeLine) | missing | missing | P1 |
+| PL22 | Time markers: Alt+T add, right-click marker menu (loop, skip, pause, time signature, rename) | [pl-timeline](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm#Playlist_TimeLine) | Alt+T adds (`crates/editors/src/playlist/actions.rs:41`); the ruler marker menu renames, loops to the next marker, sets Skip to next marker or Pause, and deletes (`crates/editors/src/shared/types/editor/arrangement.rs`); song playback acts on skip and pause markers (`crates/engine/src/renderer/scheduler.rs`, `take_marker`), offline renders ignore them; MCP `add_time_marker`, `set_time_marker` with `action`. No time signature markers: the song has one time signature | partial | P1 |
 | PL23 | Ctrl+B duplicate selection right; Ctrl+C/X/V; Ctrl+A select all; Ctrl+D deselect | [pl-menu-edit](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm#Playlist_Menu) | `actions.rs:14`-`actions.rs:19` | none | P0 |
 | PL24 | Del -> delete selection | [pl-menu-edit](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm#Playlist_Menu) | `actions.rs:13` | none | P0 |
 | PL25 | Shift+arrows -> move selection by snap / track | [pl-menu-edit](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm#Playlist_Menu) | `actions.rs:20`-`actions.rs:23` | none | P1 |
@@ -262,7 +262,7 @@ Every P0 row is closed. These P1 rows are still open or partial:
 
 1. PR15: event lane has no automation target.
 2. CR9: graph editor has no note or shift lanes.
-3. PL22: time markers (Alt+T) for skip, pause and time signature.
+3. PL22: no time signature markers.
 4. TB2: F8 plugin picker.
 5. PL3: "Edit patterns in" has no event editor target yet.
 6. PL41: picker menu has no Render item.

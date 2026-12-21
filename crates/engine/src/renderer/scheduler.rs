@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use studio_core::time::ticks_per_signature_beat;
 use studio_core::{
-    CENTS_PER_OCTAVE, PlayMode, RenderClip, RenderClipKind, RenderNote, RenderPattern, RenderSong,
-    STRETCH_UNITY_PPM, Tick,
+    CENTS_PER_OCTAVE, PlayMode, RenderClip, RenderClipKind, RenderMarkerAction, RenderNote,
+    RenderPattern, RenderSong, STRETCH_UNITY_PPM, Tick,
 };
 
 use super::renderer::trash::Trash;
@@ -62,6 +62,8 @@ pub(crate) struct Scheduler {
     clip: usize,
     active: Vec<ActiveClip>,
     beat: u64,
+    /// Next time marker with an action in song mode.
+    marker: usize,
 }
 
 /// Length of a metronome beat: the time signature's beat unit.
@@ -110,7 +112,25 @@ impl Scheduler {
             clip: 0,
             active: Vec::with_capacity(MAX_ACTIVE_CLIPS),
             beat: 0,
+            marker: 0,
         }
+    }
+
+    /// The action of the marker song playback has reached, once each pass.
+    pub(crate) fn take_marker(
+        &mut self,
+        transport: &Transport,
+        song: &RenderSong,
+    ) -> Option<RenderMarkerAction> {
+        if transport.mode != PlayMode::Song || transport.recording {
+            return None;
+        }
+        let marker = song.markers.get(self.marker)?;
+        if !transport.due(marker.at.0) {
+            return None;
+        }
+        self.marker += 1;
+        Some(marker.action)
     }
 
     /// Points every cursor at the first event that has not played yet. When
@@ -143,6 +163,11 @@ impl Scheduler {
 
     fn seek_song(&mut self, transport: &Transport, stage: &mut Stage<'_>) {
         let song = stage.song;
+        // A marker under the playhead stays quiet: starting or landing on it
+        // must not pause or skip at once.
+        self.marker = song
+            .markers
+            .partition_point(|marker| transport.due(marker.at.0));
         self.clip = song
             .clips
             .partition_point(|clip| transport.passed(clip.start.0));
@@ -319,6 +344,11 @@ impl Scheduler {
                 }
                 if let Some(clip) = song.clips.get(self.clip) {
                     consider(clip.start.0);
+                }
+                if !transport.recording
+                    && let Some(marker) = song.markers.get(self.marker)
+                {
+                    consider(marker.at.0);
                 }
                 for at in &self.active {
                     let Some(clip) = song.clips.get(at.clip) else {

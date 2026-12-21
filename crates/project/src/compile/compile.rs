@@ -174,6 +174,7 @@ pub fn compile_song(project: &Project, pool: &SamplePool, slots: &ProcessorSlots
         mixer: compile_mixer(project, slots),
         song_length,
         loop_region: project.playlist.loop_region,
+        markers: compile_markers(&project.playlist.markers),
         automation,
         tempo_map,
         clip_buffers: buffers.buffers,
@@ -393,3 +394,27 @@ fn compile_mixer(project: &Project, slots: &ProcessorSlots) -> Vec<RenderMixerTr
 
 #[cfg(test)]
 mod tests;
+
+/// Markers with an action, as playback meets them. A skip marker jumps to
+/// the next marker after it; with none after it, it does nothing.
+fn compile_markers(markers: &[studio_core::TimeMarker]) -> Vec<studio_core::RenderMarker> {
+    markers
+        .iter()
+        .filter_map(|marker| {
+            let action = match marker.action {
+                studio_core::MarkerAction::None => return None,
+                studio_core::MarkerAction::Pause => studio_core::RenderMarkerAction::Pause,
+                studio_core::MarkerAction::Skip => studio_core::RenderMarkerAction::Skip {
+                    to: markers
+                        .iter()
+                        .map(|next| next.at)
+                        .find(|at| *at > marker.at)?,
+                },
+            };
+            Some(studio_core::RenderMarker {
+                at: marker.at,
+                action,
+            })
+        })
+        .collect()
+}

@@ -93,6 +93,7 @@ pub(super) fn snapshot(project: &Project) -> Snapshot {
                 id: marker.id,
                 at: marker.at,
                 name: marker.name.clone(),
+                action: marker.action.into(),
             })
             .collect(),
         loop_region: project.playlist.loop_region.map(|region| LoopRegionView {

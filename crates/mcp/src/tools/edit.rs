@@ -257,7 +257,7 @@ const BUILD: &[VariantSpec] = &[
     (
         "set_time_marker",
         "set_time_marker",
-        "Rename or move a playlist time marker.",
+        "Rename, move or set the action of a playlist time marker.",
         Effect::Edit,
     ),
     (

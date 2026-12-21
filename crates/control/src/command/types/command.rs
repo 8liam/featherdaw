@@ -12,7 +12,7 @@ use studio_core::{
 use super::fields::*;
 use crate::model::{
     AutomationTargetSpec, ChopGridSpec, ClipStretchSpec, EncoderModeSpec, FadeCurveSpec,
-    LinkCurveSpec, LinkSourceSpec, LinkTargetSpec, ProcessorOwner,
+    LinkCurveSpec, LinkSourceSpec, LinkTargetSpec, MarkerActionSpec, ProcessorOwner,
 };
 use crate::view::ClipSourceView;
 
@@ -354,7 +354,7 @@ pub enum Command {
         #[serde(default)]
         name: Option<String>,
     },
-    /// Rename or move a time marker.
+    /// Rename or move a time marker, or set what playback does there.
     SetTimeMarker {
         /// Marker id.
         #[schemars(with = "u64")]
@@ -366,6 +366,9 @@ pub enum Command {
         #[serde(default)]
         #[schemars(with = "Option<u64>")]
         at: Option<Tick>,
+        /// What song playback does on reaching it; omitted keeps it.
+        #[serde(default)]
+        action: Option<MarkerActionSpec>,
     },
     /// Delete a time marker.
     DeleteTimeMarker {

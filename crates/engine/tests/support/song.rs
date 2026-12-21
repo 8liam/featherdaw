@@ -112,6 +112,7 @@ pub fn song(channels: u32, seed: u64) -> RenderSong {
             .collect(),
         song_length: Tick(BAR * 4 + 48),
         loop_region: None,
+        markers: Vec::new(),
         automation: Vec::new(),
         tempo_map: Default::default(),
         // A stretched, pitched copy with fades, as clip settings make.

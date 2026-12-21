@@ -346,6 +346,30 @@ pub struct TimeMarker {
     pub at: Tick,
     /// Display name.
     pub name: String,
+    /// What song playback does on reaching it. Older files have none.
+    #[serde(default, skip_serializing_if = "MarkerAction::is_none")]
+    pub action: MarkerAction,
+}
+
+/// What a time marker does when song playback reaches it, as FL's marker
+/// menu.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkerAction {
+    /// Nothing; the marker only names a point.
+    #[default]
+    None,
+    /// Jump to the next marker.
+    Skip,
+    /// Stop playback at the marker, keeping the playhead there.
+    Pause,
+}
+
+impl MarkerAction {
+    /// Whether the marker does nothing, so files can leave it out.
+    pub fn is_none(&self) -> bool {
+        *self == Self::None
+    }
 }
 
 /// A stretch of song time selected on the playlist ruler. `end` is after

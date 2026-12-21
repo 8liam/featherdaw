@@ -496,12 +496,14 @@ pub(super) fn set_marker(
     id: MarkerId,
     name: Option<String>,
     at: Option<Tick>,
+    action: Option<crate::model::MarkerActionSpec>,
 ) -> Result<Built, ControlError> {
     check_marker(project, id)?;
     let edits = name
         .map(MarkerField::Name)
         .into_iter()
         .chain(at.map(MarkerField::At))
+        .chain(action.map(|action| MarkerField::Action(action.into())))
         .map(|field| Edit::SetMarker { id, field })
         .collect();
     Ok(Built::done(edits))

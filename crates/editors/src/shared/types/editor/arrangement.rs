@@ -10,8 +10,9 @@ use gpui::{
 };
 use studio_core::time::{frames_per_tick, ticks_per_bar};
 use studio_core::{
-    ChannelKind, ChopGrid, ClipId, ClipSource, Edit, EditLabel, LoopRegion, MarkerId,
-    PlaylistTrackField, PlaylistTrackId, SnapRound, Tick, TimeMarker, TrackMode, labels,
+    ChannelKind, ChopGrid, ClipId, ClipSource, Edit, EditLabel, LoopRegion, MarkerAction,
+    MarkerField, MarkerId, PlaylistTrackField, PlaylistTrackId, SnapRound, Tick, TimeMarker,
+    TrackMode, labels,
 };
 use studio_state::{AppState, audio_length};
 
@@ -924,7 +925,8 @@ impl Editor {
         });
     }
 
-    /// The time marker menu: rename, loop to the next marker, delete.
+    /// The time marker menu: rename, loop to the next marker, the skip and
+    /// pause actions, delete.
     pub(in crate::shared) fn open_marker_menu(
         &mut self,
         marker: MarkerId,
@@ -933,26 +935,66 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         let editor = cx.entity().downgrade();
+        let current = AppState::global(cx)
+            .project
+            .read(cx)
+            .project()
+            .playlist
+            .markers
+            .iter()
+            .find(|m| m.id == marker)
+            .map_or(MarkerAction::None, |m| m.action);
         self.open_menu(at, window, cx, move |menu, _, _| {
-            let (rename, looped, delete) = (editor.clone(), editor.clone(), editor);
-            menu.item(
-                PopupMenuItem::new(RENAME_MARKER_ITEM).on_click(move |_, window, cx| {
-                    let _ = rename.update(cx, |editor, cx| {
-                        editor.open_target(Target::Marker(marker), at, window, cx)
+            let (rename, looped, delete) = (editor.clone(), editor.clone(), editor.clone());
+            let menu = menu
+                .item(
+                    PopupMenuItem::new(RENAME_MARKER_ITEM).on_click(move |_, window, cx| {
+                        let _ = rename.update(cx, |editor, cx| {
+                            editor.open_target(Target::Marker(marker), at, window, cx)
+                        });
+                    }),
+                )
+                .item(
+                    PopupMenuItem::new(LOOP_MARKER_ITEM).on_click(move |_, _, cx| {
+                        let _ =
+                            looped.update(cx, |editor, cx| editor.loop_to_next_marker(marker, cx));
+                    }),
+                )
+                .separator();
+            MARKER_ACTION_ITEMS
+                .into_iter()
+                .fold(menu, |menu, (label, action)| {
+                    let editor = editor.clone();
+                    // Choosing the checked action again turns it off.
+                    let next = if current == action {
+                        MarkerAction::None
+                    } else {
+                        action
+                    };
+                    menu.item(
+                        PopupMenuItem::new(label)
+                            .checked(current == action)
+                            .on_click(move |_, _, cx| {
+                                let _ = editor.update(cx, |editor, cx| {
+                                    let edit = Edit::SetMarker {
+                                        id: marker,
+                                        field: MarkerField::Action(next),
+                                    };
+                                    editor.apply_project(MARKER_ACTION, vec![edit], cx)
+                                });
+                            }),
+                    )
+                })
+                .separator()
+                .item(PopupMenuItem::new(DELETE_ITEM).on_click(move |_, _, cx| {
+                    let _ = delete.update(cx, |editor, cx| {
+                        editor.apply_project(
+                            DELETE_MARKER,
+                            vec![Edit::RemoveMarker { id: marker }],
+                            cx,
+                        )
                     });
-                }),
-            )
-            .item(
-                PopupMenuItem::new(LOOP_MARKER_ITEM).on_click(move |_, _, cx| {
-                    let _ = looped.update(cx, |editor, cx| editor.loop_to_next_marker(marker, cx));
-                }),
-            )
-            .separator()
-            .item(PopupMenuItem::new(DELETE_ITEM).on_click(move |_, _, cx| {
-                let _ = delete.update(cx, |editor, cx| {
-                    editor.apply_project(DELETE_MARKER, vec![Edit::RemoveMarker { id: marker }], cx)
-                });
-            }))
+                }))
         });
     }
 }

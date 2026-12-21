@@ -1007,9 +1007,14 @@ fn playlist_arrangement_commands_round_trip_through_undo() {
             marker,
             name: Some("Drop".into()),
             at: Some(Tick(768)),
+            action: Some(crate::model::MarkerActionSpec::Pause),
         },
     )
     .unwrap();
+    assert_eq!(
+        project.playlist.markers[0].action,
+        studio_core::MarkerAction::Pause
+    );
     assert_eq!(project.playlist.markers[0].name, "Drop");
     assert_eq!(project.playlist.markers[0].at, Tick(768));
     assert!(matches!(
@@ -1034,6 +1039,10 @@ fn playlist_arrangement_commands_round_trip_through_undo() {
         panic!("no snapshot");
     };
     assert_eq!(view.markers.len(), 1);
+    assert_eq!(
+        view.markers[0].action,
+        crate::model::MarkerActionSpec::Pause
+    );
     assert_eq!(view.loop_region.map(|region| region.end), Some(Tick(384)));
     apply(&mut project, Command::ClearLoopRegion).unwrap();
     apply(&mut project, Command::DeleteTimeMarker { marker }).unwrap();

@@ -115,6 +115,26 @@ impl From<Glide> for GlideSpec {
     }
 }
 
+impl From<MarkerActionSpec> for studio_core::MarkerAction {
+    fn from(spec: MarkerActionSpec) -> Self {
+        match spec {
+            MarkerActionSpec::None => Self::None,
+            MarkerActionSpec::Skip => Self::Skip,
+            MarkerActionSpec::Pause => Self::Pause,
+        }
+    }
+}
+
+impl From<studio_core::MarkerAction> for MarkerActionSpec {
+    fn from(action: studio_core::MarkerAction) -> Self {
+        match action {
+            studio_core::MarkerAction::None => Self::None,
+            studio_core::MarkerAction::Skip => Self::Skip,
+            studio_core::MarkerAction::Pause => Self::Pause,
+        }
+    }
+}
+
 impl From<PlayModeSpec> for PlayMode {
     fn from(spec: PlayModeSpec) -> Self {
         match spec {

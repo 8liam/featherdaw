@@ -326,7 +326,10 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     let marker = client.call("add_time_marker", json!({"at": 384, "name": "Drop"}))["marker"]
         .as_u64()
         .unwrap();
-    client.call("set_time_marker", json!({"marker": marker, "at": 768}));
+    client.call(
+        "set_time_marker",
+        json!({"marker": marker, "at": 768, "action": "skip"}),
+    );
     client.call("set_loop_region", json!({"start": 0, "end": 384}));
     client.call("clear_loop_region", json!({}));
     let track = client.call("add_playlist_track", json!({"index": 0}))["track"]

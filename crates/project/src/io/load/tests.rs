@@ -89,6 +89,7 @@ fn markers_loop_region_and_track_mode_round_trip_and_stay_optional() {
         id,
         at: Tick(384),
         name: "Drop".into(),
+        action: studio_core::MarkerAction::Pause,
     });
     project.playlist.loop_region = studio_core::LoopRegion::between(Tick(0), Tick(768));
     project.playlist.tracks[0].mode = studio_core::TrackMode::Audio;

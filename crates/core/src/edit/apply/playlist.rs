@@ -194,6 +194,9 @@ pub(super) fn set_marker(
     let previous = match field {
         MarkerField::Name(value) => MarkerField::Name(std::mem::replace(&mut marker.name, value)),
         MarkerField::At(value) => MarkerField::At(std::mem::replace(&mut marker.at, value)),
+        MarkerField::Action(value) => {
+            MarkerField::Action(std::mem::replace(&mut marker.action, value))
+        }
     };
     sort_markers(&mut project.playlist.markers);
     Ok(Edit::SetMarker {

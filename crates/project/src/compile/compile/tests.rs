@@ -150,6 +150,39 @@ fn the_time_selection_reaches_the_song() {
 }
 
 #[test]
+fn skip_markers_jump_to_the_next_marker_and_pause_markers_stop() {
+    use studio_core::{MarkerAction, MarkerId, RenderMarker, RenderMarkerAction, TimeMarker};
+    let mut project = Project::new_default();
+    let marker = |id, at, action| TimeMarker {
+        id: MarkerId(id),
+        at: Tick(at),
+        name: String::new(),
+        action,
+    };
+    project.playlist.markers = vec![
+        marker(1, 96, MarkerAction::Skip),
+        marker(2, 192, MarkerAction::None),
+        marker(3, 384, MarkerAction::Pause),
+        marker(4, 768, MarkerAction::Skip),
+    ];
+    let song = compile_song(&project, &SamplePool::default(), &ProcessorSlots::default());
+    assert_eq!(
+        song.markers,
+        vec![
+            RenderMarker {
+                at: Tick(96),
+                action: RenderMarkerAction::Skip { to: Tick(192) },
+            },
+            RenderMarker {
+                at: Tick(384),
+                action: RenderMarkerAction::Pause,
+            },
+        ],
+        "a skip with no marker after it does nothing"
+    );
+}
+
+#[test]
 fn stretched_clips_share_prepared_audio_and_overlaps_crossfade() {
     use studio_core::{AudioClipParams, ClipStretch, FadeCurve, RenderClipAudio};
 

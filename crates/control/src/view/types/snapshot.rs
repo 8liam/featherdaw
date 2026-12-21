@@ -198,6 +198,9 @@ pub struct MarkerSummary {
     pub at: Tick,
     /// Display name.
     pub name: String,
+    /// What song playback does on reaching it.
+    #[serde(default)]
+    pub action: crate::model::MarkerActionSpec,
 }
 
 /// A stretch of song time selected on the playlist ruler.

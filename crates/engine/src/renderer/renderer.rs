@@ -212,6 +212,11 @@ impl Renderer {
             if self.loop_due() {
                 self.loop_back();
             }
+            if self.transport.playing
+                && let Some(action) = self.scheduler.take_marker(&self.transport, &self.song)
+            {
+                self.at_marker(action);
+            }
             if self.transport.playing {
                 self.processors.release_due(event_offset);
                 let (scheduler, transport, mut stage) = self.stage(event_offset);

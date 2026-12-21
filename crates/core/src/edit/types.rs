@@ -395,6 +395,8 @@ pub enum MarkerField {
     Name(String),
     /// Position in the song.
     At(Tick),
+    /// What playback does on reaching it.
+    Action(crate::MarkerAction),
 }
 
 /// A single mixer setting and its value.

@@ -224,6 +224,19 @@ impl Renderer {
         }
     }
 
+    /// Acts on a time marker playback reached: a skip jumps to the next
+    /// marker, a pause stops with the playhead on the marker.
+    pub(super) fn at_marker(&mut self, action: studio_core::RenderMarkerAction) {
+        match action {
+            studio_core::RenderMarkerAction::Skip { to } => self.jump(to),
+            studio_core::RenderMarkerAction::Pause => {
+                let at = self.transport.position();
+                self.halt();
+                self.transport.seek(at);
+            }
+        }
+    }
+
     fn jump(&mut self, tick: Tick) {
         self.release_scheduled();
         self.transport.seek(tick.0 as f64);

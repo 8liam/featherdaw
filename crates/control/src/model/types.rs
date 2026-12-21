@@ -98,6 +98,20 @@ pub enum GlideSpec {
     Portamento,
 }
 
+/// What a time marker does when song playback reaches it (FL's marker
+/// menu).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkerActionSpec {
+    /// Only names a point.
+    #[default]
+    None,
+    /// Song playback jumps to the next marker.
+    Skip,
+    /// Song playback stops on the marker.
+    Pause,
+}
+
 /// Transport play mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

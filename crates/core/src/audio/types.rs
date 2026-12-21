@@ -81,6 +81,9 @@ pub struct RenderSong {
     /// The playlist time selection. Song playback loops over it, as FL's
     /// does; offline renders ignore it.
     pub loop_region: Option<crate::LoopRegion>,
+    /// Time markers with an action, sorted by position. Song playback acts
+    /// on them; offline renders ignore them.
+    pub markers: Vec<RenderMarker>,
     /// One lane per automated target. Plays in song mode only.
     pub automation: Vec<RenderAutomation>,
     /// Song seconds for each tick, following the tempo lane in `automation`.
@@ -90,6 +93,27 @@ pub struct RenderSong {
     /// Internal controllers, at most `MAX_PEAK_CONTROLLERS`. They play in
     /// every mode, whether or not the song is playing.
     pub controllers: Vec<RenderController>,
+}
+
+/// A time marker song playback acts on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RenderMarker {
+    /// Position in the song.
+    pub at: Tick,
+    /// What playback does there.
+    pub action: RenderMarkerAction,
+}
+
+/// What song playback does at a marker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenderMarkerAction {
+    /// Jump to this position, the next marker.
+    Skip {
+        /// Where playback continues.
+        to: Tick,
+    },
+    /// Stop with the playhead on the marker.
+    Pause,
 }
 
 /// An internal controller as the audio thread sees it.
