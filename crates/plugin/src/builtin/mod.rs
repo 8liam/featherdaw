@@ -9,6 +9,7 @@ mod crusher;
 mod delay;
 mod display;
 mod distortion;
+mod drawbar;
 mod drums;
 mod dsp;
 mod ducker;
@@ -93,6 +94,7 @@ pub use convolver::{
 pub use crusher::CRUSHER_ID;
 pub use delay::DELAY_ID;
 pub use distortion::DISTORTION_ID;
+pub use drawbar::DRAWBAR_ID;
 pub use drums::{DRUMS_ID, GM_CLAP, GM_CLOSED_HAT, GM_KICK, GM_OPEN_HAT, GM_RIM, GM_SNARE};
 pub use ducker::DUCKER_ID;
 pub use dustdeck::DUSTDECK_ID;
@@ -208,6 +210,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(xenology::factory()),
         Arc::new(tines::factory()),
         Arc::new(wavetable::factory()),
+        Arc::new(drawbar::factory()),
     ]
 }
 
@@ -246,6 +249,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         STEPBASS_ID => stepbass::layout(),
         THUMP_ID => thump::layout(),
         TINES_ID => tines::layout(),
+        DRAWBAR_ID => drawbar::layout(),
         XENOLOGY_ID => xenology::layout(),
         WAVETABLE_ID => wavetable::layout(),
         PITCH_SHIFTER_ID => pitch_shifter::layout(),

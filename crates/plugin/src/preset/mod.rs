@@ -5,6 +5,7 @@ mod atlas;
 mod bank;
 mod character;
 mod config;
+mod drawbar;
 mod factory;
 mod format;
 mod fx_pack;
