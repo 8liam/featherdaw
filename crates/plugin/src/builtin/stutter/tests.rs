@@ -6,7 +6,7 @@ use super::patterns::{FACTORY, StutterPattern, StutterPatterns, curve_problem};
 use super::stutter::factory;
 use crate::builtin::test_support::*;
 use crate::param::ParamId;
-use crate::processor::TransportInfo;
+use crate::processor::{EventKind, NoteEvent, TransportInfo};
 use crate::registry::{ProcessorFactory, Readout};
 use crate::state::{ProcessorState, StateBlob};
 
@@ -156,7 +156,9 @@ fn tempo_and_meter_changes_mid_stream_stay_safe() {
 fn bad_input_and_values_do_not_poison_the_buffer() {
     let mut rig = Rig::new(&factory());
     rig.set(PATTERN, slot("Quarter repeat"));
-    for id in [MIX, PATTERN, LENGTH, TRIGGER, SMOOTH] {
+    for id in [
+        MIX, PATTERN, LENGTH, TRIGGER, SMOOTH, BASE_NOTE, HOLD, LATCH, VELOCITY,
+    ] {
         rig.change(id, f64::NAN);
         rig.change(id, f64::INFINITY);
         rig.change(id, -1.0e9);
@@ -280,6 +282,200 @@ fn the_editor_curves_read_and_write_the_selected_pattern() {
         .expect("an edited bank loads");
     let mut controller = created.controller;
     assert_eq!(controller.save_blob(), Some(StateBlob(blob)));
+}
+
+/// The slot a test silences, and the key that plays it from the default
+/// base note.
+const SILENT: usize = PATTERN_COUNT - 1;
+const SILENT_KEY: u8 = BASE_NOTE_DEFAULT as u8 + SILENT as u8;
+/// Where notes land: inside a block, never on its edge.
+const NOTE_AT: usize = 1_000;
+const RELEASE_AT: usize = 30_000;
+/// Frames after a switch by which its crossfade has finished.
+const SETTLED: usize = 200;
+
+fn note(key: u8, velocity: f32) -> NoteEvent {
+    NoteEvent {
+        key,
+        velocity,
+        channel: 0,
+        note_id: None,
+        glide: Default::default(),
+        fine_pitch: 0.0,
+    }
+}
+
+fn on(frame: usize, key: u8) -> (usize, EventKind) {
+    (frame, EventKind::NoteOn(note(key, 1.0)))
+}
+
+fn off(frame: usize, key: u8) -> (usize, EventKind) {
+    (frame, EventKind::NoteOff(note(key, 0.0)))
+}
+
+/// The key that plays the factory pattern called `name`.
+fn key_of(name: &str) -> u8 {
+    BASE_NOTE_DEFAULT as u8 + slot(name) as u8
+}
+
+/// A rig on the default unity slot whose last slot is silent, with `params`
+/// loaded.
+fn silent_rig(params: &[(u32, f64)]) -> Rig {
+    let mut bank = StutterPatterns::factory();
+    assert!(bank.set(SILENT, Some(vec![[0.0, 0.0], [1.0, 0.0]]), None));
+    let mut state = ProcessorState {
+        params: Vec::new(),
+        blob: bank.to_blob(),
+    };
+    for (id, value) in params {
+        state.set_param(ParamId(*id), Some(*value));
+    }
+    let instance = factory().create(&state).expect("creates");
+    Rig::from_processor(instance.processor, SAMPLE_RATE)
+}
+
+fn all_near(samples: &[f32], level: f32) -> bool {
+    samples.iter().all(|sample| (sample - level).abs() < 1.0e-6)
+}
+
+#[test]
+fn a_note_switches_on_its_exact_frame_and_its_release_returns() {
+    let level = 0.5;
+    let input = vec![level; RELEASE_AT * 2];
+    let mut rig = silent_rig(&[(SMOOTH, 0.0)]);
+    let events = [on(NOTE_AT, SILENT_KEY), off(RELEASE_AT, SILENT_KEY)];
+    let output = rig.mono_events(&input, &events);
+    assert!(
+        all_near(&output[..NOTE_AT], level),
+        "untouched before the note"
+    );
+    assert!(
+        output[NOTE_AT] < level - 1.0e-4,
+        "the fade starts on the note's frame: {}",
+        output[NOTE_AT]
+    );
+    let fade = &output[NOTE_AT..NOTE_AT + SETTLED];
+    assert!(
+        fade.windows(2).all(|pair| pair[1] <= pair[0]),
+        "a clean fade"
+    );
+    assert!(all_near(&output[NOTE_AT + SETTLED..RELEASE_AT], 0.0));
+    assert!(output[RELEASE_AT] > 1.0e-4, "the release is heard at once");
+    assert!(all_near(&output[RELEASE_AT + SETTLED..], level));
+}
+
+#[test]
+fn switching_patterns_by_note_does_not_click() {
+    // A sine's own largest step, as in the smoothing test; Smooth at 0 leaves
+    // only the switch crossfade.
+    let (freq, level) = (232.5, 0.5);
+    let natural = 2.0 * std::f32::consts::PI * freq / SAMPLE_RATE as f32 * level;
+    let input = sine(freq, level, BAR * 2);
+    for name in ["Quarter repeat", "Reverse tail", "Tape stop", "Gate 1-16"] {
+        for smooth in [0.0, SMOOTH_DEFAULT] {
+            let mut rig = silent_rig(&[(SMOOTH, smooth)]);
+            let key = key_of(name);
+            // Peaks of the sine, so a hard cut would jump by the full level.
+            let (at, back) = (BAR / 2 + 51, BAR + BAR / 3 + 51);
+            let output = rig.mono_events(&input, &[on(at, key), off(back, key)]);
+            assert_finite(&output);
+            for (from, label) in [(at, "switch"), (back, "release")] {
+                let step = max_step(&output[from - 2..from + SETTLED]);
+                assert!(
+                    step < natural * 2.5,
+                    "{name}, smooth {smooth}, {label}: step {step}, sine {natural}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn with_no_notes_in_range_the_pattern_parameter_plays() {
+    let input = ramp(BAR * 2);
+    let mut plain = hard_rig(slot("Half-time"));
+    let expected = plain.mono(&input);
+    let mut noted = hard_rig(slot("Half-time"));
+    let below = BASE_NOTE_DEFAULT as u8 - 1;
+    let above = BASE_NOTE_DEFAULT as u8 + PATTERN_COUNT as u8;
+    let events = [on(NOTE_AT, below), on(NOTE_AT, above), off(BAR, below)];
+    assert_eq!(noted.mono_events(&input, &events), expected);
+}
+
+#[test]
+fn the_base_note_moves_the_keys_and_the_newest_note_wins() {
+    let level = 0.5;
+    let base = 36.0;
+    let input = vec![level; RELEASE_AT * 2];
+    let mut rig = silent_rig(&[(SMOOTH, 0.0), (BASE_NOTE, base)]);
+    let silent = base as u8 + SILENT as u8;
+    let unity = base as u8 + PATTERN_DEFAULT as u8;
+    // The silent key, then a unity key over it, then the unity key lets go.
+    let events = [
+        on(NOTE_AT, silent),
+        on(RELEASE_AT / 2, unity),
+        off(RELEASE_AT, unity),
+    ];
+    let output = rig.mono_events(&input, &events);
+    assert!(all_near(&output[NOTE_AT + SETTLED..RELEASE_AT / 2], 0.0));
+    assert!(all_near(
+        &output[RELEASE_AT / 2 + SETTLED..RELEASE_AT],
+        level
+    ));
+    assert!(all_near(&output[RELEASE_AT + SETTLED..], 0.0), "falls back");
+}
+
+#[test]
+fn latch_keeps_the_slot_until_all_notes_off() {
+    let level = 0.5;
+    let input = vec![level; RELEASE_AT * 2];
+    let mut rig = silent_rig(&[(SMOOTH, 0.0), (LATCH, 1.0)]);
+    let events = [
+        on(NOTE_AT, SILENT_KEY),
+        off(NOTE_AT + SETTLED, SILENT_KEY),
+        (RELEASE_AT, EventKind::AllNotesOff),
+    ];
+    let output = rig.mono_events(&input, &events);
+    assert!(all_near(&output[NOTE_AT + SETTLED..RELEASE_AT], 0.0));
+    assert!(all_near(&output[RELEASE_AT + SETTLED..], level));
+}
+
+#[test]
+fn velocity_sets_the_mix_when_asked() {
+    let level = 0.5;
+    let input = vec![level; RELEASE_AT];
+    for (velocity_mix, expected) in [(0.0, 0.0), (1.0, level * 0.75)] {
+        let mut rig = silent_rig(&[(SMOOTH, 0.0), (VELOCITY, velocity_mix)]);
+        let soft = (NOTE_AT, EventKind::NoteOn(note(SILENT_KEY, 0.25)));
+        let output = rig.mono_events(&input, &[soft]);
+        assert!(
+            all_near(&output[NOTE_AT + SETTLED..], expected),
+            "velocity mix {velocity_mix}: {}",
+            output[NOTE_AT + SETTLED]
+        );
+    }
+}
+
+#[test]
+fn restart_starts_the_pattern_on_the_note() {
+    let input = ramp(BAR * 2);
+    let at = BAR / 3 + 17;
+    let half = key_of("Half-time");
+    for (hold, expected) in [
+        // Restarted, the read head sits on the note and moves at half speed.
+        (HOLD_RESTART, at as f32 + (SETTLED * 5) as f32 / 2.0),
+        // Following the bar, it reads half way between the bar start and now.
+        (HOLD_FOLLOW, (at + SETTLED * 5) as f32 / 2.0),
+    ] {
+        let mut rig = hard_rig(unity_slot());
+        rig.set(HOLD, hold as f64);
+        let output = rig.mono_events(&input, &[on(at, half)]);
+        let got = output[at + SETTLED * 5] * RAMP_SCALE;
+        assert!(
+            (got - expected).abs() < 2.0,
+            "hold {hold}: {got} against {expected}"
+        );
+    }
 }
 
 /// Run with `cargo test -p studio-plugin --release -- --ignored stutter_cpu`.
