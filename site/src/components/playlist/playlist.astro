@@ -4,7 +4,7 @@ import classic from "../../assets/playlist-classic.webp";
 import dark from "../../assets/playlist-dark.webp";
 import lagoon from "../../assets/playlist-lagoon.webp";
 import light from "../../assets/playlist-light.webp";
-import range from "../../assets/range.webp";
+import cloudSea from "../../assets/cloud-sea.webp";
 import Floor from "../floor/floor.astro";
 import { shot } from "../shot/shot.config";
 import { playlist, themes } from "./playlist.config";
@@ -19,7 +19,7 @@ const [first] = themes.options;
 
 <section class="playlist relative isolate" aria-labelledby="playlist-title">
   <div class="scene" aria-hidden="true">
-    <Image src={range} alt="" widths={[768, 1440, 2048, 3000]} sizes="100vw" />
+    <Image src={cloudSea} alt="" widths={[768, 1440, 2048, 3000]} sizes="100vw" />
     <Floor class="floor" />
     {themes.options.slice(1).map((theme) => (
       <div class="tint" data-theme={theme.id} />
