@@ -10,7 +10,7 @@ use crate::piano_roll::view::PianoView;
 use crate::shared::{
     config::*,
     resize::{ContentScale, ResizeEdge, resized},
-    snap::{cell_size, snap_tick},
+    snap::cell_size,
     tools::{rectangle, split},
     types::{Change, Item, Kind, Mode, Preview, pattern_length},
 };
@@ -53,12 +53,7 @@ impl Editor {
                 let target = if modifiers.alt || position.x == origin.x {
                     raw
                 } else {
-                    crate::shared::snap::snap_tick(
-                        raw,
-                        self.snap(),
-                        self.model.signature,
-                        SnapRound::Nearest,
-                    )
+                    self.model.meter.snap(raw, self.snap(), SnapRound::Nearest)
                 };
                 let rows = self.clamped_row(position) as i64 - self.clamped_row(origin) as i64;
                 self.preview.items = self.translated(
@@ -138,12 +133,14 @@ impl Editor {
                     self.selection.extend(*hit);
                     self.preview.rectangle = None;
                 }
+                self.extend_groups();
             }
             Mode::Slice => {
                 let at = self.snapped(position, modifiers.alt, SnapRound::Nearest);
                 self.preview.slice_x = Some(layout.grid().left() + px(self.viewport.x(at)));
             }
             Mode::Zoom => self.preview.rectangle = Some(rectangle(origin, position)),
+            Mode::Envelope { erase, .. } => self.draw_envelope(position, *erase, modifiers.alt),
             Mode::Lane { note } => {
                 let value = velocity_lane::from_position(layout, position);
                 self.preview.items = vec![Item::Note(self.piano.lane.with_value(*note, value))];
@@ -179,12 +176,10 @@ impl Editor {
             ResizeEdge::End => anchor.end(),
         };
         let raw = Tick((i128::from(from.0) + offset).clamp(0, i128::from(u64::MAX)) as u64);
-        let to = snap_tick(
-            raw,
-            self.resize_snap(bypass),
-            self.model.signature,
-            SnapRound::Nearest,
-        );
+        let to = self
+            .model
+            .meter
+            .snap(raw, self.resize_snap(bypass), SnapRound::Nearest);
         i128::from(to.0) - i128::from(from.0)
     }
 
@@ -290,6 +285,7 @@ impl Editor {
             items,
             hidden,
             loop_region,
+            envelope,
             ..
         } = std::mem::take(&mut self.preview);
         match gesture.mode {
@@ -367,6 +363,9 @@ impl Editor {
                     };
                     self.viewport.zoom_at(x, self.viewport.scale * factor);
                 }
+            }
+            Mode::Envelope { param, .. } => {
+                self.commit_envelope(param, envelope.unwrap_or_default(), cx);
             }
             Mode::Lane { note, .. } => {
                 let items = items

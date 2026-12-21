@@ -181,9 +181,11 @@ fn every_built_in_has_the_promised_number_of_presets() {
         (THUMP_ID, 4),
         (TINES_ID, 8),
         (DRAWBAR_ID, 10),
+        (BELLWOOD_ID, 10),
         (XENOLOGY_ID, 24),
         (WAVETABLE_ID, 12),
         (ATLAS_ID, 16),
+        (STUTTER_ID, 8),
     ] {
         let count = presets
             .iter()

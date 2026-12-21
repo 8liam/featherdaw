@@ -9,8 +9,8 @@ use studio_core::{
     CurveShape, DEFAULT_AUTOMATION_COLOR, DEFAULT_PLAYLIST_TRACKS, EffectSlot, EffectSlotId, Glide,
     MAX_CHANNELS, MAX_EFFECT_SLOTS, MAX_LAYER_CHILDREN, MAX_MIXER_SENDS, MAX_MIXER_TRACKS,
     MixerSend, MixerTrackIndex, NOTE_FINE_PITCH_MAX, Note, NoteColor, NoteExpression, PPQ, Pattern,
-    PatternId, PatternLane, PatternLength, PlaylistTrack, PlaylistTrackId, ProcessorKey, Project,
-    Rgb, STEPS_PER_BEAT, SampleRef, TEMPO_MAX, TEMPO_MIN, Tick, TimeSignature,
+    PatternId, PatternLane, PatternLength, PlaylistTrack, ProcessorKey, Project, Rgb,
+    STEPS_PER_BEAT, SampleRef, TEMPO_MAX, TEMPO_MIN, Tick, TimeSignature,
 };
 use studio_plugin::config::BUILTIN_PREFIX;
 use studio_plugin::{ParamDescriptor, ProcessorConfig, ProcessorId, Registry};
@@ -64,8 +64,6 @@ struct Converter<'a> {
     inserts: Vec<Option<MixerTrackIndex>>,
     /// Automation clip channels by FL channel number.
     automation_clips: HashMap<u16, AutomationId>,
-    /// Envelopes made from a pattern's control points, by FL pattern.
-    pattern_automation: BTreeMap<u16, Vec<AutomationId>>,
     /// Sample rate of each audio clip channel's sample, when it was read.
     sample_rates: HashMap<ChannelId, u32>,
 }
@@ -93,7 +91,6 @@ pub(crate) fn convert(fl: &FlProject, folder: &Path, stem: &str) -> FlpImport {
         missing: Vec::new(),
         inserts: Vec::new(),
         automation_clips: HashMap::new(),
-        pattern_automation: BTreeMap::new(),
         sample_rates: HashMap::new(),
     };
     for warning in &fl.warnings {
@@ -439,8 +436,14 @@ impl Converter<'_> {
             }
         }
         for link in &fl.links {
-            if let FlTarget::Mixer { insert, .. } = fl_automation::target(link.target) {
-                used.insert(usize::from(insert));
+            match fl_automation::target(link.target) {
+                FlTarget::Mixer { insert, .. } | FlTarget::Slot { insert, .. } => {
+                    used.insert(usize::from(insert));
+                }
+                FlTarget::Send { insert, to } => {
+                    used.extend([usize::from(insert), usize::from(to)]);
+                }
+                _ => {}
             }
         }
         // Routes alone do not count: FL 9 routes every insert to its four
@@ -597,6 +600,7 @@ impl Converter<'_> {
                 color: channel.color.map_or(DEFAULT_AUTOMATION_COLOR, color),
                 target: resolved,
                 points,
+                pattern: None,
             });
             self.automation_clips.insert(channel.iid, id);
         }
@@ -616,6 +620,29 @@ impl Converter<'_> {
             },
             FlTarget::Mixer { insert, param } => AutomationTarget::MixerTrack {
                 track: self.track(insert).ok_or_else(not_imported)?,
+                param,
+            },
+            FlTarget::Send { insert, to } => {
+                let track = self.track(insert).ok_or_else(not_imported)?;
+                let to = self.track(to).ok_or_else(not_imported)?;
+                // The main route became the output, not a send.
+                self.project
+                    .mixer_track(track)
+                    .filter(|strip| strip.sends.iter().any(|send| send.to == to))
+                    .ok_or_else(|| "the level of an insert's main output route".to_owned())?;
+                AutomationTarget::SendLevel { track, to }
+            }
+            FlTarget::Slot {
+                insert,
+                slot,
+                param,
+            } => AutomationTarget::EffectSlot {
+                slot: self
+                    .slot_map
+                    .get(&usize::from(insert))
+                    .and_then(|slots| slots.iter().find(|(at, _)| *at == usize::from(slot)))
+                    .map(|(_, id)| *id)
+                    .ok_or_else(not_imported)?,
                 param,
             },
             FlTarget::Tempo => AutomationTarget::Tempo,
@@ -694,9 +721,10 @@ impl Converter<'_> {
         Ok((resolved, ClipMapping::Plugin { link, scale }))
     }
 
-    /// A pattern's control points become one envelope per channel setting,
-    /// each value held until the next.
-    fn pattern_controls(&mut self, number: u16, pattern: &str, controls: &[FlControl]) {
+    /// A pattern's control points become envelopes the pattern owns, one per
+    /// channel setting, each value held until the next. They play wherever
+    /// the pattern plays.
+    fn pattern_controls(&mut self, owner: PatternId, pattern: &str, controls: &[FlControl]) {
         let mut lanes: BTreeMap<(u16, u16), Vec<&FlControl>> = BTreeMap::new();
         let mut skipped = 0usize;
         for control in controls {
@@ -759,8 +787,8 @@ impl Converter<'_> {
                 color: DEFAULT_AUTOMATION_COLOR,
                 target,
                 points: built,
+                pattern: Some(owner),
             });
-            self.pattern_automation.entry(number).or_default().push(id);
         }
     }
 
@@ -802,7 +830,7 @@ impl Converter<'_> {
             let name = pattern.name.clone();
             self.project.patterns.push(pattern);
             if !source.controls.is_empty() {
-                self.pattern_controls(*number, &name, &source.controls);
+                self.pattern_controls(id, &name, &source.controls);
             }
         }
         if detuned_unplayed > 0 {
@@ -863,6 +891,7 @@ impl Converter<'_> {
                 color: NoteColor::new(note.color),
                 fine_pitch: (f32::from(note.fine_pitch) - f32::from(NOTE_FINE_PITCH_CENTRE))
                     .clamp(-NOTE_FINE_PITCH_MAX, NOTE_FINE_PITCH_MAX),
+                group: (note.group != 0).then_some(u32::from(note.group)),
             },
         }
     }
@@ -963,7 +992,6 @@ impl Converter<'_> {
                 None => skipped += 1,
             }
         }
-        self.pattern_automation_clips();
         self.project
             .playlist
             .clips
@@ -990,64 +1018,6 @@ impl Converter<'_> {
                 later.join(", ")
             ));
         }
-    }
-
-    /// Pattern control points play wherever their pattern plays: each
-    /// envelope gets its own track, with a clip beside every clip of the
-    /// pattern.
-    fn pattern_automation_clips(&mut self) {
-        let placed: Vec<(PatternId, Tick, Tick, Tick)> = self
-            .project
-            .playlist
-            .clips
-            .iter()
-            .filter_map(|clip| match clip.source {
-                ClipSource::Pattern { pattern, offset } => {
-                    Some((pattern, clip.start, clip.length, offset))
-                }
-                ClipSource::Audio { .. } | ClipSource::Automation { .. } => None,
-            })
-            .collect();
-        let envelopes: Vec<(PatternId, AutomationId)> = self
-            .pattern_automation
-            .iter()
-            .filter_map(|(number, ids)| Some((*self.patterns.get(number)?, ids)))
-            .flat_map(|(pattern, ids)| ids.iter().map(move |id| (pattern, *id)))
-            .collect();
-        for (pattern, automation) in envelopes {
-            let clips: Vec<_> = placed
-                .iter()
-                .filter(|(placed, ..)| *placed == pattern)
-                .collect();
-            if clips.is_empty() {
-                continue;
-            }
-            let track = self.automation_track();
-            for (_, start, length, offset) in clips {
-                let id = self.project.allocate_clip_id();
-                self.project.playlist.clips.push(Clip {
-                    id,
-                    track,
-                    start: *start,
-                    length: *length,
-                    source: ClipSource::Automation {
-                        automation,
-                        offset: *offset,
-                    },
-                    muted: false,
-                });
-            }
-        }
-    }
-
-    /// A new playlist track for imported pattern automation.
-    fn automation_track(&mut self) -> PlaylistTrackId {
-        let id = self.project.allocate_playlist_track_id();
-        let number = self.project.playlist.tracks.len() + 1;
-        let mut track = PlaylistTrack::numbered(id, number);
-        track.name = AUTOMATION_TRACK_NAME.to_owned();
-        self.project.playlist.tracks.push(track);
-        id
     }
 
     fn clip(

@@ -12,5 +12,5 @@ pub use ops::{
     FillEvery, channel_root_key, clone_channels, fill_steps, fill_steps_on, free_track_routes,
     pattern_steps,
 };
-pub use steps::{lane_key, melodic_lane, plain_lane, step_index};
+pub use steps::{lane_key, melodic_lane, plain_lane, step_cell, step_index, step_shift};
 pub use swing::swung_start;

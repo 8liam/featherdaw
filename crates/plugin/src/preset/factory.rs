@@ -128,6 +128,7 @@ pub fn factory_entries() -> impl Iterator<Item = &'static FactoryPreset> {
         .chain(super::thump::THUMP_PRESETS)
         .chain(super::tines::TINES_PRESETS)
         .chain(super::drawbar::DRAWBAR_PRESETS)
+        .chain(super::bellwood::BELLWOOD_PRESETS)
         .chain(super::xenology::XENOLOGY_PRESETS)
         .chain(super::wavetable::WAVETABLE_PRESETS)
         .chain(super::bank::BANK)
@@ -138,6 +139,7 @@ pub fn factory_entries() -> impl Iterator<Item = &'static FactoryPreset> {
         .chain(super::vocal_pack::VOCAL_PACK)
         .chain(super::reverb_pack::REVERB_PACK)
         .chain(super::vocoder::VOCODER_PRESETS)
+        .chain(super::stutter::STUTTER_PRESETS)
         .chain(
             super::atlas::ATLAS_PRESETS
                 .iter()

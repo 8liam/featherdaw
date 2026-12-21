@@ -72,7 +72,11 @@ pub(super) const GRAPH_PAN: &str = "Pan";
 pub(super) const GRAPH_RELEASE: &str = "Release";
 pub(super) const GRAPH_MOD_X: &str = "Mod X";
 pub(super) const GRAPH_MOD_Y: &str = "Mod Y";
-pub(super) const GRAPH_HINT: &str = "Step values";
+pub(super) const GRAPH_FINE_PITCH: &str = "Fine pitch";
+pub(super) const GRAPH_NOTE: &str = "Note";
+pub(super) const GRAPH_SHIFT: &str = "Shift";
+pub(super) const GRAPH_HINT: &str =
+    "Step values: drag to draw, Ctrl+drag scales all, right-drag draws a ramp, Alt+click resets";
 pub(super) const SETTINGS_SAMPLE: &str = "Sample";
 pub(super) const SETTINGS_NO_SAMPLE: &str = "No sample. Drop one on the channel.";
 pub(super) const SETTINGS_ROOT_KEY: &str = "Root key";
@@ -127,6 +131,8 @@ pub(super) const GRAPH_HEIGHT: f32 = 56.0;
 pub(super) const GRAPH_BAR_INSET: f32 = 1.0;
 /// Velocity a reset step gets, and the pan it centers on.
 pub(super) const GRAPH_DEFAULT_PAN: f32 = 0.0;
+/// Semitones from the root key to the top or bottom of the note lane.
+pub(super) const GRAPH_NOTE_RANGE: f32 = 24.0;
 /// Channel settings dialog.
 pub(super) const SETTINGS_WIDTH: f32 = 320.0;
 pub(super) const ROOT_KEY_CHARS: usize = 3;

@@ -11,7 +11,10 @@ use studio_core::{ChannelId, ChannelKind, Edit, EditLabel, Note, PatternId};
 use studio_state::{AppState, ChannelSelection, ProjectStore, StateError};
 
 use super::channel_row::RowViews;
-use super::config::{GRAPH_MOD_X, GRAPH_MOD_Y, GRAPH_PAN, GRAPH_RELEASE, GRAPH_VELOCITY, MIDI_MAX};
+use super::config::{
+    GRAPH_FINE_PITCH, GRAPH_MOD_X, GRAPH_MOD_Y, GRAPH_NOTE, GRAPH_PAN, GRAPH_RELEASE, GRAPH_SHIFT,
+    GRAPH_VELOCITY, MIDI_MAX,
+};
 use super::graph::GraphLane;
 
 pub(super) type WorkspaceSelection = (PatternId, ChannelSelection);
@@ -40,6 +43,9 @@ pub struct ChannelRack {
 /// Which step value the graph editor shows and edits.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum GraphTarget {
+    /// Step key around the channel's root key, -1 to 1 of
+    /// `GRAPH_NOTE_RANGE` semitones.
+    Note,
     /// Note velocity, 0 to 1.
     #[default]
     Velocity,
@@ -51,16 +57,23 @@ pub enum GraphTarget {
     ModX,
     /// Modulation Y (FL: filter resonance), 0 to 1.
     ModY,
+    /// Fine pitch as a share of the largest detune, -1 to 1.
+    FinePitch,
+    /// Start delay inside the step as a share of a step, 0 to 1.
+    Shift,
 }
 
 impl GraphTarget {
     /// Every target, in menu order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
+        Self::Note,
         Self::Velocity,
         Self::Pan,
         Self::Release,
         Self::ModX,
         Self::ModY,
+        Self::FinePitch,
+        Self::Shift,
     ];
 
     /// Menu label.
@@ -71,12 +84,15 @@ impl GraphTarget {
             Self::Release => GRAPH_RELEASE,
             Self::ModX => GRAPH_MOD_X,
             Self::ModY => GRAPH_MOD_Y,
+            Self::FinePitch => GRAPH_FINE_PITCH,
+            Self::Shift => GRAPH_SHIFT,
+            Self::Note => GRAPH_NOTE,
         }
     }
 
     /// Whether values run from -1 to 1 around a center line.
     pub fn bipolar(self) -> bool {
-        self == Self::Pan
+        matches!(self, Self::Note | Self::Pan | Self::FinePitch)
     }
 }
 

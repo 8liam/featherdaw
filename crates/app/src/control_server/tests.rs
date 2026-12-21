@@ -666,11 +666,12 @@ fn connections_over_the_cap_are_closed() {
                 protocol_version: PROTOCOL_VERSION,
             },
         );
-        writer
-            .write_all(encode_line(&hello).unwrap().as_bytes())
-            .unwrap();
+        // Until a slot frees, the server closes each new connection at once.
+        // Linux then fails the write with a broken pipe, macOS the read with
+        // end of file: both mean "rejected, try again".
+        let sent = writer.write_all(encode_line(&hello).unwrap().as_bytes());
         let mut line = String::new();
-        if BufReader::new(stream).read_line(&mut line).unwrap_or(0) > 0 {
+        if sent.is_ok() && BufReader::new(stream).read_line(&mut line).unwrap_or(0) > 0 {
             break;
         }
         assert!(started.elapsed() < DEADLINE, "no slot came free");
@@ -1350,6 +1351,49 @@ fn live_edit_patterns_in_sets_where_patterns_open(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn stutter_pattern_reaches_the_store(cx: &mut TestAppContext) {
+    use studio_core::ProcessorKey;
+    use studio_plugin::builtin::{STUTTER_ID, StutterPatterns};
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let hello = || {
+        request(
+            1,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let add = RequestPayload::Command(Command::AddEffect {
+        track: studio_core::MixerTrackIndex(1),
+        processor: STUTTER_ID.into(),
+        index: None,
+    });
+    let replies = exchange(&server, &queue, vec![hello(), request(2, add)], cx);
+    let Response::EffectAdded { slot } = ok(&replies[1]) else {
+        panic!("expected a slot, got {:?}", replies[1]);
+    };
+    let slot = *slot;
+    let time = vec![[0.0, 0.0], [1.0, 0.5]];
+    let draw = RequestPayload::Command(Command::SetStutterPattern {
+        slot,
+        pattern: 2,
+        volume: None,
+        time: Some(time.clone()),
+    });
+    let replies = exchange(&server, &queue, vec![hello(), request(3, draw)], cx);
+    ok(&replies[1]);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let config = project.processor(ProcessorKey::Effect(slot)).unwrap();
+        let bank = StutterPatterns::from_blob(&config.state.blob).unwrap();
+        assert_eq!(bank.get(1).unwrap().time, time);
+        assert_eq!(bank.get(0), StutterPatterns::factory().get(0));
+    });
+}
+
+#[gpui::test]
 fn convolver_impulse_reaches_the_store(cx: &mut TestAppContext) {
     use studio_core::ProcessorKey;
     use studio_plugin::ParamId;
@@ -1994,4 +2038,157 @@ fn controller_feedback_follows_values_set_over_the_socket(cx: &mut TestAppContex
         );
         assert!(studio_state::controller_feedback(now, cx).is_empty());
     });
+}
+
+#[gpui::test]
+fn send_and_effect_slot_automation_reaches_the_store(cx: &mut TestAppContext) {
+    use studio_control::PointSpec;
+    use studio_core::{AutomationTarget, MixerTrackIndex, SlotAutomation};
+
+    init(cx);
+    let (_dir, server, queue) = start();
+    let (from, to) = (MixerTrackIndex(1), MixerTrackIndex(2));
+    let hello = |id| {
+        request(
+            id,
+            RequestPayload::Hello {
+                protocol_version: PROTOCOL_VERSION,
+            },
+        )
+    };
+    let command = |command| RequestPayload::Command(command);
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(1),
+            request(
+                2,
+                command(Command::SetMixerSend {
+                    track: from,
+                    to,
+                    level: 1.0,
+                    sidechain: None,
+                }),
+            ),
+            request(
+                3,
+                command(Command::AddEffect {
+                    track: to,
+                    processor: "openstudio.delay".into(),
+                    index: None,
+                }),
+            ),
+        ],
+        cx,
+    );
+    ok(&replies[1]);
+    let Response::EffectAdded { slot } = ok(&replies[2]) else {
+        panic!("expected a slot, got {:?}", replies[2]);
+    };
+    let slot = *slot;
+    let points = || {
+        [0, 96]
+            .map(|time| PointSpec {
+                time: studio_core::Tick(time),
+                value: 0.5,
+                curve: None,
+                tension: None,
+            })
+            .to_vec()
+    };
+    let create = |id, target| {
+        request(
+            id,
+            command(Command::CreateAutomation {
+                name: None,
+                target,
+                points: points(),
+                place: None,
+                pattern: None,
+            }),
+        )
+    };
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            hello(4),
+            create(5, AutomationTargetSpec::SendLevel { track: from, to }),
+            create(6, AutomationTargetSpec::EffectMix { slot }),
+            create(7, AutomationTargetSpec::EffectEnabled { slot }),
+        ],
+        cx,
+    );
+    for reply in &replies[1..] {
+        ok(reply);
+    }
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let targets: Vec<_> = project
+            .automation
+            .iter()
+            .map(|automation| automation.target)
+            .collect();
+        assert_eq!(
+            targets,
+            [
+                AutomationTarget::SendLevel { track: from, to },
+                AutomationTarget::EffectSlot {
+                    slot,
+                    param: SlotAutomation::Mix,
+                },
+                AutomationTarget::EffectSlot {
+                    slot,
+                    param: SlotAutomation::Enabled,
+                },
+            ]
+        );
+    });
+}
+
+#[gpui::test]
+fn live_ghost_notes_hide_and_show_channels(cx: &mut TestAppContext) {
+    init(cx);
+    let (_dir, server, queue) = start();
+    let channel = cx.update(|cx| AppState::global(cx).project.read(cx).project().channels[0].id);
+    let live = |id, command| request(id, RequestPayload::Live(command));
+    let replies = exchange(
+        &server,
+        &queue,
+        vec![
+            request(
+                1,
+                RequestPayload::Hello {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+            ),
+            live(
+                2,
+                LiveCommand::SetGhostNotes {
+                    show: Some(false),
+                    hidden_channels: Some(vec![channel]),
+                },
+            ),
+            live(
+                3,
+                LiveCommand::SetGhostNotes {
+                    show: None,
+                    hidden_channels: Some(vec![studio_core::ChannelId(9999)]),
+                },
+            ),
+            live(4, LiveCommand::DescribeUi),
+        ],
+        cx,
+    );
+    assert_eq!(ok(&replies[1]), &Response::Done);
+    assert!(
+        matches!(replies[2].result, Outcome::Error(_)),
+        "unknown channels are refused"
+    );
+    let Response::Ui(ui) = ok(&replies[3]) else {
+        panic!("describe_ui answers a ui view");
+    };
+    assert!(!ui.ghost_notes.show);
+    assert_eq!(ui.ghost_notes.hidden_channels, vec![channel]);
 }

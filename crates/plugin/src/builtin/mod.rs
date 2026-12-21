@@ -2,6 +2,7 @@
 //! `factories`.
 
 mod atlas;
+mod bellwood;
 mod chorus;
 mod compressor;
 mod convolver;
@@ -67,6 +68,7 @@ mod stack;
 mod stepbass;
 mod stereo;
 mod strand;
+mod stutter;
 mod synth;
 mod tape;
 #[cfg(test)]
@@ -96,6 +98,7 @@ pub use atlas::{
     ATLAS_BUILTIN_PATCHES, ATLAS_ID, ATLAS_LAYERS, ATLAS_PATCH_EXTENSIONS, AtlasPatch, AtlasState,
     check_atlas_patch, sf2_presets, sfz_sample_files,
 };
+pub use bellwood::BELLWOOD_ID;
 pub use chorus::CHORUS_ID;
 pub use compressor::COMPRESSOR_ID;
 pub use convolver::{
@@ -147,6 +150,11 @@ pub use stack::STACK_ID;
 pub use stepbass::STEPBASS_ID;
 pub use stereo::STEREO_ID;
 pub use strand::STRAND_ID;
+pub use stutter::{
+    CurvePoint as StutterPoint, MAX_POINTS as STUTTER_MAX_POINTS, MIN_POINTS as STUTTER_MIN_POINTS,
+    PATTERN_COUNT as STUTTER_PATTERNS, STUTTER_ID, StutterPattern, StutterPatterns,
+    curve_problem as stutter_curve_problem,
+};
 pub use synth::SYNTH_ID;
 pub use tape::TAPE_ID;
 pub use thump::THUMP_ID;
@@ -216,6 +224,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(tuner::factory()),
         Arc::new(stereo::factory()),
         Arc::new(shift::factory()),
+        Arc::new(stutter::factory()),
         Arc::new(multiband::factory()),
         Arc::new(trisquash::factory()),
         Arc::new(maximizer::factory()),
@@ -233,6 +242,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(tines::factory()),
         Arc::new(wavetable::factory()),
         Arc::new(drawbar::factory()),
+        Arc::new(bellwood::factory()),
     ]
 }
 
@@ -252,6 +262,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         COMPRESSOR_ID => compressor::layout(),
         REVERB_ID => reverb::layout(),
         SHIFT_ID => shift::layout(),
+        STUTTER_ID => stutter::layout(),
         STACK_ID => stack::layout(),
         MULTIBAND_ID => multiband::layout(),
         MAXIMIZER_ID => maximizer::layout(),
@@ -272,6 +283,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         THUMP_ID => thump::layout(),
         TINES_ID => tines::layout(),
         DRAWBAR_ID => drawbar::layout(),
+        BELLWOOD_ID => bellwood::layout(),
         XENOLOGY_ID => xenology::layout(),
         WAVETABLE_ID => wavetable::layout(),
         PITCH_SHIFTER_ID => pitch_shifter::layout(),
