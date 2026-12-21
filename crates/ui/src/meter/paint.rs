@@ -63,31 +63,28 @@ pub(super) fn paint(
             );
         };
         segment(px(0.0), length, colors.led_off);
-        // With an RMS level the peak bar is dimmed and RMS drawn solid on it.
-        let dim = if rms.is_some() {
-            PEAK_OVER_RMS_OPACITY
-        } else {
-            1.0
+        // With an RMS level, RMS is solid and only the part above it, up to
+        // the peak, is dimmed, so no band is drawn twice.
+        let (solid, dim) = match rms {
+            Some(rms) => (rms.min(level), Some((rms.min(level), level))),
+            None => (level, None),
         };
-        for (level, opacity) in [Some((level, dim)), rms.map(|rms| (rms, 1.0))]
-            .into_iter()
-            .flatten()
-        {
-            segment(
-                px(0.0),
-                length * level.min(WARNING_START),
-                colors.meter_low.opacity(opacity),
-            );
-            segment(
-                length * WARNING_START,
-                length * level.min(CLIP_START),
-                colors.meter_mid.opacity(opacity),
-            );
-            segment(
-                length * CLIP_START,
-                length * level,
-                colors.meter_high.opacity(opacity),
-            );
+        let mut bands = |from: f32, to: f32, opacity: f32| {
+            for (start, end, color) in [
+                (0.0, WARNING_START, colors.meter_low),
+                (WARNING_START, CLIP_START, colors.meter_mid),
+                (CLIP_START, 1.0, colors.meter_high),
+            ] {
+                segment(
+                    length * from.max(start),
+                    length * to.min(end),
+                    color.opacity(opacity),
+                );
+            }
+        };
+        bands(0.0, solid, 1.0);
+        if let Some((from, to)) = dim {
+            bands(from, to, PEAK_OVER_RMS_OPACITY);
         }
         if hold > 0.0 {
             let end = length * hold;
