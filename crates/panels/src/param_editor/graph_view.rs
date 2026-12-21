@@ -129,6 +129,7 @@ fn cell(name: &str, meter: AnyElement, text: String, colors: ThemeColors) -> Any
             .text_xs()
             .text_color(colors.text_muted)
             .line_height(px(NAME_LINE))
+            .whitespace_nowrap()
             .child(text)
     };
     div()
