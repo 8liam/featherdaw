@@ -10,7 +10,7 @@ use studio_plugin::builtin::{
     CONVOLVER_ID, CONVOLVER_IMPULSE_PARAM, IMPULSE_FILE, ImpulseSettings, STRETCH_RANGE,
     STUTTER_ID, STUTTER_PATTERNS, StutterPatterns, StutterPoint, stutter_curve_problem,
 };
-use studio_plugin::{ParamId, ProcessorConfig, ProcessorId, ProcessorState};
+use studio_plugin::{ParamId, ProcessorConfig, ProcessorId};
 
 use super::sampler::{conversion, owner_config};
 use super::samples::check_sample_path;
@@ -125,14 +125,7 @@ pub(super) fn add_effect(
         Some(index) => return Err(Invalid::EffectIndex(index, len).into()),
     };
     let id = project.allocate_effect_slot_id();
-    let slot = EffectSlot::new(
-        id,
-        ProcessorConfig {
-            processor: ProcessorId::new(processor),
-            state: ProcessorState::default(),
-            sandbox: None,
-        },
-    );
+    let slot = EffectSlot::new(id, ProcessorConfig::new(ProcessorId::new(processor)));
     let edits = vec![Edit::AddEffect { track, slot, index }];
     Ok(Built::new(edits, Response::EffectAdded { slot: id }))
 }
@@ -184,11 +177,7 @@ pub(super) fn replace_effect(
     project.effect(id).ok_or(EditError::EffectNotFound(id))?;
     Ok(Built::done(vec![Edit::SetProcessor {
         target: ProcessorKey::Effect(id),
-        config: ProcessorConfig {
-            processor: ProcessorId::new(processor),
-            state: ProcessorState::default(),
-            sandbox: None,
-        },
+        config: ProcessorConfig::new(ProcessorId::new(processor)),
     }]))
 }
 

@@ -9,6 +9,7 @@ use studio_core::{
     PatternId, PlaylistTrackId, Rgb, Tick,
 };
 
+use super::chain::ChainOp;
 use super::fields::*;
 use super::note_tools::{NoteFilterSpec, NoteTool};
 use crate::model::{
@@ -576,6 +577,14 @@ pub enum Command {
         /// Omitted keeps it.
         #[serde(default)]
         time: Option<Vec<[f32; 2]>>,
+    },
+    /// Edit the plugin chain of a Weave (`openstudio.weave`) effect or Weave
+    /// Synth (`openstudio.weave_synth`) channel, in order, all or nothing.
+    EditChain {
+        /// Channel or slot that holds the Weave.
+        owner: ProcessorOwner,
+        /// Changes.
+        ops: Vec<ChainOp>,
     },
     /// Create an automation envelope, optionally placed as a playlist clip.
     CreateAutomation {

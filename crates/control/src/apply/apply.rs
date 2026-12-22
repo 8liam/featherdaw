@@ -9,8 +9,8 @@ use studio_project::History;
 use super::config::labels;
 use super::types::{Applied, AudioProbes, Built, Planned, UndoStep};
 use super::{
-    automation, channels, controllers, kits, midi, mixer, note_tools, notes, patterns, playlist,
-    presets, rack, song,
+    automation, chain, channels, controllers, kits, midi, mixer, note_tools, notes, patterns,
+    playlist, presets, rack, song,
 };
 use crate::command::{Command, ControllerLinkSpec};
 use crate::config::{BATCH_LABEL, MAX_BATCH_COMMANDS};
@@ -323,6 +323,7 @@ fn build(
             file,
             stretch,
         } => mixer::set_impulse(project, slot, file.as_deref(), stretch),
+        Command::EditChain { owner, ops } => chain::edit(project, owner, &ops),
         Command::SetStutterPattern {
             slot,
             pattern,
@@ -573,6 +574,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::RandomizeProcessor { .. } => labels::RANDOMIZE,
         Command::SetPluginSandbox { .. } => labels::SET_SANDBOX,
         Command::SetEffectImpulse { .. } => labels::SET_IMPULSE,
+        Command::EditChain { .. } => labels::EDIT_CHAIN,
         Command::SetStutterPattern { .. } => labels::SET_STUTTER,
         Command::CreateAutomation { .. } => labels::CREATE_AUTOMATION,
         Command::SetAutomationPoints { .. } => labels::SET_AUTOMATION,

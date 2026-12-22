@@ -71,6 +71,18 @@ pub(super) fn config_for(
     Ok(preset.config)
 }
 
+/// The config of factory preset `id`, for `processor` when one is given.
+pub(super) fn factory_config(
+    id: &str,
+    processor: Option<&ProcessorId>,
+) -> Result<ProcessorConfig, ControlError> {
+    let preset = resolve(&PresetSpec::Factory { id: id.to_owned() })?;
+    if let Some(processor) = processor {
+        check_processor(&preset, processor)?;
+    }
+    Ok(preset.config)
+}
+
 fn check_processor(preset: &Preset, target: &ProcessorId) -> Result<(), Invalid> {
     if preset.config.processor == *target {
         return Ok(());

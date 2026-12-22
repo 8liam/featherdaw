@@ -315,6 +315,33 @@ pub enum Invalid {
         /// What is wrong with it.
         problem: String,
     },
+    /// The owner does not hold a chain.
+    #[error("the owner holds {0}, not a Weave ({WEAVE_ID} or {WEAVE_SYNTH_ID})", WEAVE_ID = studio_plugin::builtin::WEAVE_ID, WEAVE_SYNTH_ID = studio_plugin::builtin::WEAVE_SYNTH_ID)]
+    NotAChain(String),
+    /// A chain edit without changes.
+    #[error("give at least one op")]
+    NoChainOps,
+    /// A chain edit the chain refuses.
+    #[error("ops[{op}]: {error}")]
+    Chain {
+        /// Place in the list, from 0.
+        op: usize,
+        /// Why.
+        error: studio_plugin::chain::ChainError,
+    },
+    /// A new chain node without a plugin.
+    #[error("add needs processor, preset or both")]
+    NoNodeProcessor,
+    /// An audio cable into an instrument.
+    #[error(
+        "node {node} ({processor}) is an instrument and takes no audio; use to_port notes or sidechain"
+    )]
+    AudioIntoInstrument {
+        /// The node.
+        node: u32,
+        /// Its processor.
+        processor: String,
+    },
     /// Sample path that is not an absolute path to an audio file.
     #[error("{0} is not an absolute path to an existing audio file")]
     SamplePath(std::path::PathBuf),

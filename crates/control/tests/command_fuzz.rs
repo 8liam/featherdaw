@@ -110,13 +110,15 @@ impl Files {
     }
 }
 
-const PROCESSORS: [&str; 12] = [
+const PROCESSORS: [&str; 14] = [
     "openstudio.synth",
     "openstudio.sampler",
     "openstudio.reverb",
     "openstudio.delay",
     "openstudio.eq",
     "openstudio.stutter",
+    "openstudio.weave",
+    "openstudio.weave_synth",
     "openstudio.convolver",
     "openstudio.atlas",
     "openstudio.prism",
