@@ -4,7 +4,7 @@ use serde_json::Value;
 use studio_control::{Command, NoteSpec};
 
 use super::all_tools;
-use super::registry::{prune_defs, strip_def_descriptions};
+use super::registry::{compact_schema, prune_defs, strip_def_descriptions};
 use super::variant::tagged;
 use crate::config::{SHARED_CONVENTION_PHRASES, TOOL_LIST_BUDGET_BYTES};
 
@@ -619,4 +619,55 @@ fn stripping_descriptions_keeps_fields_named_description_and_data() {
             }
         })
     );
+}
+
+#[test]
+fn compacting_drops_only_what_adds_nothing() {
+    let mut schema = serde_json::json!({
+        "properties": {
+            "format": {"type": "integer", "format": "uint8", "minimum": 0, "maximum": 255},
+            "name": {"type": ["string", "null"], "default": null, "description": "Its name."},
+            "gain": {"type": "number", "format": "float", "default": 1.0},
+            "bare": {"oneOf": [
+                {"type": "string", "const": "a"},
+                {"type": "string", "const": "b"}
+            ]},
+            "documented": {"oneOf": [
+                {"type": "string", "const": "a", "description": "First."},
+                {"type": "string", "const": "b"}
+            ]}
+        }
+    });
+    compact_schema(&mut schema);
+    assert_eq!(
+        schema,
+        serde_json::json!({
+            "properties": {
+                "format": {"type": "integer", "minimum": 0, "maximum": 255},
+                "name": {"type": ["string", "null"], "description": "Its name."},
+                "gain": {"type": "number", "default": 1.0},
+                "bare": {"type": "string", "enum": ["a", "b"]},
+                "documented": {"oneOf": [
+                    {"type": "string", "const": "a", "description": "First."},
+                    {"type": "string", "const": "b"}
+                ]}
+            }
+        })
+    );
+}
+
+#[test]
+fn planned_commands_need_only_an_op() {
+    let tools = all_tools().tools();
+    let command = |name: &str| {
+        let tool = tools.iter().find(|tool| tool.name == name).unwrap();
+        tool.input_schema["$defs"]["Command"].clone()
+    };
+    assert_eq!(
+        command("mix_apply_suggestions")["required"],
+        serde_json::json!(["op"])
+    );
+    // apply_batch still spells out every command.
+    let spelled_out = command("apply_batch");
+    assert!(spelled_out["oneOf"].as_array().unwrap().len() > 50);
 }

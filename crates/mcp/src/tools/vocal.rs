@@ -231,7 +231,8 @@ pub fn register(registry: &mut ToolRegistry) {
         "Set an openstudio.pitch_corrector slot by name: key, scale or custom notes, retune, \
          humanize, formants, low latency, range, mix, target (scale or midi: follow the notes of \
          an instrument channel whose set_channel note_target is this track) and no_note (scale or \
-         pass_through, used in midi mode while no note is held). Returns its parameters.",
+         pass_through, used in midi mode while no note is held). Omitted fields keep their value. \
+         Returns its parameters.",
         Effect::Edit,
         set_pitch_correction,
     );
