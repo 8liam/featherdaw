@@ -220,6 +220,45 @@ fn a_phrase_splits_into_its_notes() {
     assert_eq!(doc.notes[0].end, doc.notes[1].start);
 }
 
+/// The notes of `voice` with the volume of each moment scaled by `level`.
+fn notes_at(seconds: f64, level: impl Fn(f64) -> f64, key: impl Fn(f64) -> f64) -> Vec<PitchNote> {
+    let mut audio = voice(seconds, |at| Some(key(at)));
+    for (frame, sample) in audio.planes[0].iter_mut().enumerate() {
+        *sample *= level(frame as f64 / f64::from(RATE)) as f32;
+    }
+    detect(&audio).notes
+}
+
+#[test]
+fn a_release_that_falls_away_is_no_note_of_its_own() {
+    // The last note fades out over its last stretch and its pitch sags.
+    for (release, sag, key) in [(0.1, 1.0, 48.0), (0.1, 1.0, 60.0), (0.2, 3.0, 57.0)] {
+        let past = |at: f64| ((at - 0.9) / release).clamp(0.0, 1.0);
+        let notes = notes_at(
+            0.9 + release,
+            |at| 1.0 - past(at),
+            |at| {
+                if at < 0.4 {
+                    key - 3.0
+                } else {
+                    key + 0.8 * (TAU * 5.0 * at).sin() - sag * past(at)
+                }
+            },
+        );
+        assert_eq!(notes.len(), 2, "release {release}, key {key}: {notes:?}");
+        assert!((f64::from(notes[1].center) - key).abs() < 0.3, "{notes:?}");
+        let end = notes[1].end as f64 / f64::from(RATE);
+        assert!(end > 0.9 + release * 0.7, "{notes:?}");
+    }
+}
+
+#[test]
+fn a_short_last_note_sung_at_full_level_stays() {
+    let notes = notes_at(1.0, |_| 1.0, |at| if at < 0.88 { 57.0 } else { 55.0 });
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!((notes[1].center - 55.0).abs() < 0.2, "{notes:?}");
+}
+
 #[test]
 fn unedited_audio_comes_back_unchanged() {
     let mut audio = voice(2.4, phrase);
