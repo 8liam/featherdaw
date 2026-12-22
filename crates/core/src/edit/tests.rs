@@ -825,3 +825,44 @@ fn a_new_pattern_needs_the_channels_of_its_lanes() {
     );
     assert_eq!(project, before);
 }
+
+#[test]
+fn the_sandbox_choice_survives_a_state_change_but_not_another_plugin() {
+    use studio_plugin::{ProcessorConfig, ProcessorId};
+
+    let mut project = Project::new_default();
+    let slot = project.allocate_effect_slot_id();
+    let config = |id: &str| ProcessorConfig::new(ProcessorId::new(id));
+    let target = ProcessorKey::Effect(slot);
+    project.mixer.tracks[1]
+        .effects
+        .push(EffectSlot::new(slot, config("clap:a")));
+    let undo = apply(
+        &mut project,
+        Edit::SetProcessorSandbox {
+            target,
+            sandbox: Some(true),
+        },
+    )
+    .unwrap();
+    let sandbox = |project: &Project| project.processor(target).unwrap().sandbox;
+    assert_eq!(sandbox(&project), Some(true));
+    let set = |id| Edit::SetProcessor {
+        target,
+        config: config(id),
+    };
+    apply(&mut project, set("clap:a")).unwrap();
+    assert_eq!(sandbox(&project), Some(true));
+    apply(&mut project, undo).unwrap();
+    assert_eq!(sandbox(&project), None);
+    apply(
+        &mut project,
+        Edit::SetProcessorSandbox {
+            target,
+            sandbox: Some(true),
+        },
+    )
+    .unwrap();
+    apply(&mut project, set("clap:b")).unwrap();
+    assert_eq!(sandbox(&project), None);
+}

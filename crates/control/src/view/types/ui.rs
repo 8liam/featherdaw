@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use studio_core::{ChannelId, PatternId, Tick};
 
-use crate::model::{PanelSpec, PlayModeSpec, ThemeSpec};
+use crate::model::{PanelSpec, PlayModeSpec, ProcessorOwner, ThemeSpec};
 
 /// The app's selection, panels and transport, so a client can act on what
 /// the user sees. Only the running app answers it.
@@ -48,6 +48,28 @@ pub struct UiView {
     /// Which other channels' notes the piano roll shows faintly.
     #[serde(default)]
     pub ghost_notes: GhostNotesView,
+    /// Hosted plugins, and which of them crashed.
+    #[serde(default)]
+    pub plugins: PluginsView,
+}
+
+/// Sandboxed plugins of the running app.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PluginsView {
+    /// Whether plugins without a setting of their own run in their own process.
+    pub sandbox_default: bool,
+    /// Sandboxed plugins that crashed and play silence until reload_plugin.
+    pub crashed: Vec<CrashedPluginView>,
+}
+
+/// One crashed plugin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CrashedPluginView {
+    /// Channel or slot that plays it.
+    #[serde(flatten)]
+    pub owner: ProcessorOwner,
+    /// How it ended.
+    pub reason: String,
 }
 
 /// The piano roll's ghost notes, FL's ghost channels.

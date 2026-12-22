@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{Entity, Subscription, Task};
-use studio_core::{AutomationTarget, EngineControl, EngineState, PlayMode, Tick};
+use studio_core::{AutomationTarget, EngineControl, EngineState, PlayMode, ProcessorKey, Tick};
 use studio_engine::StreamSignals;
 use studio_project::ProcessorHost;
 
@@ -22,6 +22,8 @@ pub struct EngineBridge {
     pub(crate) workspace: Entity<WorkspaceState>,
     /// The engine's song is out of date.
     pub(crate) song_dirty: bool,
+    /// Crashed sandboxed plugins as of the last `check_crashes`.
+    pub(crate) crashed: Vec<ProcessorKey>,
     /// Play mode last accepted by the engine.
     pub(crate) sent_mode: Option<PlayMode>,
     /// Pattern index last accepted by the engine.

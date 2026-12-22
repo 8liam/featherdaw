@@ -157,6 +157,7 @@ fn source_of(project: &Project, kind: &ChannelKind) -> ChannelSource {
         ChannelKind::Instrument { processor } => ChannelSource::Instrument {
             processor: processor.processor.0.clone(),
             layers: atlas_layers(processor),
+            sandbox: processor.sandbox,
         },
         ChannelKind::Layer { children } => ChannelSource::Layer {
             children: children.clone(),
@@ -368,6 +369,7 @@ pub(super) fn effect_summary(slot: &studio_core::EffectSlot) -> EffectSummary {
         enabled: slot.enabled,
         mix: slot.mix,
         name: slot.name.clone(),
+        sandbox: slot.processor.sandbox,
     }
 }
 

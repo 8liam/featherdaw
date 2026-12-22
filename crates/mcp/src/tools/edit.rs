@@ -596,6 +596,12 @@ const KITS: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "set_plugin_sandbox",
+        "set_plugin_sandbox",
+        "Run a clap:, vst3: or au: plugin in its own process, so its crash only silences it (macOS and Linux).",
+        Effect::Edit,
+    ),
+    (
         "dump_slices",
         "dump_slices",
         "Replace a Loop Slicer channel's notes in a pattern with one note per slice, at the slice \

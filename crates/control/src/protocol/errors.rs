@@ -22,7 +22,7 @@ impl ControlError {
                 ErrorCode::Io
             }
             Self::AudioEdit(error) => audio_edit_code(error),
-            Self::Engine(_) => ErrorCode::Internal,
+            Self::Engine(_) | Self::PluginCrashed { .. } => ErrorCode::Internal,
             Self::Paths(_) | Self::SocketPathTooLong(_) | Self::Unsaved | Self::UnsavedNew => {
                 ErrorCode::Unavailable
             }

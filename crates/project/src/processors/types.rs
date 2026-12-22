@@ -29,6 +29,8 @@ pub(crate) struct Live {
     /// instance continues where it left off instead of at the last project
     /// save. Used only while the project still has the same processor.
     pub(crate) carried: Option<Carried>,
+    /// Whether the instance was created in a helper process.
+    pub(crate) sandboxed: bool,
 }
 
 /// A dropped instance's own state, waiting for the instance that replaces it.

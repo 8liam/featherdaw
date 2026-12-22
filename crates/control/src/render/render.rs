@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use studio_core::{
     ClipId, ClipSource, EditError, EngineCommand, MixerTrack, MixerTrackIndex, PatternId,
-    PlaylistTrackId, Project, RenderSong, SamplePool, Tick,
+    PlaylistTrackId, ProcessorKey, Project, RenderSong, SamplePool, Tick,
 };
 use studio_engine::config::MAX_BLOCK_FRAMES;
 use studio_engine::{
@@ -18,7 +18,7 @@ use studio_engine::{
 use studio_media::{EncodeFormat, FlacBits, encode_file};
 use studio_plugin::config::MIN_SAMPLE_RATE;
 use studio_plugin::{ProcessSetup, Registry};
-use studio_project::compile_offline_hosted;
+use studio_project::{ProcessorHost, compile_offline_hosted};
 
 use super::types::{Consolidation, RenderOptions, RenderSettings, StemJob, StemSettings};
 use crate::command::{Command, PatternClipSpec};
@@ -296,8 +296,27 @@ fn render_compiled(
     let report = render_song_file(&song, processors, path, options, range, |_| {
         ControlFlow::Continue(())
     });
+    let plugins = check_plugins(&host);
     drop(host);
-    Ok(report?.unwrap_or_default())
+    let report = report?.unwrap_or_default();
+    if let Err(error) = plugins {
+        let _ = std::fs::remove_file(path);
+        return Err(error);
+    }
+    Ok(report)
+}
+
+/// Fails when a sandboxed plugin of a finished render crashed, since it was
+/// silent from then on.
+pub fn check_plugins(host: &ProcessorHost) -> Result<(), ControlError> {
+    let Some((key, reason)) = host.crashes().next() else {
+        return Ok(());
+    };
+    let owner = match key {
+        ProcessorKey::Channel(id) => format!("channel {}", id.0),
+        ProcessorKey::Effect(id) => format!("effect slot {}", id.0),
+    };
+    Err(ControlError::PluginCrashed { owner, reason })
 }
 
 pub(super) fn seconds(frames: u64, sample_rate: u32) -> f64 {

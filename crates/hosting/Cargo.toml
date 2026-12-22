@@ -17,12 +17,28 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+postcard.workspace = true
+
 [dev-dependencies]
+assert_no_alloc.workspace = true
 studio-core.workspace = true
 studio-engine.workspace = true
 studio-project.workspace = true
 hound.workspace = true
 tempfile.workspace = true
+
+# Only for the tests and benches; packages do not contain it.
+[[bin]]
+name = "sandbox-test-helper"
+path = "tests/support/helper.rs"
+test = false
+bench = false
+
+[[bench]]
+name = "sandbox"
+harness = false
 
 [lints]
 workspace = true

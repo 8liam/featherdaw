@@ -10,6 +10,10 @@ use studio_mcp::config::{CALL_LOG_FILTER, DEFAULT_LOG_FILTER, LOG_ENV};
 use tracing_subscriber::EnvFilter;
 
 fn main() -> ExitCode {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if let Some(code) = studio_hosting::run_sandbox_helper(&args) {
+        return code;
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let calling = cli::is_call(&args);
     let default_filter = if calling {

@@ -23,6 +23,7 @@ impl Params {
         let config = ProcessorConfig {
             processor: id,
             state: ProcessorState::default(),
+            sandbox: None,
         };
         let setup = ProcessSetup {
             sample_rate: CATALOG_SAMPLE_RATE,
