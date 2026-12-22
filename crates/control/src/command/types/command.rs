@@ -367,6 +367,14 @@ pub enum Command {
         /// (tape style: a longer clip also plays lower).
         #[serde(default)]
         stretch_mode: Option<StretchModeSpec>,
+        /// Tempo the sample was recorded at. Kept with the clip whether or
+        /// not it follows the song tempo.
+        #[serde(default)]
+        source_bpm: Option<f64>,
+        /// Follow the song tempo from the source tempo (true), or play at
+        /// the original speed (false). Applied after `stretch`.
+        #[serde(default)]
+        follow_tempo: Option<bool>,
     },
     /// Set an audio clip's gain, as FL's clip channel volume.
     SetAudioClipGain {
@@ -529,6 +537,14 @@ pub enum Command {
         /// Same seed, same result; omitted picks one.
         #[serde(default)]
         seed: Option<u64>,
+    },
+    /// Run a CLAP, VST3 or Audio Unit plugin in its own process, or not.
+    SetPluginSandbox {
+        /// Channel or slot.
+        owner: ProcessorOwner,
+        /// Omitted follows the app default.
+        #[serde(default)]
+        sandbox: Option<bool>,
     },
     /// Load an impulse response file into a convolver effect slot, or change
     /// its stretch. Loading a file also selects the `Loaded file` impulse.

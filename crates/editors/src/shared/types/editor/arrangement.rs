@@ -471,6 +471,17 @@ impl Editor {
         crate::playlist::fades::hit(&clip, bounds, position)
     }
 
+    /// Whether `position` grabs the gain handle of the audio clip `item`.
+    pub(in crate::shared) fn gain_hit(&self, item: Item, position: Point<Pixels>) -> bool {
+        let Item::Clip { clip, .. } = item else {
+            return false;
+        };
+        let bounds = self
+            .model
+            .item_bounds(item, self.layout.get(), self.viewport);
+        self.kind == Kind::Playlist && crate::playlist::gain::hit(&clip, bounds, position)
+    }
+
     /// Whether `position` lands on the menu glyph in `item`'s top-left corner.
     /// The channel of the audio clip whose title bar is under `position`.
     pub(in crate::shared) fn title_bar_channel(

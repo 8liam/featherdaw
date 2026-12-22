@@ -121,12 +121,29 @@ pub(super) fn set_param(
 pub(super) fn set_processor(
     project: &mut Project,
     target: ProcessorKey,
-    config: ProcessorConfig,
+    mut config: ProcessorConfig,
 ) -> Result<Edit, EditError> {
     let processor = processor_mut(project, target)?;
+    // Presets and state changes carry no sandbox choice of their own.
+    if processor.processor == config.processor {
+        config.sandbox = processor.sandbox;
+    }
     let previous = std::mem::replace(processor, config);
     Ok(Edit::SetProcessor {
         target,
         config: previous,
+    })
+}
+
+pub(super) fn set_sandbox(
+    project: &mut Project,
+    target: ProcessorKey,
+    sandbox: Option<bool>,
+) -> Result<Edit, EditError> {
+    let processor = processor_mut(project, target)?;
+    let previous = std::mem::replace(&mut processor.sandbox, sandbox);
+    Ok(Edit::SetProcessorSandbox {
+        target,
+        sandbox: previous,
     })
 }

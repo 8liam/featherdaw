@@ -13,6 +13,10 @@ pub struct EngineConfig {
     pub buffer_frames: u32,
     /// Output device. `None` is the system default.
     pub device_name: Option<String>,
+    /// Open at the rate the device runs at now, whatever
+    /// `preferred_sample_rate` says. For reopening after the device changed
+    /// its rate, so the engine does not fight whoever changed it.
+    pub follow_device_rate: bool,
 }
 
 impl Default for EngineConfig {
@@ -21,6 +25,7 @@ impl Default for EngineConfig {
             preferred_sample_rate: DEFAULT_SAMPLE_RATE,
             buffer_frames: DEFAULT_BUFFER_FRAMES,
             device_name: None,
+            follow_device_rate: false,
         }
     }
 }

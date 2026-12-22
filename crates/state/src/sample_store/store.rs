@@ -193,12 +193,56 @@ impl SampleStore {
     }
 
     fn insert(&mut self, id: SampleId, path: PathBuf, decoded: Decoded, cx: &mut Context<Self>) {
+        // The device rate changed while this one decoded.
+        let rate = self.engine.read(cx).sample_rate();
+        if rate != 0 && decoded.buffer.sample_rate != rate {
+            self.redecode_one(id, path.clone(), cx);
+        }
         self.pool.insert(id, decoded.buffer);
         self.peaks.insert(id, decoded.peaks);
         self.ids.insert(path, id);
         // Channels that use this sample can sound now.
         self.engine.update(cx, |engine, _| engine.mark_song_dirty());
         cx.notify();
+    }
+
+    /// Decodes every sample again after the engine's rate changed. Until a
+    /// sample is done its old buffer plays on, converted by the engine.
+    pub fn redecode(&mut self, cx: &mut Context<Self>) {
+        self.previews.clear();
+        let rate = self.engine.read(cx).sample_rate();
+        let stale: Vec<(SampleId, PathBuf)> = self
+            .ids
+            .iter()
+            .filter(|(_, id)| {
+                self.pool
+                    .get(**id)
+                    .is_some_and(|buffer| buffer.sample_rate != rate)
+            })
+            .map(|(path, id)| (*id, path.clone()))
+            .collect();
+        for (id, path) in stale {
+            self.redecode_one(id, path, cx);
+        }
+    }
+
+    fn redecode_one(&self, id: SampleId, path: PathBuf, cx: &mut Context<Self>) {
+        let generation = self.generation;
+        cx.spawn(
+            async move |this, cx| match decode(path.clone(), &this, cx).await {
+                Ok(decoded) => {
+                    let _ = this.update(cx, |store, cx| {
+                        if store.generation == generation {
+                            store.insert(id, path, decoded, cx);
+                        }
+                    });
+                }
+                Err(error) => {
+                    tracing::warn!(%error, path = %path.display(), "a sample keeps its old rate");
+                }
+            },
+        )
+        .detach();
     }
 
     /// Drops everything and decodes the samples of a newly opened project.

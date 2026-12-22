@@ -378,6 +378,8 @@ pub(super) struct StretchChange {
     pub(super) reverse: Option<bool>,
     pub(super) varispeed: Option<bool>,
     pub(super) stretch_mode: Option<StretchModeSpec>,
+    pub(super) source_bpm: Option<f64>,
+    pub(super) follow_tempo: Option<bool>,
 }
 
 fn audio_clip(project: &Project, id: ClipId) -> Result<(Clip, AudioClipParams), ControlError> {
@@ -453,7 +455,7 @@ pub(super) fn set_stretch(
         audio.pitch_cents = i16::try_from(total).map_err(|_| Invalid::ClipPitch(total))?;
     }
     if let Some(stretch) = change.stretch {
-        audio.stretch = match stretch {
+        audio.set_stretch(match stretch {
             ClipStretchSpec::Off => ClipStretch::Off,
             ClipStretchSpec::Ratio { ratio } => {
                 let range = STRETCH_RATIO_MIN..=STRETCH_RATIO_MAX;
@@ -465,7 +467,15 @@ pub(super) fn set_stretch(
             ClipStretchSpec::Tempo { source_bpm } => {
                 ClipStretch::from_source_tempo(Bpm(validate::tempo(source_bpm)?))
             }
-        };
+        });
+    }
+    if let Some(bpm) = change.source_bpm {
+        audio.set_source_bpm(Bpm(validate::tempo(bpm)?));
+    }
+    if let Some(follow) = change.follow_tempo
+        && !audio.set_follow_tempo(follow)
+    {
+        return Err(Invalid::NoSourceTempo(id.0).into());
     }
     if let Some(reverse) = change.reverse {
         audio.reverse = reverse;

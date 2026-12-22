@@ -75,6 +75,7 @@ pub(super) fn add_instrument(
         None => ProcessorConfig {
             processor: processor_id,
             state: ProcessorState::default(),
+            sandbox: None,
         },
     };
     let id = project.allocate_channel_id();

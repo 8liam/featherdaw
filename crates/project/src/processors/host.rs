@@ -8,7 +8,7 @@ use studio_core::{
 };
 use studio_plugin::{
     Controller, ParamChange, ParamId, PluginError, ProcessSetup, ProcessorConfig, ProcessorState,
-    Registry,
+    Registry, SandboxStatus,
 };
 
 use super::types::{Carried, Live, ProcessorHost, ProcessorSlots};
@@ -80,6 +80,38 @@ impl ProcessorHost {
         }
     }
 
+    /// Recreates one instance on the next `sync`, from the state it had. For
+    /// a crashed sandboxed plugin that is the last state its helper sent.
+    /// Returns whether there is such an instance.
+    pub fn reload(&mut self, key: ProcessorKey) -> bool {
+        let Some(live) = self.live.get_mut(&key) else {
+            return false;
+        };
+        live.reinstall();
+        true
+    }
+
+    /// Why the helper process of a sandboxed plugin is gone, or why the
+    /// plugin did not start in one. `reload` tries again.
+    pub fn crashed(&self, key: ProcessorKey) -> Option<String> {
+        let live = self.live.get(&key)?;
+        match (&live.controller, &live.error) {
+            (Some(controller), _) => match controller.sandbox() {
+                SandboxStatus::Crashed { reason } => Some(reason),
+                SandboxStatus::Off | SandboxStatus::Running => None,
+            },
+            (None, Some(error)) if live.sandboxed => Some(error.to_string()),
+            (None, _) => None,
+        }
+    }
+
+    /// Every crashed instance with the reason, in no particular order.
+    pub fn crashes(&self) -> impl Iterator<Item = (ProcessorKey, String)> {
+        self.live
+            .keys()
+            .filter_map(|&key| Some((key, self.crashed(key)?)))
+    }
+
     /// Why an instance could not be created, such as a missing plugin.
     pub fn error(&self, key: ProcessorKey) -> Option<&PluginError> {
         self.live.get(&key)?.error.as_ref()
@@ -100,17 +132,7 @@ impl ProcessorHost {
     /// the state they had, even when it was not saved into the project yet.
     pub fn reinstall_all(&mut self) {
         for live in self.live.values_mut() {
-            if let Some(blob) = live.controller.as_mut().and_then(|c| c.save_blob()) {
-                live.carried = Some(Carried {
-                    processor: live.config.processor.clone(),
-                    project_blob: live.config.state.blob.clone(),
-                    blob,
-                });
-            }
-            live.controller = None;
-            live.error = None;
-            // A kind no factory has: `sync` sees a change and recreates.
-            live.config.processor.0.clear();
+            live.reinstall();
         }
     }
 
@@ -157,12 +179,17 @@ impl ProcessorHost {
         config: &ProcessorConfig,
         commands: &mut Vec<EngineCommand>,
     ) {
+        let sandboxed = self.registry.sandboxes(config);
         if let Some(live) = self.live.get_mut(&key) {
             if live.config.processor == config.processor
                 && live.config.state.blob == config.state.blob
             {
-                send_params(live, &config.state, commands);
-                return;
+                if live.sandboxed == sandboxed {
+                    send_params(live, &config.state, commands);
+                    return;
+                }
+                // Only the process changes, so the state carries over.
+                live.reinstall();
             }
         } else {
             let Some(slot) = self.free.pop_front() else {
@@ -178,6 +205,7 @@ impl ProcessorHost {
                     controller: None,
                     error: None,
                     carried: None,
+                    sandboxed,
                 },
             );
         }
@@ -185,6 +213,7 @@ impl ProcessorHost {
             return;
         };
         live.config = config.clone();
+        live.sandboxed = sandboxed;
         let resumed = live.carried.take().and_then(|carried| {
             (carried.processor == config.processor && carried.project_blob == config.state.blob)
                 .then(|| {
@@ -244,6 +273,24 @@ impl ProcessorHost {
     }
 }
 
+impl Live {
+    /// Drops the instance and keeps its state, so the next `sync` recreates
+    /// it where it left off.
+    fn reinstall(&mut self) {
+        if let Some(blob) = self.controller.as_mut().and_then(|c| c.save_blob()) {
+            self.carried = Some(Carried {
+                processor: self.config.processor.clone(),
+                project_blob: self.config.state.blob.clone(),
+                blob,
+            });
+        }
+        self.controller = None;
+        self.error = None;
+        // A kind no factory has: `sync` sees a change and recreates.
+        self.config.processor.0.clear();
+    }
+}
+
 /// A song plus freshly created processors for an offline render: send the
 /// commands, then the song, to a new renderer running at `setup`.
 pub fn compile_offline(
@@ -266,7 +313,12 @@ pub fn compile_offline_hosted(
     setup: ProcessSetup,
 ) -> (RenderSong, Vec<EngineCommand>, ProcessorHost) {
     let mut host = ProcessorHost::new(registry, setup);
-    let commands = host.sync(project);
+    let mut commands = host.sync(project);
+    for command in &mut commands {
+        if let EngineCommand::InstallProcessor { processor, .. } = command {
+            processor.0.set_offline();
+        }
+    }
     host.confirm_delivered();
     (compile_song(project, pool, host.slots()), commands, host)
 }

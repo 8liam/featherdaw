@@ -56,6 +56,7 @@ pub(super) fn randomize(
         config: ProcessorConfig {
             processor: current.processor.clone(),
             state,
+            sandbox: None,
         },
     }]))
 }

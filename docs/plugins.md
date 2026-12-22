@@ -21,6 +21,9 @@ pub trait Processor: Send {
     fn latency(&self) -> u32 { 0 }
     fn realtime_safe(&self) -> bool { true }
     fn sidechain_input(&self) -> bool { false }           // read at prepare
+    // A processor in another process waits no longer than the deadline.
+    fn set_deadline(&mut self, deadline: Instant) {}
+    fn missed_deadline(&self) -> bool { false }
 }
 
 pub trait Controller {
@@ -37,6 +40,7 @@ pub trait Controller {
     fn open_editor(&mut self, title: &str) -> Result<(), PluginError> { Err(PluginError::NoEditor) }
     fn close_editor(&mut self) {}
     fn editor_open(&self) -> bool { false }
+    fn sandbox(&self) -> SandboxStatus { SandboxStatus::Off } // Off, Running or Crashed
 }
 
 pub trait ProcessorFactory: Send + Sync {
@@ -44,6 +48,9 @@ pub trait ProcessorFactory: Send + Sync {
     fn create(&self, state: &ProcessorState) -> Result<ProcessorInstance, PluginError>;
     fn create_prepared(&self, state: &ProcessorState, setup: &ProcessSetup)
         -> Result<ProcessorInstance, PluginError> { /* create, then prepare */ }
+    fn can_sandbox(&self) -> bool { false }
+    fn create_sandboxed(&self, state: &ProcessorState, setup: &ProcessSetup)
+        -> Result<ProcessorInstance, PluginError> { /* create_prepared */ }
 }
 ```
 
@@ -446,7 +453,37 @@ The parameter editor dialog has a Plugin window button when the plugin has an ed
 
 While an editor is open, an idle timer runs every 16 ms (every 250 ms otherwise). It calls `Controller::idle` for timers, resize requests and closed windows, then reads the parameter changes the plugins made themselves from their lock-free queues. A change between a gesture's begin and end becomes one `Edit::SetProcessorParam` when the gesture ends. A change outside a gesture is recorded after it has been still for 300 ms. Either way the edit lands in the project and in undo. When the project changes a value, `ProcessorHost` tells the plugin through `host_param_changed`, so its editor follows undo and the knobs.
 
+### Sandbox
+
+A hosted plugin can run in a helper process on macOS and Linux, so its crash does not end the app. It is off by default. The slot menu of an effect and the channel menu of an instrument have a "Run sandboxed" submenu (default, on, off), saved as `sandbox` in the project's `ProcessorConfig` and left out when it follows the default. Options > Plugins sets the default for every plugin without a choice, saved as `sandbox_plugins` in `settings.json`.
+
+The helper is the app binary started again as `featherdaw --sandbox-plugin`, one process per plugin instance. `crates/hosting/src/sandbox` holds both ends:
+
+- Audio goes through a ring of 8 blocks in POSIX shared memory. The audio thread writes the block's input, events and transport, raises a counter to publish it, and waits for the counter the helper raises when it is done. Either side spins for up to 30 microseconds, then sleeps on the counter: a futex on Linux, `__ulock_wait` on macOS, which is what the Rust standard library uses there. It takes no lock and allocates nothing. The reply is used in the same block, so the sandbox adds no latency.
+- The helper renders on a realtime thread: a time constraint policy on macOS, `SCHED_FIFO` on Linux. Linux grants that only to users with an `rtprio` limit; without it the thread runs at normal priority and more blocks can be late.
+- The renderer gives every processor of a callback the same deadline, 70% into the time the callback's audio plays (`DEADLINE_SHARE`), so the waits of several sandboxed plugins do not add up. A block that misses it is silent, the callback counts as an xrun, and later blocks do not wait until the helper has caught up. Note offs and parameter changes of skipped blocks are kept; note ons are dropped. An offline render waits up to 30 seconds for each block instead.
+- State, value texts, the editor and the plugin's own parameter changes go over a Unix socket as length-prefixed postcard messages, on the UI thread.
+
+When the helper ends, or finishes no block for 5 seconds, the plugin counts as crashed. It plays silence, and its mixer slot, channel row and parameter editor show "Crashed: reload" with the reason in the tooltip. The project is not touched. The helper sends the plugin's state at most 3 seconds after it changed, and Reload starts a new helper from the last one, so at most the last few seconds of edits made in the plugin's own window are lost. Saving the project while a plugin is down saves that last state too. An export or bounce in which a sandboxed plugin crashes fails instead of writing a file with a gap.
+
+The plugin's editor is a window of the helper process, since a view cannot be embedded across processes. It opens from the same button. It can fall behind the main window like the window of any other app. On Linux only CLAP plugins with their own floating window open one, as without the sandbox.
+
+Windows has no sandbox yet: the choice is kept in the project and the plugin runs in the app.
+
+Cost on the audio thread per `process` call, 3000 blocks at 48 kHz on an Apple Silicon Mac (`cargo bench -p studio-hosting --bench sandbox`). The calling thread has realtime priority, as a device's audio thread does:
+
+| Plugin | Frames | In process, median | Sandboxed, median | Sandboxed, p99 | Sandboxed, max |
+|---|---|---|---|---|---|
+| Test gain | 64 | 41 ns | 3,375 ns | 4,792 ns | 7,416 ns |
+| Test gain | 512 | 292 ns | 4,458 ns | 9,541 ns | 15,167 ns |
+| AULowpass | 64 | 334 ns | 4,166 ns | 5,083 ns | 7,166 ns |
+| AULowpass | 512 | 5,709 ns | 17,042 ns | 21,875 ns | 96,042 ns |
+
+No block was late and the added latency was 0 samples, with other builds running on the machine. From a thread of normal priority the slowest call took 0.6 ms. Linux has not been measured. Each instance also costs a process, so the sandbox is off by default.
+
 ### Testing
+
+`cargo test -p studio-hosting --test sandbox` runs a test plugin in a real helper process and makes it crash, panic, hang and fail to load.
 
 `cargo test -p studio-hosting --test export_render` renders projects through the WAV export path with the clack example plugins (`clack-plugin-polysynth.clap`, `clack-plugin-gain.clap`), the VST3 SDK examples (`note-expression-synth.vst3`, `adelay.vst3`, `again.vst3`) and Apple's DLSMusicDevice and AUDelay. Point `FEATHERDAW_TEST_PLUGINS` at a folder with the plugin files; without it the test is skipped. The format crates have smoke tests gated the same way.
 
@@ -481,7 +518,7 @@ No commercial plugin has been tested in this repository, since none can be insta
 - Plugin windows open on macOS for every format, and on Windows and Linux only for CLAP plugins with a floating window. They float next to the main window instead of sitting inside it.
 - No MIDI CC or per-note expression other than fine pitch tuning is sent to plugins, Audio Units and MIDI-only CLAP plugins play notes without their fine pitch, VST3 plugins get no pitch bend, and plugin output events other than parameter changes are dropped.
 - Plugins are tested on macOS only. The Windows and Linux builds compile but have not loaded a plugin.
-- A plugin that crashes after it was scanned, while it plays or in its editor, takes the app down with it. Audio Units are not loaded during the scan at all, so a unit that crashes when opened takes the app down the first time it is added.
+- A plugin that crashes after it was scanned, while it plays or in its editor, takes the app down with it unless it runs sandboxed. The sandbox is off by default and missing on Windows. Audio Units are not loaded during the scan at all, so without the sandbox a unit that crashes when opened takes the app down the first time it is added.
 - Audio Unit v3 app extensions are opened with the synchronous `AudioComponentInstanceNew`, which runs them out of process and can stall the UI while they start. Only version 2 units have been tested.
 - Audio Unit categories are the component type only. Generators (`augn`) and MIDI processors (`aumi`) are not listed.
 - A plugin that shows a licence or activation dialog while it is scanned hits the 30 second timeout and is listed as failed until Rescan.

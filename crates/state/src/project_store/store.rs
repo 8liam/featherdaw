@@ -339,12 +339,12 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
         | Edit::AddController { .. }
         | Edit::RemoveController { .. }
         | Edit::SetController { .. } => ChangeScope::Mixer,
-        Edit::SetProcessorParam { target, .. } | Edit::SetProcessor { target, .. } => {
-            match target {
-                ProcessorKey::Channel(_) => ChangeScope::Channels,
-                ProcessorKey::Effect(_) => ChangeScope::Mixer,
-            }
-        }
+        Edit::SetProcessorParam { target, .. }
+        | Edit::SetProcessor { target, .. }
+        | Edit::SetProcessorSandbox { target, .. } => match target {
+            ProcessorKey::Channel(_) => ChangeScope::Channels,
+            ProcessorKey::Effect(_) => ChangeScope::Mixer,
+        },
         Edit::SetTempo { .. } | Edit::SetTimeSignature { .. } => ChangeScope::Tempo,
         Edit::SetSwing { .. } => ChangeScope::Patterns,
         Edit::AddSample { .. } | Edit::RemoveSample { .. } => ChangeScope::Samples,

@@ -215,6 +215,7 @@ fn big_project(samples: &[PathBuf]) -> Project {
         let processor = ProcessorConfig {
             processor: ProcessorId::new(EFFECT_KINDS[index % EFFECT_KINDS.len()]),
             state: Default::default(),
+            sandbox: None,
         };
         project.mixer.tracks[index / EFFECTS_PER_INSERT + 1]
             .effects

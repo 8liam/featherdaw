@@ -7779,7 +7779,10 @@ dependencies = [
 name = "studio-hosting"
 version = "0.1.0-alpha.9"
 dependencies = [
+ "assert_no_alloc",
  "hound",
+ "libc",
+ "postcard",
  "serde",
  "serde_json",
  "studio-core",
@@ -7986,6 +7989,7 @@ name = "studio-utils"
 version = "0.1.0-alpha.9"
 dependencies = [
  "dirs 7.0.0",
+ "tempfile",
  "thiserror 2.0.21",
  "tracing",
 ]

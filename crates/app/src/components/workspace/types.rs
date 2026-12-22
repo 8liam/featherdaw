@@ -1,6 +1,7 @@
 //! Workspace types.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::component::dialog::DialogId;
@@ -23,6 +24,7 @@ pub(crate) struct Launch {
     pub(crate) started: Instant,
     pub(crate) settings: AppSettings,
     pub(crate) audio_error: Option<EngineError>,
+    pub(crate) midi: Rc<dyn crate::audio::midi::Backend>,
     pub(crate) autosave: Option<crate::autosave::Autosave>,
 }
 
@@ -86,6 +88,8 @@ pub(crate) struct Workspace {
     pub(super) take: Option<super::recording::Take>,
     /// The input stream live monitoring hears, while a track monitors.
     pub(super) monitor: Option<crate::audio::monitor::MonitorStream>,
+    /// Brings audio back when devices fail or return.
+    pub(super) devices: super::device_watch::DeviceWatch,
     pub(super) exporting: bool,
     pub(super) overlay: DebugOverlay,
     /// The command palette or shortcuts sheet last opened. It closes when a

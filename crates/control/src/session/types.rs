@@ -547,6 +547,17 @@ pub enum LiveCommand {
         /// The theme to use.
         theme: ThemeSpec,
     },
+    /// Start a hosted plugin again from its last state, after a crash.
+    ReloadPlugin {
+        /// Channel or slot.
+        owner: crate::model::ProcessorOwner,
+    },
+    /// Choose whether plugins without a sandbox setting of their own run in
+    /// their own process. Saved for the next launch; not part of the project.
+    SetSandboxDefault {
+        /// True sandboxes them.
+        on: bool,
+    },
 }
 
 /// One open project with its file, undo history, processor registry and,

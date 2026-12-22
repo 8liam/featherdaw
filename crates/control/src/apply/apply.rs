@@ -2,7 +2,8 @@
 
 use std::borrow::Cow;
 
-use studio_core::{ControllerLink, Edit, EditLabel, Project};
+use studio_core::{ControllerLink, Edit, EditError, EditLabel, ProcessorKey, Project};
+use studio_plugin::config::{AU_PREFIX, CLAP_PREFIX, VST3_PREFIX};
 use studio_project::History;
 
 use super::config::labels;
@@ -15,6 +16,7 @@ use crate::command::{Command, ControllerLinkSpec};
 use crate::config::{BATCH_LABEL, MAX_BATCH_COMMANDS};
 use crate::error::{ControlError, Invalid};
 use crate::hints::explain;
+use crate::model::ProcessorOwner;
 use crate::view::Response;
 
 /// Validates `command` against `project` and turns it into one labelled
@@ -262,6 +264,8 @@ fn build(
             reverse,
             varispeed,
             stretch_mode,
+            source_bpm,
+            follow_tempo,
         } => playlist::set_stretch(
             project,
             clip,
@@ -273,6 +277,8 @@ fn build(
                 reverse,
                 varispeed,
                 stretch_mode,
+                source_bpm,
+                follow_tempo,
             },
         ),
         Command::SetAudioClipGain { clip, gain_db } => playlist::set_gain(project, clip, gain_db),
@@ -470,6 +476,13 @@ fn build(
             amount,
             seed,
         } => presets::randomize(project, owner, amount, seed),
+        Command::SetPluginSandbox { owner, sandbox } => {
+            let target = hosted_plugin(project, owner)?;
+            Ok(Built::done(vec![Edit::SetProcessorSandbox {
+                target,
+                sandbox,
+            }]))
+        }
         Command::DumpSlices {
             pattern,
             channel,
@@ -479,6 +492,24 @@ fn build(
             group: studio_core::TakeGroupId(group),
             take,
         }])),
+    }
+}
+
+/// The key of an owner that plays a CLAP, VST3 or Audio Unit plugin.
+pub fn hosted_plugin(
+    project: &Project,
+    owner: ProcessorOwner,
+) -> Result<ProcessorKey, ControlError> {
+    let key = ProcessorKey::from(owner);
+    let config = project.processor(key).ok_or(EditError::NoProcessor(key))?;
+    let id = config.processor.as_str();
+    if [CLAP_PREFIX, VST3_PREFIX, AU_PREFIX]
+        .iter()
+        .any(|prefix| id.starts_with(prefix))
+    {
+        Ok(key)
+    } else {
+        Err(Invalid::NotHosted(id.to_owned()).into())
     }
 }
 
@@ -534,6 +565,7 @@ fn label_of(command: &Command) -> &'static str {
         Command::SetProcessorParam { .. } => labels::SET_PARAM,
         Command::LoadPreset { .. } => labels::LOAD_PRESET,
         Command::RandomizeProcessor { .. } => labels::RANDOMIZE,
+        Command::SetPluginSandbox { .. } => labels::SET_SANDBOX,
         Command::SetEffectImpulse { .. } => labels::SET_IMPULSE,
         Command::SetStutterPattern { .. } => labels::SET_STUTTER,
         Command::CreateAutomation { .. } => labels::CREATE_AUTOMATION,

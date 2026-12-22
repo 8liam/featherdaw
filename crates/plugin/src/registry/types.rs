@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
+
 use crate::error::PluginError;
 use crate::layout::CurvePoints;
 use crate::param::{ParamDescriptor, ParamId};
@@ -131,6 +133,27 @@ pub trait Controller {
     fn readout(&self) -> Option<Readout> {
         None
     }
+
+    /// Whether the plugin runs in a helper process, and whether that helper
+    /// is still alive.
+    fn sandbox(&self) -> SandboxStatus {
+        SandboxStatus::Off
+    }
+}
+
+/// Where a processor runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SandboxStatus {
+    /// Inside the app.
+    Off,
+    /// In a helper process that is running.
+    Running,
+    /// Its helper process ended or hung. The processor plays silence until
+    /// it is created again.
+    Crashed {
+        /// How the helper ended, for the user.
+        reason: String,
+    },
 }
 
 /// A live value a processor reports to its editor.
@@ -188,7 +211,7 @@ pub struct PitchReading {
 }
 
 /// Where a parameter change made by the plugin sits in a user gesture.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ParamChangeKind {
     /// The user grabbed a control. The value is the one before the change.
     Begin,
@@ -199,7 +222,7 @@ pub enum ParamChangeKind {
 }
 
 /// A parameter change a plugin made itself.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ParamChange {
     /// Which parameter.
     pub id: ParamId,
@@ -239,10 +262,26 @@ pub trait ProcessorFactory: Send + Sync {
         instance.processor.prepare(setup);
         Ok(instance)
     }
+
+    /// Whether `create_sandboxed` runs the processor in a helper process.
+    fn can_sandbox(&self) -> bool {
+        false
+    }
+
+    /// `create_prepared` in a helper process, so a crash of the plugin does
+    /// not end the app. Called only when `can_sandbox` returns true.
+    fn create_sandboxed(
+        &self,
+        state: &ProcessorState,
+        setup: &ProcessSetup,
+    ) -> Result<ProcessorInstance, PluginError> {
+        self.create_prepared(state, setup)
+    }
 }
 
 /// Every processor kind the host can create, keyed by id.
 #[derive(Clone, Default)]
 pub struct Registry {
     pub(super) factories: Vec<Arc<dyn ProcessorFactory>>,
+    pub(super) sandbox_default: bool,
 }

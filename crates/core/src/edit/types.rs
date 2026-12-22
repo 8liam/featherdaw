@@ -277,8 +277,17 @@ pub enum Edit {
     SetProcessor {
         /// Instrument channel or effect slot.
         target: ProcessorKey,
-        /// New kind and state.
+        /// New kind and state. While the kind stays the same, the target
+        /// keeps its own sandbox setting.
         config: ProcessorConfig,
+    },
+    /// Choose whether a hosted plugin runs in a helper process. `None`
+    /// follows the app's default.
+    SetProcessorSandbox {
+        /// Instrument channel or effect slot.
+        target: ProcessorKey,
+        /// New setting.
+        sandbox: Option<bool>,
     },
     /// Change the tempo.
     SetTempo {
@@ -534,6 +543,7 @@ impl Edit {
             Self::SetEffect { .. } => labels::SET_EFFECT,
             Self::SetProcessorParam { .. } => labels::SET_PROCESSOR_PARAM,
             Self::SetProcessor { .. } => labels::SET_PROCESSOR,
+            Self::SetProcessorSandbox { .. } => labels::SET_PROCESSOR_SANDBOX,
             Self::SetTempo { .. } => labels::SET_TEMPO,
             Self::SetTimeSignature { .. } => labels::SET_TIME_SIGNATURE,
             Self::SetSwing { .. } => labels::SET_SWING,

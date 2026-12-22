@@ -26,7 +26,7 @@ use super::config::{
     CPU_REFRESH, CPU_WIDTH, DOUBLE_CLICK, PATTERN_MODE_VALUE, PAUSE, PERCENT, PLAY,
     PLAY_MODE_GLYPH, PLAY_MODE_HINT, PLAY_MODE_WIDTH, POSITION_CHARS, RECESS_CORNER, ROW_HEIGHT,
     SECONDS_PER_MINUTE, SONG_MODE_VALUE, STOP, TIME_LABEL, TIME_LABEL_TEXT, TIME_PANEL_HINT,
-    TIME_PANEL_WIDTH, TIME_PRECISION,
+    TIME_PANEL_WIDTH, TIME_PRECISION, XRUN_HINT, XRUN_LABEL, XRUN_SHOWN_MAX,
 };
 use super::types::{Cpu, Position, TimeMode};
 
@@ -259,6 +259,15 @@ fn cpu_percent(cx: &App) -> u32 {
     (cpu * PERCENT).round() as u32
 }
 
+/// The underrun count beside the CPU load: nothing until there is one.
+fn xrun_text(xruns: u32) -> Option<String> {
+    match xruns {
+        0 => None,
+        1..=XRUN_SHOWN_MAX => Some(format!("{xruns} {XRUN_LABEL}")),
+        _ => Some(format!("{XRUN_SHOWN_MAX}+ {XRUN_LABEL}")),
+    }
+}
+
 /// Share of a full bar, clamped to one.
 fn fill(percent: u32) -> f32 {
     (percent as f32 / PERCENT).min(1.0)
@@ -268,6 +277,12 @@ impl Render for Cpu {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme(cx).colors;
         let percent = self.percent();
+        let xruns = AppState::global(cx).engine.read(cx).xruns();
+        let hint = if xruns == 0 {
+            CPU_HINT.to_owned()
+        } else {
+            format!("{CPU_HINT}. {xruns} {XRUN_HINT}")
+        };
         let bar = if percent > PERCENT as u32 {
             colors.meter_high
         } else {
@@ -299,7 +314,11 @@ impl Render for Cpu {
                             .size(px(CPU_GLYPH))
                             .color(colors.text_muted),
                     )
-                    .child(format!("{percent}%")),
+                    .child(format!("{percent}%"))
+                    .children(
+                        xrun_text(xruns)
+                            .map(|text| div().ml_auto().text_color(colors.meter_high).child(text)),
+                    ),
             )
             .child(
                 div()
@@ -316,7 +335,7 @@ impl Render for Cpu {
                         .bg(colors.text_muted)
                 }),
             ))
-            .tip(CPU_HINT)
+            .tip(hint)
     }
 }
 
@@ -367,6 +386,14 @@ mod tests {
         assert_eq!(cpu.history.len(), CPU_HISTORY);
         assert_eq!(cpu.history.front(), Some(&2));
         assert_eq!(cpu.percent(), CPU_HISTORY as u32 + 1);
+    }
+
+    #[test]
+    fn the_underrun_count_shows_once_there_is_one_and_stays_short() {
+        assert_eq!(xrun_text(0), None);
+        assert_eq!(xrun_text(3).as_deref(), Some("3 xr"));
+        assert_eq!(xrun_text(99).as_deref(), Some("99 xr"));
+        assert_eq!(xrun_text(4_000).as_deref(), Some("99+ xr"));
     }
 
     #[test]

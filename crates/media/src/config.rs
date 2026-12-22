@@ -54,5 +54,6 @@ pub const STRETCH_MIN_WINDOW: usize = 64;
 pub const STRETCH_TOLERANCE_DIVISOR: usize = 8;
 /// Every this many frames take part in the grain match, to keep it fast.
 pub const STRETCH_MATCH_STRIDE: usize = 4;
-/// Smallest window sum divided out, so the fade in at the start stays quiet.
+/// Smallest window sum divided out, where the input is too short to fill
+/// the output.
 pub const STRETCH_WEIGHT_FLOOR: f32 = 0.1;

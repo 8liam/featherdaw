@@ -1,11 +1,66 @@
 //! `NSWindow` wrapper for plugin editors.
 
+use std::cell::Cell;
 use std::ffi::c_void;
+use std::time::Duration;
 
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, MainThreadOnly as _};
-use objc2_app_kit::{NSBackingStoreType, NSFloatingWindowLevel, NSWindow, NSWindowStyleMask};
-use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSEventMask,
+    NSFloatingWindowLevel, NSWindow, NSWindowStyleMask,
+};
+use objc2_foundation::{
+    NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSRunLoop, NSSize, NSString,
+};
+
+thread_local! {
+    /// Whether `become_accessory_app` ran.
+    static ACCESSORY_APP: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Lets a process without an app run loop show windows, with no Dock icon or
+/// menu bar, and brings it to the front. Does nothing off the main thread.
+pub fn become_accessory_app() {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    if !ACCESSORY_APP.replace(true) {
+        app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+        app.finishLaunching();
+    }
+    #[allow(deprecated, reason = "its replacement needs macOS 14")]
+    app.activateIgnoringOtherApps(true);
+}
+
+/// Handles window and run loop events of the main thread for up to `wait` in
+/// a process without an app run loop.
+pub fn pump_events(wait: Duration) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    objc2::rc::autoreleasepool(|_| {
+        let until = NSDate::dateWithTimeIntervalSinceNow(wait.as_secs_f64());
+        // SAFETY: a constant string AppKit exports.
+        let mode = unsafe { NSDefaultRunLoopMode };
+        if !ACCESSORY_APP.get() {
+            NSRunLoop::currentRunLoop().runMode_beforeDate(mode, &until);
+            return;
+        }
+        let app = NSApplication::sharedApplication(mtm);
+        // Waits for the first event only, then takes what is there.
+        while let Some(event) = app.nextEventMatchingMask_untilDate_inMode_dequeue(
+            NSEventMask::Any,
+            Some(&until),
+            mode,
+            true,
+        ) {
+            app.sendEvent(&event);
+        }
+        app.updateWindows();
+    });
+}
 
 /// A titled, closable window holding one plugin view. It only lives on the
 /// main thread.

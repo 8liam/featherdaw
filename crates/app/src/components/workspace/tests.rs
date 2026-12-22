@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use gpui::base::Root;
 use gpui::component::WindowExt as _;
 use gpui::{
-    AppContext as _, Entity, Focusable as _, Modifiers, MouseButton, TestAppContext,
+    App, AppContext as _, Entity, Focusable as _, Modifiers, MouseButton, TestAppContext,
     VisualTestContext, point, px,
 };
 use studio_core::{
@@ -23,6 +23,7 @@ use crate::keymap;
 use crate::utils::LaunchOptions;
 
 mod controls;
+mod devices;
 mod frame_bench;
 mod samples;
 mod scenario;
@@ -143,11 +144,21 @@ fn launch_window(
     cx: &mut TestAppContext,
     engine: Box<dyn EngineControl>,
 ) -> (Entity<Workspace>, &mut VisualTestContext) {
+    let midi = Rc::new(crate::audio::midi::Midir);
+    launch_on(cx, midi, |cx| AppState::init(cx, Some(engine)))
+}
+
+/// Opens the main window on the stores `init` makes.
+fn launch_on(
+    cx: &mut TestAppContext,
+    midi: Rc<dyn crate::audio::midi::Backend>,
+    init: impl FnOnce(&mut App),
+) -> (Entity<Workspace>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui::init(cx);
         studio_ui::init(cx);
         studio_utils::paths::isolate_config_dir();
-        AppState::init(cx, Some(engine));
+        init(cx);
         cx.bind_keys(keymap::key_bindings());
     });
     let built = Rc::new(RefCell::new(None));
@@ -158,6 +169,7 @@ fn launch_window(
             started: Instant::now(),
             settings: AppSettings::default(),
             audio_error: None,
+            midi,
             autosave: None,
         };
         let workspace = cx.new(|cx| Workspace::new(launch, window, cx));

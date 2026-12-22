@@ -17,6 +17,7 @@ use super::layout_view::{dialog_width, is_live};
 use super::live::LiveParams;
 use super::prism::{self, PrismState};
 use super::types::ParamEditor;
+use crate::plugin_sandbox::crash_badge;
 
 impl ParamEditor {
     /// Opens a dialog with the parameters of `key`.
@@ -156,6 +157,7 @@ impl Render for ParamEditor {
             .flex_col()
             .gap(px(GAP))
             .child(bar)
+            .children(crash_badge(key, cx))
             .children(browser)
             .children(sampler)
             .children(slicer)

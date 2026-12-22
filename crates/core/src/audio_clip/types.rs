@@ -87,6 +87,11 @@ pub struct AudioClipParams {
     /// Whether the stretch keeps the pitch or resamples.
     #[serde(skip_serializing_if = "is_keep_pitch")]
     pub stretch_mode: StretchMode,
+    /// Tempo the sample was recorded at, in thousandths of a BPM; 0 when
+    /// unknown. Kept while the clip does not follow the project tempo, so
+    /// following can be switched back on.
+    #[serde(skip_serializing_if = "is_unknown_tempo")]
+    pub source_bpm_milli: u32,
 }
 
 /// The fades an audio clip plays with, after crossfades with its neighbors.
@@ -120,6 +125,10 @@ fn is_zero_gain(gain: &i16) -> bool {
 
 fn is_keep_pitch(mode: &StretchMode) -> bool {
     *mode == StretchMode::KeepPitch
+}
+
+fn is_unknown_tempo(milli: &u32) -> bool {
+    *milli == 0
 }
 
 fn is_false(flag: &bool) -> bool {

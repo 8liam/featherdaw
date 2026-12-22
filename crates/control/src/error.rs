@@ -38,6 +38,14 @@ pub enum ControlError {
     /// Offline rendering failed.
     #[error(transparent)]
     Engine(#[from] EngineError),
+    /// A sandboxed plugin crashed or did not start, so the render has gaps.
+    #[error("a sandboxed plugin failed during the render, {owner}: {reason}")]
+    PluginCrashed {
+        /// Channel or slot that plays it.
+        owner: String,
+        /// How it ended.
+        reason: String,
+    },
     /// The config directory is unavailable.
     #[error(transparent)]
     Paths(#[from] PathsError),
@@ -356,6 +364,9 @@ pub enum Invalid {
         "{0} is not a built-in processor; randomize_processor works on openstudio.* processors"
     )]
     NotBuiltin(String),
+    /// Built-in processors never leave the app's process.
+    #[error("{0} is built in; only CLAP, VST3 and Audio Unit plugins can be sandboxed or reloaded")]
+    NotHosted(String),
     /// A patch that cannot be loaded, with the reason.
     #[error("{0}")]
     Patch(String),
@@ -389,6 +400,9 @@ pub enum Invalid {
     /// Clip gain outside its range or not finite.
     #[error("clip gain {0} dB is outside {min}..={max} dB", min = studio_core::CLIP_GAIN_MILLIBELS_MIN / 100, max = studio_core::CLIP_GAIN_MILLIBELS_MAX / 100)]
     ClipGain(f32),
+    /// Following the tempo without a known source tempo.
+    #[error("clip {0} has no source tempo to follow the song from; send source_bpm")]
+    NoSourceTempo(u64),
     /// A number that is NaN or infinite.
     #[error("value must be a finite number")]
     NonFinite,

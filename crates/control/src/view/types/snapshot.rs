@@ -285,6 +285,9 @@ pub enum ChannelSource {
         /// Wavetable: the wavetable file of each oscillator, null for none.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         layers: Vec<Option<String>>,
+        /// Sandbox setting of a hosted plugin; absent follows the app default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sandbox: Option<bool>,
     },
     /// Layer channel: plays each note on its children.
     Layer {
@@ -403,6 +406,9 @@ pub struct AudioClipView {
     /// How the stretch is made.
     #[serde(default)]
     pub stretch_mode: StretchModeSpec,
+    /// Tempo the sample was recorded at, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_bpm: Option<f64>,
 }
 
 /// What a clip plays.
@@ -534,6 +540,9 @@ pub struct EffectSummary {
     /// Name given to the slot, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Sandbox setting of a hosted plugin; absent follows the app default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<bool>,
 }
 
 /// One automation envelope.
