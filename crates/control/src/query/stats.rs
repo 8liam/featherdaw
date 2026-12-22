@@ -3,8 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use studio_core::rack::channel_steps;
-use studio_core::time::{step_to_tick, ticks_per_bar, ticks_per_step};
+use studio_core::rack::{channel_loop, loop_starts};
+use studio_core::time::{ticks_per_bar, ticks_per_step};
 use studio_core::{
     Channel, ChannelId, ChannelKind, ClipSource, EditError, Note, Pattern, PatternId, PatternLane,
     Project, Tick,
@@ -92,21 +92,11 @@ fn channel_name(project: &Project, id: ChannelId) -> String {
 fn hits<'a>(project: &Project, lane: &'a PatternLane, length: Tick) -> Vec<(Tick, &'a Note)> {
     let every = project
         .channel(lane.channel)
-        .filter(|channel| channel.loop_steps.is_some())
-        .map_or(length, |channel| {
-            let steps = length.0.div_ceil(ticks_per_step().0.max(1));
-            let steps = channel_steps(channel, u32::try_from(steps).unwrap_or(u32::MAX));
-            step_to_tick(u64::from(steps)).min(length)
-        });
-    let pass = usize::try_from(every.0.max(1)).unwrap_or(usize::MAX);
+        .and_then(|channel| channel_loop(channel, length));
     lane.notes
         .iter()
-        .filter(|note| !note.muted && note.start < every)
-        .flat_map(|note| {
-            (note.start.0..length.0)
-                .step_by(pass)
-                .map(move |start| (Tick(start), note))
-        })
+        .filter(|note| !note.muted && note.start < length)
+        .flat_map(|note| loop_starts(note.start, every, length).map(move |start| (start, note)))
         .collect()
 }
 
