@@ -1750,6 +1750,78 @@ fn dust_deck_wear_reaches_the_app_as_commands() {
 }
 
 #[test]
+fn tideline_bands_reach_the_app_as_commands() {
+    let sandbox = Sandbox::new();
+    let socket = sandbox.config().join(SOCKET_FILE_NAME);
+    let listener = UnixListener::bind(&socket).unwrap();
+    let seen: Seen = Arc::default();
+    let app = fake_app(listener, socket.clone(), Arc::clone(&seen));
+
+    let mut client = Client::spawn(&sandbox);
+    assert_eq!(client.call("connection_status", json!({}))["mode"], "live");
+    let slot = client.call(
+        "add_effect",
+        json!({"track": 2, "processor": "openstudio.tideline"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let id_of = |name: &str| {
+        params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {params}"))["id"]
+            .as_u64()
+            .unwrap()
+    };
+    let threshold = id_of("Band 3 Threshold");
+    let dynamics = id_of("Band 3 Dynamics");
+    for (param, value) in [(threshold, -32.0), (dynamics, 1.0)] {
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": param, "value": value}),
+        );
+    }
+    let read = client.call("get_processor_params", json!({"owner": owner}));
+    for (param, value) in [(threshold, -32.0), (dynamics, 1.0)] {
+        let got = read["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["id"] == param)
+            .unwrap()["value"]
+            .clone();
+        assert_eq!(got, value, "{read}");
+    }
+    let automation = client.call(
+        "create_automation",
+        json!({"target": {"target": "processor_param", "owner": owner, "param": threshold},
+               "points": [{"time": 0, "value": 0.0}, {"time": 768, "value": 1.0}]}),
+    );
+    assert_eq!(
+        automation["state"]["automation"]["points"], 2,
+        "{automation}"
+    );
+    client.call("stop", json!({}));
+    app.join().unwrap();
+
+    let log = seen.lock().unwrap().clone();
+    for expected in [
+        "command:add_effect",
+        "command:set_processor_param",
+        "command:create_automation",
+    ] {
+        assert!(
+            log.iter().any(|seen| seen == expected),
+            "{expected} not in {log:?}"
+        );
+    }
+}
+
+#[test]
 fn mix_analyze_takes_a_genre_against_the_saved_file_in_live_mode() {
     let sandbox = Sandbox::new();
     let socket = sandbox.config().join(SOCKET_FILE_NAME);

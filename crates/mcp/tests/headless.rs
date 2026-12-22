@@ -1976,6 +1976,56 @@ fn a_sidechain_send_lets_the_kick_duck_the_pad_through_a_compressor() {
 }
 
 #[test]
+fn a_tideline_band_ducks_the_pad_from_a_sidechain_send() {
+    let sandbox = Sandbox::new();
+    let mut client = Client::spawn(&sandbox);
+    let (pad_track, kick_track) = pad_and_kick(&sandbox, &mut client);
+    let slot = client.call(
+        "add_effect",
+        json!({"track": pad_track, "processor": "openstudio.tideline"}),
+    )["slot"]
+        .as_u64()
+        .unwrap();
+    let owner = json!({"owner": "effect", "slot": slot});
+    let params = client.call("get_processor_params", json!({"owner": owner}));
+    let set = |client: &mut Client, name: &str, value: f64| {
+        let id = params["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|param| param["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} in {params}"))["id"]
+            .clone();
+        client.call(
+            "set_processor_param",
+            json!({"owner": owner, "param": id, "value": value}),
+        )
+    };
+    client.call(
+        "set_mixer_send",
+        json!({"track": kick_track, "to": pad_track, "level": 1.0, "sidechain": true}),
+    );
+    // A low shelf over both the 55 Hz kick and the 220 Hz pad.
+    for (name, value) in [
+        ("Band 1 Frequency", 1_000.0),
+        ("Band 1 Dynamics", 1.0),
+        ("Band 1 Threshold", -50.0),
+        ("Band 1 Ratio", 20.0),
+        ("Band 1 Attack", 0.1),
+        ("Band 1 Release", 40.0),
+        ("Band 1 Range", -24.0),
+    ] {
+        set(&mut client, name, value);
+    }
+    let even = duck_ratio(&render_left(&sandbox, &mut client, "tide-internal.wav"));
+    assert!(even > 0.9, "internal ratio {even}");
+    let picked = set(&mut client, "Band 1 Key", 1.0);
+    assert_eq!(picked["state"]["param"]["display"], "External", "{picked}");
+    let ducked = duck_ratio(&render_left(&sandbox, &mut client, "tide-keyed.wav"));
+    assert!(ducked < 0.3, "keyed ratio {ducked}");
+}
+
+#[test]
 fn a_peak_controller_ducks_the_pad_volume_with_the_kick() {
     let sandbox = Sandbox::new();
     let mut client = Client::spawn(&sandbox);

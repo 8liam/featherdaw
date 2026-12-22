@@ -60,6 +60,12 @@ pub trait Controller {
         None
     }
 
+    /// The live spectra and band gains of a dynamic equaliser, for its graph.
+    /// `None` for other processors.
+    fn equalizer(&self) -> Option<EqualizerReadout> {
+        None
+    }
+
     /// Main-thread housekeeping for hosted plugins: callbacks the plugin asked
     /// for, timers and editor resizes. The host calls it often while an
     /// instance exists, and more often while its editor is open.
@@ -110,6 +116,19 @@ pub trait Controller {
     fn readout(&self) -> Option<Readout> {
         None
     }
+}
+
+/// What a dynamic equaliser shows live.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EqualizerReadout {
+    /// Spectrum of the input, as `Controller::spectrum` returns it.
+    pub before: CurvePoints,
+    /// Spectrum of the output.
+    pub after: CurvePoints,
+    /// Gain change of each band's dynamics now, in dB: negative while it cuts.
+    pub band_gains: Vec<f32>,
+    /// Rate the processor runs at; 0 before it is prepared.
+    pub sample_rate: f32,
 }
 
 /// A live value a processor reports to its editor.

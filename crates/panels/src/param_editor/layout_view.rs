@@ -52,26 +52,16 @@ impl ParamEditor {
         colors: ThemeColors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let key = self.key;
-        let text = shown_text(key, page, cx);
         let spectrum = if has_analyzer(page) {
             AppState::global(cx)
                 .engine
                 .read(cx)
                 .processors()
-                .controller(key)
+                .controller(self.key)
                 .and_then(|controller| controller.spectrum())
                 .unwrap_or_default()
         } else {
             Vec::new()
-        };
-        let values = Values {
-            key,
-            config,
-            params: params.iter().map(|param| (param.id, param)).collect(),
-            text,
-            colors,
-            spectrum,
         };
         let strip = (titles.len() > 1).then(|| {
             TabBar::new(TABS_ID)
@@ -84,11 +74,7 @@ impl ParamEditor {
                     cx.notify();
                 }))
         });
-        let sections = page
-            .sections
-            .iter()
-            .enumerate()
-            .map(|(index, section)| section_box(index, section, &values));
+        let sections = self.sections(config, params, page, spectrum, colors, cx);
         div()
             .flex()
             .flex_col()
@@ -99,15 +85,51 @@ impl ParamEditor {
                     .id(BODY_ID)
                     .max_h(px(BODY_MAX_HEIGHT))
                     .overflow_y_scroll()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_start()
-                            .gap(px(GAP))
-                            .children(sections),
-                    ),
+                    .child(sections),
             )
+            .into_any_element()
+    }
+
+    /// The sections of `page` alone, for editors that draw their own graph.
+    pub(super) fn page_sections(
+        &self,
+        config: &ProcessorConfig,
+        params: &[ParamDescriptor],
+        page: &Tab,
+        colors: ThemeColors,
+        cx: &App,
+    ) -> AnyElement {
+        self.sections(config, params, page, Vec::new(), colors, cx)
+    }
+
+    fn sections(
+        &self,
+        config: &ProcessorConfig,
+        params: &[ParamDescriptor],
+        page: &Tab,
+        spectrum: Vec<[f32; 2]>,
+        colors: ThemeColors,
+        cx: &App,
+    ) -> AnyElement {
+        let values = Values {
+            key: self.key,
+            config,
+            params: params.iter().map(|param| (param.id, param)).collect(),
+            text: shown_text(self.key, page, cx),
+            colors,
+            spectrum,
+        };
+        let sections = page
+            .sections
+            .iter()
+            .enumerate()
+            .map(|(index, section)| section_box(index, section, &values));
+        div()
+            .flex()
+            .flex_wrap()
+            .items_start()
+            .gap(px(GAP))
+            .children(sections)
             .into_any_element()
     }
 }
@@ -501,12 +523,12 @@ pub(super) fn led(
         .into_any_element()
 }
 
-fn hint(message: String, cx: &mut App) {
+pub(super) fn hint(message: String, cx: &mut App) {
     let workspace = AppState::global(cx).workspace.clone();
     workspace.update(cx, |state, cx| state.set_hint(message, cx));
 }
 
-fn apply(edit: Edit, cx: &mut App) {
+pub(super) fn apply(edit: Edit, cx: &mut App) {
     let project = AppState::global(cx).project.clone();
     if let Err(error) = project.update(cx, |store, cx| store.apply(edit, cx)) {
         hint(error.to_string(), cx);

@@ -6,7 +6,7 @@ use gpui::{
     Styled as _, Window, div, px,
 };
 use studio_core::ProcessorKey;
-use studio_plugin::builtin::{PRISM_ID, editor_layout, layout_spec};
+use studio_plugin::builtin::{PRISM_ID, TIDELINE_ID, editor_layout, layout_spec};
 use studio_plugin::layout::{LayoutWidth, ParamLayout};
 use studio_plugin::{ParamDescriptor, PluginError};
 use studio_state::{AppState, ProjectEvent};
@@ -58,6 +58,7 @@ impl ParamEditor {
             layout: None,
             visual: None,
             prism: PrismState::default(),
+            tideline: Default::default(),
             refresh: None,
             analyzer_refresh: None,
             _subscriptions: [
@@ -167,6 +168,12 @@ impl Render for ParamEditor {
         if config.processor.as_str() == PRISM_ID {
             self.keep_refreshing(false, cx);
             let body = self.prism_body(&config, &params, cx);
+            return column.child(body).into_any_element();
+        }
+        if config.processor.as_str() == TIDELINE_ID {
+            self.keep_refreshing(true, cx);
+            let pages = self.layout(TIDELINE_ID, &params).tabs.clone();
+            let body = self.tideline_body(&config, &params, &pages, colors, cx);
             return column.child(body).into_any_element();
         }
         let selected = self.tab;

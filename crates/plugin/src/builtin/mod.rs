@@ -58,6 +58,7 @@ mod test_support;
 #[cfg(test)]
 mod tests;
 mod thump;
+mod tideline;
 mod transient;
 mod triosc;
 mod trisquash;
@@ -121,6 +122,8 @@ pub use stereo::STEREO_ID;
 pub use strand::STRAND_ID;
 pub use synth::SYNTH_ID;
 pub use thump::THUMP_ID;
+pub use tideline::TIDELINE_ID;
+pub use tideline::view as tideline_view;
 pub use transient::TRANSIENT_ID;
 pub use triosc::TRIOSC_ID;
 pub use trisquash::TRISQUASH_ID;
@@ -190,6 +193,7 @@ pub fn factories() -> Vec<Arc<dyn ProcessorFactory>> {
         Arc::new(stepbass::factory()),
         Arc::new(thump::factory()),
         Arc::new(xenology::factory()),
+        Arc::new(tideline::factory()),
     ]
 }
 
@@ -223,6 +227,7 @@ pub fn layout_spec(processor: &str) -> Option<LayoutSpec> {
         DUSTDECK_ID => dustdeck::layout(),
         STEPBASS_ID => stepbass::layout(),
         THUMP_ID => thump::layout(),
+        TIDELINE_ID => tideline::layout(),
         XENOLOGY_ID => xenology::layout(),
         PITCH_SHIFTER_ID => pitch_shifter::layout(),
         PITCH_CORRECTOR_ID => pitch_corrector::layout(),

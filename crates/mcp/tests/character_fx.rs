@@ -483,3 +483,20 @@ fn reverb_shimmer_settings_read_back_by_label() {
 fn delay_smear_processes_the_render() {
     assert_new_params_process("openstudio.delay", &[("Smear", 1.0), ("Feedback", 0.8)]);
 }
+
+#[test]
+fn tideline_bands_process_the_render_in_both_phase_modes() {
+    let bands = [
+        ("Band 1 Shape", 3.0),
+        ("Band 1 Frequency", 120.0),
+        ("Band 4 Frequency", 440.0),
+        ("Band 4 Dynamics", 1.0),
+        ("Band 4 Threshold", -50.0),
+        ("Band 4 Range", -18.0),
+        ("Band 8 Gain", 6.0),
+        ("Band 8 Channel", 1.0),
+    ];
+    assert_new_params_process("openstudio.tideline", &bands);
+    let linear: Vec<(&str, f64)> = bands.into_iter().chain([("Phase", 1.0)]).collect();
+    assert_new_params_process("openstudio.tideline", &linear);
+}

@@ -23,6 +23,8 @@ pub struct ParamEditor {
     pub(crate) visual: Option<Box<super::visual_view::VisualState>>,
     /// The open page and source tab of Prism's own editor.
     pub(crate) prism: super::prism::PrismState,
+    /// The selected band and node drag of Tideline's own editor.
+    pub(crate) tideline: super::tideline::TidelineState,
     pub(crate) _subscriptions: [Subscription; 2],
     /// The pending repaint while a live readout is shown.
     pub(crate) refresh: Option<Task<()>>,
