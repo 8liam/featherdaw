@@ -1,7 +1,11 @@
 //! Audio editor types.
 
 use serde::{Deserialize, Serialize};
-use studio_core::SampleBuffer;
+use studio_core::{FadeCurve, SampleBuffer, WaveformPeaks};
+
+use super::config::ZERO_SNAP_SECONDS;
+use super::noise::NoiseProfile;
+use crate::compute_plane_peaks;
 
 /// Decoded audio being edited: one plane per channel, all the same length.
 #[derive(Debug, Clone, PartialEq)]
@@ -64,20 +68,61 @@ pub enum EditOp {
         #[serde(default)]
         peak_db: Option<f32>,
     },
+    /// Scale the range to an integrated loudness (BS.1770). Peaks may pass
+    /// full scale; files are saved as 32-bit float, so nothing clips.
+    NormalizeLoudness {
+        /// Frames to scale.
+        range: FrameRange,
+        /// Loudness to reach, in LUFS.
+        lufs: f32,
+    },
+    /// Remove each channel's constant offset.
+    RemoveDc {
+        /// Frames to center.
+        range: FrameRange,
+    },
+    /// Make the range loop without a click, with a constant power crossfade.
+    /// The end of the range fades into the audio before its start. A range
+    /// at frame 0 has none, so its end is folded onto its start and the
+    /// range gets `fade` frames shorter.
+    CrossfadeLoop {
+        /// The loop.
+        range: FrameRange,
+        /// Crossfade length in frames.
+        fade: usize,
+    },
+    /// Learn the noise to remove from a range that holds only noise.
+    LearnNoise {
+        /// Frames with only noise.
+        range: FrameRange,
+    },
+    /// Lower the learned noise by spectral subtraction.
+    ReduceNoise {
+        /// Frames to clean.
+        range: FrameRange,
+        /// How much, 0 to 1.
+        amount: f32,
+    },
     /// Play the range backwards.
     Reverse {
         /// Frames to reverse.
         range: FrameRange,
     },
-    /// Ramp the range up from silence, linearly.
+    /// Ramp the range up: the first frame is silent, the last unchanged.
     FadeIn {
         /// Frames of the fade.
         range: FrameRange,
+        /// Shape of the ramp.
+        #[serde(default)]
+        curve: FadeCurve,
     },
-    /// Ramp the range down to silence, linearly.
+    /// Ramp the range down: the first frame is unchanged, the last silent.
     FadeOut {
         /// Frames of the fade.
         range: FrameRange,
+        /// Shape of the ramp.
+        #[serde(default)]
+        curve: FadeCurve,
     },
     /// Change the level of the range.
     Gain {
@@ -93,6 +138,15 @@ pub enum EditOp {
         /// Frames of silence.
         frames: usize,
     },
+}
+
+/// What edits hand on to later edits.
+#[derive(Debug, Clone, Default)]
+pub struct EditMemory {
+    /// The audio last cut or copied.
+    pub clipboard: Option<AudioDoc>,
+    /// The noise last learned.
+    pub noise: Option<NoiseProfile>,
 }
 
 /// What an edited and saved file holds.
@@ -122,6 +176,38 @@ impl FrameRange {
     /// Whether no frame is covered.
     pub const fn is_empty(self) -> bool {
         self.len() == 0
+    }
+}
+
+impl EditOp {
+    /// Whether the op changes the audio. Copy and learn only fill the
+    /// `EditMemory`.
+    pub fn changes_audio(&self) -> bool {
+        !matches!(self, Self::Copy { .. } | Self::LearnNoise { .. })
+    }
+
+    /// The op with its range and position moved to the nearest zero
+    /// crossings of `doc`.
+    pub fn snapped(mut self, doc: &AudioDoc) -> Self {
+        match &mut self {
+            Self::Paste { at } | Self::InsertSilence { at, .. } => *at = doc.zero_crossing(*at),
+            Self::Cut { range }
+            | Self::Copy { range }
+            | Self::Delete { range }
+            | Self::Trim { range }
+            | Self::Silence { range }
+            | Self::Normalize { range, .. }
+            | Self::NormalizeLoudness { range, .. }
+            | Self::RemoveDc { range }
+            | Self::CrossfadeLoop { range, .. }
+            | Self::LearnNoise { range }
+            | Self::ReduceNoise { range, .. }
+            | Self::Reverse { range }
+            | Self::FadeIn { range, .. }
+            | Self::FadeOut { range, .. }
+            | Self::Gain { range, .. } => *range = doc.snap_range(*range),
+        }
+        self
     }
 }
 
@@ -161,6 +247,59 @@ impl AudioDoc {
             frames: self.frames(),
             data: data.into_boxed_slice(),
         }
+    }
+
+    /// Waveform peaks of the audio.
+    pub fn peaks(&self) -> WaveformPeaks {
+        let planes: Vec<&[f32]> = self.planes.iter().map(Vec::as_slice).collect();
+        compute_plane_peaks(&planes, self.frames())
+    }
+
+    /// The channels summed at `frame`.
+    fn sum_at(&self, frame: usize) -> f32 {
+        self.planes
+            .iter()
+            .filter_map(|plane| plane.get(frame))
+            .sum()
+    }
+
+    /// Whether the audio crosses zero right before `frame`, or is zero there.
+    /// The start and end of the audio count.
+    fn crosses_at(&self, frame: usize) -> bool {
+        if frame == 0 || frame >= self.frames() {
+            return true;
+        }
+        let (before, after) = (self.sum_at(frame - 1), self.sum_at(frame));
+        after == 0.0 || (before < 0.0) != (after < 0.0)
+    }
+
+    /// The zero crossing of the summed channels nearest to `frame`, or
+    /// `frame` when there is none within `ZERO_SNAP_SECONDS`.
+    /// A frame past the end stays, so an edit there still fails.
+    pub fn zero_crossing(&self, frame: usize) -> usize {
+        if frame > self.frames() {
+            return frame;
+        }
+        let reach = (f64::from(self.sample_rate) * ZERO_SNAP_SECONDS) as usize;
+        (0..=reach)
+            .find_map(|distance| {
+                [frame.checked_sub(distance), frame.checked_add(distance)]
+                    .into_iter()
+                    .flatten()
+                    .filter(|at| *at <= self.frames())
+                    .find(|at| self.crosses_at(*at))
+            })
+            .unwrap_or(frame)
+    }
+
+    /// `range` with both ends on zero crossings, or `range` itself when they
+    /// would meet.
+    pub fn snap_range(&self, range: FrameRange) -> FrameRange {
+        let snapped = FrameRange::new(
+            self.zero_crossing(range.start),
+            self.zero_crossing(range.end),
+        );
+        if snapped.is_empty() { range } else { snapped }
     }
 
     /// Frames per channel.
