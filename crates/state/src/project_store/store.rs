@@ -323,6 +323,8 @@ pub(crate) fn change_scope(edit: &Edit) -> ChangeScope {
         | Edit::RemoveMarker { .. }
         | Edit::SetMarker { .. }
         | Edit::SetLoopRegion { .. }
+        | Edit::SetLaunchSlot { .. }
+        | Edit::SetPerformance { .. }
         | Edit::AddAutomation { .. }
         | Edit::RemoveAutomation { .. }
         | Edit::SetAutomation { .. } => ChangeScope::Playlist,

@@ -47,6 +47,7 @@ pub enum MenuCommand {
     ChannelRack,
     Mixer,
     Browser,
+    Performance,
     Maximize,
     CloseAll,
     Minimize,

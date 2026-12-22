@@ -157,6 +157,7 @@ const VIEW: MenuSpec = MenuSpec {
         keyed("Channel rack", "F6", C::ChannelRack),
         keyed("Mixer", "F9", C::Mixer),
         keyed("Browser", BROWSER_KEY, C::Browser),
+        keyed("Performance mode", "Shift+F5", C::Performance),
         SEP,
         keyed("Maximize playlist", "Return", C::Maximize),
         keyed("Close all windows", "F12", C::CloseAll),

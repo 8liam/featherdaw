@@ -80,6 +80,7 @@ impl EngineBridge {
             dropped: 0,
             last_drop_warning: None,
             automation_capture: None,
+            launch_capture: None,
             sent_monitor_routes: NO_MONITOR_ROUTES,
             _poll: poll,
             _subscriptions: subscriptions,
@@ -286,7 +287,7 @@ impl EngineBridge {
     }
 
     /// Returns whether the engine accepted the command.
-    fn try_send(&mut self, command: EngineCommand) -> bool {
+    pub(super) fn try_send(&mut self, command: EngineCommand) -> bool {
         let Some(engine) = self.engine.as_mut() else {
             return false;
         };
@@ -354,7 +355,7 @@ impl EngineBridge {
         }
     }
 
-    fn sync_song_and_transport(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn sync_song_and_transport(&mut self, cx: &mut Context<Self>) -> bool {
         if self.song_dirty {
             self.send_song(cx);
         }
@@ -403,8 +404,14 @@ impl EngineBridge {
                 != self.state.recording.map(|take| take.started_at);
         let levels = next.meters != self.state.meters
             || next.channel_activity != self.state.channel_activity;
+        let launches = next.launch != self.state.launch;
+        let stopped = self.state.playing && !next.playing;
         self.state.clone_from(next);
+        self.capture_launches(stopped, cx);
 
+        if launches && !transport {
+            cx.notify();
+        }
         if transport {
             cx.emit(EngineEvent::TransportChanged);
             cx.notify();

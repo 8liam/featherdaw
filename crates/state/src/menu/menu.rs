@@ -51,6 +51,7 @@ impl MenuCommand {
             Self::ChannelRack => Box::new(actions::ToggleChannelRack),
             Self::Mixer => Box::new(actions::ToggleMixer),
             Self::Browser => Box::new(actions::ToggleBrowser),
+            Self::Performance => Box::new(actions::TogglePerformance),
             Self::Maximize => Box::new(actions::MaximizePlaylist),
             Self::CloseAll => Box::new(actions::CloseAllPanels),
             Self::Minimize => Box::new(actions::Minimize),

@@ -91,6 +91,8 @@ pub(crate) const PIANO_ROLL: &str = "f7";
 pub(crate) const MIXER: &str = "f9";
 /// Browser.
 pub(crate) use studio_ui::bindings::BROWSER_KEY as BROWSER;
+/// Launch grid.
+pub(crate) const PERFORMANCE: &str = "shift-f5";
 /// Maximize or restore the playlist.
 pub(crate) const MAXIMIZE: &str = "enter";
 /// Close the focused panel.

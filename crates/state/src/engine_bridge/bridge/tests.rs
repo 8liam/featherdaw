@@ -4,8 +4,10 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use gpui::{Entity, TestAppContext};
+use studio_core::audio::{LaunchLane, LaunchPlaying, LaunchSpan, LaunchTarget};
 use studio_core::{
-    Bpm, Edit, EngineCommand, EngineControl, EngineSendError, EngineState, PlayMode, Tick,
+    Bpm, ClipSource, Edit, EngineCommand, EngineControl, EngineSendError, EngineState,
+    LaunchContent, LaunchMode, LaunchQuantize, LaunchSlot, PlayMode, PlaylistTrackId, Tick,
 };
 
 use super::EngineBridge;
@@ -352,4 +354,158 @@ fn a_removal_lost_to_a_full_queue_is_sent_again(cx: &mut TestAppContext) {
     log.borrow_mut().commands.clear();
     wait(cx);
     assert_eq!(processor_commands(&log), ["remove 0", "song None"]);
+}
+
+/// Performance mode with one slot for the first pattern on the first track.
+/// Returns that track.
+fn launch_grid(cx: &mut TestAppContext, length: Option<Tick>) -> PlaylistTrackId {
+    let (track, pattern) = cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        (project.playlist.tracks[0].id, project.patterns[0].id)
+    });
+    apply(
+        cx,
+        Edit::SetLaunchSlot {
+            track,
+            scene: 0,
+            slot: Some(LaunchSlot {
+                track,
+                scene: 0,
+                content: LaunchContent::Clip {
+                    source: ClipSource::Pattern {
+                        pattern,
+                        offset: Tick::ZERO,
+                    },
+                    length,
+                },
+                mode: LaunchMode::Trigger,
+                key: None,
+            }),
+        },
+    );
+    apply(
+        cx,
+        Edit::SetPerformance {
+            enabled: true,
+            quantize: LaunchQuantize::Bar,
+        },
+    );
+    track
+}
+
+fn recorded(cx: &mut TestAppContext) -> Vec<(u64, u64, u64)> {
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let clips = project.playlist.clips.iter();
+        clips
+            .map(|clip| match clip.source {
+                ClipSource::Pattern { offset, .. } => (clip.start.0, clip.length.0, offset.0),
+                _ => panic!("not a pattern"),
+            })
+            .collect()
+    })
+}
+
+#[gpui::test]
+fn launches_reach_the_engine_after_the_grid_and_only_while_it_is_on(cx: &mut TestAppContext) {
+    let log = setup(cx);
+    let bridge = bridge(cx);
+    let target = LaunchTarget::Scene(0);
+    assert!(!bridge.update(cx, |bridge, cx| bridge.launch(target, None, cx)));
+    launch_grid(cx, None);
+    assert!(bridge.update(cx, |bridge, cx| bridge.launch(target, None, cx)));
+    let commands = &log.borrow().commands;
+    let swap = commands.iter().position(
+        |command| matches!(command, EngineCommand::SwapSong(song) if song.performance.enabled),
+    );
+    let launch = commands
+        .iter()
+        .position(|command| matches!(command, EngineCommand::Launch { .. }));
+    assert!(swap.is_some() && swap < launch);
+}
+
+#[gpui::test]
+fn recorded_launches_become_clips_in_one_undo_step(cx: &mut TestAppContext) {
+    let log = setup(cx);
+    let track = launch_grid(cx, None);
+    let bridge = bridge(cx);
+    wait(cx);
+    // Already looping when the take starts, partway through its second bar.
+    let playing = |scene, start, pass| LaunchLane {
+        track,
+        playing: Some(LaunchPlaying {
+            scene,
+            start: Tick(start),
+            pass: Tick(pass),
+            length: Tick(384),
+        }),
+        queued: None,
+    };
+    {
+        let state = &mut log.borrow_mut().state;
+        state.playing = true;
+        state.playhead = Tick(480);
+        state.launch.lanes[0] = Some(playing(0, 0, 384));
+    }
+    wait(cx);
+    bridge.update(cx, |bridge, cx| bridge.record_launches(true, cx));
+    {
+        let state = &mut log.borrow_mut().state;
+        state.launch.ended[0] = LaunchSpan {
+            track,
+            scene: 0,
+            start: Tick(0),
+            end: Tick(768),
+            length: Tick(384),
+        };
+        state.launch.ended_count = 1;
+        state.launch.lanes[0] = Some(playing(0, 1_152, 1_152));
+        state.playhead = Tick(1_300);
+    }
+    wait(cx);
+    assert_eq!(recorded(cx), [], "nothing is written during the take");
+    let added = bridge.update(cx, |bridge, cx| bridge.record_launches(false, cx));
+    assert_eq!(added, 2);
+    assert_eq!(recorded(cx), [(480, 288, 96), (1_152, 148, 0)]);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.clone();
+        project.update(cx, |project, cx| project.undo(cx));
+    });
+    assert_eq!(recorded(cx), []);
+}
+
+#[gpui::test]
+fn stopping_ends_the_take_and_odd_loops_become_one_clip_per_pass(cx: &mut TestAppContext) {
+    let log = setup(cx);
+    // The pattern is a bar long, so a half bar loop cannot be one clip.
+    let track = launch_grid(cx, Some(Tick(192)));
+    let bridge = bridge(cx);
+    log.borrow_mut().state.playing = true;
+    wait(cx);
+    bridge.update(cx, |bridge, cx| bridge.record_launches(true, cx));
+    // A slot cleared before the stop is still recorded.
+    wait(cx);
+    apply(
+        cx,
+        Edit::SetLaunchSlot {
+            track,
+            scene: 0,
+            slot: None,
+        },
+    );
+    {
+        let state = &mut log.borrow_mut().state;
+        state.playing = false;
+        state.launch.ended[0] = LaunchSpan {
+            track,
+            scene: 0,
+            start: Tick(0),
+            end: Tick(480),
+            length: Tick(192),
+        };
+        state.launch.ended_count = 1;
+    }
+    wait(cx);
+    assert!(!bridge.read_with(cx, |bridge, _| bridge.recording_launches()));
+    assert_eq!(recorded(cx), [(0, 192, 0), (192, 192, 0), (384, 96, 0)]);
 }

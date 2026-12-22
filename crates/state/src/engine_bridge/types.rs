@@ -37,6 +37,8 @@ pub struct EngineBridge {
     /// Control moves recorded during playback, while automation recording
     /// is on. Kept on the UI thread, so the audio thread never sees it.
     pub(crate) automation_capture: Option<Vec<AutomationCapture>>,
+    /// Launches being recorded into the playlist.
+    pub(crate) launch_capture: Option<super::launches::LaunchCapture>,
     /// Monitor routes last accepted by the engine.
     pub(crate) sent_monitor_routes: studio_core::MonitorRoutes,
     pub(crate) _poll: Option<Task<()>>,
