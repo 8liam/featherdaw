@@ -31,6 +31,10 @@ pub(super) enum RackCommand {
     ToggleStep,
     /// Hide the step cursor.
     LeaveSteps,
+    /// Play the selected channels' steps back to front.
+    Reverse,
+    /// Draw new random steps on the selected channels.
+    Randomize,
 }
 
 /// Bindings in the `ChannelRack` context.

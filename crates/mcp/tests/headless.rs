@@ -223,6 +223,100 @@ fn builds_and_renders_a_drum_and_bass_song() {
         json!({"pattern": pattern, "channel": kick_copy, "every": 4, "offset": 4}),
     );
     assert!(late.unwrap_err().contains("invalid_argument"));
+    // Step transforms, channel loops, filter groups and accents.
+    let lane_starts = |client: &mut Client, channel: u64| -> Vec<u64> {
+        let detail = client.call("get_pattern", json!({"pattern": pattern}));
+        detail["lanes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|lane| lane["channel"] == channel)
+            .map_or_else(Vec::new, |lane| {
+                lane["notes"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|note| note["start"].as_u64().unwrap() / STEP_TICKS)
+                    .collect()
+            })
+    };
+    client.call(
+        "clear_notes",
+        json!({"pattern": pattern, "channel": kick_copy}),
+    );
+    client.call(
+        "fill_steps",
+        json!({"pattern": pattern, "channel": kick_copy, "every": 4}),
+    );
+    client.call(
+        "transform_steps",
+        json!({"pattern": pattern, "channel": kick_copy, "transform": {"kind": "shift", "by": 1}}),
+    );
+    let shifted = lane_starts(&mut client, kick_copy);
+    assert_eq!(&shifted[..2], &[1, 5]);
+    client.call(
+        "transform_steps",
+        json!({"pattern": pattern, "channel": kick_copy, "transform": {"kind": "reverse"}}),
+    );
+    let reversed = lane_starts(&mut client, kick_copy);
+    assert_eq!(reversed.last().copied(), Some(steps - 2));
+    let random = json!({"pattern": pattern, "channel": kick_copy,
+        "transform": {"kind": "randomize", "seed": 7, "density": 0.5}});
+    client.call("transform_steps", random.clone());
+    let first_draw = lane_starts(&mut client, kick_copy);
+    client.call("transform_steps", random);
+    assert_eq!(
+        lane_starts(&mut client, kick_copy),
+        first_draw,
+        "a seed repeats"
+    );
+    let dense = client.try_call(
+        "transform_steps",
+        json!({"pattern": pattern, "channel": kick_copy,
+               "transform": {"kind": "randomize", "seed": 1, "density": 2.0}}),
+    );
+    assert!(dense.unwrap_err().contains("density"));
+    client.call(
+        "set_channel",
+        json!({"channel": kick_copy, "setting": {"setting": "loop_steps", "value": 3}}),
+    );
+    client.call(
+        "set_channel",
+        json!({"channel": kick_copy, "setting": {"setting": "group", "value": "Drums"}}),
+    );
+    let snapshot = client.call("project_snapshot", json!({}));
+    let summary = snapshot["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|channel| channel["id"] == kick_copy)
+        .unwrap()
+        .clone();
+    assert_eq!(summary["loop_steps"], 3, "{summary}");
+    assert_eq!(summary["group"], "Drums", "{summary}");
+    client.call(
+        "transform_steps",
+        json!({"pattern": pattern, "channel": kick_copy, "transform": {"kind": "reverse"}}),
+    );
+    let looped = client.try_call(
+        "set_channel",
+        json!({"channel": kick_copy, "setting": {"setting": "loop_steps", "value": 0}}),
+    );
+    assert!(looped.unwrap_err().contains("loop_steps"));
+    client.call(
+        "write_notes",
+        json!({"pattern": pattern, "channel": kick_copy, "mode": "replace_lane",
+               "notes": [{"start": 0, "length": STEP_TICKS, "key": 60, "accent": true}]}),
+    );
+    let detail = client.call("get_pattern", json!({"pattern": pattern}));
+    let accented = detail["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|lane| lane["channel"] == kick_copy)
+        .unwrap()["notes"][0]["accent"]
+        .clone();
+    assert_eq!(accented, true, "{detail}");
     let routed = client.call("assign_free_mixer_track", json!({"channel": kick_copy}));
     assert!(routed["track"].as_u64().unwrap() >= 1);
     client.call("delete_channel", json!({"channel": kick_copy}));
@@ -2051,6 +2145,33 @@ fn slicer_and_drum_pads_load_samples_and_dump_slices() {
         assert_eq!(note["start"], index as u64 * 48, "{note}");
         assert_eq!(note["key"], 60 + index as u64);
     }
+    // Half beats at 120 BPM: a quarter second each.
+    let beats = client.call(
+        "load_slicer_loop",
+        json!({"channel": slicer, "slicing": {"mode": "beats", "beats": 0.5, "bpm": 120}}),
+    );
+    assert_eq!(beats["starts_secs"][1], 0.25, "{beats}");
+    assert_eq!(beats["bpm"], 120.0, "{beats}");
+    let markers = client.call(
+        "load_slicer_loop",
+        json!({"channel": slicer,
+               "slicing": {"mode": "markers", "starts_secs": [0.0, 0.3, 0.5, 1.0, 1.5]}}),
+    );
+    assert_eq!(
+        markers["state"]["slices_secs"],
+        json!([0.0, 0.3, 0.5, 1.0, 1.5]),
+        "{markers}"
+    );
+    let shuffled = client.call(
+        "dump_slices",
+        json!({"pattern": pattern, "channel": slicer, "shuffle": 5}),
+    );
+    assert_eq!(shuffled["notes"].as_array().unwrap().len(), 5, "{shuffled}");
+    let outside_loop = client.try_call(
+        "load_slicer_loop",
+        json!({"channel": slicer, "slicing": {"mode": "markers", "starts_secs": [5.0]}}),
+    );
+    assert!(outside_loop.unwrap_err().contains("outside the loop"));
 
     let pads = client.call(
         "add_instrument_channel",

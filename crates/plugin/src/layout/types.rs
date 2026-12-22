@@ -42,6 +42,9 @@ pub type ValueOf<'a> = &'a dyn Fn(ParamId) -> f64;
 /// Draws a curve from the current parameter values.
 pub type CurveFn = fn(ValueOf<'_>) -> CurvePoints;
 
+/// The crossover frequency parameters in use now, lowest split first.
+pub type SplitsFn = fn(ValueOf<'_>) -> Vec<ParamId>;
+
 /// Reads the breakpoints of a curve kept in the processor's saved state
 /// (its blob), given the blob bytes and the current parameter values.
 pub type BlobCurveFn = fn(&[u8], ValueOf<'_>) -> CurvePoints;
@@ -235,6 +238,15 @@ pub enum Display {
     /// A response curve drawn over the live spectrum the processor's
     /// controller reports (`Controller::spectrum`).
     Analyzer(CurveFn),
+    /// A frequency split over the live spectrum (`Controller::spectrum`),
+    /// with a handle at each crossover to drag it. The axes are those of
+    /// [`GraphStyle::Response`].
+    Crossovers {
+        /// The curve.
+        draw: CurveFn,
+        /// The crossovers with a handle.
+        splits: SplitsFn,
+    },
     /// One cycle of a waveform, `y` 0.5 being zero, drawn around a centre
     /// line.
     Wave(CurveFn),
@@ -264,6 +276,7 @@ impl Display {
         matches!(
             self,
             Self::Analyzer(_)
+                | Self::Crossovers { .. }
                 | Self::Meters(_)
                 | Self::Graph {
                     style: GraphStyle::Transfer,

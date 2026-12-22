@@ -1,5 +1,7 @@
 //! Channel rack view.
 
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher as _, Hasher as _};
 use std::rc::Rc;
 use studio_ui::TooltipExt as _;
 
@@ -9,6 +11,7 @@ use gpui::{
     Render, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div, px,
 };
 use studio_core::config::DEFAULT_PATTERN_STEPS;
+use studio_core::rack::StepTransform;
 use studio_core::{Edit, EngineCommand, PatternField, PatternLength};
 use studio_plugin::ProcessorKind;
 use studio_state::{AppState, ChangeScope, DraggedSample, ProjectEvent};
@@ -18,7 +21,7 @@ use super::actions::RackCommand;
 use super::channel_row::{SampleTarget, assign_sample, row_channel};
 use super::config::*;
 use super::step_grid::pattern_steps;
-use super::types::{ChannelRack, apply};
+use super::types::{ChannelRack, RackFilter, apply};
 use crate::plugin_menu::{OnPick, add_processors};
 
 #[path = "channel_edits.rs"]
@@ -95,6 +98,7 @@ impl ChannelRack {
             graph_lane: None,
             preview: None,
             last_color: None,
+            filter: None,
             _subscriptions: subscriptions,
         }
     }
@@ -125,7 +129,22 @@ impl ChannelRack {
             RackCommand::StepCursor(delta) => self.move_step_cursor(delta, cx),
             RackCommand::ToggleStep => self.toggle_step(window, cx),
             RackCommand::LeaveSteps => self.leave_steps(cx),
+            RackCommand::Reverse => self.transform_selected(StepTransform::Reverse, cx),
+            RackCommand::Randomize => {
+                let transform = StepTransform::Randomize {
+                    seed: RandomState::new().build_hasher().finish(),
+                    density: RANDOM_STEP_DENSITY,
+                    velocity: STEP_VELOCITY,
+                };
+                self.transform_selected(transform, cx);
+            }
         }
+    }
+
+    /// Shows only channels that pass `filter`; `None` shows them all.
+    pub(super) fn set_filter(&mut self, filter: Option<RackFilter>, cx: &mut Context<Self>) {
+        self.filter = filter;
+        cx.notify();
     }
 
     /// Steps in the current pattern.
@@ -174,9 +193,15 @@ impl Render for ChannelRack {
         let engine = app.engine.clone();
         self.views
             .retain(|id, _| channels.iter().any(|channel| channel.id == *id));
+        let filter = self.filter.clone();
         let rows = channels
             .into_iter()
             .enumerate()
+            .filter(|(_, channel)| {
+                filter
+                    .as_ref()
+                    .is_none_or(|filter| filter.shows(channel.group.as_deref()))
+            })
             .map(|(index, channel)| self.render_channel(channel, index, steps, &engine, cx))
             .collect::<Vec<_>>();
         let footer = div()

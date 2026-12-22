@@ -1,7 +1,7 @@
 //! Step gestures and keyboard editing.
 
 use gpui::{App, Context, DispatchPhase, MouseButton, MouseUpEvent, WeakEntity, Window};
-use studio_core::rack::{FillEvery, fill_steps};
+use studio_core::rack::{FillEvery, StepTransform, fill_steps, transform_steps};
 use studio_core::time::{step_to_tick, ticks_per_step};
 use studio_core::{ChannelId, Edit, Note, Pattern, Project, Tick};
 use studio_state::AppState;
@@ -364,6 +364,44 @@ impl ChannelRack {
             })?;
             if !edits.is_empty() {
                 store.apply(batch(FILL_STEPS, edits), cx)?;
+            }
+            Ok(())
+        });
+    }
+
+    /// Reverses or randomizes the steps of every selected channel, inside
+    /// each channel's loop, as one undo step.
+    pub(in crate::channel_rack) fn transform_selected(
+        &mut self,
+        transform: StepTransform,
+        cx: &mut Context<Self>,
+    ) {
+        let pattern = self.selection.0;
+        let channels = self.selection.1.clone();
+        if channels.is_empty() {
+            return;
+        }
+        let label = match transform {
+            StepTransform::Randomize { .. } => RANDOMIZE_STEPS,
+            StepTransform::Shift(_) => SHIFT_STEPS,
+            StepTransform::Reverse => REVERSE_STEPS,
+        };
+        edit_project(cx, |store, cx| {
+            let edits = store.plan_with(|project| {
+                let mut edits = Vec::new();
+                for channel in channels.iter().copied() {
+                    let lane = project
+                        .pattern(pattern)
+                        .and_then(|pattern| pattern.lane(channel))
+                        .map_or(&[][..], |lane| lane.notes.as_slice());
+                    if plain_lane(lane) {
+                        edits.extend(transform_steps(project, pattern, channel, transform, None)?);
+                    }
+                }
+                Ok(edits)
+            })?;
+            if !edits.is_empty() {
+                store.apply(batch(label, edits), cx)?;
             }
             Ok(())
         });

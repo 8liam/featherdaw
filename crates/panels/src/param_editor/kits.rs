@@ -1,5 +1,5 @@
-//! Loop Slicer and Drum Pads rows: load a loop, dump its slices, and load a
-//! sample per pad from a file picker or a browser drop.
+//! Drum Pads row: load a sample per pad from a file picker or a browser drop.
+//! The file picker and channel lookup also serve the Loop Slicer's rows.
 
 use std::path::PathBuf;
 use studio_ui::TooltipExt as _;
@@ -11,77 +11,14 @@ use gpui::{
 };
 use studio_core::{ChannelId, ProcessorKey};
 use studio_plugin::ProcessorConfig;
-use studio_plugin::builtin::{PAD_COUNT, PADS_ID, PadKit, SLICER_ID, SlicerLoop};
+use studio_plugin::builtin::{PAD_COUNT, PADS_ID, PadKit};
 use studio_state::{AppState, DraggedSample};
-use studio_ui::ThemeColors;
 
 use super::config::*;
 use super::types::ParamEditor;
 use crate::presets;
 
 impl ParamEditor {
-    /// The Loop Slicer's loop name, slice count, Load loop and Dump buttons.
-    /// A sample dropped on the row loads as the loop.
-    pub(super) fn slicer_row(
-        &self,
-        config: &ProcessorConfig,
-        colors: ThemeColors,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        if config.processor.as_str() != SLICER_ID {
-            return None;
-        }
-        let key = self.key;
-        let label = SlicerLoop::from_blob(&config.state.blob).map_or_else(
-            || NO_LOOP.to_owned(),
-            |layout| {
-                format!(
-                    "{} · {} {SLICES_SUFFIX}",
-                    layout.file_name(),
-                    layout.starts.len()
-                )
-            },
-        );
-        Some(
-            div()
-                .id(SLICER_ROW_ID)
-                .flex()
-                .items_center()
-                .gap_2()
-                .on_drop(cx.listener(move |_, sample: &DraggedSample, _, cx| {
-                    load_loop(key, sample.path.clone(), cx);
-                    cx.stop_propagation();
-                }))
-                .child(
-                    studio_ui::button("slicer-load")
-                        .small()
-                        .label(LOAD_LOOP)
-                        .tip(LOAD_LOOP_TOOLTIP)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.pick_file(LOAD_LOOP, window, cx, move |path, cx| {
-                                load_loop(key, path, cx);
-                            });
-                        })),
-                )
-                .child(
-                    studio_ui::button("slicer-dump")
-                        .small()
-                        .label(DUMP_SLICES)
-                        .tip(DUMP_SLICES_TOOLTIP)
-                        .on_click(move |_, _, cx| dump(key, cx)),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_sm()
-                        .text_color(colors.text_muted)
-                        .child(SharedString::from(label)),
-                )
-                .into_any_element(),
-        )
-    }
-
     /// One button per Drum Pads pad with its sample name. Clicking picks a
     /// file; a sample dropped on a pad loads there.
     pub(super) fn pads_row(
@@ -125,7 +62,7 @@ impl ParamEditor {
     }
 
     /// Opens a file picker and hands the chosen file to `picked`.
-    fn pick_file(
+    pub(super) fn pick_file(
         &mut self,
         prompt: &'static str,
         _: &mut Window,
@@ -155,7 +92,7 @@ impl ParamEditor {
 }
 
 /// The channel a key names; kits play on instrument channels only.
-fn channel(key: ProcessorKey, cx: &mut App) -> Option<ChannelId> {
+pub(super) fn channel(key: ProcessorKey, cx: &mut App) -> Option<ChannelId> {
     match key {
         ProcessorKey::Channel(channel) => Some(channel),
         ProcessorKey::Effect(_) => {
@@ -165,25 +102,13 @@ fn channel(key: ProcessorKey, cx: &mut App) -> Option<ChannelId> {
     }
 }
 
-fn load_loop(key: ProcessorKey, path: PathBuf, cx: &mut App) {
-    if let Some(channel) = channel(key, cx) {
-        presets::load_loop(channel, path, cx);
-    }
-}
-
 fn load_pad(key: ProcessorKey, pad: usize, path: PathBuf, cx: &mut App) {
     if let Some(channel) = channel(key, cx) {
         presets::load_pad(channel, pad, &path, cx);
     }
 }
 
-fn dump(key: ProcessorKey, cx: &mut App) {
-    if let Some(channel) = channel(key, cx) {
-        presets::dump_slices(channel, cx);
-    }
-}
-
-fn hint(message: String, cx: &mut App) {
+pub(super) fn hint(message: String, cx: &mut App) {
     let workspace = AppState::global(cx).workspace.clone();
     workspace.update(cx, |state, cx| state.set_hint(message, cx));
 }
