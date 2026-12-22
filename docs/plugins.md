@@ -637,11 +637,10 @@ No commercial plugin has been tested in this repository, since none can be insta
 
 ## Limits today
 
-- Latency compensation covers mixer effects only. Instrument latency is not compensated, and an effect with a mix below 100% has its dry signal ahead of the wet one.
 - Stereo only. Hosted VST3, AU and CLAP plugins get no sidechain input: their extra input buses get silence, so a sidechain send keys built-ins only. Wiring it needs per-format bus activation and a second input buffer in each host wrapper.
 - A track has one sidechain key, the sum of its sidechain sends. FL lets each plugin pick which sidechain input it listens to; FeatherDAW feeds the same key to every keyed effect on the track.
 - Plugin windows open on macOS for every format, and on Windows and Linux only for CLAP plugins with a floating window. They float next to the main window instead of sitting inside it.
-- No MIDI CC is sent to plugins, Audio Units and MIDI-only CLAP plugins play notes without their fine pitch or expression curves, VST3 plugins get no pitch bend, and plugin output events other than parameter changes are dropped.
+- No MIDI CC is sent to plugins, Audio Units and MIDI-only CLAP plugins play notes without their fine pitch or expression curves, VST3 plugins bend only if they map MIDI pitch bend to a parameter, and plugin output events other than parameter changes are dropped.
 - Plugins are tested on macOS only. The Windows and Linux builds compile but have not loaded a plugin.
 - A plugin that crashes after it was scanned, while it plays or in its editor, takes the app down with it unless it runs sandboxed. The sandbox is off by default and missing on Windows. Audio Units are not loaded during the scan at all, so without the sandbox a unit that crashes when opened takes the app down the first time it is added.
 - Audio Unit v3 app extensions are opened with the synchronous `AudioComponentInstanceNew`, which runs them out of process and can stall the UI while they start. Only version 2 units have been tested.

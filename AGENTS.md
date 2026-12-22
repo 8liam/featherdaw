@@ -2,6 +2,13 @@
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Its rules for code, assets, dependencies and pull requests apply to agents too. `main` only takes pull requests: never try to push to it.
 
+## Keep issues in step with the code
+
+- Before you start, search the open issues for the same work. If there is one, use its "Done when" list.
+- Put `Fixes #N` in the pull request description for every open issue the change finishes, and `Part of #N` for one it only advances.
+- If you find that an open issue is already solved, say so in your report with the file that solves it, so it can be closed.
+- When you lift a limitation, remove it from "Known limitations" in `README.md` and from the limits sections in `docs/` in the same change.
+
 ## Keep the MCP server in step with the app
 
 The MCP server (`crates/mcp`, binary `featherdaw-mcp`) is a first-class way to use FeatherDAW. Maintain it alongside every new feature.
