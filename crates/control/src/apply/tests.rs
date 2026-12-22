@@ -2845,3 +2845,38 @@ fn randomize_processor_refuses_a_hosted_plugin() {
         "{result:?}"
     );
 }
+
+#[test]
+fn plugin_sandbox_is_set_undone_and_refused_for_built_ins() {
+    use studio_core::{EffectSlot, ProcessorKey};
+    use studio_plugin::{ProcessorConfig, ProcessorId};
+
+    let mut project = Project::new_default();
+    let slots = ["clap:com.example.verb", studio_plugin::builtin::DELAY_ID].map(|id| {
+        let slot = project.allocate_effect_slot_id();
+        let config = ProcessorConfig::new(ProcessorId::new(id));
+        project.mixer.tracks[1]
+            .effects
+            .push(EffectSlot::new(slot, config));
+        slot
+    });
+    let set = |slot| Command::SetPluginSandbox {
+        owner: ProcessorOwner::Effect { slot },
+        sandbox: Some(true),
+    };
+    let sandbox = |project: &Project| {
+        project
+            .processor(ProcessorKey::Effect(slots[0]))
+            .unwrap()
+            .sandbox
+    };
+    let applied = apply(&mut project, set(slots[0])).unwrap();
+    assert_eq!(sandbox(&project), Some(true));
+    studio_core::apply(&mut project, applied.undo.unwrap().inverse).unwrap();
+    assert_eq!(sandbox(&project), None);
+    let refused = apply(&mut project, set(slots[1])).unwrap_err();
+    assert!(matches!(
+        refused,
+        crate::error::ControlError::Invalid(crate::error::Invalid::NotHosted(_))
+    ));
+}

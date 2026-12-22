@@ -274,6 +274,9 @@ pub enum ChannelSource {
         /// the wavetable file of oscillators A and B, null for none.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         layers: Vec<Option<String>>,
+        /// Sandbox setting of a hosted plugin; absent follows the app default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sandbox: Option<bool>,
     },
     /// Layer channel: plays each note on its children.
     Layer {
@@ -523,6 +526,9 @@ pub struct EffectSummary {
     /// Name given to the slot, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Sandbox setting of a hosted plugin; absent follows the app default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<bool>,
 }
 
 /// One automation envelope.

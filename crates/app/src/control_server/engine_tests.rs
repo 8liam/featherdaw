@@ -171,3 +171,162 @@ fn health_reports_an_engine_that_never_rendered(cx: &mut TestAppContext) {
     assert_eq!(health.last_callback_ms, None);
     assert_eq!(health.master_peak_db, studio_plugin::visual::SILENCE_DB);
 }
+
+/// A hosted plugin whose first sandboxed instance has crashed.
+mod crashing {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use studio_plugin::{
+        Controller, ParamDescriptor, PluginError, ProcessBlock, ProcessSetup, Processor,
+        ProcessorFactory, ProcessorId, ProcessorInfo, ProcessorInstance, ProcessorKind,
+        ProcessorState, SandboxStatus,
+    };
+
+    pub(super) const ID: &str = "clap:test.crashing";
+    pub(super) const REASON: &str = "killed by signal 11";
+
+    pub(super) struct Factory {
+        info: ProcessorInfo,
+        crashed_before: AtomicBool,
+    }
+
+    impl Factory {
+        pub(super) fn shared() -> Arc<dyn ProcessorFactory> {
+            Arc::new(Self {
+                info: ProcessorInfo {
+                    id: ProcessorId::new(ID),
+                    name: "Crashing".into(),
+                    vendor: String::new(),
+                    kind: ProcessorKind::Effect,
+                },
+                crashed_before: AtomicBool::new(false),
+            })
+        }
+    }
+
+    fn instance(status: SandboxStatus) -> ProcessorInstance {
+        ProcessorInstance {
+            processor: Box::new(Silent),
+            controller: Box::new(Status(status)),
+        }
+    }
+
+    impl ProcessorFactory for Factory {
+        fn info(&self) -> &ProcessorInfo {
+            &self.info
+        }
+
+        fn create(&self, _: &ProcessorState) -> Result<ProcessorInstance, PluginError> {
+            Ok(instance(SandboxStatus::Off))
+        }
+
+        fn can_sandbox(&self) -> bool {
+            true
+        }
+
+        fn create_sandboxed(
+            &self,
+            _: &ProcessorState,
+            _: &ProcessSetup,
+        ) -> Result<ProcessorInstance, PluginError> {
+            Ok(instance(
+                if self.crashed_before.swap(true, Ordering::Relaxed) {
+                    SandboxStatus::Running
+                } else {
+                    SandboxStatus::Crashed {
+                        reason: REASON.into(),
+                    }
+                },
+            ))
+        }
+    }
+
+    struct Silent;
+
+    impl Processor for Silent {
+        fn prepare(&mut self, _: &ProcessSetup) {}
+        fn reset(&mut self) {}
+        fn process(&mut self, _: &mut ProcessBlock<'_>) {}
+        fn set_param(&mut self, _: studio_plugin::ParamId, _: f64) {}
+    }
+
+    struct Status(SandboxStatus);
+
+    impl Controller for Status {
+        fn params(&self) -> &[ParamDescriptor] {
+            &[]
+        }
+
+        fn sandbox(&self) -> SandboxStatus {
+            self.0.clone()
+        }
+    }
+}
+
+#[gpui::test]
+fn a_crashed_plugin_is_reported_and_reloads(cx: &mut TestAppContext) {
+    let _renderer = init(cx);
+    let events = std::rc::Rc::new(std::cell::Cell::new(0));
+    cx.update(|cx| {
+        let engine = AppState::global(cx).engine.clone();
+        let seen = std::rc::Rc::clone(&events);
+        cx.subscribe(&engine, move |_, event, _| {
+            if matches!(event, studio_state::EngineEvent::CrashesChanged) {
+                seen.set(seen.get() + 1);
+            }
+        })
+        .detach();
+        engine.update(cx, |bridge, cx| {
+            let mut registry = (**bridge.processors().registry()).clone();
+            assert!(registry.register(crashing::Factory::shared()).is_ok());
+            bridge.set_registry(std::sync::Arc::new(registry), cx);
+        });
+    });
+    let ui = |cx: &mut TestAppContext| {
+        let Response::Ui(ui) = live(json!({ "op": "describe_ui" }), cx) else {
+            panic!("expected a ui view");
+        };
+        ui.plugins
+    };
+    let look = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let engine = AppState::global(cx).engine.clone();
+            engine.update(cx, |bridge, cx| {
+                bridge.tick(cx);
+                bridge.check_crashes(cx)
+            })
+        })
+    };
+
+    let added = command(
+        json!({ "op": "add_effect", "track": 1, "processor": crashing::ID }),
+        cx,
+    );
+    let Response::EffectAdded { slot, .. } = added else {
+        panic!("no effect added: {added:?}");
+    };
+    assert!(!look(cx));
+    assert!(ui(cx).crashed.is_empty());
+
+    let owner = json!({ "owner": "effect", "slot": slot });
+    command(
+        json!({ "op": "set_plugin_sandbox", "owner": owner, "sandbox": true }),
+        cx,
+    );
+    assert!(look(cx));
+    assert!(!look(cx), "a crash is news once");
+    let crashed = ui(cx).crashed;
+    assert_eq!(crashed.len(), 1);
+    assert_eq!(crashed[0].reason, crashing::REASON);
+    assert_eq!(events.get(), 1);
+
+    live(json!({ "op": "reload_plugin", "owner": owner }), cx);
+    look(cx);
+    assert!(ui(cx).crashed.is_empty());
+    assert_eq!(events.get(), 2);
+
+    live(json!({ "op": "set_sandbox_default", "on": true }), cx);
+    assert!(ui(cx).sandbox_default);
+    assert!(studio_project::load_settings().is_ok_and(|settings| settings.sandbox_plugins));
+}

@@ -201,6 +201,15 @@ fn ui_view_round_trips() {
             show: false,
             hidden_channels: vec![ChannelId(3)],
         },
+        plugins: crate::view::PluginsView {
+            sandbox_default: true,
+            crashed: vec![crate::view::CrashedPluginView {
+                owner: crate::model::ProcessorOwner::Channel {
+                    channel: ChannelId(3),
+                },
+                reason: "ended".into(),
+            }],
+        },
     };
     let envelope = ResponseEnvelope::new(RequestId(4), Ok(Response::Ui(view)));
     let line = encode_line(&envelope).unwrap();

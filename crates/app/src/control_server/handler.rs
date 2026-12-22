@@ -7,13 +7,14 @@ use std::time::Instant;
 use gpui::App;
 use studio_control::{
     Applied, AudioEditSpec, AudioProbes, BouncePatternSpec, ConsolidateSpec, ControlError,
-    EngineHealth, GhostNotesView, Library, LiveCommand, PanelSpec, PatternEditorSpec, PlayModeSpec,
-    PunchModeSpec, PunchSpec, RecordFilterView, RenderSettings, RequestPayload, Response,
-    SessionCommand, SessionStatus, StemSettings, ThemeSpec, ThemeView, UiView, WireError,
-    amplitude_db, apply_batch_probed, apply_probed, check_processors, check_sample_path,
-    edit_audio_file, edit_preset, effect_meters_readout, explain, export_midi, export_package,
-    fill_current_points, import_flp, list_templates, new_project, query, query_catalog,
-    query_library, render_wav, save_template, save_user_preset, template_project, unpack_package,
+    CrashedPluginView, EngineHealth, GhostNotesView, Library, LiveCommand, PanelSpec,
+    PatternEditorSpec, PlayModeSpec, PluginsView, ProcessorOwner, PunchModeSpec, PunchSpec,
+    RecordFilterView, RenderSettings, RequestPayload, Response, SessionCommand, SessionStatus,
+    StemSettings, ThemeSpec, ThemeView, UiView, WireError, amplitude_db, apply_batch_probed,
+    apply_probed, check_processors, check_sample_path, edit_audio_file, edit_preset,
+    effect_meters_readout, explain, export_midi, export_package, fill_current_points,
+    hosted_plugin, import_flp, list_templates, new_project, query, query_catalog, query_library,
+    render_wav, save_template, save_user_preset, template_project, unpack_package,
     visualizer_readout,
 };
 use studio_core::{
@@ -21,7 +22,7 @@ use studio_core::{
 };
 use studio_library::LibraryConfig;
 use studio_plugin::Registry;
-use studio_project::user_templates_dir;
+use studio_project::{ProcessorHost, user_templates_dir};
 use studio_state::steps::PatternEditTarget;
 use studio_state::{AppState, COUNT_IN_BARS_RANGE, Punch, RecordFilter, ScoreDumpError};
 
@@ -514,7 +515,26 @@ fn describe_ui(cx: &mut App) -> Response {
             show: workspace.ghost_notes.show,
             hidden_channels: workspace.ghost_notes.hidden.iter().copied().collect(),
         },
+        plugins: plugins_view(app.engine.read(cx).processors()),
     })
+}
+
+fn plugins_view(host: &ProcessorHost) -> PluginsView {
+    let mut crashed: Vec<_> = host
+        .crashes()
+        .map(|(key, reason)| CrashedPluginView {
+            owner: key.into(),
+            reason,
+        })
+        .collect();
+    crashed.sort_by_key(|plugin| match plugin.owner {
+        ProcessorOwner::Channel { channel } => (0, u64::from(channel.0)),
+        ProcessorOwner::Effect { slot } => (1, slot.0),
+    });
+    PluginsView {
+        sandbox_default: host.registry().sandbox_default(),
+        crashed,
+    }
 }
 
 fn live(command: LiveCommand, cx: &mut App) -> Reply {
@@ -720,6 +740,14 @@ fn live(command: LiveCommand, cx: &mut App) -> Reply {
             }
             let hidden = hidden_channels.map(|channels| channels.into_iter().collect());
             workspace.update(cx, |state, cx| state.set_ghost_notes(show, hidden, cx));
+        }
+        LiveCommand::ReloadPlugin { owner } => {
+            let key =
+                hosted_plugin(project, owner).map_err(|error| wire(explain(project, error)))?;
+            engine.update(cx, |bridge, cx| bridge.reload_processor(key, cx));
+        }
+        LiveCommand::SetSandboxDefault { on } => {
+            crate::plugins::set_sandbox_default(on, cx).map_err(|error| wire(error.into()))?;
         }
         LiveCommand::SetTheme { theme } => {
             let choice = ThemeChoice::from(theme);

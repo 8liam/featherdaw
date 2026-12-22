@@ -129,6 +129,18 @@ const LIVE: &[VariantSpec] = &[
         Effect::Edit,
     ),
     (
+        "reload_plugin",
+        "reload_plugin",
+        "Restart a hosted plugin from its last state, after a crash. describe_ui lists crashed ones under plugins.",
+        Effect::Edit,
+    ),
+    (
+        "set_sandbox_default",
+        "set_sandbox_default",
+        "Whether plugins without a set_plugin_sandbox choice run in their own process. Saved.",
+        Effect::Edit,
+    ),
+    (
         "set_theme",
         "set_theme",
         "Switch the app's color theme at once, like Settings > Appearance: dark, light, classic, \

@@ -7,6 +7,9 @@ pub(super) const VENDOR_WIDTH: f32 = 200.0;
 pub(super) const KIND_WIDTH: f32 = 90.0;
 pub(super) const CATEGORY_WIDTH: f32 = 130.0;
 pub(super) const RESCAN: &str = "Rescan";
+pub(super) const SANDBOX: &str = "Run plugins sandboxed";
+pub(super) const SANDBOX_TIP: &str = "Each plugin gets its own process, so a crash \
+    only silences that plugin. A slot or channel menu can choose otherwise.";
 pub(super) const SCANNING: &str = "Scanning for plugins...";
 pub(super) const FOUND: &str = "plugins found";
 pub(super) const INSTRUMENT: &str = "Instrument";

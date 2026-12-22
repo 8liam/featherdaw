@@ -7,8 +7,8 @@ use std::sync::Arc;
 use gpui::{App, Task};
 use studio_control::config::{CONSOLIDATE_DIR, CONSOLIDATE_LABEL};
 use studio_control::{
-    Applied, Consolidation, ControlError, Response, TailSpec, apply_batch, consolidate_options,
-    plan_consolidation, render_song_file,
+    Applied, Consolidation, ControlError, Response, TailSpec, apply_batch, check_plugins,
+    consolidate_options, plan_consolidation, render_song_file,
 };
 use studio_core::{ClipId, Project};
 use studio_engine::config::MAX_BLOCK_FRAMES;
@@ -114,8 +114,13 @@ fn render_and_place(
     });
     cx.spawn(async move |cx| {
         let rendered = render.await;
+        let plugins = check_plugins(&host);
         drop(host);
         rendered?;
+        if let Err(error) = plugins {
+            let _ = std::fs::remove_file(&plan.path);
+            return Err(error);
+        }
         let applied = cx.update(|cx| {
             store.update(cx, |store, cx| {
                 store.apply_with(
