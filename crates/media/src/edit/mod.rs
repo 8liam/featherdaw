@@ -5,6 +5,7 @@ mod config;
 mod error;
 mod file;
 mod history;
+mod isolate;
 mod ops;
 mod types;
 

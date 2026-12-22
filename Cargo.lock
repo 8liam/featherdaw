@@ -7849,6 +7849,7 @@ dependencies = [
  "hound",
  "oxivorbis",
  "postcard",
+ "realfft",
  "rubato",
  "rusty_mp3",
  "serde",

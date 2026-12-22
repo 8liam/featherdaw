@@ -93,6 +93,27 @@ pub enum EditOp {
         /// Frames of silence.
         frames: usize,
     },
+    /// Keep one part of the range's sound and drop the rest.
+    Isolate {
+        /// Frames to change.
+        range: FrameRange,
+        /// Part to keep.
+        part: IsolatePart,
+    },
+}
+
+/// A part of a sound that can be separated without a model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IsolatePart {
+    /// Held tones.
+    Harmonic,
+    /// Hits, consonants and noise.
+    Percussive,
+    /// What the left and right channel share.
+    Mid,
+    /// How the left and right channel differ.
+    Side,
 }
 
 /// What an edited and saved file holds.

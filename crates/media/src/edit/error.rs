@@ -31,6 +31,9 @@ pub enum AudioEditError {
     /// A gain or level is not a finite number.
     #[error("{0} dB is not a finite level")]
     Level(f32),
+    /// Mid and side need two channels.
+    #[error("mid and side need stereo audio; this has {0} channel(s)")]
+    NotStereo(u16),
     /// Trimming or deleting would leave no audio.
     #[error("the edit would leave no audio")]
     WouldEmpty,

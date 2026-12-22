@@ -377,3 +377,74 @@ fn ops_parse_from_json() {
         }
     );
 }
+
+/// A held 440 Hz tone with a click every quarter second, as two planes.
+fn tone_and_clicks() -> [Vec<f32>; 2] {
+    let frames = RATE as usize;
+    let tone = (0..frames)
+        .map(|n| 0.3 * (std::f32::consts::TAU * 440.0 * n as f32 / RATE as f32).sin())
+        .collect();
+    let clicks = (0..frames)
+        .map(|n| match n % (RATE as usize / 4) {
+            at @ 0..48 if n > 0 => {
+                0.8 * (1.0 - at as f32 / 48.0) * if at % 2 == 0 { 1.0 } else { -1.0 }
+            }
+            _ => 0.0,
+        })
+        .collect();
+    [tone, clicks]
+}
+
+fn energy(samples: &[f32]) -> f32 {
+    samples.iter().map(|sample| sample * sample).sum()
+}
+
+fn difference(left: &[f32], right: &[f32]) -> Vec<f32> {
+    left.iter().zip(right).map(|(a, b)| a - b).collect()
+}
+
+#[test]
+fn harmonic_and_percussive_parts_separate_and_sum_to_the_source() {
+    let [tone, clicks] = tone_and_clicks();
+    let mixed: Vec<f32> = tone.iter().zip(&clicks).map(|(a, b)| a + b).collect();
+    let part = |part| {
+        let mut doc = AudioDoc {
+            sample_rate: RATE,
+            planes: vec![mixed.clone()],
+        };
+        let range = doc.all();
+        run(&mut doc, &[EditOp::Isolate { range, part }]).unwrap();
+        doc.planes.remove(0)
+    };
+    let (harmonic, percussive) = (part(IsolatePart::Harmonic), part(IsolatePart::Percussive));
+    assert!(energy(&difference(&harmonic, &tone)) < 0.05 * energy(&tone));
+    assert!(energy(&difference(&percussive, &clicks)) < 0.3 * energy(&clicks));
+    let sum: Vec<f32> = harmonic
+        .iter()
+        .zip(&percussive)
+        .map(|(a, b)| a + b)
+        .collect();
+    approx(&sum, &mixed);
+}
+
+#[test]
+fn mid_and_side_split_a_stereo_file_only() {
+    let mut doc = AudioDoc {
+        sample_rate: RATE,
+        planes: vec![vec![0.6, 0.2], vec![0.2, 0.2]],
+    };
+    let mut mid = doc.clone();
+    let range = doc.all();
+    let isolate = |part| [EditOp::Isolate { range, part }];
+    run(&mut mid, &isolate(IsolatePart::Mid)).unwrap();
+    approx(&mid.planes[0], &[0.4, 0.2]);
+    assert_eq!(mid.planes[0], mid.planes[1]);
+    run(&mut doc, &isolate(IsolatePart::Side)).unwrap();
+    approx(&doc.planes[0], &[0.2, 0.0]);
+    approx(&doc.planes[1], &[-0.2, 0.0]);
+    let mut mono = ramp_doc(1, 2);
+    assert!(matches!(
+        run(&mut mono, &isolate(IsolatePart::Mid)),
+        Err(AudioEditError::NotStereo(1))
+    ));
+}

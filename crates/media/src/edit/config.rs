@@ -15,3 +15,10 @@ pub const SAVE_TEMP_EXTENSION: &str = "partial";
 pub const SAVE_EXTENSION: &str = "wav";
 /// Decibels per factor of ten in amplitude.
 pub const DB_PER_DECADE: f32 = 20.0;
+/// Transform length for harmonic and percussive isolation in seconds,
+/// rounded up to a power of two frames.
+pub const ISOLATE_FRAME_SECS: f32 = 0.04;
+/// Transform frames over each sample.
+pub const ISOLATE_OVERLAP: usize = 4;
+/// Frames and bins either side the isolation medians reach.
+pub const ISOLATE_RADIUS: usize = 8;

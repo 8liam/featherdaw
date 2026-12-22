@@ -2,7 +2,8 @@
 
 use super::config::{DB_PER_DECADE, DEFAULT_NORMALIZE_DB};
 use super::error::AudioEditError;
-use super::types::{AudioDoc, EditOp, FrameRange};
+use super::isolate::{split_layer, split_width};
+use super::types::{AudioDoc, EditOp, FrameRange, IsolatePart};
 
 /// Applies `op` to `doc`. Cut and copy fill `clipboard`; paste reads it.
 /// On an error neither changes.
@@ -83,6 +84,34 @@ pub fn apply_op(
             for plane in &mut doc.planes {
                 plane.splice(at..at, std::iter::repeat_n(0.0, frames));
             }
+        }
+        EditOp::Isolate { range, part } => {
+            check_range(doc, range)?;
+            isolate(doc, range, part)?;
+        }
+    }
+    Ok(())
+}
+
+fn isolate(doc: &mut AudioDoc, range: FrameRange, part: IsolatePart) -> Result<(), AudioEditError> {
+    let rate = doc.sample_rate;
+    match part {
+        IsolatePart::Harmonic | IsolatePart::Percussive => {
+            for plane in &mut doc.planes {
+                let kept = &mut plane[range.start..range.end];
+                let layer = split_layer(kept, rate, part == IsolatePart::Percussive);
+                kept.copy_from_slice(&layer);
+            }
+        }
+        IsolatePart::Mid | IsolatePart::Side => {
+            let [left, right] = doc.planes.as_mut_slice() else {
+                return Err(AudioEditError::NotStereo(doc.channels()));
+            };
+            split_width(
+                &mut left[range.start..range.end],
+                &mut right[range.start..range.end],
+                part,
+            );
         }
     }
     Ok(())
