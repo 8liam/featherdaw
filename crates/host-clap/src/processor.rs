@@ -111,6 +111,10 @@ impl ClapProcessor {
                 EventKind::AllNotesOff => {
                     self.notes.all_notes_off(&mut self.events_in, event.offset)
                 }
+                EventKind::NoteExpression(expression) => {
+                    self.notes
+                        .expression(&mut self.events_in, event.offset, expression);
+                }
                 EventKind::PitchBend { channel, value } => {
                     self.notes
                         .pitch_bend(&mut self.events_in, event.offset, channel, value);

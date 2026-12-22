@@ -972,6 +972,7 @@ impl Converter<'_> {
                     .clamp(-NOTE_FINE_PITCH_MAX, NOTE_FINE_PITCH_MAX),
                 group: (note.group != 0).then_some(u32::from(note.group)),
                 accent: false,
+                curves: None,
             },
         }
     }

@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+pub use studio_plugin::ExpressionKind;
 use studio_plugin::{ParamId, Processor};
 
 use crate::audio_clip::{ClipFades, STRETCH_UNITY_PPM};
@@ -93,6 +94,8 @@ pub struct RenderSong {
     /// Internal controllers, at most `MAX_PEAK_CONTROLLERS`. They play in
     /// every mode, whether or not the song is playing.
     pub controllers: Vec<RenderController>,
+    /// Expression curves of notes, sorted by key.
+    pub curves: Vec<RenderCurve>,
 }
 
 /// A time marker song playback acts on.
@@ -254,6 +257,29 @@ pub struct RenderNote {
     pub glide: crate::project::Glide,
     /// Detune in cents.
     pub fine_pitch: f32,
+    /// Index into `RenderSong::curves`, for a note with expression curves.
+    pub curve: Option<u32>,
+}
+
+/// Where a note's expression curves come from. It stays the same when the
+/// song is compiled again, so a sounding note follows edits to its curves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CurveKey {
+    /// Pattern of the note.
+    pub pattern: crate::PatternId,
+    /// Channel whose lane holds the note.
+    pub channel: crate::ChannelId,
+    /// The note.
+    pub note: crate::NoteId,
+}
+
+/// The expression curves of one note.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RenderCurve {
+    /// The note they belong to.
+    pub key: CurveKey,
+    /// The curves, shared with the project.
+    pub curves: Arc<crate::NoteCurves>,
 }
 
 /// What a scheduled clip plays.
@@ -589,6 +615,18 @@ pub enum EngineCommand {
         /// Channel index.
         channel: u32,
         /// -1.0 (full down) to 1.0 (full up); 0.0 is centered.
+        value: f32,
+    },
+    /// Live expression of one held audition note, from an MPE controller.
+    /// Only instruments follow it.
+    NoteExpression {
+        /// Channel index.
+        channel: u32,
+        /// MIDI key of the held note.
+        key: u8,
+        /// Which expression.
+        kind: ExpressionKind,
+        /// Semitones for bend, 0.0 to 1.0 for the rest.
         value: f32,
     },
     /// Play a browser preview.

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{Context, Task};
 use studio_core::{
-    ChannelId, ChannelKind, ControlInput, EngineCommand, LinkSource, MIDI_DATA_MAX,
+    ChannelId, ChannelKind, ControlInput, EngineCommand, ExpressionKind, LinkSource, MIDI_DATA_MAX,
     TransportControl,
 };
 use studio_project::midi::ScoreLog;
@@ -17,6 +17,7 @@ use studio_state::actions::{StopPlayback, TogglePlay, ToggleRecord};
 use super::config::LINK_FEEDBACK_INTERVAL;
 use super::types::Workspace;
 use crate::audio::midi::{Backend, Event, Inputs, Message, Outputs};
+use crate::audio::mpe::{Mpe, Reading};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Pedal(pub(super) u64, pub(super) u8);
@@ -52,6 +53,8 @@ pub(super) struct LiveInput {
     /// The input port that bent it.
     bent_by: u64,
     midi: Option<Inputs>,
+    /// Which channels carry one note each, and their expression.
+    mpe: Mpe,
     /// Outputs of the connected devices, for controller feedback.
     outputs: Option<Outputs>,
     /// The input port each linked control was last heard on, so its
@@ -161,6 +164,7 @@ impl Workspace {
             outputs.refresh(&midi.names());
         }
         if !removed.is_empty() {
+            self.live.mpe.forget(&removed);
             self.live.heard.retain(|_, token| !removed.contains(token));
             self.release_live(|source| matches!(source, Source::Midi(Pedal(port, _), _) if removed.contains(&port)), cx);
             self.live.pedal.retain(|pedal| !removed.contains(&pedal.0));
@@ -171,12 +175,29 @@ impl Workspace {
         }
     }
 
-    fn midi_event(&mut self, event: Event, cx: &mut Context<Self>) {
+    pub(super) fn midi_event(&mut self, event: Event, cx: &mut Context<Self>) {
         let pedal = Pedal(event.port, event.channel);
         let received_at = Some(event.received_at);
+        let settings = AppState::global(cx).project.read(cx).project().mpe;
+        let reading = self
+            .live
+            .mpe
+            .read(event.port, event.channel, event.message, settings);
+        match reading {
+            Reading::Plain => {}
+            Reading::Setup => return,
+            Reading::Note { kind, value } => {
+                self.live_express(pedal, kind, value, received_at, cx);
+                return;
+            }
+        }
         if self.link_event(&event, cx) {
             return;
         }
+        // The channel whose pedal holds the notes of `channel`.
+        let master = |live: &LiveInput, Pedal(port, channel)| {
+            Pedal(port, live.mpe.master(port, channel, settings))
+        };
         match event.message {
             Message::NoteOn { key, velocity } => {
                 Self::log_score(|log| log.note_on(key, velocity, event.received_at), cx);
@@ -185,11 +206,16 @@ impl Workspace {
                     self.live_up_at(source, received_at, cx);
                 }
                 self.live_down_at(source, velocity, received_at, cx);
+                for (kind, value) in self.live.mpe.current(pedal.0, pedal.1, settings) {
+                    self.express(source, kind, value, received_at, cx);
+                }
             }
             Message::NoteOff(key) => {
                 Self::log_score(|log| log.note_off(key, event.received_at), cx);
                 let source = Source::Midi(pedal, key);
-                if self.live.pedal.contains(&pedal) && self.live.held.contains_key(&source) {
+                let sustained = self.live.pedal.contains(&pedal)
+                    || self.live.pedal.contains(&master(&self.live, pedal));
+                if sustained && self.live.held.contains_key(&source) {
                     self.live.deferred.insert(source);
                 } else {
                     self.live_up_at(source, received_at, cx);
@@ -205,7 +231,10 @@ impl Workspace {
                     .deferred
                     .iter()
                     .copied()
-                    .filter(|source| matches!(source, Source::Midi(p, _) if *p == pedal))
+                    .filter(|source| {
+                        matches!(source, Source::Midi(p, _)
+                            if *p == pedal || master(&self.live, *p) == pedal)
+                    })
                     .collect();
                 for key in keys {
                     self.live_up_at(key, received_at, cx);
@@ -213,19 +242,74 @@ impl Workspace {
             }
             Message::AllNotesOff => {
                 self.live.pedal.remove(&pedal);
-                self.release_live_at(
-                    |source| matches!(source, Source::Midi(p, _) if p == pedal),
-                    received_at,
-                    cx,
-                );
+                let ended: Vec<_> = self
+                    .live
+                    .held
+                    .keys()
+                    .copied()
+                    .filter(|source| {
+                        matches!(source, Source::Midi(p, _)
+                            if *p == pedal || master(&self.live, *p) == pedal)
+                    })
+                    .collect();
+                for source in ended {
+                    self.live_up_at(source, received_at, cx);
+                }
             }
             Message::PitchBend { value, .. } => {
                 self.live_bend(value, cx);
                 self.live.bent_by = event.port;
             }
-            // Links took the controller already.
-            Message::Controller { .. } => {}
+            // Links took the controller already, and pressure outside an MPE
+            // zone plays nothing.
+            Message::Controller { .. } | Message::Pressure(_) => {}
         }
+    }
+
+    /// Changes the expression of every held note on MPE member channel
+    /// `member`.
+    fn live_express(
+        &mut self,
+        member: Pedal,
+        kind: ExpressionKind,
+        value: f32,
+        received_at: Option<Instant>,
+        cx: &mut Context<Self>,
+    ) {
+        let sources: Vec<_> = self
+            .live
+            .held
+            .keys()
+            .copied()
+            .filter(|source| matches!(source, Source::Midi(p, _) if *p == member))
+            .collect();
+        for source in sources {
+            self.express(source, kind, value, received_at, cx);
+        }
+    }
+
+    /// Plays and records one expression value of the held note `source`.
+    fn express(
+        &mut self,
+        source: Source,
+        kind: ExpressionKind,
+        value: f32,
+        received_at: Option<Instant>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(&target) = self.live.held.get(&source) else {
+            return;
+        };
+        self.record_expression(source, kind, value, received_at, cx);
+        self.send(
+            EngineCommand::NoteExpression {
+                channel: target.index,
+                key: source.key(),
+                kind,
+                value,
+            },
+            cx,
+        );
     }
 
     /// Offers a MIDI message to the controller links and the "Link to
@@ -242,7 +326,7 @@ impl Workspace {
             ),
             Message::NoteOff(key) => (LinkSource::Note, key, 0),
             Message::PitchBend { raw, .. } => (LinkSource::PitchBend, 0, raw),
-            Message::Sustain(_) | Message::AllNotesOff => return false,
+            Message::Sustain(_) | Message::AllNotesOff | Message::Pressure(_) => return false,
         };
         let input = ControlInput {
             channel: event.channel,
@@ -423,15 +507,6 @@ impl Workspace {
     }
 
     pub(super) fn release_live(&mut self, filter: impl Fn(Source) -> bool, cx: &mut Context<Self>) {
-        self.release_live_at(filter, None, cx);
-    }
-
-    fn release_live_at(
-        &mut self,
-        filter: impl Fn(Source) -> bool,
-        received_at: Option<Instant>,
-        cx: &mut Context<Self>,
-    ) {
         let keys: Vec<_> = self
             .live
             .held
@@ -440,7 +515,7 @@ impl Workspace {
             .filter(|key| filter(*key))
             .collect();
         for key in keys {
-            self.live_up_at(key, received_at, cx);
+            self.live_up(key, cx);
         }
     }
 

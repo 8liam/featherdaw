@@ -376,6 +376,7 @@ impl Segmented for Stack {
                 self.engine.all_notes_off();
             }
             EventKind::Param { id, value } => self.set_param(id, value),
+            EventKind::NoteExpression(_) => {}
             EventKind::PitchBend { value, .. } => self.engine.bend = bend_semitones(value),
         }
     }

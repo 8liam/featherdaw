@@ -460,7 +460,9 @@ impl Effect for Slackline {
                 self.time.latched = None;
                 self.volume.latched = None;
             }
-            EventKind::PitchBend { .. } | EventKind::Param { .. } => return,
+            EventKind::PitchBend { .. }
+            | EventKind::NoteExpression(_)
+            | EventKind::Param { .. } => return,
         }
         self.retarget();
     }

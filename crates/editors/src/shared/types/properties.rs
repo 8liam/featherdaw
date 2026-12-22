@@ -22,7 +22,7 @@ use crate::playlist::config::{GAIN_FIELD, MARKER_PROPERTIES, TEMPO_FIELD, TRACK_
 use crate::shared::config::*;
 
 /// What the popover edits.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Target {
     /// A note, or a clip's source.
     Item(Item),
@@ -60,7 +60,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         let project = AppState::global(cx).project.read(cx).project();
-        let item = match target {
+        let item = match target.clone() {
             Target::Item(item) => item,
             Target::Track(id) => {
                 let Some(track) = project.track(id) else {
@@ -85,7 +85,7 @@ impl Editor {
                 PROPERTIES,
                 note_properties::LABELS
                     .into_iter()
-                    .zip(note_properties::format(note))
+                    .zip(note_properties::format(&note))
                     .collect(),
             ),
             Item::Clip { clip, .. } => match clip.source {
@@ -177,8 +177,8 @@ impl Editor {
             .model
             .items
             .iter()
-            .copied()
             .find(|item| self.selection.contains(&item.id()))
+            .cloned()
         else {
             return false;
         };
@@ -195,7 +195,7 @@ impl Editor {
     ) {
         let at = self
             .model
-            .item_bounds(item, self.layout.get(), self.viewport)
+            .item_bounds(&item, self.layout.get(), self.viewport)
             .origin;
         self.open_properties(item, at, window, cx);
     }
@@ -210,7 +210,7 @@ impl Editor {
             .map(|(_, field)| field.read(cx).value())
             .collect();
         let mut valid = false;
-        match properties.target {
+        match properties.target.clone() {
             Target::Track(id) => valid = self.save_track(id, &values, cx),
             Target::Marker(id) => valid = self.save_marker(id, &values, cx),
             Target::Item(Item::Note(note)) => {
@@ -218,20 +218,20 @@ impl Editor {
                     .model
                     .items
                     .iter()
-                    .copied()
+                    .cloned()
                     .find_map(|item| match item {
                         Item::Note(current) if current.id == note.id => Some(current),
                         _ => None,
                     });
                 if let Some(current) = current
-                    && let Some(edited) = note_properties::parse(current, &values)
+                    && let Some(edited) = note_properties::parse(current.clone(), &values)
                 {
                     let mut changed: Vec<Item> = self
                         .selected()
                         .into_iter()
                         .filter_map(|item| match item {
                             Item::Note(other) if other.id != current.id => {
-                                let applied = note_properties::apply(current, edited, other);
+                                let applied = note_properties::apply(&current, &edited, &other);
                                 (applied != other).then_some(Item::Note(applied))
                             }
                             _ => None,

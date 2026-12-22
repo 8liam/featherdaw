@@ -42,6 +42,7 @@ pub fn song(channels: u32, seed: u64) -> RenderSong {
                         pan: 0.0,
                         glide: Default::default(),
                         fine_pitch: 0.0,
+                        curve: None,
                     })
                 })
                 .collect();
@@ -119,5 +120,6 @@ pub fn song(channels: u32, seed: u64) -> RenderSong {
         // A stretched, pitched copy with fades, as clip settings make.
         clip_buffers: vec![sample(30_000)],
         controllers: Vec::new(),
+        curves: Vec::new(),
     }
 }
