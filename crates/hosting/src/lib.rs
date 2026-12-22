@@ -21,6 +21,10 @@ mod scan;
 pub use catalog::{CatalogEntry, PluginCatalog};
 pub use child::run_scan_child;
 pub use registry::{Sandbox, registry_with_plugins, run_sandbox_helper};
+/// For the sandbox benchmark, whose caller stands in for a device thread.
+#[cfg(unix)]
+#[doc(hidden)]
+pub use sandbox::request_realtime;
 #[cfg(unix)]
 pub use sandbox::{ResolvePlugin, run_sandbox_helper_with};
 pub use scan::{ScanMode, scan};

@@ -4,10 +4,10 @@
 //! control socket. An audio thread renders blocks from the shared ring.
 
 use std::ffi::OsString;
-use std::io::{PipeReader, Read as _};
 use std::os::unix::net::UnixStream;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -19,8 +19,8 @@ use studio_plugin::{
 };
 
 use super::config::{
-    EDITOR_INTERVAL, EXIT_POLL, EXIT_TIMEOUT, HELPER_FAILED, IDLE_INTERVAL, RING_EVENTS,
-    SANDBOX_FLAG, STATE_INTERVAL,
+    EDITOR_INTERVAL, EXIT_POLL, EXIT_TIMEOUT, HELPER_FAILED, IDLE_INTERVAL, MIN_PERIOD,
+    RING_EVENTS, SANDBOX_FLAG, STATE_INTERVAL,
 };
 use super::shared::Shared;
 use super::sys;
@@ -54,8 +54,7 @@ fn exit_soon() {
 }
 
 fn run(resolve: ResolvePlugin) -> std::io::Result<()> {
-    let (control, wake) = sys::take_channels()?;
-    let mut control = UnixStream::from(control);
+    let mut control = UnixStream::from(sys::take_channel()?);
     let mut reader = control.try_clone()?;
     let ToHelper::Create(create) = receive(&mut reader)? else {
         return Err(std::io::Error::other("the first message creates nothing"));
@@ -80,11 +79,12 @@ fn run(resolve: ResolvePlugin) -> std::io::Result<()> {
         accepts_notes: processor.accepts_notes(),
         has_editor: controller.has_editor(),
     };
+    let stop = Arc::new(AtomicBool::new(false));
     let audio = std::thread::Builder::new()
         .name("sandbox audio".into())
         .spawn({
-            let wake = PipeReader::from(wake);
-            move || render(processor, &shared, wake, &setup)
+            let stop = Arc::clone(&stop);
+            move || render(processor, &shared, &stop, &setup)
         })?;
     send(&mut control, &FromHelper::Created(Ok(created)))?;
 
@@ -109,6 +109,7 @@ fn run(resolve: ResolvePlugin) -> std::io::Result<()> {
         state: Vec::new(),
     };
     host.run(&inbox);
+    stop.store(true, Ordering::Release);
     finish(audio, host.controller);
     Ok(())
 }
@@ -144,36 +145,43 @@ impl Drop for ExitOnPanic {
     }
 }
 
-/// Renders blocks until the app closes the wake pipe.
+/// Renders blocks until `stop`, which it sees within `LOOK_INTERVAL`.
 fn render(
     mut processor: Box<dyn Processor>,
     shared: &Shared,
-    mut wake: PipeReader,
+    stop: &AtomicBool,
     setup: &ProcessSetup,
 ) -> Box<dyn Processor> {
     let _guard = ExitOnPanic;
+    let period_of = |frames: usize| {
+        let rate = f64::from(setup.sample_rate.max(1));
+        Duration::from_secs_f64(frames as f64 / rate).max(MIN_PERIOD)
+    };
+    // The shortest block so far: a longer period would let the system delay
+    // this thread past the deadline of a short one.
+    let mut period = period_of(setup.max_block_frames);
+    request_realtime(period);
     let mut events = Vec::with_capacity(RING_EVENTS);
-    let mut wakeups = [0; 64];
-    let mut done = 0;
-    let mut period = 0;
-    while !matches!(wake.read(&mut wakeups), Ok(0) | Err(_)) {
-        while done < shared.requested() {
-            done += 1;
-            shared.render(done, &mut events, |reset, block| {
-                if block.frames > period {
-                    period = block.frames;
-                    let nanos = period as u64 * Duration::from_secs(1).as_nanos() as u64;
-                    sys::request_realtime(nanos / u64::from(setup.sample_rate.max(1)));
-                }
-                if reset {
-                    processor.reset();
-                }
-                processor.process(block);
-                shared.set_latency(processor.latency());
-            });
-        }
+    let mut next = 1;
+    while shared.wait_for_request(next, || stop.load(Ordering::Acquire)) {
+        shared.render(next, &mut events, |reset, block| {
+            if period_of(block.frames) < period {
+                period = period_of(block.frames);
+                request_realtime(period);
+            }
+            if reset {
+                processor.reset();
+            }
+            processor.process(block);
+            shared.set_latency(processor.latency());
+        });
+        next += 1;
     }
     processor
+}
+
+fn request_realtime(period: Duration) {
+    sys::request_realtime(u64::try_from(period.as_nanos()).unwrap_or(u64::MAX));
 }
 
 struct MainThread {

@@ -220,6 +220,23 @@ fn a_hang_never_holds_the_audio_thread_and_ends_as_a_crash() {
 }
 
 #[test]
+fn a_late_block_is_silent_at_the_deadline_and_the_plugin_comes_back() {
+    let mut instance = registry(false).instantiate(&config(), &SETUP).unwrap();
+    let processor = instance.processor.as_mut();
+    let started = Instant::now();
+    processor.set_deadline(started + Duration::from_millis(5));
+    assert_eq!(play(processor, &[set(COMMAND, COMMAND_SLOW)]), 0.0);
+    assert!(processor.missed_deadline());
+    assert!(started.elapsed() < SLOW_BLOCK / 2, "gave up in time");
+    until("next good block", || {
+        processor.set_deadline(Instant::now() + SLOW_BLOCK);
+        play(processor, &[]) == 0.25
+    });
+    assert!(!processor.missed_deadline());
+    assert_eq!(instance.controller.sandbox(), SandboxStatus::Running);
+}
+
+#[test]
 fn a_plugin_that_crashes_while_loading_is_an_error() {
     let mut config = config();
     config.state.blob = StateBlob(CRASHING_STATE.to_vec());

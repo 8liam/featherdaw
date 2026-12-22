@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use studio_host_common::{PluginDescriptor, PluginFormat, PluginKind};
 use studio_plugin::{
@@ -26,6 +27,10 @@ pub const COMMAND_HANG: f64 = 2.0;
 pub const COMMAND_PANIC: f64 = 3.0;
 /// Print to standard output in the next block.
 pub const COMMAND_PRINT: f64 = 4.0;
+/// Take `SLOW_BLOCK` for the next block.
+pub const COMMAND_SLOW: f64 = 5.0;
+/// Far longer than a block plays.
+pub const SLOW_BLOCK: Duration = Duration::from_millis(200);
 /// State that aborts while loading.
 pub const CRASHING_STATE: &[u8] = b"crash";
 /// Output of a held note, added to the input.
@@ -139,6 +144,7 @@ impl Processor for TestProcessor {
             },
             #[allow(clippy::panic, reason = "what the test asks for")]
             COMMAND if value == COMMAND_PANIC => panic!("told to panic"),
+            COMMAND if value == COMMAND_SLOW => std::thread::sleep(SLOW_BLOCK),
             COMMAND if value == COMMAND_PRINT => println!("noise from the plugin"),
             _ => {}
         }

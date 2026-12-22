@@ -8,13 +8,14 @@
 //! neither side ever locks.
 
 use std::io;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
+use std::time::Instant;
 
 use studio_plugin::config::CHANNELS;
 use studio_plugin::{Event, EventKind, NoteEvent, NoteGlide, ParamId, ProcessBlock, TransportInfo};
 
-use super::config::{RING_BLOCKS, RING_EVENTS};
-use super::sys::Mapping;
+use super::config::{LOOK_INTERVAL, RING_BLOCKS, RING_EVENTS, SPIN_TIME, SPINS};
+use super::sys::{self, Mapping};
 
 /// Audio buffers in a block: input, sidechain and output channels.
 const BUFFERS: usize = 3 * CHANNELS;
@@ -32,9 +33,62 @@ const ALL_NOTES_OFF: u32 = 3;
 const PITCH_BEND: u32 = 4;
 const PARAM: u32 = 5;
 
-/// A counter alone on its cache line, so the two sides do not slow each other.
+/// A block counter one side raises and the other waits for, alone on its cache
+/// line, so the two sides do not slow each other.
 #[repr(C, align(128))]
-struct Counter(AtomicU64);
+struct Counter {
+    number: AtomicU64,
+    /// Changes with every `number`; the waiting side sleeps on it.
+    signal: AtomicU32,
+    /// Whether the waiting side sleeps, so raising costs no system call
+    /// otherwise.
+    sleeping: AtomicU32,
+}
+
+impl Counter {
+    fn raise(&self, number: u64) {
+        self.number.store(number, Ordering::Release);
+        // Sequentially consistent with the waiter: either it sees the new
+        // signal, or this sees that it sleeps.
+        self.signal.fetch_add(1, Ordering::SeqCst);
+        if self.sleeping.load(Ordering::SeqCst) != 0 {
+            sys::wake(&self.signal);
+        }
+    }
+
+    /// Waits until the counter reaches `number` or `deadline` passes, or
+    /// `gone` returns true. Returns whether it got there. Spins first, then
+    /// sleeps without a lock.
+    fn wait(&self, number: u64, deadline: Instant, gone: impl Fn() -> bool) -> bool {
+        let reached = || self.number.load(Ordering::Acquire) >= number;
+        let spin_until = deadline.min(Instant::now() + SPIN_TIME);
+        loop {
+            for _ in 0..SPINS {
+                if reached() {
+                    return true;
+                }
+                std::hint::spin_loop();
+            }
+            if Instant::now() >= spin_until {
+                break;
+            }
+        }
+        loop {
+            let signal = self.signal.load(Ordering::SeqCst);
+            self.sleeping.store(1, Ordering::SeqCst);
+            fence(Ordering::SeqCst);
+            let left = deadline.saturating_duration_since(Instant::now());
+            let done = reached();
+            if !done && !left.is_zero() && !gone() {
+                sys::wait(&self.signal, signal, left.min(LOOK_INTERVAL));
+                self.sleeping.store(0, Ordering::SeqCst);
+                continue;
+            }
+            self.sleeping.store(0, Ordering::SeqCst);
+            return done;
+        }
+    }
+}
 
 #[repr(C)]
 struct Header {
@@ -207,12 +261,37 @@ impl Shared {
 
     /// Blocks asked for so far.
     pub(super) fn requested(&self) -> u64 {
-        self.header().request.0.load(Ordering::Acquire)
+        self.header().request.number.load(Ordering::Acquire)
     }
 
     /// Blocks rendered so far.
     pub(super) fn replied(&self) -> u64 {
-        self.header().reply.0.load(Ordering::Acquire)
+        self.header().reply.number.load(Ordering::Acquire)
+    }
+
+    /// Waits until block `number` is rendered. App only. Returns false at
+    /// `deadline`, or when `gone` says the helper ended.
+    pub(super) fn wait_for_reply(
+        &self,
+        number: u64,
+        deadline: Instant,
+        gone: impl Fn() -> bool,
+    ) -> bool {
+        self.header().reply.wait(number, deadline, gone)
+    }
+
+    /// Waits until block `number` is asked for. Helper only. Returns false
+    /// when `stop` returns true.
+    pub(super) fn wait_for_request(&self, number: u64, stop: impl Fn() -> bool) -> bool {
+        loop {
+            let look = Instant::now() + LOOK_INTERVAL;
+            if self.header().request.wait(number, look, &stop) {
+                return true;
+            }
+            if stop() {
+                return false;
+            }
+        }
     }
 
     /// Latency in frames after the last rendered block.
@@ -303,7 +382,7 @@ impl Shared {
         };
         // SAFETY: the app owns this place until the store below.
         unsafe { (&raw mut (*place).head).write(head) };
-        self.header().request.0.store(number, Ordering::Release);
+        self.header().request.raise(number);
     }
 
     /// Copies the output of block `number` into `outputs`. App only, once
@@ -373,7 +452,7 @@ impl Shared {
             },
         };
         render(head.flags & FLAG_RESET != 0, &mut block);
-        self.header().reply.0.store(number, Ordering::Release);
+        self.header().reply.raise(number);
     }
 }
 

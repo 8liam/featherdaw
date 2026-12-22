@@ -2,16 +2,13 @@
 //! for it. It never allocates or locks, and it stops waiting when the helper
 //! is late, so a broken plugin costs silence and never the app's audio.
 
-use std::io::{PipeWriter, Write as _};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use studio_plugin::{Event, EventKind, ParamId, ProcessBlock, ProcessSetup, Processor};
 
-use super::config::{
-    KEPT_EVENTS, MIN_WAIT, OFFLINE_SLEEP, OFFLINE_SPIN, OFFLINE_WAIT, RING_BLOCKS, SPINS,
-};
+use super::config::{KEPT_EVENTS, OFFLINE_WAIT, RING_BLOCKS, WAIT_SHARE};
 use super::shared::{Shared, WireEvent};
 
 /// Fixed facts the helper reported.
@@ -25,9 +22,6 @@ pub(super) struct SandboxProcessor {
     shared: Arc<Shared>,
     /// Set once the helper ended or hung.
     dead: Arc<AtomicBool>,
-    /// One byte per block wakes the helper's audio thread. Closing it ends
-    /// that thread.
-    wake: PipeWriter,
     setup: ProcessSetup,
     buses: Buses,
     /// Number of the last posted block.
@@ -36,26 +30,30 @@ pub(super) struct SandboxProcessor {
     kept: Vec<WireEvent>,
     reset: bool,
     offline: bool,
+    /// When the host needs the next block, if it said so.
+    deadline: Option<Instant>,
+    /// Whether the last block came too late.
+    late: bool,
 }
 
 impl SandboxProcessor {
     pub(super) fn new(
         shared: Arc<Shared>,
         dead: Arc<AtomicBool>,
-        wake: PipeWriter,
         setup: ProcessSetup,
         buses: Buses,
     ) -> Self {
         Self {
             shared,
             dead,
-            wake,
             setup,
             buses,
             posted: 0,
             kept: Vec::with_capacity(KEPT_EVENTS),
             reset: false,
             offline: false,
+            deadline: None,
+            late: false,
         }
     }
 
@@ -65,41 +63,30 @@ impl SandboxProcessor {
         }
     }
 
-    /// How long a block of `frames` may take.
-    fn patience(&self, frames: usize) -> Duration {
+    /// When to give up on a block of `frames` that starts now.
+    fn give_up_at(&self, frames: usize) -> Instant {
+        let now = Instant::now();
         if self.offline {
-            return OFFLINE_WAIT;
+            return now + OFFLINE_WAIT;
         }
-        let rate = f64::from(self.setup.sample_rate.max(1));
-        Duration::from_secs_f64(frames as f64 / rate).max(MIN_WAIT)
+        self.deadline.unwrap_or_else(|| {
+            let rate = f64::from(self.setup.sample_rate.max(1));
+            now + Duration::from_secs_f64(frames as f64 / rate * WAIT_SHARE)
+        })
     }
 
     /// Waits for the last posted block. Returns false when the helper is late
     /// or gone.
     fn wait(&self, frames: usize) -> bool {
-        let patience = self.patience(frames);
-        let started = Instant::now();
-        loop {
-            for _ in 0..SPINS {
-                if self.shared.replied() >= self.posted {
-                    return true;
-                }
-                std::hint::spin_loop();
-            }
-            let waited = started.elapsed();
-            if waited > patience || self.dead.load(Ordering::Acquire) {
-                if self.offline {
-                    // A render must not go on with a gap in it.
-                    self.dead.store(true, Ordering::Release);
-                }
-                return false;
-            }
-            if self.offline && waited > OFFLINE_SPIN {
-                std::thread::sleep(OFFLINE_SLEEP);
-            } else {
-                std::thread::yield_now();
-            }
+        let gone = || self.dead.load(Ordering::Acquire);
+        let arrived = self
+            .shared
+            .wait_for_reply(self.posted, self.give_up_at(frames), gone);
+        if !arrived && self.offline {
+            // A render must not go on with a gap in it.
+            self.dead.store(true, Ordering::Release);
         }
+        arrived
     }
 }
 
@@ -127,6 +114,7 @@ impl Processor for SandboxProcessor {
     }
 
     fn process(&mut self, block: &mut ProcessBlock<'_>) {
+        self.late = false;
         if self.dead.load(Ordering::Acquire) {
             silence(block);
             return;
@@ -136,6 +124,7 @@ impl Processor for SandboxProcessor {
             for event in block.events.iter().filter(|event| must_arrive(event)) {
                 self.keep(WireEvent::encode(event));
             }
+            self.late = true;
             silence(block);
             return;
         }
@@ -145,13 +134,12 @@ impl Processor for SandboxProcessor {
             .post(self.posted, block, frames, &self.kept, self.reset);
         self.kept.clear();
         self.reset = false;
-        // A full pipe means the helper has wakeups left to read.
-        let _ = self.wake.write(&[0]);
         // Behind already: let the helper catch up instead of waiting again.
         if (behind == 0 || self.offline) && self.wait(frames) {
             self.shared
                 .read_output(self.posted, &mut block.outputs, frames);
         } else {
+            self.late = true;
             silence(block);
         }
     }
@@ -173,6 +161,14 @@ impl Processor for SandboxProcessor {
 
     fn accepts_notes(&self) -> bool {
         self.buses.accepts_notes
+    }
+
+    fn set_deadline(&mut self, deadline: Instant) {
+        self.deadline = Some(deadline);
+    }
+
+    fn missed_deadline(&self) -> bool {
+        self.late
     }
 
     fn set_offline(&mut self) {

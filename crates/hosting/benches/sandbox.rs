@@ -37,13 +37,14 @@ mod bench {
     use studio_host_common::PluginDescriptor;
     use studio_hosting::{CatalogEntry, PluginCatalog, Sandbox, registry_with_plugins};
     use studio_plugin::{
-        PluginError, ProcessBlock, ProcessSetup, ProcessorConfig, ProcessorInstance,
+        PluginError, ProcessBlock, ProcessSetup, Processor, ProcessorConfig, ProcessorInstance,
         ProcessorState, TransportInfo,
     };
 
     use super::support;
 
     const RATE: u32 = 48_000;
+    const NANOS: u64 = 1_000_000_000;
     const BLOCKS: usize = 3000;
     const WARM_UP: usize = 200;
     const SIZES: [usize; 4] = [64, 128, 256, 512];
@@ -57,7 +58,7 @@ mod bench {
         missed: usize,
     }
 
-    fn measure(instance: &mut ProcessorInstance, frames: usize) -> Times {
+    fn measure(processor: &mut dyn Processor, frames: usize) -> Times {
         let input = vec![INPUT; frames];
         let (mut left, mut right) = (vec![0.0; frames], vec![0.0; frames]);
         let period = Duration::from_secs_f64(frames as f64 / f64::from(RATE));
@@ -76,7 +77,7 @@ mod bench {
                 transport: TransportInfo::default(),
             };
             let started = Instant::now();
-            instance.processor.process(&mut block);
+            processor.process(&mut block);
             let took = started.elapsed().as_nanos();
             if index >= WARM_UP {
                 times.push(took);
@@ -90,6 +91,29 @@ mod bench {
             max: times[times.len() - 1],
             missed,
         }
+    }
+
+    /// Measures on a thread of its own, with the priority a device gives its
+    /// audio thread when `realtime`.
+    fn on_thread(
+        realtime: bool,
+        period_ns: u64,
+        instance: &mut ProcessorInstance,
+        frames: usize,
+    ) -> Times {
+        let processor = &mut instance.processor;
+        std::thread::scope(|scope| {
+            let caller = scope.spawn(move || {
+                if realtime {
+                    studio_hosting::request_realtime(period_ns);
+                }
+                measure(processor.as_mut(), frames)
+            });
+            match caller.join() {
+                Ok(times) => times,
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        })
     }
 
     fn compare(
@@ -118,12 +142,23 @@ mod bench {
             };
             let mut inside = in_process(&setup)?;
             let mut outside = registry.instantiate(&config, &setup)?;
+            let period_ns = frames as u64 * NANOS / u64::from(RATE);
             let latency =
                 i64::from(outside.processor.latency()) - i64::from(inside.processor.latency());
-            for (mode, instance) in [("in-process", &mut inside), ("sandboxed", &mut outside)] {
-                let times = measure(instance, frames);
+            for (caller, mode) in [
+                ("normal", "in-process"),
+                ("normal", "sandboxed"),
+                ("realtime", "in-process"),
+                ("realtime", "sandboxed"),
+            ] {
+                let instance = if mode == "sandboxed" {
+                    &mut outside
+                } else {
+                    &mut inside
+                };
+                let times = on_thread(caller == "realtime", period_ns, instance, frames);
                 println!(
-                    "| {name} | {frames} | {mode} | {} | {} | {} | {} | {} |",
+                    "| {name} | {frames} | {caller} | {mode} | {} | {} | {} | {} | {} |",
                     times.median,
                     times.p99,
                     times.max,
@@ -137,9 +172,9 @@ mod bench {
 
     pub(super) fn run() -> Result<(), PluginError> {
         println!(
-            "| Plugin | Frames | Mode | Median ns | p99 ns | Max ns | Silent of {BLOCKS} | Added latency |"
+            "| Plugin | Frames | Caller | Mode | Median ns | p99 ns | Max ns | Silent of {BLOCKS} | Added latency |"
         );
-        println!("|---|---|---|---|---|---|---|---|");
+        println!("|---|---|---|---|---|---|---|---|---|");
         let test = support::TestFactory::shared();
         compare("test gain", &support::descriptor(), |setup| {
             test.create_prepared(&ProcessorState::default(), setup)

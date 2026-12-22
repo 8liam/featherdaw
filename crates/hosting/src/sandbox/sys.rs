@@ -3,8 +3,10 @@
 use std::ffi::CString;
 use std::fs::File;
 use std::io;
-use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::ptr::NonNull;
+use std::sync::atomic::AtomicU32;
+use std::time::Duration;
 
 /// A shared read and write mapping, unmapped on drop.
 pub(super) struct Mapping {
@@ -55,7 +57,11 @@ impl Mapping {
         if base == libc::MAP_FAILED {
             return Err(io::Error::last_os_error());
         }
-        let base = NonNull::new(base.cast()).ok_or_else(|| io::Error::other("mapped at zero"))?;
+        let base: NonNull<u8> =
+            NonNull::new(base.cast()).ok_or_else(|| io::Error::other("mapped at zero"))?;
+        // Best effort: a page fault on an audio thread is a late block.
+        // SAFETY: the mapping made above.
+        unsafe { libc::mlock(base.as_ptr().cast(), length) };
         Ok(Self { base, length })
     }
 
@@ -91,27 +97,12 @@ pub(super) fn unlink_memory(name: &str) {
     }
 }
 
-/// Makes writes to `fd` fail instead of block.
-pub(super) fn set_nonblocking(fd: BorrowedFd<'_>) -> io::Result<()> {
-    // SAFETY: reads and sets the flags of an open descriptor.
-    let set = unsafe {
-        let flags = libc::fcntl(fd.as_raw_fd(), libc::F_GETFL);
-        flags >= 0 && libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) >= 0
-    };
-    if set {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
-}
-
-/// Takes the two channels the app passed as standard input and output, and
-/// points those at nothing and at standard error, so a plugin that prints
-/// cannot write into them.
-pub(super) fn take_channels() -> io::Result<(OwnedFd, OwnedFd)> {
+/// Takes the control channel the app passed as standard input, and points that
+/// at nothing and standard output at standard error, so a plugin that reads or
+/// prints cannot disturb the channel or the app's output.
+pub(super) fn take_channel() -> io::Result<OwnedFd> {
     use std::os::fd::AsFd as _;
     let input = io::stdin().as_fd().try_clone_to_owned()?;
-    let output = io::stdout().as_fd().try_clone_to_owned()?;
     let null = File::open("/dev/null")?;
     // SAFETY: every descriptor is open; the standard ones are not owned by
     // any Rust value.
@@ -120,9 +111,95 @@ pub(super) fn take_channels() -> io::Result<(OwnedFd, OwnedFd)> {
             && libc::dup2(libc::STDERR_FILENO, libc::STDOUT_FILENO) >= 0
     };
     if moved {
-        Ok((input, output))
+        Ok(input)
     } else {
         Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod futex {
+    //! The calls `libc++` and the Rust standard library wait with. The public
+    //! `os_sync_wait_on_address` needs macOS 14.4.
+
+    /// Compare a 32-bit word in memory shared between processes.
+    pub(super) const COMPARE_AND_WAIT_SHARED: u32 = 3;
+    /// Return errors as negative numbers instead of setting `errno`.
+    pub(super) const NO_ERRNO: u32 = 0x0100_0000;
+
+    unsafe extern "C" {
+        pub(super) fn __ulock_wait(
+            operation: u32,
+            address: *mut libc::c_void,
+            value: u64,
+            timeout_us: u32,
+        ) -> libc::c_int;
+        pub(super) fn __ulock_wake(
+            operation: u32,
+            address: *mut libc::c_void,
+            value: u64,
+        ) -> libc::c_int;
+    }
+}
+
+/// Sleeps while `word`, in shared memory, holds `seen`, for up to `timeout`.
+/// May return early.
+#[cfg(target_os = "macos")]
+pub(super) fn wait(word: &AtomicU32, seen: u32, timeout: Duration) {
+    // Zero would wait forever.
+    let timeout = u32::try_from(timeout.as_micros())
+        .unwrap_or(u32::MAX)
+        .max(1);
+    // SAFETY: a valid, aligned word for the whole call.
+    unsafe {
+        futex::__ulock_wait(
+            futex::COMPARE_AND_WAIT_SHARED | futex::NO_ERRNO,
+            word.as_ptr().cast(),
+            u64::from(seen),
+            timeout,
+        );
+    }
+}
+
+/// Wakes the thread that sleeps on `word`, in this or another process.
+#[cfg(target_os = "macos")]
+pub(super) fn wake(word: &AtomicU32) {
+    // SAFETY: a valid, aligned word.
+    unsafe {
+        futex::__ulock_wake(
+            futex::COMPARE_AND_WAIT_SHARED | futex::NO_ERRNO,
+            word.as_ptr().cast(),
+            0,
+        );
+    }
+}
+
+/// Sleeps while `word`, in shared memory, holds `seen`, for up to `timeout`.
+/// May return early.
+#[cfg(not(target_os = "macos"))]
+pub(super) fn wait(word: &AtomicU32, seen: u32, timeout: Duration) {
+    // SAFETY: all zeroes is a valid `timespec`.
+    let mut time: libc::timespec = unsafe { std::mem::zeroed() };
+    time.tv_sec = timeout.as_secs() as libc::time_t;
+    time.tv_nsec = timeout.subsec_nanos() as _;
+    // SAFETY: a valid, aligned word and timeout for the whole call.
+    unsafe {
+        libc::syscall(
+            libc::SYS_futex,
+            word.as_ptr(),
+            libc::FUTEX_WAIT,
+            seen,
+            std::ptr::from_ref(&time),
+        );
+    }
+}
+
+/// Wakes the thread that sleeps on `word`, in this or another process.
+#[cfg(not(target_os = "macos"))]
+pub(super) fn wake(word: &AtomicU32) {
+    // SAFETY: a valid, aligned word.
+    unsafe {
+        libc::syscall(libc::SYS_futex, word.as_ptr(), libc::FUTEX_WAKE, 1);
     }
 }
 
@@ -130,7 +207,7 @@ pub(super) fn take_channels() -> io::Result<(OwnedFd, OwnedFd)> {
 /// block every `period_ns`. Without the right to it the thread runs as before.
 #[cfg(target_os = "macos")]
 #[allow(deprecated, reason = "libc points at another crate for two calls")]
-pub(super) fn request_realtime(period_ns: u64) {
+pub fn request_realtime(period_ns: u64) {
     let mut timebase = libc::mach_timebase_info { numer: 0, denom: 0 };
     // SAFETY: a valid out pointer.
     if unsafe { libc::mach_timebase_info(&mut timebase) } != 0 || timebase.numer == 0 {
@@ -161,7 +238,7 @@ pub(super) fn request_realtime(period_ns: u64) {
 /// Asks for realtime scheduling of the calling thread. Without the right to
 /// it the thread runs as before.
 #[cfg(not(target_os = "macos"))]
-pub(super) fn request_realtime(_period_ns: u64) {
+pub fn request_realtime(_period_ns: u64) {
     // SAFETY: a valid parameter struct, for this thread.
     unsafe {
         let mut param: libc::sched_param = std::mem::zeroed();

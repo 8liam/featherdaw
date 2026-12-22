@@ -14,15 +14,19 @@ pub(super) const RING_EVENTS: usize = 2 * KEPT_EVENTS;
 pub(super) const KEPT_EVENTS: usize = studio_plugin::config::MAX_EVENTS_PER_BLOCK;
 /// Checks of the reply between two looks at the clock.
 pub(super) const SPINS: u32 = 64;
-/// Shortest time the audio thread waits for a block. Longer blocks wait for
-/// as long as they play.
-pub(super) const MIN_WAIT: Duration = Duration::from_millis(1);
+/// How long a thread spins for a block before it sleeps. Most replies come
+/// sooner, and a sleep costs two switches.
+pub(super) const SPIN_TIME: Duration = Duration::from_micros(30);
+/// Part of a block's playing time the audio thread may wait for it when the
+/// host set no deadline.
+pub(super) const WAIT_SHARE: f64 = studio_plugin::config::DEADLINE_SHARE;
+/// Longest sleep between two looks at whether the other side is gone.
+pub(super) const LOOK_INTERVAL: Duration = Duration::from_millis(100);
+/// Shortest period the helper asks realtime scheduling for. Automation can
+/// split a block into pieces of a few frames.
+pub(super) const MIN_PERIOD: Duration = Duration::from_millis(1);
 /// How long an offline render waits for one block.
 pub(super) const OFFLINE_WAIT: Duration = Duration::from_secs(30);
-/// An offline render spins this long for a block, then sleeps between looks.
-pub(super) const OFFLINE_SPIN: Duration = Duration::from_millis(1);
-/// Sleep between looks at the reply in an offline render.
-pub(super) const OFFLINE_SLEEP: Duration = Duration::from_micros(100);
 /// A helper that finishes no block for this long has hung.
 pub(super) const HANG_AFTER: Duration = Duration::from_secs(5);
 /// How long a plugin may take to load.

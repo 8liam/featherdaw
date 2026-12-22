@@ -23,3 +23,4 @@ mod wire;
 
 pub use helper::{ResolvePlugin, run_sandbox_helper_with};
 pub(crate) use launch::launch;
+pub use sys::request_realtime;

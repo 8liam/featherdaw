@@ -947,7 +947,7 @@ Rules:
 - Time signature: `Project::time_signature` (default 4/4, numerator 1 to 32, beat unit a power of two up to 32). Bars and beats come from `ticks_per_bar`, `ticks_per_signature_beat` and `tick_to_bar_beat`. `Snap::Beat` stays a quarter note. The metronome clicks on each beat of the beat unit and accents the first beat of each bar, and the count-in lasts one bar.
 - Metering: per-track peak with `METER_DECAY_DB_PER_SECOND` falloff, written to `EngineState` each callback.
 - CPU load: measured with `std::time::Instant` around `render`, smoothed, published in `EngineState::cpu_load`. FL's CPU meter has the same meaning (time to fill the buffer over buffer length).
-- Xruns: cpal does not report CoreAudio underruns, so the renderer counts one when the time since the previous callback exceeds `XRUN_GAP_FACTOR` (1.5) times the buffer period, or when a render takes longer than the buffer duration. Published in `EngineState::xruns`.
+- Xruns: cpal does not report CoreAudio underruns, so the renderer counts one when the time since the previous callback exceeds `XRUN_GAP_FACTOR` (1.5) times the buffer period, when a render takes longer than the buffer duration, or when a sandboxed plugin missed the deadline of the callback. Published in `EngineState::xruns`.
 - Device errors from cpal's error callback set an atomic flag. `EngineBridge` sees it and shows a notification; v1 offers "Restart audio".
 
 ### App crate (`crates/app`)

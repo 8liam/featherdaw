@@ -1,7 +1,10 @@
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use studio_core::{EngineCommand, EngineControl, ProcessorBox, RenderEffect, RenderSong};
 use studio_plugin::{EventKind, ParamId, ProcessBlock, ProcessSetup, Processor};
+
+use crate::config::MAX_BLOCK_FRAMES;
 
 use super::fixture::{LEVEL, RATE, Rig, TICK, first_sound, note, song};
 
@@ -545,4 +548,46 @@ fn fine_pitch_reaches_the_instrument_on_the_note_on() {
         pitches,
         [("on", 50.0), ("off", 0.0), ("on", 0.0), ("off", 0.0)]
     );
+}
+
+/// Always too late. Keeps the deadlines it got.
+struct Late(Arc<Mutex<Vec<Instant>>>);
+
+impl Processor for Late {
+    fn prepare(&mut self, _: &ProcessSetup) {}
+    fn reset(&mut self) {}
+    fn process(&mut self, _: &mut ProcessBlock<'_>) {}
+    fn set_param(&mut self, _: ParamId, _: f64) {}
+
+    fn set_deadline(&mut self, deadline: Instant) {
+        self.0.lock().unwrap().push(deadline);
+    }
+
+    fn missed_deadline(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn late_processors_share_a_deadline_and_count_one_xrun_per_callback() {
+    let deadlines = Arc::default();
+    let mut song = instrument_song(Vec::new());
+    let mut second = song.channels[0].clone();
+    second.instrument = Some(1);
+    song.channels.push(second);
+    let mut rig = Rig::new(song);
+    for slot in [0, 1] {
+        let late = Late(Arc::clone(&deadlines));
+        install(&mut rig, slot, ProcessorBox(Box::new(late)));
+    }
+    let before = rig.state().xruns;
+    let started = Instant::now();
+    rig.left(MAX_BLOCK_FRAMES);
+    rig.left(MAX_BLOCK_FRAMES);
+    let deadlines = deadlines.lock().unwrap().clone();
+    assert_eq!(deadlines.len(), 4);
+    assert_eq!(deadlines[0], deadlines[1]);
+    assert_eq!(deadlines[2], deadlines[3]);
+    assert!(deadlines[0] > started && deadlines[2] > deadlines[0]);
+    assert_eq!(rig.state().xruns - before, 2);
 }

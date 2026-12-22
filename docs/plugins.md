@@ -21,6 +21,9 @@ pub trait Processor: Send {
     fn latency(&self) -> u32 { 0 }
     fn realtime_safe(&self) -> bool { true }
     fn sidechain_input(&self) -> bool { false }           // read at prepare
+    // A processor in another process waits no longer than the deadline.
+    fn set_deadline(&mut self, deadline: Instant) {}
+    fn missed_deadline(&self) -> bool { false }
 }
 
 pub trait Controller {
@@ -439,8 +442,9 @@ A hosted plugin can run in a helper process on macOS and Linux, so its crash doe
 
 The helper is the app binary started again as `featherdaw --sandbox-plugin`, one process per plugin instance. `crates/hosting/src/sandbox` holds both ends:
 
-- Audio goes through a ring of 8 blocks in POSIX shared memory. The audio thread writes the block's input, events and transport, publishes its number with a release store, writes one byte to a nonblocking pipe to wake the helper, and waits for the reply by spinning and yielding. It takes no lock and allocates nothing. The reply is used in the same block, so the sandbox adds no latency.
-- The wait ends after the time the block plays (at least 1 ms). A block that misses it is silent, and later blocks do not wait until the helper has caught up. Note offs and parameter changes of skipped blocks are kept; note ons are dropped. An offline render waits up to 30 seconds for each block instead.
+- Audio goes through a ring of 8 blocks in POSIX shared memory. The audio thread writes the block's input, events and transport, raises a counter to publish it, and waits for the counter the helper raises when it is done. Either side spins for up to 30 microseconds, then sleeps on the counter: a futex on Linux, `__ulock_wait` on macOS, which is what the Rust standard library uses there. It takes no lock and allocates nothing. The reply is used in the same block, so the sandbox adds no latency.
+- The helper renders on a realtime thread: a time constraint policy on macOS, `SCHED_FIFO` on Linux. Linux grants that only to users with an `rtprio` limit; without it the thread runs at normal priority and more blocks can be late.
+- The renderer gives every processor of a callback the same deadline, 70% into the time the callback's audio plays (`DEADLINE_SHARE`), so the waits of several sandboxed plugins do not add up. A block that misses it is silent, the callback counts as an xrun, and later blocks do not wait until the helper has caught up. Note offs and parameter changes of skipped blocks are kept; note ons are dropped. An offline render waits up to 30 seconds for each block instead.
 - State, value texts, the editor and the plugin's own parameter changes go over a Unix socket as length-prefixed postcard messages, on the UI thread.
 
 When the helper ends, or finishes no block for 5 seconds, the plugin counts as crashed. It plays silence, and its mixer slot, channel row and parameter editor show "Crashed: reload" with the reason in the tooltip. The project is not touched. The helper sends the plugin's state at most 3 seconds after it changed, and Reload starts a new helper from the last one, so at most the last few seconds of edits made in the plugin's own window are lost. Saving the project while a plugin is down saves that last state too. An export or bounce in which a sandboxed plugin crashes fails instead of writing a file with a gap.
@@ -449,16 +453,16 @@ The plugin's editor is a window of the helper process, since a view cannot be em
 
 Windows has no sandbox yet: the choice is kept in the project and the plugin runs in the app.
 
-Cost on the audio thread per `process` call, median of 3000 blocks at 48 kHz on an Apple Silicon Mac (`cargo bench -p studio-hosting --bench sandbox`):
+Cost on the audio thread per `process` call, 3000 blocks at 48 kHz on an Apple Silicon Mac (`cargo bench -p studio-hosting --bench sandbox`). The calling thread has realtime priority, as a device's audio thread does:
 
-| Plugin | Frames | In process | Sandboxed |
-|---|---|---|---|
-| Test gain | 64 | 41 ns | 4,875 ns |
-| Test gain | 512 | 208 ns | 13,125 ns |
-| AULowpass | 64 | 375 ns | 6,625 ns |
-| AULowpass | 512 | 3,041 ns | 9,125 ns |
+| Plugin | Frames | In process, median | Sandboxed, median | Sandboxed, p99 | Sandboxed, max |
+|---|---|---|---|---|---|
+| Test gain | 64 | 41 ns | 3,375 ns | 4,792 ns | 7,416 ns |
+| Test gain | 512 | 292 ns | 4,458 ns | 9,541 ns | 15,167 ns |
+| AULowpass | 64 | 334 ns | 4,166 ns | 5,083 ns | 7,166 ns |
+| AULowpass | 512 | 5,709 ns | 17,042 ns | 21,875 ns | 96,042 ns |
 
-No block came back silent and the added latency was 0 samples. The tail is worse than the median: with other work on the machine single calls took up to 13 ms, where the slowest in-process call took 31 microseconds. The benchmark's own thread has normal priority, unlike a device's audio thread. Each instance also costs a process. That is why the sandbox is off by default.
+No block was late and the added latency was 0 samples, with other builds running on the machine. From a thread of normal priority the slowest call took 0.6 ms. Linux has not been measured. Each instance also costs a process, so the sandbox is off by default.
 
 ### Testing
 

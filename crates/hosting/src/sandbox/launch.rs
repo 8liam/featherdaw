@@ -1,7 +1,7 @@
 //! Starting a helper for one plugin.
 
 use std::ffi::OsString;
-use std::os::fd::{AsFd as _, OwnedFd};
+use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -52,20 +52,18 @@ pub(crate) fn launch(
         let shared = Arc::new(Shared::create(&name.0, setup.max_block_frames)?);
         let (ours, theirs) = UnixStream::pair()?;
         ours.set_write_timeout(Some(WRITE_TIMEOUT))?;
-        let (wake_reader, wake) = std::io::pipe()?;
-        sys::set_nonblocking(wake.as_fd())?;
-        // Both channels go in as standard streams, which every platform hands
-        // to a child without leaking other descriptors.
+        // The socket goes in as standard input, which every platform hands to
+        // a child without leaking other descriptors.
         let child = Command::new(helper)
             .arg(OsString::from(SANDBOX_FLAG))
             .stdin(Stdio::from(OwnedFd::from(theirs)))
-            .stdout(Stdio::from(OwnedFd::from(wake_reader)))
+            .stdout(Stdio::null())
             .spawn()?;
         let health = Health::default();
         let link = Link::start(ours, child, health.clone())?;
-        Ok((shared, wake, health, link))
+        Ok((shared, health, link))
     };
-    let (shared, wake, health, mut link) =
+    let (shared, health, mut link) =
         start().map_err(|error| failed(format!("the sandbox did not start: {error}")))?;
     let create = Create {
         descriptor: descriptor.clone(),
@@ -98,13 +96,8 @@ pub(crate) fn launch(
         sidechain_input: created.sidechain_input,
         accepts_notes: created.accepts_notes,
     };
-    let processor = SandboxProcessor::new(
-        Arc::clone(&shared),
-        Arc::clone(&health.dead),
-        wake,
-        *setup,
-        buses,
-    );
+    let processor =
+        SandboxProcessor::new(Arc::clone(&shared), Arc::clone(&health.dead), *setup, buses);
     let controller =
         SandboxController::new(link, health, shared, created.params, created.has_editor);
     Ok(ProcessorInstance {
