@@ -126,6 +126,29 @@ pub fn strip_def_descriptions(schema: &mut JsonObject) {
     }
 }
 
+/// Key of a schema's `format`.
+const FORMAT_KEY: &str = "format";
+
+/// Shortens a schema without changing what it accepts:
+///
+/// - drops `format`, which holds Rust number widths (`uint32`, `float`) that
+///   JSON Schema does not define; `type`, `minimum` and `maximum` stay
+fn compact_schema(value: &mut Value) {
+    match value {
+        Value::Object(object) => {
+            if object.get(FORMAT_KEY).is_some_and(Value::is_string) {
+                object.remove(FORMAT_KEY);
+            }
+            object
+                .iter_mut()
+                .filter(|(key, _)| !DATA_KEYWORDS.contains(&key.as_str()))
+                .for_each(|(_, child)| compact_schema(child));
+        }
+        Value::Array(items) => items.iter_mut().for_each(compact_schema),
+        _ => {}
+    }
+}
+
 /// Makes sure a schema is an object schema, as MCP requires.
 pub fn object_schema(value: Value) -> JsonObject {
     let mut object = match value {
@@ -180,6 +203,7 @@ impl ToolRegistry {
     ) {
         debug_assert!(self.get(name).is_none(), "duplicate tool {name}");
         prune_defs(&mut schema);
+        schema.values_mut().for_each(compact_schema);
         let tool =
             Tool::new(name, description, Arc::new(schema)).with_annotations(annotations(effect));
         self.entries.push(ToolEntry {
