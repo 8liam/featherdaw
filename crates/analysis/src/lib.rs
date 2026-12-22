@@ -9,6 +9,7 @@ pub mod config;
 mod error;
 pub mod features;
 mod loop_tempo;
+pub mod notes;
 mod path_class;
 pub mod slices;
 pub mod song;

@@ -3015,6 +3015,28 @@ async fn chops_and_resamples_reach_the_store(cx: &mut TestAppContext) {
     let Response::ChopsWritten { pattern, .. } = written else {
         panic!("{written:?}");
     };
+    let unheard = undo_steps(cx);
+    let heard = answer(
+        session(serde_json::json!({
+            "op": "audio_to_midi", "source": source, "mode": "drums"
+        })),
+        cx,
+    )
+    .await;
+    let Response::AudioToMidi {
+        pattern: beat,
+        parts,
+    } = heard
+    else {
+        panic!("{heard:?}");
+    };
+    assert!(!parts.is_empty());
+    assert_eq!(undo_steps(cx), unheard + 1);
+    cx.update(|cx| {
+        let project = AppState::global(cx).project.read(cx).project();
+        let lane = project.pattern(beat).unwrap().lane(parts[0].channel);
+        assert!(!lane.unwrap().notes.is_empty());
+    });
     let track = cx.update(|cx| {
         let project = AppState::global(cx).project.read(cx).project();
         project.playlist.tracks[0].id
@@ -3049,7 +3071,7 @@ async fn chops_and_resamples_reach_the_store(cx: &mut TestAppContext) {
     };
     assert!(path.is_file() && peak > 0.01);
     assert_eq!(replaced.len(), 1);
-    assert_eq!(undo_steps(cx), before + 4);
+    assert_eq!(undo_steps(cx), before + 5);
     cx.update(|cx| {
         let project = AppState::global(cx).project.read(cx).project();
         assert_eq!(project.clip(clip).unwrap().start, studio_core::Tick(38_400));

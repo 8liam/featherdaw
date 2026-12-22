@@ -11,7 +11,7 @@ use studio_core::{
 use studio_plugin::Registry;
 use studio_project::History;
 
-use crate::chop::{AnalyzeAudioSpec, ChopAudioSpec};
+use crate::chop::{AnalyzeAudioSpec, AudioToMidiSpec, ChopAudioSpec};
 use crate::command::{PresetChange, PresetSpec, ScaleSpec};
 use crate::library::Library;
 use crate::model::{
@@ -61,6 +61,8 @@ pub enum SessionCommand {
     AnalyzeAudio(AnalyzeAudioSpec),
     /// Cut audio into a Loop Slicer channel, as one undo step.
     ChopAudio(ChopAudioSpec),
+    /// Turn audio into the notes of a pattern, as one undo step.
+    AudioToMidi(AudioToMidiSpec),
     /// Write notes to a Standard MIDI File (type 1, one track per channel,
     /// with the tempo and time signature), as FL's File > Export > MIDI file.
     ExportMidi {

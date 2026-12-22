@@ -6,16 +6,17 @@ use std::time::Instant;
 
 use gpui::App;
 use studio_control::{
-    Applied, AudioEditSpec, AudioProbes, BouncePatternSpec, ChopAudioSpec, ConsolidateSpec,
-    ControlError, CrashedPluginView, EngineHealth, GhostNotesView, Library, LiveCommand, PanelSpec,
-    PatternEditorSpec, PitchJob, PitchSpec, PlayModeSpec, PluginsView, ProcessorOwner,
-    PunchModeSpec, PunchSpec, RecordFilterView, RenderSettings, RequestPayload, ResampleSpec,
-    Response, SessionCommand, SessionStatus, StemSettings, ThemeSpec, ThemeView, UiView, WireError,
-    amplitude_db, analyze_audio, apply_batch_probed, apply_probed, check_processors,
-    check_sample_path, edit_audio_file, edit_preset, effect_meters_readout, explain, export_midi,
-    export_package, fill_current_points, hosted_plugin, import_flp, list_templates, new_project,
-    pending_resynthesis, plan_chop, query, query_catalog, query_library, render_wav, save_template,
-    save_user_preset, template_project, unpack_package, visualizer_readout,
+    Applied, AudioEditSpec, AudioProbes, AudioToMidiSpec, BouncePatternSpec, ChopAudioSpec,
+    ConsolidateSpec, ControlError, CrashedPluginView, EngineHealth, GhostNotesView, Library,
+    LiveCommand, PanelSpec, PatternEditorSpec, PitchJob, PitchSpec, PlayModeSpec, PluginsView,
+    ProcessorOwner, PunchModeSpec, PunchSpec, RecordFilterView, RenderSettings, RequestPayload,
+    ResampleSpec, Response, SessionCommand, SessionStatus, StemSettings, ThemeSpec, ThemeView,
+    UiView, WireError, amplitude_db, analyze_audio, apply_batch_probed, apply_probed,
+    check_processors, check_sample_path, edit_audio_file, edit_preset, effect_meters_readout,
+    explain, export_midi, export_package, fill_current_points, hosted_plugin, import_flp,
+    list_templates, new_project, pending_resynthesis, plan_chop, query, query_catalog,
+    query_library, render_wav, save_template, save_user_preset, template_project, unpack_package,
+    visualizer_readout,
 };
 use studio_core::{
     EditError, EngineCommand, PanelKind, PlayMode, ProcessorKey, Project, ThemeChoice, Tick,
@@ -247,6 +248,7 @@ fn session(command: SessionCommand, cx: &mut App) -> Handled {
                 cx.spawn(async move |_| task.await.map(Response::AudioAnalyzed).map_err(wire)),
             )
         }
+        SessionCommand::AudioToMidi(spec) => audio_to_midi(spec, cx),
         SessionCommand::ChopAudio(spec) => chop_audio(spec, cx),
         SessionCommand::EditAudioFile(spec) => edit_audio(spec, cx),
         SessionCommand::EditPitch { spec } => edit_pitch(spec, cx),
@@ -512,6 +514,15 @@ fn chop_audio(spec: ChopAudioSpec, cx: &mut App) -> Handled {
     let task = cx
         .background_executor()
         .spawn(async move { plan_chop(&project, &spec).map_err(|error| explain(&project, error)) });
+    Handled::Later(cx.spawn(async move |cx| {
+        let plan = task.await.map_err(wire)?;
+        cx.update(|cx| commit(|project| plan.apply(project), cx))
+    }))
+}
+
+/// Finds the notes on a background thread, then writes them as one undo step.
+fn audio_to_midi(spec: AudioToMidiSpec, cx: &mut App) -> Handled {
+    let task = crate::audio_to_midi::plan(spec, cx);
     Handled::Later(cx.spawn(async move |cx| {
         let plan = task.await.map_err(wire)?;
         cx.update(|cx| commit(|project| plan.apply(project), cx))

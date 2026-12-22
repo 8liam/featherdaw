@@ -65,12 +65,12 @@ struct Job {
 
 /// One button per option, the chosen one selected; clicking one stores it
 /// with `set`.
-fn choices<T: Copy + PartialEq + 'static>(
+pub(super) fn choices<D: 'static, T: Copy + PartialEq + 'static>(
     id: &'static str,
     options: &'static [(T, &'static str)],
     current: T,
-    draft: &Entity<ExportChoice>,
-    set: fn(&mut ExportChoice, T),
+    draft: &Entity<D>,
+    set: fn(&mut D, T),
 ) -> Vec<Button> {
     options
         .iter()
@@ -101,8 +101,8 @@ fn exported_notice(target: &std::path::Path, report: &ExportReport) -> String {
     text
 }
 
-/// A row of the options dialog: a label and its controls.
-fn row(label: &'static str, controls: impl IntoIterator<Item = Button>) -> gpui::Div {
+/// A row of an options dialog: a label and its controls.
+pub(super) fn row(label: &'static str, controls: impl IntoIterator<Item = Button>) -> gpui::Div {
     div()
         .flex()
         .flex_col()

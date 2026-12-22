@@ -286,6 +286,9 @@ impl Workspace {
             .on_action(cx.listener(|this, action: &ConsolidateClips, window, cx| {
                 this.consolidate(action.clips.clone(), window, cx);
             }))
+            .on_action(cx.listener(|this, action: &ConvertToMidi, window, cx| {
+                this.convert_to_midi(action.clip, window, cx);
+            }))
             .on_action(cx.listener(|this, action: &ResampleToAudio, window, cx| {
                 this.resample(action, window, cx);
             }))

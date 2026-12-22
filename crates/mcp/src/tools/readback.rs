@@ -86,7 +86,7 @@ pub fn attach_ui(studio: &mut Studio, command: &LiveCommand, result: &mut Value)
 }
 
 /// Adds the `state` key to the result of a session request that left a
-/// sliced channel or an audio clip.
+/// sliced channel, a pattern of notes or an audio clip.
 pub fn attach_audio(studio: &mut Studio, response: &Response, result: &mut Value) {
     let Value::Object(object) = result else {
         return;
@@ -94,6 +94,9 @@ pub fn attach_audio(studio: &mut Studio, response: &Response, result: &mut Value
     let read = match response {
         Response::AudioChopped { channel, .. } => {
             snapshot(studio).and_then(|snapshot| channel_state(&snapshot, *channel))
+        }
+        Response::AudioToMidi { pattern, .. } => {
+            snapshot(studio).and_then(|snapshot| pattern_state(&snapshot, *pattern))
         }
         Response::Resampled {
             clip: Some(clip), ..

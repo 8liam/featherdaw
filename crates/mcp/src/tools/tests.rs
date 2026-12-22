@@ -152,6 +152,7 @@ fn tool_names_are_unique_and_cover_the_design() {
         "dump_slices",
         "analyze_audio",
         "chop_audio",
+        "audio_to_midi",
         "chop_pattern",
         "resample",
         "export_package",

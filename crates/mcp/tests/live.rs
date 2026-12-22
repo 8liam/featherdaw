@@ -675,6 +675,7 @@ fn live_mode_talks_to_the_app_and_falls_back_when_it_quits() {
     let voice = sandbox.lib().join("Voice.wav");
     common::chop::write_voice(&voice);
     common::chop::check_chop_loop(&mut client, &voice);
+    common::chop::check_voice_to_midi(&mut client, &voice);
     let filament = client.call(
         "add_instrument_channel",
         json!({"processor": "openstudio.filament"}),

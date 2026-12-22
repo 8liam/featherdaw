@@ -4,6 +4,7 @@
 
 mod alloc_check;
 mod audio;
+mod audio_to_midi;
 mod autosave;
 mod bounce;
 mod commands;

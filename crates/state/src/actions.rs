@@ -136,6 +136,14 @@ pub struct ConsolidateClips {
     pub clips: Vec<studio_core::ClipId>,
 }
 
+/// Opens the options to turn an audio clip into notes.
+#[derive(Debug, Clone, PartialEq, Eq, Action)]
+#[action(namespace = studio, no_json)]
+pub struct ConvertToMidi {
+    /// Audio clip to read.
+    pub clip: studio_core::ClipId,
+}
+
 /// Part of the song a menu can turn into audio.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResampleSource {
@@ -166,4 +174,10 @@ pub fn request_resample(source: ResampleSource, replace: bool, cx: &mut App) {
 /// to call from a window's own event handler.
 pub fn request_consolidate(clips: Vec<studio_core::ClipId>, cx: &mut App) {
     cx.defer(move |cx| cx.dispatch_action(&ConsolidateClips { clips }));
+}
+
+/// Asks the app to convert `clip` through [`ConvertToMidi`]. Safe to call
+/// from a window's own event handler.
+pub fn request_convert_to_midi(clip: studio_core::ClipId, cx: &mut App) {
+    cx.defer(move |cx| cx.dispatch_action(&ConvertToMidi { clip }));
 }
